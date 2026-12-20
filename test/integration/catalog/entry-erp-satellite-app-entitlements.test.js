@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createCatalog } from '../src/models/catalog/catalog.js';
-import { createApp } from '../src/app.js';
+import { createCatalog } from '../../../src/models/catalog/catalog.js';
+import { createApp } from '../../../src/app.js';
 
 test('Entry.ERP Per-App User Entitlements: restricted app access, 403 enforcement, filtered /api/v1/erp/apps, and audited grants', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-erp-app-access-'));

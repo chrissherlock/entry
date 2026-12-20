@@ -90,30 +90,30 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/integration/core/legacy-role-provisioning.test.js`
 - `test/integration/core/system-access-permissions.test.js`
 - `test/integration/books/legacy-auth-user-api.test.js`
-- `api-v1-hardening.test.js`
+- `test/integration/books/api-v1-hardening.test.js`
 - `test/unit/shared/password-policy.test.js`; `test/integration/books/auth-hardening-http.test.js`
 - `csp-hardening.test.js`
-- `discovery-onboarding-wizard-rbac.test.js`
-- `erp-guid-and-sod-architecture.test.js`
+- `test/integration/catalog/discovery-onboarding-wizard-rbac.test.js`
+- `test/integration/cross-module/erp-guid-and-sod-architecture.test.js`
 - `test/unit/shared/file-parser-hardening.test.js`
-- `per-module-rbac-sod.test.js`
+- `test/unit/shared/per-module-rbac-sod.test.js`; `test/integration/catalog/per-module-rbac-sod-http.test.js`
 - `test/integration/books/transaction-savepoints.test.js`; `test/unit/shared/system-logger-redaction.test.js`; `test/integration/books/first-run-setup.test.js`; `test/integration/catalog/first-run-setup.test.js`; `test/integration/books/first-run-setup-http.test.js`
-- `request-tracing-auth.test.js`
+- `test/integration/catalog/request-tracing-auth.test.js`
 - `test/integration/cross-module/satellite-roles-and-core-rbac.test.js`
-- `security-issue-71-module-access-and-sod.test.js`
+- `test/integration/cross-module/security-issue-71-module-access-and-sod.test.js`
 - `test/unit/shared/actor-permission-fail-closed.test.js`; `test/integration/catalog/sod-and-rbac-http.test.js`
 - `test/unit/shared/trusted-service-url.test.js`; `test/integration/cross-module/ssrf-url-hardening-http.test.js`
-- `tutorial-account-lockout.test.js`
-- `tutorial-admin-password-confirm.test.js`
+- `test/integration/catalog/tutorial-account-lockout.test.js`
+- `test/integration/catalog/tutorial-admin-password-confirm.test.js`
 - `test/integration/catalog/wave1-auth-hardening.test.js`
 - `test/integration/cross-module/security-boundary-http.test.js`
 
 ### Outbox, events and integration contracts (16)
 
 - `test/integration/catalog/audit-events.test.js`
-- `core-api-integration.test.js`
+- `test/integration/core/core-api-http.test.js`
 - `test/integration/books/integration-observability.test.js`
-- `integrations.test.js`
+- `test/integration/books/integration-identities-http.test.js`
 - `test/integration/cross-module/layer1-dual-ui-onboarding-integration.test.js`
 - `test/integration/cross-module/layer2-treasury-loan-lease-integration.test.js`
 - `test/integration/cross-module/layer3-commercial-payroll-stock-tax-integration.test.js`
@@ -157,7 +157,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `module-architecture.test.js`
 - `module-lifecycle-governance.test.js`
 - `test/architecture/module-registry/module-registry.test.js`
-- `readiness.test.js`
+- `test/integration/runtime/readiness-api.test.js`
 - `runtime.test.js`
 - `versioning-compatibility.test.js`
 
@@ -166,7 +166,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/unit/modules/payables/supplier-normalization.test.js`
 - `test/integration/modules/payables/p2p-matching.test.js`
 - `receivables-adjustments-workbench.test.js`
-- `receivables-http.test.js`
+- `test/integration/modules/receivables/receivables-http.test.js`
 - `receivables-migration.test.js`
 - `test/integration/modules/receivables/receivables-module.test.js`
 - `test/integration/catalog/receivables-tenant-lifecycle.test.js`
@@ -318,10 +318,10 @@ The reviewed mixed satellite root suites now have pure Payables normalization/AP
 These observations come from inspecting representative test files in the main risk clusters. They are hypotheses for the full review, not grounds for deleting tests.
 
 ### Authorization and SoD
-Reviewed `per-module-rbac-sod.test.js`, `test/unit/shared/actor-permission-fail-closed.test.js`; `test/integration/catalog/sod-and-rbac-http.test.js` and `test/integration/cross-module/satellite-roles-and-core-rbac.test.js`. The larger per-module suite exercises specialist-role compatibility, cross-module SoD conflicts, waiver constraints and HTTP integration. The smaller hardening suites cover narrower fail-closed and satellite/core guard regressions. These are adjacent but not obviously duplicates. Map assertions to permission layers before consolidation.
+Reviewed `test/unit/shared/per-module-rbac-sod.test.js`; `test/integration/catalog/per-module-rbac-sod-http.test.js`, `test/unit/shared/actor-permission-fail-closed.test.js`; `test/integration/catalog/sod-and-rbac-http.test.js` and `test/integration/cross-module/satellite-roles-and-core-rbac.test.js`. The per-module unit suite exercises specialist-role compatibility, cross-module SoD conflicts and waiver constraints; its separate Catalog HTTP suite proves preview, hard-block and waiver enforcement. The smaller hardening suites cover narrower fail-closed and satellite/core guard regressions. These are adjacent but not obviously duplicates; keep policy and route evidence separate.
 
 ### Request tracing
-Reviewed `test/unit/shared/request-tracing.test.js`, `test/integration/core/request-tracing-store.test.js`, `request-tracing-auth.test.js` and `request-tracing-ui.test.js`. In-memory correlation, tenant-scoped search, retention, ID validation, redaction, storage-failure fallback, span restoration and Books ledger-context binding are unit/component coverage. Worker-backed durable trace storage and detached background persistence remain database integration. The auth suite covers access isolation and trace export permissions; the UI suite is a small source/markup integration check. These are distinct layers (unit/component, database, authorization/API, UI).
+Reviewed `test/unit/shared/request-tracing.test.js`, `test/integration/core/request-tracing-store.test.js`, `test/integration/catalog/request-tracing-auth.test.js` and `request-tracing-ui.test.js`. In-memory correlation, tenant-scoped search, retention, ID validation, redaction, storage-failure fallback, span restoration and Books ledger-context binding are unit/component coverage. Worker-backed durable trace storage and detached background persistence remain database integration. The auth suite covers access isolation and trace export permissions; the UI suite is a small source/markup integration check. These are distinct layers (unit/component, database, authorization/API, UI).
 
 ### Lease and Loan
 Reviewed `test/integration/modules/leasing/leasing-remediation-tier1.test.js`, `test/integration/modules/leasing/leasing-remediation-tier2.test.js` and `canonical-lease-consolidation.test.js`. Tier 1 and Tier 2 cover materially different accounting and operational behaviours (initial recognition/reclassification/modification/disclosures versus asset routing, subleases and FX/IBR). The canonical consolidation suite covers identity, compatibility and migration. The phase/tier filenames are historical, but the tests are not demonstrated duplicates.
@@ -390,7 +390,7 @@ A second pass inspected the complete test titles and assertion structure in the 
 | `test/integration/modules/receivables/receivables-module.test.js` | 25 tests / 299 assertion calls; customer and invoice validation, integer-cent totals, tax classification, historical balances/aging, audit, credit limits and group exposure, credit holds/disputes, pending reservations, credit/debit memos, concurrent dispatch, receipt application, write-offs/bad debt and Books acknowledgement/rejection. | Receivables database/service integration suite; all 25 cases remain cohesive at the tenant-aware service boundary. |
 | `test/integration/cross-module/receivables-books-reconciliation-tenant.test.js` | 1 test / 132 assertion calls; resolves each tenant's Receivables database and module GUID and verifies Books AR tie-out. | Separate cross-database/tenant reconciliation boundary. |
 | `receivables-adjustments-workbench.test.js` | 3 tests / 35 assertion calls; source-level/workbench, API capability and role-gated write checks. | UI/workbench contract, not a duplicate of service accounting tests. |
-| `receivables-http.test.js` | 2 tests / 71 assertion calls; HTTP role gates, Books queueing and audit attribution. | HTTP/API boundary. |
+| `test/integration/modules/receivables/receivables-http.test.js` | 2 tests / 71 assertion calls; HTTP role gates, Books queueing and audit attribution. | HTTP/API boundary. |
 | `test/unit/shared/trusted-event-producer-boundary.test.js` | Shared event-producer authorization policy, including canonical Receivables namespace ownership and rejection of unsigned/cross-namespace producers. | Shared platform policy boundary. |
 | `receivables-migration.test.js` | 4 tests / 87 assertion calls; dry-run/idempotent legacy migration, destination-ledger scope, deriving balances from posted movements and rehearsal/rollback. | Migration safety; keep separate. |
 | `test/integration/catalog/receivables-tenant-lifecycle.test.js` | 1 test / 33 assertion calls; tenant isolation, module enable/disable, deletion/recreation and per-tenant outboxes. | Tenant lifecycle; keep separate. |
@@ -467,13 +467,14 @@ The reviewed files contain several tests that mention the same broad topics (mod
 
 | File | Observed scope | Review conclusion |
 |---|---|---|
-| `per-module-rbac-sod.test.js` | 12 tests / 85 assertion calls; job-role templates, specialist-role tier compatibility, inactive grants, conflict detection, owner-tier protection, legacy-role mapping, waiver validation/lifecycle and HTTP preview/enforcement. | Main policy/SoD model and HTTP suite. |
+| `test/unit/shared/per-module-rbac-sod.test.js` | 11 tests / 65 assertion calls; job-role templates, specialist-role tier compatibility, inactive grants, conflict detection, owner-tier protection, legacy-role mapping and waiver validation. | Pure policy/SoD model. |
+| `test/integration/catalog/per-module-rbac-sod-http.test.js` | 1 test / 22 assertion calls; HTTP RBAC catalog, preview/enforcement, hard-blocks, waivers and audit lifecycle. | Catalog HTTP integration. |
 | `test/unit/shared/actor-permission-fail-closed.test.js`; `test/integration/catalog/sod-and-rbac-http.test.js` | 2 tests / 7 assertion calls; null/undefined actor fail-closed behavior and prevention of user API bypass of SoD enforcement. | Focused fail-closed regression checks. |
 | `test/integration/cross-module/satellite-roles-and-core-rbac.test.js` | 1 test / 11 assertion calls; satellite operational/domain role enforcement and Core actor/RBAC/tenant guards. | Satellite/Core boundary. |
-| `security-issue-71-module-access-and-sod.test.js` | 1 test / 19 assertion calls; disabled-module and ungranted-user denial across newer routers, actor spoofing and server-side Treasury governance mode. | Cross-router module-access boundary. |
+| `test/integration/cross-module/security-issue-71-module-access-and-sod.test.js` | 1 test / 19 assertion calls; disabled-module and ungranted-user denial across newer routers, actor spoofing and server-side Treasury governance mode. | Cross-router module-access boundary. |
 | `test/integration/catalog/wave1-auth-hardening.test.js` | 1 test / 15 assertion calls; grouped authentication hardening regressions. | Historical issue bundle; inspect its exact assertions before considering extraction. |
 | `test/integration/cross-module/security-boundary-http.test.js` | 1 test / 8 assertion calls; satellite CSRF, diagnostics RBAC, accounting-command RBAC and posting-rule admin scoping. | Cross-cutting endpoint security regression bundle. |
-| `erp-guid-and-sod-architecture.test.js` | 1 test / 55 assertion calls; ERP identity, module registry/database migration, request ERP context and three-tier dual-duty SoD. | Foundational architecture and tenant/ERP isolation. |
+| `test/integration/cross-module/erp-guid-and-sod-architecture.test.js` | 1 test / 55 assertion calls; ERP identity, module registry/database migration, request ERP context and three-tier dual-duty SoD. | Foundational architecture and tenant/ERP isolation. |
 
 **Potential consolidation concern:** the one-test historical wave bundles and broad issue-specific security tests make it difficult to see which invariant each assertion protects. They should be decomposed only where an assertion has a clear independent owner and the extracted test can retain the same setup and negative-path coverage. The current evidence does not establish duplicate tests: similar terms are used at different layers (permission model, router authorization, satellite boundary, ERP identity and historical regression). A future matrix should map each test to a precise invariant and source enforcement point before any movement.
 
@@ -485,7 +486,7 @@ The reviewed files contain several tests that mention the same broad topics (mod
 | `test/integration/core/request-tracing-store.test.js` | 2 tests covering worker-backed visibility and detached background persistence. | Durable trace-store integration. |
 | `test/integration/core/database-schema-transactions.test.js` | 24 tests covering real SQLite DDL commit/rollback, nested savepoints and caller-owned transaction preservation across module schemas. | Shared database integration. |
 | `request-trace-store.test.js` | 8 tests / 36 assertion calls; persistence across store instances, pruning, event caps, retention, bounded worker queue, downstream lookup, correlation retention and schema migration. | Persistence and storage lifecycle. |
-| `request-tracing-auth.test.js` | 8 tests / 28 assertion calls; catalog-admin versus tenant isolation, unauthenticated access, sanitized export and audit permission. | API authorization and tenant isolation. |
+| `test/integration/catalog/request-tracing-auth.test.js` | 8 tests / 28 assertion calls; catalog-admin versus tenant isolation, unauthenticated access, sanitized export and audit permission. | API authorization and tenant isolation. |
 | `api-client-tracing.test.js` | 5 tests / 29 assertion calls; browser client correlation ID, server trace/request IDs, network-only errors and concurrent request correlation. | Browser-to-server correlation boundary. |
 | `request-tracing-ui.test.js` | 1 test / 8 assertion calls; diagnostics UI filters, timeline and protected API integration. | UI wiring and source/markup contract. |
 
@@ -551,7 +552,7 @@ The Core suites are mostly intentionally split by service boundary:
 
 | File | Observed scope | Review conclusion |
 |---|---|---|
-| `core-api-integration.test.js` | 1 test / 25 assertions; six Core specification acceptance paths over the HTTP API. | Core HTTP integration. |
+| `test/integration/core/core-api-http.test.js` | 1 test / 25 assertions; six Core specification acceptance paths over the HTTP API. | Core HTTP integration. |
 | `test/integration/core/core-db-schema.test.js` | 1 / 4; bounded-domain schema, user_version and append-only audit triggers. | Schema contract. |
 | `test/integration/core/core-governance.test.js` | 1 / 8; multi-user SoD, sole-trader self-attestation and personal-book governance. | Governance service. |
 | `test/integration/core/core-idempotency.test.js` | 1 / 7; replay matching payloads, reject mismatches. | Idempotency service. |
@@ -585,7 +586,7 @@ The four `layerN-*-integration.test.js` files are each one deliberately broad en
 
 These are cross-module acceptance paths. They should not replace module-local tests. Issue #135 remains the place to strengthen missing intermediate business-transition assertions inside these paths; consolidation must not reduce their end-to-end assertions.
 
-The separate `integrations.test.js` covers service-token identities, scopes, revocation, expiry and audit attribution. `test/integration/books/integration-observability.test.js` covers cross-service correlation, external-reference reconciliation and operational metrics. These are platform integration contracts, not duplicates of the four business-domain journeys.
+The separate `test/integration/books/integration-identities-http.test.js` covers service-token identities, scopes, revocation, expiry and audit attribution. `test/integration/books/integration-observability.test.js` covers cross-service correlation, external-reference reconciliation and operational metrics. These are platform integration contracts, not duplicates of the four business-domain journeys.
 
 ### 12.4 Legacy operational retirement: same lifecycle, different stage guarantees
 
@@ -651,7 +652,7 @@ The matrix is explicitly provisional. Rows distinguish reviewed test evidence fr
 | `audit-chain-and-export.test.js` | 2 tests / 11 assertion calls; ledger audit-chain sealing/tamper detection and auditor export bundle/hash. | Ledger audit/reporting path; distinct from Core and Catalog audit stores. |
 | `catalog-audit-events.test.js` | 5 tests / 24; append-only hash chain, request context/redaction, cursor search, tamper detection and transaction participation. | Catalog audit store. |
 | `catalog-database-inventory.test.js` | 12 tests / 108; scoped read tokens, transactional audit rollback, enabled/provisioned state, inventory filters, HTTP authorization, archive/tutorial representation, audit export and migration. | Catalog inventory/admin API and structured audit integration. |
-| `readiness.test.js` | 1 / 23; multi-database ready/degraded/unready states, system targeting and safe diagnostics. | Runtime readiness API. |
+| `test/integration/runtime/readiness-api.test.js` | 1 / 23; multi-database ready/degraded/unready states, system targeting and safe diagnostics. | Runtime readiness API. |
 | `runtime.test.js` | 8 / 63; production config validation, readiness, graceful shutdown, health endpoints and cleanup timeouts. | Runtime lifecycle/config. |
 | `test/contracts/api/openapi-spec.test.js`; `test/integration/books/openapi-contract-workflow.test.js` | 2 tests / 53 assertions; selected OpenAPI 3.1 document/schema/security/route checks (10; not a full OpenAPI validator) and live spec parity, public/protected endpoint behavior, authenticated command outcome, idempotent replay/mismatch, durable command log, exact trial-balance lines/totals and independent ledger-summary balance (43). | Static API contract proof is separate from HTTP/API integration. The live workflow now verifies the documented command contract through persistence and reporting; full OpenAPI schema validation remains a separate gap. |
 | `test/architecture/module-registry/module-registry.test.js` | 3 / 23; canonical aliases, rejection of unknown/ambiguous IDs and third-party integration identities. | Registry identity contract. |
@@ -782,7 +783,7 @@ The first completed run with the timing instrumentation is [CI run 50562238770](
 | 95th percentile | 3,408 ms |
 | Slowest file | `ledger.test.js` — 27,250 ms |
 
-The next slowest files were `request-tracing-auth.test.js` (8,975 ms), `receivables-http.test.js` (5,635 ms), `test/integration/catalog/receivables-tenant-lifecycle.test.js` (4,910 ms) and `catalog-database-inventory.test.js` (4,527 ms).
+The next slowest files were `test/integration/catalog/request-tracing-auth.test.js` (8,975 ms), `test/integration/modules/receivables/receivables-http.test.js` (5,635 ms), `test/integration/catalog/receivables-tenant-lifecycle.test.js` (4,910 ms) and `catalog-database-inventory.test.js` (4,527 ms).
 
 These are single-run timings under concurrent CI load and include Node process startup. They are a first baseline, not stable performance budgets. Repeat the measurement across several CI runs before changing test execution groups. The focused outbox/Receivables checks and the final full-suite run remain unchanged.
 
@@ -851,13 +852,20 @@ Further moves must follow content-level classification. Mixed-layer suites are n
 
 **Deliberately not unified:** `test/integration/cross-module/receivables-books-reconciliation-tenant.test.js` captures one `issueDate` and applies all relative offsets to that fixed base. `dateAfter(days)` reads the current UTC date on each call. Those semantics differ, so retain the local closure unless a base-date-aware helper is explicitly introduced.
 
-**Other HTTP helpers remain local where their contracts differ:** `core-api-integration.test.js` returns a `json` property and only adds content type when a body is present; the Layer 1–4 cross-module request helpers support explicit cookie propagation and return a different shape. Several `app.listen`-based server helpers also have different startup-error and close-error semantics from `startHttpServer`. Do not unify them without an explicit contract preserving those differences.
+**Other HTTP helpers remain local where their contracts differ:** `test/integration/core/core-api-http.test.js` returns a `json` property and only adds content type when a body is present; the Layer 1–4 cross-module request helpers support explicit cookie propagation and return a different shape. Several `app.listen`-based server helpers also have different startup-error and close-error semantics from `startHttpServer`. Do not unify them without an explicit contract preserving those differences.
 
 ## 22. Methodology adoption pilot — verified suite classification
 
 The broad groups in Section 2 remain navigation aids; they are not a substitute for content-level classification. As each suite is reviewed or moved, add a verified record here using the architecture's two axes and the production enforcement point. Keep this register scoped to reviewed suites rather than assigning speculative metadata to the entire provisional inventory.
 
 | Suite | Test layer | Domain owner | Invariant / risk tags | Production enforcement point(s) | Review status / limits |
+| `test/integration/catalog/entry-erp-satellite-app-entitlements.test.js` | HTTP/API + database integration | Catalog per-app user entitlements | Restricted app access; 403 denial; filtered ERP app listing; audited grants | ERP app listing and entitlement routes in `src/app.js`; Catalog grants and app-access middleware | **Relocated in Wave 4.** One real HTTP test and 19 assertion calls; original title/assertions preserved. |
+| `test/integration/catalog/discovery-onboarding-wizard-rbac.test.js` | HTTP/API + database integration | Catalog discovery and onboarding | Filter Discovery by ERP database module grants; block unauthorized module writes/cutover; allow post-cutover calibration | Discovery/onboarding routes and Catalog module-grant middleware in `src/app.js` | **Relocated in Wave 4.** One real HTTP test and 18 assertion calls; original title/assertions preserved. |
+| `test/integration/cross-module/security-issue-71-module-access-and-sod.test.js` | Cross-module HTTP/API integration | Satellite module access and server-side SoD governance | Disabled-module denial; ungranted-user denial; actor spoofing rejection; Treasury governance mode enforcement | Shared `requireAppAccess` middleware, satellite routers and server-side governance checks | **Relocated in Wave 4.** One real HTTP test and 19 assertion calls; original title/assertions preserved. It covers selected router boundaries, not every permission combination. |
+| `test/migrations/modules/satellite-apps-migration.test.js` | Migration + application integration | Satellite app database extraction and Entry financial authority | Isolated satellite SQLite databases; lossless legacy migration; Books/Entry financial write isolation | Catalog startup/provisioning and satellite database migration routines | **Relocated in Wave 4.** One end-to-end migration workflow and 34 assertion calls; original title/assertions preserved. |
+| `test/unit/shared/per-module-rbac-sod.test.js` | Unit | Shared module-role and SoD policy | Job-role templates; specialist tier compatibility; inactive grants; conflict detection; owner-tier protection; legacy role mapping; waiver constraints | `src/models/erp/sod-conflict-matrix.js` and predefined permission roles | **Split in Wave 4.** Eleven policy tests and 65 assertion calls; original titles/assertions preserved. No HTTP behavior is claimed. |
+| `test/integration/catalog/per-module-rbac-sod-http.test.js` | HTTP/API + database integration | Catalog module RBAC and SoD administration | RBAC catalog; SoD preview; critical hard-blocks; high-risk waivers; audited waiver lifecycle | Catalog RBAC/SoD routes and authorization middleware in `src/app.js` | **Split in Wave 4.** One real HTTP test and 22 assertion calls; original title/assertions preserved. Complements the pure policy suite. |
+| `test/integration/cross-module/erp-guid-and-sod-architecture.test.js` | Cross-module HTTP/API + database integration | ERP identity, Catalog and per-ERP database isolation | ERP GUID registry; per-ERP database migration; `X-ERP-Id` context; three-tier dual-duty SoD | Catalog ERP registry/migration and request context middleware in `src/app.js` | **Relocated in Wave 4.** One end-to-end workflow and 55 assertion calls; original title/assertions preserved. |
 | `test/integration/books/transaction-savepoints.test.js` | Database/service integration | Books transaction, reconciliation, recurring and periods services | Nested savepoints; inner rollback; outer transaction remains usable; atomic cross-service mutations | `runInTransaction()` / `withTransaction()` in `src/models/ledger/db.js` and Books services | **Split in Wave 4.** One database integration test and 6 assertion calls; original title/assertions preserved. |
 | `test/unit/shared/system-logger-redaction.test.js` | Unit | Shared system logger and diagnostics | Secret redaction; request ID preservation; cyclic-object sanitization; diagnostic bundle construction | `createSystemLogger()` in `src/middleware/logger.js` | **Split in Wave 4.** One deterministic test and 14 assertion calls; original title/assertions preserved. No database or HTTP behavior is claimed. |
 | `test/integration/books/first-run-setup.test.js` | Database/service integration | Books first-run authentication and setup | No default admin; setup-required state; one-time setup token; stored token hash and file permissions | `createDatabase()` and `createAuth()` in Books setup | **Split in Wave 4.** One database integration test and 14 assertion calls; original title/assertions preserved. |
