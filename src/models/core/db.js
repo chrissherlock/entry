@@ -14,8 +14,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { runMigrations } from '../shared/migrations.js';
-import { APP_VERSION } from '../shared/compatibility.js';
 
 export class CoreError extends Error {
   constructor(message, status = 400, code = 'CORE_ERROR', details = null) {
@@ -285,12 +283,5 @@ export function openCoreDatabase(dbPath = ':memory:') {
     db.exec('PRAGMA journal_mode = WAL;');
   }
   ensureCoreSchema(db);
-  runMigrations(db, {
-    dbName: 'core',
-    dbPath,
-    appVersion: APP_VERSION,
-    minSupported: 1,
-    migrations: [{ version: 1, name: 'baseline_entry_core_schema', up: () => {} }],
-  });
   return db;
 }
