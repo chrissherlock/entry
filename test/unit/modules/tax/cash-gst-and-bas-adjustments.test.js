@@ -4,7 +4,7 @@ import {
   computeGstTaxPoints,
   createLodgedBasSnapshot,
   recordPostLodgementAdjustment,
-} from '../src/models/finance/cash-gst-engine.js';
+} from '../../../../src/models/finance/cash-gst-engine.js';
 
 test('#57: Cash basis vs Accrual basis attributes GST to payment dates across quarter boundaries with exact partial-payment cent conservation', () => {
   // Invoice issued in Q1 (2026-09-25) for $1,100.00 ($100.00 GST)

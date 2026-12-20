@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { openTaxDatabase } from '../apps/tax/db.js';
+import { openTaxDatabase } from '../../../../apps/tax/db.js';
 import {
   createTaxService,
   TaxError,
-} from '../apps/tax/service.js';
+} from '../../../../apps/tax/service.js';
 
 
 

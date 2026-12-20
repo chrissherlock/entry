@@ -1,15 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createDatabase } from '../src/models/ledger/db.js';
-import { createLedger } from '../src/models/ledger/ledger.js';
-import { createTaxEngine } from '../src/models/finance/tax.js';
+import { createDatabase } from '../../../src/models/ledger/db.js';
+import { createLedger } from '../../../src/models/ledger/ledger.js';
+import { createTaxEngine } from '../../../src/models/finance/tax.js';
 import {
   computeBasWorksheet,
   lodgeBasSnapshot,
   listBasSnapshots,
   recordBasAdjustment,
   listBasAdjustments,
-} from '../src/models/finance/bas-snapshots.js';
+} from '../../../src/models/finance/bas-snapshots.js';
 
 function dateAfter(days) {
   const date = new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`);

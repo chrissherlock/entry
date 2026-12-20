@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createDatabase } from '../src/models/ledger/db.js';
-import { createLedger } from '../src/models/ledger/ledger.js';
-import { createAuth } from '../src/models/auth/auth.js';
-import { createApp } from '../src/app.js';
+import { createDatabase } from '../../../src/models/ledger/db.js';
+import { createLedger } from '../../../src/models/ledger/ledger.js';
+import { createAuth } from '../../../src/models/auth/auth.js';
+import { createApp } from '../../../src/app.js';
 
 test('Tax-Deductible Giving & Donations: Australian FY boundaries, DGR defaults, refunds, receipt tracking, and HTTP report', async () => {
   const db = createDatabase(':memory:', {

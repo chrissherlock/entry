@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createDatabase } from '../src/models/ledger/db.js';
-import { buildSystemContext } from '../src/models/catalog/catalog.js';
+import { createDatabase } from '../../../src/models/ledger/db.js';
+import { buildSystemContext } from '../../../src/models/catalog/catalog.js';
 
 function dateAfter(days) {
   const date = new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`);
