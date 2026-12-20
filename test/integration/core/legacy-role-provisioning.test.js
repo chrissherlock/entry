@@ -40,7 +40,7 @@ function assertGrantVector(grants, expected, roleLabel) {
   }
 }
 
-test('Books-to-ERP provisioning grants only explicitly mapped module authority', () => {
+test('Books-to-ERP provisioning grants only explicitly mapped module authority', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-legacy-role-provisioning-'));
   let catalog;
   try {
@@ -155,7 +155,7 @@ test('Books-to-ERP provisioning grants only explicitly mapped module authority',
       assertGrantVector(grants, expected, role);
     }
   } finally {
-    catalog.closeAll?.();
+    await catalog?.closeAll?.();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

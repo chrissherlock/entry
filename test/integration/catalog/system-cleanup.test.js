@@ -12,8 +12,9 @@ function makeTempDir(prefix) {
 
 test('Issue #96: deleteSystem and resetTutorialSystems clean up erp.db, erp_modules, and satellite DBs', async () => {
   const dataDir = makeTempDir('entry-delete-cleanup-');
-  const catalog = createCatalog(dataDir, { skipAutoSeed: true });
+  let catalog = null;
   try {
+    catalog = createCatalog(dataDir, { skipAutoSeed: true });
     const sys = catalog.createSystem({ name: 'Disposable Corp' }, 'admin');
     catalog.getSystemContext(sys.slug);
 
@@ -71,7 +72,7 @@ test('Issue #96: deleteSystem and resetTutorialSystems clean up erp.db, erp_modu
     assert.equal(fs.existsSync(tutErpDir), false, 'tutorial erpDir must be deleted');
     assert.equal(fs.existsSync(tutLoanDb), false, 'tutorial satellite DB must be deleted');
   } finally {
-    await catalog.closeAll();
+    await catalog?.closeAll();
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
