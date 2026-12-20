@@ -24,13 +24,14 @@ The focused outbox and Receivables files are therefore executed again during the
 
 The categories below are **filename-derived navigation groups**, not verified ownership or test-layer assignments. A file can exercise more than one domain. The detailed review must inspect its test cases and fixtures before assigning a final owner or deciding whether coverage overlaps.
 
-### Accounting, Books and ledger (43)
+### Accounting, Books and ledger (44)
 
 
 
 - `test/unit/books/amount-parsing.test.js`
 - `test/unit/books/money-and-fx-precision.test.js`
 - `test/unit/books/fx-revaluation-and-consolidation.test.js` — pure realized FX settlement calculation and multi-entity consolidation rollup/elimination rules; database-backed unrealized revaluation remains in the root integration suite.
+- `test/integration/books/fx-schema-seeding.test.js` — SQLite-backed default currency seeding, restoration, preservation and idempotency during Books database initialisation.
 - `test/integration/books/receipt-attachments.test.js`
 - `test/integration/books/receipt-ocr.test.js`
 - `test/integration/books/legacy-account-register-and-expense.test.js`
@@ -71,6 +72,21 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `receivables-books-reconciliation-tenant.test.js`
 - `receivables-ledger-events.test.js`
 - `tieout-and-investments-accounting.test.js`
+
+
+#### Wave 2 Books Core placement review — 2026-12-21
+
+The remaining Books-focused root suites were reviewed by execution boundary before moving anything. The only additional file under `test/unit/books/` that exercised SQLite schema/database behaviour was `fx-schema-seeding.test.js`; it has been moved to `test/integration/books/fx-schema-seeding.test.js`. It creates a Books database, inspects seeded currency rows, mutates/deletes persisted rows, re-runs the seeder and verifies preservation/restoration/idempotency. It is not a pure unit test, even though it uses an in-memory database.
+
+Other reviewed Books candidates remain at their existing boundaries:
+
+- `accounting-commands.test.js`, `fx-phase1.test.js`, `commercial-rbac-and-accounting.test.js`, `ledger-event-idempotency-tracing.test.js` and `control-account-enforcement.test.js` exercise database-backed services, HTTP routes, authorization, transactions, schema or module interactions; do not move them to unit suites.
+- `books-reporting-extensions.test.js`, `bank-rules-and-transfers.test.js`, `gaap-reporting-spec.test.js` and the Books half of `accounting-correctness-suite.test.js` exercise persisted ledger/reporting/posting-rule state and remain database/service integration tests.
+- `journal-line-transaction-currency.test.js` verifies persisted schema/API provenance and remains database integration.
+- `tieout-and-investments-accounting.test.js` combines Books database tie-out with an Investments→Books posting workflow; keep it at its current integration boundary pending any separate cross-module reorganisation.
+- The pure AASB 16 lease measurement case in `accounting-correctness-suite.test.js` belongs to Leasing, not Books Core; classify it during the satellite-module pass. The pure ledger-event request-context/tracing cases belong to shared controller/middleware infrastructure and are deferred to the shared-platform pass.
+
+Together with PRs #258 and #371, this completes the current Books Core pure-test classification: pure Books calculations are in `test/unit/books/`; SQLite-backed seeding and all service/persistence/HTTP workflows remain in integration suites. This is a placement correction, not a claim of runtime improvement. The relocated test still performs the same in-memory SQLite schema work and assertions; no test coverage has been removed.
 
 ### Authorization, identity and SoD (20)
 
