@@ -19,7 +19,7 @@ concurrency:
 jobs:
   test:
     name: Node.js test suite (shard ${{ matrix.shard }}/3)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -28,11 +28,21 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v7
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          cache: npm
+      # The pinned Node version is already in the hosted runner tool cache.
+      # Select it directly rather than spending several seconds bootstrapping
+      # it through setup-node on every independent shard.
+      - name: Select preinstalled pinned Node.js
+        run: |
+          set -euo pipefail
+          node_version="$(tr -d '[:space:]' < .nvmrc)"
+          node_bin="$RUNNER_TOOL_CACHE/node/$node_version/x64/bin"
+          if [ ! -x "$node_bin/node" ] || [ ! -x "$node_bin/npm" ]; then
+            echo "::error::Pinned Node.js $node_version is not preinstalled at $node_bin"
+            exit 1
+          fi
+          echo "$node_bin" >> "$GITHUB_PATH"
+          "$node_bin/node" --version
+          "$node_bin/npm" --version
 
       - name: Install dependencies
         run: npm ci
@@ -60,23 +70,32 @@ jobs:
     name: PDF receipt text extraction integration
     runs-on: ubuntu-24.04
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v7
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-
-      # This test exercises the embedded PDF text layer via pdftotext.
-      # Tesseract is not invoked by this fixture and is deliberately not
-      # installed here; scanned-image OCR needs its own engine-specific test.
+      # Start the system dependency installation immediately so it overlaps
+      # repository checkout and Node selection instead of following them.
       - name: Install Poppler PDF utilities
         run: |
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends poppler-utils
 
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Select preinstalled pinned Node.js
+        run: |
+          set -euo pipefail
+          node_version="$(tr -d '[:space:]' < .nvmrc)"
+          node_bin="$RUNNER_TOOL_CACHE/node/$node_version/x64/bin"
+          if [ ! -x "$node_bin/node" ] || [ ! -x "$node_bin/npm" ]; then
+            echo "::error::Pinned Node.js $node_version is not preinstalled at $node_bin"
+            exit 1
+          fi
+          echo "$node_bin" >> "$GITHUB_PATH"
+          "$node_bin/node" --version
+          "$node_bin/npm" --version
+
+      # This test exercises the embedded PDF text layer via pdftotext.
+      # Tesseract is not invoked by this fixture; scanned-image OCR needs its
+      # own engine-specific test.
       - name: Install dependencies
         run: npm ci
 
@@ -91,11 +110,18 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v7
 
-      - name: Set up repository Node.js version
-        uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          cache: npm
+      - name: Select preinstalled pinned Node.js
+        run: |
+          set -euo pipefail
+          node_version="$(tr -d '[:space:]' < .nvmrc)"
+          node_bin="$RUNNER_TOOL_CACHE/node/$node_version/x64/bin"
+          if [ ! -x "$node_bin/node" ] || [ ! -x "$node_bin/npm" ]; then
+            echo "::error::Pinned Node.js $node_version is not preinstalled at $node_bin"
+            exit 1
+          fi
+          echo "$node_bin" >> "$GITHUB_PATH"
+          "$node_bin/node" --version
+          "$node_bin/npm" --version
 
       - name: Install dependencies
         run: npm ci
@@ -155,9 +181,6 @@ jobs:
       # duplicate recording before the real tests.
       - name: Verify preinstalled Google Chrome and Playwright video encoder
         run: |
-          # The acceptance suite launches the browser itself. Check that the
-          # expected executables are present without paying for a second Chrome
-          # process or duplicating version output already available in setup logs.
           test -x "$(command -v google-chrome)"
           ffmpeg="$HOME/.cache/ms-playwright/ffmpeg-1011/ffmpeg-linux"
           test -x "$ffmpeg"
