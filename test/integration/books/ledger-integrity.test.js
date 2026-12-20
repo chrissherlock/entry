@@ -85,3 +85,41 @@ test('Phase 11: verifyLedgerIntegrity passes on valid books and detects injected
     cleanup();
   }
 });
+
+test('journal creation rolls back when aggregate cents exceed exact integer precision', () => {
+  const { db, ledger, cleanup } = createTempLedger();
+  try {
+    const accounts = ledger.listAccounts(1);
+    const cash = accounts.find((a) => a.code === '1000');
+    const expense = accounts.find((a) => a.code === '5000');
+    const income = accounts.find((a) => a.code === '4000');
+    const liability = accounts.find((a) => a.type === 'liability');
+    const beforeCount = Number(
+      db.prepare('SELECT COUNT(*) AS count FROM journal_entries').get().count
+    );
+
+    assert.throws(
+      () => ledger.createJournalEntry(
+        {
+          entryDate: '2026-07-16',
+          description: 'Reject imprecise aggregate journal totals',
+          lines: [
+            { accountId: cash.id, debit: '90071992547409.91' },
+            { accountId: expense.id, debit: '0.01' },
+            { accountId: income.id, credit: '90071992547409.91' },
+            { accountId: liability.id, credit: '0.02' },
+          ],
+        },
+        1
+      ),
+      /debit total exceeds the safe integer range/i,
+    );
+
+    const afterCount = Number(
+      db.prepare('SELECT COUNT(*) AS count FROM journal_entries').get().count
+    );
+    assert.equal(afterCount, beforeCount);
+  } finally {
+    cleanup();
+  }
+});
