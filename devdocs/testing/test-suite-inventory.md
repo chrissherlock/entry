@@ -463,7 +463,7 @@ The reviewed files contain several tests that mention the same broad topics (mod
 |---|---|---|
 | `test/unit/shared/request-tracing.test.js` | 11 in-memory unit/component tests covering async correlation, tenant-scoped search, retention, ID validation, W3C parent correlation, redaction, storage-failure fallback, span restoration and Books ledger-context binding. | Shared tracing and request-context component behavior. |
 | `test/integration/core/request-tracing-store.test.js` | 2 tests covering worker-backed visibility and detached background persistence. | Durable trace-store integration. |
-| `test/integration/core/database-schema-transactions.test.js` | 12 tests covering real SQLite DDL commit/rollback, nested savepoints and caller-owned transaction preservation across module schemas. | Shared database integration. |
+| `test/integration/core/database-schema-transactions.test.js` | 24 tests covering real SQLite DDL commit/rollback, nested savepoints and caller-owned transaction preservation across module schemas. | Shared database integration. |
 | `request-trace-store.test.js` | 8 tests / 36 assertion calls; persistence across store instances, pruning, event caps, retention, bounded worker queue, downstream lookup, correlation retention and schema migration. | Persistence and storage lifecycle. |
 | `request-tracing-auth.test.js` | 8 tests / 28 assertion calls; catalog-admin versus tenant isolation, unauthenticated access, sanitized export and audit permission. | API authorization and tenant isolation. |
 | `api-client-tracing.test.js` | 5 tests / 29 assertion calls; browser client correlation ID, server trace/request IDs, network-only errors and concurrent request correlation. | Browser-to-server correlation boundary. |
