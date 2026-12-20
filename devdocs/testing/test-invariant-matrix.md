@@ -8,6 +8,8 @@ For the worked formulas, rounding conventions and current capability boundaries 
 
 This is a living map, not a coverage percentage report. A listed test name is evidence that a scenario is asserted; it does not by itself prove that every relevant branch or failure mode is covered. Rows marked **verify** require a direct source-to-test trace before the matrix is treated as complete.
 
+**Wave 0.5 boundary rule:** evidence must be credited only to the boundary actually exercised. Static OpenAPI checks do not replace a live HTTP workflow; service-level role/grant tests do not replace route authorization; a simulated outbox acknowledgement does not replace Books inbox persistence or a cross-module workflow; parser unit tests do not replace persisted reconciliation; and static accessibility hooks do not replace rendered-browser keyboard/focus evidence. The verified-suite register in the [test-suite inventory](test-suite-inventory.md) records these complementary proofs and their limits.
+
 ## 1. Accounting and Books
 
 | Invariant | Enforcement boundary | Current test evidence | Layer | Review status / notes |
