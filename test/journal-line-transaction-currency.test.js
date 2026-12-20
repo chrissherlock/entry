@@ -19,10 +19,10 @@ function withFreshBooks(fn) {
   }
 }
 
-test('#61: books.db v5 persists and returns transaction-currency and FX provenance alongside functional-currency balances', () => {
+test('#61: books.db v6 persists and returns transaction-currency and FX provenance alongside functional-currency balances', () => {
   withFreshBooks(({ db, ledger }) => {
     const uv = Number(db.prepare('PRAGMA user_version').get().user_version);
-    assert.equal(uv, 5, 'books.db schema version should be 5');
+    assert.equal(uv, 6, 'books.db schema version should be 6');
 
     const cash = ledger.createAccount({ ledgerId: 1, code: '1001', name: 'AUD Bank', type: 'asset', subtype: 'cash_bank' });
     const inv = ledger.createAccount({ ledgerId: 1, code: '1201', name: 'Imported Stock', type: 'asset', subtype: 'current_asset' });
