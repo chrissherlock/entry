@@ -246,7 +246,7 @@ Reviewed `leasing-remediation-tier1.test.js`, `leasing-remediation-tier2.test.js
 Reviewed `layer2-treasury-loan-lease-integration.test.js`, `layer3-commercial-payroll-stock-tax-integration.test.js` and `layer4-projects-investments-assets-integration.test.js`. These are broad cross-module scenarios. Their purpose is not interchangeable with module unit tests. Issue #135 specifically records missing assertions for some intermediate business transitions. That is a test-strengthening gap, not proof that the Layer suites should be merged or removed.
 
 ### Accounting and outbox
-Reviewed `accounting-commands.test.js`, `accounting-integrity.test.js`, `accounting-math-and-immutability.test.js`, `shared-outbox-and-stock-dispatch.test.js`, `outbox-rejection-replay.test.js` and `outbox-webhooks.test.js`. These suites cover related but different boundaries: command validation/atomicity, ledger integrity and immutability, exact calculation regressions, shared dispatch/retry/acknowledgement, rejection/replay and transactional webhook delivery. Compare individual invariants and fixtures rather than treating common vocabulary as duplication.
+Reviewed `accounting-commands.test.js`, `accounting-integrity.test.js`, the rehomed loan/posting-rule/payroll unit regressions, `test/integration/cross-module/investments-posting.test.js`, `test/integration/books/ledger-immutability-triggers.test.js`, `shared-outbox-and-stock-dispatch.test.js`, `outbox-rejection-replay.test.js` and `outbox-webhooks.test.js`. These suites cover related but different boundaries: command validation/atomicity, ledger integrity and immutability, exact calculation regressions, shared dispatch/retry/acknowledgement, rejection/replay and transactional webhook delivery. Compare individual invariants and fixtures rather than treating common vocabulary as duplication.
 
 ### Lifecycle and architecture tests
 `module-lifecycle-governance.test.js` deliberately inspects registry/spec/runtime source relationships and the generated shell catalogue. Source-level checks are appropriate for repository architecture invariants when they fail on meaningful drift. They should not be replaced wholesale with HTTP tests, but should avoid depending on incidental formatting or exact source fragments.
@@ -431,7 +431,7 @@ The older `novated-lease.test.js` uses the legacy `src/models/finance/novated-le
 - `test/unit/modules/loans/loan-interest-audit-engine.test.js` (3 / 14): micro-cent daily accrual, statement variance classification and counterfactual repayment simulation.
 - `loan-outbox-reconciliation.test.js` (2 / 16): loan interest event dispatch, producer ownership rejection, dead-letter/retry and control reconciliation.
 
-The loan tests span calculations, facility accounting, operational tools and Books integration. There is no demonstrated duplicate suite in this sample. The interest-accrual edge case in `accounting-math-and-immutability.test.js` is a focused cross-module precision regression, not a replacement for the Loan engine/audit scenarios.
+The loan tests span calculations, facility accounting, operational tools and Books integration. There is no demonstrated duplicate suite in this sample. The pre-period offset carry-forward edge case now lives in `test/unit/modules/loans/loan-interest-audit-engine.test.js` alongside the other pure accrual/audit cases; it complements rather than replaces the ACT/365 scenarios.
 
 ### 11.4 Action
 
