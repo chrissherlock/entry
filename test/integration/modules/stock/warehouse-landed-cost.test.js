@@ -4,10 +4,11 @@ import { DatabaseSync } from 'node:sqlite';
 import { ensureWarehouseSchema, createWarehouseEngine } from '../../../../apps/stock/warehouse-engine.js';
 
 test('Issues #95 & #108: warehouse engine rejects negative stock value and uses largest-remainder landed-cost allocation', () => {
-  const db = new DatabaseSync(':memory:');
-  ensureWarehouseSchema(db);
-  const eng = createWarehouseEngine(db);
+  let db = null;
   try {
+    db = new DatabaseSync(':memory:');
+    ensureWarehouseSchema(db);
+    const eng = createWarehouseEngine(db);
     const loc = eng.createLocation({ code: 'WH1', name: 'Main Warehouse' });
     eng.receiveAtLocation({ sku: 'SKU-A', locationId: loc.id, qty: 10, totalCostCents: 1000 });
     eng.receiveAtLocation({ sku: 'SKU-B', locationId: loc.id, qty: 10, totalCostCents: 1000 });
@@ -41,6 +42,6 @@ test('Issues #95 & #108: warehouse engine rejects negative stock value and uses 
     assert.equal(amounts.reduce((s, x) => s + x, 0), 100);
     assert.deepEqual(amounts, [34, 33, 33]);
   } finally {
-    db.close();
+    db?.close();
   }
 });
