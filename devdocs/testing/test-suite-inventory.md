@@ -67,7 +67,7 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `ledger.test.js`
 - `test/integration/books/period-lock-reversal-commands.test.js`
 - `test/integration/books/posting-rule-presets-database.test.js`
-- `receivables-books-reconciliation-tenant.test.js`
+- `test/integration/cross-module/receivables-books-reconciliation-tenant.test.js`
 - `tieout-and-investments-accounting.test.js`
 
 
@@ -169,14 +169,14 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `receivables-http.test.js`
 - `receivables-migration.test.js`
 - `test/integration/modules/receivables/receivables-module.test.js`
-- `receivables-tenant-lifecycle.test.js`
+- `test/integration/catalog/receivables-tenant-lifecycle.test.js`
 - `receivables-ui.test.js`
 - `statement-parsers-and-fingerprinting.test.js`
 
 ### Lease and Loan (17)
 
 - `canonical-lease-consolidation.test.js`
-- `commercial-leasing-workflow.test.js`
+- `test/integration/cross-module/commercial-leasing-workflow.test.js`
 - `entry-erp-leases.test.js`
 - `entry-leasing-module.test.js`
 - `test/integration/modules/leasing/leasing-remediation-phase6-kestrel.test.js`
@@ -388,12 +388,12 @@ A second pass inspected the complete test titles and assertion structure in the 
 | File | Observed scope | Review conclusion |
 |---|---|---|
 | `test/integration/modules/receivables/receivables-module.test.js` | 25 tests / 299 assertion calls; customer and invoice validation, integer-cent totals, tax classification, historical balances/aging, audit, credit limits and group exposure, credit holds/disputes, pending reservations, credit/debit memos, concurrent dispatch, receipt application, write-offs/bad debt and Books acknowledgement/rejection. | Receivables database/service integration suite; all 25 cases remain cohesive at the tenant-aware service boundary. |
-| `receivables-books-reconciliation-tenant.test.js` | 1 test / 132 assertion calls; resolves each tenant's Receivables database and module GUID and verifies Books AR tie-out. | Separate cross-database/tenant reconciliation boundary. |
+| `test/integration/cross-module/receivables-books-reconciliation-tenant.test.js` | 1 test / 132 assertion calls; resolves each tenant's Receivables database and module GUID and verifies Books AR tie-out. | Separate cross-database/tenant reconciliation boundary. |
 | `receivables-adjustments-workbench.test.js` | 3 tests / 35 assertion calls; source-level/workbench, API capability and role-gated write checks. | UI/workbench contract, not a duplicate of service accounting tests. |
 | `receivables-http.test.js` | 2 tests / 71 assertion calls; HTTP role gates, Books queueing and audit attribution. | HTTP/API boundary. |
 | `test/unit/shared/trusted-event-producer-boundary.test.js` | Shared event-producer authorization policy, including canonical Receivables namespace ownership and rejection of unsigned/cross-namespace producers. | Shared platform policy boundary. |
 | `receivables-migration.test.js` | 4 tests / 87 assertion calls; dry-run/idempotent legacy migration, destination-ledger scope, deriving balances from posted movements and rehearsal/rollback. | Migration safety; keep separate. |
-| `receivables-tenant-lifecycle.test.js` | 1 test / 33 assertion calls; tenant isolation, module enable/disable, deletion/recreation and per-tenant outboxes. | Tenant lifecycle; keep separate. |
+| `test/integration/catalog/receivables-tenant-lifecycle.test.js` | 1 test / 33 assertion calls; tenant isolation, module enable/disable, deletion/recreation and per-tenant outboxes. | Tenant lifecycle; keep separate. |
 
 **Potential overlap requiring careful treatment:** `ledger.test.js` still contains a broad historical Phase 9 workflow for customer invoices, payments, credit memos, AR aging and GL reconciliation. Those business concepts overlap with the modern Receivables tests, but the legacy scenario is wired through the older ledger-integrated Receivables model while the newer suites exercise `apps/receivables` and its tenant-aware service/API lifecycle. This is not demonstrated duplicate execution of the same implementation. It is a migration/compatibility question: establish whether the legacy path is still supported and intentionally tested before retiring or relocating that scenario. Do not simply delete Phase 9 because the newer module has similarly named tests.
 
@@ -509,7 +509,7 @@ The reviewed Lease/novated-lease tests cover different concerns:
 
 - `test/integration/modules/leasing/leasing-remediation-tier1.test.js` (5 tests / 46 assertion calls): AASB 16 initial right-of-use recognition, persisted schedule classification/versioning, current/non-current reclassification, contract modification and statutory disclosures. Wave 0.5 asserts exact restoration PV, day-one ROU journal lines, current/non-current reclassification, scope reduction, term extension, CPI remeasurement and early-termination outputs.
 - `test/integration/modules/leasing/leasing-remediation-tier2.test.js` (3 / 26): ROU asset capitalization/retirement, finance and operating subleases, FX remeasurement, IBR curve, simulation and critical-date alerts.
-- `commercial-leasing-workflow.test.js` (1 / 29): commercial contract lifecycle and actual Books journal posting/reversal.
+- `test/integration/cross-module/commercial-leasing-workflow.test.js` (1 / 29): commercial contract lifecycle and actual Books journal posting/reversal.
 - `entry-leasing-module.test.js` (4 / 70): module RBAC/SoD, accounting and operational guardrails, novated packaging lifecycle, legacy migration and spoofing/entity-boundary protection.
 - `entry-erp-leases.test.js` (1 / 18): ERP shell extraction, isolated database, migration and Entry DB write isolation.
 - `novated-lease.test.js` (6 / 52): legacy novated-lease engine calculations, schedules, tax, GST/pool reconciliation, service persistence and audit diffs.
@@ -781,7 +781,7 @@ The first completed run with the timing instrumentation is [CI run 50562238770](
 | 95th percentile | 3,408 ms |
 | Slowest file | `ledger.test.js` — 27,250 ms |
 
-The next slowest files were `request-tracing-auth.test.js` (8,975 ms), `receivables-http.test.js` (5,635 ms), `receivables-tenant-lifecycle.test.js` (4,910 ms) and `catalog-database-inventory.test.js` (4,527 ms).
+The next slowest files were `request-tracing-auth.test.js` (8,975 ms), `receivables-http.test.js` (5,635 ms), `test/integration/catalog/receivables-tenant-lifecycle.test.js` (4,910 ms) and `catalog-database-inventory.test.js` (4,527 ms).
 
 These are single-run timings under concurrent CI load and include Node process startup. They are a first baseline, not stable performance budgets. Repeat the measurement across several CI runs before changing test execution groups. The focused outbox/Receivables checks and the final full-suite run remain unchanged.
 
@@ -843,12 +843,12 @@ Further moves must follow content-level classification. Mixed-layer suites are n
 | Helper | Call sites | Contract / ownership |
 |---|---|---|
 | `test/helpers/http.js` — `extractCookieHeader(response)` | `test/integration/books/ledger-http-api.test.js`; `test/integration/books/legacy-auth-user-api.test.js` | Requires a `Set-Cookie` header with `HttpOnly` and `SameSite=Lax`, then returns the cookie pair. It does not create/close servers, databases or sessions. Extracted because the exact assertion behavior is shared by both suites; the three assertion call sites remain defined once. |
-| `test/helpers/http.js` — `startHttpServer(app)` | `test/novated-schedule-fixes.test.js`; `test/integration/catalog/tutorial-account-lockout.test.js`; `test/commercial-leasing-workflow.test.js`; `test/integration/catalog/tutorial-admin-password-confirm.test.js`; `test/control-account-enforcement.test.js`; `test/integration/cross-module/posting-rules-engine.test.js` | Starts a Node HTTP server on loopback with an ephemeral port and returns `{ server, baseUrl, close }`. The calling test still owns teardown and must call `close()` in its existing `finally` path; the helper does not hide resource lifetime. |
-| `test/helpers/http.js` — `reqJson(baseUrl, method, urlPath, options)` | `test/novated-schedule-fixes.test.js`; `test/commercial-leasing-workflow.test.js`; `test/control-account-enforcement.test.js`; `test/integration/cross-module/posting-rules-engine.test.js` | Sends JSON with `Content-Type` and `X-Requested-With`, merges caller headers, parses a JSON response (falling back to `{}`) and returns status/headers/data. It does not own authentication state or server lifecycle. |
+| `test/helpers/http.js` — `startHttpServer(app)` | `test/novated-schedule-fixes.test.js`; `test/integration/catalog/tutorial-account-lockout.test.js`; `test/integration/cross-module/commercial-leasing-workflow.test.js`; `test/integration/catalog/tutorial-admin-password-confirm.test.js`; `test/control-account-enforcement.test.js`; `test/integration/cross-module/posting-rules-engine.test.js` | Starts a Node HTTP server on loopback with an ephemeral port and returns `{ server, baseUrl, close }`. The calling test still owns teardown and must call `close()` in its existing `finally` path; the helper does not hide resource lifetime. |
+| `test/helpers/http.js` — `reqJson(baseUrl, method, urlPath, options)` | `test/novated-schedule-fixes.test.js`; `test/integration/cross-module/commercial-leasing-workflow.test.js`; `test/control-account-enforcement.test.js`; `test/integration/cross-module/posting-rules-engine.test.js` | Sends JSON with `Content-Type` and `X-Requested-With`, merges caller headers, parses a JSON response (falling back to `{}`) and returns status/headers/data. It does not own authentication state or server lifecycle. |
 | `test/helpers/dates.js` — `dateAfter(days)` | `test/integration/books/bas-snapshots-and-cash-gst.test.js`; `test/integration/books/tax-presets-vectors.test.js`; `test/integration/books/tax-engine-jurisdictions.test.js` | Identical pure UTC date arithmetic now shared by three Books suites; returns a date-only ISO string after applying a UTC day offset. It owns no state, timers or database lifecycle. |
 
 
-**Deliberately not unified:** `test/receivables-books-reconciliation-tenant.test.js` captures one `issueDate` and applies all relative offsets to that fixed base. `dateAfter(days)` reads the current UTC date on each call. Those semantics differ, so retain the local closure unless a base-date-aware helper is explicitly introduced.
+**Deliberately not unified:** `test/integration/cross-module/receivables-books-reconciliation-tenant.test.js` captures one `issueDate` and applies all relative offsets to that fixed base. `dateAfter(days)` reads the current UTC date on each call. Those semantics differ, so retain the local closure unless a base-date-aware helper is explicitly introduced.
 
 **Other HTTP helpers remain local where their contracts differ:** `core-api-integration.test.js` returns a `json` property and only adds content type when a body is present; the Layer 1–4 cross-module request helpers support explicit cookie propagation and return a different shape. Several `app.listen`-based server helpers also have different startup-error and close-error semantics from `startHttpServer`. Do not unify them without an explicit contract preserving those differences.
 
@@ -857,6 +857,9 @@ Further moves must follow content-level classification. Mixed-layer suites are n
 The broad groups in Section 2 remain navigation aids; they are not a substitute for content-level classification. As each suite is reviewed or moved, add a verified record here using the architecture's two axes and the production enforcement point. Keep this register scoped to reviewed suites rather than assigning speculative metadata to the entire provisional inventory.
 
 | Suite | Test layer | Domain owner | Invariant / risk tags | Production enforcement point(s) | Review status / limits |
+| `test/integration/cross-module/commercial-leasing-workflow.test.js` | Cross-module HTTP/API + database integration | Leasing operational workflow and Books accounting consumer | Contract financial/GL terms; persisted edits; event posting; journal reversal; event history | Leasing contract/event routes and outbox plus Books ledger-event ingress and journal persistence | **Relocated in Wave 4.** One real HTTP workflow and 29 assertion calls; original title and assertions preserved. The test proves the selected Leasing-to-Books workflow, not every Leasing event type or deployment topology. |
+| `test/integration/cross-module/receivables-books-reconciliation-tenant.test.js` | Cross-module HTTP/API + database integration | Catalog tenant context, Receivables subledgers and Books AR control-account reporting | Per-tenant module database resolution; module GUID isolation; exact AR control-account tie-out; reconciliation evidence | Catalog tenant/module registry; Receivables database/service resolution; Books control-account reporting API/service | **Relocated in Wave 4.** One cross-tenant workflow and 132 assertion calls; original title and assertions preserved. It is distinct from module-local Receivables service/API tests and from tenant lifecycle cleanup. |
+| `test/integration/catalog/receivables-tenant-lifecycle.test.js` | HTTP/API + database integration | Catalog tenant and module lifecycle | Tenant isolation; module enable/disable; deletion/recreation; per-tenant outbox isolation | Catalog system/module lifecycle and tenant-specific Receivables database provisioning | **Relocated in Wave 4.** One real HTTP lifecycle workflow and 33 assertion calls; original title and assertions preserved. The Books AR tie-out remains a separate cross-module workflow. |
 | `test/integration/books/ledger-event-idempotency-tracing.test.js` | HTTP/API + database integration | Books authoritative ledger-event ingress | Signed producer identity; rejection of human-actor spoofing; idempotent replay; payload-conflict rejection; request correlation | `createLedgerEventsRouter()` in `src/controllers/ledger-events.js`; trusted dispatch-header validation; idempotency and request-tracing middleware | **Relocated in Wave 4.** Two real HTTP tests and 20 assertion calls; original titles and assertions preserved. This proves the controller trust/idempotency boundary, not the full satellite outbox network delivery lifecycle. |
 | `test/integration/books/integration-observability.test.js` | HTTP/API + database integration | Books operational integration and observability | End-to-end request correlation; external-reference reconciliation; operational metrics | API routes and request-tracing middleware in `src/app.js`; Books persistence and reconciliation services | **Relocated in Wave 4.** One end-to-end HTTP test and 22 assertion calls; original title and assertions preserved. Keep distinct from the Core trace-store persistence and Catalog trace-authorization tests. |
 | `test/integration/books/shared-dimensions.test.js` | HTTP/API + database integration | Books shared business dimensions and reporting | Project/location/external-reference validation; dimensional reporting; historical interpretability after archival | Books API routes and dimensional reporting in `src/app.js` and Books reporting services | **Relocated in Wave 4.** One end-to-end HTTP test and 17 assertion calls; original title and assertions preserved. |
