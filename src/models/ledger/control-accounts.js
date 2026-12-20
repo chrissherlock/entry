@@ -200,7 +200,7 @@ export function applyControlAccountMigrationV2(db) {
     const phase = /CREATE\s+TRIGGER/i.test(sql) ? 'triggerDdlMs'
       : /CREATE\s+INDEX/i.test(sql) ? 'indexDdlMs'
         : /ALTER\s+TABLE/i.test(sql) ? 'columnDdlMs' : 'otherDdlMs';
-    return timing.measure(phase, () => execTimed(sql));
+    return timing.measure(phase, () => db.exec(sql));
   };
   try {
   const accCols = new Set(timing.measure('accountsColumnInspectionMs', () => db.prepare('PRAGMA table_info(accounts)').all()).map((c) => c.name));
