@@ -2,7 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { dateAfter } from '../../helpers/dates.js';
 import { createDatabase } from '../../../src/models/ledger/db.js';
-import { buildSystemContext } from '../../../src/models/catalog/catalog.js';
+import { createLedger } from '../../../src/models/ledger/ledger.js';
+import { createTaxEngine } from '../../../src/models/finance/tax.js';
+
+const FIXED_TAX_NOW = () => '2026-01-01T00:00:00.000Z';
+
+function buildTaxSystem(db) {
+  const ledger = createLedger(db);
+  const tax = createTaxEngine(db, ledger, { now: FIXED_TAX_NOW });
+  return { ledger, tax };
+}
 
 function setupLedgerAccounts(ledger) {
   const accounts = ledger.listAccounts(1);
@@ -15,7 +24,7 @@ function setupLedgerAccounts(ledger) {
 test('#15 Tax Presets AU GST/BAS: inclusive/exclusive calculation, rounding, reversal, and BAS period totals', () => {
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   try {
-    const { ledger, tax } = buildSystemContext(db);
+    const { ledger, tax } = buildTaxSystem(db);
     const admin = { id: 1, username: 'admin', role: 'admin', activeDuty: 'operator' };
     const { cash, revenue, expense } = setupLedgerAccounts(ledger);
 
@@ -108,7 +117,7 @@ test('#15 Tax Presets UK VAT & US Sales Tax: dated vectors and effective-date ra
     const admin = { id: 1, username: 'admin', role: 'admin', activeDuty: 'operator' };
 
     // UK VAT (20% inclusive + 5% exclusive)
-    const uk = buildSystemContext(dbUk);
+    const uk = buildTaxSystem(dbUk);
     const ukAcc = setupLedgerAccounts(uk.ledger);
     uk.tax.applyJurisdictionPreset(1, { jurisdiction: 'GB' }, admin);
     const ukCodes = uk.tax.listTaxCodes(1);
@@ -151,7 +160,7 @@ test('#15 Tax Presets UK VAT & US Sales Tax: dated vectors and effective-date ra
     assert.equal(ukSale2.breakdown.grossCents, 21000);
 
     // US Sales Tax (8.25% exclusive) + EFF-01 rate-change immutability
-    const us = buildSystemContext(dbUs);
+    const us = buildTaxSystem(dbUs);
     const usAcc = setupLedgerAccounts(us.ledger);
     us.tax.applyJurisdictionPreset(1, { jurisdiction: 'US' }, admin);
     const createdCfg = us.tax.createTaxCode(

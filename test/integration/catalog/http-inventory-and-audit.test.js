@@ -8,7 +8,17 @@ import { createApp } from '../../../src/app.js';
 
 test('catalog inventory HTTP boundary allows only catalog administrators and read-scoped tokens', async (t) => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-catalog-inventory-http-'));
-  const catalog = createCatalog(dataDir, { skipAutoSeed: true });
+  let catalog = null;
+  let app = null;
+  let server = null;
+  t.after(async () => {
+    server?.closeAllConnections?.();
+    if (server?.listening) await new Promise((resolve) => server.close(resolve));
+    await app?.closeAll?.();
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+  catalog = createCatalog(dataDir, { skipAutoSeed: true });
   const adminPassword = 'A-strong-test-password-123';
   catalog.createCatalogAdmin({
     username: 'catalog-admin',
@@ -45,19 +55,13 @@ test('catalog inventory HTTP boundary allows only catalog administrators and rea
     duty: 'admin',
   }).token;
 
-  const app = createApp(catalog);
-  const server = app.listen(0, '127.0.0.1');
+  app = createApp(catalog);
+  server = app.listen(0, '127.0.0.1');
   await new Promise((resolve, reject) => {
     server.once('listening', resolve);
     server.once('error', reject);
   });
   const baseURL = `http://127.0.0.1:${server.address().port}`;
-  t.after(async () => {
-    server.closeAllConnections?.();
-    await new Promise((resolve) => server.close(resolve));
-    await catalog.closeAll();
-    fs.rmSync(dataDir, { recursive: true, force: true });
-  });
 
   const request = (route, options = {}) => fetch(new URL(route, baseURL), options);
   const catalogCookie = `entry_session=${encodeURIComponent(`catalog.${catalogSession}`)}`;
@@ -133,7 +137,17 @@ test('catalog inventory HTTP boundary allows only catalog administrators and rea
 
 test('Catalog Admin audit API records reads, supports filters, exports all events and verifies integrity', async (t) => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-catalog-audit-http-'));
-  const catalog = createCatalog(dataDir, { skipAutoSeed: true });
+  let catalog = null;
+  let app = null;
+  let server = null;
+  t.after(async () => {
+    server?.closeAllConnections?.();
+    if (server?.listening) await new Promise((resolve) => server.close(resolve));
+    await app?.closeAll?.();
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+  catalog = createCatalog(dataDir, { skipAutoSeed: true });
   const password = 'A-strong-test-password-123';
   catalog.createCatalogAdmin({
     username: 'audit-admin', displayName: 'Audit Admin', password,
@@ -142,8 +156,8 @@ test('Catalog Admin audit API records reads, supports filters, exports all event
   const issued = catalog.createCatalogReadToken({ name: 'audit-export-test' }, {
     id: catalog.listCatalogAdmins()[0].id, username: 'audit-admin',
   });
-  const app = createApp(catalog);
-  const server = app.listen(0, '127.0.0.1');
+  app = createApp(catalog);
+  server = app.listen(0, '127.0.0.1');
   await new Promise((resolve, reject) => {
     server.once('listening', resolve);
     server.once('error', reject);
@@ -151,12 +165,6 @@ test('Catalog Admin audit API records reads, supports filters, exports all event
   const baseURL = `http://127.0.0.1:${server.address().port}`;
   const cookie = `entry_session=${encodeURIComponent(`catalog.${session}`)}`;
   const request = (route, options = {}) => fetch(new URL(route, baseURL), options);
-  t.after(async () => {
-    server.closeAllConnections?.();
-    await new Promise((resolve) => server.close(resolve));
-    await catalog.closeAll();
-    fs.rmSync(dataDir, { recursive: true, force: true });
-  });
 
   const inventory = await request('/api/v1/catalog/database-inventory', {
     headers: { Authorization: `Bearer ${issued.token}`, 'X-Request-Id': 'audit-http-req-1' },

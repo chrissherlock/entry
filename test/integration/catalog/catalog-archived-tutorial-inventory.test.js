@@ -8,11 +8,12 @@ import { createCatalog } from '../../../src/models/catalog/catalog.js';
 
 test('catalog inventory represents archived and tutorial systems and filters them consistently', async (t) => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-catalog-inventory-'));
-  const catalog = createCatalog(dataDir, { skipAutoSeed: true });
+  let catalog = null;
   t.after(async () => {
-    await catalog.closeAll();
+    await catalog?.closeAll();
     fs.rmSync(dataDir, { recursive: true, force: true });
   });
+  catalog = createCatalog(dataDir, { skipAutoSeed: true });
 
   const active = catalog.createSystem({
     name: 'Inventory Active System',

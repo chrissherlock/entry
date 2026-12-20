@@ -8,11 +8,12 @@ import { createCatalog } from '../../../src/models/catalog/catalog.js';
 
 test('Catalog Admin login failures, successful sessions and logout emit structured events', async (t) => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-catalog-auth-audit-'));
-  const catalog = createCatalog(dataDir, { skipAutoSeed: true });
+  let catalog = null;
   t.after(async () => {
-    await catalog.closeAll();
+    await catalog?.closeAll();
     fs.rmSync(dataDir, { recursive: true, force: true });
   });
+  catalog = createCatalog(dataDir, { skipAutoSeed: true });
 
   catalog.createCatalogAdmin({
     username: 'audit-admin', displayName: 'Audit Admin',

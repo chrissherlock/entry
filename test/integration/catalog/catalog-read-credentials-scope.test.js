@@ -8,11 +8,12 @@ import { createCatalog } from '../../../src/models/catalog/catalog.js';
 
 test('catalog read credentials are scoped, hashed, expiring and revocable', async (t) => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-catalog-inventory-'));
-  const catalog = createCatalog(dataDir, { skipAutoSeed: true });
+  let catalog = null;
   t.after(async () => {
-    await catalog.closeAll();
+    await catalog?.closeAll();
     fs.rmSync(dataDir, { recursive: true, force: true });
   });
+  catalog = createCatalog(dataDir, { skipAutoSeed: true });
 
   const admin = catalog.createCatalogAdmin({
     username: 'catalog-admin',
@@ -58,7 +59,7 @@ test('catalog read credentials are scoped, hashed, expiring and revocable', asyn
   assert.equal(stored.scope, 'catalog.systems.read');
 
   catalog.catalogDb.prepare('UPDATE catalog_read_tokens SET expires_at = ? WHERE id = ?')
-    .run(new Date(Date.now() - 60_000).toISOString(), issued.credential.id);
+    .run('2000-01-01T00:00:00.000Z', issued.credential.id);
   assert.equal(catalog.authenticateCatalogReadToken(issued.token), null);
 
   const revoked = catalog.revokeCatalogReadToken(issued.credential.id, admin);

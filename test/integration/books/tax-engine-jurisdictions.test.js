@@ -36,7 +36,7 @@ test('International Tax Engine supports Australian GST/BAS, UK VAT, US Sales Tax
     t.after(() => db.close());
     const ledger = createLedger(db);
     const auth = createAuth(db);
-    const tax = createTaxEngine(db, ledger);
+    const tax = createTaxEngine(db, ledger, { now: () => '2026-01-01T00:00:00.000Z' });
     const admin = auth.listUsers()[0];
 
     const cfg = tax.applyJurisdictionPreset(undefined, {
@@ -197,7 +197,7 @@ test('International Tax Engine supports Australian GST/BAS, UK VAT, US Sales Tax
     t.after(() => db.close());
     const ledger = createLedger(db);
     const auth = createAuth(db);
-    const tax = createTaxEngine(db, ledger);
+    const tax = createTaxEngine(db, ledger, { now: () => '2026-01-01T00:00:00.000Z' });
     const admin = auth.listUsers()[0];
 
     const cfg = tax.applyJurisdictionPreset(undefined, { jurisdiction: 'GB', enable: true });
@@ -257,7 +257,7 @@ test('International Tax Engine supports Australian GST/BAS, UK VAT, US Sales Tax
     t.after(() => db.close());
     const ledger = createLedger(db);
     const auth = createAuth(db);
-    const tax = createTaxEngine(db, ledger);
+    const tax = createTaxEngine(db, ledger, { now: () => '2026-01-01T00:00:00.000Z' });
     const admin = auth.listUsers()[0];
 
     const cfg = tax.applyJurisdictionPreset(undefined, { jurisdiction: 'US', enable: true });

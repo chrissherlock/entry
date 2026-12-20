@@ -26,14 +26,18 @@ function adjustmentsLateFeePeriods(db, firstId, secondId) {
 }
 
 test('Books AR tie-out resolves each tenant Receivables database and module GUID', async () => {
-  const issueDate = new Date().toISOString().slice(0, 10);
+  const issueDate = '2026-12-01';
   const dateAfter = (days) => {
     const date = new Date(`${issueDate}T00:00:00.000Z`);
     date.setUTCDate(date.getUTCDate() + days);
     return date.toISOString().slice(0, 10);
   };
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-ar-recon-tenants-'));
-  const catalog = createCatalog(dir, { initialAdmin: { username: 'catalog.admin', password: 'CatalogPassword123!' }, disableTraceStore: true });
+  const catalog = createCatalog(dir, {
+    initialAdmin: { username: 'catalog.admin', password: 'CatalogPassword123!' },
+    disableTraceStore: true,
+    taxOptions: { now: () => `${issueDate}T00:00:00.000Z` },
+  });
   const modules = ['leases', 'loans', 'stock', 'payroll', 'receivables'];
   const tenants = [];
   for (const [suffix, amountCents] of [['A', 12500], ['B', 38750]]) {

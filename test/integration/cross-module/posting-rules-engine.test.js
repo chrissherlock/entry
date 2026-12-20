@@ -29,12 +29,13 @@ import { dispatchTreasuryOutbox } from '../../../apps/treasury/outbox-dispatcher
 
 
 
-const today = new Date().toISOString().slice(0, 10);
+const today = '2026-12-10';
 test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits, Preview, and Ledger-Events Integration', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-pr-e2e-'));
   const catalog = createCatalog(tmpDir, {
     initialAdmin: { username: 'admin', password: 'AdminPassword123!' },
     disableTraceStore: true,
+    taxOptions: { now: () => `${today}T00:00:00.000Z` },
   });
   const sys = catalog.createSystem({
     name: 'Posting Rules ERP',
@@ -338,6 +339,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
     assert.equal(taxPreset.status, 200, JSON.stringify(taxPreset.data));
     assert.ok(taxPreset.data.taxConfig.codes.some((code) => code.code === 'GST' && code.rateBps === 1000));
     assert.ok(taxPreset.data.taxConfig.codes.some((code) => code.code === 'GST_FREE' && code.rateBps === 0));
+
 
     const mixedInvoiceKey = 'ar-mixed-tax-invoice-001';
     const mixedInvoice = await reqJson(srv.baseUrl, 'POST', '/api/v1/ledger-events', {
