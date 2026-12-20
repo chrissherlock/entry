@@ -109,6 +109,7 @@ export function createIdempotencyMiddleware({
   ttlMs = DEFAULT_TTL_MS,
   retainExpiredKeys = false,
   resolveRequestContext = null,
+  clock = () => new Date(),
 } = {}) {
   return async function enforceIdempotency(req, res, next) {
     if (req.method.toUpperCase() !== 'POST') {
@@ -172,7 +173,7 @@ export function createIdempotencyMiddleware({
       // write transaction before checking the key. The lookup must be inside
       // the transaction; otherwise concurrent retries can both miss it.
       tx = beginManagedTx(db);
-      const nowIso = utcNowIso();
+      const nowIso = clock().toISOString();
       if (retainExpiredKeys) {
         // Expire cached response bodies, but preserve the key/hash tombstone
         // indefinitely so a delayed retry can never execute the operation again.
@@ -227,7 +228,7 @@ export function createIdempotencyMiddleware({
     const origJson = res.json.bind(res);
 
     function persistKeyRecord(statusCode, payload) {
-      const expiresAt = new Date(Date.now() + ttlMs).toISOString();
+      const expiresAt = new Date(clock().getTime() + ttlMs).toISOString();
       db.prepare(
         `INSERT OR REPLACE INTO idempotency_keys (
           idempotency_key, scope_actor, method, path, request_hash,
