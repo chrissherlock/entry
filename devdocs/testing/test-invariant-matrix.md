@@ -337,3 +337,40 @@ The matrix now references all 138 Node test files by filename. This is a complet
 - inspect test setup/teardown and CI execution for every file;
 - record precise test ownership and execution layer in the inventory itself;
 - validate each high-risk invariant by checking the specific production guard and whether removing it makes the test fail.
+
+## 15. Deep review — test/ledger.test.js
+
+The file contains **56 top-level tests, 1,167 assertion calls, 6,689 lines and 248,751 bytes**. Its imports span the ledger/auth core, audit, reports, reconciliation, budgets, periods, four legacy operational models, tax, tutorial, Catalog migration, OCR and public date helpers. It is a historical system-level regression file, not a single-domain suite.
+
+| Slice | Test numbers / source lines | Behaviours grouped | Production boundary | Relationship to newer suites |
+|---|---|---|---|---|
+| Core Books and system foundations | 1–22; lines 64–2,110 | Money parsing, opening balances, account/journal invariants, multi-ledger system creation/migration, auth/users, UTC/local time, transaction atomicity/audit, system settings, RBAC and period close. | src/models/ledger/db.js; src/models/ledger/ledger.js; src/models/auth/*; src/app.js. | Overlaps with focused accounting, RBAC, period and system tests by invariant, but uses the legacy Books store and proves broad composition. |
+| Books reporting, expenses, attachments and OCR | 23–28; lines 2,111–2,821 | Account register, itemized expenses, hierarchy rollups, binary attachment security, OCR parsing and real PDF extraction. | Ledger register/reporting, attachment storage, src/models/ocr/* and public/time.js. | OCR parser/engine tests and focused attachment tests should be mapped assertion-by-assertion. The real-PDF test is a distinct system dependency proof. |
+| Accounting feature phases 1–6 | 29–34; lines 2,822–4,153 | Account taxonomy, financial statements, bank reconciliation/import, budgets, adjusting/recurring entries and fiscal-period close. | src/models/ledger/ledger.js; src/models/ledger/reconciliation.js; src/models/finance/reports.js and budgets; recurring/period services. | Several focused tests now cover the same invariants at narrower layers. This file proves the integrated legacy Books workflow. Preserve unique edge cases while evaluating exact duplicated assertions. |
+| Legacy Books operational modules, phases 7–10 | 35–38; lines 4,154–4,994 | Fixed assets/prepaids, AP purchase orders/bills/payments/aging, AR invoices/receipts/credits/aging/bad debt, approvals/SoD/inventory/payroll. | src/models/operations/assets.js, payables.js, receivables.js, approvals.js, inventory.js and payroll.js. | These are not the newer apps/* implementations. Legacy retirement currently explicitly covers only /inventory, /payroll, /loan-audits and /novated-leases; Books API docs still describe AP/AR routes. Do not delete these scenarios based on similar newer module names. Verify route/table retirement status for each legacy model before any future retirement. |
+| Legacy multi-ledger access | 39; lines 4,995–5,086 | Per-ledger user access grants, permitted-system filtering, login selection and zero-access denial. | Legacy createLedgerSystem/auth.userCanAccessLedger and the multi-ledger Books database. | Not equivalent to the newer Catalog per-system database and ERP module-grant tests. PR #246's proposed new filename is only a candidate; confirm whether this compatibility path remains supported before relocating or retiring it. |
+| Tutorial curriculum | 40; lines 5,087–5,221 | Full Mazo 12-month curriculum, manual-vs-auto journal validation, quarter quiz gates, accounting scorecard, replay and reset. | src/models/tutorials/tutorial.js and tutorial-mazo.js, with ledger posting. | Unique service-level curriculum journey. Static tutorial copy/selector tests and browser smoke do not prove this workflow. Extracting only this test would create a one-test file while tutorial DSL/service tests remain elsewhere; decide tutorial suite ownership first. |
+| Catalog, migration, tax and backup | 41–43; lines 5,222–5,722 | Per-system DB isolation, Catalog Admin, archive/delete, legacy migration, international tax, ZIP backup/restore with attachments. | src/models/catalog/catalog.js; migrate-to-catalog.js; finance/tax.js. | Overlaps with Catalog inventory, migration, versioning and multi-DB lifecycle tests at narrower boundaries. ZIP round-trip with attachment is a unique proof; do not remove based on backup tests that cover other DB sets or guards. |
+| Tutorial DSL and UI preferences/accessibility | 44–46; lines 5,723–5,958 | Tutorial DSL compile checks, theme settings, contrast/target/keyboard/skip-link contracts. | tutorial-dsl.js; public theme and accessibility assets. | Tutorial DSL and static UI tests exist separately; exact parser assertions and accessibility contracts need comparison. WCAG AAA contrast is not equivalent to #154's broader AA browser accessibility scope. |
+| SoD, dual-duty, Catalog Admin and audit | 47–50; lines 5,959–6,319 | Specialized roles, two-password duties, master system admin setup and actor duty/role audit attribution. | Auth, Catalog, ERP grants and audit models. | Overlaps with per-module RBAC/SoD, ERP architecture and Catalog tests, but legacy duty/auth workflows may remain distinct. |
+| Tutorial DSL spotlight and Catalog lifecycle/change pipeline | 51–56; lines 6,320–6,689 | DSL spotlight serialization, tutorial-only reset, environment/cloning modes, signed DEV→TEST→PROD change packages, provisioning and multi-tutorial discovery. | Tutorial DSL; Catalog lifecycle; signed change package/provisioning services. | Related Catalog lifecycle and tutorial tests cover narrower API/store/UI boundaries. Compare each transition and failure case before splitting. |
+
+### 15.1 Findings from the candidate PR #246 extraction
+
+PR #246 moves test 39 and test 40 without changing their bodies. That is a valid mechanical preservation check, but it is not yet an architecture decision.
+
+- Test 39 is specifically the old multi-ledger Books access model. The new Catalog/ERP model has separate DBs and grants; this test must be classified as compatibility/migration coverage or current supported Books behavior before a final home is chosen.
+- Test 40 is a single end-to-end tutorial curriculum scenario. The repository has several related tutorial tests at other layers, but not all belong in one file. A coherent tutorial suite would need an explicit ownership split between DSL parsing, curriculum engine, provisioning/lockout, content/selector contracts and browser journeys.
+- Moving these two tests alone creates two single-test files and does not address the remaining mixed domains in ledger.test.js.
+- The extraction leaves the 1,167 assertion calls unchanged, but both extracted tests close their in-memory DB only on the success path. Any future fixture refactor should use try/finally or test cleanup hooks so failures do not skip resource cleanup.
+- The existing large test file also uses explicit cleanup inconsistently across its file-backed Catalog/server cases. Cleanup consistency should be reviewed before broad extraction.
+
+### 15.2 Recommended handling
+
+Do not perform a wholesale split. First decide whether the long-term test architecture is organized by:
+1. production domain/module ownership,
+2. test layer (unit, DB integration, API, browser),
+3. lifecycle/compatibility status,
+or a deliberate combination.
+
+The current best candidate is a hybrid: domain-owned files for new module behavior, separate integration/contract suites for cross-boundary workflows, and a clearly named legacy Books compatibility suite for still-supported old models/routes. The exact split of ledger.test.js should follow that decision, not drive it.
