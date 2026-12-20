@@ -112,3 +112,75 @@ test('Issue #112: payroll gross-to-net omits $0.00 GROSS_WAGES_EXPENSE line when
   assert.equal(res.journalSynthesis.lines.some((l) => l.role === 'GROSS_WAGES_EXPENSE'), false);
   assert.equal(res.journalSynthesis.totalDebitsCents, res.journalSynthesis.totalCreditsCents);
 });
+
+
+test('Wave 0.5 payroll: casual loading, OTE, PAYG/HELP, payroll tax, leave and protected-floor deductions have independent exact-cent vectors', () => {
+  const res = calculateEmployeePayLine({
+    workerId: 'W05-PAYROLL',
+    ordinaryEarningsCents: 10001,
+    overtimeEarningsCents: 1000,
+    allowancesCents: 333,
+    casualLoadingBps: 2500,
+    preTaxDeductionsCents: 1000,
+    paygRateBps: 1500,
+    helpWithholdingCents: 100,
+    postTaxDeductions: [
+      { code: 'UNION', priorityRank: 20, amountCents: 7000 },
+      { code: 'CHILD_SUPPORT', priorityRank: 1, amountCents: 5000 },
+    ],
+    protectedNetFloorCents: 3000,
+    superRateBps: 1200,
+    payrollTaxRateBps: 500,
+    ordinaryHours: 38,
+    annualLeaveAccrualRateBps: 769,
+    hourlyRateCents: 3333,
+  });
+
+  // Casual loading: round(10001 × 25%) = 2500 cents.
+  // Gross = 10001 + 2500 + 1000 overtime + 333 allowance = 13834.
+  // OTE excludes overtime: 10001 + 2500 + 333 = 12834.
+  assert.equal(res.grossEarningsCents, 13834);
+  assert.equal(res.oteCents, 12834);
+  assert.equal(res.taxableGrossCents, 12834 - 1000);
+
+  // PAYG raw = round(11834 × 15%) = 1775 cents, then nearest whole dollar = 1800 cents.
+  // HELP is separately withheld at 100 cents.
+  assert.equal(res.paygWithheldCents, 1800);
+  assert.equal(res.helpWithholdingCents, 100);
+  assert.equal(res.totalStatutoryWithholdingCents, 1900);
+
+  // Disposable = 11834 - 1900 = 9934. Child support takes 5000 first;
+  // union is capped at 1934 to preserve the $30.00 net floor.
+  assert.deepEqual(res.appliedPostTax, [
+    { code: 'CHILD_SUPPORT', priorityRank: 1, requestedCents: 5000, appliedCents: 5000, shortfallCents: 0 },
+    { code: 'UNION', priorityRank: 20, requestedCents: 7000, appliedCents: 1934, shortfallCents: 5066 },
+  ]);
+  assert.equal(res.totalPostTaxCents, 6934);
+  assert.equal(res.netPayCents, 3000);
+
+  // Super = round(12834 × 12%) = 1540. Payroll tax = round((13834 + 1540) × 5%) = 769.
+  assert.equal(res.employerSuperCents, 1540);
+  assert.equal(res.employerPayrollTaxCents, 769);
+
+  // Leave = round(38 × 7.69% × 1000) = 2922 milli-hours;
+  // liability = round(2922 × 3333 / 1000) = 9739 cents.
+  assert.equal(res.accruedLeaveMilliHours, 2922);
+  assert.equal(res.leaveLiabilityDeltaCents, 9739);
+
+  assert.deepEqual(res.journalSynthesis.lines, [
+    { role: 'GROSS_WAGES_EXPENSE', side: 'DEBIT', amountCents: 13834 },
+    { role: 'EMPLOYER_SUPER_EXPENSE', side: 'DEBIT', amountCents: 1540 },
+    { role: 'PAYROLL_TAX_EXPENSE', side: 'DEBIT', amountCents: 769 },
+    { role: 'LEAVE_ACCRUAL_EXPENSE', side: 'DEBIT', amountCents: 9739 },
+    { role: 'NET_PAY_CLEARING', side: 'CREDIT', amountCents: 3000 },
+    { role: 'PAYG_WITHHOLDING_PAYABLE', side: 'CREDIT', amountCents: 1900 },
+    { role: 'PRETAX_PACKAGING_CLEARING', side: 'CREDIT', amountCents: 1000 },
+    { role: 'POSTTAX_DEDUCTION_CLEARING', side: 'CREDIT', amountCents: 6934 },
+    { role: 'SUPER_PAYABLE', side: 'CREDIT', amountCents: 1540 },
+    { role: 'PAYROLL_TAX_PAYABLE', side: 'CREDIT', amountCents: 769 },
+    { role: 'LEAVE_PROVISION_LIABILITY', side: 'CREDIT', amountCents: 9739 },
+  ]);
+  assert.equal(res.journalSynthesis.totalDebitsCents, 25882);
+  assert.equal(res.journalSynthesis.totalCreditsCents, 25882);
+  assert.equal(res.journalSynthesis.balanced, true);
+});
