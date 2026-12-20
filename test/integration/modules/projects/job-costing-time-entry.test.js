@@ -5,11 +5,12 @@ import { createProjectsService } from '../../../../apps/projects/service.js';
 import { ensureJobCostingSchema, createJobCostingService } from '../../../../apps/projects/job-costing.js';
 
 test('Issue #111: job-costing time entry uses exact integer BigInt math without floating-point drift', () => {
-  const db = openProjectsDatabase(':memory:');
-  ensureJobCostingSchema(db);
-  const prjSvc = createProjectsService(db);
-  const svc = createJobCostingService(db);
+  let db = null;
   try {
+    db = openProjectsDatabase(':memory:');
+    ensureJobCostingSchema(db);
+    const prjSvc = createProjectsService(db);
+    const svc = createJobCostingService(db);
     const project = prjSvc.createProject({ projectCode: 'PRJ-1', name: 'Job Costing Test' });
     const entry = svc.recordTimeEntry({
       projectId: project.id,
@@ -21,17 +22,18 @@ test('Issue #111: job-costing time entry uses exact integer BigInt math without 
     assert.equal(entry.cost_total_cents, 11500);
     assert.equal(entry.billable_total_cents, 17250);
   } finally {
-    db.close();
+    db?.close();
   }
 });
 
 
 test('Wave 0.5 projects: fractional-hour labour and billable values round independently to exact cents', () => {
-  const db = openProjectsDatabase(':memory:');
-  ensureJobCostingSchema(db);
-  const projects = createProjectsService(db);
-  const service = createJobCostingService(db);
+  let db = null;
   try {
+    db = openProjectsDatabase(':memory:');
+    ensureJobCostingSchema(db);
+    const projects = createProjectsService(db);
+    const service = createJobCostingService(db);
     const project = projects.createProject({ projectCode: 'W05-TIME', name: 'Fractional-hour precision' });
     // 0.333333 hours is stored to 333,333 micro-hours. Applying rates independently:
     // round(333333 × 10001 / 1000000) = 3334 cents cost;
