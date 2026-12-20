@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { openLoanDatabase } from '../apps/loans/db.js';
-import { createCorporateLoanService } from '../apps/loans/corporate-debt-service.js';
+import { openLoanDatabase } from '../../../../apps/loans/db.js';
+import { createCorporateLoanService } from '../../../../apps/loans/corporate-debt-service.js';
 import {
   addCovenantRule,
   evaluateFacilityCovenants,
@@ -19,7 +19,7 @@ import {
   getLoanCriticalDateAlerts,
   attachLoanDocument,
   listLoanDocuments,
-} from '../apps/loans/treasury-remediation-tools.js';
+} from '../../../../apps/loans/treasury-remediation-tools.js';
 
 test('Entry.Loan Remediation §8 Kestrel Scenarios: Covenants, IRS Hedge Sensitivity, PPSR Collateral, FX & Intercompany Elimination', () => {
   const db = openLoanDatabase(':memory:');

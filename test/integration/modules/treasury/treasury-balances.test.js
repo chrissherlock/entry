@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { openTreasuryDatabase } from '../apps/treasury/db.js';
-import { createTreasuryService, TreasuryError } from '../apps/treasury/service.js';
+import { openTreasuryDatabase } from '../../../../apps/treasury/db.js';
+import { createTreasuryService, TreasuryError } from '../../../../apps/treasury/service.js';
 
 test('Layer 2 Slice 1: Three-tier balances (Ledger, Cleared, Float) and value-dated daily offset feed', () => {
   const db = openTreasuryDatabase(':memory:');

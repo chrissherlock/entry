@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { openReceivablesDatabase } from '../apps/receivables/db.js';
+import { openReceivablesDatabase } from '../../../../apps/receivables/db.js';
 import {
   createReceivablesService,
   ReceivablesError,
   calculateInvoiceLineTotalCents,
   normalizeCustomerName,
-} from '../apps/receivables/service.js';
+} from '../../../../apps/receivables/service.js';
 
 function waitForTestSignal(signal, label, timeoutMs = 5000) {
   let timeout;

@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { openLoanDatabase } from '../apps/loans/db.js';
-import { createRequestTracing } from '../src/middleware/request-tracing.js';
+import { openLoanDatabase } from '../../../../apps/loans/db.js';
+import { createRequestTracing } from '../../../../src/middleware/request-tracing.js';
 import {
   enqueueLoanOutboxEvent,
   dispatchLoanOutbox,
   getLoanControlBalances,
-} from '../apps/loans/outbox-dispatcher.js';
+} from '../../../../apps/loans/outbox-dispatcher.js';
 
 test('Layer 2 Slice 4: Loan outbox dispatches LOAN_INTEREST_ACCRUED, dead-letters owner mismatch, and reports control-reconciliation 1.1 balances', async () => {
   const db = openLoanDatabase(':memory:');

@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { openLeasingDatabase } from '../apps/leasing/db.js';
-import { createLeasingService } from '../apps/leasing/service.js';
-import { createLeasingEnterpriseService } from '../apps/leasing/enterprise-service.js';
+import { openLeasingDatabase } from '../../../../apps/leasing/db.js';
+import { createLeasingService } from '../../../../apps/leasing/service.js';
+import { createLeasingEnterpriseService } from '../../../../apps/leasing/enterprise-service.js';
 
 test('ERP.Leasing Remediation §3.3: persisted initial condition lines feed classifyContract and preserve bi-temporal schedule versions', () => {
   const db = openLeasingDatabase(':memory:');

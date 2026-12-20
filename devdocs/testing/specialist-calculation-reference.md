@@ -82,7 +82,7 @@ The current warehouse balance engine stores quantity and total value by SKU/loca
 
 **Worked allocation:** existing values 900:100:300 and a 101-cent landed cost produce 70:8:23 cents by value. Quantities 1:3:2 produce 17:50:34 cents by quantity. Both allocations sum to 101 cents.
 
-Evidence: `test/integration/modules/stock/stock-valuation-vectors.test.js`, `test/integration/modules/stock/warehouse-landed-cost.test.js` and `stock-consumables-engine.test.js`.
+Evidence: `test/integration/modules/stock/stock-valuation-vectors.test.js`, `test/integration/modules/stock/warehouse-landed-cost.test.js` and `test/integration/modules/stock/stock-consumables-engine.test.js`.
 
 **Not implemented by the current warehouse balance model:** FIFO or weighted-average inventory cost layers, cost-of-sales valuation from those layers, and lower-of-cost-and-net-realisable-value write-down calculations. These are capability gaps, not merely missing tests.
 

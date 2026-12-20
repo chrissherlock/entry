@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { openLoanDatabase } from '../apps/loans/db.js';
-import { createCorporateLoanService } from '../apps/loans/corporate-debt-service.js';
+import { openLoanDatabase } from '../../../../apps/loans/db.js';
+import { createCorporateLoanService } from '../../../../apps/loans/corporate-debt-service.js';
 
 test('Entry.Loan Remediation §3.2: Master Facility revolving headroom, syndicate splits, and undrawn commitment fees', () => {
   const db = openLoanDatabase(':memory:');

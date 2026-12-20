@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { openLeasingDatabase } from '../apps/leasing/db.js';
-import { createLeasingService } from '../apps/leasing/service.js';
-import { createLeasingEnterpriseService } from '../apps/leasing/enterprise-service.js';
+import { openLeasingDatabase } from '../../../../apps/leasing/db.js';
+import { createLeasingService } from '../../../../apps/leasing/service.js';
+import { createLeasingEnterpriseService } from '../../../../apps/leasing/enterprise-service.js';
 import {
   computeGlAndTaxWorkpaper,
   runLeasePeriodEndBatch,
@@ -11,7 +11,7 @@ import {
   bulkImportLeaseContracts,
   attachLeaseDocument,
   listLeaseDocuments,
-} from '../apps/leasing/operational-tools.js';
+} from '../../../../apps/leasing/operational-tools.js';
 
 test('ERP.Leasing Remediation §8 Kestrel Scenario 1 & 2: Newcastle Warehouse (IDC + Incentive, 20% Scope Reduction, Book-to-Tax DTA/DTL & Batch Period-End)', () => {
   const db = openLeasingDatabase(':memory:');

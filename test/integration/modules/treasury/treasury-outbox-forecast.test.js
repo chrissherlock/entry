@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { openTreasuryDatabase } from '../apps/treasury/db.js';
-import { createTreasuryService } from '../apps/treasury/service.js';
-import { dispatchTreasuryOutbox } from '../apps/treasury/outbox-dispatcher.js';
+import { openTreasuryDatabase } from '../../../../apps/treasury/db.js';
+import { createTreasuryService } from '../../../../apps/treasury/service.js';
+import { dispatchTreasuryOutbox } from '../../../../apps/treasury/outbox-dispatcher.js';
 
 test('Layer 2 Slice 2: Receipts & Payments cash forecast, variance tracking, and control-reconciliation 1.1 balances', () => {
   const db = openTreasuryDatabase(':memory:');

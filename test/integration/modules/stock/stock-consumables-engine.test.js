@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { openStockDatabase } from '../apps/stock/db.js';
-import { createConsumablesService } from '../apps/stock/consumables.js';
+import { openStockDatabase } from '../../../../apps/stock/db.js';
+import { createConsumablesService } from '../../../../apps/stock/consumables.js';
 
 
 

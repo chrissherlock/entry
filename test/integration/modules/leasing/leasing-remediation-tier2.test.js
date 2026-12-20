@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { openLeasingDatabase } from '../apps/leasing/db.js';
-import { createLeasingService } from '../apps/leasing/service.js';
-import { createLeasingEnterpriseService } from '../apps/leasing/enterprise-service.js';
-import { openAssetsDatabase } from '../apps/assets/db.js';
-import { createAssetsService } from '../apps/assets/service.js';
+import { openLeasingDatabase } from '../../../../apps/leasing/db.js';
+import { createLeasingService } from '../../../../apps/leasing/service.js';
+import { createLeasingEnterpriseService } from '../../../../apps/leasing/enterprise-service.js';
+import { openAssetsDatabase } from '../../../../apps/assets/db.js';
+import { createAssetsService } from '../../../../apps/assets/service.js';
 
 test('ERP.Leasing Remediation Tier 2 §4.1: Automated Assets Router ROU_ASSET capitalization and retirement sync', () => {
   const leaseDb = openLeasingDatabase(':memory:');

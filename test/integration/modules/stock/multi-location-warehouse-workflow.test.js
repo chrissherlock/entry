@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { openStockDatabase } from '../apps/stock/db.js';
-import { createWarehouseEngine } from '../apps/stock/warehouse-engine.js';
+import { openStockDatabase } from '../../../../apps/stock/db.js';
+import { createWarehouseEngine } from '../../../../apps/stock/warehouse-engine.js';
 
 describe('Issue #28: Multi-Location Inventory, UoM Conversions, Value-Neutral Transfers & Landed Costs', () => {
   it('handles UoM conversions, value-neutral IN_TRANSIT -> RECEIVED transfers, landed cost allocation, reason adjustments & reorder alerts', () => {
