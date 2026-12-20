@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-export function ensureLoanAppSchema(db) {
+function applyLoanAppSchema(db) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS loan_migrations (
       key TEXT PRIMARY KEY,
@@ -259,6 +259,23 @@ export function ensureLoanAppSchema(db) {
       outbox_event_id INTEGER REFERENCES loan_events_outbox(id) ON DELETE SET NULL
     );
   `);
+}
+
+export function ensureLoanAppSchema(db) {
+  const nested = Boolean(db.isTransaction);
+  const savepoint = 'sp_ensure_loan_app_schema';
+  db.exec(nested ? `SAVEPOINT ${savepoint};` : 'BEGIN IMMEDIATE;');
+  try {
+    applyLoanAppSchema(db);
+    db.exec(nested ? `RELEASE SAVEPOINT ${savepoint};` : 'COMMIT;');
+  } catch (err) {
+    try {
+      db.exec(nested ? `ROLLBACK TO SAVEPOINT ${savepoint}; RELEASE SAVEPOINT ${savepoint};` : 'ROLLBACK;');
+    } catch {
+      // Preserve the original schema error if rollback cleanup also fails.
+    }
+    throw err;
+  }
 }
 
 export function openLoanDatabase(dbPath) {

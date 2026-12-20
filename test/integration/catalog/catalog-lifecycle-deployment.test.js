@@ -21,6 +21,7 @@ test('Database-Per-System Catalog: separate SQLite DBs, isolated users, catalog 
       {
         name: 'Burger Van',
         currency: 'AUD',
+        provisionModulesNow: false,
         initialAdmin: { username: 'sam_admin', password: 'sampassword123', displayName: 'Sam Admin' },
       },
       catLogin.user.username
@@ -29,6 +30,7 @@ test('Database-Per-System Catalog: separate SQLite DBs, isolated users, catalog 
       {
         name: 'Corner Cafe',
         currency: 'AUD',
+        provisionModulesNow: false,
         initialAdmin: { username: 'mia_admin', password: 'miapassword123', displayName: 'Mia Admin' },
       },
       catLogin.user.username
@@ -117,7 +119,7 @@ test('Database-Per-System Catalog backup (.zip) and restoreSystemFromZip round-t
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-zip-restore-test-'));
   try {
     const cat = createCatalog(tmpDir);
-    const srcSys = cat.createSystem({ name: 'Coffee Cart', currency: 'AUD' }, 'admin');
+    const srcSys = cat.createSystem({ name: 'Coffee Cart', currency: 'AUD', provisionModulesNow: false }, 'admin');
     const srcCtx = cat.getSystemContext(srcSys.slug);
     const srcAdmin = srcCtx.auth.listUsers()[0];
     const accounts = srcCtx.ledger.listAccounts();
@@ -171,7 +173,7 @@ test('Database-Per-System Catalog backup (.zip) and restoreSystemFromZip round-t
     assert.deepEqual(fs.readFileSync(newAttPath), sampleReceipt);
 
     // 3. Overwrite an existing system and verify .pre-restore safety backup is created
-    const targetSys = cat.createSystem({ name: 'Target Slot', currency: 'AUD' }, 'admin');
+    const targetSys = cat.createSystem({ name: 'Target Slot', currency: 'AUD', provisionModulesNow: false }, 'admin');
     const overwritten = cat.restoreSystemFromZip(
       backup.buffer,
       { overwriteSystemId: targetSys.id },
@@ -200,6 +202,7 @@ test('Catalog createSystem configures a Master System Administrator with explici
       name: 'Sherlock Holdings',
       currency: 'AUD',
       accountingMethod: 'accrual',
+      provisionModulesNow: false,
       initialAdmin: {
         username: 'msherlock_admin',
         givenName: 'Matthew',
@@ -241,6 +244,7 @@ test('Catalog createSystem configures a Master System Administrator with explici
       name: 'Sherlock Super Admin Test',
       currency: 'AUD',
       accountingMethod: 'accrual',
+      provisionModulesNow: false,
       initialAdmin: {
         username: 'matthew',
         givenName: 'Matthew',
@@ -287,12 +291,14 @@ test('Catalog resetTutorialSystems deletes only tutorial databases and preserves
       name: 'My Real Business',
       currency: 'AUD',
       accountingMethod: 'accrual',
+      provisionModulesNow: false,
     });
     const tutSys = catalog.createSystem({
       name: 'Tutorial: Mazo Resells (Year 1)',
       currency: 'AUD',
       accountingMethod: 'accrual',
       isTutorial: true,
+      provisionModulesNow: false,
     });
     assert.ok(catalog.getSystemById(realSys.id));
     assert.ok(catalog.getSystemById(tutSys.id));
@@ -325,6 +331,7 @@ test('DEV/TEST/PROD environments, default system selection, and De-Identified vs
       name: 'Acme Pty Ltd',
       currency: 'AUD',
       environment: 'prod',
+      provisionModulesNow: false,
       initialAdmin: {
         username: 'alice',
         givenName: 'Alice',
@@ -431,9 +438,9 @@ test('Signed Change Packages enforce DEV -> TEST -> PROD verification gate, tamp
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-pkg-promote-'));
   const catalog = createCatalog(tmpDir);
   try {
-    const prod = catalog.createSystem({ name: 'Books PROD', currency: 'AUD', environment: 'prod' });
-    const testSys = catalog.createSystem({ name: 'Books TEST', currency: 'AUD', environment: 'test' });
-    const devSys = catalog.createSystem({ name: 'Books DEV', currency: 'AUD', environment: 'dev' });
+    const prod = catalog.createSystem({ name: 'Books PROD', currency: 'AUD', environment: 'prod', provisionModulesNow: false });
+    const testSys = catalog.createSystem({ name: 'Books TEST', currency: 'AUD', environment: 'test', provisionModulesNow: false });
+    const devSys = catalog.createSystem({ name: 'Books DEV', currency: 'AUD', environment: 'dev', provisionModulesNow: false });
 
     const pipeline = catalog.createPipeline({
       name: 'Books Pipeline',

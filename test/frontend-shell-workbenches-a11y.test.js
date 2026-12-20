@@ -61,13 +61,35 @@ test('Frontend JS syntax guard: all public/*.js, packages/shared-ui/*.js, and sa
       path.join(root, 'apps', m, 'public')
     ),
   ];
+  const files = [];
   for (const dir of dirs) {
     if (!fs.existsSync(dir)) continue;
     for (const file of fs.readdirSync(dir)) {
-      if (!file.endsWith('.js')) continue;
-      execFileSync(process.execPath, ['--check', path.join(dir, file)], { stdio: 'pipe' });
+      if (file.endsWith('.js')) files.push(path.join(dir, file));
     }
   }
+
+  // Every scanned .js file inherits the repository's ESM package type. Parse
+  // each source as an ES module in one child process instead of launching one
+  // Node process per file. SourceTextModule parses without linking or executing.
+  const checker = `
+    import fs from 'node:fs';
+    import vm from 'node:vm';
+
+    for (const file of process.argv.slice(1)) {
+      try {
+        new vm.SourceTextModule(fs.readFileSync(file, 'utf8'), { identifier: file });
+      } catch (err) {
+        console.error('Syntax error in ' + file + ': ' + err.message);
+        process.exitCode = 1;
+      }
+    }
+  `;
+  execFileSync(
+    process.execPath,
+    ['--experimental-vm-modules', '--input-type=module', '-e', checker, ...files],
+    { stdio: 'pipe' }
+  );
 });
 
 test('Novated Vehicle UI redesign: 3-section form, ATO estimator, Estimated badge, mid-term onboarding & separate payout quote', () => {

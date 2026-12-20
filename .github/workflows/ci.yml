@@ -39,6 +39,16 @@ jobs:
       - name: Run Receivables module regression tests in isolation
         run: node --test test/receivables-module.test.js
 
+      # Validate the shared request-tracing fixture repeatedly before the full suite.
+      # The separate opt-in profiling workflow then captures the full suite on this same commit.
+      - name: Repeat request tracing auth tests in isolation
+        if: ${{ github.event_name == 'pull_request' && github.head_ref == 'perf/unit-test-profiling-request-tracing-fixture' }}
+        run: |
+          for attempt in 1 2 3; do
+            echo "Isolated request tracing run ${attempt}/3"
+            node --test test/request-tracing-auth.test.js
+          done
+
       - name: Run complete test suite
         id: full-test
         run: npm test
