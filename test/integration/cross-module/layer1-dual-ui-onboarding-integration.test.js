@@ -180,8 +180,8 @@ test('Layer 1 Integration: Dual-UI Shell Preferences + End-to-End Onboarding Cut
     assert.equal(auditVerify.status, 200);
     assert.equal(auditVerify.data.valid, true);
   } finally {
-    server.close();
-    app.erpApps.closeIdentityDb();
+    await new Promise((resolve) => server.close(resolve));
+    await app.closeAll();
     if (typeof catalog.closeAll === 'function') await catalog.closeAll();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

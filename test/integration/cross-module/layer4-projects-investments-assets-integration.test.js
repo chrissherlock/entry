@@ -159,11 +159,8 @@ test('Layer 4 Integration: Projects WBS/CapEx Gate, Investments Stage 1 MVP FIFO
     assert.equal(invRecon.data.moduleKey, 'entry.investments');
     assert.equal(invRecon.data.balances[0].subledgerBalanceCents, 60600);
   } finally {
-    server.close();
-    app.erpApps.projectsApp.closeAll();
-    app.erpApps.investmentsApp.closeAll();
-    app.erpApps.assetsApp.closeAll();
-    app.erpApps.closeIdentityDb();
+    await new Promise((resolve) => server.close(resolve));
+    await app.closeAll();
     if (typeof catalog.closeAll === 'function') await catalog.closeAll();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

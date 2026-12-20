@@ -63,8 +63,9 @@ describe('Posting Rule Presets — Auto-Seeding & HTTP Integration Tests', () =>
       assert.equal(seedBody.rulesCreated, 3);
       assert.deepEqual(seedBody.modulesProcessed, ['treasury']);
     } finally {
-      server.close();
-      catalog.closeAll?.();
+      await new Promise((resolve) => server.close(resolve));
+      await app.closeAll();
+      await catalog.closeAll?.();
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });

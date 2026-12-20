@@ -188,10 +188,8 @@ test('Layer 3 Integration: Payables P2P -> Entry.Books, Payroll 7-Step, Stock Co
     assert.equal(blocked.status, 423);
     assert.equal(blocked.data.code, 'TAX_PERIOD_LOCKED');
   } finally {
-    server.close();
-    app.erpApps.payablesApp.closeAll();
-    app.erpApps.taxApp.closeAll();
-    app.erpApps.closeIdentityDb();
+    await new Promise((resolve) => server.close(resolve));
+    await app.closeAll();
     if (typeof catalog.closeAll === 'function') await catalog.closeAll();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

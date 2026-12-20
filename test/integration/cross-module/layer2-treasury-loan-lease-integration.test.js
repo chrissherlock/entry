@@ -191,9 +191,8 @@ test('Layer 2 Integration: Entry.Treasury daily offset feed -> Entry.Loan intere
     assert.equal(lsRecon.status, 200);
     assert.equal(lsRecon.data.moduleKey, 'entry.lease');
   } finally {
-    server.close();
-    app.erpApps.treasuryApp.closeAll();
-    app.erpApps.closeIdentityDb();
+    await new Promise((resolve) => server.close(resolve));
+    await app.closeAll();
     if (typeof catalog.closeAll === 'function') await catalog.closeAll();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

@@ -159,6 +159,7 @@ test('#19 OpenAPI Contract: live contract, authenticated command, idempotent rep
     assert.equal(summary.totals.totalCreditCents, 9900);
   } finally {
     await new Promise((resolve) => server.close(resolve));
+    await app.closeAll();
     db.close();
   }
 });
