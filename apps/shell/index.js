@@ -26,7 +26,7 @@ export const DEFAULT_ERP_APPS = Object.freeze(
     .sort((a, b) => a.shell.order - b.shell.order)
     .map((module) => Object.freeze({
       key: module.shell.key,
-      name: module.displayName,
+      name: module.shell.name || module.displayName,
       subtitle: module.shell.subtitle,
       path: module.shell.path,
       ...(module.shell.legacyCompatibilityPath
