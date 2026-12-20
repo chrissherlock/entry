@@ -53,6 +53,7 @@ For manual installation, LAN configuration, custom data directories, service man
 * **[CONTRIBUTING.md](CONTRIBUTING.md)** - How to contribute to the project.
 * **[AGENTS.md](AGENTS.md)** — Persistent engineering, accounting-invariant, and security rules for contributors and coding agents.
 * **[TROUBLESHOOTING.md](TROUBLESHOOTING.md)** — Diagnosing errors with `X-Request-Id`, in-app System Diagnostics, `/livez` & `/readyz`, and macOS `launchd` logs.
+* **[Runtime Mode](devdocs/runtime-mode.md)** — switch the local checkout between development and non-development modes.
 * **[Alpha Development Database Reset](devdocs/alpha-development-database-reset.md)** — guarded one-command reset of the local alpha data directory, including DEV/TEST/PROD-stage databases.
 * **[Developer Quality & Diagnostics Handbook](devdocs/developer-quality-and-diagnostics.md)** — Regression root-cause workflow, existing test/CI/tracing tools, verification practices and evidence-based tooling gaps.
 * **[OpenAPI 3.1 Contract (`docs/openapi/v1.json`)](docs/openapi/v1.json)** — Machine-readable `/api/v1/*` specification (also served live at `/api/v1/openapi.json`).
