@@ -357,9 +357,8 @@ test('Receivables debit-memo and late-fee workbench enforces browser workflows a
     const launchButton = page.getByRole('button', { name: 'Debit memo', exact: true });
     await measureUiStage('receivables.debit-memo.composer-open', async () => {
       await launchButton.focus();
-      await page.keyboard.press('Enter');
       await expect(launchButton).toBeFocused();
-      await launchButton.press('Enter');
+      await page.keyboard.press('Enter');
       await expect(page.locator('#adjustmentComposerHeading')).toBeFocused();
       await expect(page.locator('#debitMemoForm')).toBeVisible();
       await expect(page.locator('#reviewDebitMemoButton')).toBeDisabled();
