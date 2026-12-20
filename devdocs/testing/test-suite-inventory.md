@@ -62,7 +62,7 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `control-account-enforcement.test.js`
 - `gaap-reporting-spec.test.js`
 - `journal-line-transaction-currency.test.js`
-- `ledger-event-idempotency-tracing.test.js`
+- `test/integration/books/ledger-event-idempotency-tracing.test.js`
 - `test/integration/books/ledger-immutability-control-guards.test.js`
 - `ledger.test.js`
 - `test/integration/books/period-lock-reversal-commands.test.js`
@@ -77,7 +77,7 @@ The remaining Books-focused root suites were reviewed by execution boundary befo
 
 Other reviewed Books candidates remain at their existing boundaries:
 
-- `accounting-commands.test.js`, `fx-phase1.test.js`, `commercial-rbac-and-accounting.test.js`, `ledger-event-idempotency-tracing.test.js` and `control-account-enforcement.test.js` exercise database-backed services, HTTP routes, authorization, transactions, schema or module interactions; do not move them to unit suites.
+- `accounting-commands.test.js`, `fx-phase1.test.js`, `commercial-rbac-and-accounting.test.js`, `test/integration/books/ledger-event-idempotency-tracing.test.js` and `control-account-enforcement.test.js` exercise database-backed services, HTTP routes, authorization, transactions, schema or module interactions; do not move them to unit suites.
 - `books-reporting-extensions.test.js`, `bank-rules-and-transfers.test.js`, `gaap-reporting-spec.test.js` and the Books half of `accounting-correctness-suite.test.js` exercise persisted ledger/reporting/posting-rule state and remain database/service integration tests.
 - `journal-line-transaction-currency.test.js` verifies persisted schema/API provenance and remains database integration.
 - `tieout-and-investments-accounting.test.js` combines Books database tie-out with an Investments→Books posting workflow; keep it at its current integration boundary pending any separate cross-module reorganisation.
@@ -105,14 +105,14 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `ssrf-url-hardening.test.js`
 - `tutorial-account-lockout.test.js`
 - `tutorial-admin-password-confirm.test.js`
-- `wave1-auth-hardening.test.js`
-- `wave3-security-hardening.test.js`
+- `test/integration/catalog/wave1-auth-hardening.test.js`
+- `test/integration/cross-module/security-boundary-http.test.js`
 
 ### Outbox, events and integration contracts (16)
 
 - `test/integration/catalog/audit-events.test.js`
 - `core-api-integration.test.js`
-- `integration-observability.test.js`
+- `test/integration/books/integration-observability.test.js`
 - `integrations.test.js`
 - `test/integration/cross-module/layer1-dual-ui-onboarding-integration.test.js`
 - `test/integration/cross-module/layer2-treasury-loan-lease-integration.test.js`
@@ -196,7 +196,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 ### Treasury and banking (6)
 
 - `bank-rules-and-transfers.test.js`
-- `treasury-app-context.test.js`
+- `test/integration/modules/treasury/treasury-app-context.test.js`
 - `test/integration/modules/treasury/treasury-outbox-forecast.test.js`
 - `test/integration/modules/treasury/treasury-balances.test.js`
 - `test/unit/modules/treasury/statement-csv.test.js`
@@ -234,7 +234,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `issue-29-projects-profitability-forecast.test.js` — retains the HTTP report boundary.
 - `test/integration/modules/projects/projects-profitability-service.test.js` — persisted project quote, time/expense, WIP billing and exact margin service case.
 - `test/integration/modules/projects/projects-wbs-job-costing.test.js` — Wave 0.5 adds independent multi-WBS EVM/PoC, CPI/SPI/EAC, underbilling, overbilling and onerous-contract vectors.
-- `shared-dimensions.test.js`
+- `test/integration/books/shared-dimensions.test.js`
 
 #### Wave 2 satellite-module placement review — 2026-12-21
 
@@ -471,8 +471,8 @@ The reviewed files contain several tests that mention the same broad topics (mod
 | `sod-and-rbac-hardening.test.js` | 2 tests / 7 assertion calls; null/undefined actor fail-closed behavior and prevention of user API bypass of SoD enforcement. | Focused fail-closed regression checks. |
 | `satellite-roles-and-core-rbac.test.js` | 1 test / 11 assertion calls; satellite operational/domain role enforcement and Core actor/RBAC/tenant guards. | Satellite/Core boundary. |
 | `security-issue-71-module-access-and-sod.test.js` | 1 test / 19 assertion calls; disabled-module and ungranted-user denial across newer routers, actor spoofing and server-side Treasury governance mode. | Cross-router module-access boundary. |
-| `wave1-auth-hardening.test.js` | 1 test / 15 assertion calls; grouped authentication hardening regressions. | Historical issue bundle; inspect its exact assertions before considering extraction. |
-| `wave3-security-hardening.test.js` | 1 test / 8 assertion calls; satellite CSRF, diagnostics RBAC, accounting-command RBAC and posting-rule admin scoping. | Cross-cutting endpoint security regression bundle. |
+| `test/integration/catalog/wave1-auth-hardening.test.js` | 1 test / 15 assertion calls; grouped authentication hardening regressions. | Historical issue bundle; inspect its exact assertions before considering extraction. |
+| `test/integration/cross-module/security-boundary-http.test.js` | 1 test / 8 assertion calls; satellite CSRF, diagnostics RBAC, accounting-command RBAC and posting-rule admin scoping. | Cross-cutting endpoint security regression bundle. |
 | `erp-guid-and-sod-architecture.test.js` | 1 test / 55 assertion calls; ERP identity, module registry/database migration, request ERP context and three-tier dual-duty SoD. | Foundational architecture and tenant/ERP isolation. |
 
 **Potential consolidation concern:** the one-test historical wave bundles and broad issue-specific security tests make it difficult to see which invariant each assertion protects. They should be decomposed only where an assertion has a clear independent owner and the extracted test can retain the same setup and negative-path coverage. The current evidence does not establish duplicate tests: similar terms are used at different layers (permission model, router authorization, satellite boundary, ERP identity and historical regression). A future matrix should map each test to a precise invariant and source enforcement point before any movement.
@@ -489,7 +489,7 @@ The reviewed files contain several tests that mention the same broad topics (mod
 | `api-client-tracing.test.js` | 5 tests / 29 assertion calls; browser client correlation ID, server trace/request IDs, network-only errors and concurrent request correlation. | Browser-to-server correlation boundary. |
 | `request-tracing-ui.test.js` | 1 test / 8 assertion calls; diagnostics UI filters, timeline and protected API integration. | UI wiring and source/markup contract. |
 
-| `ledger-event-idempotency-tracing.test.js` | 2 tests / 20 assertion calls; idempotent replay versus payload conflict and signed first-party event enforcement. | Ledger-event trust/idempotency boundary, not a general trace-store test. |
+| `test/integration/books/ledger-event-idempotency-tracing.test.js` | 2 tests / 20 assertion calls; idempotent replay versus payload conflict and signed first-party event enforcement. | Ledger-event trust/idempotency boundary, not a general trace-store test. |
 
 These suites form a plausible end-to-end trace chain, but each protects a different failure boundary. They should be cross-linked in the invariant matrix rather than combined into a single large test file. The UI test is source-coupled; assess whether it verifies meaningful rendered behavior or only implementation strings before changing it.
 
@@ -584,7 +584,7 @@ The four `layerN-*-integration.test.js` files are each one deliberately broad en
 
 These are cross-module acceptance paths. They should not replace module-local tests. Issue #135 remains the place to strengthen missing intermediate business-transition assertions inside these paths; consolidation must not reduce their end-to-end assertions.
 
-The separate `integrations.test.js` covers service-token identities, scopes, revocation, expiry and audit attribution. `integration-observability.test.js` covers cross-service correlation, external-reference reconciliation and operational metrics. These are platform integration contracts, not duplicates of the four business-domain journeys.
+The separate `integrations.test.js` covers service-token identities, scopes, revocation, expiry and audit attribution. `test/integration/books/integration-observability.test.js` covers cross-service correlation, external-reference reconciliation and operational metrics. These are platform integration contracts, not duplicates of the four business-domain journeys.
 
 ### 12.4 Legacy operational retirement: same lifecycle, different stage guarantees
 
@@ -674,7 +674,7 @@ These are layered parser responsibilities, but a potential migration/convergence
 
 - `gaap-reporting-spec.test.js` uses independently calculated fixture totals to verify trial balance, income statement and reporting across accruals, reversals and period boundaries.
 - `books-reporting-extensions.test.js` covers dimensional P&L/balance-sheet filtering, direct cash-flow reconciliation and multi-scenario budgets.
-- `shared-dimensions.test.js` exercises project/location/external references through the HTTP API, dimensional reporting and historical interpretability after archival.
+- `test/integration/books/shared-dimensions.test.js` exercises project/location/external references through the HTTP API, dimensional reporting and historical interpretability after archival.
 - `expense-business-metadata.test.js` covers optional merchant/business normalization, suggestions and aggregation.
 
 These overlap in reporting outputs only at a broad level. GAAP fixture correctness, dimensional filtering and shared-dimension lifecycle are separate guarantees.
@@ -857,6 +857,11 @@ Further moves must follow content-level classification. Mixed-layer suites are n
 The broad groups in Section 2 remain navigation aids; they are not a substitute for content-level classification. As each suite is reviewed or moved, add a verified record here using the architecture's two axes and the production enforcement point. Keep this register scoped to reviewed suites rather than assigning speculative metadata to the entire provisional inventory.
 
 | Suite | Test layer | Domain owner | Invariant / risk tags | Production enforcement point(s) | Review status / limits |
+| `test/integration/books/ledger-event-idempotency-tracing.test.js` | HTTP/API + database integration | Books authoritative ledger-event ingress | Signed producer identity; rejection of human-actor spoofing; idempotent replay; payload-conflict rejection; request correlation | `createLedgerEventsRouter()` in `src/controllers/ledger-events.js`; trusted dispatch-header validation; idempotency and request-tracing middleware | **Relocated in Wave 4.** Two real HTTP tests and 20 assertion calls; original titles and assertions preserved. This proves the controller trust/idempotency boundary, not the full satellite outbox network delivery lifecycle. |
+| `test/integration/books/integration-observability.test.js` | HTTP/API + database integration | Books operational integration and observability | End-to-end request correlation; external-reference reconciliation; operational metrics | API routes and request-tracing middleware in `src/app.js`; Books persistence and reconciliation services | **Relocated in Wave 4.** One end-to-end HTTP test and 22 assertion calls; original title and assertions preserved. Keep distinct from the Core trace-store persistence and Catalog trace-authorization tests. |
+| `test/integration/books/shared-dimensions.test.js` | HTTP/API + database integration | Books shared business dimensions and reporting | Project/location/external-reference validation; dimensional reporting; historical interpretability after archival | Books API routes and dimensional reporting in `src/app.js` and Books reporting services | **Relocated in Wave 4.** One end-to-end HTTP test and 17 assertion calls; original title and assertions preserved. |
+| `test/integration/catalog/wave1-auth-hardening.test.js` | HTTP/API + database integration | Catalog identity and authentication control plane | Authentication hardening; lockout and session controls; multi-system identity isolation | Authentication/session middleware and Catalog system context routes in `src/app.js` | **Relocated in Wave 4.** One grouped HTTP regression test and 15 assertion calls; original title and assertions preserved. Historical issue grouping is retained; this is not exhaustive role/duty coverage. |
+| `test/integration/cross-module/security-boundary-http.test.js` | Cross-module HTTP/API integration | Shared security boundaries across Books, Catalog and satellite modules | Satellite CSRF; diagnostics authorization; accounting-command RBAC; posting-rule administration scoping | Shared middleware and module route adapters in `src/app.js` and satellite app routers | **Relocated in Wave 4.** One grouped HTTP regression test and 8 assertion calls; original title and assertions preserved. It is selected cross-module boundary evidence, not a route-by-route authorization matrix. |
 | `test/integration/books/api-v1-hardening.test.js` | HTTP/API + database integration | Books API v1 authentication and shared middleware | Service-token scope/revocation; idempotent replay and concurrency; mutation response envelope; security headers; proxy and rate-limit behavior | `src/app.js` API v1 routes; service-token authentication/store; idempotency, security-header and rate-limit middleware | **Relocated in Wave 4.** Five real HTTP tests; original titles and assertions preserved. This proves selected shared API middleware paths, not every satellite route group or permission combination. |
 | `test/integration/books/integration-identities-http.test.js` | HTTP/API + database integration | Books integration-identity lifecycle | Distinct human/service principals; scope and ledger denial; self-escalation prevention; token rotation, revocation and expiry; audit attribution | Books integration-identity routes, service-token authentication and persisted integration/token records | **Relocated in Wave 4.** One real HTTP lifecycle test; original title and assertions preserved. It complements policy/service evidence and does not prove every satellite route independently. |
 | `test/integration/core/core-api-http.test.js` | HTTP/API + database integration | Entry.Core API | Core book/context authorization; parties and conflict handling; evidence; FX; baseline verification; audit verification | `createCoreRouter()` in `src/controllers/core.js`; `createEntryCoreService()` and Core persistence | **Relocated in Wave 4.** One end-to-end HTTP test covering six specification acceptance paths; original title and assertions preserved. |
@@ -882,7 +887,7 @@ The broad groups in Section 2 remain navigation aids; they are not a substitute 
 | `test/integration/books/ledger-events-http-authority.test.js` | HTTP/API + database/service integration | Books authoritative ledger-event inbox | HMAC producer identity; canonical event namespace; event idempotency; durable rejection; request correlation; balanced journal | `src/controllers/ledger-events.js`; `src/models/accounting/ledger-events.js`; `packages/shared-config/trusted-url.js`; `src/models/shared/module-registry.js`; Books ledger | **Reviewed against invariant-first methodology.** One HTTP test and 36 assertions cover a signed Treasury event, HTTP cached exact replay and mismatched-request rejection, event types/list APIs, unsigned and wrong-module rejection, durable rejection records and unchanged balanced ledger totals. The generic idempotency middleware commits durable rejection evidence and the cached 4xx response atomically for this route. Domain inbox replay remains separately covered by `ledger-event-idempotency-replay.test.js`. Uses an owned in-memory Books DB and ephemeral server closed in `finally`. Does not prove satellite outbox network delivery or multi-database tenant isolation. |
 | `test/integration/books/api-v1-hardening.test.js` | HTTP/API + database integration | Shared API v1 authentication and middleware | Service-token scopes/revocation; idempotency replay and concurrency; response envelope; security headers; proxy and rate-limit behavior | API v1 routes and middleware in `src/app.js`; service-token store/authentication; idempotency middleware; security-header and rate-limit middleware | **Reviewed as HTTP-boundary evidence.** Five real API tests exercise scoped token acceptance/denial and revocation, exact-payload replay, changed-payload rejection, concurrent duplicate suppression, compact mutation responses and security/rate-limit headers. The suite owns a temporary SQLite DB and HTTP server. It does not establish coverage for every satellite route group or every permission combination. |
 | `test/integration/books/integration-identities-http.test.js` | HTTP/API + database integration | Books integration-identity lifecycle | Distinct human/service principals; scope and ledger denial; self-escalation prevention; token rotation, revocation and expiry; audit attribution | Integration identity routes, service-token authentication and persisted integration/token records | **Reviewed as HTTP/API evidence.** Exercises the actual Books API for integration identity lifecycle and checks persisted disabled/last-used state. It complements policy and service tests; it does not prove every satellite module route independently. |
-| `test/treasury-app-context.test.js` | HTTP/API integration | Treasury route context and actor attribution | Service-token principal attribution; entity and ledger context propagation | `createTreasuryApp()` route adapters and injected `requireAuth` / `requireAppAccess` middleware collaborators | **Reviewed with a deliberately narrow claim.** A real HTTP request sequence proves Treasury routes attribute operations and outbox context to the supplied service-token principal. Authentication is injected by the test, so this is not evidence for token signature/expiry validation or the shared auth middleware. |
+| `test/integration/modules/treasury/treasury-app-context.test.js` | HTTP/API integration | Treasury route context and actor attribution | Service-token principal attribution; entity and ledger context propagation | `createTreasuryApp()` route adapters and injected `requireAuth` / `requireAppAccess` middleware collaborators | **Reviewed with a deliberately narrow claim.** A real HTTP request sequence proves Treasury routes attribute operations and outbox context to the supplied service-token principal. Authentication is injected by the test, so this is not evidence for token signature/expiry validation or the shared auth middleware. |
 | `test/contracts/api/openapi-spec.test.js` | Contract (static document) | Published Books API contract | OpenAPI 3.1 declaration; selected schemas, security scheme and route definitions | `docs/openapi/v1.json` | **Reviewed as static contract evidence.** Asserts selected document structure and required paths/schemas. It is not a full OpenAPI 3.1 schema validator and does not prove the live server implements every declared operation. |
 | `test/integration/books/openapi-contract-workflow.test.js` | HTTP/API + contract integration | Books API and accounting-command workflow | Live OpenAPI parity; unauthenticated denial; documented command outcome; idempotency replay/mismatch; durable command log; exact trial-balance result | Live `/api/v1/openapi.json`; authentication and idempotency middleware; accounting-command controller/service; Books ledger and reports | **Reviewed as live boundary evidence.** Exercises the published document and selected authenticated command/report workflow over HTTP, then independently inspects the same Books state. It is not a full route-by-route OpenAPI conformance suite. |
 | `test/shared-outbox-and-stock-dispatch.test.js` | Concurrency + database integration | Shared outbox dispatcher and module outbox stores | Exclusive claims; stale-worker fencing; retries and max attempts; dead-letter transitions; malformed payload/ack rejection; reserved-header protection; aggregate ordering | `packages/shared-outbox/index.js` and Stock, Leasing and Receivables outbox tables/dispatchers | **Reviewed as dispatcher/concurrency evidence.** Eight tests exercise persisted outbox state and controlled delivery responses, including overlapping workers and stale acknowledgements. Injected fetch/acknowledgement behaviour isolates dispatcher contracts; this alone is not proof of deployed cross-process network delivery or Books inbox persistence. Pair it with the cross-module and Books inbox suites below. |
