@@ -27,37 +27,38 @@ test('Layer 1 Integration: Dual-UI Shell Preferences + End-to-End Onboarding Cut
   let server = null;
   try {
     catalog = createCatalog(tmpDir, {
-    initialAdmin: { username: 'sysadmin', password: 'CatalogPassword123!' },
-  });
-  const sys = catalog.createSystem(
-    {
-      name: 'Layer 1 Household & Biz',
-      slug: 'layer1-int',
-      environment: 'prod',
-      enabledModules: ['leases', 'loans'],
-      adminUser: {
-        username: 'admin.l1',
-        givenName: 'Admin',
-        familyName: 'L1',
-        password: 'AdminPassword123!',
-        adminRole: 'admin',
+      initialAdmin: { username: 'sysadmin', password: 'CatalogPassword123!' },
+    });
+    const sys = catalog.createSystem(
+      {
+        name: 'Layer 1 Household & Biz',
+        slug: 'layer1-int',
+        environment: 'prod',
+        enabledModules: ['leases', 'loans'],
+        adminUser: {
+          username: 'admin.l1',
+          givenName: 'Admin',
+          familyName: 'L1',
+          password: 'AdminPassword123!',
+          adminRole: 'admin',
+        },
       },
-    },
-    'sysadmin'
-  );
-  const ctx = catalog.getSystemContext(sys.slug);
-  ctx.auth.createUser({
-    username: 'ops.l1',
-    givenName: 'Chris',
-    familyName: 'Sherlock',
-    password: 'OpsPassword123!',
-    role: 'owner',
-    allSystemsAccess: true,
-  });
+      'sysadmin'
+    );
+    const ctx = catalog.getSystemContext(sys.slug);
+    ctx.auth.createUser({
+      username: 'ops.l1',
+      givenName: 'Chris',
+      familyName: 'Sherlock',
+      password: 'OpsPassword123!',
+      role: 'owner',
+      allSystemsAccess: true,
+    });
 
     app = createApp(catalog, { erpDataDir: tmpDir });
     server = await startHttpServer(app);
     const base = server.baseUrl;
+
     const loginRes = await fetch(`${base}/api/v1/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -184,17 +185,17 @@ test('Layer 1 Integration: Dual-UI Shell Preferences + End-to-End Onboarding Cut
     assert.equal(auditVerify.data.valid, true);
   } finally {
     try {
-              await server?.close();
-            } finally {
-              try {
-                        app?.erpApps?.closeIdentityDb?.();
-                      } finally {
-                        try {
-                                  await catalog?.closeAll();
-                                } finally {
-                                  fs.rmSync(tmpDir, { recursive: true, force: true });
-                                }
-                      }
-            }
+      await server?.close();
+    } finally {
+      try {
+        app?.erpApps?.closeIdentityDb?.();
+      } finally {
+        try {
+          await catalog?.closeAll();
+        } finally {
+          fs.rmSync(tmpDir, { recursive: true, force: true });
+        }
+      }
+    }
   }
 });
