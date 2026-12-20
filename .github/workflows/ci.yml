@@ -50,6 +50,15 @@ jobs:
       - name: Run complete test suite
         run: npm test
 
+      - name: Upload isolated test diagnostics
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: isolated-test-diagnostics
+          path: ${{ runner.temp }}/entry-test-diagnostics/
+          if-no-files-found: ignore
+          retention-days: 14
+
   browser-e2e:
     name: Playwright browser acceptance smoke tests
     runs-on: ubuntu-24.04
