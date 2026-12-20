@@ -75,6 +75,12 @@ This is a living map, not a coverage percentage report. A listed test name is ev
 |---|---|---|---|---|
 | The published OpenAPI 3.1 specification is valid, matches the live endpoint, and its documented authentication/accounting workflow is executable. | Checked-in OpenAPI document + live `/api/v1/openapi.json` + Books accounting-command API | `test/contracts/api/openapi-spec.test.js`; `test/integration/books/openapi-contract-workflow.test.js` | Contract + HTTP/API integration | Static schema validation is separate from live contract parity and authenticated command posting. |
 
+## API and manifest contracts
+
+| Invariant | Enforcement boundary | Current test evidence | Layer | Review status / notes |
+|---|---|---|---|---|
+| Module manifests, OpenAPI documentation, Books API docs and the live Books schema version do not drift from authoritative compatibility versions. | Module manifest registry + API documentation + initialized Books database | `test/contracts/manifests/compatibility-matrix-drift.test.js` | Contract (static + runtime schema check) | Preserves both cross-artifact version assertions and the live `PRAGMA user_version` check. |
+
 ## 5. Tax, FX and specialist accounting
 
 | Invariant | Enforcement boundary | Current test evidence | Layer | Review status / notes |
