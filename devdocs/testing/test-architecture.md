@@ -51,6 +51,7 @@ test/
     module-registry/
     domain-ownership/
     security-boundaries/
+    accessibility/  # source-level accessibility contracts
     docs-governance/
   migrations/
     books/

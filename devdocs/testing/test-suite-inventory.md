@@ -21,8 +21,9 @@ The focused outbox and Receivables files are therefore executed again during the
 
 The categories below are **filename-derived navigation groups**, not verified ownership or test-layer assignments. A file can exercise more than one domain. The detailed review must inspect its test cases and fixtures before assigning a final owner or deciding whether coverage overlaps.
 
-### Accounting, Books and ledger (30)
+### Accounting, Books and ledger (31)
 
+- `test/integration/books/legacy-dual-duty-auth-and-sod.test.js`
 - `test/integration/books/bas-snapshots-and-cash-gst.test.js`
 - `test/integration/books/tax-deductible-giving.test.js`
 - `test/integration/books/tax-engine-jurisdictions.test.js`
@@ -99,8 +100,9 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `request-tracing-ui.test.js`
 - `request-tracing.test.js`
 
-### Core, catalog and module architecture (20)
+### Core, catalog and module architecture (21)
 
+- `test/integration/core/user-theme-preferences.test.js`
 - `test/integration/catalog/catalog-lifecycle-deployment.test.js`
 - `test/integration/catalog/database-inventory.test.js`
 - `test/integration/catalog/http-inventory-and-audit.test.js`
@@ -158,8 +160,9 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `treasury-balances.test.js`
 - `treasury-statement-import.test.js`
 
-### Shared platform policy and utilities (2)
+### Shared platform policy and utilities (3)
 
+- `test/unit/shared/tutorial-dsl-and-discovery.test.js`
 - `test/unit/shared/core-onboarding-frequency-normalization.test.js`
 - `test/unit/shared/trusted-event-producer-boundary.test.js`
 
@@ -197,8 +200,9 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `legacy-operational-retirement.test.js`
 - `master-plan-unification.test.js`
 
-### UI, browser and tutorials (8)
+### UI, browser and tutorials (9)
 
+- `test/architecture/accessibility/wcag-aaa-contract.test.js`
 - `book-context-vs-ui-profile.test.js`
 - `dual-ui-profile.test.js`
 - `frontend-shell-workbenches-a11y.test.js`
@@ -643,7 +647,7 @@ The existing focused outbox/Receivables runs, per-file isolation stage and full 
 
 ## 19. Staged extraction plan for `ledger.test.js`
 
-After three extractions (Slices F, G and H, PRs #266, #268 and #270), `ledger.test.js` contains **46 top-level tests across 5,579 lines** (down from 56 tests / 6,689 lines). Ten tests and 224 assertions now live in focused Core, Catalog and Books integration files. It imports the ledger, auth/audit, Express app, reports, reconciliation, budgets, recurring entries, periods, Assets, Payables, Receivables, approvals, Inventory, Payroll, tutorials, OCR and time helpers. This is not one cohesive test suite.
+After four extractions (Slices F, G, H and I, PRs #266, #268, #270 and #271), `ledger.test.js` contains **38 top-level tests across 5,015 lines** (down from 56 tests / 6,689 lines). Eighteen tests and 364 assertions now live in focused Core, Catalog, Books, shared-unit and accessibility suites. It imports the ledger, auth/audit, Express app, reports, reconciliation, budgets, recurring entries, periods, Assets, Payables, Receivables, approvals, Inventory, Payroll, tutorials, OCR and time helpers. This is not one cohesive test suite.
 
 The extraction should preserve test bodies and assertions verbatim initially. The following is a proposed sequence based on current top-level test line ranges (line numbers are from the reviewed main revision and will shift as earlier tests move):
 
@@ -657,7 +661,7 @@ The extraction should preserve test bodies and assertions verbatim initially. Th
 | F. User system access and tutorial flows | Lines 4995–5221 in the pre-extraction baseline; tests 39–40 | `test/integration/core/system-access-permissions.test.js` and `test/integration/core/tutorial-curriculum.test.js` | **Extracted in PR #266.** Keep legacy Books user/system selection distinct from tutorial curriculum. |
 | G. Catalog migration, backup, restore and deployment | Pre-extraction tests 41, 43, 49, 52–55 | `test/integration/catalog/catalog-lifecycle-deployment.test.js` | **Extracted in PR #268.** Database-per-system migration, Catalog admin, backup/restore, tutorial reset, environments, signed change packages and provisioning pipeline. Preserve rollback, archive and real-system safety checks. |
 | H. Books jurisdictional tax engine | Test 42 in the pre-extraction baseline | `test/integration/books/tax-engine-jurisdictions.test.js` | **Extracted in PR #270.** Covers Australian GST/BAS, UK VAT, US sales tax, custom codes and settlement. `src/models/finance/tax.js` remains wired by Catalog; this is active Books integration coverage, distinct from the satellite `apps/tax` service. |
-| I. Tutorial DSL, theme and accessibility | Lines 5723–6176 and 6320–6366 and 6675–end; tests 44–48, 50–51, 56 | `tutorial-dsl-and-ui.test.js`, `legacy-ui-accessibility.test.js`, `catalog-audit-attribution.test.js` | Keep tutorial DSL, UI preferences/accessibility, dual-duty audit and multi-tutorial discovery in focused suites. Avoid coupling browser/source checks to ledger model tests. |
+| I. Tutorial DSL, theme, accessibility and dual-duty auth | Pre-extraction tests 44–48, 50–51 and 56 | `test/unit/shared/tutorial-dsl-and-discovery.test.js`; `test/integration/core/user-theme-preferences.test.js`; `test/architecture/accessibility/wcag-aaa-contract.test.js`; `test/integration/books/legacy-dual-duty-auth-and-sod.test.js` | **Extracted in PR #271.** Keep parser/discovery unit tests, Core user preferences, source-level WCAG checks and legacy Books dual-duty authorization separate by layer and owner. |
 
 The Slice H review confirmed that `src/models/finance/tax.js` is still wired by Catalog (`createCatalog` builds a Books context with `createTaxEngine`). The jurisdiction test therefore belongs with Books integration rather than being labelled as retired code. The satellite `apps/tax/service.js` is a separate service and owns loan-redraw workpaper coverage; the pure cash-GST calculation and persisted BAS adapter are also separate layers.
 
@@ -671,7 +675,7 @@ The Slice H review confirmed that `src/models/finance/tax.js` is still wired by 
 6. Keep browser acceptance separate from source/markup tests and Node service tests.
 7. Update this inventory and the invariant matrix in each extraction PR.
 
-**Next extraction recommendation:** review Slice I (tutorial DSL/UI/theme/accessibility) for distinct ownership and source/DOM dependencies. Keep the Phase 8–10 operational scenarios intact until their relationship to the canonical module retirement plan is confirmed.
+**Next extraction recommendation:** audit Slice A (ledger core/database lifecycle) and Slice B (authentication/user settings) at assertion and fixture level before moving them. Split pure parsing, service/database and HTTP/API cases only where the actual boundary supports it. Keep the Phase 8–10 operational scenarios intact until their relationship to the canonical module retirement plan is confirmed.
 
 
 ## 20. First measured CI runtime baseline
