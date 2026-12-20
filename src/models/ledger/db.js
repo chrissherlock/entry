@@ -15,7 +15,7 @@ import { DEFAULT_USER_ROLE, PREDEFINED_ROLES } from '../auth/permissions.js';
 import { ensureFxSchema } from '../finance/fx-schema.js';
 import { ensureLoanAuditSchema } from '../finance/loan-audit-schema.js';
 import { ensureNovatedLeaseSchema } from '../finance/novated-lease-schema.js';
-import { runMigrations } from '../shared/migrations.js';
+import { getSchemaVersion, runMigrations } from '../shared/migrations.js';
 import { APP_VERSION } from '../shared/compatibility.js';
 import { applyControlAccountMigrationV2 } from './control-accounts.js';
 import { applyPostingRulesMigrationV3 } from '../accounting/posting-rules.js';
@@ -2176,6 +2176,17 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
   const existingAccountsTable = db
     .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'accounts'")
     .get();
+
+  // Capture the actual on-disk alpha database before any ensure-schema helper
+  // can make additive changes. The shared runner must not overwrite this copy.
+  const startingSchemaVersion = getSchemaVersion(db);
+  if (existingAccountsTable && dbPath !== ':memory:' && startingSchemaVersion < 6) {
+    db.exec('PRAGMA wal_checkpoint(FULL);');
+    const preUpgradeBackup = `${dbPath}.pre-v6.bak`;
+    if (!fs.existsSync(preUpgradeBackup)) {
+      fs.copyFileSync(dbPath, preUpgradeBackup);
+    }
+  }
 
   if (existingAccountsTable) {
     const columns = db.prepare('PRAGMA table_info(accounts)').all();
