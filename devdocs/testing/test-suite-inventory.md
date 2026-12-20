@@ -161,8 +161,9 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `runtime.test.js`
 - `versioning-compatibility.test.js`
 
-### Receivables and Payables (8)
+### Receivables and Payables (9)
 
+- `test/unit/modules/payables/supplier-normalization.test.js`
 - `test/integration/modules/payables/p2p-matching.test.js`
 - `receivables-adjustments-workbench.test.js`
 - `receivables-http.test.js`
@@ -172,7 +173,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `receivables-ui.test.js`
 - `statement-parsers-and-fingerprinting.test.js`
 
-### Lease and Loan (16)
+### Lease and Loan (17)
 
 - `canonical-lease-consolidation.test.js`
 - `commercial-leasing-workflow.test.js`
@@ -182,6 +183,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `leasing-remediation-tier1.test.js`
 - `leasing-remediation-tier2.test.js` — exact finance-sublease net-investment/gain and AASB 121 lease FX remeasurement amounts added in Wave 0.5.
 - `loan-audit.test.js`
+- `test/integration/modules/loans/loan-outbox-reconciliation.test.js`
 - `test/unit/modules/loans/loan-audit-engine.test.js` — pure daily loan-balance timeline, interest, schedule and statement reconciliation calculations.
 - `test/unit/modules/loans/loan-interest-audit-engine.test.js`
 - `test/unit/modules/leasing/leasing-accounting.test.js` — pure Leasing profile, AASB 16 initial valuation, lease schedule conservation and current/non-current calculation tests.
@@ -191,10 +193,11 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `novated-midterm-onboarding.test.js`
 - `novated-schedule-fixes.test.js`
 
-### Treasury and banking (4)
+### Treasury and banking (6)
 
 - `bank-rules-and-transfers.test.js`
 - `treasury-app-context.test.js`
+- `test/integration/modules/treasury/treasury-outbox-forecast.test.js`
 - `test/integration/modules/treasury/treasury-balances.test.js`
 - `test/unit/modules/treasury/statement-csv.test.js`
 - `test/integration/modules/treasury/statement-import-reconciliation.test.js`
@@ -205,7 +208,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/unit/shared/core-onboarding-frequency-normalization.test.js`
 - `test/unit/shared/trusted-event-producer-boundary.test.js` — includes Books recognition of the Receivables event namespace and cross-module producer authorization.
 
-### Payroll, Stock and Tax (8)
+### Payroll, Stock and Tax (10)
 
 - `test/unit/modules/payroll/payroll-gross-to-net.test.js` — Wave 0.5 adds exact casual-loading/OTE, PAYG/HELP, priority garnishment, protected-floor, super, payroll-tax, leave and full journal vectors; ATO tax-table and remittance workflows remain outside this calculator. — the gross-to-net worked example now independently asserts accrued leave hours/value and every synthesized GL line (wages, PAYG, packaging, deductions, super and leave liability), not merely the balanced flag.
 - `test/unit/shared/shared-csv.test.js`
@@ -217,7 +220,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/integration/modules/stock/stock-valuation-vectors.test.js` — independent value/quantity landed-cost allocation, partial transfer, symmetric write-off rounding and value conservation vectors added in Wave 0.5. Current warehouse balances do not provide FIFO/weighted-average cost layers or lower-of-cost-and-NRV write-down calculations.
 - `test/integration/modules/tax/tax-redraw-workpaper.test.js`
 
-### Assets, Projects and Investments (11)
+### Assets, Projects and Investments (12)
 
 - `test/integration/modules/assets/assets-register-depreciation.test.js` — Wave 0.5 adds exact residual-value schedules, straight-line rounding/final-period cap, diminishing-value residual cap and post-depreciation disposal loss/outbox vectors.
 - `test/integration/modules/assets/asset-disposal-outbox.test.js`
@@ -227,7 +230,8 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `fx-revaluation-and-consolidation.test.js`
 - `test/unit/modules/investments/investment-precision-boundary.test.js`
 - `test/integration/modules/investments/investments-stage1-mvp.test.js` — Wave 0.5 adds exact FIFO multi-lot partial disposal, fee-inclusive cost basis, proceeds split, residual basis, fractional-unit FX settlement and realized-gain vectors.
-- `issue-29-projects-profitability-forecast.test.js`
+- `issue-29-projects-profitability-forecast.test.js` — retains the HTTP report boundary.
+- `test/integration/modules/projects/projects-profitability-service.test.js` — persisted project quote, time/expense, WIP billing and exact margin service case.
 - `test/integration/modules/projects/projects-wbs-job-costing.test.js` — Wave 0.5 adds independent multi-WBS EVM/PoC, CPI/SPI/EAC, underbilling, overbilling and onerous-contract vectors.
 - `shared-dimensions.test.js`
 
@@ -244,7 +248,7 @@ Reviewed the existing module unit suites and the remaining mixed/root-level spec
 - **Investments:** precision-boundary parsing, settlement and allocation are pure unit coverage; FIFO service lifecycle and Investments→Books posting remain database/cross-module integration.
 - **Assets and Projects:** the reviewed depreciation/disposal and WBS/job-costing cases invoke their SQLite-backed module services; keep them at integration boundaries rather than extracting their service behavior into unit suites.
 
-No additional pure cases were found in the reviewed satellite root suites beyond the Leasing cases extracted in this batch and the existing domain-owned unit suites listed above. This is a placement review, not a reduction of integration coverage or a claim that all specialist product capabilities exist.
+The reviewed mixed satellite root suites now have pure Payables normalization/APR coverage separated into the unit layer; the persisted Payables, Receivables, Loans, Treasury, Stock and Projects service cases are placed under their owning integration directories. Remaining legacy, migration and HTTP/API suites are intentionally retained for their distinct boundaries. This is a placement review, not a reduction of integration coverage or a claim that all specialist product capabilities exist.
  
 ### Legacy Books operational workflows (1)
 
@@ -680,7 +684,7 @@ These overlap in reporting outputs only at a broad level. GAAP fixture correctne
 - Investments: `test/unit/modules/investments/investment-precision-boundary.test.js` tests BigInt parsing/rounding, fractional-share FX posting, multi-lot proceeds and portfolio tie-out; `test/integration/modules/investments/investments-stage1-mvp.test.js` tests the module-local FIFO buy/partial-sell flow; `tieout-and-investments-accounting.test.js` exercises the older ledger-integrated investments path. Similar FIFO and cost-basis terms span different code paths; verify supported legacy status before consolidation.
 - Commercial: `issue-27-commercial-lifecycle.test.js` covers Sales and Purchase lifecycles through partial delivery/receipt, GL invoice, credit note and three-way match; `commercial-rbac-and-accounting.test.js` covers endpoint role gates and delivered-quantity invoice/credit-note accounting. These are service lifecycle versus security/accounting checks.
 - Stock: `test/integration/modules/stock/multi-location-warehouse-workflow.test.js` covers UoM, inter-location transfer, landed cost, adjustments and reorder alerts; `test/integration/modules/stock/stock-consumables-engine.test.js` covers consumable micro-cent conversion and alerts; `test/integration/modules/stock/warehouse-landed-cost.test.js` adds negative stock value and largest-remainder landed-cost assertions. There is domain overlap around landed-cost allocation; compare implementations and ensure the test remains attached to the authoritative Stock engine.
-- Projects: `issue-29-projects-profitability-forecast.test.js` covers quotes, billable time, WIP and profitability HTTP reports; `test/integration/modules/projects/projects-wbs-job-costing.test.js` covers CapEx/OpEx gates, WIP and EVM calculations; `test/integration/modules/projects/job-costing-time-entry.test.js` verifies exact-cent BigInt time-entry totals. These are workflow/report API versus project-accounting engine tests.
+- Projects: `test/integration/modules/projects/projects-profitability-service.test.js` covers persisted quotes, billable time/expenses, WIP billing and exact project margin; `issue-29-projects-profitability-forecast.test.js` retains the HTTP report boundary; `test/integration/modules/projects/projects-wbs-job-costing.test.js` covers CapEx/OpEx gates, WIP and EVM calculations; `test/integration/modules/projects/job-costing-time-entry.test.js` verifies exact-cent BigInt time-entry totals. These are workflow/report API versus project-accounting engine tests.
 - Assets: `test/integration/modules/assets/assets-register-depreciation.test.js` covers exact-cent depreciation and disposal; `test/integration/modules/assets/asset-disposal-outbox.test.js` checks atomic ASSET_DISPOSED event emission. Both are needed for module calculation and event integration.
 - Payroll/Payables: `test/unit/modules/payroll/payroll-gross-to-net.test.js` covers payroll calculations/state gates; `test/integration/modules/payables/p2p-matching.test.js` covers supplier normalization, duplicate invoice prevention, discount math, three-way match and payment SoD. No duplicate suite established.
 - Novated schedules: `novated-schedule-fixes.test.js` covers audited schedule create/edit/delete and UI representation. Keep distinct from the migration and accounting engine tests.
