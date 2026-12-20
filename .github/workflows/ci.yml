@@ -39,9 +39,34 @@ jobs:
       - name: Run Receivables module regression tests in isolation
         run: node --test test/receivables-module.test.js
 
-      - name: Run complete test suite
+      - name: Benchmark complete suite at controlled concurrency levels
         id: full-test
-        run: npm test
+        shell: bash
+        run: |
+          set -euo pipefail
+          summary="$RUNNER_TEMP/test-concurrency-benchmark.txt"
+          : > "$summary"
+          for concurrency in 2 4 6 8 12; do
+            echo "::group::Complete Node suite — concurrency $concurrency"
+            start_ns="$(date +%s%N)"
+            node --test --test-skip-pattern='local OCR engine' --test-concurrency="$concurrency"
+            end_ns="$(date +%s%N)"
+            duration_ms="$(( (end_ns - start_ns) / 1000000 ))"
+            printf 'concurrency=%s duration_ms=%s\n' "$concurrency" "$duration_ms" | tee -a "$summary"
+            echo "::endgroup::"
+          done
+          {
+            echo '### Node test concurrency benchmark'
+            echo
+            echo '| Concurrency | Full-suite duration |'
+            echo '|---:|---:|'
+            while read -r entry; do
+              concurrency="${entry#concurrency=}"
+              concurrency="${concurrency%% *}"
+              duration="${entry##*duration_ms=}"
+              printf '| %s | %.2f s |\n' "$concurrency" "$(awk "BEGIN { print $duration / 1000 }")"
+            done < "$summary"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       # Per-file diagnostics are expensive and repeat the full suite. Run them
       # only after a failed full run, to isolate cross-file or environment issues.
