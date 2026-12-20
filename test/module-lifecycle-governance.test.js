@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { CANONICAL_MODULE_REGISTRY } from '../src/models/shared/module-registry.js';
 import { DEFAULT_ERP_APPS } from '../apps/shell/index.js';
+import { ERP_MODULE_OWNERSHIP_MATRIX } from '../src/models/shared/domain-ownership.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const APP_SOURCE = fs.readFileSync(path.join(ROOT, 'src/app.js'), 'utf8');
@@ -99,6 +100,16 @@ test('#125: availability, completeness and verification are independent, validat
       assert.ok(CANONICAL_MODULE_REGISTRY[entry.operationalOwner], `${entry.id} has an unknown operational owner`);
       assert.ok(CANONICAL_MODULE_REGISTRY[entry.accountingOwner], `${entry.id} has an unknown accounting owner`);
       assert.ok(entry.deploymentModel, `${entry.id} must declare its deployment model`);
+      if (!['entry.books'].includes(entry.id)) {
+        assert.ok(
+          Object.values(ERP_MODULE_OWNERSHIP_MATRIX).some((domain) =>
+            domain.operationalOwner === entry.operationalOwner &&
+            domain.accountingOwner === entry.accountingOwner
+          ),
+          `${entry.id} ownership metadata disagrees with the detailed domain ownership matrix`
+        );
+      }
+
 
       assert.ok(entry.databasePath, `${entry.id} must declare its database location`);
       assert.ok(Array.isArray(entry.dependencies), `${entry.id} must declare dependencies`);
