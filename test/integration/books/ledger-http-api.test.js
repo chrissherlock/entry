@@ -1,20 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { extractCookieHeader } from '../../helpers/http.js';
+import { extractCookieHeader, startHttpServer } from '../../helpers/http.js';
 import { createDatabase } from '../../../src/models/ledger/db.js';
 import { createApp } from '../../../src/app.js';
 
 test('Express API serves state, accounts, and opening balances end-to-end', async () => {
-  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
-  const app = createApp(db);
-
-  const server = await new Promise((resolve) => {
-    const s = app.listen(0, '127.0.0.1', () => resolve(s));
-  });
-
+  let db = null;
+  let app = null;
+  let server = null;
   try {
-    const { port } = server.address();
-    const base = `http://127.0.0.1:${port}`;
+    db = createDatabase(':memory:', { seedDefaultAdmin: true });
+    app = createApp(db);
+
+    server = await startHttpServer(app);
+
+    const base = server.baseUrl;
 
     const htmlRes = await fetch(`${base}/`);
     assert.equal(htmlRes.status, 200);
@@ -132,22 +132,27 @@ test('Express API serves state, accounts, and opening balances end-to-end', asyn
     assert.equal(afterVoid.reversalEntry.reversesEntryId, afterVoid.originalEntry.id);
     assert.equal(afterVoid.reversalEntry.voidReason, 'Entered by mistake');
   } finally {
-    await new Promise((resolve) => server.close(resolve));
-    db.close();
+    try {
+      await server?.close();
+    } finally {
+      try {
+        await app?.closeAll?.();
+      } finally {
+        db?.close();
+      }
+    }
   }
-});
-
-test('Express API supports creating, querying, and deleting bookkeeping systems', async () => {
-  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
-  const app = createApp(db);
-
-  const server = await new Promise((resolve) => {
-    const s = app.listen(0, '127.0.0.1', () => resolve(s));
-  });
-
+});test('Express API supports creating, querying, and deleting bookkeeping systems', async () => {
+  let db = null;
+  let app = null;
+  let server = null;
   try {
-    const { port } = server.address();
-    const base = `http://127.0.0.1:${port}`;
+    db = createDatabase(':memory:', { seedDefaultAdmin: true });
+    app = createApp(db);
+
+    server = await startHttpServer(app);
+
+    const base = server.baseUrl;
 
     const loginRes = await fetch(`${base}/api/v1/auth/login`, {
       method: 'POST',
@@ -209,7 +214,14 @@ test('Express API supports creating, querying, and deleting bookkeeping systems'
     const afterDel = await delRes.json();
     assert.equal(afterDel.state.ledgers.length, 1);
   } finally {
-    await new Promise((resolve) => server.close(resolve));
-    db.close();
+    try {
+      await server?.close();
+    } finally {
+      try {
+        await app?.closeAll?.();
+      } finally {
+        db?.close();
+      }
+    }
   }
 });
