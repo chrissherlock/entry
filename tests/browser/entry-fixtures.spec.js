@@ -9,7 +9,12 @@ const test = base.extend({\n  page: async ({ page }, use, testInfo) => {\n    co
   entryEnvironment: [async ({}, use, workerInfo) => {
     const baseURL = workerInfo.project.use.baseURL;
     const dataDir = workerInfo.project.use.entryDataDir;
+    const startedAt = performance.now();
     const environment = await provisionEntryEnvironment({ baseURL, dataDir });
+    console.log('[e2e-timing] entryEnvironment fixture ready', JSON.stringify({
+      elapsedMs: Math.round(performance.now() - startedAt),
+      systemSlug: environment.system.slug,
+    }));
     await use(environment);
   }, { scope: 'worker' }],
 });
