@@ -76,10 +76,10 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `core-api-integration.test.js`
 - `integration-observability.test.js`
 - `integrations.test.js`
-- `layer1-dual-ui-onboarding-integration.test.js`
-- `layer2-treasury-loan-lease-integration.test.js`
-- `layer3-commercial-payroll-stock-tax-integration.test.js`
-- `layer4-projects-investments-assets-integration.test.js`
+- `test/integration/cross-module/layer1-dual-ui-onboarding-integration.test.js`
+- `test/integration/cross-module/layer2-treasury-loan-lease-integration.test.js`
+- `test/integration/cross-module/layer3-commercial-payroll-stock-tax-integration.test.js`
+- `test/integration/cross-module/layer4-projects-investments-assets-integration.test.js`
 - `test/integration/cross-module/investments-posting.test.js`
 - `test/integration/cross-module/posting-rules-engine.test.js`
 - `loan-outbox-reconciliation.test.js`
@@ -255,7 +255,7 @@ Reviewed `request-tracing.test.js`, `request-tracing-auth.test.js` and `request-
 Reviewed `leasing-remediation-tier1.test.js`, `leasing-remediation-tier2.test.js` and `canonical-lease-consolidation.test.js`. Tier 1 and Tier 2 cover materially different accounting and operational behaviours (initial recognition/reclassification/modification/disclosures versus asset routing, subleases and FX/IBR). The canonical consolidation suite covers identity, compatibility and migration. The phase/tier filenames are historical, but the tests are not demonstrated duplicates.
 
 ### Cross-module integration
-Reviewed `layer2-treasury-loan-lease-integration.test.js`, `layer3-commercial-payroll-stock-tax-integration.test.js` and `layer4-projects-investments-assets-integration.test.js`. These are broad cross-module scenarios. Their purpose is not interchangeable with module unit tests. Issue #135 specifically records missing assertions for some intermediate business transitions. That is a test-strengthening gap, not proof that the Layer suites should be merged or removed.
+Reviewed `test/integration/cross-module/layer2-treasury-loan-lease-integration.test.js`, `test/integration/cross-module/layer3-commercial-payroll-stock-tax-integration.test.js` and `test/integration/cross-module/layer4-projects-investments-assets-integration.test.js`. These are broad cross-module scenarios. Their purpose is not interchangeable with module unit tests. Issue #135 specifically records missing assertions for some intermediate business transitions. That is a test-strengthening gap, not proof that the Layer suites should be merged or removed.
 
 ### Accounting and outbox
 Reviewed `accounting-commands.test.js`, `accounting-integrity.test.js`, the rehomed loan/posting-rule/payroll unit regressions, `test/integration/cross-module/investments-posting.test.js`, `test/integration/books/ledger-immutability-triggers.test.js`, `shared-outbox-and-stock-dispatch.test.js`, `outbox-rejection-replay.test.js` and `outbox-webhooks.test.js`. These suites cover related but different boundaries: command validation/atomicity, ledger integrity and immutability, exact calculation regressions, shared dispatch/retry/acknowledgement, rejection/replay and transactional webhook delivery. Compare individual invariants and fixtures rather than treating common vocabulary as duplication.
@@ -477,7 +477,7 @@ Three tests touch cutover:
 
 - `test/integration/core/core-onboarding-cutover.test.js` tests the Core onboarding service's atomic cutover and linked Books true-up.
 - `cutover-controls.test.js` tests Books cutover authority: verified opening balances, provisional loan/lease treatment, explicit override permission, reason and audit.
-- `layer1-dual-ui-onboarding-integration.test.js` exercises the HTTP journey from UI preferences through discovery, staging, cutover and a real Books journal.
+- `test/integration/cross-module/layer1-dual-ui-onboarding-integration.test.js` exercises the HTTP journey from UI preferences through discovery, staging, cutover and a real Books journal.
 
 They overlap in lifecycle vocabulary but not in the same implementation boundary. Keep all three. The invariant matrix should link their shared lifecycle while naming the different guarantees.
 
