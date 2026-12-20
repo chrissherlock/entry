@@ -76,3 +76,23 @@ test('Layer 2 Slice 3: Counterfactual without-error transfer impact across [T1, 
   assert.equal(sim.snowball.paidOff, true);
   assert.ok(sim.interestSavedByAvalancheCents > 0, 'Avalanche should save interest vs Snowball');
 });
+
+test('Issue #109: loan interest carries forward pre-period offset balance and handles 30_360 day 31 as 0 weight', () => {
+  // Pre-period offset carry-forward
+  const res = computeDailyLoanAccruals({
+    openingPrincipalCents: 100_000_00,
+    periodStart: '2026-03-01',
+    periodEnd: '2026-03-31',
+    annualRateBps: 600,
+    dayCountConvention: '30_360',
+    treasuryDailyBalances: [
+      { balanceDate: '2026-02-20', closingClearedCents: 40_000_00 },
+    ],
+  });
+  // Pre-period $40,000 offset must carry into March 1 -> net principal $60,000
+  assert.equal(res.dailyRows[0].offsetBalanceCents, 40_000_00);
+  assert.equal(res.dailyRows[0].netInterestBaseCents, 60_000_00);
+  // Day 31 under 30_360 must accrue 0 microcents, so 31-day March accrues exactly 30/360 of 6% on $60,000 = $300.00
+  assert.equal(res.dailyRows[30].dailyInterestMicrocents, 0);
+  assert.equal(res.totalCalculatedInterestCents, 300_00);
+});
