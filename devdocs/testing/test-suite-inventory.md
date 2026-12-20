@@ -41,7 +41,7 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `test/integration/books/ledger-immutability-control-guards.test.js`
 - `ledger.test.js`
 - `test/integration/books/period-lock-reversal-commands.test.js`
-- `posting-rule-presets.test.js`
+- `test/integration/books/posting-rule-presets-database.test.js`
 - `receivables-books-reconciliation-tenant.test.js`
 - `receivables-ledger-events.test.js`
 - `tieout-and-investments-accounting.test.js`
@@ -94,10 +94,11 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `request-tracing-ui.test.js`
 - `request-tracing.test.js`
 
-### Core, catalog and module architecture (19)
+### Core, catalog and module architecture (20)
 
 - `test/integration/catalog/database-inventory.test.js`
 - `test/integration/catalog/http-inventory-and-audit.test.js`
+- `test/integration/catalog/posting-rule-presets-provisioning.test.js`
 - `compatibility-matrix-drift.test.js`
 - `test/integration/core/core-audit.test.js`
 - `test/integration/core/core-db-schema.test.js`
@@ -320,7 +321,7 @@ A second pass inspected the complete test titles and assertion structure in the 
 | `test/unit/modules/loans/loan-interest-audit-engine.test.js`; `test/unit/books/posting-rule-tax-split.test.js`; `test/unit/modules/payroll/payroll-gross-to-net.test.js`; `test/integration/cross-module/investments-posting.test.js`; `test/integration/books/ledger-immutability-triggers.test.js` | 5 extracted regression cases / 18 assertion calls; 11 pure calculation assertions and 7 database/cross-module integration assertions. | Original mixed collection retired after each case was rehomed by execution boundary and domain owner. |
 | `accounting-correctness-suite.test.js` | 5 tests / 25 assertion calls; declared accounting vectors, AU GST splits, AASB 16 schedule conservation, reversal/period-lock/settlement and a 50-value integer-cent property loop. | Scenario/vector correctness suite. |
 | `test/migrations/books/posting-rules-v2-v3-forward-migration.test.js`; `test/integration/cross-module/posting-rules-engine.test.js` | 2 tests / 164 assertion calls; v2→v3 migration and backup (5 assertions), plus CRUD/RBAC, control-account ownership, specificity, tax split, preview and real ledger-event posting/rejection (159 assertions). | Migration proof is separate from the API and Treasury→Books integration boundary. |
-| `posting-rule-presets.test.js` | 17 assertion calls; module posting-rule preset seeding. | Narrow provisioning/defaults boundary. |
+| `test/integration/books/posting-rule-presets-database.test.js`; `test/integration/catalog/posting-rule-presets-provisioning.test.js` | 3 tests / 17 assertion calls; persistent Books preset seeding/idempotency and Catalog system/module provisioning plus authenticated HTTP seeding. | Direct database/service behavior is separated from tenant provisioning and HTTP acceptance. |
 | `test/integration/books/ledger-immutability-control-guards.test.js` | 1 test / 9 assertion calls; opening-balance reversal and control-account guards. | Focused Books database integration regression for a distinct ledger operation. |
 
 The large `ledger.test.js` is a significant architectural outlier: approximately 249 KB, 1,167 assertion calls and 50-plus top-level tests. It spans foundational ledger behavior, authentication and settings, reporting, OCR/files, bank reconciliation, budgeting, fixed assets, AP/AR, inventory, payroll, tutorials, multi-database catalog and deployment controls. It also contains the historical Phase 8/9/10 end-to-end scenarios. This is a strong candidate for **incremental extraction by domain and test layer**, not wholesale consolidation or deletion. Its broad coverage is valuable, but its size makes ownership, failure localization and targeted execution harder.
