@@ -299,6 +299,7 @@ describe('Per-Module RBAC & Cross-Module SoD Conflict Matrix — Unit Tests (ADR
     assert.equal(validateDomainRole('receivables', 'ar_cash_applier'), 'ar_cash_applier');
     assert.throws(() => validateDomainRole('receivables', 'ap_clerk'), (err) => err.code === 'INVALID_DOMAIN_ROLE');
 
+    assert.equal(mapLegacyGlobalRoleToModuleGrants('user').books.operationalRole, 'operator');
     const mapped = mapLegacyGlobalRoleToModuleGrants('payroll_clerk');
     assert.equal(mapped.payroll.operationalRole, 'operator');
     const arMapped = mapLegacyGlobalRoleToModuleGrants('ar_specialist');

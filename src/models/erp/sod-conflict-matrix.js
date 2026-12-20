@@ -251,6 +251,8 @@ const LEGACY_ROLE_MODULE_GRANTS = Object.freeze({
   payroll_clerk: JOB_ROLE_TEMPLATES.payroll_officer.modules,
   payroll_manager: JOB_ROLE_TEMPLATES.payroll_officer.modules,
   bookkeeper: JOB_ROLE_TEMPLATES.bookkeeper.modules,
+  // Legacy auth alias for DEFAULT_USER_ROLE; retain its Bookkeeper semantics.
+  user: JOB_ROLE_TEMPLATES.bookkeeper.modules,
   clerk: {
     books: READ_ONLY_BOOKS_GRANT,
   },
