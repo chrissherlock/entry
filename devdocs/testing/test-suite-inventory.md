@@ -268,3 +268,67 @@ Each test file should ultimately record:
 3. Measure per-file and whole-suite runtime; identify flaky/order-dependent tests from actual CI evidence.
 4. Produce the invariant-to-test matrix and explicit gap list.
 5. Agree target conventions, then consolidate in small domain-specific PRs.
+
+
+## 8. Deeper content review — accounting, outbox and Receivables
+
+A second pass inspected the complete test titles and assertion structure in the main accounting/outbox/Receivables cluster, plus the relevant CI script. The findings below are stronger than filename-based grouping but still do not justify deleting tests.
+
+### 8.1 Receivables: distinct service, API, migration and tenant boundaries
+
+| File | Observed scope | Review conclusion |
+|---|---|---|
+| `receivables-module.test.js` | 25 tests / 299 assertion calls; customer and invoice validation, integer-cent totals, tax classification, historical balances/aging, audit, credit limits and group exposure, credit holds/disputes, pending reservations, credit/debit memos, concurrent dispatch, receipt application, write-offs/bad debt and Books acknowledgement/rejection. | Main service and lifecycle regression suite. Its size alone is not a reason to split or remove it. |
+| `receivables-books-reconciliation-tenant.test.js` | 1 test / 132 assertion calls; resolves each tenant's Receivables database and module GUID and verifies Books AR tie-out. | Separate cross-database/tenant reconciliation boundary. |
+| `receivables-adjustments-workbench.test.js` | 3 tests / 35 assertion calls; source-level/workbench, API capability and role-gated write checks. | UI/workbench contract, not a duplicate of service accounting tests. |
+| `receivables-http.test.js` | 2 tests / 71 assertion calls; HTTP role gates, Books queueing and audit attribution. | HTTP/API boundary. |
+| `receivables-ledger-events.test.js` | 1 test / 4 assertion calls; first-party producer namespace trust. | Narrow Books authorization boundary. |
+| `receivables-migration.test.js` | 4 tests / 87 assertion calls; dry-run/idempotent legacy migration, destination-ledger scope, deriving balances from posted movements and rehearsal/rollback. | Migration safety; keep separate. |
+| `receivables-tenant-lifecycle.test.js` | 1 test / 33 assertion calls; tenant isolation, module enable/disable, deletion/recreation and per-tenant outboxes. | Tenant lifecycle; keep separate. |
+
+**Potential overlap requiring careful treatment:** `ledger.test.js` still contains a broad historical Phase 9 workflow for customer invoices, payments, credit memos, AR aging and GL reconciliation. Those business concepts overlap with the modern Receivables tests, but the legacy scenario is wired through the older ledger-integrated Receivables model while the newer suites exercise `apps/receivables` and its tenant-aware service/API lifecycle. This is not demonstrated duplicate execution of the same implementation. It is a migration/compatibility question: establish whether the legacy path is still supported and intentionally tested before retiring or relocating that scenario. Do not simply delete Phase 9 because the newer module has similarly named tests.
+
+### 8.2 Accounting and posting rules: layered coverage, with one oversized historical suite
+
+| File | Observed scope | Review conclusion |
+|---|---|---|
+| `accounting-commands.test.js` | 2 tests / 22 assertion calls; command validation, arbitrary-line rejection, tax/period/permission rejection, atomicity, HTTP contracts and idempotent replay. | Command boundary and HTTP contract. |
+| `accounting-integrity.test.js` | 3 tests / 18 assertion calls; balanced integer-cent lines, immutable journal mutation rules, and detection of injected ledger corruption. | Integrity helper and persisted-ledger verification. |
+| `accounting-math-and-immutability.test.js` | 5 tests / 18 assertion calls; focused loan, investment, tax, payroll precision regressions and SQLite journal immutability triggers. | Cross-module precision regression collection; title is broader than its actual contents. |
+| `accounting-correctness-suite.test.js` | 5 tests / 25 assertion calls; declared accounting vectors, AU GST splits, AASB 16 schedule conservation, reversal/period-lock/settlement and a 50-value integer-cent property loop. | Scenario/vector correctness suite. |
+| `posting-rules-engine.test.js` | 2 tests / 164 assertion calls; migration, CRUD/RBAC, control-account ownership, specificity, tax split, preview and real ledger-event posting/rejection. | Broad posting-rules API and integration boundary. |
+| `posting-rule-presets.test.js` | 17 assertion calls; module posting-rule preset seeding. | Narrow provisioning/defaults boundary. |
+| `ledger-immutability-control-guards.test.js` | 1 test / 9 assertion calls; opening-balance reversal and control-account guards. | Focused regression for a distinct ledger operation. |
+
+The large `ledger.test.js` is a significant architectural outlier: approximately 249 KB, 1,167 assertion calls and 50-plus top-level tests. It spans foundational ledger behavior, authentication and settings, reporting, OCR/files, bank reconciliation, budgeting, fixed assets, AP/AR, inventory, payroll, tutorials, multi-database catalog and deployment controls. It also contains the historical Phase 8/9/10 end-to-end scenarios. This is a strong candidate for **incremental extraction by domain and test layer**, not wholesale consolidation or deletion. Its broad coverage is valuable, but its size makes ownership, failure localization and targeted execution harder.
+
+### 8.3 Outbox: distinguish dispatch mechanics from business replay and webhook guarantees
+
+| File | Observed scope | Review conclusion |
+|---|---|---|
+| `shared-outbox-and-stock-dispatch.test.js` | 8 tests / 48 assertion calls; malformed payloads, retry exhaustion, lease dead-lettering, exclusive claims, stale failure fencing, acknowledgement validation, reserved headers and aggregate ordering. | Shared dispatcher mechanics and concurrency safety. |
+| `outbox-rejection-replay.test.js` | 4 tests / 41 assertion calls; timeout-after-commit replay, permanent rejection and controlled replay, locked-period correction, expired lease reclaim. | Business recovery and financial idempotency across failure. |
+| `outbox-webhooks.test.js` | 1 test / 20 assertion calls; transactional outbox atomicity, signed webhook delivery, transient retries, dead-letter and replay. | Webhook-specific transactional contract. |
+| `treasury-outbox-forecast.test.js` | 4 tests / 24 assertion calls; forecast behavior and Treasury-specific outbox claim/failure handling. | Domain-specific integration with the shared outbox; compare helper reuse, but do not assume duplicate semantics. |
+
+There is some vocabulary overlap around retry, dead-lettering, lease expiry and stale worker state. The assertions are aimed at different layers: generic shared dispatcher invariants, Books financial replay/recovery, webhook delivery, and Treasury's domain integration. Consolidation should remove repeated setup where practical, not erase these boundary-specific proofs.
+
+### 8.4 CI diagnostics: repeated work and missing measurements
+
+The current CI workflow runs the outbox and Receivables files three times: focused, in the isolated per-file pass, and in the full `npm test` run. The diagnostic script uses four-way parallelism and a 90-second timeout per file, but it does not emit per-file duration data on success. It stores logs in a temporary directory and removes that directory on exit; successful per-file logs are not retained as artifacts.
+
+Consequences:
+- There is no current per-file runtime baseline in the diagnostic output.
+- The focused runs may be useful for early, clearly labelled failure signals, but their incremental value and time cost are not quantified.
+- The per-file stage can identify a file that hangs or fails in isolation, but it cannot by itself diagnose cross-file shared-state/order failures.
+- The final full-suite pass remains necessary to detect interactions that isolated processes cannot expose.
+
+**Recommendation:** add timing and a concise machine-readable summary to the diagnostic script before changing CI grouping. Preserve failure logs as artifacts (or print bounded excerpts) and record the exact failing file and exit classification. Then compare CI duration and diagnostic usefulness over several runs. Do not remove focused checks until this evidence exists.
+
+## 9. Confirmed next actions
+
+1. Continue the file-by-file content review beyond these clusters; the inventory is not yet a complete assertion-level audit of all 138 Node files.
+2. Treat the historical Phase 8/9/10 scenarios in `ledger.test.js` as migration/legacy-path questions, not proven duplicates. Trace their imports and supported status before changing them.
+3. Design a staged extraction plan for `ledger.test.js`, beginning with clear domain boundaries and preserving all existing assertions.
+4. Add runtime reporting to `ci-diagnose-test-files.sh` and retain useful failure evidence; measure before modifying repeated CI execution.
+5. Build the invariant-to-test matrix before proposing any deletion or merge. In particular, keep the separate Receivables tenant, migration, Books tie-out and HTTP proofs visible.
