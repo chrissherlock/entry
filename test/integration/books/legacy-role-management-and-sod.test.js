@@ -4,8 +4,9 @@ import { createDatabase } from '../../../src/models/ledger/db.js';
 import { createLedger, LedgerError } from '../../../src/models/ledger/ledger.js';
 import { createAuth } from '../../../src/models/auth/auth.js';
 
-test('RBAC provides predefined accounting-industry roles, separation of duties, and custom role management', () => {
+test('RBAC provides predefined accounting-industry roles, separation of duties, and custom role management', (t) => {
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });
+  t.after(() => db.close());
   const auth = createAuth(db);
   const ledger = createLedger(db);
 
@@ -223,6 +224,4 @@ test('RBAC provides predefined accounting-industry roles, separation of duties, 
   // Reassign user, then custom role deletes cleanly
   auth.updateUserWithDiff(treasurerUser.id, { role: 'bookkeeper' }, 1);
   assert.equal(auth.deleteRole('treasury_analyst').deletedKey, 'treasury_analyst');
-
-  db.close();
 });
