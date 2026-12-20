@@ -94,8 +94,14 @@ test('ERP.Leasing Remediation Tier 2 §4.2: AASB 16.B58 Finance and Operating Su
     assert.equal(finLink.subleaseClassification, 'FINANCE');
     assert.ok(finLink.derecognizedRouCents > 0);
     assert.ok(finLink.netInvestmentCents > 0);
-    assert.equal(finLink.pnlGainLossCents, finLink.netInvestmentCents - finLink.derecognizedRouCents);
+    // Independent PV of 24 × $550 at 6% is $12,409.58; derecognize 50% of
+    // the head-lease ROU asset ($10,957.03), giving a $1,452.55 gain.
+    assert.equal(finLink.derecognizedRouCents, 1_095_703);
+    assert.equal(finLink.netInvestmentCents, 1_240_958);
+    assert.equal(finLink.pnlGainLossCents, 145_255);
     assert.equal(finLink.netInvestmentSchedule.length, 24);
+    assert.equal(finLink.netInvestmentSchedule[0].interestIncomeCents, 6_205);
+    assert.equal(finLink.netInvestmentSchedule[0].closingNetInvestmentCents, 1_192_163);
 
     // Operating Sublease: short 6m sublease of 24m remaining head-lease RoU term (ratio 0.25 < 0.75)
     const subOp = core.createContract({
@@ -151,8 +157,13 @@ test('ERP.Leasing Remediation Tier 2 §4.3 & §6.2: AASB 121 FX remeasurement, I
     assert.equal(fxRes.leaseCurrency, 'USD');
     assert.equal(fxRes.functionalCurrency, 'SGD');
     // USD strengthened (1.35 -> 1.40): SGD liability increased -> negative unrealized FX gain (i.e. FX loss)
-    assert.ok(fxRes.remeasuredFunctionalLiabilityCents > fxRes.carryingFunctionalLiabilityCents);
-    assert.ok(fxRes.unrealizedFxGainLossCents < 0);
+    // One payment-period roll-forward leaves USD 32,128.48 liability; 1.35/1.40
+    // translation gives the exact functional liability and historical-cost ROU values.
+    assert.equal(fxRes.foreignLiabilityCents, 3_212_848);
+    assert.equal(fxRes.carryingFunctionalLiabilityCents, 4_337_345);
+    assert.equal(fxRes.remeasuredFunctionalLiabilityCents, 4_497_987);
+    assert.equal(fxRes.unrealizedFxGainLossCents, -160_642);
+    assert.equal(fxRes.rouHistoricalFunctionalCents, 4_327_198);
     // RoU Asset remains translated at historical spot rate 1.35
     assert.ok(fxRes.rouHistoricalFunctionalCents > 0);
 
