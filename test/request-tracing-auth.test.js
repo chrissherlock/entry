@@ -1,4 +1,4 @@
-import test, { before, after } from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -31,7 +31,7 @@ function addTrace(tracing, tenantSlug, requestId, upstreamTraceId = null) {
   return res.headers['X-Trace-Id'];
 }
 
-async function fixture() {
+async function fixture(t) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-trace-auth-'));
   const catalog = createCatalog(dataDir, { skipAutoSeed: true });
   const adminPassword = 'Catalog-Admin-2026!';
@@ -74,11 +74,11 @@ async function fixture() {
 
   const app = createApp(catalog, { disableRateLimit: true, disableAuthLockout: true });
   const { server, baseUrl } = await startServer(app);
-  const cleanup = async () => {
+  t.after(async () => {
     await closeServer(server);
     await catalog.closeAll();
     fs.rmSync(dataDir, { recursive: true, force: true });
-  };
+  });
 
   const traceId = addTrace(app.locals.requestTracing, tenantA.slug, 'req-cross-tenant');
   addTrace(app.locals.requestTracing, tenantA.slug, 'req-downstream', traceId);
@@ -92,21 +92,11 @@ async function fixture() {
     catalogCookie: cookie(catalogLogin.token, 'catalog'),
     tenantCookie: cookie(tenantLogin.token, `sys.${tenantB.slug}`),
     viewerCookie: cookie(viewerLogin.token, `sys.${tenantB.slug}`),
-    cleanup,
   };
 }
 
-let sharedFixture;
-
-before(async () => {
-  sharedFixture = await fixture();
-});
-
-after(async () => {
-  if (sharedFixture) await sharedFixture.cleanup();
-});
-
-test('catalog administrator can search traces across tenants and retrieve another tenant trace', async () => {\n  const f = sharedFixture;
+test('catalog administrator can search traces across tenants and retrieve another tenant trace', async (t) => {
+  const f = await fixture(t);
   const headers = { Cookie: f.catalogCookie };
   const search = await fetch(`${f.baseUrl}/api/v1/erp/diagnostics/traces`, { headers });
   assert.equal(search.status, 200);
@@ -120,7 +110,8 @@ test('catalog administrator can search traces across tenants and retrieve anothe
   assert.equal(detailBody.trace.context.tenantSlug, f.tenantASlug);
 });
 
-test('tenant user cannot search or retrieve another tenant trace by ID', async () => {\n  const f = sharedFixture;
+test('tenant user cannot search or retrieve another tenant trace by ID', async (t) => {
+  const f = await fixture(t);
   const headers = { Cookie: f.tenantCookie };
   const search = await fetch(`${f.baseUrl}/api/v1/erp/diagnostics/traces`, { headers });
   assert.equal(search.status, 200);
@@ -133,7 +124,8 @@ test('tenant user cannot search or retrieve another tenant trace by ID', async (
   assert.equal(detailBody.code, 'TRACE_NOT_FOUND');
 });
 
-test('unauthenticated requests cannot search or retrieve traces', async () => {\n  const f = sharedFixture;
+test('unauthenticated requests cannot search or retrieve traces', async (t) => {
+  const f = await fixture(t);
   const search = await fetch(`${f.baseUrl}/api/v1/erp/diagnostics/traces`);
   assert.equal(search.status, 401);
 
@@ -141,7 +133,8 @@ test('unauthenticated requests cannot search or retrieve traces', async () => {\
   assert.equal(detail.status, 401);
 });
 
-test('catalog administrator can export a sanitised trace bundle', async () => {\n  const f = sharedFixture;
+test('catalog administrator can export a sanitised trace bundle', async (t) => {
+  const f = await fixture(t);
   const response = await fetch(`${f.baseUrl}/api/v1/erp/diagnostics/traces/${f.traceId.toUpperCase()}/export`, {
     headers: { Cookie: f.catalogCookie },
   });
@@ -157,7 +150,8 @@ test('catalog administrator can export a sanitised trace bundle', async () => {\
   assert.equal(bundle.relatedTraces[0].events[0].upstreamTraceId, f.traceId);
 });
 
-test('tenant user cannot export another tenant trace', async () => {\n  const f = sharedFixture;
+test('tenant user cannot export another tenant trace', async (t) => {
+  const f = await fixture(t);
   const response = await fetch(`${f.baseUrl}/api/v1/erp/diagnostics/traces/${f.traceId}/export`, {
     headers: { Cookie: f.tenantCookie },
   });
@@ -165,13 +159,15 @@ test('tenant user cannot export another tenant trace', async () => {\n  const f 
   assert.equal((await response.json()).code, 'TRACE_NOT_FOUND');
 });
 
-test('unauthenticated users cannot export traces', async () => {\n  const f = sharedFixture;
+test('unauthenticated users cannot export traces', async (t) => {
+  const f = await fixture(t);
   const response = await fetch(`${f.baseUrl}/api/v1/erp/diagnostics/traces/${f.traceId}/export`);
   assert.equal(response.status, 401);
 });
 
 
-test('trace detail lookup normalises uppercase hexadecimal IDs', async () => {\n  const f = sharedFixture;
+test('trace detail lookup normalises uppercase hexadecimal IDs', async (t) => {
+  const f = await fixture(t);
   const response = await fetch(`${f.baseUrl}/api/v1/erp/diagnostics/traces/${f.traceId.toUpperCase()}`, {
     headers: { Cookie: f.catalogCookie },
   });
@@ -181,7 +177,8 @@ test('trace detail lookup normalises uppercase hexadecimal IDs', async () => {\n
 });
 
 
-test('authenticated tenant users without audit.view cannot export trace bundles', async () => {\n  const f = sharedFixture;
+test('authenticated tenant users without audit.view cannot export trace bundles', async (t) => {
+  const f = await fixture(t);
   const response = await fetch(`${f.baseUrl}/api/v1/erp/diagnostics/traces/${f.traceId}/export`, {
     headers: { Cookie: f.viewerCookie },
   });
