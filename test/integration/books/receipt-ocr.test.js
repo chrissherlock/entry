@@ -6,8 +6,9 @@ import { createAuth } from '../../../src/models/auth/auth.js';
 import { extractTextFromReceiptBuffer, reconstructVisualRows } from '../../../src/models/ocr/ocr.js';
 import { parseReceiptOcr } from '../../../src/models/ocr/receipt-parser.js';
 
-test('receipt OCR parser extracts merchant, date, receipt number, itemized goods, and categorizes into sub-accounts and history', () => {
+test('receipt OCR parser extracts merchant, date, receipt number, itemized goods, and categorizes into sub-accounts and history', (t) => {
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });
+  t.after(() => db.close());
   const ledger = createLedger(db);
   const auth = createAuth(db);
   const admin = auth.listUsers()[0];
@@ -174,12 +175,11 @@ test('receipt OCR parser extracts merchant, date, receipt number, itemized goods
   assert.equal(rows.length, 2);
   assert.match(rows[0].text, /^ORGANIC APPLES\s+\$6\.20$/);
   assert.match(rows[1].text, /^GREEK YOGHURT\s+\$5\.80$/);
-
-  db.close();
 });
 
-test('PDF text-layer extraction reads a real PDF receipt and parses items accurately', async () => {
+test('PDF text-layer extraction reads a real PDF receipt and parses items accurately', async (t) => {
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });
+  t.after(() => db.close());
   const ledger = createLedger(db);
   const groceries = ledger.createAccount({ code: '5100', name: 'Groceries', type: 'expense' });
   const fruitVeg = ledger.createAccount({
@@ -257,6 +257,4 @@ test('PDF text-layer extraction reads a real PDF receipt and parses items accura
   assert.equal(parsed.items[1].suggestedAccountId, dairy.id);
   assert.equal(parsed.totalMatches, true);
   assert.equal(parsed.detectedTotalCents, 1120);
-
-  db.close();
 });
