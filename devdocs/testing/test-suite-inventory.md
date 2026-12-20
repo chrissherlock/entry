@@ -13,7 +13,7 @@ The repository contains **138 Node.js test files** matching `test/*.test.js` and
 
 The CI workflow currently:
 1. runs `test/shared-outbox-and-stock-dispatch.test.js` in isolation;
-2. runs `test/test/integration/modules/receivables/receivables-module.test.js` in isolation;
+2. runs `test/integration/modules/receivables/receivables-module.test.js` in isolation;
 3. runs every Node test file independently through `scripts/ci-diagnose-test-files.sh` (up to four concurrent files, 90-second per-file timeout);
 4. runs the complete Node suite with `npm test`;
 5. runs the Playwright browser acceptance suite in a separate job.
