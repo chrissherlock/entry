@@ -3,11 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createDatabase } from '../../../src/models/ledger/db.js';
-import { createLedger, LedgerError } from '../../../src/models/ledger/ledger.js';
-import { createAuth } from '../../../src/models/auth/auth.js';
 import { createCatalog } from '../../../src/models/catalog/catalog.js';
-import { openOrMigrateCatalog } from '../../../src/models/catalog/migrate-to-catalog.js';
 
 test('DEV/TEST/PROD environments, default system selection, and De-Identified vs Structure-Only cloning', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-env-clone-'));
