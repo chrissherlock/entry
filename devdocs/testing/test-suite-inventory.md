@@ -172,7 +172,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `receivables-ui.test.js`
 - `statement-parsers-and-fingerprinting.test.js`
 
-### Lease and Loan (15)
+### Lease and Loan (16)
 
 - `canonical-lease-consolidation.test.js`
 - `commercial-leasing-workflow.test.js`
@@ -182,6 +182,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `leasing-remediation-tier1.test.js`
 - `leasing-remediation-tier2.test.js` — exact finance-sublease net-investment/gain and AASB 121 lease FX remeasurement amounts added in Wave 0.5.
 - `loan-audit.test.js`
+- `test/unit/modules/loans/loan-audit-engine.test.js` — pure daily loan-balance timeline, interest, schedule and statement reconciliation calculations.
 - `test/unit/modules/loans/loan-interest-audit-engine.test.js`
 - `test/unit/modules/leasing/leasing-accounting.test.js` — pure Leasing profile, AASB 16 initial valuation, lease schedule conservation and current/non-current calculation tests.
 - `loan-remediation-tier1.test.js`
@@ -204,12 +205,13 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/unit/shared/core-onboarding-frequency-normalization.test.js`
 - `test/unit/shared/trusted-event-producer-boundary.test.js`
 
-### Payroll, Stock and Tax (7)
+### Payroll, Stock and Tax (8)
 
 - `test/unit/modules/payroll/payroll-gross-to-net.test.js` — Wave 0.5 adds exact casual-loading/OTE, PAYG/HELP, priority garnishment, protected-floor, super, payroll-tax, leave and full journal vectors; ATO tax-table and remittance workflows remain outside this calculator. — the gross-to-net worked example now independently asserts accrued leave hours/value and every synthesized GL line (wages, PAYG, packaging, deductions, super and leave liability), not merely the balanced flag.
 - `test/unit/shared/shared-csv.test.js`
 - `test/unit/modules/tax/cash-gst-and-bas-adjustments.test.js`
 - `test/unit/modules/tax/loan-redraw-deductibility.test.js`
+- `test/unit/modules/stock/consumables-conversion.test.js` — pure pack-to-unit conversion and exact micro-cent unit-cost calculation.
 - `stock-consumables-engine.test.js`
 - `test/integration/modules/stock/warehouse-landed-cost.test.js`
 - `test/integration/modules/stock/stock-valuation-vectors.test.js` — independent value/quantity landed-cost allocation, partial transfer, symmetric write-off rounding and value conservation vectors added in Wave 0.5. Current warehouse balances do not provide FIFO/weighted-average cost layers or lower-of-cost-and-NRV write-down calculations.
