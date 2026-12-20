@@ -249,6 +249,7 @@ A testing-related or behaviour-changing PR should make it possible for a reviewe
 - [ ] Were existing assertions and distinct enforcement-boundary tests preserved?
 - [ ] Were the suite inventory and invariant matrix updated when needed?
 - [ ] Did focused tests and the complete required Node/browser CI pass on the latest commit?
+- [ ] Were required CI workflow/job durations reviewed against the current budget and comparable baseline, with over-budget or unmeasured status recorded honestly?
 
 A reviewer should be able to trace each important invariant from requirement → production enforcement → test evidence. If that trace is missing, the test plan is incomplete.
 
