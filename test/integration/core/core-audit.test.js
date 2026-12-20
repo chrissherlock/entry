@@ -5,10 +5,11 @@ import { createCoreGovernanceService } from '../../../src/models/core/governance
 import { createCoreAuditService } from '../../../src/models/core/audit.js';
 
 test('entry.core Domain E: appendAuditEntry builds tamper-evident SHA-256 hash chain verified by verifyAuditChain', () => {
-  const db = openCoreDatabase(':memory:');
+  let db = null;
+  try {
+    db = openCoreDatabase(':memory:');
   const gov = createCoreGovernanceService(db);
   const audit = createCoreAuditService(db);
-  try {
     gov.createBook({ bookId: 'book_01', name: 'Test', baseCurrency: 'AUD', profileMode: 'MULTI_USER_SOD' });
 
     const e1 = audit.appendAuditEntry({
@@ -38,6 +39,6 @@ test('entry.core Domain E: appendAuditEntry builds tamper-evident SHA-256 hash c
     assert.equal(verified.checkedCount, 2);
     assert.equal(verified.headHash, e2.rowHash);
   } finally {
-    db.close();
+    db?.close();
   }
 });
