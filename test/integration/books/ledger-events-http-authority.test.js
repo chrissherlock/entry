@@ -181,6 +181,7 @@ test('HTTP ledger-events requires a matching signed producer and persists replay
     assert.equal(summary.totals.isTrialBalanceBalanced, true);
   } finally {
     await new Promise((resolve) => server.close(resolve));
+    await app.closeAll();
     db.close();
   }
 });
