@@ -6,7 +6,7 @@ import path from 'node:path';
 import { createDatabase } from '../../../src/models/ledger/db.js';
 import { seedDefaultPostingRulesForModules } from '../../../src/models/accounting/posting-rule-presets.js';
 
-describe('Posting Rule Presets Engine — Unit Tests', () => {
+describe('Posting Rule Presets Engine — Database Integration Tests', () => {
   let tmpDir;
   let db;
 
