@@ -8,8 +8,15 @@ import { createCatalog } from '../../../src/models/catalog/catalog.js';
 
 test('alpha Catalog audit rows migrate into the structured stream and the legacy table is dropped', async (t) => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-catalog-audit-migration-'));
+  let legacyDb = null;
+  let catalog = null;
+  t.after(async () => {
+    try { legacyDb?.close(); } catch { /* already closed */ }
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
   fs.mkdirSync(dataDir, { recursive: true });
-  const legacyDb = new DatabaseSync(path.join(dataDir, 'catalog.db'));
+  legacyDb = new DatabaseSync(path.join(dataDir, 'catalog.db'));
   legacyDb.exec(`
     CREATE TABLE catalog_audit_logs (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -27,12 +34,9 @@ test('alpha Catalog audit rows migrate into the structured stream and the legacy
       ('bob', 'catalog.authentication_denied', '', '', '{"reason":"bad-password"}', '2026-12-19T12:35:56.000Z');
   `);
   legacyDb.close();
+  legacyDb = null;
 
-  const catalog = createCatalog(dataDir, { skipAutoSeed: true });
-  t.after(async () => {
-    await catalog.closeAll();
-    fs.rmSync(dataDir, { recursive: true, force: true });
-  });
+  catalog = createCatalog(dataDir, { skipAutoSeed: true });
 
   const legacyTable = catalog.catalogDb.prepare(
     "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'catalog_audit_logs'"
