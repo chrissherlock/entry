@@ -2,6 +2,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 
+const provisioningRequestMetrics = new Map();
+
+function recordProvisioningRequest(method, route, elapsedMs) {
+  const key = `${method} ${route}`;
+  const metric = provisioningRequestMetrics.get(key) || { count: 0, totalMs: 0, maxMs: 0 };
+  metric.count += 1;
+  metric.totalMs += elapsedMs;
+  metric.maxMs = Math.max(metric.maxMs, elapsedMs);
+  provisioningRequestMetrics.set(key, metric);
+}
+
 function randomPassword() {
   // Per-run credentials are never committed, logged or written to artifacts.
   return `E2E-${crypto.randomBytes(24).toString('base64url')}!`;
@@ -23,6 +34,7 @@ async function jsonRequest(baseURL, route, {
   body,
   cookie,
 } = {}) {
+  const startedAt = performance.now();
   const response = await fetch(new URL(route, baseURL), {
     method,
     headers: {
@@ -33,6 +45,7 @@ async function jsonRequest(baseURL, route, {
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   const raw = await response.text();
+  recordProvisioningRequest(method, route, performance.now() - startedAt);
   let payload = null;
   try {
     payload = raw ? JSON.parse(raw) : null;
@@ -67,6 +80,8 @@ export async function getCurrentPrincipal(baseURL, cookie) {
 }
 
 export async function provisionEntryEnvironment({ baseURL, dataDir }) {
+  const fixtureStartedAt = performance.now();
+  provisioningRequestMetrics.clear();
   if (!baseURL || !dataDir) {
     throw new Error('Playwright fixture provisioning requires baseURL and ENTRY_E2E_DATA_DIR.');
   }
@@ -317,6 +332,17 @@ export async function provisionEntryEnvironment({ baseURL, dataDir }) {
     }
   }
 
+  const fixtureElapsedMs = performance.now() - fixtureStartedAt;
+  const requestBreakdown = [...provisioningRequestMetrics.entries()]
+    .map(([route, metric]) => ({ route, count: metric.count,
+      totalMs: Math.round(metric.totalMs), maxMs: Math.round(metric.maxMs) }))
+    .sort((a, b) => b.totalMs - a.totalMs);
+  console.log('[e2e-timing] entryEnvironment provisioning', JSON.stringify({
+    totalMs: Math.round(fixtureElapsedMs),
+    requestCount: requestBreakdown.reduce((total, item) => total + item.count, 0),
+    requestTotalMs: Math.round(requestBreakdown.reduce((total, item) => total + item.totalMs, 0)),
+    requests: requestBreakdown,
+  }));
   return {
     baseURL,
     system: { id: system.id, slug: system.slug, name: system.name },
