@@ -5,7 +5,7 @@ import {
   auditLoanInterestCycle,
   computeTransferCorrectionImpact,
   simulateDebtPayoffStrategies,
-} from '../apps/loans/interest-engine.js';
+} from '../../../../apps/loans/interest-engine.js';
 
 test('Layer 2 Slice 3: Micro-cent daily accrual with 100% Treasury offset balance and redraw buffer', () => {
   // $500,000 mortgage @ 6.00% (600 bps) ACT_365_FIXED for 30 days (Nov 1-30)

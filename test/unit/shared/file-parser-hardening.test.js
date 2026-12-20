@@ -8,7 +8,7 @@ import {
   neutralizeCsvCell,
   resolveSafePath,
   sanitizeFilename,
-} from '../src/security/file-hardening.js';
+} from '../../../src/security/file-hardening.js';
 
 test('Phase 10: sanitizeFilename and buildSafeContentDisposition block header and path injection', () => {
   assert.equal(sanitizeFilename('../../etc/passwd'), 'passwd');

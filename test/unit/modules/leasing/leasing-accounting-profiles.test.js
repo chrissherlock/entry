@@ -6,7 +6,7 @@ import {
   resolveLowValueExemptionThreshold,
   estimateAtoMinimumResidual,
   buildResidualMeasurementRecord,
-} from '../apps/leasing/accounting-profiles.js';
+} from '../../../../apps/leasing/accounting-profiles.js';
 
 test('#62: Supported profiles pass while deferred and unknown lease structures are explicitly rejected', () => {
   const comm = assertSupportedLeaseProfile('AU_COMMERCIAL_LESSEE_AASB16');

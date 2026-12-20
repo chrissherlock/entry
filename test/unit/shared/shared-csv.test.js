@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CsvParseError, parseCsvRecords } from '../packages/shared-csv/index.js';
+import { CsvParseError, parseCsvRecords } from '../../../packages/shared-csv/index.js';
 
 test('shared CSV tokenizer preserves quoted delimiters and escaped quotes', () => {
   const rows = parseCsvRecords('name,note\nAda,"said ""hello"", then left"');
