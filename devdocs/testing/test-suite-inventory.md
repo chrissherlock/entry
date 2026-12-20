@@ -6,6 +6,9 @@
 
 ## 1. Scope and baseline
 
+The [Specialist Calculation Reference](specialist-calculation-reference.md) documents the current specialist calculation contracts and worked examples. This inventory remains the evidence/navigation index, not the calculation specification.
+
+
 The repository contains **138 Node.js test files** matching `test/*.test.js` and **4 Playwright browser files** under `tests/browser/`. This is a file inventory, not a count of individual test cases.
 
 The CI workflow currently:
