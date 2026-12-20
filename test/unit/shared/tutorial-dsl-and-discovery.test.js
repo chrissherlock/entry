@@ -140,7 +140,7 @@ MONTH 1 "Opening" (Jul 2026) quarter=1
 });
 
 test('Multi-tutorial discovery includes both Mazo Resells and Personal Finances (Year 1) with valid balanced entries', async () => {
-  const { listAvailableTutorials } = await import('../src/models/tutorials/tutorial-mazo.js');
+  const { listAvailableTutorials } = await import('../../../src/models/tutorials/tutorial-mazo.js');
   const tutorials = listAvailableTutorials();
   const ids = tutorials.map((t) => t.id);
   assert.ok(ids.includes('mazo_resells_y1'));
