@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
-import { createTreasuryApp } from '../apps/treasury/app.js';
+import { createTreasuryApp } from '../../../../apps/treasury/app.js';
 
 test('Treasury statement routes attribute service-token actions to the token principal', async () => {
   const router = createTreasuryApp({
