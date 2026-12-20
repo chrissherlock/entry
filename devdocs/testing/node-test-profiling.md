@@ -309,15 +309,15 @@ The detailed step log identifies the source of most of that setup time: the host
 
 ## Books migration-path phase timings
 
-The full-suite profiling command now enables opt-in schema migration timings and writes:
+The full-suite profiling command enables opt-in schema migration timings and writes:
 
-- `.artifacts/unit-test-profile/schema-migration-timings.jsonl` — one structured event per Books migration version and schema initializer invocation.
-- `.artifacts/unit-test-profile/schema-migration-summary.md` — per-event and per-phase median, p95 and mean timings within that capture.
+- `.artifacts/unit-test-profile/schema-migration-timings.jsonl` — structured timing events.
+- `.artifacts/unit-test-profile/schema-migration-summary.md` — median, p95 and mean totals and phase timings for each event group.
 
-Set `ENTRY_SCHEMA_MIGRATION_TIMINGS=1` to enable the instrumentation outside the full profiling command. Optionally set `ENTRY_SCHEMA_MIGRATION_TIMING_FILE` to write JSONL to a file; otherwise records are emitted to the console. The instrumentation is disabled in normal application and test runs.
+Set `ENTRY_SCHEMA_MIGRATION_TIMINGS=1` to enable instrumentation outside the full profiling command. Optionally set `ENTRY_SCHEMA_MIGRATION_TIMING_FILE` to write JSONL to a file; otherwise records are emitted to the console. Instrumentation is disabled in normal application and test runs.
 
-The migration runner records checksum calculation, transaction/savepoint setup, migration execution, migration-record insertion, commit/savepoint release, and the `PRAGMA user_version` update separately for each Books migration version. The v2 control-account migration separates account/journal column inspection, column DDL, trigger DDL, index DDL, backfill SELECT, and the JavaScript backfill/update loop. The v3 posting-rules migration separates table and index DDL.
+The Books migration runner records checksum calculation, transaction/savepoint setup, migration execution, migration-record insertion, commit/savepoint release, and the `PRAGMA user_version` update for each pending migration version. The v2 control-account migration records account and journal column inspection, column DDL, trigger DDL, index DDL, and the backfill SELECT. The v3 posting-rules migration separates table and index DDL.
 
-`ensureAuthTables` records role-table DDL and predefined-role upserts separately, aggregates schema metadata inspection, distinguishes schema DDL from other schema/control SQL, and reports the legacy role-schema compatibility migration separately. Initial administrator password hashing and setup-token hashing are also separate phases so they are not mistaken for SQLite schema cost. No password material or user data is written to timing records.
+Authentication schema setup records its total duration, while role seeding is broken down into roles-table DDL, statement preparation, and predefined-role upserts. The legacy role-schema compatibility migration is also timed separately within authentication setup. No password material or account/user data is written to timing records.
 
-The instrumentation is diagnostic only: it does not alter migration ordering, SQL statements, transaction boundaries, password-hashing parameters, or migration coverage. Compare multiple full-suite captures; do not draw conclusions from a single run.
+The instrumentation is diagnostic only: it does not intentionally alter migration ordering, SQL statements, transaction boundaries, password-hashing parameters, or migration coverage. Compare multiple full-suite captures; do not draw conclusions from a single run.
