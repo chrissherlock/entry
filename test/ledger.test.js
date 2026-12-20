@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { extractCookieHeader } from './helpers/http.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -35,14 +36,6 @@ function dateAfter(days) {
   const date = new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`);
   date.setUTCDate(date.getUTCDate() + days);
   return date.toISOString().slice(0, 10);
-}
-
-function extractCookieHeader(res) {
-  const setCookie = res.headers.get('set-cookie');
-  assert.ok(setCookie, 'Expected Set-Cookie header');
-  assert.match(setCookie, /HttpOnly/i);
-  assert.match(setCookie, /SameSite=Lax/i);
-  return setCookie.split(';')[0];
 }
 
 
