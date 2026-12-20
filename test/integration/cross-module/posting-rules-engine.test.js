@@ -29,7 +29,7 @@ import { dispatchTreasuryOutbox } from '../../../apps/treasury/outbox-dispatcher
 
 
 
-const today = new Date().toISOString().slice(0, 10);
+const today = '2026-12-10';
 test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits, Preview, and Ledger-Events Integration', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-pr-e2e-'));
   const catalog = createCatalog(tmpDir, {
