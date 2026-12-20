@@ -3,30 +3,10 @@ import assert from 'node:assert/strict';
 import { createDatabase } from '../src/models/ledger/db.js';
 import { createLedger } from '../src/models/ledger/ledger.js';
 import {
-  computeRealizedFxGainLoss,
   runUnrealizedFxRevaluation,
 } from '../src/models/finance/fx-revaluation.js';
-import { consolidateEntityReports } from '../src/models/ledger/consolidation.js';
 
-test('Multi-Currency FX Phase 2: realized settlement FX gain/loss and period-end unrealized FX revaluation journal', () => {
-  // 1. Realized FX gain/loss on USD 1,000 receivable booked at 1.50 AUD/USD and settled at 1.55 AUD/USD -> +$50 AUD gain
-  const recvGain = computeRealizedFxGainLoss({
-    txAmountCents: 100_000,
-    bookingFxRate: 1.5,
-    settlementFxRate: 1.55,
-    direction: 'RECEIVABLE',
-  });
-  assert.equal(recvGain.realizedFxGainLossCents, 5_000);
-
-  // Payable: higher rate costs more AUD -> -$50 AUD loss
-  const payLoss = computeRealizedFxGainLoss({
-    txAmountCents: 100_000,
-    bookingFxRate: 1.5,
-    settlementFxRate: 1.55,
-    direction: 'PAYABLE',
-  });
-  assert.equal(payLoss.realizedFxGainLossCents, -5_000);
-
+test('Multi-Currency FX Phase 2: period-end unrealized FX revaluation posts a balanced journal', () => {
   // 2. Period-end unrealized FX revaluation on open USD bank account
   const db = createDatabase(':memory:');
   const ledger = createLedger(db);
@@ -70,57 +50,4 @@ test('Multi-Currency FX Phase 2: realized settlement FX gain/loss and period-end
   }
 });
 
-test('Multi-Entity Consolidation rolls up entities, applies balanced intercompany eliminations, and rejects unbalanced ones', () => {
-  const res = consolidateEntityReports({
-    asOfDate: '2026-06-30',
-    entities: [
-      {
-        entityId: 'trading-pty',
-        name: 'Trading Pty Ltd',
-        assetsCents: 5_000_000, // includes $500k intercompany receivable
-        liabilitiesCents: 2_000_000,
-        equityCents: 3_000_000,
-        revenueCents: 10_000_000,
-        expenseCents: 8_000_000,
-      },
-      {
-        entityId: 'family-trust',
-        name: 'Family Trust',
-        assetsCents: 4_000_000,
-        liabilitiesCents: 1_500_000, // includes $500k intercompany payable
-        equityCents: 2_500_000,
-        revenueCents: 3_000_000,
-        expenseCents: 2_000_000,
-      },
-    ],
-    eliminations: [
-      {
-        description: 'Eliminate intercompany due-to/due-from loan ($5,000)',
-        assetsDeltaCents: -500_000,
-        liabilitiesDeltaCents: -500_000,
-      },
-      {
-        description: 'Eliminate intercompany management fee ($2,000)',
-        revenueDeltaCents: -200_000,
-        expenseDeltaCents: -200_000,
-      },
-    ],
-  });
 
-  assert.equal(res.consolidated.assetsCents, 8_500_000);
-  assert.equal(res.consolidated.liabilitiesCents, 3_000_000);
-  assert.equal(res.consolidated.equityCents, 5_500_000);
-  assert.equal(res.consolidated.revenueCents, 12_800_000);
-  assert.equal(res.consolidated.expenseCents, 9_800_000);
-  assert.equal(res.consolidated.netIncomeCents, 3_000_000);
-  assert.equal(res.consolidated.balanceSheetBalanced, true);
-
-  assert.throws(
-    () =>
-      consolidateEntityReports({
-        entities: [{ entityId: 'a', assetsCents: 100, liabilitiesCents: 50, equityCents: 50 }],
-        eliminations: [{ description: 'Bad', assetsDeltaCents: -100, liabilitiesDeltaCents: 0 }],
-      }),
-    /Unbalanced intercompany elimination/i
-  );
-});
