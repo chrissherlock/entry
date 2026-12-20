@@ -70,7 +70,6 @@ test('HTTP ledger-events requires a matching signed producer and persists replay
     assert.equal(posted.status, 'posted');
     assert.equal(posted.idempotentReplay, false);
     assert.equal(posted.eventType, eventType);
-    assert.equal(posted.sourceSystem, 'entry.treasury');
     assert.ok(Number.isInteger(posted.eventId) && posted.eventId > 0);
     assert.ok(Number.isInteger(posted.journalEntryId) && posted.journalEntryId > 0);
 
@@ -101,6 +100,8 @@ test('HTTP ledger-events requires a matching signed producer and persists replay
     const { events: listed } = await listedRes.json();
     assert.equal(listed.length, 1);
     assert.equal(listed[0].eventId, posted.eventId);
+    assert.equal(listed[0].eventType, eventType);
+    assert.equal(listed[0].sourceSystem, 'entry.treasury');
     assert.equal(listed[0].journalEntryId, posted.journalEntryId);
     assert.equal(listed[0].requestId, requestId);
 
