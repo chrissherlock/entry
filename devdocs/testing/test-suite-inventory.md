@@ -787,7 +787,7 @@ The table below assigns a provisional primary owner and layer to every Node test
 | `receivables-http.test.js` | Entry.Receivables | HTTP / API integration | receivables http; see matrix §14 | Node PR: isolated + full npm test |
 | `receivables-ledger-events.test.js` | Entry.Receivables + Books | Mixed service / DB integration | receivables ledger events; see matrix §1 | Node PR: isolated + full npm test |
 | `receivables-migration.test.js` | Entry.Receivables | Migration / DB | receivables migration; see matrix §14 | Node PR: isolated + full npm test |
-| `receivables-module.test.js` | Entry.Receivables | Module service / DB | receivables module; see matrix §14 | Node PR: isolated + full npm test |
+| `receivables-module.test.js` | Entry.Receivables | Module service / DB | receivables module; see matrix §14 | Node PR: focused + isolated + full npm test |
 | `receivables-tenant-lifecycle.test.js` | Entry.Receivables | Mixed service / DB integration | receivables tenant lifecycle; see matrix §3 | Node PR: isolated + full npm test |
 | `receivables-ui.test.js` | Entry.Receivables | UI source / VM contract | receivables ui; see matrix §14 | Node PR: isolated + full npm test |
 | `request-trace-store.test.js` | Shared platform / mixed | Mixed service / DB integration | request trace store; see matrix §6 | Node PR: isolated + full npm test |
