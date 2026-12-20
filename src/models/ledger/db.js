@@ -2226,6 +2226,7 @@ export function ensurePhase10EnterpriseModulesSchema(db) {
 }
 
 export function ensureEnterpriseModuleSchemas(db) {
+  // Keep the dependent Phase 7-10 DDL atomic and avoid per-statement autocommits.
   return runInTransaction(db, () => {
     ensurePhase7FixedAssetsAndSchedulesSchema(db);
     ensurePhase8ContactsAndAPSchema(db);
