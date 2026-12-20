@@ -643,7 +643,7 @@ The existing focused outbox/Receivables runs, per-file isolation stage and full 
 
 ## 19. Staged extraction plan for `ledger.test.js`
 
-After the first two extractions (Slices F and G, PRs #266 and #268), `ledger.test.js` contains **47 top-level tests across 5,896 lines** (down from 56 tests / 6,689 lines). Nine tests and 189 assertions now live in focused Core and Catalog integration files. It imports the ledger, auth/audit, Express app, reports, reconciliation, budgets, recurring entries, periods, Assets, Payables, Receivables, approvals, Inventory, Payroll, Tax, tutorials, Catalog, OCR and time helpers. This is not one cohesive test suite.
+After three extractions (Slices F, G and H, PRs #266, #268 and #270), `ledger.test.js` contains **46 top-level tests across 5,579 lines** (down from 56 tests / 6,689 lines). Ten tests and 224 assertions now live in focused Core, Catalog and Books integration files. It imports the ledger, auth/audit, Express app, reports, reconciliation, budgets, recurring entries, periods, Assets, Payables, Receivables, approvals, Inventory, Payroll, tutorials, OCR and time helpers. This is not one cohesive test suite.
 
 The extraction should preserve test bodies and assertions verbatim initially. The following is a proposed sequence based on current top-level test line ranges (line numbers are from the reviewed main revision and will shift as earlier tests move):
 
@@ -656,8 +656,10 @@ The extraction should preserve test bodies and assertions verbatim initially. Th
 | E. Legacy operational phases | Lines 2822–4994; tests 29–38 | Several domain suites: `legacy-ledger-taxonomy.test.js`, `legacy-ledger-reporting.test.js`, `legacy-ledger-reconciliation.test.js`, `legacy-ledger-budgets-periods-assets.test.js`, `legacy-ledger-payables-receivables.test.js`, `legacy-ledger-inventory-payroll.test.js` | The Phase 1–10 scenarios exercise `src/models/operations/*` and the older ledger-integrated model. Do not delete because newer `apps/*` modules have similar business names; first establish the supported legacy read/migration boundary and retirement acceptance. |
 | F. User system access and tutorial flows | Lines 4995–5221 in the pre-extraction baseline; tests 39–40 | `test/integration/core/system-access-permissions.test.js` and `test/integration/core/tutorial-curriculum.test.js` | **Extracted in PR #266.** Keep legacy Books user/system selection distinct from tutorial curriculum. |
 | G. Catalog migration, backup, restore and deployment | Pre-extraction tests 41, 43, 49, 52–55 | `test/integration/catalog/catalog-lifecycle-deployment.test.js` | **Extracted in PR #268.** Database-per-system migration, Catalog admin, backup/restore, tutorial reset, environments, signed change packages and provisioning pipeline. Preserve rollback, archive and real-system safety checks. |
-| H. Legacy tax engine and reporting | Lines 5326–5643; test 42 | `legacy-tax-engine.test.js` | Australian GST/BAS, UK VAT, US sales tax and settlement in the old ledger model. Compare with modern tax module tests without assuming same implementation. |
+| H. Books jurisdictional tax engine | Test 42 in the pre-extraction baseline | `test/integration/books/tax-engine-jurisdictions.test.js` | **Extracted in PR #270.** Covers Australian GST/BAS, UK VAT, US sales tax, custom codes and settlement. `src/models/finance/tax.js` remains wired by Catalog; this is active Books integration coverage, distinct from the satellite `apps/tax` service. |
 | I. Tutorial DSL, theme and accessibility | Lines 5723–6176 and 6320–6366 and 6675–end; tests 44–48, 50–51, 56 | `tutorial-dsl-and-ui.test.js`, `legacy-ui-accessibility.test.js`, `catalog-audit-attribution.test.js` | Keep tutorial DSL, UI preferences/accessibility, dual-duty audit and multi-tutorial discovery in focused suites. Avoid coupling browser/source checks to ledger model tests. |
+
+The Slice H review confirmed that `src/models/finance/tax.js` is still wired by Catalog (`createCatalog` builds a Books context with `createTaxEngine`). The jurisdiction test therefore belongs with Books integration rather than being labelled as retired code. The satellite `apps/tax/service.js` is a separate service and owns loan-redraw workpaper coverage; the pure cash-GST calculation and persisted BAS adapter are also separate layers.
 
 ### Extraction controls
 
@@ -669,7 +671,7 @@ The extraction should preserve test bodies and assertions verbatim initially. Th
 6. Keep browser acceptance separate from source/markup tests and Node service tests.
 7. Update this inventory and the invariant matrix in each extraction PR.
 
-**Next extraction recommendation:** review Slice H (legacy tax engine) and Slice I (tutorial DSL/UI/theme/accessibility) for distinct ownership and source/DOM dependencies. Do not start by splitting the Phase 8–10 legacy operational workflows until their relationship to the canonical module retirement plan is confirmed.
+**Next extraction recommendation:** review Slice I (tutorial DSL/UI/theme/accessibility) for distinct ownership and source/DOM dependencies. Keep the Phase 8–10 operational scenarios intact until their relationship to the canonical module retirement plan is confirmed.
 
 
 ## 20. First measured CI runtime baseline
