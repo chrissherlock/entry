@@ -32,7 +32,6 @@ const MODULE_IDENTITY_REGISTRY = Object.freeze({
     eventNamespace: 'core',
     controlAccountOwnerKey: 'entry.core',
     owner: 'first-party',
-    lifecycleStatus: 'core',
     capabilities: Object.freeze([
       'governance.sod',
       'idempotency.registry',
@@ -53,7 +52,6 @@ const MODULE_IDENTITY_REGISTRY = Object.freeze({
     eventNamespace: 'books',
     controlAccountOwnerKey: 'entry.books',
     owner: 'first-party',
-    lifecycleStatus: 'core',
     capabilities: Object.freeze([
       'ledger.authority',
       'posting-rules',
@@ -79,7 +77,6 @@ const MODULE_IDENTITY_REGISTRY = Object.freeze({
     eventNamespace: 'AR',
     controlAccountOwnerKey: 'entry.books.ar',
     owner: 'first-party',
-    lifecycleStatus: 'active',
     capabilities: Object.freeze(['subledger.ar', 'control-account.owner', 'control-reconciliation:1.1', 'outbox.publisher']),
     legacyAliases: Object.freeze([
       'entry.books.ar',
@@ -100,7 +97,6 @@ const MODULE_IDENTITY_REGISTRY = Object.freeze({
     eventNamespace: 'ap',
     controlAccountOwnerKey: 'entry.books.ap',
     owner: 'first-party',
-    lifecycleStatus: 'active',
     capabilities: Object.freeze(['subledger.ap', 'control-account.owner']),
     legacyAliases: Object.freeze([
       'entry.books.ap',
@@ -119,7 +115,6 @@ const MODULE_IDENTITY_REGISTRY = Object.freeze({
     eventNamespace: 'lease',
     controlAccountOwnerKey: 'entry.lease',
     owner: 'first-party',
-    lifecycleStatus: 'active',
     capabilities: Object.freeze([
       'subledger.lease',
       'control-account.owner',
@@ -146,7 +141,6 @@ const MODULE_IDENTITY_REGISTRY = Object.freeze({
     eventNamespace: 'loan',
     controlAccountOwnerKey: 'entry.loan',
     owner: 'first-party',
-    lifecycleStatus: 'active',
     capabilities: Object.freeze([
       'subledger.loan',
       'control-account.owner',
@@ -171,7 +165,6 @@ const MODULE_IDENTITY_REGISTRY = Object.freeze({
     eventNamespace: 'stock',
     controlAccountOwnerKey: 'entry.stock',
     owner: 'first-party',
-    lifecycleStatus: 'active',
     capabilities: Object.freeze([
       'subledger.stock',
       'control-account.owner',
@@ -197,7 +190,6 @@ const MODULE_IDENTITY_REGISTRY = Object.freeze({
     eventNamespace: 'payroll',
     controlAccountOwnerKey: 'entry.pay',
     owner: 'first-party',
-    lifecycleStatus: 'active',
     capabilities: Object.freeze([
       'subledger.payroll',
       'control-account.owner',
@@ -223,7 +215,6 @@ const MODULE_IDENTITY_REGISTRY = Object.freeze({
     eventNamespace: 'treasury',
     controlAccountOwnerKey: 'entry.treasury',
     owner: 'first-party',
-    lifecycleStatus: 'planned',
     capabilities: Object.freeze([
       'bank.statements',
       'bank.feeds',
@@ -246,7 +237,6 @@ const MODULE_IDENTITY_REGISTRY = Object.freeze({
     eventNamespace: 'asset',
     controlAccountOwnerKey: 'entry.assets',
     owner: 'first-party',
-    lifecycleStatus: 'planned',
     capabilities: Object.freeze([
       'subledger.assets',
       'depreciation.schedules',
@@ -269,7 +259,6 @@ const MODULE_IDENTITY_REGISTRY = Object.freeze({
     eventNamespace: 'tax',
     controlAccountOwnerKey: 'entry.tax',
     owner: 'first-party',
-    lifecycleStatus: 'planned',
     capabilities: Object.freeze(['statutory.reporting', 'fbt.calculation']),
     legacyAliases: Object.freeze([
       'entry.tax',
@@ -287,7 +276,6 @@ const MODULE_IDENTITY_REGISTRY = Object.freeze({
     eventNamespace: 'project',
     controlAccountOwnerKey: 'entry.projects',
     owner: 'first-party',
-    lifecycleStatus: 'planned',
     capabilities: Object.freeze(['subledger.projects', 'wip.tracking', 'outbox.publisher']),
     legacyAliases: Object.freeze(['entry.projects', 'erp.projects', 'Entry.Projects', 'projects']),
   }),
@@ -300,7 +288,6 @@ const MODULE_IDENTITY_REGISTRY = Object.freeze({
     eventNamespace: 'investment',
     controlAccountOwnerKey: 'entry.investments',
     owner: 'first-party',
-    lifecycleStatus: 'planned',
     capabilities: Object.freeze(['subledger.investments', 'tax_lots', 'outbox.publisher']),
     legacyAliases: Object.freeze(['entry.investments', 'erp.investments', 'Entry.Investments', 'investments']),
   }),
@@ -577,10 +564,10 @@ const MODULE_GOVERNANCE = Object.freeze({
 
 export const CANONICAL_MODULE_REGISTRY = Object.freeze(
   Object.fromEntries(
-    Object.entries(MODULE_IDENTITY_REGISTRY).map(([id, entry]) => {
-      const { lifecycleStatus: _legacyLifecycleStatus, ...identity } = entry;
-      return [id, Object.freeze({ ...identity, ...MODULE_GOVERNANCE[id] })];
-    })
+    Object.entries(MODULE_IDENTITY_REGISTRY).map(([id, entry]) => [
+      id,
+      Object.freeze({ ...entry, ...MODULE_GOVERNANCE[id] }),
+    ])
   )
 );
 
