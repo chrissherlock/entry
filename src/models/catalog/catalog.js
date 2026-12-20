@@ -420,6 +420,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
   fs.mkdirSync(systemsDir, { recursive: true });
   let traceStore = null;
+  // Keep durable diagnostics optional for focused fixtures that do not test persistence.
   if (options.disableTraceStore !== true) {
     try {
       traceStore = createTraceStore({
