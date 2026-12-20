@@ -15,10 +15,11 @@ import {
 test('Cash-Basis vs. Accrual BAS Worksheet & Immutable SHA-256 Lodged BAS Snapshots', () => {
   const periodStart = dateAfter(0);
   const periodEnd = dateAfter(0);
-  const db = createDatabase(':memory:');
-  const ledger = createLedger(db);
-  const taxSvc = createTaxEngine(db, ledger, { now: () => '2026-01-01T00:00:00.000Z' });
+  let db = null;
   try {
+    db = createDatabase(':memory:');
+    const ledger = createLedger(db);
+    const taxSvc = createTaxEngine(db, ledger, { now: () => '2026-01-01T00:00:00.000Z' });
     taxSvc.applyJurisdictionPreset(1, { jurisdiction: 'AU' });
     const cfg = taxSvc.getTaxConfig(1);
     const gstSale = cfg.codes.find((c) => c.code === 'GST');
@@ -94,6 +95,6 @@ test('Cash-Basis vs. Accrual BAS Worksheet & Immutable SHA-256 Lodged BAS Snapsh
     assert.equal(snaps[0].hashValid, true);
     assert.equal(listBasAdjustments(db, 1, snap.id).length, 1);
   } finally {
-    db.close();
+    db?.close();
   }
 });
