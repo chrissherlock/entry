@@ -89,3 +89,17 @@ test('dev-reset stops the service and supplies reset guards only in development 
   assert.equal(fs.readFileSync(env.FIXTURE_LOG, 'utf8').trim(), 'stopped');
   assert.equal(fs.readFileSync(env.RESET_CAPTURE, 'utf8'), 'development|alpha|1|' + path.join(f.scripts, 'reset-alpha-development.js') + ' --include-prod --yes');
 });
+
+
+test('npm help prints the command reference without changing runtime mode', (t) => {
+  const f = fixture(t);
+  const result = spawnSync(process.execPath, [path.join(repoRoot, 'scripts/help.js')], {
+    cwd: f.root, encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /Runtime mode: production \(default; no mode file\)/);
+  assert.match(result.stdout, /npm run mode:dev/);
+  assert.match(result.stdout, /npm run dev:reset -- --include-prod/);
+  assert.match(result.stdout, /permanently deletes the Catalog/);
+  assert.equal(fs.existsSync(path.join(f.root, '.entry-runtime-mode')), false);
+});
