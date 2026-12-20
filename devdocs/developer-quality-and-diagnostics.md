@@ -47,9 +47,9 @@ The following reflects the current package scripts, CI workflow and documentatio
 | Focused test execution | `node --test test/<file>.test.js`. | Fast feedback for a specific subsystem. |
 | Accounting correctness | `npm run test:accounting`. | Accounting invariants and correctness regression suite. |
 | Compatibility drift | `npm run check:compatibility`. | Detect compatibility-matrix drift. |
-| Per-file isolation diagnostics | `scripts/ci-diagnose-test-files.sh`. | Runs top-level `test/*.test.js` files in separate Node processes (up to four in parallel), with a 90-second per-file timeout, to expose file-level failures and hangs. |
+| Per-file isolation diagnostics | `scripts/ci-diagnose-test-files.sh`. | Runs top-level `test/*.test.js` files in separate Node processes (up to four in parallel), with a 90-second per-file timeout; records per-file elapsed milliseconds and a TSV summary, prints the longest-running files, and retains logs when any isolated test fails. |
 | Documentation lifecycle governance | `test/docs-lifecycle-governance.test.js`. | Checks planning-document status metadata, ownership/update fields, supersession links and relative Markdown document links; reports violations across all checked files in one failure. |
-| Full CI test job | `.github/workflows/ci.yml`. | Runs focused outbox and Receivables suites, per-file diagnostics, then the full `npm test` suite. |
+| Full CI test job | `.github/workflows/ci.yml`. | Runs focused outbox and Receivables suites, per-file diagnostics, then the full `npm test` suite. Uploads the isolated diagnostic summary and retained logs as the `isolated-test-diagnostics` artifact (14-day retention). |
 | Browser acceptance | Playwright 1.57.0; `npm run test:e2e`. | Browser-level workflow and UI regressions. |
 | Browser failure evidence | Playwright trace, screenshot and video retained on failure; CI uploads `test-results/`, `playwright-report/` and `.artifacts/playwright/`. | Inspect action sequence, DOM state, network activity, screenshots and video. |
 
@@ -76,6 +76,8 @@ npm run test:e2e:ui
 Use the Node version pinned by `.nvmrc` and install dependencies with `npm ci` when reproducing CI. Do not assume a failure is a product defect until runtime version, dependencies, environment variables, fixtures, database setup and test isolation have been checked.
 
 **Known boundary:** the isolation script enumerates top-level `test/*.test.js` files. It does not independently execute nested test files under other directories. Playwright runs as a separate CI job, in a pinned Playwright container.
+
+**Per-file runtime evidence:** the isolation script writes `summary.tsv` under `$RUNNER_TEMP/entry-test-diagnostics` in GitHub Actions. Each row records status, exit code, elapsed milliseconds and test-file path. The summary is printed with the longest-running files first. When all isolated files pass, individual logs are removed but the summary remains; when any file fails or times out, logs are retained alongside the summary and uploaded by CI. The artifact is named `isolated-test-diagnostics` and retained for 14 days. This gives us a runtime baseline without changing the full-suite or focused-test semantics.
 
 ### 2.2 Runtime diagnostics and request tracing
 
