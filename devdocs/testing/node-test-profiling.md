@@ -40,6 +40,18 @@ The dedicated Node.js test profiling workflow runs automatically for the perf/un
 
 It uploads the raw event log and generated summaries as a 14-day artifact. The profiling workflow is separate from required CI and does not change its runtime.
 
+## Targeted CPU profiles
+
+After the timing report identifies repeatable slow files, run:
+
+    npm run test:profile:cpu
+
+The current focused capture profiles the five slowest candidates identified in the initial timing pass. Each file runs alone with test concurrency 1, and Node's built-in V8 CPU profiler writes raw .cpuprofile files under .artifacts/unit-test-profile/cpu/. The test runner and its isolated test process may each emit a profile; metadata.json records the file, Node version, elapsed time and profile count.
+
+Open a raw profile in Chrome DevTools (Performance panel, Load profile) or another compatible viewer. CPU profiles show sampled JavaScript/native CPU activity; they do not explain sleeps, network waits or other off-CPU time. Keep the timing report alongside them when interpreting results.
+
+The dedicated profiling workflow uploads these CPU profiles with the timing report. This extra capture runs only in the opt-in profiling workflow, never in normal required CI.
+
 ## How to use the first report
 
 1. Compare the slowest file durations with the slowest individual leaf-test durations.
