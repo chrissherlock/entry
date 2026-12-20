@@ -7,6 +7,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { utcNowIso } from '../ledger/db.js';
+import { createSchemaTiming } from './schema-timing.js';
 
 export class SchemaVersionError extends Error {
   constructor(message, code, details = {}) {
@@ -131,40 +132,46 @@ export function runMigrations(
   const appliedNow = [];
   for (const mig of pending) {
     const ver = Number(mig.version);
-    const checksum = computeMigrationChecksum(mig);
+    const timing = dbName === 'books'
+      ? createSchemaTiming('runMigration', { dbName, version: ver, name: String(mig.name || `v${ver}`) })
+      : null;
+    const measure = timing?.measure || ((_phase, operation) => operation());
     const spName = `sp_mig_v${ver}`;
     const nested = Boolean(db.isTransaction);
-    if (nested) {
-      db.exec(`SAVEPOINT ${spName};`);
-    } else {
-      db.exec('BEGIN IMMEDIATE;');
-    }
+    let checksum;
+    let succeeded = false;
     try {
-      if (typeof mig.up === 'function') {
-        mig.up(db);
-      }
-      db.prepare(
-        `INSERT OR REPLACE INTO schema_migrations (version, name, checksum, app_version, applied_at)
-         VALUES (?, ?, ?, ?, ?)`
-      ).run(ver, String(mig.name || `v${ver}`), checksum, String(appVersion || '1.0.0'), utcNowIso());
-      if (nested) {
-        db.exec(`RELEASE SAVEPOINT ${spName};`);
-      } else {
-        db.exec('COMMIT;');
-      }
-      db.exec(`PRAGMA user_version = ${ver};`);
-      appliedNow.push({ version: ver, name: mig.name, checksum });
-    } catch (err) {
+      checksum = measure('checksumCalculationMs', () => computeMigrationChecksum(mig));
+      measure('transactionSetupMs', () => {
+        if (nested) db.exec(`SAVEPOINT ${spName};`);
+        else db.exec('BEGIN IMMEDIATE;');
+      });
       try {
-        if (nested) {
-          db.exec(`ROLLBACK TO SAVEPOINT ${spName}; RELEASE SAVEPOINT ${spName};`);
-        } else {
-          db.exec('ROLLBACK;');
+        measure('migrationExecutionMs', () => {
+          if (typeof mig.up === 'function') mig.up(db);
+        });
+        measure('migrationRecordInsertionMs', () => db.prepare(
+          `INSERT OR REPLACE INTO schema_migrations (version, name, checksum, app_version, applied_at)
+           VALUES (?, ?, ?, ?, ?)`
+        ).run(ver, String(mig.name || `v${ver}`), checksum, String(appVersion || '1.0.0'), utcNowIso()));
+        measure('commitOrSavepointReleaseMs', () => {
+          if (nested) db.exec(`RELEASE SAVEPOINT ${spName};`);
+          else db.exec('COMMIT;');
+        });
+        measure('schemaVersionUpdateMs', () => db.exec(`PRAGMA user_version = ${ver};`));
+        appliedNow.push({ version: ver, name: mig.name, checksum });
+        succeeded = true;
+      } catch (err) {
+        try {
+          if (nested) db.exec(`ROLLBACK TO SAVEPOINT ${spName}; RELEASE SAVEPOINT ${spName};`);
+          else db.exec('ROLLBACK;');
+        } catch {
+          // ignore rollback cleanup errors
         }
-      } catch {
-        // ignore rollback cleanup errors
+        throw err;
       }
-      throw err;
+    } finally {
+      timing?.emit({ success: succeeded });
     }
   }
 
