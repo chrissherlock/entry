@@ -15,7 +15,7 @@ import { ensureLocalConfigTable } from '../../packages/shared-config/index.js';
 import { runMigrations } from '../../src/models/shared/migrations.js';
 import { APP_VERSION } from '../../src/models/shared/compatibility.js';
 
-export function ensureLeasingSchema(db) {
+function applyLeasingSchema(db) {
   ensureLocalConfigTable(db);
   db.exec(`
     CREATE TABLE IF NOT EXISTS lease_contracts (
@@ -574,6 +574,23 @@ export function ensureLeasingSchema(db) {
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
   `);
+}
+
+export function ensureLeasingSchema(db) {
+  const nested = Boolean(db.isTransaction);
+  const savepoint = 'sp_ensure_leasing_schema';
+  db.exec(nested ? `SAVEPOINT ${savepoint};` : 'BEGIN IMMEDIATE;');
+  try {
+    applyLeasingSchema(db);
+    db.exec(nested ? `RELEASE SAVEPOINT ${savepoint};` : 'COMMIT;');
+  } catch (err) {
+    try {
+      db.exec(nested ? `ROLLBACK TO SAVEPOINT ${savepoint}; RELEASE SAVEPOINT ${savepoint};` : 'ROLLBACK;');
+    } catch {
+      // Preserve the original schema error if rollback cleanup also fails.
+    }
+    throw err;
+  }
 }
 
 export function openLeasingDatabase(dbPath) {
