@@ -91,7 +91,7 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `wave1-auth-hardening.test.js`
 - `wave3-security-hardening.test.js`
 
-### Outbox, events and integration contracts (15)
+### Outbox, events and integration contracts (16)
 
 - `test/integration/catalog/audit-events.test.js`
 - `core-api-integration.test.js`
@@ -105,6 +105,7 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `test/integration/cross-module/posting-rules-engine.test.js`
 - `loan-outbox-reconciliation.test.js`
 - `test/integration/modules/leasing/outbox-recovery.test.js`
+- `test/integration/books/ledger-events-http-authority.test.js`
 - `outbox-webhooks.test.js`
 - `shared-outbox-and-stock-dispatch.test.js`
 - `treasury-outbox-forecast.test.js`
@@ -372,6 +373,7 @@ The large `ledger.test.js` is a significant architectural outlier: approximately
 |---|---|---|
 | `shared-outbox-and-stock-dispatch.test.js` | 8 tests / 48 assertion calls; malformed payloads, retry exhaustion, lease dead-lettering, exclusive claims, stale failure fencing, acknowledgement validation, reserved headers and aggregate ordering. | Shared dispatcher mechanics and concurrency safety. |
 | `test/integration/modules/leasing/outbox-recovery.test.js` | 4 tests / 41 assertion calls; timeout-after-commit idempotency-key preservation, permanent rejection and controlled replay, locked-period correction, expired lease reclaim. | Leasing dispatcher recovery state machine; Books acknowledgement is simulated, so retain separate Books inbox/idempotency integration evidence. |
+| `test/integration/books/ledger-events-http-authority.test.js` | 1 test / 33 assertion calls; signed Treasury producer, matching event namespace, HTTP replay, event type/list APIs, unsigned and wrong-module rejection with durable rejection records. | Books HTTP/API producer-authority boundary. Does not prove the satellite dispatcher or multi-database tenant isolation; retain separate outbox and cross-module evidence. |
 | `outbox-webhooks.test.js` | 1 test / 20 assertion calls; transactional outbox atomicity, signed webhook delivery, transient retries, dead-letter and replay. | Webhook-specific transactional contract. |
 | `treasury-outbox-forecast.test.js` | 4 tests / 24 assertion calls; forecast behavior and Treasury-specific outbox claim/failure handling. | Domain-specific integration with the shared outbox; compare helper reuse, but do not assume duplicate semantics. |
 
@@ -379,23 +381,24 @@ There is some vocabulary overlap around retry, dead-lettering, lease expiry and 
 
 ### 8.4 CI diagnostics: repeated work and missing measurements
 
-The current CI workflow runs the outbox and Receivables files three times: focused, in the isolated per-file pass, and in the full `npm test` run. The diagnostic script uses four-way parallelism and a 90-second timeout per file, but it does not emit per-file duration data on success. It stores logs in a temporary directory and removes that directory on exit; successful per-file logs are not retained as artifacts.
+The current CI workflow runs two focused early-feedback suites (shared outbox and Receivables), then the authoritative full `npm test` suite once at eight-way test-file concurrency. Per-file diagnostics run only after a full-suite failure; they recursively discover Node test files, exclude only the separately executed real-PDF OCR system test, use four-way diagnostic concurrency and a 90-second per-file timeout, and emit a TSV summary with per-file durations and failure classifications. Failure logs are retained and uploaded as an artifact. The OCR system test runs in its own required job with Poppler/Tesseract, and Playwright browser acceptance runs in its own required job with the pinned browser container.
 
 Consequences:
-- There is no current per-file runtime baseline in the diagnostic output.
-- The focused runs may be useful for early, clearly labelled failure signals, but their incremental value and time cost are not quantified.
-- The per-file stage can identify a file that hangs or fails in isolation, but it cannot by itself diagnose cross-file shared-state/order failures.
-- The final full-suite pass remains necessary to detect interactions that isolated processes cannot expose.
+- Successful runs do not pay for the expensive isolated per-file diagnostic pass.
+- Focused checks intentionally repeat two small suites before the authoritative full run; retain them only while they provide useful early failure signals.
+- Failure-only isolated execution identifies per-file failures and hangs, but cannot by itself diagnose cross-file shared-state/order failures.
+- The full-suite pass remains necessary to detect interactions that isolated processes cannot expose.
+- The real-PDF OCR test remains required; its system dependencies no longer delay the main Node job.
 
-**Recommendation:** add timing and a concise machine-readable summary to the diagnostic script before changing CI grouping. Preserve failure logs as artifacts (or print bounded excerpts) and record the exact failing file and exit classification. Then compare CI duration and diagnostic usefulness over several runs. Do not remove focused checks until this evidence exists.
+**Current evidence:** [CI run 50579114133](https://github.com/chrissherlock/entry/actions/runs/50579114133) passed all 470 Node tests in 25.75 seconds; the full workflow execution window was approximately 44.4 seconds. The Developer Quality & Diagnostics Handbook records the concurrency sweep and the remaining Playwright container-startup cost.
 
 ## 9. Confirmed next actions
 
-1. Continue the file-by-file content review beyond these clusters; the inventory is not yet a complete assertion-level audit of all 138 Node files.
-2. Treat the historical Phase 8/9/10 scenarios in `ledger.test.js` as migration/legacy-path questions, not proven duplicates. Trace their imports and supported status before changing them.
-3. Design a staged extraction plan for `ledger.test.js`, beginning with clear domain boundaries and preserving all existing assertions.
-4. Add runtime reporting to `ci-diagnose-test-files.sh` and retain useful failure evidence; measure before modifying repeated CI execution.
-5. Build the invariant-to-test matrix before proposing any deletion or merge. In particular, keep the separate Receivables tenant, migration, Books tie-out and HTTP proofs visible.
+1. Continue the file-by-file content review beyond the clusters already examined; the original 138-file inventory is a historical baseline, not a claim that every current suite has been fully audited.
+2. The historical Phase 1–10 workflows have been moved intact to `test/legacy/books/phase1-10-operational-workflows.test.js`; preserve them until explicit retirement criteria are met.
+3. The staged `ledger.test.js` extraction is complete. Continue reviewing remaining legacy suites by source ownership and supported lifecycle rather than treating their historical location as proof of duplication.
+4. CI timing, recursive per-file diagnostics, failure-only execution and failure artifact retention are implemented and measured. Keep the handbook synchronized when the workflow changes.
+5. Continue the invariant-to-test review, especially multi-database tenant isolation, producer/consumer HTTP boundaries, authentication/authorization, accounting precision and browser/accessibility evidence.
 
 
 ## 10. Deeper content review — RBAC/SoD and request tracing
@@ -802,5 +805,9 @@ The broad groups in Section 2 remain navigation aids; they are not a substitute 
 | `test/integration/modules/leasing/outbox-recovery.test.js` | Database/service integration | Leasing operational subledger and outbox lifecycle | Timeout-after-commit; stable idempotency key; permanent rejection; controlled replay; immutable original payload; locked-period correction; expired lease reclaim | `dispatchLeasingOutbox()`; `replayRejectedOutboxEvent()`; `createCorrectedOutboxEvent()`; `getOutboxRecoverySummary()` in `apps/leasing/outbox-dispatcher.js`; Leasing `outbox_events` schema in `apps/leasing/db.js` | **Reviewed against invariant-first methodology.** Four tests and all 41 assertion calls preserved. Uses an owned in-memory Leasing database, deterministic fixture keys and `finally` cleanup. Expected journal IDs, persisted states, retry/replay counts, immutable payload/date and correction links are asserted independently. The Books HTTP response is simulated; this suite proves Leasing dispatcher recovery behaviour, not real Books inbox persistence, HTTP replay authorization or end-to-end cross-process delivery. |
 | `test/unit/modules/treasury/statement-csv.test.js` | Unit | Treasury statement CSV adapter | Quoted commas; escaped quotes; schema normalization; shared tokenizer adapter | `parseTreasuryStatementCsv()` in `apps/treasury/statement-csv.js`; `parseCsvRecords()` in `packages/shared-csv/index.js` | **Reviewed against invariant-first methodology.** One pure parser test with three assertions; proves Treasury field mapping and quoted-field behavior only. Financial/date/currency validation and database persistence are intentionally covered by the integration suite. |
 | `test/integration/modules/treasury/statement-import-reconciliation.test.js` | Database/service integration | Treasury bank evidence and reconciliation lifecycle | Immutable source evidence; duplicate import/line prevention; transactional rollback; exact cents/sign/date/currency validation; auto/manual matching; no duplicate transaction creation; append-only match/unmatch/exclusion decisions; balance recalculation; completion gating; AR settlement provenance/idempotency; evidence-required clearing/outbox | `parseTreasuryStatementCsv()` / `importStatementCsv()`; `matchStatementLine()`; `createTransactionFromStatementLine()`; `unmatchStatementLine()`; `excludeStatementLine()`; `completeReconciliation()`; `settleReceivablesReceipt()` in `apps/treasury/service.js`; immutable evidence and decision triggers in `apps/treasury/db.js` | **Reviewed against invariant-first methodology.** Eleven database/service tests and 108 assertion calls; each test owns an in-memory SQLite database and closes it in `finally`. Independently checks persisted source bytes/raw records, SHA-256 provenance, match history, account balances, transaction/outbox state, and rejected-operation non-mutation. The suite does not prove HTTP route authorization, Books-side event consumption/journal persistence, multi-process outbox delivery, or browser workflows; retain separate API, Books inbox and browser evidence. |
+
+| `test/contracts/api/openapi-spec.test.js` | Contract | Shared API contract | OpenAPI version, selected schemas/routes/security and documentation drift | Checked-in `docs/openapi/v1.json` | **Reviewed against invariant-first methodology.** Ten assertions cover selected OpenAPI 3.1 structure, required schemas, security and route declarations. This is not a full OpenAPI schema validator; the live endpoint parity and executable Books workflow are separate evidence. |
+| `test/integration/books/openapi-contract-workflow.test.js` | HTTP/API + database integration | Books API and reporting contract | Authentication; command outcome; request correlation; HTTP idempotency replay/mismatch; durable command log; balanced trial balance | `src/app.js`; `src/middleware/idempotency.js`; `src/models/accounting/commands.js`; `src/models/finance/reports.js`; Books ledger | **Reviewed against invariant-first methodology.** Forty-three assertions cover unauthenticated denial, authenticated documented command execution, required outcome fields, exact replay, mismatched-payload rejection, one durable command record, exact $99.00 trial-balance lines/totals and an independent ledger summary. Uses an owned in-memory Books DB and ephemeral server closed in `finally`. Does not provide full OpenAPI schema validation or multi-tenant HTTP evidence. |
+| `test/integration/books/ledger-events-http-authority.test.js` | HTTP/API + database/service integration | Books authoritative ledger-event inbox | HMAC producer identity; canonical event namespace; event idempotency; durable rejection; request correlation; balanced journal | `src/controllers/ledger-events.js`; `src/models/accounting/ledger-events.js`; `packages/shared-config/trusted-url.js`; `src/models/shared/module-registry.js`; Books ledger | **Reviewed against invariant-first methodology.** One HTTP test and 33 assertions cover a signed Treasury event, exact replay, event types/list APIs, unsigned producer rejection, a valid signature from the wrong module namespace, durable rejection records and unchanged balanced ledger totals. Uses an owned in-memory Books DB and ephemeral server closed in `finally`. Does not prove a satellite outbox dispatcher's real network delivery or multi-database tenant isolation; retain the separate dispatcher and cross-module suites. |
 
 For every newly created or relocated suite, record its test layer, domain owner and invariant tags here, and update the invariant matrix when the suite provides evidence for a system invariant. Where a suite proves only a helper contract, state explicitly which higher-level persistence, API or cross-module behaviour it does not prove.
