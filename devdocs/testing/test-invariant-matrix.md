@@ -57,7 +57,7 @@ This is a living map, not a coverage percentage report. A listed test name is ev
 | Financial replay after timeout cannot duplicate a posting; permanent rejection has controlled recovery. | Books outbox and posting idempotency | `outbox-rejection-replay.test.js` | Integration | Reviewed. |
 | Webhook event publication is transactionally coupled to source mutation and delivery can be retried safely. | Webhook outbox | `outbox-webhooks.test.js` | Integration | Reviewed. |
 | Treasury bank statement evidence is immutable; matches/unmatches are append-only decisions. | Treasury statement import/reconciliation | `treasury-statement-import.test.js` | Service + DB | Reviewed. |
-| Lease migration is idempotent and maps legacy novated data without losing schedule/deed details. | Canonical Leasing migration | `canonical-lease-consolidation.test.js`; `entry-leasing-module.test.js` | Migration | Shared helper overlap identified; fixture consolidation candidate, not full-suite duplicate. |
+| Lease migration is idempotent and maps legacy novated data without losing schedule/deed details. | Canonical Leasing migration | `canonical-lease-consolidation.test.js`; `entry-leasing-module.test.js` | Migration | Same migrator is exercised from two legacy source DB origins (old Lease app DB and Books DB); keep both migration paths. |
 | Cross-module trace context and external references remain correlated through asynchronous processing. | Request tracing and module integration | `integration-observability.test.js`; `request-tracing.test.js`; `ledger-event-context-tracing.test.js` | Integration | Reviewed. |
 
 ## 5. Tax, FX and specialist accounting
