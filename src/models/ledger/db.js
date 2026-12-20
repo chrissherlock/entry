@@ -15,7 +15,7 @@ import { DEFAULT_USER_ROLE, PREDEFINED_ROLES } from '../auth/permissions.js';
 import { ensureFxSchema } from '../finance/fx-schema.js';
 import { ensureLoanAuditSchema } from '../finance/loan-audit-schema.js';
 import { ensureNovatedLeaseSchema } from '../finance/novated-lease-schema.js';
-import { runMigrations } from '../shared/migrations.js';
+import { getSchemaVersion, runMigrations } from '../shared/migrations.js';
 import { APP_VERSION } from '../shared/compatibility.js';
 import { applyControlAccountMigrationV2 } from './control-accounts.js';
 import { applyPostingRulesMigrationV3 } from '../accounting/posting-rules.js';
@@ -1659,104 +1659,6 @@ function ensureAuthTables(db, options = {}) {
   }
 }
 
-function migrateSingleLedgerToMultiLedger(db) {
-  db.exec('PRAGMA foreign_keys = OFF;');
-  db.exec('BEGIN IMMEDIATE;');
-  try {
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS ledgers (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        name TEXT NOT NULL UNIQUE COLLATE NOCASE,
-        currency TEXT NOT NULL DEFAULT 'AUD',
-        fiscal_year_start_month INTEGER NOT NULL DEFAULT 7 CHECK (fiscal_year_start_month BETWEEN 1 AND 12),
-        fiscal_year_start TEXT NOT NULL DEFAULT '',
-        fiscal_year_end TEXT NOT NULL DEFAULT '',
-        accounting_method TEXT NOT NULL DEFAULT 'accrual' CHECK (accounting_method IN ('accrual', 'cash')),
-        description TEXT NOT NULL DEFAULT '',
-        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-      );
-    `);
-
-    let defaultLedger = db.prepare('SELECT id FROM ledgers ORDER BY id ASC LIMIT 1').get();
-    if (!defaultLedger) {
-      const info = db.prepare('INSERT INTO ledgers (name) VALUES (?)').run(DEFAULT_LEDGER_NAME);
-      defaultLedger = { id: Number(info.lastInsertRowid) };
-    }
-    const defaultLedgerId = Number(defaultLedger.id);
-
-    db.exec(`
-      CREATE TABLE accounts_v2 (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
-        code TEXT NOT NULL,
-        name TEXT NOT NULL,
-        type TEXT NOT NULL CHECK (type IN ('asset', 'liability', 'equity', 'income', 'expense')),
-        is_system INTEGER NOT NULL DEFAULT 0 CHECK (is_system IN (0, 1)),
-        created_at TEXT NOT NULL DEFAULT (datetime('now')),
-        UNIQUE (ledger_id, code)
-      );
-
-      CREATE TABLE journal_entries_v2 (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
-        entry_date TEXT NOT NULL,
-        description TEXT NOT NULL,
-        entry_type TEXT NOT NULL DEFAULT 'standard' CHECK (entry_type IN ('opening', 'standard')),
-        created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
-        created_by_username TEXT NOT NULL DEFAULT '',
-        created_by_timezone TEXT NOT NULL DEFAULT 'UTC',
-        created_by_tz_name TEXT NOT NULL DEFAULT '',
-        created_at_local TEXT NOT NULL DEFAULT '',
-        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-      );
-
-      CREATE TABLE journal_lines_v2 (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        entry_id INTEGER NOT NULL REFERENCES journal_entries_v2(id) ON DELETE CASCADE,
-        account_id INTEGER NOT NULL REFERENCES accounts_v2(id) ON DELETE RESTRICT,
-        debit_cents INTEGER NOT NULL DEFAULT 0 CHECK (debit_cents >= 0),
-        credit_cents INTEGER NOT NULL DEFAULT 0 CHECK (credit_cents >= 0),
-        memo TEXT NOT NULL DEFAULT '',
-        CHECK (
-          (debit_cents > 0 AND credit_cents = 0) OR
-          (credit_cents > 0 AND debit_cents = 0)
-        )
-      );
-    `);
-
-    db.prepare(`
-      INSERT INTO accounts_v2 (id, ledger_id, code, name, type, is_system, created_at)
-      SELECT id, ?, code, name, type, is_system, created_at FROM accounts
-    `).run(defaultLedgerId);
-
-    db.prepare(`
-      INSERT INTO journal_entries_v2 (id, ledger_id, entry_date, description, entry_type, created_at)
-      SELECT id, ?, entry_date, description, entry_type, created_at FROM journal_entries
-    `).run(defaultLedgerId);
-
-    db.exec(`
-      INSERT INTO journal_lines_v2 (id, entry_id, account_id, debit_cents, credit_cents, memo)
-      SELECT id, entry_id, account_id, debit_cents, credit_cents, memo FROM journal_lines;
-
-      DROP TABLE journal_lines;
-      DROP TABLE journal_entries;
-      DROP TABLE accounts;
-
-      ALTER TABLE accounts_v2 RENAME TO accounts;
-      ALTER TABLE journal_entries_v2 RENAME TO journal_entries;
-      ALTER TABLE journal_lines_v2 RENAME TO journal_lines;
-    `);
-
-    createIndexes(db);
-    db.exec('COMMIT;');
-  } catch (err) {
-    db.exec('ROLLBACK;');
-    throw err;
-  } finally {
-    db.exec('PRAGMA foreign_keys = ON;');
-  }
-}
-
 function ensurePhase6FiscalPeriodsSchema(db) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS fiscal_periods (
@@ -2275,11 +2177,27 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
     .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'accounts'")
     .get();
 
+  // Capture the actual on-disk alpha database before any ensure-schema helper
+  // can make additive changes. The shared runner must not overwrite this copy.
+  const startingSchemaVersion = getSchemaVersion(db);
+  if (existingAccountsTable && dbPath !== ':memory:' && startingSchemaVersion < 6) {
+    db.exec('PRAGMA wal_checkpoint(FULL);');
+    const preUpgradeBackup = `${dbPath}.pre-v6.bak`;
+    if (!fs.existsSync(preUpgradeBackup)) {
+      fs.copyFileSync(dbPath, preUpgradeBackup);
+    }
+  }
+
   if (existingAccountsTable) {
     const columns = db.prepare('PRAGMA table_info(accounts)').all();
     const hasLedgerId = columns.some((c) => c.name === 'ledger_id');
     if (!hasLedgerId) {
-      migrateSingleLedgerToMultiLedger(db);
+      db.close();
+      const error = new Error(
+        'This legacy single-ledger Books database is no longer upgraded automatically. Back it up, then recreate it using the current Entry version.'
+      );
+      error.code = 'BOOKS_LEGACY_SINGLE_LEDGER_UNSUPPORTED';
+      throw error;
     }
   } else {
     db.exec(`
@@ -2303,6 +2221,10 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
         name TEXT NOT NULL,
         type TEXT NOT NULL CHECK (type IN ('asset', 'liability', 'equity', 'income', 'expense')),
         parent_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
+        is_control_account INTEGER NOT NULL DEFAULT 0 CHECK (is_control_account IN (0, 1)),
+        owner_module_key TEXT DEFAULT NULL,
+        owner_module_guid TEXT DEFAULT NULL,
+        allow_manual_override INTEGER NOT NULL DEFAULT 1 CHECK (allow_manual_override IN (0, 1)),
         is_system INTEGER NOT NULL DEFAULT 0 CHECK (is_system IN (0, 1)),
         created_at TEXT NOT NULL DEFAULT (datetime('now')),
         UNIQUE (ledger_id, code)
@@ -2323,6 +2245,13 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
         reverses_entry_id INTEGER REFERENCES journal_entries(id) ON DELETE SET NULL,
         voided_by_entry_id INTEGER REFERENCES journal_entries(id) ON DELETE SET NULL,
         void_reason TEXT NOT NULL DEFAULT '',
+        source_channel TEXT NOT NULL DEFAULT 'MANUAL_UI',
+        source_module_key TEXT DEFAULT NULL,
+        source_module_guid TEXT DEFAULT NULL,
+        override_category TEXT DEFAULT NULL,
+        override_reason TEXT DEFAULT NULL,
+        override_authorized_by TEXT DEFAULT NULL,
+        override_authorized_at TEXT DEFAULT NULL,
         created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
         created_by_username TEXT NOT NULL DEFAULT '',
         created_by_timezone TEXT NOT NULL DEFAULT 'UTC',
@@ -2338,11 +2267,92 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
         debit_cents INTEGER NOT NULL DEFAULT 0 CHECK (debit_cents >= 0),
         credit_cents INTEGER NOT NULL DEFAULT 0 CHECK (credit_cents >= 0),
         memo TEXT NOT NULL DEFAULT '',
+        tx_currency TEXT DEFAULT NULL,
+        tx_amount_cents INTEGER DEFAULT NULL,
+        fx_rate REAL DEFAULT NULL,
+        fx_rate_date TEXT DEFAULT NULL,
+        fx_rate_source TEXT DEFAULT NULL,
+        fx_rounding_cents INTEGER DEFAULT NULL,
+        tax_code_id INTEGER REFERENCES tax_codes(id) ON DELETE SET NULL,
+        merchant_name TEXT DEFAULT NULL,
+        merchant_category TEXT DEFAULT NULL,
+        receipt_ref TEXT DEFAULT NULL,
+        is_tax_deductible INTEGER DEFAULT NULL CHECK (is_tax_deductible IN (0, 1)),
+        gift_receipt_ref TEXT DEFAULT NULL,
+        gift_notes TEXT DEFAULT NULL,
+        tax_rate_bps INTEGER NOT NULL DEFAULT 0,
+        tax_code_version_id INTEGER,
+        tax_applies_to TEXT,
+        tax_is_recoverable INTEGER,
+        tax_report_category TEXT,
+        net_amount_cents INTEGER NOT NULL DEFAULT 0,
+        tax_amount_cents INTEGER NOT NULL DEFAULT 0,
         CHECK (
           (debit_cents > 0 AND credit_cents = 0) OR
           (credit_cents > 0 AND debit_cents = 0)
         )
       );
+
+      CREATE TABLE IF NOT EXISTS posting_rules (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ledger_id INTEGER NOT NULL,
+        module_key TEXT NOT NULL,
+        event_type TEXT NOT NULL,
+        role_scope TEXT NOT NULL DEFAULT '*',
+        tax_treatment TEXT NOT NULL DEFAULT 'NONE',
+        debit_account_id INTEGER NOT NULL REFERENCES accounts(id),
+        credit_account_id INTEGER NOT NULL REFERENCES accounts(id),
+        tax_account_id INTEGER DEFAULT NULL REFERENCES accounts(id),
+        tax_rate_bps INTEGER NOT NULL DEFAULT 0 CHECK (tax_rate_bps >= 0 AND tax_rate_bps <= 10000),
+        description_template TEXT NOT NULL DEFAULT '',
+        is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+        priority INTEGER NOT NULL DEFAULT 100,
+        created_by TEXT DEFAULT NULL,
+        updated_by TEXT DEFAULT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE(ledger_id, module_key, event_type, role_scope, tax_treatment)
+      );
+      CREATE INDEX IF NOT EXISTS idx_posting_rules_lookup
+        ON posting_rules(ledger_id, is_active, event_type, module_key);
+
+      CREATE INDEX IF NOT EXISTS idx_accounts_control
+        ON accounts(ledger_id, is_control_account, owner_module_key);
+      CREATE INDEX IF NOT EXISTS idx_journal_entries_source
+        ON journal_entries(ledger_id, source_channel, source_module_key);
+      CREATE INDEX IF NOT EXISTS idx_journal_entries_override
+        ON journal_entries(ledger_id, override_category);
+
+      CREATE TRIGGER IF NOT EXISTS trg_accounts_control_owner_insert
+      BEFORE INSERT ON accounts
+      WHEN NEW.is_control_account = 1 AND (NEW.owner_module_key IS NULL OR TRIM(NEW.owner_module_key) = '')
+      BEGIN
+        SELECT RAISE(ABORT, 'Control accounts must specify a non-empty owner_module_key.');
+      END;
+      CREATE TRIGGER IF NOT EXISTS trg_accounts_control_owner_update
+      BEFORE UPDATE ON accounts
+      WHEN NEW.is_control_account = 1 AND (NEW.owner_module_key IS NULL OR TRIM(NEW.owner_module_key) = '')
+      BEGIN
+        SELECT RAISE(ABORT, 'Control accounts must specify a non-empty owner_module_key.');
+      END;
+      CREATE TRIGGER IF NOT EXISTS trg_journal_entries_immutable_core
+      BEFORE UPDATE ON journal_entries
+      WHEN OLD.entry_date != NEW.entry_date
+        OR OLD.description != NEW.description
+        OR OLD.entry_type != NEW.entry_type
+        OR OLD.ledger_id != NEW.ledger_id
+      BEGIN
+        SELECT RAISE(ABORT, 'Posted journal entry core fields (date, description, type, ledger) are immutable.');
+      END;
+      CREATE TRIGGER IF NOT EXISTS trg_journal_lines_immutable_core
+      BEFORE UPDATE ON journal_lines
+      WHEN OLD.entry_id != NEW.entry_id
+        OR OLD.account_id != NEW.account_id
+        OR OLD.debit_cents != NEW.debit_cents
+        OR OLD.credit_cents != NEW.credit_cents
+      BEGIN
+        SELECT RAISE(ABORT, 'Posted journal lines (entry, account, debit, credit) are immutable.');
+      END;
     `);
     createIndexes(db);
   }
@@ -2502,52 +2512,48 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
     dbName: 'books',
     dbPath,
     appVersion: APP_VERSION,
-    minSupported: 1,
-    migrations: [
-      { version: 1, name: 'baseline_books_schema', up: () => {} },
-      {
-        version: 2,
-        name: 'add_control_account_enforcement',
-        up: (d) => applyControlAccountMigrationV2(d),
-      },
-      {
-        version: 3,
-        name: 'add_posting_rules_engine',
-        up: (d) => applyPostingRulesMigrationV3(d),
-      },
-      {
-        version: 4,
-        name: 'add_journal_line_transaction_currency',
-        up: (d) => {
-          const cols = new Set(d.prepare('PRAGMA table_info(journal_lines)').all().map((c) => c.name));
-          const additions = [
-            ['tx_currency', 'TEXT DEFAULT NULL'],
-            ['tx_amount_cents', 'INTEGER DEFAULT NULL'],
-            ['fx_rate', 'REAL DEFAULT NULL'],
-            ['fx_rate_date', 'TEXT DEFAULT NULL'],
-            ['fx_rate_source', 'TEXT DEFAULT NULL'],
-            ['fx_rounding_cents', 'INTEGER DEFAULT NULL'],
-          ];
-          for (const [col, def] of additions) {
-            if (!cols.has(col)) {
-              d.exec(`ALTER TABLE journal_lines ADD COLUMN ${col} ${def};`);
-            }
+    minSupported: 0,
+    migrations: [{
+      version: 6,
+      name: 'consolidate_current_books_schema',
+      up: (d) => {
+        // Existing alpha databases jump directly to the current schema. These
+        // helpers are idempotent and retain existing rows and identifiers.
+        applyControlAccountMigrationV2(d);
+        applyPostingRulesMigrationV3(d);
+
+        const columns = new Set(d.prepare('PRAGMA table_info(journal_lines)').all().map((c) => c.name));
+        const fxColumns = [
+          ['tx_currency', 'TEXT DEFAULT NULL'],
+          ['tx_amount_cents', 'INTEGER DEFAULT NULL'],
+          ['fx_rate', 'REAL DEFAULT NULL'],
+          ['fx_rate_date', 'TEXT DEFAULT NULL'],
+          ['fx_rate_source', 'TEXT DEFAULT NULL'],
+          ['fx_rounding_cents', 'INTEGER DEFAULT NULL'],
+        ];
+        for (const [column, definition] of fxColumns) {
+          if (!columns.has(column)) {
+            d.exec(`ALTER TABLE journal_lines ADD COLUMN ${column} ${definition};`);
           }
-        },
-      },
-      {
-        version: 5,
-        name: 'add_effective_dated_tax_code_versions',
-        up: (d) => {
-          d.prepare(`INSERT OR IGNORE INTO tax_code_versions (
+        }
+
+        // A legacy tax-code row gets only a current-date baseline. Never invent
+        // historic tax policy or overwrite a version already recorded.
+        d.prepare(`
+          INSERT INTO tax_code_versions (
             ledger_id, tax_code_id, effective_from, rate_bps, applies_to,
             is_recoverable, report_category, is_active, provenance
-          ) SELECT ledger_id, id, date('now'), rate_bps, applies_to,
-                   is_recoverable, report_category, is_active, 'legacy_baseline_unknown'
-            FROM tax_codes`).run();
-        },
+          )
+          SELECT tc.ledger_id, tc.id, date('now'), tc.rate_bps, tc.applies_to,
+                 tc.is_recoverable, tc.report_category, tc.is_active, 'legacy_baseline_unknown'
+          FROM tax_codes tc
+          WHERE NOT EXISTS (
+            SELECT 1 FROM tax_code_versions v WHERE v.ledger_id = tc.ledger_id
+              AND v.tax_code_id = tc.id
+          )
+        `).run();
       },
-    ],
+    }],
   });
   return db;
 }

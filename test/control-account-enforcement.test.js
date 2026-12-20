@@ -4,7 +4,7 @@
  *
  * Covers all 6 verification groups from the Control Account Enforcement
  * Implementation Plan (Phase 6):
- *   1. Migration & Backup (v1 -> v2, PRAGMA user_version, SHA-256 checksum, .pre-v2.bak, SCHEMA_NEWER_THAN_APP)
+ *   1. Control-account schema helper backfill and database-level ownership enforcement
  *   2. Manual Posting Guard (403 CONTROL_ACCOUNT_MANUAL_POSTING_FORBIDDEN, DB unchanged)
  *   3. Subledger Ownership (Entry.Lease succeeds; mismatched module -> 403 CONTROL_ACCOUNT_OWNER_MISMATCH + dead-letter)
  *   4. Reversal Guard (403 CONTROL_ACCOUNT_REVERSAL_FORBIDDEN on manual void; compensating event succeeds)
@@ -26,12 +26,6 @@ import { createCatalog } from '../src/models/catalog/catalog.js';
 import { createApp } from '../src/app.js';
 import { signModuleDispatchHeader } from '../packages/shared-config/index.js';
 import {
-  getSchemaVersion,
-  listAppliedMigrations,
-  runMigrations,
-  SchemaVersionError,
-} from '../src/models/shared/migrations.js';
-import {
   applyControlAccountMigrationV2,
   CONTROL_ACCOUNT_ERROR_CODES,
   seedModuleControlAccounts,
@@ -43,14 +37,10 @@ import { dispatchLeasingOutbox } from '../apps/leasing/outbox-dispatcher.js';
 
 
 
-test('Phase 6.1: books.db v1 -> v2 forward migration, pre-migration backup, DB integrity trigger, and forward-compatibility guard', () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-ctrl-mig-'));
-  const dbPath = path.join(tmpDir, 'books.db');
+test('Phase 6.1: control-account schema helper backfills legacy lease accounts and enforces database integrity', () => {
+  const db = new DatabaseSync(':memory:');
   try {
-    // Create a minimal v1 books.db on disk
-    const v1Db = new DatabaseSync(dbPath);
-    v1Db.exec(`
-      CREATE TABLE ledgers (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL);
+    db.exec(`
       CREATE TABLE accounts (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         ledger_id INTEGER NOT NULL,
@@ -63,76 +53,36 @@ test('Phase 6.1: books.db v1 -> v2 forward migration, pre-migration backup, DB i
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         ledger_id INTEGER NOT NULL,
         entry_date TEXT NOT NULL,
-        description TEXT NOT NULL
+        description TEXT NOT NULL,
+        entry_type TEXT NOT NULL DEFAULT 'standard'
       );
-      INSERT INTO ledgers (name) VALUES ('Default');
-      INSERT INTO accounts (ledger_id, code, name, type, is_active) VALUES (1, '2450', 'Lease Liability', 'liability', 1);
-      INSERT INTO accounts (ledger_id, code, name, type, is_active) VALUES (1, '1000', 'Cash', 'asset', 1);
-      PRAGMA user_version = 1;
+      INSERT INTO accounts (ledger_id, code, name, type, is_active)
+      VALUES (1, '2450', 'Lease Liability', 'liability', 1),
+             (1, '1000', 'Cash', 'asset', 1);
     `);
-    v1Db.close();
 
-    // Run v1 -> v2 migration
-    const db = new DatabaseSync(dbPath);
-    try {
-      const res = runMigrations(db, {
-        dbName: 'books',
-        dbPath,
-        appVersion: '1.1.0',
-        minSupported: 1,
-        migrations: [
-          { version: 1, name: 'baseline_books_schema', up: () => {} },
-          {
-            version: 2,
-            name: 'add_control_account_enforcement',
-            up: (d) => applyControlAccountMigrationV2(d),
-          },
-        ],
-      });
+    applyControlAccountMigrationV2(db);
 
-      assert.equal(res.migrated, true);
-      assert.equal(getSchemaVersion(db), 2);
-      assert.ok(res.backupPath && fs.existsSync(res.backupPath), 'Expected .pre-v2.bak backup file');
+    const leaseAcc = db.prepare(
+      'SELECT is_control_account, owner_module_key FROM accounts WHERE code = ?'
+    ).get('2450');
+    assert.equal(Number(leaseAcc.is_control_account), 1);
+    assert.equal(leaseAcc.owner_module_key, 'entry.lease');
 
-      const applied = listAppliedMigrations(db);
-      const v2 = applied.find((m) => m.version === 2);
-      assert.ok(v2, 'Expected v2 record in schema_migrations');
-      assert.equal(v2.name, 'add_control_account_enforcement');
-      assert.ok(v2.checksum && v2.checksum.length >= 16, 'Expected SHA-256 checksum');
-
-      // Existing Lease Liability account was safely backfilled as an entry.lease control account
-      const leaseAcc = db.prepare('SELECT is_control_account, owner_module_key FROM accounts WHERE code = ?').get('2450');
-      assert.equal(Number(leaseAcc.is_control_account), 1);
-      assert.equal(leaseAcc.owner_module_key, 'entry.lease');
-
-      // DB trigger enforces CHECK (is_control_account = 0 OR owner_module_key IS NOT NULL)
-      assert.throws(() => {
-        db.prepare(
-          'INSERT INTO accounts (ledger_id, code, name, type, is_active, is_control_account, owner_module_key) VALUES (1, ?, ?, ?, 1, 1, NULL)'
-        ).run('2499', 'Orphan Control', 'liability');
-      }, /owner_module_key/i);
-
-      // Forward-compatibility guard rejects newer schema version
-      db.exec('PRAGMA user_version = 99;');
-      assert.throws(
-        () =>
-          runMigrations(db, {
-            dbName: 'books',
-            dbPath,
-            appVersion: '1.1.0',
-            minSupported: 1,
-            migrations: [
-              { version: 1, name: 'baseline_books_schema', up: () => {} },
-              { version: 2, name: 'add_control_account_enforcement', up: () => {} },
-            ],
-          }),
-        (err) => err instanceof SchemaVersionError && err.code === 'SCHEMA_NEWER_THAN_APP'
-      );
-    } finally {
-      db.close();
+    const columns = new Set(db.prepare('PRAGMA table_info(accounts)').all().map((row) => row.name));
+    for (const name of ['is_control_account', 'owner_module_key', 'owner_module_guid', 'allow_manual_override']) {
+      assert.ok(columns.has(name), `accounts is missing ${name}`);
     }
+
+    assert.throws(() => {
+      db.prepare(`
+        INSERT INTO accounts (
+          ledger_id, code, name, type, is_active, is_control_account, owner_module_key
+        ) VALUES (1, '2499', 'Orphan Control', 'liability', 1, 1, NULL)
+      `).run();
+    }, /owner_module_key/i);
   } finally {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    db.close();
   }
 });
 

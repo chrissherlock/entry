@@ -1,6 +1,6 @@
 # Journal Line Transaction-Currency Representation & FX Provenance
 
-> **Status:** Accepted & Implemented (introduced in `books.db` v4; current schema v5, Issue `#61`)
+> **Status:** Accepted & Implemented (introduced in `books.db` v4; current schema v6, Issue `#61`)
 > **Implementation:** [`src/models/ledger/db.js`](../../src/models/ledger/db.js), [`src/models/ledger/ledger.js`](../../src/models/ledger/ledger.js)
 
 ---
@@ -14,7 +14,7 @@
 
 ## 2. Schema Columns (`journal_lines`)
 
-Forward-only `books.db` migration v4 adds six nullable columns (100% backward-compatible for functional-currency-only lines):
+The canonical `books.db` schema includes six nullable columns (originally introduced in v4) (100% backward-compatible for functional-currency-only lines):
 
 | Column | Type | Meaning |
 | :--- | :--- | :--- |

@@ -74,7 +74,7 @@ import {
   ERP_MODULE_TYPES,
   openErpDatabase,
 } from '../erp/erp-db.js';
-import { runMigrations, getSchemaVersion } from '../shared/migrations.js';
+import { getSchemaVersion } from '../shared/migrations.js';
 import { createTraceStore } from '../diagnostics/trace-store.js';
 import {
   APP_VERSION,
@@ -696,14 +696,6 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     .all()) {
     ensureSystemErpRegistration(row);
   }
-
-  runMigrations(catalogDb, {
-    dbName: 'catalog',
-    dbPath: catalogDbPath,
-    appVersion: APP_VERSION,
-    minSupported: 1,
-    migrations: [{ version: 1, name: 'baseline_catalog_schema', up: () => {} }],
-  });
 
   // Ensure default catalog settings row exists
   catalogDb

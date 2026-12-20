@@ -246,10 +246,10 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `test/contracts/manifests/module-manifest-openapi-events.test.js`
 - `test/contracts/manifests/compatibility-matrix-drift.test.js`
 
-### Books migrations (2)
+### Books schema transition (2)
 
-- `test/migrations/books/legacy-single-ledger-v1-upgrade.test.js`
-- `test/migrations/books/posting-rules-v2-v3-forward-migration.test.js`
+- `test/migrations/books/legacy-single-ledger-v1-rejection.test.js` — actionable rejection of obsolete pre-multi-ledger files.
+- `test/migrations/books/v5-to-v6-current-schema-upgrade.test.js` — consolidated v5-to-v6 upgrade against personal/tutorial-shaped fixtures.
 
 ### Backup and recovery (1)
 
