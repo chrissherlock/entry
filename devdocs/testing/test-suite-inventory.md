@@ -641,7 +641,7 @@ The existing focused outbox/Receivables runs, per-file isolation stage and full 
 
 ## 19. Staged extraction plan for `ledger.test.js`
 
-After the first two extractions (Slices F and G, PRs #266 and #268), `ledger.test.js` contains **47 top-level tests across 5,898 lines** (down from 56 tests / 6,689 lines). Nine tests and 189 assertions now live in focused Core and Catalog integration files. It imports the ledger, auth/audit, Express app, reports, reconciliation, budgets, recurring entries, periods, Assets, Payables, Receivables, approvals, Inventory, Payroll, Tax, tutorials, Catalog, OCR and time helpers. This is not one cohesive test suite.
+After the first two extractions (Slices F and G, PRs #266 and #268), `ledger.test.js` contains **47 top-level tests across 5,896 lines** (down from 56 tests / 6,689 lines). Nine tests and 189 assertions now live in focused Core and Catalog integration files. It imports the ledger, auth/audit, Express app, reports, reconciliation, budgets, recurring entries, periods, Assets, Payables, Receivables, approvals, Inventory, Payroll, Tax, tutorials, Catalog, OCR and time helpers. This is not one cohesive test suite.
 
 The extraction should preserve test bodies and assertions verbatim initially. The following is a proposed sequence based on current top-level test line ranges (line numbers are from the reviewed main revision and will shift as earlier tests move):
 
