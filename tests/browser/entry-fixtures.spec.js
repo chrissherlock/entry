@@ -394,11 +394,45 @@ test('Receivables debit-memo and late-fee workbench enforces browser workflows a
       request.method() === 'POST' &&
       request.url().includes('/receivables/api/v1/invoices/') &&
       request.url().split('?')[0].endsWith('/debit-memos');
+    const refreshStartedAt = performance.now();
     let submitRequestStartedAt = null;
+    const refreshRequests = [];
+    const requestTimings = new Map();
     const onSubmitRequest = (request) => {
+      const url = new URL(request.url());
+      if (!url.pathname.includes('/api/v1/')) return;
+      const timing = {
+        method: request.method(),
+        path: url.pathname,
+        startedOffsetMs: Math.round(performance.now() - refreshStartedAt),
+        status: null,
+        elapsedMs: null,
+      };
+      requestTimings.set(request, timing);
+      refreshRequests.push(timing);
       if (isDebitMemoSubmit(request)) submitRequestStartedAt = performance.now();
     };
+    const onRefreshResponse = (response) => {
+      const timing = requestTimings.get(response.request());
+      if (!timing) return;
+      timing.status = response.status();
+      timing.elapsedMs = Math.round(performance.now() -
+        (refreshStartedAt + timing.startedOffsetMs));
+    };
     page.on('request', onSubmitRequest);
+    page.on('response', onRefreshResponse);
+    await page.evaluate(() => {
+      const root = document.querySelector('#adjustmentsWorkbench') || document.body;
+      const state = { mutationCount: 0, firstMutationAt: null, lastMutationAt: null };
+      const observer = new MutationObserver((records) => {
+        const now = performance.now();
+        state.mutationCount += records.length;
+        if (state.firstMutationAt === null) state.firstMutationAt = now;
+        state.lastMutationAt = now;
+      });
+      observer.observe(root, { subtree: true, childList: true, attributes: true, characterData: true });
+      window.__debitMemoRefreshObserver = { observer, state, startedAt: performance.now() };
+    });
     const submitResponsePromise = page.waitForResponse((response) =>
       isDebitMemoSubmit(response.request()));
 
@@ -412,12 +446,30 @@ test('Receivables debit-memo and late-fee workbench enforces browser workflows a
         requestToResponseMs: Math.round(responseReceivedAt - submitRequestStartedAt),
       }));
     });
-    page.off('request', onSubmitRequest);
 
     await measureUiStage('receivables.debit-memo.client-confirmation-and-list-refresh', async () => {
       await expect(page.locator('#workbenchMessage')).toContainText('submitted for approval');
       await expect(page.locator('#adjustmentsTable')).toContainText(number);
     });
+    const refreshDom = await page.evaluate(() => {
+      const diagnostic = window.__debitMemoRefreshObserver;
+      if (!diagnostic) return null;
+      diagnostic.observer.disconnect();
+      const { state, startedAt } = diagnostic;
+      delete window.__debitMemoRefreshObserver;
+      return {
+        observedWindowMs: Math.round(performance.now() - startedAt),
+        mutationCount: state.mutationCount,
+        firstMutationOffsetMs: state.firstMutationAt === null ? null : Math.round(state.firstMutationAt - startedAt),
+        lastMutationOffsetMs: state.lastMutationAt === null ? null : Math.round(state.lastMutationAt - startedAt),
+      };
+    });
+    page.off('request', onSubmitRequest);
+    page.off('response', onRefreshResponse);
+    console.log('[e2e-timing] debit-memo workbench refresh breakdown', JSON.stringify({
+      requests: refreshRequests,
+      dom: refreshDom,
+    }));
 
     return measureUiStage('receivables.debit-memo.independent-persistence-verification', async () => {
       const { body } = await api('get', '/receivables/api/v1/adjustments', session.cookie);
