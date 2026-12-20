@@ -216,6 +216,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/unit/modules/tax/loan-redraw-deductibility.test.js`
 - `test/unit/modules/stock/consumables-conversion.test.js` — pure pack-to-unit conversion and exact micro-cent unit-cost calculation.
 - `test/integration/modules/stock/stock-consumables-engine.test.js`
+- `test/integration/modules/stock/multi-location-warehouse-workflow.test.js`
 - `test/integration/modules/stock/warehouse-landed-cost.test.js`
 - `test/integration/modules/stock/stock-valuation-vectors.test.js` — independent value/quantity landed-cost allocation, partial transfer, symmetric write-off rounding and value conservation vectors added in Wave 0.5. Current warehouse balances do not provide FIFO/weighted-average cost layers or lower-of-cost-and-NRV write-down calculations.
 - `test/integration/modules/tax/tax-redraw-workpaper.test.js`
@@ -254,12 +255,11 @@ The reviewed mixed satellite root suites now have pure Payables normalization/AP
 
 - `test/legacy/books/phase1-10-operational-workflows.test.js` — ten end-to-end Phase 1–10 legacy Books acceptance workflows, intentionally retained intact pending module-by-module retirement mapping.
 
-### Onboarding, migration and legacy (7)
+### Onboarding, migration and legacy (6)
 
 - `test/integration/core/tutorial-curriculum.test.js`
 - `cutover-controls.test.js`
 - `issue-27-commercial-lifecycle.test.js`
-- `test/integration/modules/stock/multi-location-warehouse-workflow.test.js`
 - `legacy-operational-retirement-stage4.test.js`
 - `legacy-operational-retirement.test.js`
 - `master-plan-unification.test.js`
