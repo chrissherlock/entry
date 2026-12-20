@@ -6,7 +6,7 @@ test('Layer 1 Slice 4: Atomic Starter Cutover enforces Sufficiency Gate, support
   let db = null;
   try {
     db = openCoreDatabase(':memory:');
-  const core = createEntryCoreService(db);
+    const core = createEntryCoreService(db);
     core.governance.createBook({ bookId: 'book_cut', name: 'Household Cutover', profileMode: 'PERSONAL_BOOK' });
     core.onboarding.startOrResumeOnboarding({ bookId: 'book_cut', bookProfile: 'PERSONAL' });
 
