@@ -89,12 +89,13 @@ test('Wave 0.5 stock: partial transfer and default quantity adjustment conserve 
     );
 
     // Removing one of the two remaining units uses symmetric half-away-from-zero rounding: 667 / 2 = 333.5 -> 334 cents.
-    engine.recordReasonAdjustment({
+    const adjustment = engine.recordReasonAdjustment({
       sku: 'ODD-COST',
       locationId: source.id,
       reasonCode: 'DAMAGE',
       qtyDelta: -1,
     });
+    assert.equal(adjustment.value_delta_cents, -334);
     const remaining = db.prepare('SELECT qty_base, total_value_cents FROM stock_location_balances WHERE sku = ? AND location_id = ?').get('ODD-COST', source.id);
     assert.equal(remaining.qty_base, 1);
     assert.equal(remaining.total_value_cents, 333);
