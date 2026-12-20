@@ -60,3 +60,8 @@ Every planning document under `devdocs/plans/` (and superseded historical drafts
 ## Test quality and continuous improvement
 
 The [aggregation of marginal gains for testing](testing/aggregation-of-marginal-gains.md) is the engineering principle for continuously improving test quality, feedback speed, reliability and diagnostics through small, measured changes. It complements the [Developer Quality & Diagnostics Handbook](developer-quality-and-diagnostics.md) and the detailed [testing methodology](testing/test-methodology.md).
+
+
+### Application performance profiling
+
+- [Application Performance Profiling Guide](testing/performance-profiling.md) — Node.js and Chromium CPU profiles, browser timeline, request waterfall and profiling artifact requirements.
