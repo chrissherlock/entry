@@ -349,7 +349,7 @@ export function slugifySystemName(name) {
   return base || 'system';
 }
 
-export function buildSystemContext(db) {
+export function buildSystemContext(db, { taxOptions = {} } = {}) {
   const ledger = createLedger(db);
   const reports = createReports(db, ledger);
   const reconciliation = createReconciliation(db, ledger);
@@ -362,7 +362,7 @@ export function buildSystemContext(db) {
   const approvals = createApprovals(db, ledger, payables, receivables);
   const inventory = createInventory(db, ledger);
   const payroll = createPayroll(db, ledger);
-  const tax = createTaxEngine(db, ledger);
+  const tax = createTaxEngine(db, ledger, taxOptions);
   const fx = createFx(db, ledger);
   const loanAudit = createLoanAudit(db, ledger);
   const novatedLease = createNovatedLease(db, ledger);
@@ -414,6 +414,7 @@ export function buildSystemContext(db) {
 }
 
 export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
+  const taxOptions = options.taxOptions && typeof options.taxOptions === 'object' ? options.taxOptions : {};
   const resolvedDataDir = path.resolve(dataDir);
   const systemsDir = path.join(resolvedDataDir, 'systems');
   const catalogDbPath = path.join(resolvedDataDir, 'catalog.db');
@@ -1885,7 +1886,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     pruneContextCache();
     const { dbPath, attachmentsDir } = getSystemPaths(sys);
     const db = createDatabase(dbPath, { attachmentsDir, writeSetupTokenFile: false });
-    const ctx = buildSystemContext(db);
+    const ctx = buildSystemContext(db, { taxOptions });
     attachErpStoreToContext(ctx, sys);
     ctx.system = sys;
     contextCache.set(sys.slug, { ctx, lastAccess: Date.now() });
@@ -2241,7 +2242,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         }
       }
 
-      const ctx = buildSystemContext(db);
+      const ctx = buildSystemContext(db, { taxOptions });
       // Post opening balances if provided
       if (Array.isArray(openingBalances) && openingBalances.length > 0) {
         const sysAccounts = ctx.ledger.listAccounts(1);
@@ -3350,7 +3351,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         pipelineId: effectivePipelineId,
       });
 
-      const ctx = buildSystemContext(tgtDb);
+      const ctx = buildSystemContext(tgtDb, { taxOptions });
       attachErpStoreToContext(ctx, registered);
       ctx.system = registered;
       pruneContextCache();
