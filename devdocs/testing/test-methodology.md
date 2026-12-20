@@ -75,7 +75,7 @@ A test that merely repeats the implementation's formula can preserve the same de
 Financial tests require stronger numeric discipline than ordinary application tests.
 
 - Use the canonical money/decimal APIs and the currency's defined minor-unit rules; do not introduce ad hoc floating-point comparisons.
-- Assert exact minor-unit outcomes at posting and persistence boundaries. Do not use broad epsilon tolerances to conceal a one-cent or one-minor-unit discrepancy.
+- Assert exact outcomes in the authoritative unit at each boundary. The current Books journal columns store integer cents; currency-aware transaction amounts use their currency's defined minor units. Do not conflate these representations or use broad epsilon tolerances to conceal a one-cent or one-minor-unit discrepancy.
 - Test intermediate precision separately from final posting precision where calculations legitimately retain sub-minor-unit precision.
 - Make the rounding mode, rounding point, currency, tax treatment and sign convention explicit in fixtures.
 - Include positive and negative values, zero, half-way rounding cases, very small values, large supported values and values near safe numeric limits where relevant.
