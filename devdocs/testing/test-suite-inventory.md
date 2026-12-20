@@ -95,8 +95,9 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `request-tracing-ui.test.js`
 - `request-tracing.test.js`
 
-### Core, catalog and module architecture (19)
+### Core, catalog and module architecture (20)
 
+- `test/integration/catalog/catalog-lifecycle-deployment.test.js`
 - `test/integration/catalog/database-inventory.test.js`
 - `test/integration/catalog/http-inventory-and-audit.test.js`
 - `test/integration/catalog/posting-rule-presets-provisioning.test.js`
@@ -640,7 +641,7 @@ The existing focused outbox/Receivables runs, per-file isolation stage and full 
 
 ## 19. Staged extraction plan for `ledger.test.js`
 
-After the first extraction (Slice F, PR #266), `ledger.test.js` contains **54 top-level tests across 6,462 lines** (down from 56 tests / 6,689 lines). The extracted 2 tests and 68 assertions now live in focused Core integration files. It imports the ledger, auth/audit, Express app, reports, reconciliation, budgets, recurring entries, periods, Assets, Payables, Receivables, approvals, Inventory, Payroll, Tax, tutorials, Catalog, OCR and time helpers. This is not one cohesive test suite.
+After the first two extractions (Slices F and G, PRs #266 and #268), `ledger.test.js` contains **47 top-level tests across 5,898 lines** (down from 56 tests / 6,689 lines). Nine tests and 189 assertions now live in focused Core and Catalog integration files. It imports the ledger, auth/audit, Express app, reports, reconciliation, budgets, recurring entries, periods, Assets, Payables, Receivables, approvals, Inventory, Payroll, Tax, tutorials, Catalog, OCR and time helpers. This is not one cohesive test suite.
 
 The extraction should preserve test bodies and assertions verbatim initially. The following is a proposed sequence based on current top-level test line ranges (line numbers are from the reviewed main revision and will shift as earlier tests move):
 
@@ -652,7 +653,7 @@ The extraction should preserve test bodies and assertions verbatim initially. Th
 | D. Account registers, expenses, attachments and OCR | Lines 2111–2821; tests 23–28 | `ledger-register-expenses-and-receipts.test.js` | Account register, itemized expenses, hierarchy, attachment safety and OCR. Preserve real PDF OCR test and its system dependency. |
 | E. Legacy operational phases | Lines 2822–4994; tests 29–38 | Several domain suites: `legacy-ledger-taxonomy.test.js`, `legacy-ledger-reporting.test.js`, `legacy-ledger-reconciliation.test.js`, `legacy-ledger-budgets-periods-assets.test.js`, `legacy-ledger-payables-receivables.test.js`, `legacy-ledger-inventory-payroll.test.js` | The Phase 1–10 scenarios exercise `src/models/operations/*` and the older ledger-integrated model. Do not delete because newer `apps/*` modules have similar business names; first establish the supported legacy read/migration boundary and retirement acceptance. |
 | F. User system access and tutorial flows | Lines 4995–5221 in the pre-extraction baseline; tests 39–40 | `test/integration/core/system-access-permissions.test.js` and `test/integration/core/tutorial-curriculum.test.js` | **Extracted in PR #266.** Keep legacy Books user/system selection distinct from tutorial curriculum. |
-| G. Catalog migration, backup, restore and deployment | Lines 5222–5325 and 5644–5722 and 6177–6674; tests 41, 43, 49, 52–55 | `catalog-lifecycle-and-deployment.test.js` | Database-per-system migration, Catalog admin, backup/restore, tutorial reset, environments, signed change packages and provisioning pipeline. Preserve rollback, archive and real-system safety checks. |
+| G. Catalog migration, backup, restore and deployment | Pre-extraction tests 41, 43, 49, 52–55 | `test/integration/catalog/catalog-lifecycle-deployment.test.js` | **Extracted in PR #268.** Database-per-system migration, Catalog admin, backup/restore, tutorial reset, environments, signed change packages and provisioning pipeline. Preserve rollback, archive and real-system safety checks. |
 | H. Legacy tax engine and reporting | Lines 5326–5643; test 42 | `legacy-tax-engine.test.js` | Australian GST/BAS, UK VAT, US sales tax and settlement in the old ledger model. Compare with modern tax module tests without assuming same implementation. |
 | I. Tutorial DSL, theme and accessibility | Lines 5723–6176 and 6320–6366 and 6675–end; tests 44–48, 50–51, 56 | `tutorial-dsl-and-ui.test.js`, `legacy-ui-accessibility.test.js`, `catalog-audit-attribution.test.js` | Keep tutorial DSL, UI preferences/accessibility, dual-duty audit and multi-tutorial discovery in focused suites. Avoid coupling browser/source checks to ledger model tests. |
 
@@ -666,7 +667,7 @@ The extraction should preserve test bodies and assertions verbatim initially. Th
 6. Keep browser acceptance separate from source/markup tests and Node service tests.
 7. Update this inventory and the invariant matrix in each extraction PR.
 
-**Next extraction recommendation:** proceed with Slice G (Catalog lifecycle/deployment) only after inspecting its setup/teardown and backup/restore dependencies. Do not start by splitting the Phase 8–10 legacy operational workflows until their relationship to the canonical module retirement plan is confirmed.
+**Next extraction recommendation:** review Slice H (legacy tax engine) and Slice I (tutorial DSL/UI/theme/accessibility) for distinct ownership and source/DOM dependencies. Do not start by splitting the Phase 8–10 legacy operational workflows until their relationship to the canonical module retirement plan is confirmed.
 
 
 ## 20. First measured CI runtime baseline
