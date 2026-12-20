@@ -34,65 +34,65 @@ function insertOutboxRow(db, overrides = {}) {
 test('#65: Timeout-after-commit and duplicate delivery replay safely with zero duplicate journals', async () => {
   const db = openLeasingDatabase(':memory:');
   try {
-  const { id, idempotencyKey } = insertOutboxRow(db);
+    const { id, idempotencyKey } = insertOutboxRow(db);
 
-  // Simulate Books ledger-events store keyed by Idempotency-Key
-  const committedJournals = new Map();
-  let nextJeId = 500;
-  let callCount = 0;
+    // Simulate Books ledger-events store keyed by Idempotency-Key
+    const committedJournals = new Map();
+    let nextJeId = 500;
+    let callCount = 0;
 
-  const fetchTimeoutThenSuccess = async (_url, opts) => {
-    callCount += 1;
-    const key = opts.headers['Idempotency-Key'];
-    if (!committedJournals.has(key)) {
-      committedJournals.set(key, ++nextJeId);
-    }
-    if (callCount === 1) {
-      // Simulate network timeout AFTER Books already committed
-      throw new Error('ETIMEDOUT: socket hang up after commit');
-    }
-    return {
-      ok: true,
-      status: 200,
-      json: async () => ({
-        journalEntryId: committedJournals.get(key),
-        idempotentReplay: true,
-      }),
+    const fetchTimeoutThenSuccess = async (_url, opts) => {
+      callCount += 1;
+      const key = opts.headers['Idempotency-Key'];
+      if (!committedJournals.has(key)) {
+        committedJournals.set(key, ++nextJeId);
+      }
+      if (callCount === 1) {
+        // Simulate network timeout AFTER Books already committed
+        throw new Error('ETIMEDOUT: socket hang up after commit');
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          journalEntryId: committedJournals.get(key),
+          idempotentReplay: true,
+        }),
+      };
     };
-  };
 
-  // Attempt 1: network timeout -> retryable 'failed' with next_retry_at set
-  const r1 = await dispatchLeasingOutbox(db, {
-    erpBooksBaseUrl: 'http://books.local',
-    fetchImpl: fetchTimeoutThenSuccess,
-  });
-  assert.equal(r1.failed, 1);
-  assert.equal(r1.deadLettered, 0);
+    // Attempt 1: network timeout -> retryable 'failed' with next_retry_at set
+    const r1 = await dispatchLeasingOutbox(db, {
+      erpBooksBaseUrl: 'http://books.local',
+      fetchImpl: fetchTimeoutThenSuccess,
+    });
+    assert.equal(r1.failed, 1);
+    assert.equal(r1.deadLettered, 0);
 
-  // Force next_retry_at into the past to trigger retry immediately
-  db.prepare('UPDATE outbox_events SET next_retry_at = ? WHERE id = ?').run('2020-01-01T00:00:00.000Z', id);
+    // Force next_retry_at into the past to trigger retry immediately
+    db.prepare('UPDATE outbox_events SET next_retry_at = ? WHERE id = ?').run('2020-01-01T00:00:00.000Z', id);
 
-  // Attempt 2: retry sends identical Idempotency-Key -> Books returns idempotentReplay: true, same JE ID
-  const r2 = await dispatchLeasingOutbox(db, {
-    erpBooksBaseUrl: 'http://books.local',
-    fetchImpl: fetchTimeoutThenSuccess,
-  });
-  assert.equal(r2.posted, 1);
-  assert.equal(r2.results[0].idempotentReplay, true);
-  assert.equal(r2.results[0].journalEntryId, 501);
-  assert.equal(committedJournals.size, 1, 'Must never create duplicate journals on timeout-after-commit');
+    // Attempt 2: retry sends identical Idempotency-Key -> Books returns idempotentReplay: true, same JE ID
+    const r2 = await dispatchLeasingOutbox(db, {
+      erpBooksBaseUrl: 'http://books.local',
+      fetchImpl: fetchTimeoutThenSuccess,
+    });
+    assert.equal(r2.posted, 1);
+    assert.equal(r2.results[0].idempotentReplay, true);
+    assert.equal(r2.results[0].journalEntryId, 501);
+    assert.equal(committedJournals.size, 1, 'Must never create duplicate journals on timeout-after-commit');
 
-  // Re-dispatching does nothing (already posted)
-  const r3 = await dispatchLeasingOutbox(db, {
-    erpBooksBaseUrl: 'http://books.local',
-    fetchImpl: fetchTimeoutThenSuccess,
-  });
-  assert.equal(r3.processed, 0);
+    // Re-dispatching does nothing (already posted)
+    const r3 = await dispatchLeasingOutbox(db, {
+      erpBooksBaseUrl: 'http://books.local',
+      fetchImpl: fetchTimeoutThenSuccess,
+    });
+    assert.equal(r3.processed, 0);
 
-  const summary = getOutboxRecoverySummary(db);
-  assert.equal(summary.countsByState.posted, 1);
-  assert.equal(summary.reconciled[0].journalEntryId, 501);
-  assert.equal(summary.reconciled[0].idempotencyKey, idempotencyKey);
+    const summary = getOutboxRecoverySummary(db);
+    assert.equal(summary.countsByState.posted, 1);
+    assert.equal(summary.reconciled[0].journalEntryId, 501);
+    assert.equal(summary.reconciled[0].idempotencyKey, idempotencyKey);
   } finally {
     db.close();
   }
@@ -101,60 +101,60 @@ test('#65: Timeout-after-commit and duplicate delivery replay safely with zero d
 test('#65: Permanent rejection (missing posting rule), rule fix, and controlled replay preserve original payload & idempotency key', async () => {
   const db = openLeasingDatabase(':memory:');
   try {
-  const { id, idempotencyKey } = insertOutboxRow(db, {
-    eventType: 'lease.custom_fee',
-    payload: { amountCents: 25000, feeType: 'ADMIN' },
-  });
+    const { id, idempotencyKey } = insertOutboxRow(db, {
+      eventType: 'lease.custom_fee',
+      payload: { amountCents: 25000, feeType: 'ADMIN' },
+    });
 
-  let ruleConfigured = false;
-  const seenKeys = [];
-  const fetchRuleCheck = async (_url, opts) => {
-    seenKeys.push(opts.headers['Idempotency-Key']);
-    if (!ruleConfigured) {
+    let ruleConfigured = false;
+    const seenKeys = [];
+    const fetchRuleCheck = async (_url, opts) => {
+      seenKeys.push(opts.headers['Idempotency-Key']);
+      if (!ruleConfigured) {
+        return {
+          ok: false,
+          status: 422,
+          json: async () => ({
+            error: 'No active posting rule matches lease.custom_fee',
+            code: 'UNMAPPED_EVENT_TYPE',
+            details: { nonRetryable: true },
+          }),
+        };
+      }
       return {
-        ok: false,
-        status: 422,
-        json: async () => ({
-          error: 'No active posting rule matches lease.custom_fee',
-          code: 'UNMAPPED_EVENT_TYPE',
-          details: { nonRetryable: true },
-        }),
+        ok: true,
+        status: 201,
+        json: async () => ({ journalEntryId: 777 }),
       };
-    }
-    return {
-      ok: true,
-      status: 201,
-      json: async () => ({ journalEntryId: 777 }),
     };
-  };
 
-  // Attempt 1: permanently rejected -> dead_letter with http_status & rejection_code persisted
-  const r1 = await dispatchLeasingOutbox(db, { erpBooksBaseUrl: 'http://books.local', fetchImpl: fetchRuleCheck });
-  assert.equal(r1.deadLettered, 1);
-  const deadRow = db.prepare('SELECT status, http_status, rejection_code, next_retry_at, payload_json FROM outbox_events WHERE id = ?').get(id);
-  assert.equal(deadRow.status, 'dead_letter');
-  assert.equal(deadRow.http_status, 422);
-  assert.equal(deadRow.rejection_code, 'UNMAPPED_EVENT_TYPE');
-  assert.equal(deadRow.next_retry_at, null);
+    // Attempt 1: permanently rejected -> dead_letter with http_status & rejection_code persisted
+    const r1 = await dispatchLeasingOutbox(db, { erpBooksBaseUrl: 'http://books.local', fetchImpl: fetchRuleCheck });
+    assert.equal(r1.deadLettered, 1);
+    const deadRow = db.prepare('SELECT status, http_status, rejection_code, next_retry_at, payload_json FROM outbox_events WHERE id = ?').get(id);
+    assert.equal(deadRow.status, 'dead_letter');
+    assert.equal(deadRow.http_status, 422);
+    assert.equal(deadRow.rejection_code, 'UNMAPPED_EVENT_TYPE');
+    assert.equal(deadRow.next_retry_at, null);
 
-  // Authorized user configures the missing posting rule in Books, then triggers controlled replay
-  ruleConfigured = true;
-  const replayRes = replayRejectedOutboxEvent(db, id, {
-    actorId: 'matthew',
-    reason: 'Configured posting rule for lease.custom_fee in Entry.Books',
-  });
-  assert.equal(replayRes.status, 'replayed');
-  assert.equal(replayRes.replayCount, 1);
+    // Authorized user configures the missing posting rule in Books, then triggers controlled replay
+    ruleConfigured = true;
+    const replayRes = replayRejectedOutboxEvent(db, id, {
+      actorId: 'matthew',
+      reason: 'Configured posting rule for lease.custom_fee in Entry.Books',
+    });
+    assert.equal(replayRes.status, 'replayed');
+    assert.equal(replayRes.replayCount, 1);
 
-  const r2 = await dispatchLeasingOutbox(db, { erpBooksBaseUrl: 'http://books.local', fetchImpl: fetchRuleCheck });
-  assert.equal(r2.posted, 1);
-  assert.equal(r2.results[0].journalEntryId, 777);
-  assert.deepEqual(seenKeys, [idempotencyKey, idempotencyKey], 'Replay must preserve identical Idempotency-Key');
+    const r2 = await dispatchLeasingOutbox(db, { erpBooksBaseUrl: 'http://books.local', fetchImpl: fetchRuleCheck });
+    assert.equal(r2.posted, 1);
+    assert.equal(r2.results[0].journalEntryId, 777);
+    assert.deepEqual(seenKeys, [idempotencyKey, idempotencyKey], 'Replay must preserve identical Idempotency-Key');
 
-  const postedRow = db.prepare('SELECT payload_json, journal_entry_id, replay_count FROM outbox_events WHERE id = ?').get(id);
-  assert.equal(postedRow.payload_json, deadRow.payload_json, 'Original payload must remain immutable');
-  assert.equal(postedRow.journal_entry_id, 777);
-  assert.equal(postedRow.replay_count, 1);
+    const postedRow = db.prepare('SELECT payload_json, journal_entry_id, replay_count FROM outbox_events WHERE id = ?').get(id);
+    assert.equal(postedRow.payload_json, deadRow.payload_json, 'Original payload must remain immutable');
+    assert.equal(postedRow.journal_entry_id, 777);
+    assert.equal(postedRow.replay_count, 1);
   } finally {
     db.close();
   }
@@ -163,71 +163,71 @@ test('#65: Permanent rejection (missing posting rule), rule fix, and controlled 
 test('#65: Locked-period rejection blocks silent date mutation and requires authorized linked correction superseding original', async () => {
   const db = openLeasingDatabase(':memory:');
   try {
-  const { id } = insertOutboxRow(db, {
-    effectiveDate: '2026-06-30',
-    payload: { amountCents: 99000 },
-  });
+    const { id } = insertOutboxRow(db, {
+      effectiveDate: '2026-06-30',
+      payload: { amountCents: 99000 },
+    });
 
-  const fetchLocked = async () => ({
-    ok: false,
-    status: 409,
-    json: async () => ({
-      error: 'Accounting period 2026-06 is locked.',
-      code: 'PERIOD_LOCKED',
-    }),
-  });
-
-  const r1 = await dispatchLeasingOutbox(db, { erpBooksBaseUrl: 'http://books.local', fetchImpl: fetchLocked });
-  assert.equal(r1.deadLettered, 1);
-
-  // Direct replay without confirmPeriodReopened is blocked
-  assert.throws(
-    () => replayRejectedOutboxEvent(db, id, { actorId: 'matthew' }),
-    (err) => err.code === 'LOCKED_PERIOD_REPLAY_REQUIRES_REOPEN'
-  );
-
-  // Changing effectiveDate without explicit authorizeLockedPeriodAdjustment is blocked
-  assert.throws(
-    () =>
-      createCorrectedOutboxEvent(db, id, {
-        effectiveDate: '2026-07-01',
-        reason: 'Moving entry into open July period after June close',
-        actorId: 'matthew',
-        authorizeLockedPeriodAdjustment: false,
+    const fetchLocked = async () => ({
+      ok: false,
+      status: 409,
+      json: async () => ({
+        error: 'Accounting period 2026-06 is locked.',
+        code: 'PERIOD_LOCKED',
       }),
-    (err) => err.code === 'LOCKED_PERIOD_ADJUSTMENT_AUTHORIZATION_REQUIRED'
-  );
+    });
 
-  // Explicit authorized linked correction supersedes original without erasing it
-  const corr = createCorrectedOutboxEvent(db, id, {
-    effectiveDate: '2026-07-01',
-    reason: 'Controller authorized prior-period catch-up in open July period',
-    actorId: 'controller_jane',
-    authorizeLockedPeriodAdjustment: true,
-  });
-  assert.equal(corr.originalStatus, 'corrected');
-  assert.ok(corr.correctedEventId > id);
+    const r1 = await dispatchLeasingOutbox(db, { erpBooksBaseUrl: 'http://books.local', fetchImpl: fetchLocked });
+    assert.equal(r1.deadLettered, 1);
 
-  const origRow = db.prepare('SELECT status, effective_date, superseded_by_event_id, payload_json FROM outbox_events WHERE id = ?').get(id);
-  assert.equal(origRow.status, 'corrected');
-  assert.equal(origRow.effective_date, '2026-06-30', 'Original effective_date must remain untouched');
-  assert.equal(origRow.superseded_by_event_id, corr.correctedEventId);
+    // Direct replay without confirmPeriodReopened is blocked
+    assert.throws(
+      () => replayRejectedOutboxEvent(db, id, { actorId: 'matthew' }),
+      (err) => err.code === 'LOCKED_PERIOD_REPLAY_REQUIRES_REOPEN'
+    );
 
-  const newRow = db.prepare('SELECT status, effective_date, corrects_event_id FROM outbox_events WHERE id = ?').get(corr.correctedEventId);
-  assert.equal(newRow.status, 'pending');
-  assert.equal(newRow.effective_date, '2026-07-01');
-  assert.equal(newRow.corrects_event_id, id);
+    // Changing effectiveDate without explicit authorizeLockedPeriodAdjustment is blocked
+    assert.throws(
+      () =>
+        createCorrectedOutboxEvent(db, id, {
+          effectiveDate: '2026-07-01',
+          reason: 'Moving entry into open July period after June close',
+          actorId: 'matthew',
+          authorizeLockedPeriodAdjustment: false,
+        }),
+      (err) => err.code === 'LOCKED_PERIOD_ADJUSTMENT_AUTHORIZATION_REQUIRED'
+    );
 
-  // Superseded original can no longer be replayed
-  assert.throws(
-    () => replayRejectedOutboxEvent(db, id, { actorId: 'controller_jane', confirmPeriodReopened: true }),
-    (err) => err.code === 'OUTBOX_EVENT_SUPERSEDED'
-  );
+    // Explicit authorized linked correction supersedes original without erasing it
+    const corr = createCorrectedOutboxEvent(db, id, {
+      effectiveDate: '2026-07-01',
+      reason: 'Controller authorized prior-period catch-up in open July period',
+      actorId: 'controller_jane',
+      authorizeLockedPeriodAdjustment: true,
+    });
+    assert.equal(corr.originalStatus, 'corrected');
+    assert.ok(corr.correctedEventId > id);
 
-  const summary = getOutboxRecoverySummary(db);
-  assert.equal(summary.countsByState.corrected, 1);
-  assert.equal(summary.countsByState.pending, 1);
-  assert.equal(summary.correctedChains.length, 2);
+    const origRow = db.prepare('SELECT status, effective_date, superseded_by_event_id, payload_json FROM outbox_events WHERE id = ?').get(id);
+    assert.equal(origRow.status, 'corrected');
+    assert.equal(origRow.effective_date, '2026-06-30', 'Original effective_date must remain untouched');
+    assert.equal(origRow.superseded_by_event_id, corr.correctedEventId);
+
+    const newRow = db.prepare('SELECT status, effective_date, corrects_event_id FROM outbox_events WHERE id = ?').get(corr.correctedEventId);
+    assert.equal(newRow.status, 'pending');
+    assert.equal(newRow.effective_date, '2026-07-01');
+    assert.equal(newRow.corrects_event_id, id);
+
+    // Superseded original can no longer be replayed
+    assert.throws(
+      () => replayRejectedOutboxEvent(db, id, { actorId: 'controller_jane', confirmPeriodReopened: true }),
+      (err) => err.code === 'OUTBOX_EVENT_SUPERSEDED'
+    );
+
+    const summary = getOutboxRecoverySummary(db);
+    assert.equal(summary.countsByState.corrected, 1);
+    assert.equal(summary.countsByState.pending, 1);
+    assert.equal(summary.correctedChains.length, 2);
   } finally {
     db.close();
   }
@@ -236,28 +236,28 @@ test('#65: Locked-period rejection blocks silent date mutation and requires auth
 test('#65: Expired worker leases are reclaimed cleanly by a subsequent worker', async () => {
   const db = openLeasingDatabase(':memory:');
   try {
-  const { id } = insertOutboxRow(db);
+    const { id } = insertOutboxRow(db);
 
-  // Simulate crashed worker holding an expired lease
-  db.prepare(`
-    UPDATE outbox_events
-    SET status = 'leased', leased_by = 'dead_worker_1',
-        leased_at = '2020-01-01T00:00:00.000Z', lease_expires_at = '2020-01-01T00:01:00.000Z'
-    WHERE id = ?
-  `).run(id);
+    // Simulate crashed worker holding an expired lease
+    db.prepare(`
+      UPDATE outbox_events
+      SET status = 'leased', leased_by = 'dead_worker_1',
+          leased_at = '2020-01-01T00:00:00.000Z', lease_expires_at = '2020-01-01T00:01:00.000Z'
+      WHERE id = ?
+    `).run(id);
 
-  const r = await dispatchLeasingOutbox(db, {
-    erpBooksBaseUrl: 'http://books.local',
-    workerId: 'healthy_worker_2',
-    fetchImpl: async () => ({
-      ok: true,
-      status: 201,
-      json: async () => ({ journalEntryId: 901 }),
-    }),
-  });
-  assert.equal(r.posted, 1);
-  assert.equal(r.workerId, 'healthy_worker_2');
-  assert.equal(r.results[0].journalEntryId, 901);
+    const r = await dispatchLeasingOutbox(db, {
+      erpBooksBaseUrl: 'http://books.local',
+      workerId: 'healthy_worker_2',
+      fetchImpl: async () => ({
+        ok: true,
+        status: 201,
+        json: async () => ({ journalEntryId: 901 }),
+      }),
+    });
+    assert.equal(r.posted, 1);
+    assert.equal(r.workerId, 'healthy_worker_2');
+    assert.equal(r.results[0].journalEntryId, 901);
   } finally {
     db.close();
   }
