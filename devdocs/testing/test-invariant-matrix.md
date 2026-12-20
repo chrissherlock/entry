@@ -448,3 +448,13 @@ Collect at least three successful and three failing/retry CI runs if available, 
 - introduce critical-path coverage instrumentation after a baseline is collected.
 
 No execution group has been changed in this review.
+
+### 16.1 Additional repeated test helpers
+
+Further code search found three additional repeated helper patterns:
+
+- Identical createTempDb() factories in api-v1-hardening.test.js and auth-hardening.test.js create a file-backed Books DB, return a cleanup() closure, and remove the temp directory. The only material difference is the temp-directory prefix. This is a good candidate for a small createTempBooksDb({ prefix }) helper.
+- closeServer(server) is repeated in api-v1-hardening.test.js and auth-hardening.test.js with identical callback wrapping; request-tracing-auth.test.js has a variant that rejects close errors. This can be covered by the same shared HTTP helper.
+- dateAfter(days) is duplicated in ledger.test.js, bas-snapshots-and-cash-gst.test.js and tax-presets-vectors.test.js. All derive from the current UTC date. The BAS test calls dateAfter(0) separately for periodStart and periodEnd, creating a theoretical midnight boundary race. Prefer a fixed anchor date or an injected clock rather than centralizing a dynamic-current-date helper unchanged.
+
+These are concrete repeated mechanics, but helper extraction should be limited to the exact shared behavior. The domain fixture (Catalog options, Books schema, app configuration and cleanup order) remains owned by each test.
