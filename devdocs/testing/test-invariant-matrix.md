@@ -504,3 +504,18 @@ Tracing also has a clear responsibility chain:
 - request-tracing-ui.test.js: diagnostics UI source/API contract.
 
 The tests are complementary. The most useful future change is clearer naming/placement, not combining their assertions.
+
+### 18.3 RBAC/SoD assertion comparison
+
+The highest-overlap security files were compared by test names, assertion counts and exercised API/service calls:
+
+- per-module-rbac-sod.test.js: 12 cases / 86 assertion calls; policy templates, specialist role tiers, inactive grants, conflict classification, waiver lifecycle, explicit legacy role mapping and HTTP preview/enforcement.
+- sod-and-rbac-hardening.test.js: 2 cases / 7 assertions; null/undefined actor fail-closed behavior and stripping the client-supplied enforceSod:false bypass.
+- security-issue-71-module-access-and-sod.test.js: one composed API scenario / 19 assertions; disabled-module and ungranted-user denial across six routers, actor spoofing and server-controlled Treasury governance mode.
+- satellite-roles-and-core-rbac.test.js: one API scenario / 11 assertions; satellite operational/domain role enforcement and Core actor/tenant guards.
+- wave1-auth-hardening.test.js: one broad scenario / 15 assertions; service-token lifecycle, identity and authentication hardening.
+- wave3-security-hardening.test.js: one broad scenario / 8 assertions; satellite CSRF, diagnostics RBAC, accounting-command RBAC and posting-rule administration.
+- erp-guid-and-sod-architecture.test.js: one foundational architecture scenario / 55 assertions; ERP identity, per-ERP DB migration/context, module grants and three-tier SoD.
+- discovery-onboarding-wizard-rbac.test.js: one scenario / 18 assertions; grant-filtered discovery and protected onboarding/cutover/calibration.
+
+The files share actors, grants and SoD concepts but do not repeat the same enforcement boundary. The broad Wave 1/Wave 3 tests are harder to localize and their issue-based names obscure ownership; that is a maintainability problem, not evidence that their assertions are disposable. Any future extraction should preserve each route/role denial and audit assertion exactly.
