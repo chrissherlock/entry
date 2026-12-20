@@ -6,26 +6,14 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { startHttpServer } from './helpers/http.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import http from 'node:http';
 
 import { createCatalog } from '../src/models/catalog/catalog.js';
 import { createApp } from '../src/app.js';
 
-function startServer(app) {
-  return new Promise((resolve) => {
-    const server = http.createServer(app);
-    server.listen(0, '127.0.0.1', () => {
-      const addr = server.address();
-      resolve({
-        baseUrl: `http://127.0.0.1:${addr.port}`,
-        close: () => new Promise((r) => server.close(() => r())),
-      });
-    });
-  });
-}
 
 test('Issue #30: Tutorial wizard demo re-enters Admin Duty password in #wiz-admin-password-confirm and provisions Matthew Admin Duty end to end', async () => {
   // 1. Static UI contract: tutorial-shell.js demoSteps populate BOTH #wiz-admin-password and #wiz-admin-password-confirm
@@ -48,7 +36,7 @@ test('Issue #30: Tutorial wizard demo re-enters Admin Duty password in #wiz-admi
     initialAdmin: { username: 'catadmin', password: 'CatalogPassword123!' },
   });
   const app = createApp(catalog, { dataDir: tmpDir, disableRateLimit: true, disableAuthLockout: true });
-  const srv = await startServer(app);
+  const srv = await startHttpServer(app);
 
   try {
     const catLogin = await fetch(`${srv.baseUrl}/api/v1/auth/login`, {
