@@ -202,3 +202,23 @@ The following measured changes are now on `main`:
 The combined post-merge required CI run [#50611182330](https://github.com/chrissherlock/entry/actions/runs/50611182330) passed **483/483 Node.js tests**, Playwright browser acceptance and Receipt OCR. Standard Node test-runner duration was 36.835 seconds.
 
 A fresh full-suite profile of this combined main-branch state is being captured separately so the effects of all three merged changes can be assessed together. Do not infer the combined speedup by adding individual profile deltas; hosted-runner variance and interactions between parallel test files make that invalid.
+
+
+### Combined post-merge profile result
+
+The combined main state was profiled on PR #324's documentation-only branch (same application/test code as main):
+- 483/483 tests passed; zero failures/skips.
+- 273 V8 CPU profiles captured.
+- Profiling harness wall time: **43.639 s**.
+- Standard Node CI on the same code: **24.954 s**; the immediately preceding main push CI measured 36.835 s. This spread is further evidence that hosted-runner conditions materially affect wall time.
+
+The former catalog lifecycle/inventory/satellite serial files are no longer dominant. The largest remaining files are now:
+1. Receivables Books reconciliation: 7.94 s wall time, 9.19 s sampled active CPU.
+2. Receivables tenant lifecycle: 6.78 s wall time, 7.55 s sampled active CPU.
+3. Posting Rules Engine: 6.26 s wall time, 8.04 s sampled active CPU.
+4. API hardening: 5.50 s wall time.
+5. Books legacy user settings/time context: 5.43 s wall time.
+
+The Books AR reconciliation profile's leading self-CPU functions are `scryptSync` (1.39 s), `runInTransaction` (0.55 s), trace-store worker (0.40 s), `ensureReceivablesSchema` (0.30 s), and `createDatabase` (0.28 s). The Receivables tenant lifecycle profile is led by `scryptSync` (1.00 s), `ensureReceivablesSchema` (0.50 s), `ensurePhase10EnterpriseModulesSchema` (0.45 s), and `createDatabase` (0.41 s). Password hashing strength remains non-negotiable.
+
+The trace-store worker's sampled CPU in the Books AR test is now around 0.40 s in the combined profile, consistent with the separate worker-batching comparisons. The next candidate to inspect is the Posting Rules Engine test and its fixture/migration/trace activity; avoid splitting dependent accounting assertions or reducing coverage.
