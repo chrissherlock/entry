@@ -21,7 +21,7 @@ node scripts/summarize-test-profile.js "$events_file" "$output_dir" "$elapsed_ms
 summary_status=$?
 node scripts/render-test-profile-graphs.js "$output_dir"
 graph_status=$?
-node scripts/summarize-cpu-by-test.js "$output_dir"
+node scripts/summarize-cpu-profile-hotspots.js "$output_dir"
 cpu_summary_status=$?
 profile_count="$(find "$output_dir/cpu" -type f -name "*.cpuprofile" | wc -l | tr -d " ")"
 printf "\nFull-suite CPU profiles captured: %s\n" "$profile_count"
