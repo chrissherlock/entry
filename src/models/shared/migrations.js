@@ -120,7 +120,9 @@ export function runMigrations(
   if (currentVersion > 0 && dbPath && dbPath !== ':memory:' && fs.existsSync(dbPath)) {
     backupPath = `${dbPath}.pre-v${targetVersion}.bak`;
     try {
-      fs.copyFileSync(dbPath, backupPath);
+      // Preserve an earlier explicit pre-upgrade snapshot if the caller made
+      // one before running schema initialisers.
+      if (!fs.existsSync(backupPath)) fs.copyFileSync(dbPath, backupPath);
     } catch {
       backupPath = null;
     }
