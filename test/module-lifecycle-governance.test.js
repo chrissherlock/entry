@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { CANONICAL_MODULE_REGISTRY } from '../src/models/shared/module-registry.js';
+import { DEFAULT_ERP_APPS } from '../apps/shell/index.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const APP_SOURCE = fs.readFileSync(path.join(ROOT, 'src/app.js'), 'utf8');
@@ -97,6 +98,20 @@ test('#125: availability, completeness and verification are independent, validat
     false,
     'The ambiguous legacy lifecycleStatus field must not return'
   );
+});
+
+test('#125: ERP shell catalogue is generated from canonical registry identity and availability', () => {
+  const shellModules = REGISTRY.filter((entry) => entry.shell);
+  assert.equal(shellModules.length, 12, 'All 12 canonical module specifications must appear in the ERP shell');
+  assert.equal(DEFAULT_ERP_APPS.length, shellModules.length);
+  for (const entry of shellModules) {
+    const app = DEFAULT_ERP_APPS.find((candidate) => candidate.key === entry.shell.key);
+    assert.ok(app, `${entry.id} is missing from the ERP shell catalogue`);
+    assert.equal(app.name, entry.displayName);
+    assert.equal(app.path, entry.shell.path);
+    assert.equal(app.status, entry.availabilityStatus === 'mounted' ? 'active' : 'planned');
+    assert.equal(app.storageMode, entry.shell.storageMode);
+  }
 });
 
 test('#125: Payables identity reflects its hybrid operational and Books accounting boundary', () => {
