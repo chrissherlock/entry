@@ -13,7 +13,7 @@ The repository contains **138 Node.js test files** matching `test/*.test.js` and
 
 The CI workflow currently:
 1. runs `test/shared-outbox-and-stock-dispatch.test.js` in isolation;
-2. runs `test/receivables-module.test.js` in isolation;
+2. runs `test/test/integration/modules/receivables/receivables-module.test.js` in isolation;
 3. runs every Node test file independently through `scripts/ci-diagnose-test-files.sh` (up to four concurrent files, 90-second per-file timeout);
 4. runs the complete Node suite with `npm test`;
 5. runs the Playwright browser acceptance suite in a separate job.
@@ -120,12 +120,12 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/integration/cross-module/layer4-projects-investments-assets-integration.test.js`
 - `test/integration/cross-module/investments-posting.test.js`
 - `test/integration/cross-module/posting-rules-engine.test.js`
-- `loan-outbox-reconciliation.test.js`
+- `test/integration/modules/loans/loan-outbox-reconciliation.test.js`
 - `test/integration/modules/leasing/outbox-recovery.test.js`
 - `test/integration/books/ledger-events-http-authority.test.js`
 - `outbox-webhooks.test.js`
 - `shared-outbox-and-stock-dispatch.test.js`
-- `treasury-outbox-forecast.test.js`
+- `test/integration/modules/treasury/treasury-outbox-forecast.test.js`
 
 ### Request tracing and diagnostics (5)
 
@@ -163,11 +163,11 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 
 ### Receivables and Payables (8)
 
-- `payables-p2p-matching.test.js`
+- `test/integration/modules/payables/p2p-matching.test.js`
 - `receivables-adjustments-workbench.test.js`
 - `receivables-http.test.js`
 - `receivables-migration.test.js`
-- `receivables-module.test.js`
+- `test/integration/modules/receivables/receivables-module.test.js`
 - `receivables-tenant-lifecycle.test.js`
 - `receivables-ui.test.js`
 - `statement-parsers-and-fingerprinting.test.js`
@@ -195,7 +195,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 
 - `bank-rules-and-transfers.test.js`
 - `treasury-app-context.test.js`
-- `treasury-balances.test.js`
+- `test/integration/modules/treasury/treasury-balances.test.js`
 - `test/unit/modules/treasury/statement-csv.test.js`
 - `test/integration/modules/treasury/statement-import-reconciliation.test.js`
 
@@ -212,7 +212,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/unit/modules/tax/cash-gst-and-bas-adjustments.test.js`
 - `test/unit/modules/tax/loan-redraw-deductibility.test.js`
 - `test/unit/modules/stock/consumables-conversion.test.js` — pure pack-to-unit conversion and exact micro-cent unit-cost calculation.
-- `stock-consumables-engine.test.js`
+- `test/integration/modules/stock/stock-consumables-engine.test.js`
 - `test/integration/modules/stock/warehouse-landed-cost.test.js`
 - `test/integration/modules/stock/stock-valuation-vectors.test.js` — independent value/quantity landed-cost allocation, partial transfer, symmetric write-off rounding and value conservation vectors added in Wave 0.5. Current warehouse balances do not provide FIFO/weighted-average cost layers or lower-of-cost-and-NRV write-down calculations.
 - `test/integration/modules/tax/tax-redraw-workpaper.test.js`
@@ -383,7 +383,7 @@ A second pass inspected the complete test titles and assertion structure in the 
 
 | File | Observed scope | Review conclusion |
 |---|---|---|
-| `receivables-module.test.js` | 25 tests / 299 assertion calls; customer and invoice validation, integer-cent totals, tax classification, historical balances/aging, audit, credit limits and group exposure, credit holds/disputes, pending reservations, credit/debit memos, concurrent dispatch, receipt application, write-offs/bad debt and Books acknowledgement/rejection. | Main service and lifecycle regression suite. Its size alone is not a reason to split or remove it. |
+| `test/integration/modules/receivables/receivables-module.test.js` | 25 tests / 299 assertion calls; customer and invoice validation, integer-cent totals, tax classification, historical balances/aging, audit, credit limits and group exposure, credit holds/disputes, pending reservations, credit/debit memos, concurrent dispatch, receipt application, write-offs/bad debt and Books acknowledgement/rejection. | Receivables database/service integration suite; all 25 cases remain cohesive at the tenant-aware service boundary. |
 | `receivables-books-reconciliation-tenant.test.js` | 1 test / 132 assertion calls; resolves each tenant's Receivables database and module GUID and verifies Books AR tie-out. | Separate cross-database/tenant reconciliation boundary. |
 | `receivables-adjustments-workbench.test.js` | 3 tests / 35 assertion calls; source-level/workbench, API capability and role-gated write checks. | UI/workbench contract, not a duplicate of service accounting tests. |
 | `receivables-http.test.js` | 2 tests / 71 assertion calls; HTTP role gates, Books queueing and audit attribution. | HTTP/API boundary. |
@@ -414,9 +414,25 @@ The large `ledger.test.js` is a significant architectural outlier: approximately
 | `shared-outbox-and-stock-dispatch.test.js` | 8 tests / 48 assertion calls; malformed payloads, retry exhaustion, lease dead-lettering, exclusive claims, stale failure fencing, acknowledgement validation, reserved headers and aggregate ordering. | Shared dispatcher mechanics and concurrency safety. |
 | `test/integration/modules/leasing/outbox-recovery.test.js` | 4 tests / 41 assertion calls; timeout-after-commit idempotency-key preservation, permanent rejection and controlled replay, locked-period correction, expired lease reclaim. | Leasing dispatcher recovery state machine; Books acknowledgement is simulated, so retain separate Books inbox/idempotency integration evidence. |
 | `outbox-webhooks.test.js` | 1 test / 20 assertion calls; transactional outbox atomicity, signed webhook delivery, transient retries, dead-letter and replay. | Webhook-specific transactional contract. |
-| `treasury-outbox-forecast.test.js` | 4 tests / 24 assertion calls; forecast behavior and Treasury-specific outbox claim/failure handling. | Domain-specific integration with the shared outbox; compare helper reuse, but do not assume duplicate semantics. |
+| `test/integration/modules/treasury/treasury-outbox-forecast.test.js` | 4 tests / 24 assertion calls; forecast behavior and Treasury-specific outbox claim/failure handling. | Treasury-owned database/service integration; retains exclusive claim and stale-worker fencing separately from generic shared-outbox tests. |
 
 There is some vocabulary overlap around retry, dead-lettering, lease expiry and stale worker state. The assertions are aimed at different layers: generic shared dispatcher invariants, Books financial replay/recovery, webhook delivery, and Treasury's domain integration. Consolidation should remove repeated setup where practical, not erase these boundary-specific proofs.
+
+### 8.5 Satellite service/database integration placement
+
+The following root-level suites were moved into their owning module directories without changing their service/database test cases or assertions:
+
+| New path | Preserved cases / assertions | Boundary |
+|---|---:|---|
+| `test/unit/modules/payables/supplier-normalization.test.js` | 1 / 4 | Pure supplier/invoice normalization and discount APR vectors, separated from the database-backed AP workflow. |
+| `test/integration/modules/payables/p2p-matching.test.js` | 1 / 7 | Real Payables SQLite service: duplicate prevention, three-way PO/receipt match, exception hold and payment SoD. |
+| `test/integration/modules/receivables/receivables-module.test.js` | 25 / 299 | Receivables service persistence, integer-cent accounting, audit, credit control, concurrency, outbox and Books acknowledgement/rejection. |
+| `test/integration/modules/loans/loan-outbox-reconciliation.test.js` | 2 / 16 | Loans database/outbox dispatch, producer ownership rejection, retry/dead-letter and control reconciliation. |
+| `test/integration/modules/treasury/treasury-balances.test.js` | 2 / 16 | Treasury persisted balances, value-dated cash, virtual buckets and payment SoD. |
+| `test/integration/modules/treasury/treasury-outbox-forecast.test.js` | 4 / 24 | Treasury cash forecast and domain outbox delivery, exclusive claim and stale-worker fencing. |
+| `test/integration/modules/stock/stock-consumables-engine.test.js` | 2 / 17 | Stock database/service alerts, FEFO micro-cent costing and purchase-to-consumption value conservation. |
+
+The Payables source was mixed-layer: its four pure normalization/APR assertions now live in the unit layer, while its seven SQLite service assertions live in the Payables integration layer. Receivables HTTP, tenant lifecycle, migration and workbench suites remain at their distinct API, tenant/cross-module, migration and UI/workbench boundaries. Treasury route-context/authentication coverage remains an HTTP/API suite. No business assertions were removed.
 
 ### 8.4 CI diagnostics: repeated work and missing measurements
 
@@ -513,7 +529,7 @@ The older `novated-lease.test.js` uses the legacy `src/models/finance/novated-le
 - `loan-remediation-tier1.test.js` (4 / 39): revolving facility headroom, syndicate splits, commitment fees, current/non-current reclassification, covenant breach, modification/extinguishment and disclosure. Wave 0.5 asserts exact ACT/365 fee, loan reclassification and AASB 9 non-substantial/substantial modification PV and write-off amounts.
 - `loan-remediation-tier2-kestrel.test.js` (2 / 25): covenants, hedge sensitivity, collateral, FX/intercompany elimination and operational refinance/reset/period-end tools.
 - `test/unit/modules/loans/loan-interest-audit-engine.test.js` (3 / 14): micro-cent daily accrual, statement variance classification and counterfactual repayment simulation.
-- `loan-outbox-reconciliation.test.js` (2 / 16): loan interest event dispatch, producer ownership rejection, dead-letter/retry and control reconciliation.
+- `test/integration/modules/loans/loan-outbox-reconciliation.test.js` (2 / 16): loan interest event dispatch, producer ownership rejection, dead-letter/retry and control reconciliation.
 
 The loan tests span calculations, facility accounting, operational tools and Books integration. There is no demonstrated duplicate suite in this sample. The pre-period offset carry-forward edge case now lives in `test/unit/modules/loans/loan-interest-audit-engine.test.js` alongside the other pure accrual/audit cases; it complements rather than replaces the ACT/365 scenarios.
 
@@ -663,10 +679,10 @@ These overlap in reporting outputs only at a broad level. GAAP fixture correctne
 
 - Investments: `test/unit/modules/investments/investment-precision-boundary.test.js` tests BigInt parsing/rounding, fractional-share FX posting, multi-lot proceeds and portfolio tie-out; `test/integration/modules/investments/investments-stage1-mvp.test.js` tests the module-local FIFO buy/partial-sell flow; `tieout-and-investments-accounting.test.js` exercises the older ledger-integrated investments path. Similar FIFO and cost-basis terms span different code paths; verify supported legacy status before consolidation.
 - Commercial: `issue-27-commercial-lifecycle.test.js` covers Sales and Purchase lifecycles through partial delivery/receipt, GL invoice, credit note and three-way match; `commercial-rbac-and-accounting.test.js` covers endpoint role gates and delivered-quantity invoice/credit-note accounting. These are service lifecycle versus security/accounting checks.
-- Stock: `issue-28-multi-location-inventory.test.js` covers UoM, inter-location transfer, landed cost, adjustments and reorder alerts; `stock-consumables-engine.test.js` covers consumable micro-cent conversion and alerts; `test/integration/modules/stock/warehouse-landed-cost.test.js` adds negative stock value and largest-remainder landed-cost assertions. There is domain overlap around landed-cost allocation; compare implementations and ensure the test remains attached to the authoritative Stock engine.
+- Stock: `issue-28-multi-location-inventory.test.js` covers UoM, inter-location transfer, landed cost, adjustments and reorder alerts; `test/integration/modules/stock/stock-consumables-engine.test.js` covers consumable micro-cent conversion and alerts; `test/integration/modules/stock/warehouse-landed-cost.test.js` adds negative stock value and largest-remainder landed-cost assertions. There is domain overlap around landed-cost allocation; compare implementations and ensure the test remains attached to the authoritative Stock engine.
 - Projects: `issue-29-projects-profitability-forecast.test.js` covers quotes, billable time, WIP and profitability HTTP reports; `test/integration/modules/projects/projects-wbs-job-costing.test.js` covers CapEx/OpEx gates, WIP and EVM calculations; `test/integration/modules/projects/job-costing-time-entry.test.js` verifies exact-cent BigInt time-entry totals. These are workflow/report API versus project-accounting engine tests.
 - Assets: `test/integration/modules/assets/assets-register-depreciation.test.js` covers exact-cent depreciation and disposal; `test/integration/modules/assets/asset-disposal-outbox.test.js` checks atomic ASSET_DISPOSED event emission. Both are needed for module calculation and event integration.
-- Payroll/Payables: `test/unit/modules/payroll/payroll-gross-to-net.test.js` covers payroll calculations/state gates; `payables-p2p-matching.test.js` covers supplier normalization, duplicate invoice prevention, discount math, three-way match and payment SoD. No duplicate suite established.
+- Payroll/Payables: `test/unit/modules/payroll/payroll-gross-to-net.test.js` covers payroll calculations/state gates; `test/integration/modules/payables/p2p-matching.test.js` covers supplier normalization, duplicate invoice prevention, discount math, three-way match and payment SoD. No duplicate suite established.
 - Novated schedules: `novated-schedule-fixes.test.js` covers audited schedule create/edit/delete and UI representation. Keep distinct from the migration and accounting engine tests.
 
 ### 16.5 Review caution
