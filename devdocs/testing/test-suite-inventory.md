@@ -62,14 +62,12 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `control-account-enforcement.test.js`
 - `gaap-reporting-spec.test.js`
 - `journal-line-transaction-currency.test.js`
-- `ledger-event-context-tracing.test.js`
 - `ledger-event-idempotency-tracing.test.js`
 - `test/integration/books/ledger-immutability-control-guards.test.js`
 - `ledger.test.js`
 - `test/integration/books/period-lock-reversal-commands.test.js`
 - `test/integration/books/posting-rule-presets-database.test.js`
 - `receivables-books-reconciliation-tenant.test.js`
-- `receivables-ledger-events.test.js`
 - `tieout-and-investments-accounting.test.js`
 
 
@@ -129,14 +127,15 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `shared-outbox-and-stock-dispatch.test.js`
 - `treasury-outbox-forecast.test.js`
 
-### Request tracing and diagnostics (4)
+### Request tracing and diagnostics (5)
 
 - `api-client-tracing.test.js`
 - `request-trace-store.test.js`
 - `request-tracing-ui.test.js`
-- `request-tracing.test.js`
+- `test/unit/shared/request-tracing.test.js` — in-memory request-context, trace ID, redaction, retention and span behavior.
+- `test/integration/core/request-tracing-store.test.js` — worker-backed durable trace storage and detached background persistence.
 
-### Core, catalog and module architecture (21)
+### Core, catalog and module architecture (22)
 
 - `test/integration/core/user-theme-preferences.test.js`
 - `test/integration/catalog/catalog-lifecycle-deployment.test.js`
@@ -145,6 +144,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/integration/catalog/posting-rule-presets-provisioning.test.js`
 - `test/integration/core/core-audit.test.js`
 - `test/integration/core/core-db-schema.test.js`
+- `test/integration/core/database-schema-transactions.test.js` — real SQLite DDL commit/rollback and nested savepoint behavior across Books and satellite schemas.
 - `test/integration/core/core-governance.test.js`
 - `test/integration/core/core-idempotency.test.js`
 - `test/integration/core/core-onboarding-cutover.test.js`
@@ -199,11 +199,12 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/unit/modules/treasury/statement-csv.test.js`
 - `test/integration/modules/treasury/statement-import-reconciliation.test.js`
 
-### Shared platform policy and utilities (3)
+### Shared platform policy and utilities (4)
 
 - `test/unit/shared/tutorial-dsl-and-discovery.test.js`
 - `test/unit/shared/core-onboarding-frequency-normalization.test.js`
-- `test/unit/shared/trusted-event-producer-boundary.test.js`
+- `test/unit/shared/trusted-event-producer-boundary.test.js` — includes Books recognition of the Receivables event namespace and cross-module producer authorization.
+- `test/unit/shared/request-tracing.test.js` — pure in-memory request-tracing and context-propagation behavior.
 
 ### Payroll, Stock and Tax (8)
 
