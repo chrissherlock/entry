@@ -189,3 +189,16 @@ This setup time is outside the `npm test` duration and outside the test-profiler
 On PR #321 head `430f7e79e26782bdf188ce30780fa75ef0f20d9e`, the full suite passed 481/481 with eight workers. The profiling harness took 37.288 seconds and captured 271 CPU profiles. The largest file wall times were Receivables Books reconciliation (9.48 s), Receivables tenant lifecycle (9.05 s), satellite roles/core RBAC (6.11 s), security issue #71 module access/SoD (5.79 s), API hardening (5.01 s), and SoD/RBAC hardening (4.95 s).
 
 The new catalog inventory scenarios and satellite scenarios are independently scheduled files. The former catalog inventory file has been decomposed into ten isolated scenario files; the former satellite-app file into three. Each extracted test body was checked byte-for-byte against its source. The next investigation should target the two large Receivables integration tests, using the profile's function-level breakdown before changing any setup or fixture semantics.
+
+
+## Combined post-merge validation — 2026-12-20
+
+The following measured changes are now on `main`:
+
+- [PR #321](https://github.com/chrissherlock/entry/pull/321), commit `fd85b28ffd662bdd582160cf1cf2070817b7d7f0`: split the independent catalog lifecycle, catalog inventory and ERP satellite scenarios into separate test files. Test bodies were preserved byte-for-byte.
+- [PR #322](https://github.com/chrissherlock/entry/pull/322), commit `19ac5b390732d609ae69763bd73fc0ec9719f6c6`: batch the default ISO-4217 currency seed into one multi-row statement.
+- [PR #323](https://github.com/chrissherlock/entry/pull/323), commit `06f3c11c871ca77fb55e2e25055e957b250479e3`: trim and recount trace events once per affected trace per worker batch.
+
+The combined post-merge required CI run [#50611182330](https://github.com/chrissherlock/entry/actions/runs/50611182330) passed **483/483 Node.js tests**, Playwright browser acceptance and Receipt OCR. Standard Node test-runner duration was 36.835 seconds.
+
+A fresh full-suite profile of this combined main-branch state is being captured separately so the effects of all three merged changes can be assessed together. Do not infer the combined speedup by adding individual profile deltas; hosted-runner variance and interactions between parallel test files make that invalid.
