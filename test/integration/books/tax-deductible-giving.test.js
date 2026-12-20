@@ -4,9 +4,14 @@ import { createDatabase } from '../../../src/models/ledger/db.js';
 import { createLedger } from '../../../src/models/ledger/ledger.js';
 import { createAuth } from '../../../src/models/auth/auth.js';
 import { createApp } from '../../../src/app.js';
+import { startHttpServer } from '../../helpers/http.js';
 
 test('Tax-Deductible Giving & Donations: Australian FY boundaries, DGR defaults, refunds, receipt tracking, and HTTP report', async () => {
-  const db = createDatabase(':memory:', {
+  let db = null;
+  let app = null;
+  let server = null;
+  try {
+    db = createDatabase(':memory:', {
     initialAdmin: { username: 'admin.test', password: 'AdminPassword123!' },
   });
   const ledger = createLedger(db);
@@ -144,10 +149,9 @@ test('Tax-Deductible Giving & Donations: Australian FY boundaries, DGR defaults,
     allSystemsAccess: true,
     allAppsAccess: true,
   });
-  const app = createApp(db);
-  const server = app.listen(0);
-  const base = `http://127.0.0.1:${server.address().port}`;
-  try {
+    app = createApp(db);
+    server = await startHttpServer(app);
+  const base = server.baseUrl;
     const login = await fetch(`${base}/api/v1/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -162,8 +166,14 @@ test('Tax-Deductible Giving & Donations: Australian FY boundaries, DGR defaults,
     assert.equal(body.deductibleTotalCents, 25000);
     assert.equal(body.nonDeductibleTotalCents, 15000);
   } finally {
-    server.close();
-    app.erpApps?.closeIdentityDb?.();
-    db.close();
+    try {
+      await server?.close();
+    } finally {
+      try {
+        await app?.closeAll?.();
+      } finally {
+        db?.close();
+      }
+    }
   }
 });
