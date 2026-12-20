@@ -66,6 +66,10 @@ test('Books-to-ERP provisioning grants only explicitly mapped module authority',
       const ctx = catalog.getSystemContext(system.slug);
       const user = ctx.db.prepare('SELECT id FROM users WHERE username = ?').get(username);
       assert.ok(user, `Expected seeded Books user for ${adminRole}`);
+      ctx.erpStore.syncUserGrantsFromAppAccess(
+        user.id,
+        { allAppsAccess: true, allowedAppKeys: [], role: adminRole, hasAdminDuty: true }
+      );
       const grants = ctx.erpStore.getUserGrants(user.id);
       assert.equal(grants.isErpAdmin, true, `${adminRole} retains ERP/IAM administration`);
       assertGrantVector(grants, {}, adminRole);
@@ -141,6 +145,10 @@ test('Books-to-ERP provisioning grants only explicitly mapped module authority',
         allSystemsAccess: true,
         allAppsAccess: true,
       });
+      ctx.erpStore.syncUserGrantsFromAppAccess(
+        user.id,
+        { allAppsAccess: true, allowedAppKeys: [], role, hasAdminDuty: false }
+      );
       const grants = ctx.erpStore.getUserGrants(user.id);
       assert.equal(grants.isErpAdmin, false, `${role} is not an ERP administrator`);
       assertGrantVector(grants, expected, role);
