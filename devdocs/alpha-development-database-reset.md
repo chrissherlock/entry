@@ -18,6 +18,16 @@ All three are required. The reset command also requires `--include-prod`, and in
 
 **Never set these flags on a real production installation.** A production deployment must use `NODE_ENV=production` and must not enable `ENTRY_ALLOW_DESTRUCTIVE_RESET`.
 
+## Select development mode first
+
+Before resetting, select local development mode:
+
+```bash
+npm run mode:dev
+```
+
+This writes the local-only `.entry-runtime-mode` flag and enables the required alpha development environment. The reset wrapper reads that flag automatically. If the mode is absent or set to production, reset is refused. See [Runtime Mode](runtime-mode.md) for switching back to non-development mode and checking the current setting.
+
 ## Reset everything
 
 Stop Entry and run:
