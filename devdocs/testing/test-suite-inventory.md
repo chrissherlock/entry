@@ -158,7 +158,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `module-lifecycle-governance.test.js`
 - `test/architecture/module-registry/module-registry.test.js`
 - `test/integration/runtime/readiness-api.test.js`
-- `runtime.test.js`
+- `test/unit/shared/runtime-config-health.test.js`; `test/integration/runtime/runtime-lifecycle.test.js`; `test/integration/runtime/readiness-http.test.js`
 - `test/migrations/shared/schema-versioning.test.js`; `test/integration/catalog/versioning-compatibility-http.test.js`
 
 ### Receivables and Payables (9)
@@ -189,7 +189,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/unit/modules/leasing/leasing-accounting.test.js` — pure Leasing profile, AASB 16 initial valuation, lease schedule conservation and current/non-current calculation tests.
 - `test/integration/modules/loans/loan-remediation-tier1.test.js`
 - `test/integration/modules/loans/loan-remediation-tier2-kestrel.test.js` — exact foreign-currency debt remeasurement amounts added in Wave 0.5.
-- `novated-lease.test.js`
+- `test/unit/books/legacy-novated-lease-engine.test.js`; `test/legacy/books/novated-lease-service.test.js`; `test/integration/books/novated-lease-http.test.js`
 - `novated-midterm-onboarding.test.js`
 - `test/integration/books/novated-schedule-http.test.js`
 
@@ -270,7 +270,7 @@ The reviewed mixed satellite root suites now have pure Payables normalization/AP
 - `book-context-vs-ui-profile.test.js`
 - `dual-ui-profile.test.js`
 - `frontend-shell-workbenches-a11y.test.js`
-- `system-ui-and-entity-conversion.test.js`
+- `test/integration/catalog/system-ui-preferences-and-entity-conversion.test.js`; `test/integration/catalog/system-ui-preferences-and-entity-conversion-http.test.js`
 - `tutorial-copy-and-flow.test.js`
 - `tutorial-scroll-stability.test.js`
 - `tutorial-spotlight-selectors.test.js`
@@ -514,7 +514,9 @@ The reviewed Lease/novated-lease tests cover different concerns:
 - `test/integration/modules/leasing/entry-leasing-module-http.test.js` (3 / 61): module RBAC/SoD, accounting and operational route guardrails, and actor/entity spoofing protection.
 - `test/migrations/modules/leasing/novated-lease-import.test.js` (1 / 9): idempotent migration of legacy novated leases into the Leasing schema from the Books database origin.
 - `test/integration/cross-module/entry-erp-leases-extraction.test.js` (1 / 18): ERP shell extraction, isolated database, migration and Entry DB write isolation.
-- `novated-lease.test.js` (6 / 52): legacy novated-lease engine calculations, schedules, tax, GST/pool reconciliation, service persistence and audit diffs.
+- `test/unit/books/legacy-novated-lease-engine.test.js` (4 / 31): legacy novated-lease calculations, schedules, tax, GST/pool reconciliation and confirmation parsing.
+- `test/legacy/books/novated-lease-service.test.js` (1 / 10): SQLite packaging account, linked residual/pool balances, settlement and tax report.
+- `test/integration/books/novated-lease-http.test.js` (1 / 11): vehicle PATCH before/after diffs and diff-based audit log.
 - `novated-midterm-onboarding.test.js` (2 / 15): mid-term onboarding residual calculations and Books opening-balance/reversal behavior.
 - `test/unit/shared/canonical-leasing-registration.test.js` (1 / 5): canonical Entry.Lease registration points to `/leasing`.
 - `test/integration/catalog/canonical-leasing-compatibility-http.test.js` (1 / 16): Catalog provisioning, diagnostics and `/leases` deprecation compatibility adapter.
@@ -530,7 +532,7 @@ However, the assertions are not wholly interchangeable:
 
 **Decision: retain both migration tests.** They exercise the same migrator from two different legacy database origins. The module test additionally verifies schedules, transactions, residual value and pool-balance mapping; the canonical test verifies the separate legacy app database path, role and migration marker. Do not consolidate their fixtures or remove either idempotence check unless a future migration architecture explicitly retires one source database.
 
-The older `novated-lease.test.js` uses the legacy `src/models/finance/novated-lease.js` engine, while the newer module tests exercise `apps/leasing`. Similar novated business terms therefore span different implementations and should be treated as legacy compatibility coverage until the retirement boundary is confirmed.
+The legacy novated engine and service tests now live under `test/unit/books/` and `test/legacy/books/`; the HTTP PATCH test is under `test/integration/books/`. They use the legacy `src/models/finance/novated-lease.js` implementation, while newer module tests exercise `apps/leasing`. Similar novated business terms therefore span different implementations and should be treated as legacy compatibility coverage until the retirement boundary is confirmed.
 
 ### 11.3 Loan suites
 
@@ -655,7 +657,7 @@ The matrix is explicitly provisional. Rows distinguish reviewed test evidence fr
 | `catalog-audit-events.test.js` | 5 tests / 24; append-only hash chain, request context/redaction, cursor search, tamper detection and transaction participation. | Catalog audit store. |
 | `catalog-database-inventory.test.js` | 12 tests / 108; scoped read tokens, transactional audit rollback, enabled/provisioned state, inventory filters, HTTP authorization, archive/tutorial representation, audit export and migration. | Catalog inventory/admin API and structured audit integration. |
 | `test/integration/runtime/readiness-api.test.js` | 1 / 23; multi-database ready/degraded/unready states, system targeting and safe diagnostics. | Runtime readiness API. |
-| `runtime.test.js` | 8 / 63; production config validation, readiness, graceful shutdown, health endpoints and cleanup timeouts. | Runtime lifecycle/config. |
+| `test/unit/shared/runtime-config-health.test.js`; `test/integration/runtime/runtime-lifecycle.test.js`; `test/integration/runtime/readiness-http.test.js` | 8 / 63; production config validation, readiness, graceful shutdown, health endpoints and cleanup timeouts. | Runtime lifecycle/config. |
 | `test/contracts/api/openapi-spec.test.js`; `test/integration/books/openapi-contract-workflow.test.js` | 2 tests / 53 assertions; selected OpenAPI 3.1 document/schema/security/route checks (10; not a full OpenAPI validator) and live spec parity, public/protected endpoint behavior, authenticated command outcome, idempotent replay/mismatch, durable command log, exact trial-balance lines/totals and independent ledger-summary balance (43). | Static API contract proof is separate from HTTP/API integration. The live workflow now verifies the documented command contract through persistence and reporting; full OpenAPI schema validation remains a separate gap. |
 | `test/architecture/module-registry/module-registry.test.js` | 3 / 23; canonical aliases, rejection of unknown/ambiguous IDs and third-party integration identities. | Registry identity contract. |
 | `test/integration/cross-module/module-architecture.test.js` | 1 / 9; external module registration, sample POS posting and preservation of history on disable. | Extension lifecycle integration. |
@@ -862,6 +864,14 @@ Further moves must follow content-level classification. Mixed-layer suites are n
 The broad groups in Section 2 remain navigation aids; they are not a substitute for content-level classification. As each suite is reviewed or moved, add a verified record here using the architecture's two axes and the production enforcement point. Keep this register scoped to reviewed suites rather than assigning speculative metadata to the entire provisional inventory.
 
 | Suite | Test layer | Domain owner | Invariant / risk tags | Production enforcement point(s) | Review status / limits |
+| `test/integration/catalog/system-ui-preferences-and-entity-conversion.test.js` | Database/service integration | Catalog ERP UI preferences and entity conversion | Persisted system defaults; per-user overrides/reset; audit trail; conversion preview and confirmation | ERP store in `src/models/erp/erp-db.js`; Books ledger/entity conversion services | **Split in Wave 4.** Four database/service tests and 36 assertion calls; original titles/assertions preserved. These tests do not exercise HTTP routing. |
+| `test/integration/catalog/system-ui-preferences-and-entity-conversion-http.test.js` | HTTP/API + database integration | Catalog system UI preferences and entity conversion routes | Admin-duty enforcement; per-user lens overrides; system-default preference and conversion permissions | Catalog routes and authorization middleware in `src/app.js` | **Split in Wave 4.** One real HTTP test and 30 assertion calls; original title/assertions preserved. |
+| `test/unit/shared/runtime-config-health.test.js` | Unit | Shared runtime configuration and health policy | Safe runtime defaults; production flag rejection; liveness cache headers; readiness state evaluation | `validateRuntimeConfig()`, `buildLivenessMiddleware()` and `evaluateReadiness()` in `src/runtime.js` | **Split in Wave 4.** Four deterministic tests and 33 assertion calls; original titles/assertions preserved. |
+| `test/integration/runtime/runtime-lifecycle.test.js` | Runtime integration | Shared runtime lifecycle and shutdown | DB/HTTP lifecycle coordination; async Catalog cleanup; shutdown close hooks; timeout fallback | `createGracefulShutdown()` and readiness middleware in `src/runtime.js` | **Split in Wave 4.** Three lifecycle tests and 16 assertion calls; original titles/assertions preserved. |
+| `test/integration/runtime/readiness-http.test.js` | HTTP/API + database integration | Runtime readiness endpoints | Mounted `/readyz`; raw DB and Catalog health; security headers | `/readyz` route in `src/app.js`, Catalog migration/open and readiness evaluator | **Split in Wave 4.** One real HTTP test and 14 assertion calls; original title/assertions preserved. |
+| `test/unit/books/legacy-novated-lease-engine.test.js` | Unit | Legacy Books novated-lease calculation engine | Effective-date schedules; termination/write-off; Australian tax; GST/pool reconciliation; confirmation parsing | Legacy novated-lease engine in `src/models/finance/novated-lease-engine.js` | **Split in Wave 4.** Four deterministic tests and 31 assertion calls; original titles/assertions preserved. |
+| `test/legacy/books/novated-lease-service.test.js` | Legacy service/database integration | Legacy Books novated-lease service | Packaging account persistence; residual/pool balances; settlement; tax report | `createNovatedLease()` in `src/models/finance/novated-lease.js` | **Split in Wave 4.** One SQLite service test and 10 assertion calls; original title/assertions preserved. |
+| `test/integration/books/novated-lease-http.test.js` | HTTP/API + database integration | Legacy Books novated-lease API | Vehicle PATCH before/after diffs; audit log records create and update actions | `/api/v1/novated-leases` routes and audit middleware in `src/app.js` | **Split in Wave 4.** One real HTTP test and 11 assertion calls; original title/assertions preserved. |
 | `test/integration/books/expense-business-metadata.test.js` | HTTP/API + database integration | Books expense and merchant metadata | Optional merchant/business normalization; suggestions; aggregation; persisted metadata | Books expense routes and metadata service in `src/app.js` | **Relocated in Wave 4.** One real HTTP workflow and 30 assertion calls; original title/assertions preserved. |
 | `test/integration/modules/projects/projects-profitability-http.test.js` | HTTP/API + database integration | Projects profitability reporting | HTTP report boundary for persisted project profitability and forecast outputs | Projects report routes and reporting service | **Relocated in Wave 4.** One real HTTP test and 10 assertion calls; original title/assertions preserved. The persisted profitability service test remains separately owned by Projects. |
 | `test/integration/cross-module/module-architecture.test.js` | Cross-module integration | External module registration and financial authority | External module lifecycle; sample POS posting; history preservation after disable | Module registry, sample POS adapter and Books ledger | **Relocated in Wave 4.** One integration test and 9 assertion calls; original title/assertions preserved. |
