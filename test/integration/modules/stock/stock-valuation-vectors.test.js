@@ -88,7 +88,7 @@ test('Wave 0.5 stock: partial transfer and default quantity adjustment conserve 
       334
     );
 
-    // Removing one of the two remaining units uses the same independent 667 / 2 = 333.5 -> 334 cent rule.
+    // Removing one of the two remaining units uses symmetric half-away-from-zero rounding: 667 / 2 = 333.5 -> 334 cents.
     engine.recordReasonAdjustment({
       sku: 'ODD-COST',
       locationId: source.id,
