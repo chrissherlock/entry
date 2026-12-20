@@ -94,27 +94,12 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
 
-      # Cache the exact Playwright-managed Chromium and FFmpeg binaries.
-      # package-lock.json pins @playwright/test and therefore its browser revision.
-      - name: Restore Playwright browser and FFmpeg cache
-        id: playwright-cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-${{ hashFiles('package-lock.json') }}
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Install pinned Chromium and FFmpeg on cache miss
-        if: steps.playwright-cache.outputs.cache-hit != 'true'
-        run: npx playwright install chromium
-
-      - name: Verify Chromium launch and video recording
+      - name: Verify preinstalled Google Chrome and video recording
         run: |
           node --version
           npx playwright --version
-          npx playwright install --list
+          command -v google-chrome
+          google-chrome --version
           node --input-type=module <<'NODE'
           import { chromium } from 'playwright';
           import { mkdtemp, rm, stat } from 'node:fs/promises';
@@ -124,8 +109,8 @@ jobs:
           const videoDir = await mkdtemp(path.join(os.tmpdir(), 'entry-playwright-video-'));
           let browser;
           try {
-            browser = await chromium.launch({ headless: true });
-            console.log('Chromium launched:', await browser.version());
+            browser = await chromium.launch({ channel: 'chrome', headless: true });
+            console.log('Preinstalled Google Chrome launched:', await browser.version());
             const context = await browser.newContext({ recordVideo: { dir: videoDir } });
             const page = await context.newPage();
             await page.setContent('<html><body>Playwright video smoke test</body></html>');
@@ -134,7 +119,7 @@ jobs:
             const videoPath = await videoRecording.path();
             const video = await stat(videoPath);
             if (video.size === 0) throw new Error('Playwright produced an empty video file.');
-            console.log('FFmpeg video recording verified:', path.basename(videoPath), video.size, 'bytes');
+            console.log('Video recording verified:', path.basename(videoPath), video.size, 'bytes');
           } finally {
             await browser?.close();
             await rm(videoDir, { recursive: true, force: true });
