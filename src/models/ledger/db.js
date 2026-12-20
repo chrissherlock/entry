@@ -1131,6 +1131,10 @@ function ensureRolesTable(db) {
       now
     );
   }
+  });
+  } finally {
+    timing.emit();
+  }
 }
 
 function ensureUsersRoleSchema(db) {
