@@ -107,6 +107,7 @@ test('auth hashes passwords with scrypt, supports login/logout, and shares books
     assert.equal(postLogoutState.status, 401);
   } finally {
     await new Promise((resolve) => server.close(resolve));
+    await app.closeAll();
     db.close();
   }
 });
@@ -291,6 +292,7 @@ test('admin user management supports creating, modifying, disabling/enabling use
     assert.equal(userAuditRes.status, 403);
   } finally {
     await new Promise((resolve) => server.close(resolve));
+    await app.closeAll();
     db.close();
   }
 });
