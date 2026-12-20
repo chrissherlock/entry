@@ -42,7 +42,6 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `ledger.test.js`
 - `test/integration/books/period-lock-reversal-commands.test.js`
 - `posting-rule-presets.test.js`
-- `posting-rules-engine.test.js`
 - `receivables-books-reconciliation-tenant.test.js`
 - `receivables-ledger-events.test.js`
 - `tieout-and-investments-accounting.test.js`
@@ -67,7 +66,7 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `wave1-auth-hardening.test.js`
 - `wave3-security-hardening.test.js`
 
-### Outbox, events and integration contracts (17)
+### Outbox, events and integration contracts (18)
 
 - `test/integration/catalog/audit-events.test.js`
 - `command-vs-event-boundary.test.js`
@@ -80,6 +79,7 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `layer3-commercial-payroll-stock-tax-integration.test.js`
 - `layer4-projects-investments-assets-integration.test.js`
 - `test/integration/cross-module/investments-posting.test.js`
+- `test/integration/cross-module/posting-rules-engine.test.js`
 - `loan-outbox-reconciliation.test.js`
 - `openapi-contract.test.js`
 - `outbox-rejection-replay.test.js`
@@ -206,6 +206,10 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `entry-erp-satellite-apps.test.js`
 
 
+### Books migrations (1)
+
+- `test/migrations/books/posting-rules-v2-v3-forward-migration.test.js`
+
 ### Backup and recovery (1)
 
 - `test/migrations/backup-restore/system-multidb-backup-restore.test.js`
@@ -242,7 +246,7 @@ Reviewed `leasing-remediation-tier1.test.js`, `leasing-remediation-tier2.test.js
 Reviewed `layer2-treasury-loan-lease-integration.test.js`, `layer3-commercial-payroll-stock-tax-integration.test.js` and `layer4-projects-investments-assets-integration.test.js`. These are broad cross-module scenarios. Their purpose is not interchangeable with module unit tests. Issue #135 specifically records missing assertions for some intermediate business transitions. That is a test-strengthening gap, not proof that the Layer suites should be merged or removed.
 
 ### Accounting and outbox
-Reviewed `accounting-commands.test.js`, `accounting-integrity.test.js`, `accounting-math-and-immutability.test.js`, `shared-outbox-and-stock-dispatch.test.js`, `outbox-rejection-replay.test.js` and `outbox-webhooks.test.js`. These suites cover related but different boundaries: command validation/atomicity, ledger integrity and immutability, exact calculation regressions, shared dispatch/retry/acknowledgement, rejection/replay and transactional webhook delivery. Compare individual invariants and fixtures rather than treating common vocabulary as duplication.
+Reviewed `accounting-commands.test.js`, `accounting-integrity.test.js`, the rehomed loan/posting-rule/payroll unit regressions, `test/integration/cross-module/investments-posting.test.js`, `test/integration/books/ledger-immutability-triggers.test.js`, `shared-outbox-and-stock-dispatch.test.js`, `outbox-rejection-replay.test.js` and `outbox-webhooks.test.js`. These suites cover related but different boundaries: command validation/atomicity, ledger integrity and immutability, exact calculation regressions, shared dispatch/retry/acknowledgement, rejection/replay and transactional webhook delivery. Compare individual invariants and fixtures rather than treating common vocabulary as duplication.
 
 ### Lifecycle and architecture tests
 `module-lifecycle-governance.test.js` deliberately inspects registry/spec/runtime source relationships and the generated shell catalogue. Source-level checks are appropriate for repository architecture invariants when they fail on meaningful drift. They should not be replaced wholesale with HTTP tests, but should avoid depending on incidental formatting or exact source fragments.
@@ -313,9 +317,9 @@ A second pass inspected the complete test titles and assertion structure in the 
 |---|---|---|
 | `accounting-commands.test.js` | 2 tests / 22 assertion calls; command validation, arbitrary-line rejection, tax/period/permission rejection, atomicity, HTTP contracts and idempotent replay. | Command boundary and HTTP contract. |
 | `test/unit/books/accounting-integrity-primitives.test.js` + `test/integration/books/ledger-integrity.test.js` | 2 pure tests / 10 assertion calls plus 1 disk-backed integration test / 8 assertion calls; balanced integer-cent lines, immutable mutation rules, and detection of injected ledger corruption. | Pure integrity primitives separated from persisted-ledger verification. |
-| `accounting-math-and-immutability.test.js` | 5 tests / 18 assertion calls; focused loan, investment, tax, payroll precision regressions and SQLite journal immutability triggers. | Cross-module precision regression collection; title is broader than its actual contents. |
+| `test/unit/modules/loans/loan-interest-audit-engine.test.js`; `test/unit/books/posting-rule-tax-split.test.js`; `test/unit/modules/payroll/payroll-gross-to-net.test.js`; `test/integration/cross-module/investments-posting.test.js`; `test/integration/books/ledger-immutability-triggers.test.js` | 5 extracted regression cases / 18 assertion calls; 11 pure calculation assertions and 7 database/cross-module integration assertions. | Original mixed collection retired after each case was rehomed by execution boundary and domain owner. |
 | `accounting-correctness-suite.test.js` | 5 tests / 25 assertion calls; declared accounting vectors, AU GST splits, AASB 16 schedule conservation, reversal/period-lock/settlement and a 50-value integer-cent property loop. | Scenario/vector correctness suite. |
-| `posting-rules-engine.test.js` | 2 tests / 164 assertion calls; migration, CRUD/RBAC, control-account ownership, specificity, tax split, preview and real ledger-event posting/rejection. | Broad posting-rules API and integration boundary. |
+| `test/migrations/books/posting-rules-v2-v3-forward-migration.test.js`; `test/integration/cross-module/posting-rules-engine.test.js` | 2 tests / 164 assertion calls; v2→v3 migration and backup (5 assertions), plus CRUD/RBAC, control-account ownership, specificity, tax split, preview and real ledger-event posting/rejection (159 assertions). | Migration proof is separate from the API and Treasury→Books integration boundary. |
 | `posting-rule-presets.test.js` | 17 assertion calls; module posting-rule preset seeding. | Narrow provisioning/defaults boundary. |
 | `test/integration/books/ledger-immutability-control-guards.test.js` | 1 test / 9 assertion calls; opening-balance reversal and control-account guards. | Focused Books database integration regression for a distinct ledger operation. |
 
@@ -427,7 +431,7 @@ The older `novated-lease.test.js` uses the legacy `src/models/finance/novated-le
 - `test/unit/modules/loans/loan-interest-audit-engine.test.js` (3 / 14): micro-cent daily accrual, statement variance classification and counterfactual repayment simulation.
 - `loan-outbox-reconciliation.test.js` (2 / 16): loan interest event dispatch, producer ownership rejection, dead-letter/retry and control reconciliation.
 
-The loan tests span calculations, facility accounting, operational tools and Books integration. There is no demonstrated duplicate suite in this sample. The interest-accrual edge case in `accounting-math-and-immutability.test.js` is a focused cross-module precision regression, not a replacement for the Loan engine/audit scenarios.
+The loan tests span calculations, facility accounting, operational tools and Books integration. There is no demonstrated duplicate suite in this sample. The pre-period offset carry-forward edge case now lives in `test/unit/modules/loans/loan-interest-audit-engine.test.js` alongside the other pure accrual/audit cases; it complements rather than replaces the ACT/365 scenarios.
 
 ### 11.4 Action
 

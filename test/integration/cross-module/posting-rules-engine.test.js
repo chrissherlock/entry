@@ -1,6 +1,6 @@
 /**
  * Configurable Posting Rules Engine (Event Intent -> Journal) Test Suite
- * (`test/posting-rules-engine.test.js`).
+ * (`test/integration/cross-module/posting-rules-engine.test.js`).
  *
  * Verifies:
  * 1. Forward-only books.db v2 -> v3 migration (`add_posting_rules_engine`) + backup
@@ -18,24 +18,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
-import { DatabaseSync } from 'node:sqlite';
 
-import { createCatalog } from '../src/models/catalog/catalog.js';
-import { createApp } from '../src/app.js';
-import { signModuleDispatchHeader } from '../packages/shared-config/index.js';
-import {
-  getSchemaVersion,
-  listAppliedMigrations,
-  runMigrations,
-} from '../src/models/shared/migrations.js';
-import {
-  applyPostingRulesMigrationV3,
-  POSTING_RULE_ERROR_CODES,
-} from '../src/models/accounting/posting-rules.js';
-import { CONTROL_ACCOUNT_ERROR_CODES } from '../src/models/ledger/control-accounts.js';
-import { openTreasuryDatabase } from '../apps/treasury/db.js';
-import { createTreasuryService } from '../apps/treasury/service.js';
-import { dispatchTreasuryOutbox } from '../apps/treasury/outbox-dispatcher.js';
+import { createCatalog } from '../../../src/models/catalog/catalog.js';
+import { createApp } from '../../../src/app.js';
+import { signModuleDispatchHeader } from '../../../packages/shared-config/index.js';
+import { CONTROL_ACCOUNT_ERROR_CODES } from '../../../src/models/ledger/control-accounts.js';
+import { openTreasuryDatabase } from '../../../apps/treasury/db.js';
+import { createTreasuryService } from '../../../apps/treasury/service.js';
+import { dispatchTreasuryOutbox } from '../../../apps/treasury/outbox-dispatcher.js';
 
 function startServer(app) {
   return new Promise((resolve) => {
@@ -66,52 +56,6 @@ async function reqJson(baseUrl, method, urlPath, { headers = {}, body = null } =
 }
 
 const today = new Date().toISOString().slice(0, 10);
-
-test('Posting Rules v2 -> v3 forward migration creates posting_rules table and pre-v3 backup', () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-pr-mig-'));
-  const dbPath = path.join(tmpDir, 'books.db');
-  try {
-    const v2Db = new DatabaseSync(dbPath);
-    v2Db.exec(`
-      CREATE TABLE accounts (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT, name TEXT);
-      PRAGMA user_version = 2;
-    `);
-    v2Db.close();
-
-    const db = new DatabaseSync(dbPath);
-    try {
-      const res = runMigrations(db, {
-        dbName: 'books',
-        dbPath,
-        appVersion: '1.2.0',
-        minSupported: 1,
-        migrations: [
-          { version: 1, name: 'baseline_books_schema', up: () => {} },
-          { version: 2, name: 'add_control_account_enforcement', up: () => {} },
-          {
-            version: 3,
-            name: 'add_posting_rules_engine',
-            up: (d) => applyPostingRulesMigrationV3(d),
-          },
-        ],
-      });
-      assert.equal(res.migrated, true);
-      assert.equal(getSchemaVersion(db), 3);
-      assert.ok(res.backupPath && fs.existsSync(res.backupPath));
-      const applied = listAppliedMigrations(db);
-      assert.ok(applied.some((m) => m.version === 3 && m.name === 'add_posting_rules_engine'));
-      const tbl = db
-        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'posting_rules'")
-        .get();
-      assert.ok(tbl);
-    } finally {
-      db.close();
-    }
-  } finally {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
-  }
-});
-
 test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits, Preview, and Ledger-Events Integration', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-pr-e2e-'));
   const catalog = createCatalog(tmpDir, {
