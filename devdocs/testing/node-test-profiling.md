@@ -122,3 +122,36 @@ The full profiler records PID/parent-PID metadata for each Node process. CPU pro
 
 
 The process map records both PID and worker-thread ID. This is important because V8 can emit multiple profiles for one PID; attribution resolves the profile thread first and falls back to the owning process before walking parent processes.
+
+
+## Controlled worker-concurrency benchmark — 2026-12-20
+
+The opt-in workflow `.github/workflows/benchmark-test-concurrency.yml` runs nine complete timing passes on one GitHub-hosted runner, with the order rotated between rounds to reduce warm-cache/order bias. Each pass uses the same test discovery and local-OCR skip pattern as `npm test`, changes only Node's `--test-concurrency`, and writes an independent report directory. No CPU profiler is enabled in this benchmark.
+
+All 18 measured passes across the two benchmark runs passed **481/481 tests**, with zero failures or skips.
+
+### Initial grouped run
+
+| Workers | Repetition durations (s) | Median |
+|---:|---:|---:|
+| 4 | 37.304, 36.566, 31.507 | 36.566 s |
+| 8 | 29.088, 27.637, 31.236 | 29.088 s |
+| 12 | 29.794, 29.693, 30.770 | 29.794 s |
+
+This first pass ran all three repetitions for each worker count together, so it is useful as an initial signal but can be affected by run order and changing runner conditions.
+
+### Interleaved confirmation run
+
+The follow-up rotated worker counts across three rounds (4/8/12, 8/12/4, 12/4/8):
+
+| Workers | Repetition durations (s) | Median |
+|---:|---:|---:|
+| 4 | 36.854, 36.185, 36.575 | 36.575 s |
+| 8 | 35.348, 35.179, 35.128 | 35.179 s |
+| 12 | 34.609, 35.314, 35.030 | 35.030 s |
+
+The absolute timings shifted substantially between the two benchmark invocations, which demonstrates hosted-runner/environment variance. The interleaved run is the better comparison: 12 workers were only **0.149 s** faster at the median than 8 workers, while 4 workers were about **1.4 s** slower. The 8-versus-12 difference is too small to justify changing the default, and the initial grouped run actually favoured 8 workers.
+
+**Decision: retain the existing 8-worker default.** There is no robust evidence that increasing to 12 workers materially improves runtime. Do not increase concurrency simply to chase a single sub-30-second sample. All measurements are timing-harness wall time, not a guarantee of the standard GitHub CI duration.
+
+Reports: [initial grouped benchmark](https://github.com/chrissherlock/entry/actions/runs/50606722783) and [interleaved confirmation benchmark](https://github.com/chrissherlock/entry/actions/runs/50607430218).
