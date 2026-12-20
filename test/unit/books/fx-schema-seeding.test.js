@@ -35,4 +35,4 @@ test('default currency seeding is complete, idempotent, and preserves existing r
   } finally {
     db.close();
   }
-}
+});
