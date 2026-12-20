@@ -103,12 +103,12 @@ jobs:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-${{ hashFiles('package-lock.json') }}
 
+      - name: Install dependencies
+        run: npm ci
+
       - name: Install pinned Chromium and FFmpeg on cache miss
         if: steps.playwright-cache.outputs.cache-hit != 'true'
         run: npx playwright install chromium
-
-      - name: Install dependencies
-        run: npm ci
 
       - name: Verify Chromium launch and video recording
         run: |
@@ -117,7 +117,7 @@ jobs:
           npx playwright install --list
           node --input-type=module <<'NODE'
           import { chromium } from 'playwright';
-          import { mkdtemp, readdir, rm, stat } from 'node:fs/promises';
+          import { mkdtemp, rm, stat } from 'node:fs/promises';
           import os from 'node:os';
           import path from 'node:path';
 
@@ -129,9 +129,9 @@ jobs:
             const context = await browser.newContext({ recordVideo: { dir: videoDir } });
             const page = await context.newPage();
             await page.setContent('<html><body>Playwright video smoke test</body></html>');
-            await page.close();
-            const videoPath = await page.video().path();
+            const videoRecording = page.video();
             await context.close();
+            const videoPath = await videoRecording.path();
             const video = await stat(videoPath);
             if (video.size === 0) throw new Error('Playwright produced an empty video file.');
             console.log('FFmpeg video recording verified:', path.basename(videoPath), video.size, 'bytes');
