@@ -15,3 +15,20 @@ test('starts an isolated Entry instance and serves the browser application', asy
   await expect(page).toHaveTitle(/Entry\.Books/);
   await expect(page.getByRole('link', { name: 'Skip to main content' })).toBeVisible();
 });
+
+test('ERP portal skip link moves keyboard focus to the main landmark', async ({ page }) => {
+  const response = await page.goto('/erp');
+  expect(response, 'ERP portal navigation should return an HTTP response').not.toBeNull();
+  expect(response.status(), 'ERP portal should load successfully').toBe(200);
+
+  const skipLink = page.getByRole('link', { name: 'Skip to main content' });
+  const main = page.locator('#main-content');
+
+  await expect(skipLink).toHaveAttribute('href', '#main-content');
+  await page.keyboard.press('Tab');
+  await expect(skipLink).toBeFocused();
+  await page.keyboard.press('Enter');
+
+  await expect(page).toHaveURL(/#main-content$/);
+  await expect(main).toBeFocused();
+});
