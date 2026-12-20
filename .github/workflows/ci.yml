@@ -35,6 +35,7 @@ jobs:
         run: |
           set -euo pipefail
           node_version="$(tr -d '[:space:]' < .nvmrc)"
+          node_version="${node_version#v}"
           node_bin="$RUNNER_TOOL_CACHE/node/$node_version/x64/bin"
           if [ ! -x "$node_bin/node" ] || [ ! -x "$node_bin/npm" ]; then
             echo "::error::Pinned Node.js $node_version is not preinstalled at $node_bin"
@@ -84,6 +85,7 @@ jobs:
         run: |
           set -euo pipefail
           node_version="$(tr -d '[:space:]' < .nvmrc)"
+          node_version="${node_version#v}"
           node_bin="$RUNNER_TOOL_CACHE/node/$node_version/x64/bin"
           if [ ! -x "$node_bin/node" ] || [ ! -x "$node_bin/npm" ]; then
             echo "::error::Pinned Node.js $node_version is not preinstalled at $node_bin"
@@ -114,6 +116,7 @@ jobs:
         run: |
           set -euo pipefail
           node_version="$(tr -d '[:space:]' < .nvmrc)"
+          node_version="${node_version#v}"
           node_bin="$RUNNER_TOOL_CACHE/node/$node_version/x64/bin"
           if [ ! -x "$node_bin/node" ] || [ ! -x "$node_bin/npm" ]; then
             echo "::error::Pinned Node.js $node_version is not preinstalled at $node_bin"
