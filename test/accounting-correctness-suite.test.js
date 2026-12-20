@@ -32,13 +32,6 @@ const FIXTURE_REGISTRY = Object.freeze([
     reviewer: 'Entry Accounting Review Board (AU)',
   },
   {
-    id: 'AASB16-LESSEE-SCHEDULE-003',
-    standard: 'AASB 16 / IFRS 16 Leases',
-    jurisdiction: 'AU',
-    policyVersion: '2026.1',
-    reviewer: 'Entry Accounting Review Board (AU)',
-  },
-  {
     id: 'GL-REVERSAL-PARTIAL-PERIODLOCK-004',
     standard: 'AASB 101 / Double-Entry Internal Controls',
     jurisdiction: 'AU',
