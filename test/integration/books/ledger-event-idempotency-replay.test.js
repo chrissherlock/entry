@@ -5,10 +5,11 @@ import { createLedger } from '../../../src/models/ledger/ledger.js';
 import { createLedgerEventsService } from '../../../src/models/accounting/ledger-events.js';
 
 test('Issues #114 & #116: canonical key-sorted payload hash allows key-reordered replay and unmapped events fail fast', () => {
-  const db = createDatabase(':memory:');
-  const ledger = createLedger(db);
-  const svc = createLedgerEventsService(db, ledger);
+  let db = null;
   try {
+    db = createDatabase(':memory:');
+    const ledger = createLedger(db);
+    const svc = createLedgerEventsService(db, ledger);
     const res1 = svc.processLedgerEvent({
       idempotencyKey: 'canon-key-1',
       eventType: 'TREASURY_BANK_FEE_POSTED',
@@ -45,6 +46,6 @@ test('Issues #114 & #116: canonical key-sorted payload hash allows key-reordered
       (err) => err.status === 422 && err.code === 'UNMAPPED_EVENT_TYPE'
     );
   } finally {
-    db.close();
+    db?.close();
   }
 });
