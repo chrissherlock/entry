@@ -22,17 +22,16 @@ export class ModuleIdentityError extends Error {
 
 export const EXTERNAL_MODULE_ID_PATTERN = /^(?:int|ext):[a-z][a-z0-9_-]{1,47}$/;
 
-export const CANONICAL_MODULE_REGISTRY = Object.freeze({
+const MODULE_IDENTITY_REGISTRY = Object.freeze({
   'entry.core': Object.freeze({
     id: 'entry.core',
     displayName: 'Entry.Core',
-    packageName: 'src/models/core',
+    packageName: 'src/models',
     moduleType: 'core',
     apiNamespace: '/api/v1/core',
     eventNamespace: 'core',
     controlAccountOwnerKey: 'entry.core',
     owner: 'first-party',
-    lifecycleStatus: 'core',
     capabilities: Object.freeze([
       'governance.sod',
       'idempotency.registry',
@@ -47,13 +46,12 @@ export const CANONICAL_MODULE_REGISTRY = Object.freeze({
   'entry.books': Object.freeze({
     id: 'entry.books',
     displayName: 'Entry.Books',
-    packageName: 'apps/books',
+    packageName: 'src/models/ledger',
     moduleType: 'books',
     apiNamespace: '/api/v1',
     eventNamespace: 'books',
     controlAccountOwnerKey: 'entry.books',
     owner: 'first-party',
-    lifecycleStatus: 'core',
     capabilities: Object.freeze([
       'ledger.authority',
       'posting-rules',
@@ -79,7 +77,6 @@ export const CANONICAL_MODULE_REGISTRY = Object.freeze({
     eventNamespace: 'AR',
     controlAccountOwnerKey: 'entry.books.ar',
     owner: 'first-party',
-    lifecycleStatus: 'active',
     capabilities: Object.freeze(['subledger.ar', 'control-account.owner', 'control-reconciliation:1.1', 'outbox.publisher']),
     legacyAliases: Object.freeze([
       'entry.books.ar',
@@ -92,13 +89,14 @@ export const CANONICAL_MODULE_REGISTRY = Object.freeze({
   'entry.books.ap': Object.freeze({
     id: 'entry.books.ap',
     displayName: 'Entry.Books (AP)',
-    packageName: 'apps/books',
+    packageName: 'apps/payables',
     moduleType: 'books',
     apiNamespace: '/api/v1/ap',
+    operationalApiNamespace: '/payables/api/v1',
+    deploymentModel: 'hybrid_module',
     eventNamespace: 'ap',
     controlAccountOwnerKey: 'entry.books.ap',
     owner: 'first-party',
-    lifecycleStatus: 'active',
     capabilities: Object.freeze(['subledger.ap', 'control-account.owner']),
     legacyAliases: Object.freeze([
       'entry.books.ap',
@@ -117,7 +115,6 @@ export const CANONICAL_MODULE_REGISTRY = Object.freeze({
     eventNamespace: 'lease',
     controlAccountOwnerKey: 'entry.lease',
     owner: 'first-party',
-    lifecycleStatus: 'active',
     capabilities: Object.freeze([
       'subledger.lease',
       'control-account.owner',
@@ -144,7 +141,6 @@ export const CANONICAL_MODULE_REGISTRY = Object.freeze({
     eventNamespace: 'loan',
     controlAccountOwnerKey: 'entry.loan',
     owner: 'first-party',
-    lifecycleStatus: 'active',
     capabilities: Object.freeze([
       'subledger.loan',
       'control-account.owner',
@@ -169,7 +165,6 @@ export const CANONICAL_MODULE_REGISTRY = Object.freeze({
     eventNamespace: 'stock',
     controlAccountOwnerKey: 'entry.stock',
     owner: 'first-party',
-    lifecycleStatus: 'active',
     capabilities: Object.freeze([
       'subledger.stock',
       'control-account.owner',
@@ -195,7 +190,6 @@ export const CANONICAL_MODULE_REGISTRY = Object.freeze({
     eventNamespace: 'payroll',
     controlAccountOwnerKey: 'entry.pay',
     owner: 'first-party',
-    lifecycleStatus: 'active',
     capabilities: Object.freeze([
       'subledger.payroll',
       'control-account.owner',
@@ -221,7 +215,6 @@ export const CANONICAL_MODULE_REGISTRY = Object.freeze({
     eventNamespace: 'treasury',
     controlAccountOwnerKey: 'entry.treasury',
     owner: 'first-party',
-    lifecycleStatus: 'planned',
     capabilities: Object.freeze([
       'bank.statements',
       'bank.feeds',
@@ -244,7 +237,6 @@ export const CANONICAL_MODULE_REGISTRY = Object.freeze({
     eventNamespace: 'asset',
     controlAccountOwnerKey: 'entry.assets',
     owner: 'first-party',
-    lifecycleStatus: 'planned',
     capabilities: Object.freeze([
       'subledger.assets',
       'depreciation.schedules',
@@ -267,7 +259,6 @@ export const CANONICAL_MODULE_REGISTRY = Object.freeze({
     eventNamespace: 'tax',
     controlAccountOwnerKey: 'entry.tax',
     owner: 'first-party',
-    lifecycleStatus: 'planned',
     capabilities: Object.freeze(['statutory.reporting', 'fbt.calculation']),
     legacyAliases: Object.freeze([
       'entry.tax',
@@ -285,7 +276,6 @@ export const CANONICAL_MODULE_REGISTRY = Object.freeze({
     eventNamespace: 'project',
     controlAccountOwnerKey: 'entry.projects',
     owner: 'first-party',
-    lifecycleStatus: 'planned',
     capabilities: Object.freeze(['subledger.projects', 'wip.tracking', 'outbox.publisher']),
     legacyAliases: Object.freeze(['entry.projects', 'erp.projects', 'Entry.Projects', 'projects']),
   }),
@@ -298,11 +288,288 @@ export const CANONICAL_MODULE_REGISTRY = Object.freeze({
     eventNamespace: 'investment',
     controlAccountOwnerKey: 'entry.investments',
     owner: 'first-party',
-    lifecycleStatus: 'planned',
     capabilities: Object.freeze(['subledger.investments', 'tax_lots', 'outbox.publisher']),
     legacyAliases: Object.freeze(['entry.investments', 'erp.investments', 'Entry.Investments', 'investments']),
   }),
 });
+
+
+/**
+ * Runtime and delivery governance for the canonical first-party modules.
+ *
+ * Availability describes whether the module is actually present in the runtime.
+ * Capability completeness is a conservative module-level summary; workflow-level
+ * implementation status is maintained in the accounting posting rules register.
+ * Verification is deliberately separate: a mounted app or existing test file is
+ * not sufficient to claim that the complete module lifecycle is verified.
+ */
+const MODULE_GOVERNANCE = Object.freeze({
+  'entry.core': {
+    operationalOwner: 'entry.core',
+    accountingOwner: 'entry.books',
+    deploymentModel: 'platform',
+    availabilityStatus: 'platform',
+    moduleSpecPath: null,
+    runtimeMountPath: null,
+    capabilityCompleteness: Object.freeze({
+      status: 'partial',
+      source: 'docs/specs/accounting-posting-rules-register.md',
+      scope: 'Foundational identity, tenancy, permissions and governance services.',
+    }),
+    verification: Object.freeze({ status: 'unverified', evidence: Object.freeze([]) }),
+  },
+  'entry.books': {
+    apiVersion: 'v1',
+    databasePath: 'data/systems/<slug>.db',
+    dependencies: Object.freeze([]),
+    shell: Object.freeze({ order: 0,  key: 'entry', subtitle: 'Double-Entry Bookkeeping, Ledgers, Tax & Financial Reporting', path: '/', category: 'financial_core', storageMode: 'entry-system-db' }),
+    operationalOwner: 'entry.books',
+    accountingOwner: 'entry.books',
+    deploymentModel: 'books_native',
+    availabilityStatus: 'mounted',
+    moduleSpecPath: 'docs/specs/modules/entry-books.md',
+    runtimeMountPath: '/api/v1',
+    runtimeFactory: null,
+    runtimeVariable: null,
+    capabilityCompleteness: Object.freeze({
+      status: 'partial',
+      source: 'docs/specs/accounting-posting-rules-register.md',
+      scope: 'Books ledger, posting, periods, tax and financial reporting workflows.',
+    }),
+    verification: Object.freeze({ status: 'unverified', evidence: Object.freeze([]) }),
+  },
+  'entry.books.ar': {
+    apiVersion: 'v1',
+    databasePath: 'data/apps/receivables/<slug>.db',
+    dependencies: Object.freeze(['entry.books']),
+    shell: Object.freeze({ order: 7,  key: 'receivables', subtitle: 'Customer Credit, Invoicing, Cash Application & Collections', path: '/receivables', category: 'operational_app', storageMode: 'isolated-sqlite-db' }),
+    operationalOwner: 'entry.books.ar',
+    accountingOwner: 'entry.books',
+    deploymentModel: 'extracted_module',
+    availabilityStatus: 'mounted',
+    moduleSpecPath: 'docs/specs/modules/entry-receivables.md',
+    runtimeMountPath: '/receivables',
+    runtimeFactory: 'createReceivablesApp',
+    runtimeVariable: 'receivablesApp',
+    capabilityCompleteness: Object.freeze({
+      status: 'partial',
+      source: 'docs/specs/accounting-posting-rules-register.md',
+      scope: 'Invoice, adjustment, cash application and remaining collections workflows.',
+    }),
+    verification: Object.freeze({ status: 'unverified', evidence: Object.freeze([]) }),
+  },
+  'entry.books.ap': {
+    apiVersion: 'v1',
+    databasePath: 'data/apps/payables/<slug>.db',
+    dependencies: Object.freeze(['entry.books']),
+    shell: Object.freeze({ order: 6, name: 'Entry.Payables', key: 'payables', subtitle: 'Supplier Master, Purchase Orders, 3-Way Matching & Payment Batches', path: '/payables', category: 'operational_app', storageMode: 'isolated-sqlite-db' }),
+    operationalOwner: 'entry.books.ap',
+    accountingOwner: 'entry.books',
+    deploymentModel: 'hybrid_module',
+    availabilityStatus: 'mounted',
+    moduleSpecPath: 'docs/specs/modules/entry-payables.md',
+    runtimeMountPath: '/payables',
+    runtimeFactory: 'createPayablesApp',
+    runtimeVariable: 'payablesApp',
+    capabilityCompleteness: Object.freeze({
+      status: 'partial',
+      source: 'docs/specs/accounting-posting-rules-register.md',
+      scope: 'Supplier and procure-to-pay workflows; payment settlement remains incomplete.',
+    }),
+    verification: Object.freeze({ status: 'unverified', evidence: Object.freeze([]) }),
+  },
+  'entry.lease': {
+    apiVersion: 'v1',
+    databasePath: 'data/apps/leasing/<slug>.db',
+    dependencies: Object.freeze(['entry.books']),
+    shell: Object.freeze({ order: 1,  key: 'leases', subtitle: 'Commercial, Equipment & Salary-Packaged Novated Leasing (AASB 16 / ASC 842)', path: '/leasing', legacyCompatibilityPath: '/leases', category: 'operational_app', storageMode: 'isolated-sqlite-db' }),
+    operationalOwner: 'entry.lease',
+    accountingOwner: 'entry.books',
+    deploymentModel: 'extracted_module',
+    availabilityStatus: 'mounted',
+    moduleSpecPath: 'docs/specs/modules/entry-lease.md',
+    runtimeMountPath: '/leasing',
+    runtimeFactory: 'createLeasingRouter',
+    runtimeVariable: 'leasingApp',
+    legacyPackagePaths: Object.freeze(['apps/leases']),
+    legacyRuntimeMountPaths: Object.freeze(['/leases']),
+    capabilityCompleteness: Object.freeze({
+      status: 'partial',
+      source: 'docs/specs/accounting-posting-rules-register.md',
+      scope: 'Lease lifecycle and event-specific accounting workflows.',
+    }),
+    verification: Object.freeze({ status: 'unverified', evidence: Object.freeze([]) }),
+  },
+  'entry.loan': {
+    apiVersion: 'v1',
+    databasePath: 'data/apps/loans/<slug>.db',
+    dependencies: Object.freeze(['entry.books', 'entry.treasury']),
+    shell: Object.freeze({ order: 2,  key: 'loans', subtitle: 'Home Loan & Offset Daily Interest Audit', path: '/loans', category: 'operational_app', storageMode: 'isolated-sqlite-db' }),
+    operationalOwner: 'entry.loan',
+    accountingOwner: 'entry.books',
+    deploymentModel: 'extracted_module',
+    availabilityStatus: 'mounted',
+    moduleSpecPath: 'docs/specs/modules/entry-loan.md',
+    runtimeMountPath: '/loans',
+    runtimeFactory: 'createLoanApp',
+    runtimeVariable: 'loanApp',
+    capabilityCompleteness: Object.freeze({
+      status: 'partial',
+      source: 'docs/specs/accounting-posting-rules-register.md',
+      scope: 'Loan facilities, interest, repayments and lender reconciliation.',
+    }),
+    verification: Object.freeze({ status: 'unverified', evidence: Object.freeze([]) }),
+  },
+  'entry.stock': {
+    apiVersion: 'v1',
+    databasePath: 'data/apps/stock/<slug>.db',
+    dependencies: Object.freeze(['entry.books']),
+    shell: Object.freeze({ order: 3,  key: 'stock', subtitle: 'Perpetual Inventory, FIFO & Weighted-Average Costing', path: '/stock', category: 'operational_app', storageMode: 'isolated-sqlite-db' }),
+    operationalOwner: 'entry.stock',
+    accountingOwner: 'entry.books',
+    deploymentModel: 'extracted_module',
+    availabilityStatus: 'mounted',
+    moduleSpecPath: 'docs/specs/modules/entry-stock.md',
+    runtimeMountPath: '/stock',
+    runtimeFactory: 'createStockApp',
+    runtimeVariable: 'stockApp',
+    capabilityCompleteness: Object.freeze({
+      status: 'partial',
+      source: 'docs/specs/accounting-posting-rules-register.md',
+      scope: 'Stock and consumables workflows; complete valuation coverage is not claimed.',
+    }),
+    verification: Object.freeze({ status: 'unverified', evidence: Object.freeze([]) }),
+  },
+  'entry.pay': {
+    apiVersion: 'v1',
+    databasePath: 'data/apps/payroll/<slug>.db',
+    dependencies: Object.freeze(['entry.books', 'entry.lease']),
+    shell: Object.freeze({ order: 4,  key: 'payroll', subtitle: 'Payroll Register, Deductions & Pay Runs', path: '/payroll', category: 'operational_app', storageMode: 'isolated-sqlite-db' }),
+    operationalOwner: 'entry.pay',
+    accountingOwner: 'entry.books',
+    deploymentModel: 'extracted_module',
+    availabilityStatus: 'mounted',
+    moduleSpecPath: 'docs/specs/modules/entry-pay.md',
+    runtimeMountPath: '/payroll',
+    runtimeFactory: 'createPayrollApp',
+    runtimeVariable: 'payrollApp',
+    capabilityCompleteness: Object.freeze({
+      status: 'partial',
+      source: 'docs/specs/accounting-posting-rules-register.md',
+      scope: 'Payroll runs and direct Books journals; statutory completeness is not claimed.',
+    }),
+    verification: Object.freeze({ status: 'unverified', evidence: Object.freeze([]) }),
+  },
+  'entry.treasury': {
+    apiVersion: 'v1',
+    databasePath: 'data/apps/treasury/<slug>.db',
+    dependencies: Object.freeze(['entry.books']),
+    shell: Object.freeze({ order: 5,  key: 'treasury', subtitle: 'Value-Dated Cash Balances, 100% Mortgage Offset Feed & Sinking Funds', path: '/treasury', category: 'operational_app', storageMode: 'isolated-sqlite-db' }),
+    operationalOwner: 'entry.treasury',
+    accountingOwner: 'entry.books',
+    deploymentModel: 'books_native_to_planned_module',
+    availabilityStatus: 'mounted',
+    moduleSpecPath: 'docs/specs/modules/entry-treasury.md',
+    runtimeMountPath: '/treasury',
+    runtimeFactory: 'createTreasuryApp',
+    runtimeVariable: 'treasuryApp',
+    capabilityCompleteness: Object.freeze({
+      status: 'partial',
+      source: 'docs/specs/accounting-posting-rules-register.md',
+      scope: 'Bank statement, feed, payment and reconciliation workflows.',
+    }),
+    verification: Object.freeze({ status: 'unverified', evidence: Object.freeze([]) }),
+  },
+  'entry.assets': {
+    apiVersion: 'v1',
+    databasePath: 'data/apps/assets/<slug>.db',
+    dependencies: Object.freeze(['entry.books']),
+    shell: Object.freeze({ order: 9,  key: 'assets', subtitle: 'Fixed Asset Register, Straight-Line & Diminishing Value Depreciation', path: '/assets', category: 'operational_app', storageMode: 'isolated-sqlite-db' }),
+    operationalOwner: 'entry.assets',
+    accountingOwner: 'entry.books',
+    deploymentModel: 'books_native_to_planned_module',
+    availabilityStatus: 'mounted',
+    moduleSpecPath: 'docs/specs/modules/entry-assets.md',
+    runtimeMountPath: '/assets',
+    runtimeFactory: 'createAssetsApp',
+    runtimeVariable: 'assetsApp',
+    capabilityCompleteness: Object.freeze({
+      status: 'partial',
+      source: 'docs/specs/accounting-posting-rules-register.md',
+      scope: 'Asset register, acquisition, depreciation and complete disposal accounting.',
+    }),
+    verification: Object.freeze({ status: 'unverified', evidence: Object.freeze([]) }),
+  },
+  'entry.tax': {
+    apiVersion: 'v1',
+    databasePath: 'data/apps/tax/<slug>.db',
+    dependencies: Object.freeze(['entry.books', 'entry.lease', 'entry.pay']),
+    shell: Object.freeze({ order: 8,  key: 'tax', subtitle: 'Redraw Interest Deductibility, Tax Periods & Accountant Review Packs', path: '/tax', category: 'operational_app', storageMode: 'isolated-sqlite-db' }),
+    operationalOwner: 'entry.tax',
+    accountingOwner: 'entry.books',
+    deploymentModel: 'books_native_to_planned_module',
+    availabilityStatus: 'mounted',
+    moduleSpecPath: 'docs/specs/modules/entry-tax.md',
+    runtimeMountPath: '/tax',
+    runtimeFactory: 'createTaxApp',
+    runtimeVariable: 'taxApp',
+    capabilityCompleteness: Object.freeze({
+      status: 'partial',
+      source: 'docs/specs/accounting-posting-rules-register.md',
+      scope: 'Tax workpapers and statutory reporting; no tax-module GL producer is claimed.',
+    }),
+    verification: Object.freeze({ status: 'unverified', evidence: Object.freeze([]) }),
+  },
+  'entry.projects': {
+    apiVersion: 'v1',
+    databasePath: 'data/apps/projects/<slug>.db',
+    dependencies: Object.freeze(['entry.books']),
+    shell: Object.freeze({ order: 10,  key: 'projects', subtitle: 'WBS Job Costing, AASB 138 CapEx Gates, EVM & PoC WIP', path: '/projects', category: 'operational_app', storageMode: 'isolated-sqlite-db' }),
+    operationalOwner: 'entry.projects',
+    accountingOwner: 'entry.books',
+    deploymentModel: 'planned_module',
+    availabilityStatus: 'mounted',
+    moduleSpecPath: 'docs/specs/modules/entry-projects.md',
+    runtimeMountPath: '/projects',
+    runtimeFactory: 'createProjectsApp',
+    runtimeVariable: 'projectsApp',
+    capabilityCompleteness: Object.freeze({
+      status: 'partial',
+      source: 'docs/specs/accounting-posting-rules-register.md',
+      scope: 'Project cost allocation and future WIP recognition/capitalisation workflows.',
+    }),
+    verification: Object.freeze({ status: 'unverified', evidence: Object.freeze([]) }),
+  },
+  'entry.investments': {
+    apiVersion: 'v1',
+    databasePath: 'data/apps/investments/<slug>.db',
+    dependencies: Object.freeze(['entry.books']),
+    shell: Object.freeze({ order: 11,  key: 'investments', subtitle: 'Core Equities, ETFs, BigInt Tax Lots & FIFO Capital Gains', path: '/investments', category: 'operational_app', storageMode: 'isolated-sqlite-db' }),
+    operationalOwner: 'entry.investments',
+    accountingOwner: 'entry.books',
+    deploymentModel: 'planned_module',
+    availabilityStatus: 'mounted',
+    moduleSpecPath: 'docs/specs/modules/entry-investments.md',
+    runtimeMountPath: '/investments',
+    runtimeFactory: 'createInvestmentsApp',
+    runtimeVariable: 'investmentsApp',
+    capabilityCompleteness: Object.freeze({
+      status: 'partial',
+      source: 'docs/specs/accounting-posting-rules-register.md',
+      scope: 'Trade, disposal, dividend, tax-lot and corporate-action workflows.',
+    }),
+    verification: Object.freeze({ status: 'unverified', evidence: Object.freeze([]) }),
+  },
+});
+
+export const CANONICAL_MODULE_REGISTRY = Object.freeze(
+  Object.fromEntries(
+    Object.entries(MODULE_IDENTITY_REGISTRY).map(([id, entry]) => [
+      id,
+      Object.freeze({ ...entry, ...MODULE_GOVERNANCE[id] }),
+    ])
+  )
+);
 
 /**
  * Ambiguous tokens that must never be silently mapped to a module or wildcard.
@@ -406,7 +673,7 @@ export function getCanonicalModule(raw) {
 
 export function listCanonicalModules({ includePlanned = true } = {}) {
   return Object.values(CANONICAL_MODULE_REGISTRY).filter(
-    (m) => includePlanned || m.lifecycleStatus !== 'planned'
+    (m) => includePlanned || m.capabilityCompleteness?.status !== 'planned'
   );
 }
 
