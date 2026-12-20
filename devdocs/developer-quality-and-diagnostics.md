@@ -309,6 +309,7 @@ Measured from seven successful PR CI runs on the same repository workflow. Durat
 | [#278](https://github.com/chrissherlock/entry/actions/runs/50574016451) | 49 | 46 | 131 | 10 |
 | [#280](https://github.com/chrissherlock/entry/actions/runs/50574743923) | 46 | 44 | 121 | 10 |
 | [#283](https://github.com/chrissherlock/entry/actions/runs/50575252073) | 32 | 29 | 85 | 13 |
+| [#288](https://github.com/chrissherlock/entry/actions/runs/50576983381) | ~37 | 36 | — | — |
 
 **Observed medians and ranges:**
 
@@ -317,12 +318,14 @@ Measured from seven successful PR CI runs on the same repository workflow. Durat
 - Node job overall: **109 s median** (85–131 s), including setup, OCR dependencies, install and other isolated checks.
 - Playwright browser smoke: **10 s median** (10–13 s).
 
-The per-file diagnostic pass costs approximately the same as the complete Node suite, but provides file-level failure isolation before the full run. This has already paid for itself:
+The per-file diagnostic pass costs approximately the same as the complete Node suite, but provides file-level failure isolation. This has already paid for itself:
 
 - The first #272 attempt found a missing export from the new shared HTTP helper; 167 isolated files passed and the two importing suites failed to load. The full suite was skipped until the export was fixed.
 - The first #273 attempt found a missing `LedgerError` import in the extracted login suite; 171 isolated files passed and the affected suite failed to load. The full suite was skipped until the import was fixed.
 
-Both fixes were followed by successful Node and Playwright runs. **Decision:** retain one sequential per-file diagnostic pass before the complete Node suite. The measurements do not justify parallelising it or adding another repeated full-suite pass; the current sequence gives useful isolation at a similar cost to the full run.
+Both fixes were followed by successful Node and Playwright runs. The #288 timing capture measured 179 test files with four diagnostic workers: 149.2 seconds of aggregate per-file execution, or approximately 37.3 seconds of balanced four-worker work. The complete Node suite took 36.1 seconds (471 tests across 11 suites). A longest-processing-time balance across six workers estimates approximately 24.9 seconds of test execution, before runner overhead.
+
+**Updated decision:** run the authoritative complete suite once on successful CI, with Node's file-level concurrency capped at six. Run the isolated per-file diagnostic pass only after a full-suite failure. This removes the duplicate successful-run cost while retaining the diagnostic evidence when it is needed. The six-worker estimate is a hypothesis to validate in CI, not a guaranteed wall-clock result; monitor for shared-resource collisions and revise based on measured timings.
 
 ## 8. Gaps and incremental recommendations
 
