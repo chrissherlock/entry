@@ -247,3 +247,36 @@ test('trace store v3 databases migrate and backfill upstream correlation onto tr
   assert.equal(store.getTrace(downstream).upstreamTraceId, upstream);
   assert.deepEqual(store.findRelatedTraces(upstream, { tenantSlug: 'tenant-v3' }).map((row) => row.traceId), [downstream]);
 });
+
+test('trace worker trims and recounts multiple traces once per batch', async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-trace-batch-retention-'));
+  const dbPath = path.join(dataDir, 'traces.db');
+  const store = createTraceStore({ dbPath, maxEventsPerTrace: 2 });
+  t.after(async () => {
+    await store.close();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  const traceA = 'a'.repeat(32);
+  const traceB = 'b'.repeat(32);
+  const add = (traceId, sequence) => store.recordEvent({
+    traceId, requestId: `req-${traceId[0]}`, sequence,
+    timestamp: new Date(Date.now() + sequence).toISOString(),
+    event: `batch.event.${sequence}`, level: 'info',
+    context: { tenantSlug: 'tenant-batch', module: 'entry.books' },
+  });
+
+  add(traceA, 1);
+  add(traceB, 1);
+  add(traceA, 2);
+  add(traceB, 2);
+  add(traceA, 3);
+  add(traceB, 3);
+  await store.flush();
+
+  for (const traceId of [traceA, traceB]) {
+    const trace = store.getTrace(traceId);
+    assert.deepEqual(trace.events.map((event) => event.event), ['batch.event.2', 'batch.event.3']);
+    assert.equal(store.search({ traceId })[0].eventCount, 2);
+  }
+});

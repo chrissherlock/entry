@@ -55,6 +55,7 @@ parentPort.on('message', (message) => {
     try {
       db.exec('BEGIN IMMEDIATE;');
       try {
+        const affectedTraces = new Map();
         for (const event of events) {
           const context = event.context || {};
           const timestamp = String(event.timestamp || new Date().toISOString());
@@ -82,6 +83,11 @@ parentPort.on('message', (message) => {
             String(event.level || 'info').slice(0, 16),
             JSON.stringify(event),
           );
+          affectedTraces.set(traceId, eventLimit);
+        }
+        // The batch is one SQLite transaction, so readers cannot observe intermediate
+        // over-cap rows or counts; reconcile once per trace after all inserts.
+        for (const [traceId, eventLimit] of affectedTraces) {
           trimEvents.run(traceId, traceId, eventLimit);
           updateEventCount.run(traceId, traceId);
         }
