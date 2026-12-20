@@ -21,7 +21,7 @@ The focused outbox and Receivables files are therefore executed again during the
 
 The categories below are **filename-derived navigation groups**, not verified ownership or test-layer assignments. A file can exercise more than one domain. The detailed review must inspect its test cases and fixtures before assigning a final owner or deciding whether coverage overlaps.
 
-### Accounting, Books and ledger (25)
+### Accounting, Books and ledger (26)
 
 - `accounting-commands.test.js`
 - `accounting-correctness-suite.test.js`
@@ -31,6 +31,7 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `test/integration/books/ledger-immutability-triggers.test.js`
 - `test/integration/books/openapi-contract-workflow.test.js`
 - `test/integration/books/ledger-event-idempotency-replay.test.js`
+- `test/integration/books/command-vs-event-boundary.test.js`
 - `test/integration/books/books-period-lock-code.test.js`
 - `books-reporting-extensions.test.js`
 - `commercial-rbac-and-accounting.test.js`
@@ -68,10 +69,9 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `wave1-auth-hardening.test.js`
 - `wave3-security-hardening.test.js`
 
-### Outbox, events and integration contracts (16)
+### Outbox, events and integration contracts (15)
 
 - `test/integration/catalog/audit-events.test.js`
-- `command-vs-event-boundary.test.js`
 - `core-api-integration.test.js`
 - `integration-observability.test.js`
 - `integrations.test.js`
@@ -155,9 +155,10 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `treasury-balances.test.js`
 - `treasury-statement-import.test.js`
 
-### Shared platform utilities (1)
+### Shared platform policy and utilities (2)
 
 - `test/unit/shared/core-onboarding-frequency-normalization.test.js`
+- `test/unit/shared/trusted-event-producer-boundary.test.js`
 
 ### Payroll, Stock and Tax (7)
 
