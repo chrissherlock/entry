@@ -9,8 +9,6 @@ export function extractCookieHeader(res) {
   return setCookie.split(';')[0];
 }
 
-
-
 export function startHttpServer(app) {
   return new Promise((resolve) => {
     const server = http.createServer(app);
