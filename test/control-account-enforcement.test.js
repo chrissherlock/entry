@@ -4,7 +4,7 @@
  *
  * Covers all 6 verification groups from the Control Account Enforcement
  * Implementation Plan (Phase 6):
- *   1. Migration & Backup (v1 -> v2, PRAGMA user_version, SHA-256 checksum, .pre-v2.bak, SCHEMA_NEWER_THAN_APP)
+ *   1. Control-account schema helper backfill and database-level ownership enforcement
  *   2. Manual Posting Guard (403 CONTROL_ACCOUNT_MANUAL_POSTING_FORBIDDEN, DB unchanged)
  *   3. Subledger Ownership (Entry.Lease succeeds; mismatched module -> 403 CONTROL_ACCOUNT_OWNER_MISMATCH + dead-letter)
  *   4. Reversal Guard (403 CONTROL_ACCOUNT_REVERSAL_FORBIDDEN on manual void; compensating event succeeds)
