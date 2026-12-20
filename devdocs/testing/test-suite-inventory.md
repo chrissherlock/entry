@@ -445,7 +445,7 @@ These suites form a plausible end-to-end trace chain, but each protects a differ
 
 The reviewed Lease/novated-lease tests cover different concerns:
 
-- `leasing-remediation-tier1.test.js` (5 tests / 46 assertion calls): AASB 16 initial right-of-use recognition, persisted schedule classification/versioning, current/non-current reclassification, contract modification and statutory disclosures.
+- `leasing-remediation-tier1.test.js` (5 tests / 46 assertion calls): AASB 16 initial right-of-use recognition, persisted schedule classification/versioning, current/non-current reclassification, contract modification and statutory disclosures. Wave 0.5 now asserts the exact restoration PV, day-one ROU journal lines and independent current/non-current reclassification amounts.
 - `leasing-remediation-tier2.test.js` (3 / 26): ROU asset capitalization/retirement, finance and operating subleases, FX remeasurement, IBR curve, simulation and critical-date alerts.
 - `commercial-leasing-workflow.test.js` (1 / 29): commercial contract lifecycle and actual Books journal posting/reversal.
 - `entry-leasing-module.test.js` (4 / 70): module RBAC/SoD, accounting and operational guardrails, novated packaging lifecycle, legacy migration and spoofing/entity-boundary protection.
@@ -468,7 +468,7 @@ The older `novated-lease.test.js` uses the legacy `src/models/finance/novated-le
 
 ### 11.3 Loan suites
 
-- `loan-remediation-tier1.test.js` (4 / 39): revolving facility headroom, syndicate splits, commitment fees, current/non-current reclassification, covenant breach, modification/extinguishment and disclosure.
+- `loan-remediation-tier1.test.js` (4 / 39): revolving facility headroom, syndicate splits, commitment fees, current/non-current reclassification, covenant breach, modification/extinguishment and disclosure. Wave 0.5 now asserts the independent ACT/365 commitment fee and exact amortizing-loan current/non-current amounts.
 - `loan-remediation-tier2-kestrel.test.js` (2 / 25): covenants, hedge sensitivity, collateral, FX/intercompany elimination and operational refinance/reset/period-end tools.
 - `test/unit/modules/loans/loan-interest-audit-engine.test.js` (3 / 14): micro-cent daily accrual, statement variance classification and counterfactual repayment simulation.
 - `loan-outbox-reconciliation.test.js` (2 / 16): loan interest event dispatch, producer ownership rejection, dead-letter/retry and control reconciliation.
