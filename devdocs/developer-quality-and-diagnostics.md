@@ -296,6 +296,34 @@ When a workflow fails:
 - [ ] Add a regression test and a proportionate prevention/detection improvement.
 - [ ] Re-run focused tests, relevant suites and full CI; report each result separately.
 
+### Observed CI timing baseline — 2026-12-20
+
+Measured from seven successful PR CI runs on the same repository workflow. Durations are seconds; the per-file diagnostic and full Node suite run sequentially.
+
+| PR | Per-file diagnostics | Complete Node suite | Node job total | Playwright browser smoke |
+|---|---:|---:|---:|---:|
+| [#272](https://github.com/chrissherlock/entry/actions/runs/50572295429) | 48 | 45 | 119 | 11 |
+| [#273](https://github.com/chrissherlock/entry/actions/runs/50572986309) | 41 | 37 | 101 | 10 |
+| [#275](https://github.com/chrissherlock/entry/actions/runs/50573328930) | 44 | 41 | 109 | 10 |
+| [#277](https://github.com/chrissherlock/entry/actions/runs/50573752044) | 37 | 31 | 91 | 11 |
+| [#278](https://github.com/chrissherlock/entry/actions/runs/50574016451) | 49 | 46 | 131 | 10 |
+| [#280](https://github.com/chrissherlock/entry/actions/runs/50574743923) | 46 | 44 | 121 | 10 |
+| [#283](https://github.com/chrissherlock/entry/actions/runs/50575252073) | 32 | 29 | 85 | 13 |
+
+**Observed medians and ranges:**
+
+- Per-file diagnostics: **44 s median** (32–49 s).
+- Complete Node suite: **41 s median** (29–46 s).
+- Node job overall: **109 s median** (85–131 s), including setup, OCR dependencies, install and other isolated checks.
+- Playwright browser smoke: **10 s median** (10–13 s).
+
+The per-file diagnostic pass costs approximately the same as the complete Node suite, but provides file-level failure isolation before the full run. This has already paid for itself:
+
+- The first #272 attempt found a missing export from the new shared HTTP helper; 167 isolated files passed and the two importing suites failed to load. The full suite was skipped until the export was fixed.
+- The first #273 attempt found a missing `LedgerError` import in the extracted login suite; 171 isolated files passed and the affected suite failed to load. The full suite was skipped until the import was fixed.
+
+Both fixes were followed by successful Node and Playwright runs. **Decision:** retain one sequential per-file diagnostic pass before the complete Node suite. The measurements do not justify parallelising it or adding another repeated full-suite pass; the current sequence gives useful isolation at a similar cost to the full run.
+
 ## 8. Gaps and incremental recommendations
 
 These are candidates for deliberate follow-up, not claims that the tools are already configured:
