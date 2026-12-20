@@ -16,7 +16,8 @@
     "check:compatibility": "node --test test/compatibility-matrix-drift.test.js",
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui",
-    "test:profile": "bash scripts/profile-node-tests.sh"
+    "test:profile": "bash scripts/profile-node-tests.sh",
+    "test:profile:cpu": "bash scripts/profile-slow-test-cpu.sh"
   },
   "keywords": [],
   "author": "",
