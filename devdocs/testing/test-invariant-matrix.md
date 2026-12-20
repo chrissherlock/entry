@@ -405,3 +405,46 @@ All bind to 127.0.0.1 on an ephemeral port and return a base URL. The two varian
 **Assessment:** this is genuine repeated fixture logic, unlike the business-invariant overlaps. A shared test helper could standardize startup, expose { server, baseUrl, close }, and support automatic t.after cleanup. It should not silently own app/catalog/database cleanup, because those resources differ per test. The migration should preserve each test's host binding, error handling and cleanup ordering.
 
 **Not yet implemented:** the target test architecture should first define the location and contract of shared test helpers. Then migrate these ten tests in a dedicated mechanical PR and run each file independently plus the full Node suite. Avoid creating a broad fixture framework for the many tests whose setup is materially different.
+
+## 17. CI execution architecture — measured evidence
+
+The CI workflow currently has one Node job and one Playwright job.
+
+### Node job sequence
+
+1. Run shared outbox test file directly.
+2. Run Receivables module test file directly.
+3. Run all 138 top-level Node test files independently using scripts/ci-diagnose-test-files.sh, four processes in parallel, with a 90-second per-file timeout.
+4. Run the complete npm test command (node --test).
+5. Upload the isolated diagnostic artifact for 14 days.
+
+The two focused files therefore execute three times on a successful PR: focused step, isolated diagnostic stage, and complete suite. This appears intentional for fast early feedback, but the value/cost has not been measured separately. Do not remove the focused steps until their failure-detection and feedback-time benefit is compared with the cost.
+
+### Browser job
+
+Playwright runs separately in the pinned Playwright 1.57.0 Noble container. It verifies Chromium startup, then runs the browser acceptance tests with a four-minute step timeout. Browser traces, screenshots and video are disabled for the credential-bearing fixture tests; diagnostic artifacts are uploaded for 14 days.
+
+### Measured baseline
+
+CI run 50562238770 completed both jobs successfully in 119 seconds overall. The isolated stage passed 138/138 files; the complete Node suite and browser suite also passed. The isolated per-file stage had a 486.5 ms median, 1.22 s mean, 3.48 s linearly interpolated p95 and 27.25 s maximum (ledger.test.js).
+
+This means ledger.test.js is the clear isolated-file outlier, but the complete CI run is currently short. There is no evidence yet that splitting it would materially reduce total PR feedback time. The primary rationale for any future split should be ownership, discoverability, failure localization and fixture lifecycle—not an assumed CI speedup.
+
+### Diagnostics limitations
+
+- Isolated-file timings include process startup and four-way runner contention; they are not intrinsic test execution times.
+- The full-suite step is not separately timed in the diagnostic artifact.
+- If every isolated test passes but the full suite fails due to cross-file interaction, the per-file logs have already been removed; the Actions job log remains the evidence, but the artifact contains only the summary.
+- The Node job has no explicit job-level timeout in the current workflow, while the browser job and individual isolated tests do.
+- No coverage instrumentation or critical-module coverage thresholds are configured.
+
+### Recommended measurement before CI changes
+
+Collect at least three successful and three failing/retry CI runs if available, record the isolated and full-suite durations separately, and compare focused-step timing against the complete test sequence. Then decide whether to:
+- keep focused fast-fail checks;
+- group diagnostics by measured runtime/resource needs;
+- add full-suite timing and failure-log artifact capture;
+- set a justified Node job timeout;
+- introduce critical-path coverage instrumentation after a baseline is collected.
+
+No execution group has been changed in this review.
