@@ -5,7 +5,7 @@ const mapPath=path.join(root,'process-map.jsonl');
 const records=fs.existsSync(mapPath)?fs.readFileSync(mapPath,'utf8').split('\n').filter(Boolean).map(JSON.parse):[];
 const starts=new Map(records.filter(x=>x.event==='start').map(x=>[x.pid+':'+(x.threadId??0),x]));
 const testArg=argv=>argv.find(x=>typeof x==='string'&&/\.test\.js$/.test(x));
-const resolveTest=(pid,tid)=>{let cur=starts.get(pid+':'+tid)||starts.get(pid+':0'),guard=0;while(cur&&guard++<20){const arg=testArg(cur.argv||[]);if(arg)return path.relative(process.cwd(),path.resolve(arg)).split(path.sep).join('/');cur=starts.get(cur.ppid+':0');}return '<unattributed>';};
+const resolveTest=(pid,tid)=>{const own=starts.get(pid+':0'),ownArg=testArg(own?.argv||[]);if(ownArg)return path.relative(process.cwd(),path.resolve(ownArg)).split(path.sep).join('/');let cur=starts.get(pid+':'+tid)||own,guard=0;while(cur&&guard++<20){const arg=testArg(cur.argv||[]);if(arg)return path.relative(process.cwd(),path.resolve(arg)).split(path.sep).join('/');cur=starts.get(cur.ppid+':0');}return '<unattributed>';};
 const files=[],walk=d=>{for(const e of fs.readdirSync(d,{withFileTypes:true})){const p=path.join(d,e.name);if(e.isDirectory())walk(p);else if(e.name.endsWith('.cpuprofile'))files.push(p);}};walk(cpuDir);
 const byFile=new Map();let totalActiveUs=0,totalIdleUs=0;
 for(const file of files){
