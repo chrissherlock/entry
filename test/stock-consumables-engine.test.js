@@ -117,9 +117,9 @@ test('Wave 0.5 stock: FEFO batch depletion uses independent micro-cent values an
     const batches = db.prepare(
       'SELECT batch_code, units_remaining FROM stock_batches WHERE consumable_item_id = ? ORDER BY id'
     ).all(item.id);
-    assert.deepEqual(batches, [
-      { batch_code: 'EARLIER-EXPIRY', units_remaining: 0 },
-      { batch_code: 'LATER-EXPIRY', units_remaining: 2 },
+    assert.deepEqual(batches.map((b) => [b.batch_code, b.units_remaining]), [
+      ['EARLIER-EXPIRY', 0],
+      ['LATER-EXPIRY', 2],
     ]);
 
     // Remaining value is round(2*336667 / 10000) = 67 cents; 134 + 67 = 201 cents purchased.
