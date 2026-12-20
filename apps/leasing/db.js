@@ -12,8 +12,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { ensureLocalConfigTable } from '../../packages/shared-config/index.js';
-import { runMigrations } from '../../src/models/shared/migrations.js';
-import { APP_VERSION } from '../../src/models/shared/compatibility.js';
 
 function applyLeasingSchema(db) {
   ensureLocalConfigTable(db);
@@ -604,12 +602,5 @@ export function openLeasingDatabase(dbPath) {
     db.exec('PRAGMA journal_mode = WAL;');
   }
   ensureLeasingSchema(db);
-  runMigrations(db, {
-    dbName: 'leasing',
-    dbPath,
-    appVersion: APP_VERSION,
-    minSupported: 1,
-    migrations: [{ version: 1, name: 'baseline_leasing_schema', up: () => {} }],
-  });
   return db;
 }
