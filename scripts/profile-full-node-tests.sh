@@ -11,8 +11,8 @@ process_map="$output_dir/process-map.jsonl"
 events_file="$output_dir/events.jsonl"
 start_ns="$(date +%s%N)"
 profile_options="--require=$repo_root/scripts/profile-process-map.cjs --cpu-prof --cpu-prof-dir=$output_dir/cpu"
-ENTRY_SCHEMA_MIGRATION_TIMINGS=1 \\
-ENTRY_SCHEMA_MIGRATION_TIMING_FILE="$output_dir/schema-migration-timings.jsonl" \\
+ENTRY_SCHEMA_MIGRATION_TIMINGS=1 \
+ENTRY_SCHEMA_MIGRATION_TIMING_FILE="$output_dir/schema-migration-timings.jsonl" \
 ENTRY_TEST_PROFILE_PROCESS_MAP="$process_map" NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }$profile_options" \
   node --test --test-skip-pattern='local OCR engine' --test-concurrency="$concurrency" \
   --test-reporter=./scripts/node-test-profile-reporter.js >"$events_file"
