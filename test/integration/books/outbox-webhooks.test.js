@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createDatabase } from '../src/models/ledger/db.js';
-import { buildSystemContext } from '../src/models/catalog/catalog.js';
-import { verifyWebhookSignature } from '../src/models/integrations/outbox.js';
+import { createDatabase } from '../../../src/models/ledger/db.js';
+import { buildSystemContext } from '../../../src/models/catalog/catalog.js';
+import { verifyWebhookSignature } from '../../../src/models/integrations/outbox.js';
 
 test('#21 Transactional Outbox: commits atomically with financial command, rolls back on failure, signs webhooks, retries transient errors to dead-letter, and replays cleanly', async () => {
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });
