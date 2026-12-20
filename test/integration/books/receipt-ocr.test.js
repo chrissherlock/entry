@@ -178,7 +178,7 @@ test('receipt OCR parser extracts merchant, date, receipt number, itemized goods
   db.close();
 });
 
-test('local OCR engine extracts text end-to-end from a real PDF receipt and parses items accurately', async () => {
+test('PDF text-layer extraction reads a real PDF receipt and parses items accurately', async () => {
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const ledger = createLedger(db);
   const groceries = ledger.createAccount({ code: '5100', name: 'Groceries', type: 'expense' });
@@ -237,8 +237,9 @@ test('local OCR engine extracts text end-to-end from a real PDF receipt and pars
   const ocr = await extractTextFromReceiptBuffer({
     buffer: pdfBuffer,
     mimeType: 'application/pdf',
+    engine: 'pdftotext',
   });
-  assert.ok(['pdftotext', 'apple-vision', 'tesseract'].includes(ocr.engine));
+  assert.equal(ocr.engine, 'pdftotext');
   assert.match(ocr.rawText, /COLES SUPERMARKETS/i);
 
   const parsed = parseReceiptOcr({
