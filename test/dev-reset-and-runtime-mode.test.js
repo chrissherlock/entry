@@ -187,7 +187,7 @@ test('dev-reset refuses production mode before stopping the managed service', (t
     cwd: f.root, env, encoding: 'utf8',
   });
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /not started in development mode|Invalid runtime mode/);
+  assert.match(result.stderr, /not in development mode|Invalid runtime mode/);
   assert.equal(fs.existsSync(log), false);
 });
 
