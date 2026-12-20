@@ -104,11 +104,11 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `core-onboarding-sufficiency.test.js`
 - `core-parties.test.js`
 - `core-reference-data.test.js`
-- `domain-ownership-boundaries.test.js`
+- `test/architecture/domain-ownership/domain-ownership-boundaries.test.js`
 - `legacy-retirement-readiness.test.js`
 - `module-architecture.test.js`
 - `module-lifecycle-governance.test.js`
-- `module-registry.test.js`
+- `test/architecture/module-registry/module-registry.test.js`
 - `readiness.test.js`
 - `runtime.test.js`
 - `versioning-compatibility.test.js`
@@ -194,7 +194,7 @@ The categories below are **filename-derived navigation groups**, not verified ow
 ### Other (4)
 
 - `audit-chain-and-export.test.js`
-- `docs-lifecycle-governance.test.js`
+- `test/architecture/docs-governance/docs-lifecycle-governance.test.js`
 - `entry-erp-satellite-apps.test.js`
 - `multidb-lifecycle-backup-cleanup.test.js`
 
@@ -526,10 +526,10 @@ The matrix is explicitly provisional. Rows distinguish reviewed test evidence fr
 | `readiness.test.js` | 1 / 23; multi-database ready/degraded/unready states, system targeting and safe diagnostics. | Runtime readiness API. |
 | `runtime.test.js` | 8 / 63; production config validation, readiness, graceful shutdown, health endpoints and cleanup timeouts. | Runtime lifecycle/config. |
 | `openapi-contract.test.js` | 1 / 20; OpenAPI 3.1 schema and served contract plus API integration. | API contract. |
-| `module-registry.test.js` | 3 / 23; canonical aliases, rejection of unknown/ambiguous IDs and third-party integration identities. | Registry identity contract. |
+| `test/architecture/module-registry/module-registry.test.js` | 3 / 23; canonical aliases, rejection of unknown/ambiguous IDs and third-party integration identities. | Registry identity contract. |
 | `module-architecture.test.js` | 1 / 9; external module registration, sample POS posting and preservation of history on disable. | Extension lifecycle integration. |
-| `domain-ownership-boundaries.test.js` | 5 / 42; canonical owner, read/write authority and Books/satellite placement criteria. | Architecture/source-level contract. |
-| `docs-lifecycle-governance.test.js` | 3 / 14; authoritative roadmap links and plan metadata/supersession validity. | Repository documentation governance, not product runtime. |
+| `test/architecture/domain-ownership/domain-ownership-boundaries.test.js` | 5 / 42; canonical owner, read/write authority and Books/satellite placement criteria. | Architecture/source-level contract. |
+| `test/architecture/docs-governance/docs-lifecycle-governance.test.js` | 3 / 14; authoritative roadmap links and plan metadata/supersession validity. | Repository documentation governance, not product runtime. |
 | `compatibility-matrix-drift.test.js` | 1 / 10; compatibility matrix, OpenAPI, Books docs and live schema version drift. | Cross-artifact compatibility contract. |
 | `versioning-compatibility.test.js` | 2 / 24; multi-database forward migration, pre-migration backup, dry run and version guards. | Schema lifecycle/restore boundary. |
 
