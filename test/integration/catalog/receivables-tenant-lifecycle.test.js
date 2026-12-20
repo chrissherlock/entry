@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { openReceivablesDatabase } from '../apps/receivables/db.js';
-import { createCatalog } from '../src/models/catalog/catalog.js';
-import { createApp } from '../src/app.js';
+import { openReceivablesDatabase } from '../../../apps/receivables/db.js';
+import { createCatalog } from '../../../src/models/catalog/catalog.js';
+import { createApp } from '../../../src/app.js';
 
 async function loginAsTenantOwner(base, system) {
   const response = await fetch(`${base}/api/v1/auth/login`, {

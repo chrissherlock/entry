@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { openReceivablesDatabase } from '../apps/receivables/db.js';
-import { createReceivablesService } from '../apps/receivables/service.js';
-import { createCatalog } from '../src/models/catalog/catalog.js';
-import { createApp } from '../src/app.js';
+import { openReceivablesDatabase } from '../../../apps/receivables/db.js';
+import { createReceivablesService } from '../../../apps/receivables/service.js';
+import { createCatalog } from '../../../src/models/catalog/catalog.js';
+import { createApp } from '../../../src/app.js';
 
 async function login(base, owner, duty = 'operator') {
   const res = await fetch(base + '/api/v1/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: owner.username, password: duty === 'admin' ? owner.adminPassword : owner.password, duty, systemSlug: owner.slug }) });
