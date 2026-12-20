@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { ensureLeasingSchema } from '../../apps/leasing/db.js';
 import { ensureLoanAppSchema } from '../../apps/loans/db.js';
-import { ensurePhase10EnterpriseModulesSchema } from '../../src/models/ledger/db.js';
+import { ensurePhase10EnterpriseModulesSchema, ensureEnterpriseModuleSchemas } from '../../src/models/ledger/db.js';
 
 const schemaInitialisers = [
   {
@@ -198,6 +198,84 @@ test('Phase 10 schema failure rolls back only its savepoint and preserves caller
     assert.equal(db.prepare('SELECT id FROM caller_work').get().id, 42);
     assert.equal(tableExists(db, 'approval_requests'), false);
     assert.equal(db.prepare('PRAGMA table_info(ledgers)').all().some((column) => column.name === 'approval_enabled'), false);
+    db.exec('COMMIT;');
+    assert.equal(db.prepare('SELECT id FROM caller_work').get().id, 42);
+  } finally {
+    if (db.isTransaction) db.exec('ROLLBACK;');
+    db.close();
+  }
+});
+
+function enterpriseSchemaBaseDatabase() {
+  const db = new DatabaseSync(':memory:');
+  db.exec(`
+    CREATE TABLE ledgers (id INTEGER PRIMARY KEY);
+    CREATE TABLE accounts (id INTEGER PRIMARY KEY);
+    CREATE TABLE journal_entries (id INTEGER PRIMARY KEY);
+    CREATE TABLE users (id INTEGER PRIMARY KEY);
+    CREATE TABLE journal_lines (id INTEGER PRIMARY KEY);
+    CREATE TABLE departments (id INTEGER PRIMARY KEY);
+  `);
+  return db;
+}
+
+const enterpriseSchemaBaseTables = [
+  'accounts', 'departments', 'journal_entries', 'journal_lines', 'ledgers', 'users',
+];
+
+test('enterprise module schemas commit together on success', () => {
+  const db = enterpriseSchemaBaseDatabase();
+  try {
+    ensureEnterpriseModuleSchemas(db);
+    assert.equal(db.isTransaction, false, 'schema group must finish its transaction');
+    for (const name of ['fixed_assets', 'contacts', 'invoices', 'approval_requests', 'inventory_items', 'payroll_runs']) {
+      assert.equal(tableExists(db, name), true, `${name} must be created`);
+    }
+    assert.equal(db.prepare('PRAGMA table_info(journal_lines)').all().some((column) => column.name === 'contact_id'), true);
+  } finally {
+    db.close();
+  }
+});
+
+test('enterprise module schema failure rolls back earlier phases in the group', () => {
+  const db = enterpriseSchemaBaseDatabase();
+  try {
+    const failingDb = failAfterSchemaDdl(db, 'CREATE TABLE IF NOT EXISTS contacts');
+    assert.throws(() => ensureEnterpriseModuleSchemas(failingDb), /syntax error/i);
+    assert.equal(db.isTransaction, false, 'failed schema group must not leave a transaction open');
+    assert.deepEqual(userTables(db).sort(), enterpriseSchemaBaseTables);
+  } finally {
+    db.close();
+  }
+});
+
+test('enterprise module schemas preserve a caller transaction on success', () => {
+  const db = enterpriseSchemaBaseDatabase();
+  try {
+    db.exec('BEGIN;');
+    db.exec('CREATE TABLE caller_work (id INTEGER PRIMARY KEY);');
+    ensureEnterpriseModuleSchemas(db);
+    assert.equal(db.isTransaction, true, 'schema group must not commit the caller transaction');
+    assert.equal(tableExists(db, 'approval_requests'), true);
+    db.exec('ROLLBACK;');
+    assert.deepEqual(userTables(db).sort(), enterpriseSchemaBaseTables);
+  } finally {
+    if (db.isTransaction) db.exec('ROLLBACK;');
+    db.close();
+  }
+});
+
+test('enterprise module schema failure rolls back its savepoint and preserves caller work', () => {
+  const db = enterpriseSchemaBaseDatabase();
+  try {
+    db.exec('BEGIN;');
+    db.exec('CREATE TABLE caller_work (id INTEGER PRIMARY KEY);');
+    db.prepare('INSERT INTO caller_work (id) VALUES (?)').run(42);
+    const failingDb = failAfterSchemaDdl(db, 'CREATE TABLE IF NOT EXISTS contacts');
+    assert.throws(() => ensureEnterpriseModuleSchemas(failingDb), /syntax error/i);
+    assert.equal(db.isTransaction, true, 'caller transaction must remain active');
+    assert.equal(db.prepare('SELECT id FROM caller_work').get().id, 42);
+    assert.deepEqual(userTables(db).sort(), [...enterpriseSchemaBaseTables, 'caller_work'].sort());
     db.exec('COMMIT;');
     assert.equal(db.prepare('SELECT id FROM caller_work').get().id, 42);
   } finally {

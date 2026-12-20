@@ -2225,6 +2225,16 @@ export function ensurePhase10EnterpriseModulesSchema(db) {
   });
 }
 
+export function ensureEnterpriseModuleSchemas(db) {
+  // Keep the dependent Phase 7-10 DDL atomic and avoid per-statement autocommits.
+  return runInTransaction(db, () => {
+    ensurePhase7FixedAssetsAndSchedulesSchema(db);
+    ensurePhase8ContactsAndAPSchema(db);
+    ensurePhase9ReceivablesSchema(db);
+    ensurePhase10EnterpriseModulesSchema(db);
+  });
+}
+
 export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
   let attachmentsDir;
   let autoTempAttachmentsDir = null;
@@ -2350,10 +2360,7 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
   ensureReceiptItemsTable(db);
   ensurePhase5JournalAndRecurringSchema(db);
   ensurePhase6FiscalPeriodsSchema(db);
-  ensurePhase7FixedAssetsAndSchedulesSchema(db);
-  ensurePhase8ContactsAndAPSchema(db);
-  ensurePhase9ReceivablesSchema(db);
-  ensurePhase10EnterpriseModulesSchema(db);
+  ensureEnterpriseModuleSchemas(db);
   ensureAttachmentsTable(db, attachmentsDir);
   db.exec(`
     CREATE TABLE IF NOT EXISTS tax_settings (
