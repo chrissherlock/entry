@@ -2090,7 +2090,7 @@ function ensurePhase9ReceivablesSchema(db) {
   `);
 }
 
-function ensurePhase10EnterpriseModulesSchema(db) {
+export function ensurePhase10EnterpriseModulesSchema(db) {
   return runInTransaction(db, () => {
     const ledgerCols = new Set(db.prepare('PRAGMA table_info(ledgers)').all().map((c) => c.name));
     if (!ledgerCols.has('approval_enabled')) {
