@@ -96,7 +96,7 @@ This is a living map, not a coverage percentage report. A listed test name is ev
 
 | Invariant | Enforcement boundary | Current test evidence | Layer | Review status / notes |
 |---|---|---|---|---|
-| The published OpenAPI 3.1 specification is valid, matches the live endpoint, and its documented authentication/accounting workflow is executable. | Checked-in OpenAPI document + live `/api/v1/openapi.json` + Books accounting-command API | `test/contracts/api/openapi-spec.test.js`; `test/integration/books/openapi-contract-workflow.test.js` | Contract + HTTP/API integration | Static schema validation is separate from live contract parity and authenticated command posting. |
+| The published OpenAPI 3.1 document declares the expected selected schemas/routes, matches the live endpoint, and its documented authentication/accounting-command workflow is executable and replay-safe. | Checked-in OpenAPI document + live `/api/v1/openapi.json` + authentication, idempotency middleware, Books command log and trial-balance report | `test/contracts/api/openapi-spec.test.js`; `test/integration/books/openapi-contract-workflow.test.js` | Contract + HTTP/API integration | The static test checks selected document structure; it is not a full OpenAPI validator. The live workflow verifies unauthenticated denial, the documented command outcome, same-key replay, mismatched-payload rejection, one durable command-log row, exact $99.00 trial-balance lines/totals and an independently read balanced ledger summary. |
 
 ## API and manifest contracts
 
