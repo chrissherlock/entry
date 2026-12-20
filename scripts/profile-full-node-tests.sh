@@ -11,6 +11,8 @@ process_map="$output_dir/process-map.jsonl"
 events_file="$output_dir/events.jsonl"
 start_ns="$(date +%s%N)"
 profile_options="--require=$repo_root/scripts/profile-process-map.cjs --cpu-prof --cpu-prof-dir=$output_dir/cpu"
+ENTRY_SCHEMA_MIGRATION_TIMINGS=1 \\
+ENTRY_SCHEMA_MIGRATION_TIMING_FILE="$output_dir/schema-migration-timings.jsonl" \\
 ENTRY_TEST_PROFILE_PROCESS_MAP="$process_map" NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }$profile_options" \
   node --test --test-skip-pattern='local OCR engine' --test-concurrency="$concurrency" \
   --test-reporter=./scripts/node-test-profile-reporter.js >"$events_file"
@@ -23,9 +25,12 @@ node scripts/render-test-profile-graphs.js "$output_dir"
 graph_status=$?
 node scripts/summarize-cpu-profile-hotspots.js "$output_dir"
 cpu_summary_status=$?
+node scripts/summarize-schema-migration-timings.js "$output_dir/schema-migration-timings.jsonl" "$output_dir/schema-migration-summary.md"
+schema_summary_status=$?
 profile_count="$(find "$output_dir/cpu" -type f -name "*.cpuprofile" | wc -l | tr -d " ")"
 printf "\nFull-suite CPU profiles captured: %s\n" "$profile_count"
 if [ "$summary_status" -ne 0 ]; then exit "$summary_status"; fi
 if [ "$graph_status" -ne 0 ]; then exit "$graph_status"; fi
 if [ "$cpu_summary_status" -ne 0 ]; then exit "$cpu_summary_status"; fi
+if [ "$schema_summary_status" -ne 0 ]; then exit "$schema_summary_status"; fi
 exit "$test_status"
