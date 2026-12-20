@@ -186,7 +186,7 @@ The categories below are **filename-derived navigation groups**, not verified ow
 
 ### Payroll, Stock and Tax (7)
 
-- `test/unit/modules/payroll/payroll-gross-to-net.test.js`
+- `test/unit/modules/payroll/payroll-gross-to-net.test.js` — the gross-to-net worked example now independently asserts accrued leave hours/value and every synthesized GL line (wages, PAYG, packaging, deductions, super and leave liability), not merely the balanced flag.
 - `test/unit/shared/shared-csv.test.js`
 - `test/unit/modules/tax/cash-gst-and-bas-adjustments.test.js`
 - `test/unit/modules/tax/loan-redraw-deductibility.test.js`
