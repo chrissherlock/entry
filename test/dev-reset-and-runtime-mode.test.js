@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { renderHelp } from '../scripts/help.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'entry-mode-test-'));
@@ -91,15 +92,40 @@ test('dev-reset stops the service and supplies reset guards only in development 
 });
 
 
-test('npm help prints the command reference without changing runtime mode', (t) => {
+test('npm help lists package scripts and reads runtime mode without modifying files', (t) => {
   const f = fixture(t);
-  const result = spawnSync(process.execPath, [path.join(repoRoot, 'scripts/help.js')], {
-    cwd: f.root, encoding: 'utf8',
-  });
-  assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /Runtime mode: production \(default; no mode file\)/);
-  assert.match(result.stdout, /npm run mode:dev/);
-  assert.match(result.stdout, /npm run dev:reset -- --include-prod/);
-  assert.match(result.stdout, /permanently deletes the Catalog/);
+  fs.writeFileSync(path.join(f.root, 'package.json'), JSON.stringify({
+    name: 'entry',
+    description: '',
+    scripts: {
+      start: 'node src/index.js',
+      'mode:dev': 'bash scripts/set-runtime-mode.sh development',
+      'dev:reset': 'bash scripts/dev-reset.sh',
+      'test:sample': 'node --test',
+      help: 'node scripts/help.js',
+    },
+  }));
+  const before = fs.readFileSync(path.join(f.root, 'package.json'), 'utf8');
+  let output = renderHelp(f.root);
+  assert.match(output, /Runtime mode: production \\(default; no mode file\\)/);
+  assert.match(output, /Destructive reset guard: disabled/);
+  assert.match(output, /npm start/);
+  assert.match(output, /npm run mode:dev/);
+  assert.match(output, /npm run dev:reset/);
+  assert.match(output, /npm run test:sample/);
+  assert.match(output, /permanently deletes the Catalog/);
   assert.equal(fs.existsSync(path.join(f.root, '.entry-runtime-mode')), false);
+  assert.equal(fs.readFileSync(path.join(f.root, 'package.json'), 'utf8'), before);
+
+  fs.writeFileSync(path.join(f.root, '.entry-runtime-mode'), 'development');
+  output = renderHelp(f.root);
+  assert.match(output, /Runtime mode: development/);
+  assert.match(output, /Destructive reset guard: enabled/);
+  assert.equal(fs.readFileSync(path.join(f.root, '.entry-runtime-mode'), 'utf8'), 'development');
+
+  fs.writeFileSync(path.join(f.root, '.entry-runtime-mode'), 'corrupt');
+  output = renderHelp(f.root);
+  assert.match(output, /Runtime mode: INVALID VALUE/);
+  assert.match(output, /Destructive reset guard: disabled/);
+  assert.equal(fs.readFileSync(path.join(f.root, '.entry-runtime-mode'), 'utf8'), 'corrupt');
 });
