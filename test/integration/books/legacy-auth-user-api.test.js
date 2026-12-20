@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createDatabase } from '../../../src/models/ledger/db.js';
+import { LedgerError } from '../../../src/models/ledger/ledger.js';
 import { createAuth, hashPassword, verifyPassword } from '../../../src/models/auth/auth.js';
 import { createApp } from '../../../src/app.js';
 import { extractCookieHeader } from '../../helpers/http.js';
