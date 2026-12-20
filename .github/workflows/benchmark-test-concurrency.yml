@@ -1,6 +1,11 @@
 name: Node.js test concurrency benchmark
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - .github/workflows/benchmark-test-concurrency.yml
   workflow_dispatch:
 
 permissions:
