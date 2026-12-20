@@ -52,6 +52,7 @@ console.log('');
 console.log('APPLICATION');
 console.log('  npm start                         Start using the saved runtime mode');
 console.log('  npm run dev                       Foreground development server with watch');
+console.log('  npm run app:start                 Start the managed Entry service');
 console.log('  npm run app:status                Show managed service status');
 console.log('  npm run app:logs                  View managed service logs');
 console.log('  npm run app:stop                  Stop the managed service');
