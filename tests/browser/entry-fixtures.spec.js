@@ -6,6 +6,16 @@ import {
 } from './fixtures/entry-environment.js';
 
 const test = base.extend({
+  context: async ({ context }, use, testInfo) => {
+    const acquiredAt = performance.now();
+    console.log(`[e2e-timing] browser context acquired: ${testInfo.title}`);
+    await use(context);
+    console.log('[e2e-timing] browser context released', JSON.stringify({
+      title: testInfo.title,
+      contextLifetimeMs: Math.round(performance.now() - acquiredAt),
+      pageCount: context.pages().length,
+    }));
+  },
   page: async ({ page }, use, testInfo) => {
     const acquiredAt = performance.now();
     console.log(`[e2e-timing] page fixture acquired: ${testInfo.title}`);
