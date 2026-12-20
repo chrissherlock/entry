@@ -8,19 +8,21 @@ import {
 import { createLedger } from '../../../src/models/ledger/ledger.js';
 import { createLedgerEventsService } from '../../../src/models/accounting/ledger-events.js';
 import { createApp } from '../../../src/app.js';
+import { startHttpServer } from '../../helpers/http.js';
 import { signModuleDispatchHeader } from '../../../packages/shared-config/index.js';
 
 test('HTTP ledger-events requires a matching signed producer and persists replay/rejection evidence', async () => {
-  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
+  let db = null;
+  let app = null;
+  let server = null;
+  try {
+    db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const ledger = createLedger(db);
   const events = createLedgerEventsService(db, ledger);
-  const app = createApp(db, { disableRateLimit: true, disableAuthLockout: true });
-  const server = await new Promise((resolve) => {
-    const s = app.listen(0, '127.0.0.1', () => resolve(s));
-  });
-  const baseUrl = `http://127.0.0.1:${server.address().port}/api/v1`;
+    app = createApp(db, { disableRateLimit: true, disableAuthLockout: true });
+    server = await startHttpServer(app);
+  const baseUrl = `${server.baseUrl}/api/v1`;
 
-  try {
     const loginRes = await fetch(`${baseUrl}/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -180,8 +182,14 @@ test('HTTP ledger-events requires a matching signed producer and persists replay
     assert.equal(summary.totals.totalCreditCents, 1500);
     assert.equal(summary.totals.isTrialBalanceBalanced, true);
   } finally {
-    await new Promise((resolve) => server.close(resolve));
-    await app.closeAll();
-    db.close();
+    try {
+      await server?.close();
+    } finally {
+      try {
+        await app?.closeAll?.();
+      } finally {
+        db?.close();
+      }
+    }
   }
 });
