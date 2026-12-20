@@ -25,6 +25,7 @@ const schemaInitialisers = [
     ensure: ensureReceivablesSchema,
     failureMarker: 'CREATE TABLE IF NOT EXISTS ar_operational_audit',
     expectedTable: 'ar_customers',
+    assertForeignKeys: true,
   },
   {
     name: 'loan audit',
@@ -74,6 +75,9 @@ for (const schema of schemaInitialisers) {
       schema.ensure(db);
       assert.equal(db.isTransaction, false, 'initialisation must finish its own transaction');
       assert.equal(tableExists(db, schema.expectedTable), true);
+      if (schema.assertForeignKeys) {
+        assert.equal(db.prepare('PRAGMA foreign_keys').get().foreign_keys, 1);
+      }
     } finally {
       db.close();
     }
