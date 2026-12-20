@@ -115,3 +115,8 @@ This is a hybrid layout: the top-level directories communicate test responsibili
 5. Organize contract, architecture/governance, migration and legacy suites.
 6. Extract proven shared fixtures in separate, independently reviewable changes.
 7. Re-run full Node and browser suites after each relocation batch and update the inventory/matrix.
+
+
+## 8. Testing methodology
+
+The classification model and repository layout in this document are complemented by the normative [Entry testing methodology](test-methodology.md). The methodology defines invariant-first test planning, boundary selection, independent expected results, accounting precision, fixture/resource ownership, API/security and cross-module evidence, regression practice and PR verification. Keep the documents complementary: this file governs architecture and placement; the methodology governs test design and execution.
