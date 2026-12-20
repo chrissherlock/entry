@@ -22,6 +22,32 @@ LOG_DIR="${HOME}/Library/Logs"
 OUT_LOG="${LOG_DIR}/entry.out.log"
 ERR_LOG="${LOG_DIR}/entry.err.log"
 
+apply_runtime_mode() {
+  local mode="production"
+  local mode_file="${REPO_DIR}/.entry-runtime-mode"
+  if [[ -f "$mode_file" ]]; then
+    mode="$(tr -d '[:space:]' < "$mode_file")"
+  fi
+  case "$mode" in
+    development)
+      export NODE_ENV=development ENTRY_RELEASE_CHANNEL=alpha ENTRY_ALLOW_DESTRUCTIVE_RESET=1
+      ;;
+    production)
+      export NODE_ENV=production ENTRY_ALLOW_DESTRUCTIVE_RESET=0
+      export ENTRY_RELEASE_CHANNEL="${ENTRY_RELEASE_CHANNEL:-alpha}"
+      ;;
+    *)
+      echo "Invalid runtime mode in $mode_file: $mode" >&2
+      return 1
+      ;;
+  esac
+  if [[ "$(uname -s)" == "Darwin" ]] && command -v launchctl >/dev/null 2>&1; then
+    launchctl setenv NODE_ENV "$NODE_ENV"
+    launchctl setenv ENTRY_RELEASE_CHANNEL "$ENTRY_RELEASE_CHANNEL"
+    launchctl setenv ENTRY_ALLOW_DESTRUCTIVE_RESET "$ENTRY_ALLOW_DESTRUCTIVE_RESET"
+  fi
+}
+
 is_macos_launchd() {
   [[ "$(uname -s)" == "Darwin" && -f "$PLIST" ]]
 }
@@ -56,6 +82,7 @@ wait_for_health() {
 }
 
 cmd_start() {
+  apply_runtime_mode
   if is_macos_launchd; then
     if is_launchd_loaded; then
       echo "Entry LaunchAgent (${LABEL}) is already loaded."
@@ -79,7 +106,7 @@ cmd_start() {
   echo "Starting Entry in background (standalone mode)..."
   (
     cd "$REPO_DIR"
-    nohup node src/index.js >>"$OUT_LOG" 2>>"$ERR_LOG" </dev/null &
+    nohup bash "$SCRIPT_DIR/run-entry.sh" >>"$OUT_LOG" 2>>"$ERR_LOG" </dev/null &
     echo $! >"$PID_FILE"
   )
   wait_for_health
@@ -124,6 +151,7 @@ cmd_stop() {
 }
 
 cmd_restart() {
+  apply_runtime_mode
   if is_macos_launchd; then
     if is_launchd_loaded; then
       echo "Restarting Entry via launchd (${LABEL})..."
@@ -148,7 +176,10 @@ cmd_status() {
   local pid
   pid="$(get_running_pid)"
 
-  echo "Mode:   ${mode}"
+  local runtime_mode="production"
+  [[ -f "${REPO_DIR}/.entry-runtime-mode" ]] && runtime_mode="$(tr -d '[:space:]' < "${REPO_DIR}/.entry-runtime-mode")"
+  echo "Service: ${mode}"
+  echo "Runtime: ${runtime_mode}"
   if [[ -n "$pid" ]]; then
     echo "PID:    ${pid}"
   else
