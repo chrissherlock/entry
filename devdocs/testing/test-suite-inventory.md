@@ -21,8 +21,12 @@ The focused outbox and Receivables files are therefore executed again during the
 
 The categories below are **filename-derived navigation groups**, not verified ownership or test-layer assignments. A file can exercise more than one domain. The detailed review must inspect its test cases and fixtures before assigning a final owner or deciding whether coverage overlaps.
 
-### Accounting, Books and ledger (26)
+### Accounting, Books and ledger (30)
 
+- `test/integration/books/bas-snapshots-and-cash-gst.test.js`
+- `test/integration/books/tax-deductible-giving.test.js`
+- `test/integration/books/tax-engine-jurisdictions.test.js`
+- `test/integration/books/tax-presets-vectors.test.js`
 - `accounting-commands.test.js`
 - `accounting-correctness-suite.test.js`
 - `test/unit/books/accounting-integrity-primitives.test.js`
@@ -147,11 +151,9 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `novated-midterm-onboarding.test.js`
 - `novated-schedule-fixes.test.js`
 
-### Treasury and banking (6)
+### Treasury and banking (4)
 
 - `bank-rules-and-transfers.test.js`
-- `bas-snapshots-and-cash-gst.test.js`
-- `cash-gst-and-bas-adjustments.test.js`
 - `treasury-app-context.test.js`
 - `treasury-balances.test.js`
 - `treasury-statement-import.test.js`
@@ -165,11 +167,11 @@ The categories below are **filename-derived navigation groups**, not verified ow
 
 - `test/unit/modules/payroll/payroll-gross-to-net.test.js`
 - `test/unit/shared/shared-csv.test.js`
+- `test/unit/modules/tax/cash-gst-and-bas-adjustments.test.js`
+- `test/unit/modules/tax/loan-redraw-deductibility.test.js`
 - `stock-consumables-engine.test.js`
 - `test/integration/modules/stock/warehouse-landed-cost.test.js`
-- `tax-deductible-giving.test.js`
-- `tax-presets-vectors.test.js`
-- `tax-redraw-workpaper.test.js`
+- `test/integration/modules/tax/tax-redraw-workpaper.test.js`
 
 ### Assets, Projects and Investments (11)
 
@@ -507,11 +509,11 @@ The Stage 4 test invokes the same guard factory but configures the final route-d
 
 The tax/BAS tests share concepts but use different engines and persistence models:
 
-- `bas-snapshots-and-cash-gst.test.js` exercises the ledger-backed `bas-snapshots.js` worksheet/persistence adapter, which calls the shared `cash-gst-engine.js` calculation and snapshot primitives; it tests worksheet generation, immutable SHA-256 lodged snapshots and append-only persisted adjustments.
-- `cash-gst-and-bas-adjustments.test.js` uses `cash-gst-engine.js` to test payment-date allocation across periods, partial-payment cent conservation, mixed taxable/GST-free allocations, refunds/bad debt and post-lodgement adjustments.
-- `tax-presets-vectors.test.js` tests jurisdiction presets, effective-date vectors, rounding and reversal.
-- `tax-redraw-workpaper.test.js` tests loan redraw classification and locked-period workpaper behavior.
-- `tax-deductible-giving.test.js` tests DGR donations, refunds, receipts and reporting.
+- `test/integration/books/bas-snapshots-and-cash-gst.test.js` exercises the ledger-backed `bas-snapshots.js` worksheet/persistence adapter, which calls the shared `cash-gst-engine.js` calculation and snapshot primitives; it tests worksheet generation, immutable SHA-256 lodged snapshots and append-only persisted adjustments.
+- `test/unit/modules/tax/cash-gst-and-bas-adjustments.test.js` uses `cash-gst-engine.js` to test payment-date allocation across periods, partial-payment cent conservation, mixed taxable/GST-free allocations, refunds/bad debt and post-lodgement adjustments.
+- `test/integration/books/tax-presets-vectors.test.js` tests jurisdiction presets, effective-date vectors, rounding and reversal.
+- `test/integration/modules/tax/tax-redraw-workpaper.test.js` tests loan redraw classification and locked-period workpaper behavior.
+- `test/integration/books/tax-deductible-giving.test.js` tests DGR donations, refunds, receipts and reporting.
 
 The BAS tests share the same underlying `cash-gst-engine.js` primitives, but exercise different layers: the focused test validates pure calculation/allocation and snapshot primitives, while the ledger-backed test validates the Books worksheet/persistence adapter and durable adjustment records. This is a real assertion-overlap candidate at the snapshot/hash/adjustment primitive level, but the wrapper test must retain proof of persisted ledger-facing behavior. Compare exact assertions before deciding whether any primitive-level assertion can be removed; do not merge the suites wholesale.
 
