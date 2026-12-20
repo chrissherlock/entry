@@ -204,7 +204,7 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `fx-phase1.test.js`
 - `fx-revaluation-and-consolidation.test.js`
 - `test/unit/modules/investments/investment-precision-boundary.test.js`
-- `investments-stage1-mvp.test.js`
+- `investments-stage1-mvp.test.js` — Wave 0.5 adds exact FIFO multi-lot partial disposal, fee-inclusive cost basis, proceeds split, residual basis, fractional-unit FX settlement and realized-gain vectors.
 - `issue-29-projects-profitability-forecast.test.js`
 - `projects-wbs-job-costing.test.js` — Wave 0.5 adds independent multi-WBS EVM/PoC, CPI/SPI/EAC, underbilling, overbilling and onerous-contract vectors.
 - `shared-dimensions.test.js`
