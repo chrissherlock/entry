@@ -323,3 +323,32 @@ test('International Tax Engine supports Australian GST/BAS, UK VAT, US Sales Tax
     db.close();
   }
 });
+
+
+test('Wave 0.5 tax: inclusive/exclusive half-cent boundaries use deterministic cent rounding', () => {
+  // Exclusive: 5 cents × 10% = exactly 0.5 cent, rounded up to 1 cent.
+  assert.deepEqual(calculateTaxBreakdown({ amountCents: 5, rateBps: 1000, priceMode: 'exclusive' }), {
+    netCents: 5,
+    taxCents: 1,
+    grossCents: 6,
+    rateBps: 1000,
+    priceMode: 'exclusive',
+  });
+  // Inclusive: 5 × 10 / 110 = 0.4545... cent, rounded to 0; 55 cents yields exactly 5 GST cents.
+  assert.deepEqual(calculateTaxBreakdown({ amountCents: 5, rateBps: 1000, priceMode: 'inclusive' }), {
+    netCents: 5,
+    taxCents: 0,
+    grossCents: 5,
+    rateBps: 1000,
+    priceMode: 'inclusive',
+  });
+  assert.deepEqual(calculateTaxBreakdown({ amountCents: 55, rateBps: 1000, priceMode: 'inclusive' }), {
+    netCents: 50,
+    taxCents: 5,
+    grossCents: 55,
+    rateBps: 1000,
+    priceMode: 'inclusive',
+  });
+  // A second exact half-cent exclusive case proves ties round away from zero for positive amounts.
+  assert.equal(calculateTaxBreakdown({ amountCents: 55, rateBps: 1000, priceMode: 'exclusive' }).taxCents, 6);
+});
