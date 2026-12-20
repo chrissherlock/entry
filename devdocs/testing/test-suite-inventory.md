@@ -643,7 +643,7 @@ The first completed run with the timing instrumentation is [CI run 50562238770](
 - Playwright browser acceptance passed.
 - The `isolated-test-diagnostics` artifact uploaded successfully.
 
-<text>Per-file wall-clock measurements from the four-way isolated stage:</text>
+**Per-file wall-clock measurements from the four-way isolated stage:**
 
 | Measure | Result |
 |---|---:|
