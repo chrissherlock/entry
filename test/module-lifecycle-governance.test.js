@@ -125,7 +125,8 @@ test('#125: ERP shell catalogue is generated from canonical registry identity an
   const shellModules = REGISTRY.filter((entry) => entry.shell);
   assert.equal(shellModules.length, 12, 'All 12 canonical module specifications must appear in the ERP shell');
   assert.equal(DEFAULT_ERP_APPS.length, shellModules.length);
-  assert.deepEqual(shellModules.map((entry) => entry.shell.order), [...shellModules.map((entry) => entry.shell.order)].sort((a, b) => a - b));
+  const expectedOrder = [...shellModules].sort((a, b) => a.shell.order - b.shell.order).map((entry) => entry.shell.key);
+  assert.deepEqual(DEFAULT_ERP_APPS.map((app) => app.key), expectedOrder);
   for (const entry of shellModules) {
     const app = DEFAULT_ERP_APPS.find((candidate) => candidate.key === entry.shell.key);
     assert.ok(app, `${entry.id} is missing from the ERP shell catalogue`);
