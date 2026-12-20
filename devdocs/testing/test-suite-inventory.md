@@ -675,3 +675,5 @@ This is a complete filename-to-invariant first pass, not a completed assertion-l
 - Legacy Books Phase 7 fixed-asset tests assert same-period depreciation replay is a no-op. The extracted Assets module appears to create a second run and outbox event on an identical request. This is tracked as [#247](https://github.com/chrissherlock/entry/issues/247).
 - Similar business workflows across legacy Books and satellite modules are not assumed to be duplicates: their persistence, authority, event and migration boundaries differ.
 - The first CI run with timing diagnostics completed in 119 seconds overall. This is not enough evidence to justify test-suite splitting for performance; prioritize ownership and failure localization.
+
+- Loan's public generic outbox enqueue route appears to allow ordinary module operators to create caller-selected trusted events; this is tracked as [#248](https://github.com/chrissherlock/entry/issues/248). The related Payables/Loan producer conformance and Payroll lifecycle gaps are cross-referenced to #129 and #131 rather than duplicated.
