@@ -8,14 +8,15 @@ import {
 } from '../../../src/models/core/reference-data.js';
 
 test('entry.core Domain D (Spec Tests 4, 5, 6): Evidence Vault provenance, exact integer FX conversion, and baseline NEEDS_RESEARCH -> VERIFIED lifecycle', () => {
-  const db = openCoreDatabase(':memory:');
+  let db = null;
+  try {
+    db = openCoreDatabase(':memory:');
   const gov = createCoreGovernanceService(db);
   const auditRecords = [];
   const ref = createCoreReferenceDataService(db, {
     auditService: { appendAuditEntry: (entry) => auditRecords.push(entry) },
   });
 
-  try {
     gov.createBook({ bookId: 'book_01', name: 'Test Book', baseCurrency: 'AUD', profileMode: 'MULTI_USER_SOD' });
 
     // Spec Test 4: Evidence Vault provenance
@@ -89,6 +90,6 @@ test('entry.core Domain D (Spec Tests 4, 5, 6): Evidence Vault provenance, exact
     assert.equal(auditRecords.length, 1);
     assert.equal(auditRecords[0].actionType, 'VERIFY');
   } finally {
-    db.close();
+    db?.close();
   }
 });
