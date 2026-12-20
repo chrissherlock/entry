@@ -25,7 +25,8 @@
     "mode:status": "bash scripts/set-runtime-mode.sh status",
     "test:mode": "node --test test/dev-reset-and-runtime-mode.test.js",
     "test:reset": "node --test test/alpha-development-reset.test.js",
-    "help": "node scripts/help.js"
+    "help": "node scripts/help.js",
+    "test:help": "node --test --test-name-pattern='npm help' test/dev-reset-and-runtime-mode.test.js"
   },
   "keywords": [],
   "author": "",
