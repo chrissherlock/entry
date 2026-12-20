@@ -14,10 +14,10 @@ API compatibility versions and SQLite database migration versions are **related 
 | **Books REST API (`books-api`)** | `1.2` | Semver (`major.minor`, served at `/api/v1/*`) | `MODULE_MANIFESTS.books.provides['books-api']` |
 | **OpenAPI 3.1 Specification** | `1.2.0` | Semver (`major.minor.patch`) | `docs/openapi/v1.json` (`info.version`) |
 | **Ledger Events Contract (`ledger-events`)** | `1.1` (Payload `eventVersion: 1`) | Semver contract + integer payload version | `MODULE_MANIFESTS.books.provides['ledger-events']`, `SUPPORTED_LEDGER_EVENT_VERSIONS` |
-| **Books SQLite Schema (`books.db`)** | `v5` (`minSupported: v1`) | Monotonic integer `PRAGMA user_version` | `MODULE_MANIFESTS.books.dbSchemaVersion`, `src/models/ledger/db.js` |
-| **Catalog SQLite Schema (`catalog.db`)** | `v1` (`minSupported: v1`) | Monotonic integer `PRAGMA user_version` | `MODULE_MANIFESTS.catalog.dbSchemaVersion` |
-| **ERP Governance Schema (`erp.db`)** | `v1` (`minSupported: v1`) | Monotonic integer `PRAGMA user_version` | `MODULE_MANIFESTS.erp.dbSchemaVersion` |
-| **Core Foundation Schema (`core.db`)** | `v1` (`minSupported: v1`) | Monotonic integer `PRAGMA user_version` | `MODULE_MANIFESTS.core.dbSchemaVersion`, `src/models/core/db.js` |
+| **Books SQLite Schema (`books.db`)** | `v6` (`v1–v5` alpha databases consolidated by one forward migration) | Monotonic integer `PRAGMA user_version` | `MODULE_MANIFESTS.books.dbSchemaVersion`, `src/models/ledger/db.js` |
+| **Catalog SQLite Schema (`catalog.db`)** | `v1` | Idempotent schema initialisation; no empty migration ledger | `MODULE_MANIFESTS.catalog.dbSchemaVersion` |
+| **ERP Governance Schema (`erp.db`)** | `v1` | Idempotent schema initialisation; no empty migration ledger | `MODULE_MANIFESTS.erp.dbSchemaVersion` |
+| **Core Foundation Schema (`core.db`)** | `v1` | Idempotent schema initialisation; no empty migration ledger | `MODULE_MANIFESTS.core.dbSchemaVersion`, `src/models/core/db.js` |
 | **Core Foundation REST API (`core-api`)** | `1.0` | Semver (`major.minor`, served at `/api/v1/core/*`) | `MODULE_MANIFESTS.core.provides['core-api']` |
 | **Leasing SQLite Schema (`leasing.sqlite`)** | `v1` (`minSupported: v1`) | Monotonic integer `PRAGMA user_version` | `MODULE_MANIFESTS.leases.dbSchemaVersion` |
 | **Leases REST API (`leases-api`)** | `1.1` | Semver (`major.minor`) | `MODULE_MANIFESTS.leases.provides['leases-api']` |
