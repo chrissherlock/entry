@@ -15,7 +15,8 @@
     "test:accounting": "node --test test/accounting-correctness-suite.test.js",
     "check:compatibility": "node --test test/compatibility-matrix-drift.test.js",
     "test:e2e": "playwright test",
-    "test:e2e:ui": "playwright test --ui"
+    "test:e2e:ui": "playwright test --ui",
+    "test:profile": "bash scripts/profile-node-tests.sh"
   },
   "keywords": [],
   "author": "",
