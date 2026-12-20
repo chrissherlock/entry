@@ -1,17 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { extractCookieHeader } from './helpers/http.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {
-  createDatabase,
-  formatLocalTimestampWithOffset,
-} from '../src/models/ledger/db.js';
-import { createLedger, LedgerError, validateDate } from '../src/models/ledger/ledger.js';
-import { createAuth, hashPassword, verifyPassword } from '../src/models/auth/auth.js';
-import { createAuditLog } from '../src/models/auth/audit.js';
-import { createApp } from '../src/app.js';
+import { createDatabase } from '../src/models/ledger/db.js';
+import { createLedger, LedgerError } from '../src/models/ledger/ledger.js';
+import { createAuth } from '../src/models/auth/auth.js';
 import { createReports } from '../src/models/finance/reports.js';
 import { createReconciliation, parseBankStatement } from '../src/models/ledger/reconciliation.js';
 import { createBudgets } from '../src/models/finance/budgets.js';
@@ -25,17 +19,6 @@ import { createInventory } from '../src/models/operations/inventory.js';
 import { createPayroll } from '../src/models/operations/payroll.js';
 import { extractTextFromReceiptBuffer, reconstructVisualRows } from '../src/models/ocr/ocr.js';
 import { parseReceiptOcr } from '../src/models/ocr/receipt-parser.js';
-import {
-  formatDateInZone,
-  localDateToUtcIso,
-  utcIsoToLocalDateInput,
-} from '../public/time.js';
-
-function dateAfter(days) {
-  const date = new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`);
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString().slice(0, 10);
-}
 
 
 
