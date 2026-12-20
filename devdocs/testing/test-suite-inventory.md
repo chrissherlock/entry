@@ -62,7 +62,7 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `control-account-enforcement.test.js`
 - `gaap-reporting-spec.test.js`
 - `journal-line-transaction-currency.test.js`
-- `test/unit/modules/leasing/leasing-accounting-profiles.test.js`
+- `test/unit/modules/leasing/leasing-accounting.test.js`
 - `ledger-event-context-tracing.test.js`
 - `ledger-event-idempotency-tracing.test.js`
 - `test/integration/books/ledger-immutability-control-guards.test.js`
@@ -173,7 +173,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `receivables-ui.test.js`
 - `statement-parsers-and-fingerprinting.test.js`
 
-### Lease and Loan (14)
+### Lease and Loan (15)
 
 - `canonical-lease-consolidation.test.js`
 - `commercial-leasing-workflow.test.js`
@@ -184,6 +184,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `leasing-remediation-tier2.test.js` — exact finance-sublease net-investment/gain and AASB 121 lease FX remeasurement amounts added in Wave 0.5.
 - `loan-audit.test.js`
 - `test/unit/modules/loans/loan-interest-audit-engine.test.js`
+- `test/unit/modules/leasing/leasing-accounting.test.js` — pure Leasing profile, AASB 16 initial valuation, lease schedule conservation and current/non-current calculation tests.
 - `loan-remediation-tier1.test.js`
 - `loan-remediation-tier2-kestrel.test.js` — exact foreign-currency debt remeasurement amounts added in Wave 0.5.
 - `novated-lease.test.js`
