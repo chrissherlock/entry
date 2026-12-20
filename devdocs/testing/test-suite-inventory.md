@@ -632,3 +632,26 @@ The extraction should preserve test bodies and assertions verbatim initially. Th
 7. Update this inventory and the invariant matrix in each extraction PR.
 
 **First extraction recommendation:** start with Slice F (system access/tutorial split) or Slice G (Catalog lifecycle), because the test groups have relatively clear domain boundaries. Do not start by splitting the Phase 8–10 legacy operational workflows until their relationship to the canonical module retirement plan is confirmed.
+
+
+## 20. First measured CI runtime baseline
+
+The first completed run with the timing instrumentation is [CI run 50562238770](https://github.com/chrissherlock/entry/actions/runs/50562238770). It completed successfully:
+
+- 138/138 isolated Node test files passed.
+- The complete `npm test` suite passed.
+- Playwright browser acceptance passed.
+- The `isolated-test-diagnostics` artifact uploaded successfully.
+
+<text>Per-file wall-clock measurements from the four-way isolated stage:</text>
+
+| Measure | Result |
+|---|---:|
+| Median | 486.5 ms |
+| Mean | 1,218.6 ms |
+| 95th percentile | 3,408 ms |
+| Slowest file | `ledger.test.js` — 27,250 ms |
+
+The next slowest files were `request-tracing-auth.test.js` (8,975 ms), `receivables-http.test.js` (5,635 ms), `receivables-tenant-lifecycle.test.js` (4,910 ms) and `catalog-database-inventory.test.js` (4,527 ms).
+
+These are single-run timings under concurrent CI load and include Node process startup. They are a first baseline, not stable performance budgets. Repeat the measurement across several CI runs before changing test execution groups. The focused outbox/Receivables checks and the final full-suite run remain unchanged.
