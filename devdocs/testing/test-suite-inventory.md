@@ -210,7 +210,7 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `entry-erp-satellite-apps.test.js`
 
 
-### API contracts (1)
+### API contracts (2)
 
 - `test/contracts/api/openapi-spec.test.js`
 - `test/contracts/manifests/module-manifest-openapi-events.test.js`
