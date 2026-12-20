@@ -16,3 +16,6 @@ coverage/
 .artifacts/
 test-results/
 playwright-report/
+
+# Local-only Entry runtime mode selection
+.entry-runtime-mode
