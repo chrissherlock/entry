@@ -1,6 +1,6 @@
 # Node.js Unit-Test Profiling
 
-> Status: Diagnostic timing capture available; CPU profiling is a follow-up.
+> Status: Full-suite timing and V8 CPU profiling available.
 > Related: [Issue #312](https://github.com/chrissherlock/entry/issues/312)
 
 ## Purpose
