@@ -2224,9 +2224,6 @@ function ensurePhase10EnterpriseModulesSchema(db) {
   });
 }
 
-export function createDatabase
-}
-
 export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
   let attachmentsDir;
   let autoTempAttachmentsDir = null;
