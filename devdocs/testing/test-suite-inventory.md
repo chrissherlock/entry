@@ -1,4 +1,4 @@
-# Entry test-suite inventory — baseline review
+| `test/integration/core/legacy-role-provisioning.test.js` | Database/service integration | Entry.ERP control plane and shared identity provisioning | Legacy-role migration; fail-closed module grants; IAM/operational separation; module-admin isolation; specialist-role scope | `createErpStore()` / `ensureUserSeededFromBooks()` in `src/models/erp/erp-db.js`; `mapLegacyGlobalRoleToModuleGrants()` in `src/models/erp/sod-conflict-matrix.js`; Catalog context creation in `src/models/catalog/catalog.js` | **Reviewed against invariant-first methodology.** Provisions real Books users and inspects persisted ERP grants. Independently asserts IAM roles receive no module authority and specialist/oversight roles receive only explicit mapped modules, even with all-app access enabled. Does not prove every custom-role or cross-tenant migration scenario. |\n# Entry test-suite inventory — baseline review
 
 > **Status:** Living inventory; the hybrid test-suite architecture is approved and implementation is underway.  
 > **Baseline:** 138 Node.js test files on `main` before the first hybrid-layout relocation batch (20 December 2026).  
@@ -68,8 +68,9 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `receivables-ledger-events.test.js`
 - `tieout-and-investments-accounting.test.js`
 
-### Authorization, identity and SoD (19)
+### Authorization, identity and SoD (20)
 
+- `test/integration/core/legacy-role-provisioning.test.js`
 - `test/integration/core/system-access-permissions.test.js`
 - `test/integration/books/legacy-auth-user-api.test.js`
 - `api-v1-hardening.test.js`
