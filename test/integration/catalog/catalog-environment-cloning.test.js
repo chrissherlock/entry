@@ -7,8 +7,9 @@ import { createCatalog } from '../../../src/models/catalog/catalog.js';
 
 test('DEV/TEST/PROD environments, default system selection, and De-Identified vs Structure-Only cloning', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-env-clone-'));
-  const catalog = createCatalog(tmpDir);
+  let catalog = null;
   try {
+    catalog = createCatalog(tmpDir);
     const prod = catalog.createSystem({
       name: 'Acme Pty Ltd',
       currency: 'AUD',
@@ -111,7 +112,7 @@ test('DEV/TEST/PROD environments, default system selection, and De-Identified vs
     assert.equal(catalog.getSystemById(prod.id).isDefault, true);
     assert.equal(catalog.getSystemById(devClone.system.id).isDefault, false);
   } finally {
-    await catalog.closeAll();
+    await catalog?.closeAll();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
