@@ -121,3 +121,75 @@ test('Layer 4 Slice 1: PoC WIP computes underbillings, overbillings, EVM CPI/SPI
     db.close();
   }
 });
+
+
+test('Wave 0.5 projects: independent WBS earned-value, CPI/SPI, EAC and PoC billing vectors', () => {
+  const db = openProjectsDatabase(':memory:');
+  const svc = createProjectsService(db);
+  try {
+    const project = svc.createProject({
+      projectCode: 'W05-EVM',
+      name: 'Independent EVM calculation',
+      contractValueCents: 15001,
+      budgetTotalCents: 10001,
+      accountingTrack: 'CLIENT_BILLABLE_WIP',
+      revenueMethod: 'PERCENTAGE_OF_COMPLETION',
+    });
+    const first = svc.createWbsElement({
+      projectId: project.id,
+      wbsCode: '1.1',
+      name: 'Design',
+      baselineBudgetCents: 3333,
+      percentCompleteBps: 3333,
+    });
+    const second = svc.createWbsElement({
+      projectId: project.id,
+      wbsCode: '1.2',
+      name: 'Delivery',
+      baselineBudgetCents: 6668,
+      percentCompleteBps: 7500,
+    });
+    svc.recordCostEntry({ projectId: project.id, wbsElementId: first.id, amountCents: 3000 });
+    svc.recordCostEntry({ projectId: project.id, wbsElementId: second.id, amountCents: 4000 });
+
+    // Independent WBS EV: round(3333 × 3333 / 10000) + round(6668 × 7500 / 10000)
+    // = 1111 + 5001 = 6112 cents. Actual cost = 7000 cents.
+    // CPI = round(6112 × 10000 / 7000) = 8731 bps; SPI against $80.00 PV = 7640 bps.
+    // EAC = round(10001 × 10000 / 8731) = 11455 cents.
+    const underbilled = svc.computeProjectEvmAndPoc({
+      projectId: project.id,
+      plannedValueCents: 8000,
+      billedToDateCents: 9000,
+    });
+    assert.equal(underbilled.bacCents, 10001);
+    assert.equal(underbilled.pvCents, 8000);
+    assert.equal(underbilled.evCents, 6112);
+    assert.equal(underbilled.actualCostCents, 7000);
+    assert.equal(underbilled.cpiBps, 8731);
+    assert.equal(underbilled.spiBps, 7640);
+    assert.equal(underbilled.eacCents, 11455);
+    assert.equal(underbilled.percentCompleteBps, 6111);
+    assert.equal(underbilled.earnedRevenueCents, 9167);
+    assert.equal(underbilled.underbillingAssetCents, 167);
+    assert.equal(underbilled.overbillingLiabilityCents, 0);
+    assert.equal(underbilled.expectedContractLossCents, 0);
+
+    // Independent forecast: $70.00 actual + $100.00 remaining = $170.00 EAC.
+    // Completion = round(7000 / 17000 × 10000) = 4118 bps;
+    // earned revenue = round(15001 × 4118 / 10000) = 6177 cents.
+    // $80.00 billed therefore creates $18.23 overbilling and $19.99 expected contract loss.
+    const overbilledAndOnerous = svc.computeProjectEvmAndPoc({
+      projectId: project.id,
+      billedToDateCents: 8000,
+      estimatedRemainingCostCents: 10000,
+    });
+    assert.equal(overbilledAndOnerous.eacCents, 17000);
+    assert.equal(overbilledAndOnerous.percentCompleteBps, 4118);
+    assert.equal(overbilledAndOnerous.earnedRevenueCents, 6177);
+    assert.equal(overbilledAndOnerous.underbillingAssetCents, 0);
+    assert.equal(overbilledAndOnerous.overbillingLiabilityCents, 1823);
+    assert.equal(overbilledAndOnerous.expectedContractLossCents, 1999);
+  } finally {
+    db.close();
+  }
+});
