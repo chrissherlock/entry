@@ -4,9 +4,10 @@ import { createDatabase } from '../../../src/models/ledger/db.js';
 import { createLedger } from '../../../src/models/ledger/ledger.js';
 
 test('Issue #122: SQLite immutability triggers block out-of-band updates to posted journal core fields', () => {
-  const db = createDatabase(':memory:');
-  const ledger = createLedger(db);
+  let db = null;
   try {
+    db = createDatabase(':memory:');
+    const ledger = createLedger(db);
     const accounts = ledger.listAccounts(1);
     const cash = accounts.find((a) => a.type === 'asset');
     const rev = accounts.find((a) => a.type === 'income');
@@ -31,6 +32,6 @@ test('Issue #122: SQLite immutability triggers block out-of-band updates to post
       /immutable/i
     );
   } finally {
-    db.close();
+    db?.close();
   }
 });
