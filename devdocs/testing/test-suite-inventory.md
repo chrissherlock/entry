@@ -94,12 +94,11 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `request-tracing-ui.test.js`
 - `request-tracing.test.js`
 
-### Core, catalog and module architecture (20)
+### Core, catalog and module architecture (19)
 
 - `test/integration/catalog/database-inventory.test.js`
 - `test/integration/catalog/http-inventory-and-audit.test.js`
 - `test/integration/catalog/posting-rule-presets-provisioning.test.js`
-- `compatibility-matrix-drift.test.js`
 - `test/integration/core/core-audit.test.js`
 - `test/integration/core/core-db-schema.test.js`
 - `test/integration/core/core-governance.test.js`
@@ -211,10 +210,11 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `entry-erp-satellite-apps.test.js`
 
 
-### API contracts (2)
+### API contracts (3)
 
 - `test/contracts/api/openapi-spec.test.js`
 - `test/contracts/manifests/module-manifest-openapi-events.test.js`
+- `test/contracts/manifests/compatibility-matrix-drift.test.js`
 
 ### Books migrations (1)
 
@@ -563,7 +563,7 @@ The matrix is explicitly provisional. Rows distinguish reviewed test evidence fr
 | `module-architecture.test.js` | 1 / 9; external module registration, sample POS posting and preservation of history on disable. | Extension lifecycle integration. |
 | `test/architecture/domain-ownership/domain-ownership-boundaries.test.js` | 5 / 42; canonical owner, read/write authority and Books/satellite placement criteria. | Architecture/source-level contract. |
 | `test/architecture/docs-governance/docs-lifecycle-governance.test.js` | 3 / 14; authoritative roadmap links and plan metadata/supersession validity. | Repository documentation governance, not product runtime. |
-| `compatibility-matrix-drift.test.js` | 1 / 10; compatibility matrix, OpenAPI, Books docs and live schema version drift. | Cross-artifact compatibility contract. |
+| `test/contracts/manifests/compatibility-matrix-drift.test.js` | 1 / 10; compatibility matrix, OpenAPI, Books docs and live schema version drift. | Cross-artifact compatibility contract, including runtime Books schema version. |
 | `versioning-compatibility.test.js` | 2 / 24; multi-database forward migration, pre-migration backup, dry run and version guards. | Schema lifecycle/restore boundary. |
 
 These audit suites have a shared hash-chain concept but different authoritative stores and transaction owners (ledger, Core and Catalog). Do not combine their test fixtures or infer that one chain implementation proves the others. A future shared hash primitive could be considered only after the production storage contracts and failure semantics are compared.

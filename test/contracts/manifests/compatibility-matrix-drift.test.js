@@ -8,11 +8,11 @@ import {
   MODULE_MANIFESTS,
   SUPPORTED_LEDGER_EVENT_VERSIONS,
   evaluateCompatibilityMatrix,
-} from '../src/models/shared/compatibility.js';
-import { createDatabase } from '../src/models/ledger/db.js';
+} from '../../../src/models/shared/compatibility.js';
+import { createDatabase } from '../../../src/models/ledger/db.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const rootDir = path.resolve(__dirname, '..');
+const rootDir = path.resolve(__dirname, '../../..');
 
 test('#63: Compatibility matrix, OpenAPI v1.json, books-v1.md, and live books.db user_version have zero drift', () => {
   const matrixEval = evaluateCompatibilityMatrix();
