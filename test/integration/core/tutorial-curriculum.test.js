@@ -6,8 +6,9 @@ import { createAuth } from '../../../src/models/auth/auth.js';
 import { createTutorial } from '../../../src/models/tutorials/tutorial.js';
 import { MAZO_ACCOUNTS, MAZO_QUIZZES, MAZO_STEPS } from '../../../src/models/tutorials/tutorial-mazo.js';
 
-test('Interactive Tutorial: Mazo Resells (Year 1) full 12-month curriculum, Try-It-Yourself validation, quizzes, replay, and year-end close', () => {
+test('Interactive Tutorial: Mazo Resells (Year 1) full 12-month curriculum, Try-It-Yourself validation, quizzes, replay, and year-end close', (t) => {
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });
+  t.after(() => db.close());
   const ledger = createLedger(db);
   const auth = createAuth(db);
   const tutorial = createTutorial(db, ledger, auth);
@@ -137,6 +138,4 @@ test('Interactive Tutorial: Mazo Resells (Year 1) full 12-month curriculum, Try-
   const zeroSummary = ledger.getSummary(started.ledgerId);
   assert.equal(zeroSummary.totals.assetsCents, 0);
   assert.equal(zeroSummary.totals.totalDebitCents, 0);
-
-  db.close();
 });
