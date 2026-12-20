@@ -4,7 +4,7 @@ import { createDatabase } from '../../../src/models/ledger/db.js';
 import { LedgerError } from '../../../src/models/ledger/ledger.js';
 import { createAuth, hashPassword, verifyPassword } from '../../../src/models/auth/auth.js';
 import { createApp } from '../../../src/app.js';
-import { extractCookieHeader } from '../../helpers/http.js';
+import { extractCookieHeader, startHttpServer } from '../../helpers/http.js';
 
 test('auth hashes passwords with scrypt, supports login/logout, and shares books across users', async () => {
   const hashA = hashPassword('correct-horse-battery');
@@ -13,7 +13,11 @@ test('auth hashes passwords with scrypt, supports login/logout, and shares books
   assert.equal(verifyPassword('correct-horse-battery', hashA), true);
   assert.equal(verifyPassword('wrong-password', hashA), false);
 
-  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
+  let db = null;
+  let app = null;
+  let server = null;
+  try {
+    db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const auth = createAuth(db);
   assert.equal(auth.hasUsers(), true); // seeded with default admin account
 
@@ -50,14 +54,10 @@ test('auth hashes passwords with scrypt, supports login/logout, and shares books
   assert.equal(auth.getSessionUser(reg.token), null);
 
   // HTTP flow: user1 creates a system, user2 logs in and sees the same shared system
-  const app = createApp(db);
-  const server = await new Promise((resolve) => {
-    const s = app.listen(0, '127.0.0.1', () => resolve(s));
-  });
+    app = createApp(db);
+    server = await startHttpServer(app);
 
-  try {
-    const { port } = server.address();
-    const base = `http://127.0.0.1:${port}`;
+    const base = server.baseUrl;
 
     const loginRes = await fetch(`${base}/api/v1/auth/login`, {
       method: 'POST',
@@ -106,22 +106,27 @@ test('auth hashes passwords with scrypt, supports login/logout, and shares books
     });
     assert.equal(postLogoutState.status, 401);
   } finally {
-    await new Promise((resolve) => server.close(resolve));
-    db.close();
+    try {
+      await server?.close();
+    } finally {
+      try {
+        await app?.closeAll?.();
+      } finally {
+        db?.close();
+      }
+    }
   }
-});
-
-test('admin user management supports creating, modifying, disabling/enabling users, and enforces role guards', async () => {
-  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
-  const app = createApp(db);
-
-  const server = await new Promise((resolve) => {
-    const s = app.listen(0, '127.0.0.1', () => resolve(s));
-  });
-
+});test('admin user management supports creating, modifying, disabling/enabling users, and enforces role guards', async () => {
+  let db = null;
+  let app = null;
+  let server = null;
   try {
-    const { port } = server.address();
-    const base = `http://127.0.0.1:${port}`;
+    db = createDatabase(':memory:', { seedDefaultAdmin: true });
+    app = createApp(db);
+
+    server = await startHttpServer(app);
+
+    const base = server.baseUrl;
 
     // Default admin/admin account is seeded and has full admin access
     const adminLoginRes = await fetch(`${base}/api/v1/auth/login`, {
@@ -290,7 +295,14 @@ test('admin user management supports creating, modifying, disabling/enabling use
     });
     assert.equal(userAuditRes.status, 403);
   } finally {
-    await new Promise((resolve) => server.close(resolve));
-    db.close();
+    try {
+      await server?.close();
+    } finally {
+      try {
+        await app?.closeAll?.();
+      } finally {
+        db?.close();
+      }
+    }
   }
 });
