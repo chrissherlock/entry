@@ -697,14 +697,6 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     ensureSystemErpRegistration(row);
   }
 
-  runMigrations(catalogDb, {
-    dbName: 'catalog',
-    dbPath: catalogDbPath,
-    appVersion: APP_VERSION,
-    minSupported: 1,
-    migrations: [{ version: 1, name: 'baseline_catalog_schema', up: () => {} }],
-  });
-
   // Ensure default catalog settings row exists
   catalogDb
     .prepare(
