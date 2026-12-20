@@ -17,7 +17,7 @@ test('Cash-Basis vs. Accrual BAS Worksheet & Immutable SHA-256 Lodged BAS Snapsh
   const periodEnd = dateAfter(0);
   const db = createDatabase(':memory:');
   const ledger = createLedger(db);
-  const taxSvc = createTaxEngine(db, ledger);
+  const taxSvc = createTaxEngine(db, ledger, { now: () => '2026-01-01T00:00:00.000Z' });
   try {
     taxSvc.applyJurisdictionPreset(1, { jurisdiction: 'AU' });
     const cfg = taxSvc.getTaxConfig(1);
