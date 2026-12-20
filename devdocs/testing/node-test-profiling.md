@@ -119,3 +119,6 @@ The workflow uploads the complete report directory as a 14-day artifact. The art
 ## CPU effort mapped back to test files
 
 The full profiler records PID/parent-PID metadata for each Node process. CPU profiles are attributed to the test file that owns the process; spawned helpers (such as syntax-check subprocesses) inherit the nearest parent test-file attribution. The artifact adds cpu-hotspots-by-test.md, cpu-hotspots-index.json and graphs/file-cpu-effort-chart.svg so aggregate CPU functions can be tied back to the tests that trigger them. Profiles without a matching test process remain grouped as unattributed runner work.
+
+
+The process map records both PID and worker-thread ID. This is important because V8 can emit multiple profiles for one PID; attribution resolves the profile thread first and falls back to the owning process before walking parent processes.
