@@ -67,6 +67,12 @@ This is a living map, not a coverage percentage report. A listed test name is ev
 | Lease migration is idempotent and maps legacy novated data without losing schedule/deed details. | Canonical Leasing migration | `canonical-lease-consolidation.test.js`; `entry-leasing-module.test.js` | Migration | Same migrator is exercised from two legacy source DB origins (old Lease app DB and Books DB); keep both migration paths. |
 | Cross-module trace context and external references remain correlated through asynchronous processing. | Request tracing and module integration | `integration-observability.test.js`; `request-tracing.test.js`; `ledger-event-context-tracing.test.js` | Integration | Reviewed. |
 
+### API contract and documented workflow
+
+| Invariant | Enforcement boundary | Current test evidence | Layer | Review status / notes |
+|---|---|---|---|---|
+| The published OpenAPI 3.1 specification is valid, matches the live endpoint, and its documented authentication/accounting workflow is executable. | Checked-in OpenAPI document + live `/api/v1/openapi.json` + Books accounting-command API | `test/contracts/api/openapi-spec.test.js`; `test/integration/books/openapi-contract-workflow.test.js` | Contract + HTTP/API integration | Static schema validation is separate from live contract parity and authenticated command posting. |
+
 ## 5. Tax, FX and specialist accounting
 
 | Invariant | Enforcement boundary | Current test evidence | Layer | Review status / notes |
