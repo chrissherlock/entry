@@ -93,6 +93,27 @@ test('#125: availability, completeness and verification are independent, validat
       }
     }
   }
+  for (const entry of REGISTRY) {
+    if (entry.moduleSpecPath) {
+      assert.equal(entry.apiVersion, 'v1', `${entry.id} must declare its API version`);
+      assert.ok(entry.databasePath, `${entry.id} must declare its database location`);
+      assert.ok(Array.isArray(entry.dependencies), `${entry.id} must declare dependencies`);
+      for (const dependency of entry.dependencies) {
+        assert.ok(CANONICAL_MODULE_REGISTRY[dependency], `${entry.id} has unknown dependency ${dependency}`);
+      }
+    }
+  }
+  const visiting = new Set();
+  const visited = new Set();
+  function visit(id) {
+    if (visiting.has(id)) assert.fail(`Module dependency cycle detected at ${id}`);
+    if (visited.has(id)) return;
+    visiting.add(id);
+    for (const dependency of CANONICAL_MODULE_REGISTRY[id].dependencies || []) visit(dependency);
+    visiting.delete(id);
+    visited.add(id);
+  }
+  for (const entry of REGISTRY) visit(entry.id);
   assert.equal(
     REGISTRY.some((entry) => Object.hasOwn(entry, 'lifecycleStatus')),
     false,
