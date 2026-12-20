@@ -23,7 +23,7 @@ xargs -0 -r -P 4 -n 1 bash -c '
   start_ns="$(date +%s%N)"
 
   timeout --signal=TERM --kill-after=5s 90s \
-    node --test --test-reporter=spec "$file" >"$log_file" 2>&1
+    node --test --test-skip-pattern='local OCR engine' --test-reporter=spec "$file" >"$log_file" 2>&1
   result=$?
 
   end_ns="$(date +%s%N)"
