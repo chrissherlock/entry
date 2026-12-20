@@ -8,8 +8,8 @@ test('entry.core Domain C (Spec Test 2): single canonical party_id supports SUPP
   let db = null;
   try {
     db = openCoreDatabase(':memory:');
-  const gov = createCoreGovernanceService(db);
-  const parties = createCorePartiesService(db);
+    const gov = createCoreGovernanceService(db);
+    const parties = createCorePartiesService(db);
     gov.createBook({ bookId: 'book_01', name: 'Mazo Resells', baseCurrency: 'AUD', profileMode: 'MULTI_USER_SOD' });
 
     const created = parties.upsertParty({
