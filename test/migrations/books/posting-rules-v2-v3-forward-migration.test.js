@@ -99,10 +99,10 @@ for (const label of ['personal', 'tutorial']) {
           12345
         );
         const preservedVersions = upgraded.prepare(
-          'SELECT effective_from, provenance FROM tax_code_versions WHERE tax_code_id = ?'
+          'SELECT effective_from AS effectiveFrom, provenance FROM tax_code_versions WHERE tax_code_id = ?'
         ).all(fixture.taxCodeId);
         assert.equal(preservedVersions.length, 1);
-        assert.equal(preservedVersions[0].effectiveFrom, undefined);
+        assert.equal(preservedVersions[0].effectiveFrom, '2026-01-01');
         assert.equal(preservedVersions[0].provenance, 'configured');
 
         const versions = upgraded.prepare(
