@@ -21,7 +21,7 @@ The focused outbox and Receivables files are therefore executed again during the
 
 The categories below are **filename-derived navigation groups**, not verified ownership or test-layer assignments. A file can exercise more than one domain. The detailed review must inspect its test cases and fixtures before assigning a final owner or deciding whether coverage overlaps.
 
-### Accounting, Books and ledger (24)
+### Accounting, Books and ledger (25)
 
 - `accounting-commands.test.js`
 - `accounting-correctness-suite.test.js`
@@ -30,6 +30,7 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `test/unit/books/posting-rule-tax-split.test.js`
 - `test/integration/books/ledger-immutability-triggers.test.js`
 - `test/integration/books/openapi-contract-workflow.test.js`
+- `test/integration/books/ledger-event-idempotency-replay.test.js`
 - `test/integration/books/books-period-lock-code.test.js`
 - `books-reporting-extensions.test.js`
 - `commercial-rbac-and-accounting.test.js`
@@ -67,11 +68,10 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `wave1-auth-hardening.test.js`
 - `wave3-security-hardening.test.js`
 
-### Outbox, events and integration contracts (17)
+### Outbox, events and integration contracts (16)
 
 - `test/integration/catalog/audit-events.test.js`
 - `command-vs-event-boundary.test.js`
-- `contracts-manifests-transactions.test.js`
 - `core-api-integration.test.js`
 - `integration-observability.test.js`
 - `integrations.test.js`
@@ -159,18 +159,21 @@ The categories below are **filename-derived navigation groups**, not verified ow
 
 - `test/unit/shared/core-onboarding-frequency-normalization.test.js`
 
-### Payroll, Stock and Tax (6)
+### Payroll, Stock and Tax (7)
 
 - `test/unit/modules/payroll/payroll-gross-to-net.test.js`
 - `test/unit/shared/shared-csv.test.js`
 - `stock-consumables-engine.test.js`
+- `test/integration/modules/stock/warehouse-landed-cost.test.js`
 - `tax-deductible-giving.test.js`
 - `tax-presets-vectors.test.js`
 - `tax-redraw-workpaper.test.js`
 
-### Assets, Projects and Investments (9)
+### Assets, Projects and Investments (11)
 
 - `assets-register-depreciation.test.js`
+- `test/integration/modules/assets/asset-disposal-outbox.test.js`
+- `test/integration/modules/projects/job-costing-time-entry.test.js`
 - `expense-business-metadata.test.js`
 - `fx-phase1.test.js`
 - `fx-revaluation-and-consolidation.test.js`
@@ -207,9 +210,10 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `entry-erp-satellite-apps.test.js`
 
 
-### API contracts (1)
+### API contracts (2)
 
 - `test/contracts/api/openapi-spec.test.js`
+- `test/contracts/manifests/module-manifest-openapi-events.test.js`
 
 ### Books migrations (1)
 
@@ -584,9 +588,9 @@ These overlap in reporting outputs only at a broad level. GAAP fixture correctne
 
 - Investments: `test/unit/modules/investments/investment-precision-boundary.test.js` tests BigInt parsing/rounding, fractional-share FX posting, multi-lot proceeds and portfolio tie-out; `investments-stage1-mvp.test.js` tests the module-local FIFO buy/partial-sell flow; `tieout-and-investments-accounting.test.js` exercises the older ledger-integrated investments path. Similar FIFO and cost-basis terms span different code paths; verify supported legacy status before consolidation.
 - Commercial: `issue-27-commercial-lifecycle.test.js` covers Sales and Purchase lifecycles through partial delivery/receipt, GL invoice, credit note and three-way match; `commercial-rbac-and-accounting.test.js` covers endpoint role gates and delivered-quantity invoice/credit-note accounting. These are service lifecycle versus security/accounting checks.
-- Stock: `issue-28-multi-location-inventory.test.js` covers UoM, inter-location transfer, landed cost, adjustments and reorder alerts; `stock-consumables-engine.test.js` covers consumable micro-cent conversion and alerts; `contracts-manifests-transactions.test.js` adds negative stock value and largest-remainder landed-cost assertions. There is domain overlap around landed-cost allocation; compare implementations and ensure the test remains attached to the authoritative Stock engine.
-- Projects: `issue-29-projects-profitability-forecast.test.js` covers quotes, billable time, WIP and profitability HTTP reports; `projects-wbs-job-costing.test.js` covers CapEx/OpEx gates, WIP and EVM calculations. These are workflow/report API versus project-accounting engine tests.
-- Assets: `assets-register-depreciation.test.js` covers exact-cent depreciation and disposal; `contracts-manifests-transactions.test.js` checks atomic ASSET_DISPOSED event emission. Both are needed for module calculation and event integration.
+- Stock: `issue-28-multi-location-inventory.test.js` covers UoM, inter-location transfer, landed cost, adjustments and reorder alerts; `stock-consumables-engine.test.js` covers consumable micro-cent conversion and alerts; `test/integration/modules/stock/warehouse-landed-cost.test.js` adds negative stock value and largest-remainder landed-cost assertions. There is domain overlap around landed-cost allocation; compare implementations and ensure the test remains attached to the authoritative Stock engine.
+- Projects: `issue-29-projects-profitability-forecast.test.js` covers quotes, billable time, WIP and profitability HTTP reports; `projects-wbs-job-costing.test.js` covers CapEx/OpEx gates, WIP and EVM calculations; `test/integration/modules/projects/job-costing-time-entry.test.js` verifies exact-cent BigInt time-entry totals. These are workflow/report API versus project-accounting engine tests.
+- Assets: `assets-register-depreciation.test.js` covers exact-cent depreciation and disposal; `test/integration/modules/assets/asset-disposal-outbox.test.js` checks atomic ASSET_DISPOSED event emission. Both are needed for module calculation and event integration.
 - Payroll/Payables: `test/unit/modules/payroll/payroll-gross-to-net.test.js` covers payroll calculations/state gates; `payables-p2p-matching.test.js` covers supplier normalization, duplicate invoice prevention, discount math, three-way match and payment SoD. No duplicate suite established.
 - Novated schedules: `novated-schedule-fixes.test.js` covers audited schedule create/edit/delete and UI representation. Keep distinct from the migration and accounting engine tests.
 
