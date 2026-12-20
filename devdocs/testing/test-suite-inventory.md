@@ -173,22 +173,22 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `receivables-ui.test.js`
 - `statement-parsers-and-fingerprinting.test.js`
 
-### Lease and Loan (17)
+### Lease and Loan (22)
 
 - `canonical-lease-consolidation.test.js`
 - `commercial-leasing-workflow.test.js`
 - `entry-erp-leases.test.js`
 - `entry-leasing-module.test.js`
-- `leasing-remediation-phase6-kestrel.test.js`
-- `leasing-remediation-tier1.test.js`
-- `leasing-remediation-tier2.test.js` — exact finance-sublease net-investment/gain and AASB 121 lease FX remeasurement amounts added in Wave 0.5.
+- `test/integration/modules/leasing/leasing-remediation-phase6-kestrel.test.js`
+- `test/integration/modules/leasing/leasing-remediation-tier1.test.js`
+- `test/integration/modules/leasing/leasing-remediation-tier2.test.js` — exact finance-sublease net-investment/gain and AASB 121 lease FX remeasurement amounts added in Wave 0.5.
 - `loan-audit.test.js`
 - `test/integration/modules/loans/loan-outbox-reconciliation.test.js`
 - `test/unit/modules/loans/loan-audit-engine.test.js` — pure daily loan-balance timeline, interest, schedule and statement reconciliation calculations.
 - `test/unit/modules/loans/loan-interest-audit-engine.test.js`
 - `test/unit/modules/leasing/leasing-accounting.test.js` — pure Leasing profile, AASB 16 initial valuation, lease schedule conservation and current/non-current calculation tests.
-- `loan-remediation-tier1.test.js`
-- `loan-remediation-tier2-kestrel.test.js` — exact foreign-currency debt remeasurement amounts added in Wave 0.5.
+- `test/integration/modules/loans/loan-remediation-tier1.test.js`
+- `test/integration/modules/loans/loan-remediation-tier2-kestrel.test.js` — exact foreign-currency debt remeasurement amounts added in Wave 0.5.
 - `novated-lease.test.js`
 - `novated-midterm-onboarding.test.js`
 - `novated-schedule-fixes.test.js`
@@ -324,7 +324,7 @@ Reviewed `per-module-rbac-sod.test.js`, `sod-and-rbac-hardening.test.js` and `sa
 Reviewed `test/unit/shared/request-tracing.test.js`, `test/integration/core/request-tracing-store.test.js`, `request-tracing-auth.test.js` and `request-tracing-ui.test.js`. In-memory correlation, tenant-scoped search, retention, ID validation, redaction, storage-failure fallback, span restoration and Books ledger-context binding are unit/component coverage. Worker-backed durable trace storage and detached background persistence remain database integration. The auth suite covers access isolation and trace export permissions; the UI suite is a small source/markup integration check. These are distinct layers (unit/component, database, authorization/API, UI).
 
 ### Lease and Loan
-Reviewed `leasing-remediation-tier1.test.js`, `leasing-remediation-tier2.test.js` and `canonical-lease-consolidation.test.js`. Tier 1 and Tier 2 cover materially different accounting and operational behaviours (initial recognition/reclassification/modification/disclosures versus asset routing, subleases and FX/IBR). The canonical consolidation suite covers identity, compatibility and migration. The phase/tier filenames are historical, but the tests are not demonstrated duplicates.
+Reviewed `test/integration/modules/leasing/leasing-remediation-tier1.test.js`, `test/integration/modules/leasing/leasing-remediation-tier2.test.js` and `canonical-lease-consolidation.test.js`. Tier 1 and Tier 2 cover materially different accounting and operational behaviours (initial recognition/reclassification/modification/disclosures versus asset routing, subleases and FX/IBR). The canonical consolidation suite covers identity, compatibility and migration. The phase/tier filenames are historical, but the tests are not demonstrated duplicates.
 
 ### Cross-module integration
 Reviewed `test/integration/cross-module/layer2-treasury-loan-lease-integration.test.js`, `test/integration/cross-module/layer3-commercial-payroll-stock-tax-integration.test.js` and `test/integration/cross-module/layer4-projects-investments-assets-integration.test.js`. These are broad cross-module scenarios. Their purpose is not interchangeable with module unit tests. Issue #135 specifically records missing assertions for some intermediate business transitions. That is a test-strengthening gap, not proof that the Layer suites should be merged or removed.
@@ -507,8 +507,8 @@ These suites form a plausible end-to-end trace chain, but each protects a differ
 
 The reviewed Lease/novated-lease tests cover different concerns:
 
-- `leasing-remediation-tier1.test.js` (5 tests / 46 assertion calls): AASB 16 initial right-of-use recognition, persisted schedule classification/versioning, current/non-current reclassification, contract modification and statutory disclosures. Wave 0.5 asserts exact restoration PV, day-one ROU journal lines, current/non-current reclassification, scope reduction, term extension, CPI remeasurement and early-termination outputs.
-- `leasing-remediation-tier2.test.js` (3 / 26): ROU asset capitalization/retirement, finance and operating subleases, FX remeasurement, IBR curve, simulation and critical-date alerts.
+- `test/integration/modules/leasing/leasing-remediation-tier1.test.js` (5 tests / 46 assertion calls): AASB 16 initial right-of-use recognition, persisted schedule classification/versioning, current/non-current reclassification, contract modification and statutory disclosures. Wave 0.5 asserts exact restoration PV, day-one ROU journal lines, current/non-current reclassification, scope reduction, term extension, CPI remeasurement and early-termination outputs.
+- `test/integration/modules/leasing/leasing-remediation-tier2.test.js` (3 / 26): ROU asset capitalization/retirement, finance and operating subleases, FX remeasurement, IBR curve, simulation and critical-date alerts.
 - `commercial-leasing-workflow.test.js` (1 / 29): commercial contract lifecycle and actual Books journal posting/reversal.
 - `entry-leasing-module.test.js` (4 / 70): module RBAC/SoD, accounting and operational guardrails, novated packaging lifecycle, legacy migration and spoofing/entity-boundary protection.
 - `entry-erp-leases.test.js` (1 / 18): ERP shell extraction, isolated database, migration and Entry DB write isolation.
@@ -530,8 +530,8 @@ The older `novated-lease.test.js` uses the legacy `src/models/finance/novated-le
 
 ### 11.3 Loan suites
 
-- `loan-remediation-tier1.test.js` (4 / 39): revolving facility headroom, syndicate splits, commitment fees, current/non-current reclassification, covenant breach, modification/extinguishment and disclosure. Wave 0.5 asserts exact ACT/365 fee, loan reclassification and AASB 9 non-substantial/substantial modification PV and write-off amounts.
-- `loan-remediation-tier2-kestrel.test.js` (2 / 25): covenants, hedge sensitivity, collateral, FX/intercompany elimination and operational refinance/reset/period-end tools.
+- `test/integration/modules/loans/loan-remediation-tier1.test.js` (4 / 39): revolving facility headroom, syndicate splits, commitment fees, current/non-current reclassification, covenant breach, modification/extinguishment and disclosure. Wave 0.5 asserts exact ACT/365 fee, loan reclassification and AASB 9 non-substantial/substantial modification PV and write-off amounts.
+- `test/integration/modules/loans/loan-remediation-tier2-kestrel.test.js` (2 / 25): covenants, hedge sensitivity, collateral, FX/intercompany elimination and operational refinance/reset/period-end tools.
 - `test/unit/modules/loans/loan-interest-audit-engine.test.js` (3 / 14): micro-cent daily accrual, statement variance classification and counterfactual repayment simulation.
 - `test/integration/modules/loans/loan-outbox-reconciliation.test.js` (2 / 16): loan interest event dispatch, producer ownership rejection, dead-letter/retry and control reconciliation.
 
@@ -699,7 +699,7 @@ The remaining specialist tests include some older issue-numbered and phase-numbe
 Additional files reviewed after the preceding section:
 
 - `test/unit/modules/leasing/leasing-accounting.test.js` (6 tests): supported/deferred lease structures, estimated residual safeguards, jurisdiction/effective-date exemption thresholds, initial ROU valuation, AASB 16 schedule conservation and current/non-current split.
-- `leasing-remediation-phase6-kestrel.test.js` (2 / 23): Kestrel lease scenario, deferred tax, batch period-end and operational tools. Complements Tier 1/Tier 2 accounting tests.
+- `test/integration/modules/leasing/leasing-remediation-phase6-kestrel.test.js` (2 / 23): Kestrel lease scenario, deferred tax, batch period-end and operational tools. Complements Tier 1/Tier 2 accounting tests.
 - `loan-audit.test.js` (7 / 48): offset ratio, cap behavior, effective-date rates, leap-year day count, business-day cutoff, variance classification and persisted loan schedule/service. The later interest-audit engine suite covers a different engine/API generation; check supported status before consolidation.
 - `receivables-ui.test.js` (3 / 34): invoice/credit memo composer contracts and browser client idempotency-key retention. Separate from workbench markup and service lifecycle tests.
 - Tutorial tests for account lockout, Admin Duty password confirmation and spotlight selectors each cover a distinct tutorial control/security/selector behavior.
