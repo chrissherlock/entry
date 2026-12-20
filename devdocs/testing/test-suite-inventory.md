@@ -659,7 +659,7 @@ The existing focused outbox/Receivables runs, per-file isolation stage and full 
 
 ## 19. Staged extraction plan for `ledger.test.js`
 
-After seven extractions (Slices F, G, H, I, A, B and C, PRs #266, #268, #270, #271, #272, #273 and #275), `ledger.test.js` contains **13 top-level tests across 2,680 lines** (down from 56 tests / 6,689 lines). Forty-three tests and 809 assertions now live in focused Core, Catalog, Books, shared-unit, accessibility and migration suites. The three shared HTTP-cookie assertions live once in `test/helpers/http.js`; identical UTC date-offset helpers are centralized in `test/helpers/dates.js`. It imports the ledger, auth, reports, reconciliation, budgets, recurring entries, periods, Assets, Payables, Receivables, approvals, Inventory, Payroll and OCR helpers. This is not one cohesive test suite.
+After eight extractions (Slices F, G, H, I, A, B, C and D, PRs #266, #268, #270, #271, #272, #273, #275 and #276), `ledger.test.js` contains **10 top-level tests across 2,285 lines** (down from 56 tests / 6,689 lines). Forty-six tests and 874 assertions now live in focused Core, Catalog, Books, shared-unit, accessibility and migration suites. The three shared HTTP-cookie assertions live once in `test/helpers/http.js`; identical UTC date-offset helpers are centralized in `test/helpers/dates.js`. It now contains only the ten legacy Phase 1–10 operational workflows. This is not one cohesive test suite.
 
 The extraction should preserve test bodies and assertions verbatim initially. The following is a proposed sequence based on current top-level test line ranges (line numbers are from the reviewed main revision and will shift as earlier tests move):
 
