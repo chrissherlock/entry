@@ -84,6 +84,10 @@ jobs:
     name: Playwright browser acceptance smoke tests
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    # Use the version-matched official Playwright image so the browser,
+    # Linux dependencies and FFmpeg are provisioned together.
+    container:
+      image: mcr.microsoft.com/playwright:v1.57.0-noble
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -97,26 +101,12 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # Use the hosted runner's supported stable Chrome channel, but cache the
-      # matching FFmpeg binary installed by the exact Playwright package. The
-      # Playwright-managed FFmpeg is required for retain-on-failure video.
-      - name: Cache Playwright FFmpeg
-        id: playwright-cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-ffmpeg-1.57.0
-
-      - name: Install Playwright FFmpeg on cache miss
-        if: steps.playwright-cache.outputs.cache-hit != 'true'
-        run: npx playwright install ffmpeg
-
-      - name: Verify hosted Chrome and Playwright FFmpeg
+      - name: Verify preinstalled Playwright browser
         run: |
           node --version
           npx playwright --version
           npx playwright install --list
-          node --input-type=module -e "import { chromium } from 'playwright'; const browser = await chromium.launch({ headless: true, channel: 'chrome' }); console.log('Hosted Chrome launched:', await browser.version()); await browser.close();"
+          node --input-type=module -e "import { chromium } from 'playwright'; const browser = await chromium.launch({ headless: true }); console.log('Chromium launched:', await browser.version()); await browser.close();"
 
       - name: Run browser acceptance tests
         timeout-minutes: 4
