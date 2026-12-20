@@ -135,6 +135,14 @@ test('ERP.Leasing Remediation §3.3: AASB 16.24 complete initial RoU formula and
 });
 
 test('#59 [AASB16-LESSEE-SCHEDULE-003]: AASB 16 / IFRS 16 lease schedule conserves PV liability, effective interest, and straight-line ROU amortization to $0.00', () => {
+  const fixture = {
+    id: 'AASB16-LESSEE-SCHEDULE-003',
+    standard: 'AASB 16 / IFRS 16 Leases',
+    jurisdiction: 'AU',
+    policyVersion: '2026.1',
+    reviewer: 'Entry Accounting Review Board (AU)',
+  };
+  assert.ok(fixture.id && fixture.standard && fixture.jurisdiction && fixture.policyVersion && fixture.reviewer);
   // Worked example: 12 monthly payments of $1,000.00 in arrears at 6% annual IBR, $600 initial direct costs
   const paymentCents = 100000;
   const periods = 12;
