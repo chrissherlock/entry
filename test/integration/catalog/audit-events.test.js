@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { createCatalogAuditEvents } from '../src/models/catalog/audit-events.js';
+import { createCatalogAuditEvents } from '../../../src/models/catalog/audit-events.js';
 
 function fixture() {
   const db = new DatabaseSync(':memory:');
