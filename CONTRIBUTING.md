@@ -80,7 +80,7 @@ Every account belongs to one of five **account types**, and each type has a **no
 
 ### Core App Assumptions & Invariants
 
-* **Exact Integer Cents — Never Floating-Point Dollars:** JavaScript floating-point math (`0.1 + 0.2 === 0.30000000000000004`) causes rounding drift. Every monetary amount in the database and models is stored as an exact integer in cents (`*Cents`, such as `debitCents`, `amountCents`, `totalCents`) parsed via `parseAmountToCents()` or `parsePositiveCents()`. Tax rates are stored as integer **basis points** (`rateBps`, where `1000` = 10.00% and `825` = 8.25%).
+* **Explicit monetary representation — never binary floating-point dollar arithmetic:** The current Books journal storage contract uses integer cents (`debit_cents` / `credit_cents`). Other monetary calculations and transaction-currency values may use currency-specific minor units; `src/models/ledger/money.js` supports 0-, 2- and 3-decimal currencies. Do not assume these representations share one scale. Where a calculation needs greater intermediate precision, use an explicit fixed-point/BigInt representation and a documented rounding boundary rather than rounding early. Tax rates are stored as integer **basis points** (`rateBps`, where `1000` = 10.00% and `825` = 8.25%).
 * **Multi-Currency Foundation (Phase 1):** ISO-4217 currencies (0-, 2-, and 3-decimal minor units via `src/models/ledger/money.js`) and exchange rates (scaled integer nanounits `10^9` with `BigInt` half-to-even rounding in `src/models/finance/fx.js`) provide deterministic cross-architecture FX conversions without floating-point drift.
 * **Immutability of Posted Journal Entries:** You never `UPDATE` or `DELETE` a posted journal entry's financial lines. Mistakes are corrected by posting a **reversing (`reversal`) entry** via `voidJournalEntry()` that swaps every debit and credit so the net balance returns to zero while preserving the full audit trail. Reconciled entries locked inside a completed bank reconciliation cannot even be voided until that reconciliation is reopened.
 * **Entry Types & Adjusting Rules:** Journal entries carry an explicit `entry_type`: `opening`, `standard`, `adjusting`, `reversal`, or `closing`. Adjusting entries enforce textbook GAAP rules: they cannot touch Cash/Bank accounts and must include at least one Balance Sheet account and one Income Statement account.
@@ -245,6 +245,22 @@ If you are coming from another language—or from older CommonJS Node tutorials�
 
 ## 7. Safe Workflow & Pre-Commit Checklist
 
+### Testing Methodology
+
+Follow the normative [Entry testing methodology](devdocs/testing/test-methodology.md) when changing production behaviour or tests. It defines how to identify invariants, select the right test boundary, derive independent expected results, exercise failure/recovery paths, and present verification evidence. Use [test-suite architecture](devdocs/testing/test-architecture.md) to classify and place tests; update the [suite inventory](devdocs/testing/test-suite-inventory.md) and [invariant matrix](devdocs/testing/test-invariant-matrix.md) when test ownership or evidence changes.
+
+The usual verification commands are:
+
+```bash
+node --test test/<relevant-test-file>.test.js
+npm run test:accounting
+npm run check:compatibility
+npm test
+npm run test:e2e
+```
+
+Run focused tests while iterating, then run the full suites required by the change before requesting review. Report the exact commands and outcomes; do not describe a command as passing unless it was actually run.
+
 ### Iterating Safely
 
 1. **Make small, focused changes:** Keep schema changes, domain refactors, and documentation updates in clean, reviewable commits rather than bundling unrelated edits.
@@ -265,7 +281,7 @@ If you are coming from another language—or from older CommonJS Node tutorials�
 ### Pre-Commit Checklist
 
 - [ ] **All tests pass:** `npm test` completes with zero failures.
-- [ ] **Accounting invariants hold:** Any code touching balances, journal entries, sub-ledgers, or migrations uses exact integer cents, keeps `DR === CR`, preserves immutability, and respects period locks.
+- [ ] **Accounting invariants hold:** Any code touching balances, journal entries, sub-ledgers, or migrations uses the authoritative storage unit (currently integer cents for Books journal columns), preserves currency-specific minor units for transaction amounts, keeps `DR === CR`, preserves immutability, and respects period locks.
 - [ ] **Layer boundaries respected:** No raw SQL leaked into `src/controllers/`, and no Express `req`/`res` references leaked into `src/models/`.
 - [ ] **Permissions & security covered:** Mutating operations check `actorHasPermission(...)`, file/CSV/ZIP inputs use `src/security/file-hardening.js`, and errors use `LedgerError` with appropriate HTTP status codes.
 - [ ] **Clean working tree:** No leftover temporary helper scripts, scratch databases (`data/*.db`), or debug logs left behind in `git status`.

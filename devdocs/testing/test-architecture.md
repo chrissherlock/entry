@@ -79,7 +79,7 @@ This is a hybrid layout: the top-level directories communicate test responsibili
 3. Keep module-local invariants separate from cross-module acceptance.
 4. Keep policy tests separate from HTTP/router enforcement tests where they prove different boundaries.
 5. Keep migration-origin tests when they exercise distinct legacy data sources.
-6. Preserve negative, failure, retry, rejection, replay, concurrency, tenant-isolation, audit-immutability and exact-cent assertions.
+6. Preserve negative, failure, retry, rejection, replay, concurrency, tenant-isolation and audit-immutability assertions. Retain exact-cent assertions for the current Books journal storage contract, currency-specific minor-unit assertions for multi-currency calculations, and separate intermediate-precision/rounding-policy evidence.
 7. Extract shared setup only when its semantics and cleanup ownership are genuinely equivalent.
 8. Do not let helpers silently close databases, Catalogs, workers or application resources owned by a test.
 9. Keep the complete Node suite and Playwright acceptance in PR CI. Do not introduce test tiers or reduce PR coverage without measured evidence and an explicit decision.
@@ -115,3 +115,8 @@ This is a hybrid layout: the top-level directories communicate test responsibili
 5. Organize contract, architecture/governance, migration and legacy suites.
 6. Extract proven shared fixtures in separate, independently reviewable changes.
 7. Re-run full Node and browser suites after each relocation batch and update the inventory/matrix.
+
+
+## 8. Testing methodology
+
+The classification model and repository layout in this document are complemented by the normative [Entry testing methodology](test-methodology.md). The methodology defines invariant-first test planning, boundary selection, independent expected results, accounting precision, fixture/resource ownership, API/security and cross-module evidence, regression practice and PR verification. Keep the documents complementary: this file governs architecture and placement; the methodology governs test design and execution.

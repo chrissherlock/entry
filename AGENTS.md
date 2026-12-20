@@ -53,5 +53,7 @@ Never let a satellite write Books tables or maintain an authoritative GL balance
 - **Full module completion → Cross-module & release-gate tests:** When feature slices assemble into a complete module, add cross-module contract tests (outbox delivery to `Entry.Books`, control-account tie-out, and `npm run test:accounting` / `npm run check:compatibility` / `npm test`).
 - **Archive completed plans:** Once a plan or specification in `devdocs/plans/` has been implemented in full (and verified by tests), archive it by moving it into `devdocs/plans/completed/` (`git mv devdocs/plans/<plan>.md devdocs/plans/completed/`).
 
+- **Canonical test-design method:** Follow [devdocs/testing/test-methodology.md](devdocs/testing/test-methodology.md) for invariant-first test planning, boundary selection, independent expected results, accounting precision, fixture/resource lifecycle, regression evidence and PR verification. `devdocs/testing/test-architecture.md` remains authoritative for test classification and placement.
+
 ## GitHub Issue Workflow
 - Follow `.agent/skills/github-issue-triage/SKILL.md` for all GitHub issue triage, wave scheduling, batched execution, and label cleanup tasks.
