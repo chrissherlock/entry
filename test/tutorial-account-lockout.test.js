@@ -5,27 +5,14 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { startHttpServer } from './helpers/http.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import http from 'node:http';
 
 import { createCatalog } from '../src/models/catalog/catalog.js';
 import { createApp } from '../src/app.js';
 
-function startServer(app) {
-  return new Promise((resolve) => {
-    const server = http.createServer(app);
-    server.listen(0, '127.0.0.1', () => {
-      const addr = server.address();
-      resolve({
-        server,
-        baseUrl: `http://127.0.0.1:${addr.port}`,
-        close: () => new Promise((r) => server.close(() => r())),
-      });
-    });
-  });
-}
 
 async function attemptLogin(baseUrl, body) {
   const res = await fetch(`${baseUrl}/api/v1/auth/login`, {
@@ -58,7 +45,7 @@ test('Tutorial account locking can be disabled via Catalog Settings or per-tutor
     disableRateLimit: true,
     authLockout: { maxAttempts: 3, lockoutMs: 60_000 },
   });
-  const srv = await startServer(app);
+  const srv = await startHttpServer(app);
 
   try {
     // 1. Catalog-wide disableTutorialAccountLockout = true skips lockout on tutorial systems
