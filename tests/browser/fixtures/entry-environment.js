@@ -2,6 +2,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 
+const provisioningRequestMetrics = new Map();
+
+function recordProvisioningRequest(method, route, elapsedMs) {
+  const key = `${method} ${route}`;
+  const metric = provisioningRequestMetrics.get(key) || { count: 0, totalMs: 0, maxMs: 0 };
+  metric.count += 1;
+  metric.totalMs += elapsedMs;
+  metric.maxMs = Math.max(metric.maxMs, elapsedMs);
+  provisioningRequestMetrics.set(key, metric);
+}
+
 function randomPassword() {
   // Per-run credentials are never committed, logged or written to artifacts.
   return `E2E-${crypto.randomBytes(24).toString('base64url')}!`;
@@ -23,7 +34,7 @@ async function jsonRequest(baseURL, route, {
   body,
   cookie,
 } = {}) {
-  const response = await fetch(new URL(route, baseURL), {
+  const startedAt = performance.now();\n  const response = await fetch(new URL(route, baseURL), {
     method,
     headers: {
       ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
@@ -32,7 +43,7 @@ async function jsonRequest(baseURL, route, {
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
-  const raw = await response.text();
+  const raw = await response.text();\n  recordProvisioningRequest(method, route, performance.now() - startedAt);
   let payload = null;
   try {
     payload = raw ? JSON.parse(raw) : null;
@@ -66,7 +77,7 @@ export async function getCurrentPrincipal(baseURL, cookie) {
   return jsonRequest(baseURL, '/api/v1/auth/me', { cookie });
 }
 
-export async function provisionEntryEnvironment({ baseURL, dataDir }) {
+export async function provisionEntryEnvironment({ baseURL, dataDir }) {\n  const fixtureStartedAt = performance.now();\n  provisioningRequestMetrics.clear();
   if (!baseURL || !dataDir) {
     throw new Error('Playwright fixture provisioning requires baseURL and ENTRY_E2E_DATA_DIR.');
   }
