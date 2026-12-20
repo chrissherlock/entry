@@ -35,7 +35,6 @@ export default defineConfig({
     baseURL,
     entryDataDir: dataDir,
     browserName: 'chromium',
-    channel: process.env.CI ? 'chrome' : undefined,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     video: 'retain-on-failure',
