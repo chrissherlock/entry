@@ -298,7 +298,7 @@ When a workflow fails:
 
 ### Observed CI timing baseline — 2026-12-20
 
-Measured from seven successful PR CI runs on the same repository workflow. Durations are seconds; the per-file diagnostic and full Node suite run sequentially.
+The first seven rows establish the original successful-run baseline; #288 is the latest pre-change sample. Durations are seconds; the per-file diagnostic and full Node suite run sequentially.
 
 | PR | Per-file diagnostics | Complete Node suite | Node job total | Playwright browser smoke |
 |---|---:|---:|---:|---:|
