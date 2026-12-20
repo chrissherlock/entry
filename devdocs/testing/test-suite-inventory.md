@@ -1,7 +1,7 @@
 # Entry test-suite inventory — baseline review
 
-> **Status:** Initial inventory and architectural review; not yet a final redundancy determination.  
-> **Baseline:** `main` after PR #242 (20 December 2026).  
+> **Status:** Living inventory; the hybrid test-suite architecture is approved and implementation is underway.  
+> **Baseline:** 138 Node.js test files on `main` before the first hybrid-layout relocation batch (20 December 2026).  
 > **Tracking:** [#243 — Review and consolidate the Entry test-suite architecture](https://github.com/chrissherlock/entry/issues/243).
 
 ## 1. Scope and baseline
@@ -33,7 +33,7 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `control-account-enforcement.test.js`
 - `gaap-reporting-spec.test.js`
 - `journal-line-transaction-currency.test.js`
-- `leasing-accounting-profiles.test.js`
+- `test/unit/modules/leasing/leasing-accounting-profiles.test.js`
 - `ledger-event-context-tracing.test.js`
 - `ledger-event-idempotency-tracing.test.js`
 - `ledger-immutability-control-guards.test.js`
@@ -52,7 +52,7 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `csp-hardening.test.js`
 - `discovery-onboarding-wizard-rbac.test.js`
 - `erp-guid-and-sod-architecture.test.js`
-- `file-parser-hardening.test.js`
+- `test/unit/shared/file-parser-hardening.test.js`
 - `per-module-rbac-sod.test.js`
 - `phase0-hardening.test.js`
 - `request-tracing-auth.test.js`
@@ -134,7 +134,7 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `leasing-remediation-tier1.test.js`
 - `leasing-remediation-tier2.test.js`
 - `loan-audit.test.js`
-- `loan-interest-audit-engine.test.js`
+- `test/unit/modules/loans/loan-interest-audit-engine.test.js`
 - `loan-remediation-tier1.test.js`
 - `loan-remediation-tier2-kestrel.test.js`
 - `novated-lease.test.js`
@@ -152,8 +152,8 @@ The categories below are **filename-derived navigation groups**, not verified ow
 
 ### Payroll, Stock and Tax (6)
 
-- `payroll-gross-to-net.test.js`
-- `shared-csv.test.js`
+- `test/unit/modules/payroll/payroll-gross-to-net.test.js`
+- `test/unit/shared/shared-csv.test.js`
 - `stock-consumables-engine.test.js`
 - `tax-deductible-giving.test.js`
 - `tax-presets-vectors.test.js`
@@ -165,7 +165,7 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `expense-business-metadata.test.js`
 - `fx-phase1.test.js`
 - `fx-revaluation-and-consolidation.test.js`
-- `investment-precision-boundary.test.js`
+- `test/unit/modules/investments/investment-precision-boundary.test.js`
 - `investments-stage1-mvp.test.js`
 - `issue-29-projects-profitability-forecast.test.js`
 - `projects-wbs-job-costing.test.js`
@@ -405,7 +405,7 @@ The older `novated-lease.test.js` uses the legacy `src/models/finance/novated-le
 
 - `loan-remediation-tier1.test.js` (4 / 39): revolving facility headroom, syndicate splits, commitment fees, current/non-current reclassification, covenant breach, modification/extinguishment and disclosure.
 - `loan-remediation-tier2-kestrel.test.js` (2 / 25): covenants, hedge sensitivity, collateral, FX/intercompany elimination and operational refinance/reset/period-end tools.
-- `loan-interest-audit-engine.test.js` (3 / 14): micro-cent daily accrual, statement variance classification and counterfactual repayment simulation.
+- `test/unit/modules/loans/loan-interest-audit-engine.test.js` (3 / 14): micro-cent daily accrual, statement variance classification and counterfactual repayment simulation.
 - `loan-outbox-reconciliation.test.js` (2 / 16): loan interest event dispatch, producer ownership rejection, dead-letter/retry and control reconciliation.
 
 The loan tests span calculations, facility accounting, operational tools and Books integration. There is no demonstrated duplicate suite in this sample. The interest-accrual edge case in `accounting-math-and-immutability.test.js` is a focused cross-module precision regression, not a replacement for the Loan engine/audit scenarios.
@@ -537,7 +537,7 @@ These audit suites have a shared hash-chain concept but different authoritative 
 
 ### 16.2 CSV and bank statement parsing
 
-- `shared-csv.test.js` tests the reusable `packages/shared-csv` tokenizer: quoted delimiters, escaped quotes, embedded newlines and physical line ranges, BOM/CRLF, malformed quotes, NUL bytes and input-size limits.
+- `test/unit/shared/shared-csv.test.js` tests the reusable `packages/shared-csv` tokenizer: quoted delimiters, escaped quotes, embedded newlines and physical line ranges, BOM/CRLF, malformed quotes, NUL bytes and input-size limits.
 - `statement-parsers-and-fingerprinting.test.js` tests QIF and SWIFT MT940 parsing, deterministic overlap fingerprints and a Books reconciliation CSV with quoted multiline narration.
 - `treasury-statement-import.test.js` tests the Treasury-specific CSV import and reconciliation/evidence lifecycle.
 
@@ -554,12 +554,12 @@ These overlap in reporting outputs only at a broad level. GAAP fixture correctne
 
 ### 16.4 Specialist modules and legacy accounting paths
 
-- Investments: `investment-precision-boundary.test.js` tests BigInt parsing/rounding, fractional-share FX posting, multi-lot proceeds and portfolio tie-out; `investments-stage1-mvp.test.js` tests the module-local FIFO buy/partial-sell flow; `tieout-and-investments-accounting.test.js` exercises the older ledger-integrated investments path. Similar FIFO and cost-basis terms span different code paths; verify supported legacy status before consolidation.
+- Investments: `test/unit/modules/investments/investment-precision-boundary.test.js` tests BigInt parsing/rounding, fractional-share FX posting, multi-lot proceeds and portfolio tie-out; `investments-stage1-mvp.test.js` tests the module-local FIFO buy/partial-sell flow; `tieout-and-investments-accounting.test.js` exercises the older ledger-integrated investments path. Similar FIFO and cost-basis terms span different code paths; verify supported legacy status before consolidation.
 - Commercial: `issue-27-commercial-lifecycle.test.js` covers Sales and Purchase lifecycles through partial delivery/receipt, GL invoice, credit note and three-way match; `commercial-rbac-and-accounting.test.js` covers endpoint role gates and delivered-quantity invoice/credit-note accounting. These are service lifecycle versus security/accounting checks.
 - Stock: `issue-28-multi-location-inventory.test.js` covers UoM, inter-location transfer, landed cost, adjustments and reorder alerts; `stock-consumables-engine.test.js` covers consumable micro-cent conversion and alerts; `contracts-manifests-transactions.test.js` adds negative stock value and largest-remainder landed-cost assertions. There is domain overlap around landed-cost allocation; compare implementations and ensure the test remains attached to the authoritative Stock engine.
 - Projects: `issue-29-projects-profitability-forecast.test.js` covers quotes, billable time, WIP and profitability HTTP reports; `projects-wbs-job-costing.test.js` covers CapEx/OpEx gates, WIP and EVM calculations. These are workflow/report API versus project-accounting engine tests.
 - Assets: `assets-register-depreciation.test.js` covers exact-cent depreciation and disposal; `contracts-manifests-transactions.test.js` checks atomic ASSET_DISPOSED event emission. Both are needed for module calculation and event integration.
-- Payroll/Payables: `payroll-gross-to-net.test.js` covers payroll calculations/state gates; `payables-p2p-matching.test.js` covers supplier normalization, duplicate invoice prevention, discount math, three-way match and payment SoD. No duplicate suite established.
+- Payroll/Payables: `test/unit/modules/payroll/payroll-gross-to-net.test.js` covers payroll calculations/state gates; `payables-p2p-matching.test.js` covers supplier normalization, duplicate invoice prevention, discount math, three-way match and payment SoD. No duplicate suite established.
 - Novated schedules: `novated-schedule-fixes.test.js` covers audited schedule create/edit/delete and UI representation. Keep distinct from the migration and accounting engine tests.
 
 ### 16.5 Review caution
@@ -571,7 +571,7 @@ The remaining specialist tests include some older issue-numbered and phase-numbe
 
 Additional files reviewed after the preceding section:
 
-- `leasing-accounting-profiles.test.js` (3 tests / 18 assertion calls): supported/deferred lease structures, estimated residual safeguards and jurisdiction/effective-date exemption thresholds.
+- `test/unit/modules/leasing/leasing-accounting-profiles.test.js` (3 tests / 18 assertion calls): supported/deferred lease structures, estimated residual safeguards and jurisdiction/effective-date exemption thresholds.
 - `leasing-remediation-phase6-kestrel.test.js` (2 / 23): Kestrel lease scenario, deferred tax, batch period-end and operational tools. Complements Tier 1/Tier 2 accounting tests.
 - `loan-audit.test.js` (7 / 48): offset ratio, cap behavior, effective-date rates, leap-year day count, business-day cutoff, variance classification and persisted loan schedule/service. The later interest-audit engine suite covers a different engine/API generation; check supported status before consolidation.
 - `receivables-ui.test.js` (3 / 34): invoice/credit memo composer contracts and browser client idempotency-key retention. Separate from workbench markup and service lifecycle tests.
@@ -655,3 +655,55 @@ The first completed run with the timing instrumentation is [CI run 50562238770](
 The next slowest files were `request-tracing-auth.test.js` (8,975 ms), `receivables-http.test.js` (5,635 ms), `receivables-tenant-lifecycle.test.js` (4,910 ms) and `catalog-database-inventory.test.js` (4,527 ms).
 
 These are single-run timings under concurrent CI load and include Node process startup. They are a first baseline, not stable performance budgets. Repeat the measurement across several CI runs before changing test execution groups. The focused outbox/Receivables checks and the final full-suite run remain unchanged.
+
+
+## 6. Approved hybrid layout — implementation log
+
+The target architecture is approved. Classification uses two independent dimensions:
+
+- **Test layer:** unit; service/component; database integration; HTTP/API integration; cross-module integration; contract; browser/end-to-end; architecture/governance; migration/legacy.
+- **Domain owner:** Books Core; the relevant satellite module; shared platform; cross-module workflow; legacy compatibility; or browser acceptance.
+
+Risk and invariant tags (for example accounting correctness, authorization/SoD, idempotency, audit, tenant isolation, recovery and regression) describe what a test protects, not its execution layer.
+
+The approved destination is:
+
+```text
+test/
+  unit/
+    books/
+    modules/
+    shared/
+  integration/
+    books/
+    modules/
+    cross-module/
+  contracts/
+    api/
+    events/
+    manifests/
+  architecture/
+    module-registry/
+    domain-ownership/
+    security-boundaries/
+    docs-governance/
+  migrations/
+    books/
+    catalog/
+    modules/
+    backup-restore/
+  legacy/
+    books/
+    operational-retirement/
+    module-compatibility/
+  helpers/
+
+tests/
+  browser/
+    fixtures/
+    *.spec.js
+```
+
+The first implementation batch is tracked in [PR #249](https://github.com/chrissherlock/entry/pull/249). It relocates six deterministic calculation/policy/parser suites without changing test bodies or assertions and makes per-file CI diagnostics recurse through the new directory hierarchy. The baseline count remains 138 Node test files; relocation does not change the number of suites.
+
+Further moves must follow content-level classification. Mixed-layer suites are not to be moved wholesale merely because some test cases are unit-like.

@@ -30,7 +30,7 @@ This is a living map, not a coverage percentage report. A listed test name is ev
 | Service tokens are scoped, expiring, revocable and attributed to their principal. | Auth middleware and service-token store | `integrations.test.js`; `api-v1-hardening.test.js`; `treasury-app-context.test.js` | HTTP + integration | Reviewed. Verify coverage across every satellite route group. |
 | Password policy, lockout and first-run setup prevent default/insecure administrative access. | Auth service and initial setup middleware | `auth-hardening.test.js`; `phase0-hardening.test.js` | Service + HTTP | Reviewed. |
 | CSP and response headers constrain script execution and embedding. | Security headers middleware and frontend asset policy | `csp-hardening.test.js`; `api-v1-hardening.test.js` | Middleware + source checks | Reviewed. Browser-level CSP behavior should be checked. |
-| File paths, archive entries, filenames and CSV cells cannot trigger traversal or injection. | File/parser boundary | `file-parser-hardening.test.js` | Unit | Reviewed. |
+| File paths, archive entries, filenames and CSV cells cannot trigger traversal or injection. | File/parser boundary | `test/unit/shared/file-parser-hardening.test.js` | Unit | Reviewed. |
 | Server-to-server destinations cannot be supplied or overridden by untrusted clients. | Trusted service URL resolver and satellite dispatchers | `ssrf-url-hardening.test.js` | Unit + HTTP | Reviewed. |
 | Audit records are append-only, tamper-evident, redacted and transactionally coupled to sensitive mutations. | Core/catalog audit stores and mutation transactions | `core-audit.test.js`; `catalog-audit-events.test.js`; `catalog-database-inventory.test.js` | DB + service + HTTP | Reviewed. Distinguish Core audit and Catalog audit streams. |
 
@@ -68,9 +68,9 @@ This is a living map, not a coverage percentage report. A listed test name is ev
 | Lodged BAS snapshots remain immutable and post-lodgement adjustments are separately recorded. | BAS snapshot/adjustment persistence | `bas-snapshots-and-cash-gst.test.js`; `cash-gst-and-bas-adjustments.test.js` | Persistence | Same snapshot/adjustment primitives, but pure-engine and durable adapter assertions; compare exact repeated primitive assertions only. |
 | Tax jurisdiction rates are dated, rounded deterministically and reversible. | Tax preset engine | `tax-presets-vectors.test.js` | Calculation | Reviewed. |
 | FX conversions use exact integer/BigInt rounding; realized/unrealized FX and consolidation journals balance. | FX engine and Books ledger | `fx-phase1.test.js`; `fx-revaluation-and-consolidation.test.js`; `journal-line-transaction-currency.test.js` | Calculation + integration | Reviewed. |
-| Loan interest accrual, facility headroom and remeasurement remain exact and auditable. | Loan engine and Books integration | `loan-interest-audit-engine.test.js`; `loan-remediation-tier1.test.js`; `loan-remediation-tier2-kestrel.test.js` | Calculation + integration | Reviewed. |
+| Loan interest accrual, facility headroom and remeasurement remain exact and auditable. | Loan engine and Books integration | `test/unit/modules/loans/loan-interest-audit-engine.test.js`; `loan-remediation-tier1.test.js`; `loan-remediation-tier2-kestrel.test.js` | Calculation + integration | Reviewed. |
 | Lease accounting preserves schedule conservation, classification, modifications and sublease/FX treatment. | Leasing accounting engine | `leasing-remediation-tier1.test.js`; `leasing-remediation-tier2.test.js`; `commercial-leasing-workflow.test.js` | Calculation + integration | Reviewed. |
-| Payroll, Stock, Projects, Investments and Assets use exact values and enforce their domain posting constraints. | Specialist module services | `payroll-gross-to-net.test.js`; `stock-consumables-engine.test.js`; `projects-wbs-job-costing.test.js`; `investments-stage1-mvp.test.js`; `assets-register-depreciation.test.js` | Service | Initial review; broaden source-level mapping. |
+| Payroll, Stock, Projects, Investments and Assets use exact values and enforce their domain posting constraints. | Specialist module services | `test/unit/modules/payroll/payroll-gross-to-net.test.js`; `stock-consumables-engine.test.js`; `projects-wbs-job-costing.test.js`; `investments-stage1-mvp.test.js`; `assets-register-depreciation.test.js` | Service | Initial review; broaden source-level mapping. |
 
 ## 6. UI, browser and developer diagnostics
 
@@ -109,3 +109,17 @@ This is a living map, not a coverage percentage report. A listed test name is ev
 | Legacy Books ledger remains balanced, atomic and immutable while migration/retirement is in progress. | `src/models/ledger/ledger.js` and legacy Books database | `ledger.test.js` (foundational and journal tests); `accounting-integrity.test.js`; `period-lock-reversal-commands.test.js` | Legacy service + DB | `ledger.test.js` extraction planned. Preserve legacy-path tests until retirement criteria are met. |
 | Legacy AP/AR, inventory, payroll and asset workflows remain behaviorally stable during migration to canonical modules. | `src/models/operations/*` legacy services | `ledger.test.js` Phase 7–10 scenarios; newer `apps/payables`, `apps/receivables`, `apps/stock`, `apps/payroll` module suites | Legacy integration + module tests | Similar business capabilities do not establish duplicate implementation coverage. Confirm legacy read/write support and retirement stage before removing. |
 | Legacy routes are deprecated/write-frozen and legacy tables are archived/dropped only after parity and safety checks. | Legacy route guard, parity inspector and table retirement service | `legacy-operational-retirement.test.js`; `legacy-operational-retirement-stage4.test.js`; `legacy-retirement-readiness.test.js` | Middleware + DB lifecycle | Reviewed. |
+
+
+## 9. Hybrid layout migration notes
+
+The approved layout is implemented incrementally. The following invariant evidence now resides in the unit layer:
+
+- Investment decimal precision, settlement rounding, lot proceeds allocation and portfolio-control arithmetic: `test/unit/modules/investments/investment-precision-boundary.test.js`.
+- Payroll gross-to-net arithmetic, SoD transition policy and pre-lock compliance policy: `test/unit/modules/payroll/payroll-gross-to-net.test.js`.
+- Loan daily accrual, interest audit classification, transfer-correction impact and payoff simulation: `test/unit/modules/loans/loan-interest-audit-engine.test.js`.
+- Lease profile support policy, ATO residual estimates and effective-dated low-value exemption thresholds: `test/unit/modules/leasing/leasing-accounting-profiles.test.js`.
+- File path/archive/filename/CSV injection guards and bounded text input: `test/unit/shared/file-parser-hardening.test.js`.
+- Shared CSV tokenization, quoting, line ranges, malformed-input rejection and size limits: `test/unit/shared/shared-csv.test.js`.
+
+These remain unit tests because they exercise deterministic functions/policies without opening a database or HTTP server. Their related service, persistence and cross-module tests remain in their respective layers.
