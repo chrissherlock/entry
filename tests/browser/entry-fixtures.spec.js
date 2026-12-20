@@ -390,9 +390,35 @@ test('Receivables debit-memo and late-fee workbench enforces browser workflows a
       await expect(page.locator('#debitMemoReviewHeading')).toBeFocused();
     });
 
-    return measureUiStage('receivables.debit-memo.submit-and-persist', async () => {
-      await page.locator('#confirmDebitMemoButton').click();
+    const isDebitMemoSubmit = (request) =>
+      request.method() === 'POST' &&
+      /\/receivables\/api\/v1\/invoices\/[^/]+\/debit-memos(?:\\?|$)/.test(request.url());
+    let submitRequestStartedAt = null;
+    const onSubmitRequest = (request) => {
+      if (isDebitMemoSubmit(request)) submitRequestStartedAt = performance.now();
+    };
+    page.on('request', onSubmitRequest);
+    const submitResponsePromise = page.waitForResponse((response) =>
+      isDebitMemoSubmit(response.request()));
+
+    await measureUiStage('receivables.debit-memo.submit-post-roundtrip', async () => {
+      const click = page.locator('#confirmDebitMemoButton').click();
+      const response = await submitResponsePromise;
+      const responseReceivedAt = performance.now();
+      await click;
+      expect(response.status()).toBe(202);
+      console.log('[e2e-timing] debit-memo submit HTTP boundary', JSON.stringify({
+        requestToResponseMs: Math.round(responseReceivedAt - submitRequestStartedAt),
+      }));
+    });
+    page.off('request', onSubmitRequest);
+
+    await measureUiStage('receivables.debit-memo.client-confirmation-and-list-refresh', async () => {
       await expect(page.locator('#workbenchMessage')).toContainText('submitted for approval');
+      await expect(page.locator('#adjustmentsTable')).toContainText(number);
+    });
+
+    return measureUiStage('receivables.debit-memo.independent-persistence-verification', async () => {
       const { body } = await api('get', '/receivables/api/v1/adjustments', session.cookie);
       const adjustment = body.adjustments.find((item) => item.documentNumber === number);
       expect(adjustment, 'submitted debit memo should be persisted and linked to its source').toBeTruthy();
