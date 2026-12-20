@@ -34,6 +34,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-pr-e2e-'));
   const catalog = createCatalog(tmpDir, {
     initialAdmin: { username: 'admin', password: 'AdminPassword123!' },
+    disableTraceStore: true,
   });
   const sys = catalog.createSystem({
     name: 'Posting Rules ERP',
