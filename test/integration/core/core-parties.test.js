@@ -5,10 +5,11 @@ import { createCoreGovernanceService } from '../../../src/models/core/governance
 import { createCorePartiesService } from '../../../src/models/core/parties.js';
 
 test('entry.core Domain C (Spec Test 2): single canonical party_id supports SUPPLIER + CUSTOMER roles and verified payment rail without duplication', () => {
-  const db = openCoreDatabase(':memory:');
-  const gov = createCoreGovernanceService(db);
-  const parties = createCorePartiesService(db);
+  let db = null;
   try {
+    db = openCoreDatabase(':memory:');
+    const gov = createCoreGovernanceService(db);
+    const parties = createCorePartiesService(db);
     gov.createBook({ bookId: 'book_01', name: 'Mazo Resells', baseCurrency: 'AUD', profileMode: 'MULTI_USER_SOD' });
 
     const created = parties.upsertParty({
@@ -51,6 +52,6 @@ test('entry.core Domain C (Spec Test 2): single canonical party_id supports SUPP
     assert.equal(suppliers[0].partyId, customers[0].partyId);
     assert.equal(suppliers[0].paymentRails[0].isVerified, true);
   } finally {
-    db.close();
+    db?.close();
   }
 });

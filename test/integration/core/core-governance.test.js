@@ -4,9 +4,10 @@ import { openCoreDatabase } from '../../../src/models/core/db.js';
 import { createCoreGovernanceService } from '../../../src/models/core/governance.js';
 
 test('entry.core Domain A (Spec Test 1): MULTI_USER_SOD blocks self-approval, SOLE_TRADER sets selfAttested=true, PERSONAL_BOOK allows cleanly', () => {
-  const db = openCoreDatabase(':memory:');
-  const gov = createCoreGovernanceService(db);
+  let db = null;
   try {
+    db = openCoreDatabase(':memory:');
+    const gov = createCoreGovernanceService(db);
     // 1. MULTI_USER_SOD
     gov.createBook({ bookId: 'b_sod', name: 'Acme Pty Ltd', baseCurrency: 'AUD', profileMode: 'MULTI_USER_SOD' });
     gov.upsertMembership({ bookId: 'b_sod', actorId: 'alice', roleKey: 'APPROVER', canPrepare: true, canApprove: true });
@@ -77,6 +78,6 @@ test('entry.core Domain A (Spec Test 1): MULTI_USER_SOD blocks self-approval, SO
     assert.equal(persRes.authorized, true);
     assert.equal(persRes.selfAttested, false);
   } finally {
-    db.close();
+    db?.close();
   }
 });

@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { openCoreDatabase, createEntryCoreService } from '../../../src/models/core/index.js';
 
 test('Layer 1 Slice 4: Atomic Starter Cutover enforces Sufficiency Gate, supports Known-Gaps override, seeds Refinement Queue, and posts linked true-up', () => {
-  const db = openCoreDatabase(':memory:');
-  const core = createEntryCoreService(db);
+  let db = null;
   try {
+    db = openCoreDatabase(':memory:');
+    const core = createEntryCoreService(db);
     core.governance.createBook({ bookId: 'book_cut', name: 'Household Cutover', profileMode: 'PERSONAL_BOOK' });
     core.onboarding.startOrResumeOnboarding({ bookId: 'book_cut', bookProfile: 'PERSONAL' });
 
@@ -103,6 +104,6 @@ test('Layer 1 Slice 4: Atomic Starter Cutover enforces Sufficiency Gate, support
     assert.equal(chainCheck.valid, true);
     assert.ok(chainCheck.checkedCount >= 2);
   } finally {
-    db.close();
+    db?.close();
   }
 });

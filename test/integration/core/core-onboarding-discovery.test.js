@@ -5,18 +5,25 @@ import {
   createOnboardingService,
 } from '../../../src/models/core/onboarding.js';
 
-function setupCore() {
+function setupCore(t) {
   const db = openCoreDatabase(':memory:');
+  let closed = false;
+  const cleanup = () => {
+    if (closed) return;
+    closed = true;
+    db.close();
+  };
+  t.after(cleanup);
   const core = createEntryCoreService(db);
   core.governance.createBook({ bookId: 'book_personal', name: 'Household', profileMode: 'PERSONAL_BOOK' });
   core.governance.createBook({ bookId: 'book_biz', name: 'Mazo Pty Ltd', profileMode: 'MULTI_USER_SOD' });
   const onboarding = createOnboardingService(db);
-  return { db, onboarding };
+  return { db, onboarding, cleanup };
 }
 
 
-test('Layer 1 Slice 2: Dual-profile question packs seed PERSONAL and BUSINESS sessions with valid state transitions', () => {
-  const { db, onboarding } = setupCore();
+test('Layer 1 Slice 2: Dual-profile question packs seed PERSONAL and BUSINESS sessions with valid state transitions', (t) => {
+  const { db, onboarding, cleanup } = setupCore(t);
   try {
     const p = onboarding.startOrResumeOnboarding({ bookId: 'book_personal', bookProfile: 'PERSONAL' });
     assert.equal(p.session.onboardingState, 'DISCOVERY');
@@ -41,12 +48,12 @@ test('Layer 1 Slice 2: Dual-profile question packs seed PERSONAL and BUSINESS se
     // Experienced user skip: DISCOVERY -> LIVE is allowed directly
     assert.equal(onboarding.transitionOnboardingState({ bookId: 'book_biz', targetState: 'LIVE' }).onboardingState, 'LIVE');
   } finally {
-    db.close();
+    cleanup();
   }
 });
 
-test('Layer 1 Slice 2: Discovery items transition across NEEDS_RESEARCH, ESTIMATED, and VERIFIED with normalized math', () => {
-  const { db, onboarding } = setupCore();
+test('Layer 1 Slice 2: Discovery items transition across NEEDS_RESEARCH, ESTIMATED, and VERIFIED with normalized math', (t) => {
+  const { db, onboarding, cleanup } = setupCore(t);
   try {
     onboarding.startOrResumeOnboarding({ bookId: 'book_personal', bookProfile: 'PERSONAL' });
     const updated = onboarding.upsertDiscoveryItem({
@@ -61,6 +68,6 @@ test('Layer 1 Slice 2: Discovery items transition across NEEDS_RESEARCH, ESTIMAT
     assert.equal(updated.isProvisional, true);
     assert.equal(updated.normalized.sinkingFundMonthlyCents, 20000);
   } finally {
-    db.close();
+    cleanup();
   }
 });

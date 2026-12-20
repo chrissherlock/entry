@@ -5,10 +5,11 @@ import { createCoreGovernanceService } from '../../../src/models/core/governance
 import { createCoreIdempotencyService } from '../../../src/models/core/idempotency.js';
 
 test('entry.core Domain B: executeIdempotent replays matching payloads without re-executing and rejects payload mismatches with 422', () => {
-  const db = openCoreDatabase(':memory:');
-  const gov = createCoreGovernanceService(db);
-  const idem = createCoreIdempotencyService(db);
+  let db = null;
   try {
+    db = openCoreDatabase(':memory:');
+    const gov = createCoreGovernanceService(db);
+    const idem = createCoreIdempotencyService(db);
     gov.createBook({ bookId: 'book_01', name: 'Test', baseCurrency: 'AUD', profileMode: 'MULTI_USER_SOD' });
     let execCount = 0;
 
@@ -57,6 +58,6 @@ test('entry.core Domain B: executeIdempotent replays matching payloads without r
       (err) => err.status === 422 && err.code === 'IDEMPOTENCY_PAYLOAD_MISMATCH'
     );
   } finally {
-    db.close();
+    db?.close();
   }
 });

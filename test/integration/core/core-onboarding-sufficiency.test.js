@@ -3,17 +3,24 @@ import assert from 'node:assert/strict';
 import { openCoreDatabase, createEntryCoreService } from '../../../src/models/core/index.js';
 import { createOnboardingService } from '../../../src/models/core/onboarding.js';
 
-function setupCore() {
+function setupCore(t) {
   const db = openCoreDatabase(':memory:');
+  let closed = false;
+  const cleanup = () => {
+    if (closed) return;
+    closed = true;
+    db.close();
+  };
+  t.after(cleanup);
   const core = createEntryCoreService(db);
   core.governance.createBook({ bookId: 'book_p', name: 'Household', profileMode: 'PERSONAL_BOOK' });
   core.governance.createBook({ bookId: 'book_b', name: 'Mazo Pty Ltd', profileMode: 'MULTI_USER_SOD' });
   const onboarding = createOnboardingService(db);
-  return { db, onboarding };
+  return { db, onboarding, cleanup };
 }
 
-test('Layer 1 Slice 3: Staging ingestion auto-transitions to CALIBRATING and detects recurring "Did We Catch This?" cards', () => {
-  const { db, onboarding } = setupCore();
+test('Layer 1 Slice 3: Staging ingestion auto-transitions to CALIBRATING and detects recurring "Did We Catch This?" cards', (t) => {
+  const { db, onboarding, cleanup } = setupCore(t);
   try {
     onboarding.startOrResumeOnboarding({ bookId: 'book_p', bookProfile: 'PERSONAL' });
 
@@ -40,12 +47,12 @@ test('Layer 1 Slice 3: Staging ingestion auto-transitions to CALIBRATING and det
     assert.ok(woolies);
     assert.equal(woolies.inferredCadence, 'WEEKLY');
   } finally {
-    db.close();
+    cleanup();
   }
 });
 
-test('Layer 1 Slice 3: 4-Pillar Sufficiency Gate evaluates RESEARCH_REQUIRED -> KEEP_OBSERVING -> READY_FOR_CUTOVER & BUSINESS owner-drawings', () => {
-  const { db, onboarding } = setupCore();
+test('Layer 1 Slice 3: 4-Pillar Sufficiency Gate evaluates RESEARCH_REQUIRED -> KEEP_OBSERVING -> READY_FOR_CUTOVER & BUSINESS owner-drawings', (t) => {
+  const { db, onboarding, cleanup } = setupCore(t);
   try {
     onboarding.startOrResumeOnboarding({ bookId: 'book_b', bookProfile: 'BUSINESS' });
 
@@ -121,6 +128,6 @@ test('Layer 1 Slice 3: 4-Pillar Sufficiency Gate evaluates RESEARCH_REQUIRED -> 
     assert.equal(gate.pillars.businessCatchUp.passed, true);
     assert.equal(gate.recommendation, 'READY_FOR_CUTOVER');
   } finally {
-    db.close();
+    cleanup();
   }
 });
