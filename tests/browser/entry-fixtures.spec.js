@@ -331,19 +331,25 @@ test('Receivables debit-memo and late-fee workbench enforces browser workflows a
   }
 
   async function usePrincipal(principal) {
-    return measureUiStage('receivables.principal-login-and-workbench-navigation', async () => {  
-      const session = await loginPrincipal(baseURL, principal);
-      await page.context().clearCookies();
-      await page.context().addCookies([{
-        name: 'entry_session',
-        value: decodeURIComponent(session.cookie.split('=', 2)[1]),
-        url: baseURL,
-      }]);
-      await page.goto('/receivables/');
-      await expect(page).toHaveTitle(/Entry\.Receivables/);
-      await expect(page.locator('#adjustmentsWorkbench')).toBeVisible();
+    return measureUiStage('receivables.principal-login-and-workbench-navigation', async () => {
+      const session = await measureUiStage('receivables.principal-login', () =>
+        loginPrincipal(baseURL, principal));
+
+      await measureUiStage('receivables.session-cookie-install', async () => {
+        await page.context().clearCookies();
+        await page.context().addCookies([{
+          name: 'entry_session',
+          value: decodeURIComponent(session.cookie.split('=', 2)[1]),
+          url: baseURL,
+        }]);
+      });
+
+      await measureUiStage('receivables.workbench-navigation-and-ready', async () => {
+        await page.goto('/receivables/');
+        await expect(page).toHaveTitle(/Entry\.Receivables/);
+        await expect(page.locator('#adjustmentsWorkbench')).toBeVisible();
+      });
       return session;
-    
     });
   }
 
