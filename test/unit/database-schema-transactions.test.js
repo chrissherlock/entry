@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { ensureLeasingSchema } from '../../apps/leasing/db.js';
 import { ensureLoanAppSchema } from '../../apps/loans/db.js';
+import { ensurePhase10EnterpriseModulesSchema } from '../../src/models/ledger/db.js';
 
 const schemaInitialisers = [
   {
@@ -122,3 +123,85 @@ for (const schema of schemaInitialisers) {
     }
   });
 }
+
+function phase10BaseDatabase() {
+  const db = new DatabaseSync(':memory:');
+  db.exec(`
+    CREATE TABLE ledgers (id INTEGER PRIMARY KEY);
+    CREATE TABLE journal_entries (id INTEGER PRIMARY KEY);
+    CREATE TABLE purchase_orders (id INTEGER PRIMARY KEY);
+    CREATE TABLE bill_payments (id INTEGER PRIMARY KEY);
+    CREATE TABLE credit_memos (id INTEGER PRIMARY KEY);
+    CREATE TABLE users (id INTEGER PRIMARY KEY);
+    CREATE TABLE accounts (id INTEGER PRIMARY KEY);
+  `);
+  return db;
+}
+
+const phase10BaseTables = [
+  'accounts', 'bill_payments', 'credit_memos', 'journal_entries',
+  'ledgers', 'purchase_orders', 'users',
+];
+
+test('Phase 10 enterprise schema initialisation commits on success', () => {
+  const db = phase10BaseDatabase();
+  try {
+    ensurePhase10EnterpriseModulesSchema(db);
+    assert.equal(db.isTransaction, false, 'initialisation must finish its own transaction');
+    for (const name of ['approval_requests', 'inventory_items', 'inventory_movements', 'payroll_runs', 'payroll_lines']) {
+      assert.equal(tableExists(db, name), true, `${name} must be created`);
+    }
+  } finally {
+    db.close();
+  }
+});
+
+test('Phase 10 enterprise schema initialisation rolls back partial DDL on failure', () => {
+  const db = phase10BaseDatabase();
+  try {
+    const failingDb = failAfterSchemaDdl(db, 'CREATE TABLE IF NOT EXISTS approval_requests');
+    assert.throws(() => ensurePhase10EnterpriseModulesSchema(failingDb), /syntax error/i);
+    assert.equal(db.isTransaction, false, 'failed initialisation must not leave a transaction open');
+    assert.deepEqual(userTables(db).sort(), phase10BaseTables);
+    assert.equal(db.prepare('PRAGMA table_info(ledgers)').all().some((column) => column.name === 'approval_enabled'), false);
+  } finally {
+    db.close();
+  }
+});
+
+test('Phase 10 enterprise schema initialisation uses a savepoint inside a caller transaction', () => {
+  const db = phase10BaseDatabase();
+  try {
+    db.exec('BEGIN;');
+    db.exec('CREATE TABLE caller_work (id INTEGER PRIMARY KEY);');
+    ensurePhase10EnterpriseModulesSchema(db);
+    assert.equal(db.isTransaction, true, 'schema initialisation must not commit the caller transaction');
+    assert.equal(tableExists(db, 'approval_requests'), true);
+    db.exec('ROLLBACK;');
+    assert.equal(db.isTransaction, false);
+    assert.deepEqual(userTables(db).sort(), phase10BaseTables);
+  } finally {
+    if (db.isTransaction) db.exec('ROLLBACK;');
+    db.close();
+  }
+});
+
+test('Phase 10 schema failure rolls back only its savepoint and preserves caller work', () => {
+  const db = phase10BaseDatabase();
+  try {
+    db.exec('BEGIN;');
+    db.exec('CREATE TABLE caller_work (id INTEGER PRIMARY KEY);');
+    db.prepare('INSERT INTO caller_work (id) VALUES (?)').run(42);
+    const failingDb = failAfterSchemaDdl(db, 'CREATE TABLE IF NOT EXISTS approval_requests');
+    assert.throws(() => ensurePhase10EnterpriseModulesSchema(failingDb), /syntax error/i);
+    assert.equal(db.isTransaction, true, 'the caller transaction must remain active');
+    assert.equal(db.prepare('SELECT id FROM caller_work').get().id, 42);
+    assert.equal(tableExists(db, 'approval_requests'), false);
+    assert.equal(db.prepare('PRAGMA table_info(ledgers)').all().some((column) => column.name === 'approval_enabled'), false);
+    db.exec('COMMIT;');
+    assert.equal(db.prepare('SELECT id FROM caller_work').get().id, 42);
+  } finally {
+    if (db.isTransaction) db.exec('ROLLBACK;');
+    db.close();
+  }
+});
