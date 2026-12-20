@@ -7,12 +7,14 @@ import { openInvestmentsDatabase } from '../../../apps/investments/db.js';
 import { createInvestmentsService } from '../../../apps/investments/service.js';
 
 test('Issue #110: investments sell with fee > gross (negative net settlement) posts balanced capital loss journal', () => {
-  const invDb = openInvestmentsDatabase(':memory:');
-  const invSvc = createInvestmentsService(invDb);
-  const booksDb = createDatabase(':memory:');
-  const ledger = createLedger(booksDb);
-  const eventsSvc = createLedgerEventsService(booksDb, ledger);
+  let invDb = null;
+  let booksDb = null;
   try {
+    invDb = openInvestmentsDatabase(':memory:');
+    const invSvc = createInvestmentsService(invDb);
+    booksDb = createDatabase(':memory:');
+    const ledger = createLedger(booksDb);
+    const eventsSvc = createLedgerEventsService(booksDb, ledger);
     const sec = invSvc.createSecurity({ ticker: 'TINY', name: 'Tiny Stock' });
     invSvc.recordBuyTrade({
       securityId: sec.id,
@@ -51,7 +53,10 @@ test('Issue #110: investments sell with fee > gross (negative net settlement) po
     assert.equal(dr, cr);
     assert.equal(dr, 1300);
   } finally {
-    invDb.close();
-    booksDb.close();
+    try {
+      invDb?.close();
+    } finally {
+      booksDb?.close();
+    }
   }
 });
