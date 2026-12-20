@@ -68,7 +68,7 @@ The categories below are **filename-derived navigation groups**, not verified ow
 
 ### Outbox, events and integration contracts (16)
 
-- `catalog-audit-events.test.js`
+- `test/integration/catalog/audit-events.test.js`
 - `command-vs-event-boundary.test.js`
 - `contracts-manifests-transactions.test.js`
 - `core-api-integration.test.js`
@@ -94,17 +94,18 @@ The categories below are **filename-derived navigation groups**, not verified ow
 
 ### Core, catalog and module architecture (19)
 
-- `catalog-database-inventory.test.js`
+- `test/integration/catalog/database-inventory.test.js`
+- `test/integration/catalog/http-inventory-and-audit.test.js`
 - `compatibility-matrix-drift.test.js`
-- `core-audit.test.js`
-- `core-db-schema.test.js`
-- `core-governance.test.js`
-- `core-idempotency.test.js`
-- `core-onboarding-cutover.test.js`
-- `core-onboarding-discovery.test.js`
-- `core-onboarding-sufficiency.test.js`
-- `core-parties.test.js`
-- `core-reference-data.test.js`
+- `test/integration/core/core-audit.test.js`
+- `test/integration/core/core-db-schema.test.js`
+- `test/integration/core/core-governance.test.js`
+- `test/integration/core/core-idempotency.test.js`
+- `test/integration/core/core-onboarding-cutover.test.js`
+- `test/integration/core/core-onboarding-discovery.test.js`
+- `test/integration/core/core-onboarding-sufficiency.test.js`
+- `test/integration/core/core-parties.test.js`
+- `test/integration/core/core-reference-data.test.js`
 - `test/architecture/domain-ownership/domain-ownership-boundaries.test.js`
 - `legacy-retirement-readiness.test.js`
 - `module-architecture.test.js`
@@ -150,6 +151,10 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `treasury-app-context.test.js`
 - `treasury-balances.test.js`
 - `treasury-statement-import.test.js`
+
+### Shared platform utilities (1)
+
+- `test/unit/shared/core-onboarding-frequency-normalization.test.js`
 
 ### Payroll, Stock and Tax (6)
 
@@ -425,15 +430,15 @@ The Core suites are mostly intentionally split by service boundary:
 | File | Observed scope | Review conclusion |
 |---|---|---|
 | `core-api-integration.test.js` | 1 test / 25 assertions; six Core specification acceptance paths over the HTTP API. | Core HTTP integration. |
-| `core-db-schema.test.js` | 1 / 4; bounded-domain schema, user_version and append-only audit triggers. | Schema contract. |
-| `core-governance.test.js` | 1 / 8; multi-user SoD, sole-trader self-attestation and personal-book governance. | Governance service. |
-| `core-idempotency.test.js` | 1 / 7; replay matching payloads, reject mismatches. | Idempotency service. |
-| `core-parties.test.js` | 1 / 8; one canonical party with multiple roles and verified payment rail. | Party master. |
-| `core-reference-data.test.js` | 1 / 13; evidence provenance, exact FX conversion and research-to-verified lifecycle. | Reference/evidence service. |
-| `core-audit.test.js` | 1 / 5; SHA-256 audit chain append and verification. | Core audit service. |
-| `core-onboarding-discovery.test.js` | 3 / 24; frequency normalization, sinking-fund reserve math, dual-profile question packs and discovery state transitions. | Onboarding discovery service. |
-| `core-onboarding-sufficiency.test.js` | 2 / 21; staging ingestion, calibration, sufficiency gate and business owner-drawings. | Onboarding readiness service. |
-| `core-onboarding-cutover.test.js` | 1 / 19; atomic cutover, known-gaps override, opening journal, refinement queue and linked true-up. | Onboarding cutover service. |
+| `test/integration/core/core-db-schema.test.js` | 1 / 4; bounded-domain schema, user_version and append-only audit triggers. | Schema contract. |
+| `test/integration/core/core-governance.test.js` | 1 / 8; multi-user SoD, sole-trader self-attestation and personal-book governance. | Governance service. |
+| `test/integration/core/core-idempotency.test.js` | 1 / 7; replay matching payloads, reject mismatches. | Idempotency service. |
+| `test/integration/core/core-parties.test.js` | 1 / 8; one canonical party with multiple roles and verified payment rail. | Party master. |
+| `test/integration/core/core-reference-data.test.js` | 1 / 13; evidence provenance, exact FX conversion and research-to-verified lifecycle. | Reference/evidence service. |
+| `test/integration/core/core-audit.test.js` | 1 / 5; SHA-256 audit chain append and verification. | Core audit service. |
+| `test/integration/core/core-onboarding-discovery.test.js` | 3 / 24; frequency normalization, sinking-fund reserve math, dual-profile question packs and discovery state transitions. | Onboarding discovery service. |
+| `test/integration/core/core-onboarding-sufficiency.test.js` | 2 / 21; staging ingestion, calibration, sufficiency gate and business owner-drawings. | Onboarding readiness service. |
+| `test/integration/core/core-onboarding-cutover.test.js` | 1 / 19; atomic cutover, known-gaps override, opening journal, refinement queue and linked true-up. | Onboarding cutover service. |
 
 The Core tests share the same database/service family but assert different bounded-domain invariants. Their separation is a useful architecture signal, not needless fragmentation.
 
@@ -441,7 +446,7 @@ The Core tests share the same database/service family but assert different bound
 
 Three tests touch cutover:
 
-- `core-onboarding-cutover.test.js` tests the Core onboarding service's atomic cutover and linked Books true-up.
+- `test/integration/core/core-onboarding-cutover.test.js` tests the Core onboarding service's atomic cutover and linked Books true-up.
 - `cutover-controls.test.js` tests Books cutover authority: verified opening balances, provisional loan/lease treatment, explicit override permission, reason and audit.
 - `layer1-dual-ui-onboarding-integration.test.js` exercises the HTTP journey from UI preferences through discovery, staging, cutover and a real Books journal.
 
