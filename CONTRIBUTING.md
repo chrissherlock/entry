@@ -246,6 +246,8 @@ If you are coming from another languageâ€”or from older CommonJS Node tutorialsâ
 
 ## 7. Safe Workflow & Pre-Commit Checklist
 
+For test design and evidence, follow the normative [Entry testing methodology](devdocs/testing/test-methodology.md) and [test-suite architecture](devdocs/testing/test-architecture.md). Record changes to suite classification and invariant evidence in the [test-suite inventory](devdocs/testing/test-suite-inventory.md) and [invariant matrix](devdocs/testing/test-invariant-matrix.md).
+
 ### Iterating Safely
 
 1. **Make small, focused changes:** Keep schema changes, domain refactors, and documentation updates in clean, reviewable commits rather than bundling unrelated edits.
