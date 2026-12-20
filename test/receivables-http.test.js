@@ -7,6 +7,7 @@ test('Receivables HTTP API enforces role gates and queues invoices for Books pos
   let role = 'ar_specialist';
   let erpGrant = null;
   let activeDuty = null;
+  let idempotencyNow = new Date();
   const app = express();
   app.use(express.json());
   const receivables = createReceivablesApp({
@@ -23,6 +24,7 @@ test('Receivables HTTP API enforces role gates and queues invoices for Books pos
     getLedgerId: () => 7,
     resolveEntryLedger: () => ({ resolveLedger: () => ({ currency: 'AUD' }) }),
     idempotencyTtlMs: 5000,
+    idempotencyClock: () => new Date(idempotencyNow),
     resolveEntryTax: () => ({
       getTaxCodeVersion: (_ledgerId, code, effectiveDate) => code === 'GST_FREE' ? ({
         taxCodeId: 7, versionId: 1, code: 'GST_FREE', effectiveFrom: effectiveDate,
@@ -170,7 +172,7 @@ test('Receivables HTTP API enforces role gates and queues invoices for Books pos
 
     // The response cache is short-lived in this test, but the financial key
     // tombstone must survive expiry and prevent the invoice being created again.
-    await new Promise((resolve) => setTimeout(resolve, 5100));
+    idempotencyNow = new Date(idempotencyNow.getTime() + 5001);
     const expiredRetry = await fetch(`${base}/api/v1/invoices`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch', 'Idempotency-Key': 'api-invoice-create-1' },
