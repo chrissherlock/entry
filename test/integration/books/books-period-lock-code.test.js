@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createDatabase } from '../src/models/ledger/db.js';
-import { createLedger } from '../src/models/ledger/ledger.js';
+import { createDatabase } from '../../../src/models/ledger/db.js';
+import { createLedger } from '../../../src/models/ledger/ledger.js';
 
 test('Layer 0: assertDateNotLocked returns deterministic 423 PERIOD_LOCKED with nonRetryable=true and closeFiscalYear tags SYSTEM_CLOSE', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-period-lock-'));

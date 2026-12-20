@@ -1,14 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createDatabase } from '../src/models/ledger/db.js';
-import { createLedger } from '../src/models/ledger/ledger.js';
-import { createAuth } from '../src/models/auth/auth.js';
+import { createDatabase } from '../../../src/models/ledger/db.js';
+import { createLedger } from '../../../src/models/ledger/ledger.js';
+import { createAuth } from '../../../src/models/auth/auth.js';
 import {
   assertReversalOrigin,
   CONTROL_ACCOUNT_ERROR_CODES,
   seedModuleControlAccounts,
-} from '../src/models/ledger/control-accounts.js';
-import { createAccountingCommands } from '../src/models/accounting/commands.js';
+} from '../../../src/models/ledger/control-accounts.js';
+import { createAccountingCommands } from '../../../src/models/accounting/commands.js';
 
 test('#90: Period lock blocks non-midnight timestamps on lock date and year-end close includes them', () => {
   const db = createDatabase(':memory:');

@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createDatabase } from '../src/models/ledger/db.js';
-import { createLedger } from '../src/models/ledger/ledger.js';
-import { createAuth } from '../src/models/auth/auth.js';
+import { createDatabase } from '../../../src/models/ledger/db.js';
+import { createLedger } from '../../../src/models/ledger/ledger.js';
+import { createAuth } from '../../../src/models/auth/auth.js';
 import {
   CONTROL_ACCOUNT_ERROR_CODES,
   seedModuleControlAccounts,
-} from '../src/models/ledger/control-accounts.js';
+} from '../../../src/models/ledger/control-accounts.js';
 
 test('#77: saveOpeningBalances preserves immutability via reversal entries and enforces control-account guards', () => {
   const db = createDatabase(':memory:');
