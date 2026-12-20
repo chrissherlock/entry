@@ -532,3 +532,26 @@ The Lease/Loan suites were compared by imported services and test scenarios:
 - Loan remediation tier1/2 cover corporate facility and Kestrel workflows; loan-interest-audit-engine covers accrual/statement/counterfactual calculations; loan-outbox-reconciliation covers producer authority, delivery and control reconciliation. loan-audit.test.js is the separate legacy Books loan audit engine.
 
 **Decision:** preserve the suites. A future fixture helper could share the migration source-data builder only if the two legacy database schemas are kept explicit and each test retains its own migration boundary assertions. Do not combine the old Books and old Lease database migrations into one generic fixture that obscures provenance.
+
+## 19. Satellite extraction boundary — Stock and Payroll reuse legacy operational services
+
+Inspection of the actual app composition found an important distinction that filenames alone do not reveal:
+
+- apps/stock/app.js imports createInventory from src/models/operations/inventory.js. The satellite Stock app uses this legacy operational service against its isolated stock database, alongside the new warehouse-engine and consumables services.
+- apps/payroll/app.js imports createPayroll and parsePayrollCsv from src/models/operations/payroll.js. Entry.Pay uses that service against its isolated payroll database and delegates journals to the authoritative Books ledger.
+- apps/payables and apps/receivables use their own new service implementations; they are not wired through the old Books operational services in the same way.
+- apps/assets has its own new service implementation, which is why its same-period depreciation behavior can diverge from legacy Books Assets.
+
+### What the current tests prove
+
+- entry-erp-satellite-apps.test.js seeds legacy Books inventory/payroll rows, opens the satellite apps, verifies migration and isolated DB files, posts one Stock purchase and one Payroll run, confirms Books journal IDs and confirms the old Books operational rows are not mutated.
+- ledger.test.js Phase 10 tests the legacy inventory/payroll service methods in the original Books database, including inventory purchase/sale/physical count and payroll run behavior.
+- stock-consumables-engine.test.js and issue-28-multi-location-inventory.test.js cover separate new Stock domain engines (consumables and multi-location warehouse), not the satellite app's imported createInventory routes.
+
+### Candidate acceptance gaps for #140
+
+1. Satellite Stock app: the composed extraction test exercises the purchase endpoint, but the route surface also exposes sale and physical-count endpoints. Legacy Books service tests do not prove those operations through the isolated satellite DB, app authorization and Books posting boundary. Add the missing API scenarios if these remain supported Entry.Stock workflows.
+2. Entry.Pay: the composed test proves a persisted payroll run posts to Books using createPayroll. The new gross-to-net calculator and validatePayRunTransition are separately exposed, but are not wired into POST /runs or persisted run state. Decide whether these are preview-only tools or the intended payroll workflow. If intended, #140's payroll pay-run-to-posting acceptance must trace calculation → persisted line/state → SoD approval → exactly-once Books posting.
+3. Keep legacy Books tests until the associated route/data retirement is complete. A test of the same service against a different database and app context is not redundant; it proves migration and authority isolation.
+
+These are module acceptance and ownership questions already in #140/#125. They are recorded here so the test-suite consolidation work does not mistakenly remove or misclassify the legacy/satellite boundary evidence.
