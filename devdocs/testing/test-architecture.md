@@ -79,7 +79,7 @@ This is a hybrid layout: the top-level directories communicate test responsibili
 3. Keep module-local invariants separate from cross-module acceptance.
 4. Keep policy tests separate from HTTP/router enforcement tests where they prove different boundaries.
 5. Keep migration-origin tests when they exercise distinct legacy data sources.
-6. Preserve negative, failure, retry, rejection, replay, concurrency, tenant-isolation, audit-immutability and exact-cent assertions.
+6. Preserve negative, failure, retry, rejection, replay, concurrency, tenant-isolation, audit-immutability and exact currency-minor-unit assertions; retain separate intermediate-precision and rounding-policy evidence.
 7. Extract shared setup only when its semantics and cleanup ownership are genuinely equivalent.
 8. Do not let helpers silently close databases, Catalogs, workers or application resources owned by a test.
 9. Keep the complete Node suite and Playwright acceptance in PR CI. Do not introduce test tiers or reduce PR coverage without measured evidence and an explicit decision.
