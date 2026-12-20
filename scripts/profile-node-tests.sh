@@ -13,7 +13,7 @@ mkdir -p "$output_dir"
 events_file="$output_dir/events.jsonl"
 start_ns="$(date +%s%N)"
 node --test --test-skip-pattern='local OCR engine' --test-concurrency="$concurrency" \
-  --test-reporter=./scripts/test-profile-reporter.js test >"$events_file"
+  --test-reporter=./scripts/test-profile-reporter.js >"$events_file"
 test_status=$?
 end_ns="$(date +%s%N)"
 elapsed_ms=$(((end_ns - start_ns) / 1000000))
