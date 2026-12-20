@@ -278,3 +278,16 @@ Three CI repeats on the PR head passed 500/500 with Playwright and Receipt OCR; 
 ## Rechecking worker concurrency after the test-suite restructuring
 
 The original 4/8/12-worker benchmark predates the catalog scenario extraction, batched currency seeding, trace-store batch maintenance, and optional durable trace-store fixtures. The opt-in benchmark workflow now also supports PRs whose branch starts with `perf/concurrency-recheck`, allowing the same interleaved 4/8/12 experiment to be repeated against the current 500-test suite.
+
+
+### Post-restructuring concurrency results — 2026-12-20
+
+The interleaved benchmark [run #50616043845](https://github.com/chrissherlock/entry/actions/runs/50616043845) ran nine complete suite passes on one GitHub Actions runner. Every pass completed **500/500 tests**, zero failures/skips.
+
+| Workers | Three durations | Median |
+|---:|---|---:|
+| 4 | 27.880, 24.842, 23.537 s | **24.842 s** |
+| 8 | 25.722, 23.211, 22.861 s | **23.211 s** |
+| 12 | 23.524, 23.889, 22.755 s | **23.524 s** |
+
+Eight workers were fastest by 0.313 s versus 12 workers (about 1.3%). Four workers were about 1.6 s slower. The measured differences are small, but there is no robust benefit to increasing to 12, so **retain the existing eight-worker default**. These are timing-harness wall times on one runner; standard CI still shows environment variation.
