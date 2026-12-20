@@ -7,27 +7,32 @@ import { createDatabase } from '../../../src/models/ledger/db.js';
 import { createLedger } from '../../../src/models/ledger/ledger.js';
 import { verifyLedgerIntegrity } from '../../../src/models/ledger/accounting-integrity.js';
 
-function createTempLedger() {
+function createTempLedger(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-p11-'));
   const dbPath = path.join(dir, 'test.sqlite');
-  const db = createDatabase(dbPath);
-  const ledger = createLedger(db);
-  return {
-    db,
-    ledger,
-    cleanup() {
-      db.close();
+  let db = null;
+  let cleaned = false;
+  const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
+    try {
+      db?.close();
+    } finally {
       fs.rmSync(dir, { recursive: true, force: true });
-    },
+    }
   };
+  t.after(cleanup);
+  db = createDatabase(dbPath);
+  const ledger = createLedger(db);
+  return { db, ledger, cleanup };
 }
 
 
 
 
 
-test('Phase 11: verifyLedgerIntegrity passes on valid books and detects injected corruption', () => {
-  const { db, ledger, cleanup } = createTempLedger();
+test('Phase 11: verifyLedgerIntegrity passes on valid books and detects injected corruption', (t) => {
+  const { db, ledger, cleanup } = createTempLedger(t);
   try {
     const accounts = ledger.listAccounts(1);
     const cash = accounts.find((a) => a.code === '1000');
@@ -86,7 +91,7 @@ test('Phase 11: verifyLedgerIntegrity passes on valid books and detects injected
   }
 });
 
-test('journal creation rolls back when aggregate cents exceed exact integer precision', () => {
+test('journal creation rolls back when aggregate cents exceed exact integer precision', (t) => {
   const { db, ledger, cleanup } = createTempLedger();
   try {
     const accounts = ledger.listAccounts(1);
