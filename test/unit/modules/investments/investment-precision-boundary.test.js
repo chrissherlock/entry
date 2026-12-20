@@ -8,7 +8,7 @@ import {
   computeTradeSettlementCents,
   allocateDisposalLotsToCents,
   reconcilePortfolioControlBalance,
-} from '../src/models/investments/precision-boundary.js';
+} from '../../../../src/models/investments/precision-boundary.js';
 
 test('#70: Exact BigInt decimal parsing/formatting and half-away-from-zero rounding', () => {
   const u = parseScaledDecimal('12.34567891', PRECISION_SCALES.UNITS);

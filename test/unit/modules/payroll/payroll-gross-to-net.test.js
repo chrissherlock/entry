@@ -4,7 +4,7 @@ import {
   calculateEmployeePayLine,
   validatePayRunTransition,
   PayrollEngineError,
-} from '../apps/payroll/gross-to-net.js';
+} from '../../../../apps/payroll/gross-to-net.js';
 
 test('Layer 3 Slice 2: 7-Step Gross-to-Net calculates ATO whole-dollar PAYG, 12% SG super on OTE, priority garnishments, and balanced GL lines', () => {
   const res = calculateEmployeePayLine({
