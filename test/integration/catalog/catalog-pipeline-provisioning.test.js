@@ -7,7 +7,7 @@ import { createCatalog } from '../../../src/models/catalog/catalog.js';
 
 test('Catalog provisionPipeline sets up DEV -> TEST -> PROD in one click from existing PROD or from scratch', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-pipe-prov-'));
-  const catalog = createCatalog(tmpDir);
+  const catalog = createCatalog(tmpDir, { disableTraceStore: true });
   try {
     // 1. From Existing PROD
     const prod = catalog.createSystem({ name: 'Retail Co', currency: 'AUD', environment: 'prod' });
