@@ -191,11 +191,12 @@ test('Catalog Admin inventory UI and read-only bearer authorization are enforced
   await expect(uiTokenRow).toContainText('catalog.systems.read');
   const revokeButton = uiTokenRow.locator('[data-revoke-catalog-token]');
   const uiTokenId = await revokeButton.getAttribute('data-revoke-catalog-token');
+  await measureUiStage('catalog.read-token-revoke.scroll-into-view', async () => {
+    await revokeButton.scrollIntoViewIfNeeded();
+  });
   await measureUiStage('catalog.read-token-revoke', async () => {
     await measureUiStage('catalog.read-token-revoke.delete-roundtrip', async () => {
       const deleteUrl = `/api/v1/catalog/read-tokens/${uiTokenId}`;
-      // Keep Playwright's automatic scroll-to-actionability outside the revoke timing.
-      await revokeButton.scrollIntoViewIfNeeded();
       const buttonState = await revokeButton.evaluate((button) => {
         const rect = button.getBoundingClientRect();
         const style = getComputedStyle(button);
