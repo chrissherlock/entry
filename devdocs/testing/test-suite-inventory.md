@@ -21,7 +21,9 @@ The focused outbox and Receivables files are therefore executed again during the
 
 The categories below are **filename-derived navigation groups**, not verified ownership or test-layer assignments. A file can exercise more than one domain. The detailed review must inspect its test cases and fixtures before assigning a final owner or deciding whether coverage overlaps.
 
-### Accounting, Books and ledger (42)
+### Accounting, Books and ledger (41)
+
+
 
 - `test/unit/books/amount-parsing.test.js`
 - `test/integration/books/receipt-attachments.test.js`
@@ -200,6 +202,10 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `issue-29-projects-profitability-forecast.test.js`
 - `projects-wbs-job-costing.test.js`
 - `shared-dimensions.test.js`
+
+### Legacy Books operational workflows (1)
+
+- `test/legacy/books/phase1-10-operational-workflows.test.js` — ten end-to-end Phase 1–10 legacy Books acceptance workflows, intentionally retained intact pending module-by-module retirement mapping.
 
 ### Onboarding, migration and legacy (7)
 
@@ -659,7 +665,7 @@ The existing focused outbox/Receivables runs, per-file isolation stage and full 
 
 ## 19. Staged extraction plan for `ledger.test.js`
 
-After eight extractions (Slices F, G, H, I, A, B, C and D, PRs #266, #268, #270, #271, #272, #273, #275 and #277), `ledger.test.js` contains **10 top-level tests across 2,285 lines** (down from 56 tests / 6,689 lines). Forty-six tests and 874 assertions now live in focused Core, Catalog, Books, shared-unit, accessibility and migration suites. The three shared HTTP-cookie assertions live once in `test/helpers/http.js`; identical UTC date-offset helpers are centralized in `test/helpers/dates.js`. It now contains only the ten legacy Phase 1–10 operational workflows. This is not one cohesive test suite.
+After nine extractions (Slices F, G, H, I, A, B, C, D and E, PRs #266, #268, #270, #271, #272, #273, #275, #277 and #278), the monolithic root `test/ledger.test.js` has been retired. All **56 original test titles and 1,167 assertion call sites** remain preserved across focused suites. Forty-six tests and 874 assertions now live in focused Core, Catalog, Books, shared-unit, accessibility and migration suites; the ten Phase 1–10 operational workflows (290 assertions) remain intact in `test/legacy/books/phase1-10-operational-workflows.test.js`. The three shared HTTP-cookie assertions live once in `test/helpers/http.js`; identical UTC date-offset helpers are centralized in `test/helpers/dates.js`.
 
 The extraction should preserve test bodies and assertions verbatim initially. The following is a proposed sequence based on current top-level test line ranges (line numbers are from the reviewed main revision and will shift as earlier tests move):
 
@@ -669,7 +675,7 @@ The extraction should preserve test bodies and assertions verbatim initially. Th
 | B. Authentication, users and preferences | Pre-extraction tests 10–20 | `test/integration/books/legacy-auth-user-api.test.js`; `test/integration/books/legacy-user-settings-and-time-context.test.js`; `test/integration/books/legacy-accounting-context-and-permissions.test.js` | **Extracted in PR #273.** Keep HTTP auth/admin management separate from persisted user/time preferences and accounting transaction/permission behavior. |
 | C. Periods, legacy RBAC and account register | Pre-extraction tests 1–5 remaining after Slices A/B | `test/integration/books/legacy-period-lock-and-year-end-close.test.js`; `test/integration/books/legacy-role-management-and-sod.test.js`; `test/integration/books/legacy-account-register-and-expense.test.js` | **Extracted in PR #275.** Keeps period close, legacy role/SoD, account register, itemized expenses and hierarchical subaccounts in Books service integration suites; distinct from current ERP module RBAC. |
 | D. Receipt attachments and OCR | Pre-extraction tests 6–8 remaining after Slices A–C | `test/integration/books/receipt-attachments.test.js`; `test/integration/books/receipt-ocr.test.js` | **Extracted in PR #277.** Separates binary attachment persistence/authorization from receipt parser and local PDF OCR integration. Preserve the real-PDF fixture and CI system OCR dependencies. |
-| E. Legacy operational phases | Lines 2822–4994; tests 29–38 | Several domain suites: `legacy-ledger-taxonomy.test.js`, `legacy-ledger-reporting.test.js`, `legacy-ledger-reconciliation.test.js`, `legacy-ledger-budgets-periods-assets.test.js`, `legacy-ledger-payables-receivables.test.js`, `legacy-ledger-inventory-payroll.test.js` | The Phase 1–10 scenarios exercise `src/models/operations/*` and the older ledger-integrated model. Do not delete because newer `apps/*` modules have similar business names; first establish the supported legacy read/migration boundary and retirement acceptance. |
+| E. Legacy operational phases | Pre-extraction Phase 1–10 cases | `test/legacy/books/phase1-10-operational-workflows.test.js` | **Extracted intact in PR #278.** Preserves all ten end-to-end Phase 1–10 workflows, including AP, AR, approvals/SoD, inventory and payroll. Do not split or delete because newer `apps/*` modules have similar business names; first establish the supported legacy read/migration boundary and retirement acceptance. |
 | F. User system access and tutorial flows | Lines 4995–5221 in the pre-extraction baseline; tests 39–40 | `test/integration/core/system-access-permissions.test.js` and `test/integration/core/tutorial-curriculum.test.js` | **Extracted in PR #266.** Keep legacy Books user/system selection distinct from tutorial curriculum. |
 | G. Catalog migration, backup, restore and deployment | Pre-extraction tests 41, 43, 49, 52–55 | `test/integration/catalog/catalog-lifecycle-deployment.test.js` | **Extracted in PR #268.** Database-per-system migration, Catalog admin, backup/restore, tutorial reset, environments, signed change packages and provisioning pipeline. Preserve rollback, archive and real-system safety checks. |
 | H. Books jurisdictional tax engine | Test 42 in the pre-extraction baseline | `test/integration/books/tax-engine-jurisdictions.test.js` | **Extracted in PR #270.** Covers Australian GST/BAS, UK VAT, US sales tax, custom codes and settlement. `src/models/finance/tax.js` remains wired by Catalog; this is active Books integration coverage, distinct from the satellite `apps/tax` service. |
@@ -687,7 +693,7 @@ The Slice H review confirmed that `src/models/finance/tax.js` is still wired by 
 6. Keep browser acceptance separate from source/markup tests and Node service tests.
 7. Update this inventory and the invariant matrix in each extraction PR.
 
-**Next extraction recommendation:** move the ten Phase 1–10 operational workflows intact into `test/legacy/books/phase1-10-operational-workflows.test.js`. Do not split or remove those end-to-end legacy acceptance scenarios until each workflow has been mapped to its canonical module replacement and retirement criteria.
+**Next extraction recommendation:** the ledger-file extraction is complete. Audit shared fixtures and helper semantics, then finish coverage/invariant mapping and final CI verification. Do not split or remove the Phase 1–10 legacy acceptance suite until each workflow has a canonical module replacement and explicit retirement criteria.
 
 
 ## 20. First measured CI runtime baseline
