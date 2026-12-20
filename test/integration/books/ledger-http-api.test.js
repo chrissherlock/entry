@@ -133,6 +133,7 @@ test('Express API serves state, accounts, and opening balances end-to-end', asyn
     assert.equal(afterVoid.reversalEntry.voidReason, 'Entered by mistake');
   } finally {
     await new Promise((resolve) => server.close(resolve));
+    await app.closeAll();
     db.close();
   }
 });
@@ -210,6 +211,7 @@ test('Express API supports creating, querying, and deleting bookkeeping systems'
     assert.equal(afterDel.state.ledgers.length, 1);
   } finally {
     await new Promise((resolve) => server.close(resolve));
+    await app.closeAll();
     db.close();
   }
 });
