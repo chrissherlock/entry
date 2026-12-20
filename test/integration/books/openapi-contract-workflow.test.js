@@ -10,21 +10,23 @@ import {
 } from '../../../src/models/ledger/db.js';
 import { createLedger } from '../../../src/models/ledger/ledger.js';
 import { createApp } from '../../../src/app.js';
+import { startHttpServer } from '../../helpers/http.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SPEC_PATH = path.resolve(__dirname, '..', '..', '..', 'docs', 'openapi', 'v1.json');
 
 test('#19 OpenAPI Contract: live contract, authenticated command, idempotent replay and trial-balance workflow', async () => {
   const spec = JSON.parse(fs.readFileSync(SPEC_PATH, 'utf8'));
-  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
-  const ledger = createLedger(db);
-  const app = createApp(db, { disableRateLimit: true, disableAuthLockout: true });
-  const server = await new Promise((resolve) => {
-    const s = app.listen(0, '127.0.0.1', () => resolve(s));
-  });
-  const baseUrl = `http://127.0.0.1:${server.address().port}/api/v1`;
-
+  let db = null;
+  let app = null;
+  let server = null;
   try {
+    db = createDatabase(':memory:', { seedDefaultAdmin: true });
+    const ledger = createLedger(db);
+    app = createApp(db, { disableRateLimit: true, disableAuthLockout: true });
+    server = await startHttpServer(app);
+    const baseUrl = `${server.baseUrl}/api/v1`;
+
     // 1. The live OpenAPI endpoint must exactly match the checked-in contract.
     const liveSpecRes = await fetch(`${baseUrl}/openapi.json`);
     assert.equal(liveSpecRes.status, 200);
@@ -158,7 +160,14 @@ test('#19 OpenAPI Contract: live contract, authenticated command, idempotent rep
     assert.equal(summary.totals.totalDebitCents, 9900);
     assert.equal(summary.totals.totalCreditCents, 9900);
   } finally {
-    await new Promise((resolve) => server.close(resolve));
-    db.close();
+    try {
+      await server?.close();
+    } finally {
+      try {
+        await app?.closeAll?.();
+      } finally {
+        db?.close();
+      }
+    }
   }
 });
