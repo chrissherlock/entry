@@ -197,13 +197,24 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `tutorial-spotlight-selectors.test.js`
 - `ui-responsive-and-layout.test.js`
 
-### Other (4)
+### Other (3)
 
 - `audit-chain-and-export.test.js`
 - `test/architecture/docs-governance/docs-lifecycle-governance.test.js`
 - `entry-erp-satellite-apps.test.js`
-- `multidb-lifecycle-backup-cleanup.test.js`
 
+
+### Backup and recovery (1)
+
+- `test/migrations/backup-restore/system-multidb-backup-restore.test.js`
+
+### Catalog lifecycle (1)
+
+- `test/integration/catalog/system-cleanup.test.js`
+
+### Runtime lifecycle (1)
+
+- `test/integration/runtime/graceful-shutdown.test.js`
 
 ### Browser tests (4)
 

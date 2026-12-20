@@ -41,6 +41,7 @@ test/
     modules/
     core/          # shared platform / Entry.Core persistence and services
     catalog/       # shared platform / tenant and module registry lifecycle
+    runtime/       # shared platform / application and shutdown lifecycle
     cross-module/
   contracts/
     api/
