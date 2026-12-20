@@ -42,11 +42,11 @@ function assertGrantVector(grants, expected, roleLabel) {
 
 test('Books-to-ERP provisioning grants only explicitly mapped module authority', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-legacy-role-provisioning-'));
-  const catalog = createCatalog(tmpDir, {
-    initialAdmin: { username: 'catalog.admin', password: 'CatalogPassword123!' },
-  });
-
+  let catalog;
   try {
+    catalog = createCatalog(tmpDir, {
+      initialAdmin: { username: 'catalog.admin', password: 'CatalogPassword123!' },
+    });
     // These are real system-admin creation paths. The ERP-admin flag is retained,
     // but neither IAM role may inherit operational or module-admin authority.
     for (const adminRole of ['it_admin', 'security_admin']) {
