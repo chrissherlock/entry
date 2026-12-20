@@ -4,8 +4,9 @@ import { createDatabase, OPENING_EQUITY_CODE } from '../../../src/models/ledger/
 import { createLedger, LedgerError } from '../../../src/models/ledger/ledger.js';
 import { createAuth } from '../../../src/models/auth/auth.js';
 
-test('opening balances auto-offset to Opening Balance Equity and keep books balanced', () => {
+test('opening balances auto-offset to Opening Balance Equity and keep books balanced', (t) => {
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });
+  t.after(() => db.close());
   const ledger = createLedger(db);
 
   const accounts = ledger.listAccounts();
@@ -39,12 +40,11 @@ test('opening balances auto-offset to Opening Balance Equity and keep books bala
   assert.equal(summary.totals.assetsCents, 500000);
   assert.equal(summary.totals.liabilitiesCents, 120000);
   assert.equal(summary.totals.equityCents, 380000);
-
-  db.close();
 });
 
-test('re-saving opening balances replaces previous opening entry cleanly and handles negative balances', () => {
+test('re-saving opening balances replaces previous opening entry cleanly and handles negative balances', (t) => {
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });
+  t.after(() => db.close());
   const ledger = createLedger(db);
 
   const checking = ledger.listAccounts().find((a) => a.code === '1100');
@@ -84,12 +84,11 @@ test('re-saving opening balances replaces previous opening entry cleanly and han
   ledger.saveOpeningBalances({ entryDate: '2026-01-02', balances: [] });
   assert.equal(ledger.getOpeningBalances().entry, null);
   assert.equal(ledger.getSummary().totals.assetsCents, 0);
-
-  db.close();
 });
 
-test('accounts can be created and deleted only when unused and non-system', () => {
+test('accounts can be created and deleted only when unused and non-system', (t) => {
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });
+  t.after(() => db.close());
   const ledger = createLedger(db);
 
   const petty = ledger.createAccount({ code: '1050', name: 'Petty Cash', type: 'asset' });
@@ -130,12 +129,11 @@ test('accounts can be created and deleted only when unused and non-system', () =
   const unusedAcc = ledger.createAccount({ code: '1051', name: 'Unused Cash', type: 'asset' });
   const deleted = ledger.deleteAccount(unusedAcc.id);
   assert.equal(deleted.deletedId, unusedAcc.id);
-
-  db.close();
 });
 
-test('createJournalEntry enforces balance, multi-line splits, and voidJournalEntry posts immutable reversing entries', () => {
+test('createJournalEntry enforces balance, multi-line splits, and voidJournalEntry posts immutable reversing entries', (t) => {
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });
+  t.after(() => db.close());
   const auth = createAuth(db);
   const ledger = createLedger(db);
 
@@ -253,12 +251,11 @@ test('createJournalEntry enforces balance, multi-line splits, and voidJournalEnt
   );
   ledger.voidJournalEntry(tempEntry.id, { reason: 'Cleanup' }, tempSys.id, sydneyAdmin);
   assert.equal(ledger.deleteLedgerSystem(tempSys.id).deletedId, tempSys.id);
-
-  db.close();
 });
 
-test('multiple bookkeeping systems stay isolated and can be created and deleted', () => {
+test('multiple bookkeeping systems stay isolated and can be created and deleted', (t) => {
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });
+  t.after(() => db.close());
   const ledger = createLedger(db);
 
   const [defaultSystem] = ledger.listLedgers();
@@ -316,6 +313,4 @@ test('multiple bookkeeping systems stay isolated and can be created and deleted'
   ledger.deleteLedgerSystem(business.id);
   assert.equal(ledger.listLedgers().length, 1);
   assert.equal(ledger.listLedgers()[0].id, defaultSystem.id);
-
-  db.close();
 });

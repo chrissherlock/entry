@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { createDatabase } from '../../../src/models/ledger/db.js';
 import { createAuth } from '../../../src/models/auth/auth.js';
 
-test('User theme preference defaults to light, supports dark & auto (day/night), profile switch, and admin update', async () => {
+test('User theme preference defaults to light, supports dark & auto (day/night), profile switch, and admin update', async (t) => {
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });
+  t.after(() => db.close());
   const auth = createAuth(db);
 
   const admin = auth.listUsers()[0];
@@ -62,6 +63,4 @@ test('User theme preference defaults to light, supports dark & auto (day/night),
   assert.equal(resolveTheme('auto', { now: new Date('2026-06-15T19:00:00Z'), timezone: 'UTC' }), 'dark');
   assert.equal(resolveTheme('auto', { now: new Date('2026-06-15T03:00:00Z'), timezone: 'UTC' }), 'dark');
   assert.equal(resolveTheme('auto', { now: new Date('2026-06-15T06:00:00Z'), timezone: 'UTC' }), 'light');
-
-  db.close();
 });

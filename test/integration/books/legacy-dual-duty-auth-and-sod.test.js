@@ -5,8 +5,9 @@ import { LedgerError } from '../../../src/models/ledger/ledger.js';
 import { createAuth } from '../../../src/models/auth/auth.js';
 import { createAuditLog } from '../../../src/models/auth/audit.js';
 
-test('Specialized Admin & Operational SoD roles enforce strict Separation of Duties (dual-account auditing)', () => {
+test('Specialized Admin & Operational SoD roles enforce strict Separation of Duties (dual-account auditing)', (t) => {
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });
+  t.after(() => db.close());
   const auth = createAuth(db);
 
   const roles = auth.listRoles();
@@ -94,12 +95,11 @@ test('Specialized Admin & Operational SoD roles enforce strict Separation of Dut
   assert.equal(payroll.permissions.includes('payroll.manage'), true);
   assert.equal(payroll.permissions.includes('journal.create'), false);
   assert.equal(payroll.permissions.includes('users.manage'), false);
-
-  db.close();
 });
 
-test('Dual-duty authentication: one account can hold Operational + Admin duties with two separate passwords and duty-scoped sessions', () => {
+test('Dual-duty authentication: one account can hold Operational + Admin duties with two separate passwords and duty-scoped sessions', (t) => {
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });
+  t.after(() => db.close());
   const auth = createAuth(db);
 
   // 1. Reject identical operational and admin passwords
@@ -219,12 +219,11 @@ test('Dual-duty authentication: one account can hold Operational + Admin duties 
     auth.login({ username: 'matthew', password: 'OpsPassword123!', duty: 'operator' }).user.activeDuty,
     'operator'
   );
-
-  db.close();
 });
 
-test('Audit Trail permanently records actorDuty (admin vs operator) and actorRole for dual-duty users', () => {
+test('Audit Trail permanently records actorDuty (admin vs operator) and actorRole for dual-duty users', (t) => {
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });
+  t.after(() => db.close());
   const auth = createAuth(db);
   const audit = createAuditLog(db);
 
@@ -275,6 +274,4 @@ test('Audit Trail permanently records actorDuty (admin vs operator) and actorRol
   assert.equal(opEvent.actorUsername, 'matthew');
   assert.equal(opEvent.actorDuty, 'operator');
   assert.equal(opEvent.actorRole, 'owner');
-
-  db.close();
 });

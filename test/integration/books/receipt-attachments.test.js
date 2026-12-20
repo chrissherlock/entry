@@ -6,8 +6,9 @@ import { createDatabase } from '../../../src/models/ledger/db.js';
 import { createLedger, LedgerError } from '../../../src/models/ledger/ledger.js';
 import { createAuth } from '../../../src/models/auth/auth.js';
 
-test('receipt image and PDF attachments enforce magic-byte validation, RBAC, period locks, and exact binary round-trip', () => {
+test('receipt image and PDF attachments enforce magic-byte validation, RBAC, period locks, and exact binary round-trip', (t) => {
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });
+  t.after(() => db.close());
   const auth = createAuth(db);
   const ledger = createLedger(db);
 
@@ -147,6 +148,4 @@ test('receipt image and PDF attachments enforce magic-byte validation, RBAC, per
   assert.equal(fs.existsSync(pngDiskPath), false); // unreferenced -> cleaned up from disk
   assert.equal(fs.existsSync(pdfDiskPath), true); // PDF still present
   assert.equal(ledger.listJournalEntries().find((e) => e.id === entry.id).attachments.length, 1);
-
-  db.close();
 });

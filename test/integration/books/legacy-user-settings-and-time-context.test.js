@@ -6,7 +6,7 @@ import { createAuth } from '../../../src/models/auth/auth.js';
 import { createAuditLog } from '../../../src/models/auth/audit.js';
 import { formatDateInZone, localDateToUtcIso, utcIsoToLocalDateInput } from '../../../public/time.js';
 
-test('dates are stored strictly in UTC and convert accurately per user timezone', () => {
+test('dates are stored strictly in UTC and convert accurately per user timezone', (t) => {
   // Backend date normalization to UTC ISO-8601
   assert.equal(validateDate('2026-11-29'), '2026-11-29T00:00:00.000Z');
   assert.equal(validateDate('2026-11-29T00:00:00+11:00'), '2026-11-28T13:00:00.000Z');
@@ -24,6 +24,7 @@ test('dates are stored strictly in UTC and convert accurately per user timezone'
 
   // User timezone validation & audit log recording in UTC
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });
+  t.after(() => db.close());
   const auth = createAuth(db);
   const audit = createAuditLog(db);
 
@@ -74,11 +75,9 @@ test('dates are stored strictly in UTC and convert accurately per user timezone'
   assert.equal(listedAudit[0].actorTimezone, 'Australia/Sydney');
   assert.equal(listedAudit[0].createdAtLocal, entry.createdAtLocal);
   assert.equal(listedAudit[0].actorTzName, entry.actorTzName);
-
-  db.close();
 });
 
-test('transactions record both UTC timestamp and immutable user local date/time with timezone and DST state', () => {
+test('transactions record both UTC timestamp and immutable user local date/time with timezone and DST state', (t) => {
   // Verify DST vs Standard Time detection and half-hour offsets
   const sydneyDst = formatLocalTimestampWithOffset('2026-11-29T09:52:14.000Z', 'Australia/Sydney');
   assert.equal(sydneyDst.localIso, '2026-11-29T20:52:14+11:00');
@@ -100,6 +99,7 @@ test('transactions record both UTC timestamp and immutable user local date/time 
 
   // Verify transaction persists both UTC and author's local timestamp/timezone even if user later moves timezones
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });
+  t.after(() => db.close());
   const auth = createAuth(db);
   const ledger = createLedger(db);
 
@@ -139,12 +139,11 @@ test('transactions record both UTC timestamp and immutable user local date/time 
   assert.equal(reloaded.createdByTimezone, 'Australia/Sydney');
   assert.equal(reloaded.createdAtLocal, tx.createdAtLocal);
   assert.equal(reloaded.createdByTzName, tx.createdByTzName);
-
-  db.close();
 });
 
-test('end users can update regional settings by country with sane defaults and individual overrides', () => {
+test('end users can update regional settings by country with sane defaults and individual overrides', (t) => {
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });
+  t.after(() => db.close());
   const auth = createAuth(db);
   const regularUser = auth.createUser({
     username: 'jane',
@@ -202,12 +201,11 @@ test('end users can update regional settings by country with sane defaults and i
     () => auth.updateUserRegionalSettings(regularUser.id, { timeFormat: '99h' }),
     LedgerError
   );
-
-  db.close();
 });
 
-test('system settings propagate to inheriting users while personal overrides stay independent', () => {
+test('system settings propagate to inheriting users while personal overrides stay independent', (t) => {
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });
+  t.after(() => db.close());
   const auth = createAuth(db);
   const ledger = createLedger(db);
 
@@ -266,12 +264,11 @@ test('system settings propagate to inheriting users while personal overrides sta
   assert.equal(mayaReset.useSystemRegional, true);
   assert.equal(mayaReset.country, 'AU');
   assert.equal(mayaReset.timezone, 'Australia/Sydney');
-
-  db.close();
 });
 
-test('users can update their own display name and password without modifying username or role', () => {
+test('users can update their own display name and password without modifying username or role', (t) => {
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });
+  t.after(() => db.close());
   const auth = createAuth(db);
 
   const user = auth.createUser({
@@ -379,12 +376,11 @@ test('users can update their own display name and password without modifying use
   assert.equal(changed.user.hasDefaultPassword, false);
   assert.equal(changed.clearedDefaultPassword, true);
   assert.equal(auth.getSessionUser(adminLogin.token).hasDefaultPassword, false);
-
-  db.close();
 });
 
-test('self-service My Settings changes (profile, regional, password) produce auditable diffs without leaking passwords', () => {
+test('self-service My Settings changes (profile, regional, password) produce auditable diffs without leaking passwords', (t) => {
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });
+  t.after(() => db.close());
   const auth = createAuth(db);
   const audit = createAuditLog(db);
 
@@ -500,6 +496,4 @@ test('self-service My Settings changes (profile, regional, password) produce aud
   assert.ok(!JSON.stringify(logs).includes('initialpassword'));
   assert.match(logs[2].createdAt, /Z$/);
   assert.equal(logs[2].actorTimezone, 'Australia/Sydney');
-
-  db.close();
 });

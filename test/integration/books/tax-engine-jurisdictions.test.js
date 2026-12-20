@@ -6,7 +6,7 @@ import { createLedger } from '../../../src/models/ledger/ledger.js';
 import { createAuth } from '../../../src/models/auth/auth.js';
 import { calculateTaxBreakdown, createTaxEngine } from '../../../src/models/finance/tax.js';
 
-test('International Tax Engine supports Australian GST/BAS, UK VAT, US Sales Tax, Custom Codes, and Settlement', () => {
+test('International Tax Engine supports Australian GST/BAS, UK VAT, US Sales Tax, Custom Codes, and Settlement', (t) => {
   // Exact integer-cent tax breakdown helper
   assert.deepEqual(calculateTaxBreakdown({ amountCents: 11000, rateBps: 1000, priceMode: 'inclusive' }), {
     netCents: 10000,
@@ -33,6 +33,7 @@ test('International Tax Engine supports Australian GST/BAS, UK VAT, US Sales Tax
   // 1. Australia (AU) — 10% GST + ATO BAS + Settlement
   {
     const db = createDatabase(':memory:', { seedDefaultAdmin: true });
+    t.after(() => db.close());
     const ledger = createLedger(db);
     const auth = createAuth(db);
     const tax = createTaxEngine(db, ledger);
@@ -188,13 +189,12 @@ test('International Tax Engine supports Australian GST/BAS, UK VAT, US Sales Tax
     );
     assert.equal(customTx.breakdown.taxCents, 1250);
     assert.equal(customTx.breakdown.grossCents, 11250);
-
-    db.close();
   }
 
   // 2. United Kingdom (GB) — 20% / 5% HMRC VAT Return
   {
     const db = createDatabase(':memory:', { seedDefaultAdmin: true });
+    t.after(() => db.close());
     const ledger = createLedger(db);
     const auth = createAuth(db);
     const tax = createTaxEngine(db, ledger);
@@ -249,12 +249,12 @@ test('International Tax Engine supports Australian GST/BAS, UK VAT, US Sales Tax
     assert.equal(boxMap['Box 5'], 1500);
     assert.equal(boxMap['Box 6'], 10000);
     assert.equal(boxMap['Box 7'], 10000);
-    db.close();
   }
 
   // 3. United States (US) — 8.25% Exclusive Non-Recoverable Sales Tax
   {
     const db = createDatabase(':memory:', { seedDefaultAdmin: true });
+    t.after(() => db.close());
     const ledger = createLedger(db);
     const auth = createAuth(db);
     const tax = createTaxEngine(db, ledger);
@@ -320,12 +320,11 @@ test('International Tax Engine supports Australian GST/BAS, UK VAT, US Sales Tax
     assert.equal(usReport.summary.taxCollectedCents, 825);
     assert.equal(usReport.summary.taxPaidCents, 0);
     assert.equal(usReport.summary.netTaxPayableCents, 825);
-    db.close();
   }
 });
 
 
-test('Wave 0.5 tax: inclusive/exclusive half-cent boundaries use deterministic cent rounding', () => {
+test('Wave 0.5 tax: inclusive/exclusive half-cent boundaries use deterministic cent rounding', (t) => {
   // Exclusive: 5 cents × 10% = exactly 0.5 cent, rounded up to 1 cent.
   assert.deepEqual(calculateTaxBreakdown({ amountCents: 5, rateBps: 1000, priceMode: 'exclusive' }), {
     netCents: 5,

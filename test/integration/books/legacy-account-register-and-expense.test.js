@@ -4,8 +4,9 @@ import { createDatabase } from '../../../src/models/ledger/db.js';
 import { createLedger, LedgerError } from '../../../src/models/ledger/ledger.js';
 import { createAuth } from '../../../src/models/auth/auth.js';
 
-test('getAccountLedger returns chronological account register with running balance, counterparties, carry-forward, and void links', () => {
+test('getAccountLedger returns chronological account register with running balance, counterparties, carry-forward, and void links', (t) => {
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });
+  t.after(() => db.close());
   const auth = createAuth(db);
   const ledger = createLedger(db);
   const admin = auth.listUsers()[0];
@@ -80,12 +81,11 @@ test('getAccountLedger returns chronological account register with running balan
     [130000, 150000]
   );
   assert.equal(marchOnly.closingBalanceCents, 150000);
-
-  db.close();
 });
 
-test('createItemizedExpense rolls items up into balanced category journal lines while keeping full item traceability and one-click void', () => {
+test('createItemizedExpense rolls items up into balanced category journal lines while keeping full item traceability and one-click void', (t) => {
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });
+  t.after(() => db.close());
   const auth = createAuth(db);
   const ledger = createLedger(db);
   const admin = auth.listUsers()[0];
@@ -189,12 +189,11 @@ test('createItemizedExpense rolls items up into balanced category journal lines 
   assert.equal(voided.originalEntry.isVoided, true);
   assert.equal(ledger.getSummary().totals.expensesCents, 0);
   assert.equal(ledger.getSummary().totals.assetsCents, 0);
-
-  db.close();
 });
 
-test('hierarchical sub-accounts roll up parent balances without double-counting and provide diet/category breakdowns', () => {
+test('hierarchical sub-accounts roll up parent balances without double-counting and provide diet/category breakdowns', (t) => {
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });
+  t.after(() => db.close());
   const auth = createAuth(db);
   const ledger = createLedger(db);
   const admin = auth.listUsers()[0];
@@ -312,6 +311,4 @@ test('hierarchical sub-accounts roll up parent balances without double-counting 
   assert.equal(promoted.parentAccountId, null);
   assert.equal(promoted.depth, 0);
   assert.equal(ledger.listAccounts().find((a) => a.id === groceries.id).rollupBalanceCents, 2500);
-
-  db.close();
 });

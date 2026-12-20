@@ -4,8 +4,9 @@ import { createDatabase } from '../../../src/models/ledger/db.js';
 import { createLedger, LedgerError } from '../../../src/models/ledger/ledger.js';
 import { createAuth } from '../../../src/models/auth/auth.js';
 
-test('each accounting transaction executes atomically in a DB transaction and records the acting user', () => {
+test('each accounting transaction executes atomically in a DB transaction and records the acting user', (t) => {
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });
+  t.after(() => db.close());
   const auth = createAuth(db);
   const ledger = createLedger(db);
 
@@ -101,12 +102,11 @@ test('each accounting transaction executes atomically in a DB transaction and re
     beforeEntries
   );
   assert.equal(Number(db.prepare('SELECT COUNT(*) AS c FROM journal_lines').get().c), beforeLines);
-
-  db.close();
 });
 
-test('wizard createLedgerSystem atomically creates custom metadata, custom Chart of Accounts, and opening balances', () => {
+test('wizard createLedgerSystem atomically creates custom metadata, custom Chart of Accounts, and opening balances', (t) => {
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });
+  t.after(() => db.close());
   const auth = createAuth(db);
   const ledger = createLedger(db);
   const admin = auth.listUsers()[0];
@@ -211,12 +211,11 @@ test('wizard createLedgerSystem atomically creates custom metadata, custom Chart
     LedgerError
   );
   assert.equal(ledger.listLedgers().length, beforeLedgers);
-
-  db.close();
 });
 
-test('only administrators can set opening balances', () => {
+test('only administrators can set opening balances', (t) => {
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });
+  t.after(() => db.close());
   const auth = createAuth(db);
   const ledger = createLedger(db);
 
@@ -276,6 +275,4 @@ test('only administrators can set opening balances', () => {
     admin
   );
   assert.equal(ledger.getOpeningBalances(createdByAdmin.id).balances[0].balanceCents, 25000);
-
-  db.close();
 });

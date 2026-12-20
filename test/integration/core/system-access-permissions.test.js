@@ -4,8 +4,9 @@ import { createDatabase } from '../../../src/models/ledger/db.js';
 import { createLedger, LedgerError } from '../../../src/models/ledger/ledger.js';
 import { createAuth } from '../../../src/models/auth/auth.js';
 
-test('per-user bookkeeping system permissions and login system selection', () => {
+test('per-user bookkeeping system permissions and login system selection', (t) => {
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });
+  t.after(() => db.close());
   const ledger = createLedger(db);
   const auth = createAuth(db);
   const admin = auth.listUsers()[0];
@@ -92,6 +93,4 @@ test('per-user bookkeeping system permissions and login system selection', () =>
   const { user: promoted } = auth.updateUserWithDiff(sam.id, { role: 'admin' }, admin.id);
   assert.equal(promoted.allSystemsAccess, true);
   assert.equal(auth.userCanAccessLedger(promoted, defaultSys.id), true);
-
-  db.close();
 });
