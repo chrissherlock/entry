@@ -631,7 +631,7 @@ The extraction should preserve test bodies and assertions verbatim initially. Th
 6. Keep browser acceptance separate from source/markup tests and Node service tests.
 7. Update this inventory and the invariant matrix in each extraction PR.
 
-**First extraction recommendation:** start with Slice F (system access/tutorial split) or Slice G (Catalog lifecycle), because the test groups have relatively clear domain boundaries. Do not start by splitting the Phase 8–10 legacy operational workflows until their relationship to the canonical module retirement plan is confirmed.
+**Extraction status:** no slice is approved for extraction yet. The earlier Slice F suggestion was premature: test 39 is the legacy multi-ledger Books access model, while test 40 is one service-level tutorial journey among several tutorial test layers. PR #246 is parked as a draft candidate only. Complete the target architecture and assertion/fixture comparison before selecting the first extraction.
 
 
 ## 20. First measured CI runtime baseline
@@ -649,9 +649,29 @@ The first completed run with the timing instrumentation is [CI run 50562238770](
 |---|---:|
 | Median | 486.5 ms |
 | Mean | 1,218.6 ms |
-| 95th percentile | 3,408 ms |
+| 95th percentile (linear interpolation) | 3,479 ms |
 | Slowest file | `ledger.test.js` — 27,250 ms |
 
 The next slowest files were `request-tracing-auth.test.js` (8,975 ms), `receivables-http.test.js` (5,635 ms), `receivables-tenant-lifecycle.test.js` (4,910 ms) and `catalog-database-inventory.test.js` (4,527 ms).
 
 These are single-run timings under concurrent CI load and include Node process startup. They are a first baseline, not stable performance budgets. Repeat the measurement across several CI runs before changing test execution groups. The focused outbox/Receivables checks and the final full-suite run remain unchanged.
+
+
+## 21. Complete first-pass source-to-invariant mapping
+
+The companion [test-invariant-matrix.md](test-invariant-matrix.md) now references **all 138 Node test files** and the four Playwright/browser support files. It includes source-to-test mappings and overlap/gap notes across:
+- Books/accounting, tax, BAS, FX, reporting, audit and transaction currency;
+- Payables, Receivables, Payroll, Stock, Projects, Assets, Treasury, Investments, Loans and Leasing;
+- RBAC/SoD, service identity, request tracing, shared outbox and command/event authority;
+- Core, Catalog, multi-DB lifecycle, module registry/ownership, compatibility and legacy retirement;
+- UI profile, tutorial, frontend source contracts and Playwright acceptance.
+
+This is a complete filename-to-invariant first pass, not a completed assertion-level audit. The next pass is to compare exact repeated assertions and fixtures, verify all high-risk invariants against the production guard they are intended to protect, and standardize test ownership/execution metadata. No test has been moved or deleted as part of this audit.
+
+### Findings recorded so far
+
+- PR #246 remains parked. The two proposed test moves are byte-for-byte preserved, but the split is not approved.
+- Ten test files contain substantially repeated ephemeral HTTP server startup helpers with two common implementation variants. This is a genuine fixture-consolidation candidate; standardize the helper contract before migrating them.
+- Legacy Books Phase 7 fixed-asset tests assert same-period depreciation replay is a no-op. The extracted Assets module appears to create a second run and outbox event on an identical request. This is tracked as [#247](https://github.com/chrissherlock/entry/issues/247).
+- Similar business workflows across legacy Books and satellite modules are not assumed to be duplicates: their persistence, authority, event and migration boundaries differ.
+- The first CI run with timing diagnostics completed in 119 seconds overall. This is not enough evidence to justify test-suite splitting for performance; prioritize ownership and failure localization.
