@@ -47,7 +47,7 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `test/integration/books/tax-deductible-giving.test.js`
 - `test/integration/books/tax-engine-jurisdictions.test.js` — Wave 0.5 adds exact inclusive/exclusive half-cent and small-amount GST rounding boundaries.
 - `test/integration/books/tax-presets-vectors.test.js`
-- `accounting-commands.test.js`
+- `test/integration/books/accounting-commands-service.test.js`; `test/integration/books/accounting-commands-http.test.js`
 - `accounting-correctness-suite.test.js`
 - `test/unit/books/accounting-integrity-primitives.test.js`
 - `test/integration/books/ledger-integrity.test.js`
@@ -77,7 +77,7 @@ The remaining Books-focused root suites were reviewed by execution boundary befo
 
 Other reviewed Books candidates remain at their existing boundaries:
 
-- `accounting-commands.test.js`, `fx-phase1.test.js`, `commercial-rbac-and-accounting.test.js`, `test/integration/books/ledger-event-idempotency-tracing.test.js` and `control-account-enforcement.test.js` exercise database-backed services, HTTP routes, authorization, transactions, schema or module interactions; do not move them to unit suites.
+- `test/integration/books/accounting-commands-service.test.js`; `test/integration/books/accounting-commands-http.test.js`, `test/integration/books/fx-service.test.js`; `test/integration/books/fx-http-api.test.js`, `commercial-rbac-and-accounting.test.js`, `test/integration/books/ledger-event-idempotency-tracing.test.js` and `control-account-enforcement.test.js` exercise database-backed services, HTTP routes, authorization, transactions, schema or module interactions; do not move them to unit suites.
 - `books-reporting-extensions.test.js`, `bank-rules-and-transfers.test.js`, `gaap-reporting-spec.test.js` and the Books half of `accounting-correctness-suite.test.js` exercise persisted ledger/reporting/posting-rule state and remain database/service integration tests.
 - `journal-line-transaction-currency.test.js` verifies persisted schema/API provenance and remains database integration.
 - `tieout-and-investments-accounting.test.js` combines Books database tie-out with an Investments→Books posting workflow; keep it at its current integration boundary pending any separate cross-module reorganisation.
@@ -91,7 +91,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/integration/core/system-access-permissions.test.js`
 - `test/integration/books/legacy-auth-user-api.test.js`
 - `api-v1-hardening.test.js`
-- `auth-hardening.test.js`
+- `test/unit/shared/password-policy.test.js`; `test/integration/books/auth-hardening-http.test.js`
 - `csp-hardening.test.js`
 - `discovery-onboarding-wizard-rbac.test.js`
 - `erp-guid-and-sod-architecture.test.js`
@@ -101,7 +101,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `request-tracing-auth.test.js`
 - `satellite-roles-and-core-rbac.test.js`
 - `security-issue-71-module-access-and-sod.test.js`
-- `sod-and-rbac-hardening.test.js`
+- `test/unit/shared/actor-permission-fail-closed.test.js`; `test/integration/catalog/sod-and-rbac-http.test.js`
 - `ssrf-url-hardening.test.js`
 - `tutorial-account-lockout.test.js`
 - `tutorial-admin-password-confirm.test.js`
@@ -227,7 +227,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/integration/modules/assets/asset-disposal-outbox.test.js`
 - `test/integration/modules/projects/job-costing-time-entry.test.js` — Wave 0.5 adds exact fractional-hour cost/billable rounding assertions.
 - `expense-business-metadata.test.js`
-- `fx-phase1.test.js`
+- `test/integration/books/fx-service.test.js`; `test/integration/books/fx-http-api.test.js`
 - `fx-revaluation-and-consolidation.test.js`
 - `test/unit/modules/investments/investment-precision-boundary.test.js`
 - `test/integration/modules/investments/investments-stage1-mvp.test.js` — Wave 0.5 adds exact FIFO multi-lot partial disposal, fee-inclusive cost basis, proceeds split, residual basis, fractional-unit FX settlement and realized-gain vectors.
@@ -318,7 +318,7 @@ The reviewed mixed satellite root suites now have pure Payables normalization/AP
 These observations come from inspecting representative test files in the main risk clusters. They are hypotheses for the full review, not grounds for deleting tests.
 
 ### Authorization and SoD
-Reviewed `per-module-rbac-sod.test.js`, `sod-and-rbac-hardening.test.js` and `satellite-roles-and-core-rbac.test.js`. The larger per-module suite exercises specialist-role compatibility, cross-module SoD conflicts, waiver constraints and HTTP integration. The smaller hardening suites cover narrower fail-closed and satellite/core guard regressions. These are adjacent but not obviously duplicates. Map assertions to permission layers before consolidation.
+Reviewed `per-module-rbac-sod.test.js`, `test/unit/shared/actor-permission-fail-closed.test.js`; `test/integration/catalog/sod-and-rbac-http.test.js` and `satellite-roles-and-core-rbac.test.js`. The larger per-module suite exercises specialist-role compatibility, cross-module SoD conflicts, waiver constraints and HTTP integration. The smaller hardening suites cover narrower fail-closed and satellite/core guard regressions. These are adjacent but not obviously duplicates. Map assertions to permission layers before consolidation.
 
 ### Request tracing
 Reviewed `test/unit/shared/request-tracing.test.js`, `test/integration/core/request-tracing-store.test.js`, `request-tracing-auth.test.js` and `request-tracing-ui.test.js`. In-memory correlation, tenant-scoped search, retention, ID validation, redaction, storage-failure fallback, span restoration and Books ledger-context binding are unit/component coverage. Worker-backed durable trace storage and detached background persistence remain database integration. The auth suite covers access isolation and trace export permissions; the UI suite is a small source/markup integration check. These are distinct layers (unit/component, database, authorization/API, UI).
@@ -330,7 +330,7 @@ Reviewed `test/integration/modules/leasing/leasing-remediation-tier1.test.js`, `
 Reviewed `test/integration/cross-module/layer2-treasury-loan-lease-integration.test.js`, `test/integration/cross-module/layer3-commercial-payroll-stock-tax-integration.test.js` and `test/integration/cross-module/layer4-projects-investments-assets-integration.test.js`. These are broad cross-module scenarios. Their purpose is not interchangeable with module unit tests. Issue #135 specifically records missing assertions for some intermediate business transitions. That is a test-strengthening gap, not proof that the Layer suites should be merged or removed.
 
 ### Accounting and outbox
-Reviewed `accounting-commands.test.js`, `accounting-integrity.test.js`, the rehomed loan/posting-rule/payroll unit regressions, `test/integration/cross-module/investments-posting.test.js`, `test/integration/books/ledger-immutability-triggers.test.js`, `shared-outbox-and-stock-dispatch.test.js`, `test/integration/modules/leasing/outbox-recovery.test.js` and `outbox-webhooks.test.js`. These suites cover related but different boundaries: command validation/atomicity, ledger integrity and immutability, exact calculation regressions, shared dispatch/retry/acknowledgement, rejection/replay and transactional webhook delivery. Compare individual invariants and fixtures rather than treating common vocabulary as duplication.
+Reviewed `test/integration/books/accounting-commands-service.test.js`; `test/integration/books/accounting-commands-http.test.js`, `accounting-integrity.test.js`, the rehomed loan/posting-rule/payroll unit regressions, `test/integration/cross-module/investments-posting.test.js`, `test/integration/books/ledger-immutability-triggers.test.js`, `shared-outbox-and-stock-dispatch.test.js`, `test/integration/modules/leasing/outbox-recovery.test.js` and `outbox-webhooks.test.js`. These suites cover related but different boundaries: command validation/atomicity, ledger integrity and immutability, exact calculation regressions, shared dispatch/retry/acknowledgement, rejection/replay and transactional webhook delivery. Compare individual invariants and fixtures rather than treating common vocabulary as duplication.
 
 ### Lifecycle and architecture tests
 `module-lifecycle-governance.test.js` deliberately inspects registry/spec/runtime source relationships and the generated shell catalogue. Source-level checks are appropriate for repository architecture invariants when they fail on meaningful drift. They should not be replaced wholesale with HTTP tests, but should avoid depending on incidental formatting or exact source fragments.
@@ -401,7 +401,7 @@ A second pass inspected the complete test titles and assertion structure in the 
 
 | File | Observed scope | Review conclusion |
 |---|---|---|
-| `accounting-commands.test.js` | 2 tests / 22 assertion calls; command validation, arbitrary-line rejection, tax/period/permission rejection, atomicity, HTTP contracts and idempotent replay. | Command boundary and HTTP contract. |
+| `test/integration/books/accounting-commands-service.test.js`; `test/integration/books/accounting-commands-http.test.js` | 2 tests / 22 assertion calls; command validation, arbitrary-line rejection, tax/period/permission rejection, atomicity, HTTP contracts and idempotent replay. | Command boundary and HTTP contract. |
 | `test/unit/books/accounting-integrity-primitives.test.js` + `test/integration/books/ledger-integrity.test.js` | 2 pure tests / 10 assertion calls plus 1 disk-backed integration test / 8 assertion calls; balanced integer-cent lines, immutable mutation rules, and detection of injected ledger corruption. | Pure integrity primitives separated from persisted-ledger verification. |
 | `test/unit/modules/loans/loan-interest-audit-engine.test.js`; `test/unit/books/posting-rule-tax-split.test.js`; `test/unit/modules/payroll/payroll-gross-to-net.test.js`; `test/integration/cross-module/investments-posting.test.js`; `test/integration/books/ledger-immutability-triggers.test.js` | 5 extracted regression cases / 18 assertion calls; 11 pure calculation assertions and 7 database/cross-module integration assertions. | Original mixed collection retired after each case was rehomed by execution boundary and domain owner. |
 | `accounting-correctness-suite.test.js` | Accounting scenario/vector suite. Wave 0.5 audit strengthened the AASB 16 annuity PV and first-period schedule with independent exact-cent expected values; corrected the 50-case GST property vector so it genuinely includes 1, 9,999 and 1,234,567 cents, and checks independently derived GST/net/gross allocations using integer arithmetic. | Reviewed for independent calculation oracles, rounding and conservation on the covered scenarios; does not establish full lease-engine precision across all rates/terms or broad posting-rule property coverage. |
@@ -468,7 +468,7 @@ The reviewed files contain several tests that mention the same broad topics (mod
 | File | Observed scope | Review conclusion |
 |---|---|---|
 | `per-module-rbac-sod.test.js` | 12 tests / 85 assertion calls; job-role templates, specialist-role tier compatibility, inactive grants, conflict detection, owner-tier protection, legacy-role mapping, waiver validation/lifecycle and HTTP preview/enforcement. | Main policy/SoD model and HTTP suite. |
-| `sod-and-rbac-hardening.test.js` | 2 tests / 7 assertion calls; null/undefined actor fail-closed behavior and prevention of user API bypass of SoD enforcement. | Focused fail-closed regression checks. |
+| `test/unit/shared/actor-permission-fail-closed.test.js`; `test/integration/catalog/sod-and-rbac-http.test.js` | 2 tests / 7 assertion calls; null/undefined actor fail-closed behavior and prevention of user API bypass of SoD enforcement. | Focused fail-closed regression checks. |
 | `satellite-roles-and-core-rbac.test.js` | 1 test / 11 assertion calls; satellite operational/domain role enforcement and Core actor/RBAC/tenant guards. | Satellite/Core boundary. |
 | `security-issue-71-module-access-and-sod.test.js` | 1 test / 19 assertion calls; disabled-module and ungranted-user denial across newer routers, actor spoofing and server-side Treasury governance mode. | Cross-router module-access boundary. |
 | `test/integration/catalog/wave1-auth-hardening.test.js` | 1 test / 15 assertion calls; grouped authentication hardening regressions. | Historical issue bundle; inspect its exact assertions before considering extraction. |
@@ -606,7 +606,7 @@ The tax/BAS tests share concepts but use different engines and persistence model
 
 The BAS tests share the same underlying `cash-gst-engine.js` primitives, but exercise different layers: the focused test validates pure calculation/allocation and snapshot primitives, while the ledger-backed test validates the Books worksheet/persistence adapter and durable adjustment records. This is a real assertion-overlap candidate at the snapshot/hash/adjustment primitive level, but the wrapper test must retain proof of persisted ledger-facing behavior. Compare exact assertions before deciding whether any primitive-level assertion can be removed; do not merge the suites wholesale.
 
-FX is similarly layered: `fx-phase1.test.js` covers money parsing, BigInt rounding, rate service and HTTP/RBAC; `fx-revaluation-and-consolidation.test.js` covers realized/unrealized FX and multi-entity eliminations; `journal-line-transaction-currency.test.js` covers persisted transaction-currency provenance. These are complementary layers.
+FX is similarly layered: `test/integration/books/fx-service.test.js`; `test/integration/books/fx-http-api.test.js` covers money parsing, BigInt rounding, rate service and HTTP/RBAC; `fx-revaluation-and-consolidation.test.js` covers realized/unrealized FX and multi-entity eliminations; `journal-line-transaction-currency.test.js` covers persisted transaction-currency provenance. These are complementary layers.
 
 ### 12.6 Other reviewed boundaries
 
@@ -857,6 +857,14 @@ Further moves must follow content-level classification. Mixed-layer suites are n
 The broad groups in Section 2 remain navigation aids; they are not a substitute for content-level classification. As each suite is reviewed or moved, add a verified record here using the architecture's two axes and the production enforcement point. Keep this register scoped to reviewed suites rather than assigning speculative metadata to the entire provisional inventory.
 
 | Suite | Test layer | Domain owner | Invariant / risk tags | Production enforcement point(s) | Review status / limits |
+| `test/unit/shared/password-policy.test.js` | Unit | Shared authentication policy | Password length/bounds; username reuse; common-password rejection | `validatePasswordPolicy()` in `src/models/auth/password-policy.js` | **Split in Wave 4.** One deterministic policy test and 6 assertion calls; original title/assertions preserved. Does not prove HTTP lockout or persisted system-settings enforcement. |
+| `test/integration/books/auth-hardening-http.test.js` | HTTP/API + database integration | Books authentication and system settings | No-store auth responses; login lockout; persisted hardening settings; live password policy on user creation | Auth/session middleware and system-settings/user routes in `src/app.js`; Books database | **Split in Wave 4.** Two real HTTP tests and 15 assertion calls; original titles/assertions preserved. Complements the pure password-policy unit test. |
+| `test/unit/shared/actor-permission-fail-closed.test.js` | Unit | Shared permission policy | Null/undefined actor fails closed | `actorHasPermission()` in `src/models/auth/permissions.js` | **Split in Wave 4.** One deterministic policy test and 3 assertion calls; original title/assertions preserved. Does not prove router enforcement. |
+| `test/integration/catalog/sod-and-rbac-http.test.js` | HTTP/API + database integration | Catalog identity and cross-module SoD enforcement | Prevent user API bypass of SoD; ignore caller attempts to disable SoD enforcement | User administration routes and authorization middleware in `src/app.js` | **Split in Wave 4.** One real HTTP test and 4 assertion calls; original title/assertions preserved. |
+| `test/integration/books/accounting-commands-service.test.js` | Database/service integration | Books accounting command service | Reject arbitrary posting lines; validate tax, periods and permissions; atomic rollback | Canonical accounting command service and Books transaction boundary | **Split in Wave 4.** One service/database test and 15 assertion calls; original title/assertions preserved. |
+| `test/integration/books/accounting-commands-http.test.js` | HTTP/API + database integration | Books accounting command API | Command contract discovery; idempotent replay; payload conflict behavior | `/api/v1/accounting/commands` routes, authentication/idempotency middleware and Books command persistence | **Split in Wave 4.** One real HTTP test and 7 assertion calls; original title/assertions preserved. |
+| `test/integration/books/fx-service.test.js` | Database/service integration | Books FX service | Currency/rate management; CSV import; lookup; default FX accounts; precision | `createFx()` in `src/models/finance/fx.js` and Books ledger/database | **Split in Wave 4.** One service/database test and 22 assertion calls; original title/assertions preserved. |
+| `test/integration/books/fx-http-api.test.js` | HTTP/API + database integration | Books FX routes and authorization | Authenticated FX endpoints; audit logging; `ledger.view` read and `fx.rates.manage` write gates | Mounted FX routes in `src/app.js`; `createFxRouter()` and permission middleware | **Split in Wave 4.** Two HTTP tests and 31 assertion calls; original titles/assertions preserved. |
 | `test/integration/cross-module/commercial-leasing-workflow.test.js` | Cross-module HTTP/API + database integration | Leasing operational workflow and Books accounting consumer | Contract financial/GL terms; persisted edits; event posting; journal reversal; event history | Leasing contract/event routes and outbox plus Books ledger-event ingress and journal persistence | **Relocated in Wave 4.** One real HTTP workflow and 29 assertion calls; original title and assertions preserved. The test proves the selected Leasing-to-Books workflow, not every Leasing event type or deployment topology. |
 | `test/integration/cross-module/receivables-books-reconciliation-tenant.test.js` | Cross-module HTTP/API + database integration | Catalog tenant context, Receivables subledgers and Books AR control-account reporting | Per-tenant module database resolution; module GUID isolation; exact AR control-account tie-out; reconciliation evidence | Catalog tenant/module registry; Receivables database/service resolution; Books control-account reporting API/service | **Relocated in Wave 4.** One cross-tenant workflow and 132 assertion calls; original title and assertions preserved. It is distinct from module-local Receivables service/API tests and from tenant lifecycle cleanup. |
 | `test/integration/catalog/receivables-tenant-lifecycle.test.js` | HTTP/API + database integration | Catalog tenant and module lifecycle | Tenant isolation; module enable/disable; deletion/recreation; per-tenant outbox isolation | Catalog system/module lifecycle and tenant-specific Receivables database provisioning | **Relocated in Wave 4.** One real HTTP lifecycle workflow and 33 assertion calls; original title and assertions preserved. The Books AR tie-out remains a separate cross-module workflow. |

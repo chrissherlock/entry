@@ -3,9 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createDatabase } from '../src/models/ledger/db.js';
-import { createApp } from '../src/app.js';
-import { validatePasswordPolicy } from '../src/models/auth/password-policy.js';
+import { createDatabase } from '../../../src/models/ledger/db.js';
+import { createApp } from '../../../src/app.js';
 
 function createTempDb() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-p9-'));
@@ -32,15 +31,6 @@ async function startServer(app) {
 async function closeServer(server) {
   await new Promise((resolve) => server.close(resolve));
 }
-
-test('Phase 9: Password policy enforces bounds, rejects username reuse, and blocks common passwords', () => {
-  assert.equal(validatePasswordPolicy('').valid, false);
-  assert.equal(validatePasswordPolicy('short').valid, false);
-  assert.equal(validatePasswordPolicy('a'.repeat(129)).valid, false);
-  assert.equal(validatePasswordPolicy('password123').valid, false);
-  assert.equal(validatePasswordPolicy('alice_smith', { username: 'alice_smith' }).valid, false);
-  assert.equal(validatePasswordPolicy('Correct-Horse-99!', { username: 'alice' }).valid, true);
-});
 
 test('Phase 9: Auth endpoints emit Cache-Control: no-store and enforce login lockout', async () => {
   const { db, cleanup } = createTempDb();
