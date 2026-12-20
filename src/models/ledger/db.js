@@ -1094,7 +1094,9 @@ function ensureAttachmentsTable(db, attachmentsDir) {
 }
 
 function ensureRolesTable(db) {
-  db.exec(`
+  const timing = createSchemaTiming('ensureRolesTable', { dbName: 'books' });
+  try {
+  timing.measure('rolesTableDdlMs', () => db.exec(`
     CREATE TABLE IF NOT EXISTS roles (
       key TEXT PRIMARY KEY COLLATE NOCASE,
       name TEXT NOT NULL,
@@ -1104,10 +1106,10 @@ function ensureRolesTable(db) {
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
       updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
-  `);
+  `));
 
   const now = utcNowIso();
-  const upsertSystemRole = db.prepare(`
+  const upsertSystemRole = timing.measure('roleUpsertPrepareMs', () => db.prepare(`
     INSERT INTO roles (key, name, description, is_system, permissions_json, created_at, updated_at)
     VALUES (?, ?, ?, 1, ?, ?, ?)
     ON CONFLICT(key) DO UPDATE SET
@@ -1116,8 +1118,9 @@ function ensureRolesTable(db) {
       is_system = 1,
       permissions_json = excluded.permissions_json,
       updated_at = excluded.updated_at
-  `);
+  `));
 
+  timing.measure('roleUpsertsMs', () => {
   for (const role of PREDEFINED_ROLES) {
     upsertSystemRole.run(
       role.key,
@@ -1207,7 +1210,9 @@ function ensureUsersRoleSchema(db) {
 }
 
 function ensureAuthTables(db, options = {}) {
-  ensureRolesTable(db);
+  const timing = createSchemaTiming('ensureAuthTables', { dbName: 'books' });
+  try {
+  timing.measure('roleSetupMs', () => ensureRolesTable(db));
 
   db.exec(`
     CREATE TABLE IF NOT EXISTS users (
@@ -1504,7 +1509,7 @@ function ensureAuthTables(db, options = {}) {
   }
 
   // Migrate legacy 2-role CHECK constraint on users.role to full RBAC roles foreign key
-  ensureUsersRoleSchema(db);
+  timing.measure('legacyRoleSchemaMigrationMs', () => ensureUsersRoleSchema(db));
 
   // Per-user ledger access control
   const userColsAfterRole = db.prepare('PRAGMA table_info(users)').all();
@@ -1656,6 +1661,9 @@ function ensureAuthTables(db, options = {}) {
     }
   } else {
     db.prepare("UPDATE system_settings SET first_run_setup_token_hash = '' WHERE id = 1").run();
+  }
+  } finally {
+    timing.emit();
   }
 }
 
