@@ -482,3 +482,25 @@ The following comparisons were made against actual test bodies/imports, not file
 - The only clear mechanical consolidation candidate so far is the repeated HTTP/temporary-DB fixture code documented in section 16.
 - The strongest correctness gap found so far is asset depreciation replay (#247).
 - The large ledger.test.js suite should be reorganized only after legacy lifecycle and domain ownership are fully resolved. The existing Phase 7–10 tests are not equivalent to satellite modules merely because the domain labels match.
+
+### 18.2 Outbox and trace assertion comparison
+
+The outbox cluster has overlapping vocabulary but distinct ownership:
+
+- shared-outbox-and-stock-dispatch.test.js has eight tests across the shared dispatcher and Stock, Lease and Receivables adapters. Its filename is now misleadingly narrow because it is not Stock-only.
+- outbox-rejection-replay.test.js imports the Leasing DB/dispatcher and covers timeout-after-commit, permanent rejection and replay, locked-period correction, and worker lease reclaim. It is Lease-specific despite the generic filename.
+- outbox-webhooks.test.js covers the older Books transactional webhook outbox and signature/retry lifecycle; it is not the satellite dispatcher.
+- treasury-outbox-forecast.test.js covers Treasury forecast plus Treasury adapter claim/ack projection; loan-outbox-reconciliation.test.js covers Loan event ownership/reconciliation and malformed payload handling.
+- The stale-worker-failure assertion appears in both the shared/Receivables adapter and Treasury adapter tests. This is intentional only if one proves shared dispatcher fencing and the other proves Treasury's projection callback cannot overwrite a newer ack. Keep both unless the exact assertions and adapter behavior can be shown equivalent.
+
+Tracing also has a clear responsibility chain:
+- request-tracing.test.js: AsyncLocalStorage and span runtime;
+- request-trace-store.test.js: durable persistence, pruning and worker queue;
+- request-tracing-auth.test.js: protected search/export and tenant/Catalog authorization;
+- api-client-tracing.test.js: browser request correlation IDs;
+- ledger-event-context-tracing.test.js: exact DB handle binding and trace continuity;
+- ledger-event-idempotency-tracing.test.js: event HTTP replay/payload conflict and signed producer enforcement;
+- integration-observability.test.js: composed request-to-ledger correlation and operational metrics;
+- request-tracing-ui.test.js: diagnostics UI source/API contract.
+
+The tests are complementary. The most useful future change is clearer naming/placement, not combining their assertions.
