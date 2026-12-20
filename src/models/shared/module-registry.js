@@ -22,7 +22,7 @@ export class ModuleIdentityError extends Error {
 
 export const EXTERNAL_MODULE_ID_PATTERN = /^(?:int|ext):[a-z][a-z0-9_-]{1,47}$/;
 
-export const CANONICAL_MODULE_REGISTRY = Object.freeze({
+const MODULE_IDENTITY_REGISTRY = Object.freeze({
   'entry.core': Object.freeze({
     id: 'entry.core',
     displayName: 'Entry.Core',
@@ -92,9 +92,11 @@ export const CANONICAL_MODULE_REGISTRY = Object.freeze({
   'entry.books.ap': Object.freeze({
     id: 'entry.books.ap',
     displayName: 'Entry.Books (AP)',
-    packageName: 'apps/books',
+    packageName: 'apps/payables',
     moduleType: 'books',
     apiNamespace: '/api/v1/ap',
+    operationalApiNamespace: '/payables/api/v1',
+    deploymentModel: 'hybrid_module',
     eventNamespace: 'ap',
     controlAccountOwnerKey: 'entry.books.ap',
     owner: 'first-party',
@@ -304,6 +306,195 @@ export const CANONICAL_MODULE_REGISTRY = Object.freeze({
   }),
 });
 
+
+/**
+ * Runtime and delivery governance for the canonical first-party modules.
+ *
+ * Availability describes whether the module is actually present in the runtime.
+ * Capability completeness is a conservative module-level summary; workflow-level
+ * implementation status is maintained in the accounting posting rules register.
+ * Verification is deliberately separate: a mounted app or existing test file is
+ * not sufficient to claim that the complete module lifecycle is verified.
+ */
+const MODULE_GOVERNANCE = Object.freeze({
+  'entry.core': {
+    availabilityStatus: 'platform',
+    moduleSpecPath: null,
+    runtimeMountPath: null,
+    capabilityCompleteness: Object.freeze({
+      status: 'partial',
+      source: 'docs/specs/accounting-posting-rules-register.md',
+      scope: 'Foundational identity, tenancy, permissions and governance services.',
+    }),
+    verification: Object.freeze({ status: 'unverified', evidence: Object.freeze([]) }),
+  },
+  'entry.books': {
+    availabilityStatus: 'mounted',
+    moduleSpecPath: 'docs/specs/modules/entry-books.md',
+    runtimeMountPath: '/api/v1',
+    runtimeFactory: null,
+    runtimeVariable: null,
+    capabilityCompleteness: Object.freeze({
+      status: 'partial',
+      source: 'docs/specs/accounting-posting-rules-register.md',
+      scope: 'Books ledger, posting, periods, tax and financial reporting workflows.',
+    }),
+    verification: Object.freeze({ status: 'unverified', evidence: Object.freeze([]) }),
+  },
+  'entry.books.ar': {
+    availabilityStatus: 'mounted',
+    moduleSpecPath: 'docs/specs/modules/entry-receivables.md',
+    runtimeMountPath: '/receivables',
+    runtimeFactory: 'createReceivablesApp',
+    runtimeVariable: 'receivablesApp',
+    capabilityCompleteness: Object.freeze({
+      status: 'partial',
+      source: 'docs/specs/accounting-posting-rules-register.md',
+      scope: 'Invoice, adjustment, cash application and remaining collections workflows.',
+    }),
+    verification: Object.freeze({ status: 'unverified', evidence: Object.freeze([]) }),
+  },
+  'entry.books.ap': {
+    availabilityStatus: 'mounted',
+    moduleSpecPath: 'docs/specs/modules/entry-payables.md',
+    runtimeMountPath: '/payables',
+    runtimeFactory: 'createPayablesApp',
+    runtimeVariable: 'payablesApp',
+    capabilityCompleteness: Object.freeze({
+      status: 'partial',
+      source: 'docs/specs/accounting-posting-rules-register.md',
+      scope: 'Supplier and procure-to-pay workflows; payment settlement remains incomplete.',
+    }),
+    verification: Object.freeze({ status: 'unverified', evidence: Object.freeze([]) }),
+  },
+  'entry.lease': {
+    availabilityStatus: 'mounted',
+    moduleSpecPath: 'docs/specs/modules/entry-lease.md',
+    runtimeMountPath: '/leasing',
+    runtimeFactory: 'createLeasingRouter',
+    runtimeVariable: 'leasingApp',
+    capabilityCompleteness: Object.freeze({
+      status: 'partial',
+      source: 'docs/specs/accounting-posting-rules-register.md',
+      scope: 'Lease lifecycle and event-specific accounting workflows.',
+    }),
+    verification: Object.freeze({ status: 'unverified', evidence: Object.freeze([]) }),
+  },
+  'entry.loan': {
+    availabilityStatus: 'mounted',
+    moduleSpecPath: 'docs/specs/modules/entry-loan.md',
+    runtimeMountPath: '/loans',
+    runtimeFactory: 'createLoanApp',
+    runtimeVariable: 'loanApp',
+    capabilityCompleteness: Object.freeze({
+      status: 'partial',
+      source: 'docs/specs/accounting-posting-rules-register.md',
+      scope: 'Loan facilities, interest, repayments and lender reconciliation.',
+    }),
+    verification: Object.freeze({ status: 'unverified', evidence: Object.freeze([]) }),
+  },
+  'entry.stock': {
+    availabilityStatus: 'mounted',
+    moduleSpecPath: 'docs/specs/modules/entry-stock.md',
+    runtimeMountPath: '/stock',
+    runtimeFactory: 'createStockApp',
+    runtimeVariable: 'stockApp',
+    capabilityCompleteness: Object.freeze({
+      status: 'partial',
+      source: 'docs/specs/accounting-posting-rules-register.md',
+      scope: 'Stock and consumables workflows; complete valuation coverage is not claimed.',
+    }),
+    verification: Object.freeze({ status: 'unverified', evidence: Object.freeze([]) }),
+  },
+  'entry.pay': {
+    availabilityStatus: 'mounted',
+    moduleSpecPath: 'docs/specs/modules/entry-pay.md',
+    runtimeMountPath: '/payroll',
+    runtimeFactory: 'createPayrollApp',
+    runtimeVariable: 'payrollApp',
+    capabilityCompleteness: Object.freeze({
+      status: 'partial',
+      source: 'docs/specs/accounting-posting-rules-register.md',
+      scope: 'Payroll runs and direct Books journals; statutory completeness is not claimed.',
+    }),
+    verification: Object.freeze({ status: 'unverified', evidence: Object.freeze([]) }),
+  },
+  'entry.treasury': {
+    availabilityStatus: 'mounted',
+    moduleSpecPath: 'docs/specs/modules/entry-treasury.md',
+    runtimeMountPath: '/treasury',
+    runtimeFactory: 'createTreasuryApp',
+    runtimeVariable: 'treasuryApp',
+    capabilityCompleteness: Object.freeze({
+      status: 'partial',
+      source: 'docs/specs/accounting-posting-rules-register.md',
+      scope: 'Bank statement, feed, payment and reconciliation workflows.',
+    }),
+    verification: Object.freeze({ status: 'unverified', evidence: Object.freeze([]) }),
+  },
+  'entry.assets': {
+    availabilityStatus: 'mounted',
+    moduleSpecPath: 'docs/specs/modules/entry-assets.md',
+    runtimeMountPath: '/assets',
+    runtimeFactory: 'createAssetsApp',
+    runtimeVariable: 'assetsApp',
+    capabilityCompleteness: Object.freeze({
+      status: 'partial',
+      source: 'docs/specs/accounting-posting-rules-register.md',
+      scope: 'Asset register, acquisition, depreciation and complete disposal accounting.',
+    }),
+    verification: Object.freeze({ status: 'unverified', evidence: Object.freeze([]) }),
+  },
+  'entry.tax': {
+    availabilityStatus: 'mounted',
+    moduleSpecPath: 'docs/specs/modules/entry-tax.md',
+    runtimeMountPath: '/tax',
+    runtimeFactory: 'createTaxApp',
+    runtimeVariable: 'taxApp',
+    capabilityCompleteness: Object.freeze({
+      status: 'partial',
+      source: 'docs/specs/accounting-posting-rules-register.md',
+      scope: 'Tax workpapers and statutory reporting; no tax-module GL producer is claimed.',
+    }),
+    verification: Object.freeze({ status: 'unverified', evidence: Object.freeze([]) }),
+  },
+  'entry.projects': {
+    availabilityStatus: 'mounted',
+    moduleSpecPath: 'docs/specs/modules/entry-projects.md',
+    runtimeMountPath: '/projects',
+    runtimeFactory: 'createProjectsApp',
+    runtimeVariable: 'projectsApp',
+    capabilityCompleteness: Object.freeze({
+      status: 'partial',
+      source: 'docs/specs/accounting-posting-rules-register.md',
+      scope: 'Project cost allocation and future WIP recognition/capitalisation workflows.',
+    }),
+    verification: Object.freeze({ status: 'unverified', evidence: Object.freeze([]) }),
+  },
+  'entry.investments': {
+    availabilityStatus: 'mounted',
+    moduleSpecPath: 'docs/specs/modules/entry-investments.md',
+    runtimeMountPath: '/investments',
+    runtimeFactory: 'createInvestmentsApp',
+    runtimeVariable: 'investmentsApp',
+    capabilityCompleteness: Object.freeze({
+      status: 'partial',
+      source: 'docs/specs/accounting-posting-rules-register.md',
+      scope: 'Trade, disposal, dividend, tax-lot and corporate-action workflows.',
+    }),
+    verification: Object.freeze({ status: 'unverified', evidence: Object.freeze([]) }),
+  },
+});
+
+export const CANONICAL_MODULE_REGISTRY = Object.freeze(
+  Object.fromEntries(
+    Object.entries(MODULE_IDENTITY_REGISTRY).map(([id, entry]) => [
+      id,
+      Object.freeze({ ...entry, ...MODULE_GOVERNANCE[id] }),
+    ])
+  )
+);
+
 /**
  * Ambiguous tokens that must never be silently mapped to a module or wildcard.
  */
@@ -406,7 +597,7 @@ export function getCanonicalModule(raw) {
 
 export function listCanonicalModules({ includePlanned = true } = {}) {
   return Object.values(CANONICAL_MODULE_REGISTRY).filter(
-    (m) => includePlanned || m.lifecycleStatus !== 'planned'
+    (m) => includePlanned || m.capabilityCompleteness?.status !== 'planned'
   );
 }
 
