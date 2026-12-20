@@ -4,12 +4,11 @@ import { extractCookieHeader } from './helpers/http.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import {
   createDatabase,
   formatLocalTimestampWithOffset,
 } from '../src/models/ledger/db.js';
-import { createLedger, LedgerError, parseAmountToCents, validateDate } from '../src/models/ledger/ledger.js';
+import { createLedger, LedgerError, validateDate } from '../src/models/ledger/ledger.js';
 import { createAuth, hashPassword, verifyPassword } from '../src/models/auth/auth.js';
 import { createAuditLog } from '../src/models/auth/audit.js';
 import { createApp } from '../src/app.js';
