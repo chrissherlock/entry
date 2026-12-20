@@ -37,9 +37,26 @@ test('Layer 3 Slice 2: 7-Step Gross-to-Net calculates ATO whole-dollar PAYG, 12%
   assert.equal(res.appliedPostTax[1].appliedCents, 400);
   assert.equal(res.netPayCents, 280000);
 
-  // Step 7: GL journal synthesis is strictly balanced to the exact cent!
+  // Leave accrual: round(76 × 7.69% × 1,000) = 5,844 milli-hours;
+  // 5,844 × $52.63 / 1,000 = $307.57 (30,757 cents).
+  assert.equal(res.accruedLeaveMilliHours, 5844);
+  assert.equal(res.leaveLiabilityDeltaCents, 30757);
+
+  // Assert every synthesized posting independently, not only that both totals agree.
+  assert.deepEqual(res.journalSynthesis.lines, [
+    { role: 'GROSS_WAGES_EXPENSE', side: 'DEBIT', amountCents: 450000 },
+    { role: 'EMPLOYER_SUPER_EXPENSE', side: 'DEBIT', amountCents: 48000 },
+    { role: 'LEAVE_ACCRUAL_EXPENSE', side: 'DEBIT', amountCents: 30757 },
+    { role: 'NET_PAY_CLEARING', side: 'CREDIT', amountCents: 280000 },
+    { role: 'PAYG_WITHHOLDING_PAYABLE', side: 'CREDIT', amountCents: 87600 },
+    { role: 'PRETAX_PACKAGING_CLEARING', side: 'CREDIT', amountCents: 52000 },
+    { role: 'POSTTAX_DEDUCTION_CLEARING', side: 'CREDIT', amountCents: 30400 },
+    { role: 'SUPER_PAYABLE', side: 'CREDIT', amountCents: 48000 },
+    { role: 'LEAVE_PROVISION_LIABILITY', side: 'CREDIT', amountCents: 30757 },
+  ]);
   assert.equal(res.journalSynthesis.balanced, true);
-  assert.equal(res.journalSynthesis.totalDebitsCents, res.journalSynthesis.totalCreditsCents);
+  assert.equal(res.journalSynthesis.totalDebitsCents, 528757);
+  assert.equal(res.journalSynthesis.totalCreditsCents, 528757);
 });
 
 test('Layer 3 Slice 2: Pay-Run State Machine enforces SoD and Pre-Lock statutory identifier compliance gate', () => {
