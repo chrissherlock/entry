@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { ensureLeasingSchema } from '../apps/leasing/db.js';
-import { ensureLoanAppSchema } from '../apps/loans/db.js';
+import { ensureLeasingSchema } from '../../apps/leasing/db.js';
+import { ensureLoanAppSchema } from '../../apps/loans/db.js';
 
 const schemaInitialisers = [
   {
