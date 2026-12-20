@@ -197,3 +197,5 @@ A reviewer should be able to trace each important invariant from requirement →
 - [TROUBLESHOOTING.md](../../TROUBLESHOOTING.md): operational instructions for running and diagnosing tests and CI.
 
 Keep these documents complementary: methodology explains how to test; architecture explains where tests belong; inventory and matrix record actual evidence; diagnostics documents tools and workflows.
+
+For performance and quality improvements across the complete feedback system, apply the [aggregation of marginal gains principle](aggregation-of-marginal-gains.md): measure small changes, preserve evidence, and retain only demonstrated improvements.
