@@ -7,7 +7,7 @@ test('entry.core Domain A (Spec Test 1): MULTI_USER_SOD blocks self-approval, SO
   let db = null;
   try {
     db = openCoreDatabase(':memory:');
-  const gov = createCoreGovernanceService(db);
+    const gov = createCoreGovernanceService(db);
     // 1. MULTI_USER_SOD
     gov.createBook({ bookId: 'b_sod', name: 'Acme Pty Ltd', baseCurrency: 'AUD', profileMode: 'MULTI_USER_SOD' });
     gov.upsertMembership({ bookId: 'b_sod', actorId: 'alice', roleKey: 'APPROVER', canPrepare: true, canApprove: true });
