@@ -193,12 +193,37 @@ test('Catalog Admin inventory UI and read-only bearer authorization are enforced
   const uiTokenId = await revokeButton.getAttribute('data-revoke-catalog-token');
   await measureUiStage('catalog.read-token-revoke', async () => {
     await measureUiStage('catalog.read-token-revoke.delete-roundtrip', async () => {
+      const deleteUrl = `/api/v1/catalog/read-tokens/${uiTokenId}`;
+      const timing = { startedAt: performance.now() };
+      const isRevokeRequest = (request) =>
+        request.method() === 'DELETE' && request.url().includes(deleteUrl);
       const deleteResponse = page.waitForResponse((response) =>
         response.request().method() === 'DELETE' &&
-        response.url().includes(`/api/v1/catalog/read-tokens/${uiTokenId}`));
-      page.once('dialog', (dialog) => dialog.accept());
-      await revokeButton.click();
-      expect((await deleteResponse).status()).toBe(200);
+        response.url().includes(deleteUrl));
+      const onRequest = (request) => {
+        if (isRevokeRequest(request)) timing.requestStartedAt = performance.now();
+      };
+      page.on('request', onRequest);
+      page.once('dialog', async (dialog) => {
+        timing.dialogOpenedAt = performance.now();
+        await dialog.accept();
+        timing.dialogAcceptResolvedAt = performance.now();
+      });
+      const click = revokeButton.click().then(() => {
+        timing.clickResolvedAt = performance.now();
+      });
+      const response = await deleteResponse;
+      timing.responseReceivedAt = performance.now();
+      await click;
+      page.off('request', onRequest);
+      expect(response.status()).toBe(200);
+      console.log('[e2e-timing] catalog token revoke browser phases', JSON.stringify({
+        dialogOpenDelayMs: timing.dialogOpenedAt - timing.startedAt,
+        dialogAcceptMs: timing.dialogAcceptResolvedAt - timing.dialogOpenedAt,
+        requestAfterDialogAcceptMs: timing.requestStartedAt - timing.dialogAcceptResolvedAt,
+        responseRoundTripMs: timing.responseReceivedAt - timing.requestStartedAt,
+        clickTotalMs: timing.clickResolvedAt - timing.startedAt,
+      }));
     });
 
     await measureUiStage('catalog.read-token-revoke.inventory-refresh', async () => {
