@@ -317,6 +317,9 @@ export function applyControlAccountMigrationV2(db) {
       flagStmt.run(acc.id);
     }
   }
+  } finally {
+    timing.emit();
+  }
 }
 
 /**
