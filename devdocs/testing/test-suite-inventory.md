@@ -91,7 +91,7 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `wave1-auth-hardening.test.js`
 - `wave3-security-hardening.test.js`
 
-### Outbox, events and integration contracts (15)
+### Outbox, events and integration contracts (16)
 
 - `test/integration/catalog/audit-events.test.js`
 - `core-api-integration.test.js`
@@ -105,6 +105,7 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `test/integration/cross-module/posting-rules-engine.test.js`
 - `loan-outbox-reconciliation.test.js`
 - `test/integration/modules/leasing/outbox-recovery.test.js`
+- `test/integration/books/ledger-events-http-authority.test.js`
 - `outbox-webhooks.test.js`
 - `shared-outbox-and-stock-dispatch.test.js`
 - `treasury-outbox-forecast.test.js`
@@ -808,4 +809,6 @@ The broad groups in Section 2 remain navigation aids; they are not a substitute 
 | `test/integration/books/ledger-integrity.test.js` | Database/service integration | Books ledger persistence and integrity verification | Transaction rollback on unsafe aggregate totals; persisted journal balance; trial balance; accounting equation; corruption detection | `createJournalEntry()` and `verifyLedgerIntegrity()` in `src/models/ledger/ledger.js` / `src/models/ledger/accounting-integrity.js` | **Reviewed against invariant-first methodology.** In addition to persisted corruption detection, proves a mathematically unequal journal whose aggregate totals collapse to the same IEEE-754 Number is rejected before commit and leaves no journal entry behind. Uses an owned temporary SQLite database with `finally` cleanup. Does not replace the pure unit boundary tests for every invalid line shape. |
 | `test/architecture/accessibility/wcag-aaa-contract.test.js` | Architecture/governance (static source contract) | Shared public shell and Books UI accessibility tokens | Selected light/dark token contrast target; focus and target-size CSS hooks; reduced-motion/forced-colors hooks; skip links; main landmarks; breadcrumbs; keyboard separator semantics | `public/styles.css`; `public/index.html`; `public/settings.html`; `public/systems.html`; `public/new-system.html`; `public/tutorial-shell.html` | **Reviewed against invariant-first methodology.** Computes contrast for selected design tokens and checks source-level CSS/markup hooks only. It does not prove rendered contrast, working keyboard/focus behaviour, zoom/reflow, forced-colors rendering or WCAG conformance. Test title corrected to avoid an AAA compliance claim based on static checks. Browser-level coverage remains partial; see #154. |
 | `tests/browser/entry-smoke.spec.js` | Browser/end-to-end | Shared ERP shell / Home portal | Keyboard-only skip navigation; focus transfer to main landmark | `/erp` route in `apps/shell/index.js`; skip link and `#main-content` landmark in `apps/shell/public/portal.html` | **Reviewed against invariant-first methodology.** Adds a real-browser Tab/Enter interaction proving the first keyboard stop is the skip link and activation moves focus to the main landmark. This is a focused shell navigation check only; it does not establish full keyboard navigation, screen-reader announcements, zoom/reflow, forced-colors behaviour or WCAG conformance. |
+| `test/integration/books/ledger-events-http-authority.test.js` | HTTP/API + database/service integration | Books authoritative ledger-event inbox | HMAC producer identity; canonical event namespace; event idempotency; durable rejection; request correlation; balanced journal | `src/controllers/ledger-events.js`; `src/models/accounting/ledger-events.js`; `packages/shared-config/trusted-url.js`; `src/models/shared/module-registry.js`; Books ledger | **Reviewed against invariant-first methodology.** One HTTP test and 36 assertions cover a signed Treasury event, HTTP cached exact replay and mismatched-request rejection, event types/list APIs, unsigned and wrong-module rejection, durable rejection records and unchanged balanced ledger totals. The generic idempotency middleware commits durable rejection evidence and the cached 4xx response atomically for this route. Domain inbox replay remains separately covered by `ledger-event-idempotency-replay.test.js`. Uses an owned in-memory Books DB and ephemeral server closed in `finally`. Does not prove satellite outbox network delivery or multi-database tenant isolation. |
+
 For every newly created or relocated suite, record its test layer, domain owner and invariant tags here, and update the invariant matrix when the suite provides evidence for a system invariant. Where a suite proves only a helper contract, state explicitly which higher-level persistence, API or cross-module behaviour it does not prove.
