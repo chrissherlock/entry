@@ -56,7 +56,8 @@ test('Entry.Loan Remediation §3.2: Master Facility revolving headroom, syndicat
       toDate: '2026-07-30',
       emitOutbox: true,
     });
-    const expectedFee = Math.round((6_000_000_00 * 75 * 30) / (10000 * 365));
+    // Independent ACT/365 result: $6,000,000 × 0.75% × 30 / 365 = $3,698.63.
+    const expectedFee = 369_863;
     assert.equal(fee.days, 30);
     assert.equal(fee.commitmentFeeCents, expectedFee);
     assert.equal(fee.syndicateAdvices.reduce((s, a) => s + a.amountCents, 0), expectedFee);
@@ -96,10 +97,14 @@ test('Entry.Loan Remediation §3.1: Current vs. Non-Current reclassification and
 
     // Normal split as of 2027-06-30: both Current and Non-Current > 0, zero net impact
     const normal = svc.reclassifyLoanLiabilities({ asOfDate: '2027-06-30' });
+    // Independent monthly amortization vector: $3.6m at 6% nominal, 36 months;
+    // rounded monthly payment is $109,518.97. At the reporting date, the
+    // carrying balance is $2,567,742.30 and next-12-month principal is $1,192,605.37.
+    assert.equal(normal.totalCarryingCents, 256_774_230);
+    assert.equal(normal.totalCurrentCents, 119_260_537);
+    assert.equal(normal.totalNonCurrentCents, 137_513_693);
     assert.equal(normal.netImpactCents, 0);
     assert.equal(normal.covenantBreachReclassifiedCount, 0);
-    assert.ok(normal.totalCurrentCents > 0);
-    assert.ok(normal.totalNonCurrentCents > 0);
     assert.equal(normal.autoReverseDate, '2027-07-01');
 
     // Unresolved covenant breach without pre-balance-date waiver -> 100% Current per AASB 101.74
