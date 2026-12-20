@@ -18,8 +18,12 @@ concurrency:
 
 jobs:
   test:
-    name: Node.js test suite
+    name: Node.js test suite (shard ${{ matrix.shard }}/2)
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -33,19 +37,13 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run shared outbox tests in isolation
-        run: node --test test/shared-outbox-and-stock-dispatch.test.js
-
-      - name: Run Receivables module regression tests in isolation
-        run: node --test test/receivables-module.test.js
-
-      - name: Run complete test suite
+      - name: Run complete test suite shard
         id: full-test
-        run: npm test
+        run: npm test -- --test-shard=${{ matrix.shard }}/2
 
       # Per-file diagnostics are expensive and repeat the full suite. Run them
-      # only after a failed full run, to isolate cross-file or environment issues.
-      - name: Diagnose test files independently after suite failure
+      # only after a failed shard, to isolate cross-file or environment issues.
+      - name: Diagnose test files independently after shard failure
         if: ${{ failure() && steps.full-test.outcome == 'failure' }}
         run: bash scripts/ci-diagnose-test-files.sh
 
@@ -53,7 +51,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: isolated-test-diagnostics
+          name: isolated-test-diagnostics-shard-${{ matrix.shard }}
           path: ${{ runner.temp }}/entry-test-diagnostics/
           if-no-files-found: ignore
           retention-days: 14
@@ -86,11 +84,6 @@ jobs:
     name: Playwright browser acceptance smoke tests
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    # This official image contains the browser binaries and Linux dependencies
-    # for Playwright 1.57.0. Pin the image and npm package to the same version
-    # so CI does not need to download Chromium from the browser CDN at runtime.
-    container:
-      image: mcr.microsoft.com/playwright:v1.57.0-noble
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -104,7 +97,20 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Verify preinstalled Playwright browser
+      # Cache the browser revision and FFmpeg installed by the exact Playwright
+      # package in package-lock.json. Do not use the runner's unrelated Chrome.
+      - name: Cache Playwright browser and FFmpeg
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-1.57.0
+
+      - name: Install Playwright-managed Chromium on cache miss
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: npx playwright install chromium
+
+      - name: Verify version-matched Playwright browser and FFmpeg
         run: |
           node --version
           npx playwright --version
