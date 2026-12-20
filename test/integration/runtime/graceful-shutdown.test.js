@@ -12,10 +12,22 @@ function makeTempDir(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 
-test('Issue #97: createGracefulShutdown invokes app.closeAll() and catalog.closeAll()', async () => {
+test('Issue #97: createGracefulShutdown invokes app.closeAll() and catalog.closeAll()', async (t) => {
   const dataDir = makeTempDir('entry-shutdown-');
-  const catalog = createCatalog(dataDir, { skipAutoSeed: true });
-  const app = createApp(catalog);
+  let catalog = null;
+  let app = null;
+  let shutdownCompleted = false;
+  t.after(async () => {
+    if (!shutdownCompleted) {
+      await Promise.allSettled([
+        app?.closeAll?.(),
+        catalog?.closeAll?.(),
+      ]);
+    }
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+  catalog = createCatalog(dataDir, { skipAutoSeed: true });
+  app = createApp(catalog);
   assert.equal(typeof app.closeAll, 'function', 'app.closeAll must be exposed');
 
   let appClosed = false;
@@ -36,8 +48,8 @@ test('Issue #97: createGracefulShutdown invokes app.closeAll() and catalog.close
   });
 
   const result = await shutdown('SIGTERM');
+  shutdownCompleted = true;
   assert.equal(result.ok, true);
   assert.equal(appClosed, true, 'app.closeAll() must be invoked during graceful shutdown');
   assert.equal(exitCode, 0);
-  fs.rmSync(dataDir, { recursive: true, force: true });
 });
