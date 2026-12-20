@@ -114,9 +114,11 @@ test('#66: Provisioning, diagnostics, and /leases deprecation compatibility adap
   }
 });
 
-test('#66: Lossless idempotent migration from legacy novated DB to canonical leasing DB', () => {
+test('#66: Lossless idempotent migration from legacy novated DB to canonical leasing DB', (t) => {
   const legacyDb = openLeaseDatabase(':memory:');
   const canonicalDb = openLeasingDatabase(':memory:');
+  t.after(() => legacyDb.close());
+  t.after(() => canonicalDb.close());
 
   const accInfo = legacyDb
     .prepare(
@@ -147,6 +149,4 @@ test('#66: Lossless idempotent migration from legacy novated DB to canonical lea
   assert.equal(contracts[0].role, 'LESSEE');
   assert.match(contracts[0].contract_number, /^NOV-MIG-/);
 
-  legacyDb.close();
-  canonicalDb.close();
 });

@@ -6,8 +6,9 @@ import { createLoanAudit } from '../src/models/finance/loan-audit.js';
 
 
 
-test('Loan Audit Service: end-to-end SQLite facility, schedule persistence, what-if, and statement reconciliation', () => {
+test('Loan Audit Service: end-to-end SQLite facility, schedule persistence, what-if, and statement reconciliation', (t) => {
   const db = createDatabase(':memory:');
+  t.after(() => db.close());
   const ledger = createLedger(db);
   const loanAudit = createLoanAudit(db, ledger);
 
@@ -104,5 +105,4 @@ test('Loan Audit Service: end-to-end SQLite facility, schedule persistence, what
   const journalCountAfter = db.prepare('SELECT COUNT(*) AS cnt FROM journal_entries').get().cnt;
   assert.equal(journalCountAfter, journalCountBefore);
 
-  db.close();
 });

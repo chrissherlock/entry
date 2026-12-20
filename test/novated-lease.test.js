@@ -132,8 +132,9 @@ test('Novated Lease Engine: GST net credits, pool reconciliation, period windows
   assert.equal(parsed[2].amountPerPay, 185.25);
 });
 
-test('Novated Lease Service: end-to-end SQLite packaging account, linked residual/pool balances, settlement, and tax report', () => {
+test('Novated Lease Service: end-to-end SQLite packaging account, linked residual/pool balances, settlement, and tax report', (t) => {
   const db = createDatabase(':memory:');
+  t.after(() => db.close());
   const ledger = createLedger(db);
   const nl = createNovatedLease(db, ledger);
 
@@ -214,7 +215,6 @@ test('Novated Lease Service: end-to-end SQLite packaging account, linked residua
   assert.equal(afterWriteOff.leases[0].status, 'written_off');
   assert.equal(afterWriteOff.activeDeductions.totalPerPay, 0);
 
-  db.close();
 });
 
 

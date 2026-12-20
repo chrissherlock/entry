@@ -74,7 +74,7 @@ import { createPayroll } from '../../../src/models/operations/payroll.js';
 
 
 
-test('Phase 1 account taxonomy, contra-account math, archiving, and cost center tags work end-to-end', () => {
+test('Phase 1 account taxonomy, contra-account math, archiving, and cost center tags work end-to-end', (t) => {
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const ledger = createLedger(db);
   const auth = createAuth(db);
@@ -318,10 +318,9 @@ test('Phase 1 account taxonomy, contra-account math, archiving, and cost center 
   const deletedDept = ledger.deleteDepartment(unusedDept.id);
   assert.equal(deletedDept.deletedId, unusedDept.id);
 
-  db.close();
 });
 
-test('Phase 2 financial statements (Balance Sheet, Income Statement, Indirect Cash Flow, Equity, As-Of Trial Balance) satisfy all GAAP invariants', () => {
+test('Phase 2 financial statements (Balance Sheet, Income Statement, Indirect Cash Flow, Equity, As-Of Trial Balance) satisfy all GAAP invariants', (t) => {
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const ledger = createLedger(db);
   const reports = createReports(db, ledger);
@@ -633,10 +632,9 @@ test('Phase 2 financial statements (Balance Sheet, Income Statement, Indirect Ca
   assert.equal(bsPostClose.totals.isBalanced, true);
   assert.equal(bsPostClose.totals.totalEquityCents, 1473000);
 
-  db.close();
 });
 
-test('Phase 3 bank & credit card reconciliation, CSV/OFX import, bank-fee adjustments, void protection, and reopen work end-to-end', () => {
+test('Phase 3 bank & credit card reconciliation, CSV/OFX import, bank-fee adjustments, void protection, and reopen work end-to-end', (t) => {
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const ledger = createLedger(db);
   const rec = createReconciliation(db, ledger);
@@ -854,10 +852,9 @@ test('Phase 3 bank & credit card reconciliation, CSV/OFX import, bank-fee adjust
   const ccDone = rec.completeReconciliation(ccStart.reconciliation.id, undefined, admin);
   assert.equal(ccDone.reconciliation.status, 'completed');
 
-  db.close();
 });
 
-test('Phase 4 budgeting, hierarchical sub-account roll-ups, variance analysis, and copy-from-prior-year work end-to-end', () => {
+test('Phase 4 budgeting, hierarchical sub-account roll-ups, variance analysis, and copy-from-prior-year work end-to-end', (t) => {
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const ledger = createLedger(db);
   const budgets = createBudgets(db, ledger);
@@ -995,10 +992,9 @@ test('Phase 4 budgeting, hierarchical sub-account roll-ups, variance analysis, a
   assert.equal(deleted.deletedId, seeded.budget.id);
   assert.equal(budgets.listBudgets().length, 1);
 
-  db.close();
 });
 
-test('Phase 5 adjusting entry guardrails, auto-reversing accruals, and fixed/formula recurring templates work end-to-end', () => {
+test('Phase 5 adjusting entry guardrails, auto-reversing accruals, and fixed/formula recurring templates work end-to-end', (t) => {
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const ledger = createLedger(db);
   const reports = createReports(db, ledger);
@@ -1181,10 +1177,9 @@ test('Phase 5 adjusting entry guardrails, auto-reversing accruals, and fixed/for
   assert.equal(runFormula.postedCount, 1);
   assert.equal(runFormula.posted[0].amountCents, 20000); // 0.2% of $100,000 = $200.00
 
-  db.close();
 });
 
-test('Phase 6 monthly fiscal periods (OPEN/SOFT_CLOSED/CLOSED), closing checklist dependencies, and upgraded year-end close work end-to-end', () => {
+test('Phase 6 monthly fiscal periods (OPEN/SOFT_CLOSED/CLOSED), closing checklist dependencies, and upgraded year-end close work end-to-end', (t) => {
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const ledger = createLedger(db);
   const auth = createAuth(db);
@@ -1403,10 +1398,9 @@ test('Phase 6 monthly fiscal periods (OPEN/SOFT_CLOSED/CLOSED), closing checklis
     (err) => err instanceof LedgerError && err.status === 409
   );
 
-  db.close();
 });
 
-test('Phase 7 fixed assets (land never depreciated, straight-line cap, gain/loss disposal) and prepaid/deferred amortization schedules work end-to-end', () => {
+test('Phase 7 fixed assets (land never depreciated, straight-line cap, gain/loss disposal) and prepaid/deferred amortization schedules work end-to-end', (t) => {
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const ledger = createLedger(db);
   const auth = createAuth(db);
@@ -1650,10 +1644,9 @@ test('Phase 7 fixed assets (land never depreciated, straight-line cap, gain/loss
   assert.equal(ledger.listAccounts(active.id).find((a) => a.id === insExpAcc.id).balanceCents, 100000);
   assert.equal(ledger.listAccounts(active.id).find((a) => a.id === sales.id).balanceCents, 60000);
 
-  db.close();
 });
 
-test('Phase 8 contacts, purchase orders, vendor bills, partial/multi-bill payments, and AP Aging reconciled to GL work end-to-end', () => {
+test('Phase 8 contacts, purchase orders, vendor bills, partial/multi-bill payments, and AP Aging reconciled to GL work end-to-end', (t) => {
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const ledger = createLedger(db);
   const auth = createAuth(db);
@@ -1818,10 +1811,9 @@ test('Phase 8 contacts, purchase orders, vendor bills, partial/multi-bill paymen
   assert.equal(aging.reconcilesToGl, true);
   assert.equal(ledger.listAccounts(active.id).find((a) => a.id === ap.id).balanceCents, 160000);
 
-  db.close();
 });
 
-test('Phase 9 customer invoices, payments, credit memos, AR aging reconciled to GL, bad debt allowance, and customer statements work end-to-end', () => {
+test('Phase 9 customer invoices, payments, credit memos, AR aging reconciled to GL, bad debt allowance, and customer statements work end-to-end', (t) => {
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const ledger = createLedger(db);
   const auth = createAuth(db);
@@ -1967,10 +1959,9 @@ test('Phase 9 customer invoices, payments, credit memos, AR aging reconciled to 
   assert.equal(stmt.totalCreditsCents, 100000);
   assert.equal(stmt.closingBalanceCents, 200000);
 
-  db.close();
 });
 
-test('Phase 10 enterprise 4-eyes approvals, SoD permissions, FIFO/weighted-avg inventory & COGS, and payroll CSV import work end-to-end', () => {
+test('Phase 10 enterprise 4-eyes approvals, SoD permissions, FIFO/weighted-avg inventory & COGS, and payroll CSV import work end-to-end', (t) => {
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const ledger = createLedger(db);
   const auth = createAuth(db);
@@ -2244,7 +2235,6 @@ test('Phase 10 enterprise 4-eyes approvals, SoD permissions, FIFO/weighted-avg i
   assert.equal(payroll.listPayrollRuns(active.id, owner).length, 1);
   assert.equal(payroll.listPayrollRuns(active.id, controller).length, 1);
 
-  db.close();
 });
 
 
