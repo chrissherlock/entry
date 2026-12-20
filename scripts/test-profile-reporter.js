@@ -6,7 +6,7 @@ export default async function* testProfileReporter(source) {
       const details = data.details || {};
       yield JSON.stringify({
         kind: 'test', testId: data.testId, parentId: data.parentId ?? null,
-        name: data.name, file: data.file, line: data.line ?? null,
+        name: data.name, file: data.file, entryFile: data.entryFile ?? null, line: data.line ?? null,
         nesting: data.nesting, testType: details.type ?? 'test',
         durationMs: details.duration_ms ?? null, passed: details.passed ?? null,
         skipped: data.skip ?? false, todo: data.todo ?? false,
