@@ -192,10 +192,26 @@ test('Catalog Admin inventory UI and read-only bearer authorization are enforced
   const revokeButton = uiTokenRow.locator('[data-revoke-catalog-token]');
   const uiTokenId = await revokeButton.getAttribute('data-revoke-catalog-token');
   await measureUiStage('catalog.read-token-revoke', async () => {
-    page.once('dialog', (dialog) => dialog.accept());
-    await revokeButton.click();
-    await expect(uiTokenRow).toContainText('Revoked');
-    await expect(uiTokenRow.locator('[data-revoke-catalog-token]')).toHaveCount(0);
+    const tokenRoute = new URL(`/api/v1/catalog/read-tokens/${uiTokenId}`, baseURL).pathname;
+    const deleteResponse = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === tokenRoute && response.request().method() === 'DELETE');
+    const refreshResponse = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === '/api/v1/catalog/read-tokens' &&
+      response.request().method() === 'GET');
+
+    await measureUiStage('catalog.read-token-revoke.delete-roundtrip', async () => {
+      page.once('dialog', (dialog) => dialog.accept());
+      await revokeButton.click();
+      const response = await deleteResponse;
+      expect(response.status()).toBe(200);
+    });
+
+    await measureUiStage('catalog.read-token-revoke.inventory-refresh', async () => {
+      const response = await refreshResponse;
+      expect(response.status()).toBe(200);
+      await expect(uiTokenRow).toContainText('Revoked');
+      await expect(uiTokenRow.locator('[data-revoke-catalog-token]')).toHaveCount(0);
+    });
   });
 
   const revokedTokenInventory = await request.get(new URL('/api/v1/catalog/database-inventory', baseURL).toString(), {
@@ -239,21 +255,28 @@ test('Receivables debit-memo and late-fee workbench enforces browser workflows a
   request,
 }) => {
   test.setTimeout(120_000);
-  const { baseURL, principals } = entryEnvironment;
-  const today = new Date().toISOString().slice(0, 10);
-  const assessmentDate = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
-  const invoiceNumber = 'PW-AR-187-SOURCE';
-  const debitMemoNumber = 'PW-AR-187-DM-APPROVE';
-  const selfApprovalMemoNumber = 'PW-AR-187-DM-SELF-APPROVAL';
-  const rejectedMemoNumber = 'PW-AR-187-DM-REJECT';
-  const lateFeeNumber = 'PW-AR-187-LF-ONCE';
+  const { baseURL, principals } = entryEnvironm  async function usePrincipal(principal) {
+    return measureUiStage('receivables.principal-login-and-workbench-navigation', async () => {
+      const session = await measureUiStage('receivables.principal-login', () =>
+        loginPrincipal(baseURL, principal));
 
-  async function api(method, route, cookie, data, extraHeaders = {}) {
-    const response = await request[method](new URL(route, baseURL).toString(), {
-      headers: {
-        Cookie: cookie,
-        'X-Requested-With': 'fetch',
-        ...extraHeaders,
+      await measureUiStage('receivables.session-cookie-install', async () => {
+        await page.context().clearCookies();
+        await page.context().addCookies([{
+          name: 'entry_session',
+          value: decodeURIComponent(session.cookie.split('=', 2)[1]),
+          url: baseURL,
+        }]);
+      });
+
+      await measureUiStage('receivables.workbench-navigation-and-ready', async () => {
+        await page.goto('/receivables/');
+        await expect(page).toHaveTitle(/Entry\\.Receivables/);
+        await expect(page.locator('#adjustmentsWorkbench')).toBeVisible();
+      });
+      return session;
+    });
+  }        ...extraHeaders,
       },
       ...(data === undefined ? {} : { data }),
     });
