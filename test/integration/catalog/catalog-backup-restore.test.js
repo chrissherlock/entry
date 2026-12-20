@@ -5,10 +5,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { createCatalog } from '../../../src/models/catalog/catalog.js';
 
-test('Database-Per-System Catalog backup (.zip) and restoreSystemFromZip round-trip DB + attachments', () => {
+test('Database-Per-System Catalog backup (.zip) and restoreSystemFromZip round-trip DB + attachments', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-zip-restore-test-'));
+  let cat = null;
   try {
-    const cat = createCatalog(tmpDir);
+    cat = createCatalog(tmpDir);
     const srcSys = cat.createSystem({ name: 'Coffee Cart', currency: 'AUD', provisionModulesNow: false }, 'admin');
     const srcCtx = cat.getSystemContext(srcSys.slug);
     const srcAdmin = srcCtx.auth.listUsers()[0];
@@ -78,8 +79,8 @@ test('Database-Per-System Catalog backup (.zip) and restoreSystemFromZip round-t
       .filter((f) => f.startsWith(`${targetSys.dbFilename}.pre-restore-`));
     assert.equal(bakFiles.length, 1);
 
-    cat.closeAll();
   } finally {
+    await cat?.closeAll();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
