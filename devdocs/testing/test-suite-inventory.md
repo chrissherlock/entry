@@ -60,7 +60,7 @@ The categories below are **filename-derived navigation groups**, not verified ow
 ### Authorization, identity and SoD (19)
 
 - `test/integration/core/system-access-permissions.test.js`
-- `test/integration/core/user-management-api.test.js`
+- `test/integration/books/user-management-api.test.js`
 - `api-v1-hardening.test.js`
 - `auth-hardening.test.js`
 - `csp-hardening.test.js`
