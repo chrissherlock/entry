@@ -256,11 +256,25 @@ export function createIdempotencyMiddleware({
         return origJson(payload);
       }
       if (statusCode >= 400) {
-        rollbackManagedTx(db, tx);
-        try {
-          persistKeyRecord(statusCode, payload);
-        } catch {
-          // Do not mask client error response
+        if (req.path === '/ledger-events') {
+          // The Books event service writes durable rejection evidence before
+          // returning a client error. Commit that evidence and the cached HTTP
+          // idempotency response together; rolling back here would erase it.
+          try {
+            persistKeyRecord(statusCode, payload);
+            commitManagedTx(db, tx);
+          } catch (err) {
+            rollbackManagedTx(db, tx);
+            releaseOnce();
+            throw err;
+          }
+        } else {
+          rollbackManagedTx(db, tx);
+          try {
+            persistKeyRecord(statusCode, payload);
+          } catch {
+            // Do not mask client error response
+          }
         }
         releaseOnce();
         return origJson(payload);
