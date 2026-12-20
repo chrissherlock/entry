@@ -785,6 +785,8 @@ Further moves must follow content-level classification. Mixed-layer suites are n
 
 **Deliberately not unified:** `test/receivables-books-reconciliation-tenant.test.js` captures one `issueDate` and applies all relative offsets to that fixed base. `dateAfter(days)` reads the current UTC date on each call. Those semantics differ, so retain the local closure unless a base-date-aware helper is explicitly introduced.
 
+**Other HTTP helpers remain local where their contracts differ:** `core-api-integration.test.js` returns a `json` property and only adds content type when a body is present; the Layer 1–4 cross-module request helpers support explicit cookie propagation and return a different shape. Several `app.listen`-based server helpers also have different startup-error and close-error semantics from `startHttpServer`. Do not unify them without an explicit contract preserving those differences.
+
 ## 22. Methodology adoption pilot — verified suite classification
 
 The broad groups in Section 2 remain navigation aids; they are not a substitute for content-level classification. As each suite is reviewed or moved, add a verified record here using the architecture's two axes and the production enforcement point. Keep this register scoped to reviewed suites rather than assigning speculative metadata to the entire provisional inventory.
