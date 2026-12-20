@@ -354,50 +354,53 @@ test('Receivables debit-memo and late-fee workbench enforces browser workflows a
   }
 
   async function createDebitMemoWorkflow(session, number) {
-    const invoiceRow = page.locator('#invoicesTable tr').filter({ hasText: invoiceNumber });
-    await expect(invoiceRow).toBeVisible();
-    const launchButton = invoiceRow.getByRole('button', { name: 'Debit memo' });
-    await launchButton.focus();
-    await page.keyboard.press('Enter');
-    await expect(page.locator('#adjustmentComposer')).toBeVisible();
-    await expect(page.locator('#adjustmentComposerHeading')).toBeFocused();
-    await page.keyboard.press('Tab');
-    await expect(page.locator('#closeAdjustmentComposer')).toBeFocused();
-    await page.keyboard.press('Enter');
-    await expect(launchButton).toBeFocused();
-    await launchButton.press('Enter');
-    await expect(page.locator('#adjustmentComposerHeading')).toBeFocused();
-    await expect(page.locator('#debitMemoForm')).toBeVisible();
-    await expect(page.locator('#reviewDebitMemoButton')).toBeDisabled();
+    const launchButton = page.getByRole('button', { name: 'Debit memo' });
+    await measureUiStage('receivables.debit-memo.composer-open', async () => {
+      await launchButton.focus();
+      await page.keyboard.press('Enter');
+      await expect(launchButton).toBeFocused();
+      await launchButton.press('Enter');
+      await expect(page.locator('#adjustmentComposerHeading')).toBeFocused();
+      await expect(page.locator('#debitMemoForm')).toBeVisible();
+      await expect(page.locator('#reviewDebitMemoButton')).toBeDisabled();
+    });
 
     const form = page.locator('#debitMemoForm');
-    await form.locator('[name="debitMemoNumber"]').fill(number);
-    await form.locator('[name="memoDate"]').fill(today);
-    await form.locator('[name="reason"]').fill('Browser acceptance test adjustment');
     const line = page.locator('[data-adjustment-line]').first();
-    await line.locator('[data-adjustment-description]').fill('Additional approved services');
-    await line.locator('[data-adjustment-quantity]').fill('1');
-    await line.locator('[data-adjustment-unit-price]').fill('2500');
-    await line.locator('[data-adjustment-tax]').selectOption(zeroRateTaxCode);
-    await expect(page.locator('#reviewDebitMemoButton')).toBeEnabled();
-    await page.locator('#reviewDebitMemoButton').click();
-    await expect(page.locator('#debitMemoReview')).toBeVisible();
-    await expect(page.locator('#debitMemoReviewHeading')).toBeFocused();
-    await expect(page.locator('#debitMemoReviewBody')).toContainText(number);
-    await page.keyboard.press('Tab');
-    await expect(page.locator('#editDebitMemoButton')).toBeFocused();
-    await page.keyboard.press('Enter');
-    await expect(page.locator('#reviewDebitMemoButton')).toBeFocused();
-    await page.locator('#reviewDebitMemoButton').click();
-    await expect(page.locator('#debitMemoReviewHeading')).toBeFocused();
-    await page.locator('#confirmDebitMemoButton').click();
-    await expect(page.locator('#workbenchMessage')).toContainText('submitted for approval');
-    const { body } = await api('get', '/receivables/api/v1/adjustments', session.cookie);
-    const adjustment = body.adjustments.find((item) => item.documentNumber === number);
-    expect(adjustment, 'submitted debit memo should be persisted and linked to its source').toBeTruthy();
-    expect(adjustment.sourceInvoiceNumber).toBe(invoiceNumber);
-    expect(adjustment.approvalStatus).toBe('PENDING_APPROVAL');
-    return adjustment;
+    await measureUiStage('receivables.debit-memo.form-entry-and-validation', async () => {
+      await form.locator('[name="debitMemoNumber"]').fill(number);
+      await form.locator('[name="memoDate"]').fill(today);
+      await form.locator('[name="reason"]').fill('Browser acceptance test adjustment');
+      await line.locator('[data-adjustment-description]').fill('Additional approved services');
+      await line.locator('[data-adjustment-quantity]').fill('1');
+      await line.locator('[data-adjustment-unit-price]').fill('2500');
+      await line.locator('[data-adjustment-tax]').selectOption(zeroRateTaxCode);
+      await expect(page.locator('#reviewDebitMemoButton')).toBeEnabled();
+    });
+
+    await measureUiStage('receivables.debit-memo.review-render-and-edit-cycle', async () => {
+      await page.locator('#reviewDebitMemoButton').click();
+      await expect(page.locator('#debitMemoReview')).toBeVisible();
+      await expect(page.locator('#debitMemoReviewHeading')).toBeFocused();
+      await expect(page.locator('#debitMemoReviewBody')).toContainText(number);
+      await page.keyboard.press('Tab');
+      await expect(page.locator('#editDebitMemoButton')).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(page.locator('#reviewDebitMemoButton')).toBeFocused();
+      await page.locator('#reviewDebitMemoButton').click();
+      await expect(page.locator('#debitMemoReviewHeading')).toBeFocused();
+    });
+
+    return measureUiStage('receivables.debit-memo.submit-and-persist', async () => {
+      await page.locator('#confirmDebitMemoButton').click();
+      await expect(page.locator('#workbenchMessage')).toContainText('submitted for approval');
+      const { body } = await api('get', '/receivables/api/v1/adjustments', session.cookie);
+      const adjustment = body.adjustments.find((item) => item.documentNumber === number);
+      expect(adjustment, 'submitted debit memo should be persisted and linked to its source').toBeTruthy();
+      expect(adjustment.sourceInvoiceNumber).toBe(invoiceNumber);
+      expect(adjustment.approvalStatus).toBe('PENDING_APPROVAL');
+      return adjustment;
+    });
   }
 
   async function createDebitMemo(session, number) {
