@@ -145,7 +145,7 @@ This pass traced module-local tests to imported production services and compared
 ### 9.2 Candidate coverage gaps requiring dedicated follow-up
 
 1. Asset depreciation replay: no test proves the same asset/period cannot be depreciated twice. Current schema lacks a unique (asset_id, period_date) constraint, and service logic appears to create a new run/outbox event per call. Confirm intended semantics.
-2. Payroll posting boundary: tests prove calculation and API response, but not a payroll-generated journal persisted by Books. Confirm whether Payroll is intentionally calculation-only or posting is expected elsewhere.
+2. Payroll edge coverage: the composed satellite test proves actual payroll posting, but the focused gross-to-net suite should be checked for invalid pay-run transitions, missing bank identifiers, and negative/over-deduction boundaries.
 3. Payables exception/recovery: current module test covers match/hold and outbox creation; verify invoice correction, approval and retry/recovery in the wider app lifecycle.
 4. Stock consumable valuation/recovery: focused test checks conversion, purchase/consumption value, alerts and outbox row count. Verify FIFO/batch depletion, waste/spoilage, stocktake adjustment and outbox replay coverage.
 5. Projects/Assets event semantics: Layer 4 confirms dispatch counts but does not fully assert each posted journal's debit/credit roles, amount and source provenance. Compare with #129 and #135 before adding tests.
