@@ -34,8 +34,16 @@ export function assertBalancedLines(lines) {
       );
     }
 
-    totalDebitCents += debit;
-    totalCreditCents += credit;
+    const nextDebitTotal = totalDebitCents + debit;
+    if (!Number.isSafeInteger(nextDebitTotal)) {
+      throw buildIntegrityError('Journal entry debit total exceeds the safe integer range.');
+    }
+    const nextCreditTotal = totalCreditCents + credit;
+    if (!Number.isSafeInteger(nextCreditTotal)) {
+      throw buildIntegrityError('Journal entry credit total exceeds the safe integer range.');
+    }
+    totalDebitCents = nextDebitTotal;
+    totalCreditCents = nextCreditTotal;
   }
 
   if (totalDebitCents <= 0) {
