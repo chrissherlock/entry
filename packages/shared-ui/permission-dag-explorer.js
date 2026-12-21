@@ -92,12 +92,14 @@ export function renderPermissionDagExplorer(container, capPayload) {
           ${
             isBusinessGov
               ? 'To resolve this: either lower this user’s module role so one person creates and another approves, or switch this system to Single-Owner mode if you manage it solo.'
-              : 'This system is in Single-Owner mode, so these notices are informational only.'
+              : 'Single-Owner mode is active, so these notices are advisory only. When you add a second person or accountant, switch back to Business (Maker / Checker) in Organisation settings to enforce independent approvals.'
           }
         </p>
         <div class="v2-wb-actions">
           <a href="/settings.html#users" class="v2-btn v2-btn--secondary">Edit User Roles &rarr;</a>
-          ${isBusinessGov ? '<a href="/settings.html#system" class="v2-btn v2-btn--ghost">Switch to Single-Owner Mode &rarr;</a>' : ''}
+          <button type="button" class="v2-btn v2-btn--ghost" data-v2-goto-org="true">${
+            isBusinessGov ? 'Switch to Single-Owner Mode &rarr;' : 'Switch to Business (Maker / Checker) &rarr;'
+          }</button>
         </div>
       </div>`
     : '<div class="entry-control-evidence">No Separation of Duties conflicts detected.</div>';

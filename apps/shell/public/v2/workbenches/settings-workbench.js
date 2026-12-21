@@ -45,6 +45,8 @@ export async function renderSettingsWorkbench(root, capPayload) {
 
   let activeTab = 'preferences';
   let diagData = null;
+  let orgStatusMsg = '';
+  let orgStatusIsErr = false;
 
   const render = () => {
     let tabBody = '';
@@ -84,14 +86,39 @@ export async function renderSettingsWorkbench(root, capPayload) {
         </div>
       </div>`;
     } else if (activeTab === 'organisation') {
+      const isSingleOwner = capPayload.governanceMode === 'SINGLE_OWNER';
+      const govLabel = isSingleOwner ? 'Personal / Solo (Single Owner)' : 'Business (Maker / Checker)';
       tabBody = `<div class="v2-stack">
+        ${
+          orgStatusMsg
+            ? `<div class="entry-control-evidence ${orgStatusIsErr ? 'entry-control-evidence--danger' : ''}" role="status">${esc(orgStatusMsg)}</div>`
+            : ''
+        }
         <div class="v2-metrics-strip">
           <div class="v2-metric-cell"><div class="v2-metric-label">System Name</div><div class="v2-metric-value" style="font-size:var(--text-lg);">${esc(capPayload.system?.name || 'Entry.Books')}</div></div>
           <div class="v2-metric-cell"><div class="v2-metric-label">Currency</div><div class="v2-metric-value" style="font-size:var(--text-lg);">${esc(capPayload.system?.currency || 'AUD')}</div></div>
-          <div class="v2-metric-cell"><div class="v2-metric-label">SoD Governance Mode</div><div class="v2-metric-value" style="font-size:var(--text-sm);">${esc(capPayload.governanceMode || 'DUAL_DUTY_MAKER_CHECKER')}</div></div>
+          <div class="v2-metric-cell"><div class="v2-metric-label">Governance Mode</div><div class="v2-metric-value" style="font-size:var(--text-sm);">${esc(govLabel)}</div></div>
         </div>
-        <p class="v2-muted">Entity-level Separation of Duties mode governs whether a single owner may directly post (<code>SINGLE_OWNER</code>) or whether Maker/Checker/Releaser handoffs are enforced (<code>DUAL_DUTY_MAKER_CHECKER</code>).</p>
-        <div><a href="/settings.html" class="v2-btn v2-btn--secondary">Manage Full Organisation Settings →</a></div>
+        <div class="v2-card-header" style="margin-bottom:0;">
+          <div>
+            <h3>Governance &amp; Separation of Duties Mode</h3>
+            <p class="v2-muted">Choose whether one owner can post directly or whether independent Maker / Checker approvals are enforced.</p>
+          </div>
+          <div class="v2-wb-actions" role="group" aria-label="Governance mode">
+            <button type="button" class="v2-btn ${isSingleOwner ? 'v2-btn--primary' : 'v2-btn--secondary'}" data-gov-mode="SINGLE_OWNER" aria-pressed="${isSingleOwner ? 'true' : 'false'}">Single Owner (Solo)</button>
+            <button type="button" class="v2-btn ${!isSingleOwner ? 'v2-btn--primary' : 'v2-btn--secondary'}" data-gov-mode="DUAL_DUTY_MAKER_CHECKER" aria-pressed="${!isSingleOwner ? 'true' : 'false'}">Business (Maker / Checker)</button>
+          </div>
+        </div>
+        ${
+          isSingleOwner
+            ? `<div class="entry-control-evidence entry-control-evidence--warning" role="note">
+                <strong>Single-Owner Mode is active.</strong> You can create, approve, and post directly without a second person.
+                To switch out of Single-Owner mode when adding a bookkeeper, accountant, or team member, return to <strong>Settings &amp; IAM → Organisation</strong> and click <strong>Business (Maker / Checker)</strong> above.
+              </div>`
+            : `<div class="entry-control-evidence" role="note">
+                <strong>Business (Maker / Checker) Mode is active.</strong> Separation of Duties controls require independent approval for sensitive actions. If you manage this system solo, click <strong>Single Owner (Solo)</strong> above.
+              </div>`
+        }
       </div>`;
     } else if (activeTab === 'people') {
       tabBody = `<div class="v2-stack">
@@ -208,10 +235,71 @@ export async function renderSettingsWorkbench(root, capPayload) {
       render();
     });
 
+    root.querySelectorAll('[data-gov-mode]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const nextMode = btn.getAttribute('data-gov-mode');
+        if (!nextMode || nextMode === capPayload.governanceMode) return;
+        btn.disabled = true;
+        orgStatusMsg = '';
+        orgStatusIsErr = false;
+        try {
+          const settingsData = await fetchJson('/api/v1/erp/settings');
+          const curCtx = settingsData?.entityContext || {
+            entityType: 'INDIVIDUAL_PERSONAL',
+            bookPurpose: 'HOUSEHOLD',
+            taxRegistrations: { gstRegistered: false },
+          };
+          const res = await fetch('/api/v1/erp/entity-conversion/apply', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Requested-With': 'fetch',
+            },
+            credentials: 'same-origin',
+            body: JSON.stringify({
+              targetContext: {
+                entityType: curCtx.entityType,
+                bookPurpose: curCtx.bookPurpose,
+                taxRegistrations: curCtx.taxRegistrations || { gstRegistered: Boolean(curCtx.gstRegistered) },
+                governanceMode: nextMode,
+              },
+              confirmConversion: true,
+            }),
+          });
+          const body = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            orgStatusIsErr = true;
+            orgStatusMsg = body.error || `Could not switch governance mode (HTTP ${res.status}).`;
+          } else {
+            const freshCaps = await fetchJson('/api/v1/me/capabilities');
+            if (freshCaps) {
+              Object.assign(capPayload, freshCaps);
+            } else {
+              capPayload.governanceMode = nextMode;
+            }
+            orgStatusMsg =
+              nextMode === 'SINGLE_OWNER'
+                ? 'Switched to Single Owner (Solo) mode. You can switch back to Business (Maker / Checker) anytime right here.'
+                : 'Switched to Business (Maker / Checker) mode.';
+          }
+        } catch (err) {
+          orgStatusIsErr = true;
+          orgStatusMsg = err.message || 'Network error while updating governance mode.';
+        }
+        render();
+      });
+    });
+
     if (activeTab === 'people') {
       const dagMount = document.getElementById('v2-settings-dag-mount');
       if (dagMount) {
         renderPermissionDagExplorer(dagMount, capPayload);
+        dagMount.querySelectorAll('[data-v2-goto-org]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            activeTab = 'organisation';
+            render();
+          });
+        });
       }
     }
   };
