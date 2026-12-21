@@ -910,6 +910,51 @@ export function createLedgerEventsService(db, ledger) {
       throw err;
     }
 
+    const cleanType = matchedSupported || normalizeRuleEventType(rawType);
+    const hash = stablePayloadHash({
+      eventType: cleanType,
+      sourceSystem: cleanSource,
+      entityId: cleanEntity,
+      ledgerId: resolvedLedger.id,
+      effectiveDate: validDate,
+      externalRef: cleanRef,
+      payload,
+    });
+
+    const existing = db
+      .prepare(`
+        SELECT id, payload_hash AS payloadHash, journal_entry_id AS journalEntryId,
+               event_type AS eventType, request_id AS requestId, created_at AS createdAt,
+               result_json AS resultJson
+        FROM ledger_events_inbox
+        WHERE idempotency_key = ?
+      `)
+      .get(cleanKey);
+
+    if (existing) {
+      if (existing.payloadHash !== hash) {
+        recordCurrentTraceEvent('ledger_event.idempotency_conflict', { eventType: existing.eventType, eventId: Number(existing.id), ledgerId: Number(resolvedLedger.id) }, 'error');
+        throw new LedgerError(
+          `Idempotency-Key "${cleanKey}" was already used with a different event payload.`,
+          409
+        );
+      }
+      const parsedResult = (() => { try { return JSON.parse(existing.resultJson || '{}'); } catch { return {}; } })();
+      recordCurrentTraceEvent('ledger_event.idempotency_replay', { eventType: existing.eventType, eventId: Number(existing.id), journalEntryId: Number(existing.journalEntryId), ledgerId: Number(resolvedLedger.id) });
+      return {
+        eventId: Number(existing.id),
+        eventType: existing.eventType,
+        journalEntryId: Number(existing.journalEntryId),
+        postingRuleId: parsedResult.postingRuleId ?? null,
+        status: 'posted',
+        idempotentReplay: true,
+        requestId: requestId || existing.requestId,
+        createdAt: existing.createdAt,
+        lineTaxAllocations: parsedResult.lineTaxAllocations || [],
+        settlementId: parsedResult.settlementId || null,
+      };
+    }
+
     // Resolve configurable posting rule (Event Intent -> Journal)
     // Always resolve a configured Posting Rule first so payload.debitAccountId/creditAccountId
     // cannot bypass active Posting Rules (#76).
@@ -1107,50 +1152,6 @@ export function createLedgerEventsService(db, ledger) {
       );
       recordRejection(err);
       throw err;
-    }
-
-    const cleanType = matchedSupported || normalizeRuleEventType(rawType);
-    const hash = stablePayloadHash({
-      eventType: cleanType,
-      sourceSystem: cleanSource,
-      entityId: cleanEntity,
-      ledgerId: resolvedLedger.id,
-      effectiveDate: validDate,
-      externalRef: cleanRef,
-      payload,
-    });
-
-    const existing = db
-      .prepare(`
-        SELECT id, payload_hash AS payloadHash, journal_entry_id AS journalEntryId,
-               event_type AS eventType, request_id AS requestId, created_at AS createdAt,
-               result_json AS resultJson
-        FROM ledger_events_inbox
-        WHERE idempotency_key = ?
-      `)
-      .get(cleanKey);
-
-    if (existing) {
-      if (existing.payloadHash !== hash) {
-        recordCurrentTraceEvent('ledger_event.idempotency_conflict', { eventType: existing.eventType, eventId: Number(existing.id), ledgerId: Number(resolvedLedger.id) }, 'error');
-        throw new LedgerError(
-          `Idempotency-Key "${cleanKey}" was already used with a different event payload.`,
-          409
-        );
-      }
-      recordCurrentTraceEvent('ledger_event.idempotency_replay', { eventType: existing.eventType, eventId: Number(existing.id), journalEntryId: Number(existing.journalEntryId), ledgerId: Number(resolvedLedger.id) });
-      return {
-        eventId: Number(existing.id),
-        eventType: existing.eventType,
-        journalEntryId: Number(existing.journalEntryId),
-        postingRuleId: matchedRule ? matchedRule.id : null,
-        status: 'posted',
-        idempotentReplay: true,
-        requestId: requestId || existing.requestId,
-        createdAt: existing.createdAt,
-        lineTaxAllocations: (() => { try { return JSON.parse(existing.resultJson || '{}').lineTaxAllocations || []; } catch { return []; } })(),
-        settlementId: (() => { try { return JSON.parse(existing.resultJson || '{}').settlementId || null; } catch { return null; } })(),
-      };
     }
 
     try {
@@ -1658,7 +1659,11 @@ export function createLedgerEventsService(db, ledger) {
             hash,
             Number(journalEntry.id),
             now,
-            JSON.stringify({ lineTaxAllocations, ...(settlementId ? { settlementId } : {}) })
+            JSON.stringify({
+              postingRuleId: matchedRule ? matchedRule.id : null,
+              lineTaxAllocations,
+              ...(settlementId ? { settlementId } : {}),
+            })
           );
 
         return {
