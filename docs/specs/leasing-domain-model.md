@@ -48,7 +48,7 @@ A module may own a subledger projection and operational facts. A financial effec
 - Books derives and validates journal lines. Leasing never sends arbitrary debit/credit lines as the accounting authority.
 - A source outbox ID, Books ledger-event/inbox ID and Books journal-entry ID are distinct identities. Persist and expose each under its own name.
 - A reversal that references an original Books event must use the original Books event ID required by the Books contract, not a source outbox ID or journal ID.
-- Event delivery, acknowledgement, correction, replay and reversal follow ADR-0010 and the shared outbox contract. Event-specific accounting semantics are governed by #230 and the posting register.
+- Event delivery, acknowledgement, correction, replay and reversal follow ADR-0010 and the shared outbox contract. Employer-lessee/head-lease accounting event semantics are governed by #230; employee-vehicle conduit payroll/remittance, tax/clearing, pool and external-settlement event semantics are governed by #512. The posting register records source-verified implementation status.
 
 ## 3. Domain concepts — do not conflate these dimensions
 
@@ -264,7 +264,7 @@ Required principles:
 
 ### 6.2.1 Termination decision matrix
 
-This matrix defines the required decision path, not prescribed journal templates. Exact Books events and posting rules remain subject to #230 and the relevant accounting/tax evidence.
+This matrix defines the required decision path, not prescribed journal templates. Employer-lessee/head-lease Books events remain subject to #230; employee-vehicle payroll/remittance, tax/clearing, pool and external-settlement events remain subject to #512, each with the relevant accounting/tax evidence.
 
 | Accounting mode / event | What must be assessed | What must not be assumed |
 |---|---|---|
@@ -275,7 +275,7 @@ This matrix defines the required decision path, not prescribed journal templates
 
 The final posting design must identify whether closure is legal, operational, payroll, tax, subledger or GL closure. These are separate milestones and may occur on different dates. A workflow must report which milestones are complete and which evidence or reconciliation remains outstanding.
 
-Detailed Books event and journal contracts are specified under #230. The employee-vehicle agreement and conduit boundaries are specified under #512. Current alpha Novated closure work is #508; no historical settlement reconstruction is in scope because Entry has no historical production dataset.
+Employer-lessee/head-lease accounting event and journal contracts are specified under #230. Employee-vehicle agreement, conduit payroll/remittance, tax/clearing, packaging-pool and external-settlement event contracts are specified under #512. Current alpha Novated closure work is #508; no historical settlement reconstruction is in scope because Entry has no historical production dataset.
 
 ## 7. Australian Novated payroll, GST and FBT boundaries
 
@@ -390,7 +390,7 @@ Use:
 - [Accounting Posting Rules Register](accounting-posting-rules-register.md) for source-verified event producer/Books handler status;
 - [ADR-0010](../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md) for outbox delivery semantics;
 - [#230](https://github.com/chrissherlock/entry/issues/230) for event-specific Lease-to-Books accounting contracts;
-- [#512](https://github.com/chrissherlock/entry/issues/512) for employee-vehicle classification and evidence;
+- [#512](https://github.com/chrissherlock/entry/issues/512) for employee-vehicle agreement, classification evidence and conduit payroll/remittance, tax/clearing, pool and external-settlement event contracts;
 - [#402](https://github.com/chrissherlock/entry/issues/402) and [#508](https://github.com/chrissherlock/entry/issues/508) for current alpha Novated operational work.
 
 Any implementation claim must be backed by source, tests and the posting register. A specification or Books handler alone is not evidence that a producer workflow exists.
