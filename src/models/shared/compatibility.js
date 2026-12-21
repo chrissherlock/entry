@@ -161,6 +161,28 @@ export const MODULE_MANIFESTS = Object.freeze({
   }),
 });
 
+export const DIAGNOSTIC_MODULES = Object.freeze([
+  Object.freeze({ key: 'entry', name: 'Entry.Books', healthPath: '/readyz', status: 'ok' }),
+  Object.freeze({ key: 'treasury', name: 'Entry.Treasury', healthPath: '/treasury/health', status: 'ok' }),
+  Object.freeze({ key: 'payables', name: 'Entry.Payables', healthPath: '/payables/health', status: 'ok' }),
+  Object.freeze({ key: 'entry.books.ar', name: 'Entry.Receivables', healthPath: '/receivables/health', status: 'ok' }),
+  Object.freeze({
+    key: 'leases',
+    name: 'Entry.Lease',
+    canonicalPath: '/leasing',
+    compatibilityAdapterPath: '/leases',
+    healthPath: '/leasing/health',
+    status: 'ok',
+  }),
+  Object.freeze({ key: 'loans', name: 'Entry.Loan', healthPath: '/loans/health', status: 'ok' }),
+  Object.freeze({ key: 'stock', name: 'Entry.Stock', healthPath: '/stock/health', status: 'ok' }),
+  Object.freeze({ key: 'payroll', name: 'Entry.Pay', healthPath: '/payroll/health', status: 'ok' }),
+  Object.freeze({ key: 'tax', name: 'Entry.Tax', healthPath: '/tax/health', status: 'ok' }),
+  Object.freeze({ key: 'assets', name: 'Entry.Assets', healthPath: '/assets/health', status: 'ok' }),
+  Object.freeze({ key: 'projects', name: 'Entry.Projects', healthPath: '/projects/health', status: 'ok' }),
+  Object.freeze({ key: 'investments', name: 'Entry.Investments', healthPath: '/investments/health', status: 'ok' }),
+]);
+
 function parseVersionTuple(v) {
   const parts = String(v || '0.0.0')
     .replace(/^[^\d]*/, '')

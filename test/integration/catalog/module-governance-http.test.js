@@ -122,7 +122,25 @@ test('Catalog Admin Module Governance & Diagnostics: enable/disable per-system m
     const diagBody = await diagRes.json();
     assert.equal(diagBody.debugLogging, true);
     assert.ok(diagBody.logLocations?.errorLog);
-    assert.ok(Array.isArray(diagBody.modules) && diagBody.modules.length >= 5);
+    assert.ok(Array.isArray(diagBody.modules));
+    assert.equal(diagBody.modules.length, 12);
+    assert.deepEqual(
+      diagBody.modules.map((m) => m.name),
+      [
+        'Entry.Books',
+        'Entry.Treasury',
+        'Entry.Payables',
+        'Entry.Receivables',
+        'Entry.Lease',
+        'Entry.Loan',
+        'Entry.Stock',
+        'Entry.Pay',
+        'Entry.Tax',
+        'Entry.Assets',
+        'Entry.Projects',
+        'Entry.Investments',
+      ]
+    );
   } finally {
     server.close();
     app.erpApps?.leaseApp?.closeAll?.();

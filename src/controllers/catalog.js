@@ -4,7 +4,7 @@
  */
 
 import { buildSafeContentDisposition } from '../security/file-hardening.js';
-import { evaluateCompatibilityMatrix } from '../models/shared/compatibility.js';
+import { DIAGNOSTIC_MODULES, evaluateCompatibilityMatrix } from '../models/shared/compatibility.js';
 import {
   doesSystemMatchTutorial,
   getTutorialSystemSpec,
@@ -258,13 +258,7 @@ export function createCatalogRouter(deps) {
         outputLog: '~/Library/Logs/entry.out.log',
       },
       compatibility: evaluateCompatibilityMatrix(),
-      modules: [
-        { key: 'entry', name: 'Entry.Books', healthPath: '/readyz', status: 'ok' },
-        { key: 'leases', name: 'Entry.Lease', healthPath: '/leases/health', status: 'ok' },
-        { key: 'loans', name: 'Entry.Loan', healthPath: '/loans/health', status: 'ok' },
-        { key: 'stock', name: 'Entry.Stock', healthPath: '/stock/health', status: 'ok' },
-        { key: 'payroll', name: 'Entry.Pay', healthPath: '/payroll/health', status: 'ok' },
-      ],
+      modules: DIAGNOSTIC_MODULES,
       recentErrors: filteredErrors.slice(0, 50),
     });
   });

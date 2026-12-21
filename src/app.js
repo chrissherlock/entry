@@ -24,6 +24,7 @@ import {
   mapLegacyGlobalRoleToModuleGrants,
 } from './models/erp/sod-conflict-matrix.js';
 import { resolveActorCapabilities } from './models/auth/permission-graph.js';
+import { DIAGNOSTIC_MODULES } from './models/shared/compatibility.js';
 import { createErpShellRouter } from '../apps/shell/index.js';
 import { createLeaseApp } from '../apps/leases/app.js';
 import { createTreasuryApp } from '../apps/treasury/app.js';
@@ -1693,21 +1694,7 @@ export function createApp(dbOrCatalog, options = {}) {
         errorLog: '~/Library/Logs/entry.err.log',
         outputLog: '~/Library/Logs/entry.out.log',
       },
-      modules: [
-        { key: 'entry', name: 'Entry.Books', healthPath: '/readyz', status: 'ok' },
-        {
-          key: 'leases',
-          name: 'Entry.Lease',
-          canonicalPath: '/leasing',
-          compatibilityAdapterPath: '/leases',
-          healthPath: '/leasing/health',
-          status: 'ok',
-        },
-        { key: 'loans', name: 'Entry.Loan', healthPath: '/loans/health', status: 'ok' },
-        { key: 'stock', name: 'Entry.Stock', healthPath: '/stock/health', status: 'ok' },
-        { key: 'payroll', name: 'Entry.Pay', healthPath: '/payroll/health', status: 'ok' },
-        { key: 'entry.books.ar', name: 'Entry.Receivables', healthPath: '/receivables/health', status: 'ok' },
-      ],
+      modules: DIAGNOSTIC_MODULES,
       recentErrors: filteredErrors.slice(0, 50),
       recentTraces: requestTracing.search({ requestId: searchRequestId, tenantSlug: activeSlug, limit: 50 }),
     });
