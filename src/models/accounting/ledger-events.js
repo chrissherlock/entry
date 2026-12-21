@@ -876,7 +876,9 @@ export function createLedgerEventsService(db, ledger) {
     const cleanEntity = String(entityId || 'default').trim().slice(0, 80);
     const cleanRef = String(externalRef || '').trim().slice(0, 120);
 
+    let inLedgerEventTransaction = false;
     const recordRejection = (err) => {
+      if (inLedgerEventTransaction) return;
       recordCurrentTraceEvent('ledger_event.rejected', { eventType: rawType, sourceSystem: cleanSource, ledgerId: Number(resolvedLedger.id), code: err?.code || 'LEDGER_EVENT_REJECTED', status: Number(err?.status || 400) }, 'error');
       try {
         db.prepare(
@@ -910,252 +912,256 @@ export function createLedgerEventsService(db, ledger) {
       throw err;
     }
 
-    const cleanType = matchedSupported || normalizeRuleEventType(rawType);
-    const hash = stablePayloadHash({
-      eventType: cleanType,
-      sourceSystem: cleanSource,
-      entityId: cleanEntity,
-      ledgerId: resolvedLedger.id,
-      effectiveDate: validDate,
-      externalRef: cleanRef,
-      payload,
-    });
-
-    const existing = db
-      .prepare(`
-        SELECT id, payload_hash AS payloadHash, journal_entry_id AS journalEntryId,
-               event_type AS eventType, request_id AS requestId, created_at AS createdAt,
-               result_json AS resultJson
-        FROM ledger_events_inbox
-        WHERE idempotency_key = ?
-      `)
-      .get(cleanKey);
-
-    if (existing) {
-      if (existing.payloadHash !== hash) {
-        recordCurrentTraceEvent('ledger_event.idempotency_conflict', { eventType: existing.eventType, eventId: Number(existing.id), ledgerId: Number(resolvedLedger.id) }, 'error');
-        throw new LedgerError(
-          `Idempotency-Key "${cleanKey}" was already used with a different event payload.`,
-          409
-        );
-      }
-      const parsedResult = (() => { try { return JSON.parse(existing.resultJson || '{}'); } catch { return {}; } })();
-      recordCurrentTraceEvent('ledger_event.idempotency_replay', { eventType: existing.eventType, eventId: Number(existing.id), journalEntryId: Number(existing.journalEntryId), ledgerId: Number(resolvedLedger.id) });
-      return {
-        eventId: Number(existing.id),
-        eventType: existing.eventType,
-        journalEntryId: Number(existing.journalEntryId),
-        postingRuleId: parsedResult.postingRuleId ?? null,
-        status: 'posted',
-        idempotentReplay: true,
-        requestId: requestId || existing.requestId,
-        createdAt: existing.createdAt,
-        lineTaxAllocations: parsedResult.lineTaxAllocations || [],
-        settlementId: parsedResult.settlementId || null,
-      };
-    }
-
-    // Resolve configurable posting rule (Event Intent -> Journal)
-    // Always resolve a configured Posting Rule first so payload.debitAccountId/creditAccountId
-    // cannot bypass active Posting Rules (#76).
-    const postingRulesSvc = createPostingRulesService(db, ledger);
-    const matchedRule = postingRulesSvc.resolvePostingRule(resolvedLedger.id, {
-      moduleKey: cleanSource,
-      eventType: rawType,
-      roleScope: payload?.role || '*',
-      taxTreatment: payload?.taxTreatment || 'NONE',
-    });
-    recordCurrentTraceEvent('posting_rule.resolved', { matched: Boolean(matchedRule), postingRuleId: matchedRule ? Number(matchedRule.id) : null, ledgerId: Number(resolvedLedger.id), moduleKey: normalizeRuleModuleKey(cleanSource), eventType: normalizeRuleEventType(rawType) || rawType });
-
-    const arControlSideByEvent = {
-      AR_INVOICE_POSTED: 'debitAccountId',
-      AR_DEBIT_MEMO_POSTED: 'debitAccountId',
-      AR_LATE_FEE_POSTED: 'debitAccountId',
-      AR_CREDIT_MEMO_POSTED: 'creditAccountId',
-      AR_CASH_APPLIED: 'creditAccountId',
-      AR_WRITE_OFF: 'creditAccountId',
-    };
-    const arControlSide = arControlSideByEvent[rawType];
-    if (matchedRule && rawType === 'AR_CASH_RECEIVED') {
-      const accounts = ledger.listAccounts(resolvedLedger.id);
-      const cashClearing = accounts.find((account) =>
-        Number(account.id) === Number(matchedRule.debitAccountId)
-      );
-      const unappliedCash = accounts.find((account) =>
-        Number(account.id) === Number(matchedRule.creditAccountId)
-      );
-      const cashClearingName = cashClearing ? `${cashClearing.code} ${cashClearing.name}` : '';
-      const unappliedCashName = unappliedCash ? `${unappliedCash.code} ${unappliedCash.name}` : '';
-      if (
-        !cashClearing || !cashClearing.isActive || cashClearing.type !== 'asset' ||
-        cashClearing.isContra || !cashClearing.isControlAccount ||
-        cashClearing.ownerModuleKey !== 'entry.books.ar' ||
-        !/ar cash clearing|unapplied cash clearing|undeposited funds/i.test(cashClearingName) ||
-        !unappliedCash || !unappliedCash.isActive || unappliedCash.type !== 'liability' ||
-        unappliedCash.isContra || !unappliedCash.isControlAccount ||
-        unappliedCash.ownerModuleKey !== 'entry.books.ar' ||
-        !/unapplied customer cash|unapplied customer receipts|customer receipts unapplied|unapplied receipts/i.test(unappliedCashName)
-      ) {
-        const err = new LedgerError(
-          'AR cash receipts must debit an AR-owned cash-clearing asset and credit an AR-owned unapplied-customer-cash liability. Treasury alone owns bank accounts.',
-          422,
-          'AR_CASH_CLEARING_ACCOUNT_REQUIRED',
-          { postingRuleId: matchedRule.id, nonRetryable: true }
-        );
-        recordRejection(err);
-        throw err;
-      }
-    }
-    if (matchedRule && arControlSide) {
-      const configuredArAccountId = Number(matchedRule[arControlSide]);
-      const arControlAccount = ledger.listAccounts(resolvedLedger.id).find(
-        (account) => Number(account.id) === configuredArAccountId
-      );
-      if (
-        !arControlAccount ||
-        !arControlAccount.isActive ||
-        !arControlAccount.isControlAccount ||
-        arControlAccount.type !== 'asset' ||
-        arControlAccount.isContra ||
-        arControlAccount.ownerModuleKey !== 'entry.books.ar'
-      ) {
-        const err = new LedgerError(
-          `Posting rule #${matchedRule.id} must use an active Entry.Books Receivables-owned asset control account on its ${arControlSide === 'debitAccountId' ? 'debit' : 'credit'} side.`,
-          422,
-          'AR_CONTROL_ACCOUNT_REQUIRED',
-          {
-            postingRuleId: matchedRule.id,
-            ledgerId: resolvedLedger.id,
-            accountId: configuredArAccountId,
-            accountFound: Boolean(arControlAccount),
-            actualAccount: arControlAccount
-              ? {
-                  ledgerId: arControlAccount.ledgerId,
-                  isActive: arControlAccount.isActive,
-                  isControlAccount: arControlAccount.isControlAccount,
-                  type: arControlAccount.type,
-                  ownerModuleKey: arControlAccount.ownerModuleKey,
-                }
-              : null,
-            expectedOwnerModuleKey: 'entry.books.ar',
-            nonRetryable: true,
-          }
-        );
-        recordCurrentTraceEvent('posting_rule.control_account.rejected', { postingRuleId: Number(matchedRule.id), ledgerId: Number(resolvedLedger.id), accountId: configuredArAccountId, code: 'AR_CONTROL_ACCOUNT_REQUIRED' }, 'error');
-        recordRejection(err);
-        throw err;
-      }
-      recordCurrentTraceEvent('posting_rule.control_account.validated', { postingRuleId: Number(matchedRule.id), ledgerId: Number(resolvedLedger.id), accountId: configuredArAccountId, ownerModuleKey: arControlAccount.ownerModuleKey });
-    }
-
-    if (matchedRule && rawType.startsWith('AR_')) {
-      const accounts = ledger.listAccounts(resolvedLedger.id).filter((account) => !account.isArchived);
-      const byId = (id) => accounts.find((account) => Number(account.id) === Number(id));
-      const roleFailure = (side, account, expectedRole) => {
-        const err = new LedgerError(
-          `Posting rule #${matchedRule.id} has an invalid Receivables ${side} account; expected ${expectedRole}.`,
-          422,
-          'AR_POSTING_ACCOUNT_ROLE_INVALID',
-          {
-            postingRuleId: Number(matchedRule.id),
-            eventType: rawType,
-            side,
-            accountId: account ? Number(account.id) : Number(matchedRule[`${side}AccountId`]),
-            expectedRole,
-            actualAccount: account ? {
-              type: account.type,
-              subtype: account.subtype || null,
-              isContra: Boolean(account.isContra),
-              isControlAccount: Boolean(account.isControlAccount),
-              ownerModuleKey: account.ownerModuleKey || null,
-              isActive: Boolean(account.isActive),
-            } : null,
-            nonRetryable: true,
-          }
-        );
-        recordCurrentTraceEvent('posting_rule.account_role.rejected', {
-          postingRuleId: Number(matchedRule.id), eventType: rawType, side,
-          accountId: account ? Number(account.id) : null, code: err.code,
-        }, 'error');
-        recordRejection(err);
-        throw err;
-      };
-      const requireRole = (side, predicate, expectedRole) => {
-        const account = byId(matchedRule[`${side}AccountId`]);
-        if (!account || !account.isActive || !predicate(account)) roleFailure(side, account, expectedRole);
-        return account;
-      };
-      const isUnappliedCash = (account) =>
-        account.type === 'liability' && !account.isContra && account.isControlAccount &&
-        account.ownerModuleKey === 'entry.books.ar' &&
-        /unapplied customer cash|unapplied customer receipts|customer receipts unapplied|unapplied receipts/i
-          .test(`${account.code} ${account.name}`);
-      const isAllowance = (account) =>
-        account.type === 'asset' && account.isContra && account.isControlAccount &&
-        account.ownerModuleKey === 'entry.books.ar' &&
-        /allowance for doubtful|bad debt allowance/i.test(`${account.code} ${account.name}`);
-
-      switch (rawType) {
-        case 'AR_INVOICE_POSTED':
-        case 'AR_DEBIT_MEMO_POSTED':
-        case 'AR_LATE_FEE_POSTED':
-          requireRole('credit', (account) => account.type === 'income' && !account.isContra,
-            'an active, non-contra income/revenue account');
-          break;
-        case 'AR_CREDIT_MEMO_POSTED':
-          requireRole('debit', (account) =>
-            account.type === 'expense' || (account.type === 'income' && account.isContra),
-          'an active sales-returns/allowance expense or contra-income account');
-          break;
-        case 'AR_CASH_RECEIVED':
-          // Both sides have the stricter ownership and control-account checks above.
-          break;
-        case 'AR_CASH_APPLIED':
-          requireRole('debit', isUnappliedCash,
-            'an active Entry.Books AR-owned unapplied-customer-cash liability control account');
-          break;
-        case 'AR_BAD_DEBT_PROVISION':
-          requireRole('debit', (account) => account.type === 'expense' && !account.isContra,
-            'an active, non-contra bad-debt expense account');
-          requireRole('credit', isAllowance,
-            'an active contra-asset allowance for doubtful accounts');
-          break;
-        case 'AR_WRITE_OFF':
-          requireRole('debit', isAllowance,
-            'an active contra-asset allowance for doubtful accounts');
-          break;
-        default:
-          break;
-      }
-
-      if ((['AR_INVOICE_POSTED', 'AR_DEBIT_MEMO_POSTED', 'AR_LATE_FEE_POSTED'].includes(rawType) || rawType === 'AR_CREDIT_MEMO_POSTED') &&
-          matchedRule.taxAccountId) {
-        requireRole('tax', (account) => account.type === 'liability' && !account.isContra,
-          'an active, non-contra output-tax liability account');
-      }
-    }
-
-    // AR events must never fall through to the legacy heuristic resolver:
-    // that resolver can otherwise choose the first asset account when no
-    // Receivables control account is configured.
-    const isReceivablesEvent = rawType.startsWith('AR_');
-    if (!matchedRule && (isReceivablesEvent || !matchedSupported || strictPostingRules)) {
-      const err = new LedgerError(
-        `No active posting rule configured for (${normalizeRuleModuleKey(cleanSource)}, ${normalizeRuleEventType(rawType) || rawType}). Configure a posting rule in Entry.Books Settings -> Posting Rules.`,
-        422,
-        POSTING_RULE_ERROR_CODES.UNMAPPED_EVENT_TYPE,
-        {
-          moduleKey: normalizeRuleModuleKey(cleanSource),
-          eventType: normalizeRuleEventType(rawType) || rawType,
-          nonRetryable: true,
-        }
-      );
-      recordRejection(err);
-      throw err;
-    }
-
+    // Acquire the Books transaction before the idempotency lookup. At the outer
+    // service boundary, withTransaction uses BEGIN IMMEDIATE to serialize independent
+    // SQLite connections so a competing request sees the committed inbox result.
+    inLedgerEventTransaction = true;
     try {
       return withTransaction(db, () => {
+        const cleanType = matchedSupported || normalizeRuleEventType(rawType);
+        const hash = stablePayloadHash({
+          eventType: cleanType,
+          sourceSystem: cleanSource,
+          entityId: cleanEntity,
+          ledgerId: resolvedLedger.id,
+          effectiveDate: validDate,
+          externalRef: cleanRef,
+          payload,
+        });
+
+        const existing = db
+          .prepare(`
+            SELECT id, payload_hash AS payloadHash, journal_entry_id AS journalEntryId,
+                   event_type AS eventType, request_id AS requestId, created_at AS createdAt,
+                   result_json AS resultJson
+            FROM ledger_events_inbox
+            WHERE idempotency_key = ?
+          `)
+          .get(cleanKey);
+
+        if (existing) {
+          if (existing.payloadHash !== hash) {
+            recordCurrentTraceEvent('ledger_event.idempotency_conflict', { eventType: existing.eventType, eventId: Number(existing.id), ledgerId: Number(resolvedLedger.id) }, 'error');
+            throw new LedgerError(
+              `Idempotency-Key "${cleanKey}" was already used with a different event payload.`,
+              409
+            );
+          }
+          const parsedResult = (() => { try { return JSON.parse(existing.resultJson || '{}'); } catch { return {}; } })();
+          recordCurrentTraceEvent('ledger_event.idempotency_replay', { eventType: existing.eventType, eventId: Number(existing.id), journalEntryId: Number(existing.journalEntryId), ledgerId: Number(resolvedLedger.id) });
+          return {
+            eventId: Number(existing.id),
+            eventType: existing.eventType,
+            journalEntryId: Number(existing.journalEntryId),
+            postingRuleId: parsedResult.postingRuleId ?? null,
+            status: 'posted',
+            idempotentReplay: true,
+            requestId: requestId || existing.requestId,
+            createdAt: existing.createdAt,
+            lineTaxAllocations: parsedResult.lineTaxAllocations || [],
+            settlementId: parsedResult.settlementId || null,
+          };
+        }
+
+        // Resolve configurable posting rule (Event Intent -> Journal)
+        // Always resolve a configured Posting Rule first so payload.debitAccountId/creditAccountId
+        // cannot bypass active Posting Rules (#76).
+        const postingRulesSvc = createPostingRulesService(db, ledger);
+        const matchedRule = postingRulesSvc.resolvePostingRule(resolvedLedger.id, {
+          moduleKey: cleanSource,
+          eventType: rawType,
+          roleScope: payload?.role || '*',
+          taxTreatment: payload?.taxTreatment || 'NONE',
+        });
+        recordCurrentTraceEvent('posting_rule.resolved', { matched: Boolean(matchedRule), postingRuleId: matchedRule ? Number(matchedRule.id) : null, ledgerId: Number(resolvedLedger.id), moduleKey: normalizeRuleModuleKey(cleanSource), eventType: normalizeRuleEventType(rawType) || rawType });
+
+        const arControlSideByEvent = {
+          AR_INVOICE_POSTED: 'debitAccountId',
+          AR_DEBIT_MEMO_POSTED: 'debitAccountId',
+          AR_LATE_FEE_POSTED: 'debitAccountId',
+          AR_CREDIT_MEMO_POSTED: 'creditAccountId',
+          AR_CASH_APPLIED: 'creditAccountId',
+          AR_WRITE_OFF: 'creditAccountId',
+        };
+        const arControlSide = arControlSideByEvent[rawType];
+        if (matchedRule && rawType === 'AR_CASH_RECEIVED') {
+          const accounts = ledger.listAccounts(resolvedLedger.id);
+          const cashClearing = accounts.find((account) =>
+            Number(account.id) === Number(matchedRule.debitAccountId)
+          );
+          const unappliedCash = accounts.find((account) =>
+            Number(account.id) === Number(matchedRule.creditAccountId)
+          );
+          const cashClearingName = cashClearing ? `${cashClearing.code} ${cashClearing.name}` : '';
+          const unappliedCashName = unappliedCash ? `${unappliedCash.code} ${unappliedCash.name}` : '';
+          if (
+            !cashClearing || !cashClearing.isActive || cashClearing.type !== 'asset' ||
+            cashClearing.isContra || !cashClearing.isControlAccount ||
+            cashClearing.ownerModuleKey !== 'entry.books.ar' ||
+            !/ar cash clearing|unapplied cash clearing|undeposited funds/i.test(cashClearingName) ||
+            !unappliedCash || !unappliedCash.isActive || unappliedCash.type !== 'liability' ||
+            unappliedCash.isContra || !unappliedCash.isControlAccount ||
+            unappliedCash.ownerModuleKey !== 'entry.books.ar' ||
+            !/unapplied customer cash|unapplied customer receipts|customer receipts unapplied|unapplied receipts/i.test(unappliedCashName)
+          ) {
+            const err = new LedgerError(
+              'AR cash receipts must debit an AR-owned cash-clearing asset and credit an AR-owned unapplied-customer-cash liability. Treasury alone owns bank accounts.',
+              422,
+              'AR_CASH_CLEARING_ACCOUNT_REQUIRED',
+              { postingRuleId: matchedRule.id, nonRetryable: true }
+            );
+            recordRejection(err);
+            throw err;
+          }
+        }
+        if (matchedRule && arControlSide) {
+          const configuredArAccountId = Number(matchedRule[arControlSide]);
+          const arControlAccount = ledger.listAccounts(resolvedLedger.id).find(
+            (account) => Number(account.id) === configuredArAccountId
+          );
+          if (
+            !arControlAccount ||
+            !arControlAccount.isActive ||
+            !arControlAccount.isControlAccount ||
+            arControlAccount.type !== 'asset' ||
+            arControlAccount.isContra ||
+            arControlAccount.ownerModuleKey !== 'entry.books.ar'
+          ) {
+            const err = new LedgerError(
+              `Posting rule #${matchedRule.id} must use an active Entry.Books Receivables-owned asset control account on its ${arControlSide === 'debitAccountId' ? 'debit' : 'credit'} side.`,
+              422,
+              'AR_CONTROL_ACCOUNT_REQUIRED',
+              {
+                postingRuleId: matchedRule.id,
+                ledgerId: resolvedLedger.id,
+                accountId: configuredArAccountId,
+                accountFound: Boolean(arControlAccount),
+                actualAccount: arControlAccount
+                  ? {
+                      ledgerId: arControlAccount.ledgerId,
+                      isActive: arControlAccount.isActive,
+                      isControlAccount: arControlAccount.isControlAccount,
+                      type: arControlAccount.type,
+                      ownerModuleKey: arControlAccount.ownerModuleKey,
+                    }
+                  : null,
+                expectedOwnerModuleKey: 'entry.books.ar',
+                nonRetryable: true,
+              }
+            );
+            recordCurrentTraceEvent('posting_rule.control_account.rejected', { postingRuleId: Number(matchedRule.id), ledgerId: Number(resolvedLedger.id), accountId: configuredArAccountId, code: 'AR_CONTROL_ACCOUNT_REQUIRED' }, 'error');
+            recordRejection(err);
+            throw err;
+          }
+          recordCurrentTraceEvent('posting_rule.control_account.validated', { postingRuleId: Number(matchedRule.id), ledgerId: Number(resolvedLedger.id), accountId: configuredArAccountId, ownerModuleKey: arControlAccount.ownerModuleKey });
+        }
+
+        if (matchedRule && rawType.startsWith('AR_')) {
+          const accounts = ledger.listAccounts(resolvedLedger.id).filter((account) => !account.isArchived);
+          const byId = (id) => accounts.find((account) => Number(account.id) === Number(id));
+          const roleFailure = (side, account, expectedRole) => {
+            const err = new LedgerError(
+              `Posting rule #${matchedRule.id} has an invalid Receivables ${side} account; expected ${expectedRole}.`,
+              422,
+              'AR_POSTING_ACCOUNT_ROLE_INVALID',
+              {
+                postingRuleId: Number(matchedRule.id),
+                eventType: rawType,
+                side,
+                accountId: account ? Number(account.id) : Number(matchedRule[`${side}AccountId`]),
+                expectedRole,
+                actualAccount: account ? {
+                  type: account.type,
+                  subtype: account.subtype || null,
+                  isContra: Boolean(account.isContra),
+                  isControlAccount: Boolean(account.isControlAccount),
+                  ownerModuleKey: account.ownerModuleKey || null,
+                  isActive: Boolean(account.isActive),
+                } : null,
+                nonRetryable: true,
+              }
+            );
+            recordCurrentTraceEvent('posting_rule.account_role.rejected', {
+              postingRuleId: Number(matchedRule.id), eventType: rawType, side,
+              accountId: account ? Number(account.id) : null, code: err.code,
+            }, 'error');
+            recordRejection(err);
+            throw err;
+          };
+          const requireRole = (side, predicate, expectedRole) => {
+            const account = byId(matchedRule[`${side}AccountId`]);
+            if (!account || !account.isActive || !predicate(account)) roleFailure(side, account, expectedRole);
+            return account;
+          };
+          const isUnappliedCash = (account) =>
+            account.type === 'liability' && !account.isContra && account.isControlAccount &&
+            account.ownerModuleKey === 'entry.books.ar' &&
+            /unapplied customer cash|unapplied customer receipts|customer receipts unapplied|unapplied receipts/i
+              .test(`${account.code} ${account.name}`);
+          const isAllowance = (account) =>
+            account.type === 'asset' && account.isContra && account.isControlAccount &&
+            account.ownerModuleKey === 'entry.books.ar' &&
+            /allowance for doubtful|bad debt allowance/i.test(`${account.code} ${account.name}`);
+
+          switch (rawType) {
+            case 'AR_INVOICE_POSTED':
+            case 'AR_DEBIT_MEMO_POSTED':
+            case 'AR_LATE_FEE_POSTED':
+              requireRole('credit', (account) => account.type === 'income' && !account.isContra,
+                'an active, non-contra income/revenue account');
+              break;
+            case 'AR_CREDIT_MEMO_POSTED':
+              requireRole('debit', (account) =>
+                account.type === 'expense' || (account.type === 'income' && account.isContra),
+              'an active sales-returns/allowance expense or contra-income account');
+              break;
+            case 'AR_CASH_RECEIVED':
+              // Both sides have the stricter ownership and control-account checks above.
+              break;
+            case 'AR_CASH_APPLIED':
+              requireRole('debit', isUnappliedCash,
+                'an active Entry.Books AR-owned unapplied-customer-cash liability control account');
+              break;
+            case 'AR_BAD_DEBT_PROVISION':
+              requireRole('debit', (account) => account.type === 'expense' && !account.isContra,
+                'an active, non-contra bad-debt expense account');
+              requireRole('credit', isAllowance,
+                'an active contra-asset allowance for doubtful accounts');
+              break;
+            case 'AR_WRITE_OFF':
+              requireRole('debit', isAllowance,
+                'an active contra-asset allowance for doubtful accounts');
+              break;
+            default:
+              break;
+          }
+
+          if ((['AR_INVOICE_POSTED', 'AR_DEBIT_MEMO_POSTED', 'AR_LATE_FEE_POSTED'].includes(rawType) || rawType === 'AR_CREDIT_MEMO_POSTED') &&
+              matchedRule.taxAccountId) {
+            requireRole('tax', (account) => account.type === 'liability' && !account.isContra,
+              'an active, non-contra output-tax liability account');
+          }
+        }
+
+        // AR events must never fall through to the legacy heuristic resolver:
+        // that resolver can otherwise choose the first asset account when no
+        // Receivables control account is configured.
+        const isReceivablesEvent = rawType.startsWith('AR_');
+        if (!matchedRule && (isReceivablesEvent || !matchedSupported || strictPostingRules)) {
+          const err = new LedgerError(
+            `No active posting rule configured for (${normalizeRuleModuleKey(cleanSource)}, ${normalizeRuleEventType(rawType) || rawType}). Configure a posting rule in Entry.Books Settings -> Posting Rules.`,
+            422,
+            POSTING_RULE_ERROR_CODES.UNMAPPED_EVENT_TYPE,
+            {
+              moduleKey: normalizeRuleModuleKey(cleanSource),
+              eventType: normalizeRuleEventType(rawType) || rawType,
+              nonRetryable: true,
+            }
+          );
+          recordRejection(err);
+          throw err;
+        }
+
         let lines;
         let settlementData = null;
         let ruleDesc = '';
@@ -1680,8 +1686,11 @@ export function createLedgerEventsService(db, ledger) {
         };
       });
     } catch (err) {
+      inLedgerEventTransaction = false;
       recordRejection(err);
       throw err;
+    } finally {
+      inLedgerEventTransaction = false;
     }
   }
 
