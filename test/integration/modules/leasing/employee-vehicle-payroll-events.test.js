@@ -195,11 +195,11 @@ test('signed Payroll deduction acknowledgements are immutable, scoped and never 
       };
       const fixedNow = Date.parse('2026-12-21T00:00:00.000Z');
       const firstProviderDelivery = await dispatchTreasuryProviderRemittanceOutbox(treasuryDb, {
-        leasingBaseUrl: base, now: fixedNow, fetchImpl: forwardProviderToLeasing,
+        leasingBaseUrl: base, entityId: 'entity-1', ledgerId: 1, now: fixedNow, fetchImpl: forwardProviderToLeasing,
       });
       assert.equal(firstProviderDelivery.failed, 1);
       const replayProviderDelivery = await dispatchTreasuryProviderRemittanceOutbox(treasuryDb, {
-        leasingBaseUrl: base, now: fixedNow + 31000, fetchImpl: forwardProviderToLeasing,
+        leasingBaseUrl: base, entityId: 'entity-1', ledgerId: 1, now: fixedNow + 31000, fetchImpl: forwardProviderToLeasing,
       });
       assert.equal(replayProviderDelivery.delivered, 1);
       const deliveredOutbox = treasuryDb.prepare('SELECT * FROM treasury_provider_remittance_outbox').get();
