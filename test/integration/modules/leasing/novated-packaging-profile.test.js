@@ -598,6 +598,13 @@ test('unresolved legacy Novated lifecycle blocks edit, settlement and reversion 
     assert.equal(reconciled.deed.legacy_lifecycle_status, 'quoted');
     assert.equal(reconciled.contract.status, 'active');
     assert.ok(reconciled.deed.lifecycle_reconciled_at);
+    const reconciledDb = openLeasingDatabase(dbPath);
+    try {
+      const asset = reconciledDb.prepare('SELECT status FROM lease_assets WHERE contract_id = ?').get(deed.contract_id);
+      assert.equal(asset.status, 'active', 'confirming the deed active must also reactivate its vehicle asset');
+    } finally {
+      reconciledDb.close();
+    }
 
     const approvals = await (await request('/api/v1/approvals?limit=100')).json();
     assert.ok(approvals.logs.some((row) =>
