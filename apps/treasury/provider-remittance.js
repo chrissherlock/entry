@@ -345,7 +345,7 @@ export function createTreasuryRemittanceService(db, { TreasuryError }) {
     });
   }
 
-  function listProviderRemittances({ agreementId = null, paymentId = null, ledgerId = null } = {}) {
+  function listProviderRemittances({ agreementId = null, paymentId = null, entityId = null, ledgerId = null } = {}) {
     const clauses = ['1 = 1']; const params = [];
     if (agreementId) { clauses.push('a.agreement_id = ?'); params.push(String(agreementId)); }
     if (ledgerId) { clauses.push('s.ledger_id = ?'); params.push(Number(ledgerId)); }
