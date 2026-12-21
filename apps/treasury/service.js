@@ -1111,11 +1111,11 @@ export function createTreasuryService(db) {
         };
         const outbox = db.prepare(`
           INSERT INTO treasury_remittance_outbox (
-            idempotency_key, event_type, aggregate_id, entity_id, ledger_id,
+            idempotency_key, source_event_id, event_type, aggregate_id, entity_id, ledger_id,
             effective_date, external_ref, description, payload_json, status
-          ) VALUES (?, 'PROVIDER_REMITTANCE_ACKNOWLEDGED', ?, ?, ?, ?, ?, ?, ?, 'pending')
+          ) VALUES (?, ?, 'PROVIDER_REMITTANCE_ACKNOWLEDGED', ?, ?, ?, ?, ?, ?, ?, 'pending')
         `).run(
-          idempotencyKey, Number(allocation.id), entity, ledger,
+          idempotencyKey, eventId, Number(allocation.id), entity, ledger,
           String(row.valueDate), String(allocation.source_reference),
           'Provider remittance for ' + allocation.agreement_id + ' / ' + allocation.component_type,
           JSON.stringify({ eventType: 'PROVIDER_REMITTANCE_ACKNOWLEDGED', schemaVersion: 1,
