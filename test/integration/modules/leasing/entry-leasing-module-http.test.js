@@ -261,7 +261,8 @@ test('Entry Leasing Module: AASB 16 vs ASC 842, CPI Reset, Pricing/Tax Guardrail
       grossAmountCents: 70000,
     })).json();
     assert.equal(inflow.runningPoolBalanceCents, 70000);
-    assert.equal(inflow.outboxEvent.event_type, 'LEASE_NOVATED_DEDUCTION_POSTED');
+    assert.equal(inflow.outboxEvent, null,
+      'profile-pool inflows remain operational until the versioned Books contract is implemented');
 
     const disb = await (await post(`/api/v1/novated-deeds/${deed.id}/pool`, {
       txDate: '2026-07-15',
@@ -270,7 +271,8 @@ test('Entry Leasing Module: AASB 16 vs ASC 842, CPI Reset, Pricing/Tax Guardrail
       gstAmountCents: 4727,
     })).json();
     assert.equal(disb.runningPoolBalanceCents, 18000);
-    assert.equal(disb.outboxEvent.event_type, 'LEASE_PACKAGING_POOL_DISBURSED');
+    assert.equal(disb.outboxEvent, null,
+      'profile-pool disbursements must not be sent to Books without a defined posting contract');
 
     const contractRoleBeforeReversion = (await (await fetch(`${base}/api/v1/contracts/${deed.contract_id}`)).json()).contract.role;
     const rev = await (await post(`/api/v1/novated-deeds/${deed.id}/revert`, {
