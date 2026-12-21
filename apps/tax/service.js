@@ -265,7 +265,22 @@ export function createTaxService(db) {
       `)
       .all(String(taxPeriodId));
 
+    const employeeVehicleGstAssessments = db.prepare(
+      'SELECT a.*, d.approver_user_id, d.decision, d.rationale AS approval_rationale, d.decided_at ' +
+      'FROM employee_vehicle_gst_component_assessments a LEFT JOIN employee_vehicle_gst_assessment_decisions d USING (assessment_id) WHERE book_id = ? AND tax_period_id = ? ORDER BY effective_date, assessment_id'
+    ).all(period.bookId, period.taxPeriodId);
+    const employeeVehicleFbtAssessments = db.prepare(
+      'SELECT a.*, d.approver_user_id, d.decision, d.rationale AS approval_rationale, d.decided_at ' +
+      'FROM employee_vehicle_fbt_assessments a LEFT JOIN employee_vehicle_fbt_assessment_decisions d USING (assessment_id) WHERE book_id = ? AND tax_period_id = ? ORDER BY employee_party_id, agreement_id, assessment_version'
+    ).all(period.bookId, period.taxPeriodId);
+
     const warnings = [];
+    for (const a of employeeVehicleGstAssessments) {
+      if (a.outcome === 'REVIEW_REQUIRED' || a.decision !== 'APPROVED') warnings.push({ code: 'GST_ASSESSMENT_REVIEW_REQUIRED', assessmentId: a.assessmentId, agreementId: a.agreementId });
+    }
+    for (const a of employeeVehicleFbtAssessments) {
+      if (a.taxTreatment === 'REVIEW_REQUIRED' || a.decision !== 'APPROVED') warnings.push({ code: 'FBT_ASSESSMENT_REVIEW_REQUIRED', assessmentId: a.assessmentId, agreementId: a.agreementId });
+    }
     for (const s of loanSummaries) {
       if (s.unclassifiedInterestCents > 0 || s.unverifiedRedrawCents > 0) {
         warnings.push({
@@ -286,9 +301,355 @@ export function createTaxService(db) {
         unclassifiedInterestCents: loanSummaries.reduce((a, s) => a + s.unclassifiedInterestCents, 0),
       },
       loanSummaries,
+      employeeVehicleGstAssessments,
+      employeeVehicleFbtAssessments,
       warnings,
       readyForCleanSignOff: warnings.length === 0,
     };
+  }
+
+  function canonicalTaxValue(value) {
+    if (Array.isArray(value)) return value.map(canonicalTaxValue);
+    if (value && typeof value === 'object') {
+      return Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonicalTaxValue(value[key])]));
+    }
+    return value;
+  }
+
+  function hashTaxPayload(input) {
+    const payload = { ...input };
+    delete payload.assessorUserId;
+    return crypto.createHash('sha256').update(JSON.stringify(canonicalTaxValue(payload))).digest('hex');
+  }
+
+  function requireTaxText(value, field, max = 200) {
+    const clean = String(value ?? '').trim();
+    if (!clean || clean.length > max) throw new TaxError(field + ' is required and must be at most ' + max + ' characters.', 400, 'INVALID_EMPLOYEE_VEHICLE_TAX_INPUT');
+    return clean;
+  }
+
+  function requireTaxInteger(value, field, { min = 0, max = Number.MAX_SAFE_INTEGER } = {}) {
+    const number = Number(value);
+    if (!Number.isSafeInteger(number) || number < min || number > max) {
+      throw new TaxError(field + ' must be a safe integer within the permitted range.', 400, 'INVALID_EMPLOYEE_VEHICLE_TAX_INPUT');
+    }
+    return number;
+  }
+
+  function requireTaxEvidence(value, field) {
+    if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length === 0) {
+      throw new TaxError(field + ' must be a non-empty structured evidence object.', 400, 'EMPLOYEE_VEHICLE_TAX_EVIDENCE_REQUIRED');
+    }
+    return JSON.stringify(value);
+  }
+
+  function requireTaxSourceReferences(evidence, field) {
+    const refs = evidence?.sourceReferences;
+    if (!Array.isArray(refs) || refs.length === 0 ||
+        refs.some((ref) => typeof ref !== 'string' || !ref.trim())) {
+      throw new TaxError(field + ' must include one or more exact sourceReferences.', 400, 'TAX_RULE_SOURCE_REQUIRED');
+    }
+  }
+
+  function assertTaxPeriodWritable(taxPeriodId, bookId, expectedTypes) {
+    const period = getTaxPeriod(taxPeriodId);
+    if (!period || String(period.bookId) !== String(bookId)) {
+      throw new TaxError('Tax period not found in the requested book.', 404, 'TAX_PERIOD_NOT_FOUND');
+    }
+    if (!expectedTypes.includes(period.periodType)) {
+      throw new TaxError('Tax period has an incompatible period type.', 409, 'TAX_PERIOD_TYPE_MISMATCH');
+    }
+    if (['LOCKED', 'LODGED'].includes(period.status)) {
+      throw new TaxError('Tax period is locked or lodged; create a controlled adjustment in an open period.', 423, 'TAX_PERIOD_LOCKED');
+    }
+    return period;
+  }
+
+  function createEmployeeVehicleGstComponentAssessment(input = {}) {
+    const bookId = requireTaxText(input.bookId || 'default', 'bookId');
+    const period = assertTaxPeriodWritable(input.taxPeriodId, bookId, ['MONTHLY', 'QUARTERLY']);
+    const idempotencyKey = requireTaxText(input.idempotencyKey, 'idempotencyKey');
+    const payloadHash = hashTaxPayload(input);
+    const prior = db.prepare(
+      'SELECT assessment_id, payload_hash FROM employee_vehicle_gst_component_assessments WHERE book_id = ? AND idempotency_key = ?'
+    ).get(bookId, idempotencyKey);
+    if (prior) {
+      if (prior.payload_hash !== payloadHash) throw new TaxError('Idempotency-Key was reused with a different GST component assessment.', 409, 'IDEMPOTENCY_CONFLICT');
+      return { replayed: true, assessment: getEmployeeVehicleGstComponentAssessment(prior.assessment_id) };
+    }
+
+    const agreementId = requireTaxText(input.agreementId, 'agreementId');
+    const profileId = requireTaxInteger(input.profileId, 'profileId', { min: 1 });
+    const deedId = input.deedId === undefined || input.deedId === null ? null : requireTaxInteger(input.deedId, 'deedId', { min: 1 });
+    const invoiceId = requireTaxText(input.invoiceId, 'invoiceId');
+    const invoiceComponentId = requireTaxText(input.invoiceComponentId, 'invoiceComponentId');
+    const arrangementType = requireTaxText(input.arrangementType, 'arrangementType').toUpperCase();
+    const allowedArrangements = ['FULL_NOVATION', 'SPLIT_FULL_NOVATION', 'PARTIAL_NOVATION', 'REIMBURSEMENT'];
+    if (!allowedArrangements.includes(arrangementType)) throw new TaxError('Unsupported employee-vehicle arrangement type for GST assessment.', 400, 'INVALID_GST_ARRANGEMENT');
+    const componentType = requireTaxText(input.componentType, 'componentType').toUpperCase();
+    const supplierGstRegistered = input.supplierGstRegistered;
+    const claimantGstRegistered = input.claimantGstRegistered;
+    const taxableSupplyToEmployer = input.taxableSupplyToEmployer;
+    const purchaseOnBehalfOfEmployer = input.purchaseOnBehalfOfEmployer;
+    const carLimitApplies = input.carLimitApplies;
+    for (const [value, field] of [
+      [supplierGstRegistered, 'supplierGstRegistered'],
+      [claimantGstRegistered, 'claimantGstRegistered'],
+      [taxableSupplyToEmployer, 'taxableSupplyToEmployer'],
+      [purchaseOnBehalfOfEmployer, 'purchaseOnBehalfOfEmployer'],
+      [carLimitApplies, 'carLimitApplies'],
+    ]) {
+      if (typeof value !== 'boolean') throw new TaxError(field + ' must be explicitly true or false.', 400, 'INVALID_EMPLOYEE_VEHICLE_TAX_INPUT');
+    }
+    const recipientPartyType = requireTaxText(input.recipientPartyType, 'recipientPartyType').toUpperCase();
+    if (!['EMPLOYER', 'EMPLOYEE', 'ASSOCIATE', 'OTHER'].includes(recipientPartyType)) {
+      throw new TaxError('Unsupported recipientPartyType.', 400, 'INVALID_EMPLOYEE_VEHICLE_TAX_INPUT');
+    }
+    const supplyTaxStatus = requireTaxText(input.supplyTaxStatus, 'supplyTaxStatus').toUpperCase();
+    if (!['TAXABLE', 'GST_FREE', 'INPUT_TAXED', 'MIXED', 'UNKNOWN'].includes(supplyTaxStatus)) {
+      throw new TaxError('Unsupported supplyTaxStatus.', 400, 'INVALID_EMPLOYEE_VEHICLE_TAX_INPUT');
+    }
+    const taxInvoiceStatus = requireTaxText(input.taxInvoiceStatus, 'taxInvoiceStatus').toUpperCase();
+    if (!['HELD', 'WAIVER_APPLIES', 'NOT_REQUIRED', 'MISSING', 'DISPUTED'].includes(taxInvoiceStatus)) {
+      throw new TaxError('Unsupported taxInvoiceStatus.', 400, 'INVALID_EMPLOYEE_VEHICLE_TAX_INPUT');
+    }
+    const creditablePurposeBps = requireTaxInteger(input.creditablePurposeBps, 'creditablePurposeBps', { max: 10000 });
+    const inputTaxedActivityBps = requireTaxInteger(input.inputTaxedActivityBps, 'inputTaxedActivityBps', { max: 10000 });
+    const invoiceGrossCents = requireTaxInteger(input.invoiceGrossCents, 'invoiceGrossCents');
+    const invoiceGstCents = requireTaxInteger(input.invoiceGstCents, 'invoiceGstCents', { max: invoiceGrossCents });
+    const assessedItcCents = requireTaxInteger(input.assessedItcCents, 'assessedItcCents', { max: invoiceGstCents });
+    const assessmentOutcome = requireTaxText(input.assessmentOutcome, 'assessmentOutcome').toUpperCase();
+    if (!['ELIGIBLE', 'PARTIAL', 'INELIGIBLE', 'REVIEW_REQUIRED'].includes(assessmentOutcome)) {
+      throw new TaxError('Unsupported GST assessment outcome.', 400, 'INVALID_GST_ASSESSMENT_OUTCOME');
+    }
+    const carLimitGstCapCents = carLimitApplies
+      ? requireTaxInteger(input.carLimitGstCapCents, 'carLimitGstCapCents', { max: invoiceGstCents })
+      : null;
+    const effectiveDate = requireTaxText(input.effectiveDate, 'effectiveDate');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(effectiveDate) || Number.isNaN(Date.parse(effectiveDate + 'T00:00:00Z')) || new Date(effectiveDate + 'T00:00:00Z').toISOString().slice(0, 10) !== effectiveDate) {
+      throw new TaxError('effectiveDate must be YYYY-MM-DD.', 400, 'INVALID_EMPLOYEE_VEHICLE_TAX_INPUT');
+    }
+    if (effectiveDate < period.startDate || effectiveDate > period.endDate) {
+      throw new TaxError('GST component effectiveDate must fall inside its tax period.', 409, 'TAX_PERIOD_DATE_MISMATCH');
+    }
+    if (assessedItcCents > 0 && (!String(input.taxInvoiceRecipient || '').trim() || !String(input.taxInvoiceReference || '').trim())) {
+      throw new TaxError('A claimed GST credit requires the tax-invoice recipient and invoice/waiver reference to be identified.', 422, 'GST_TAX_INVOICE_IDENTITY_REQUIRED');
+    }
+    if (assessedItcCents > 0 && ['FULL_NOVATION', 'SPLIT_FULL_NOVATION'].includes(arrangementType) &&
+        (!taxableSupplyToEmployer || recipientPartyType !== 'EMPLOYER')) {
+      throw new TaxError('Full and split-full novation GST credits require the employer to be evidenced as the supply recipient.', 422, 'GST_RECIPIENT_MISMATCH');
+    }
+    requireTaxSourceReferences(input.evidence, 'GST component evidence');
+    const evidenceJson = requireTaxEvidence(input.evidence, 'GST component evidence');
+    const rationale = requireTaxText(input.rationale, 'rationale', 2000);
+    const ruleVersion = requireTaxText(input.ruleVersion, 'ruleVersion');
+    const assessorUserId = requireTaxText(input.assessorUserId, 'assessorUserId');
+    if (taxInvoiceStatus === 'WAIVER_APPLIES' &&
+        !['FULL_NOVATION', 'SPLIT_FULL_NOVATION'].includes(arrangementType)) {
+      throw new TaxError('The Novated vehicle tax-invoice waiver is limited to qualifying full or split-full novation cases.', 422, 'GST_TAX_INVOICE_WAIVER_SCOPE');
+    }
+    if (taxInvoiceStatus === 'WAIVER_APPLIES' && recipientPartyType !== 'EMPLOYER') {
+      throw new TaxError('A Novated vehicle tax-invoice waiver assessment must identify the employer as recipient.', 422, 'GST_TAX_INVOICE_RECIPIENT_REQUIRED');
+    }
+    const canSupportCredit = supplierGstRegistered && claimantGstRegistered &&
+      ['TAXABLE', 'MIXED'].includes(supplyTaxStatus) &&
+      ['HELD', 'WAIVER_APPLIES'].includes(taxInvoiceStatus) &&
+      (recipientPartyType === 'EMPLOYER' || purchaseOnBehalfOfEmployer) &&
+      (arrangementType !== 'PARTIAL_NOVATION' || taxableSupplyToEmployer) &&
+      (arrangementType !== 'REIMBURSEMENT' || purchaseOnBehalfOfEmployer) &&
+      creditablePurposeBps > 0 && inputTaxedActivityBps < 10000;
+    if (assessedItcCents > 0 && !canSupportCredit) {
+      throw new TaxError('The supplied recipient, taxable-supply, tax-invoice and creditable-purpose facts do not support a GST credit.', 422, 'GST_CREDIT_EVIDENCE_INSUFFICIENT');
+    }
+    if (assessmentOutcome === 'INELIGIBLE' || assessmentOutcome === 'REVIEW_REQUIRED') {
+      if (assessedItcCents !== 0) throw new TaxError('Ineligible or review-required GST assessments cannot claim an input tax credit.', 422, 'GST_CREDIT_BLOCKED');
+    } else if (assessedItcCents <= 0) {
+      throw new TaxError('An eligible or partial GST assessment requires an explicitly assessed positive credit amount.', 422, 'GST_CREDIT_AMOUNT_REQUIRED');
+    }
+    if (assessmentOutcome === 'ELIGIBLE' && assessedItcCents !== invoiceGstCents && !carLimitApplies && creditablePurposeBps === 10000 && inputTaxedActivityBps === 0) {
+      throw new TaxError('A partial credit must be classified PARTIAL, not ELIGIBLE.', 422, 'GST_ASSESSMENT_OUTCOME_MISMATCH');
+    }
+    if (assessmentOutcome === 'PARTIAL' && assessedItcCents >= invoiceGstCents && invoiceGstCents > 0) {
+      throw new TaxError('A PARTIAL assessment must be less than the invoice GST amount.', 422, 'GST_ASSESSMENT_OUTCOME_MISMATCH');
+    }
+    const assessmentId = 'evgst_' + crypto.randomBytes(8).toString('hex');
+    db.prepare(`
+      INSERT INTO employee_vehicle_gst_component_assessments (
+        assessment_id, idempotency_key, book_id, tax_period_id, agreement_id, profile_id, deed_id,
+        invoice_id, invoice_component_id, arrangement_type, component_type, supplier_gst_registered,
+        recipient_party_type, claimant_gst_registered, supply_tax_status, tax_invoice_status,
+        tax_invoice_recipient, tax_invoice_reference, taxable_supply_to_employer,
+        purchase_on_behalf_of_employer, creditable_purpose_bps, input_taxed_activity_bps,
+        invoice_gross_cents, invoice_gst_cents, car_limit_applies, car_limit_gst_cap_cents,
+        assessment_outcome, assessed_itc_cents, effective_date, rule_version, evidence_json,
+        rationale, assessor_user_id, payload_hash
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      assessmentId, idempotencyKey, bookId, period.taxPeriodId, agreementId, profileId, deedId,
+      invoiceId, invoiceComponentId, arrangementType, componentType, supplierGstRegistered ? 1 : 0,
+      recipientPartyType, claimantGstRegistered ? 1 : 0, supplyTaxStatus, taxInvoiceStatus,
+      String(input.taxInvoiceRecipient || ''), String(input.taxInvoiceReference || ''),
+      taxableSupplyToEmployer ? 1 : 0, purchaseOnBehalfOfEmployer ? 1 : 0,
+      creditablePurposeBps, inputTaxedActivityBps, invoiceGrossCents, invoiceGstCents,
+      carLimitApplies ? 1 : 0, carLimitGstCapCents, assessmentOutcome, assessedItcCents,
+      effectiveDate, ruleVersion, evidenceJson, rationale, assessorUserId, payloadHash
+    );
+    return { replayed: false, assessment: getEmployeeVehicleGstComponentAssessment(assessmentId) };
+  }
+
+  function getEmployeeVehicleGstComponentAssessment(assessmentId) {
+    return db.prepare(
+      'SELECT a.*, d.approver_user_id, d.decision, d.rationale AS approval_rationale, d.decided_at ' +
+      'FROM employee_vehicle_gst_component_assessments a LEFT JOIN employee_vehicle_gst_assessment_decisions d ' +
+      'ON d.assessment_id = a.assessment_id WHERE a.assessment_id = ?'
+    ).get(String(assessmentId)) || null;
+  }
+
+  function decideEmployeeVehicleGstComponentAssessment(assessmentId, input = {}) {
+    const assessment = getEmployeeVehicleGstComponentAssessment(assessmentId);
+    if (!assessment) throw new TaxError('GST component assessment not found.', 404, 'GST_ASSESSMENT_NOT_FOUND');
+    assertTaxPeriodWritable(assessment.tax_period_id, assessment.book_id, ['MONTHLY', 'QUARTERLY']);
+    const approver = requireTaxText(input.approverUserId, 'approverUserId');
+    const decision = requireTaxText(input.decision, 'decision').toUpperCase();
+    const rationale = requireTaxText(input.rationale, 'rationale', 2000);
+    if (approver === assessment.assessor_user_id) throw new TaxError('The assessor cannot approve their own GST assessment.', 403, 'SELF_APPROVAL_FORBIDDEN');
+    if (!['APPROVED', 'REJECTED'].includes(decision)) throw new TaxError('Decision must be APPROVED or REJECTED.', 400, 'INVALID_TAX_DECISION');
+    if (assessment.assessment_outcome === 'REVIEW_REQUIRED' && decision === 'APPROVED') {
+      throw new TaxError('A review-required GST assessment cannot be approved as an eligible credit.', 409, 'GST_ASSESSMENT_REVIEW_REQUIRED');
+    }
+    try {
+      db.prepare('INSERT INTO employee_vehicle_gst_assessment_decisions (assessment_id, approver_user_id, decision, rationale) VALUES (?, ?, ?, ?)')
+        .run(assessment.assessment_id, approver, decision, rationale);
+    } catch (error) {
+      if (/UNIQUE constraint/.test(String(error.message))) throw new TaxError('GST assessment already has an immutable decision.', 409, 'TAX_DECISION_EXISTS');
+      throw error;
+    }
+    return getEmployeeVehicleGstComponentAssessment(assessmentId);
+  }
+
+  function createEmployeeVehicleFbtAssessment(input = {}) {
+    const bookId = requireTaxText(input.bookId || 'default', 'bookId');
+    const period = assertTaxPeriodWritable(input.taxPeriodId, bookId, ['FBT_YEAR']);
+    const idempotencyKey = requireTaxText(input.idempotencyKey, 'idempotencyKey');
+    const payloadHash = crypto.createHash('sha256').update(JSON.stringify({ ...input, assessorUserId: undefined })).digest('hex');
+    const prior = db.prepare(
+      'SELECT assessment_id, payload_hash FROM employee_vehicle_fbt_assessments WHERE book_id = ? AND idempotency_key = ?'
+    ).get(bookId, idempotencyKey);
+    if (prior) {
+      if (prior.payload_hash !== payloadHash) throw new TaxError('Idempotency-Key was reused with a different FBT assessment.', 409, 'IDEMPOTENCY_CONFLICT');
+      return { replayed: true, assessment: getEmployeeVehicleFbtAssessment(prior.assessment_id) };
+    }
+    if (!/^\d{4}-\d{2}$/.test(String(input.fbtYear || ''))) throw new TaxError('fbtYear must use YYYY-YY format.', 400, 'INVALID_FBT_YEAR');
+    const fbtYear = String(input.fbtYear);
+    const expectedYear = Number(fbtYear.slice(0, 4));
+    if (period.startDate !== expectedYear + '-04-01' || period.endDate !== (expectedYear + 1) + '-03-31') {
+      throw new TaxError('The FBT tax period must cover 1 April through 31 March for the stated FBT year.', 409, 'FBT_PERIOD_MISMATCH');
+    }
+    const agreementId = requireTaxText(input.agreementId, 'agreementId');
+    const profileId = requireTaxInteger(input.profileId, 'profileId', { min: 1 });
+    const deedId = input.deedId === undefined || input.deedId === null ? null : requireTaxInteger(input.deedId, 'deedId', { min: 1 });
+    const employeePartyId = requireTaxText(input.employeePartyId, 'employeePartyId');
+    const benefitCategory = requireTaxText(input.benefitCategory, 'benefitCategory').toUpperCase();
+    if (!['CAR', 'PROPERTY', 'RESIDUAL', 'EXEMPT_EV', 'OTHER'].includes(benefitCategory)) throw new TaxError('Unsupported FBT benefit category.', 400, 'INVALID_FBT_BENEFIT_CATEGORY');
+    const taxTreatment = requireTaxText(input.taxTreatment, 'taxTreatment').toUpperCase();
+    if (!['TAXABLE', 'EXEMPT', 'NO_BENEFIT', 'REVIEW_REQUIRED'].includes(taxTreatment)) throw new TaxError('Unsupported FBT tax treatment.', 400, 'INVALID_FBT_TREATMENT');
+    const valuationMethod = requireTaxText(input.valuationMethod, 'valuationMethod').toUpperCase();
+    if (!['STATUTORY_FORMULA', 'OPERATING_COST', 'EXEMPT', 'OTHER', 'NOT_ASSESSED'].includes(valuationMethod)) throw new TaxError('Unsupported FBT valuation method.', 400, 'INVALID_FBT_METHOD');
+    const grossTaxableValueCents = requireTaxInteger(input.grossTaxableValueCents, 'grossTaxableValueCents');
+    const taxableValueCents = requireTaxInteger(input.taxableValueCents, 'taxableValueCents');
+    const employeeContributionCents = requireTaxInteger(input.employeeContributionCents, 'employeeContributionCents');
+    const preTaxSacrificeCents = requireTaxInteger(input.preTaxSacrificeCents, 'preTaxSacrificeCents');
+    const postTaxRecipientContributionCents = requireTaxInteger(input.postTaxRecipientContributionCents, 'postTaxRecipientContributionCents');
+    const fbtPayableCents = requireTaxInteger(input.fbtPayableCents, 'fbtPayableCents');
+    const rfbaTaxableValueCents = requireTaxInteger(input.rfbaTaxableValueCents, 'rfbaTaxableValueCents');
+    if (taxableValueCents > grossTaxableValueCents) throw new TaxError('Net taxable value cannot exceed gross taxable value.', 422, 'FBT_VALUE_MISMATCH');
+    if (taxTreatment === 'NO_BENEFIT' && (grossTaxableValueCents || taxableValueCents || rfbaTaxableValueCents || fbtPayableCents)) {
+      throw new TaxError('NO_BENEFIT must have zero taxable value, RFBA input and FBT payable.', 422, 'FBT_VALUE_MISMATCH');
+    }
+    if (taxTreatment === 'EXEMPT' && fbtPayableCents !== 0) throw new TaxError('An exempt benefit cannot have FBT payable.', 422, 'FBT_VALUE_MISMATCH');
+    if (taxTreatment === 'REVIEW_REQUIRED' && fbtPayableCents !== 0) throw new TaxError('A review-required assessment cannot post FBT payable.', 422, 'FBT_ASSESSMENT_REVIEW_REQUIRED');
+    if (taxTreatment === 'TAXABLE' && !['STATUTORY_FORMULA', 'OPERATING_COST'].includes(valuationMethod)) {
+      throw new TaxError('A taxable car assessment requires a statutory formula or operating cost valuation method.', 422, 'FBT_METHOD_REQUIRED');
+    }
+    const fbtRateBps = input.fbtRateBps === undefined || input.fbtRateBps === null ? null : requireTaxInteger(input.fbtRateBps, 'fbtRateBps', { max: 10000 });
+    const grossUpType = input.grossUpType === undefined || input.grossUpType === null ? null : requireTaxText(input.grossUpType, 'grossUpType').toUpperCase();
+    if (grossUpType !== null && !['TYPE_1', 'TYPE_2', 'NOT_APPLICABLE'].includes(grossUpType)) throw new TaxError('Unsupported gross-up type.', 400, 'INVALID_FBT_GROSS_UP');
+    const grossUpRateScaled = input.grossUpRateScaled === undefined || input.grossUpRateScaled === null ? null : requireTaxInteger(input.grossUpRateScaled, 'grossUpRateScaled');
+    if (taxTreatment === 'TAXABLE' && (fbtRateBps === null || fbtRateBps <= 0 || !grossUpType || grossUpType === 'NOT_APPLICABLE' || grossUpRateScaled === null || grossUpRateScaled <= 0)) {
+      throw new TaxError('Taxable FBT requires explicit effective-dated FBT and gross-up rates.', 400, 'FBT_RULE_EVIDENCE_REQUIRED');
+    }
+    const heldFrom = input.heldFrom ? requireTaxText(input.heldFrom, 'heldFrom') : null;
+    const heldTo = input.heldTo ? requireTaxText(input.heldTo, 'heldTo') : null;
+    for (const [date, field] of [[heldFrom, 'heldFrom'], [heldTo, 'heldTo']]) {
+      if (date && (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date + 'T00:00:00Z')) || new Date(date + 'T00:00:00Z').toISOString().slice(0, 10) !== date)) {
+        throw new TaxError(field + ' must be a valid YYYY-MM-DD date.', 400, 'INVALID_FBT_DATES');
+      }
+    }
+    if (heldFrom && heldTo && heldFrom > heldTo) throw new TaxError('heldFrom must not be after heldTo.', 400, 'INVALID_FBT_DATES');
+    if ((heldFrom && (heldFrom < period.startDate || heldFrom > period.endDate)) ||
+        (heldTo && (heldTo < period.startDate || heldTo > period.endDate))) {
+      throw new TaxError('FBT holding dates must fall inside the FBT year.', 409, 'FBT_PERIOD_MISMATCH');
+    }
+    requireTaxSourceReferences(input.evidence, 'FBT evidence');
+    const evidenceJson = requireTaxEvidence(input.evidence, 'FBT evidence');
+    const calculationInputsJson = requireTaxEvidence(input.calculationInputs, 'FBT calculationInputs');
+    const calculationOutputsJson = requireTaxEvidence(input.calculationOutputs, 'FBT calculationOutputs');
+    const rationale = requireTaxText(input.rationale, 'rationale', 2000);
+    const calculationVersion = requireTaxText(input.calculationVersion, 'calculationVersion');
+    const ruleVersion = requireTaxText(input.ruleVersion, 'ruleVersion');
+    const assessorUserId = requireTaxText(input.assessorUserId, 'assessorUserId');
+    const assessmentVersion = Number(db.prepare(
+      'SELECT COALESCE(MAX(assessment_version), 0) AS version FROM employee_vehicle_fbt_assessments WHERE book_id = ? AND agreement_id = ? AND fbt_year = ?'
+    ).get(bookId, agreementId, fbtYear).version) + 1;
+    const assessmentId = 'evfbt_' + crypto.randomBytes(8).toString('hex');
+    db.prepare(`
+      INSERT INTO employee_vehicle_fbt_assessments (
+        assessment_id, idempotency_key, book_id, tax_period_id, agreement_id, profile_id, deed_id,
+        employee_party_id, fbt_year, assessment_version, benefit_category, tax_treatment, valuation_method,
+        held_from, held_to, gross_taxable_value_cents, taxable_value_cents, employee_contribution_cents,
+        pre_tax_sacrifice_cents, post_tax_recipient_contribution_cents, fbt_rate_bps, gross_up_type,
+        gross_up_rate_scaled, fbt_payable_cents, rfba_taxable_value_cents, calculation_version,
+        rule_version, calculation_inputs_json, calculation_outputs_json, evidence_json, rationale, assessor_user_id, payload_hash
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      assessmentId, idempotencyKey, bookId, period.taxPeriodId, agreementId, profileId, deedId,
+      employeePartyId, fbtYear, assessmentVersion, benefitCategory, taxTreatment, valuationMethod,
+      heldFrom, heldTo, grossTaxableValueCents, taxableValueCents, employeeContributionCents,
+      preTaxSacrificeCents, postTaxRecipientContributionCents, fbtRateBps, grossUpType,
+      grossUpRateScaled, fbtPayableCents, rfbaTaxableValueCents, calculationVersion,
+      ruleVersion, calculationInputsJson, calculationOutputsJson, evidenceJson, rationale, assessorUserId, payloadHash
+    );
+    return { replayed: false, assessment: getEmployeeVehicleFbtAssessment(assessmentId) };
+  }
+
+  function getEmployeeVehicleFbtAssessment(assessmentId) {
+    return db.prepare(
+      'SELECT a.*, d.approver_user_id, d.decision, d.rationale AS approval_rationale, d.decided_at ' +
+      'FROM employee_vehicle_fbt_assessments a LEFT JOIN employee_vehicle_fbt_assessment_decisions d ' +
+      'ON d.assessment_id = a.assessment_id WHERE a.assessment_id = ?'
+    ).get(String(assessmentId)) || null;
+  }
+
+  function decideEmployeeVehicleFbtAssessment(assessmentId, input = {}) {
+    const assessment = getEmployeeVehicleFbtAssessment(assessmentId);
+    if (!assessment) throw new TaxError('FBT assessment not found.', 404, 'FBT_ASSESSMENT_NOT_FOUND');
+    assertTaxPeriodWritable(assessment.tax_period_id, assessment.book_id, ['FBT_YEAR']);
+    const approver = requireTaxText(input.approverUserId, 'approverUserId');
+    const decision = requireTaxText(input.decision, 'decision').toUpperCase();
+    const rationale = requireTaxText(input.rationale, 'rationale', 2000);
+    if (approver === assessment.assessor_user_id) throw new TaxError('The assessor cannot approve their own FBT assessment.', 403, 'SELF_APPROVAL_FORBIDDEN');
+    if (!['APPROVED', 'REJECTED'].includes(decision)) throw new TaxError('Decision must be APPROVED or REJECTED.', 400, 'INVALID_TAX_DECISION');
+    if (assessment.tax_treatment === 'REVIEW_REQUIRED' && decision === 'APPROVED') {
+      throw new TaxError('A review-required FBT assessment cannot be approved.', 409, 'FBT_ASSESSMENT_REVIEW_REQUIRED');
+    }
+    try {
+      db.prepare('INSERT INTO employee_vehicle_fbt_assessment_decisions (assessment_id, approver_user_id, decision, rationale) VALUES (?, ?, ?, ?)')
+        .run(assessment.assessment_id, approver, decision, rationale);
+    } catch (error) {
+      if (/UNIQUE constraint/.test(String(error.message))) throw new TaxError('FBT assessment already has an immutable decision.', 409, 'TAX_DECISION_EXISTS');
+      throw error;
+    }
+    return getEmployeeVehicleFbtAssessment(assessmentId);
   }
 
   function generateReviewPack({ taxPeriodId, evidenceDocIds = [], createdBy = 'system', requestId = '' } = {}) {
@@ -327,6 +688,12 @@ export function createTaxService(db) {
     getTaxPeriod,
     setTaxPeriodStatus,
     ingestLoanInterestSummary,
+    createEmployeeVehicleGstComponentAssessment,
+    getEmployeeVehicleGstComponentAssessment,
+    decideEmployeeVehicleGstComponentAssessment,
+    createEmployeeVehicleFbtAssessment,
+    getEmployeeVehicleFbtAssessment,
+    decideEmployeeVehicleFbtAssessment,
     getPeriodWorkpaper,
     generateReviewPack,
   };
