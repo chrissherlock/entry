@@ -10,7 +10,6 @@ Entry guarantees **at-least-once** delivery for committed domain events (not exa
 | `payment.received` | Customer receipt recorded via `receipt.record` |
 | `bill.posted` | Supplier bill recorded via `bill.record` |
 | `bill.paid` | Supplier payment recorded via `bill.pay` |
-| `inventory.valuation.changed` | Inventory purchase/sale/count via `inventory.event` |
 | `journal.posted` | External journal posted via `journal.post_external` |
 | `journal.reversed` | Posted journal reversed via `journal.reverse` |
 | `period.closed` | Accounting period or fiscal year closed |

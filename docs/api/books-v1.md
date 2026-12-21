@@ -94,7 +94,7 @@ Satellite modules (`Entry.Lease`, `Entry.Loan`, `Entry.Stock`, `Entry.Pay`, `erp
 ### Canonical Accounting Commands
 - `GET /api/v1/accounting/commands/contracts` — Discover supported command schemas.
 - `GET /api/v1/accounting/commands` — Inspect submitted accounting commands.
-- `POST /api/v1/accounting/commands` — Execute an idempotent business command (`invoice.issue`, `receipt.record`, `bill.record`, `bill.pay`, `inventory.event`, `journal.post_external`, `journal.reverse`).
+- `POST /api/v1/accounting/commands` — Execute an idempotent business command (`invoice.issue`, `receipt.record`, `bill.record`, `bill.pay`, `journal.post_external`, `journal.reverse`).
 
 ### Authoritative Ledger Events Inbox (`POST /api/v1/ledger-events`) & Posting Rules Engine (`books-api 1.2`)
 

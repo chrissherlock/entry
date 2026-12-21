@@ -18,7 +18,6 @@ export const EVENT_CATALOGUE = Object.freeze([
   'payment.received',
   'bill.posted',
   'bill.paid',
-  'inventory.valuation.changed',
   'journal.posted',
   'journal.reversed',
   'period.closed',

@@ -38,7 +38,7 @@ Entry is an **API-first accounting platform and authoritative financial system o
 ## 4. Permitted Integration Paths & Prohibition of Direct DB Access
 
 1. **Synchronous Commands & Queries:** Versioned HTTP/JSON endpoints under `/api/v1/` (specifically the Canonical Accounting Command & Posting Boundary defined in `#18` and specified in OpenAPI `#19`), authenticated with scoped service tokens (`#20`) and protected by `Idempotency-Key`.
-2. **Asynchronous Events (Planned Phase 2, `#21`):** Transactional outbox + reliable webhook delivery (`invoice.posted`, `payment.received`, `bill.approved`, `journal.posted`, `period.closed`, `inventory.valuation.changed`) for downstream consumers.
+2. **Asynchronous Events (Planned Phase 2, `#21`):** Transactional outbox + reliable webhook delivery (`invoice.posted`, `payment.received`, `bill.approved`, `journal.posted`, `period.closed`) for downstream consumers.
 3. **Direct External Database Access is Strictly Unsupported:** External applications and scripts **must never** open, read, or write Entry's SQLite files (`catalog.db` or `systems/*.db`) directly. Internal SQLite schemas are private implementation details and may evolve across migrations without notice.
 
 ---

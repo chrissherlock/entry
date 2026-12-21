@@ -22,7 +22,7 @@ function setupBooks(t) {
   return { db, ledger, eventsSvc, commandsSvc, cleanup };
 }
 
-test('#67: Arbitrary raw posting lines are rejected on both ledger-events and ordinary accounting commands', (t) => {
+test('#67/#159: Books command boundary rejects raw posting lines and retired Stock operations', (t) => {
   const { db, commandsSvc, cleanup } = setupBooks(t);
   try {
     assert.throws(
@@ -45,6 +45,17 @@ test('#67: Arbitrary raw posting lines are rejected on both ledger-events and or
           { id: 1, username: 'int:crm', permissions: ['journal.create'] }
         ),
       /does not accept arbitrary posting lines/i
+    );
+
+    // Stock operations now enter through Entry.Stock; Books no longer accepts the old operational command.
+    assert.throws(
+      () =>
+        commandsSvc.executeCommand(
+          { commandType: 'inventory.event', payload: { eventType: 'purchase', itemId: 1 } },
+          1,
+          { id: 1, username: 'int:stock', permissions: ['journal.create'] }
+        ),
+      (err) => err.status === 400 && /Unsupported accounting command/.test(err.message)
     );
   } finally {
     cleanup();
