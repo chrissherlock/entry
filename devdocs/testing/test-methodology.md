@@ -187,7 +187,7 @@ Test runtime is part of the test suite's engineering budget. A change is not per
 
 ### Routine evidence — every PR
 
-- Use the elapsed durations already reported by required CI jobs and test commands. Do not run CPU profiling or isolated per-file diagnostics on every successful PR: those are diagnostic tools, not the routine performance gate.
+- Use the elapsed durations already reported by required CI jobs and test commands as the routine performance evidence. A separate full-suite timing/V8 profiling workflow now runs automatically for PRs that change tests, test/profiling tooling, GitHub Actions workflows, package manifests or runtime/test configuration; its artifacts are diagnostic evidence, not a replacement for required CI timing review or a new functional gate. Do not run isolated per-file diagnostics on every successful PR.
 - For every PR that changes production code, tests, fixtures, test helpers, test discovery, worker/shard configuration or CI orchestration, inspect and record the latest run's required-job durations and end-to-end workflow duration.
 - Compare like with like: same workflow/job boundary, comparable runner and cache conditions, and the same test scope. Record test counts or shard membership when those change.
 - Treat a skipped timing/profiling job as **not measured**, never as evidence that runtime was preserved.
@@ -211,11 +211,11 @@ These thresholds are investigation triggers, not permission to ignore smaller cu
 
 Use profiling proportionately:
 
-- **Routine PR:** CI timing evidence is sufficient; no CPU flamegraph is required.
+- **Routine PR:** required CI timing evidence remains the performance gate. Matching test/infrastructure PRs also receive an automatic full-suite timing and V8 CPU-profile artifact; inspect it when the change plausibly affects runtime, but do not treat the profile workflow as a substitute for required CI or as proof of a speedup.
 - **Observed or suspected runtime regression:** profile the slow job/test boundary to identify where time is spent before attempting an optimization.
 - **Test infrastructure changes:** measure before/after when changing test discovery, fixtures, database setup, concurrency, sharding, caching, CI dependencies or browser provisioning.
 - **Performance optimization:** retain comparable before/after measurements and the relevant diagnostic artifacts.
-- **Unexplained variability or resource contention:** use isolated per-file diagnostics, repeated runs or worker comparisons as appropriate.
+- **Unexplained variability or resource contention:** use isolated per-file diagnostics, repeated runs or worker comparisons as appropriate. The repeated 4/8/12-worker concurrency benchmark remains opt-in/manual because it performs nine full-suite passes.
 
 A profiling workflow being optional or skipped does not waive the routine timing review. If the required CI run does not expose enough timing detail to assess a relevant change, record that evidence gap and add the smallest appropriate measurement rather than assuming no regression.
 
