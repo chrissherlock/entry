@@ -14,7 +14,9 @@ import { fileURLToPath } from 'node:url';
 import { openTreasuryDatabase } from './db.js';
 import { createTreasuryService, TreasuryError } from './service.js';
 import { dispatchTreasuryOutbox } from './outbox-dispatcher.js';
+import { dispatchTreasuryRemittanceOutbox } from './remittance-outbox-dispatcher.js';
 import {
+  assertTrustedServiceUrl,
   resolveTrustedErpBooksBaseUrl,
   UntrustedServiceUrlError,
 } from '../../packages/shared-config/index.js';
@@ -90,6 +92,14 @@ export function createTreasuryApp({
       );
     }
     return { entityId, ledgerId };
+  }
+
+  function resolveTrustedLeasingBaseUrl(req) {
+    const configured = String(process.env.ENTRY_LEASING_BASE_URL || '').trim();
+    if (configured) return assertTrustedServiceUrl(configured, { allowLoopback: true });
+    const localPort = req?.socket?.localPort || req?.connection?.localPort || null;
+    if (localPort) return assertTrustedServiceUrl(`http://127.0.0.1:${localPort}`, { allowLoopback: true });
+    throw new UntrustedServiceUrlError('Unable to determine trusted Entry.Lease base URL.');
   }
 
   function handleError(res, req, err) {
@@ -377,8 +387,10 @@ export function createTreasuryApp({
       } = req.body ?? {};
       const erpGov = req.ctx?.erpStore?.getEntityContext?.()?.governanceMode || 'DUAL_DUTY_MAKER_CHECKER';
       const serverGovernanceMode = erpGov === 'SINGLE_OWNER' ? 'PERSONAL_BOOK' : 'MULTI_USER_SOD';
+      const eventContext = getTreasuryEventContext(req);
       const payment = ctx.service.initiatePayment({
         ...safeBody,
+        ...eventContext,
         initiatedBy: req.user?.username || 'operator',
         governanceMode: serverGovernanceMode,
       });
@@ -392,11 +404,61 @@ export function createTreasuryApp({
     try {
       const ctx = getTreasuryContext(req);
       // Derive approver exclusively from authenticated session (Issue #71)
+      const eventContext = getTreasuryEventContext(req);
       const payment = ctx.service.approvePayment({
         paymentId: req.params.id,
         approverId: req.user?.username || 'approver',
+        ...eventContext,
       });
       res.json({ payment });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/payments/:id/allocations', authMw, (req, res) => {
+    try {
+      const ctx = getTreasuryContext(req);
+      const eventContext = getTreasuryEventContext(req);
+      const allocation = ctx.service.allocatePayment({
+        ...(req.body ?? {}),
+        paymentId: req.params.id,
+        ...eventContext,
+        createdBy: req.user?.username || 'operator',
+      });
+      res.status(allocation.idempotentReplay ? 200 : 201).json({ allocation });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/payments/:id/release', authMw, (req, res) => {
+    try {
+      const ctx = getTreasuryContext(req);
+      const eventContext = getTreasuryEventContext(req);
+      const payment = ctx.service.releasePayment({
+        paymentId: req.params.id,
+        releaseReference: req.body?.releaseReference,
+        releasedBy: req.user?.username || 'operator',
+        ...eventContext,
+      });
+      res.json({ payment });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/payments/:id/settle-bank-evidence', authMw, (req, res) => {
+    try {
+      const ctx = getTreasuryContext(req);
+      const eventContext = getTreasuryEventContext(req);
+      const settlement = ctx.service.settleProviderRemittance({
+        paymentId: req.params.id,
+        statementLineId: req.body?.statementLineId,
+        settledBy: req.user?.username || 'operator',
+        ...eventContext,
+      });
+      res.status(settlement.idempotentReplay ? 200 : 201).json({ settlement });
     } catch (err) {
       handleError(res, req, err);
     }
@@ -453,6 +515,43 @@ export function createTreasuryApp({
         limit: req.body?.limit || 25,
       });
       res.json(out);
+    } catch (err) {
+      if (err instanceof UntrustedServiceUrlError) {
+        return res.status(err.status).json({ error: { code: err.code, message: err.message } });
+      }
+      handleError(res, req, err);
+    }
+  });
+
+  router.get('/api/v1/remittance-outbox', authMw, (req, res) => {
+    try {
+      const eventContext = getTreasuryEventContext(req);
+      const ctx = getTreasuryContext(req);
+      const status = String(req.query.status || '').trim();
+      const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 50));
+      const rows = ctx.treasuryDb.prepare(`
+        SELECT id, idempotency_key, event_type, aggregate_id, effective_date, status,
+               attempts, next_retry_at, last_error, leasing_event_id, posted_at, created_at
+        FROM treasury_remittance_outbox
+        WHERE entity_id = ? AND ledger_id = ? AND (? = '' OR status = ?)
+        ORDER BY id DESC LIMIT ?
+      `).all(eventContext.entityId, eventContext.ledgerId, status, status, limit);
+      res.json({ events: rows });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/remittance-outbox/dispatch', authMw, async (req, res) => {
+    try {
+      const ctx = getTreasuryContext(req);
+      getTreasuryEventContext(req);
+      const leasingBaseUrl = resolveTrustedLeasingBaseUrl(req);
+      const result = await dispatchTreasuryRemittanceOutbox(ctx.treasuryDb, {
+        leasingBaseUrl,
+        limit: req.body?.limit || 25,
+      });
+      res.json(result);
     } catch (err) {
       if (err instanceof UntrustedServiceUrlError) {
         return res.status(err.status).json({ error: { code: err.code, message: err.message } });
