@@ -682,6 +682,13 @@ export function createLeasingEnterpriseService(db) {
       openingBalanceEquityAccountId: equityAccountId,
       notes: String(updates.notes ?? profile.notes),
     };
+    const openingFields = ['openingPackagingPoolCents', 'openingPoolAsOfDate', 'poolLiabilityAccountId', 'openingBalanceEquityAccountId'];
+    const openingChanged = openingFields.some((key) => before[key] !== after[key]);
+    if (openingChanged && ['PENDING', 'POSTED', 'REVERSAL_PENDING'].includes(String(profile.opening_balance_status || 'NOT_POSTED'))) {
+      throw new LedgerError('Posted or pending Novated opening balances must be reversed before their source amounts or accounts can be changed.', 409, 'NOVATED_OPENING_REVERSAL_REQUIRED', {
+        profileId: Number(profile.id), status: profile.opening_balance_status, nonRetryable: true,
+      });
+    }
     const changes = {};
     for (const key of Object.keys(after)) {
       if (before[key] !== after[key]) changes[key] = { from: before[key], to: after[key] };
@@ -847,6 +854,14 @@ export function createLeasingEnterpriseService(db) {
       contract, action: 'NOVATED_DEED_UPDATE',
     });
     const values = resolveNovatedDeedValues(updates, deed);
+    const openingChanged =
+      Number(values.opening_residual_savings_cents || 0) !== Number(deed.opening_residual_savings_cents || 0) ||
+      (values.residual_asset_account_id ?? null) !== (deed.residual_asset_account_id ?? null);
+    if (openingChanged && ['PENDING', 'POSTED', 'REVERSAL_PENDING'].includes(String(profile.opening_balance_status || 'NOT_POSTED'))) {
+      throw new LedgerError('Posted or pending Novated opening balances must be reversed before deed residual savings or its GL account can be changed.', 409, 'NOVATED_OPENING_REVERSAL_REQUIRED', {
+        profileId: Number(profile.id), deedId: Number(deed.id), status: profile.opening_balance_status, nonRetryable: true,
+      });
+    }
     const changes = {};
     for (const [column, after] of Object.entries(values)) {
       const before = deed[column] ?? null;
@@ -1379,6 +1394,192 @@ export function createLeasingEnterpriseService(db) {
       return {
         deed: db.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(deed.id),
         contract: getContractOrThrow(db, c.id),
+        outboxEvent,
+      };
+    });
+  }
+
+  function recordNovatedOpeningBalances(profileId, context = {}) {
+    const profile = assertProfileScope(getPackagingProfileOrThrow(profileId), context);
+    const auth = rbac.assertAuthorized({
+      userId: context.userId || 'system',
+      bookId: context.bookId || 'default',
+      allowedRoles: ['NOVATED_PACKAGING_ADMIN', 'LEASING_ADMIN', 'LEASE_ADMINISTRATOR'],
+      action: 'NOVATED_OPENING_POST',
+    });
+    if (profile.opening_pool_migration_status === 'REVIEW_REQUIRED') {
+      throw new LedgerError('Legacy deed-level packaging-pool opening values require reconciliation before this profile can post an opening balance.', 409, 'NOVATED_OPENING_MIGRATION_REVIEW_REQUIRED', {
+        profileId: Number(profile.id), nonRetryable: true,
+      });
+    }
+    if (['PENDING', 'POSTED', 'REVERSAL_PENDING'].includes(String(profile.opening_balance_status || 'NOT_POSTED'))) {
+      throw new LedgerError('This Novated profile already has an opening balance pending, posted or awaiting reversal.', 409, 'NOVATED_OPENING_STATE_CONFLICT', {
+        profileId: Number(profile.id), status: profile.opening_balance_status, nonRetryable: true,
+      });
+    }
+    const effectiveDate = normalizeIsoDate(profile.opening_pool_as_of_date);
+    if (!effectiveDate) {
+      throw new LedgerError('Set a valid profile opening-pool as-of date before posting Novated opening balances.', 400, 'NOVATED_OPENING_DATE_REQUIRED', { nonRetryable: true });
+    }
+    const openingPoolCents = Number(profile.opening_packaging_pool_cents || 0);
+    if (!Number.isSafeInteger(openingPoolCents) || openingPoolCents < 0) {
+      throw new LedgerError('Profile opening packaging-pool balance must be non-negative integer cents.', 400, 'INVALID_NOVATED_OPENING_AMOUNT', { nonRetryable: true });
+    }
+    const deeds = db.prepare(
+      "SELECT id, status, opening_residual_savings_cents, residual_asset_account_id, midterm_as_of_date " +
+      "FROM novated_deeds WHERE profile_id = ? AND status <> 'REVERTED' ORDER BY id"
+    ).all(profile.id);
+    const eventDeeds = [];
+    let residualTotalCents = 0;
+    for (const deed of deeds) {
+      const residualSavingsCents = Number(deed.opening_residual_savings_cents || 0);
+      if (!Number.isSafeInteger(residualSavingsCents) || residualSavingsCents < 0) {
+        throw new LedgerError('A deed has an invalid residual-savings opening amount.', 400, 'INVALID_NOVATED_OPENING_AMOUNT', {
+          profileId: Number(profile.id), deedId: Number(deed.id), nonRetryable: true,
+        });
+      }
+      if (residualSavingsCents === 0) continue;
+      if (deed.midterm_as_of_date && normalizeIsoDate(deed.midterm_as_of_date) !== effectiveDate) {
+        throw new LedgerError('All deed residual-savings opening balances in a profile opening event must use the profile opening-pool as-of date.', 409, 'NOVATED_OPENING_DATE_MISMATCH', {
+          profileId: Number(profile.id), deedId: Number(deed.id), deedAsOfDate: deed.midterm_as_of_date, profileAsOfDate: effectiveDate, nonRetryable: true,
+        });
+      }
+      if (!Number.isSafeInteger(Number(deed.residual_asset_account_id)) || Number(deed.residual_asset_account_id) <= 0) {
+        throw new LedgerError('Select a Residual Savings asset account for every deed with a non-zero opening residual balance.', 400, 'NOVATED_RESIDUAL_ASSET_ACCOUNT_REQUIRED', {
+          profileId: Number(profile.id), deedId: Number(deed.id), nonRetryable: true,
+        });
+      }
+      residualTotalCents += residualSavingsCents;
+      if (!Number.isSafeInteger(residualTotalCents)) {
+        throw new LedgerError('Combined residual-savings opening balance exceeds the supported integer-cent range.', 400, 'INVALID_NOVATED_OPENING_AMOUNT', { nonRetryable: true });
+      }
+      eventDeeds.push({
+        deedId: Number(deed.id),
+        residualSavingsCents,
+        residualAssetAccountId: Number(deed.residual_asset_account_id),
+      });
+    }
+    if (residualTotalCents === 0 && openingPoolCents === 0) {
+      throw new LedgerError('Enter a non-zero residual-savings or packaging-pool opening balance before posting.', 400, 'EMPTY_NOVATED_OPENING_BALANCE', { nonRetryable: true });
+    }
+    if (openingPoolCents > 0 && (!Number.isSafeInteger(Number(profile.pool_liability_account_id)) || Number(profile.pool_liability_account_id) <= 0)) {
+      throw new LedgerError('Select a Books Novated Packaging Pool liability account before posting a non-zero pool opening balance.', 400, 'NOVATED_POOL_LIABILITY_ACCOUNT_REQUIRED', { profileId: Number(profile.id), nonRetryable: true });
+    }
+    if (residualTotalCents !== openingPoolCents &&
+        (!Number.isSafeInteger(Number(profile.opening_balance_equity_account_id)) || Number(profile.opening_balance_equity_account_id) <= 0)) {
+      throw new LedgerError('Select an Opening Balance Equity account to balance the residual asset and packaging-pool liability opening balances.', 400, 'OPENING_BALANCE_EQUITY_ACCOUNT_REQUIRED', { profileId: Number(profile.id), nonRetryable: true });
+    }
+
+    return withTransaction(db, () => {
+      const fresh = getPackagingProfileOrThrow(profile.id);
+      if (['PENDING', 'POSTED', 'REVERSAL_PENDING'].includes(String(fresh.opening_balance_status || 'NOT_POSTED'))) {
+        throw new LedgerError('This Novated profile opening balance changed state before the posting request could be recorded.', 409, 'NOVATED_OPENING_STATE_CONFLICT', { profileId: Number(profile.id), status: fresh.opening_balance_status, nonRetryable: true });
+      }
+      const openingVersion = Number(fresh.opening_balance_version || 0) + 1;
+      const payload = {
+        profileId: Number(fresh.id),
+        openingVersion,
+        openingPoolCents,
+        poolLiabilityAccountId: fresh.pool_liability_account_id ?? null,
+        openingBalanceEquityAccountId: fresh.opening_balance_equity_account_id ?? null,
+        deeds: eventDeeds,
+      };
+      const outboxEvent = enqueueOutbox(db, {
+        contractId: null,
+        eventType: 'LEASE_NOVATED_OPENING_RECORDED',
+        entityId: fresh.entity_id,
+        ledgerId: fresh.ledger_id,
+        effectiveDate,
+        externalRef: `NOVATED-PROFILE-${fresh.id}-OPENING-V${openingVersion}`,
+        description: `Novated packaging profile #${fresh.id} opening balances v${openingVersion}`,
+        payload,
+        idempotencyKey: `leasing:novated-opening:${fresh.entity_id}:${fresh.ledger_id}:${fresh.id}:v${openingVersion}`,
+        requestId: context.requestId || '',
+      });
+      db.prepare(
+        "UPDATE novated_packaging_profiles SET opening_balance_version = ?, opening_balance_status = 'PENDING', " +
+        "opening_balance_outbox_event_id = ?, opening_balance_books_event_id = NULL, opening_journal_entry_id = NULL, " +
+        "opening_reversal_outbox_event_id = NULL, opening_reversal_books_event_id = NULL, opening_reversal_journal_entry_id = NULL " +
+        "WHERE id = ?"
+      ).run(openingVersion, Number(outboxEvent.id), fresh.id);
+      rbac.recordApprovalLog({
+        aggregateType: 'novated_packaging_profile',
+        aggregateId: fresh.id,
+        action: 'NOVATED_OPENING_POST',
+        actorUserId: context.userId || 'system',
+        actorRole: auth.roleKey,
+        decision: 'RECORDED',
+        reason: JSON.stringify({ openingVersion, effectiveDate, openingPoolCents, residualTotalCents, deedIds: eventDeeds.map((deed) => deed.deedId), outboxEventId: Number(outboxEvent.id) }),
+      });
+      return {
+        profile: getPackagingProfile(fresh.id),
+        openingVersion,
+        outboxEvent,
+      };
+    });
+  }
+
+  function reverseNovatedOpeningBalances(profileId, { reason = '' } = {}, context = {}) {
+    const profile = assertProfileScope(getPackagingProfileOrThrow(profileId), context);
+    const auth = rbac.assertAuthorized({
+      userId: context.userId || 'system',
+      bookId: context.bookId || 'default',
+      allowedRoles: ['NOVATED_PACKAGING_ADMIN', 'LEASING_ADMIN', 'LEASE_ADMINISTRATOR'],
+      action: 'NOVATED_OPENING_REVERSE',
+    });
+    const cleanReason = String(reason || '').trim();
+    if (cleanReason.length < 5) {
+      throw new LedgerError('Provide a reason of at least five characters for reversing the Novated opening balance.', 400, 'NOVATED_OPENING_REVERSAL_REASON_REQUIRED', { nonRetryable: true });
+    }
+    if (String(profile.opening_balance_status || '') !== 'POSTED' ||
+        !Number.isSafeInteger(Number(profile.opening_balance_books_event_id)) || Number(profile.opening_balance_books_event_id) <= 0) {
+      throw new LedgerError('Only a posted Novated opening balance can be reversed.', 409, 'NOVATED_OPENING_NOT_POSTED', {
+        profileId: Number(profile.id), status: profile.opening_balance_status, nonRetryable: true,
+      });
+    }
+    return withTransaction(db, () => {
+      const fresh = getPackagingProfileOrThrow(profile.id);
+      if (String(fresh.opening_balance_status || '') !== 'POSTED') {
+        throw new LedgerError('The Novated opening balance changed state before reversal could be recorded.', 409, 'NOVATED_OPENING_STATE_CONFLICT', {
+          profileId: Number(profile.id), status: fresh.opening_balance_status, nonRetryable: true,
+        });
+      }
+      const openingVersion = Number(fresh.opening_balance_version);
+      const originalEventId = Number(fresh.opening_balance_books_event_id);
+      const payload = {
+        profileId: Number(fresh.id),
+        openingVersion,
+        originalEventId,
+        reason: cleanReason,
+      };
+      const outboxEvent = enqueueOutbox(db, {
+        contractId: null,
+        eventType: 'LEASE_NOVATED_OPENING_REVERSED',
+        entityId: fresh.entity_id,
+        ledgerId: fresh.ledger_id,
+        effectiveDate: new Date().toISOString().slice(0, 10),
+        externalRef: `NOVATED-PROFILE-${fresh.id}-OPENING-V${openingVersion}-REVERSAL`,
+        description: `Reverse Novated packaging profile #${fresh.id} opening balances v${openingVersion}`,
+        payload,
+        idempotencyKey: `leasing:novated-opening:${fresh.entity_id}:${fresh.ledger_id}:${fresh.id}:v${openingVersion}:reverse`,
+        requestId: context.requestId || '',
+      });
+      db.prepare(
+        "UPDATE novated_packaging_profiles SET opening_balance_status = 'REVERSAL_PENDING', opening_reversal_outbox_event_id = ?, " +
+        "opening_reversal_books_event_id = NULL, opening_reversal_journal_entry_id = NULL WHERE id = ?"
+      ).run(Number(outboxEvent.id), fresh.id);
+      rbac.recordApprovalLog({
+        aggregateType: 'novated_packaging_profile',
+        aggregateId: fresh.id,
+        action: 'NOVATED_OPENING_REVERSE',
+        actorUserId: context.userId || 'system',
+        actorRole: auth.roleKey,
+        decision: 'RECORDED',
+        reason: JSON.stringify({ openingVersion, originalEventId, reason: cleanReason, outboxEventId: Number(outboxEvent.id) }),
+      });
+      return {
+        profile: getPackagingProfile(fresh.id),
+        openingVersion,
         outboxEvent,
       };
     });
@@ -2539,6 +2740,8 @@ export function createLeasingEnterpriseService(db) {
     listPackagingProfiles,
     getPackagingProfile,
     updatePackagingProfile,
+    recordNovatedOpeningBalances,
+    reverseNovatedOpeningBalances,
     createNovatedDeed,
     updateNovatedDeed,
     createPackagingSchedule,
