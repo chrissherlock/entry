@@ -166,7 +166,7 @@
 .entry-control-evidence {
   padding: var(--space-12) var(--space-16);
   border-radius: 8px;
-  border-left: 4px solid var(--primary-700);
+  border-left: 4px solid var(--ux-accent);
   background: var(--ux-surface-subtle);
   color: var(--ux-text-primary);
   font-size: var(--text-sm);

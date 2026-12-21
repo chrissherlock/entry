@@ -17,6 +17,10 @@ body {
   color: var(--ux-text-primary);
 }
 
+a {
+  color: var(--ux-link);
+}
+
 .v2-skip-link {
   position: absolute;
   left: -9999px;
@@ -199,14 +203,14 @@ body {
 
 .v2-nav-link[aria-current="page"] {
   background: var(--ux-surface);
-  border-left-color: var(--primary-700);
+  border-left-color: var(--ux-accent);
   box-shadow: var(--ux-shadow-sm);
   font-weight: var(--weight-bold);
   color: var(--ux-text-primary);
 }
 
 .v2-nav-link[aria-current="page"] .v2-nav-icon {
-  color: var(--primary-700);
+  color: var(--ux-accent);
 }
 
 .v2-sidebar-footer {
@@ -241,7 +245,7 @@ body {
 .v2-sidebar-resizer:hover::after,
 .v2-sidebar-resizer.is-resizing::after,
 .v2-sidebar-resizer:focus-visible::after {
-  background: var(--primary-700);
+  background: var(--ux-accent);
 }
 
 .v2-sidebar-resizer:focus-visible {
@@ -408,8 +412,8 @@ body {
 }
 
 .v2-btn--primary {
-  background: var(--primary-700);
-  color: hsl(0, 0%, 100%);
+  background: var(--ux-accent-bg);
+  color: var(--ux-accent-fg);
 }
 
 .v2-btn--secondary {
@@ -532,9 +536,9 @@ body {
 }
 
 .v2-seg-tab[aria-selected="true"] {
-  background: var(--primary-700);
-  border-color: var(--primary-700);
-  color: hsl(0, 0%, 100%);
+  background: var(--ux-accent-bg);
+  border-color: var(--ux-accent-bg);
+  color: var(--ux-accent-fg);
 }
 
 .v2-toolbar {
@@ -638,7 +642,7 @@ body {
 
 .v2-coa-item.is-selected {
   background: var(--ux-surface-subtle);
-  border-color: var(--primary-700);
+  border-color: var(--ux-accent);
   font-weight: var(--weight-semibold);
 }
 

@@ -85,8 +85,13 @@
   --ux-surface: hsl(0, 0%, 100%);
   --ux-surface-subtle: var(--neutral-200);
   --ux-border: var(--neutral-300);
+  --ux-border-strong: var(--neutral-400);
   --ux-text-primary: var(--neutral-900);
   --ux-text-secondary: var(--neutral-700);
+  --ux-accent: var(--primary-700);
+  --ux-accent-bg: var(--primary-700);
+  --ux-accent-fg: hsl(0, 0%, 100%);
+  --ux-link: var(--primary-700);
   --ux-focus-ring: var(--primary-700);
 
   /* Light-theme flipped status badges (>= 7:1 contrast) */
@@ -116,8 +121,13 @@
   --ux-surface: hsl(222, 36%, 13%);
   --ux-surface-subtle: hsl(220, 32%, 18%);
   --ux-border: hsl(218, 26%, 30%);
+  --ux-border-strong: hsl(218, 28%, 42%);
   --ux-text-primary: hsl(210, 40%, 96%);
   --ux-text-secondary: hsl(214, 30%, 82%);
+  --ux-accent: hsl(212, 96%, 76%);
+  --ux-accent-bg: hsl(214, 92%, 68%);
+  --ux-accent-fg: hsl(222, 47%, 11%);
+  --ux-link: hsl(212, 96%, 78%);
   --ux-focus-ring: hsl(214, 95%, 74%);
 
   /* Dark-theme high-contrast status pills (>= 7:1 contrast) */
