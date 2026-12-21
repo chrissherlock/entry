@@ -133,8 +133,8 @@ export async function openRecordTransactionDrawer({
     backdrop.innerHTML = `<div class="v2-drawer">
       <div class="v2-drawer-header">
         <div>
-          <h2 id="v2-tx-drawer-title" style="margin:0;font-size:var(--text-lg);">Record ${esc(meta.label)}</h2>
-          <p class="v2-muted" style="margin:2px 0 0;">Posts a balanced double-entry transaction to Entry.Books.</p>
+          <h2 id="v2-tx-drawer-title" style="margin:0;font-size:var(--text-lg);">Record Transaction</h2>
+          <p class="v2-muted" style="margin:2px 0 0;">Record an expense, income, or account transfer in Entry.Books.</p>
         </div>
         <button type="button" class="v2-btn v2-btn--ghost" id="v2-tx-close-btn" aria-label="Close drawer">Close</button>
       </div>

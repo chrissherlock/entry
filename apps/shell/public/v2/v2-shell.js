@@ -236,7 +236,7 @@ function renderHomeWorkbench(root, capPayload, summaryPayload) {
           <h2 id="v2-workspaces-heading">Your Workspaces</h2>
           <p class="v2-muted">Jump into any workspace you have access to.</p>
         </div>
-        <button type="button" class="v2-btn v2-btn--primary" id="v2-home-record-expense-btn">+ Record Expense</button>
+        <button type="button" class="v2-btn v2-btn--primary" id="v2-home-record-expense-btn">+ Record Transaction</button>
       </div>
       <div class="v2-table-wrap">
         <table class="v2-table">
