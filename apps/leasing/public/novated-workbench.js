@@ -81,6 +81,51 @@ async function loadProfiles(selectId = null) {
   await loadProfile();
 }
 profileSelect.addEventListener('change', () => loadProfile().catch((err) => message(err.message, true)));
+const deedForm = root.querySelector('#nvp-deed-form');
+deedForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const profileId = activeId();
+  if (!profileId) return message('Select a packaging profile first.', true);
+  const vehicleLabel = root.querySelector('#nvp-vehicle').value.trim();
+  const financierName = root.querySelector('#nvp-financier').value.trim();
+  const startDate = root.querySelector('#nvp-deed-start').value;
+  const endDate = root.querySelector('#nvp-deed-end').value;
+  const monthlyCents = Math.round(Number(root.querySelector('#nvp-monthly-lease').value || 0) * 100);
+  if (endDate < startDate) return message('The deed end date must be on or after its start date.', true);
+  try {
+    const contract = await api('/leasing/api/v1/contracts', { method: 'POST', body: JSON.stringify({
+      title: vehicleLabel,
+      contractNumber: root.querySelector('#nvp-contract-ref').value.trim() || `NOV-${Date.now()}`,
+      counterpartyName: financierName,
+      role: 'LESSEE',
+      leaseType: 'novated',
+      primaryStartDate: startDate,
+      maturityDate: endDate,
+      periodicPaymentCents: monthlyCents,
+      paymentFrequency: 'monthly',
+      principalCents: Math.round(Number(root.querySelector('#nvp-fbt-base').value || 0) * 100),
+    }) });
+    await api(`/leasing/api/v1/contracts/${contract.contract.id}/novated-deed`, { method: 'POST', body: JSON.stringify({
+      profileId,
+      vehicleLabel,
+      financierName,
+      legacyContractRef: root.querySelector('#nvp-contract-ref').value.trim(),
+      deedStartDate: startDate,
+      deedEndDate: endDate,
+      fbtBaseCostCents: Math.round(Number(root.querySelector('#nvp-fbt-base').value || 0) * 100),
+      fbtTreatment: root.querySelector('#nvp-fbt-treatment').value,
+      monthlyLeaseNetCents: monthlyCents,
+      residualValueExGstCents: Math.round(Number(root.querySelector('#nvp-residual-ex').value || 0) * 100),
+      residualValueIncGstCents: Math.round(Number(root.querySelector('#nvp-residual-inc').value || 0) * 100),
+    }) });
+    deedForm.reset();
+    root.querySelector('#nvp-deed-start').value = today();
+    message('Vehicle deed created and linked to the packaging profile.');
+    await loadProfile(profileId);
+  } catch (err) { message(err.message, true); }
+});
+root.querySelector('#nvp-deed-start').value = today();
+
 profileForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   try {
