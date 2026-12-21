@@ -107,8 +107,7 @@ function populateAccountSelect(selector, accounts, selectedId, placeholder) {
 }
 async function loadBooksAccounts() {
   const data = await api('/api/v1/accounts');
-  booksAccounts = flattenAccounts(data.accounts || []).filter((account) =>
-    account.isActive !== false && !account.isSystem);
+  booksAccounts = flattenAccounts(data.accounts || []).filter((account) => account.isActive !== false);
   poolAssetAccounts = booksAccounts.filter((account) =>
     leaseControlAccount(account, /novated\s+(packaging|pool|clearing)/i));
   residualAssetAccounts = booksAccounts.filter((account) =>
