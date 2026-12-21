@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { openStockDatabase } from '../../../apps/stock/db.js';
 import { openReceivablesDatabase } from '../../../apps/receivables/db.js';
 import { createConsumablesService } from '../../../apps/stock/consumables.js';
-import { createBooksOutboxAdapter, dispatchSharedOutbox } from '../../../packages/shared-outbox/index.js';
+import { createBooksOutboxAdapter, createSqliteOutboxPersistenceAdapter, dispatchSharedOutbox } from '../../../packages/shared-outbox/index.js';
 import { createRequestTracing } from '../../../src/middleware/request-tracing.js';
 import { openLeasingDatabase } from '../../../apps/leasing/db.js';
 import { dispatchLeasingOutbox } from '../../../apps/leasing/outbox-dispatcher.js';
