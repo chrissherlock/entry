@@ -43,10 +43,9 @@ jobs:
           fi
           echo "$node_bin" >> "$GITHUB_PATH"
           "$node_bin/node" --version
-          "$node_bin/npm" --version
 
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --omit=dev
 
       # Validate the shared request-tracing fixture repeatedly before the full suite.
       # Keep this targeted regression check on one shard so matrix expansion does not multiply it.
@@ -81,12 +80,34 @@ jobs:
     name: PDF receipt text extraction integration
     runs-on: ubuntu-24.04
     steps:
-      # Start the system dependency installation immediately so it overlaps
-      # repository checkout and Node selection instead of following them.
+      # Restrict apt metadata refresh strictly to Ubuntu noble main (where
+      # poppler-utils and libpoppler134 live), skip translations and third-party
+      # repositories, and suspend needrestart host scans on ephemeral VMs.
       - name: Install Poppler PDF utilities
         run: |
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends poppler-utils
+          set -euo pipefail
+          tmp_sources="$(mktemp -d)"
+          trap 'rm -rf "$tmp_sources"' EXIT
+          if [ -f /etc/apt/sources.list.d/ubuntu.sources ]; then
+            sed -E 's/^Components:.*/Components: main/; s/[[:space:]]+noble-backports//g' \
+              /etc/apt/sources.list.d/ubuntu.sources > "$tmp_sources/ubuntu.sources"
+            apt_source_opts=(
+              -o Dir::Etc::sourcelist=/dev/null
+              -o Dir::Etc::sourceparts="$tmp_sources"
+            )
+          else
+            apt_source_opts=()
+          fi
+          sudo DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get update \
+            "${apt_source_opts[@]}" \
+            -o APT::Get::List-Cleanup=0 \
+            -o Acquire::Languages=none
+          sudo DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get install \
+            --yes --no-install-recommends \
+            "${apt_source_opts[@]}" \
+            -o Dpkg::Options::=--force-unsafe-io \
+            poppler-utils
+          pdftotext -v
 
       - name: Check out repository
         uses: actions/checkout@v7
@@ -97,22 +118,19 @@ jobs:
           node_version="$(tr -d '[:space:]' < .nvmrc)"
           node_version="${node_version#v}"
           node_bin="$RUNNER_TOOL_CACHE/node/$node_version/x64/bin"
-          if [ ! -x "$node_bin/node" ] || [ ! -x "$node_bin/npm" ]; then
+          if [ ! -x "$node_bin/node" ]; then
             echo "::error::Pinned Node.js $node_version is not preinstalled at $node_bin"
             exit 1
           fi
           echo "$node_bin" >> "$GITHUB_PATH"
           "$node_bin/node" --version
-          "$node_bin/npm" --version
 
-      # This test exercises the embedded PDF text layer via pdftotext.
+      # This test exercises the embedded PDF text layer via pdftotext and uses
+      # only Node.js built-ins across its entire dependency graph (no npm packages).
       # Tesseract is not invoked by this fixture; scanned-image OCR needs its
       # own engine-specific test.
-      - name: Install dependencies
-        run: npm ci
-
       - name: Run PDF text extraction integration suite
-        run: npm run test:pdf-text
+        run: node --test --test-name-pattern='PDF text-layer extraction' test/integration/books/receipt-ocr.test.js
 
   browser-e2e:
     name: Playwright browser acceptance smoke tests
@@ -134,7 +152,6 @@ jobs:
           fi
           echo "$node_bin" >> "$GITHUB_PATH"
           "$node_bin/node" --version
-          "$node_bin/npm" --version
 
       - name: Install dependencies
         run: npm ci
