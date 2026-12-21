@@ -468,7 +468,9 @@ root.querySelector('#nvp-report-btn').addEventListener('click', async () => {
       <div class="stat-card"><span class="stat-label">Estimated total savings</span><strong class="stat-value money">${money(Math.round(Number(report.totalEstimatedSavings || 0) * 100))}</strong></div></div>`;
   } catch (err) { message(err.message, true); }
 });
-root.querySelector('#nvp-reload').addEventListener('click', () => loadProfiles().catch((err) => message(err.message, true)));
+root.querySelector('#nvp-reload').addEventListener('click', async () => {
+  try { await loadBooksAccounts(); await loadProfiles(); } catch (err) { message(err.message, true); }
+});
 root.querySelector('#nvp-post-opening').addEventListener('click', async () => {
   const id = activeId();
   if (!id) return message('Select a packaging profile first.', true);
