@@ -131,3 +131,8 @@ Key implementation references:
 - Module boundaries: [ERP module ownership matrix](erp-module-ownership-matrix.md).
 
 Any change to a producer, Books event handler, posting-rule account role, tax treatment, control-account rule, reversal/replay behaviour or reconciliation calculation must update this register, the affected module spec, and the corresponding tests in the same PR.
+
+
+## Novated opening balance event
+
+`LEASE_NOVATED_OPENING_RECORDED` is accepted as a fixed Books-owned posting contract. It requires a signed `entry.lease` producer and posts the residual-savings and packaging-pool opening balances as separate debits to Entry.Lease-owned asset control accounts, with one credit to a non-control Opening Balance Equity account for the exact combined integer-cent amount. It does not accept arbitrary journal lines or a configurable posting-rule override. The event is supported by Books; a canonical Entry.Lease producer and linked reversal workflow remain separate implementation work.
