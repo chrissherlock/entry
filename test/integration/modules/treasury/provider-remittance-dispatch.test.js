@@ -34,7 +34,7 @@ test('Treasury remittance dispatcher signs scoped delivery and requires exact Le
     const envelope = createOutboxEvent(db);
     let request;
     const result = await dispatchTreasuryProviderRemittanceOutbox(db, {
-      leasingBaseUrl: 'http://127.0.0.1:3000',
+      leasingBaseUrl: 'http://127.0.0.1:3000', entityId: 'entity-1', ledgerId: 3,
       now: Date.parse('2026-12-21T00:00:00.000Z'),
       fetchImpl: async (url, options) => {
         request = { url, options };
@@ -79,12 +79,12 @@ test('Treasury timeout after Leasing commit replays the exact event and persists
       return { ok: true, status: 200, text: async () => JSON.stringify({ replayed: true, event: { event_id: body.eventId } }) };
     };
     const first = await dispatchTreasuryProviderRemittanceOutbox(db, {
-      leasingBaseUrl: 'http://127.0.0.1:3000', now, fetchImpl,
+      leasingBaseUrl: 'http://127.0.0.1:3000', entityId: 'entity-1', ledgerId: 3, now, fetchImpl,
     });
     assert.equal(first.failed, 1);
     assert.equal(db.prepare('SELECT status FROM treasury_provider_remittance_outbox').get().status, 'failed');
     const second = await dispatchTreasuryProviderRemittanceOutbox(db, {
-      leasingBaseUrl: 'http://127.0.0.1:3000', now: now + 31000, fetchImpl,
+      leasingBaseUrl: 'http://127.0.0.1:3000', entityId: 'entity-1', ledgerId: 3, now: now + 31000, fetchImpl,
     });
     assert.equal(second.delivered, 1);
     assert.equal(calls, 2);
