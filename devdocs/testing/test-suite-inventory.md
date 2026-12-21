@@ -176,7 +176,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 
 ### Lease and Loan (17)
 
-- `test/unit/shared/canonical-leasing-registration.test.js`; `test/integration/catalog/canonical-leasing-compatibility-http.test.js`; `test/migrations/modules/leasing/canonical-lease-consolidation.test.js`
+- `test/unit/shared/canonical-leasing-registration.test.js`; `test/legacy/module-compatibility/canonical-leasing-compatibility-http.test.js`; `test/migrations/modules/leasing/canonical-lease-consolidation.test.js`
 - `test/integration/cross-module/commercial-leasing-workflow.test.js`
 - `test/integration/cross-module/entry-erp-leases-extraction.test.js`
 - `test/integration/modules/leasing/entry-leasing-module-http.test.js`; `test/migrations/modules/leasing/novated-lease-import.test.js`
@@ -191,7 +191,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/integration/modules/loans/loan-remediation-tier1.test.js`
 - `test/integration/modules/loans/loan-remediation-tier2-kestrel.test.js` — exact foreign-currency debt remeasurement amounts added in Wave 0.5.
 - `test/unit/modules/leasing/novated-lease-engine.test.js`; `test/legacy/books/novated-lease-service.test.js`; `test/integration/books/novated-lease-http.test.js`
-- `novated-midterm-onboarding.test.js`
+- `test/integration/cross-module/novated-midterm-onboarding.test.js`
 - `test/integration/books/novated-schedule-http.test.js`
 
 ### Treasury and banking (6)
@@ -337,7 +337,7 @@ Reviewed `test/unit/shared/per-module-rbac-sod.test.js`; `test/integration/catal
 Reviewed `test/unit/shared/request-tracing.test.js`, `test/integration/core/request-tracing-store.test.js`, `test/integration/catalog/request-tracing-auth.test.js` and `request-tracing-ui.test.js`. In-memory correlation, tenant-scoped search, retention, ID validation, redaction, storage-failure fallback, span restoration and Books ledger-context binding are unit/component coverage. Worker-backed durable trace storage and detached background persistence remain database integration. The auth suite covers access isolation and trace export permissions; the UI suite is a small source/markup integration check. These are distinct layers (unit/component, database, authorization/API, UI).
 
 ### Lease and Loan
-Reviewed `test/integration/modules/leasing/leasing-remediation-tier1.test.js`, `test/integration/modules/leasing/leasing-remediation-tier2.test.js` and `test/unit/shared/canonical-leasing-registration.test.js`; `test/integration/catalog/canonical-leasing-compatibility-http.test.js`; `test/migrations/modules/leasing/canonical-lease-consolidation.test.js`. Tier 1 and Tier 2 cover materially different accounting and operational behaviours (initial recognition/reclassification/modification/disclosures versus asset routing, subleases and FX/IBR). Canonical Leasing registration is a unit/config test, provisioning/deprecation is a Catalog HTTP test, and old Lease database import is a separate migration test. The phase/tier filenames are historical, but the tests are not demonstrated duplicates.
+Reviewed `test/integration/modules/leasing/leasing-remediation-tier1.test.js`, `test/integration/modules/leasing/leasing-remediation-tier2.test.js` and `test/unit/shared/canonical-leasing-registration.test.js`; `test/legacy/module-compatibility/canonical-leasing-compatibility-http.test.js`; `test/migrations/modules/leasing/canonical-lease-consolidation.test.js`. Tier 1 and Tier 2 cover materially different accounting and operational behaviours (initial recognition/reclassification/modification/disclosures versus asset routing, subleases and FX/IBR). Canonical Leasing registration is a unit/config test, the old `/leases` adapter is a legacy module-compatibility HTTP test, and old Lease database import is a separate migration test. The phase/tier filenames are historical, but the tests are not demonstrated duplicates. The mid-term onboarding test is cross-module integration because it composes the old Lease database with Books opening-balance posting and reversal.
 
 ### Cross-module integration
 Reviewed `test/integration/cross-module/layer2-treasury-loan-lease-integration.test.js`, `test/integration/cross-module/layer3-commercial-payroll-stock-tax-integration.test.js` and `test/integration/cross-module/layer4-projects-investments-assets-integration.test.js`. These are broad cross-module scenarios. Their purpose is not interchangeable with module unit tests. Issue #135 specifically records missing assertions for some intermediate business transitions. That is a test-strengthening gap, not proof that the Layer suites should be merged or removed.
@@ -530,9 +530,9 @@ The reviewed Lease/novated-lease tests cover different concerns:
 - `test/unit/modules/leasing/novated-lease-engine.test.js` (4 / 31): Entry.Lease-owned novated calculations, schedules, tax, GST/pool reconciliation and confirmation parsing.
 - `test/legacy/books/novated-lease-service.test.js` (1 / 10): SQLite packaging account, linked residual/pool balances, settlement and tax report.
 - `test/integration/books/novated-lease-http.test.js` (1 / 11): vehicle PATCH before/after diffs and diff-based audit log.
-- `novated-midterm-onboarding.test.js` (2 / 15): mid-term onboarding residual calculations and Books opening-balance/reversal behavior.
+- `test/integration/cross-module/novated-midterm-onboarding.test.js` (2 / 15): mid-term onboarding residual calculations and Books opening-balance/reversal behavior.
 - `test/unit/shared/canonical-leasing-registration.test.js` (1 / 5): canonical Entry.Lease registration points to `/leasing`.
-- `test/integration/catalog/canonical-leasing-compatibility-http.test.js` (1 / 16): Catalog provisioning, diagnostics and `/leases` deprecation compatibility adapter.
+- `test/legacy/module-compatibility/canonical-leasing-compatibility-http.test.js` (1 / 16): Catalog provisioning, diagnostics and `/leases` deprecation compatibility adapter.
 - `test/migrations/modules/leasing/canonical-lease-consolidation.test.js` (1 / 5): lossless idempotent migration from the old Lease app database.
 
 ### 11.2 Shared novated migrator, distinct legacy database origins
@@ -910,7 +910,7 @@ The broad groups in Section 2 remain navigation aids; they are not a substitute 
 | `test/migrations/shared/schema-versioning.test.js` | Migration | Shared schema versioning | Multi-database forward migration; pre-migration backup; dry run; too-new/too-old schema guards | Shared migration runner and schema-version registry | **Split in Wave 4.** One migration test and 12 assertion calls; original title/assertions preserved. |
 | `test/integration/catalog/versioning-compatibility-http.test.js` | HTTP/API + database integration | Catalog compatibility and backup/restore diagnostics | Compatibility matrix; diagnostics API; backup/restore version guards | Catalog diagnostics and backup/restore routes | **Split in Wave 4.** One real HTTP test and 12 assertion calls; original title/assertions preserved. |
 | `test/unit/shared/canonical-leasing-registration.test.js` | Unit | ERP shell module registration | Exactly one canonical Entry.Lease app points to `/leasing` | `DEFAULT_ERP_APPS` in `apps/shell/index.js` | **Split in Wave 4.** One deterministic test and 5 assertion calls; original title/assertions preserved. |
-| `test/integration/catalog/canonical-leasing-compatibility-http.test.js` | HTTP/API + database integration | Catalog canonical Leasing provisioning and compatibility | Provisioning; diagnostics; `/leases` deprecation adapter | Catalog module registry, diagnostics and compatibility routes | **Split in Wave 4.** One real HTTP test and 16 assertion calls; original title/assertions preserved. |
+| `test/legacy/module-compatibility/canonical-leasing-compatibility-http.test.js` | HTTP/API + database integration | Catalog canonical Leasing provisioning and compatibility | Provisioning; diagnostics; `/leases` deprecation adapter | Catalog module registry, diagnostics and compatibility routes | **Split in Wave 4.** One real HTTP test and 16 assertion calls; original title/assertions preserved. |
 | `test/migrations/modules/leasing/canonical-lease-consolidation.test.js` | Migration | Leasing import from old Lease app database | Lossless, idempotent import of legacy novated data from old Lease DB | `migrateLegacyNovatedToLeasing()` and `openLeaseDatabase()` | **Split in Wave 4.** One migration test and 5 assertion calls; distinct from the Books database migration origin. |
 | `test/migrations/catalog/catalog-audit-legacy-migration.test.js` | Migration | Catalog alpha audit-stream conversion | Migrates historical audit rows, removes legacy table and verifies structured chain integrity | Catalog migration during `createCatalog()` | **Reclassified in Wave 5.** One test and 11 assertion calls preserved; moved from Catalog integration because the asserted behavior is historical schema/data conversion. |
 | `test/integration/catalog/entry-erp-satellite-app-entitlements.test.js` | HTTP/API + database integration | Catalog per-app user entitlements | Restricted app access; 403 denial; filtered ERP app listing; audited grants | ERP app listing and entitlement routes in `src/app.js`; Catalog grants and app-access middleware | **Relocated in Wave 4.** One real HTTP test and 19 assertion calls; original title/assertions preserved. |
