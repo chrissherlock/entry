@@ -1,0 +1,42 @@
+---
+name: entry-ux-standards
+description: Enforces Entry's 16-Screen UX Architecture, Permission-Composed Workbenches (G_dep/G_sod), Strict Tenant vs. Catalog Plane Isolation, Wave 4 Visual/Form/Safety Standards, Strict CSP, and WCAG 2.2 AA + Entry AAA (7:1 Light/Dark) Accessibility Contracts.
+---
+
+# Entry UX Architecture & Quality Standards (`Entry.ERP`)
+
+Use this skill whenever designing, building, reviewing, or refactoring any HTML, CSS, frontend JS, shell, auth flow, workbench, settings panel, catalog console, or permission/capability contract in Entry.
+
+## 1. "Even Over" Tie-Breaker Order
+When design or engineering trade-offs collide, resolve them strictly in this order:
+1. **Financial safety** even over click count.
+2. **Clarity** even over aesthetics or minimalism.
+3. **Explicitness** even over cleverness or hidden gestures.
+4. **Daily operator speed** even over one-time onboarding decoration.
+
+## 2. The 16 Canonical Screens & Three Security Planes
+Never invent orphan pages or mix security planes:
+- **#1 Unauthenticated Auth Shell** (Tenant Sign In, Catalog Admin Sign In / Mandatory Reset, Session Expired, First-Time Setup): centered `400–440 px` max-width card on shared neutral canvas, stripped navigation (no sidebar/top-bar chrome), pre-auth `Testing`/`Development` full-width amber warning strip, persistent top `<label for>`, `autocomplete="username"` / `current-password` / `new-password`, accessible password visibility toggle (`aria-pressed`), keyboard/`Enter` submit, preserved username on failure, calm `role="alert"` inline error banner (never raw `401`).
+- **#2–#15 Tenant Authenticated Screens** (Home Workbench + 12 Module Workbenches [`Entry.Books` + 11 operational modules] + Tenant Settings / IAM): Slim Top Context Bar (max 4 regions) + fixed-width Persistent Left Sidebar driven by `GET /api/v1/me/capabilities`.
+- **#16 Platform Catalog Administration Console (`public/systems.html`, `catalog.db`, ADR-0005 / ADR-0021 / ADR-0022):** Strictly isolated infrastructure plane. Uses an explicit `Platform Catalog Admin` header (no tenant entity/currency or Personal-vs-Business switcher). Never mount Catalog Admin links in a tenant sidebar, never expose tenant ledger contents inside Catalog Admin, never leak physical DB file paths in inventory, and show `catinv_...` bearer secrets once only.
+
+## 3. 4-Slot Workbench & Controls-Driven UX
+Every Module Workbench uses four predictable, self-collapsing slots:
+1. **Top Action Bar:** 1–3 high-frequency primary verbs; collapses completely when the caller has zero mutate capabilities.
+2. **Status & Queue Strip:** Clickable operational queue counters acting as instant list filters; omit raw outbox sync buttons (`data-admin-diagnostics-only` gated to `Admin Duty`).
+3. **Domain Tabs:** Land dynamically on the first permitted tab; `*:lookup` alone never exposes a management tab.
+4. **In-Place Detail / Review-Before-Commit Drawer:** Slide-over inspection & preview replacing `window.confirm()` on consequential actions with affected records, totals, reversibility, and the exact **Resulting `Entry.Books` Journal (`Dr / Cr`)**.
+- **Governance Mode:** Under `DUAL_DUTY_MAKER_CHECKER`, render Maker handoffs (`Submit for Approval`), inline Checker/Releaser control evidence with left accent borders, and soft-SoD `Request Review`. Under `SINGLE_OWNER`, permit direct single-step save/post (still protected by Review-Before-Commit) with non-blocking `INFORMATIONAL` SoD notices.
+- **Unified 5-Category Business Status Taxonomy:** `Saved (Draft)`, `Awaiting Approval`, `Approved · Posting Delayed`, `Approved · Posted to Books`, `Failed`.
+
+## 4. Permission Graph (`G_dep` / `G_sod`) Rules
+- Register every capability in `src/models/auth/permission-graph.js` (`module:resource:action`, `kind`, `controlRole`, `uiSlots` or `backendOnly: true`, `RESOURCES` foreign-key references for auto-`:lookup`).
+- Never hardcode role names in frontend code; compose UI strictly from `GET /api/v1/me/capabilities`.
+- Always run `node --test test/unit/auth/permission-graph.test.js test/architecture/ux/ui-capability-fuzz.test.js` after any permission or UI-slot change.
+
+## 5. Visual, Form Safety, Accessibility & CSP Bar
+- **Tokens & Themes:** Upfront HSL 100–900 scales for **both Light and Dark themes** (no `#000000`), non-linear spacing (`4..768 px`), fixed `px`/`rem` type scale (never `em` font sizing), tabular right-aligned numerals on currency columns, pagination (never infinite scroll on ledgers).
+- **Accessibility (No Regression):** WCAG 2.2 AA conformance **while preserving** Entry's Level AAA design targets (`>= 7:1` Light & Dark contrast, `>= 44×44 px` primary interactive hit targets, skip links, full keyboard/`Escape`/focus-restoration, `prefers-reduced-motion`).
+- **Form Safety & Destructive Hierarchy:** Persistent left-aligned top labels; never pre-fill financially risky defaults (e.g., asset disposal proceeds, tax overrides, payment-release bank accounts); preserve input on error; in-page destructive triggers use secondary/tertiary styling, reserving solid red strictly for the final drawer confirmation with `Cancel` as safe default.
+- **Strict CSP (`docs/specs/csp-policy.md`):** External ES modules (`type="module"`) only, zero inline event handlers (`onclick`, `onchange`), explicit HTML escaping on all dynamic strings.
+- **Strangler Fig Cutover:** Ship new workbenches on parallel `/v2/` routes with a *"Try New Workspace"* toggle; retire legacy `public/` views only after passing all 5 Release Gates (Trunk Test, Nielsen 10, WCAG 2.2 AA + Entry AAA, 3-User DIY, Token/CSP/Fuzz).
