@@ -277,7 +277,7 @@ Three CI repeats on the PR head passed 500/500 with Playwright and Receipt OCR; 
 
 ## Rechecking worker concurrency after the test-suite restructuring
 
-The original 4/8/12-worker benchmark predates the catalog scenario extraction, batched currency seeding, trace-store batch maintenance, and optional durable trace-store fixtures. The opt-in benchmark workflow now also supports PRs whose branch starts with `perf/concurrency-recheck`, allowing the same interleaved 4/8/12 experiment to be repeated against the current 500-test suite.
+The original 4/8/12-worker benchmark predates several subsequent test-suite and fixture changes. The interleaved post-restructuring run below was the final controlled comparison used to choose the eight-worker default. The dedicated benchmark workflow has since been retired: its manual/special-branch-only trigger was not part of normal CI, and no recurring comparison is warranted while the test-runner configuration and workload remain materially unchanged. The measured results below are retained as historical evidence. If a future change materially alters test discovery, worker scheduling, runner resources or suite composition, recreate a controlled benchmark as part of that specific performance investigation rather than maintaining a permanently dormant workflow.
 
 
 ### Post-restructuring concurrency results — 2026-12-20
