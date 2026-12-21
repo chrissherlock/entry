@@ -21,7 +21,7 @@ The HMAC is not a user login, a general Books permission, or a grant to submit a
 Only trusted server-side first-party dispatch code is intended to generate the proof. A browser, external integration, or arbitrary API caller cannot make an event trusted merely by supplying `sourceSystem`, `X-Module-Guid`, or a string that looks like an HMAC. External integrations submit business intent through `POST /api/v1/accounting/commands`; the authorised module workflow then emits its own outbox event.
 ### Recovery API implementation status
 
-PR #496 adds the common recovery projection and the missing module recovery routes for Loan, Treasury, Payables, Assets and Projects, and aligns Stock with the same projection. Until that PR is merged and its required CI and profiling checks pass, treat those route additions as proposed branch state rather than released functionality. The Receivables and Leasing changes are already merged (PRs #494 and #495 respectively). Update this table in the same change that adds, removes or changes a producer's recovery route.
+PR #496 (merged as `2c3400831d0cd4f7058d52c96e612fc8c7d88548`) adds the common recovery projection and the module recovery routes for Loan, Treasury, Payables, Assets and Projects, and aligns Stock with the same projection. Its seven required CI jobs and Node.js profiling workflow passed. Receivables and Leasing recovery changes were merged earlier in PRs #494 and #495 respectively. Update this table in the same change that adds, removes or changes a producer's recovery route.
 
 
 ## 2. Proof construction and transport
@@ -188,12 +188,12 @@ The following first-party module outbox APIs expose the three identities separat
 | Module | Recovery endpoint | Notes |
 |---|---|---|
 | Leasing | `GET /api/v1/outbox`, `GET /api/v1/outbox/recovery` | Merged in PRs #490 and #495; dispatcher persists Books `eventId`, and recovery reconciliation includes `ledgerEventId` and `journalEntryId`. |
-| Loan | `GET /api/v1/outbox` | Added in PR #496; pending merge and CI/profiling completion. Standalone dispatcher persists the Books acknowledgement pair. |
+| Loan | `GET /api/v1/outbox` | Merged in PR #496; standalone dispatcher persists the Books acknowledgement pair. |
 | Receivables | `GET /api/v1/outbox` | Merged in PR #494; additive schema migration persists `ledger_event_id`. |
-| Treasury | `GET /api/v1/outbox` | Recovery projection added in PR #496; pending merge and CI/profiling completion. |
-| Payables | `GET /api/v1/outbox` | Recovery projection added in PR #496; pending merge and CI/profiling completion. |
-| Assets | `GET /api/v1/outbox` | Recovery projection added in PR #496; pending merge and CI/profiling completion. |
-| Projects | `GET /api/v1/outbox` | Recovery projection added in PR #496; pending merge and CI/profiling completion. |
-| Stock | `GET /api/v1/outbox` | Recovery projection added in PR #496; pending merge and CI/profiling completion. Stock's database is isolated per tenant and its outbox does not currently store a row-level ledger ID. |
+| Treasury | `GET /api/v1/outbox` | Recovery projection merged in PR #496. |
+| Payables | `GET /api/v1/outbox` | Recovery projection merged in PR #496. |
+| Assets | `GET /api/v1/outbox` | Recovery projection merged in PR #496. |
+| Projects | `GET /api/v1/outbox` | Recovery projection merged in PR #496. |
+| Stock | `GET /api/v1/outbox` | Recovery projection merged in PR #496. Stock's database is isolated per tenant and its outbox does not currently store a row-level ledger ID. |
 
 The recovery projection field names are `sourceOutboxId`, `ledgerEventId`, and `journalEntryId`. `sourceOutboxId` identifies the module-owned outbox row; `ledgerEventId` maps to Books' response field `eventId` and identifies the Books inbox row; `journalEntryId` maps to Books' response field `journalEntryId`. These are never interchangeable. Before Books acknowledges an event, both Books identifiers are `null`; they are not fabricated from the source outbox ID. The `ledgerEventId` and `journalEntryId` values must be persisted together with the source's posted transition in one local transaction.
