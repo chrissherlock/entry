@@ -116,7 +116,6 @@ test('Loan outbox rejects a successful Books response without its event ID', asy
       payload: {},
       idempotencyKey: 'loan_missing_books_event_id',
     });
-    let callbacksOrProjections = 0;
     const result = await dispatchLoanOutbox(db, {
       erpBooksBaseUrl: 'http://books.local',
       fetchImpl: async () => ({
@@ -134,7 +133,6 @@ test('Loan outbox rejects a successful Books response without its event ID', asy
     assert.equal(row.status, 'failed');
     assert.equal(row.ledger_event_id, null);
     assert.equal(row.journal_entry_id, null);
-    assert.equal(callbacksOrProjections, 0);
   } finally {
     db.close();
   }
