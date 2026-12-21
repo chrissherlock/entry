@@ -482,7 +482,7 @@
           <section class="card" style="margin-bottom:18px;">
             <div class="card-header"><div><h2>Packaging Profiles</h2><p class="muted">One employee packaging account can own multiple vehicle deeds. Shared deductions and pool transactions are recorded once at profile level.</p></div>
               <div style="display:flex;gap:8px;align-items:center;"><select id="nvp-profile" aria-label="Packaging profile"></select><button id="nvp-reload" class="btn btn-ghost btn-sm" type="button">Refresh</button></div></div>
-            <form id="nvp-profile-form" class="form-row" style="align-items:flex-end;">
+            <form id="nvp-profile-form" class="form-row" style="align-items:flex-end;"><input type="hidden" id="nvp-profile-edit-id" />
               <div class="field"><label for="nvp-employee">Employee</label><input id="nvp-employee" required /></div>
               <div class="field"><label for="nvp-employer">Employer</label><input id="nvp-employer" required /></div>
               <div class="field"><label for="nvp-provider">Packaging provider</label><input id="nvp-provider" required /></div>
@@ -490,7 +490,7 @@
               <div class="field"><label for="nvp-frequency">Pay frequency</label><select id="nvp-frequency"><option value="FORTNIGHTLY">Fortnightly</option><option value="WEEKLY">Weekly</option><option value="MONTHLY">Monthly</option></select></div>
               <div class="field"><label for="nvp-admin-fee">Pre-tax admin fee / pay ($)</label><input id="nvp-admin-fee" type="number" min="0" step="0.01" value="0" /></div>
               <div class="field field-grow"><label for="nvp-notes">Notes</label><input id="nvp-notes" /></div>
-              <button type="submit" class="btn btn-primary btn-sm">Create profile</button>
+              <button id="nvp-profile-submit" type="submit" class="btn btn-primary btn-sm">Create profile</button><button id="nvp-profile-cancel" type="button" class="btn btn-ghost btn-sm" hidden>Cancel edit</button>
             </form>
             <div id="nvp-profile-summary" class="stat-grid" style="margin-top:14px;"><p class="muted">Loading packaging profiles…</p></div>
           </section>
