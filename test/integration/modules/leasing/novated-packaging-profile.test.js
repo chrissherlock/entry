@@ -86,6 +86,14 @@ test('Novated packaging profile aggregates two deeds, account-level schedules an
     assert.equal(updatedProfile.deeds.length, 2);
     assert.ok(updatedProfile.deeds.every((row) => Number(row.opening_packaging_pool_cents || 0) === 0),
       'two vehicle deeds must not duplicate the profile-wide opening pool amount');
+    const invalidOpeningPool = await request('/api/v1/novated-packaging-profiles/' + profile.id, 'PATCH', {
+      openingPackagingPoolCents: -1,
+    });
+    assert.equal(invalidOpeningPool.status, 400);
+    const invalidOpeningPoolDate = await request('/api/v1/novated-packaging-profiles/' + profile.id, 'PATCH', {
+      openingPoolAsOfDate: '2026-13-40',
+    });
+    assert.equal(invalidOpeningPoolDate.status, 400);
 
     const invalidDeedUpdate = await request('/api/v1/novated-deeds/' + firstDeed.id, 'PATCH', {
       residualValueIncGstCents: -1,
@@ -189,6 +197,8 @@ test('Novated packaging profile aggregates two deeds, account-level schedules an
     assert.ok(approvalLogs.some((row) => row.aggregate_type === 'novated_packaging_pool_transaction' && row.action === 'NOVATED_POOL_REVERSE'));
     assert.ok(approvalLogs.some((row) => row.aggregate_type === 'novated_deed' && row.action === 'NOVATED_DEED_CREATE'));
     assert.ok(approvalLogs.some((row) => row.aggregate_type === 'novated_deed' && row.action === 'NOVATED_DEED_UPDATE'));
+    assert.ok(approvalLogs.some((row) => row.aggregate_type === 'novated_packaging_profile' && row.action === 'NOVATED_PROFILE_UPDATE'),
+      'profile-level opening pool changes must be audit-recorded');
 
     const otherProfileResponse = await request('/api/v1/novated-packaging-profiles', 'POST', {
       employeeName: 'Other employee', payFrequency: 'MONTHLY',
