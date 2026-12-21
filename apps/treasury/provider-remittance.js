@@ -152,6 +152,28 @@ export function createTreasuryRemittanceService(db, { TreasuryError }) {
         WHERE a.id = ?
       `).get(Number(allocationId));
       if (!allocation) throw new TreasuryError('Payment allocation not found.', 404, 'REMITTANCE_ALLOCATION_NOT_FOUND');
+      const priorSettlement = db.prepare(`
+        SELECT s.id AS settlementId, s.amount_cents AS amountCents, s.ledger_id AS ledgerId,
+          s.outbox_id AS outboxId, o.idempotency_key AS idempotencyKey, o.status AS status
+        FROM treasury_provider_remittance_settlements s
+        JOIN treasury_provider_remittance_outbox o ON o.id = s.outbox_id
+        WHERE s.allocation_id = ? AND s.statement_line_id = ?
+      `).get(Number(allocationId), Number(statementLineId));
+      if (priorSettlement) {
+        if (Number(priorSettlement.amountCents) !== amount || Number(priorSettlement.ledgerId) !== ledger) {
+          throw new TreasuryError('A repeated settlement must preserve the original amount and ledger identity.', 409, 'REMITTANCE_REPLAY_MISMATCH');
+        }
+        const settledTotal = Number(db.prepare('SELECT COALESCE(SUM(amount_cents),0) AS total FROM treasury_provider_remittance_settlements WHERE allocation_id = ?').get(Number(allocationId)).total);
+        return {
+          settlementId: Number(priorSettlement.settlementId), outboxId: Number(priorSettlement.outboxId),
+          idempotencyKey: priorSettlement.idempotencyKey,
+          eventType: 'TREASURY_PROVIDER_REMITTANCE_ACKNOWLEDGED',
+          allocationId: Number(allocationId), paymentId: Number(allocation.paymentId),
+          remittedAmountCents: amount,
+          outstandingAllocationCents: Number(allocation.allocatedCents) - settledTotal,
+          status: priorSettlement.status, idempotentReplay: true,
+        };
+      }
       if (allocation.paymentStatus !== 'RELEASED') throw new TreasuryError('Only a released payment can be acknowledged as remitted.', 409, 'PAYMENT_NOT_RELEASED');
       const line = db.prepare(`
         SELECT sl.id, sl.account_id AS accountId, sl.external_ref AS externalRef, sl.amount_cents AS amountCents,
