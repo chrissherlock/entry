@@ -372,3 +372,48 @@ test('shared outbox preserves both authoritative Books IDs after timeout-after-c
     db.close();
   }
 });
+
+
+test('destination-neutral adapter uses shared claims/retries without Books acknowledgement fields', async () => {
+  const db = openStockDatabase(':memory:');
+  try {
+    db.prepare(`
+      INSERT INTO stock_outbox (idempotency_key, event_type, aggregate_id, effective_date, payload_json)
+      VALUES ('ops_ack_1', 'REMITTANCE_DELIVERY_REQUESTED', 991, '2026-12-22', '{"remittanceId":"rem-991"}')
+    `).run();
+    let delivered = 0;
+    let callbackAck = null;
+    const adapter = {
+      name: 'operational-remittance',
+      async deliver({ event, payload, idempotencyKey, signal }) {
+        delivered += 1;
+        assert.equal(event.event_type, 'REMITTANCE_DELIVERY_REQUESTED');
+        assert.equal(payload.remittanceId, 'rem-991');
+        assert.equal(idempotencyKey, 'ops_ack_1');
+        assert.equal(signal instanceof AbortSignal, true);
+        return { ok: true, status: 202, body: { receipt: 'receiver-ack-991' } };
+      },
+      validateAcknowledgement(body) {
+        assert.equal(body.receipt, 'receiver-ack-991');
+        return { receiptId: body.receipt };
+      },
+      isPermanentRejection(status) { return [400, 403, 404, 422].includes(status); },
+    };
+    const result = await dispatchSharedOutbox(db, {
+      tableName: 'stock_outbox',
+      sourceSystem: 'entry.stock',
+      deliveryAdapter: adapter,
+      onPosted(_event, _payload, _body, acknowledgement) { callbackAck = acknowledgement; },
+    });
+    assert.equal(delivered, 1);
+    assert.equal(result.posted, 1);
+    assert.deepEqual(result.results[0].acknowledgement, { receiptId: 'receiver-ack-991' });
+    assert.deepEqual(callbackAck, { receiptId: 'receiver-ack-991' });
+    const row = db.prepare("SELECT status, ledger_event_id, journal_entry_id FROM stock_outbox WHERE idempotency_key = 'ops_ack_1'").get();
+    assert.equal(row.status, 'posted');
+    assert.equal(row.ledger_event_id, null);
+    assert.equal(row.journal_entry_id, null);
+  } finally {
+    db.close();
+  }
+});
