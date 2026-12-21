@@ -186,11 +186,23 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v7
 
-      # Select preinstalled pinned Node.js and overlap npm ci (preserving npm
-      # security audit), Playwright video-encoder provisioning, and a lean
-      # headless Chrome warm-up so cold ephemeral runner VMs load only the pages
-      # Chrome actually executes while npm ci waits on registry I/O.
+      # Cache Playwright 1.57's pinned chromium-headless-shell (r1200) and
+      # ffmpeg (r1011) so CI avoids both CDN downloads and cold-EBS stalls on
+      # the runner's 296 MB desktop Chrome binary. Keyed explicitly on the
+      # pinned browser and ffmpeg revisions.
+      - name: Cache Playwright headless runtime
+        id: playwright-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-headless-${{ runner.os }}-${{ runner.arch }}-1.57.0-r1200-f1011-v1
+
+      # Select preinstalled pinned Node.js, run npm ci (preserving npm security
+      # audit), and on cache miss download + verify Playwright's pinned
+      # chromium-headless-shell (r1200) and ffmpeg (r1011) in parallel with npm ci.
       - name: Select pinned Node.js and prepare Playwright runtime
+        env:
+          PLAYWRIGHT_CACHE_HIT: ${{ steps.playwright-cache.outputs.cache-hit }}
         run: |
           set -euo pipefail
           node_version="$(tr -d '[:space:]' < .nvmrc)"
@@ -203,60 +215,60 @@ jobs:
           echo "$node_bin" >> "$GITHUB_PATH"
           export PATH="$node_bin:$PATH"
 
-          chrome_path="$(command -v google-chrome)"
-          chrome_wrapper="$(readlink -f "$chrome_path")"
-          chrome_dir="$(dirname "$chrome_wrapper")"
-          chrome_exec="$chrome_dir/chrome"
-          if [ ! -x "$chrome_exec" ]; then
-            chrome_exec="$chrome_wrapper"
+          shell_dir="$HOME/.cache/ms-playwright/chromium_headless_shell-1200"
+          shell_bin="$shell_dir/chrome-headless-shell-linux64/chrome-headless-shell"
+          ffmpeg_dir="$HOME/.cache/ms-playwright/ffmpeg-1011"
+          ffmpeg_bin="$ffmpeg_dir/ffmpeg-linux"
+
+          download_pids=()
+          if [ ! -f "$shell_dir/INSTALLATION_COMPLETE" ] || [ ! -x "$shell_bin" ]; then
+            (
+              archive="$(mktemp --suffix=.zip)"
+              trap 'rm -f "$archive"' EXIT
+              rm -rf "$shell_dir"
+              mkdir -p "$shell_dir"
+              curl --fail --location --silent --show-error --retry 3 \
+                "https://cdn.playwright.dev/dbazure/download/playwright/builds/chromium/1200/chromium-headless-shell-linux.zip" \
+                --output "$archive"
+              python3 - "$archive" "$shell_dir" <<'PY'
+          import os
+          import sys
+          import zipfile
+
+          archive_path, install_dir = sys.argv[1:]
+          with zipfile.ZipFile(archive_path) as archive:
+              names = archive.namelist()
+              if "chrome-headless-shell-linux64/chrome-headless-shell" not in names:
+                  raise SystemExit(f"Expected chrome-headless-shell binary in archive; sample: {names[:10]}")
+              bad_member = archive.testzip()
+              if bad_member:
+                  raise SystemExit(f"Corrupt ZIP member: {bad_member}")
+              for info in archive.infolist():
+                  extracted = archive.extract(info, install_dir)
+                  mode = (info.external_attr >> 16) & 0o777
+                  if mode:
+                      os.chmod(extracted, mode)
+          PY
+              chmod 755 "$shell_bin"
+              touch "$shell_dir/INSTALLATION_COMPLETE"
+            ) &
+            download_pids+=("$!")
           fi
-          test -x "$chrome_exec"
 
-          (
-            t0="$(date +%s%3N)"
-            warm_profile="$(mktemp -d)"
-            trap 'rm -rf "$warm_profile"' EXIT
-            timeout 20 "$chrome_exec" \
-              --headless \
-              --no-sandbox \
-              --disable-gpu \
-              --disable-dev-shm-usage \
-              --disable-background-networking \
-              --disable-component-update \
-              --disable-extensions \
-              --disable-default-apps \
-              --disable-sync \
-              --disable-breakpad \
-              --metrics-recording-only \
-              --password-store=basic \
-              --use-mock-keychain \
-              --no-first-run \
-              --no-default-browser-check \
-              --user-data-dir="$warm_profile" \
-              --dump-dom about:blank >/dev/null 2>&1 || true
-            t1="$(date +%s%3N)"
-            echo "[ci-timing] chrome_warmup=$((t1 - t0))ms"
-          ) &
-          warm_pid=$!
-
-          # Playwright 1.57's installer downloads this archive successfully but
-          # hangs in its bundled zip extractor on the hosted runner. Extract the
-          # exact pinned Playwright build with Python's standard-library zipfile,
-          # then create the marker Playwright itself uses to recognise the install.
-          (
-            install_dir="$HOME/.cache/ms-playwright/ffmpeg-1011"
-            archive="$(mktemp --suffix=.zip)"
-            trap 'rm -f "$archive"' EXIT
-
-            mkdir -p "$(dirname "$install_dir")"
-            rm -rf "$install_dir"
-            mkdir -p "$install_dir"
-
-            curl --fail --location --silent --show-error --retry 3 \
-              "https://cdn.playwright.dev/dbazure/download/playwright/builds/ffmpeg/1011/ffmpeg-linux.zip" \
-              --output "$archive"
-
-            python3 - "$archive" "$install_dir" <<'PY'
+          if [ ! -f "$ffmpeg_dir/INSTALLATION_COMPLETE" ] || [ ! -x "$ffmpeg_bin" ]; then
+            # Playwright 1.57's installer downloads this archive successfully but
+            # hangs in its bundled zip extractor on the hosted runner. Extract the
+            # exact pinned Playwright build with Python's standard-library zipfile,
+            # then create the marker Playwright itself uses to recognise the install.
+            (
+              archive="$(mktemp --suffix=.zip)"
+              trap 'rm -f "$archive"' EXIT
+              rm -rf "$ffmpeg_dir"
+              mkdir -p "$ffmpeg_dir"
+              curl --fail --location --silent --show-error --retry 3 \
+                "https://cdn.playwright.dev/dbazure/download/playwright/builds/ffmpeg/1011/ffmpeg-linux.zip" \
+                --output "$archive"
+              python3 - "$archive" "$ffmpeg_dir" <<'PY'
           import sys
           import zipfile
 
@@ -271,24 +283,33 @@ jobs:
               print("Verified FFmpeg archive members:", names)
               archive.extractall(install_dir)
           PY
+              chmod 755 "$ffmpeg_bin"
+              touch "$ffmpeg_dir/INSTALLATION_COMPLETE"
+            ) &
+            download_pids+=("$!")
+          fi
 
-            chmod 755 "$install_dir/ffmpeg-linux"
-            touch "$install_dir/INSTALLATION_COMPLETE"
-          ) &
-          ffmpeg_pid=$!
-
-          n0="$(date +%s%3N)"
+          t0="$(date +%s%3N)"
           npm ci
-          n1="$(date +%s%3N)"
-          wait "$ffmpeg_pid"
-          wait "$warm_pid"
-          n2="$(date +%s%3N)"
-          "$node_bin/node" --version
-          echo "[ci-timing] npm_ci=$((n1 - n0))ms post_npm_wait=$((n2 - n1))ms"
+          t1="$(date +%s%3N)"
+          for pid in "${download_pids[@]}"; do
+            wait "$pid"
+          done
+          t2="$(date +%s%3N)"
 
-          ffmpeg="$HOME/.cache/ms-playwright/ffmpeg-1011/ffmpeg-linux"
-          test -x "$ffmpeg"
-          "$ffmpeg" -version | head -n 1
+          test -x "$shell_bin"
+          test -x "$ffmpeg_bin"
+          node -e '
+            const fs = require("node:fs");
+            const { browsers } = JSON.parse(fs.readFileSync("node_modules/playwright-core/browsers.json", "utf8"));
+            const rev = (name) => browsers.find((b) => b.name === name)?.revision;
+            if (rev("chromium-headless-shell") !== "1200" || rev("ffmpeg") !== "1011") {
+              throw new Error(`Playwright browser revisions drifted: headless-shell=${rev("chromium-headless-shell")} ffmpeg=${rev("ffmpeg")}`);
+            }
+          '
+          "$node_bin/node" --version
+          "$ffmpeg_bin" -version | head -n 1
+          echo "[ci-timing] npm_ci=$((t1 - t0))ms download_wait=$((t2 - t1))ms cache_hit=${PLAYWRIGHT_CACHE_HIT:-false}"
 
       - name: Inspect Playwright browser cache
         if: failure()

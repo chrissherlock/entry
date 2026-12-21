@@ -35,8 +35,13 @@ export default defineConfig({
     baseURL,
     entryDataDir: dataDir,
     browserName: 'chromium',
-    // Use the Google Chrome binary preinstalled on GitHub's ubuntu-24.04 runner.
-    channel: 'chrome',
+    // In CI, run Playwright's pinned chromium-headless-shell (cached alongside
+    // ffmpeg and restored into warm page cache, avoiding cold AWS EBS stalls
+    // on the 296 MB desktop Chrome binary). Locally, default to Google Chrome
+    // unless ENTRY_E2E_CHANNEL overrides it (use 'none' for bundled Chromium).
+    ...(process.env.ENTRY_E2E_CHANNEL
+      ? (process.env.ENTRY_E2E_CHANNEL === 'none' ? {} : { channel: process.env.ENTRY_E2E_CHANNEL })
+      : (process.env.CI ? {} : { channel: 'chrome' })),
     contextOptions: {
       reducedMotion: 'reduce',
     },
