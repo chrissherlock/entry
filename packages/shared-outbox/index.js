@@ -63,12 +63,18 @@ function ensureLeaseColumns(db, tableName, leaseTokenColumn, leaseExpiresAtColum
 }
 
 /**
- * Dispatches pending/retryable outbox rows from any satellite outbox table
- * to Entry.Books (`POST /api/v1/ledger-events`) with:
- * - Exponential backoff (`next_retry_at` when column exists)
- * - Max attempt cap (`maxAttempts`) transitioning exhausted rows to `dead_letter`
- * - Immediate `dead_letter` on permanent 4xx rejections or malformed JSON payloads
- * - `X-Module-Guid` and HMAC `X-Entry-Module-Auth` producer authentication
+ * Dispatch pending/retryable rows through a destination adapter while keeping
+ * claims, leases, fencing, ordering, attempts, retry/backoff and dead-lettering
+ * in this shared lifecycle. With no deliveryAdapter, the backwards-compatible
+ * Books transport and its strict eventId/journalEntryId acknowledgement apply.
+ *
+ * Adapter contract:
+ * - deliver(context) -> { ok, status, body }
+ * - validateAcknowledgement(body) -> normalized destination-specific object
+ * - optional isPermanentRejection(status, code, details) -> boolean
+ *
+ * The adapter owns destination URL, request envelope, authentication and
+ * acknowledgement semantics. The shared lifecycle never invents destination IDs.
  */
 async function dispatchSharedOutboxInContext(
   db,
