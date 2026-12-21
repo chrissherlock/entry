@@ -89,7 +89,7 @@ export function ensureTaxSchema(db) {
       component_type TEXT NOT NULL,
       supplier_gst_registered INTEGER NOT NULL CHECK (supplier_gst_registered IN (0, 1)),
       recipient_party_type TEXT NOT NULL CHECK (recipient_party_type IN ('EMPLOYER', 'EMPLOYEE', 'ASSOCIATE', 'OTHER')),
-      recipient_gst_registered INTEGER NOT NULL CHECK (recipient_gst_registered IN (0, 1)),
+      claimant_gst_registered INTEGER NOT NULL CHECK (claimant_gst_registered IN (0, 1)),
       supply_tax_status TEXT NOT NULL CHECK (supply_tax_status IN ('TAXABLE', 'GST_FREE', 'INPUT_TAXED', 'MIXED', 'UNKNOWN')),
       tax_invoice_status TEXT NOT NULL CHECK (tax_invoice_status IN ('HELD', 'WAIVER_APPLIES', 'NOT_REQUIRED', 'MISSING', 'DISPUTED')),
       tax_invoice_recipient TEXT NOT NULL DEFAULT '',
@@ -118,7 +118,7 @@ export function ensureTaxSchema(db) {
       CHECK (assessment_outcome <> 'ELIGIBLE' OR assessed_itc_cents > 0),
       CHECK (arrangement_type <> 'PARTIAL_NOVATION' OR taxable_supply_to_employer = 1 OR assessed_itc_cents = 0),
       CHECK (assessed_itc_cents = 0 OR (
-        supplier_gst_registered = 1 AND recipient_gst_registered = 1 AND
+        supplier_gst_registered = 1 AND claimant_gst_registered = 1 AND
         supply_tax_status IN ('TAXABLE', 'MIXED') AND
         tax_invoice_status IN ('HELD', 'WAIVER_APPLIES') AND
         (recipient_party_type = 'EMPLOYER' OR purchase_on_behalf_of_employer = 1)
