@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { openLeasingDatabase } from '../../../../apps/leasing/db.js';
 import { migrateLegacyNovatedToLeasing } from '../../../../apps/leasing/migrate-novated.js';
 import { createDatabase } from '../../../../src/models/ledger/db.js';
@@ -75,7 +78,9 @@ test('Novated migration preserves one multi-vehicle packaging profile and import
   const legacyDb = createDatabase(':memory:', {
     initialAdmin: { username: 'admin.multi', password: 'AdminPassword123!' },
   });
-  const targetDb = openLeasingDatabase(':memory:');
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-novated-profile-opening-migration-'));
+  const targetDbPath = path.join(tempDir, 'leasing.db');
+  let targetDb = openLeasingDatabase(targetDbPath);
   try {
     const account = legacyDb.prepare(
       "INSERT INTO packaging_accounts (ledger_id, employee_name, employer_name, provider_name, pay_frequency, account_admin_fee_pretax) VALUES (1, 'Alex Employee', 'Acme', 'FleetCo', 'fortnightly', 12.50)"
@@ -137,9 +142,28 @@ test('Novated migration preserves one multi-vehicle packaging profile and import
     assert.equal(secondRun.migratedTransactions, 0);
     assert.equal(targetDb.prepare('SELECT COUNT(*) AS c FROM novated_packaging_profiles').get().c, 1);
     assert.equal(targetDb.prepare('SELECT COUNT(*) AS c FROM novated_deeds').get().c, 2);
+
+    // The historical deed-level pool field may have been copied onto each vehicle.
+    // Do not sum two such values into the one profile-level opening balance.
+    targetDb.prepare(
+      'UPDATE novated_deeds SET opening_packaging_pool_cents = 125000, pool_liability_account_id = 1310, midterm_as_of_date = ? WHERE profile_id = ?'
+    ).run('2026-01-01', profiles[0].id);
+    targetDb.close();
+    targetDb = openLeasingDatabase(targetDbPath);
+    const reopenedProfile = targetDb.prepare('SELECT * FROM novated_packaging_profiles WHERE id = ?').get(profiles[0].id);
+    assert.equal(reopenedProfile.opening_pool_migration_status, 'REVIEW_REQUIRED');
+    assert.equal(reopenedProfile.opening_packaging_pool_cents, 0,
+      'ambiguous per-deed pool values must not be summed or automatically posted');
+    assert.equal(reopenedProfile.pool_liability_account_id, null,
+      'ambiguous legacy account selections must remain unresolved');
+    const preservedLegacyRows = targetDb.prepare(
+      'SELECT opening_packaging_pool_cents FROM novated_deeds WHERE profile_id = ? ORDER BY id'
+    ).all(profiles[0].id);
+    assert.deepEqual(preservedLegacyRows.map((row) => row.opening_packaging_pool_cents), [125000, 125000]);
   } finally {
     legacyDb.close();
-    targetDb.close();
+    targetDb?.close();
+    fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });
 
