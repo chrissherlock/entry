@@ -165,7 +165,7 @@ test('Novated migration preserves one multi-vehicle packaging profile and import
     const singleAccount = legacyDb.prepare(
       "INSERT INTO packaging_accounts (ledger_id, employee_name, employer_name, provider_name, pay_frequency) VALUES (1, 'Single employee', 'Acme', 'FleetCo', 'fortnightly')"
     ).run();
-    const singleLease = legacyDb.prepare(
+    legacyDb.prepare(
       "INSERT INTO novated_leases (packaging_account_id, vehicle_label, financier_name, status, lease_start_date, lease_end_date, fbt_base_cost, fbt_treatment, residual_value_inc_gst) VALUES (?, 'Single vehicle', 'Fleet Finance', 'active', '2026-01-01', '2030-12-31', 50000, 'ev_exempt', 18000)"
     ).run(Number(singleAccount.lastInsertRowid));
     const singleMigration = migrateLegacyNovatedToLeasing(legacyDb, targetDb, 'books');
