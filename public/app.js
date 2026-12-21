@@ -542,6 +542,7 @@ async function loadLoginSystems() {
       if (tokenInput) tokenInput.required = tokenRequired;
       setupForm.dataset.tokenRequired = tokenRequired ? '1' : '0';
 
+      const adminTitle = data.multiDb ? 'Catalog Administrator' : 'System Administrator';
       els.authForm?.classList.add('hidden');
       modeTabs?.classList.add('hidden');
       tutorialBox?.classList.add('hidden');
@@ -549,8 +550,8 @@ async function loadLoginSystems() {
       setupForm.classList.remove('hidden');
       if (els.authHint) {
         els.authHint.textContent = tokenRequired
-          ? 'First-run setup is required. Enter the one-time setup token from your server data folder (.first-run-setup-token) to create your named Administrator account.'
-          : 'Development mode: create your named Administrator account to get started (setup token skipped in development mode).';
+          ? `First-run setup is required. Enter the one-time setup token from your server data folder (.first-run-setup-token) to create your named ${adminTitle} account.`
+          : `Development mode: create your named ${adminTitle} account to get started (setup token skipped in development mode).`;
       }
       if (!setupForm.dataset.bound) {
         setupForm.dataset.bound = '1';
