@@ -124,7 +124,7 @@ test('#65: Permanent rejection (missing posting rule), rule fix, and controlled 
       return {
         ok: true,
         status: 201,
-        json: async () => ({ journalEntryId: 777 }),
+        json: async () => ({ eventId: 7770, journalEntryId: 777 }),
       };
     };
 
@@ -252,7 +252,7 @@ test('#65: Expired worker leases are reclaimed cleanly by a subsequent worker', 
       fetchImpl: async () => ({
         ok: true,
         status: 201,
-        json: async () => ({ journalEntryId: 901 }),
+        json: async () => ({ eventId: 9010, journalEntryId: 901 }),
       }),
     });
     assert.equal(r.posted, 1);
