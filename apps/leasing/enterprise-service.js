@@ -980,7 +980,7 @@ export function createLeasingEnterpriseService(db) {
           controlAccountRole: 'NOVATED_PACKAGING_POOL',
           subledgerBalanceCents: novatedPoolCents,
           subledgerBalance: Number((novatedPoolCents / 100).toFixed(2)),
-          activeContractCount: seenDeeds.size,
+          activeContractCount: profileRows.length,
           pendingOutboxCount: pendingNovatedCount,
           pendingOutboxNetCents: pendingNovatedNetCents,
           pendingOutboxNetAmount: Number((pendingNovatedNetCents / 100).toFixed(2)),
