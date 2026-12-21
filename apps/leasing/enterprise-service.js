@@ -968,6 +968,7 @@ export function createLeasingEnterpriseService(db) {
     if (!entityId || !Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
       throw new LedgerError('Authenticated entity and ledger scope are required for Treasury remittance acknowledgements.', 400, 'EVENT_SCOPE_REQUIRED');
     }
+    if (event.entityId !== entityId || Number(event.ledgerId) !== ledgerId) throw new LedgerError('Signed Treasury remittance envelope scope does not match the authenticated entity/ledger.', 403, 'EVENT_SCOPE_MISMATCH');
 
     const agreement = getEmployeeVehicleAgreementOrThrow(event.payload.agreementId);
     const profile = assertProfileScope(getPackagingProfileOrThrow(event.payload.profileId), { entityId, ledgerId });
@@ -1081,6 +1082,7 @@ export function createLeasingEnterpriseService(db) {
     if (!entityId || !Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
       throw new LedgerError('Authenticated entity and ledger scope are required for Treasury remittance reversals.', 400, 'EVENT_SCOPE_REQUIRED');
     }
+    if (event.entityId !== entityId || Number(event.ledgerId) !== ledgerId) throw new LedgerError('Signed Treasury reversal envelope scope does not match the authenticated entity/ledger.', 403, 'EVENT_SCOPE_MISMATCH');
 
     return withTransaction(db, () => {
       const original = db.prepare(
