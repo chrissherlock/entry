@@ -55,6 +55,7 @@ test('#65: Timeout-after-commit and duplicate delivery replay safely with zero d
         ok: true,
         status: 200,
         json: async () => ({
+          eventId: committedJournals.get(key) + 100000,
           journalEntryId: committedJournals.get(key),
           idempotentReplay: true,
         }),
@@ -316,7 +317,7 @@ test('Leasing outbox retries mint a fresh per-attempt X-Request-Id while preserv
       return {
         ok: true,
         status: 201,
-        json: async () => ({ journalEntryId: 999 }),
+        json: async () => ({ eventId: 10999, journalEntryId: 999 }),
       };
     };
 
