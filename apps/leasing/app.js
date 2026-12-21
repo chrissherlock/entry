@@ -554,6 +554,61 @@ export function createLeasingRouter({
     res.status(201).json({ pool });
   });
 
+  router.get('/api/v1/novated-packaging-profiles', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const profiles = ctx.enterprise.listPackagingProfiles({
+      entityId: req.query.entityId ?? null,
+      ledgerId: req.query.ledgerId ?? null,
+    });
+    res.json({ profiles });
+  });
+
+  router.post('/api/v1/novated-packaging-profiles', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const profile = ctx.enterprise.createPackagingProfile(req.body ?? {}, actorCtx(req));
+    res.status(201).json({ profile });
+  });
+
+  router.get('/api/v1/novated-packaging-profiles/:id', (req, res) => {
+    const ctx = getLeasingContext(req);
+    res.json({ profile: ctx.enterprise.getPackagingProfile(req.params.id) });
+  });
+
+  router.patch('/api/v1/novated-packaging-profiles/:id', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const profile = ctx.enterprise.updatePackagingProfile(req.params.id, req.body ?? {}, actorCtx(req));
+    res.json({ profile });
+  });
+
+  router.get('/api/v1/novated-packaging-profiles/:id/schedules', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const schedules = ctx.enterprise.listPackagingSchedules(req.params.id, { asOfDate: req.query.asOfDate ?? null });
+    res.json({ schedules });
+  });
+
+  router.post('/api/v1/novated-packaging-profiles/:id/schedules', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const schedule = ctx.enterprise.createPackagingSchedule(req.params.id, req.body ?? {}, actorCtx(req));
+    res.status(201).json({ schedule });
+  });
+
+  router.get('/api/v1/novated-packaging-profiles/:id/pool', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const transactions = ctx.enterprise.listPackagingPoolTransactions(req.params.id, { asOfDate: req.query.asOfDate ?? null });
+    res.json({ transactions });
+  });
+
+  router.post('/api/v1/novated-packaging-profiles/:id/pool', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const result = ctx.enterprise.createPackagingPoolTransaction(req.params.id, req.body ?? {}, actorCtx(req));
+    res.status(201).json(result);
+  });
+
+  router.get('/api/v1/novated-packaging-profiles/:id/reconcile', (req, res) => {
+    const ctx = getLeasingContext(req);
+    res.json(ctx.enterprise.reconcilePackagingPool(req.params.id, { asOfDate: req.query.asOfDate ?? null }));
+  });
+
   router.post('/api/v1/contracts/:id/novated-deed', (req, res) => {
     const ctx = getLeasingContext(req);
     const deed = ctx.enterprise.createNovatedDeed(req.params.id, req.body ?? {}, actorCtx(req));
