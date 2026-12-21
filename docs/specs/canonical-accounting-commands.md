@@ -14,7 +14,6 @@ External operational applications and first-party modules must submit financial 
 | `receipt.record` | Record and allocate a customer receipt | `journal.create` | **No** |
 | `bill.record` | Record and post a supplier bill (AP + Expense/Asset) | `journal.create` | **No** |
 | `bill.pay` | Record a supplier payment against open bills | `journal.create` | **No** |
-| `inventory.event` | Record an inventory `purchase`, `sale`, or `count` valuation event | `journal.create` | **No** |
 | `journal.post_external` | Submit an explicitly authorised balanced external journal | `journal.create` | **Yes (validated & balanced)** |
 | `journal.reverse` | Explicitly reverse a posted journal entry | `journal.void` | **No** |
 
