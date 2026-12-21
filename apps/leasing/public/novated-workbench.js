@@ -318,9 +318,10 @@ function editDeed(deed) {
       const net = Number(deed.settlement_insurer_payout_cents || 0) +
         Number(deed.settlement_pool_refund_cents || 0) -
         Number(deed.settlement_contract_payout_cents || 0);
-      postingStatus.textContent = net === 0
-        ? 'Settlement recorded. The net pool movement is zero, so no Books event was required.'
-        : 'Settlement is recorded, but no linked Books outbox event is available. Review the outbox before treating the accounting as posted.';
+      postingStatus.textContent = 'Settlement facts recorded; reconciliation difference ' +
+        (net < 0 ? 'shortfall ' : net > 0 ? 'surplus ' : '') +
+        '$' + (Math.abs(net) / 100).toFixed(2) +
+        '. No pool movement or Books event was created. Record any actual pool cash movement separately from its own evidence.';
     } else {
       const labels = {
         pending: 'Queued for Books delivery',
@@ -442,7 +443,7 @@ root.querySelector('#nvp-settle-deed').addEventListener('click', async () => {
   if (![contractPayoutCents, insurerPayoutCents, poolRefundCents].every((value) => Number.isSafeInteger(value) && value >= 0)) {
     return message('Settlement amounts must be non-negative currency values.', true);
   }
-  if (!window.confirm('Record this settlement? The deed will be terminated and its open deduction schedules will be closed.')) return;
+  if (!window.confirm('Record these settlement facts? The deed will be terminated and its open deduction schedules will be closed. The calculated difference is reconciliation only; no profile-pool movement or Books event will be created.')) return;
   try {
     const result = await api(`/leasing/api/v1/novated-deeds/${deedId}/settle`, {
       method: 'POST',
@@ -453,8 +454,8 @@ root.querySelector('#nvp-settle-deed').addEventListener('click', async () => {
       }),
     });
     message(result.idempotentReplay
-      ? 'The original settlement was already recorded; no duplicate pool transaction was created.'
-      : 'Settlement recorded; the deed is terminated and the profile pool has been adjusted.');
+      ? 'The original settlement facts were already recorded; no pool movement was duplicated.'
+      : 'Settlement facts recorded; the deed is terminated. No profile-pool movement or Books event was created.');
     await loadProfile();
   } catch (err) { message(err.message, true); }
 });
