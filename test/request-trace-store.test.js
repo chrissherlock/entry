@@ -280,3 +280,41 @@ test('trace worker trims and recounts multiple traces once per batch', async (t)
     assert.equal(store.search({ traceId })[0].eventCount, 2);
   }
 });
+
+test('trace store normalizes uppercase trace IDs and exposes upstreamTraceId on summary rows', async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-trace-case-norm-'));
+  const dbPath = path.join(dataDir, 'traces.db');
+  const store = createTraceStore({ dbPath });
+  t.after(async () => {
+    await store.close();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  const upstream = 'a1b2c3d4'.repeat(4);
+  const downstream = 'f0e1d2c3'.repeat(4);
+  store.recordEvent({
+    traceId: downstream,
+    requestId: 'req-case-norm',
+    sequence: 1,
+    timestamp: '2026-12-21T00:00:00.000Z',
+    event: 'http.request.started',
+    upstreamTraceId: upstream,
+    level: 'info',
+    context: { tenantSlug: 'tenant-case', module: 'entry.books' },
+  });
+  await store.flush();
+
+  const fetched = store.getTrace(downstream.toUpperCase());
+  assert.ok(fetched);
+  assert.equal(fetched.traceId, downstream);
+  assert.equal(fetched.upstreamTraceId, upstream);
+
+  const searched = store.search({ traceId: downstream.toUpperCase() });
+  assert.equal(searched.length, 1);
+  assert.equal(searched[0].upstreamTraceId, upstream);
+
+  const related = store.findRelatedTraces(upstream.toUpperCase(), { tenantSlug: 'tenant-case' });
+  assert.equal(related.length, 1);
+  assert.equal(related[0].traceId, downstream);
+  assert.equal(related[0].upstreamTraceId, upstream);
+});

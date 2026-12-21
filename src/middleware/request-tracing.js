@@ -212,7 +212,7 @@ export function createRequestTracing({ maxTraces = MAX_TRACES_DEFAULT, maxEvents
   }
 
   function getTrace(traceId) {
-    const key = String(traceId || '');
+    const key = String(traceId || '').trim().toLowerCase();
     if (storeAvailable && store?.getTrace) {
       try {
         const persisted = store.getTrace(key);
@@ -238,11 +238,12 @@ export function createRequestTracing({ maxTraces = MAX_TRACES_DEFAULT, maxEvents
   }
 
   function search({ requestId = '', traceId = '', tenantSlug = '', ledgerId = '', module = '', limit = 50 } = {}) {
+    const normalizedTraceId = String(traceId || '').trim().toLowerCase();
     const max = Math.min(Math.max(Number(limit) || 50, 1), 200);
     const rowsById = new Map();
     if (storeAvailable && store?.search) {
       try {
-        for (const row of store.search({ requestId, traceId, tenantSlug, ledgerId, module, limit: max })) {
+        for (const row of store.search({ requestId, traceId: normalizedTraceId, tenantSlug, ledgerId, module, limit: max })) {
           rowsById.set(row.traceId, row);
         }
       } catch { storeAvailable = false; }
@@ -250,66 +251,70 @@ export function createRequestTracing({ maxTraces = MAX_TRACES_DEFAULT, maxEvents
     // Include locally active/recent traces so diagnostics are immediately
     // searchable while their durable writes are still queued in the worker.
     for (const trace of traces.values()) {
-      if (traceId && trace.traceId !== traceId) continue;
+      if (normalizedTraceId && trace.traceId !== normalizedTraceId) continue;
       if (requestId && trace.requestId !== requestId) continue;
       if (tenantSlug && trace.context.tenantSlug !== tenantSlug) continue;
       if (ledgerId && String(trace.context.ledgerId) !== String(ledgerId)) continue;
       if (module && trace.context.module !== module) continue;
       rowsById.set(trace.traceId, {
         traceId: trace.traceId, upstreamTraceId: trace.upstreamTraceId || null, requestId: trace.requestId,
-        completedAt: trace.completedAt, tenantSlug: trace.context.tenantSlug,
+        startedAt: trace.startedAt, completedAt: trace.completedAt, tenantSlug: trace.context.tenantSlug,
         ledgerId: trace.context.ledgerId, module: trace.context.module,
         eventCount: trace.events.length,
       });
     }
     return [...rowsById.values()]
-      .sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt)))
+      .sort((a, b) => String(b.startedAt || '').localeCompare(String(a.startedAt || '')))
       .slice(0, max);
   }
 
   function runWithContext(parent, callback) {
-    const traceId = TRACE_ID_RE.test(String(parent?.traceId || '')) ? parent.traceId : crypto.randomBytes(16).toString('hex');
+    const traceId = TRACE_ID_RE.test(String(parent?.traceId || '')) ? String(parent.traceId).toLowerCase() : crypto.randomBytes(16).toString('hex');
+    const upstreamTraceId = TRACE_ID_RE.test(String(parent?.upstreamTraceId || '')) ? String(parent.upstreamTraceId).toLowerCase() : null;
     const context = {
       traceId,
       requestId: parent?.requestId || null,
       spanId: crypto.randomBytes(8).toString('hex'),
       parentSpanId: parent?.spanId || null,
+      upstreamTraceId,
       context: Object.fromEntries([...SAFE_CONTEXT_KEYS].map((key) => [key, safeId(parent?.context?.[key])])),
       tracer,
     };
     return activeTraceStorage.run(context, () => {
       ensureTrace(context);
-      record('background.operation.started', { parentEventId: safeId(parent?.eventId) });
+      record('background.operation.started', { parentEventId: safeId(parent?.eventId), upstreamTraceId });
       return callback();
     });
   }
 
   function findRelatedTraces(traceId, { tenantSlug = '', limit = 20 } = {}) {
+    const normalizedTraceId = String(traceId || '').trim().toLowerCase();
     const related = new Map();
     if (storeAvailable && store?.findRelatedTraces) {
       try {
-        for (const row of store.findRelatedTraces(traceId, { tenantSlug, limit })) related.set(row.traceId, row);
+        for (const row of store.findRelatedTraces(normalizedTraceId, { tenantSlug, limit })) related.set(row.traceId, row);
       } catch { storeAvailable = false; }
     }
     for (const trace of traces.values()) {
-      if (trace.traceId === traceId) continue;
+      if (trace.traceId === normalizedTraceId) continue;
       if (tenantSlug && trace.context.tenantSlug !== tenantSlug) continue;
-      if (trace.upstreamTraceId !== traceId) continue;
+      if (trace.upstreamTraceId !== normalizedTraceId) continue;
       related.set(trace.traceId, {
         traceId: trace.traceId, upstreamTraceId: trace.upstreamTraceId || null, requestId: trace.requestId,
-        completedAt: trace.completedAt, tenantSlug: trace.context.tenantSlug,
+        startedAt: trace.startedAt, completedAt: trace.completedAt, tenantSlug: trace.context.tenantSlug,
         ledgerId: trace.context.ledgerId, module: trace.context.module,
         eventCount: trace.events.length,
       });
     }
-    return [...related.values()].sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt))).slice(0, Math.min(100, Math.max(1, Number(limit) || 20)));
+    return [...related.values()].sort((a, b) => String(b.startedAt || '').localeCompare(String(a.startedAt || ''))).slice(0, Math.min(100, Math.max(1, Number(limit) || 20)));
   }
 
   function currentContext() {
     const current = activeTraceStorage.getStore();
     return current && current.tracer === tracer ? {
       traceId: current.traceId, requestId: current.requestId, spanId: current.spanId,
-      parentSpanId: current.parentSpanId, context: { ...current.context },
+      parentSpanId: current.parentSpanId, upstreamTraceId: current.upstreamTraceId || null,
+      context: { ...current.context },
     } : null;
   }
 

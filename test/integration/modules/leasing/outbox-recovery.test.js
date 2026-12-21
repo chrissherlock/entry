@@ -262,3 +262,42 @@ test('#65: Expired worker leases are reclaimed cleanly by a subsequent worker', 
     db.close();
   }
 });
+
+test('Leasing outbox retries mint a fresh per-attempt X-Request-Id while preserving Idempotency-Key', async () => {
+  const db = openLeasingDatabase(':memory:');
+  try {
+    const { id, idempotencyKey } = insertOutboxRow(db, {
+      idempotencyKey: 'lease_retry_fresh_req_id',
+    });
+    const seenRequestIds = [];
+    const seenIdempotencyKeys = [];
+    let attempt = 0;
+
+    const fetchImpl = async (_url, opts) => {
+      attempt += 1;
+      seenRequestIds.push(opts.headers['X-Request-Id']);
+      seenIdempotencyKeys.push(opts.headers['Idempotency-Key']);
+      if (attempt === 1) {
+        throw new Error('ETIMEDOUT: transient network error');
+      }
+      return {
+        ok: true,
+        status: 201,
+        json: async () => ({ journalEntryId: 999 }),
+      };
+    };
+
+    const r1 = await dispatchLeasingOutbox(db, { erpBooksBaseUrl: 'http://books.local', fetchImpl });
+    assert.equal(r1.failed, 1);
+    db.prepare('UPDATE outbox_events SET next_retry_at = ? WHERE id = ?').run('2020-01-01T00:00:00.000Z', id);
+    const r2 = await dispatchLeasingOutbox(db, { erpBooksBaseUrl: 'http://books.local', fetchImpl });
+    assert.equal(r2.posted, 1);
+
+    assert.equal(seenIdempotencyKeys.length, 2);
+    assert.deepEqual(seenIdempotencyKeys, [idempotencyKey, idempotencyKey]);
+    assert.equal(seenRequestIds.length, 2);
+    assert.notEqual(seenRequestIds[0], seenRequestIds[1], 'Each delivery attempt must use a distinct X-Request-Id');
+  } finally {
+    db.close();
+  }
+});

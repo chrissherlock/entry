@@ -127,7 +127,7 @@ async function dispatchLeasingOutboxInContext(
   const baseUrl = String(erpBooksBaseUrl).replace(/\/+$/, '');
 
   for (const evt of claimed) {
-    const requestId = evt.requestId || `req_lease_${crypto.randomBytes(6).toString('hex')}`;
+    const requestId = `req_lease_${crypto.randomBytes(6).toString('hex')}`;
     await runWithCurrentTraceSpan('outbox.delivery', { outboxEventId: Number(evt.id), eventType: evt.eventType }, async (setSpanOutcome) => {
 
     recordCurrentTraceEvent('outbox.event.dispatch.started', { outboxEventId: Number(evt.id), eventType: evt.eventType, deliveryRequestId: requestId });
