@@ -328,17 +328,15 @@ async function dispatchSharedOutboxInContext(
       payload = JSON.parse(evt.payload_json || '{}');
     } catch (parseErr) {
       setSpanOutcome('error', { code: 'MALFORMED_OUTBOX_PAYLOAD' });
-      const acknowledged = withTransaction(db, () => {
-        const setParts = ["status = 'dead_letter'"];
-        const params = [];
-        if (hasLastError) { setParts.push('last_error = ?'); params.push(`Malformed payload_json: ${parseErr.message}`.slice(0, 500)); }
-        if (hasNextRetry) { setParts.push('next_retry_at = NULL'); }
-        if (hasRequestId) { setParts.push('request_id = ?'); params.push(requestId); }
-        setParts.push(`${claimTokenColumn} = NULL`, `${claimExpiryColumn} = NULL`);
-        params.push(evt.id, evt._leaseToken);
-        const update = db.prepare(`UPDATE ${tableName} SET ${setParts.join(', ')} WHERE id = ? AND ${claimTokenColumn} = ?`).run(...params);
-        if (Number(update.changes || 0) === 1 && typeof onDeadLetter === 'function') onDeadLetter(evt, null, parseErr);
-        return Number(update.changes || 0);
+      const setParts = ["status = 'dead_letter'"];
+      const params = [];
+      if (hasLastError) { setParts.push('last_error = ?'); params.push(`Malformed payload_json: ${parseErr.message}`.slice(0, 500)); }
+      if (hasNextRetry) setParts.push('next_retry_at = NULL');
+      if (hasRequestId) { setParts.push('request_id = ?'); params.push(requestId); }
+      setParts.push(`${claimTokenColumn} = NULL`, `${claimExpiryColumn} = NULL`);
+      const acknowledged = activePersistence.updateClaimed({
+        id: evt.id, leaseToken: evt._leaseToken, assignments: setParts, values: params,
+        onCommitted: () => { if (typeof onDeadLetter === 'function') onDeadLetter(evt, null, parseErr); },
       });
       if (Number(acknowledged || 0) !== 1) { results.push({ outboxEventId: Number(evt.id), status: 'claim_lost' }); return; }
       results.push({ outboxEventId: Number(evt.id), status: 'dead_letter', error: 'Malformed outbox payload.' });
@@ -376,21 +374,19 @@ async function dispatchSharedOutboxInContext(
       const acknowledgement = activeAdapter.validateAcknowledgement(body);
       if (!acknowledgement || typeof acknowledgement !== 'object' || Array.isArray(acknowledgement)) throw new Error('Outbox adapter must return a normalized acknowledgement object.');
       const postedAt = utcNowIso();
-      const acknowledged = withTransaction(db, () => {
-        const setParts = ["status = 'posted'"];
-        const params = [];
-        if (hasRequestId) { setParts.push('request_id = ?'); params.push(requestId); }
-        if (hasResponseJson) { setParts.push('response_json = ?'); params.push(JSON.stringify(body)); }
-        if (hasJournalEntryId && acknowledgement.journalEntryId !== undefined) { setParts.push('journal_entry_id = ?'); params.push(Number(acknowledgement.journalEntryId)); }
-        if (hasLedgerEventId && acknowledgement.eventId !== undefined) { setParts.push('ledger_event_id = ?'); params.push(Number(acknowledgement.eventId)); }
-        if (hasPostedAt) { setParts.push('posted_at = ?'); params.push(postedAt); }
-        if (hasNextRetry) { setParts.push('next_retry_at = NULL'); }
-        if (hasLastError) { setParts.push("last_error = ''"); }
-        setParts.push(`${claimTokenColumn} = NULL`, `${claimExpiryColumn} = NULL`);
-        params.push(evt.id, evt._leaseToken);
-        const update = db.prepare(`UPDATE ${tableName} SET ${setParts.join(', ')} WHERE id = ? AND ${claimTokenColumn} = ?`).run(...params);
-        if (Number(update.changes || 0) === 1 && typeof onPosted === 'function') onPosted(evt, payload, body, acknowledgement);
-        return Number(update.changes || 0);
+      const setParts = ["status = 'posted'"];
+      const params = [];
+      if (hasRequestId) { setParts.push('request_id = ?'); params.push(requestId); }
+      if (hasResponseJson) { setParts.push('response_json = ?'); params.push(JSON.stringify(body)); }
+      if (hasJournalEntryId && acknowledgement.journalEntryId !== undefined) { setParts.push('journal_entry_id = ?'); params.push(Number(acknowledgement.journalEntryId)); }
+      if (hasLedgerEventId && acknowledgement.eventId !== undefined) { setParts.push('ledger_event_id = ?'); params.push(Number(acknowledgement.eventId)); }
+      if (hasPostedAt) { setParts.push('posted_at = ?'); params.push(postedAt); }
+      if (hasNextRetry) setParts.push('next_retry_at = NULL');
+      if (hasLastError) setParts.push("last_error = ''");
+      setParts.push(`${claimTokenColumn} = NULL`, `${claimExpiryColumn} = NULL`);
+      const acknowledged = activePersistence.updateClaimed({
+        id: evt.id, leaseToken: evt._leaseToken, assignments: setParts, values: params,
+        onCommitted: () => { if (typeof onPosted === 'function') onPosted(evt, payload, body, acknowledgement); },
       });
       if (Number(acknowledged || 0) !== 1) { results.push({ outboxEventId: Number(evt.id), eventType: evt.event_type, status: 'claim_lost' }); return; }
       results.push({
@@ -438,25 +434,22 @@ async function dispatchSharedOutboxInContext(
         }
       }
 
-      const acknowledged = withTransaction(db, () => {
-        const updateStatus = (st) => {
-          const setParts = ['status = ?'];
-          const params = [st];
-          if (hasLastError) { setParts.push('last_error = ?'); params.push(String(err?.message || err).slice(0, 500)); }
-          if (hasNextRetry) { setParts.push('next_retry_at = ?'); params.push(nextRetryAt); }
-          if (hasRequestId) { setParts.push('request_id = ?'); params.push(requestId); }
-          if (hasResponseJson) { setParts.push('response_json = ?'); params.push(responseBody === null ? null : JSON.stringify(responseBody)); }
-          setParts.push(`${claimTokenColumn} = NULL`, `${claimExpiryColumn} = NULL`);
-          params.push(evt.id, evt._leaseToken);
-          return db.prepare(`UPDATE ${tableName} SET ${setParts.join(', ')} WHERE id = ? AND ${claimTokenColumn} = ?`).run(...params);
-        };
-        let deadLettered = false;
-        let update;
-        try { update = updateStatus(nextStatus); deadLettered = isDeadLetter; }
-        catch { update = updateStatus('failed'); }
-        if (Number(update?.changes || 0) === 1 && deadLettered && typeof onDeadLetter === 'function') onDeadLetter(evt, payload, err);
-        return Number(update?.changes || 0);
-      });
+      const updateStatus = (status) => {
+        const setParts = ['status = ?'];
+        const params = [status];
+        if (hasLastError) { setParts.push('last_error = ?'); params.push(String(err?.message || err).slice(0, 500)); }
+        if (hasNextRetry) { setParts.push('next_retry_at = ?'); params.push(nextRetryAt); }
+        if (hasRequestId) { setParts.push('request_id = ?'); params.push(requestId); }
+        if (hasResponseJson) { setParts.push('response_json = ?'); params.push(responseBody === null ? null : JSON.stringify(responseBody)); }
+        setParts.push(`${claimTokenColumn} = NULL`, `${claimExpiryColumn} = NULL`);
+        return activePersistence.updateClaimed({
+          id: evt.id, leaseToken: evt._leaseToken, assignments: setParts, values: params,
+          onCommitted: () => { if (status === 'dead_letter' && typeof onDeadLetter === 'function') onDeadLetter(evt, payload, err); },
+        });
+      };
+      let acknowledged;
+      try { acknowledged = updateStatus(nextStatus); }
+      catch { acknowledged = updateStatus('failed'); }
       if (Number(acknowledged || 0) !== 1) { results.push({ outboxEventId: Number(evt.id), eventType: evt.event_type, status: 'claim_lost' }); return; }
       results.push({
         outboxEventId: Number(evt.id),
