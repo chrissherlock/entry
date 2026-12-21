@@ -607,6 +607,28 @@ test('unresolved legacy Novated lifecycle blocks edit, settlement and reversion 
       reconciledDb.close();
     }
 
+    const terminalResponse = await request('/api/v1/novated-packaging-profiles/' + profile.id + '/deeds', 'POST', {
+      vehicleLabel: 'Legacy closed vehicle', financierName: 'Fleet Finance',
+      contractNumber: 'NOV-LEGACY-CLOSED', deedStartDate: '2026-01-01', deedEndDate: '2030-12-31',
+      fbtBaseCostCents: 5000000,
+    });
+    assert.equal(terminalResponse.status, 201);
+    const terminalDeed = (await terminalResponse.json()).deed;
+    const terminalDb = openLeasingDatabase(dbPath);
+    try {
+      terminalDb.prepare(
+        "UPDATE novated_deeds SET legacy_lifecycle_status = 'closed', lifecycle_reconciliation_status = 'REVIEW_REQUIRED' WHERE id = ?"
+      ).run(terminalDeed.id);
+      terminalDb.prepare("UPDATE lease_contracts SET status = 'expired' WHERE id = ?").run(terminalDeed.contract_id);
+    } finally {
+      terminalDb.close();
+    }
+    const unsafeTerminalResolution = await request('/api/v1/novated-deeds/' + terminalDeed.id + '/reconcile-lifecycle', 'POST', {
+      resolution: 'confirm_active', reason: 'This closed deed must not be revived without settlement evidence.',
+    });
+    assert.equal(unsafeTerminalResolution.status, 409,
+      'closed legacy deeds must not be reconciled as active without settlement-evidence review');
+
     const approvals = await (await request('/api/v1/approvals?limit=100')).json();
     assert.ok(approvals.logs.some((row) =>
       row.aggregate_type === 'novated_deed' &&
