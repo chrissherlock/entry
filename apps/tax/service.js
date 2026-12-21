@@ -266,11 +266,11 @@ export function createTaxService(db) {
       .all(String(taxPeriodId));
 
     const employeeVehicleGstAssessments = db.prepare(
-      'SELECT assessment_id AS assessmentId, agreement_id AS agreementId, invoice_id AS invoiceId, invoice_component_id AS invoiceComponentId, assessment_outcome AS outcome, assessed_itc_cents AS assessedItcCents, assessor_user_id AS assessorUserId, decision ' +
+      'SELECT a.*, d.approver_user_id, d.decision, d.rationale AS approval_rationale, d.decided_at ' +
       'FROM employee_vehicle_gst_component_assessments a LEFT JOIN employee_vehicle_gst_assessment_decisions d USING (assessment_id) WHERE book_id = ? AND tax_period_id = ? ORDER BY effective_date, assessment_id'
     ).all(period.bookId, period.taxPeriodId);
     const employeeVehicleFbtAssessments = db.prepare(
-      'SELECT assessment_id AS assessmentId, agreement_id AS agreementId, employee_party_id AS employeePartyId, fbt_year AS fbtYear, tax_treatment AS taxTreatment, taxable_value_cents AS taxableValueCents, rfba_taxable_value_cents AS rfbaTaxableValueCents, fbt_payable_cents AS fbtPayableCents, decision ' +
+      'SELECT a.*, d.approver_user_id, d.decision, d.rationale AS approval_rationale, d.decided_at ' +
       'FROM employee_vehicle_fbt_assessments a LEFT JOIN employee_vehicle_fbt_assessment_decisions d USING (assessment_id) WHERE book_id = ? AND tax_period_id = ? ORDER BY employee_party_id, agreement_id, assessment_version'
     ).all(period.bookId, period.taxPeriodId);
 
@@ -485,6 +485,7 @@ export function createTaxService(db) {
   function decideEmployeeVehicleGstComponentAssessment(assessmentId, input = {}) {
     const assessment = getEmployeeVehicleGstComponentAssessment(assessmentId);
     if (!assessment) throw new TaxError('GST component assessment not found.', 404, 'GST_ASSESSMENT_NOT_FOUND');
+    assertTaxPeriodWritable(assessment.tax_period_id, assessment.book_id, ['MONTHLY', 'QUARTERLY']);
     const approver = requireTaxText(input.approverUserId, 'approverUserId');
     const decision = requireTaxText(input.decision, 'decision').toUpperCase();
     const rationale = requireTaxText(input.rationale, 'rationale', 2000);
@@ -608,6 +609,7 @@ export function createTaxService(db) {
   function decideEmployeeVehicleFbtAssessment(assessmentId, input = {}) {
     const assessment = getEmployeeVehicleFbtAssessment(assessmentId);
     if (!assessment) throw new TaxError('FBT assessment not found.', 404, 'FBT_ASSESSMENT_NOT_FOUND');
+    assertTaxPeriodWritable(assessment.tax_period_id, assessment.book_id, ['FBT_YEAR']);
     const approver = requireTaxText(input.approverUserId, 'approverUserId');
     const decision = requireTaxText(input.decision, 'decision').toUpperCase();
     const rationale = requireTaxText(input.rationale, 'rationale', 2000);
