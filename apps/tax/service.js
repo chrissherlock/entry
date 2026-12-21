@@ -308,6 +308,20 @@ export function createTaxService(db) {
     };
   }
 
+  function canonicalTaxValue(value) {
+    if (Array.isArray(value)) return value.map(canonicalTaxValue);
+    if (value && typeof value === 'object') {
+      return Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonicalTaxValue(value[key])]));
+    }
+    return value;
+  }
+
+  function hashTaxPayload(input) {
+    const payload = { ...input };
+    delete payload.assessorUserId;
+    return crypto.createHash('sha256').update(JSON.stringify(canonicalTaxValue(payload))).digest('hex');
+  }
+
   function requireTaxText(value, field, max = 200) {
     const clean = String(value ?? '').trim();
     if (!clean || clean.length > max) throw new TaxError(field + ' is required and must be at most ' + max + ' characters.', 400, 'INVALID_EMPLOYEE_VEHICLE_TAX_INPUT');
@@ -355,7 +369,7 @@ export function createTaxService(db) {
     const bookId = requireTaxText(input.bookId || 'default', 'bookId');
     const period = assertTaxPeriodWritable(input.taxPeriodId, bookId, ['MONTHLY', 'QUARTERLY']);
     const idempotencyKey = requireTaxText(input.idempotencyKey, 'idempotencyKey');
-    const payloadHash = crypto.createHash('sha256').update(JSON.stringify({ ...input, assessorUserId: undefined })).digest('hex');
+    const payloadHash = hashTaxPayload(input);
     const prior = db.prepare(
       'SELECT assessment_id, payload_hash FROM employee_vehicle_gst_component_assessments WHERE book_id = ? AND idempotency_key = ?'
     ).get(bookId, idempotencyKey);
