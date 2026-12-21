@@ -815,7 +815,7 @@ test('employee vehicle agreement keeps legal wrapper separate from independently
       exitObligations: 'Employer has no continuing vehicle obligation after payroll cessation.',
       rationale: 'The documented facts support a payroll conduit assessment, subject to independent approval.',
       evidence: { deed: 'DEED-1', controlAssessment: 'ASSESSMENT-1', terminationClause: 'CLAUSE-9' },
-      assessorUserId: '1',
+      assessorUserId: 'agreement.assessor',
       effectiveFrom: '2026-01-01',
     });
     assert.equal(assessmentResponse.status, 201, await assessmentResponse.clone().text());
@@ -834,7 +834,7 @@ test('employee vehicle agreement keeps legal wrapper separate from independently
     assert.equal(approved.status, 201, await approved.clone().text());
     const approvedAssessment = (await approved.json()).assessment;
     assert.equal(approvedAssessment.decision, 'APPROVED');
-    assert.equal(approvedAssessment.approver_user_id, '2');
+    assert.equal(approvedAssessment.approver_user_id, 'independent.approver');
 
     const duplicateDecision = await request('/api/v1/employee-vehicle-accounting-assessments/' + assessment.id + '/decision', 'POST', {
       decision: 'REJECTED', rationale: 'A second decision cannot overwrite the first.',
