@@ -2,6 +2,8 @@ import { withTransaction, utcNowIso } from '../../src/models/ledger/db.js';
 
 export function ensureTreasuryRemittanceSchema(db) {
   const paymentColumns = new Set(db.prepare('PRAGMA table_info(treasury_payments)').all().map((column) => column.name));
+  const outboxColumns = new Set(db.prepare('PRAGMA table_info(treasury_events_outbox)').all().map((column) => column.name));
+  if (!outboxColumns.has('ledger_event_id')) db.exec('ALTER TABLE treasury_events_outbox ADD COLUMN ledger_event_id INTEGER;');
   if (!paymentColumns.has('released_by')) db.exec('ALTER TABLE treasury_payments ADD COLUMN released_by TEXT;');
   if (!paymentColumns.has('released_at')) db.exec('ALTER TABLE treasury_payments ADD COLUMN released_at TEXT;');
 
@@ -52,7 +54,7 @@ export function ensureTreasuryRemittanceSchema(db) {
     CREATE TABLE IF NOT EXISTS treasury_provider_remittance_outbox (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       idempotency_key TEXT NOT NULL UNIQUE,
-      event_type TEXT NOT NULL CHECK (event_type = 'TREASURY_PROVIDER_REMITTANCE_ACKNOWLEDGED'),
+      event_type TEXT NOT NULL CHECK (event_type = 'PROVIDER_REMITTANCE_ACKNOWLEDGED'),
       aggregate_id INTEGER NOT NULL,
       entity_id TEXT NOT NULL,
       ledger_id INTEGER NOT NULL CHECK (ledger_id > 0),
@@ -113,6 +115,7 @@ export function createTreasuryRemittanceService(db, { TreasuryError }) {
     const deed = String(deedId || '').trim();
     const cleanComponent = String(component || '').trim().toUpperCase();
     const invoice = String(invoiceReference || '').trim();
+    if (!Number.isSafeInteger(Number(profileId)) || Number(profileId) <= 0 || !Number.isSafeInteger(Number(deedId)) || Number(deedId) <= 0) throw new TreasuryError('Profile and deed identifiers must be positive integer IDs.', 422, 'REMITTANCE_PROFILE_DEED_ID_INVALID');
     if (!Number.isSafeInteger(cleanAmount) || cleanAmount <= 0) throw new TreasuryError('Allocation amount must be a positive integer number of cents.', 400, 'REMITTANCE_ALLOCATION_AMOUNT_INVALID');
     if (!actor || !agreement || !profile || !deed || !cleanComponent || !invoice) throw new TreasuryError('Agreement, profile, deed, component, invoice reference and actor are required.', 422, 'REMITTANCE_ALLOCATION_IDENTITY_REQUIRED');
     return withTransaction(db, () => {
@@ -190,7 +193,7 @@ export function createTreasuryRemittanceService(db, { TreasuryError }) {
         return {
           settlementId: Number(priorSettlement.settlementId), outboxId: Number(priorSettlement.outboxId),
           idempotencyKey: priorSettlement.idempotencyKey,
-          eventType: 'TREASURY_PROVIDER_REMITTANCE_ACKNOWLEDGED',
+          eventType: 'PROVIDER_REMITTANCE_ACKNOWLEDGED',
           allocationId: Number(allocationId), paymentId: Number(allocation.paymentId),
           remittedAmountCents: amount,
           outstandingAllocationCents: Number(allocation.allocatedCents) - settledTotal,
@@ -204,7 +207,10 @@ export function createTreasuryRemittanceService(db, { TreasuryError }) {
           sl.status, t.txn_type AS txnType, t.amount_cents AS transactionAmountCents,
           t.external_ref AS transactionExternalRef, t.posted_date AS transactionPostedDate,
           t.value_date AS transactionValueDate, t.clearing_status AS clearingStatus,
-          t.reconciliation_status AS reconciliationStatus, sl.import_id AS statementImportId,
+          t.reconciliation_status AS reconciliationStatus, t.journal_entry_id AS journalEntryId,
+          (SELECT o.ledger_event_id FROM treasury_events_outbox o WHERE o.aggregate_id = t.id AND o.status = 'posted' AND o.ledger_event_id IS NOT NULL ORDER BY o.id DESC LIMIT 1) AS booksLedgerEventId,
+          (SELECT o.journal_entry_id FROM treasury_events_outbox o WHERE o.aggregate_id = t.id AND o.status = 'posted' AND o.journal_entry_id IS NOT NULL ORDER BY o.id DESC LIMIT 1) AS outboxJournalEntryId,
+          sl.import_id AS statementImportId,
           si.file_sha256 AS statementFileSha256
         FROM treasury_statement_lines sl LEFT JOIN treasury_transactions t ON t.id = sl.transaction_id
         JOIN treasury_statement_imports si ON si.id = sl.import_id
@@ -216,7 +222,9 @@ export function createTreasuryRemittanceService(db, { TreasuryError }) {
           Number(line.transactionAmountCents) !== Number(line.amountCents) ||
           line.transactionExternalRef !== line.externalRef || line.transactionPostedDate !== line.postedDate ||
           line.transactionValueDate !== line.valueDate || line.clearingStatus !== 'CLEARED' ||
-          line.reconciliationStatus !== 'MATCHED') {
+          line.reconciliationStatus !== 'POSTED' || !Number.isSafeInteger(Number(line.journalEntryId)) || Number(line.journalEntryId) <= 0 ||
+          !Number.isSafeInteger(Number(line.booksLedgerEventId)) || Number(line.booksLedgerEventId) <= 0 ||
+          Number(line.outboxJournalEntryId) !== Number(line.journalEntryId)) {
         throw new TreasuryError('Only a matched, cleared negative payment transaction supported by imported bank evidence can acknowledge a provider remittance.', 409, 'REMITTANCE_BANK_EVIDENCE_REQUIRED');
       }
       if (String(line.currency).toUpperCase() !== String(allocation.currency).toUpperCase() ||
@@ -233,23 +241,31 @@ export function createTreasuryRemittanceService(db, { TreasuryError }) {
       if (lineSettled + amount > bankAmount) throw new TreasuryError('Settlement allocations exceed the evidenced bank payment amount.', 409, 'REMITTANCE_BANK_LINE_OVER_ALLOCATED');
       const now = utcNowIso();
       const idempotencyKey = 'treasury-provider-remittance:v1:' + entity + ':' + ledger + ':' + Number(allocationId) + ':' + Number(statementLineId) + ':' + amount;
+      const eventId = 'treasury-provider-remittance:' + Number(allocationId) + ':' + Number(statementLineId) + ':' + amount;
       const payload = {
-        schemaVersion: 1, producer: 'entry.treasury', eventIdempotencyKey: idempotencyKey,
-        entityId: entity, ledgerId: ledger,
-        treasuryPaymentId: Number(allocation.paymentId), allocationId: Number(allocationId),
-        agreementId: allocation.agreementId, profileId: allocation.profileId, deedId: allocation.deedId,
-        component: allocation.component, remittedAmountCents: amount, currency: allocation.currency,
+        paymentId: Number(allocation.paymentId),
+        booksLedgerEventId: Number(line.booksLedgerEventId),
+        journalEntryId: Number(line.journalEntryId),
+        agreementId: allocation.agreementId, profileId: Number(allocation.profileId), deedId: Number(allocation.deedId),
+        component: allocation.component, amountCents: amount, currency: allocation.currency,
+        effectiveDate: line.valueDate, sourceReference: line.externalRef,
         providerReference: allocation.providerReference || allocation.beneficiaryRef,
-        invoiceReference: allocation.invoiceReference, treasuryStatementImportId: Number(line.statementImportId),
-        statementFileSha256: line.statementFileSha256, treasuryStatementLineId: Number(statementLineId),
-        treasuryTransactionId: Number(line.transactionId), bankAccountId: Number(line.accountId),
-        bankExternalReference: line.externalRef, valueDate: line.valueDate,
+        invoiceReference: allocation.invoiceReference,
+        evidence: {
+          statementImportId: Number(line.statementImportId), statementFileSha256: line.statementFileSha256,
+          statementLineId: Number(statementLineId), treasuryTransactionId: Number(line.transactionId),
+          bankAccountId: Number(line.accountId), valueDate: line.valueDate,
+        },
+      };
+      const envelope = {
+        eventType: 'PROVIDER_REMITTANCE_ACKNOWLEDGED', schemaVersion: 1,
+        producerModule: 'entry.treasury', eventId, idempotencyKey, payload,
       };
       const event = db.prepare(`
         INSERT INTO treasury_provider_remittance_outbox
           (idempotency_key, event_type, aggregate_id, entity_id, ledger_id, effective_date, payload_json, status, created_at)
-        VALUES (?, 'TREASURY_PROVIDER_REMITTANCE_ACKNOWLEDGED', ?, ?, ?, ?, ?, 'pending', ?)
-      `).run(idempotencyKey, Number(allocation.paymentId), entity, ledger, line.valueDate, JSON.stringify(payload), now);
+        VALUES (?, 'PROVIDER_REMITTANCE_ACKNOWLEDGED', ?, ?, ?, ?, ?, 'pending', ?)
+      `).run(idempotencyKey, Number(allocation.paymentId), entity, ledger, line.valueDate, JSON.stringify(envelope), now);
       const outboxId = Number(event.lastInsertRowid);
       const settlement = db.prepare(`
         INSERT INTO treasury_provider_remittance_settlements
@@ -268,7 +284,7 @@ export function createTreasuryRemittanceService(db, { TreasuryError }) {
       }
       return {
         settlementId: Number(settlement.lastInsertRowid), outboxId,
-        idempotencyKey, eventType: 'TREASURY_PROVIDER_REMITTANCE_ACKNOWLEDGED',
+        idempotencyKey, eventId, eventType: 'PROVIDER_REMITTANCE_ACKNOWLEDGED',
         allocationId: Number(allocationId), paymentId: Number(allocation.paymentId),
         remittedAmountCents: amount, outstandingAllocationCents: allocationOutstanding,
         status: 'pending',
