@@ -61,6 +61,8 @@ The canonical `apps/leasing` service is already implemented inside that module; 
 
 The coupling is not limited to the HTTP controllers. `src/models/catalog/catalog.js` imports and constructs all four services inside `buildSystemContext()` and returns them as part of the Books system context. Consequently, setting `ENTRY_DISABLE_LEGACY_OPERATIONAL_ROUTES=1` hides the legacy HTTP routers but does **not** stop Books from constructing these operational services. The final removal must also remove these imports, constructions and returned context properties after all callers have been relocated.
 
+There is one additional dependency that must be resolved deliberately: `createAccountingCommands()` in `src/models/accounting/commands.js` receives the Books-context `inventory` service and its `inventory.event` command directly calls `recordInventoryPurchase`, `recordInventorySale` or `recordPhysicalCount`. This is not just a legacy HTTP-controller dependency. The command boundary currently combines Stock operational mutation with Books posting. Before removing `inventory` from `buildSystemContext()`, move operational event ownership to Entry.Stock and retain an explicit, validated Books financial-posting boundary. Do not simply delete the `inventory.event` command or leave it writing to Books-owned inventory tables.
+
 ## 3. Actual Books database schema — correction to the old retirement manifest
 
 The previous staged-retirement helpers do **not** describe the actual current Books schema for all four domains.
