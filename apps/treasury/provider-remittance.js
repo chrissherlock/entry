@@ -97,6 +97,10 @@ export function ensureTreasuryRemittanceSchema(db) {
   if (!allocationColumns.has('ledger_id')) db.exec('ALTER TABLE treasury_payment_allocations ADD COLUMN ledger_id INTEGER NOT NULL DEFAULT 1;');
 
   db.exec(`
+    CREATE TRIGGER IF NOT EXISTS trg_treasury_provider_remittance_outbox_identity_immutable
+      BEFORE UPDATE OF idempotency_key, event_type, aggregate_id, entity_id, ledger_id, effective_date, payload_json, created_at
+      ON treasury_provider_remittance_outbox
+      BEGIN SELECT RAISE(ABORT, 'provider remittance outbox event identity is immutable'); END;
     CREATE TRIGGER IF NOT EXISTS trg_treasury_payment_release_events_no_update
       BEFORE UPDATE ON treasury_payment_release_events
       BEGIN SELECT RAISE(ABORT, 'payment release audit evidence is append-only'); END;
