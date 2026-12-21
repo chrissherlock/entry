@@ -190,9 +190,6 @@ export function ensurePayrollAppSchema(db) {
       BEFORE DELETE ON payroll_run_calculation_line_links
       BEGIN SELECT RAISE(ABORT, 'Payroll run/calculation line links cannot be deleted.'); END;
 
-    CREATE UNIQUE INDEX IF NOT EXISTS idx_payroll_posting_operations_calculation_batch
-      ON payroll_posting_operations(calculation_batch_id) WHERE calculation_batch_id IS NOT NULL;
-
     CREATE UNIQUE INDEX IF NOT EXISTS idx_payroll_calculation_batches_idempotency
       ON payroll_calculation_batches(ledger_id, idempotency_key);
     CREATE INDEX IF NOT EXISTS idx_payroll_calculation_batches_ledger
