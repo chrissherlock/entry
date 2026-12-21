@@ -26,6 +26,7 @@ import { createApp } from '../../../src/app.js';
 import { signModuleDispatchHeader } from '../../../packages/shared-config/index.js';
 import {
   CONTROL_ACCOUNT_ERROR_CODES,
+  inferControlAccountRole,
   seedModuleControlAccounts,
 } from '../../../src/models/ledger/control-accounts.js';
 import { openLeasingDatabase } from '../../../apps/leasing/db.js';
@@ -82,6 +83,24 @@ test('Phase 6.2-6.6: Full End-to-End Control Account Enforcement, Ownership, Rev
       createMissing: true,
     });
     assert.ok(seeded.created >= 3, 'Expected ROU Asset, Lease Liability, and Novated Pool control accounts created');
+    assert.equal(inferControlAccountRole({
+      ownerModuleKey: 'entry.lease',
+      type: 'asset',
+      code: 'R-SAV',
+      name: 'Residual Savings — Novated',
+    }), 'NOVATED_RESIDUAL_ASSET');
+    assert.equal(inferControlAccountRole({
+      ownerModuleKey: 'entry.lease',
+      type: 'asset',
+      code: '1650',
+      name: 'Right-of-Use (ROU) Asset',
+    }), 'ROU_ASSET', 'Residual savings must remain distinct from the ROU asset');
+    assert.equal(inferControlAccountRole({
+      ownerModuleKey: 'entry.lease',
+      type: 'liability',
+      code: 'R-SAV-L',
+      name: 'Residual Savings',
+    }), 'GENERAL_CONTROL', 'Residual asset role must reject non-asset accounts');
 
     const accRes = await reqJson(srv.baseUrl, 'GET', '/api/v1/accounts', { headers: adminHeaders });
     assert.equal(accRes.status, 200);

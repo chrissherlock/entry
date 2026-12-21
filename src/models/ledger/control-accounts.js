@@ -133,6 +133,13 @@ export const MODULE_CONTROL_ACCOUNT_PATTERNS = Object.freeze({
         isNonCash: 0,
       },
     },
+    {
+      // Residual savings is an explicitly selected existing asset account.
+      // Do not seed a default chart code: the account is organisation-specific.
+      role: 'NOVATED_RESIDUAL_ASSET',
+      match: /residual\s+(savings|asset)|novated\s+residual/i,
+      types: ['asset'],
+    },
   ],
   'entry.loan': [
     {
@@ -180,7 +187,7 @@ export function inferControlAccountRole(account) {
   const patterns = MODULE_CONTROL_ACCOUNT_PATTERNS[owner] || [];
   const haystack = `${account?.code || ''} ${account?.name || ''}`;
   for (const p of patterns) {
-    if (p.match.test(haystack)) {
+    if ((!p.types || p.types.includes(account?.type)) && p.match.test(haystack)) {
       return p.role;
     }
   }
