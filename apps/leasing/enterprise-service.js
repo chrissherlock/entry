@@ -1412,10 +1412,17 @@ export function createLeasingEnterpriseService(db) {
     if (!reason || reason.length > 2000) {
       throw new LedgerError('A reconciliation reason between 1 and 2000 characters is required.', 400);
     }
+    if (!['draft', 'active'].includes(String(contract.status || '').toLowerCase())) {
+      throw new LedgerError('The linked lease contract is not in a state that can be confirmed active.', 409);
+    }
+    const priorAssetStates = db.prepare(
+      'SELECT id, status FROM lease_assets WHERE contract_id = ? ORDER BY id'
+    ).all(contract.id);
     return withTransaction(db, () => {
       db.prepare(
         "UPDATE lease_contracts SET status = 'active', updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?"
       ).run(contract.id);
+      db.prepare("UPDATE lease_assets SET status = 'active' WHERE contract_id = ?").run(contract.id);
       db.prepare(
         "UPDATE novated_deeds SET lifecycle_reconciliation_status = 'RECONCILED', " +
         "lifecycle_reconciled_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), lifecycle_reconciliation_reason = ? WHERE id = ?"
@@ -1432,6 +1439,7 @@ export function createLeasingEnterpriseService(db) {
           resolution,
           reconciliationReason: reason,
           contractStatus: { from: contract.status, to: 'active' },
+          assetStatuses: priorAssetStates.map((asset) => ({ id: Number(asset.id), from: asset.status, to: 'active' })),
         }),
       });
       return {
