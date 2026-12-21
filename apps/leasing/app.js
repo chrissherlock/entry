@@ -750,6 +750,14 @@ export function createLeasingRouter({
     res.json({ agreement });
   });
 
+  router.get('/api/v1/employee-vehicle-agreements/:agreementId/payroll-deduction-events', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const events = ctx.enterprise.listEmployeeVehiclePayrollDeductionEvents(
+      req.params.agreementId, novatedScope(req)
+    );
+    res.json({ events });
+  });
+
   router.post('/api/v1/employee-vehicle-agreements/:agreementId/accounting-assessments', (req, res) => {
     const ctx = getLeasingContext(req);
     const assessment = ctx.enterprise.createEmployeeVehicleAccountingAssessment(
