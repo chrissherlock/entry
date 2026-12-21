@@ -840,6 +840,22 @@ test('employee vehicle agreement keeps legal wrapper separate from independently
       decision: 'REJECTED', rationale: 'A second decision cannot overwrite the first.',
     }, 'independent-approver');
     assert.equal(duplicateDecision.status, 409);
+
+    const reassessment = await request('/api/v1/employee-vehicle-agreements/' + agreement.agreement_id + '/accounting-assessments', 'POST', {
+      classification: 'EMPLOYER_LESSEE',
+      framework: 'AASB 16',
+      jurisdiction: 'AU',
+      directsUseParty: 'employer',
+      economicBenefitsParty: 'employer',
+      residualRiskBearer: 'employer',
+      terminationRiskBearer: 'employer',
+      exitObligations: 'Employer retains the vehicle and contractual obligations.',
+      rationale: 'A changed classification requires a successor agreement, not an in-place assessment mutation.',
+      evidence: { variation: 'VARIATION-1' },
+      assessorUserId: 'agreement.assessor',
+      effectiveFrom: '2026-07-01',
+    });
+    assert.equal(reassessment.status, 409);
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
