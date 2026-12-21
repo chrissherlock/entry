@@ -98,6 +98,8 @@ export function createTreasuryRemittanceService(db, { TreasuryError }) {
       const payment = db.prepare('SELECT id, status, amount_cents AS amountCents, currency, beneficiary_ref AS beneficiaryRef FROM treasury_payments WHERE id = ?').get(Number(paymentId));
       if (!payment) throw new TreasuryError('Treasury payment not found.', 404, 'PAYMENT_NOT_FOUND');
       if (!['APPROVED', 'RELEASED'].includes(payment.status)) throw new TreasuryError('Only an approved or released payment can be allocated.', 409, 'PAYMENT_NOT_APPROVED');
+      const sourceAccount = db.prepare('SELECT currency FROM treasury_accounts WHERE id = (SELECT source_account_id FROM treasury_payments WHERE id = ?)').get(Number(paymentId));
+      if (!sourceAccount || String(sourceAccount.currency).toUpperCase() !== String(payment.currency).toUpperCase()) throw new TreasuryError('Payment currency must match its Treasury source account currency.', 422, 'PAYMENT_SOURCE_CURRENCY_MISMATCH');
       const cleanCurrency = String(currency || payment.currency).trim().toUpperCase();
       if (cleanCurrency !== String(payment.currency).toUpperCase()) throw new TreasuryError('Allocation currency must match the payment currency.', 422, 'REMITTANCE_CURRENCY_MISMATCH');
       const cleanProvider = String(providerReference || '').trim();
@@ -157,8 +159,10 @@ export function createTreasuryRemittanceService(db, { TreasuryError }) {
           sl.status, t.txn_type AS txnType, t.amount_cents AS transactionAmountCents,
           t.external_ref AS transactionExternalRef, t.posted_date AS transactionPostedDate,
           t.value_date AS transactionValueDate, t.clearing_status AS clearingStatus,
-          t.reconciliation_status AS reconciliationStatus
+          t.reconciliation_status AS reconciliationStatus, sl.import_id AS statementImportId,
+          si.file_sha256 AS statementFileSha256
         FROM treasury_statement_lines sl LEFT JOIN treasury_transactions t ON t.id = sl.transaction_id
+        JOIN treasury_statement_imports si ON si.id = sl.import_id
         WHERE sl.id = ?
       `).get(Number(statementLineId));
       if (!line) throw new TreasuryError('Imported bank statement line not found.', 404, 'STATEMENT_LINE_NOT_FOUND');
@@ -186,13 +190,16 @@ export function createTreasuryRemittanceService(db, { TreasuryError }) {
       const now = utcNowIso();
       const idempotencyKey = `treasury-provider-remittance:v1:${ledger}:${Number(allocationId)}:${Number(statementLineId)}:${amount}`;
       const payload = {
-        schemaVersion: 1, eventIdempotencyKey: idempotencyKey,
+        schemaVersion: 1, producer: 'entry.treasury', eventIdempotencyKey: idempotencyKey,
+        entityId: entity, ledgerId: ledger,
         treasuryPaymentId: Number(allocation.paymentId), allocationId: Number(allocationId),
         agreementId: allocation.agreementId, profileId: allocation.profileId, deedId: allocation.deedId,
         component: allocation.component, remittedAmountCents: amount, currency: allocation.currency,
         providerReference: allocation.providerReference || allocation.beneficiaryRef,
-        invoiceReference: allocation.invoiceReference, treasuryStatementLineId: Number(statementLineId),
-        treasuryTransactionId: Number(line.transactionId), valueDate: line.valueDate,
+        invoiceReference: allocation.invoiceReference, treasuryStatementImportId: Number(line.statementImportId),
+        statementFileSha256: line.statementFileSha256, treasuryStatementLineId: Number(statementLineId),
+        treasuryTransactionId: Number(line.transactionId), bankAccountId: Number(line.accountId),
+        bankExternalReference: line.externalRef, valueDate: line.valueDate,
       };
       const event = db.prepare(`
         INSERT INTO treasury_provider_remittance_outbox
@@ -206,6 +213,15 @@ export function createTreasuryRemittanceService(db, { TreasuryError }) {
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(Number(allocationId), Number(allocation.paymentId), Number(statementLineId), Number(line.transactionId), amount, allocation.currency, entity, ledger, actor, now, outboxId);
       const allocationOutstanding = Number(allocation.allocatedCents) - allocationSettled - amount;
+      const paymentTotals = db.prepare(`
+        SELECT p.amount_cents AS paymentAmountCents,
+          COALESCE((SELECT SUM(a.amount_cents) FROM treasury_payment_allocations a WHERE a.payment_id = p.id), 0) AS allocatedCents,
+          COALESCE((SELECT SUM(s.amount_cents) FROM treasury_provider_remittance_settlements s WHERE s.payment_id = p.id), 0) AS settledCents
+        FROM treasury_payments p WHERE p.id = ?
+      `).get(Number(allocation.paymentId));
+      if (Number(paymentTotals.allocatedCents) === Number(paymentTotals.paymentAmountCents) && Number(paymentTotals.settledCents) === Number(paymentTotals.paymentAmountCents)) {
+        db.prepare("UPDATE treasury_payments SET status = 'SETTLED', updated_at = ? WHERE id = ? AND status = 'RELEASED'").run(now, Number(allocation.paymentId));
+      }
       return {
         settlementId: Number(settlement.lastInsertRowid), outboxId,
         idempotencyKey, eventType: 'TREASURY_PROVIDER_REMITTANCE_ACKNOWLEDGED',
