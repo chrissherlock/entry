@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseBankStatement } from '../src/models/ledger/reconciliation.js';
-import { deduplicateStatementLines } from '../src/models/ledger/statement-parsers.js';
+import { parseBankStatement } from '../../../src/models/ledger/reconciliation.js';
+import { deduplicateStatementLines } from '../../../src/models/ledger/statement-parsers.js';
 
 test('Extended statement parsers: QIF and SWIFT MT940 auto-detection and exact cent parsing', () => {
   const qif = [
