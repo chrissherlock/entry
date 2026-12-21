@@ -402,6 +402,11 @@ export function createLedgerEventsService(db, ledger) {
     const accounts = ledger.listAccounts(resolvedLedger.id);
     const byId = (id) => accounts.find((account) => Number(account.id) === Number(id));
     const requireActiveAccount = (accountId, label) => {
+      if (!Number.isSafeInteger(Number(accountId)) || Number(accountId) <= 0) {
+        throw new LedgerError(`${label} requires an explicit positive account ID.`, 400, 'NOVATED_OPENING_ACCOUNT_REQUIRED', {
+          accountLabel: label, accountId: accountId ?? null, nonRetryable: true,
+        });
+      }
       const account = byId(accountId);
       if (!account) {
         throw new LedgerError(`${label} (#${accountId}) does not exist in ledger #${resolvedLedger.id}.`, 400, 'ACCOUNT_NOT_FOUND', {
