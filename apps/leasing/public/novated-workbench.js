@@ -53,7 +53,7 @@ function renderProfile(profile) {
   schedulesBody.innerHTML = schedules.length ? schedules.map((s) => `
     <tr><td>${esc(s.effective_from)} → ${esc(s.effective_to || 'Ongoing')}</td><td>${esc(s.deed_id ? (deeds.find((d) => Number(d.id) === Number(s.deed_id))?.vehicle_label || 'Vehicle deed') : 'Profile-wide')}</td>
       <td>${esc(s.component_type)}</td><td>${esc(s.tax_type)}</td><td class="num money">${money(s.amount_per_pay_cents)} / ${esc(s.pay_frequency)}</td>
-      <td><button class="btn btn-ghost btn-sm" type="button" data-delete-schedule="${s.id}">Delete</button></td></tr>`).join('')
+      <td><button class="btn btn-ghost btn-sm" type="button" data-edit-schedule="${s.id}">Edit</button> <button class="btn btn-ghost btn-sm" type="button" data-delete-schedule="${s.id}">Delete</button></td></tr>`).join('')
     : '<tr><td colspan="6" class="muted">No deduction schedules recorded.</td></tr>';
   const transactions = profile.transactions || [];
   poolBody.innerHTML = transactions.length ? transactions.map((tx) => `
@@ -103,7 +103,8 @@ scheduleForm.addEventListener('submit', async (event) => {
   const id = activeId();
   if (!id) return message('Select a packaging profile first.', true);
   try {
-    await api(`/leasing/api/v1/novated-packaging-profiles/${id}/schedules`, { method: 'POST', body: JSON.stringify({
+    const editId = root.querySelector('#nvp-schedule-id').value;
+    await api(`/leasing/api/v1/novated-packaging-profiles/${id}/schedules${editId ? '/' + editId : ''}`, { method: editId ? 'PATCH' : 'POST', body: JSON.stringify({
       deedId: root.querySelector('#nvp-schedule-deed').value || null,
       componentType: root.querySelector('#nvp-component').value,
       taxType: root.querySelector('#nvp-tax-type').value,
@@ -113,8 +114,10 @@ scheduleForm.addEventListener('submit', async (event) => {
       payFrequency: activeProfile.pay_frequency,
     }) });
     scheduleForm.reset();
+    root.querySelector('#nvp-schedule-id').value = '';
+    root.querySelector('#nvp-schedule-submit').textContent = 'Add deduction';
     root.querySelector('#nvp-from').value = today();
-    message('Deduction schedule added.');
+    message(editId ? 'Deduction schedule updated (audited).' : 'Deduction schedule added.');
     await loadProfile(id);
   } catch (err) { message(err.message, true); }
 });
@@ -141,6 +144,21 @@ poolForm.addEventListener('submit', async (event) => {
   } catch (err) { message(err.message, true); }
 });
 schedulesBody.addEventListener('click', async (event) => {
+  const editButton = event.target.closest('[data-edit-schedule]');
+  if (editButton) {
+    const schedule = (activeProfile?.schedules || []).find((item) => Number(item.id) === Number(editButton.dataset.editSchedule));
+    if (!schedule) return;
+    root.querySelector('#nvp-schedule-id').value = String(schedule.id);
+    root.querySelector('#nvp-schedule-deed').value = schedule.deed_id ? String(schedule.deed_id) : '';
+    root.querySelector('#nvp-component').value = schedule.component_type;
+    root.querySelector('#nvp-tax-type').value = schedule.tax_type;
+    root.querySelector('#nvp-amount').value = (Number(schedule.amount_per_pay_cents || 0) / 100).toFixed(2);
+    root.querySelector('#nvp-from').value = schedule.effective_from;
+    root.querySelector('#nvp-to').value = schedule.effective_to || '';
+    root.querySelector('#nvp-schedule-submit').textContent = 'Save changes';
+    root.querySelector('#nvp-amount').focus();
+    return;
+  }
   const button = event.target.closest('[data-delete-schedule]');
   if (!button) return;
   if (!window.confirm('Delete this deduction schedule? The change will be audited.')) return;
