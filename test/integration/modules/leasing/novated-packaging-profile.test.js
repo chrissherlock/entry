@@ -138,7 +138,10 @@ test('Novated packaging profile aggregates two deeds, account-level schedules an
       preTaxAmountCents: 60000, memo: 'Shared payroll deduction',
     });
     assert.equal(sharedInflow.status, 201);
-    assert.equal((await sharedInflow.json()).runningPoolBalanceCents, 60000);
+    const sharedInflowBody = await sharedInflow.json();
+    assert.equal(sharedInflowBody.runningPoolBalanceCents, 60000);
+    assert.equal(sharedInflowBody.outboxEvent, null,
+      'operational profile-pool deductions are not Books posting instructions');
 
     const vehiclePayment = await request('/api/v1/novated-packaging-profiles/' + profile.id + '/pool', 'POST', {
       deedId: firstDeed.id, txDate: '2026-01-15', txType: 'FINANCE_PAYMENT',
@@ -147,6 +150,8 @@ test('Novated packaging profile aggregates two deeds, account-level schedules an
     assert.equal(vehiclePayment.status, 201);
     const vehiclePaymentBody = await vehiclePayment.json();
     assert.equal(vehiclePaymentBody.runningPoolBalanceCents, 12000);
+    assert.equal(vehiclePaymentBody.outboxEvent, null,
+      'operational profile-pool payments are not Books posting instructions');
 
     const profileDetail = await request('/api/v1/novated-packaging-profiles/' + profile.id);
     const detail = (await profileDetail.json()).profile;
@@ -172,6 +177,8 @@ test('Novated packaging profile aggregates two deeds, account-level schedules an
     const reversed = await reverse.json();
     assert.equal(reversed.reversal.tx_type, 'REFUND');
     assert.equal(reversed.runningPoolBalanceCents, 60000);
+    assert.equal(reversed.outboxEvent, null,
+      'pool correction reversals remain operational until a separately defined posting contract exists');
     const duplicateReverse = await request(
       '/api/v1/novated-packaging-profiles/' + profile.id + '/pool/' + reversed.original.id + '/reverse',
       'POST',

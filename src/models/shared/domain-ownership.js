@@ -268,7 +268,7 @@ export const ERP_MODULE_OWNERSHIP_MATRIX = Object.freeze({
     deploymentModel: 'extracted_module',
     operationalOwner: 'entry.lease',
     accountingOwner: 'entry.books',
-    controlAccountRelation: 'Lease Liability, Right-of-Use Asset & Novated Packaging Pool control accounts (ADR-0006, control-reconciliation 1.1)',
+    controlAccountRelation: 'Lease Liability and Right-of-Use Asset control accounts; profile-pool movements remain operational until a separately specified Books contract exists',
     commandsAndEvents: Object.freeze([
       'LEASE_COMMENCED',
       'LEASE_RENT_BILLED',
@@ -276,14 +276,13 @@ export const ERP_MODULE_OWNERSHIP_MATRIX = Object.freeze({
       'LEASE_PAYMENT_SETTLED',
       'LEASE_MODIFIED_OR_REMEASURED',
       'LEASE_CASUALTY_OR_TERMINATED',
-      'LEASE_NOVATED_DEDUCTION_POSTED',
     ]),
     reconciliation: Object.freeze({
       owner: 'entry.lease',
       cadence: 'monthly_close',
       exceptionHandling: 'Automated GL-to-subledger tie-out via GET /api/v1/reports/control-account-tie-out; dead-letter DLQ on owner mismatch',
     }),
-    correctionAndRetention: 'Subledger-originated control-account entries cannot be manually voided in Books; corrections emit compensating events from entry.lease',
+    correctionAndRetention: 'Subledger-originated control-account entries cannot be manually voided in Books; corrections require their domain-owned compensating contract',
     governanceAndBoundaries: 'Canonical module apps/leasing (/leasing, data/apps/leasing/<slug>.db, ADR-0011); Books enforces control-account ownership & Admin Duty locks',
   }),
   projects: Object.freeze({

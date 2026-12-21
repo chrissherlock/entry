@@ -1460,22 +1460,11 @@ export function createLeasingEnterpriseService(db) {
       const balance = recomputePackagingPoolBalances(profile.id);
       const tx = db.prepare('SELECT * FROM packaging_pool_transactions WHERE id = ?').get(Number(info.lastInsertRowid));
       const transactionBalance = Number(tx.running_pool_balance_cents || 0);
-      const inflow = type === 'DEDUCTION_INFLOW' || type === 'REFUND';
-      const event = enqueueOutbox(db, {
-        contractId: deed ? deed.contract_id : null,
-        entityId: profile.entity_id,
-        ledgerId: profile.ledger_id,
-        effectiveDate: txDate,
-        eventType: inflow ? 'LEASE_NOVATED_DEDUCTION_POSTED' : 'LEASE_PACKAGING_POOL_DISBURSED',
-        externalRef: tx.external_ref,
-        description: type + ' for novated packaging profile #' + profile.id,
-        payload: { profileId: profile.id, deedId: deed ? deed.id : null, txType: type, grossAmountCents: gross,
-          gstAmountCents: gst, netAmountCents: net, runningPoolBalanceCents: transactionBalance,
-          currentPoolBalanceCents: balance,
-          preTaxAmountCents: tx.pre_tax_amount_cents, postTaxAmountCents: tx.post_tax_amount_cents,
-          journalEntryId: tx.journal_entry_id },
-      });
-      return { transaction: tx, runningPoolBalanceCents: transactionBalance, currentPoolBalanceCents: balance, outboxEvent: event };
+      // A profile-pool row is an operational subledger fact, not proof of an
+      // employer-owned GL asset or a complete Books posting instruction. Keep
+      // it local until #524 defines the versioned producer/consumer contract.
+      return { transaction: tx, runningPoolBalanceCents: transactionBalance,
+        currentPoolBalanceCents: balance, outboxEvent: null };
     });
   }
 
@@ -1538,28 +1527,8 @@ export function createLeasingEnterpriseService(db) {
       const reversalId = Number(info.lastInsertRowid);
       const currentBalance = recomputePackagingPoolBalances(profile.id);
       const reversal = db.prepare('SELECT * FROM packaging_pool_transactions WHERE id = ?').get(reversalId);
-      const reversalInflow = reversalType === 'REFUND';
-      const outboxEvent = enqueueOutbox(db, {
-        contractId: deed ? deed.contract_id : null,
-        entityId: profile.entity_id,
-        ledgerId: profile.ledger_id,
-        effectiveDate: correctionDate,
-        eventType: reversalInflow ? 'LEASE_NOVATED_DEDUCTION_POSTED' : 'LEASE_PACKAGING_POOL_DISBURSED',
-        externalRef: reversal.external_ref,
-        description: 'Correction reversal for novated packaging transaction #' + original.id,
-        payload: {
-          profileId: profile.id,
-          deedId: reversal.deed_id,
-          correctionOfTransactionId: original.id,
-          correctionReason: reason,
-          txType: reversalType,
-          grossAmountCents: reversal.gross_amount_cents,
-          gstAmountCents: reversal.gst_amount_cents,
-          netAmountCents: reversal.net_amount_cents,
-          runningPoolBalanceCents: reversal.running_pool_balance_cents,
-          currentPoolBalanceCents: currentBalance,
-        },
-      });
+      // Corrections remain immutable operational subledger facts. They do not
+      // create Books journals until a separately specified event contract exists.
       rbac.recordApprovalLog({
         aggregateType: 'novated_packaging_pool_transaction',
         aggregateId: original.id,
@@ -1570,7 +1539,7 @@ export function createLeasingEnterpriseService(db) {
         reason: JSON.stringify({ profileId: profile.id, reversalId, correctionReason: reason }),
       });
       return { original, reversal, runningPoolBalanceCents: reversal.running_pool_balance_cents,
-        currentPoolBalanceCents: currentBalance, outboxEvent };
+        currentPoolBalanceCents: currentBalance, outboxEvent: null };
     });
   }
 
