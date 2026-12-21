@@ -58,6 +58,7 @@ export function calculateEmployeePayLine({
   workerName = '',
   ordinaryEarningsCents = 0,
   overtimeEarningsCents = 0,
+  oteEarningsCents = null,
   allowancesCents = 0,
   casualLoadingBps = 0,
   preTaxDeductionsCents = 0, // e.g., novated lease pre-tax + salary-sacrificed super
@@ -82,7 +83,13 @@ export function calculateEmployeePayLine({
       : 0;
   const grossEarningsCents = ord + casualLoadingCents + ot + allow;
   // Ordinary Time Earnings (OTE) excludes overtime
-  const oteCents = ord + casualLoadingCents + allow;
+  const calculatedOteCents = ord + casualLoadingCents + allow;
+  const oteCents = oteEarningsCents === null || oteEarningsCents === undefined
+    ? calculatedOteCents
+    : Math.max(0, Math.round(Number(oteEarningsCents)));
+  if (!Number.isSafeInteger(oteCents) || oteCents > grossEarningsCents) {
+    throw new PayrollEngineError('OTE basis must be a non-negative integer-cent amount no greater than gross earnings.', 422, 'INVALID_OTE_BASIS');
+  }
 
   // Step 2: Pre-Tax Deductions & Salary Packaging
   const preTax = Math.max(0, Math.round(Number(preTaxDeductionsCents || 0)));
@@ -127,6 +134,11 @@ export function calculateEmployeePayLine({
     const applied = Math.min(reqAmt, maxAllowed);
     appliedPostTax.push({
       code: d.code || 'POST_TAX',
+      componentType: d.componentType || 'OTHER_POST_TAX',
+      agreementId: d.agreementId || null,
+      effectiveDate: d.effectiveDate || null,
+      sourceReference: d.sourceReference || '',
+      evidence: d.evidence || null,
       priorityRank: Number(d.priorityRank || 99),
       requestedCents: reqAmt,
       appliedCents: applied,
