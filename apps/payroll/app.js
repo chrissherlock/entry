@@ -177,6 +177,26 @@ export function createPayrollApp({
     res.status(result.idempotentReplay ? 200 : 201).json({ calculation: result });
   });
 
+  router.post('/api/v1/calculations/:id/post', requireAuth, requirePermission('payroll.manage'), (req, res) => {
+    const ctx = getPayrollContext(req);
+    const active = ctx.ledger.resolveLedger(getLedgerId(req));
+    const idempotencyKey = String(req.headers['idempotency-key'] || '').trim();
+    if (!idempotencyKey) return res.status(400).json({ error: 'Idempotency-Key is required to post a calculated payroll run.' });
+    const result = ctx.service.createPayrollRunFromCalculationBatch({
+      calculationBatchId: req.params.id,
+      idempotencyKey,
+    }, active.id, req.user);
+    resolveAudit?.(req)?.record?.({
+      actor: req.user,
+      action: 'payroll.calculation_batch_post',
+      targetType: 'payroll_calculation_batch',
+      targetId: Number(req.params.id),
+      targetLabel: `Payroll Calculation Batch #${req.params.id}`,
+      details: { runId: result.run?.id, journalEntryId: result.journalEntry?.id },
+    });
+    res.status(result.idempotentReplay ? 200 : 201).json(result);
+  });
+
   router.get('/api/v1/calculations/:id', requireAuth, requirePermission('payroll.manage'), (req, res) => {
     const ctx = getPayrollContext(req);
     const active = ctx.ledger.resolveLedger(getLedgerId(req));
