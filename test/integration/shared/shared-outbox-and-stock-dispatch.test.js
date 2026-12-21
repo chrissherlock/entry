@@ -377,10 +377,14 @@ test('shared outbox preserves both authoritative Books IDs after timeout-after-c
 test('destination-neutral adapter uses shared claims/retries without Books acknowledgement fields', async () => {
   const db = openStockDatabase(':memory:');
   try {
-    db.prepare(`
-      INSERT INTO stock_outbox (idempotency_key, event_type, aggregate_id, effective_date, payload_json)
-      VALUES ('ops_ack_1', 'REMITTANCE_DELIVERY_REQUESTED', 991, '2026-12-22', '{"remittanceId":"rem-991"}')
-    `).run();
+    db.exec(`CREATE TABLE operational_outbox (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, idempotency_key TEXT NOT NULL,
+      event_type TEXT NOT NULL, aggregate_id INTEGER, effective_date TEXT,
+      payload_json TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
+      next_retry_at TEXT, lease_token TEXT, lease_expires_at TEXT
+    )`);
+    db.prepare(`INSERT INTO operational_outbox (idempotency_key, event_type, aggregate_id, effective_date, payload_json)
+      VALUES ('ops_ack_1', 'REMITTANCE_DELIVERY_REQUESTED', 991, '2026-12-22', '{"remittanceId":"rem-991"}')`).run();
     let delivered = 0;
     let callbackAck = null;
     const adapter = {
@@ -400,7 +404,7 @@ test('destination-neutral adapter uses shared claims/retries without Books ackno
       isPermanentRejection(status) { return [400, 403, 404, 422].includes(status); },
     };
     const result = await dispatchSharedOutbox(db, {
-      tableName: 'stock_outbox',
+      tableName: 'operational_outbox',
       sourceSystem: 'entry.stock',
       deliveryAdapter: adapter,
       onPosted(_event, _payload, _body, acknowledgement) { callbackAck = acknowledgement; },
@@ -409,10 +413,9 @@ test('destination-neutral adapter uses shared claims/retries without Books ackno
     assert.equal(result.posted, 1);
     assert.deepEqual(result.results[0].acknowledgement, { receiptId: 'receiver-ack-991' });
     assert.deepEqual(callbackAck, { receiptId: 'receiver-ack-991' });
-    const row = db.prepare("SELECT status, ledger_event_id, journal_entry_id FROM stock_outbox WHERE idempotency_key = 'ops_ack_1'").get();
+    const row = db.prepare("SELECT status FROM operational_outbox WHERE idempotency_key = 'ops_ack_1'").get();
     assert.equal(row.status, 'posted');
-    assert.equal(row.ledger_event_id, null);
-    assert.equal(row.journal_entry_id, null);
+    assert.equal(db.prepare('PRAGMA table_info(operational_outbox)').all().some((column) => column.name === 'ledger_event_id'), false);
   } finally {
     db.close();
   }
