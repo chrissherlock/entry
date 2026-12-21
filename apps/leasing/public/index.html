@@ -539,7 +539,7 @@
               <div class="field"><label for="nvp-edit-payout-date">Payout quote date</label><input id="nvp-edit-payout-date" type="date" /></div>
               <div class="field"><label for="nvp-edit-settlement-contract">Settlement contract payout ($)</label><input id="nvp-edit-settlement-contract" type="number" min="0" step="0.01" /></div>
               <div class="field"><label for="nvp-edit-settlement-insurer">Settlement insurer payout ($)</label><input id="nvp-edit-settlement-insurer" type="number" min="0" step="0.01" /></div>
-              <div class="field"><label for="nvp-edit-settlement-refund">Settlement pool refund ($)</label><input id="nvp-edit-settlement-refund" type="number" min="0" step="0.01" /></div>
+              <div class="field"><label for="nvp-edit-settlement-refund">Reported settlement pool refund ($)</label><input id="nvp-edit-settlement-refund" type="number" min="0" step="0.01" /></div>
               <div class="field field-grow"><label for="nvp-edit-settlement-notes">Settlement notes</label><input id="nvp-edit-settlement-notes" /></div>
               <button type="submit" class="btn btn-primary btn-sm">Save deed details</button>
               <button id="nvp-cancel-deed-edit" type="button" class="btn btn-ghost btn-sm">Clear</button>
@@ -555,7 +555,7 @@
               <div class="field field-grow"><label for="nvp-settlement-idempotency-key">Settlement request key</label><input id="nvp-settlement-idempotency-key" readonly /></div>
               <button id="nvp-settle-deed" type="button" class="btn btn-primary btn-sm">Record settlement</button>
             </div>
-            <p class="muted">Settlement closes this deed's open deduction schedules and records the net pool surplus or shortfall once. It is distinct from deed reversion.</p>
+            <p class="muted">Settlement preserves the insurer, financier and reported pool-refund amounts as separate facts. The calculated difference is for reconciliation only; it does not create a pool movement or Books event. Record any actual pool movement separately from its own evidence. Settlement is distinct from deed reversion.</p>
             <p id="nvp-settlement-posting-status" class="muted" role="status" aria-live="polite">Select a deed to view its Books settlement posting status.</p>
           </section>
           <section class="card" style="margin-bottom:18px;">
