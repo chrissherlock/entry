@@ -767,7 +767,7 @@ export function createTreasuryService(db) {
   } = {}) {
     const acct = getAccount(sourceAccountId);
     if (!acct) throw new TreasuryError(`Source account #${sourceAccountId} not found.`, 404, 'ACCOUNT_NOT_FOUND');
-    const amt = Math.round(Number(amountCents || 0));
+    const amt = Number(amountCents);
     if (!Number.isSafeInteger(amt) || amt <= 0) throw new TreasuryError('Payment amountCents must be a positive integer number of cents.', 400, 'INVALID_AMOUNT');
     if (!String(beneficiaryName || '').trim()) throw new TreasuryError('Payment beneficiary name is required.', 400, 'PAYMENT_BENEFICIARY_REQUIRED');
     const cleanCurrency = String(currency || 'AUD').trim().toUpperCase();
