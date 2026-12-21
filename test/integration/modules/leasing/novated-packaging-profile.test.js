@@ -534,7 +534,8 @@ test('Novated deed settlement preserves external facts without synthesizing a po
     assert.equal(replayRes.status, 201, await replayRes.clone().text());
     const replay = await replayRes.json();
     assert.equal(replay.idempotentReplay, true);
-    assert.equal(replay.transaction.id, settled.transaction.id);
+    assert.equal(replay.transaction, null,
+      'replay must return no synthetic pool transaction');
     assert.equal(replay.outboxEvent, null,
       'replay must not invent a Books event for a reconciliation-only settlement');
     assert.equal(replay.deed.settlement_outbox_event_id, null);
