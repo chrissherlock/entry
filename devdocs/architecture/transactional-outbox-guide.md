@@ -88,7 +88,7 @@ Every dispatch to `POST /api/v1/ledger-events` carries:
 
 | Failure Scenario | Classification | System Behavior | Operator Resolution |
 | :--- | :--- | :--- | :--- |
-| **Timeout after Books commit** | Transient (`failed`) | Retry sends identical `Idempotency-Key`; `Entry.Books` returns `idempotentReplay: true` and the original `journalEntryId`. | Automatic — zero duplicate journals. |
+| **Timeout after Books commit** | Transient (`failed`) | Retry sends identical `Idempotency-Key`; `Entry.Books` returns `idempotentReplay: true` and the original acknowledgement pair (`eventId`, `journalEntryId`). | Automatic — zero duplicate journals. |
 | **Worker crash mid-dispatch** | Lease expiry | `lease_expires_at` passes; next dispatcher run reclaims the row automatically. | Automatic. |
 | **Missing Posting Rule (`UNMAPPED_EVENT_TYPE`)** | Permanent (`dead_letter`, `422`) | Retries halt immediately; `http_status` and `rejection_code` are persisted. | Create the posting rule in **Entry.Books → Settings → Posting Rules**, then call `POST /api/v1/outbox/:id/replay`. |
 | **Wrong Control Account (`CONTROL_ACCOUNT_OWNER_MISMATCH`)** | Permanent (`dead_letter`, `403`) | Retries halt immediately. | Fix the account mapping or control-account owner under Admin Duty, then replay or create a linked correction. |
