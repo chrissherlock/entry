@@ -193,7 +193,6 @@ async function dispatchSharedOutboxInContext(
     ...(filterLedger ? [requestedLedgerId] : []),
     new Date(nowProvider()).toISOString(), maxRows
   );
-  const endpoint = `${String(erpBooksBaseUrl).replace(/\/+$/, '')}/api/v1/ledger-events`;
   const results = [];
   recordCurrentTraceEvent('outbox.dispatch.started', { sourceSystem, adapter: adapterName, tableName, eventCount: candidates.length });
 
@@ -266,26 +265,6 @@ async function dispatchSharedOutboxInContext(
       res = await activeAdapter.deliver({ event: evt, payload, requestId, idempotencyKey: idemKey, sourceSystem, moduleGuid, traceContext, authHeaders, fetchImpl, signal: controller.signal, entityId, ledgerId, externalRef, description, effectiveDate: evt.effective_date });
       if (!res || typeof res !== 'object' || typeof res.ok !== 'boolean') throw new Error('Outbox adapter deliver() must return { ok, status, body }.');
       body = res.body ?? null;
-      /* legacy inline Books transport removed: all delivery is adapter-owned */
-      if (false) {
-        const response = await fetchImpl(endpoint, {
-          method: 'POST',
-          headers: {
-            ...authHeaders, 'Content-Type': 'application/json', 'X-Requested-With': 'fetch',
-            'Idempotency-Key': idemKey, 'X-Request-Id': requestId,
-            ...(traceContext?.traceId ? { 'X-Trace-Id': traceContext.traceId } : {}),
-            'X-Entity-Id': entityId, 'X-Ledger-Id': String(ledgerId),
-            'X-Entry-Module-Auth': signModuleDispatchHeader({ moduleKey: sourceSystem, moduleGuid: moduleGuid || '', idempotencyKey: idemKey }),
-            ...(moduleGuid ? { 'X-Module-Guid': String(moduleGuid) } : {}),
-          },
-          signal: (() => { const controller = new AbortController(); evt._timeout = setTimeout(() => controller.abort(new Error('Outbox HTTP request timed out.')), timeoutMs); return controller.signal; })(),
-          body: JSON.stringify({ eventType: evt.event_type, sourceSystem, ...(moduleGuid ? { sourceModuleGuid: moduleGuid } : {}), entityId, ledgerId, effectiveDate: evt.effective_date, externalRef, description, payload }),
-        });
-        let parsedBody;
-        try { parsedBody = await response.json(); } catch { parsedBody = null; }
-        res = { ok: response.ok, status: response.status };
-        body = parsedBody;
-      }
       if (!res.ok) {
         const errMsg = (typeof body?.error === 'string' ? body.error : body?.error?.message) || `HTTP ${res.status}`;
         const err = new Error(errMsg);
