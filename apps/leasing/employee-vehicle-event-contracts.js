@@ -90,7 +90,7 @@ function requireDate(value, field) {
 function requirePositiveInteger(value, field) {
   const amount = Number(value);
   if (!Number.isSafeInteger(amount) || amount <= 0) {
-    throw new TypeError(field + ' must be a positive safe integer.');
+    throw new TypeError(field + ' must be a positive integer (safe JS integer).');
   }
   return amount;
 }
