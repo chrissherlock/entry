@@ -1217,7 +1217,7 @@ test('Books enforces the fixed Payables invoice posting rule and independently v
 
     const expenseRes = await reqJson(server.baseUrl, 'POST', '/api/v1/accounts', {
       headers,
-      body: { code: '6100', name: 'Supplier Purchases Expense', type: 'expense' },
+      body: { code: 'ZEX001', name: 'Supplier Purchases Expense', type: 'expense' },
     });
     assert.equal(expenseRes.status, 201);
     const expense = expenseRes.data.account;
@@ -1225,7 +1225,7 @@ test('Books enforces the fixed Payables invoice posting rule and independently v
     const apRes = await reqJson(server.baseUrl, 'POST', '/api/v1/accounts', {
       headers,
       body: {
-        code: '2100',
+        code: 'ZAP001',
         name: 'Accounts Payable Control',
         type: 'liability',
         isControlAccount: true,
@@ -1237,7 +1237,7 @@ test('Books enforces the fixed Payables invoice posting rule and independently v
 
     const inputTaxRes = await reqJson(server.baseUrl, 'POST', '/api/v1/accounts', {
       headers,
-      body: { code: '2215', name: 'GST Paid Input Tax Asset', type: 'asset' },
+      body: { code: 'ZTX001', name: 'GST Paid Input Tax Asset', type: 'asset' },
     });
     assert.equal(inputTaxRes.status, 201);
     const inputTax = inputTaxRes.data.account;
