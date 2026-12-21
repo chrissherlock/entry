@@ -203,6 +203,28 @@ test('Books rejects wrong-type and wrong-role Novated opening accounts without c
       (err) => err.status === 400 && err.code === 'ACCOUNT_TYPE_MISMATCH');
     assert.throws(() => event('novated-wrong-role', ordinaryAsset.id),
       (err) => err.status === 400 && err.code === 'NOVATED_CONTROL_ACCOUNT_ROLE_MISMATCH');
+
+    const poolEvent = (idempotencyKey, poolAssetAccountId) => events.processLedgerEvent({
+      idempotencyKey,
+      eventType: 'LEASE_NOVATED_OPENING_RECORDED',
+      sourceSystem: 'entry.lease',
+      entityId: 'default',
+      ledgerId: 1,
+      effectiveDate: '2026-01-01',
+      payload: {
+        profileId: 702,
+        openingVersion: 1,
+        openingPoolCents: 10000,
+        poolAssetAccountId,
+        openingBalanceEquityAccountId: openingEquity.id,
+        deeds: [],
+      },
+      verifiedModuleProducer: true,
+    });
+    assert.throws(() => poolEvent('novated-pool-liability-rejected', liability.id),
+      (err) => err.status === 400 && err.code === 'ACCOUNT_TYPE_MISMATCH');
+    assert.throws(() => poolEvent('novated-pool-wrong-role-rejected', ordinaryAsset.id),
+      (err) => err.status === 400 && err.code === 'NOVATED_CONTROL_ACCOUNT_ROLE_MISMATCH');
     assert.equal(Number(db.prepare('SELECT COUNT(*) AS count FROM journal_entries').get().count), journalCount);
   } finally {
     db?.close();
