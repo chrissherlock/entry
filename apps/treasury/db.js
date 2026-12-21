@@ -181,7 +181,7 @@ export function ensureTreasurySchema(db) {
     CREATE TABLE IF NOT EXISTS treasury_remittance_outbox (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       idempotency_key TEXT NOT NULL UNIQUE,
-      event_type TEXT NOT NULL CHECK (event_type = 'PROVIDER_REMITTANCE_ACKNOWLEDGED'),
+      event_type TEXT NOT NULL CHECK (event_type IN ('PROVIDER_REMITTANCE_ACKNOWLEDGED', 'PROVIDER_REMITTANCE_REVERSED')),
       aggregate_id INTEGER NOT NULL,
       entity_id TEXT NOT NULL,
       ledger_id INTEGER NOT NULL CHECK (ledger_id > 0),
@@ -203,6 +203,30 @@ export function ensureTreasurySchema(db) {
     );
     CREATE INDEX IF NOT EXISTS idx_treasury_remittance_outbox_status
       ON treasury_remittance_outbox(status, next_retry_at, lease_expires_at, id);
+
+    CREATE TABLE IF NOT EXISTS treasury_payment_reversals (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      reversal_id TEXT NOT NULL UNIQUE,
+      allocation_id INTEGER NOT NULL REFERENCES treasury_payment_allocations(id) ON DELETE RESTRICT,
+      payment_id INTEGER NOT NULL REFERENCES treasury_payments(id) ON DELETE RESTRICT,
+      statement_line_id INTEGER NOT NULL UNIQUE REFERENCES treasury_statement_lines(id) ON DELETE RESTRICT,
+      transaction_id INTEGER NOT NULL UNIQUE REFERENCES treasury_transactions(id) ON DELETE RESTRICT,
+      amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+      reason TEXT NOT NULL,
+      reversed_by TEXT NOT NULL,
+      bank_evidence_digest TEXT NOT NULL CHECK (length(bank_evidence_digest) = 64),
+      evidence_json TEXT NOT NULL,
+      outbox_event_id INTEGER NOT NULL UNIQUE REFERENCES treasury_remittance_outbox(id) ON DELETE RESTRICT,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_treasury_payment_reversals_allocation
+      ON treasury_payment_reversals(allocation_id, id);
+    CREATE TRIGGER IF NOT EXISTS trg_treasury_payment_reversal_immutable_update
+      BEFORE UPDATE ON treasury_payment_reversals
+      BEGIN SELECT RAISE(ABORT, 'Payment reversal evidence is immutable.'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_treasury_payment_reversal_immutable_delete
+      BEFORE DELETE ON treasury_payment_reversals
+      BEGIN SELECT RAISE(ABORT, 'Payment reversal evidence cannot be deleted.'); END;
 
     CREATE TABLE IF NOT EXISTS treasury_events_outbox (
       id               INTEGER PRIMARY KEY AUTOINCREMENT,
