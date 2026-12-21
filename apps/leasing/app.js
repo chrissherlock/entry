@@ -26,6 +26,7 @@ import {
 import { openLeasingDatabase } from './db.js';
 import { createLeasingService } from './service.js';
 import { createLeasingEnterpriseService } from './enterprise-service.js';
+import { employeeVehicleEventSignatureKey } from './employee-vehicle-event-contracts.js';
 import { estimateAtoMinimumResidual } from './ato-residual.js';
 import {
   computeGlAndTaxWorkpaper,
@@ -166,7 +167,7 @@ export function createLeasingRouter({
       return res.status(400).json({ error: 'Idempotency-Key must match the signed event envelope.', code: 'IDEMPOTENCY_KEY_REQUIRED' });
     }
     if (!verifyModuleDispatchHeader(req.headers['x-entry-module-auth'], {
-      moduleKey: 'entry.pay', moduleGuid: '', idempotencyKey,
+      moduleKey: 'entry.pay', moduleGuid: '', idempotencyKey: employeeVehicleEventSignatureKey(envelope),
     })) {
       return res.status(403).json({ error: 'A valid first-party Entry.Pay signature is required.', code: 'UNTRUSTED_EVENT_PRODUCER' });
     }
