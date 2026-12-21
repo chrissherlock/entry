@@ -165,6 +165,7 @@ export function validateEmployeeVehicleEvent(envelope) {
     if (!['LEASE_PAYMENT', 'RUNNING_COST', 'ADMIN_FEE', 'RESIDUAL_PAYOUT', 'INSURANCE', 'OTHER'].includes(payload.componentType)) {
       throw new TypeError('Unsupported provider remittance componentType.');
     }
+    if (payload.reason.trim().length < 5) throw new TypeError('reason must contain at least five characters.');
     payload.bankEvidenceDigest = requireText(payload.bankEvidenceDigest, 'bankEvidenceDigest').toLowerCase();
     if (!/^[a-f0-9]{64}$/.test(payload.bankEvidenceDigest)) {
       throw new TypeError('bankEvidenceDigest must be a SHA-256 hex digest.');
