@@ -45,22 +45,38 @@ export function renderPermissionDagExplorer(container, capPayload) {
   const viewLabel =
     capPayload.uiProfile === 'SIMPLIFIED_PERSONAL' ? 'Simplified View' : 'Full Accounting';
 
+  const isAdminSession = String(capPayload.activeDuty || '').toLowerCase() === 'admin';
   const moduleEntries = Object.entries(modules);
-  const visibleCount = moduleEntries.filter(([k]) => workbenches[k]?.visible).length;
+  const visibleCount = isAdminSession
+    ? moduleEntries.filter(([, mod]) => String(mod.operationalRole || 'none').toLowerCase() !== 'none').length
+    : moduleEntries.filter(([k]) => workbenches[k]?.visible).length;
 
   const moduleRows = moduleEntries
     .map(([modKey, mod]) => {
       const wb = workbenches[modKey] || { visible: false, actions: [], handoffMode: 'read_only' };
       const roleKey = String(mod.operationalRole || 'none').toLowerCase();
       const roleLabel = ROLE_LABELS[roleKey] || roleKey;
-      const pillClass = wb.visible
-        ? wb.handoffMode === 'read_only'
-          ? 'entry-status-pill--draft'
-          : 'entry-status-pill--posted'
-        : 'entry-status-pill--draft';
-      const canDoText = wb.visible
-        ? ACCESS_SUMMARY[wb.handoffMode] || 'Full Access'
-        : 'Hidden — No Access';
+      const hasOperationalGrant = roleKey !== 'none';
+      const pillClass = isAdminSession
+        ? hasOperationalGrant
+          ? roleKey === 'viewer'
+            ? 'entry-status-pill--draft'
+            : 'entry-status-pill--posted'
+          : 'entry-status-pill--draft'
+        : wb.visible
+          ? wb.handoffMode === 'read_only'
+            ? 'entry-status-pill--draft'
+            : 'entry-status-pill--posted'
+          : 'entry-status-pill--draft';
+      const canDoText = isAdminSession
+        ? hasOperationalGrant
+          ? roleKey === 'viewer'
+            ? 'View Only (Operational Duty)'
+            : 'Operational Access (Switch to Operator)'
+          : 'Hidden — No Access'
+        : wb.visible
+          ? ACCESS_SUMMARY[wb.handoffMode] || 'Full Access'
+          : 'Hidden — No Access';
       return `<tr>
         <td><strong>${esc(mod.label || modKey)}</strong></td>
         <td>${esc(roleLabel)}${mod.domainRole ? ` <span class="v2-muted">(${esc(mod.domainRole)})</span>` : ''}</td>
@@ -114,8 +130,13 @@ export function renderPermissionDagExplorer(container, capPayload) {
     <div class="v2-metrics-strip" style="margin-bottom:16px;">
       <div class="v2-metric-cell"><div class="v2-metric-label">Governance</div><div class="v2-metric-value" style="font-size:var(--text-base);">${esc(govLabel)}</div></div>
       <div class="v2-metric-cell"><div class="v2-metric-label">Workspace View</div><div class="v2-metric-value" style="font-size:var(--text-base);">${esc(viewLabel)}</div></div>
-      <div class="v2-metric-cell"><div class="v2-metric-label">Visible Workspaces</div><div class="v2-metric-value" style="font-size:var(--text-base);">${esc(visibleCount)} of ${esc(moduleEntries.length)}</div></div>
+      <div class="v2-metric-cell"><div class="v2-metric-label">${isAdminSession ? 'Configured Operational Workspaces' : 'Visible Workspaces'}</div><div class="v2-metric-value" style="font-size:var(--text-base);">${esc(visibleCount)} of ${esc(moduleEntries.length)}</div></div>
     </div>
+    ${
+      isAdminSession
+        ? '<div class="entry-control-evidence" style="margin-bottom:16px;"><strong>Admin Duty Separation of Duties:</strong> Operational workspaces are hidden while signed in under Admin Duty. The table below shows this account’s configured Operational Duty access when switched to Operator.</div>'
+        : ''
+    }
     <div class="v2-stack" style="margin-bottom:16px;">${sodHtml}</div>
     <div class="v2-table-wrap">
       <table class="v2-table">

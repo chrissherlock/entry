@@ -81,3 +81,27 @@ test('All 12 ERP modules are represented in CAPABILITY_REGISTRY', () => {
     assert.ok(modules.has(expected), `Missing module "${expected}" in CAPABILITY_REGISTRY`);
   }
 });
+
+test('Admin Duty session enforces Three-Tier SoD: zero operational capabilities or operational sidebar groups', () => {
+  const resolved = resolveActorCapabilities({
+    moduleGrants: {
+      books: { operationalRole: 'owner', domainRole: '' },
+      treasury: { operationalRole: 'owner', domainRole: '' },
+      payables: { operationalRole: 'owner', domainRole: '' },
+    },
+    isErpAdmin: true,
+    activeDuty: 'admin',
+  });
+  assert.equal(resolved.activeDuty, 'admin');
+  assert.equal(resolved.ui.zeroPermissionFallback, false);
+  assert.deepEqual(resolved.ui.sidebarGroups, []);
+  assert.equal(resolved.ui.workbenches.books.visible, false);
+  assert.equal(resolved.ui.workbenches.treasury.visible, false);
+  assert.equal(resolved.ui.workbenches.payables.visible, false);
+  assert.ok(resolved.capabilities.includes('settings:iam:read'));
+  assert.ok(resolved.capabilities.includes('settings:iam:manage'));
+  assert.equal(
+    resolved.capabilities.some((cap) => cap.startsWith('books:') || cap.startsWith('treasury:') || cap.startsWith('payables:')),
+    false
+  );
+});

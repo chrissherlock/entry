@@ -47,7 +47,7 @@ test('Stage 2 API: GET /api/v1/me/capabilities and /api/v1/workbench/summary req
     const cookie = setupRes.headers.get('set-cookie')?.split(';')[0] || '';
     assert.ok(cookie, 'Setup must issue a session cookie');
 
-    // Capabilities endpoint returns deterministic graph closure + no-store header
+    // Capabilities endpoint under Admin Duty enforces Three-Tier SoD (zero operational sidebar groups)
     const capRes = await fetch(`${baseUrl}/api/v1/me/capabilities`, {
       headers: { Cookie: cookie },
     });
@@ -55,13 +55,44 @@ test('Stage 2 API: GET /api/v1/me/capabilities and /api/v1/workbench/summary req
     assert.match(capRes.headers.get('cache-control') || '', /no-store/i);
     const capBody = await capRes.json();
     assert.equal(capBody.user.username, 'owner');
-    assert.ok(Array.isArray(capBody.capabilities) && capBody.capabilities.length > 0);
-    assert.ok(capBody.ui && Array.isArray(capBody.ui.sidebarGroups));
+    assert.equal(capBody.activeDuty, 'admin');
+    assert.ok(Array.isArray(capBody.capabilities) && capBody.capabilities.includes('settings:iam:manage'));
+    assert.deepEqual(capBody.ui.sidebarGroups, []);
     assert.equal(capBody.ui.zeroPermissionFallback, false);
 
-    // Workbench summary endpoint returns permission-filtered metrics & workspaces
-    const sumRes = await fetch(`${baseUrl}/api/v1/workbench/summary`, {
+    // Workbench summary under Admin Duty returns zero operational workspaces
+    const adminSumRes = await fetch(`${baseUrl}/api/v1/workbench/summary`, {
       headers: { Cookie: cookie },
+    });
+    assert.equal(adminSumRes.status, 200);
+    assert.match(adminSumRes.headers.get('cache-control') || '', /no-store/i);
+    const adminSumBody = await adminSumRes.json();
+    assert.deepEqual(adminSumBody.workspaces, []);
+
+    // Sign in under Operational Duty to access operational capabilities & workspaces
+    const opLoginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+      body: JSON.stringify({
+        username: 'owner',
+        password: 'StrongPassword!2026',
+        duty: 'operator',
+      }),
+    });
+    assert.equal(opLoginRes.status, 200);
+    const opCookie = opLoginRes.headers.get('set-cookie')?.split(';')[0] || '';
+    assert.ok(opCookie, 'Operational login must issue a session cookie');
+
+    const opCapRes = await fetch(`${baseUrl}/api/v1/me/capabilities`, {
+      headers: { Cookie: opCookie },
+    });
+    assert.equal(opCapRes.status, 200);
+    const opCapBody = await opCapRes.json();
+    assert.equal(opCapBody.activeDuty, 'operator');
+    assert.ok(Array.isArray(opCapBody.ui.sidebarGroups) && opCapBody.ui.sidebarGroups.length > 0);
+
+    const sumRes = await fetch(`${baseUrl}/api/v1/workbench/summary`, {
+      headers: { Cookie: opCookie },
     });
     assert.equal(sumRes.status, 200);
     assert.match(sumRes.headers.get('cache-control') || '', /no-store/i);

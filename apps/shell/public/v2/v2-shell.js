@@ -140,9 +140,28 @@ const ACCESS_MODE_LABELS = Object.freeze({
   read_only: 'Read-Only',
 });
 
-function renderSidebar(capPayload, activeView = 'home') {
+const ADMIN_NAV_ITEMS = Object.freeze([
+  { id: 'organisation', label: 'Organisation', icon: 'loans' },
+  { id: 'people', label: 'People & Access', icon: 'payroll' },
+  { id: 'accounting', label: 'Accounting Configuration', icon: 'books' },
+  { id: 'diagnostics', label: 'Tenant Diagnostics', icon: 'projects' },
+  { id: 'preferences', label: 'My Preferences', icon: 'home' },
+]);
+
+function renderSidebar(capPayload, activeView = 'home', activeAdminSection = 'organisation') {
   const nav = document.getElementById('v2-sidebar-nav');
   if (!nav) return;
+
+  const isAdminDuty = String(capPayload.activeDuty || '').toLowerCase() === 'admin';
+  if (isAdminDuty) {
+    nav.innerHTML = `<div class="v2-sidebar-group">
+      <p class="v2-sidebar-group-title">Administration</p>
+      ${ADMIN_NAV_ITEMS.map(
+        (item) => `<a href="#settings:${esc(item.id)}" class="v2-nav-link" ${activeAdminSection === item.id ? 'aria-current="page"' : ''}>${navIcon(item.icon)}<span>${esc(item.label)}</span></a>`
+      ).join('')}
+    </div>`;
+    return;
+  }
 
   const bookProfile = capPayload.bookType === 'PERSONAL' ? 'SIMPLIFIED_PERSONAL' : 'FULL_ACCOUNTING';
   const groups = capPayload.ui?.sidebarGroups || [];
@@ -528,38 +547,43 @@ async function boot() {
 
     const viewBadge = document.getElementById('v2-view-indicator');
     if (viewBadge) {
-      const isSimplified = capPayload.uiProfile === 'SIMPLIFIED_PERSONAL';
-      const nextProfile = isSimplified ? 'FULL_ACCOUNTING' : 'SIMPLIFIED_PERSONAL';
-      viewBadge.textContent = isSimplified ? 'Simplified View ⇄' : 'Full Accounting ⇄';
-      viewBadge.style.border = 'none';
-      viewBadge.style.cursor = 'pointer';
-      viewBadge.title = isSimplified
-        ? 'Currently in Simplified View — click to switch to Full Accounting detail'
-        : 'Currently in Full Accounting view — click to switch to Simplified View';
-      viewBadge.addEventListener('click', async () => {
-        viewBadge.disabled = true;
-        try {
-          const res = await fetch('/api/v1/erp/ui-preferences', {
-            method: 'PUT',
-            headers: {
-              'Content-Type': 'application/json',
-              'X-Requested-With': 'fetch',
-            },
-            credentials: 'same-origin',
-            body: JSON.stringify({
-              uiProfile: nextProfile,
-              showAccountingDetails: nextProfile === 'FULL_ACCOUNTING',
-            }),
-          });
-          if (res.ok) {
-            window.location.reload();
-            return;
+      if (isCurrentlyAdmin) {
+        viewBadge.hidden = true;
+      } else {
+        viewBadge.hidden = false;
+        const isSimplified = capPayload.uiProfile === 'SIMPLIFIED_PERSONAL';
+        const nextProfile = isSimplified ? 'FULL_ACCOUNTING' : 'SIMPLIFIED_PERSONAL';
+        viewBadge.textContent = isSimplified ? 'Simplified View ⇄' : 'Full Accounting ⇄';
+        viewBadge.style.border = 'none';
+        viewBadge.style.cursor = 'pointer';
+        viewBadge.title = isSimplified
+          ? 'Currently in Simplified View — click to switch to Full Accounting detail'
+          : 'Currently in Full Accounting view — click to switch to Simplified View';
+        viewBadge.addEventListener('click', async () => {
+          viewBadge.disabled = true;
+          try {
+            const res = await fetch('/api/v1/erp/ui-preferences', {
+              method: 'PUT',
+              headers: {
+                'Content-Type': 'application/json',
+                'X-Requested-With': 'fetch',
+              },
+              credentials: 'same-origin',
+              body: JSON.stringify({
+                uiProfile: nextProfile,
+                showAccountingDetails: nextProfile === 'FULL_ACCOUNTING',
+              }),
+            });
+            if (res.ok) {
+              window.location.reload();
+              return;
+            }
+          } catch {
+            // ignore
           }
-        } catch {
-          // ignore
-        }
-        viewBadge.disabled = false;
-      });
+          viewBadge.disabled = false;
+        });
+      }
     }
     const userLabel = document.getElementById('v2-user-label');
     if (userLabel) {
@@ -568,12 +592,21 @@ async function boot() {
 
     const renderRoute = () => {
       const hash = String(window.location.hash || '').replace(/^#/, '').toLowerCase();
+      if (isCurrentlyAdmin) {
+        const adminSection = hash.startsWith('settings:')
+          ? hash.slice('settings:'.length)
+          : hash === 'dag'
+            ? 'people'
+            : 'organisation';
+        renderSidebar(capPayload, 'settings', adminSection);
+        renderSettingsWorkbench(root, capPayload, adminSection);
+        return;
+      }
+
       const activeView = hash || 'home';
       renderSidebar(capPayload, activeView);
-      if (activeView === 'dag' && isCurrentlyAdmin) {
-        renderPermissionDagExplorer(root, capPayload);
-      } else if (activeView === 'settings') {
-        renderSettingsWorkbench(root, capPayload);
+      if (activeView === 'settings' || activeView.startsWith('settings:')) {
+        renderSettingsWorkbench(root, capPayload, 'preferences');
       } else if (activeView === 'books') {
         renderBooksWorkbench(root, capPayload);
       } else if (activeView === 'treasury') {

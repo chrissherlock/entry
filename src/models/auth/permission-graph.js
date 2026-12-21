@@ -496,23 +496,27 @@ export function resolveActorCapabilities({
   uiProfile = 'FULL_ACCOUNTING',
   accessTiers = ['general'],
 } = {}) {
+  const isAdminSession = String(activeDuty || '').toLowerCase() === 'admin';
   const rawCapabilities = new Set();
   const resolvedModules = {};
 
   for (const modKey of Object.keys(MODULE_ROLE_CATALOG)) {
     const grant = moduleGrants[modKey] || { operationalRole: 'none', domainRole: '' };
     const modCaps = mapModuleGrantToCapabilities(modKey, grant);
-    for (const c of modCaps) rawCapabilities.add(c);
+    // Strict Three-Tier SoD (ADR-0005): Admin Duty sessions never carry operational module capabilities.
+    if (!isAdminSession) {
+      for (const c of modCaps) rawCapabilities.add(c);
+    }
     resolvedModules[modKey] = {
       label: MODULE_ROLE_CATALOG[modKey].label,
       operationalRole: grant.operationalRole || 'none',
       domainRole: grant.domainRole || '',
       isModuleAdmin: Boolean(grant.isModuleAdmin),
-      capabilities: modCaps,
+      capabilities: isAdminSession ? [] : modCaps,
     };
   }
 
-  if (isErpAdmin && activeDuty === 'admin') {
+  if (isErpAdmin && isAdminSession) {
     rawCapabilities.add('settings:iam:read');
     rawCapabilities.add('settings:iam:manage');
   }

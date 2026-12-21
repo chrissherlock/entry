@@ -29,24 +29,30 @@ async function fetchJson(url) {
   return res.json();
 }
 
-export async function renderSettingsWorkbench(root, capPayload) {
+export async function renderSettingsWorkbench(root, capPayload, initialTab = null) {
   const isAdminDuty = String(capPayload.activeDuty || '').toLowerCase() === 'admin';
-  const tabs = [
-    { id: 'preferences', label: 'My Preferences' },
-    ...(isAdminDuty
-      ? [
-          { id: 'organisation', label: 'Organisation' },
-          { id: 'people', label: 'People & Access' },
-          { id: 'accounting', label: 'Accounting Configuration' },
-          { id: 'diagnostics', label: 'Tenant Diagnostics' },
-        ]
-      : []),
-  ];
+  const tabs = isAdminDuty
+    ? [
+        { id: 'organisation', label: 'Organisation' },
+        { id: 'people', label: 'People & Access' },
+        { id: 'accounting', label: 'Accounting Configuration' },
+        { id: 'diagnostics', label: 'Tenant Diagnostics' },
+        { id: 'preferences', label: 'My Preferences' },
+      ]
+    : [{ id: 'preferences', label: 'My Preferences' }];
 
-  let activeTab = 'preferences';
+  const validIds = new Set(tabs.map((t) => t.id));
+  let activeTab = initialTab && validIds.has(initialTab) ? initialTab : tabs[0].id;
   let diagData = null;
   let orgStatusMsg = '';
   let orgStatusIsErr = false;
+
+  if (activeTab === 'diagnostics') {
+    fetchJson('/api/v1/erp/diagnostics').then((d) => {
+      diagData = d;
+      render();
+    });
+  }
 
   const render = () => {
     let tabBody = '';
@@ -184,6 +190,19 @@ export async function renderSettingsWorkbench(root, capPayload) {
     root.querySelectorAll('[data-settings-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {
         activeTab = btn.getAttribute('data-settings-tab');
+        if (isAdminDuty) {
+          const targetHash = `#settings:${activeTab}`;
+          if (window.location.hash !== targetHash && window.history?.replaceState) {
+            window.history.replaceState(null, '', targetHash);
+          }
+          document.querySelectorAll('#v2-sidebar .v2-nav-item').forEach((link) => {
+            if (link.getAttribute('href') === targetHash) {
+              link.setAttribute('aria-current', 'page');
+            } else {
+              link.removeAttribute('aria-current');
+            }
+          });
+        }
         if (activeTab === 'diagnostics' && !diagData) {
           fetchJson('/api/v1/erp/diagnostics').then((d) => {
             diagData = d;
