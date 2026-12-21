@@ -967,11 +967,19 @@ export function createLeasingEnterpriseService(db) {
         String(input.packagingProviderEntityId || profile.provider_name || ''), String(input.employeeRef || profile.employee_name || ''),
         ...columns.map((column) => values[column]));
       const deedId = Number(info.lastInsertRowid);
+      const legalWrapperType = String(input.legalWrapperType || 'NOVATED_DEED').toUpperCase();
+      const legalWrapperTypes = [
+        'NOVATED_DEED', 'FULL_NOVATION', 'SPLIT_FULL_NOVATION',
+        'PARTIAL_NOVATION', 'REIMBURSEMENT', 'HEAD_LEASE_SUBLEASE', 'OTHER',
+      ];
+      if (!legalWrapperTypes.includes(legalWrapperType)) {
+        throw new LedgerError('Unsupported employee-vehicle legal wrapper type.', 400);
+      }
       db.prepare(
         'INSERT INTO employee_vehicle_agreements (agreement_id, profile_id, deed_id, legal_wrapper_type, jurisdiction, effective_from, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)'
       ).run(
         'EMP-VEH-' + crypto.randomUUID(), profile.id, deedId,
-        String(input.legalWrapperType || 'NOVATED_DEED').toUpperCase(),
+        legalWrapperType,
         String(input.jurisdiction || 'AU').toUpperCase(),
         String(values.deed_start_date), String(context.userId || 'system')
       );
