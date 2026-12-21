@@ -129,6 +129,7 @@ const NAV_ICON_PATHS = Object.freeze({
   tax: '<path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1z"/><path d="M8 10h8"/><path d="M8 14h5"/>',
   projects: '<path d="M3 3h7v7H3z"/><path d="M14 3h7v7h-7z"/><path d="M14 14h7v7h-7z"/><path d="M3 14h7v7H3z"/>',
   investments: '<path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/>',
+  preferences: '<line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/>',
 });
 
 function navIcon(key) {
@@ -148,7 +149,7 @@ const ADMIN_NAV_ITEMS = Object.freeze([
   { id: 'people', label: 'People & Access', icon: 'payroll' },
   { id: 'accounting', label: 'Accounting Configuration', icon: 'books' },
   { id: 'diagnostics', label: 'Tenant Diagnostics', icon: 'projects' },
-  { id: 'preferences', label: 'My Preferences', icon: 'home' },
+  { id: 'preferences', label: 'My Preferences', icon: 'preferences' },
 ]);
 
 function renderSidebar(capPayload, activeView = 'home', activeAdminSection = 'organisation') {
