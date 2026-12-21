@@ -259,6 +259,7 @@ test('#65: Expired worker leases are reclaimed cleanly by a subsequent worker', 
     assert.equal(r.posted, 1);
     assert.equal(r.workerId, 'healthy_worker_2');
     assert.equal(r.results[0].journalEntryId, 901);
+    assert.equal(r.results[0].ledgerEventId, 9010);
   } finally {
     db.close();
   }
