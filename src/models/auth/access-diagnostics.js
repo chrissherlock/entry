@@ -123,10 +123,11 @@ export function diagnoseTenantAccess({
     const conflicts = entry.resolved?.sodConflicts || [];
     if (!conflicts.length) continue;
 
-    // Group conflicts by module
+    // Group conflicts by the actual module from capability key `a` (e.g. "treasury:transfer:create" -> "treasury")
     const byModule = new Map();
     for (const c of conflicts) {
-      const modKey = c.module || 'books';
+      const capA = String(c.a || c.capability || '');
+      const modKey = c.module || (capA.includes(':') ? capA.split(':')[0] : 'books');
       if (!byModule.has(modKey)) byModule.set(modKey, []);
       byModule.get(modKey).push(c);
     }
@@ -140,6 +141,10 @@ export function diagnoseTenantAccess({
       const roleLabel = ROLE_LABELS[roleKey] || roleKey;
 
       const uniqueReasons = [...new Set(modConflicts.map((c) => c.reason).filter(Boolean))];
+      const conciseSummary =
+        uniqueReasons.length <= 1
+          ? uniqueReasons[0] || `${entry.displayName} holds overlapping duties in ${modLabel}.`
+          : `${roleLabel} grants ${uniqueReasons.length} overlapping create, approve, or release permissions in ${modLabel}.`;
       const fixes = [];
 
       if (supportsPerUserGrants) {
@@ -195,8 +200,9 @@ export function diagnoseTenantAccess({
         id: `sod-${entry.user.id}-${modKey}`,
         type: 'USER_SOD_CONFLICT',
         severity,
-        title: `${entry.displayName} holds both Maker and Checker rights in ${modLabel}`,
-        summary: uniqueReasons.join(' '),
+        title: `${entry.displayName} · ${modLabel}`,
+        summary: conciseSummary,
+        details: uniqueReasons,
         whyItMatters:
           severity === 'BLOCKING'
             ? `Current role is ${roleLabel}. Under Business (Maker / Checker) governance, one person should not both enter and approve transactions in ${modLabel}.`

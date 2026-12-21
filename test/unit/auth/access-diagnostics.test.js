@@ -81,3 +81,30 @@ test('Access Diagnostics reports healthy when Maker and Checker roles are cleanl
   assert.equal(report.summary.warningCount, 0);
   assert.equal(report.findings.length, 0);
 });
+
+test('Access Diagnostics groups conflicts per module instead of dumping all modules into books', () => {
+  const report = diagnoseTenantAccess({
+    users: [
+      { id: 1, username: 'alice', formattedName: 'Alice Owner', role: 'owner', isActive: true },
+      { id: 2, username: 'bob', formattedName: 'Bob Viewer', role: 'viewer', isActive: true },
+    ],
+    getUserGrants: (id) =>
+      id === 1
+        ? {
+            isErpAdmin: false,
+            modules: {
+              books: { operationalRole: 'owner', domainRole: '' },
+              treasury: { operationalRole: 'owner', domainRole: '' },
+              payables: { operationalRole: 'owner', domainRole: '' },
+            },
+          }
+        : { isErpAdmin: false, modules: { books: { operationalRole: 'viewer', domainRole: '' } } },
+    governanceMode: 'DUAL_DUTY_MAKER_CHECKER',
+    bookType: 'BUSINESS',
+  });
+
+  const sodModules = report.findings.filter((f) => f.type === 'USER_SOD_CONFLICT').map((f) => f.moduleKey);
+  assert.ok(sodModules.includes('books'));
+  assert.ok(sodModules.includes('treasury'));
+  assert.ok(sodModules.includes('payables'));
+});

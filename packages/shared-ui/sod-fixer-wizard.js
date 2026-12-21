@@ -206,29 +206,32 @@ export async function renderSodFixerWizard(container, { onChanged } = {}) {
         </div>
         ${
           findings.length
-            ? `<div class="v2-table-wrap">
-                <table class="v2-table">
-                  <thead>
-                    <tr>
-                      <th scope="col">Severity</th>
-                      <th scope="col">Issue</th>
-                      <th scope="col">Area</th>
-                      <th scope="col">Fix</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    ${findings
-                      .map(
-                        (f, idx) => `<tr>
-                          <td>${severityPill(f.severity)}</td>
-                          <td><strong>${esc(f.title)}</strong><br/><span class="v2-muted">${esc(f.summary)}</span></td>
-                          <td>${esc(f.moduleLabel || 'Governance')}</td>
-                          <td class="v2-action-cell"><button type="button" class="v2-btn v2-btn--ghost" data-sod-jump="${idx}">Fix &rarr;</button></td>
-                        </tr>`
-                      )
-                      .join('')}
-                  </tbody>
-                </table>
+            ? `<div class="v2-stack">
+                ${findings
+                  .map((f, idx) => {
+                    const detailsList = Array.isArray(f.details) && f.details.length > 1
+                      ? `<details style="margin-top:8px;">
+                          <summary class="v2-muted" style="cursor:pointer;font-size:var(--text-xs);font-weight:600;">View ${esc(f.details.length)} overlapping rules</summary>
+                          <ul class="v2-muted" style="margin:6px 0 0;padding-left:18px;font-size:var(--text-xs);">
+                            ${f.details.map((d) => `<li style="margin-bottom:4px;">${esc(d)}</li>`).join('')}
+                          </ul>
+                        </details>`
+                      : '';
+                    return `<article style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;padding:14px 16px;border:1px solid var(--ux-border-subtle);border-radius:10px;background:var(--ux-bg-elevated);">
+                      <div style="min-width:0;flex:1;">
+                        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
+                          ${severityPill(f.severity)}
+                          <strong>${esc(f.title)}</strong>
+                        </div>
+                        <p class="v2-muted" style="margin:0;">${esc(f.summary)}</p>
+                        ${detailsList}
+                      </div>
+                      <div style="flex-shrink:0;">
+                        <button type="button" class="v2-btn v2-btn--secondary" data-sod-jump="${idx}">Fix &rarr;</button>
+                      </div>
+                    </article>`;
+                  })
+                  .join('')}
               </div>`
             : ''
         }

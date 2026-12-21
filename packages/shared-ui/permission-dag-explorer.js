@@ -98,14 +98,20 @@ export function renderPermissionDagExplorer(container, capPayload) {
   }
 
   const isBusinessGov = capPayload.governanceMode !== 'SINGLE_OWNER';
+  const conflictListHtml = `<ul style="margin:8px 0 10px;padding-left:20px;">
+    ${uniqueConflicts.map((c) => `<li style="margin-bottom:4px;">${esc(c.reason)}</li>`).join('')}
+  </ul>`;
   const sodHtml = uniqueConflicts.length
     ? `<div class="entry-control-evidence ${uniqueConflicts.some((c) => c.severity === 'BLOCKING') ? 'entry-control-evidence--warning' : ''}">
         <strong>${uniqueConflicts.length === 1 ? '1 Separation of Duties Notice' : `${uniqueConflicts.length} Separation of Duties Notices`}</strong>
-        <ul style="margin:8px 0 10px;padding-left:20px;">
-          ${uniqueConflicts
-            .map((c) => `<li style="margin-bottom:4px;">${esc(c.reason)}</li>`)
-            .join('')}
-        </ul>
+        ${
+          uniqueConflicts.length > 3
+            ? `<details style="margin:8px 0 10px;">
+                <summary style="cursor:pointer;font-weight:600;font-size:var(--text-xs);">View all ${esc(uniqueConflicts.length)} conflict rules</summary>
+                ${conflictListHtml}
+              </details>`
+            : conflictListHtml
+        }
         <p class="v2-muted" style="margin:0 0 10px;">
           ${
             isBusinessGov
