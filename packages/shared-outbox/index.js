@@ -325,17 +325,28 @@ async function dispatchSharedOutboxInContext(
     } catch (err) {
       setSpanOutcome('error', { code: err?.code || 'OUTBOX_DELIVERY_FAILED' });
       const nextAttempts = Number(evt.attempts || 0);
-      const policyPermanent = Boolean(retryPolicy?.isPermanentFailure?.({ error: err, attempt: nextAttempts, event: evt }));
-      const isDeadLetter = Boolean(err?.nonRetryable) || policyPermanent || nextAttempts >= attemptLimit;
-      const nextStatus = isDeadLetter ? 'dead_letter' : 'failed';
+      let policyPermanent = false;
+      let policyNextRetryAt = null;
+      let retryPolicyFailed = false;
       const retryNowValue = nowProvider();
       const retryNow = retryNowValue instanceof Date ? retryNowValue : new Date(retryNowValue);
+      try {
+        policyPermanent = Boolean(retryPolicy?.isPermanentFailure?.({ error: err, attempt: nextAttempts, event: evt }));
+        if (!policyPermanent && nextAttempts < attemptLimit && retryPolicy?.nextRetryAt) {
+          const policyValue = retryPolicy.nextRetryAt({ attempt: nextAttempts, now: retryNow, error: err, event: evt, random: randomProvider });
+          policyNextRetryAt = policyValue instanceof Date ? policyValue.toISOString() : new Date(policyValue).toISOString();
+          if (!Number.isFinite(Date.parse(policyNextRetryAt))) throw new Error('retryPolicy.nextRetryAt returned an invalid date.');
+        }
+      } catch {
+        // A broken policy must not strand a claimed row until lease expiry.
+        retryPolicyFailed = true;
+      }
+      const isDeadLetter = Boolean(err?.nonRetryable) || policyPermanent || retryPolicyFailed || nextAttempts >= attemptLimit;
+      const nextStatus = isDeadLetter ? 'dead_letter' : 'failed';
       let nextRetryAt = null;
       if (!isDeadLetter) {
         if (retryPolicy?.nextRetryAt) {
-          const policyValue = retryPolicy.nextRetryAt({ attempt: nextAttempts, now: retryNow, error: err, event: evt, random: randomProvider });
-          nextRetryAt = policyValue instanceof Date ? policyValue.toISOString() : new Date(policyValue).toISOString();
-          if (!Number.isFinite(Date.parse(nextRetryAt))) throw new Error('retryPolicy.nextRetryAt returned an invalid date.');
+          nextRetryAt = policyNextRetryAt;
         } else {
           const baseBackoffSec = Math.min(300, Math.pow(2, Math.max(0, nextAttempts - 1)) * 5);
           const jitter = 0.5 + Math.min(1, Math.max(0, Number(randomProvider()) || 0));
