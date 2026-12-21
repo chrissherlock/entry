@@ -13,6 +13,7 @@ const poolForm = root.querySelector('#nvp-pool-form');
 const profileForm = root.querySelector('#nvp-profile-form');
 let profiles = [];
 let activeProfile = null;
+let ledgerAccounts = [];
 
 const today = () => new Date().toISOString().slice(0, 10);
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({
@@ -21,6 +22,60 @@ const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({
 const money = (cents) => (Number(cents || 0) / 100).toLocaleString(undefined, {
   style: 'currency', currency: 'AUD',
 });
+function accountOptions(role) {
+  if (role === 'residual') return ledgerAccounts.filter((account) =>
+    account.type === 'asset' && account.isActive && !account.isArchived &&
+    account.isControlAccount && account.ownerModuleKey === 'entry.lease' &&
+    /residual\\s+(savings|asset)|novated\\s+residual/i.test(account.name || '')
+  );
+  if (role === 'pool') return ledgerAccounts.filter((account) =>
+    account.type === 'liability' && account.isActive && !account.isArchived &&
+    account.isControlAccount && account.ownerModuleKey === 'entry.lease' &&
+    /novated\\s+(packaging|pool|clearing)/i.test(account.name || '')
+  );
+  if (role === 'equity') return ledgerAccounts.filter((account) =>
+    account.type === 'equity' && account.isActive && !account.isArchived &&
+    !account.isControlAccount && /opening\\s+balances?\\s+equity/i.test(account.name || '')
+  );
+  return [];
+}
+function populateAccountSelect(selector, role, selectedId = null) {
+  const select = root.querySelector(selector);
+  const placeholder = select.options[0]?.textContent || 'Select an account';
+  select.innerHTML = '';
+  const first = document.createElement('option');
+  first.value = '';
+  first.textContent = placeholder;
+  select.appendChild(first);
+  const options = accountOptions(role);
+  for (const account of options) {
+    const option = document.createElement('option');
+    option.value = String(account.id);
+    option.textContent = `${account.code} · ${account.name}`;
+    select.appendChild(option);
+  }
+  if (selectedId !== null && selectedId !== undefined && selectedId !== '') {
+    const found = options.some((account) => Number(account.id) === Number(selectedId));
+    if (!found) {
+      const unavailable = document.createElement('option');
+      unavailable.value = String(selectedId);
+      unavailable.textContent = `Account #${selectedId} (not an eligible active account)`;
+      select.appendChild(unavailable);
+    }
+    select.value = String(selectedId);
+  } else {
+    select.value = '';
+  }
+}
+async function loadLedgerAccounts() {
+  try {
+    const data = await api('/api/v1/accounts');
+    ledgerAccounts = data.accounts || [];
+  } catch (err) {
+    ledgerAccounts = [];
+    message(`Books account choices could not be loaded: ${err.message}`, true);
+  }
+}
 function message(value, error = false) {
   feedback.textContent = value;
   feedback.className = `toast ${error ? 'toast-err' : 'toast-ok'}`;
@@ -59,7 +114,14 @@ function renderProfile(profile) {
   root.querySelector('#nvp-admin-fee').value = (Number(profile.pre_tax_admin_fee_cents || 0) / 100).toFixed(2);
   root.querySelector('#nvp-opening-pool').value = (Number(profile.opening_packaging_pool_cents || 0) / 100).toFixed(2);
   root.querySelector('#nvp-opening-pool-date').value = profile.opening_pool_as_of_date || '';
+  populateAccountSelect('#nvp-pool-liability-account', 'pool', profile.pool_liability_account_id);
+  populateAccountSelect('#nvp-opening-equity-account', 'equity', profile.opening_balance_equity_account_id);
   root.querySelector('#nvp-notes').value = profile.notes || '';
+  const openingStatus = String(profile.opening_balance_status || 'NOT_POSTED');
+  root.querySelector('#nvp-opening-status').textContent = openingStatus.replaceAll('_', ' ');
+  root.querySelector('#nvp-post-opening').hidden = ['PENDING', 'POSTED', 'REVERSAL_PENDING'].includes(openingStatus);
+  root.querySelector('#nvp-post-opening').disabled = profile.opening_pool_migration_status === 'REVIEW_REQUIRED';
+  root.querySelector('#nvp-reverse-opening').hidden = openingStatus !== 'POSTED';
   root.querySelector('#nvp-profile-edit-id').value = String(profile.id);
   root.querySelector('#nvp-profile-submit').textContent = 'Save profile changes';
   root.querySelector('#nvp-profile-cancel').hidden = false;
@@ -162,6 +224,7 @@ function editDeed(deed) {
   root.querySelector('#nvp-edit-residual-estimated').value = String(deed.residual_is_estimated || 0);
   root.querySelector('#nvp-edit-midterm-date').value = deed.midterm_as_of_date || '';
   centsInput('#nvp-edit-opening-residual', deed.opening_residual_savings_cents);
+  populateAccountSelect('#nvp-edit-residual-asset-account', 'residual', deed.residual_asset_account_id);
   centsInput('#nvp-edit-payout-quote', deed.latest_payout_quote_cents);
   root.querySelector('#nvp-edit-payout-date').value = deed.latest_payout_quote_date || '';
   centsInput('#nvp-edit-settlement-contract', deed.settlement_contract_payout_cents);
@@ -202,6 +265,7 @@ deedEditForm.addEventListener('submit', async (event) => {
       residualIsEstimated: root.querySelector('#nvp-edit-residual-estimated').value === '1',
       midtermAsOfDate: root.querySelector('#nvp-edit-midterm-date').value || null,
       openingResidualSavingsCents: amount('#nvp-edit-opening-residual'),
+      residualAssetAccountId: root.querySelector('#nvp-edit-residual-asset-account').value || null,
       latestPayoutQuoteCents: root.querySelector('#nvp-edit-payout-quote').value === '' ? null : amount('#nvp-edit-payout-quote'),
       latestPayoutQuoteDate: root.querySelector('#nvp-edit-payout-date').value || null,
       settlementContractPayoutCents: amount('#nvp-edit-settlement-contract'),
@@ -249,6 +313,8 @@ function clearProfileEdit() {
   root.querySelector('#nvp-admin-fee').value = '0';
   root.querySelector('#nvp-opening-pool').value = '0';
   root.querySelector('#nvp-opening-pool-date').value = '';
+  root.querySelector('#nvp-pool-liability-account').value = '';
+  root.querySelector('#nvp-opening-equity-account').value = '';
   root.querySelector('#nvp-profile-submit').textContent = 'Create profile';
   root.querySelector('#nvp-profile-cancel').hidden = true;
 }
@@ -268,6 +334,8 @@ profileForm.addEventListener('submit', async (event) => {
         preTaxAdminFeeCents: Math.round(Number(root.querySelector('#nvp-admin-fee').value || 0) * 100),
         openingPackagingPoolCents: Math.round(Number(root.querySelector('#nvp-opening-pool').value || 0) * 100),
         openingPoolAsOfDate: root.querySelector('#nvp-opening-pool-date').value || null,
+        poolLiabilityAccountId: root.querySelector('#nvp-pool-liability-account').value || null,
+        openingBalanceEquityAccountId: root.querySelector('#nvp-opening-equity-account').value || null,
         notes: root.querySelector('#nvp-notes').value.trim(),
       }) }
     );
@@ -377,4 +445,4 @@ root.querySelector('#nvp-reload').addEventListener('click', () => loadProfiles()
 root.querySelector('#nvp-from').value = today();
 root.querySelector('#nvp-pool-date').value = today();
 root.querySelector('#nvp-report-year').value = new Date().getMonth() >= 6 ? new Date().getFullYear() : new Date().getFullYear() - 1;
-loadProfiles().catch((err) => message(err.message, true));
+loadLedgerAccounts().then(() => loadProfiles()).catch((err) => message(err.message, true));
