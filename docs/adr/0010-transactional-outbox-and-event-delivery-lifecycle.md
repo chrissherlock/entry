@@ -24,8 +24,9 @@ Adopt the **Transactional Outbox + Idempotent Inbox** pattern in both integratio
    - A decoupled dispatcher (`apps/leasing/outbox-dispatcher.js`) claims eligible rows with a bounded worker lease (`leased_by`, `leased_at`, `lease_expires_at`) and posts them over HTTP to `Entry.Books` (`POST /api/v1/ledger-events`) with mandatory `Idempotency-Key`, `X-Request-Id`, `X-Entity-Id`, `X-Ledger-Id`, and optional `X-Module-Guid`.
    - `Entry.Books` (`src/models/accounting/ledger-events.js`) deduplicates by `Idempotency-Key` in `ledger_events_inbox` (replaying matching payloads with `idempotentReplay: true`, rejecting payload mismatches with `422`), validates control-account ownership (`ADR-0006`), resolves configurable posting rules, and posts balanced double-entry journals atomically.
 
-2. **Explicit 7-State Delivery Lifecycle & Immutability (`#65`):**
-   - `pending` / `failed` → `posted` only after the Books acknowledgement pair (`ledger_event_id`, `journal_entry_id`) is validated and persisted | `failed` (retryable transient network/`5xx`/`408`/`429` with exponential backoff) | `dead_letter` (permanent `4xx` accounting/contract rejection with `next_retry_at = NULL`).
+2. **Source-side delivery lifecycle and immutability (`#65`):**
+   - Persisted statuses are `pending`, `failed`, `posted`, `dead_letter`, `replayed` (where the producer replay workflow uses it), and `corrected`. Lease ownership is represented by claim-token and expiry metadata; a persisted `leased` status is not required.
+   - A source event transitions to `posted` only after Books returns a valid acknowledgement pair (`eventId`, `journalEntryId`) and the source atomically persists both corresponding IDs with its domain callback.
    - Original `payload_json` and `idempotency_key` are **immutable**.
    - **Controlled Replay (`replayed`):** After fixing external configuration (e.g., adding a missing posting rule in `Entry.Books`), an authorized operator triggers `POST /api/v1/outbox/:id/replay`, preserving the exact original payload and `Idempotency-Key`.
    - **Linked Correction (`corrected`):** When the payload or posting date must change, `POST /api/v1/outbox/:id/correct` inserts a new linked row (`corrects_event_id`) and marks the rejected original `corrected` (`superseded_by_event_id`) without erasing history.
@@ -60,7 +61,7 @@ The persisted status remains `pending`, `failed`, `posted`, `dead_letter`, `repl
 | `pending` | absent | Ready for first delivery |
 | `pending` or `failed` | valid token + future expiry | Currently owned by one worker |
 | `failed` | absent | Retryable failure; eligible after `next_retry_at` |
-| `posted` | absent | Valid Books journal acknowledgement and local projection committed |
+| `posted` | absent | Valid Books acknowledgement pair (`eventId`, `journalEntryId`) and local projection committed |
 | `dead_letter` | absent | Permanent rejection or exhausted attempts; operator action required |
 | `corrected` | absent | Superseded by a separately linked immutable correction |
 
@@ -137,7 +138,7 @@ stateDiagram-v2
     [*] --> pending
     pending --> pending: Claim token + lease acquired; attempt incremented
     failed --> failed: Retry time reached; claim token + lease acquired
-    pending --> posted: Valid Books acknowledgement + local callback commit
+    pending --> posted: Valid Books acknowledgement pair + local callback commit
     failed --> posted: Valid Books acknowledgement + local callback commit
     pending --> failed: Transient/unknown delivery outcome
     failed --> failed: Transient outcome; bounded jittered retry scheduled
