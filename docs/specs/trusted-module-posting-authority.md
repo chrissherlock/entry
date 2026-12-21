@@ -160,7 +160,7 @@ Any PR that adds a first-party module producer, changes a namespace prefix or al
 
 - Update the namespace/dispatcher inventory in this document.
 - Update `TRUSTED_EVENT_PRODUCER_NAMESPACES` and/or the canonical module registry as appropriate; do not create a second alias map.
-- Use the shared outbox where practical. If a standalone dispatcher is necessary, document why and ensure it generates the same proof inputs and reserves its own transport headers.
+- Use the destination-neutral shared delivery lifecycle with the appropriate explicit adapter. A standalone delivery loop is transitional and requires a documented exception and removal plan.
 - Preserve the initiating actor's authentication, entity/ledger scope and attribution.
 - Preserve all Books posting, tax, control-account, period, idempotency and balancing controls.
 - Add positive and negative contract tests, including proof failure and cross-namespace rejection.
@@ -178,7 +178,7 @@ Every trusted module dispatcher that posts to `POST /api/v1/ledger-events` must 
 
 Both must be positive safe integers. A successful HTTP status without either value is an invalid/unknown acknowledgement and must not transition the producer event to `posted`. The source module's outbox row ID is a separate identity. Persist the Books event ID in `ledger_event_id` and the journal ID in `journal_entry_id`; expose both in recovery and audit diagnostics. Retries must retain the original idempotency key so Books returns the original pair after a lost response.
 
-This applies to the shared dispatcher and standalone adapters alike. The shared dispatcher validates and persists both IDs; the Leasing and Loan standalone adapters implement the same acknowledgement pair. Their delivery loops remain separate implementations pending the shared-engine consolidation decision in ADR-0018, but their acknowledgement semantics must not diverge. The canonical contract and adoption inventory must be updated whenever another first-party producer or recovery endpoint is added.
+This applies to the shared dispatcher and standalone adapters alike. The shared dispatcher validates and persists both IDs; the Leasing and Loan standalone adapters implement the same acknowledgement pair. The Books acknowledgement contract is specific to the Books adapter; it is not a universal outbox acknowledgement schema. The destination-neutral shared lifecycle and adapter boundary are tracked by [#558](https://github.com/chrissherlock/entry/issues/558). Leasing and Loan's standalone loops are transitional duplication and must be migrated to the appropriate shared adapter after lifecycle parity is proven. Operational acknowledgement producers must use an explicit operational adapter contract and must not be routed to Books or required to return Books identifiers. The canonical Books contract and producer/adoption inventory must be updated whenever another first-party financial producer or recovery endpoint is added.
 
 
 ### Recovery API inventory
