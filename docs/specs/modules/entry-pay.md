@@ -9,7 +9,7 @@
 
 ## 1. Domain Ownership & Boundaries
 - **Owns:** Employee payroll runs, CSV payslip/payroll parsing, **7-step Australian Gross-to-Net calculation engine** (ordinary earnings, salary sacrifice / pre-tax novated deductions, PAYG withholding, post-tax deductions, Superannuation Guarantee, net pay), and pay-run state-transition validation (`DRAFT → CALCULATED → APPROVED → POSTED`).
-- **Financial Authority Boundary:** Emits balanced payroll accrual, superannuation, and net disbursement events to `Entry.Books` without modifying `books.db` directly.
+- **Financial Authority Boundary (current implementation):** `createPayrollRun()` calls `ledger.createJournalEntry()` directly and stores the returned journal ID. It does not currently emit payroll outbox events. The standalone gross-to-net calculator and pay-run transition validator are not yet integrated into the persisted `createPayrollRun()` path; Novated deduction components and actual deduction acknowledgements are not yet persisted.
 
 ---
 
@@ -26,6 +26,8 @@
 ---
 
 ## 4. Payroll journal posting (implemented — direct Books journal)
+
+The current direct journal path is not the target Novated payroll contract. The future integration must preserve per-worker and per-component calculations, use explicit configured clearing account roles, and distinguish the payroll journal acknowledgement from the operational event that a particular agreement deduction was withheld. Do not infer provider remittance or profile-pool funding from the payroll journal.
 
 **Source-verified behaviour:** Entry.Pay does not currently emit the three outbox events shown in the legacy table below. `createPayrollRun` calls `ledger.createJournalEntry` directly and stores the resulting journal ID in the payroll run. The actual multi-line allocation is documented in the [Cross-Module Accounting Posting Rules Register](../accounting-posting-rules-register.md). The legacy event names below are planned/recommended only, not active producer contracts.
 
