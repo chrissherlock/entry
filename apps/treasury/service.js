@@ -1289,11 +1289,11 @@ export function createTreasuryService(db) {
       };
       const outbox = db.prepare(`
         INSERT INTO treasury_remittance_outbox (
-          idempotency_key, event_type, aggregate_id, entity_id, ledger_id,
+          idempotency_key, source_event_id, event_type, aggregate_id, entity_id, ledger_id,
           effective_date, external_ref, description, payload_json, status
-        ) VALUES (?, 'PROVIDER_REMITTANCE_REVERSED', ?, ?, ?, ?, ?, ?, ?, 'pending')
+        ) VALUES (?, ?, 'PROVIDER_REMITTANCE_REVERSED', ?, ?, ?, ?, ?, ?, ?, 'pending')
       `).run(
-        idempotencyKey, Number(allocation.id), entity, ledger, String(row.valueDate),
+        idempotencyKey, eventId, Number(allocation.id), entity, ledger, String(row.valueDate),
         String(row.externalRef), 'Provider remittance reversal: ' + cleanReason, JSON.stringify(envelope)
       );
       const outboxId = Number(outbox.lastInsertRowid);
