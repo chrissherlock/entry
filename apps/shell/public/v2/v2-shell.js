@@ -528,12 +528,7 @@ async function boot() {
       const hash = String(window.location.hash || '').replace(/^#/, '').toLowerCase();
       const activeView = hash || 'home';
       renderSidebar(capPayload, activeView);
-      const dagLink = document.getElementById('v2-nav-dag');
-      if (dagLink) {
-        if (activeView === 'dag') dagLink.setAttribute('aria-current', 'page');
-        else dagLink.removeAttribute('aria-current');
-      }
-      if (activeView === 'dag') {
+      if (activeView === 'dag' && isCurrentlyAdmin) {
         renderPermissionDagExplorer(root, capPayload);
       } else if (activeView === 'settings') {
         renderSettingsWorkbench(root, capPayload);
