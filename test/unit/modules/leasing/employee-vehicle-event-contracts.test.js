@@ -82,6 +82,7 @@ test('provider remittance acknowledgement retains Treasury Books event and journ
     eventType: 'PROVIDER_REMITTANCE_ACKNOWLEDGED',
     schemaVersion: 1,
     producerModule: 'entry.treasury',
+    entityId: 'entity-a', ledgerId: 7,
     eventId: 'treasury-remittance-001',
     idempotencyKey: 'treasury-remittance-001',
     payload: {
@@ -139,6 +140,7 @@ test('provider remittance reversal requires its original allocation and independ
     eventType: 'PROVIDER_REMITTANCE_REVERSED',
     schemaVersion: 1,
     producerModule: 'entry.treasury',
+    entityId: 'entity-a', ledgerId: 7,
     eventId: 'treasury-remittance-reversal-001',
     idempotencyKey: 'treasury-remittance-reversal-001',
     payload: {
@@ -173,7 +175,7 @@ test('provider remittance reversal requires its original allocation and independ
   assert.equal(event.createsBooksJournal, false);
   assert.throws(() => validateEmployeeVehicleEvent({
     eventType: 'PROVIDER_REMITTANCE_REVERSED',
-    schemaVersion: 1, producerModule: 'entry.treasury',
+    schemaVersion: 1, producerModule: 'entry.treasury', entityId: 'entity-a', ledgerId: 7,
     eventId: 'treasury-remittance-reversal-bad',
     idempotencyKey: 'treasury-remittance-reversal-bad',
     payload: { ...event.payload, reason: 'no', bankEvidenceDigest: 'invalid' },
