@@ -321,3 +321,14 @@ The Books migration runner records checksum calculation, transaction/savepoint s
 Authentication schema setup records its total duration, while role seeding is broken down into roles-table DDL, statement preparation, and predefined-role upserts. The legacy role-schema compatibility migration is also timed separately within authentication setup. No password material or account/user data is written to timing records.
 
 The instrumentation is diagnostic only: it does not intentionally alter migration ordering, SQL statements, transaction boundaries, password-hashing parameters, or migration coverage. Compare multiple full-suite captures; do not draw conclusions from a single run.
+
+
+## Wave 7 final hybrid-layout verification — 2026-12-21
+
+After the hybrid test-suite reorganisation and restoration of the negative BAS adjustment regression in [PR #445](https://github.com/chrissherlock/entry/pull/445), the latest-head required CI [run #50769188839](https://github.com/chrissherlock/entry/actions/runs/50769188839) passed all six jobs: three Node shards, PDF text-layer integration, Playwright browser acceptance and dependency security audit.
+
+The separate full-suite/V8 profile [run #50769188605](https://github.com/chrissherlock/entry/actions/runs/50769188605) passed **544/544 Node test-runner tests**, with **zero failures and zero skips**, across **227 test files**, at concurrency **8**. Profiling harness wall time was **29.005 seconds**. The report includes per-file timing summaries, V8 CPU profiles, schema-migration timings and flamegraph/CPU hotspot artifacts: [node-unit-test-profile-247](https://github.com/chrissherlock/entry/actions/runs/50769188605/artifacts/17423907255).
+
+The profile's 29.005 seconds is the full Node-suite profiling harness duration, not the end-to-end six-job CI critical path. The PDF text-layer extraction case is excluded from the Node suite by its exact name and passed in the separate Poppler-backed PDF job. Playwright passed independently. The concurrency benchmark was skipped by its existing conditional workflow rule; no 4/8/12 comparison or performance improvement is claimed by this verification.
+
+The current Node discovery surface is 227 `test/**/*.test.js` files. The three CI shards partition that set; the PDF case runs once in its dedicated job. Failure-only per-file diagnostics use recursive null-delimited discovery and skip the PDF and local OCR-engine cases that require separately provisioned tools. This final run validates the current layout and the preserved regression assertions; it does not establish a sub-26-second end-to-end CI target.
