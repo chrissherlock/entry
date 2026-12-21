@@ -78,6 +78,7 @@ For the FBT year ending 31 March 2027, ATO guidance currently states:
 - RFBA threshold: combined taxable value of relevant reportable fringe benefits must exceed $2,000;
 - RFBA uses the lower Type 2 gross-up rate regardless of whether Type 1 is used for FBT;
 - EV home-charging rate: 5.47 cents/km for the FBT year beginning 1 April 2026. The 4.20-cent rate applies to earlier specified years.
+- LCT thresholds for the 2026–27 financial year: $91,661 for fuel-efficient vehicles and $80,809 for other vehicles. These thresholds are relevant to the relevant importation/supply/sale facts and must be looked up for the actual transaction date; they are not a substitute for the vehicle's historical LCT evidence when assessing the electric-car exemption.
 
 These are examples of versioned data, not constants to embed in application code. Type 1 is not the default for every vehicle: entitlement to a GST credit is a fact to be assessed for the relevant benefit.
 
