@@ -118,6 +118,92 @@ export function createBooksOutboxAdapter({ erpBooksBaseUrl, permanentRejectionCo
 }
 
 /**
+ * SQLite persistence adapter for the shared outbox lifecycle.
+ *
+ * This is the compatibility implementation. Module-specific persistence
+ * adapters can implement the same contract without changing delivery logic:
+ * initialize(), listCandidates(), claim(), and updateClaimed().
+ *
+ * updateClaimed() must fence every write by the current lease token and must
+ * run the supplied callback in the same transaction as the durable update.
+ */
+export function createSqliteOutboxPersistenceAdapter({
+  db,
+  tableName,
+  leaseTokenColumn = 'lease_token',
+  leaseExpiresAtColumn = 'lease_expires_at',
+  includeBooksColumns = false,
+} = {}) {
+  if (!db || typeof db.prepare !== 'function') throw new Error('A SQLite database handle is required.');
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(String(tableName || ''))) throw new Error('A valid outbox table name is required.');
+  for (const name of [leaseTokenColumn, leaseExpiresAtColumn]) {
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(String(name || ''))) throw new Error('Valid lease column names are required.');
+  }
+  let columns = new Set();
+  let hasNextRetry = false;
+  let hasLedgerId = false;
+  let hasAggregateId = false;
+
+  return {
+    name: 'sqlite-outbox',
+    initialize() {
+      columns = ensureLeaseColumns(db, tableName, leaseTokenColumn, leaseExpiresAtColumn, includeBooksColumns);
+      hasNextRetry = columns.has('next_retry_at');
+      hasLedgerId = columns.has('ledger_id');
+      hasAggregateId = columns.has('aggregate_id');
+      return new Set(columns);
+    },
+    listCandidates({ now, limit, ledgerId = null }) {
+      const requestedLedgerId = ledgerId === null || ledgerId === undefined ? null : Number(ledgerId);
+      const filterLedger = hasLedgerId && Number.isSafeInteger(requestedLedgerId) && requestedLedgerId > 0;
+      const retryClause = hasNextRetry
+        ? "status IN ('pending', 'failed') AND (next_retry_at IS NULL OR next_retry_at <= ?)"
+        : "status IN ('pending', 'failed')";
+      const whereRetry = retryClause + (filterLedger ? ' AND ledger_id = ?' : '');
+      const aggregateEligibility = hasAggregateId
+        ? ` AND (aggregate_id IS NULL OR NOT EXISTS (SELECT 1 FROM ${tableName} AS prior WHERE prior.aggregate_id = ${tableName}.aggregate_id AND prior.id < ${tableName}.id AND prior.status NOT IN ('posted', 'corrected')))`
+        : '';
+      return db.prepare(`SELECT * FROM ${tableName} WHERE ${whereRetry}${aggregateEligibility} AND (${leaseTokenColumn} IS NULL OR ${leaseExpiresAtColumn} IS NULL OR ${leaseExpiresAtColumn} <= ?) ORDER BY id ASC LIMIT ?`).all(
+        ...(hasNextRetry ? [now] : []),
+        ...(filterLedger ? [requestedLedgerId] : []),
+        now,
+        limit
+      );
+    },
+    claim({ candidate, now, leaseExpiresAt, ledgerId = null }) {
+      const requestedLedgerId = ledgerId === null || ledgerId === undefined ? null : Number(ledgerId);
+      const filterLedger = hasLedgerId && Number.isSafeInteger(requestedLedgerId) && requestedLedgerId > 0;
+      const retryClause = hasNextRetry
+        ? "status IN ('pending', 'failed') AND (next_retry_at IS NULL OR next_retry_at <= ?)"
+        : "status IN ('pending', 'failed')";
+      const whereRetry = retryClause + (filterLedger ? ' AND ledger_id = ?' : '');
+      return withTransaction(db, () => {
+        if (hasAggregateId && candidate.aggregate_id !== undefined && candidate.aggregate_id !== null) {
+          const predecessor = db.prepare(`SELECT 1 AS blocked FROM ${tableName} WHERE aggregate_id = ? AND id < ? AND status NOT IN ('posted', 'corrected') LIMIT 1`).get(candidate.aggregate_id, candidate.id);
+          if (predecessor) return null;
+        }
+        const token = crypto.randomUUID();
+        const assignments = [`${leaseTokenColumn} = ?`, `${leaseExpiresAtColumn} = ?`];
+        if (columns.has('attempts')) assignments.push('attempts = attempts + 1');
+        const params = [token, leaseExpiresAt, candidate.id, ...(hasNextRetry ? [now] : []), ...(filterLedger ? [requestedLedgerId] : []), now];
+        const update = db.prepare(`UPDATE ${tableName} SET ${assignments.join(', ')} WHERE id = ? AND ${whereRetry} AND (${leaseTokenColumn} IS NULL OR ${leaseExpiresAtColumn} IS NULL OR ${leaseExpiresAtColumn} <= ?)`).run(...params);
+        if (Number(update.changes || 0) !== 1) return null;
+        return { ...db.prepare(`SELECT * FROM ${tableName} WHERE id = ?`).get(candidate.id), _leaseToken: token };
+      });
+    },
+    updateClaimed({ id, leaseToken, assignments, values = [], onCommitted = null }) {
+      if (!Array.isArray(assignments) || assignments.length === 0) throw new Error('Claimed outbox update requires assignments.');
+      return withTransaction(db, () => {
+        const update = db.prepare(`UPDATE ${tableName} SET ${assignments.join(', ')} WHERE id = ? AND ${leaseTokenColumn} = ?`).run(...values, id, leaseToken);
+        const changed = Number(update.changes || 0);
+        if (changed === 1 && typeof onCommitted === 'function') onCommitted();
+        return changed;
+      });
+    },
+  };
+}
+
+/**
  * Dispatch pending/retryable rows through a destination adapter while keeping
  * claims, leases, fencing, ordering, attempts, retry/backoff and dead-lettering
  * in this shared lifecycle. With no deliveryAdapter, the backwards-compatible
