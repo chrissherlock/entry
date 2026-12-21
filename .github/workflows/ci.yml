@@ -167,13 +167,12 @@ jobs:
           if [ ! -x "$chrome_exec" ]; then
             chrome_exec="$chrome_wrapper"
           fi
-          ls -lh "$chrome_wrapper" "$chrome_exec"
+          test -x "$chrome_exec"
 
           (
-            warm_start="$(date +%s%3N)"
             warm_profile="$(mktemp -d)"
             trap 'rm -rf "$warm_profile"' EXIT
-            "$chrome_exec" \
+            timeout 20 "$chrome_exec" \
               --headless \
               --no-sandbox \
               --disable-gpu \
@@ -181,8 +180,6 @@ jobs:
               --no-default-browser-check \
               --user-data-dir="$warm_profile" \
               --dump-dom about:blank >/dev/null 2>&1 || true
-            warm_end="$(date +%s%3N)"
-            echo "[ci-timing] chrome warm-up elapsedMs=$((warm_end - warm_start)) bin=$chrome_exec"
           ) &
           warm_pid=$!
 
@@ -224,14 +221,9 @@ jobs:
           ) &
           ffmpeg_pid=$!
 
-          npm_start="$(date +%s%3N)"
           npm ci
-          npm_end="$(date +%s%3N)"
-          echo "[ci-timing] npm ci elapsedMs=$((npm_end - npm_start))"
           wait "$ffmpeg_pid"
           wait "$warm_pid"
-          step_end="$(date +%s%3N)"
-          echo "[ci-timing] post-npm wait elapsedMs=$((step_end - npm_end))"
 
           ffmpeg="$HOME/.cache/ms-playwright/ffmpeg-1011/ffmpeg-linux"
           test -x "$ffmpeg"
@@ -250,7 +242,6 @@ jobs:
         run: npm run test:e2e
         env:
           CI: true
-          DEBUG: pw:browser
 
       - name: Upload Playwright diagnostics
         if: always()
