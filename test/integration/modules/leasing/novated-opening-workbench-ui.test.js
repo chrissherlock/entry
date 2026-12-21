@@ -31,4 +31,12 @@ test('canonical Novated workbench exposes Books account selectors and opening po
   assert.match(script, /residualAssetAccountId:/, 'deed updates must send the deed-specific residual asset account ID');
   assert.match(script, /\/opening-balance\/reverse/, 'workbench must call the linked reversal endpoint');
   assert.doesNotMatch(script, /poolLiabilityAccountId/, 'workbench must not use the retired liability field name');
+  assert.match(script, /lifecycle_reconciliation_status === 'REVIEW_REQUIRED'/,
+    'unresolved legacy deed lifecycle must be visible in the canonical workbench');
+  assert.match(script, /data-confirm-active-deed/,
+    'quoted/terminating legacy deeds must expose the audited active-reconciliation action');
+  assert.match(script, /reconcile-lifecycle/,
+    'the workbench must call the lifecycle reconciliation API');
+  assert.match(script, /Settlement evidence review required/,
+    'terminal legacy states must remain visibly blocked for settlement-evidence review');
 });
