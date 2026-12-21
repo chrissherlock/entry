@@ -108,5 +108,11 @@ test('UX Stage 3.2: public/index.html and public/systems.html load shared tokens
   assert.match(indexHtml, /id="auth-env-strip"/);
   assert.match(indexHtml, /id="auth-session-expired"/);
   assert.match(indexHtml, /class="auth-card entry-auth-card"/);
+  assert.match(indexHtml, /src="\/erp-shared\/entry-logo\.svg"/);
   assert.match(systemsHtml, /class="card entry-auth-card"/);
+  assert.match(systemsHtml, /src="\/erp-shared\/entry-logo\.svg"/);
+  assert.equal(fs.existsSync(path.join(ROOT, 'packages', 'shared-ui', 'entry-logo.svg')), true);
+
+  const appJs = fs.readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
+  assert.doesNotMatch(appJs, /e\.g\.\s*matthew,\s*admin/i, 'Auth username placeholder must not suggest generic admin');
 });

@@ -102,7 +102,7 @@ export function initAuthShell(root = document) {
   if (stripEl) {
     const syncEnv = () => {
       const fromSelect = detectEnvironmentFromSelect(systemSelect);
-      if (fromSelect.env) {
+      if (isNonProductionEnvironment(fromSelect.env)) {
         updatePreAuthEnvStrip(stripEl, fromSelect.env, fromSelect.name);
         return;
       }

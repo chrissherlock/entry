@@ -30,12 +30,21 @@
 /* ── Unauthenticated / Auth Shell (Canonical Screen #1) ────────────────────── */
 .entry-auth-shell {
   min-height: 100vh;
+  padding: 0;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: stretch;
   justify-content: flex-start;
   background: var(--ux-canvas);
   color: var(--ux-text-primary);
+}
+
+.entry-brand-logo {
+  display: block;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  flex-shrink: 0;
 }
 
 .entry-auth-shell .entry-auth-stage {

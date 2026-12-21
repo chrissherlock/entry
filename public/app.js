@@ -495,7 +495,7 @@ function setAuthLoginMode(mode, { focus = false } = {}) {
         : 'Operator Password';
   }
   if (els.authUsername) {
-    els.authUsername.placeholder = isCatalog ? 'e.g. admin' : 'e.g. matthew, admin';
+    els.authUsername.placeholder = isCatalog ? 'e.g. chris.sherlock' : 'e.g. matthew, jane.doe';
   }
   if (els.authSubmitBtn) {
     els.authSubmitBtn.textContent = isCatalog
