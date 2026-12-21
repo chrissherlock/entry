@@ -60,7 +60,7 @@ export function ensurePayrollAppSchema(db) {
       pay_date TEXT NOT NULL,
       description TEXT NOT NULL DEFAULT '',
       calculation_version TEXT NOT NULL,
-      idempotency_key TEXT NOT NULL UNIQUE,
+      idempotency_key TEXT NOT NULL,
       payload_hash TEXT NOT NULL,
       status TEXT NOT NULL DEFAULT 'CALCULATED' CHECK (status IN ('CALCULATED', 'SUPERSEDED')),
       total_gross_cents INTEGER NOT NULL CHECK (total_gross_cents >= 0),
@@ -120,6 +120,8 @@ export function ensurePayrollAppSchema(db) {
       )
     );
 
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_payroll_calculation_batches_idempotency
+      ON payroll_calculation_batches(ledger_id, idempotency_key);
     CREATE INDEX IF NOT EXISTS idx_payroll_calculation_batches_ledger
       ON payroll_calculation_batches(ledger_id, pay_date, id);
     CREATE INDEX IF NOT EXISTS idx_payroll_calculation_lines_batch
