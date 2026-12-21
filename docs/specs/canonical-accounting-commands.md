@@ -19,7 +19,7 @@ External operational applications and first-party modules must submit financial 
 
 ## Operations outside this boundary
 
-Stock purchases, sales and physical counts are operational commands owned by **Entry.Stock**, not Books accounting commands. New integrations should use the canonical Stock API under `/stock/api/v1`; the Stock service owns its operational records and uses Books as the financial posting authority. The former Books `inventory.event` command and its Books-owned `inventory.valuation.changed` webhook event have been removed. The separate legacy Books Inventory HTTP route is still being retired under [#159](https://github.com/chrissherlock/entry/issues/159) and must not be used for new integrations.
+Stock purchases, sales and physical counts are operational commands owned by **Entry.Stock**, not Books accounting commands. New integrations should use the canonical Stock API under `/stock/api/v1`; the Stock service owns its operational records and uses Books as the financial posting authority. The former Books `inventory.event` command, its Books-owned `inventory.valuation.changed` webhook event, and the legacy Books Inventory HTTP route have all been removed under [#159](https://github.com/chrissherlock/entry/issues/159). New integrations must use Entry.Stock.
 
 ## Invariants Enforced Centrally
 

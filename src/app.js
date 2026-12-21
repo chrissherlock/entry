@@ -197,7 +197,6 @@ export function createApp(dbOrCatalog, options = {}) {
   const payables = makeCtxProxy('payables');
   const receivables = makeCtxProxy('receivables');
   const approvals = makeCtxProxy('approvals');
-  const inventory = makeCtxProxy('inventory');
   const tax = makeCtxProxy('tax');
   const fx = makeCtxProxy('fx');
   const novatedLease = makeCtxProxy('novatedLease');
@@ -825,7 +824,6 @@ export function createApp(dbOrCatalog, options = {}) {
     payables,
     receivables,
     approvals,
-    inventory,
     tax,
     fx,
     novatedLease,

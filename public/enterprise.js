@@ -5,8 +5,6 @@ export function initEnterpriseUI({
   showToast,
   escapeHtml,
   formatCents,
-  todayISO,
-  getAccounts,
   getCurrentUser,
   onStateUpdated,
 }) {
@@ -17,29 +15,17 @@ export function initEnterpriseUI({
     tabBtns: document.querySelectorAll('[data-ent-tab]'),
     panels: {
       approvals: document.getElementById('ent-panel-approvals'),
-      inventory: document.getElementById('ent-panel-inventory'),
     },
     // Controls & Approvals
     controlsForm: document.getElementById('ent-controls-form'),
     approvalEnabled: document.getElementById('ent-approval-enabled'),
     approvalThreshold: document.getElementById('ent-approval-threshold'),
-    enableInventory: document.getElementById('ent-enable-inventory'),
     saveControlsBtn: document.getElementById('ent-save-controls-btn'),
     approvalsTbody: document.getElementById('ent-approvals-tbody'),
-    // Inventory
-    invTbody: document.getElementById('ent-inv-tbody'),
-    invCreateForm: document.getElementById('ent-inv-create-form'),
-    invSku: document.getElementById('ent-inv-sku'),
-    invName: document.getElementById('ent-inv-name'),
-    invMethod: document.getElementById('ent-inv-method'),
-    invAssetAcc: document.getElementById('ent-inv-asset-acc'),
-    invCogsAcc: document.getElementById('ent-inv-cogs-acc'),
-    invCreateBtn: document.getElementById('ent-inv-create-btn'),
   };
 
   let controls = null;
   let approvals = [];
-  let items = [];
 
   function switchTab(name) {
     for (const btn of els.tabBtns) {
@@ -50,30 +36,12 @@ export function initEnterpriseUI({
     }
   }
 
-  function populatePickers() {
-    const accounts = (getAccounts() || []).filter((a) => !a.isSystem && a.isActive !== false);
-    const assets = accounts.filter((a) => a.type === 'asset');
-    const expenses = accounts.filter((a) => a.type === 'expense');
-
-    const build = (list, ph) =>
-      [
-        `<option value="">${escapeHtml(ph)}</option>`,
-        ...list.map(
-          (a) => `<option value="${a.id}">${escapeHtml(a.code)} — ${escapeHtml(a.name)}</option>`
-        ),
-      ].join('');
-
-    if (els.invAssetAcc) els.invAssetAcc.innerHTML = build(assets, 'Select Inventory Asset...');
-    if (els.invCogsAcc) els.invCogsAcc.innerHTML = build(expenses, 'Select COGS Expense...');
-  }
-
   function renderControls() {
     if (!controls) return;
     if (els.approvalEnabled) els.approvalEnabled.checked = Boolean(controls.approvalEnabled);
     if (els.approvalThreshold) {
       els.approvalThreshold.value = (controls.approvalThresholdCents / 100).toFixed(2);
     }
-    if (els.enableInventory) els.enableInventory.checked = Boolean(controls.enableInventory);
 
     const canEdit = hasPerm('period.lock') || hasPerm('settings.system');
     if (els.saveControlsBtn) els.saveControlsBtn.disabled = !canEdit;
@@ -122,62 +90,22 @@ export function initEnterpriseUI({
       .join('');
   }
 
-  function renderInventory() {
-    const canCreate = hasPerm('journal.create');
-    els.invCreateForm?.classList.toggle('hidden', !canCreate);
-
-    if (!items.length) {
-      els.invTbody.innerHTML = `
-        <tr><td colspan="6" class="empty-state">No inventory items yet. Add your first SKU below.</td></tr>
-      `;
-      return;
-    }
-
-    els.invTbody.innerHTML = items
-      .map(
-        (i) => `
-          <tr>
-            <td>
-              <strong>${escapeHtml(i.sku)}</strong> — ${escapeHtml(i.name)}
-              <span class="acc-subtype-sub">${escapeHtml(i.inventoryAccountCode)} ${escapeHtml(i.inventoryAccountName)} / ${escapeHtml(i.cogsAccountCode)} ${escapeHtml(i.cogsAccountName)}</span>
-            </td>
-            <td><span class="badge badge-asset">${escapeHtml(i.costingMethod === 'fifo' ? 'FIFO' : 'Weighted Avg')}</span></td>
-            <td class="num code">${i.quantityOnHand}</td>
-            <td class="num money">${formatCents(i.unitCostCents)}</td>
-            <td class="num money"><strong>${formatCents(i.totalValueCents)}</strong></td>
-            <td>
-              <div style="display: flex; gap: 4px;">
-                <button type="button" class="btn btn-sm btn-ghost" data-inv-purchase="${i.id}"${canCreate ? '' : ' disabled'}>+ Stock</button>
-                <button type="button" class="btn btn-sm btn-ghost" data-inv-sale="${i.id}"${canCreate ? '' : ' disabled'}>Sell (COGS)</button>
-                <button type="button" class="btn btn-sm btn-ghost" data-inv-count="${i.id}"${canCreate ? '' : ' disabled'}>Count</button>
-              </div>
-            </td>
-          </tr>
-        `
-      )
-      .join('');
-  }
-
   async function loadAll() {
     try {
-      const [cfg, appRes, invRes] = await Promise.all([
+      const [cfg, appRes] = await Promise.all([
         api(ledgerUrl('/api/v1/enterprise/controls')),
         api(ledgerUrl('/api/v1/approvals')),
-        api(ledgerUrl('/api/v1/inventory/items')),
       ]);
       controls = cfg;
       approvals = appRes.approvals || [];
-      items = invRes.items || [];
       renderControls();
       renderApprovals();
-      renderInventory();
     } catch (err) {
       showToast(err.message, 'err');
     }
   }
 
   async function openDialog() {
-    populatePickers();
     switchTab('approvals');
     await loadAll();
   }
@@ -195,7 +123,6 @@ export function initEnterpriseUI({
         body: JSON.stringify({
           approvalEnabled: els.approvalEnabled.checked,
           approvalThreshold: els.approvalThreshold.value,
-          enableInventory: els.enableInventory.checked,
         }),
       });
       renderControls();
@@ -235,118 +162,6 @@ export function initEnterpriseUI({
         approvals = data.approvals || [];
         renderApprovals();
         showToast('Approval request rejected.', 'ok');
-      } catch (err) {
-        showToast(err.message, 'err');
-      }
-    }
-  });
-
-  els.invCreateForm?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    els.invCreateBtn.disabled = true;
-    try {
-      const data = await api(ledgerUrl('/api/v1/inventory/items'), {
-        method: 'POST',
-        body: JSON.stringify({
-          sku: els.invSku.value.trim(),
-          name: els.invName.value.trim(),
-          costingMethod: els.invMethod.value,
-          inventoryAccountId: Number(els.invAssetAcc.value),
-          cogsAccountId: Number(els.invCogsAcc.value),
-        }),
-      });
-      items = data.items || [];
-      els.invSku.value = '';
-      els.invName.value = '';
-      renderInventory();
-      showToast(`Added inventory item ${data.item.sku}.`, 'ok');
-    } catch (err) {
-      showToast(err.message, 'err');
-    } finally {
-      els.invCreateBtn.disabled = false;
-    }
-  });
-
-  els.invTbody?.addEventListener('click', async (e) => {
-    const buyBtn = e.target.closest('[data-inv-purchase]');
-    if (buyBtn) {
-      const qty = window.prompt('Purchase quantity:', '10');
-      if (!qty) return;
-      const unitCost = window.prompt('Unit cost ($):', '25.00');
-      if (!unitCost) return;
-      const cashAcc = (getAccounts() || []).find(
-        (a) => !a.isSystem && a.isActive !== false && (a.cashFlowBucket === 'cash' || a.subtype === 'cash_bank')
-      );
-      if (!cashAcc) {
-        showToast('No active Cash/Bank account found.', 'err');
-        return;
-      }
-      try {
-        const data = await api(
-          ledgerUrl(`/api/v1/inventory/items/${Number(buyBtn.dataset.invPurchase)}/purchase`),
-          {
-            method: 'POST',
-            body: JSON.stringify({
-              movementDate: todayISO(),
-              quantity: Number(qty),
-              unitCost,
-              offsetAccountId: cashAcc.id,
-            }),
-          }
-        );
-        items = data.items || [];
-        if (data.state && onStateUpdated) onStateUpdated(data.state);
-        renderInventory();
-        showToast(`Purchased stock (Entry #${data.journalEntry.id}).`, 'ok');
-      } catch (err) {
-        showToast(err.message, 'err');
-      }
-      return;
-    }
-
-    const sellBtn = e.target.closest('[data-inv-sale]');
-    if (sellBtn) {
-      const qty = window.prompt('Quantity sold (posts Dr COGS / Cr Inventory):', '1');
-      if (!qty) return;
-      try {
-        const data = await api(
-          ledgerUrl(`/api/v1/inventory/items/${Number(sellBtn.dataset.invSale)}/sale`),
-          {
-            method: 'POST',
-            body: JSON.stringify({ movementDate: todayISO(), quantity: Number(qty) }),
-          }
-        );
-        items = data.items || [];
-        if (data.state && onStateUpdated) onStateUpdated(data.state);
-        renderInventory();
-        showToast(`Posted COGS ${formatCents(data.cogsCents)} (Entry #${data.journalEntry.id}).`, 'ok');
-      } catch (err) {
-        showToast(err.message, 'err');
-      }
-      return;
-    }
-
-    const countBtn = e.target.closest('[data-inv-count]');
-    if (countBtn) {
-      const counted = window.prompt('Physical counted quantity on hand:');
-      if (counted === null || counted === '') return;
-      try {
-        const data = await api(
-          ledgerUrl(`/api/v1/inventory/items/${Number(countBtn.dataset.invCount)}/count`),
-          {
-            method: 'POST',
-            body: JSON.stringify({ movementDate: todayISO(), countedQuantity: Number(counted) }),
-          }
-        );
-        items = data.items || [];
-        if (data.state && onStateUpdated) onStateUpdated(data.state);
-        renderInventory();
-        showToast(
-          data.journalEntry
-            ? `Physical count adjustment posted (Entry #${data.journalEntry.id}).`
-            : 'Physical count matches book quantity ($0 adjustment).',
-          'ok'
-        );
       } catch (err) {
         showToast(err.message, 'err');
       }

@@ -8,7 +8,7 @@ import {
 } from '../src/models/ledger/legacy-retirement.js';
 import { createLegacyOperationalGuard } from '../src/middleware/legacy-operational-deprecation.js';
 
-test('Legacy Operational Retirement Stage 3 & 4: SHA-256 archive, safety gates, and clean transactional table drop', () => {
+test('Legacy retirement helper smoke test: archive and drop its supported legacy table subset only', () => {
   const db = createDatabase(':memory:');
   try {
     // Seed one legacy row so we verify Stage 3 archive + Stage 4 non-empty blocker
@@ -52,16 +52,15 @@ test('Legacy Operational Retirement Stage 3 & 4: SHA-256 archive, safety gates, 
     const dropped = executeStage4LegacyTableDrop(db, { writeFreezeEnabled: true, confirmDrop: true });
     assert.equal(dropped.dryRun, false);
     assert.ok(dropped.droppedTables.includes('inventory_items'));
-    assert.ok(
-      dropped.postDropReadiness.domains.every((d) => d.status === 'DROPPED'),
-      'All 4 legacy operational domains must report DROPPED after Stage 4 execution'
-    );
+    // This helper's Loan/Novated table inventory is known to be stale. Do not treat
+    // its postDropReadiness payload as proof that every operational table was retired;
+    // #159 replaces it with a verified local migration before schema deletion.
   } finally {
     db.close();
   }
 });
 
-test('Legacy Operational Retirement Stage 4 guard: disableRoutes=true returns 410 LEGACY_OPERATIONAL_ROUTE_RETIRED on GET and POST', () => {
+test('Legacy Operational Retirement guard: disableRoutes=true blocks the remaining Novated Lease route on GET and POST', () => {
   const guard = createLegacyOperationalGuard({ disableRoutes: true });
   for (const method of ['GET', 'POST']) {
     let statusCode = null;
@@ -75,12 +74,12 @@ test('Legacy Operational Retirement Stage 4 guard: disableRoutes=true returns 41
       },
     };
     let calledNext = false;
-    guard({ path: '/inventory/items', method, requestId: 'req-s4' }, res, () => {
+    guard({ path: '/novated-leases', method, requestId: 'req-s4' }, res, () => {
       calledNext = true;
     });
     assert.equal(calledNext, false);
     assert.equal(statusCode, 410);
     assert.equal(body.code, 'LEGACY_OPERATIONAL_ROUTE_RETIRED');
-    assert.equal(headers['X-Canonical-Module'], 'entry.stock');
+    assert.equal(headers['X-Canonical-Module'], 'entry.lease');
   }
 });
