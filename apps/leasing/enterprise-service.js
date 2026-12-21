@@ -1276,13 +1276,18 @@ export function createLeasingEnterpriseService(db) {
       profileClauses.push('p.ledger_id = ?'); profileParams.push(Number(ledgerId));
     }
     const profileRows = db.prepare(
-      'SELECT p.id, COALESCE((' +
-      'SELECT t.running_pool_balance_cents FROM packaging_pool_transactions t ' +
-      'WHERE t.profile_id = p.id AND t.tx_date <= ? ORDER BY t.tx_date DESC, t.id DESC LIMIT 1' +
-      '), 0) AS bal FROM novated_packaging_profiles p WHERE ' + profileClauses.join(' AND ')
+      'SELECT p.id, ' +
+      '(SELECT COUNT(*) FROM novated_deeds d WHERE d.profile_id = p.id AND d.status = \'ACTIVE\') AS active_deed_count, ' +
+      'COALESCE((SELECT t.running_pool_balance_cents FROM packaging_pool_transactions t ' +
+      'WHERE t.profile_id = p.id AND t.tx_date <= ? ORDER BY t.tx_date DESC, t.id DESC LIMIT 1), 0) AS bal ' +
+      'FROM novated_packaging_profiles p WHERE ' + profileClauses.join(' AND ')
     ).all(...profileParams);
     let novatedPoolCents = 0;
-    for (const profile of profileRows) novatedPoolCents += Number(profile.bal || 0);
+    let novatedActiveDeedCount = 0;
+    for (const profile of profileRows) {
+      novatedPoolCents += Number(profile.bal || 0);
+      novatedActiveDeedCount += Number(profile.active_deed_count || 0);
+    }
 
     // Pending outbox events as of cleanDate
     const outboxClauses = ["status IN ('pending', 'failed')", 'effective_date <= ?'];
@@ -1353,7 +1358,7 @@ export function createLeasingEnterpriseService(db) {
           controlAccountRole: 'NOVATED_PACKAGING_POOL',
           subledgerBalanceCents: novatedPoolCents,
           subledgerBalance: Number((novatedPoolCents / 100).toFixed(2)),
-          activeContractCount: profileRows.length,
+          activeContractCount: novatedActiveDeedCount,
           pendingOutboxCount: pendingNovatedCount,
           pendingOutboxNetCents: pendingNovatedNetCents,
           pendingOutboxNetAmount: Number((pendingNovatedNetCents / 100).toFixed(2)),
