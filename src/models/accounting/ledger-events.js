@@ -915,784 +915,782 @@ export function createLedgerEventsService(db, ledger) {
     // Acquire the Books transaction before the idempotency lookup. At the outer
     // service boundary, withTransaction uses BEGIN IMMEDIATE to serialize independent
     // SQLite connections so a competing request sees the committed inbox result.
+    inLedgerEventTransaction = true;
     try {
       return withTransaction(db, () => {
-        inLedgerEventTransaction = true;
-        try {
-          const cleanType = matchedSupported || normalizeRuleEventType(rawType);
-          const hash = stablePayloadHash({
-            eventType: cleanType,
-            sourceSystem: cleanSource,
-            entityId: cleanEntity,
-            ledgerId: resolvedLedger.id,
-            effectiveDate: validDate,
-            externalRef: cleanRef,
-            payload,
-          });
+        const cleanType = matchedSupported || normalizeRuleEventType(rawType);
+        const hash = stablePayloadHash({
+          eventType: cleanType,
+          sourceSystem: cleanSource,
+          entityId: cleanEntity,
+          ledgerId: resolvedLedger.id,
+          effectiveDate: validDate,
+          externalRef: cleanRef,
+          payload,
+        });
 
-          const existing = db
-            .prepare(`
-              SELECT id, payload_hash AS payloadHash, journal_entry_id AS journalEntryId,
-                     event_type AS eventType, request_id AS requestId, created_at AS createdAt,
-                     result_json AS resultJson
-              FROM ledger_events_inbox
-              WHERE idempotency_key = ?
-            `)
-            .get(cleanKey);
+        const existing = db
+          .prepare(`
+            SELECT id, payload_hash AS payloadHash, journal_entry_id AS journalEntryId,
+                   event_type AS eventType, request_id AS requestId, created_at AS createdAt,
+                   result_json AS resultJson
+            FROM ledger_events_inbox
+            WHERE idempotency_key = ?
+          `)
+          .get(cleanKey);
 
-          if (existing) {
-            if (existing.payloadHash !== hash) {
-              recordCurrentTraceEvent('ledger_event.idempotency_conflict', { eventType: existing.eventType, eventId: Number(existing.id), ledgerId: Number(resolvedLedger.id) }, 'error');
-              throw new LedgerError(
-                `Idempotency-Key "${cleanKey}" was already used with a different event payload.`,
-                409
-              );
-            }
-            const parsedResult = (() => { try { return JSON.parse(existing.resultJson || '{}'); } catch { return {}; } })();
-            recordCurrentTraceEvent('ledger_event.idempotency_replay', { eventType: existing.eventType, eventId: Number(existing.id), journalEntryId: Number(existing.journalEntryId), ledgerId: Number(resolvedLedger.id) });
-            return {
-              eventId: Number(existing.id),
-              eventType: existing.eventType,
-              journalEntryId: Number(existing.journalEntryId),
-              postingRuleId: parsedResult.postingRuleId ?? null,
-              status: 'posted',
-              idempotentReplay: true,
-              requestId: requestId || existing.requestId,
-              createdAt: existing.createdAt,
-              lineTaxAllocations: parsedResult.lineTaxAllocations || [],
-              settlementId: parsedResult.settlementId || null,
-            };
+        if (existing) {
+          if (existing.payloadHash !== hash) {
+            recordCurrentTraceEvent('ledger_event.idempotency_conflict', { eventType: existing.eventType, eventId: Number(existing.id), ledgerId: Number(resolvedLedger.id) }, 'error');
+            throw new LedgerError(
+              `Idempotency-Key "${cleanKey}" was already used with a different event payload.`,
+              409
+            );
           }
-
-          // Resolve configurable posting rule (Event Intent -> Journal)
-          // Always resolve a configured Posting Rule first so payload.debitAccountId/creditAccountId
-          // cannot bypass active Posting Rules (#76).
-          const postingRulesSvc = createPostingRulesService(db, ledger);
-          const matchedRule = postingRulesSvc.resolvePostingRule(resolvedLedger.id, {
-            moduleKey: cleanSource,
-            eventType: rawType,
-            roleScope: payload?.role || '*',
-            taxTreatment: payload?.taxTreatment || 'NONE',
-          });
-          recordCurrentTraceEvent('posting_rule.resolved', { matched: Boolean(matchedRule), postingRuleId: matchedRule ? Number(matchedRule.id) : null, ledgerId: Number(resolvedLedger.id), moduleKey: normalizeRuleModuleKey(cleanSource), eventType: normalizeRuleEventType(rawType) || rawType });
-
-          const arControlSideByEvent = {
-            AR_INVOICE_POSTED: 'debitAccountId',
-            AR_DEBIT_MEMO_POSTED: 'debitAccountId',
-            AR_LATE_FEE_POSTED: 'debitAccountId',
-            AR_CREDIT_MEMO_POSTED: 'creditAccountId',
-            AR_CASH_APPLIED: 'creditAccountId',
-            AR_WRITE_OFF: 'creditAccountId',
+          const parsedResult = (() => { try { return JSON.parse(existing.resultJson || '{}'); } catch { return {}; } })();
+          recordCurrentTraceEvent('ledger_event.idempotency_replay', { eventType: existing.eventType, eventId: Number(existing.id), journalEntryId: Number(existing.journalEntryId), ledgerId: Number(resolvedLedger.id) });
+          return {
+            eventId: Number(existing.id),
+            eventType: existing.eventType,
+            journalEntryId: Number(existing.journalEntryId),
+            postingRuleId: parsedResult.postingRuleId ?? null,
+            status: 'posted',
+            idempotentReplay: true,
+            requestId: requestId || existing.requestId,
+            createdAt: existing.createdAt,
+            lineTaxAllocations: parsedResult.lineTaxAllocations || [],
+            settlementId: parsedResult.settlementId || null,
           };
-          const arControlSide = arControlSideByEvent[rawType];
-          if (matchedRule && rawType === 'AR_CASH_RECEIVED') {
-            const accounts = ledger.listAccounts(resolvedLedger.id);
-            const cashClearing = accounts.find((account) =>
-              Number(account.id) === Number(matchedRule.debitAccountId)
-            );
-            const unappliedCash = accounts.find((account) =>
-              Number(account.id) === Number(matchedRule.creditAccountId)
-            );
-            const cashClearingName = cashClearing ? `${cashClearing.code} ${cashClearing.name}` : '';
-            const unappliedCashName = unappliedCash ? `${unappliedCash.code} ${unappliedCash.name}` : '';
-            if (
-              !cashClearing || !cashClearing.isActive || cashClearing.type !== 'asset' ||
-              cashClearing.isContra || !cashClearing.isControlAccount ||
-              cashClearing.ownerModuleKey !== 'entry.books.ar' ||
-              !/ar cash clearing|unapplied cash clearing|undeposited funds/i.test(cashClearingName) ||
-              !unappliedCash || !unappliedCash.isActive || unappliedCash.type !== 'liability' ||
-              unappliedCash.isContra || !unappliedCash.isControlAccount ||
-              unappliedCash.ownerModuleKey !== 'entry.books.ar' ||
-              !/unapplied customer cash|unapplied customer receipts|customer receipts unapplied|unapplied receipts/i.test(unappliedCashName)
-            ) {
-              const err = new LedgerError(
-                'AR cash receipts must debit an AR-owned cash-clearing asset and credit an AR-owned unapplied-customer-cash liability. Treasury alone owns bank accounts.',
-                422,
-                'AR_CASH_CLEARING_ACCOUNT_REQUIRED',
-                { postingRuleId: matchedRule.id, nonRetryable: true }
-              );
-              recordRejection(err);
-              throw err;
-            }
-          }
-          if (matchedRule && arControlSide) {
-            const configuredArAccountId = Number(matchedRule[arControlSide]);
-            const arControlAccount = ledger.listAccounts(resolvedLedger.id).find(
-              (account) => Number(account.id) === configuredArAccountId
-            );
-            if (
-              !arControlAccount ||
-              !arControlAccount.isActive ||
-              !arControlAccount.isControlAccount ||
-              arControlAccount.type !== 'asset' ||
-              arControlAccount.isContra ||
-              arControlAccount.ownerModuleKey !== 'entry.books.ar'
-            ) {
-              const err = new LedgerError(
-                `Posting rule #${matchedRule.id} must use an active Entry.Books Receivables-owned asset control account on its ${arControlSide === 'debitAccountId' ? 'debit' : 'credit'} side.`,
-                422,
-                'AR_CONTROL_ACCOUNT_REQUIRED',
-                {
-                  postingRuleId: matchedRule.id,
-                  ledgerId: resolvedLedger.id,
-                  accountId: configuredArAccountId,
-                  accountFound: Boolean(arControlAccount),
-                  actualAccount: arControlAccount
-                    ? {
-                        ledgerId: arControlAccount.ledgerId,
-                        isActive: arControlAccount.isActive,
-                        isControlAccount: arControlAccount.isControlAccount,
-                        type: arControlAccount.type,
-                        ownerModuleKey: arControlAccount.ownerModuleKey,
-                      }
-                    : null,
-                  expectedOwnerModuleKey: 'entry.books.ar',
-                  nonRetryable: true,
-                }
-              );
-              recordCurrentTraceEvent('posting_rule.control_account.rejected', { postingRuleId: Number(matchedRule.id), ledgerId: Number(resolvedLedger.id), accountId: configuredArAccountId, code: 'AR_CONTROL_ACCOUNT_REQUIRED' }, 'error');
-              recordRejection(err);
-              throw err;
-            }
-            recordCurrentTraceEvent('posting_rule.control_account.validated', { postingRuleId: Number(matchedRule.id), ledgerId: Number(resolvedLedger.id), accountId: configuredArAccountId, ownerModuleKey: arControlAccount.ownerModuleKey });
-          }
+        }
 
-          if (matchedRule && rawType.startsWith('AR_')) {
-            const accounts = ledger.listAccounts(resolvedLedger.id).filter((account) => !account.isArchived);
-            const byId = (id) => accounts.find((account) => Number(account.id) === Number(id));
-            const roleFailure = (side, account, expectedRole) => {
-              const err = new LedgerError(
-                `Posting rule #${matchedRule.id} has an invalid Receivables ${side} account; expected ${expectedRole}.`,
-                422,
-                'AR_POSTING_ACCOUNT_ROLE_INVALID',
-                {
-                  postingRuleId: Number(matchedRule.id),
-                  eventType: rawType,
-                  side,
-                  accountId: account ? Number(account.id) : Number(matchedRule[`${side}AccountId`]),
-                  expectedRole,
-                  actualAccount: account ? {
-                    type: account.type,
-                    subtype: account.subtype || null,
-                    isContra: Boolean(account.isContra),
-                    isControlAccount: Boolean(account.isControlAccount),
-                    ownerModuleKey: account.ownerModuleKey || null,
-                    isActive: Boolean(account.isActive),
-                  } : null,
-                  nonRetryable: true,
-                }
-              );
-              recordCurrentTraceEvent('posting_rule.account_role.rejected', {
-                postingRuleId: Number(matchedRule.id), eventType: rawType, side,
-                accountId: account ? Number(account.id) : null, code: err.code,
-              }, 'error');
-              recordRejection(err);
-              throw err;
-            };
-            const requireRole = (side, predicate, expectedRole) => {
-              const account = byId(matchedRule[`${side}AccountId`]);
-              if (!account || !account.isActive || !predicate(account)) roleFailure(side, account, expectedRole);
-              return account;
-            };
-            const isUnappliedCash = (account) =>
-              account.type === 'liability' && !account.isContra && account.isControlAccount &&
-              account.ownerModuleKey === 'entry.books.ar' &&
-              /unapplied customer cash|unapplied customer receipts|customer receipts unapplied|unapplied receipts/i
-                .test(`${account.code} ${account.name}`);
-            const isAllowance = (account) =>
-              account.type === 'asset' && account.isContra && account.isControlAccount &&
-              account.ownerModuleKey === 'entry.books.ar' &&
-              /allowance for doubtful|bad debt allowance/i.test(`${account.code} ${account.name}`);
+        // Resolve configurable posting rule (Event Intent -> Journal)
+        // Always resolve a configured Posting Rule first so payload.debitAccountId/creditAccountId
+        // cannot bypass active Posting Rules (#76).
+        const postingRulesSvc = createPostingRulesService(db, ledger);
+        const matchedRule = postingRulesSvc.resolvePostingRule(resolvedLedger.id, {
+          moduleKey: cleanSource,
+          eventType: rawType,
+          roleScope: payload?.role || '*',
+          taxTreatment: payload?.taxTreatment || 'NONE',
+        });
+        recordCurrentTraceEvent('posting_rule.resolved', { matched: Boolean(matchedRule), postingRuleId: matchedRule ? Number(matchedRule.id) : null, ledgerId: Number(resolvedLedger.id), moduleKey: normalizeRuleModuleKey(cleanSource), eventType: normalizeRuleEventType(rawType) || rawType });
 
-            switch (rawType) {
-              case 'AR_INVOICE_POSTED':
-              case 'AR_DEBIT_MEMO_POSTED':
-              case 'AR_LATE_FEE_POSTED':
-                requireRole('credit', (account) => account.type === 'income' && !account.isContra,
-                  'an active, non-contra income/revenue account');
-                break;
-              case 'AR_CREDIT_MEMO_POSTED':
-                requireRole('debit', (account) =>
-                  account.type === 'expense' || (account.type === 'income' && account.isContra),
-                'an active sales-returns/allowance expense or contra-income account');
-                break;
-              case 'AR_CASH_RECEIVED':
-                // Both sides have the stricter ownership and control-account checks above.
-                break;
-              case 'AR_CASH_APPLIED':
-                requireRole('debit', isUnappliedCash,
-                  'an active Entry.Books AR-owned unapplied-customer-cash liability control account');
-                break;
-              case 'AR_BAD_DEBT_PROVISION':
-                requireRole('debit', (account) => account.type === 'expense' && !account.isContra,
-                  'an active, non-contra bad-debt expense account');
-                requireRole('credit', isAllowance,
-                  'an active contra-asset allowance for doubtful accounts');
-                break;
-              case 'AR_WRITE_OFF':
-                requireRole('debit', isAllowance,
-                  'an active contra-asset allowance for doubtful accounts');
-                break;
-              default:
-                break;
-            }
-
-            if ((['AR_INVOICE_POSTED', 'AR_DEBIT_MEMO_POSTED', 'AR_LATE_FEE_POSTED'].includes(rawType) || rawType === 'AR_CREDIT_MEMO_POSTED') &&
-                matchedRule.taxAccountId) {
-              requireRole('tax', (account) => account.type === 'liability' && !account.isContra,
-                'an active, non-contra output-tax liability account');
-            }
-          }
-
-          // AR events must never fall through to the legacy heuristic resolver:
-          // that resolver can otherwise choose the first asset account when no
-          // Receivables control account is configured.
-          const isReceivablesEvent = rawType.startsWith('AR_');
-          if (!matchedRule && (isReceivablesEvent || !matchedSupported || strictPostingRules)) {
+        const arControlSideByEvent = {
+          AR_INVOICE_POSTED: 'debitAccountId',
+          AR_DEBIT_MEMO_POSTED: 'debitAccountId',
+          AR_LATE_FEE_POSTED: 'debitAccountId',
+          AR_CREDIT_MEMO_POSTED: 'creditAccountId',
+          AR_CASH_APPLIED: 'creditAccountId',
+          AR_WRITE_OFF: 'creditAccountId',
+        };
+        const arControlSide = arControlSideByEvent[rawType];
+        if (matchedRule && rawType === 'AR_CASH_RECEIVED') {
+          const accounts = ledger.listAccounts(resolvedLedger.id);
+          const cashClearing = accounts.find((account) =>
+            Number(account.id) === Number(matchedRule.debitAccountId)
+          );
+          const unappliedCash = accounts.find((account) =>
+            Number(account.id) === Number(matchedRule.creditAccountId)
+          );
+          const cashClearingName = cashClearing ? `${cashClearing.code} ${cashClearing.name}` : '';
+          const unappliedCashName = unappliedCash ? `${unappliedCash.code} ${unappliedCash.name}` : '';
+          if (
+            !cashClearing || !cashClearing.isActive || cashClearing.type !== 'asset' ||
+            cashClearing.isContra || !cashClearing.isControlAccount ||
+            cashClearing.ownerModuleKey !== 'entry.books.ar' ||
+            !/ar cash clearing|unapplied cash clearing|undeposited funds/i.test(cashClearingName) ||
+            !unappliedCash || !unappliedCash.isActive || unappliedCash.type !== 'liability' ||
+            unappliedCash.isContra || !unappliedCash.isControlAccount ||
+            unappliedCash.ownerModuleKey !== 'entry.books.ar' ||
+            !/unapplied customer cash|unapplied customer receipts|customer receipts unapplied|unapplied receipts/i.test(unappliedCashName)
+          ) {
             const err = new LedgerError(
-              `No active posting rule configured for (${normalizeRuleModuleKey(cleanSource)}, ${normalizeRuleEventType(rawType) || rawType}). Configure a posting rule in Entry.Books Settings -> Posting Rules.`,
+              'AR cash receipts must debit an AR-owned cash-clearing asset and credit an AR-owned unapplied-customer-cash liability. Treasury alone owns bank accounts.',
               422,
-              POSTING_RULE_ERROR_CODES.UNMAPPED_EVENT_TYPE,
-              {
-                moduleKey: normalizeRuleModuleKey(cleanSource),
-                eventType: normalizeRuleEventType(rawType) || rawType,
-                nonRetryable: true,
-              }
+              'AR_CASH_CLEARING_ACCOUNT_REQUIRED',
+              { postingRuleId: matchedRule.id, nonRetryable: true }
             );
             recordRejection(err);
             throw err;
           }
-
-          let lines;
-          let settlementData = null;
-          let ruleDesc = '';
-          const taxLineMetadata = [];
-          const lineTaxAllocations = [];
-          if (cleanType === 'TREASURY_AR_RECEIPT_SETTLED') {
-            if (cleanSource !== 'entry.treasury' || !verifiedModuleProducer || !sourceModuleGuid) {
-              throw new LedgerError('TREASURY_AR_RECEIPT_SETTLED requires the signed Entry.Treasury module producer identity.', 403, 'UNTRUSTED_EVENT_PRODUCER', { nonRetryable: true });
-            }
-            if (matchedRule) {
-              throw new LedgerError('TREASURY_AR_RECEIPT_SETTLED has a fixed Books-owned posting contract and cannot be overridden by a configurable posting rule.', 422, 'TREASURY_AR_SETTLEMENT_POSTING_RULE_FORBIDDEN', { nonRetryable: true });
-            }
-            settlementData = buildTreasuryArReceiptSettlement({
-              resolvedLedger,
-              sourceModuleGuid,
-              entityId: cleanEntity,
-              payload,
-            });
-            lines = settlementData.lines;
-          } else if (matchedRule) {
-            const amountCents = parsePositiveCents(
-              payload.amountCents !== undefined ? payload.amountCents : payload.amount,
-              'Event amount'
+        }
+        if (matchedRule && arControlSide) {
+          const configuredArAccountId = Number(matchedRule[arControlSide]);
+          const arControlAccount = ledger.listAccounts(resolvedLedger.id).find(
+            (account) => Number(account.id) === configuredArAccountId
+          );
+          if (
+            !arControlAccount ||
+            !arControlAccount.isActive ||
+            !arControlAccount.isControlAccount ||
+            arControlAccount.type !== 'asset' ||
+            arControlAccount.isContra ||
+            arControlAccount.ownerModuleKey !== 'entry.books.ar'
+          ) {
+            const err = new LedgerError(
+              `Posting rule #${matchedRule.id} must use an active Entry.Books Receivables-owned asset control account on its ${arControlSide === 'debitAccountId' ? 'debit' : 'credit'} side.`,
+              422,
+              'AR_CONTROL_ACCOUNT_REQUIRED',
+              {
+                postingRuleId: matchedRule.id,
+                ledgerId: resolvedLedger.id,
+                accountId: configuredArAccountId,
+                accountFound: Boolean(arControlAccount),
+                actualAccount: arControlAccount
+                  ? {
+                      ledgerId: arControlAccount.ledgerId,
+                      isActive: arControlAccount.isActive,
+                      isControlAccount: arControlAccount.isControlAccount,
+                      type: arControlAccount.type,
+                      ownerModuleKey: arControlAccount.ownerModuleKey,
+                    }
+                  : null,
+                expectedOwnerModuleKey: 'entry.books.ar',
+                nonRetryable: true,
+              }
             );
-            const costBasisCents = Number(payload?.costBasisCents);
-            const realizedGainCents = Number(payload?.realizedGainCents || 0);
-            if (['AR_INVOICE_POSTED', 'AR_CREDIT_MEMO_POSTED', 'AR_DEBIT_MEMO_POSTED', 'AR_LATE_FEE_POSTED'].includes(cleanType)) {
-              // Books independently validates the line classifications and derives
-              // the taxable subtotal from its own configured tax-code records.
-              const subtotalCents = Number(payload.subtotalCents ?? amountCents);
-              const taxCents = Number(payload.taxCents ?? 0);
-              if (!Number.isSafeInteger(subtotalCents) || subtotalCents <= 0 ||
-                  !Number.isSafeInteger(taxCents) || taxCents < 0 || subtotalCents + taxCents !== amountCents) {
-                throw new LedgerError('AR document subtotal and tax must be non-negative integer cents that sum to amountCents.', 400, 'INVALID_AR_EVENT_AMOUNTS', { nonRetryable: true });
-              }
-              if (!Array.isArray(payload.lines) || payload.lines.length === 0 || payload.lines.length > 500) {
-                throw new LedgerError('AR invoice, credit memo and adjustment events require between 1 and 500 classified lines.', 400, 'INVALID_AR_TAX_LINES', { nonRetryable: true });
-              }
-              let lineSubtotalCents = 0;
-              let taxableSubtotalCents = 0;
-              const seenLineNumbers = new Set();
-              const seenSourceLineIds = new Set();
-              const isCreditMemo = cleanType === 'AR_CREDIT_MEMO_POSTED';
-              const isAdjustment = cleanType === 'AR_DEBIT_MEMO_POSTED' || cleanType === 'AR_LATE_FEE_POSTED';
-              const originalInvoiceId = Number(payload.originalInvoiceId || 0);
-              const sourceInvoiceId = Number(payload.invoiceId || 0);
-              const sourceGuid = String(sourceModuleGuid || cleanSource).trim();
-              const relatedInvoiceId = Number(payload.relatedInvoiceId || 0);
-              if (!sourceGuid || (isCreditMemo && (!Number.isSafeInteger(originalInvoiceId) || originalInvoiceId <= 0)) ||
-                  (!isCreditMemo && (!Number.isSafeInteger(sourceInvoiceId) || sourceInvoiceId <= 0)) ||
-                  (isAdjustment && (
-                    !Number.isSafeInteger(relatedInvoiceId) || relatedInvoiceId <= 0 ||
-                    relatedInvoiceId === sourceInvoiceId ||
-                    payload.invoiceType !== (cleanType === 'AR_DEBIT_MEMO_POSTED' ? 'DEBIT_MEMO' : 'LATE_FEE')
-                  ))) {
-                throw new LedgerError('Receivables tax events must identify their document and every adjustment must identify a distinct source invoice with a matching document type.', 400, 'AR_SOURCE_INVOICE_REQUIRED', { nonRetryable: true });
-              }
-              if (isAdjustment) {
-                const sourceAllocation = db.prepare(`
-                  SELECT 1 AS found FROM ar_invoice_tax_allocations
-                  WHERE ledger_id = ? AND source_module_guid = ? AND invoice_id = ?
-                  LIMIT 1
-                `).get(resolvedLedger.id, sourceGuid, relatedInvoiceId);
-                if (!sourceAllocation) {
-                  throw new LedgerError('Debit memos and late fees can only adjust an invoice already posted in Books by this Receivables producer.', 409, 'AR_ADJUSTMENT_SOURCE_NOT_POSTED', { relatedInvoiceId, nonRetryable: true });
-                }
-              }
-              const taxCodeGroupsById = new Map();
-              for (const [index, line] of payload.lines.entries()) {
-                const lineNumber = Number(line?.lineNumber);
-                const lineAmountCents = Number(line?.amountCents);
-                const sourceLineId = Number(line?.sourceLineId);
-                const taxCode = String(line?.taxCode || '').trim();
-                if (!Number.isSafeInteger(lineNumber) || lineNumber <= 0 || seenLineNumbers.has(lineNumber) ||
-                    !Number.isSafeInteger(sourceLineId) || sourceLineId <= 0 || seenSourceLineIds.has(sourceLineId) ||
-                    !Number.isSafeInteger(lineAmountCents) || lineAmountCents < 0 || !taxCode) {
-                  throw new LedgerError(`AR tax line ${index + 1} requires unique positive line and source IDs, a non-negative integer amount, and a tax code.`, 400, 'INVALID_AR_TAX_LINE', { nonRetryable: true });
-                }
-                seenLineNumbers.add(lineNumber);
-                seenSourceLineIds.add(sourceLineId);
-                lineSubtotalCents += lineAmountCents;
-                if (!Number.isSafeInteger(lineSubtotalCents)) throw new LedgerError('AR line subtotal exceeds the supported integer-cent range.', 400, 'INVALID_AR_TAX_LINES', { nonRetryable: true });
-                let configuredTaxCode;
-                if (isCreditMemo) {
-                  const original = db.prepare(`
-                    SELECT a.tax_code_id AS taxCodeId, a.tax_code_version_id AS versionId,
-                           a.tax_rate_bps AS rateBps, a.applies_to AS appliesTo,
-                           a.is_recoverable AS isRecoverable, a.report_category AS reportCategory,
-                           tc.code
-                    FROM ar_invoice_tax_allocations a
-                    JOIN tax_codes tc ON tc.id = a.tax_code_id AND tc.ledger_id = a.ledger_id
-                    WHERE a.ledger_id = ? AND a.source_module_guid = ? AND a.invoice_id = ? AND a.source_line_id = ?
-                  `).get(resolvedLedger.id, sourceGuid, originalInvoiceId, sourceLineId);
-                  if (!original) throw new LedgerError('Credit memo source line has no authoritative Books invoice tax allocation.', 409, 'AR_SOURCE_TAX_ALLOCATION_NOT_FOUND', { sourceLineId, originalInvoiceId, nonRetryable: true });
-                  if (String(original.code).toUpperCase() !== taxCode.toUpperCase() ||
-                      (line.taxCodeId !== undefined && Number(line.taxCodeId) !== Number(original.taxCodeId)) ||
-                      (line.taxRateBps !== undefined && Number(line.taxRateBps) !== Number(original.rateBps)) ||
-                      (line.taxCodeVersionId !== undefined && Number(line.taxCodeVersionId || 0) !== Number(original.versionId || 0)) ||
-                      (line.taxAppliesTo !== undefined && String(line.taxAppliesTo) !== String(original.appliesTo)) ||
-                      (line.taxIsRecoverable !== undefined && Boolean(line.taxIsRecoverable) !== Boolean(original.isRecoverable)) ||
-                      (line.taxReportCategory !== undefined && String(line.taxReportCategory) !== String(original.reportCategory))) {
-                    throw new LedgerError('Credit memo tax provenance differs from the original posted invoice line.', 409, 'AR_SOURCE_TAX_PROVENANCE_MISMATCH', { sourceLineId, nonRetryable: true });
-                  }
-                  configuredTaxCode = {
-                    id: Number(original.taxCodeId), code: original.code,
-                    versionId: original.versionId === null ? null : Number(original.versionId),
-                    rateBps: Number(original.rateBps), appliesTo: original.appliesTo,
-                    isRecoverable: Number(original.isRecoverable), reportCategory: original.reportCategory,
-                    isActive: 1,
-                  };
-                } else {
-                  const knownTaxCode = db.prepare(
-                    'SELECT id FROM tax_codes WHERE ledger_id = ? AND code = ? COLLATE NOCASE'
-                  ).get(resolvedLedger.id, taxCode);
-                  if (!knownTaxCode) {
-                    throw new LedgerError(`Books tax code "${taxCode}" is not configured for this ledger.`, 422, 'AR_TAX_CODE_INVALID', { taxCode, nonRetryable: true });
-                  }
-                  const hasTaxSnapshot = Number.isSafeInteger(Number(line.taxCodeVersionId)) && Number(line.taxCodeVersionId) > 0;
-                  configuredTaxCode = hasTaxSnapshot
-                    ? db.prepare(`
-                      SELECT tc.id, tc.code, v.id AS versionId, v.rate_bps AS rateBps,
-                             v.applies_to AS appliesTo, v.is_recoverable AS isRecoverable,
-                             v.report_category AS reportCategory, v.is_active AS isActive
-                      FROM tax_codes tc
-                      JOIN tax_code_versions v ON v.tax_code_id = tc.id AND v.ledger_id = tc.ledger_id
-                      WHERE tc.ledger_id = ? AND tc.code = ? COLLATE NOCASE
-                        AND v.id = ? AND v.effective_from <= ?
-                        AND v.id = (
-                          SELECT latest.id FROM tax_code_versions latest
-                          WHERE latest.ledger_id = tc.ledger_id AND latest.tax_code_id = tc.id
-                            AND latest.effective_from <= ?
-                          ORDER BY latest.effective_from DESC, latest.id DESC LIMIT 1
-                        )
-                    `).get(resolvedLedger.id, taxCode, Number(line.taxCodeVersionId), validDate, validDate)
-                    : db.prepare(`
-                      SELECT tc.id, tc.code, v.id AS versionId, v.rate_bps AS rateBps,
-                             v.applies_to AS appliesTo, v.is_recoverable AS isRecoverable,
-                             v.report_category AS reportCategory, v.is_active AS isActive
-                      FROM tax_codes tc
-                      JOIN tax_code_versions v ON v.tax_code_id = tc.id AND v.ledger_id = tc.ledger_id
-                      WHERE tc.ledger_id = ? AND tc.code = ? COLLATE NOCASE AND v.effective_from <= ?
-                      ORDER BY v.effective_from DESC, v.id DESC LIMIT 1
-                    `).get(resolvedLedger.id, taxCode, validDate);
-                  if (!configuredTaxCode ||
-                      (line.taxCodeId !== undefined && Number(configuredTaxCode.id) !== Number(line.taxCodeId)) ||
-                      (line.taxRateBps !== undefined && Number(configuredTaxCode.rateBps) !== Number(line.taxRateBps)) ||
-                      (line.taxAppliesTo !== undefined && String(configuredTaxCode.appliesTo) !== String(line.taxAppliesTo)) ||
-                      (line.taxIsRecoverable !== undefined && Boolean(configuredTaxCode.isRecoverable) !== Boolean(line.taxIsRecoverable)) ||
-                      (line.taxReportCategory !== undefined && String(configuredTaxCode.reportCategory) !== String(line.taxReportCategory)) ||
-                      Number(configuredTaxCode.isActive) !== 1 ||
-                      !['both', 'sales'].includes(String(configuredTaxCode.appliesTo || '').toLowerCase())) {
-                    throw new LedgerError(`AR line ${index + 1} has no valid Books tax-code version for its invoice date.`, 422, 'AR_TAX_CODE_VERSION_INVALID', { taxCode, effectiveDate: validDate, nonRetryable: true });
-                  }
-                }
-                const rateBps = Number(configuredTaxCode.rateBps);
-                const taxCodeId = Number(configuredTaxCode.id);
-                if (!Number.isSafeInteger(rateBps) || rateBps < 0 || rateBps > 10000 || !Number.isSafeInteger(taxCodeId) || taxCodeId <= 0) {
-                  throw new LedgerError(`Books tax code "${taxCode}" has invalid configuration.`, 422, 'AR_TAX_CODE_RATE_INVALID', { taxCode, nonRetryable: true });
-                }
-                if (rateBps > 0) {
-                  taxableSubtotalCents += lineAmountCents;
-                  if (!Number.isSafeInteger(taxableSubtotalCents)) throw new LedgerError('AR taxable subtotal exceeds the supported integer-cent range.', 400, 'INVALID_AR_TAX_LINES', { nonRetryable: true });
-                }
-                const group = taxCodeGroupsById.get(taxCodeId) || {
-                  taxCodeId, code: String(configuredTaxCode.code), versionId: configuredTaxCode.versionId,
-                  rateBps, appliesTo: configuredTaxCode.appliesTo,
-                  isRecoverable: Number(configuredTaxCode.isRecoverable || 0),
-                  reportCategory: configuredTaxCode.reportCategory || 'standard',
-                  netAmountCents: 0, taxAmountCents: 0, taxRemainder: 0n, lines: [],
-                };
-                if (group.rateBps !== rateBps || Number(group.versionId || 0) !== Number(configuredTaxCode.versionId || 0)) {
-                  throw new LedgerError('One invoice cannot apply multiple versions of the same tax code.', 422, 'AR_TAX_CODE_VERSION_CONFLICT', { taxCode, nonRetryable: true });
-                }
-                group.netAmountCents += lineAmountCents;
-                if (!Number.isSafeInteger(group.netAmountCents)) throw new LedgerError('AR tax-code subtotal exceeds the supported integer-cent range.', 400, 'INVALID_AR_TAX_LINES', { nonRetryable: true });
-                group.lines.push({ sourceLineId, lineNumber, amountCents: lineAmountCents, taxAmountCents: 0 });
-                taxCodeGroupsById.set(taxCodeId, group);
-              }
-              if (lineSubtotalCents !== subtotalCents) throw new LedgerError('AR line amounts must sum exactly to subtotalCents.', 422, 'AR_TAX_LINE_SUBTOTAL_MISMATCH', { lineSubtotalCents, subtotalCents, nonRetryable: true });
+            recordCurrentTraceEvent('posting_rule.control_account.rejected', { postingRuleId: Number(matchedRule.id), ledgerId: Number(resolvedLedger.id), accountId: configuredArAccountId, code: 'AR_CONTROL_ACCOUNT_REQUIRED' }, 'error');
+            recordRejection(err);
+            throw err;
+          }
+          recordCurrentTraceEvent('posting_rule.control_account.validated', { postingRuleId: Number(matchedRule.id), ledgerId: Number(resolvedLedger.id), accountId: configuredArAccountId, ownerModuleKey: arControlAccount.ownerModuleKey });
+        }
 
-              const taxTreatment = String(matchedRule.taxTreatment || 'NONE').toUpperCase();
-              let postingTaxRateBps = 0;
-              if (taxTreatment === 'TAX_EXCLUSIVE') {
-                postingTaxRateBps = Number(matchedRule.taxRateBps || 0);
-                if (!Number.isSafeInteger(postingTaxRateBps) || postingTaxRateBps <= 0) throw new LedgerError('Taxable AR posting rules require a positive integer tax rate.', 422, 'AR_TAX_RULE_INVALID', { postingRuleId: matchedRule.id, nonRetryable: true });
-                for (const group of (isCreditMemo ? [] : taxCodeGroupsById.values())) {
-                  if (group.rateBps > 0 && group.rateBps !== postingTaxRateBps) throw new LedgerError(`AR tax code "${group.code}" does not match the configured posting-rule rate.`, 422, 'AR_TAX_CODE_RATE_MISMATCH', { taxCode: group.code, taxCodeRateBps: group.rateBps, postingTaxRateBps, nonRetryable: true });
-                }
-              } else if (taxCents > 0 || taxableSubtotalCents > 0) {
-                throw new LedgerError('Taxable AR invoices, credit memos and source-invoice adjustments require a TAX_EXCLUSIVE Books posting rule.', 422, 'AR_TAX_RULE_REQUIRED', { postingRuleId: matchedRule.id, taxTreatment, taxableSubtotalCents, nonRetryable: true });
+        if (matchedRule && rawType.startsWith('AR_')) {
+          const accounts = ledger.listAccounts(resolvedLedger.id).filter((account) => !account.isArchived);
+          const byId = (id) => accounts.find((account) => Number(account.id) === Number(id));
+          const roleFailure = (side, account, expectedRole) => {
+            const err = new LedgerError(
+              `Posting rule #${matchedRule.id} has an invalid Receivables ${side} account; expected ${expectedRole}.`,
+              422,
+              'AR_POSTING_ACCOUNT_ROLE_INVALID',
+              {
+                postingRuleId: Number(matchedRule.id),
+                eventType: rawType,
+                side,
+                accountId: account ? Number(account.id) : Number(matchedRule[`${side}AccountId`]),
+                expectedRole,
+                actualAccount: account ? {
+                  type: account.type,
+                  subtype: account.subtype || null,
+                  isContra: Boolean(account.isContra),
+                  isControlAccount: Boolean(account.isControlAccount),
+                  ownerModuleKey: account.ownerModuleKey || null,
+                  isActive: Boolean(account.isActive),
+                } : null,
+                nonRetryable: true,
               }
+            );
+            recordCurrentTraceEvent('posting_rule.account_role.rejected', {
+              postingRuleId: Number(matchedRule.id), eventType: rawType, side,
+              accountId: account ? Number(account.id) : null, code: err.code,
+            }, 'error');
+            recordRejection(err);
+            throw err;
+          };
+          const requireRole = (side, predicate, expectedRole) => {
+            const account = byId(matchedRule[`${side}AccountId`]);
+            if (!account || !account.isActive || !predicate(account)) roleFailure(side, account, expectedRole);
+            return account;
+          };
+          const isUnappliedCash = (account) =>
+            account.type === 'liability' && !account.isContra && account.isControlAccount &&
+            account.ownerModuleKey === 'entry.books.ar' &&
+            /unapplied customer cash|unapplied customer receipts|customer receipts unapplied|unapplied receipts/i
+              .test(`${account.code} ${account.name}`);
+          const isAllowance = (account) =>
+            account.type === 'asset' && account.isContra && account.isControlAccount &&
+            account.ownerModuleKey === 'entry.books.ar' &&
+            /allowance for doubtful|bad debt allowance/i.test(`${account.code} ${account.name}`);
 
-              if (isCreditMemo) {
-                const existingCreditMemo = db.prepare(`SELECT credit_memo_id FROM ar_credit_memo_tax_events WHERE ledger_id = ? AND source_module_guid = ? AND credit_memo_id = ?`).get(resolvedLedger.id, sourceGuid, sourceInvoiceId);
-                if (existingCreditMemo) throw new LedgerError('This Receivables credit memo has already been posted with a different event identity.', 409, 'AR_CREDIT_MEMO_ALREADY_POSTED', { creditMemoId: sourceInvoiceId, nonRetryable: true });
-                db.prepare(`INSERT INTO ar_credit_memo_tax_events (ledger_id, source_module_guid, credit_memo_id, original_invoice_id, idempotency_key) VALUES (?, ?, ?, ?, ?)`)
-                  .run(resolvedLedger.id, sourceGuid, sourceInvoiceId, originalInvoiceId, cleanKey);
-              } else {
-                const existingInvoice = db.prepare(`SELECT source_line_id FROM ar_invoice_tax_allocations WHERE ledger_id = ? AND source_module_guid = ? AND invoice_id = ? LIMIT 1`).get(resolvedLedger.id, sourceGuid, sourceInvoiceId);
-                if (existingInvoice) throw new LedgerError('This Receivables invoice has already been posted with a different event identity.', 409, 'AR_INVOICE_ALREADY_POSTED', { invoiceId: sourceInvoiceId, nonRetryable: true });
-              }
-
-              let expectedTaxCents = 0;
-              if (isCreditMemo) {
-                for (const group of taxCodeGroupsById.values()) {
-                  for (const sourceLine of group.lines) {
-                    const original = db.prepare(`
-                      SELECT tax_code_id AS taxCodeId, tax_rate_bps AS taxRateBps, net_amount_cents AS netAmountCents,
-                             tax_amount_cents AS taxAmountCents, credited_net_cents AS creditedNetCents, credited_tax_cents AS creditedTaxCents
-                      FROM ar_invoice_tax_allocations
-                      WHERE ledger_id = ? AND source_module_guid = ? AND invoice_id = ? AND source_line_id = ?
-                    `).get(resolvedLedger.id, sourceGuid, originalInvoiceId, sourceLine.sourceLineId);
-                    if (!original) throw new LedgerError('Credit memo source line has no authoritative Books invoice tax allocation.', 409, 'AR_SOURCE_TAX_ALLOCATION_NOT_FOUND', { sourceLineId: sourceLine.sourceLineId, originalInvoiceId, nonRetryable: true });
-                    if (Number(original.taxCodeId) !== Number(group.taxCodeId) || Number(original.taxRateBps) !== Number(group.rateBps)) throw new LedgerError('Credit memo tax classification or rate differs from the original posted invoice line.', 409, 'AR_SOURCE_TAX_PROVENANCE_MISMATCH', { sourceLineId: sourceLine.sourceLineId, originalTaxCodeId: Number(original.taxCodeId), suppliedTaxCodeId: Number(group.taxCodeId), originalTaxRateBps: Number(original.taxRateBps), suppliedTaxRateBps: Number(group.rateBps), nonRetryable: true });
-                    const originalNetCents = Number(original.netAmountCents);
-                    const originalTaxCents = Number(original.taxAmountCents);
-                    const creditedNetCents = Number(original.creditedNetCents);
-                    const creditedTaxCents = Number(original.creditedTaxCents);
-                    if (!Number.isSafeInteger(originalNetCents) || originalNetCents <= 0 || !Number.isSafeInteger(originalTaxCents) || originalTaxCents < 0 ||
-                        !Number.isSafeInteger(creditedNetCents) || creditedNetCents < 0 || !Number.isSafeInteger(creditedTaxCents) || creditedTaxCents < 0 ||
-                        sourceLine.amountCents > originalNetCents - creditedNetCents) throw new LedgerError('Credit memo source-line amount exceeds the remaining original invoice allocation.', 409, 'AR_SOURCE_LINE_CREDIT_EXCEEDED', { sourceLineId: sourceLine.sourceLineId, nonRetryable: true });
-                    const nextCreditedNet = creditedNetCents + sourceLine.amountCents;
-                    const cumulativeTax = Number((BigInt(originalTaxCents) * BigInt(nextCreditedNet) * 2n + BigInt(originalNetCents)) / (2n * BigInt(originalNetCents)));
-                    const taxDelta = cumulativeTax - creditedTaxCents;
-                    if (!Number.isSafeInteger(taxDelta) || taxDelta < 0 || cumulativeTax > originalTaxCents) throw new LedgerError('Cumulative credit memo tax reversal is inconsistent with the original invoice-line allocation.', 409, 'AR_SOURCE_TAX_REVERSAL_INVALID', { sourceLineId: sourceLine.sourceLineId, nonRetryable: true });
-                    sourceLine.taxAmountCents = taxDelta;
-                    group.taxAmountCents += taxDelta;
-                    expectedTaxCents += taxDelta;
-                    lineTaxAllocations.push({
-                      sourceLineId: sourceLine.sourceLineId, taxCodeId: Number(group.taxCodeId),
-                      taxCodeVersionId: group.versionId === null ? null : Number(group.versionId),
-                      taxRateBps: Number(group.rateBps), appliesTo: group.appliesTo,
-                      isRecoverable: Boolean(group.isRecoverable), reportCategory: group.reportCategory,
-                      netAmountCents: sourceLine.amountCents, taxAmountCents: taxDelta,
-                    });
-                    db.prepare(`UPDATE ar_invoice_tax_allocations SET credited_net_cents = ?, credited_tax_cents = ? WHERE ledger_id = ? AND source_module_guid = ? AND invoice_id = ? AND source_line_id = ?`)
-                      .run(nextCreditedNet, cumulativeTax, resolvedLedger.id, sourceGuid, originalInvoiceId, sourceLine.sourceLineId);
-                  }
-                }
-              } else {
-                expectedTaxCents = Number((BigInt(taxableSubtotalCents) * BigInt(postingTaxRateBps) * 2n + 10000n) / 20000n);
-              }
-              if (expectedTaxCents !== taxCents) throw new LedgerError(isCreditMemo ? 'Credit memo tax cents must equal the cumulative tax reversal calculated from the original posted invoice lines.' : 'Receivables tax cents do not match the configured Books posting-rule tax rate applied to the taxable line subtotal.', 422, 'AR_TAX_AMOUNT_MISMATCH', { postingRuleId: matchedRule.id, expectedTaxCents, suppliedTaxCents: taxCents, nonRetryable: true });
-              let taxAccount = null;
-              if (taxCents > 0) {
-                taxAccount = ledger.listAccounts(resolvedLedger.id).find(
-                  (account) => Number(account.id) === Number(matchedRule.taxAccountId)
-                );
-                if (!taxAccount || !taxAccount.isActive || taxAccount.type !== 'liability' ||
-                    taxAccount.isContra || String(taxAccount.normalSide || '').toLowerCase() !== 'credit') {
-                  throw new LedgerError(
-                    'Taxable AR invoices and credit memos require an active credit-normal liability tax account on the posting rule.',
-                    422,
-                    'AR_TAX_ACCOUNT_REQUIRED',
-                    { postingRuleId: matchedRule.id, taxAccountId: matchedRule.taxAccountId || null, nonRetryable: true }
-                  );
-                }
-              }
-
-              const taxCodeGroups = [...taxCodeGroupsById.values()].sort((left, right) => left.taxCodeId - right.taxCodeId);
-              if (!isCreditMemo) {
-                const positiveRateGroups = taxCodeGroups.filter((group) => group.rateBps > 0);
-                let baseAllocatedTaxCents = 0;
-                for (const group of positiveRateGroups) {
-                  const numerator = BigInt(group.netAmountCents) * BigInt(group.rateBps);
-                  group.taxAmountCents = Number(numerator / 10000n);
-                  group.taxRemainder = numerator % 10000n;
-                  baseAllocatedTaxCents += group.taxAmountCents;
-                }
-                const roundingCents = taxCents - baseAllocatedTaxCents;
-                if (!Number.isSafeInteger(roundingCents) || roundingCents < 0 || roundingCents > positiveRateGroups.length) {
-                  throw new LedgerError('Tax-code allocation could not reconcile to the validated invoice tax amount.', 422, 'AR_TAX_ALLOCATION_INVALID', { nonRetryable: true });
-                }
-                const roundingOrder = [...positiveRateGroups].sort((left, right) => {
-                  if (left.taxRemainder === right.taxRemainder) return left.taxCodeId - right.taxCodeId;
-                  return left.taxRemainder > right.taxRemainder ? -1 : 1;
-                });
-                for (let index = 0; index < roundingCents; index += 1) {
-                  roundingOrder[index].taxAmountCents += 1;
-                }
-              }
-
-              if (!isCreditMemo) {
-                for (const group of taxCodeGroups) {
-                  let allocatedBaseCents = 0;
-                  const lineRemainders = [];
-                  for (const sourceLine of group.lines) {
-                    const numerator = BigInt(sourceLine.amountCents) * BigInt(group.rateBps);
-                    sourceLine.taxAmountCents = Number(numerator / 10000n);
-                    sourceLine.taxRemainder = numerator % 10000n;
-                    allocatedBaseCents += sourceLine.taxAmountCents;
-                    lineRemainders.push(sourceLine);
-                  }
-                  const lineRoundingCents = group.taxAmountCents - allocatedBaseCents;
-                  if (!Number.isSafeInteger(lineRoundingCents) || lineRoundingCents < 0 || lineRoundingCents > lineRemainders.length) {
-                    throw new LedgerError('Invoice-line tax allocation could not reconcile to its tax-code group.', 422, 'AR_TAX_LINE_ALLOCATION_INVALID', { taxCodeId: group.taxCodeId, nonRetryable: true });
-                  }
-                  lineRemainders.sort((left, right) => {
-                    if (left.taxRemainder === right.taxRemainder) return left.lineNumber - right.lineNumber;
-                    return left.taxRemainder > right.taxRemainder ? -1 : 1;
-                  });
-                  for (let index = 0; index < lineRoundingCents; index += 1) lineRemainders[index].taxAmountCents += 1;
-                  for (const sourceLine of group.lines) {
-                    const allocation = {
-                      sourceLineId: sourceLine.sourceLineId, taxCodeId: Number(group.taxCodeId),
-                      taxCodeVersionId: group.versionId === null ? null : Number(group.versionId),
-                      taxRateBps: Number(group.rateBps), appliesTo: group.appliesTo,
-                      isRecoverable: Boolean(group.isRecoverable), reportCategory: group.reportCategory,
-                      netAmountCents: sourceLine.amountCents, taxAmountCents: sourceLine.taxAmountCents,
-                    };
-                    lineTaxAllocations.push(allocation);
-                    db.prepare(`
-                      INSERT INTO ar_invoice_tax_allocations (
-                        ledger_id, source_module_guid, invoice_id, source_line_id, line_number,
-                        tax_code_id, tax_code_version_id, tax_rate_bps, applies_to,
-                        is_recoverable, report_category, net_amount_cents, tax_amount_cents
-                      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    `).run(resolvedLedger.id, sourceGuid, sourceInvoiceId, sourceLine.sourceLineId,
-                      sourceLine.lineNumber, group.taxCodeId, group.versionId, group.rateBps,
-                      group.appliesTo, group.isRecoverable, group.reportCategory,
-                      sourceLine.amountCents, sourceLine.taxAmountCents);
-                  }
-                }
-              }
-
-              lines = [];
-              if (!isCreditMemo) {
-                lines.push({
-                  accountId: matchedRule.debitAccountId,
-                  debit: formatCentsToDecimal(amountCents),
-                  credit: '0',
-                });
-              }
-              const revenueAccountId = isCreditMemo ? matchedRule.debitAccountId : matchedRule.creditAccountId;
-              const taxAccountId = taxAccount?.id ?? matchedRule.taxAccountId;
-              for (const group of taxCodeGroups) {
-                const taxMetadata = {
-                  taxCodeId: group.taxCodeId,
-                  taxCodeVersionId: group.versionId,
-                  taxRateBps: group.rateBps,
-                  taxAppliesTo: group.appliesTo,
-                  taxIsRecoverable: group.isRecoverable,
-                  taxReportCategory: group.reportCategory,
-                  netAmountCents: group.netAmountCents,
-                  taxAmountCents: group.taxAmountCents,
-                };
-                lines.push(isCreditMemo
-                  ? { accountId: revenueAccountId, debit: formatCentsToDecimal(group.netAmountCents), credit: '0' }
-                  : { accountId: revenueAccountId, debit: '0', credit: formatCentsToDecimal(group.netAmountCents) });
-                taxLineMetadata.push({ lineIndex: lines.length - 1, ...taxMetadata });
-                if (group.taxAmountCents > 0) {
-                  lines.push(isCreditMemo
-                    ? { accountId: taxAccountId, debit: formatCentsToDecimal(group.taxAmountCents), credit: '0' }
-                    : { accountId: taxAccountId, debit: '0', credit: formatCentsToDecimal(group.taxAmountCents) });
-                  taxLineMetadata.push({ lineIndex: lines.length - 1, ...taxMetadata });
-                }
-              }
-              if (isCreditMemo) {
-                lines.push({
-                  accountId: matchedRule.creditAccountId,
-                  debit: '0',
-                  credit: formatCentsToDecimal(amountCents),
-                });
-              }
-            } else if (
-              cleanType === 'investment.trade_sell' &&
-              Number.isSafeInteger(costBasisCents) &&
-              costBasisCents > 0 &&
-              realizedGainCents !== 0 &&
-              costBasisCents + realizedGainCents === amountCents
-            ) {
-              lines = [
-                { accountId: matchedRule.debitAccountId, debit: (amountCents / 100).toFixed(2), credit: '0' },
-                { accountId: matchedRule.creditAccountId, debit: '0', credit: (costBasisCents / 100).toFixed(2) },
-              ];
-              if (realizedGainCents > 0) {
-                const gainAcc =
-                  ledger.listAccounts(resolvedLedger.id).find((a) => a.type === 'income' && !a.isArchived && /capital\s+gain|realized\s+gain/i.test(a.name)) ||
-                  resolveAccountByIdOrFallback(resolvedLedger.id, null, ['income'], /investment.*income|other\s+income|income/i, 'Realized Capital Gain Account');
-                lines.push({ accountId: gainAcc.id, debit: '0', credit: (realizedGainCents / 100).toFixed(2) });
-              } else {
-                const lossAcc =
-                  ledger.listAccounts(resolvedLedger.id).find((a) => a.type === 'expense' && !a.isArchived && /capital\s+loss|realized\s+loss/i.test(a.name)) ||
-                  resolveAccountByIdOrFallback(resolvedLedger.id, null, ['expense'], /investment.*loss|other\s+expense|expense/i, 'Realized Capital Loss Account');
-                lines.push({ accountId: lossAcc.id, debit: (-realizedGainCents / 100).toFixed(2), credit: '0' });
-              }
-            } else {
-              lines = buildLinesFromPostingRule(matchedRule, amountCents);
-            }
-            ruleDesc = postingRulesSvc.renderDescriptionTemplate(matchedRule.descriptionTemplate, {
-              moduleKey: matchedRule.moduleKey,
-              eventType: cleanType,
-              externalRef: cleanRef,
-              role: String(payload?.role || '*').toUpperCase(),
-            });
-          } else {
-            lines = buildPostingLinesForEvent(resolvedLedger.id, cleanType, payload);
+          switch (rawType) {
+            case 'AR_INVOICE_POSTED':
+            case 'AR_DEBIT_MEMO_POSTED':
+            case 'AR_LATE_FEE_POSTED':
+              requireRole('credit', (account) => account.type === 'income' && !account.isContra,
+                'an active, non-contra income/revenue account');
+              break;
+            case 'AR_CREDIT_MEMO_POSTED':
+              requireRole('debit', (account) =>
+                account.type === 'expense' || (account.type === 'income' && account.isContra),
+              'an active sales-returns/allowance expense or contra-income account');
+              break;
+            case 'AR_CASH_RECEIVED':
+              // Both sides have the stricter ownership and control-account checks above.
+              break;
+            case 'AR_CASH_APPLIED':
+              requireRole('debit', isUnappliedCash,
+                'an active Entry.Books AR-owned unapplied-customer-cash liability control account');
+              break;
+            case 'AR_BAD_DEBT_PROVISION':
+              requireRole('debit', (account) => account.type === 'expense' && !account.isContra,
+                'an active, non-contra bad-debt expense account');
+              requireRole('credit', isAllowance,
+                'an active contra-asset allowance for doubtful accounts');
+              break;
+            case 'AR_WRITE_OFF':
+              requireRole('debit', isAllowance,
+                'an active contra-asset allowance for doubtful accounts');
+              break;
+            default:
+              break;
           }
 
-          const cleanDesc =
-            String(description || '').trim().slice(0, 200) ||
-            ruleDesc ||
-            `[${cleanSource}] ${cleanType}${cleanRef ? ` (${cleanRef})` : ''}`;
+          if ((['AR_INVOICE_POSTED', 'AR_DEBIT_MEMO_POSTED', 'AR_LATE_FEE_POSTED'].includes(rawType) || rawType === 'AR_CREDIT_MEMO_POSTED') &&
+              matchedRule.taxAccountId) {
+            requireRole('tax', (account) => account.type === 'liability' && !account.isContra,
+              'an active, non-contra output-tax liability account');
+          }
+        }
 
-          recordCurrentTraceEvent('ledger.journal.creation.started', { eventType: cleanType, ledgerId: Number(resolvedLedger.id), postingRuleId: matchedRule ? Number(matchedRule.id) : null, lineCount: lines.length });
-          const journalEntry = ledger.createJournalEntry(
+        // AR events must never fall through to the legacy heuristic resolver:
+        // that resolver can otherwise choose the first asset account when no
+        // Receivables control account is configured.
+        const isReceivablesEvent = rawType.startsWith('AR_');
+        if (!matchedRule && (isReceivablesEvent || !matchedSupported || strictPostingRules)) {
+          const err = new LedgerError(
+            `No active posting rule configured for (${normalizeRuleModuleKey(cleanSource)}, ${normalizeRuleEventType(rawType) || rawType}). Configure a posting rule in Entry.Books Settings -> Posting Rules.`,
+            422,
+            POSTING_RULE_ERROR_CODES.UNMAPPED_EVENT_TYPE,
             {
-              entryDate: validDate,
-              description: cleanDesc,
-              entryType: 'standard',
-              lines,
-            },
-            resolvedLedger.id,
-            actor,
-            {
-              trustedModuleProducer: Boolean(
-                verifiedModuleProducer &&
-                resolveEventNamespaceOwner(cleanType) &&
-                resolveCanonicalModuleId(cleanSource, { allowExternal: false }) === resolveEventNamespaceOwner(cleanType)
-              ),
-              channel: settlementData ? 'CROSS_MODULE_SETTLEMENT' : (verifiedModuleProducer ? 'SUBLEDGER_API' : 'MANUAL_UI'),
-              moduleKey: cleanSource,
-              moduleGuid: sourceModuleGuid || null,
-              settlementContract: settlementData?.settlementContract || null,
-              requestId: String(requestId || ''),
+              moduleKey: normalizeRuleModuleKey(cleanSource),
+              eventType: normalizeRuleEventType(rawType) || rawType,
+              nonRetryable: true,
             }
           );
-
-          if (taxLineMetadata.length) {
-            const journalLineColumns = new Set(
-              db.prepare('PRAGMA table_info(journal_lines)').all().map((column) => column.name)
-            );
-            for (const requiredColumn of ['tax_code_id', 'tax_code_version_id', 'tax_rate_bps', 'tax_applies_to', 'tax_is_recoverable', 'tax_report_category', 'net_amount_cents', 'tax_amount_cents']) {
-              if (!journalLineColumns.has(requiredColumn)) {
-                throw new LedgerError('Books journal lines are missing required tax traceability columns.', 500, 'AR_TAX_TRACEABILITY_SCHEMA_REQUIRED', { nonRetryable: true });
-              }
-            }
-            const insertedLines = db.prepare(
-              'SELECT id FROM journal_lines WHERE entry_id = ? ORDER BY id'
-            ).all(Number(journalEntry.id));
-            const stampTaxLine = db.prepare(
-              'UPDATE journal_lines SET tax_code_id = ?, tax_code_version_id = ?, tax_rate_bps = ?, tax_applies_to = ?, tax_is_recoverable = ?, tax_report_category = ?, net_amount_cents = ?, tax_amount_cents = ? WHERE id = ?'
-            );
-            for (const metadata of taxLineMetadata) {
-              const inserted = insertedLines[metadata.lineIndex];
-              if (!inserted) {
-                throw new LedgerError('Books could not associate tax traceability metadata with its journal line.', 500, 'AR_TAX_TRACEABILITY_LINE_MISMATCH', { nonRetryable: true });
-              }
-              stampTaxLine.run(
-                metadata.taxCodeId,
-                metadata.taxCodeVersionId,
-                metadata.taxRateBps,
-                metadata.taxAppliesTo,
-                metadata.taxIsRecoverable ? 1 : 0,
-                metadata.taxReportCategory,
-                metadata.netAmountCents,
-                metadata.taxAmountCents,
-                Number(inserted.id)
-              );
-            }
-          }
-
-          recordCurrentTraceEvent('ledger.journal.created', {
-            eventType: cleanType,
-            ledgerId: Number(resolvedLedger.id),
-            journalEntryId: Number(journalEntry.id),
-            postingRuleId: matchedRule ? Number(matchedRule.id) : null,
-            lineCount: lines.length
-          });
-          
-          const now = utcNowIso();
-          let settlementId = null;
-          if (settlementData) {
-            const settlementInfo = db.prepare(
-              'INSERT INTO treasury_ar_receipt_settlements (entity_id, ledger_id, source_ar_receipt_event_id, treasury_module_guid, treasury_transaction_id, treasury_account_id, statement_import_id, statement_file_sha256, statement_line_id, bank_gl_account_id, amount_cents, currency, idempotency_key, journal_entry_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-            ).run(
-              cleanEntity, Number(resolvedLedger.id), settlementData.sourceArReceiptEventId,
-              String(sourceModuleGuid), settlementData.treasuryTransactionId,
-              settlementData.treasuryAccountId, settlementData.statementImportId,
-              settlementData.statementFileSha256, settlementData.statementLineId,
-              settlementData.bankGlAccountId, settlementData.amountCents,
-              settlementData.currency, cleanKey, Number(journalEntry.id), now
-            );
-            settlementId = Number(settlementInfo.lastInsertRowid);
-          }
-          const info = db
-            .prepare(`
-              INSERT INTO ledger_events_inbox (
-                idempotency_key, event_type, source_system, entity_id, ledger_id,
-                external_ref, request_id, payload_hash, journal_entry_id, created_at, result_json
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            `)
-            .run(
-              cleanKey,
-              cleanType,
-              cleanSource,
-              cleanEntity,
-              resolvedLedger.id,
-              cleanRef,
-              String(requestId || ''),
-              hash,
-              Number(journalEntry.id),
-              now,
-              JSON.stringify({
-                postingRuleId: matchedRule ? matchedRule.id : null,
-                lineTaxAllocations,
-                ...(settlementId ? { settlementId } : {}),
-              })
-            );
-
-          return {
-            eventId: Number(info.lastInsertRowid),
-            eventType: cleanType,
-            journalEntryId: Number(journalEntry.id),
-            postingRuleId: matchedRule ? matchedRule.id : null,
-            status: 'posted',
-            idempotentReplay: false,
-            requestId: String(requestId || ''),
-            createdAt: now,
-            lineTaxAllocations,
-            ...(settlementId ? { settlementId } : {}),
-          };
-        } finally {
-          inLedgerEventTransaction = false;
+          recordRejection(err);
+          throw err;
         }
+
+        let lines;
+        let settlementData = null;
+        let ruleDesc = '';
+        const taxLineMetadata = [];
+        const lineTaxAllocations = [];
+        if (cleanType === 'TREASURY_AR_RECEIPT_SETTLED') {
+          if (cleanSource !== 'entry.treasury' || !verifiedModuleProducer || !sourceModuleGuid) {
+            throw new LedgerError('TREASURY_AR_RECEIPT_SETTLED requires the signed Entry.Treasury module producer identity.', 403, 'UNTRUSTED_EVENT_PRODUCER', { nonRetryable: true });
+          }
+          if (matchedRule) {
+            throw new LedgerError('TREASURY_AR_RECEIPT_SETTLED has a fixed Books-owned posting contract and cannot be overridden by a configurable posting rule.', 422, 'TREASURY_AR_SETTLEMENT_POSTING_RULE_FORBIDDEN', { nonRetryable: true });
+          }
+          settlementData = buildTreasuryArReceiptSettlement({
+            resolvedLedger,
+            sourceModuleGuid,
+            entityId: cleanEntity,
+            payload,
+          });
+          lines = settlementData.lines;
+        } else if (matchedRule) {
+          const amountCents = parsePositiveCents(
+            payload.amountCents !== undefined ? payload.amountCents : payload.amount,
+            'Event amount'
+          );
+          const costBasisCents = Number(payload?.costBasisCents);
+          const realizedGainCents = Number(payload?.realizedGainCents || 0);
+          if (['AR_INVOICE_POSTED', 'AR_CREDIT_MEMO_POSTED', 'AR_DEBIT_MEMO_POSTED', 'AR_LATE_FEE_POSTED'].includes(cleanType)) {
+            // Books independently validates the line classifications and derives
+            // the taxable subtotal from its own configured tax-code records.
+            const subtotalCents = Number(payload.subtotalCents ?? amountCents);
+            const taxCents = Number(payload.taxCents ?? 0);
+            if (!Number.isSafeInteger(subtotalCents) || subtotalCents <= 0 ||
+                !Number.isSafeInteger(taxCents) || taxCents < 0 || subtotalCents + taxCents !== amountCents) {
+              throw new LedgerError('AR document subtotal and tax must be non-negative integer cents that sum to amountCents.', 400, 'INVALID_AR_EVENT_AMOUNTS', { nonRetryable: true });
+            }
+            if (!Array.isArray(payload.lines) || payload.lines.length === 0 || payload.lines.length > 500) {
+              throw new LedgerError('AR invoice, credit memo and adjustment events require between 1 and 500 classified lines.', 400, 'INVALID_AR_TAX_LINES', { nonRetryable: true });
+            }
+            let lineSubtotalCents = 0;
+            let taxableSubtotalCents = 0;
+            const seenLineNumbers = new Set();
+            const seenSourceLineIds = new Set();
+            const isCreditMemo = cleanType === 'AR_CREDIT_MEMO_POSTED';
+            const isAdjustment = cleanType === 'AR_DEBIT_MEMO_POSTED' || cleanType === 'AR_LATE_FEE_POSTED';
+            const originalInvoiceId = Number(payload.originalInvoiceId || 0);
+            const sourceInvoiceId = Number(payload.invoiceId || 0);
+            const sourceGuid = String(sourceModuleGuid || cleanSource).trim();
+            const relatedInvoiceId = Number(payload.relatedInvoiceId || 0);
+            if (!sourceGuid || (isCreditMemo && (!Number.isSafeInteger(originalInvoiceId) || originalInvoiceId <= 0)) ||
+                (!isCreditMemo && (!Number.isSafeInteger(sourceInvoiceId) || sourceInvoiceId <= 0)) ||
+                (isAdjustment && (
+                  !Number.isSafeInteger(relatedInvoiceId) || relatedInvoiceId <= 0 ||
+                  relatedInvoiceId === sourceInvoiceId ||
+                  payload.invoiceType !== (cleanType === 'AR_DEBIT_MEMO_POSTED' ? 'DEBIT_MEMO' : 'LATE_FEE')
+                ))) {
+              throw new LedgerError('Receivables tax events must identify their document and every adjustment must identify a distinct source invoice with a matching document type.', 400, 'AR_SOURCE_INVOICE_REQUIRED', { nonRetryable: true });
+            }
+            if (isAdjustment) {
+              const sourceAllocation = db.prepare(`
+                SELECT 1 AS found FROM ar_invoice_tax_allocations
+                WHERE ledger_id = ? AND source_module_guid = ? AND invoice_id = ?
+                LIMIT 1
+              `).get(resolvedLedger.id, sourceGuid, relatedInvoiceId);
+              if (!sourceAllocation) {
+                throw new LedgerError('Debit memos and late fees can only adjust an invoice already posted in Books by this Receivables producer.', 409, 'AR_ADJUSTMENT_SOURCE_NOT_POSTED', { relatedInvoiceId, nonRetryable: true });
+              }
+            }
+            const taxCodeGroupsById = new Map();
+            for (const [index, line] of payload.lines.entries()) {
+              const lineNumber = Number(line?.lineNumber);
+              const lineAmountCents = Number(line?.amountCents);
+              const sourceLineId = Number(line?.sourceLineId);
+              const taxCode = String(line?.taxCode || '').trim();
+              if (!Number.isSafeInteger(lineNumber) || lineNumber <= 0 || seenLineNumbers.has(lineNumber) ||
+                  !Number.isSafeInteger(sourceLineId) || sourceLineId <= 0 || seenSourceLineIds.has(sourceLineId) ||
+                  !Number.isSafeInteger(lineAmountCents) || lineAmountCents < 0 || !taxCode) {
+                throw new LedgerError(`AR tax line ${index + 1} requires unique positive line and source IDs, a non-negative integer amount, and a tax code.`, 400, 'INVALID_AR_TAX_LINE', { nonRetryable: true });
+              }
+              seenLineNumbers.add(lineNumber);
+              seenSourceLineIds.add(sourceLineId);
+              lineSubtotalCents += lineAmountCents;
+              if (!Number.isSafeInteger(lineSubtotalCents)) throw new LedgerError('AR line subtotal exceeds the supported integer-cent range.', 400, 'INVALID_AR_TAX_LINES', { nonRetryable: true });
+              let configuredTaxCode;
+              if (isCreditMemo) {
+                const original = db.prepare(`
+                  SELECT a.tax_code_id AS taxCodeId, a.tax_code_version_id AS versionId,
+                         a.tax_rate_bps AS rateBps, a.applies_to AS appliesTo,
+                         a.is_recoverable AS isRecoverable, a.report_category AS reportCategory,
+                         tc.code
+                  FROM ar_invoice_tax_allocations a
+                  JOIN tax_codes tc ON tc.id = a.tax_code_id AND tc.ledger_id = a.ledger_id
+                  WHERE a.ledger_id = ? AND a.source_module_guid = ? AND a.invoice_id = ? AND a.source_line_id = ?
+                `).get(resolvedLedger.id, sourceGuid, originalInvoiceId, sourceLineId);
+                if (!original) throw new LedgerError('Credit memo source line has no authoritative Books invoice tax allocation.', 409, 'AR_SOURCE_TAX_ALLOCATION_NOT_FOUND', { sourceLineId, originalInvoiceId, nonRetryable: true });
+                if (String(original.code).toUpperCase() !== taxCode.toUpperCase() ||
+                    (line.taxCodeId !== undefined && Number(line.taxCodeId) !== Number(original.taxCodeId)) ||
+                    (line.taxRateBps !== undefined && Number(line.taxRateBps) !== Number(original.rateBps)) ||
+                    (line.taxCodeVersionId !== undefined && Number(line.taxCodeVersionId || 0) !== Number(original.versionId || 0)) ||
+                    (line.taxAppliesTo !== undefined && String(line.taxAppliesTo) !== String(original.appliesTo)) ||
+                    (line.taxIsRecoverable !== undefined && Boolean(line.taxIsRecoverable) !== Boolean(original.isRecoverable)) ||
+                    (line.taxReportCategory !== undefined && String(line.taxReportCategory) !== String(original.reportCategory))) {
+                  throw new LedgerError('Credit memo tax provenance differs from the original posted invoice line.', 409, 'AR_SOURCE_TAX_PROVENANCE_MISMATCH', { sourceLineId, nonRetryable: true });
+                }
+                configuredTaxCode = {
+                  id: Number(original.taxCodeId), code: original.code,
+                  versionId: original.versionId === null ? null : Number(original.versionId),
+                  rateBps: Number(original.rateBps), appliesTo: original.appliesTo,
+                  isRecoverable: Number(original.isRecoverable), reportCategory: original.reportCategory,
+                  isActive: 1,
+                };
+              } else {
+                const knownTaxCode = db.prepare(
+                  'SELECT id FROM tax_codes WHERE ledger_id = ? AND code = ? COLLATE NOCASE'
+                ).get(resolvedLedger.id, taxCode);
+                if (!knownTaxCode) {
+                  throw new LedgerError(`Books tax code "${taxCode}" is not configured for this ledger.`, 422, 'AR_TAX_CODE_INVALID', { taxCode, nonRetryable: true });
+                }
+                const hasTaxSnapshot = Number.isSafeInteger(Number(line.taxCodeVersionId)) && Number(line.taxCodeVersionId) > 0;
+                configuredTaxCode = hasTaxSnapshot
+                  ? db.prepare(`
+                    SELECT tc.id, tc.code, v.id AS versionId, v.rate_bps AS rateBps,
+                           v.applies_to AS appliesTo, v.is_recoverable AS isRecoverable,
+                           v.report_category AS reportCategory, v.is_active AS isActive
+                    FROM tax_codes tc
+                    JOIN tax_code_versions v ON v.tax_code_id = tc.id AND v.ledger_id = tc.ledger_id
+                    WHERE tc.ledger_id = ? AND tc.code = ? COLLATE NOCASE
+                      AND v.id = ? AND v.effective_from <= ?
+                      AND v.id = (
+                        SELECT latest.id FROM tax_code_versions latest
+                        WHERE latest.ledger_id = tc.ledger_id AND latest.tax_code_id = tc.id
+                          AND latest.effective_from <= ?
+                        ORDER BY latest.effective_from DESC, latest.id DESC LIMIT 1
+                      )
+                  `).get(resolvedLedger.id, taxCode, Number(line.taxCodeVersionId), validDate, validDate)
+                  : db.prepare(`
+                    SELECT tc.id, tc.code, v.id AS versionId, v.rate_bps AS rateBps,
+                           v.applies_to AS appliesTo, v.is_recoverable AS isRecoverable,
+                           v.report_category AS reportCategory, v.is_active AS isActive
+                    FROM tax_codes tc
+                    JOIN tax_code_versions v ON v.tax_code_id = tc.id AND v.ledger_id = tc.ledger_id
+                    WHERE tc.ledger_id = ? AND tc.code = ? COLLATE NOCASE AND v.effective_from <= ?
+                    ORDER BY v.effective_from DESC, v.id DESC LIMIT 1
+                  `).get(resolvedLedger.id, taxCode, validDate);
+                if (!configuredTaxCode ||
+                    (line.taxCodeId !== undefined && Number(configuredTaxCode.id) !== Number(line.taxCodeId)) ||
+                    (line.taxRateBps !== undefined && Number(configuredTaxCode.rateBps) !== Number(line.taxRateBps)) ||
+                    (line.taxAppliesTo !== undefined && String(configuredTaxCode.appliesTo) !== String(line.taxAppliesTo)) ||
+                    (line.taxIsRecoverable !== undefined && Boolean(configuredTaxCode.isRecoverable) !== Boolean(line.taxIsRecoverable)) ||
+                    (line.taxReportCategory !== undefined && String(configuredTaxCode.reportCategory) !== String(line.taxReportCategory)) ||
+                    Number(configuredTaxCode.isActive) !== 1 ||
+                    !['both', 'sales'].includes(String(configuredTaxCode.appliesTo || '').toLowerCase())) {
+                  throw new LedgerError(`AR line ${index + 1} has no valid Books tax-code version for its invoice date.`, 422, 'AR_TAX_CODE_VERSION_INVALID', { taxCode, effectiveDate: validDate, nonRetryable: true });
+                }
+              }
+              const rateBps = Number(configuredTaxCode.rateBps);
+              const taxCodeId = Number(configuredTaxCode.id);
+              if (!Number.isSafeInteger(rateBps) || rateBps < 0 || rateBps > 10000 || !Number.isSafeInteger(taxCodeId) || taxCodeId <= 0) {
+                throw new LedgerError(`Books tax code "${taxCode}" has invalid configuration.`, 422, 'AR_TAX_CODE_RATE_INVALID', { taxCode, nonRetryable: true });
+              }
+              if (rateBps > 0) {
+                taxableSubtotalCents += lineAmountCents;
+                if (!Number.isSafeInteger(taxableSubtotalCents)) throw new LedgerError('AR taxable subtotal exceeds the supported integer-cent range.', 400, 'INVALID_AR_TAX_LINES', { nonRetryable: true });
+              }
+              const group = taxCodeGroupsById.get(taxCodeId) || {
+                taxCodeId, code: String(configuredTaxCode.code), versionId: configuredTaxCode.versionId,
+                rateBps, appliesTo: configuredTaxCode.appliesTo,
+                isRecoverable: Number(configuredTaxCode.isRecoverable || 0),
+                reportCategory: configuredTaxCode.reportCategory || 'standard',
+                netAmountCents: 0, taxAmountCents: 0, taxRemainder: 0n, lines: [],
+              };
+              if (group.rateBps !== rateBps || Number(group.versionId || 0) !== Number(configuredTaxCode.versionId || 0)) {
+                throw new LedgerError('One invoice cannot apply multiple versions of the same tax code.', 422, 'AR_TAX_CODE_VERSION_CONFLICT', { taxCode, nonRetryable: true });
+              }
+              group.netAmountCents += lineAmountCents;
+              if (!Number.isSafeInteger(group.netAmountCents)) throw new LedgerError('AR tax-code subtotal exceeds the supported integer-cent range.', 400, 'INVALID_AR_TAX_LINES', { nonRetryable: true });
+              group.lines.push({ sourceLineId, lineNumber, amountCents: lineAmountCents, taxAmountCents: 0 });
+              taxCodeGroupsById.set(taxCodeId, group);
+            }
+            if (lineSubtotalCents !== subtotalCents) throw new LedgerError('AR line amounts must sum exactly to subtotalCents.', 422, 'AR_TAX_LINE_SUBTOTAL_MISMATCH', { lineSubtotalCents, subtotalCents, nonRetryable: true });
+
+            const taxTreatment = String(matchedRule.taxTreatment || 'NONE').toUpperCase();
+            let postingTaxRateBps = 0;
+            if (taxTreatment === 'TAX_EXCLUSIVE') {
+              postingTaxRateBps = Number(matchedRule.taxRateBps || 0);
+              if (!Number.isSafeInteger(postingTaxRateBps) || postingTaxRateBps <= 0) throw new LedgerError('Taxable AR posting rules require a positive integer tax rate.', 422, 'AR_TAX_RULE_INVALID', { postingRuleId: matchedRule.id, nonRetryable: true });
+              for (const group of (isCreditMemo ? [] : taxCodeGroupsById.values())) {
+                if (group.rateBps > 0 && group.rateBps !== postingTaxRateBps) throw new LedgerError(`AR tax code "${group.code}" does not match the configured posting-rule rate.`, 422, 'AR_TAX_CODE_RATE_MISMATCH', { taxCode: group.code, taxCodeRateBps: group.rateBps, postingTaxRateBps, nonRetryable: true });
+              }
+            } else if (taxCents > 0 || taxableSubtotalCents > 0) {
+              throw new LedgerError('Taxable AR invoices, credit memos and source-invoice adjustments require a TAX_EXCLUSIVE Books posting rule.', 422, 'AR_TAX_RULE_REQUIRED', { postingRuleId: matchedRule.id, taxTreatment, taxableSubtotalCents, nonRetryable: true });
+            }
+
+            if (isCreditMemo) {
+              const existingCreditMemo = db.prepare(`SELECT credit_memo_id FROM ar_credit_memo_tax_events WHERE ledger_id = ? AND source_module_guid = ? AND credit_memo_id = ?`).get(resolvedLedger.id, sourceGuid, sourceInvoiceId);
+              if (existingCreditMemo) throw new LedgerError('This Receivables credit memo has already been posted with a different event identity.', 409, 'AR_CREDIT_MEMO_ALREADY_POSTED', { creditMemoId: sourceInvoiceId, nonRetryable: true });
+              db.prepare(`INSERT INTO ar_credit_memo_tax_events (ledger_id, source_module_guid, credit_memo_id, original_invoice_id, idempotency_key) VALUES (?, ?, ?, ?, ?)`)
+                .run(resolvedLedger.id, sourceGuid, sourceInvoiceId, originalInvoiceId, cleanKey);
+            } else {
+              const existingInvoice = db.prepare(`SELECT source_line_id FROM ar_invoice_tax_allocations WHERE ledger_id = ? AND source_module_guid = ? AND invoice_id = ? LIMIT 1`).get(resolvedLedger.id, sourceGuid, sourceInvoiceId);
+              if (existingInvoice) throw new LedgerError('This Receivables invoice has already been posted with a different event identity.', 409, 'AR_INVOICE_ALREADY_POSTED', { invoiceId: sourceInvoiceId, nonRetryable: true });
+            }
+
+            let expectedTaxCents = 0;
+            if (isCreditMemo) {
+              for (const group of taxCodeGroupsById.values()) {
+                for (const sourceLine of group.lines) {
+                  const original = db.prepare(`
+                    SELECT tax_code_id AS taxCodeId, tax_rate_bps AS taxRateBps, net_amount_cents AS netAmountCents,
+                           tax_amount_cents AS taxAmountCents, credited_net_cents AS creditedNetCents, credited_tax_cents AS creditedTaxCents
+                    FROM ar_invoice_tax_allocations
+                    WHERE ledger_id = ? AND source_module_guid = ? AND invoice_id = ? AND source_line_id = ?
+                  `).get(resolvedLedger.id, sourceGuid, originalInvoiceId, sourceLine.sourceLineId);
+                  if (!original) throw new LedgerError('Credit memo source line has no authoritative Books invoice tax allocation.', 409, 'AR_SOURCE_TAX_ALLOCATION_NOT_FOUND', { sourceLineId: sourceLine.sourceLineId, originalInvoiceId, nonRetryable: true });
+                  if (Number(original.taxCodeId) !== Number(group.taxCodeId) || Number(original.taxRateBps) !== Number(group.rateBps)) throw new LedgerError('Credit memo tax classification or rate differs from the original posted invoice line.', 409, 'AR_SOURCE_TAX_PROVENANCE_MISMATCH', { sourceLineId: sourceLine.sourceLineId, originalTaxCodeId: Number(original.taxCodeId), suppliedTaxCodeId: Number(group.taxCodeId), originalTaxRateBps: Number(original.taxRateBps), suppliedTaxRateBps: Number(group.rateBps), nonRetryable: true });
+                  const originalNetCents = Number(original.netAmountCents);
+                  const originalTaxCents = Number(original.taxAmountCents);
+                  const creditedNetCents = Number(original.creditedNetCents);
+                  const creditedTaxCents = Number(original.creditedTaxCents);
+                  if (!Number.isSafeInteger(originalNetCents) || originalNetCents <= 0 || !Number.isSafeInteger(originalTaxCents) || originalTaxCents < 0 ||
+                      !Number.isSafeInteger(creditedNetCents) || creditedNetCents < 0 || !Number.isSafeInteger(creditedTaxCents) || creditedTaxCents < 0 ||
+                      sourceLine.amountCents > originalNetCents - creditedNetCents) throw new LedgerError('Credit memo source-line amount exceeds the remaining original invoice allocation.', 409, 'AR_SOURCE_LINE_CREDIT_EXCEEDED', { sourceLineId: sourceLine.sourceLineId, nonRetryable: true });
+                  const nextCreditedNet = creditedNetCents + sourceLine.amountCents;
+                  const cumulativeTax = Number((BigInt(originalTaxCents) * BigInt(nextCreditedNet) * 2n + BigInt(originalNetCents)) / (2n * BigInt(originalNetCents)));
+                  const taxDelta = cumulativeTax - creditedTaxCents;
+                  if (!Number.isSafeInteger(taxDelta) || taxDelta < 0 || cumulativeTax > originalTaxCents) throw new LedgerError('Cumulative credit memo tax reversal is inconsistent with the original invoice-line allocation.', 409, 'AR_SOURCE_TAX_REVERSAL_INVALID', { sourceLineId: sourceLine.sourceLineId, nonRetryable: true });
+                  sourceLine.taxAmountCents = taxDelta;
+                  group.taxAmountCents += taxDelta;
+                  expectedTaxCents += taxDelta;
+                  lineTaxAllocations.push({
+                    sourceLineId: sourceLine.sourceLineId, taxCodeId: Number(group.taxCodeId),
+                    taxCodeVersionId: group.versionId === null ? null : Number(group.versionId),
+                    taxRateBps: Number(group.rateBps), appliesTo: group.appliesTo,
+                    isRecoverable: Boolean(group.isRecoverable), reportCategory: group.reportCategory,
+                    netAmountCents: sourceLine.amountCents, taxAmountCents: taxDelta,
+                  });
+                  db.prepare(`UPDATE ar_invoice_tax_allocations SET credited_net_cents = ?, credited_tax_cents = ? WHERE ledger_id = ? AND source_module_guid = ? AND invoice_id = ? AND source_line_id = ?`)
+                    .run(nextCreditedNet, cumulativeTax, resolvedLedger.id, sourceGuid, originalInvoiceId, sourceLine.sourceLineId);
+                }
+              }
+            } else {
+              expectedTaxCents = Number((BigInt(taxableSubtotalCents) * BigInt(postingTaxRateBps) * 2n + 10000n) / 20000n);
+            }
+            if (expectedTaxCents !== taxCents) throw new LedgerError(isCreditMemo ? 'Credit memo tax cents must equal the cumulative tax reversal calculated from the original posted invoice lines.' : 'Receivables tax cents do not match the configured Books posting-rule tax rate applied to the taxable line subtotal.', 422, 'AR_TAX_AMOUNT_MISMATCH', { postingRuleId: matchedRule.id, expectedTaxCents, suppliedTaxCents: taxCents, nonRetryable: true });
+            let taxAccount = null;
+            if (taxCents > 0) {
+              taxAccount = ledger.listAccounts(resolvedLedger.id).find(
+                (account) => Number(account.id) === Number(matchedRule.taxAccountId)
+              );
+              if (!taxAccount || !taxAccount.isActive || taxAccount.type !== 'liability' ||
+                  taxAccount.isContra || String(taxAccount.normalSide || '').toLowerCase() !== 'credit') {
+                throw new LedgerError(
+                  'Taxable AR invoices and credit memos require an active credit-normal liability tax account on the posting rule.',
+                  422,
+                  'AR_TAX_ACCOUNT_REQUIRED',
+                  { postingRuleId: matchedRule.id, taxAccountId: matchedRule.taxAccountId || null, nonRetryable: true }
+                );
+              }
+            }
+
+            const taxCodeGroups = [...taxCodeGroupsById.values()].sort((left, right) => left.taxCodeId - right.taxCodeId);
+            if (!isCreditMemo) {
+              const positiveRateGroups = taxCodeGroups.filter((group) => group.rateBps > 0);
+              let baseAllocatedTaxCents = 0;
+              for (const group of positiveRateGroups) {
+                const numerator = BigInt(group.netAmountCents) * BigInt(group.rateBps);
+                group.taxAmountCents = Number(numerator / 10000n);
+                group.taxRemainder = numerator % 10000n;
+                baseAllocatedTaxCents += group.taxAmountCents;
+              }
+              const roundingCents = taxCents - baseAllocatedTaxCents;
+              if (!Number.isSafeInteger(roundingCents) || roundingCents < 0 || roundingCents > positiveRateGroups.length) {
+                throw new LedgerError('Tax-code allocation could not reconcile to the validated invoice tax amount.', 422, 'AR_TAX_ALLOCATION_INVALID', { nonRetryable: true });
+              }
+              const roundingOrder = [...positiveRateGroups].sort((left, right) => {
+                if (left.taxRemainder === right.taxRemainder) return left.taxCodeId - right.taxCodeId;
+                return left.taxRemainder > right.taxRemainder ? -1 : 1;
+              });
+              for (let index = 0; index < roundingCents; index += 1) {
+                roundingOrder[index].taxAmountCents += 1;
+              }
+            }
+
+            if (!isCreditMemo) {
+              for (const group of taxCodeGroups) {
+                let allocatedBaseCents = 0;
+                const lineRemainders = [];
+                for (const sourceLine of group.lines) {
+                  const numerator = BigInt(sourceLine.amountCents) * BigInt(group.rateBps);
+                  sourceLine.taxAmountCents = Number(numerator / 10000n);
+                  sourceLine.taxRemainder = numerator % 10000n;
+                  allocatedBaseCents += sourceLine.taxAmountCents;
+                  lineRemainders.push(sourceLine);
+                }
+                const lineRoundingCents = group.taxAmountCents - allocatedBaseCents;
+                if (!Number.isSafeInteger(lineRoundingCents) || lineRoundingCents < 0 || lineRoundingCents > lineRemainders.length) {
+                  throw new LedgerError('Invoice-line tax allocation could not reconcile to its tax-code group.', 422, 'AR_TAX_LINE_ALLOCATION_INVALID', { taxCodeId: group.taxCodeId, nonRetryable: true });
+                }
+                lineRemainders.sort((left, right) => {
+                  if (left.taxRemainder === right.taxRemainder) return left.lineNumber - right.lineNumber;
+                  return left.taxRemainder > right.taxRemainder ? -1 : 1;
+                });
+                for (let index = 0; index < lineRoundingCents; index += 1) lineRemainders[index].taxAmountCents += 1;
+                for (const sourceLine of group.lines) {
+                  const allocation = {
+                    sourceLineId: sourceLine.sourceLineId, taxCodeId: Number(group.taxCodeId),
+                    taxCodeVersionId: group.versionId === null ? null : Number(group.versionId),
+                    taxRateBps: Number(group.rateBps), appliesTo: group.appliesTo,
+                    isRecoverable: Boolean(group.isRecoverable), reportCategory: group.reportCategory,
+                    netAmountCents: sourceLine.amountCents, taxAmountCents: sourceLine.taxAmountCents,
+                  };
+                  lineTaxAllocations.push(allocation);
+                  db.prepare(`
+                    INSERT INTO ar_invoice_tax_allocations (
+                      ledger_id, source_module_guid, invoice_id, source_line_id, line_number,
+                      tax_code_id, tax_code_version_id, tax_rate_bps, applies_to,
+                      is_recoverable, report_category, net_amount_cents, tax_amount_cents
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                  `).run(resolvedLedger.id, sourceGuid, sourceInvoiceId, sourceLine.sourceLineId,
+                    sourceLine.lineNumber, group.taxCodeId, group.versionId, group.rateBps,
+                    group.appliesTo, group.isRecoverable, group.reportCategory,
+                    sourceLine.amountCents, sourceLine.taxAmountCents);
+                }
+              }
+            }
+
+            lines = [];
+            if (!isCreditMemo) {
+              lines.push({
+                accountId: matchedRule.debitAccountId,
+                debit: formatCentsToDecimal(amountCents),
+                credit: '0',
+              });
+            }
+            const revenueAccountId = isCreditMemo ? matchedRule.debitAccountId : matchedRule.creditAccountId;
+            const taxAccountId = taxAccount?.id ?? matchedRule.taxAccountId;
+            for (const group of taxCodeGroups) {
+              const taxMetadata = {
+                taxCodeId: group.taxCodeId,
+                taxCodeVersionId: group.versionId,
+                taxRateBps: group.rateBps,
+                taxAppliesTo: group.appliesTo,
+                taxIsRecoverable: group.isRecoverable,
+                taxReportCategory: group.reportCategory,
+                netAmountCents: group.netAmountCents,
+                taxAmountCents: group.taxAmountCents,
+              };
+              lines.push(isCreditMemo
+                ? { accountId: revenueAccountId, debit: formatCentsToDecimal(group.netAmountCents), credit: '0' }
+                : { accountId: revenueAccountId, debit: '0', credit: formatCentsToDecimal(group.netAmountCents) });
+              taxLineMetadata.push({ lineIndex: lines.length - 1, ...taxMetadata });
+              if (group.taxAmountCents > 0) {
+                lines.push(isCreditMemo
+                  ? { accountId: taxAccountId, debit: formatCentsToDecimal(group.taxAmountCents), credit: '0' }
+                  : { accountId: taxAccountId, debit: '0', credit: formatCentsToDecimal(group.taxAmountCents) });
+                taxLineMetadata.push({ lineIndex: lines.length - 1, ...taxMetadata });
+              }
+            }
+            if (isCreditMemo) {
+              lines.push({
+                accountId: matchedRule.creditAccountId,
+                debit: '0',
+                credit: formatCentsToDecimal(amountCents),
+              });
+            }
+          } else if (
+            cleanType === 'investment.trade_sell' &&
+            Number.isSafeInteger(costBasisCents) &&
+            costBasisCents > 0 &&
+            realizedGainCents !== 0 &&
+            costBasisCents + realizedGainCents === amountCents
+          ) {
+            lines = [
+              { accountId: matchedRule.debitAccountId, debit: (amountCents / 100).toFixed(2), credit: '0' },
+              { accountId: matchedRule.creditAccountId, debit: '0', credit: (costBasisCents / 100).toFixed(2) },
+            ];
+            if (realizedGainCents > 0) {
+              const gainAcc =
+                ledger.listAccounts(resolvedLedger.id).find((a) => a.type === 'income' && !a.isArchived && /capital\s+gain|realized\s+gain/i.test(a.name)) ||
+                resolveAccountByIdOrFallback(resolvedLedger.id, null, ['income'], /investment.*income|other\s+income|income/i, 'Realized Capital Gain Account');
+              lines.push({ accountId: gainAcc.id, debit: '0', credit: (realizedGainCents / 100).toFixed(2) });
+            } else {
+              const lossAcc =
+                ledger.listAccounts(resolvedLedger.id).find((a) => a.type === 'expense' && !a.isArchived && /capital\s+loss|realized\s+loss/i.test(a.name)) ||
+                resolveAccountByIdOrFallback(resolvedLedger.id, null, ['expense'], /investment.*loss|other\s+expense|expense/i, 'Realized Capital Loss Account');
+              lines.push({ accountId: lossAcc.id, debit: (-realizedGainCents / 100).toFixed(2), credit: '0' });
+            }
+          } else {
+            lines = buildLinesFromPostingRule(matchedRule, amountCents);
+          }
+          ruleDesc = postingRulesSvc.renderDescriptionTemplate(matchedRule.descriptionTemplate, {
+            moduleKey: matchedRule.moduleKey,
+            eventType: cleanType,
+            externalRef: cleanRef,
+            role: String(payload?.role || '*').toUpperCase(),
+          });
+        } else {
+          lines = buildPostingLinesForEvent(resolvedLedger.id, cleanType, payload);
+        }
+
+        const cleanDesc =
+          String(description || '').trim().slice(0, 200) ||
+          ruleDesc ||
+          `[${cleanSource}] ${cleanType}${cleanRef ? ` (${cleanRef})` : ''}`;
+
+        recordCurrentTraceEvent('ledger.journal.creation.started', { eventType: cleanType, ledgerId: Number(resolvedLedger.id), postingRuleId: matchedRule ? Number(matchedRule.id) : null, lineCount: lines.length });
+        const journalEntry = ledger.createJournalEntry(
+          {
+            entryDate: validDate,
+            description: cleanDesc,
+            entryType: 'standard',
+            lines,
+          },
+          resolvedLedger.id,
+          actor,
+          {
+            trustedModuleProducer: Boolean(
+              verifiedModuleProducer &&
+              resolveEventNamespaceOwner(cleanType) &&
+              resolveCanonicalModuleId(cleanSource, { allowExternal: false }) === resolveEventNamespaceOwner(cleanType)
+            ),
+            channel: settlementData ? 'CROSS_MODULE_SETTLEMENT' : (verifiedModuleProducer ? 'SUBLEDGER_API' : 'MANUAL_UI'),
+            moduleKey: cleanSource,
+            moduleGuid: sourceModuleGuid || null,
+            settlementContract: settlementData?.settlementContract || null,
+            requestId: String(requestId || ''),
+          }
+        );
+
+        if (taxLineMetadata.length) {
+          const journalLineColumns = new Set(
+            db.prepare('PRAGMA table_info(journal_lines)').all().map((column) => column.name)
+          );
+          for (const requiredColumn of ['tax_code_id', 'tax_code_version_id', 'tax_rate_bps', 'tax_applies_to', 'tax_is_recoverable', 'tax_report_category', 'net_amount_cents', 'tax_amount_cents']) {
+            if (!journalLineColumns.has(requiredColumn)) {
+              throw new LedgerError('Books journal lines are missing required tax traceability columns.', 500, 'AR_TAX_TRACEABILITY_SCHEMA_REQUIRED', { nonRetryable: true });
+            }
+          }
+          const insertedLines = db.prepare(
+            'SELECT id FROM journal_lines WHERE entry_id = ? ORDER BY id'
+          ).all(Number(journalEntry.id));
+          const stampTaxLine = db.prepare(
+            'UPDATE journal_lines SET tax_code_id = ?, tax_code_version_id = ?, tax_rate_bps = ?, tax_applies_to = ?, tax_is_recoverable = ?, tax_report_category = ?, net_amount_cents = ?, tax_amount_cents = ? WHERE id = ?'
+          );
+          for (const metadata of taxLineMetadata) {
+            const inserted = insertedLines[metadata.lineIndex];
+            if (!inserted) {
+              throw new LedgerError('Books could not associate tax traceability metadata with its journal line.', 500, 'AR_TAX_TRACEABILITY_LINE_MISMATCH', { nonRetryable: true });
+            }
+            stampTaxLine.run(
+              metadata.taxCodeId,
+              metadata.taxCodeVersionId,
+              metadata.taxRateBps,
+              metadata.taxAppliesTo,
+              metadata.taxIsRecoverable ? 1 : 0,
+              metadata.taxReportCategory,
+              metadata.netAmountCents,
+              metadata.taxAmountCents,
+              Number(inserted.id)
+            );
+          }
+        }
+
+        recordCurrentTraceEvent('ledger.journal.created', {
+          eventType: cleanType,
+          ledgerId: Number(resolvedLedger.id),
+          journalEntryId: Number(journalEntry.id),
+          postingRuleId: matchedRule ? Number(matchedRule.id) : null,
+          lineCount: lines.length
+        });
+        
+        const now = utcNowIso();
+        let settlementId = null;
+        if (settlementData) {
+          const settlementInfo = db.prepare(
+            'INSERT INTO treasury_ar_receipt_settlements (entity_id, ledger_id, source_ar_receipt_event_id, treasury_module_guid, treasury_transaction_id, treasury_account_id, statement_import_id, statement_file_sha256, statement_line_id, bank_gl_account_id, amount_cents, currency, idempotency_key, journal_entry_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+          ).run(
+            cleanEntity, Number(resolvedLedger.id), settlementData.sourceArReceiptEventId,
+            String(sourceModuleGuid), settlementData.treasuryTransactionId,
+            settlementData.treasuryAccountId, settlementData.statementImportId,
+            settlementData.statementFileSha256, settlementData.statementLineId,
+            settlementData.bankGlAccountId, settlementData.amountCents,
+            settlementData.currency, cleanKey, Number(journalEntry.id), now
+          );
+          settlementId = Number(settlementInfo.lastInsertRowid);
+        }
+        const info = db
+          .prepare(`
+            INSERT INTO ledger_events_inbox (
+              idempotency_key, event_type, source_system, entity_id, ledger_id,
+              external_ref, request_id, payload_hash, journal_entry_id, created_at, result_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `)
+          .run(
+            cleanKey,
+            cleanType,
+            cleanSource,
+            cleanEntity,
+            resolvedLedger.id,
+            cleanRef,
+            String(requestId || ''),
+            hash,
+            Number(journalEntry.id),
+            now,
+            JSON.stringify({
+              postingRuleId: matchedRule ? matchedRule.id : null,
+              lineTaxAllocations,
+              ...(settlementId ? { settlementId } : {}),
+            })
+          );
+
+        return {
+          eventId: Number(info.lastInsertRowid),
+          eventType: cleanType,
+          journalEntryId: Number(journalEntry.id),
+          postingRuleId: matchedRule ? matchedRule.id : null,
+          status: 'posted',
+          idempotentReplay: false,
+          requestId: String(requestId || ''),
+          createdAt: now,
+          lineTaxAllocations,
+          ...(settlementId ? { settlementId } : {}),
+        };
       });
     } catch (err) {
       inLedgerEventTransaction = false;
       recordRejection(err);
       throw err;
+    } finally {
+      inLedgerEventTransaction = false;
     }
   }
 
