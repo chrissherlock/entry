@@ -68,10 +68,8 @@ test('Database-Per-System Catalog backup (.zip) and restoreSystemFromZip round-t
       const restoredProfile = restoredLeasingDb.prepare(
         "SELECT employee_name, account_reference FROM novated_packaging_profiles WHERE account_reference = 'BACKUP-LEASE-001'"
       ).get();
-      assert.deepEqual(restoredProfile, {
-        employee_name: 'Backup employee',
-        account_reference: 'BACKUP-LEASE-001',
-      });
+      assert.equal(restoredProfile.employee_name, 'Backup employee');
+      assert.equal(restoredProfile.account_reference, 'BACKUP-LEASE-001');
     } finally {
       restoredLeasingDb.close();
     }
