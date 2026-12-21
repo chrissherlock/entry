@@ -60,6 +60,8 @@ export function ensurePayrollAppSchema(db) {
       pay_date TEXT NOT NULL,
       description TEXT NOT NULL DEFAULT '',
       calculation_version TEXT NOT NULL,
+      idempotency_key TEXT NOT NULL UNIQUE,
+      payload_hash TEXT NOT NULL,
       status TEXT NOT NULL DEFAULT 'CALCULATED' CHECK (status IN ('CALCULATED', 'SUPERSEDED')),
       total_gross_cents INTEGER NOT NULL CHECK (total_gross_cents >= 0),
       total_ote_cents INTEGER NOT NULL CHECK (total_ote_cents >= 0),
@@ -122,6 +124,25 @@ export function ensurePayrollAppSchema(db) {
       ON payroll_calculation_batches(ledger_id, pay_date, id);
     CREATE INDEX IF NOT EXISTS idx_payroll_calculation_lines_batch
       ON payroll_calculation_lines(batch_id, id);
+    CREATE TRIGGER IF NOT EXISTS trg_payroll_calculation_batches_immutable_update
+      BEFORE UPDATE ON payroll_calculation_batches
+      BEGIN SELECT RAISE(ABORT, 'Payroll calculation batches are immutable; create a new calculation version.'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_payroll_calculation_batches_immutable_delete
+      BEFORE DELETE ON payroll_calculation_batches
+      BEGIN SELECT RAISE(ABORT, 'Payroll calculation batches cannot be deleted.'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_payroll_calculation_lines_immutable_update
+      BEFORE UPDATE ON payroll_calculation_lines
+      BEGIN SELECT RAISE(ABORT, 'Payroll calculation lines are immutable.'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_payroll_calculation_lines_immutable_delete
+      BEFORE DELETE ON payroll_calculation_lines
+      BEGIN SELECT RAISE(ABORT, 'Payroll calculation lines cannot be deleted.'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_payroll_calculation_deductions_immutable_update
+      BEFORE UPDATE ON payroll_calculation_deductions
+      BEGIN SELECT RAISE(ABORT, 'Payroll deduction components are immutable.'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_payroll_calculation_deductions_immutable_delete
+      BEFORE DELETE ON payroll_calculation_deductions
+      BEGIN SELECT RAISE(ABORT, 'Payroll deduction components cannot be deleted.'); END;
+
     CREATE INDEX IF NOT EXISTS idx_payroll_calculation_deductions_agreement
       ON payroll_calculation_deductions(agreement_id, effective_date, id);
 
