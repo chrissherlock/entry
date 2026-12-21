@@ -62,6 +62,27 @@ test('UX Stage 3.1: tokens.css enforces zero #000000, zero em font-size, Light &
     ['Dark pill delayed', [214, 96, 88], [220, 56, 20]],
     ['Dark pill posted', [144, 82, 84], [148, 52, 16]],
     ['Dark pill failed', [0, 92, 88], [0, 56, 20]],
+    // User Colour Palettes (Light & Dark AAA >= 7:1)
+    ['Daintree Light text/canvas', [164, 46, 11], [152, 26, 96]],
+    ['Daintree Light accent btn', [0, 0, 100], [158, 72, 22]],
+    ['Daintree Dark text/surface', [148, 32, 95], [162, 30, 13]],
+    ['Daintree Dark accent btn', [164, 46, 11], [152, 68, 64]],
+    ['Uluru Light text/canvas', [24, 42, 12], [36, 38, 95]],
+    ['Uluru Light accent btn', [0, 0, 100], [16, 74, 30]],
+    ['Uluru Dark text/surface', [36, 36, 95], [24, 26, 14]],
+    ['Uluru Dark accent btn', [24, 42, 11], [24, 88, 68]],
+    ['Coral Light text/canvas', [200, 48, 11], [192, 34, 96]],
+    ['Coral Light accent btn', [0, 0, 100], [194, 80, 24]],
+    ['Coral Dark text/surface', [190, 38, 96], [200, 36, 13]],
+    ['Coral Dark accent btn', [200, 48, 11], [188, 80, 64]],
+    ['Jacaranda Light text/canvas', [268, 44, 12], [268, 30, 96]],
+    ['Jacaranda Light accent btn', [0, 0, 100], [268, 66, 32]],
+    ['Jacaranda Dark text/surface', [268, 36, 96], [268, 30, 14]],
+    ['Jacaranda Dark accent btn', [268, 46, 11], [266, 90, 79]],
+    ['High Contrast Light text/canvas', [222, 60, 8], [0, 0, 98]],
+    ['High Contrast Light accent btn', [0, 0, 100], [228, 92, 24]],
+    ['High Contrast Dark text/surface', [0, 0, 99], [222, 42, 10]],
+    ['High Contrast Dark accent btn', [222, 60, 8], [52, 96, 68]],
   ];
   for (const [label, fg, bg] of pairs) {
     const ratio = contrastRatio(fg, bg);

@@ -14,6 +14,7 @@ import {
 } from '/erp-shared/module-manifest.js';
 import { renderPermissionDagExplorer } from '/erp-shared/permission-dag-explorer.js';
 import { updatePreAuthEnvStrip } from '/erp-shared/auth-shell.js';
+import { initPalette } from '/erp-shared/palettes.js';
 import { initTheme } from '/theme.js';
 import { renderBooksWorkbench } from './workbenches/books-workbench.js';
 import { openRecordTransactionDrawer } from './workbenches/record-transaction-drawer.js';
@@ -44,6 +45,7 @@ async function fetchJson(url) {
 }
 
 function bootTheme() {
+  initPalette();
   initTheme({
     onToggle: async (nextTheme) => {
       try {

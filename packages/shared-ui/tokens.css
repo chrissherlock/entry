@@ -150,6 +150,163 @@
   --ux-shadow-md: 0 8px 24px hsla(222, 60%, 3%, 0.45);
 }
 
+/* ── User Colour Palettes (Light & Dark, >= 7:1 AAA contrast, zero #000000) ─ */
+
+/* Daintree Forest (Eucalyptus & Botanical Sage) */
+[data-palette="daintree"] {
+  --ux-canvas: hsl(152, 26%, 96%);
+  --ux-surface: hsl(0, 0%, 100%);
+  --ux-surface-subtle: hsl(152, 24%, 91%);
+  --ux-border: hsl(154, 20%, 82%);
+  --ux-border-strong: hsl(156, 18%, 62%);
+  --ux-text-primary: hsl(164, 46%, 11%);
+  --ux-text-secondary: hsl(162, 28%, 24%);
+  --ux-accent: hsl(158, 72%, 22%);
+  --ux-accent-bg: hsl(158, 72%, 22%);
+  --ux-accent-fg: hsl(0, 0%, 100%);
+  --ux-link: hsl(158, 72%, 22%);
+  --ux-focus-ring: hsl(158, 72%, 24%);
+}
+
+[data-theme="dark"][data-palette="daintree"] {
+  --ux-canvas: hsl(162, 36%, 8%);
+  --ux-surface: hsl(162, 30%, 13%);
+  --ux-surface-subtle: hsl(160, 26%, 18%);
+  --ux-border: hsl(158, 22%, 29%);
+  --ux-border-strong: hsl(158, 24%, 42%);
+  --ux-text-primary: hsl(148, 32%, 95%);
+  --ux-text-secondary: hsl(152, 24%, 81%);
+  --ux-accent: hsl(152, 76%, 72%);
+  --ux-accent-bg: hsl(152, 68%, 64%);
+  --ux-accent-fg: hsl(164, 46%, 11%);
+  --ux-link: hsl(152, 76%, 74%);
+  --ux-focus-ring: hsl(152, 80%, 72%);
+}
+
+/* Uluru Warm Paper (Gentle Sepia Cream & Sandstone) */
+[data-palette="uluru"] {
+  --ux-canvas: hsl(36, 38%, 95%);
+  --ux-surface: hsl(38, 42%, 99%);
+  --ux-surface-subtle: hsl(34, 34%, 90%);
+  --ux-border: hsl(32, 26%, 80%);
+  --ux-border-strong: hsl(30, 22%, 60%);
+  --ux-text-primary: hsl(24, 42%, 12%);
+  --ux-text-secondary: hsl(24, 28%, 26%);
+  --ux-accent: hsl(16, 74%, 30%);
+  --ux-accent-bg: hsl(16, 74%, 30%);
+  --ux-accent-fg: hsl(0, 0%, 100%);
+  --ux-link: hsl(16, 74%, 30%);
+  --ux-focus-ring: hsl(16, 76%, 32%);
+}
+
+[data-theme="dark"][data-palette="uluru"] {
+  --ux-canvas: hsl(24, 30%, 9%);
+  --ux-surface: hsl(24, 26%, 14%);
+  --ux-surface-subtle: hsl(24, 22%, 20%);
+  --ux-border: hsl(26, 20%, 31%);
+  --ux-border-strong: hsl(26, 22%, 44%);
+  --ux-text-primary: hsl(36, 36%, 95%);
+  --ux-text-secondary: hsl(34, 26%, 81%);
+  --ux-accent: hsl(24, 92%, 74%);
+  --ux-accent-bg: hsl(24, 88%, 68%);
+  --ux-accent-fg: hsl(24, 42%, 11%);
+  --ux-link: hsl(26, 94%, 76%);
+  --ux-focus-ring: hsl(26, 94%, 74%);
+}
+
+/* Coral Sea (Deep Ocean Teal & Coastal Mist) */
+[data-palette="coral"] {
+  --ux-canvas: hsl(192, 34%, 96%);
+  --ux-surface: hsl(0, 0%, 100%);
+  --ux-surface-subtle: hsl(192, 30%, 91%);
+  --ux-border: hsl(194, 24%, 82%);
+  --ux-border-strong: hsl(195, 22%, 62%);
+  --ux-text-primary: hsl(200, 48%, 11%);
+  --ux-text-secondary: hsl(198, 30%, 24%);
+  --ux-accent: hsl(194, 80%, 24%);
+  --ux-accent-bg: hsl(194, 80%, 24%);
+  --ux-accent-fg: hsl(0, 0%, 100%);
+  --ux-link: hsl(194, 80%, 24%);
+  --ux-focus-ring: hsl(194, 82%, 26%);
+}
+
+[data-theme="dark"][data-palette="coral"] {
+  --ux-canvas: hsl(200, 42%, 8%);
+  --ux-surface: hsl(200, 36%, 13%);
+  --ux-surface-subtle: hsl(198, 32%, 18%);
+  --ux-border: hsl(196, 26%, 30%);
+  --ux-border-strong: hsl(196, 28%, 43%);
+  --ux-text-primary: hsl(190, 38%, 96%);
+  --ux-text-secondary: hsl(192, 28%, 82%);
+  --ux-accent: hsl(188, 86%, 72%);
+  --ux-accent-bg: hsl(188, 80%, 64%);
+  --ux-accent-fg: hsl(200, 48%, 11%);
+  --ux-link: hsl(188, 88%, 75%);
+  --ux-focus-ring: hsl(188, 90%, 72%);
+}
+
+/* Jacaranda (Royal Plum & Lavender Canvas) */
+[data-palette="jacaranda"] {
+  --ux-canvas: hsl(268, 30%, 96%);
+  --ux-surface: hsl(0, 0%, 100%);
+  --ux-surface-subtle: hsl(268, 26%, 91%);
+  --ux-border: hsl(266, 22%, 82%);
+  --ux-border-strong: hsl(266, 20%, 62%);
+  --ux-text-primary: hsl(268, 44%, 12%);
+  --ux-text-secondary: hsl(268, 26%, 26%);
+  --ux-accent: hsl(268, 66%, 32%);
+  --ux-accent-bg: hsl(268, 66%, 32%);
+  --ux-accent-fg: hsl(0, 0%, 100%);
+  --ux-link: hsl(268, 66%, 32%);
+  --ux-focus-ring: hsl(268, 70%, 34%);
+}
+
+[data-theme="dark"][data-palette="jacaranda"] {
+  --ux-canvas: hsl(268, 36%, 9%);
+  --ux-surface: hsl(268, 30%, 14%);
+  --ux-surface-subtle: hsl(268, 26%, 20%);
+  --ux-border: hsl(266, 22%, 32%);
+  --ux-border-strong: hsl(266, 24%, 45%);
+  --ux-text-primary: hsl(268, 36%, 96%);
+  --ux-text-secondary: hsl(268, 26%, 82%);
+  --ux-accent: hsl(266, 92%, 80%);
+  --ux-accent-bg: hsl(266, 90%, 79%);
+  --ux-accent-fg: hsl(268, 46%, 11%);
+  --ux-link: hsl(266, 94%, 82%);
+  --ux-focus-ring: hsl(266, 94%, 78%);
+}
+
+/* High Contrast (Maximum Clarity Borders & AAA+ Focus) */
+[data-palette="high-contrast"] {
+  --ux-canvas: hsl(0, 0%, 98%);
+  --ux-surface: hsl(0, 0%, 100%);
+  --ux-surface-subtle: hsl(220, 18%, 92%);
+  --ux-border: hsl(222, 32%, 44%);
+  --ux-border-strong: hsl(222, 46%, 22%);
+  --ux-text-primary: hsl(222, 60%, 8%);
+  --ux-text-secondary: hsl(222, 44%, 18%);
+  --ux-accent: hsl(228, 92%, 24%);
+  --ux-accent-bg: hsl(228, 92%, 24%);
+  --ux-accent-fg: hsl(0, 0%, 100%);
+  --ux-link: hsl(228, 92%, 24%);
+  --ux-focus-ring: hsl(228, 96%, 28%);
+}
+
+[data-theme="dark"][data-palette="high-contrast"] {
+  --ux-canvas: hsl(222, 48%, 5%);
+  --ux-surface: hsl(222, 42%, 10%);
+  --ux-surface-subtle: hsl(222, 36%, 16%);
+  --ux-border: hsl(214, 34%, 64%);
+  --ux-border-strong: hsl(210, 40%, 86%);
+  --ux-text-primary: hsl(0, 0%, 99%);
+  --ux-text-secondary: hsl(210, 36%, 90%);
+  --ux-accent: hsl(52, 98%, 72%);
+  --ux-accent-bg: hsl(52, 96%, 68%);
+  --ux-accent-fg: hsl(222, 60%, 8%);
+  --ux-link: hsl(52, 98%, 76%);
+  --ux-focus-ring: hsl(52, 100%, 72%);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

@@ -14,6 +14,7 @@
 
 import { renderPermissionDagExplorer } from '/erp-shared/permission-dag-explorer.js';
 import { renderSodFixerWizard } from '/erp-shared/sod-fixer-wizard.js';
+import { COLOR_PALETTES, getSavedPalette, applyPalette } from '/erp-shared/palettes.js';
 
 function esc(value) {
   return String(value ?? '')
@@ -71,13 +72,39 @@ export async function renderSettingsWorkbench(root, capPayload, initialTab = nul
         capPayload.bookType === 'PERSONAL' && capPayload.uiProfile === 'SIMPLIFIED_PERSONAL'
           ? 'Regular View'
           : 'Accountant View';
+      const activePalette = getSavedPalette();
+      const paletteCardsHtml = COLOR_PALETTES.map((pal) => {
+        const isSelected = pal.id === activePalette;
+        const [cBg, cCard, cAccent] = pal.swatches;
+        return `<button type="button" data-palette-pick="${esc(pal.id)}" aria-pressed="${isSelected ? 'true' : 'false'}" style="display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:14px;border-radius:10px;border:2px solid ${isSelected ? 'var(--ux-accent)' : 'var(--ux-border)'};background:var(--ux-surface);color:var(--ux-text-primary);cursor:pointer;text-align:left;min-height:var(--target-min);">
+          <div style="display:flex;align-items:center;gap:6px;width:100%;justify-content:space-between;">
+            <span style="display:inline-flex;gap:5px;align-items:center;">
+              <span style="width:20px;height:20px;border-radius:50%;background:${esc(cBg)};border:1px solid var(--ux-border-strong);display:inline-block;"></span>
+              <span style="width:20px;height:20px;border-radius:50%;background:${esc(cCard)};border:1px solid var(--ux-border-strong);display:inline-block;"></span>
+              <span style="width:20px;height:20px;border-radius:50%;background:${esc(cAccent)};border:1px solid var(--ux-border-strong);display:inline-block;"></span>
+            </span>
+            ${isSelected ? '<span class="entry-status-pill entry-status-pill--posted">Active</span>' : ''}
+          </div>
+          <div>
+            <div style="font-weight:600;font-size:var(--text-sm);">${esc(pal.name)}</div>
+            <div class="v2-muted" style="font-size:var(--text-xs);margin-top:2px;">${esc(pal.tagline)}</div>
+          </div>
+        </button>`;
+      }).join('');
       tabBody = `<div class="v2-stack">
         <div class="v2-card-header">
           <div>
             <h3>Appearance &amp; Workspace Profile</h3>
-            <p class="v2-muted">Active theme: <strong>${isDark ? 'Dark (AAA 7:1)' : 'Light (AAA 7:1)'}</strong> · View: <strong>${esc(viewModeLabel)}</strong></p>
+            <p class="v2-muted">Active mode: <strong>${isDark ? 'Dark (AAA 7:1)' : 'Light (AAA 7:1)'}</strong> · View: <strong>${esc(viewModeLabel)}</strong></p>
           </div>
-          <button type="button" class="v2-btn v2-btn--secondary" id="v2-settings-theme-btn">Switch to ${isDark ? 'Light' : 'Dark'} Theme</button>
+          <button type="button" class="v2-btn v2-btn--secondary" id="v2-settings-theme-btn">Switch to ${isDark ? 'Light' : 'Dark'} Mode</button>
+        </div>
+        <div>
+          <h3 style="margin:0 0 4px;">Colour Scheme</h3>
+          <p class="v2-muted" style="margin:0 0 12px;">Choose a colour palette for your workspace. Every scheme meets AAA 7:1 contrast in both Light and Dark modes.</p>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;" role="group" aria-label="Choose colour scheme">
+            ${paletteCardsHtml}
+          </div>
         </div>
         <div class="v2-card-header">
           <div>
@@ -258,6 +285,15 @@ export async function renderSettingsWorkbench(root, capPayload, initialTab = nul
         } finally {
           render();
         }
+      });
+    });
+
+    root.querySelectorAll('[data-palette-pick]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextPalette = btn.getAttribute('data-palette-pick');
+        if (!nextPalette) return;
+        applyPalette(nextPalette);
+        render();
       });
     });
 
