@@ -1346,7 +1346,11 @@ export function createLedgerEventsService(db, ledger) {
         // that resolver can otherwise choose the first asset account when no
         // Receivables control account is configured.
         const isReceivablesEvent = rawType.startsWith('AR_');
-        if (!matchedRule && (isReceivablesEvent || !matchedSupported || strictPostingRules)) {
+        const hasFixedBooksPostingContract = [
+          'LEASE_NOVATED_OPENING_RECORDED',
+          'LEASE_NOVATED_OPENING_REVERSED',
+        ].includes(String(rawType || '').toUpperCase());
+        if (!matchedRule && (isReceivablesEvent || !matchedSupported || (strictPostingRules && !hasFixedBooksPostingContract))) {
           const err = new LedgerError(
             `No active posting rule configured for (${normalizeRuleModuleKey(cleanSource)}, ${normalizeRuleEventType(rawType) || rawType}). Configure a posting rule in Entry.Books Settings -> Posting Rules.`,
             422,
