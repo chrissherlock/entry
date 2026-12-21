@@ -325,3 +325,50 @@ test('shared outbox preserves aggregate order and does not pre-lease later batch
     assert.equal(db.prepare("SELECT status, attempts FROM stock_outbox WHERE idempotency_key = 'ordered_1'").get().status, 'posted');
   } finally { db.close(); }
 });
+
+
+test('shared outbox preserves both authoritative Books IDs after timeout-after-commit replay', async () => {
+  const db = openStockDatabase(':memory:');
+  try {
+    db.prepare(`
+      INSERT INTO stock_outbox (idempotency_key, event_type, aggregate_id, effective_date, payload_json)
+      VALUES ('books_ack_replay_pair', 'STOCK_TEST', 501, '2026-12-21', '{}')
+    `).run();
+    const seenKeys = [];
+    let calls = 0;
+    const fetchImpl = async (_url, options) => {
+      calls += 1;
+      seenKeys.push(options.headers['Idempotency-Key']);
+      if (calls === 1) {
+        // Books committed, but the acknowledgement was lost in transit.
+        throw new Error('ETIMEDOUT after Books commit');
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ eventId: 6501, journalEntryId: 7501, idempotentReplay: true }),
+      };
+    };
+    const first = await dispatchSharedOutbox(db, {
+      tableName: 'stock_outbox', sourceSystem: 'entry.stock', erpBooksBaseUrl: 'http://books.local',
+      traceContext: { ledgerId: '1' }, fetchImpl,
+      nowProvider: () => new Date('2026-12-21T00:00:00.000Z'), randomProvider: () => 0,
+    });
+    assert.equal(first.failed, 1);
+    const second = await dispatchSharedOutbox(db, {
+      tableName: 'stock_outbox', sourceSystem: 'entry.stock', erpBooksBaseUrl: 'http://books.local',
+      traceContext: { ledgerId: '1' }, fetchImpl,
+    });
+    assert.equal(second.posted, 1);
+    assert.deepEqual(seenKeys, ['books_ack_replay_pair', 'books_ack_replay_pair']);
+    assert.equal(second.results[0].eventId, 6501);
+    assert.equal(second.results[0].journalEntryId, 7501);
+    assert.equal(second.results[0].idempotentReplay, true);
+    const row = db.prepare("SELECT status, ledger_event_id, journal_entry_id FROM stock_outbox WHERE idempotency_key = 'books_ack_replay_pair'").get();
+    assert.equal(row.status, 'posted');
+    assert.equal(row.ledger_event_id, 6501);
+    assert.equal(row.journal_entry_id, 7501);
+  } finally {
+    db.close();
+  }
+});

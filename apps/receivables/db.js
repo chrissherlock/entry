@@ -162,6 +162,7 @@ export function ensureReceivablesSchema(db) {
         posting_status TEXT NOT NULL DEFAULT 'PENDING' CHECK (posting_status IN ('PENDING', 'POSTED', 'FAILED')),
         gl_event_id INTEGER,
         journal_entry_id INTEGER,
+        ledger_event_id INTEGER,
         posted_at TEXT,
         legacy_source_id INTEGER
       );
@@ -450,7 +451,9 @@ export function ensureReceivablesSchema(db) {
     for (const [column, declaration] of [['journal_entry_id', 'INTEGER'], ['posted_at', 'TEXT']]) {
       if (!provisionColumns.has(column)) db.exec(`ALTER TABLE ar_bad_debt_provisions ADD COLUMN ${column} ${declaration};`);
     }
-    const applicationColumns = new Set(db.prepare('PRAGMA table_info(ar_receipt_applications)').all().map((column) => column.name));
+    const outboxColumns = new Set(db.prepare('PRAGMA table_info(ar_events_outbox)').all().map((column) => column.name));
+    if (!outboxColumns.has('ledger_event_id')) db.exec('ALTER TABLE ar_events_outbox ADD COLUMN ledger_event_id INTEGER;');
+        const applicationColumns = new Set(db.prepare('PRAGMA table_info(ar_receipt_applications)').all().map((column) => column.name));
     for (const [column, declaration] of [['gl_event_id', 'INTEGER'], ['journal_entry_id', 'INTEGER'], ['posted_at', 'TEXT']]) {
       if (!applicationColumns.has(column)) db.exec(`ALTER TABLE ar_receipt_applications ADD COLUMN ${column} ${declaration};`);
     }
