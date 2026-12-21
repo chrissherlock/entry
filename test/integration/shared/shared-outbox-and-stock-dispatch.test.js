@@ -474,3 +474,54 @@ test('Books adapter trims its configured base URL and owns the signed ledger-eve
   assert.equal(response.status, 201);
   assert.deepEqual(response.body, { eventId: 31, journalEntryId: 41 });
 });
+
+
+test('shared outbox accepts module retry policy and persists destination response evidence', async () => {
+  const db = openStockDatabase(':memory:');
+  try {
+    db.exec(`CREATE TABLE operational_outbox (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, idempotency_key TEXT NOT NULL,
+      event_type TEXT NOT NULL, aggregate_id INTEGER, effective_date TEXT,
+      payload_json TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
+      attempts INTEGER NOT NULL DEFAULT 0, next_retry_at TEXT,
+      lease_token TEXT, lease_expires_at TEXT, request_id TEXT, response_json TEXT
+    )`);
+    const rawPayload = '{"eventId":"immutable-1","amount":12500}';
+    db.prepare(`INSERT INTO operational_outbox
+      (idempotency_key, event_type, aggregate_id, effective_date, payload_json)
+      VALUES ('ops_retry_1', 'OPERATIONAL_ACK', 991, '2026-12-22', ?)`).run(rawPayload);
+    let deliveredRawPayload = null;
+    const now = new Date('2026-12-22T00:00:00.000Z');
+    const result = await dispatchSharedOutbox(db, {
+      tableName: 'operational_outbox',
+      sourceSystem: 'entry.pay',
+      nowProvider: () => now,
+      deliveryAdapter: {
+        name: 'operational-ack',
+        async deliver({ rawPayloadJson }) {
+          deliveredRawPayload = rawPayloadJson;
+          return { ok: false, status: 429, body: { code: 'RATE_LIMITED', message: 'Try later' } };
+        },
+        validateAcknowledgement() { throw new Error('must not validate a rejected response'); },
+        isPermanentRejection(status) { return status >= 400 && status < 500 && status !== 408 && status !== 429; },
+      },
+      retryPolicy: {
+        maxAttempts: 8,
+        nextRetryAt({ attempt, now: retryNow }) {
+          assert.equal(attempt, 1);
+          return new Date(retryNow.getTime() + 30000).toISOString();
+        },
+      },
+    });
+    assert.equal(result.failed, 1);
+    assert.equal(deliveredRawPayload, rawPayload);
+    const row = db.prepare('SELECT status, attempts, next_retry_at, request_id, response_json FROM operational_outbox').get();
+    assert.equal(row.status, 'failed');
+    assert.equal(row.attempts, 1);
+    assert.equal(row.next_retry_at, '2026-12-22T00:00:30.000Z');
+    assert.match(row.request_id, /^req_out_/);
+    assert.deepEqual(JSON.parse(row.response_json), { code: 'RATE_LIMITED', message: 'Try later' });
+  } finally {
+    db.close();
+  }
+});
