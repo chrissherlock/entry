@@ -1,5 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { Worker } from 'node:worker_threads';
 import { createDatabase } from '../../../src/models/ledger/db.js';
 import { createLedger } from '../../../src/models/ledger/ledger.js';
 import { createLedgerEventsService } from '../../../src/models/accounting/ledger-events.js';
@@ -111,4 +115,155 @@ test('idempotency lookup precedes posting-rule validation for replays and confli
   } finally {
     db?.close();
   }
+});
+
+
+function initialiseBooksDatabase(dbPath) {
+  const db = createDatabase(dbPath);
+  try {
+    const ledger = createLedger(db);
+    createLedgerEventsService(db, ledger);
+  } finally {
+    db.close();
+  }
+}
+
+function runConcurrentLedgerEventAttempts({ dbPath, idempotencyKey, amounts }) {
+  const gate = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
+  const outcomes = new Array(amounts.length);
+  const workers = amounts.map((amountCents) => new Worker(
+    new URL('./helpers/ledger-event-idempotency-worker.js', import.meta.url),
+    { workerData: { dbPath, idempotencyKey, amountCents, gate: gate.buffer } }
+  ));
+
+  return new Promise((resolve, reject) => {
+    let readyCount = 0;
+    let outcomeCount = 0;
+    let exitCount = 0;
+    let settled = false;
+
+    const fail = (error) => {
+      if (settled) return;
+      settled = true;
+      for (const worker of workers) worker.terminate().catch(() => {});
+      reject(error);
+    };
+
+    const finishIfReady = () => {
+      if (!settled && outcomeCount === workers.length && exitCount === workers.length) {
+        settled = true;
+        resolve(outcomes);
+      }
+    };
+
+    workers.forEach((worker, index) => {
+      worker.on('message', (message) => {
+        if (message.type === 'ready') {
+          readyCount += 1;
+          if (readyCount === workers.length) {
+            Atomics.store(gate, 0, 1);
+            Atomics.notify(gate, 0, workers.length);
+          }
+          return;
+        }
+        if (message.type === 'outcome') {
+          outcomes[index] = message.outcome;
+          outcomeCount += 1;
+          finishIfReady();
+        }
+      });
+      worker.on('error', fail);
+      worker.on('exit', (code) => {
+        if (code !== 0) {
+          fail(new Error(`Ledger-event worker ${index} exited with code ${code}.`));
+          return;
+        }
+        exitCount += 1;
+        finishIfReady();
+      });
+    });
+  });
+}
+
+function inspectLedgerEventPersistence(dbPath, idempotencyKey, journalEntryId) {
+  const db = createDatabase(dbPath);
+  try {
+    return {
+      inboxCount: Number(db.prepare(
+        'SELECT COUNT(*) AS count FROM ledger_events_inbox WHERE idempotency_key = ?'
+      ).get(idempotencyKey).count),
+      journalCount: Number(db.prepare(
+        'SELECT COUNT(*) AS count FROM journal_entries WHERE id = ?'
+      ).get(journalEntryId).count),
+      rejectionCount: Number(db.prepare(
+        'SELECT COUNT(*) AS count FROM ledger_events_rejections WHERE idempotency_key = ?'
+      ).get(idempotencyKey).count),
+      rejectionStatuses: db.prepare(
+        'SELECT http_status AS status FROM ledger_events_rejections WHERE idempotency_key = ?'
+      ).all(idempotencyKey).map((row) => Number(row.status)),
+    };
+  } finally {
+    db.close();
+  }
+}
+
+test('concurrent same-key ledger events on independent SQLite connections commit once and replay the original result', async (t) => {
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'entry-ledger-event-idempotency-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const dbPath = path.join(directory, 'books.db');
+  const idempotencyKey = 'concurrent-same-payload-key';
+  initialiseBooksDatabase(dbPath);
+
+  const outcomes = await runConcurrentLedgerEventAttempts({
+    dbPath,
+    idempotencyKey,
+    amounts: [1500, 1500],
+  });
+
+  assert.equal(outcomes.length, 2);
+  assert.ok(outcomes.every((outcome) => outcome.kind === 'result'));
+  const results = outcomes.map((outcome) => outcome.result);
+  assert.ok(results.every((result) => result.status === 'posted'));
+  assert.deepEqual(results.map((result) => result.idempotentReplay).sort(), [false, true]);
+  assert.equal(results[0].eventId, results[1].eventId);
+  assert.equal(results[0].journalEntryId, results[1].journalEntryId);
+
+  const persisted = inspectLedgerEventPersistence(dbPath, idempotencyKey, results[0].journalEntryId);
+  assert.equal(persisted.inboxCount, 1);
+  assert.equal(persisted.journalCount, 1);
+  assert.equal(persisted.rejectionCount, 0, 'a successful concurrent replay must not create a rejection audit row');
+});
+
+test('concurrent same-key ledger events with different payloads produce one post and one 409 conflict', async (t) => {
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'entry-ledger-event-idempotency-conflict-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const dbPath = path.join(directory, 'books.db');
+  const idempotencyKey = 'concurrent-different-payload-key';
+  initialiseBooksDatabase(dbPath);
+
+  const outcomes = await runConcurrentLedgerEventAttempts({
+    dbPath,
+    idempotencyKey,
+    amounts: [1500, 2200],
+  });
+
+  assert.equal(outcomes.length, 2);
+  const successful = outcomes.filter((outcome) => outcome.kind === 'result');
+  const rejected = outcomes.filter((outcome) => outcome.kind === 'error');
+  assert.equal(successful.length, 1);
+  assert.equal(rejected.length, 1);
+  assert.equal(successful[0].result.status, 'posted');
+  assert.equal(rejected[0].error.status, 409);
+  assert.match(rejected[0].error.message, /Idempotency-Key/);
+  assert.doesNotMatch(rejected[0].error.message, /SQLITE_CONSTRAINT|UNIQUE constraint failed/i);
+
+  const persisted = inspectLedgerEventPersistence(
+    dbPath,
+    idempotencyKey,
+    successful[0].result.journalEntryId
+  );
+  assert.equal(persisted.inboxCount, 1);
+  assert.equal(persisted.journalCount, 1);
+  assert.equal(persisted.rejectionCount, 1);
+  assert.deepEqual(persisted.rejectionStatuses, [409]);
 });
