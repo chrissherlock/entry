@@ -141,7 +141,7 @@ export function createAssetsApp({ express, dataDir, inMemory = false, resolveSys
         WHERE ledger_id = ? AND (? = '' OR status = ?)
         ORDER BY id DESC LIMIT ?
       `).all(ledgerId, status, status, limit);
-      const events = mapOutboxRecoveryRows(rows);;
+      const events = mapOutboxRecoveryRows(rows);
       res.json({ events });
     } catch (err) {
       handleError(res, req, err);
