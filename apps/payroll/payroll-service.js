@@ -836,7 +836,7 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
     if (!Array.isArray(workers) || workers.length === 0) {
       throw new LedgerError('At least one worker calculation is required.', 400);
     }
-    const normalizedCurrency = String(currency || 'AUD').trim().toUpperCase();
+    const normalizedCurrency = String(currency || activeLedger.currency || 'AUD').trim().toUpperCase();
     if (!/^[A-Z]{3}$/.test(normalizedCurrency)) throw new LedgerError('Payroll calculation currency must be a three-letter ISO currency code.', 400);
     const legacyPayloadHash = crypto.createHash('sha256').update(JSON.stringify({
       ledgerId: activeLedger.id, validStart, validEnd, validPayDate, description, calculationVersion, workers,
