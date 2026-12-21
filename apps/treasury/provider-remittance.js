@@ -62,7 +62,7 @@ export function ensureTreasuryRemittanceSchema(db) {
       ledger_id INTEGER NOT NULL CHECK (ledger_id > 0),
       settled_by TEXT NOT NULL,
       settled_at TEXT NOT NULL,
-      outbox_id INTEGER NOT NULL UNIQUE,
+      outbox_id INTEGER NOT NULL UNIQUE REFERENCES treasury_provider_remittance_outbox(id) ON DELETE RESTRICT,
       UNIQUE (allocation_id, statement_line_id)
     );
 
