@@ -114,6 +114,7 @@ function initUserMenu() {
 
 const NAV_ICON_PATHS = Object.freeze({
   home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+  businessHome: '<path d="M3 21h18"/><path d="M5 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16"/><path d="M15 21V10a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v11"/><path d="M9 7h2"/><path d="M9 11h2"/><path d="M9 15h2"/><path d="M17 12h1"/><path d="M17 16h1"/>',
   books: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>',
   treasury: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/>',
   payables: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M9 15h6"/>',
@@ -141,7 +142,7 @@ const ACCESS_MODE_LABELS = Object.freeze({
 });
 
 const ADMIN_NAV_ITEMS = Object.freeze([
-  { id: 'organisation', label: 'Organisation', icon: 'loans' },
+  { id: 'organisation', label: 'Organisation', icon: 'businessHome' },
   { id: 'people', label: 'People & Access', icon: 'payroll' },
   { id: 'accounting', label: 'Accounting Configuration', icon: 'books' },
   { id: 'diagnostics', label: 'Tenant Diagnostics', icon: 'projects' },
@@ -166,8 +167,9 @@ function renderSidebar(capPayload, activeView = 'home', activeAdminSection = 'or
   const bookProfile = capPayload.bookType === 'PERSONAL' ? 'SIMPLIFIED_PERSONAL' : 'FULL_ACCOUNTING';
   const groups = capPayload.ui?.sidebarGroups || [];
 
+  const homeIconKey = capPayload.bookType === 'PERSONAL' ? 'home' : 'businessHome';
   const homeHtml = `<div class="v2-sidebar-group">
-    <a href="/v2/" class="v2-nav-link" ${activeView === 'home' ? 'aria-current="page"' : ''}>${navIcon('home')}<span>Overview</span></a>
+    <a href="/v2/" class="v2-nav-link" ${activeView === 'home' ? 'aria-current="page"' : ''}>${navIcon(homeIconKey)}<span>Overview</span></a>
   </div>`;
 
   const groupsHtml = groups
