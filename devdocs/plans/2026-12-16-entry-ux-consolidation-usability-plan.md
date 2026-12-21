@@ -1,9 +1,9 @@
 # Entry UX Consolidation & Usability Plan
 
 <!-- lifecycle-metadata -->
-> **Status:** `Proposed`
+> **Status:** `In Progress`
 > **Owner:** entry.erp
-> **Updated:** 2026-12-20
+> **Updated:** 2026-12-22
 > **Roadmap Stage:** Cross-cutting UX Architecture & Usability Consolidation
 
 
