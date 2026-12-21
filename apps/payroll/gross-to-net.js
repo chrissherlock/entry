@@ -69,6 +69,7 @@ export function calculateEmployeePayLine({
   protectedNetFloorCents = 0,
   superRateBps = 1200, // AU SG 12.00%
   payrollTaxRateBps = 0,
+  employerPayrollTaxCents = null,
   ordinaryHours = 76, // e.g., fortnightly full-time
   annualLeaveAccrualRateBps = 769, // ~4 weeks/yr = 7.69% of ordinary hours
   hourlyRateCents = 0,
