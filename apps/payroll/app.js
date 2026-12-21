@@ -117,6 +117,23 @@ export function createPayrollApp({
   });
 
   // Layer 3: Deterministic 7-Step Gross-to-Net & Pay-Run SoD Transition Check
+  router.post('/api/v1/calculations', requireAuth, requirePermission('payroll.manage'), (req, res) => {
+    const ctx = getPayrollContext(req);
+    const active = ctx.ledger.resolveLedger(getLedgerId(req));
+    const result = ctx.service.createPayrollCalculationBatch({
+      ...(req.body ?? {}),
+      idempotencyKey: req.body?.idempotencyKey || req.headers['idempotency-key'],
+    }, active.id, req.user);
+    res.status(result.idempotentReplay ? 200 : 201).json({ calculation: result });
+  });
+
+  router.get('/api/v1/calculations/:id', requireAuth, requirePermission('payroll.manage'), (req, res) => {
+    const ctx = getPayrollContext(req);
+    const active = ctx.ledger.resolveLedger(getLedgerId(req));
+    const calculation = ctx.service.getPayrollCalculationBatch(req.params.id, active.id, req.user);
+    res.json({ calculation });
+  });
+
   router.post('/api/v1/gross-to-net/calculate', requireAuth, (req, res) => {
     try {
       const result = calculateEmployeePayLine(req.body ?? {});

@@ -58,6 +58,7 @@ export function calculateEmployeePayLine({
   workerName = '',
   ordinaryEarningsCents = 0,
   overtimeEarningsCents = 0,
+  oteEarningsCents = null,
   allowancesCents = 0,
   casualLoadingBps = 0,
   preTaxDeductionsCents = 0, // e.g., novated lease pre-tax + salary-sacrificed super
@@ -68,6 +69,7 @@ export function calculateEmployeePayLine({
   protectedNetFloorCents = 0,
   superRateBps = 1200, // AU SG 12.00%
   payrollTaxRateBps = 0,
+  employerPayrollTaxCents = null,
   ordinaryHours = 76, // e.g., fortnightly full-time
   annualLeaveAccrualRateBps = 769, // ~4 weeks/yr = 7.69% of ordinary hours
   hourlyRateCents = 0,
@@ -82,7 +84,13 @@ export function calculateEmployeePayLine({
       : 0;
   const grossEarningsCents = ord + casualLoadingCents + ot + allow;
   // Ordinary Time Earnings (OTE) excludes overtime
-  const oteCents = ord + casualLoadingCents + allow;
+  const calculatedOteCents = ord + casualLoadingCents + allow;
+  const oteCents = oteEarningsCents === null || oteEarningsCents === undefined
+    ? calculatedOteCents
+    : Math.max(0, Math.round(Number(oteEarningsCents)));
+  if (!Number.isSafeInteger(oteCents) || oteCents > grossEarningsCents) {
+    throw new PayrollEngineError('OTE basis must be a non-negative integer-cent amount no greater than gross earnings.', 422, 'INVALID_OTE_BASIS');
+  }
 
   // Step 2: Pre-Tax Deductions & Salary Packaging
   const preTax = Math.max(0, Math.round(Number(preTaxDeductionsCents || 0)));
@@ -127,6 +135,11 @@ export function calculateEmployeePayLine({
     const applied = Math.min(reqAmt, maxAllowed);
     appliedPostTax.push({
       code: d.code || 'POST_TAX',
+      ...(d.componentType ? { componentType: d.componentType } : {}),
+      ...(d.agreementId ? { agreementId: d.agreementId } : {}),
+      ...(d.effectiveDate ? { effectiveDate: d.effectiveDate } : {}),
+      ...(d.sourceReference ? { sourceReference: d.sourceReference } : {}),
+      ...(d.evidence ? { evidence: d.evidence } : {}),
       priorityRank: Number(d.priorityRank || 99),
       requestedCents: reqAmt,
       appliedCents: applied,
@@ -149,12 +162,17 @@ export function calculateEmployeePayLine({
   const employerSuperCents = Number(
     roundHalfUpBigInt(BigInt(oteCents) * BigInt(Math.max(0, Math.round(Number(superRateBps || 0)))), 10000n)
   );
-  const employerPayrollTaxCents = Number(
-    roundHalfUpBigInt(
-      BigInt(grossEarningsCents + employerSuperCents) * BigInt(Math.max(0, Math.round(Number(payrollTaxRateBps || 0)))),
-      10000n
+  const calculatedEmployerPayrollTaxCents = employerPayrollTaxCents === null || employerPayrollTaxCents === undefined
+    ? Number(
+      roundHalfUpBigInt(
+        BigInt(grossEarningsCents + employerSuperCents) * BigInt(Math.max(0, Math.round(Number(payrollTaxRateBps || 0)))),
+        10000n
+      )
     )
-  );
+    : Math.round(Number(employerPayrollTaxCents));
+  if (!Number.isSafeInteger(calculatedEmployerPayrollTaxCents) || calculatedEmployerPayrollTaxCents < 0) {
+    throw new PayrollEngineError('Employer payroll tax must be a non-negative integer-cent amount.', 422, 'INVALID_EMPLOYER_PAYROLL_TAX');
+  }
 
   // Step 6: Leave Entitlement Accrual
   const accruedLeaveMilliHours = Math.round(
@@ -169,14 +187,14 @@ export function calculateEmployeePayLine({
   const journalLines = [
     ...(grossEarningsCents > 0 ? [{ role: 'GROSS_WAGES_EXPENSE', side: 'DEBIT', amountCents: grossEarningsCents }] : []),
     ...(employerSuperCents > 0 ? [{ role: 'EMPLOYER_SUPER_EXPENSE', side: 'DEBIT', amountCents: employerSuperCents }] : []),
-    ...(employerPayrollTaxCents > 0 ? [{ role: 'PAYROLL_TAX_EXPENSE', side: 'DEBIT', amountCents: employerPayrollTaxCents }] : []),
+    ...(calculatedEmployerPayrollTaxCents > 0 ? [{ role: 'PAYROLL_TAX_EXPENSE', side: 'DEBIT', amountCents: calculatedEmployerPayrollTaxCents }] : []),
     ...(leaveLiabilityDeltaCents > 0 ? [{ role: 'LEAVE_ACCRUAL_EXPENSE', side: 'DEBIT', amountCents: leaveLiabilityDeltaCents }] : []),
     ...(netPayCents > 0 ? [{ role: 'NET_PAY_CLEARING', side: 'CREDIT', amountCents: netPayCents }] : []),
     ...(totalStatutoryWithholdingCents > 0 ? [{ role: 'PAYG_WITHHOLDING_PAYABLE', side: 'CREDIT', amountCents: totalStatutoryWithholdingCents }] : []),
     ...(preTax > 0 ? [{ role: 'PRETAX_PACKAGING_CLEARING', side: 'CREDIT', amountCents: preTax }] : []),
     ...(totalPostTaxCents > 0 ? [{ role: 'POSTTAX_DEDUCTION_CLEARING', side: 'CREDIT', amountCents: totalPostTaxCents }] : []),
     ...(employerSuperCents > 0 ? [{ role: 'SUPER_PAYABLE', side: 'CREDIT', amountCents: employerSuperCents }] : []),
-    ...(employerPayrollTaxCents > 0 ? [{ role: 'PAYROLL_TAX_PAYABLE', side: 'CREDIT', amountCents: employerPayrollTaxCents }] : []),
+    ...(calculatedEmployerPayrollTaxCents > 0 ? [{ role: 'PAYROLL_TAX_PAYABLE', side: 'CREDIT', amountCents: calculatedEmployerPayrollTaxCents }] : []),
     ...(leaveLiabilityDeltaCents > 0 ? [{ role: 'LEAVE_PROVISION_LIABILITY', side: 'CREDIT', amountCents: leaveLiabilityDeltaCents }] : []),
   ];
 
@@ -197,7 +215,7 @@ export function calculateEmployeePayLine({
     totalPostTaxCents,
     netPayCents,
     employerSuperCents,
-    employerPayrollTaxCents,
+    employerPayrollTaxCents: calculatedEmployerPayrollTaxCents,
     accruedLeaveMilliHours,
     leaveLiabilityDeltaCents,
     journalSynthesis: {

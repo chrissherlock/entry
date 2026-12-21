@@ -129,6 +129,112 @@ test('Layer 3 Integration: Payables P2P -> Entry.Books, Payroll 7-Step, Stock Co
     assert.equal(payCalc.data.journalSynthesis.balanced, true);
     assert.equal(payCalc.data.employerSuperCents, 42000);
 
+    // 2b. Persist an evidence-backed payroll calculation snapshot; this is not yet a posted payroll run.
+    const journalCountBeforeCalculation = Number(ctx.db.prepare('SELECT COUNT(*) AS count FROM journal_entries').get().count);
+    const calculationInput = {
+      payPeriodStart: '2026-11-01',
+      payPeriodEnd: '2026-11-14',
+      payDate: '2026-11-15',
+      description: 'Novated salary sacrifice calculation',
+      calculationVersion: 'ENTRY_PAY_GROSS_TO_NET_V1',
+      workers: [{
+        workerId: 'emp_l3_novated',
+        workerName: 'Employee L3',
+        ordinaryEarningsCents: 350000,
+        overtimeEarningsCents: 0,
+        allowancesCents: 0,
+        casualLoadingBps: 0,
+        preTaxComponents: [{
+          code: 'NOVATED_PRETAX',
+          componentType: 'NOVATED_PRE_TAX',
+          agreementId: 'EV-AGREEMENT-L3-001',
+          amountCents: 50000,
+          effectiveDate: '2026-11-01',
+          sourceReference: 'SALARY-SACRIFICE-AUTH-001',
+          evidence: { authorityDocument: 'SS-AUTH-001' },
+        }],
+        paygWithheldCents: 50000,
+        helpWithholdingCents: 0,
+        postTaxDeductions: [{
+          code: 'NOVATED_ECM',
+          componentType: 'NOVATED_ECM',
+          agreementId: 'EV-AGREEMENT-L3-001',
+          amountCents: 200000,
+          priorityRank: 1,
+          effectiveDate: '2026-11-14',
+          sourceReference: 'ECM-AUTH-001',
+          evidence: { recipientContributionAuthority: 'ECM-AUTH-001' },
+        }],
+        protectedNetFloorCents: 100000,
+        superRateBps: 1200,
+        employerPayrollTaxCents: 5000,
+        ordinaryHours: 76,
+        annualLeaveAccrualRateBps: 769,
+        hourlyRateCents: 0,
+        oteRuleCode: 'AU_OTE_ORDINARY_PLUS_ALLOWANCES_EXCL_OVERTIME',
+        oteRuleVersion: '1',
+        superRuleCode: 'AU_SG_ON_OTE',
+        superRuleVersion: '1',
+        paygRuleCode: 'ATO_WITHHOLDING_TABLE',
+        paygRuleVersion: '2026-07',
+        payrollTaxRuleCode: 'NOT_APPLICABLE',
+        payrollTaxRuleVersion: '1',
+        ruleEffectiveFrom: '2026-07-01',
+        ruleEvidence: {
+          otePolicy: 'OTE-POLICY-2026',
+          superInstrument: 'SG-RULE-2026-07',
+          paygWithholdingTable: 'ATO-WITHHOLDING-2026-07',
+          payrollTaxTreatment: 'NOT-APPLICABLE',
+        },
+      }],
+    };
+    const calcBatch = await reqJson(base, 'POST', '/payroll/api/v1/calculations', {
+      cookie,
+      headers: { 'Idempotency-Key': 'payroll-calc-l3-001' },
+      body: calculationInput,
+    });
+    assert.equal(calcBatch.status, 201, JSON.stringify(calcBatch.data));
+    assert.equal(calcBatch.data.calculation.lines.length, 1);
+    const calcLine = calcBatch.data.calculation.lines[0];
+    assert.equal(calcLine.gross_earnings_cents, 350000);
+    assert.equal(calcLine.ote_cents, 350000);
+    assert.equal(calcLine.pre_tax_deductions_cents, 50000);
+    assert.equal(calcLine.taxable_gross_cents, 300000);
+    assert.equal(calcLine.payg_withheld_cents, 50000);
+    assert.equal(calcLine.post_tax_deductions_cents, 150000);
+    assert.equal(calcLine.net_pay_cents, 100000);
+    assert.equal(calcLine.employer_super_cents, 42000);
+    assert.equal(calcLine.employer_payroll_tax_cents, 5000);
+    assert.equal(calcLine.journalSynthesis.balanced, true);
+    assert.deepEqual(calcLine.deductions.map((d) => d.component_type).sort(), ['NOVATED_ECM', 'NOVATED_PRE_TAX']);
+    const ecmDeduction = calcLine.deductions.find((d) => d.component_type === 'NOVATED_ECM');
+    assert.equal(ecmDeduction.requested_cents, 200000);
+    assert.equal(ecmDeduction.applied_cents, 150000);
+    assert.equal(ecmDeduction.shortfall_cents, 50000);
+    assert.equal(calcBatch.data.calculation.idempotentReplay, false);
+
+    const calcRead = await reqJson(base, 'GET', '/payroll/api/v1/calculations/' + calcBatch.data.calculation.id, { cookie });
+    assert.equal(calcRead.status, 200);
+    assert.equal(calcRead.data.calculation.lines[0].worker_id, 'emp_l3_novated');
+    assert.equal(Number(ctx.db.prepare('SELECT COUNT(*) AS count FROM journal_entries').get().count), journalCountBeforeCalculation,
+      'calculation snapshot must not create a Books journal');
+
+    const calcReplay = await reqJson(base, 'POST', '/payroll/api/v1/calculations', {
+      cookie,
+      headers: { 'Idempotency-Key': 'payroll-calc-l3-001' },
+      body: calculationInput,
+    });
+    assert.equal(calcReplay.status, 200);
+    assert.equal(calcReplay.data.calculation.id, calcBatch.data.calculation.id);
+    assert.equal(calcReplay.data.calculation.idempotentReplay, true);
+
+    const calcConflict = await reqJson(base, 'POST', '/payroll/api/v1/calculations', {
+      cookie,
+      headers: { 'Idempotency-Key': 'payroll-calc-l3-001' },
+      body: { ...calculationInput, description: 'Changed payload with same key' },
+    });
+    assert.equal(calcConflict.status, 409);
+
     // 3. Entry.Stock: consumable pack purchase, consumption, Running Low & Expiring Soon alerts
     const con = await reqJson(base, 'POST', '/stock/api/v1/consumables', {
       cookie,

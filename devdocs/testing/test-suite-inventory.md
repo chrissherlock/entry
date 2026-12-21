@@ -122,7 +122,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/integration/books/integration-identities-http.test.js`
 - `test/integration/cross-module/layer1-dual-ui-onboarding-integration.test.js`
 - `test/integration/cross-module/layer2-treasury-loan-lease-integration.test.js`
-- `test/integration/cross-module/layer3-commercial-payroll-stock-tax-integration.test.js`
+- `test/integration/cross-module/layer3-commercial-payroll-stock-tax-integration.test.js` (also covers persisted, idempotent Novated payroll calculation snapshots)
 - `test/integration/cross-module/layer4-projects-investments-assets-integration.test.js`
 - `test/integration/cross-module/investments-posting.test.js`
 - `test/integration/cross-module/posting-rules-engine.test.js`
