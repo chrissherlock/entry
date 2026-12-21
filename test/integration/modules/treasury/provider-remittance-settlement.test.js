@@ -49,13 +49,13 @@ function importPayment(service, db, accountId, ref, amountCents) {
     valueDate: '2026-12-22',
     clearingStatus: 'PENDING',
     externalRef: ref,
-    emitOutboxEvent: true,
-    entityId: 'entity-a',
-    ledgerId: 7,
     counterpartyName: 'Fleet Financier',
     description: 'Provider payment',
   });
-  db.prepare("UPDATE treasury_events_outbox SET status = 'posted', ledger_event_id = 9000 + ?, journal_entry_id = 9100 + ?, posted_at = '2026-12-22T00:00:00.000Z' WHERE id = ?").run(tx.transactionId, tx.transactionId, tx.outboxEvent.outboxEventId);
+  db.prepare(`INSERT INTO treasury_events_outbox
+    (idempotency_key, event_type, aggregate_id, entity_id, ledger_id, effective_date, external_ref, description, payload_json, status, ledger_event_id, journal_entry_id, posted_at)
+    VALUES (?, 'TREASURY_TRANSFER_SETTLED', ?, 'entity-a', 7, '2026-12-22', ?, 'Posted provider payment', '{}', 'posted', ?, ?, '2026-12-22T00:00:00.000Z')
+  `).run('treasury-transfer-settled:' + tx.transactionId, tx.transactionId, ref, 9000 + tx.transactionId, 9100 + tx.transactionId);
   db.prepare("UPDATE treasury_transactions SET reconciliation_status = 'POSTED', journal_entry_id = ? WHERE id = ?").run(9100 + tx.transactionId, tx.transactionId);
   const imported = service.importStatementCsv({
     accountId,
@@ -79,7 +79,7 @@ test('Treasury provider remittance requires release and matched cleared bank evi
     assert.throws(
       () => service.settleProviderRemittance({
         allocationId: allocation.id, statementLineId: 1, amountCents: 12000,
-        entityId: 'entity-a', ledgerId: 1, settledBy: 'treasury.operator',
+        entityId: 'entity-a', ledgerId: 7, settledBy: 'treasury.operator',
       }),
       (err) => err instanceof TreasuryError && err.code === 'PAYMENT_NOT_RELEASED'
     );
@@ -163,7 +163,7 @@ test('Treasury rejects bank evidence with currency or amount mismatch and preven
       () => service.allocatePayment({
         paymentId: payment.id, agreementId: 'agreement-02', profileId: 17, deedId: 28,
         component: 'FINANCIER_REPAYMENT', amountCents: 1, currency: 'AUD',
-        invoiceReference: 'INV-EXTRA', entityId: 'entity-a', ledgerId: 7, createdBy: 'maker',
+        providerReference: 'financier-01', invoiceReference: 'INV-EXTRA', entityId: 'entity-a', ledgerId: 7, createdBy: 'maker',
       }),
       (err) => err instanceof TreasuryError && err.code === 'PAYMENT_OVER_ALLOCATED'
     );
