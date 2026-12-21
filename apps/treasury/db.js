@@ -325,7 +325,6 @@ export function ensureTreasurySchema(db) {
     CREATE INDEX IF NOT EXISTS idx_treasury_outbox_status ON treasury_events_outbox(status, next_retry_at);
   `);
 
-  db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_treasury_payment_release_reference ON treasury_payments(entity_id, ledger_id, release_reference) WHERE release_reference <> '';");
   const paymentColumns = new Set(db.prepare('PRAGMA table_info(treasury_payments)').all().map((column) => column.name));
   for (const [column, definition] of [
     ['entity_id', "TEXT NOT NULL DEFAULT 'default'"],
@@ -337,6 +336,7 @@ export function ensureTreasurySchema(db) {
   ]) {
     if (!paymentColumns.has(column)) db.exec('ALTER TABLE treasury_payments ADD COLUMN ' + column + ' ' + definition + ';');
   }
+  db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_treasury_payment_release_reference ON treasury_payments(entity_id, ledger_id, release_reference) WHERE release_reference <> '';");
   const transactionColumns = new Set(db.prepare('PRAGMA table_info(treasury_transactions)').all().map((column) => column.name));
   if (!transactionColumns.has('books_ledger_event_id')) {
     db.exec('ALTER TABLE treasury_transactions ADD COLUMN books_ledger_event_id INTEGER;');
