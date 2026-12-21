@@ -486,7 +486,7 @@ Consequences:
 
 ## 9. Confirmed next actions
 
-1. Continue the file-by-file content review beyond these clusters; the inventory is being completed against the current 227 Node test files, with each file assigned a layer, domain owner and invariant/purpose entry.
+1. The file/path/layer/domain/purpose register now covers all 227 Node test files. Continue assertion-level content review separately; do not infer that every production enforcement branch has been exhaustively proven from path mapping alone.
 2. Treat the historical Phase 8/9/10 scenarios in `ledger.test.js` as migration/legacy-path questions, not proven duplicates. Trace their imports and supported status before changing them.
 3. Design a staged extraction plan for `ledger.test.js`, beginning with clear domain boundaries and preserving all existing assertions.
 4. Add runtime reporting to `ci-diagnose-test-files.sh` and retain useful failure evidence; measure before modifying repeated CI execution.
@@ -697,7 +697,7 @@ The placement portion of Wave 5 is complete. The separate Wave 5 migration-safet
 
 The first working invariant-to-test map is now maintained separately at `devdocs/testing/test-invariant-matrix.md`. It maps reviewed accounting, security, Core/onboarding, integration, specialist-module, UI and diagnostics invariants to their current test evidence and enforcement boundaries.
 
-The matrix is explicitly provisional. Rows distinguish reviewed test evidence from source-level enforcement verification still required. It is not a coverage percentage claim and must be completed against all 227 test files before any broad test removal or global coverage gate is considered.
+The matrix now has an invariant/purpose row for all 227 test files. It remains provisional about the completeness of production enforcement proof: rows distinguish reviewed test evidence from source-level verification still required. It is not a coverage percentage claim and does not authorise broad test removal or a global coverage gate.
 
 
 ## 16. Deeper content review — platform contracts, parsers, reporting and specialist modules
