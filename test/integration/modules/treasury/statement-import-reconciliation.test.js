@@ -518,3 +518,140 @@ test('Treasury manual match and unmatch append decisions without rewriting state
     db?.close();
   }
 });
+
+
+test('Treasury releases a payment only after exact component allocation and emits bank-evidenced remittance outbox rows after Books posting', () => {
+  let db = null;
+  try {
+    db = openTreasuryDatabase(':memory:');
+    const service = createTreasuryService(db);
+    const account = service.createAccount({ name: 'Provider Payments', currency: 'AUD' });
+    const payment = service.initiatePayment({
+      sourceAccountId: account.id,
+      beneficiaryName: 'Example Financier',
+      beneficiaryRef: 'FIN-ACCOUNT-01',
+      amountCents: 12500,
+      currency: 'AUD',
+      requestedValueDate: '2026-12-18',
+      initiatedBy: 'maker',
+      entityId: 'entity-a',
+      ledgerId: 7,
+    });
+    assert.equal(payment.status, 'PENDING_APPROVAL');
+    assert.throws(
+      () => service.releasePayment({
+        paymentId: payment.id, releasedBy: 'releaser',
+        releaseReference: 'BANK-PAY-001', entityId: 'entity-a', ledgerId: 7,
+      }),
+      (err) => err instanceof TreasuryError && err.code === 'INVALID_PAYMENT_STATE'
+    );
+    const allocation = service.allocatePayment({
+      paymentId: payment.id,
+      allocationId: 'allocation-556-001',
+      entityId: 'entity-a',
+      ledgerId: 7,
+      agreementId: 'agreement-001',
+      profileId: 11,
+      deedId: 21,
+      componentType: 'LEASE_PAYMENT',
+      amountCents: 12500,
+      currency: 'AUD',
+      providerName: 'Example Financier',
+      providerReference: 'FIN-ACCOUNT-01',
+      invoiceReference: 'INV-2026-12-001',
+      effectiveDate: '2026-12-15',
+      sourceReference: 'SUPPLIER-REF-001',
+      evidence: { invoiceHash: 'a'.repeat(64), invoiceDate: '2026-12-15' },
+      createdBy: 'maker',
+    });
+    assert.ok(allocation.id > 0);
+    assert.equal(service.approvePayment({ paymentId: payment.id, approverId: 'checker', entityId: 'entity-a', ledgerId: 7 }).status, 'APPROVED');
+    assert.throws(
+      () => service.releasePayment({
+        paymentId: payment.id, releasedBy: 'checker',
+        releaseReference: 'BANK-PAY-001', entityId: 'entity-a', ledgerId: 7,
+      }),
+      (err) => err instanceof TreasuryError && err.code === 'SOD_PAYMENT_RELEASE_FORBIDDEN'
+    );
+    assert.equal(service.releasePayment({
+      paymentId: payment.id,
+      releasedBy: 'releaser',
+      releaseReference: 'BANK-PAY-001',
+      entityId: 'entity-a',
+      ledgerId: 7,
+    }).status, 'RELEASED');
+
+    const pending = service.recordTransaction({
+      accountId: account.id,
+      txnType: 'PAYMENT',
+      amountCents: -12500,
+      postedDate: '2026-12-18',
+      valueDate: '2026-12-18',
+      clearingStatus: 'PENDING',
+      externalRef: 'BANK-PAY-001',
+      counterpartyName: 'Example Financier',
+      description: 'Provider remittance',
+    });
+    const imported = service.importStatementCsv({
+      accountId: account.id,
+      importedBy: 'bank-reconciler',
+      csvText: csv([
+        'BANK-PAY-001,2026-12-18,2026-12-18,-12500,AUD,PAYMENT,"Example Financier","Provider remittance"',
+      ]),
+    });
+    const line = service.listStatementLines({ importId: imported.importId })[0];
+    assert.equal(line.status, 'MATCHED');
+    assert.equal(line.transactionId, pending.transactionId);
+    assert.throws(
+      () => service.settleProviderRemittance({
+        paymentId: payment.id, statementLineId: line.statementLineId,
+        settledBy: 'reconciler', entityId: 'entity-a', ledgerId: 7,
+      }),
+      (err) => err instanceof TreasuryError && err.code === 'PAYMENT_BOOKS_EVIDENCE_PENDING'
+    );
+    assert.equal(db.prepare('SELECT status FROM treasury_payments WHERE id = ?').get(payment.id).status, 'RELEASED');
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM treasury_remittance_outbox').get().n, 0);
+
+    db.prepare(`
+      UPDATE treasury_transactions
+      SET reconciliation_status = 'POSTED', books_ledger_event_id = 701, journal_entry_id = 801
+      WHERE id = ?
+    `).run(pending.transactionId);
+    const settled = service.settleProviderRemittance({
+      paymentId: payment.id,
+      statementLineId: line.statementLineId,
+      settledBy: 'reconciler',
+      entityId: 'entity-a',
+      ledgerId: 7,
+    });
+    assert.equal(settled.idempotentReplay, false);
+    assert.equal(settled.allocations.length, 1);
+    assert.ok(settled.bankEvidenceDigest);
+    const persisted = db.prepare('SELECT status, leasing_event_id FROM treasury_payment_allocations WHERE id = ?').get(allocation.id);
+    assert.equal(persisted.status, 'SETTLED');
+    assert.equal(persisted.leasing_event_id, null);
+    const outbox = db.prepare('SELECT event_type, entity_id, ledger_id, payload_json FROM treasury_remittance_outbox WHERE id = ?').get(settled.allocations[0].outboxEventId);
+    assert.equal(outbox.event_type, 'PROVIDER_REMITTANCE_ACKNOWLEDGED');
+    assert.equal(outbox.entity_id, 'entity-a');
+    assert.equal(outbox.ledger_id, 7);
+    const envelope = JSON.parse(outbox.payload_json);
+    assert.equal(envelope.payload.booksLedgerEventId, 701);
+    assert.equal(envelope.payload.journalEntryId, 801);
+    assert.equal(envelope.payload.amountCents, 12500);
+    assert.equal(envelope.payload.bankStatementLineId, line.statementLineId);
+    assert.equal(envelope.payload.allocationId, 'allocation-556-001');
+    assert.equal(db.prepare('SELECT status FROM treasury_payments WHERE id = ?').get(payment.id).status, 'SETTLED');
+    assert.equal(db.prepare('SELECT status FROM treasury_statement_lines WHERE id = ?').get(line.statementLineId).status, 'SETTLED');
+    const replay = service.settleProviderRemittance({
+      paymentId: payment.id,
+      statementLineId: line.statementLineId,
+      settledBy: 'reconciler',
+      entityId: 'entity-a',
+      ledgerId: 7,
+    });
+    assert.equal(replay.idempotentReplay, true);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM treasury_remittance_outbox').get().n, 1);
+  } finally {
+    db?.close();
+  }
+});
