@@ -20,6 +20,7 @@ import {
   UntrustedServiceUrlError,
 } from '../../packages/shared-config/index.js';
 import { dispatchSharedOutbox } from '../../packages/shared-outbox/index.js';
+import { mapOutboxRecoveryRows } from '../../packages/shared-outbox/recovery.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, 'public');
@@ -240,8 +241,8 @@ export function createStockApp({
 
   router.get('/api/v1/outbox', requireAuth, (req, res) => {
     const { stockDb } = getStockContext(req);
-    const events = stockDb.prepare('SELECT * FROM stock_outbox ORDER BY id DESC LIMIT 100').all();
-    res.json({ events });
+    const rows = stockDb.prepare('SELECT * FROM stock_outbox ORDER BY id DESC LIMIT 100').all();
+    res.json({ events: mapOutboxRecoveryRows(rows) });
   });
 
   router.post('/api/v1/outbox/dispatch', requireAuth, async (req, res) => {
