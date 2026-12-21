@@ -10,6 +10,7 @@
 import crypto from 'node:crypto';
 import { withTransaction, utcNowIso } from '../../src/models/ledger/db.js';
 import { parseTreasuryStatementCsv, TreasuryStatementCsvError } from './statement-csv.js';
+import { createTreasuryRemittanceService } from './provider-remittance.js';
 
 export class TreasuryError extends Error {
   constructor(message, status = 400, code = 'TREASURY_ERROR', details = null) {
@@ -22,6 +23,7 @@ export class TreasuryError extends Error {
 }
 
 export function createTreasuryService(db) {
+  const remittanceService = createTreasuryRemittanceService(db, { TreasuryError });
   function getAccount(accountId) {
     return (
       db
@@ -973,6 +975,7 @@ export function createTreasuryService(db) {
   }
 
   return {
+    ...remittanceService,
     getAccount,
     listAccounts,
     createAccount,
