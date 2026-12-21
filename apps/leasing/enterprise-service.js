@@ -1517,10 +1517,51 @@ export function createLeasingEnterpriseService(db) {
         externalRef: 'NOVATED-SETTLEMENT-' + deed.id,
       }, context);
 
+      // Future-effective components must not be given an end date before their
+      // start date. Cancel them explicitly with durable audit evidence; close
+      // only schedules that had already become effective by termination.
+      const futureSchedules = db.prepare(
+        'SELECT * FROM packaging_deduction_schedules ' +
+        'WHERE profile_id = ? AND deed_id = ? AND effective_from > ? ORDER BY id'
+      ).all(profile.id, deed.id, terminationDate);
+      for (const schedule of futureSchedules) {
+        db.prepare(
+          'DELETE FROM packaging_deduction_schedules WHERE id = ? AND profile_id = ?'
+        ).run(Number(schedule.id), profile.id);
+        rbac.recordApprovalLog({
+          aggregateType: 'novated_packaging_schedule',
+          aggregateId: Number(schedule.id),
+          action: 'NOVATED_SCHEDULE_DELETE',
+          actorUserId: context.userId || 'system',
+          actorRole: auth.roleKey,
+          decision: 'RECORDED',
+          reason: JSON.stringify({
+            profileId: profile.id,
+            deedId: deed.id,
+            terminationDate,
+            reason: 'Future-effective schedule cancelled by deed settlement',
+            before: {
+              deedId: schedule.deed_id === null ? null : Number(schedule.deed_id),
+              componentType: schedule.component_type,
+              taxType: schedule.tax_type,
+              amountPerPayCents: Number(schedule.amount_per_pay_cents),
+              effectiveFrom: schedule.effective_from,
+              effectiveTo: schedule.effective_to,
+              payFrequency: schedule.pay_frequency,
+              preTaxAmountCents: Number(schedule.pre_tax_amount_cents),
+              postTaxEcmAmountCents: Number(schedule.post_tax_ecm_amount_cents),
+              fbtMethod: schedule.fbt_method,
+              gstCreditEligible: Number(schedule.gst_credit_eligible),
+            },
+          }),
+        });
+      }
+
       db.prepare(
         'UPDATE packaging_deduction_schedules SET effective_to = ? ' +
-        'WHERE profile_id = ? AND deed_id = ? AND (effective_to IS NULL OR effective_to = ? OR effective_to > ?)'
-      ).run(terminationDate, profile.id, deed.id, '', terminationDate);
+        'WHERE profile_id = ? AND deed_id = ? AND effective_from <= ? ' +
+        'AND (effective_to IS NULL OR effective_to = ? OR effective_to > ?)'
+      ).run(terminationDate, profile.id, deed.id, terminationDate, '', terminationDate);
 
       db.prepare(
         "UPDATE novated_deeds SET status = 'TERMINATED', termination_date = ?, " +
