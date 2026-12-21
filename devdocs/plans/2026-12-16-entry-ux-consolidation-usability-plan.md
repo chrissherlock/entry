@@ -20,7 +20,7 @@ This plan defines a unified UX and permission architecture for **Entry** that ke
 2. **Combinatorics & Automated Testing:** Inside a single module, dependencies and SoD conflicts collapse a $2^k$ power set down to roughly **8–30 valid states** (currently **137 saveable per-module states** across the 11 modules in `sod-conflict-matrix.js`, tightening to **~90–100** once `domainRole` prerequisites are enforced). Because the UI is compositional, automated testing verifies the **sum** of valid states per module ($\sum V_i$) rather than the global Cartesian product ($\prod V_i$), backed by minimal invalid witnesses, a pairwise cross-module covering array, and Home/Sidebar presence checks.
 3. **Account-Level Data Scoping (Payroll Confidentiality):** Account visibility stays out of feature RBAC (`permissions.js`) so it does not explode the permission space. Accounts instead carry a small, orthogonal `access_tier` attribute (`general`, `payroll`, `banking`, `executive`). Payroll posts aggregated summary journals via a `Payroll Clearing` account, cross-tier journals render **masked contra lines** so debits and credits stay balanced visually, and statutory whole-entity reports either require full CoA visibility or roll restricted tiers into an anonymized summary line.
 4. **Structural Inference & CI Governance:** Most permission rules are derived automatically from `module:resource:action` grammar entailment, resource foreign-key `references` (auto-inheriting `:lookup`), and `controlRole` tags (`maker`, `checker`, `releaser`, etc.) for algebraic SoD rules. Automated CI guardrails enforce a self-describing permission schema, cycle detection, no-orphan cross-checks between backend routes and UI manifests, least-privilege runtime smoke tests, and a repo-root rule file (`AGENTS.md` / `CONTRIBUTING.md`).
-5. **The Workbench Pattern, Controls-Driven UX & Screen Scope:** Combinatorial counts do **not** multiply the screens you build. Entry separates **Canonical Screens (13 total: Home Workbench, 11 Module Workbenches, and Settings / IAM)**, **Visual Modes (~3–5 per module)**, and **Valid Combinatorial Test States (~10–30 per module)**. Each Module Workbench is assembled from four predictable slots—**Top Action Bar**, **Status & Queue Strip**, **Domain Tabs** (landing dynamically on the first permitted tab), and an **In-Place Detail Drawer**—using internal controls and `controlRole` metadata to drive clean handoffs, inline verification evidence, and graceful record-level SoD messaging.
+5. **The Workbench Pattern, Controls-Driven UX & Screen Scope:** Combinatorial counts do **not** multiply the screens you build. Entry separates **Canonical Screens (14 total: 1 Unauthenticated Auth Shell + 13 Authenticated Screens — Home Workbench, 11 Module Workbenches, and Settings / IAM)**, **Visual Modes (~3–5 per module)**, and **Valid Combinatorial Test States (~10–30 per module)**. Each Module Workbench is assembled from four predictable slots—**Top Action Bar**, **Status & Queue Strip**, **Domain Tabs** (landing dynamically on the first permitted tab), and an **In-Place Detail Drawer**—using internal controls and `controlRole` metadata to drive clean handoffs, inline verification evidence, and graceful record-level SoD messaging.
 6. **Extensibility, Custom Modules & Sole-Trader SoD:** Specialized third-party utilities and custom vertical modules integrate cleanly without polluting Entry's core schema or UI by combining **Service Principals**, **namespaced DAG extensions (`ext.*`)**, **`external_id`/idempotency keys**, **namespaced `JSONB` metadata**, **outbox-backed webhooks**, **declarative Workbench drawer cards**, and an **entity-level SoD mode** (`strict` vs. `SINGLE_OWNER` / `advisory`) for solo operators.
 
 ---
@@ -52,7 +52,9 @@ Specifically, the friction comes from six concrete issues:
 
 ## 3. Target UX Architecture
 
-### 3.1 Application Shell (Shared Across Every Screen)
+### 3.1 Application Shells (Authenticated & Unauthenticated)
+
+#### Authenticated Shell (Shared Across All 13 Authenticated Screens)
 
 * **Slim Top Context Bar (Max 4 Regions):**
   1. `Entry` brand mark (returns to Home).
@@ -60,6 +62,15 @@ Specifically, the friction comes from six concrete issues:
   3. **Workspace View Indicator:** `Personal View` or `Business View` with a clear explanation that it affects presentation only.
   4. **User Menu Popover:** Houses secondary controls (`My Preferences`, `Theme`, `Timezone`, `User Manual`, `Settings`, `Sign Out`).
 * **Persistent Left Sidebar:** Replaces the card-grid launcher everywhere. Grouped by user work area (`Money / Planning / Accounting` in Personal view; `Finance / Operations / People / Accounting` in Business view), with `Settings` and `Administration` anchored at the bottom.
+
+#### Unauthenticated / Auth Shell (Sign In, Session Expired, First-Time Setup / Password Reset)
+
+So the logon flow never slips through the cracks as an orphan page, pre-authentication screens use a dedicated **Auth Shell** built on the exact same `packages/shared-ui/` visual tokens, form rules (Section 11.6), and WCAG 2.2 AA standards (Section 11.9):
+
+* **Centered `max-width` Card (`400–440 px`) on the Shared Canvas:** Avoid fluid 12-column grids; center a fixed `max-width` card on the soft cool HSL neutral canvas and only let it shrink when the viewport is narrower than the card.
+* **Stripped Navigation:** Omit the persistent left sidebar and authenticated top-bar chrome completely so the screen has zero distractions—leaving only the `Entry` brand mark, the focused form, and clear recovery actions.
+* **Pre-Auth Environment Awareness:** Render the full-width `Testing` / `Development` amber warning strip on the logon screen itself so nobody accidentally types production credentials into a test instance (or vice versa).
+* **Form, Password-Manager & Error Hygiene:** Use persistent top labels (`<label for>`), `autocomplete="username"` / `autocomplete="current-password"` (or `new-password` on setup/reset), an accessible password visibility toggle, full keyboard/`Enter` submission, preserved username on failed login, and a calm inline error banner (`role="alert"`) instead of raw `401` responses.
 
 ### 3.2 What Is a Workbench? (Action-First Workspace Pattern)
 
@@ -104,7 +115,7 @@ Because each Module Workbench is composed dynamically from `GET /api/v1/me/capab
 
 | Layer | Exact Scale in Entry | What It Actually Is | How You Use It |
 | :--- | :--- | :--- | :--- |
-| **Canonical Screens** | **13** *(Home Workbench + 11 Module Workbenches + Settings / IAM)* | The actual UI views designed and built. | Your build list—every job has one door. |
+| **Canonical Screens** | **14** *(1 Unauthenticated Auth Shell + Home Workbench + 11 Module Workbenches + Settings / IAM)* | The actual UI views designed and built. | Your build list—every job (from sign-in to daily ledger work) has one door. |
 | **Visual Modes per Screen** | **~3–5 per module** (e.g., *Maker*, *Checker*, *Releaser*, *Read-Only*, *Config*) | Distinct visual shapes the same screen takes when inspected by eye. | What you design for and spot-check in the browser. |
 | **Valid Combinatorial States** | **137 currently saveable** *(~90–100 after `domainRole` prerequisites)* | Every legal subset of permissions inside each module. | What the automated Node/Playwright test suite runs through to verify zero dead tabs, empty bars, or `403`s. |
 
@@ -576,7 +587,7 @@ The roadmap weaves the **4-Wave Remediation Plan** from `devdocs/audits/entry_fu
   * [ ] Fix `erp-shell.js` to render `app.displayName` instead of `app.name`.
   * [ ] Add a disposal proceeds input to `apps/assets/` (remove hardcoded `proceedsCents: 0` in `apps/assets/public/assets-app.js`).
   * [ ] Hide raw outbox sync buttons behind `Administration` diagnostics and freeze adding new features to `Entry.Books → Operations`.
-  * [ ] Publish the **13-Screen Canonical UI Map** declaring which `apps/*` modules replace legacy `public/` tabs (building on the canonical Novated/Commercial Leasing consolidation in `apps/leasing/`).
+  * [ ] Publish the **14-Screen Canonical UI Map** (1 Unauthenticated Auth Shell + 13 Authenticated Screens) declaring which `apps/*` modules replace legacy `public/` tabs (building on the canonical Novated/Commercial Leasing consolidation in `apps/leasing/`).
 
 ### Wave 2 / Phase 1A: Runtime RBAC, Accounting Invariants & Permission Graph Foundation *(1–2 Weeks)*
 
@@ -597,7 +608,7 @@ The roadmap weaves the **4-Wave Remediation Plan** from `devdocs/audits/entry_fu
 * **Thin UX Frame & Shared Shell (Audit Wave 4 Foundations):**
   * [x] **`UX-01` & `UX-02`:** Repair the broken ERP topbar shell across all 6 Layer 2–4 satellite apps (`APP_BRANDS`, `type="module"`, `#erp-nav-root`) and eliminate stored DOM XSS / inline handlers (`01dddd19`).
   * [x] **`UX-03`–`UX-05`:** Fix Settings bugs (Job Role Template `.reset()` order, dead Organisation Logo card, and `multiDb` hiding Entry.ERP App Access controls) (`01dddd19`).
-  * [ ] Define the **Module UI Manifest** contract (self-collapsing chrome + declarative extension drawer cards) in `packages/shared-ui/`, build the **Slim Top Context Bar + Persistent Sidebar**, **Home Workbench**, shared CSS tokens, and reusable **Slide-Over Detail / Review-Before-Commit** drawers.
+  * [ ] Define the **Module UI Manifest** contract (self-collapsing chrome + declarative extension drawer cards) in `packages/shared-ui/`, build the **Slim Top Context Bar + Persistent Sidebar**, **Unauthenticated / Auth Shell** (Sign In, Session Expired, First-Time Setup / Password Reset — centered `400–440 px` card, stripped navigation, pre-auth environment amber strip, password-manager & error hygiene), **Home Workbench**, shared CSS tokens, and reusable **Slide-Over Detail / Review-Before-Commit** drawers.
   * [ ] Build the **Interactive Permission DAG Explorer** (dev visualizer + embedded in `Settings → People & Access`).
   * [ ] Apply the Workbench frame end-to-end to **Entry.Books** (Everyday vs. Accounting split + split-pane CoA) and **Treasury** (Physical vs. Virtual offset allocations).
 
@@ -629,7 +640,7 @@ The roadmap weaves the **4-Wave Remediation Plan** from `devdocs/audits/entry_fu
 
 ## 11. Wave 4 Design, Interaction & Quality Standards
 
-This section establishes enforceable visual, interaction, usability, and accessibility standards for building Entry's 13 Canonical Screens (Home Workbench, 11 Module Workbenches, and Settings / IAM) in Wave 4. It pairs five curated UI/UX reference books with two industry-standard evaluation checklists—Jakob Nielsen's 10 Usability Heuristics and the W3C WCAG 2.2 POUR framework—so both human contributors and AI coding assistants share one concrete engineering bar.
+This section establishes enforceable visual, interaction, usability, and accessibility standards for building Entry's 14 Canonical Screens (Unauthenticated Auth Shell, Home Workbench, 11 Module Workbenches, and Settings / IAM) in Wave 4. It pairs five curated UI/UX reference books with two industry-standard evaluation checklists—Jakob Nielsen's 10 Usability Heuristics and the W3C WCAG 2.2 POUR framework—so both human contributors and AI coding assistants share one concrete engineering bar.
 
 ### 11.1 Reference Stack & Excluded Titles
 
@@ -642,7 +653,7 @@ This section establishes enforceable visual, interaction, usability, and accessi
 | *Don't Make Me Think, Revisited* | Steve Krug | Usability & copy gate: Trunk Test navigation audit, *Clarity trumps consistency*, *Omit needless words*, Reservoir of Goodwill, and 3-user DIY usability testing. |
 | *Designing User Interfaces* (selected chapters) | Michał & Diana Malewicz | Component spec for dense data Tables & Graphs (grayscale-first, alignment, padding, narrow-screen stacking) and Forms (5 field states, widths, radio vs. dropdown thresholds). |
 | *Designing Interfaces*, 2nd Edition (2011; 3rd ed. published 2020) | Jenifer Tidwell | Core interaction & behavior spec for daily-use tools: keyboard-only operation, streamlined repetition, spatial memory, habituation guardrails, safe exploration, reentrance, 80/20 distance reduction, deep-linked URL state, and forgiving input formats. |
-| 10 Usability Heuristics for User Interface Design | Jakob Nielsen (Nielsen Norman Group) | Standard usability inspection checklist for Wave 4 heuristic walkthroughs across all 13 Canonical Screens. |
+| 10 Usability Heuristics for User Interface Design | Jakob Nielsen (Nielsen Norman Group) | Standard usability inspection checklist for Wave 4 heuristic walkthroughs across all 14 Canonical Screens (including the Auth Shell). |
 | WCAG 2.2 — POUR Principles (Level AA Target) | W3C Web Accessibility Initiative | Standard accessibility conformance checklist covering Perceivable, Operable, Understandable, and Robust criteria. |
 
 #### Excluded Titles (Evaluated & Out of Scope)
@@ -746,7 +757,7 @@ The following evaluated books are intentionally excluded from Entry's standards 
 
 *(Source: Don't Make Me Think, Revisited)*
 
-* **Krug's Trunk Test (Required on All 13 Canonical Screens):** A user dropped blind onto any screen must instantly identify:
+* **Krug's Trunk Test (Required on All 13 Authenticated Screens; Stripped-Nav Subset on Auth Shell):** A user dropped blind onto any authenticated screen must instantly identify:
   1. **Site ID:** Entry brand mark (links back to Home).
   2. **Active Context:** Entity/book name, currency, and Environment badge (plus amber strip outside Production).
   3. **Page Name:** Heading matching the exact sidebar item the user clicked.
@@ -770,7 +781,7 @@ Nielsen's 10 Usability Heuristics (published 1994, maintained by Nielsen Norman 
 | 1 | Visibility of system status | Always show active entity/book, environment (Testing/Development amber strip), loading/saving progress, live queue counts, and plain posting status (`Saved (Draft)`, `Awaiting Approval`, `Approved · Posting Delayed`, `Approved · Posted to Books`, `Failed`). |
 | 2 | Match between system and the real world | Speak everyday financial language (Business View / Personal View), not database or architecture terms. Hide outbox sync buttons, raw GL wiring, and jargon during normal operational entry. |
 | 3 | User control and freedom | Provide Cancel, Back, and Escape Hatches on every Wizard, Modal, and Detail Drawer; preserve unsaved form drafts; use immutable accounting reversals and Request Changes handoffs cleanly. |
-| 4 | Consistency and standards | Enforce the exact four-slot Workbench layout, shared Slim Top Context Bar, fixed sidebar order, unified 5-category status taxonomy, and consistent button/icon vocabulary across all 13 Canonical Screens. |
+| 4 | Consistency and standards | Enforce the exact four-slot Workbench layout, shared Slim Top Context Bar, fixed sidebar order, unified 5-category status taxonomy, and consistent button/icon vocabulary across all 13 authenticated screens—and shared tokens, form hygiene, and environment warning strip on the Auth Shell. |
 | 5 | Error prevention | Replace `window.confirm()` with the Review-Before-Commit Dr/Cr preview drawer; apply Good Defaults only where safe (never risking financial fields like disposal proceeds); surface 3-way match and bank-change warnings inline before approval; enforce DAG/SoD constraints structurally so invalid actions never render. |
 | 6 | Recognition rather than recall | Keep entity/period context visible, pin control evidence and rejection notes inside the Detail Drawer, use persistent field labels (not disappearing placeholders), show searchable pickers (instead of memorizing account codes), and preserve deep-linked filters. |
 | 7 | Flexibility and efficiency of use | Support full keyboard navigation (`Tab`/arrows/`Escape`/shortcuts), quick Queue Strip filter pills, In-Place Detail Drawer triage (next/previous items without losing queue position), and streamlined repetitive actions for frequent bookkeepers and approvers. |
@@ -788,7 +799,7 @@ WCAG 2.2 (W3C Web Content Accessibility Guidelines) organizes accessibility test
 | :--- | :--- | :--- |
 | P — Perceivable | Text alternatives (1.1.1); semantic structure & reading order (1.3.1); color not sole cue (1.4.1); contrast ≥ 4.5:1 normal text, ≥ 3:1 large text & UI components/borders (1.4.3, 1.4.11); resize/reflow without horizontal page overflow (1.4.4, 1.4.10). | Provide `alt`/`aria-label` text on icon-only controls and charts; use proper semantic table headers (`<th scope>`); pair status badge colors and P&L variance colors with icons + text; verify flipped light-tint badge contrast; never disable pinch-to-zoom; stack narrow-screen rows gracefully (allowing local scroll only inside dense 2D financial grids). |
 | O — Operable | Full keyboard access & zero keyboard traps (2.1.1, 2.1.2); skip-to-content / landmark navigation (2.4.1); descriptive page titles (2.4.2); logical focus order & visible unobscured focus indicator (2.4.3, 2.4.7, 2.4.11); pointer target sizes ≥ 24×24 CSS px minimum, 44×44 px preferred for touch (2.5.8). | Drive every sidebar link, Domain Tab, Queue Strip filter, table row, Review-Before-Commit drawer, and confirmation modal by keyboard alone; trap focus inside open modal dialogs, close on `Escape`, and restore focus to the triggering row/button on close; keep focus rings high-contrast and never hidden behind sticky bars; ensure no essential actions rely exclusively on hover. |
-| U — Understandable | Page language attribute (3.1.1); predictable navigation & no surprise context shifts on input (3.2.1–3.2.4); clear error identification in text (3.3.1); persistent visible labels (3.3.2); actionable error suggestions (3.3.3); financial/data error prevention via review, reversal, or confirmation (3.3.4). | Set HTML `lang` attribute accurately; keep sidebar/tab order consistent across all 13 screens; never auto-submit or navigate solely on focus/dropdown change without clear affordance; associate every input via explicit `<label for="id">`; list validation errors clearly in text alongside exact recovery guidance; require Review-Before-Commit previews before posting journals, releasing payment batches, running payroll, disposing assets, or closing periods. |
+| U — Understandable | Page language attribute (3.1.1); predictable navigation & no surprise context shifts on input (3.2.1–3.2.4); clear error identification in text (3.3.1); persistent visible labels (3.3.2); actionable error suggestions (3.3.3); financial/data error prevention via review, reversal, or confirmation (3.3.4). | Set HTML `lang` attribute accurately; keep sidebar/tab order consistent across all 13 authenticated screens; never auto-submit or navigate solely on focus/dropdown change without clear affordance; associate every input via explicit `<label for="id">`; list validation errors clearly in text alongside exact recovery guidance; require Review-Before-Commit previews before posting journals, releasing payment batches, running payroll, disposing assets, or closing periods. |
 | R — Robust | Valid semantic HTML and accurate Name, Role, Value exposure (4.1.2); programmatically determinable status messages (4.1.3). | Use native `<button>`/`<a>`/`<nav>`/`<main>`/`<aside>`/`<table>` elements before custom ARIA; expose dynamic state on custom components (`role="tablist"`/`aria-selected` on Domain Tabs, `role="dialog"`/`aria-modal` on Detail Drawers, `aria-expanded` on collapsible sections); announce live updates (saved confirmation, posting delayed/posted transitions, validation error summaries, updated queue counts) via `aria-live` regions so screen readers speak changes without stealing focus. |
 
 ---

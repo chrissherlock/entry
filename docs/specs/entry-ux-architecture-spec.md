@@ -10,7 +10,7 @@
 
 ## 1. Purpose & Core Principles
 
-This specification defines the normative UI architecture, permission-composition contracts, visual/interaction standards, and release gates for Entry's **13 Canonical Screens** (Home Workbench, 11 Module Workbenches, and Settings / IAM).
+This specification defines the normative UI architecture, permission-composition contracts, visual/interaction standards, and release gates for Entry's **14 Canonical Screens**: **1 Unauthenticated Auth Shell** (Sign In, Session Expired, First-Time Setup / Password Reset) and **13 Authenticated Screens** (Home Workbench, 11 Module Workbenches, and Settings / IAM).
 
 ### 1.1 "Even Over" Tie-Breaker Principles
 When design trade-offs collide, resolve them in this strict order:
@@ -27,10 +27,10 @@ When design trade-offs collide, resolve them in this strict order:
 
 ---
 
-## 2. Canonical 13-Screen Architecture & Application Shell
+## 2. Canonical 14-Screen Architecture & Application Shells
 
-### 2.1 Shared Application Shell
-Every canonical screen mounts the same shared shell from `packages/shared-ui/`:
+### 2.1 Authenticated Application Shell
+Every authenticated canonical screen (Home Workbench, 11 Module Workbenches, and Settings / IAM) mounts the same shared shell from `packages/shared-ui/`:
 
 1. **Slim Top Context Bar (max 4 regions):**
    - `Entry` brand mark (navigates to Home Workbench).
@@ -42,7 +42,27 @@ Every canonical screen mounts the same shared shell from `packages/shared-ui/`:
    - Grouped by work area (`Money / Planning / Accounting` in Personal view; `Finance / Operations / People / Accounting` in Business view), with `Settings` and `Administration` anchored at the bottom.
    - Sidebar order is fixed for spatial memory — never dynamically reordered by usage frequency.
 
-### 2.2 The 4-Slot Module Workbench Contract
+### 2.2 Unauthenticated / Auth Shell (Sign In, Session Expired, First-Time Setup / Password Reset)
+The logon and pre-authentication flows are a first-class Canonical Screen built on the same `packages/shared-ui/` CSS tokens and form primitives so the "one Entry experience" promise holds from the first second:
+
+1. **Centered `max-width` Card on the Shared Canvas:**
+   - Render a single-column card with a fixed `max-width` of **`400–440 px`** centered on the shared cool HSL neutral canvas (no fluid 12-column grid stretching). The card only shrinks when the viewport is narrower than its max-width.
+2. **Stripped Navigation (Zero Distraction Chrome):**
+   - Omit the persistent left sidebar and authenticated top-bar chrome completely, leaving only the `Entry` brand mark, the focused auth form, and clear recovery actions.
+3. **Pre-Auth Environment Awareness:**
+   - Render the full-width `Testing` / `Development` amber warning strip across the top of the unauthenticated viewport whenever the instance is non-production, preventing users from accidentally typing production credentials into a test instance (or vice versa).
+4. **Form, Password-Manager & Error Hygiene:**
+   - Use persistent left-aligned top labels (`<label for>`) above every input — never placeholder-only labels.
+   - Set standard browser/password-manager attributes (`autocomplete="username"`, `autocomplete="current-password"` on Sign In, and `autocomplete="new-password"` on First-Time Setup / Password Reset).
+   - Provide an accessible password visibility toggle (`<button type="button">` with clear `aria-label` / `aria-pressed` state).
+   - Support full keyboard navigation and `Enter`-key form submission.
+   - Preserve the entered username after a failed login attempt and present a calm, plain-English inline error banner (`role="alert"` / `aria-live="assertive"`) rather than raw `401` / HTTP error responses.
+5. **Covered States:**
+   - **Sign In** (including explicit Operational vs. Admin Duty selection where enabled, in plain language),
+   - **Session Expired** (calm re-authentication notice preserving the safe return-to path),
+   - **First-Time Setup / Password Reset** (same centered card, password rules shown upfront, clear recovery path).
+
+### 2.3 The 4-Slot Module Workbench Contract
 Every Module Workbench is assembled from four predictable, self-collapsing slots:
 
 | Slot | Purpose | Self-Collapsing Rule |
@@ -52,7 +72,7 @@ Every Module Workbench is assembled from four predictable, self-collapsing slots
 | **3. Domain Tabs** | Core operational surfaces of the module (`Bills`, `Payment Batches`, `Suppliers`). | Shell lands dynamically on the first permitted tab; tabs lacking `:read` are omitted (`*:lookup` alone does not expose management tabs). |
 | **4. In-Place Detail / Review-Before-Commit Drawer** | Slide-over panel for record inspection, editing, inline control evidence, and consequential previews. | Replaces `window.confirm()` on consequential actions with affected records, totals, reversibility, and the exact **Resulting Entry.Books Journal (Dr / Cr)**. |
 
-### 2.3 Unified 5-Category Business Status Taxonomy
+### 2.4 Unified 5-Category Business Status Taxonomy
 Operational workbenches must not expose raw outbox plumbing (`Sync Outbox to Entry.Books`) to everyday operators. All operational posting states map to five consistent semantic pills (rendered as dark saturated text on light tinted backgrounds with ≥ 4.5:1 contrast plus an icon/label):
 1. `Saved (Draft)`
 2. `Awaiting Approval`
@@ -110,8 +130,8 @@ Account visibility stays outside feature RBAC (`permissions.js`) to avoid combin
 
 Legacy screens in `public/` are replaced incrementally behind parallel routes talking to the same `/api/v1` APIs and retired (redirected and deleted) once their replacement Workbench passes all **five release gates**:
 
-1. **Krug's 7-Point Trunk Test:** Every Canonical Screen passes Site ID, Active Context, Page Name, Primary Sections, Local Navigation, "You Are Here", and Search checks across Maker, Checker, Releaser, and Read-Only modes.
-2. **Nielsen's 10 Usability Heuristics:** Zero unresolved severity-3 (major) or severity-4 (catastrophe) findings.
-3. **WCAG 2.2 Level AA (POUR):** Zero critical/serious automated accessibility violations (e.g., axe-core in Playwright) across desktop and narrow viewports, plus a manual keyboard-only walkthrough (tab order, focus trap/restoration, `Escape`, visible focus rings, `aria-live` status updates).
+1. **Krug's 7-Point Trunk Test:** Every authenticated Canonical Screen passes Site ID, Active Context, Page Name, Primary Sections, Local Navigation, "You Are Here", and Search checks across Maker, Checker, Releaser, and Read-Only modes; the Unauthenticated Auth Shell intentionally omits persistent sidebar/local navigation under the stripped-navigation rule while passing Site ID, Environment Context, and Page Name clarity.
+2. **Nielsen's 10 Usability Heuristics:** Zero unresolved severity-3 (major) or severity-4 (catastrophe) findings across all 14 Canonical Screens (including Sign In, Session Expired, and First-Time Setup / Password Reset).
+3. **WCAG 2.2 Level AA (POUR):** Zero critical/serious automated accessibility violations (e.g., axe-core in Playwright) across desktop and narrow viewports on all 14 Canonical Screens (including the Auth Shell), plus a manual keyboard-only walkthrough (tab order, password toggle, focus trap/restoration, `Escape`, visible focus rings, `aria-live` status updates).
 4. **3-User DIY Usability Test:** Task-based 15–30 minute walkthroughs across representative roles (Personal/Household, Operational Clerk, Approver/Controller) with top friction resolved before retirement.
 5. **Visual, Token & Combinatorial Invariant Gate:** Zero off-scale spacing/hex tokens, zero `em` font sizing, zero `#000000` text, zero unwired chrome, and full pass of the combinatorial UI capability fuzz suite (`test/ui-capability-fuzz.test.js`) across all valid per-module permission states.
