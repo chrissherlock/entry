@@ -1672,10 +1672,16 @@ test('multiple source-invoice adjustments reconcile with partial credits, cash a
     // customer-scoped credit exposure assertion above. The separate $5
     // invoice was deliberately left pending for the source-validation check,
     // then posted by the subsequent shared outbox dispatches.
-    const reconciledAging = service.getAging(1, { asOfDate: '2026-12-20' });
-    assert.equal(reconciledAging.totals.totalCents, 5134);
-    assert.equal(reconciledAging.invoices.find((row) => row.invoiceNumber === 'ADJ-RECON-UNPOSTED')?.balanceCents, 500);
-    assert.equal(service.getControlBalances({ asOfDate: '2026-12-20', controlAccountCode: '1200' }).balanceCents, 5134);
+    // Write-offs are effective on approval (21 Dec in this fixture), so the
+    // 20 Dec historical view must retain the $45 not yet written off.
+    const preWriteOffAging = service.getAging(1, { asOfDate: '2026-12-20' });
+    assert.equal(preWriteOffAging.totals.totalCents, 9634);
+    assert.equal(preWriteOffAging.invoices.find((row) => row.invoiceNumber === 'ADJ-RECON-UNPOSTED')?.balanceCents, 500);
+    assert.equal(service.getControlBalances({ asOfDate: '2026-12-20', controlAccountCode: '1200' }).balanceCents, 9634);
+    // On the approval date, all three posted write-offs reduce receivables by
+    // $45, bringing the ledger-wide aging and Books control balance to $51.34.
+    assert.equal(service.getAging(1, { asOfDate: '2026-12-21' }).totals.totalCents, 5134);
+    assert.equal(service.getControlBalances({ asOfDate: '2026-12-21', controlAccountCode: '1200' }).balanceCents, 5134);
     // Its 1 Nov effective date places the separately posted invoice in the
     // 14 Dec historical projection as well.
     assert.equal(service.getControlBalances({ asOfDate: '2026-12-14', controlAccountCode: '1200' }).balanceCents, 13134);
