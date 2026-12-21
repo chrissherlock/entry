@@ -1457,7 +1457,7 @@ export function createLeasingEnterpriseService(db) {
     const deed = db.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(Number(deedId));
     if (!deed) throw new LedgerError(`Novated deed #${deedId} not found.`, 404);
     if (deed.status !== 'ACTIVE') throw new LedgerError('Only an active Novated deed can be reverted.', 409);
-    assertProfileScope(getPackagingProfileOrThrow(deed.profile_id), context);
+    const profile = assertProfileScope(getPackagingProfileOrThrow(deed.profile_id), context);
     const c = getContractOrThrow(db, deed.contract_id);
     if (context.entityId && String(c.entity_id) !== String(context.entityId)) {
       throw new LedgerError('Lease contract is outside the active entity scope.', 404);
@@ -1475,17 +1475,64 @@ export function createLeasingEnterpriseService(db) {
     if (deed.lifecycle_reconciliation_status === 'REVIEW_REQUIRED') {
       throw new LedgerError('Legacy Novated lifecycle state must be reconciled before reversion.', 409);
     }
+    const effectiveReversionDate = normalizeIsoDate(reversionDate);
+    if (!effectiveReversionDate || effectiveReversionDate < String(deed.deed_start_date).slice(0, 10)) {
+      throw new LedgerError('A valid reversionDate on or after the deed start date is required.', 400);
+    }
+    const reversionReason = String(reason || '').trim().slice(0, 500);
+    if (!reversionReason) throw new LedgerError('A reversion reason is required.', 400);
 
     return withTransaction(db, () => {
+      const futureSchedules = db.prepare(
+        'SELECT * FROM packaging_deduction_schedules ' +
+        'WHERE profile_id = ? AND deed_id = ? AND effective_from > ? ORDER BY id'
+      ).all(profile.id, deed.id, effectiveReversionDate);
+      for (const schedule of futureSchedules) {
+        db.prepare(
+          'DELETE FROM packaging_deduction_schedules WHERE id = ? AND profile_id = ?'
+        ).run(Number(schedule.id), profile.id);
+        rbac.recordApprovalLog({
+          aggregateType: 'novated_packaging_schedule',
+          aggregateId: Number(schedule.id),
+          action: 'NOVATED_SCHEDULE_DELETE',
+          actorUserId: context.userId || 'system',
+          actorRole: authInfo.roleKey,
+          decision: 'RECORDED',
+          reason: JSON.stringify({
+            profileId: profile.id,
+            deedId: deed.id,
+            reversionDate: effectiveReversionDate,
+            reason: 'Future-effective schedule cancelled by deed reversion',
+            before: {
+              componentType: schedule.component_type,
+              taxType: schedule.tax_type,
+              amountPerPayCents: Number(schedule.amount_per_pay_cents),
+              effectiveFrom: schedule.effective_from,
+              effectiveTo: schedule.effective_to,
+            },
+          }),
+        });
+      }
+      const closedSchedules = db.prepare(
+        'SELECT id, effective_to FROM packaging_deduction_schedules ' +
+        'WHERE profile_id = ? AND deed_id = ? AND effective_from <= ? ' +
+        'AND (effective_to IS NULL OR effective_to = ? OR effective_to > ?) ORDER BY id'
+      ).all(profile.id, deed.id, effectiveReversionDate, '', effectiveReversionDate);
       db.prepare(
-        `UPDATE novated_deeds SET status = 'REVERTED', reversion_date = ? WHERE id = ?`
-      ).run(String(reversionDate).slice(0, 10), deed.id);
+        'UPDATE packaging_deduction_schedules SET effective_to = ? ' +
+        'WHERE profile_id = ? AND deed_id = ? AND effective_from <= ? ' +
+        'AND (effective_to IS NULL OR effective_to = ? OR effective_to > ?)'
+      ).run(effectiveReversionDate, profile.id, deed.id, effectiveReversionDate, '', effectiveReversionDate);
 
-      // Underlying vehicle finance lease continues uninterrupted as a direct LESSEE finance lease
       db.prepare(
-        `UPDATE lease_contracts SET role = 'LESSEE', updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?`
-      ).run(c.id);
+        "UPDATE novated_deeds SET status = 'REVERTED', reversion_date = ? WHERE id = ?"
+      ).run(effectiveReversionDate, deed.id);
 
+      // Reversion ends the packaging deed; it does not prove who holds the
+      // successor vehicle-finance obligations or the employer's accounting role.
+      // Keep the technical contract unchanged and do not emit an uncontracted
+      // Books ledger event. A separate event contract must define any employer
+      // clearing, GST or successor-accounting consequences before dispatch.
       rbac.recordApprovalLog({
         aggregateType: 'novated_deed',
         aggregateId: deed.id,
@@ -1493,23 +1540,24 @@ export function createLeasingEnterpriseService(db) {
         actorUserId: context.userId || 'system',
         actorRole: authInfo.roleKey,
         decision: 'APPROVED',
-        reason,
-      });
-
-      const outboxEvent = enqueueOutbox(db, {
-        contractId: c.id,
-        eventType: 'LEASE_NOVATION_REVERTED',
-        entityId: c.entity_id,
-        ledgerId: c.ledger_id,
-        effectiveDate: String(reversionDate).slice(0, 10),
-        description: `Deed of Novation #${deed.id} reverted to direct lessee lease`,
-        payload: { deedId: deed.id, contractId: c.id, reversionDate, reason },
+        reason: JSON.stringify({
+          reason: reversionReason,
+          reversionDate: effectiveReversionDate,
+          deedStatus: { from: deed.status, to: 'REVERTED' },
+          contractRole: { unchanged: c.role },
+          successorAgreement: 'NOT_ASSESSED',
+          accountingClassification: 'NOT_ASSESSED',
+          booksPosting: 'DEFERRED_PENDING_EVENT_CONTRACT',
+          closedScheduleIds: closedSchedules.map((row) => Number(row.id)),
+          cancelledFutureScheduleIds: futureSchedules.map((row) => Number(row.id)),
+        }),
       });
 
       return {
         deed: db.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(deed.id),
         contract: getContractOrThrow(db, c.id),
-        outboxEvent,
+        outboxEvent: null,
+        booksPostingDeferred: true,
       };
     });
   }
