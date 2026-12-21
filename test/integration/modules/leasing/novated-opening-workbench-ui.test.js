@@ -23,6 +23,8 @@ test('canonical Novated workbench exposes Books account selectors and opening po
     assert.match(html, new RegExp('id="' + id + '"'), 'missing workbench control #' + id);
   }
   assert.match(script, /api\('\/api\/v1\/accounts'\)/, 'Books accounts must be loaded from the authoritative ledger API');
+  assert.match(script, /account\.type === 'equity' && !account\.isControlAccount/, 'Opening Balance Equity may be the Books system account');
+  assert.match(script, /account\.ownerModuleKey === 'entry\.lease'/, 'asset selectors must be scoped to Entry.Lease-owned control accounts');
   assert.match(script, /confirmOpeningPoolMigrationReview:/, 'ambiguous legacy pool data requires explicit review confirmation');
   assert.match(script, /poolAssetAccountId:/, 'profile updates must send the canonical pool asset account ID');
   assert.match(script, /openingBalanceEquityAccountId:/, 'profile updates must send the explicit balancing account ID');
