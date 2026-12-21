@@ -22,7 +22,6 @@ import {
   UntrustedServiceUrlError,
 } from '../../packages/shared-config/index.js';
 import { openLeasingDatabase } from './db.js';
-import { migrateLegacyNovatedFileIfExists } from './migrate-novated.js';
 import { createLeasingService } from './service.js';
 import { createLeasingEnterpriseService } from './enterprise-service.js';
 import {
@@ -85,14 +84,9 @@ export function createLeasingRouter({
         ? ':memory:'
         : dbPath || path.join(baseDataDir, 'apps', 'leasing', `${slug}.db`);
       const leasingDb = openLeasingDatabase(targetPath);
-      if (!inMemory && slug && slug !== 'standalone') {
-        try {
-          migrateLegacyNovatedFileIfExists(path.join(baseDataDir, 'apps', 'leases', `${slug}.db`), leasingDb);
-          migrateLegacyNovatedFileIfExists(path.join(baseDataDir, 'systems', `${slug}.db`), leasingDb);
-        } catch {
-          // Non-fatal: legacy migration best-effort
-        }
-      }
+      // Legacy Novated import is deliberately not run during app startup. The current
+      // importer duplicates account-level schedules/events across vehicles; #159 replaces
+      // it with an explicit, source-aware, transactional local-data migration.
       entry = {
         slug,
         leasingDb,
