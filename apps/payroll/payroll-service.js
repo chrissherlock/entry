@@ -519,7 +519,7 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
       });
     }
 
-    const acknowledgementFacts = [];
+    let acknowledgementFacts = [];
     const novatedDeductionRows = db.prepare(
       "SELECT id, component_type AS componentType, applied_cents AS appliedCents, requested_cents AS requestedCents, " +
       "shortfall_cents AS shortfallCents, agreement_id AS agreementId, profile_id AS profileId, deed_id AS deedId, " +
@@ -647,6 +647,7 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
         description: cleanDesc,
         roleAccountIds,
         journalLines,
+        acknowledgementFacts,
         totals: {
           grossCents: totals.gross,
           employerTaxCents: totals.employerTax,
@@ -702,6 +703,10 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
     if (postingPayload.calculationBatchId !== batchId || postingPayload.calculationBatchHash !== batch.payload_hash || postingPayload.entityId !== normalizedEntityId) {
       throw new LedgerError('Persisted Payroll posting intent no longer matches its immutable calculation batch.', 409);
     }
+    if (!Array.isArray(postingPayload.acknowledgementFacts)) {
+      throw new LedgerError('Persisted Payroll posting intent has no acknowledgement evidence snapshot.', 500);
+    }
+    acknowledgementFacts = postingPayload.acknowledgementFacts;
     if (operation.completed) return { ...operation.completed, idempotentReplay: true };
 
     const commandResult = accountingCommands.executeCommand({
