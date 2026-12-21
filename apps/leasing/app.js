@@ -589,6 +589,22 @@ export function createLeasingRouter({
     res.json({ profile });
   });
 
+  router.post('/api/v1/novated-packaging-profiles/:id/opening-balance/post', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const result = ctx.enterprise.recordNovatedOpeningBalances(
+      req.params.id, { ...actorCtx(req), ...novatedScope(req) }
+    );
+    res.status(202).json(result);
+  });
+
+  router.post('/api/v1/novated-packaging-profiles/:id/opening-balance/reverse', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const result = ctx.enterprise.reverseNovatedOpeningBalances(
+      req.params.id, req.body ?? {}, { ...actorCtx(req), ...novatedScope(req) }
+    );
+    res.status(202).json(result);
+  });
+
   router.get('/api/v1/novated-packaging-profiles/:id/schedules', (req, res) => {
     const ctx = getLeasingContext(req);
     const schedules = ctx.enterprise.listPackagingSchedules(req.params.id, { asOfDate: req.query.asOfDate ?? null, ...novatedScope(req) });
