@@ -12,6 +12,15 @@
 import crypto from 'node:crypto';
 import { withTransaction } from '../../src/models/ledger/db.js';
 import { LedgerError } from '../../src/models/ledger/ledger.js';
+import {
+  calculateLeaseTaxAndGstSavings,
+  normalizeIsoDate,
+  resolvePeriodWindow,
+  round2,
+  VALID_COMPONENT_TYPES,
+  VALID_TAX_TYPES,
+} from './novated-lease-engine.js';
+
 import { createLeasingRbac } from './rbac.js';
 import {
   applyCpiRentReset,
