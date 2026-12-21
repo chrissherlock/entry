@@ -137,6 +137,10 @@
   white-space: nowrap;
 }
 
+.entry-status-pill[hidden] {
+  display: none;
+}
+
 .entry-status-pill--draft {
   background: var(--ux-pill-draft-bg);
   color: var(--ux-pill-draft-fg);
