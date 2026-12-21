@@ -77,8 +77,14 @@ Employee-vehicle agreements begin unassessed. A Novated deed or technical `LESSE
 ## Known Lease Event Names (`POST /api/v1/ledger-events`)
 
 The list below is a catalogue of event names referenced by the Lease/Books integration. See the posting register for whether each has a verified Leasing producer, a Books handler only, or an incomplete/generic posting path.
-`LEASE_COMMENCED`, `LEASE_RENT_BILLED`, `LEASE_PERIOD_ACCRUAL`, `LEASE_PAYMENT_SETTLED`, `LEASE_MODIFIED_OR_REMEASURED`, `LEASE_CASUALTY_OR_TERMINATED`, `LEASE_RESIDUAL_DISPOSED`, `LEASE_CREDIT_ADJUSTMENT`, `LEASE_NOVATED_DEDUCTION_POSTED`, `LEASE_NOVATED_OPENING_RECORDED`, `LEASE_NOVATED_OPENING_REVERSED`, `LEASE_PACKAGING_POOL_DISBURSED`.
+`LEASE_COMMENCED`, `LEASE_RENT_BILLED`, `LEASE_PERIOD_ACCRUAL`, `LEASE_PAYMENT_SETTLED`, `LEASE_MODIFIED_OR_REMEASURED`, `LEASE_CASUALTY_OR_TERMINATED`, `LEASE_RESIDUAL_DISPOSED`, `LEASE_CREDIT_ADJUSTMENT`, `LEASE_NOVATED_OPENING_RECORDED`, `LEASE_NOVATED_OPENING_REVERSED`.
 
+
+### Employee-vehicle event boundary (schema v1)
+
+The versioned contract registry is in `apps/leasing/employee-vehicle-event-contracts.js`. It distinguishes payroll deduction acknowledgement, Treasury provider-remittance acknowledgement, operational packaging-pool movement and external settlement facts. Each event carries a stable event/idempotency identity, agreement/profile identity, effective date, source reference and structured evidence. Payroll and Treasury retain ownership of their own financial postings; a Leasing acknowledgement does not create a second Books journal. A profile-pool transaction is an operational subledger fact and does not prove employer GL ownership. External insurer proceeds, financier payout and reported pool refund remain separate facts; in `CONDUIT_PAYROLL_ONLY` they do not create employer vehicle asset/liability journals.
+
+The legacy `LEASE_NOVATED_DEDUCTION_POSTED` and `LEASE_PACKAGING_POOL_DISBURSED` event names are no longer accepted by Books and are no longer emitted by the profile-pool service. Their former payload was not a versioned accounting contract and did not identify a complete posting basis. Pool transactions and audited corrections remain in the Lease operational subledger; Books dispatch is deferred until the relevant producer, accounting substance, tax evidence, account roles and correction contract are implemented. This does not affect the separately implemented fixed Books opening-balance and reversal contracts.
 
 ### Novated opening-balance ownership
 
