@@ -28,7 +28,7 @@ function normalizeMappings(mappings = {}) {
   if (!entries.length) throw new LedgerError('Provide at least one Payroll account-role mapping.', 400);
   const normalized = {};
   for (const [role, rawId] of entries) {
-    const allowedTypes = PAYROLL_ACCOUNT_ROLE_TYPES[role];
+    const allowedTypes = Object.hasOwn(PAYROLL_ACCOUNT_ROLE_TYPES, role) ? PAYROLL_ACCOUNT_ROLE_TYPES[role] : null;
     if (!allowedTypes) throw new LedgerError('Unsupported Payroll accounting role: ' + role, 400);
     const accountId = Number(rawId);
     if (!Number.isSafeInteger(accountId) || accountId <= 0) {
@@ -100,7 +100,7 @@ export function resolvePayrollAccountRoleMappings(db, entryDb, ledger, effective
   );
   const resolved = {};
   for (const role of wanted) {
-    if (!PAYROLL_ACCOUNT_ROLE_TYPES[role]) {
+    if (!Object.hasOwn(PAYROLL_ACCOUNT_ROLE_TYPES, role)) {
       throw new LedgerError('Unsupported Payroll accounting role: ' + role, 400);
     }
     const row = rows.get(ledger.id, role, date);
