@@ -792,6 +792,7 @@ function applyLeasingSchema(db) {
 
   const obCols = new Set(db.prepare('PRAGMA table_info(outbox_events)').all().map((c) => c.name));
   const outboxMigrations = [
+    ['ledger_event_id', 'INTEGER DEFAULT NULL'],
     ['reversed_by_outbox_id', 'INTEGER DEFAULT NULL'],
     ['leased_by', 'TEXT DEFAULT NULL'],
     ['leased_at', 'TEXT DEFAULT NULL'],
