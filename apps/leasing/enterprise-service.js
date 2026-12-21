@@ -1459,6 +1459,10 @@ export function createLeasingEnterpriseService(db) {
       throw new LedgerError('Settlement net amount exceeds the safe integer range.', 400);
     }
     const notes = String(input.notes || '').trim().slice(0, 500);
+    const keyOwner = db.prepare(
+      'SELECT id FROM novated_deeds WHERE profile_id = ? AND settlement_idempotency_key = ? AND id <> ?'
+    ).get(profile.id, idempotencyKey, deed.id);
+    if (keyOwner) throw new LedgerError('Settlement idempotencyKey is already used by another deed in this profile.', 409);
     const requested = { settlementStatus, terminationDate, ...amounts, notes };
 
     if (deed.settlement_idempotency_key) {
