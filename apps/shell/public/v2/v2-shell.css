@@ -514,6 +514,51 @@ a {
   flex-wrap: wrap;
 }
 
+.v2-tabs-scroll-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--ux-border);
+  margin-bottom: var(--space-24);
+}
+
+.v2-tabs-scroll-wrap .v2-segmented-tabs {
+  flex: 1;
+  min-width: 0;
+  border-bottom: none;
+  margin-bottom: 0;
+  scrollbar-width: none;
+}
+
+.v2-tabs-scroll-wrap .v2-segmented-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.v2-tab-scroll-btn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  min-height: var(--target-min);
+  border: none;
+  background: var(--ux-surface);
+  color: var(--ux-text-secondary);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-bold);
+  cursor: pointer;
+  transition: color 120ms ease, background 120ms ease;
+}
+
+.v2-tab-scroll-btn:hover {
+  color: var(--ux-accent);
+  background: var(--ux-surface-subtle);
+}
+
+.v2-tab-scroll-btn[hidden] {
+  display: none;
+}
+
 .v2-segmented-tabs {
   display: flex;
   flex-wrap: nowrap;

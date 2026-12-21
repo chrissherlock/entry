@@ -64,6 +64,84 @@ export async function renderSettingsWorkbench(root, capPayload, initialTab = nul
     });
   }
 
+  const SECTION_SUBTITLES = {
+    organisation: 'System book type, currency, and Separation of Duties governance mode.',
+    people: 'Manage end users, per-workspace roles, Separation of Duties diagnostics, and effective access.',
+    accounting: 'Control-account mappings, posting rules, and account confidentiality tiers.',
+    diagnostics: 'Tenant-scoped module health, request traces, and audit trail.',
+    preferences: 'Manage your personal appearance, colour schemes, and UI version preferences.',
+  };
+
+  function enhanceScrollableTabs(scopeEl) {
+    scopeEl.querySelectorAll('.v2-segmented-tabs').forEach((tabBar) => {
+      if (tabBar.parentElement?.classList.contains('v2-tabs-scroll-wrap')) return;
+      const wrap = document.createElement('div');
+      wrap.className = 'v2-tabs-scroll-wrap';
+      tabBar.parentNode.insertBefore(wrap, tabBar);
+
+      const leftBtn = document.createElement('button');
+      leftBtn.type = 'button';
+      leftBtn.className = 'v2-tab-scroll-btn';
+      leftBtn.setAttribute('aria-label', 'Scroll tabs left');
+      leftBtn.textContent = '‹';
+      leftBtn.hidden = true;
+
+      const rightBtn = document.createElement('button');
+      rightBtn.type = 'button';
+      rightBtn.className = 'v2-tab-scroll-btn';
+      rightBtn.setAttribute('aria-label', 'Scroll tabs right');
+      rightBtn.textContent = '›';
+      rightBtn.hidden = true;
+
+      wrap.appendChild(leftBtn);
+      wrap.appendChild(tabBar);
+      wrap.appendChild(rightBtn);
+
+      const syncArrows = () => {
+        const overflow = tabBar.scrollWidth > tabBar.clientWidth + 2;
+        leftBtn.hidden = !overflow || tabBar.scrollLeft <= 2;
+        rightBtn.hidden = !overflow || tabBar.scrollLeft + tabBar.clientWidth >= tabBar.scrollWidth - 2;
+      };
+
+      let hoverTimer = null;
+      const startGlide = (delta) => {
+        stopGlide();
+        hoverTimer = setInterval(() => {
+          tabBar.scrollLeft += delta;
+          syncArrows();
+        }, 16);
+      };
+      const stopGlide = () => {
+        if (hoverTimer) {
+          clearInterval(hoverTimer);
+          hoverTimer = null;
+        }
+      };
+
+      leftBtn.addEventListener('click', () => tabBar.scrollBy({ left: -160, behavior: 'smooth' }));
+      rightBtn.addEventListener('click', () => tabBar.scrollBy({ left: 160, behavior: 'smooth' }));
+      leftBtn.addEventListener('mouseenter', () => startGlide(-4));
+      rightBtn.addEventListener('mouseenter', () => startGlide(4));
+      leftBtn.addEventListener('mouseleave', stopGlide);
+      rightBtn.addEventListener('mouseleave', stopGlide);
+
+      tabBar.addEventListener('scroll', syncArrows, { passive: true });
+      tabBar.addEventListener(
+        'wheel',
+        (e) => {
+          if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && tabBar.scrollWidth > tabBar.clientWidth) {
+            e.preventDefault();
+            tabBar.scrollLeft += e.deltaY;
+            syncArrows();
+          }
+        },
+        { passive: false }
+      );
+      window.addEventListener('resize', syncArrows, { passive: true });
+      requestAnimationFrame(syncArrows);
+    });
+  }
+
   const render = () => {
     let tabBody = '';
     if (activeTab === 'preferences') {
@@ -232,32 +310,20 @@ export async function renderSettingsWorkbench(root, capPayload, initialTab = nul
       </div>`;
     }
 
+    const activeTabMeta = tabs.find((t) => t.id === activeTab) || tabs[0];
     root.innerHTML = `<section class="v2-wb-header">
         <div>
           <div class="v2-wb-title-row">
-            <h1>${isAdminDuty ? 'Settings &amp; Access' : 'My Preferences'}</h1>
+            <h1>${esc(activeTabMeta.label)}</h1>
           </div>
-          <p class="v2-muted">${
-            isAdminDuty
-              ? 'Personal preferences, organisation governance, people &amp; access, accounting configuration &amp; diagnostics.'
-              : 'Manage your personal appearance, workspace view, and UI version preferences.'
-          }</p>
+          <p class="v2-muted">${esc(SECTION_SUBTITLES[activeTab] || 'Manage your workspace settings.')}</p>
         </div>
       </section>
       <section class="v2-card">
-        ${
-          tabs.length > 1
-            ? `<div class="v2-segmented-tabs" role="tablist" aria-label="Tenant Settings Sections">
-                ${tabs
-                  .map(
-                    (t) => `<button type="button" role="tab" class="v2-seg-tab" aria-selected="${activeTab === t.id ? 'true' : 'false'}" data-settings-tab="${esc(t.id)}">${esc(t.label)}</button>`
-                  )
-                  .join('')}
-              </div>`
-            : ''
-        }
         <div class="v2-tab-panel">${tabBody}</div>
       </section>`;
+
+    enhanceScrollableTabs(root);
 
     root.querySelectorAll('[data-settings-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {
