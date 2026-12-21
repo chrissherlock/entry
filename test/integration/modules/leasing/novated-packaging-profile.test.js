@@ -836,6 +836,14 @@ test('employee vehicle agreement keeps legal wrapper separate from independently
     assert.equal(approvedAssessment.decision, 'APPROVED');
     assert.equal(approvedAssessment.approver_user_id, 'independent.approver');
 
+    const conduitLeaseClassification = await request('/api/v1/contracts/' + contract.id + '/classify', 'POST', {
+      termMonths: 48,
+      periodicPaymentCents: 75000,
+      startDate: '2026-01-01',
+    });
+    assert.equal(conduitLeaseClassification.status, 409);
+    assert.match((await conduitLeaseClassification.json()).error.message, /CONDUIT_PAYROLL_ONLY/);
+
     const duplicateDecision = await request('/api/v1/employee-vehicle-accounting-assessments/' + assessment.id + '/decision', 'POST', {
       decision: 'REJECTED', rationale: 'A second decision cannot overwrite the first.',
     }, 'independent-approver');
