@@ -1103,6 +1103,9 @@ export function createLeasingEnterpriseService(db) {
   function createPackagingPoolTransaction(profileId, input = {}, context = {}) {
     const profile = assertProfileScope(getPackagingProfileOrThrow(profileId), context);
     const deed = resolveProfileDeed(profile.id, input.deedId);
+    if (deed && deed.status !== 'ACTIVE') {
+      throw new LedgerError('Pool transactions cannot be posted against a settled or reverted deed.', 409);
+    }
     const contract = deed ? getContractOrThrow(db, deed.contract_id) : getProfileContract(profile.id);
     assertProfileAuthorized(profile, context, 'NOVATED_POOL_POST', contract);
     const type = String(input.txType || 'DEDUCTION_INFLOW').toUpperCase();
@@ -1490,19 +1493,6 @@ export function createLeasingEnterpriseService(db) {
       ', pool refund ' + amounts.poolRefundCents
     );
     return withTransaction(db, () => {
-      db.prepare(
-        "UPDATE novated_deeds SET status = 'TERMINATED', termination_date = ?, " +
-        'settlement_status = ?, settlement_insurer_payout_cents = ?, ' +
-        'settlement_contract_payout_cents = ?, settlement_pool_refund_cents = ?, ' +
-        'settlement_notes = ?, settlement_idempotency_key = ? WHERE id = ?'
-      ).run(terminationDate, settlementStatus, amounts.insurerPayoutCents,
-        amounts.contractPayoutCents, amounts.poolRefundCents, notes, idempotencyKey, deed.id);
-
-      db.prepare(
-        'UPDATE packaging_deduction_schedules SET effective_to = ? ' +
-        'WHERE profile_id = ? AND deed_id = ? AND (effective_to IS NULL OR effective_to = ? OR effective_to > ?)'
-      ).run(terminationDate, profile.id, deed.id, '', terminationDate);
-
       const transactionResult = netSurplusOrShortfallCents === 0 ? null : createPackagingPoolTransaction(profile.id, {
         deedId: deed.id,
         txDate: terminationDate,
@@ -1518,8 +1508,19 @@ export function createLeasingEnterpriseService(db) {
       }, context);
 
       db.prepare(
-        'UPDATE novated_deeds SET settlement_pool_transaction_id = ?, settlement_outbox_event_id = ? WHERE id = ?'
-      ).run(transactionResult ? Number(transactionResult.transaction.id) : null,
+        'UPDATE packaging_deduction_schedules SET effective_to = ? ' +
+        'WHERE profile_id = ? AND deed_id = ? AND (effective_to IS NULL OR effective_to = ? OR effective_to > ?)'
+      ).run(terminationDate, profile.id, deed.id, '', terminationDate);
+
+      db.prepare(
+        "UPDATE novated_deeds SET status = 'TERMINATED', termination_date = ?, " +
+        'settlement_status = ?, settlement_insurer_payout_cents = ?, ' +
+        'settlement_contract_payout_cents = ?, settlement_pool_refund_cents = ?, ' +
+        'settlement_notes = ?, settlement_idempotency_key = ?, settlement_pool_transaction_id = ?, ' +
+        'settlement_outbox_event_id = ? WHERE id = ?'
+      ).run(terminationDate, settlementStatus, amounts.insurerPayoutCents,
+        amounts.contractPayoutCents, amounts.poolRefundCents, notes, idempotencyKey,
+        transactionResult ? Number(transactionResult.transaction.id) : null,
         transactionResult ? Number(transactionResult.outboxEvent.id) : null, deed.id);
 
       rbac.recordApprovalLog({
