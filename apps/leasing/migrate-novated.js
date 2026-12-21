@@ -443,7 +443,7 @@ export function migrateLegacyNovatedToLeasing(sourceDb, targetLeasingDb, sourceK
 export function migrateLegacyNovatedFileIfExists(sourceDbPath, targetLeasingDb, sourceKey) {
   if (!sourceDbPath || sourceDbPath === ':memory:' || !fs.existsSync(sourceDbPath)) {
     return { sourceKey: safeSourceKey(sourceKey), migratedProfiles: 0, migratedContracts: 0, migratedDeeds: 0,
-      migratedSchedules: 0, migratedTransactions: 0, skippedAlreadyMigrated: 0, unresolved: [], source: {}, target: {} };
+      migratedSchedules: 0, migratedTransactions: 0, lifecycleReviewRequired: 0, skippedAlreadyMigrated: 0, unresolved: [], source: {}, target: {} };
   }
   const src = new DatabaseSync(sourceDbPath, { readOnly: true });
   try {
