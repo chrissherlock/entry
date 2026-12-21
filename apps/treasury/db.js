@@ -147,6 +147,8 @@ export function ensureTreasurySchema(db) {
       payment_id INTEGER NOT NULL UNIQUE REFERENCES treasury_payments(id) ON DELETE RESTRICT,
       statement_line_id INTEGER NOT NULL UNIQUE REFERENCES treasury_statement_lines(id) ON DELETE RESTRICT,
       transaction_id INTEGER NOT NULL UNIQUE REFERENCES treasury_transactions(id) ON DELETE RESTRICT,
+      books_ledger_event_id INTEGER NOT NULL CHECK (books_ledger_event_id > 0),
+      journal_entry_id INTEGER NOT NULL CHECK (journal_entry_id > 0),
       bank_evidence_digest TEXT NOT NULL CHECK (length(bank_evidence_digest) = 64),
       settled_by TEXT NOT NULL,
       settled_at TEXT NOT NULL,
@@ -361,6 +363,9 @@ export function ensureTreasurySchema(db) {
     if (!paymentColumns.has(column)) db.exec('ALTER TABLE treasury_payments ADD COLUMN ' + column + ' ' + definition + ';');
   }
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_treasury_payment_release_reference ON treasury_payments(entity_id, ledger_id, release_reference) WHERE release_reference <> '';");
+  const settlementColumns = new Set(db.prepare('PRAGMA table_info(treasury_payment_settlements)').all().map((column) => column.name));
+  if (!settlementColumns.has('books_ledger_event_id')) db.exec('ALTER TABLE treasury_payment_settlements ADD COLUMN books_ledger_event_id INTEGER NOT NULL DEFAULT 0;');
+  if (!settlementColumns.has('journal_entry_id')) db.exec('ALTER TABLE treasury_payment_settlements ADD COLUMN journal_entry_id INTEGER NOT NULL DEFAULT 0;');
   const transactionColumns = new Set(db.prepare('PRAGMA table_info(treasury_transactions)').all().map((column) => column.name));
   if (!transactionColumns.has('books_ledger_event_id')) {
     db.exec('ALTER TABLE treasury_transactions ADD COLUMN books_ledger_event_id INTEGER;');
