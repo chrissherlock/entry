@@ -159,24 +159,36 @@ async function dispatchLoanOutboxInContext(
         throw err;
       }
 
+      if (
+        !body || typeof body !== 'object'
+        || !Number.isSafeInteger(Number(body.eventId)) || Number(body.eventId) <= 0
+        || !Number.isSafeInteger(Number(body.journalEntryId)) || Number(body.journalEntryId) <= 0
+      ) {
+        const ackError = new Error('Books returned a successful HTTP status without valid positive eventId and journalEntryId values.');
+        ackError.code = 'INVALID_BOOKS_ACKNOWLEDGEMENT';
+        throw ackError;
+      }
+
       const postedAt = utcNowIso();
       withTransaction(db, () => {
         db.prepare(`
           UPDATE loan_events_outbox
           SET status = 'posted', attempts = attempts + 1, next_retry_at = NULL,
-              last_error = '', request_id = ?, journal_entry_id = ?, posted_at = ?
+              last_error = '', request_id = ?, journal_entry_id = ?, ledger_event_id = ?, posted_at = ?
           WHERE id = ?
-        `).run(requestId, Number(body.journalEntryId || 0), postedAt, evt.id);
+        `).run(requestId, Number(body.journalEntryId), Number(body.eventId), postedAt, evt.id);
       });
 
       results.push({
         outboxEventId: Number(evt.id),
         eventType: evt.eventType,
         status: 'posted',
-        journalEntryId: Number(body.journalEntryId || 0),
+        eventId: Number(body.eventId),
+        journalEntryId: Number(body.journalEntryId),
+        idempotentReplay: Boolean(body.idempotentReplay),
         requestId,
       });
-      recordCurrentTraceEvent('outbox.event.dispatch.completed', { outboxEventId: Number(evt.id), eventType: evt.eventType, journalEntryId: Number(body.journalEntryId || 0), outcome: 'posted', deliveryRequestId: requestId });
+      recordCurrentTraceEvent('outbox.event.dispatch.completed', { outboxEventId: Number(evt.id), eventType: evt.eventType, eventId: Number(body.eventId), journalEntryId: Number(body.journalEntryId), idempotentReplay: Boolean(body.idempotentReplay), outcome: 'posted', deliveryRequestId: requestId });
       
     } catch (err) {
       setSpanOutcome('error', { code: err?.code || 'OUTBOX_DELIVERY_FAILED' });
