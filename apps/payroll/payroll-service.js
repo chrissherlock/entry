@@ -439,7 +439,8 @@ export function createPayroll(db, ledger, { entryDb = db } = {}) {
         if (!String(worker[field] || '').trim()) throw new LedgerError('Worker ' + workerId + ' requires ' + field + '.', 400);
       }
       const ruleEffectiveFrom = validateDate(worker.ruleEffectiveFrom).slice(0, 10);
-      if (ruleEffectiveFrom > validStart) {
+      const ruleEffectiveTo = worker.ruleEffectiveTo ? validateDate(worker.ruleEffectiveTo).slice(0, 10) : null;
+      if (ruleEffectiveFrom > validStart || (ruleEffectiveTo && ruleEffectiveTo < validEnd)) {
         throw new LedgerError('Worker ' + workerId + ' payroll rules do not cover the entire pay period.', 409);
       }
       if (worker.paygWithheldCents === undefined || worker.superRateBps === undefined ||
@@ -501,6 +502,10 @@ export function createPayroll(db, ledger, { entryDb = db } = {}) {
       });
       const superRateBps = cents(worker.superRateBps, 'SG rate in basis points');
       const payrollTaxRateBps = cents(worker.payrollTaxRateBps, 'Payroll tax rate in basis points');
+      const casualLoadingBps = cents(worker.casualLoadingBps ?? 0, 'Casual loading rate');
+      if ([superRateBps, payrollTaxRateBps, casualLoadingBps].some((rate) => rate > 10000)) {
+        throw new LedgerError('Payroll percentage rates must not exceed 10000 basis points.', 400);
+      }
       const paygWithheldCents = cents(worker.paygWithheldCents, 'PAYG withholding');
       const helpWithholdingCents = cents(worker.helpWithholdingCents ?? 0, 'HELP withholding');
       const calculation = calculateEmployeePayLine({
@@ -509,7 +514,7 @@ export function createPayroll(db, ledger, { entryDb = db } = {}) {
         ordinaryEarningsCents: cents(worker.ordinaryEarningsCents ?? 0, 'Ordinary earnings'),
         overtimeEarningsCents: cents(worker.overtimeEarningsCents ?? 0, 'Overtime earnings'),
         allowancesCents: cents(worker.allowancesCents ?? 0, 'Allowances'),
-        casualLoadingBps: cents(worker.casualLoadingBps ?? 0, 'Casual loading rate'),
+        casualLoadingBps,
         oteEarningsCents: worker.oteEarningsCents === undefined || worker.oteEarningsCents === null
           ? null : cents(worker.oteEarningsCents, 'OTE basis'),
         preTaxDeductionsCents,
@@ -537,7 +542,7 @@ export function createPayroll(db, ledger, { entryDb = db } = {}) {
           superRuleCode: String(worker.superRuleCode), superRuleVersion: String(worker.superRuleVersion),
           paygRuleCode: String(worker.paygRuleCode), paygRuleVersion: String(worker.paygRuleVersion),
           payrollTaxRuleCode: String(worker.payrollTaxRuleCode), payrollTaxRuleVersion: String(worker.payrollTaxRuleVersion),
-          ruleEffectiveFrom,
+          ruleEffectiveFrom, ruleEffectiveTo,
         },
       };
     });
@@ -615,7 +620,8 @@ export function createPayroll(db, ledger, { entryDb = db } = {}) {
         }
         for (const component of row.postTaxComponents) {
           const applied = c.appliedPostTax.find((x) => x.code === component.code &&
-            x.componentType === component.componentType && x.agreementId === component.agreementId);
+            x.componentType === component.componentType && x.agreementId === component.agreementId &&
+            x.sourceReference === component.sourceReference);
           if (!applied) throw new LedgerError('Calculated post-tax component could not be matched to its source evidence.', 500);
           insertDeduction.run(
             lineId, component.code, component.componentType, applied.requestedCents, applied.appliedCents,
