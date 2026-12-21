@@ -138,8 +138,18 @@ export function createTreasuryRemittancePersistenceAdapter(db) {
                 throw new Error('Treasury allocation could not be acknowledged against the fenced outbox event.');
               }
             } else if (row.event_type === 'PROVIDER_REMITTANCE_REVERSED') {
-              const reversal = db.prepare('SELECT id FROM treasury_payment_reversals WHERE outbox_event_id = ?').get(Number(args.id));
+              const reversal = db.prepare('SELECT id, allocation_id FROM treasury_payment_reversals WHERE outbox_event_id = ?').get(Number(args.id));
               if (!reversal) throw new Error('Treasury remittance reversal evidence is missing for the acknowledged outbox event.');
+              const reversedTotal = Number(db.prepare(
+                'SELECT COALESCE(SUM(amount_cents),0) AS total FROM treasury_payment_reversals WHERE allocation_id = ?'
+              ).get(Number(reversal.allocation_id)).total);
+              const allocation = db.prepare('SELECT amount_cents, status FROM treasury_payment_allocations WHERE id = ?')
+                .get(Number(reversal.allocation_id));
+              if (!allocation) throw new Error('Original Treasury remittance allocation is missing for the reversal.');
+              if (reversedTotal >= Number(allocation.amount_cents) && allocation.status === 'ACKNOWLEDGED') {
+                db.prepare("UPDATE treasury_payment_allocations SET status = 'REVERSED' WHERE id = ? AND status = 'ACKNOWLEDGED'")
+                  .run(Number(reversal.allocation_id));
+              }
             } else {
               throw new Error('Unsupported Treasury remittance outbox event type.');
             }
