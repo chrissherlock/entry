@@ -24,6 +24,24 @@ This register records the accounting behaviour that can be verified in the curre
 
 The account descriptions below are **account roles**, not universal account numbers. Account IDs and names are ledger-specific configuration. Where Books has a fixed validation requirement (for example AR clearing/unapplied cash accounts), that requirement is called out. Do not copy sample/default account codes into a ledger without validating its chart of accounts and control-account ownership.
 
+## 1A. Books acknowledgement and reconciliation identity
+
+Every trusted module event that posts a journal to Books has three distinct identifiers:
+
+| Identifier | Owner | Meaning | Source-side representation |
+|---|---|---|---|
+| `sourceOutboxId` | Originating module | Primary key of the immutable source outbox event | Module outbox row ID |
+| `eventId` / `ledgerEventId` | Entry.Books | Primary key of the authoritative Books `ledger_events_inbox` record | `ledger_event_id`; recovery APIs expose `ledgerEventId` |
+| `journalEntryId` | Entry.Books | Primary key of the journal created by the inbox event | `journal_entry_id`; recovery APIs expose `journalEntryId` |
+
+Books must return both `eventId` and `journalEntryId` as positive safe integers for a successful journal-producing `POST /api/v1/ledger-events`. A 2xx response missing either value is an unknown/invalid acknowledgement. The source event remains retryable, neither Books ID is persisted, and no post-acknowledgement domain callback runs. The retry must use the original immutable payload and idempotency key so Books returns the original pair after a lost response.
+
+The source's transition to `posted`, persistence of `ledger_event_id` and `journal_entry_id`, claim release and module-owned post-acknowledgement projection must commit atomically. Recovery, audit and reconciliation tooling must display all three identities independently. Never infer one ID from another or label a source outbox ID as a Books event/journal ID.
+
+When a reversal or correction contract refers to the original Books event, use the original `eventId` / `ledgerEventId` as required by that Books contract. A journal ID may identify the journal for display or journal-specific operations, but it is not a substitute for the Books inbox event ID. A source outbox ID is never a valid Books reference.
+
+Normative delivery semantics are defined in [ADR-0010](../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md); shared dispatcher implementation requirements are in [ADR-0018](../adr/0018-shared-outbox-delivery-infrastructure.md); module producers and recovery endpoints are inventoried in [Trusted First-Party Module-Posting Authority](trusted-module-posting-authority.md).
+
 ## 2. Module-by-module implementation status
 
 | Module | Operational owner | Current financial path verified in source | Current posting events / journals | Audit conclusion |
