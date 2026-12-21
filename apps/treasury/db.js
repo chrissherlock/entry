@@ -112,6 +112,87 @@ export function ensureTreasurySchema(db) {
       updated_at           TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
 
+    CREATE TABLE IF NOT EXISTS treasury_payment_allocations (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      allocation_id TEXT NOT NULL UNIQUE,
+      payment_id INTEGER NOT NULL REFERENCES treasury_payments(id) ON DELETE RESTRICT,
+      entity_id TEXT NOT NULL,
+      ledger_id INTEGER NOT NULL CHECK (ledger_id > 0),
+      agreement_id TEXT NOT NULL,
+      profile_id INTEGER NOT NULL CHECK (profile_id > 0),
+      deed_id INTEGER NOT NULL CHECK (deed_id > 0),
+      component_type TEXT NOT NULL CHECK (component_type IN ('LEASE_PAYMENT', 'RUNNING_COST', 'ADMIN_FEE', 'RESIDUAL_PAYOUT', 'INSURANCE', 'OTHER')),
+      amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+      currency TEXT NOT NULL CHECK (length(currency) = 3),
+      provider_name TEXT NOT NULL,
+      provider_reference TEXT NOT NULL,
+      invoice_reference TEXT NOT NULL,
+      effective_date TEXT NOT NULL,
+      source_reference TEXT NOT NULL,
+      evidence_json TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'ALLOCATED' CHECK (status IN ('ALLOCATED', 'SETTLED', 'ACKNOWLEDGED', 'REVERSED')),
+      outbox_event_id INTEGER UNIQUE,
+      leasing_event_id TEXT,
+      created_by TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      acknowledged_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_treasury_payment_allocations_payment
+      ON treasury_payment_allocations(payment_id, id);
+    CREATE INDEX IF NOT EXISTS idx_treasury_payment_allocations_agreement
+      ON treasury_payment_allocations(agreement_id, effective_date, id);
+
+    CREATE TABLE IF NOT EXISTS treasury_payment_settlements (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      payment_id INTEGER NOT NULL UNIQUE REFERENCES treasury_payments(id) ON DELETE RESTRICT,
+      statement_line_id INTEGER NOT NULL UNIQUE REFERENCES treasury_statement_lines(id) ON DELETE RESTRICT,
+      transaction_id INTEGER NOT NULL UNIQUE REFERENCES treasury_transactions(id) ON DELETE RESTRICT,
+      bank_evidence_digest TEXT NOT NULL CHECK (length(bank_evidence_digest) = 64),
+      settled_by TEXT NOT NULL,
+      settled_at TEXT NOT NULL,
+      evidence_json TEXT NOT NULL
+    );
+    CREATE TRIGGER IF NOT EXISTS trg_treasury_payment_settlement_immutable_update
+      BEFORE UPDATE ON treasury_payment_settlements
+      BEGIN SELECT RAISE(ABORT, 'Payment settlement evidence is immutable.'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_treasury_payment_settlement_immutable_delete
+      BEFORE DELETE ON treasury_payment_settlements
+      BEGIN SELECT RAISE(ABORT, 'Payment settlement evidence cannot be deleted.'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_treasury_payment_allocation_locked_update
+      BEFORE UPDATE ON treasury_payment_allocations
+      WHEN (SELECT status FROM treasury_payments WHERE id = OLD.payment_id) IN ('RELEASED', 'SETTLED')
+      BEGIN SELECT RAISE(ABORT, 'Payment allocations are immutable after release.'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_treasury_payment_allocation_locked_delete
+      BEFORE DELETE ON treasury_payment_allocations
+      WHEN (SELECT status FROM treasury_payments WHERE id = OLD.payment_id) IN ('RELEASED', 'SETTLED')
+      BEGIN SELECT RAISE(ABORT, 'Payment allocations cannot be deleted after release.'); END;
+
+    CREATE TABLE IF NOT EXISTS treasury_remittance_outbox (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      idempotency_key TEXT NOT NULL UNIQUE,
+      event_type TEXT NOT NULL CHECK (event_type = 'PROVIDER_REMITTANCE_ACKNOWLEDGED'),
+      aggregate_id INTEGER NOT NULL,
+      entity_id TEXT NOT NULL,
+      ledger_id INTEGER NOT NULL CHECK (ledger_id > 0),
+      effective_date TEXT NOT NULL,
+      external_ref TEXT NOT NULL,
+      description TEXT NOT NULL,
+      payload_json TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'posted', 'failed', 'dead_letter')),
+      attempts INTEGER NOT NULL DEFAULT 0,
+      next_retry_at TEXT,
+      last_error TEXT NOT NULL DEFAULT '',
+      request_id TEXT NOT NULL DEFAULT '',
+      response_json TEXT,
+      leasing_event_id TEXT,
+      posted_at TEXT,
+      lease_token TEXT,
+      lease_expires_at TEXT,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_treasury_remittance_outbox_status
+      ON treasury_remittance_outbox(status, next_retry_at, lease_expires_at, id);
+
     CREATE TABLE IF NOT EXISTS treasury_events_outbox (
       id               INTEGER PRIMARY KEY AUTOINCREMENT,
       idempotency_key  TEXT NOT NULL UNIQUE,
@@ -232,6 +313,22 @@ export function ensureTreasurySchema(db) {
     CREATE INDEX IF NOT EXISTS idx_treasury_daily_acct ON treasury_daily_balances(account_id, balance_date);
     CREATE INDEX IF NOT EXISTS idx_treasury_outbox_status ON treasury_events_outbox(status, next_retry_at);
   `);
+
+  const paymentColumns = new Set(db.prepare('PRAGMA table_info(treasury_payments)').all().map((column) => column.name));
+  for (const [column, definition] of [
+    ['entity_id', "TEXT NOT NULL DEFAULT 'default'"],
+    ['ledger_id', 'INTEGER NOT NULL DEFAULT 1'],
+    ['release_reference', "TEXT NOT NULL DEFAULT ''"],
+    ['released_by', 'TEXT'],
+    ['released_at', 'TEXT'],
+    ['settled_at', 'TEXT'],
+  ]) {
+    if (!paymentColumns.has(column)) db.exec('ALTER TABLE treasury_payments ADD COLUMN ' + column + ' ' + definition + ';');
+  }
+  const transactionColumns = new Set(db.prepare('PRAGMA table_info(treasury_transactions)').all().map((column) => column.name));
+  if (!transactionColumns.has('books_ledger_event_id')) {
+    db.exec('ALTER TABLE treasury_transactions ADD COLUMN books_ledger_event_id INTEGER;');
+  }
 
   const treasuryOutboxColumns = new Set(db.prepare('PRAGMA table_info(treasury_events_outbox)').all().map((column) => column.name));
   if (!treasuryOutboxColumns.has('claim_token')) db.exec('ALTER TABLE treasury_events_outbox ADD COLUMN claim_token TEXT;');
