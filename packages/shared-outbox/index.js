@@ -154,6 +154,7 @@ async function dispatchSharedOutboxInContext(
     requestTimeoutMs = 30000,
     randomProvider = Math.random,
     deliveryAdapter = null,
+    retryPolicy = null,
   } = {}
 ) {
   const activeAdapter = deliveryAdapter || createBooksOutboxAdapter({ erpBooksBaseUrl, permanentRejectionCodes });
@@ -168,6 +169,7 @@ async function dispatchSharedOutboxInContext(
   const hasExternalRef = cols.has('external_ref');
   const hasDescription = cols.has('description');
   const hasRequestId = cols.has('request_id');
+  const hasResponseJson = cols.has('response_json');
   const hasJournalEntryId = cols.has('journal_entry_id');
   const hasLedgerEventId = cols.has('ledger_event_id');
   const hasPostedAt = cols.has('posted_at');
@@ -182,6 +184,10 @@ async function dispatchSharedOutboxInContext(
 
   const traceContext = getCurrentTraceContext();
   const maxRows = Math.min(100, Math.max(1, Number(limit || 25)));
+  const attemptLimit = Math.min(20, Math.max(1, Number(retryPolicy?.maxAttempts ?? maxAttempts) || 5));
+  if (retryPolicy !== null && (typeof retryPolicy !== 'object' || Array.isArray(retryPolicy))) throw new Error('retryPolicy must be an object.');
+  if (retryPolicy?.nextRetryAt !== undefined && typeof retryPolicy.nextRetryAt !== 'function') throw new Error('retryPolicy.nextRetryAt must be a function.');
+  if (retryPolicy?.isPermanentFailure !== undefined && typeof retryPolicy.isPermanentFailure !== 'function') throw new Error('retryPolicy.isPermanentFailure must be a function.');
   const requestedLedgerId = ledgerId === null || ledgerId === undefined ? null : Number(ledgerId);
   const filterLedger = hasLedgerId && Number.isSafeInteger(requestedLedgerId) && requestedLedgerId > 0;
   const retryClause = hasNextRetry ? "status IN ('pending', 'failed') AND (next_retry_at IS NULL OR next_retry_at <= ?)" : "status IN ('pending', 'failed')";
@@ -262,7 +268,7 @@ async function dispatchSharedOutboxInContext(
       let body;
       const controller = new AbortController();
       evt._timeout = setTimeout(() => controller.abort(new Error('Outbox delivery request timed out.')), timeoutMs);
-      res = await activeAdapter.deliver({ event: evt, payload, requestId, idempotencyKey: idemKey, sourceSystem, moduleGuid, traceContext, authHeaders, fetchImpl, signal: controller.signal, entityId, ledgerId, externalRef, description, effectiveDate: evt.effective_date });
+      res = await activeAdapter.deliver({ event: evt, payload, rawPayloadJson: evt.payload_json, requestId, idempotencyKey: idemKey, sourceSystem, moduleGuid, traceContext, authHeaders, fetchImpl, signal: controller.signal, entityId, ledgerId, externalRef, description, effectiveDate: evt.effective_date });
       if (!res || typeof res !== 'object' || typeof res.ok !== 'boolean') throw new Error('Outbox adapter deliver() must return { ok, status, body }.');
       body = res.body ?? null;
       if (!res.ok) {
@@ -282,6 +288,7 @@ async function dispatchSharedOutboxInContext(
         const setParts = ["status = 'posted'"];
         const params = [];
         if (hasRequestId) { setParts.push('request_id = ?'); params.push(requestId); }
+        if (hasResponseJson) { setParts.push('response_json = ?'); params.push(JSON.stringify(body)); }
         if (hasJournalEntryId && acknowledgement.journalEntryId !== undefined) { setParts.push('journal_entry_id = ?'); params.push(Number(acknowledgement.journalEntryId)); }
         if (hasLedgerEventId && acknowledgement.eventId !== undefined) { setParts.push('ledger_event_id = ?'); params.push(Number(acknowledgement.eventId)); }
         if (hasPostedAt) { setParts.push('posted_at = ?'); params.push(postedAt); }
@@ -309,14 +316,24 @@ async function dispatchSharedOutboxInContext(
     } catch (err) {
       setSpanOutcome('error', { code: err?.code || 'OUTBOX_DELIVERY_FAILED' });
       const nextAttempts = Number(evt.attempts || 0);
-      const isDeadLetter = Boolean(err?.nonRetryable) || nextAttempts >= maxAttempts;
+      const policyPermanent = Boolean(retryPolicy?.isPermanentFailure?.({ error: err, attempt: nextAttempts, event: evt }));
+      const isDeadLetter = Boolean(err?.nonRetryable) || policyPermanent || nextAttempts >= attemptLimit;
       const nextStatus = isDeadLetter ? 'dead_letter' : 'failed';
-      const baseBackoffSec = Math.min(300, Math.pow(2, Math.max(0, nextAttempts - 1)) * 5);
-      const jitter = 0.5 + Math.min(1, Math.max(0, Number(randomProvider()) || 0));
-      const backoffSec = Math.min(300, Math.max(1, Math.round(baseBackoffSec * jitter)));
       const retryNowValue = nowProvider();
       const retryNow = retryNowValue instanceof Date ? retryNowValue : new Date(retryNowValue);
-      const nextRetryAt = isDeadLetter ? null : new Date(retryNow.getTime() + backoffSec * 1000).toISOString();
+      let nextRetryAt = null;
+      if (!isDeadLetter) {
+        if (retryPolicy?.nextRetryAt) {
+          const policyValue = retryPolicy.nextRetryAt({ attempt: nextAttempts, now: retryNow, error: err, event: evt, random: randomProvider });
+          nextRetryAt = policyValue instanceof Date ? policyValue.toISOString() : new Date(policyValue).toISOString();
+          if (!Number.isFinite(Date.parse(nextRetryAt))) throw new Error('retryPolicy.nextRetryAt returned an invalid date.');
+        } else {
+          const baseBackoffSec = Math.min(300, Math.pow(2, Math.max(0, nextAttempts - 1)) * 5);
+          const jitter = 0.5 + Math.min(1, Math.max(0, Number(randomProvider()) || 0));
+          const backoffSec = Math.min(300, Math.max(1, Math.round(baseBackoffSec * jitter)));
+          nextRetryAt = new Date(retryNow.getTime() + backoffSec * 1000).toISOString();
+        }
+      }
 
       const acknowledged = withTransaction(db, () => {
         const updateStatus = (st) => {
@@ -325,6 +342,7 @@ async function dispatchSharedOutboxInContext(
           if (hasLastError) { setParts.push('last_error = ?'); params.push(String(err?.message || err).slice(0, 500)); }
           if (hasNextRetry) { setParts.push('next_retry_at = ?'); params.push(nextRetryAt); }
           if (hasRequestId) { setParts.push('request_id = ?'); params.push(requestId); }
+          if (hasResponseJson) { setParts.push('response_json = ?'); params.push(body === null ? null : JSON.stringify(body)); }
           setParts.push(`${claimTokenColumn} = NULL`, `${claimExpiryColumn} = NULL`);
           params.push(evt.id, evt._leaseToken);
           return db.prepare(`UPDATE ${tableName} SET ${setParts.join(', ')} WHERE id = ? AND ${claimTokenColumn} = ?`).run(...params);
