@@ -1,8 +1,9 @@
-# Entry test-suite inventory — baseline review
+# Entry test-suite inventory and evidence register
 
-> **Status:** Living inventory; the hybrid test-suite architecture is approved and implementation is underway.  
-> **Baseline:** 138 Node.js test files on `main` before the first hybrid-layout relocation batch (20 December 2026).  
-> **Tracking:** [#243 — Review and consolidate the Entry test-suite architecture](https://github.com/chrissherlock/entry/issues/243).
+> **Status:** Current file-level inventory and evidence register for the implemented hybrid test-suite layout. The source-symbol trace is not complete for every row; provisional mappings are explicitly identified rather than presented as fully verified.  
+> **Baseline:** 138 Node.js test files before the first hybrid-layout relocation batch (20 December 2026).  
+> **Current snapshot:** 227 Node.js test files under `test/` and 4 Playwright browser/support files under `tests/browser/` (21 December 2026).  
+> **Tracking:** [#250 — Implement and complete the hybrid test-suite reorganisation](https://github.com/chrissherlock/entry/issues/250), originating from [#243 — Review and consolidate the Entry test-suite architecture](https://github.com/chrissherlock/entry/issues/243).
 
 ## 1. Scope and baseline
 
@@ -11,16 +12,9 @@ The [Specialist Calculation Reference](specialist-calculation-reference.md) docu
 
 The initial 20 December baseline contained **138 Node.js test files**. Current `main` (21 December 2026) contains **227 Node.js test files recursively under `test/`** and **4 Playwright browser files** under `tests/browser/`; there are now **zero root-level `test/*.test.js` files**. These are file counts, not individual test-case counts.
 
-The CI workflow currently:
-1. runs `test/integration/shared/shared-outbox-and-stock-dispatch.test.js` in isolation;
-2. runs `test/integration/modules/receivables/receivables-module.test.js` in isolation;
-3. runs every Node test file independently through `scripts/ci-diagnose-test-files.sh` (up to four concurrent files, 90-second per-file timeout);
-4. runs the complete Node suite with `npm test`;
-5. runs the Playwright browser acceptance suite in a separate job.
+The current pull-request CI has six independent required jobs: three Node.js test shards, PDF receipt text extraction, Playwright browser acceptance and dependency security audit. Each Node shard runs the package's `scripts.test` command with its own `--test-shard=N/3` partition and concurrency 8. The PDF text-layer test is excluded from the Node shards and run once in its dedicated Poppler-enabled job. Per-file diagnostics run only after a Node shard fails; they are not a second full pass on successful CI. The separate full-suite/V8 profiling workflow excludes the PDF test for the same reason and captures CPU profiles and per-file timing summaries.
 
-The focused outbox and Receivables files are therefore executed again during the individual-file diagnostic stage and again in the complete suite. This is intentional diagnostic redundancy in the current workflow, but its runtime and value should be measured before changing it.
-
-## 2. Provisional file inventory
+## 2. File inventory and provisional mapping register
 
 The categories below are **filename-derived navigation groups**, not verified ownership or test-layer assignments. A file can exercise more than one domain. The detailed review must inspect its test cases and fixtures before assigning a final owner or deciding whether coverage overlaps.
 
@@ -1163,3 +1157,18 @@ The 20–21 December inventory originally recorded 138 Node tests. The live tree
 | `tests/browser/entry-smoke.spec.js` | Playwright browser acceptance | Core runtime and ERP shell accessibility | Liveness/readiness, browser shell navigation and keyboard skip-link focus to the main landmark | `/livez`, `/readyz`, root shell and `/erp` browser UI | Two browser tests; end-to-end browser evidence, distinct from static shell/accessibility source checks. |
 | `tests/browser/fixtures/entry-environment.js` | Playwright fixture/support | Isolated browser ERP environment and credentials | Secure per-run first-run setup, isolated tenant/module/principal provisioning, read-token creation and request timing | Test-only fixture provisioning via Catalog and authentication APIs | Support module, not a standalone test; validates the owned `.tmp/playwright-data-*` path and never logs generated passwords. |
 | `tests/browser/global-teardown.js` | Playwright fixture teardown/support | Browser test resource lifecycle | Safe cleanup of the isolated Playwright data directory without guessing or deleting unrelated data | Playwright global teardown and `.tmp/playwright-data-*` path guard | Support module, not a standalone test; refuses missing or out-of-scope paths before removal. |
+
+
+## 24. Wave 7 final verification snapshot — 2026-12-21
+
+The implemented hybrid layout is now in place. The live repository snapshot contains 227 Node.js test files recursively under `test/`, four Playwright browser/support files under `tests/browser/`, and no root-level `test/*.test.js` files. All 231 files have structured inventory entries.
+
+**Evidence quality is not uniform across all entries.** Eighty Node.js entries remain explicitly marked as provisional, matrix-derived mappings because their exact production source-symbol mapping and assertion-level trace have not yet been completed. These entries are navigation/classification aids, not a claim that every production enforcement point has been independently traced. The remaining entries have more specific source/enforcement descriptions; the row-level review-status field remains authoritative. This limitation is carried forward rather than hidden by the aggregate count.
+
+The latest final-layout verification is [PR CI run 50769188839](https://github.com/chrissherlock/entry/actions/runs/50769188839), in which all six required jobs passed: Node shards 1/3, 2/3 and 3/3; PDF receipt text extraction; Playwright browser acceptance; and dependency security audit. The separate [full-suite/V8 profiling run 50769188605](https://github.com/chrissherlock/entry/actions/runs/50769188605) completed successfully with **544/544 Node tests, zero failures and zero skips**, across 227 test files, at concurrency 8 and a measured wall time of **29.005 seconds**. Its profile artifact is [node-unit-test-profile-247](https://github.com/chrissherlock/entry/actions/runs/50769188605/artifacts/17423907255).
+
+The 29.005-second profile is a measured full Node-suite run, not the end-to-end PR CI critical-path duration. The six CI jobs are independent; compare their individual durations and queue delays when evaluating the CI target. No claim is made here that the complete PR critical path is below 26 seconds.
+
+The remaining Wave 5 safety-evidence dependency is canonical Novated profile-level schema/service/migration work in [#402](https://github.com/chrissherlock/entry/issues/402), under [#159](https://github.com/chrissherlock/entry/issues/159). Historical staged-retirement tests remain classified as legacy implementation coverage and are not evidence of current backup, reconciliation or recovery safeguards. The two distinct Novated migration origins remain separate.
+
+This snapshot closes the publication of the current architecture, inventory, invariant mapping and measured verification evidence; it does not close the #402 implementation dependency or imply that the 80 provisional source-symbol mappings are complete.
