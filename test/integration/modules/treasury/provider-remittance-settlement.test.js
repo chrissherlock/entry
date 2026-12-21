@@ -33,6 +33,8 @@ function setupPayment(service, amountCents = 12000) {
     currency: 'AUD',
     providerReference: 'financier-01',
     invoiceReference: 'INV-2026-1222',
+    entityId: 'entity-a',
+    ledgerId: 7,
     createdBy: 'maker',
   });
   return { account, payment, allocation };
@@ -158,7 +160,7 @@ test('Treasury rejects bank evidence with currency or amount mismatch and preven
       () => service.allocatePayment({
         paymentId: payment.id, agreementId: 'agreement-02', profileId: 17, deedId: 28,
         component: 'FINANCIER_REPAYMENT', amountCents: 1, currency: 'AUD',
-        invoiceReference: 'INV-EXTRA', createdBy: 'maker',
+        invoiceReference: 'INV-EXTRA', entityId: 'entity-a', ledgerId: 7, createdBy: 'maker',
       }),
       (err) => err instanceof TreasuryError && err.code === 'PAYMENT_OVER_ALLOCATED'
     );
