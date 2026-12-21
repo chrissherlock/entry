@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const rootDir = path.resolve(__dirname, '..');
+const rootDir = path.resolve(__dirname, '../../..');
 const mazoPath = path.join(rootDir, 'tutorials', 'mazo-resells-y1.tutorial');
 const shellPath = path.join(rootDir, 'public', 'tutorial-shell.js');
 
