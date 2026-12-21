@@ -23,11 +23,43 @@ export const ARCHIVE_FORMAT_VERSION = 2;
 export const CHANGE_PACKAGE_FORMAT_VERSION = 1;
 export const SUPPORTED_LEDGER_EVENT_VERSIONS = Object.freeze([1]);
 
+/**
+ * UI/UX Release Registry — Australian Landmarks & Regions naming series.
+ * Future planned series milestones: v3.0 "Kimberley", v4.0 "Freycinet".
+ */
+export const UI_RELEASES = Object.freeze({
+  '1.0': Object.freeze({
+    version: '1.0',
+    major: 1,
+    codename: 'Kosciuszko',
+    label: 'v1.0 Kosciuszko',
+    description: 'Classic multi-page Entry.ERP workspace',
+  }),
+  '2.0': Object.freeze({
+    version: '2.0',
+    major: 2,
+    codename: 'Daintree',
+    label: 'v2.0 Daintree',
+    description: 'Consolidated 16-screen Role-First Workbench & AAA Light/Dark Design System',
+  }),
+});
+
+export const CURRENT_UI_RELEASE = UI_RELEASES['2.0'];
+
+export function resolveUiRelease(uiVersion) {
+  if (uiVersion === null || uiVersion === undefined || uiVersion === '') return null;
+  const normalized = String(uiVersion).trim();
+  if (UI_RELEASES[normalized]) return UI_RELEASES[normalized];
+  const [major] = parseVersionTuple(normalized);
+  return Object.values(UI_RELEASES).find((r) => r.major === major) || null;
+}
+
 export const MODULE_MANIFESTS = Object.freeze({
   catalog: Object.freeze({
     moduleType: 'catalog',
     displayName: 'Catalog Admin',
     moduleVersion: APP_VERSION,
+    uiVersion: '2.0',
     dbSchemaVersion: 1,
     minSupportedDbSchemaVersion: 1,
     provides: { 'catalog-api': '1.0' },
@@ -37,15 +69,17 @@ export const MODULE_MANIFESTS = Object.freeze({
     moduleType: 'erp',
     displayName: 'Entry.ERP Control Plane',
     moduleVersion: APP_VERSION,
+    uiVersion: '2.0',
     dbSchemaVersion: 1,
     minSupportedDbSchemaVersion: 1,
-    provides: { 'erp-identity': '1.0', 'erp-grants': '1.0' },
+    provides: { 'erp-identity': '1.0', 'erp-grants': '1.0', 'ui-design-system': '2.0' },
     requires: {},
   }),
   core: Object.freeze({
     moduleType: 'core',
     displayName: 'Entry.Core Platform Foundation',
     moduleVersion: APP_VERSION,
+    uiVersion: null,
     dbSchemaVersion: 1,
     minSupportedDbSchemaVersion: 1,
     provides: { 'core-api': '1.0' },
@@ -55,6 +89,7 @@ export const MODULE_MANIFESTS = Object.freeze({
     moduleType: 'books',
     displayName: 'Entry.Books',
     moduleVersion: APP_VERSION,
+    uiVersion: '1.0',
     dbSchemaVersion: 6,
     minSupportedDbSchemaVersion: 1,
     provides: { 'books-api': '1.2', 'ledger-events': '1.1' },
@@ -64,6 +99,7 @@ export const MODULE_MANIFESTS = Object.freeze({
     moduleType: 'leases',
     displayName: 'Entry.Lease',
     moduleVersion: APP_VERSION,
+    uiVersion: '1.0',
     dbSchemaVersion: 1,
     minSupportedDbSchemaVersion: 1,
     provides: { 'leases-api': '1.1', 'control-reconciliation': '1.1' },
@@ -73,6 +109,7 @@ export const MODULE_MANIFESTS = Object.freeze({
     moduleType: 'loans',
     displayName: 'Entry.Loan',
     moduleVersion: APP_VERSION,
+    uiVersion: '1.0',
     dbSchemaVersion: 1,
     minSupportedDbSchemaVersion: 1,
     provides: { 'loans-api': '1.0' },
@@ -82,6 +119,7 @@ export const MODULE_MANIFESTS = Object.freeze({
     moduleType: 'stock',
     displayName: 'Entry.Stock',
     moduleVersion: APP_VERSION,
+    uiVersion: '1.0',
     dbSchemaVersion: 1,
     minSupportedDbSchemaVersion: 1,
     provides: { 'stock-api': '1.0' },
@@ -91,6 +129,7 @@ export const MODULE_MANIFESTS = Object.freeze({
     moduleType: 'payroll',
     displayName: 'Entry.Pay',
     moduleVersion: APP_VERSION,
+    uiVersion: '1.0',
     dbSchemaVersion: 1,
     minSupportedDbSchemaVersion: 1,
     provides: { 'payroll-api': '1.0' },
@@ -100,6 +139,7 @@ export const MODULE_MANIFESTS = Object.freeze({
     moduleType: 'treasury',
     displayName: 'Entry.Treasury',
     moduleVersion: APP_VERSION,
+    uiVersion: '1.0',
     dbSchemaVersion: 1,
     minSupportedDbSchemaVersion: 1,
     provides: { 'treasury-api': '1.0', 'control-reconciliation': '1.1' },
@@ -109,6 +149,7 @@ export const MODULE_MANIFESTS = Object.freeze({
     moduleType: 'payables',
     displayName: 'Entry.Payables',
     moduleVersion: APP_VERSION,
+    uiVersion: '1.0',
     dbSchemaVersion: 1,
     minSupportedDbSchemaVersion: 1,
     provides: { 'payables-api': '1.0', 'control-reconciliation': '1.1' },
@@ -118,6 +159,7 @@ export const MODULE_MANIFESTS = Object.freeze({
     moduleType: 'receivables',
     displayName: 'Entry.Receivables',
     moduleVersion: APP_VERSION,
+    uiVersion: '1.0',
     dbSchemaVersion: 1,
     minSupportedDbSchemaVersion: 1,
     provides: { 'receivables-api': '1.0', 'control-reconciliation': '1.1' },
@@ -127,6 +169,7 @@ export const MODULE_MANIFESTS = Object.freeze({
     moduleType: 'tax',
     displayName: 'Entry.Tax',
     moduleVersion: APP_VERSION,
+    uiVersion: '1.0',
     dbSchemaVersion: 1,
     minSupportedDbSchemaVersion: 1,
     provides: { 'tax-api': '1.0' },
@@ -136,6 +179,7 @@ export const MODULE_MANIFESTS = Object.freeze({
     moduleType: 'assets',
     displayName: 'Entry.Assets',
     moduleVersion: APP_VERSION,
+    uiVersion: '1.0',
     dbSchemaVersion: 1,
     minSupportedDbSchemaVersion: 1,
     provides: { 'assets-api': '1.0', 'control-reconciliation': '1.1' },
@@ -145,6 +189,7 @@ export const MODULE_MANIFESTS = Object.freeze({
     moduleType: 'projects',
     displayName: 'Entry.Projects',
     moduleVersion: APP_VERSION,
+    uiVersion: '1.0',
     dbSchemaVersion: 1,
     minSupportedDbSchemaVersion: 1,
     provides: { 'projects-api': '1.0', 'control-reconciliation': '1.1' },
@@ -154,6 +199,7 @@ export const MODULE_MANIFESTS = Object.freeze({
     moduleType: 'investments',
     displayName: 'Entry.Investments',
     moduleVersion: APP_VERSION,
+    uiVersion: '1.0',
     dbSchemaVersion: 1,
     minSupportedDbSchemaVersion: 1,
     provides: { 'investments-api': '1.0', 'control-reconciliation': '1.1' },
@@ -237,10 +283,13 @@ export function evaluateCompatibilityMatrix(manifests = Object.values(MODULE_MAN
     }
     const ok = moduleIssues.length === 0;
     if (!ok) compatible = false;
+    const uiRelease = resolveUiRelease(m.uiVersion);
     checks.push({
       moduleType: m.moduleType,
       displayName: m.displayName,
       moduleVersion: m.moduleVersion,
+      uiVersion: m.uiVersion ?? null,
+      uiCodename: uiRelease?.codename ?? null,
       dbSchemaVersion: m.dbSchemaVersion,
       minSupportedDbSchemaVersion: m.minSupportedDbSchemaVersion,
       provides: m.provides || {},
@@ -253,6 +302,9 @@ export function evaluateCompatibilityMatrix(manifests = Object.values(MODULE_MAN
   return {
     compatible,
     appVersion: APP_VERSION,
+    uiVersion: CURRENT_UI_RELEASE.version,
+    uiCodename: CURRENT_UI_RELEASE.codename,
+    uiReleases: Object.values(UI_RELEASES),
     archiveFormatVersion: ARCHIVE_FORMAT_VERSION,
     changePackageFormatVersion: CHANGE_PACKAGE_FORMAT_VERSION,
     supportedLedgerEventVersions: [...SUPPORTED_LEDGER_EVENT_VERSIONS],

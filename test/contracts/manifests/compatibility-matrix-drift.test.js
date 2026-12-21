@@ -5,9 +5,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  CURRENT_UI_RELEASE,
   MODULE_MANIFESTS,
   SUPPORTED_LEDGER_EVENT_VERSIONS,
+  UI_RELEASES,
   evaluateCompatibilityMatrix,
+  resolveUiRelease,
 } from '../../../src/models/shared/compatibility.js';
 import { createDatabase } from '../../../src/models/ledger/db.js';
 
@@ -56,7 +59,28 @@ test('#63: Compatibility matrix, OpenAPI v1.json, books-v1.md, and live books.db
   assert.match(matrixDoc, new RegExp(`\`v${booksDbVer}\``));
   assert.ok(SUPPORTED_LEDGER_EVENT_VERSIONS.includes(1));
 
-  // 5. Freshly initialized books.db PRAGMA user_version matches MODULE_MANIFESTS.books.dbSchemaVersion
+  // 5. UI/UX release registry & per-module uiVersion declarations
+  assert.equal(UI_RELEASES['1.0'].codename, 'Kosciuszko');
+  assert.equal(UI_RELEASES['2.0'].codename, 'Daintree');
+  assert.equal(CURRENT_UI_RELEASE.version, '2.0');
+  assert.equal(CURRENT_UI_RELEASE.codename, 'Daintree');
+  assert.equal(matrixEval.uiVersion, '2.0');
+  assert.equal(matrixEval.uiCodename, 'Daintree');
+  assert.equal(resolveUiRelease(null), null);
+  assert.equal(resolveUiRelease('2.1')?.codename, 'Daintree');
+  for (const check of matrixEval.checks) {
+    assert.ok('uiVersion' in check, `Compatibility check for ${check.moduleType} must declare uiVersion`);
+    if (check.uiVersion !== null) {
+      assert.ok(
+        check.uiCodename,
+        `Module ${check.moduleType} declares uiVersion=${check.uiVersion} without a registered UI codename`
+      );
+    }
+  }
+  assert.match(matrixDoc, /Kosciuszko/);
+  assert.match(matrixDoc, /Daintree/);
+
+  // 6. Freshly initialized books.db PRAGMA user_version matches MODULE_MANIFESTS.books.dbSchemaVersion
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-compat-'));
   const dbPath = path.join(tmpDir, 'books.db');
   const db = createDatabase(dbPath);

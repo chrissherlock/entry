@@ -24,6 +24,20 @@ API compatibility versions and SQLite database migration versions are **related 
 | **Control Reconciliation Contract** | `1.1` | Semver (`major.minor`) | `MODULE_MANIFESTS.leases.provides['control-reconciliation']` |
 | **Backup Archive Format** | `v2` | Monotonic integer | `ARCHIVE_FORMAT_VERSION` |
 | **Signed Change Package Format** | `v1` | Monotonic integer | `CHANGE_PACKAGE_FORMAT_VERSION` |
+| **UI/UX Design System (`ui-design-system`)** | `v2.0` (`Daintree`) | Semver (`major.minor`) + Australian Landmarks product codename | `UI_RELEASES`, `CURRENT_UI_RELEASE`, `MODULE_MANIFESTS[*].uiVersion` |
+
+### UI/UX Release Naming Series (Australian Landmarks & Regions)
+
+Major Entry UI/UX generations carry an Australian landmark/region product name alongside their semver `uiVersion`:
+
+| UI Version | Product Name | Scope |
+| :---: | :--- | :--- |
+| **`v1.0`** | **Kosciuszko** | Classic multi-page Entry.ERP workspace (legacy module screens) |
+| **`v2.0`** | **Daintree** | Consolidated 16-screen Role-First Workbench, Unauthenticated Auth Shell & AAA Light/Dark Design System |
+| *`v3.0` (Planned)* | *Kimberley* | Next major UI/UX generation |
+| *`v4.0` (Planned)* | *Freycinet* | Future major UI/UX generation |
+
+Headless platform components with no direct browser surface (such as `Entry.Core Platform Foundation`) declare `uiVersion: null` (`Headless`).
 
 ---
 

@@ -54,7 +54,22 @@ test('Compatibility Matrix, Catalog Diagnostics API, and Backup Restore Version 
     assert.equal(diagRes.status, 200);
     const diagBody = await diagRes.json();
     assert.equal(diagBody.compatibility.compatible, true);
+    assert.equal(diagBody.compatibility.uiVersion, '2.0');
+    assert.equal(diagBody.compatibility.uiCodename, 'Daintree');
+    assert.ok(Array.isArray(diagBody.compatibility.uiReleases) && diagBody.compatibility.uiReleases.length >= 2);
     assert.ok(diagBody.compatibility.checks.length >= 6);
+    assert.equal(
+      diagBody.compatibility.checks.find((c) => c.moduleType === 'erp')?.uiCodename,
+      'Daintree'
+    );
+    assert.equal(
+      diagBody.compatibility.checks.find((c) => c.moduleType === 'books')?.uiCodename,
+      'Kosciuszko'
+    );
+    assert.equal(
+      diagBody.compatibility.checks.find((c) => c.moduleType === 'core')?.uiVersion,
+      null
+    );
 
     // Build a backup .zip stamped with a future books schemaVersion = 99 and verify restore rejects it
     const dbBytes = fs.readFileSync(path.join(tmpDir, 'systems', sys.dbFilename));
