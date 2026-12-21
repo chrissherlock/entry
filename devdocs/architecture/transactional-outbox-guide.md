@@ -54,38 +54,20 @@ sequenceDiagram
 
 ---
 
-## 3. Seven-State Delivery Lifecycle
+## 3. Source-Side Delivery Lifecycle
 
-```mermaid
-stateDiagram-v2
-    [*] --> pending: Operational write commits
-    pending --> leased: Worker claims lease
-    pending/failed --> posted: Valid eventId + journalEntryId; both persisted
-    pending/failed --> failed: Network error / 5xx / 408 / 429 or invalid acknowledgement
-    leased --> dead_letter: Permanent 4xx accounting rejection
-    leased --> leased: Lease expired -> reclaimed by next worker
-    failed --> leased: Backoff elapsed (attempts < 5)
-    failed --> dead_letter: Non-retryable error
-    dead_letter --> replayed: Authorized replay after config fix
-    replayed --> leased: Worker dispatches original immutable payload
-    dead_letter --> corrected: Authorized linked correction created
-    corrected --> [*]
-    posted --> [*]
-```
+The source-side lifecycle is defined by [ADR-0010](../../docs/adr/0010-transactional-outbox-and-event-delivery-lifecycle.md). The persisted status is not a lease state: an event remains `pending` or `failed` while a worker owns it through claim-token and lease-expiry metadata. The implementation does not require a literal `leased` status.
 
-### State Definitions
+| Persisted status | Meaning | Automatic retry? |
+|---|---|---|
+| `pending` | Newly queued, or currently claimed through lease metadata. | Yes |
+| `failed` | Retryable delivery or unknown acknowledgement outcome; may also be actively claimed. | Yes, after backoff |
+| `posted` | Both Books acknowledgement IDs were validated and persisted with the local post-acknowledgement projection. | No |
+| `dead_letter` | Permanent accounting/contract rejection or exhausted attempts; operator remediation required. | No |
+| `replayed` | Producer-specific authorized replay workflow; the original immutable payload and idempotency key are retained. | Producer-specific |
+| `corrected` | Superseded by a separately linked immutable correction. | No |
 
-| State | Meaning | Automatic Retry? |
-| :--- | :--- | :---: |
-| `pending` | Newly queued inside the originating operational transaction. | Yes (immediate) |
-| `leased` | Claimed by a worker (`leased_by`, `leased_at`, `lease_expires_at`). Reclaimed automatically if the worker crashes and the lease expires. | On lease expiry |
-| `posted` | Delivered and reconciled to an authoritative `Entry.Books` `journal_entry_id`. Terminal. | No |
-| `failed` | Transient failure (network timeout, `5xx`, `408`, `429`). Retried with exponential backoff (`min(300s, 2^attempts * 5s)`, up to 5 attempts). | Yes |
-| `dead_letter` | Permanent accounting or contract rejection (`4xx` non-retryable). Automatic retries stop immediately (`next_retry_at = NULL`). | **No** |
-| `replayed` | Re-queued by an authorized operator after resolving external configuration (e.g., creating a missing posting rule). Preserves the exact immutable original `payload_json` and `idempotency_key`. | Yes (immediate) |
-| `corrected` | Permanently rejected original superseded by a new linked correction row (`superseded_by_event_id`). The original payload and rejection history are never mutated or erased. | No (terminal) |
-
----
+A valid active claim is identified by a non-null claim token and future lease expiry. Lease expiry permits a fenced reclaim; it does not create a separate persisted business state. See §9 for the complete current delivery, acknowledgement, recovery and retry contract.
 
 ## 4. Required HTTP Headers & Deduplication
 
@@ -158,7 +140,7 @@ Effectively-once accounting effects are achieved end-to-end:
 - the source transaction and outbox row commit atomically;
 - the same immutable idempotency key and payload are used for every retry;
 - Books commits the journal and inbox result atomically;
-- Books returns the original journal result on duplicate delivery;
+- Books returns the original acknowledgement pair (`eventId`, `journalEntryId`) on duplicate delivery;
 - the source validates the response and atomically records its acknowledgement plus its domain callback.
 
 A transport success without a valid accounting result is not a successful posting.
@@ -170,8 +152,8 @@ stateDiagram-v2
     [*] --> pending: Producer transaction commits
     pending --> pending: Claim metadata acquired; attempt counted
     failed --> failed: Retry becomes eligible; claim acquired
-    pending --> posted: Valid Books journal acknowledgement
-    failed --> posted: Valid Books journal acknowledgement
+    pending --> posted: Valid Books acknowledgement pair (eventId + journalEntryId)
+    failed --> posted: Valid Books acknowledgement pair (eventId + journalEntryId)
     pending --> failed: Transient or unknown result
     failed --> failed: Retry scheduled
     pending --> dead_letter: Permanent rejection / attempts exhausted
