@@ -55,6 +55,48 @@ test('Issues #114 & #116: canonical key-sorted payload hash allows key-reordered
   }
 });
 
+test('Books rejects an explicitly selected ledger account whose type violates the event posting contract', () => {
+  let db = null;
+  try {
+    db = createDatabase(':memory:');
+    const ledger = createLedger(db);
+    const svc = createLedgerEventsService(db, ledger);
+    const accounts = ledger.listAccounts(1);
+    const liability = accounts.find((account) => account.type === 'liability');
+    const asset = accounts.find((account) => account.type === 'asset');
+    assert.ok(liability && asset, 'fixture requires liability and asset accounts');
+    const journalCountBefore = Number(db.prepare('SELECT COUNT(*) AS count FROM journal_entries').get().count);
+
+    assert.throws(
+      () => svc.processLedgerEvent({
+        idempotencyKey: 'treasury-fee-wrong-debit-type',
+        eventType: 'TREASURY_BANK_FEE_POSTED',
+        sourceSystem: 'entry.treasury',
+        verifiedModuleProducer: true,
+        effectiveDate: '2026-12-10',
+        payload: {
+          amountCents: 1500,
+          debitAccountId: liability.id,
+          creditAccountId: asset.id,
+        },
+      }),
+      (err) => err.status === 400 &&
+        err.code === 'ACCOUNT_TYPE_MISMATCH' &&
+        err.details?.actualType === 'liability' &&
+        err.details?.expectedTypes?.includes('expense')
+    );
+
+    const journalCountAfter = Number(db.prepare('SELECT COUNT(*) AS count FROM journal_entries').get().count);
+    assert.equal(journalCountAfter, journalCountBefore, 'wrong-type account selection must not create a journal');
+    const rejection = db.prepare(
+      'SELECT error_code AS errorCode FROM ledger_events_rejections WHERE idempotency_key = ?'
+    ).get('treasury-fee-wrong-debit-type');
+    assert.equal(rejection.errorCode, 'ACCOUNT_TYPE_MISMATCH');
+  } finally {
+    db?.close();
+  }
+});
+
 test('idempotency lookup precedes posting-rule validation for replays and conflicting unmapped events', () => {
   let db = null;
   try {
