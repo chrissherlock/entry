@@ -186,7 +186,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/unit/shared/canonical-leasing-registration.test.js`; `test/legacy/module-compatibility/canonical-leasing-compatibility-http.test.js`; `test/migrations/modules/leasing/canonical-lease-consolidation.test.js`
 - `test/integration/cross-module/commercial-leasing-workflow.test.js`
 - `test/integration/cross-module/entry-erp-leases-extraction.test.js`
-- `test/integration/modules/leasing/entry-leasing-module-http.test.js`; `test/migrations/modules/leasing/novated-lease-import.test.js`
+- `test/integration/modules/leasing/entry-leasing-module-http.test.js`; `test/integration/modules/leasing/novated-packaging-profile.test.js`; `test/migrations/modules/leasing/novated-lease-import.test.js`
 - `test/integration/modules/leasing/leasing-remediation-phase6-kestrel.test.js`
 - `test/integration/modules/leasing/leasing-remediation-tier1.test.js`
 - `test/integration/modules/leasing/leasing-remediation-tier2.test.js` — exact finance-sublease net-investment/gain and AASB 121 lease FX remeasurement amounts added in Wave 0.5.
@@ -543,7 +543,7 @@ The reviewed Lease/novated-lease tests cover different concerns:
 - `test/integration/modules/leasing/leasing-remediation-tier2.test.js` (3 / 26): ROU asset capitalization/retirement, finance and operating subleases, FX remeasurement, IBR curve, simulation and critical-date alerts.
 - `test/integration/cross-module/commercial-leasing-workflow.test.js` (1 / 29): commercial contract lifecycle and actual Books journal posting/reversal.
 - `test/integration/modules/leasing/entry-leasing-module-http.test.js` (3 / 61): module RBAC/SoD, accounting and operational route guardrails, and actor/entity spoofing protection.
-- `test/migrations/modules/leasing/novated-lease-import.test.js` (1 / 9): idempotent migration of legacy novated leases into the Leasing schema from the Books database origin.
+- `test/migrations/modules/leasing/novated-lease-import.test.js` (3 / 44): source-aware Books-origin migration, multi-vehicle profile grouping, one-time account-level rows and idempotent retry.
 - `test/integration/cross-module/entry-erp-leases-extraction.test.js` (1 / 18): ERP shell extraction, isolated database, migration and Entry DB write isolation.
 - `test/unit/modules/leasing/novated-lease-engine.test.js` (4 / 31): Entry.Lease-owned novated calculations, schedules, tax, GST/pool reconciliation and confirmation parsing.
 - `test/legacy/books/novated-lease-service.test.js` (1 / 10): SQLite packaging account, linked residual/pool balances, settlement and tax report.
@@ -1166,7 +1166,7 @@ The implemented hybrid layout is now in place. The live repository snapshot cont
 
 **Source-symbol tracing is complete for the Node suite.** All 228 Node test entries now name the production source files and functions, routes, schema constraints or UI sources exercised by their assertions. The 80 rows that were originally matrix-derived provisional entries have been traced and updated; zero provisional source-symbol mappings remain. The four Playwright browser/support files are separately classified as browser specs or fixture/teardown support, not treated as Node test source mappings.
 
-The final-layout PR CI [run 50774693062](https://github.com/chrissherlock/entry/actions/runs/50774693062) passed all six required jobs: Node shards 1/3, 2/3 and 3/3; PDF receipt text extraction; Playwright browser acceptance; and dependency security audit. The separate latest [full-suite/V8 profiling run 50770933437](https://github.com/chrissherlock/entry/actions/runs/50770933437) completed successfully with **544/544 Node tests, zero failures and zero skips**, across 227 test files, at concurrency 8 and a measured wall time of **26.011 seconds**. Its profile artifact is [node-unit-test-profile-249](https://github.com/chrissherlock/entry/actions/runs/50770933437/artifacts/17425120918).
+The latest #402 profile/API tranche passed all six required CI jobs in [run 50781190714](https://github.com/chrissherlock/entry/actions/runs/50781190714): Node shards 1/3, 2/3 and 3/3; PDF receipt text extraction; Playwright browser acceptance; and dependency security audit. The separate [full-suite/V8 profiling run 50781190790](https://github.com/chrissherlock/entry/actions/runs/50781190790) completed successfully with **547/547 Node tests, zero failures and zero skips**, across 228 test files, at a measured wall time of **27.669 seconds**. Its profile artifact is [node-unit-test-profile-265](https://github.com/chrissherlock/entry/actions/runs/50781190790/artifacts/17429051943).
 
 The 29.005-second profile is a measured full Node-suite run, not the end-to-end PR CI critical-path duration. The six CI jobs are independent; compare their individual durations and queue delays when evaluating the CI target. No claim is made here that the complete PR critical path is below 26 seconds.
 
