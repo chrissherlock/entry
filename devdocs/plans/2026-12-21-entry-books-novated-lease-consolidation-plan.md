@@ -1,5 +1,12 @@
 # Entry.Lease Novated Packaging Consolidation Plan
 
+<!-- lifecycle-metadata -->
+> **Status:** `In Progress`
+> **Owner:** entry.lease
+> **Updated:** 2026-12-21
+> **Roadmap Stage:** Wave 1 (Canonical Lease Consolidation)
+> **Linked Issues:** #159, #66
+
 > **Status:** Active implementation plan for [#159](https://github.com/chrissherlock/entry/issues/159)  
 > **Canonical owner:** `Entry.Lease` — `apps/leasing`, `/leasing`, `data/apps/leasing/<system>.db`  
 > **Governing decision:** [ADR-0011 — Canonical Lease Module Consolidation](../../docs/adr/0011-canonical-lease-module-consolidation.md)
