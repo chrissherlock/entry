@@ -531,7 +531,9 @@ async function loadLoginSystems() {
     if (!res.ok) return;
     const data = await res.json();
     const setupForm = document.getElementById('first-run-setup-form');
-    const modeTabs = document.getElementById('auth-mode-tabs');
+    const modeTabs = document.getElementById('auth-mode-tabs') || document.querySelector('.auth-mode-switch');
+    const tutorialBox = document.getElementById('auth-tutorial-box');
+    const authHeading = document.getElementById('auth-heading');
     if (data.setupRequired && setupForm) {
       const tokenRequired = data.setupTokenRequired !== false;
       const tokenInput = document.getElementById('setup-token');
@@ -542,6 +544,8 @@ async function loadLoginSystems() {
 
       els.authForm?.classList.add('hidden');
       modeTabs?.classList.add('hidden');
+      tutorialBox?.classList.add('hidden');
+      if (authHeading) authHeading.textContent = 'First-Run Setup';
       setupForm.classList.remove('hidden');
       if (els.authHint) {
         els.authHint.textContent = tokenRequired
