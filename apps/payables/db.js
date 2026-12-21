@@ -74,6 +74,7 @@ export function ensurePayablesSchema(db) {
       approval_status           TEXT NOT NULL DEFAULT 'PENDING_APPROVAL' CHECK (approval_status IN ('DRAFT', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED')),
       posting_status            TEXT NOT NULL DEFAULT 'UNPOSTED' CHECK (posting_status IN ('UNPOSTED', 'POSTED', 'REVERSED')),
       journal_entry_id          INTEGER,
+      books_event_id             INTEGER,
       created_at                TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
       UNIQUE (book_id, supplier_id, invoice_number_normalized)
     );
@@ -111,10 +112,23 @@ export function ensurePayablesSchema(db) {
       next_retry_at    TEXT,
       last_error       TEXT NOT NULL DEFAULT '',
       journal_entry_id INTEGER,
+      ledger_event_id  INTEGER,
       posted_at        TEXT,
       created_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
   `);
+
+  // Additive provenance upgrades for databases created before Books event IDs
+  // were retained on Payables invoices and outbox acknowledgements.
+  const invoiceColumns = new Set(db.prepare('PRAGMA table_info(payables_invoices)').all().map((column) => column.name));
+  if (!invoiceColumns.has('books_event_id')) {
+    db.exec('ALTER TABLE payables_invoices ADD COLUMN books_event_id INTEGER');
+  }
+
+  const outboxColumns = new Set(db.prepare('PRAGMA table_info(payables_events_outbox)').all().map((column) => column.name));
+  if (!outboxColumns.has('ledger_event_id')) {
+    db.exec('ALTER TABLE payables_events_outbox ADD COLUMN ledger_event_id INTEGER');
+  }
 }
 
 export function openPayablesDatabase(dbPath = ':memory:') {

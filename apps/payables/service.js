@@ -299,7 +299,8 @@ export function createPayablesService(db) {
             SELECT id, book_id AS bookId, supplier_id AS supplierId, purchase_order_id AS purchaseOrderId,
                    invoice_number_raw AS invoiceNumberRaw, invoice_number_normalized AS invoiceNumberNormalized,
                    total_cents AS totalCents, match_status AS matchStatus,
-                   approval_status AS approvalStatus, posting_status AS postingStatus
+                   approval_status AS approvalStatus, posting_status AS postingStatus,
+                   journal_entry_id AS journalEntryId, books_event_id AS booksEventId
             FROM payables_invoices WHERE id = ?
           `)
           .get(invId),
@@ -389,10 +390,16 @@ export function createPayablesService(db) {
       requestTracing,
       traceContext,
       ledgerId,
-      onPosted: (_evt, payload, body) => {
+      onPosted: (_evt, payload, _body, acknowledgement) => {
         if (payload?.invoiceId) {
-          db.prepare("UPDATE payables_invoices SET posting_status = 'POSTED', journal_entry_id = ? WHERE id = ?")
-            .run(Number(body.journalEntryId || 0), Number(payload.invoiceId));
+          const booksEventId = Number(acknowledgement?.eventId);
+          const journalEntryId = Number(acknowledgement?.journalEntryId);
+          if (!Number.isSafeInteger(booksEventId) || booksEventId <= 0
+            || !Number.isSafeInteger(journalEntryId) || journalEntryId <= 0) {
+            throw new PayablesError('Books invoice acknowledgement is missing valid event and journal IDs.', 502, 'INVALID_BOOKS_ACKNOWLEDGEMENT');
+          }
+          db.prepare("UPDATE payables_invoices SET posting_status = 'POSTED', journal_entry_id = ?, books_event_id = ? WHERE id = ?")
+            .run(journalEntryId, booksEventId, Number(payload.invoiceId));
         }
       },
     });
