@@ -163,3 +163,15 @@ Any PR that adds a first-party module producer, changes a namespace prefix or al
 - Cross-check [the boundary specification](commands-vs-trusted-events-boundary.md), [ADR-0010](../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md), [the API reference](../api/books-v1.md), [the outbox guide](../../devdocs/architecture/transactional-outbox-guide.md), and [SECURITY.md](../../SECURITY.md) for consistency.
 
 Do not describe this mechanism as a general permission bypass. The only intended exception is the in-process `trustedModuleProducer` flag set by the verified Books ledger-event service and consumed by `createJournalEntry`.
+
+
+## Canonical Books acknowledgement identity (Issue #491)
+
+Every trusted module dispatcher that posts to `POST /api/v1/ledger-events` must validate and retain both identifiers returned by Books:
+
+- `eventId`: the authoritative Books ledger-event inbox ID;
+- `journalEntryId`: the journal entry created by that event.
+
+Both must be positive safe integers. A successful HTTP status without either value is an invalid/unknown acknowledgement and must not transition the producer event to `posted`. The source module's outbox row ID is a separate identity. Persist the Books event ID in `ledger_event_id` and the journal ID in `journal_entry_id`; expose both in recovery and audit diagnostics. Retries must retain the original idempotency key so Books returns the original pair after a lost response.
+
+This applies to the shared dispatcher and standalone adapters alike. Current standalone adapters are Leasing (`apps/leasing/outbox-dispatcher.js`) and Loan (`apps/loans/outbox-dispatcher.js`); their acknowledgement contract is being aligned with the shared engine. The canonical contract and adoption inventory must be updated whenever another first-party producer is added.
