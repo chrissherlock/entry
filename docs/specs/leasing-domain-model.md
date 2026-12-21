@@ -463,3 +463,13 @@ This schema/validation tranche does not claim that Payroll actual-run acknowledg
 ## 17. Actual Payroll deduction acknowledgement inbox
 
 Entry.Lease now accepts a signed schema-v1 `PAYROLL_DEDUCTION_ACKNOWLEDGED` envelope from `entry.pay`. The receiving endpoint verifies a payload-bound HMAC over the canonical event envelope plus entity and ledger scope, idempotency identity, required agreement/profile/deed/employee linkage, effective date and tenant/ledger ownership. It stores the posted Payroll journal ID separately from the Leasing event identity in an immutable inbox table. Acknowledgement rows are operational evidence only: they do not alter the profile pool or emit a Books outbox event. The producer-side Payroll outbox and automatic dispatch are not yet implemented; this is the receiving boundary only.
+
+## 18. Bank-evidenced Treasury provider remittance inbox
+
+Entry.Lease accepts a signed schema-v1 `PROVIDER_REMITTANCE_ACKNOWLEDGED` envelope from `entry.treasury`. Treasury is the producer and posting owner; Leasing is the operational consumer. The receiver verifies the payload-bound HMAC and authenticated entity/ledger scope, then validates agreement, profile, deed, effective date and financier/provider identity before inserting an immutable inbox row.
+
+A remittance event is component-scoped and carries the Treasury payment/allocation identities, actual amount and currency, provider/invoice/source references, bank statement import/line and Treasury transaction identities, SHA-256 bank evidence digest, and the separate Books ledger-event and journal-entry IDs. The Books IDs refer to Treasury's own bank-cash posting; Leasing does not post another journal. The Treasury outbox row ID, Leasing inbox event ID, Books ledger-event ID and Books journal-entry ID remain distinct.
+
+The acknowledgement does not change the packaging-pool balance, create a pool transaction, or infer an employer-owned vehicle asset/liability. Partial remittances are separate payment/allocation identities and can be recorded against the same agreement/component/invoice without pretending that a payroll deduction equals a provider payment. Duplicate delivery replays the exact Leasing inbox acknowledgement; a reused identity with changed payload is rejected.
+
+Treasury settlement eligibility requires an approved and explicitly released payment, complete component allocations equal to the payment amount, an exact matching imported bank statement line and Treasury transaction, and the persisted Books event/journal acknowledgement for that bank transaction. Approval, release, payroll deduction or a profile-pool movement alone is not settlement evidence. Historical remittances are not reconstructed in alpha.
