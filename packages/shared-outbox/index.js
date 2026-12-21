@@ -402,7 +402,7 @@ async function dispatchSharedOutboxInContext(
       setParts.push(`${claimTokenColumn} = NULL`, `${claimExpiryColumn} = NULL`);
       const acknowledged = activePersistence.updateClaimed({
         id: evt.id, leaseToken: evt._leaseToken, assignments: setParts, values: params,
-        metadata: { kind: 'posted', responseBody: body, acknowledgement, requestId },
+        metadata: { kind: 'posted', responseBody: body, acknowledgement, httpStatus: res.status, requestId },
         onCommitted: () => { if (typeof onPosted === 'function') onPosted(evt, payload, body, acknowledgement); },
       });
       if (Number(acknowledged || 0) !== 1) { results.push({ outboxEventId: Number(evt.id), eventType: evt.event_type, status: 'claim_lost' }); return; }
