@@ -57,10 +57,10 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `test/integration/books/ledger-event-idempotency-replay.test.js`
 - `test/integration/books/command-vs-event-boundary.test.js`
 - `test/integration/books/books-period-lock-code.test.js`
-- `books-reporting-extensions.test.js`
+- `test/integration/books/books-reporting-extensions.test.js`
 - `test/integration/books/commercial-rbac-http.test.js`; `test/legacy/books/commercial-lifecycle-accounting.test.js`
 - `test/integration/cross-module/control-account-enforcement.test.js`
-- `gaap-reporting-spec.test.js`
+- `test/integration/books/gaap-reporting-spec.test.js`
 - `journal-line-transaction-currency.test.js`
 - `test/integration/books/ledger-event-idempotency-tracing.test.js`
 - `test/integration/books/ledger-immutability-control-guards.test.js`
@@ -78,7 +78,7 @@ The remaining Books-focused root suites were reviewed by execution boundary befo
 Other reviewed Books candidates remain at their existing boundaries:
 
 - `test/integration/books/accounting-commands-service.test.js`; `test/integration/books/accounting-commands-http.test.js`, `test/integration/books/fx-service.test.js`; `test/integration/books/fx-http-api.test.js`, `test/integration/books/commercial-rbac-http.test.js`; `test/legacy/books/commercial-lifecycle-accounting.test.js`, `test/integration/books/ledger-event-idempotency-tracing.test.js` and `test/integration/cross-module/control-account-enforcement.test.js` exercise database-backed services, HTTP routes, authorization, transactions, schema or module interactions; do not move them to unit suites.
-- `books-reporting-extensions.test.js`, `bank-rules-and-transfers.test.js`, `gaap-reporting-spec.test.js` and the Books half of `accounting-correctness-suite.test.js` exercise persisted ledger/reporting/posting-rule state and remain database/service integration tests.
+- `test/integration/books/books-reporting-extensions.test.js`, `bank-rules-and-transfers.test.js`, `test/integration/books/gaap-reporting-spec.test.js` and the Books half of `accounting-correctness-suite.test.js` exercise persisted ledger/reporting/posting-rule state and remain database/service integration tests.
 - `journal-line-transaction-currency.test.js` verifies persisted schema/API provenance and remains database integration.
 - `test/integration/cross-module/tieout-and-investments-accounting.test.js` now sits with cross-module integration: it combines Books control-account tie-out with Investments→Books ledger-event posting.
 - The pure AASB 16 lease measurement case in `accounting-correctness-suite.test.js` belongs to Leasing, not Books Core; classify it during the satellite-module pass. The pure ledger-event request-context/tracing cases belong to shared controller/middleware infrastructure and are deferred to the shared-platform pass.
@@ -712,8 +712,8 @@ The Books reconciliation CSV path already uses `packages/shared-csv/index.js` (`
 
 ### 16.3 Reporting and shared dimensions
 
-- `gaap-reporting-spec.test.js` uses independently calculated fixture totals to verify trial balance, income statement and reporting across accruals, reversals and period boundaries.
-- `books-reporting-extensions.test.js` covers dimensional P&L/balance-sheet filtering, direct cash-flow reconciliation and multi-scenario budgets.
+- `test/integration/books/gaap-reporting-spec.test.js` uses independently calculated fixture totals to verify trial balance, income statement and reporting across accruals, reversals and period boundaries.
+- `test/integration/books/books-reporting-extensions.test.js` covers dimensional P&L/balance-sheet filtering, direct cash-flow reconciliation and multi-scenario budgets.
 - `test/integration/books/shared-dimensions.test.js` exercises project/location/external references through the HTTP API, dimensional reporting and historical interpretability after archival.
 - `test/integration/books/expense-business-metadata.test.js` covers optional merchant/business normalization, suggestions and aggregation.
 
