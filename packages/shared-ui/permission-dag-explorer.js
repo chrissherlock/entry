@@ -69,14 +69,37 @@ export function renderPermissionDagExplorer(container, capPayload) {
     })
     .join('');
 
-  const sodHtml = sodConflicts.length
-    ? sodConflicts
-        .map(
-          (c) => `<div class="entry-control-evidence ${c.severity === 'BLOCKING' ? 'entry-control-evidence--warning' : ''}">
-            <strong>${c.severity === 'BLOCKING' ? 'Separation of Duties Conflict:' : 'Advisory:'}</strong> ${esc(c.reason)}
-          </div>`
-        )
-        .join('')
+  // Deduplicate repeated capability-level edges that share the same plain-English reason
+  const uniqueConflicts = [];
+  const seenReasons = new Set();
+  for (const c of sodConflicts) {
+    const key = `${c.severity}|${c.reason}`;
+    if (seenReasons.has(key)) continue;
+    seenReasons.add(key);
+    uniqueConflicts.push(c);
+  }
+
+  const isBusinessGov = capPayload.governanceMode !== 'SINGLE_OWNER';
+  const sodHtml = uniqueConflicts.length
+    ? `<div class="entry-control-evidence ${uniqueConflicts.some((c) => c.severity === 'BLOCKING') ? 'entry-control-evidence--warning' : ''}">
+        <strong>${uniqueConflicts.length === 1 ? '1 Separation of Duties Notice' : `${uniqueConflicts.length} Separation of Duties Notices`}</strong>
+        <ul style="margin:8px 0 10px;padding-left:20px;">
+          ${uniqueConflicts
+            .map((c) => `<li style="margin-bottom:4px;">${esc(c.reason)}</li>`)
+            .join('')}
+        </ul>
+        <p class="v2-muted" style="margin:0 0 10px;">
+          ${
+            isBusinessGov
+              ? 'To resolve this: either lower this user’s module role so one person creates and another approves, or switch this system to Single-Owner mode if you manage it solo.'
+              : 'This system is in Single-Owner mode, so these notices are informational only.'
+          }
+        </p>
+        <div class="v2-wb-actions">
+          <a href="/settings.html#users" class="v2-btn v2-btn--secondary">Edit User Roles &rarr;</a>
+          ${isBusinessGov ? '<a href="/settings.html#system" class="v2-btn v2-btn--ghost">Switch to Single-Owner Mode &rarr;</a>' : ''}
+        </div>
+      </div>`
     : '<div class="entry-control-evidence">No Separation of Duties conflicts detected.</div>';
 
   container.innerHTML = `<section class="v2-card" aria-labelledby="dag-explorer-title">

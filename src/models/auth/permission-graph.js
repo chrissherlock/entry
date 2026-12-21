@@ -278,7 +278,13 @@ export function buildSodEdges() {
     ['maker', 'releaser'],
     ['checker', 'releaser'],
   ];
+  const ROLE_PHRASES = {
+    maker: 'create/submit (Maker)',
+    checker: 'approve (Checker)',
+    releaser: 'release payments (Releaser)',
+  };
   for (const [mod, caps] of byModule.entries()) {
+    const modLabel = MODULE_ROLE_CATALOG[mod]?.label || mod;
     for (let i = 0; i < caps.length; i += 1) {
       for (let j = i + 1; j < caps.length; j += 1) {
         const c1 = caps[i];
@@ -289,7 +295,11 @@ export function buildSodEdges() {
             (c1.controlRole === r1 && c2.controlRole === r2) ||
             (c1.controlRole === r2 && c2.controlRole === r1)
           ) {
-            addEdge(c1.key, c2.key, `Algebraic SoD (${mod}): ${r1} conflicts with ${r2}`);
+            addEdge(
+              c1.key,
+              c2.key,
+              `${modLabel}: this account can both ${ROLE_PHRASES[r1]} and ${ROLE_PHRASES[r2]} in the same module.`
+            );
           }
         }
       }
