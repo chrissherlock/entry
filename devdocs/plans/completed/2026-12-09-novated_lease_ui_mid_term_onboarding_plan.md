@@ -72,7 +72,7 @@ Extend the novated vehicle schema (`src/models/finance/novated-lease-schema.js` 
 | `latest_payout_quote_cents` | `INTEGER` | `NULL` | Informational early-payout quote snapshot (non-GL) |
 | `latest_payout_quote_date` | `TEXT` | `NULL` | Date the early-payout quote was obtained |
 
-### ATO Minimum Residual Helper (`src/models/finance/ato-residual.js`)
+### ATO Minimum Residual Helper (`apps/leasing/ato-residual.js`)
 * Pure deterministic helper calculating term years from `leaseStart` and `leaseEnd` and returning the standard ATO minimum residual percentage in basis points (`6563`, `5625`, `4688`, `3750`, `2813`) along with integer-cent Ex-GST and Inc-GST estimates.
 
 ---
@@ -95,7 +95,7 @@ Extend the novated vehicle schema (`src/models/finance/novated-lease-schema.js` 
 When executing this plan in Antigravity:
 
 - [ ] **Consolidation Check:** Confirm `10. Entry.Lease (Novated)` is merged under `erp.leasing` (`NOVATED_PACKAGING` profile) before modifying routes/views so no duplicate legacy files remain.
-- [ ] **ATO Residual Helper:** Add `src/models/finance/ato-residual.js` with unit tests covering 1–5 year lease terms and integer-cent Ex-GST / Inc-GST conversions.
+- [ ] **ATO Residual Helper:** Add `apps/leasing/ato-residual.js` with unit tests covering 1–5 year lease terms and integer-cent Ex-GST / Inc-GST conversions.
 - [ ] **Schema Migration:** Add forward-only migration columns for `residual_is_estimated`, `ato_minimum_residual_bps`, `midterm_as_of_date`, `opening_*_cents`, `opening_journal_entry_id`, and `latest_payout_quote_*`.
 - [ ] **UI Overhaul (`Edit Vehicle` & `Vehicles & Residual Progress`):**
   - [ ] Link Ex-GST and Inc-GST residual inputs with automatic 10% GST calculation.

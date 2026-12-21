@@ -8,7 +8,7 @@ import {
   estimateAtoMinimumResidual,
   exGstToIncGstCents,
   incGstToExGstCents,
-} from '../src/models/finance/ato-residual.js';
+} from '../apps/leasing/ato-residual.js';
 
 test('ATO minimum residual estimator computes exact 1-5 year percentages and linked 10% GST cents', () => {
   const expectedBps = [

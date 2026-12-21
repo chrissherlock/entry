@@ -10,7 +10,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createNovatedLease } from '../../src/models/finance/novated-lease.js';
-import { estimateAtoMinimumResidual } from '../../src/models/finance/ato-residual.js';
+import { estimateAtoMinimumResidual } from '../leasing/ato-residual.js';
 import { openLeaseDatabase } from './db.js';
 import { migrateLeasesFromEntryDb } from './migrate.js';
 import { mountStandardModuleEndpoints } from '../../packages/shared-config/index.js';
