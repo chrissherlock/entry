@@ -103,7 +103,8 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
           total_super_benefit_cents AS totalSuperBenefitCents,
           total_net_pay_cents AS totalNetPayCents,
           journal_entry_id AS journalEntryId, created_by_username AS createdByUsername,
-          created_at AS createdAt
+          created_at AS createdAt,
+          (SELECT calculation_batch_id FROM payroll_run_calculation_links WHERE payroll_run_id = payroll_runs.id) AS calculationBatchId
         FROM payroll_runs
         WHERE ledger_id = ?
         ORDER BY pay_date DESC, id DESC
@@ -111,12 +112,14 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
       .all(activeLedger.id);
 
     const lineStmt = db.prepare(`
-      SELECT id, employee_name AS employeeName, gross_cents AS grossCents,
+      SELECT payroll_lines.id, employee_name AS employeeName, gross_cents AS grossCents,
+             calc_link.calculation_line_id AS calculationLineId,
              employer_tax_cents AS employerTaxCents, tax_withheld_cents AS taxWithheldCents,
              super_benefit_cents AS superBenefitCents, net_pay_cents AS netPayCents
       FROM payroll_lines
+      LEFT JOIN payroll_run_calculation_line_links calc_link ON calc_link.payroll_line_id = payroll_lines.id
       WHERE run_id = ?
-      ORDER BY id ASC
+      ORDER BY payroll_lines.id ASC
     `);
 
     return rows.map((r) => ({
@@ -132,10 +135,12 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
       totalSuperBenefitCents: Number(r.totalSuperBenefitCents),
       totalNetPayCents: Number(r.totalNetPayCents),
       journalEntryId: r.journalEntryId ? Number(r.journalEntryId) : null,
+      calculationBatchId: r.calculationBatchId ? Number(r.calculationBatchId) : null,
       createdByUsername: r.createdByUsername || '',
       createdAt: normalizeUtcTimestamp(r.createdAt),
       lines: lineStmt.all(r.id).map((l) => ({
         id: Number(l.id),
+        calculationLineId: l.calculationLineId ? Number(l.calculationLineId) : null,
         employeeName: l.employeeName,
         grossCents: Number(l.grossCents),
         employerTaxCents: Number(l.employerTaxCents),
