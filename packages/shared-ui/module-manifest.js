@@ -37,7 +37,7 @@ export const MODULE_UI_MANIFESTS = Object.freeze({
   receivables: Object.freeze({
     key: 'receivables',
     businessLabel: 'Entry.Receivables',
-    personalLabel: 'Invoices & Income',
+    personalLabel: 'Customer Invoices',
     description: 'Customer invoices, credit notes, cash settlements & collections.',
     legacyPath: '/receivables/',
     v2Path: '/v2/#receivables',

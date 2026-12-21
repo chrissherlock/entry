@@ -237,7 +237,9 @@ export async function renderBooksWorkbench(root, capPayload) {
           <p class="v2-muted">Authoritative double-entry ledger, split-pane Chart of Accounts &amp; period close.</p>
         </div>
         <div class="v2-wb-actions">
-          <button type="button" class="v2-btn v2-btn--primary" id="v2-books-new-entry-btn">+ Record Transaction</button>
+          <button type="button" class="v2-btn v2-btn--primary" data-books-quick-tx="expense">+ Expense</button>
+          <button type="button" class="v2-btn v2-btn--secondary" data-books-quick-tx="income">+ Income</button>
+          <button type="button" class="v2-btn v2-btn--secondary" data-books-quick-tx="transfer">+ Transfer</button>
         </div>
       </section>
       <section class="v2-metrics-strip" aria-label="Ledger Headline Metrics">
@@ -348,13 +350,15 @@ export async function renderBooksWorkbench(root, capPayload) {
       });
     });
 
-    // Bind live Record Expense / Income / Transfer drawer CTA
-    document.getElementById('v2-books-new-entry-btn')?.addEventListener('click', () => {
-      openRecordTransactionDrawer({
-        accounts,
-        currency,
-        initialMode: 'expense',
-        onSaved: () => renderBooksWorkbench(root, capPayload),
+    // Bind direct Expense / Income / Transfer drawer buttons
+    root.querySelectorAll('[data-books-quick-tx]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        openRecordTransactionDrawer({
+          accounts,
+          currency,
+          initialMode: btn.getAttribute('data-books-quick-tx') || 'expense',
+          onSaved: () => renderBooksWorkbench(root, capPayload),
+        });
       });
     });
   };

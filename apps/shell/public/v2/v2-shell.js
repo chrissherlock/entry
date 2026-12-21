@@ -236,7 +236,11 @@ function renderHomeWorkbench(root, capPayload, summaryPayload) {
           <h2 id="v2-workspaces-heading">Your Workspaces</h2>
           <p class="v2-muted">Jump into any workspace you have access to.</p>
         </div>
-        <button type="button" class="v2-btn v2-btn--primary" id="v2-home-record-expense-btn">+ Record Transaction</button>
+        <div class="v2-wb-actions">
+          <button type="button" class="v2-btn v2-btn--primary" data-quick-tx="expense">+ Expense</button>
+          <button type="button" class="v2-btn v2-btn--secondary" data-quick-tx="income">+ Income</button>
+          <button type="button" class="v2-btn v2-btn--secondary" data-quick-tx="transfer">+ Transfer</button>
+        </div>
       </div>
       <div class="v2-table-wrap">
         <table class="v2-table">
@@ -246,14 +250,16 @@ function renderHomeWorkbench(root, capPayload, summaryPayload) {
       </div>
     </section>`;
 
-  document.getElementById('v2-home-record-expense-btn')?.addEventListener('click', () => {
-    openRecordTransactionDrawer({
-      currency: capPayload.system?.currency || 'AUD',
-      initialMode: 'expense',
-      onSaved: async () => {
-        const freshSummary = await fetchJson('/api/v1/workbench/summary');
-        if (freshSummary) renderHomeWorkbench(root, capPayload, freshSummary);
-      },
+  root.querySelectorAll('[data-quick-tx]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      openRecordTransactionDrawer({
+        currency: capPayload.system?.currency || 'AUD',
+        initialMode: btn.getAttribute('data-quick-tx') || 'expense',
+        onSaved: async () => {
+          const freshSummary = await fetchJson('/api/v1/workbench/summary');
+          if (freshSummary) renderHomeWorkbench(root, capPayload, freshSummary);
+        },
+      });
     });
   });
 }
