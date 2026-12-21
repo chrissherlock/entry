@@ -360,6 +360,10 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
     const journalEntry = commandResult.result;
     if (!journalEntry || !journalEntry.id) throw new LedgerError('Books did not return a committed journal entry for the payroll posting operation.', 502);
     return runInTransaction(db, () => {
+      const latest = db.prepare('SELECT status, response_json AS responseJson FROM payroll_posting_operations WHERE id = ?').get(operation.id);
+      if (latest?.status === 'COMPLETED' && latest.responseJson) {
+        return { ...JSON.parse(latest.responseJson), idempotentReplay: true };
+      }
       const runInfo = db.prepare(`INSERT INTO payroll_runs (
         ledger_id, pay_period_start, pay_period_end, pay_date, description,
         total_gross_cents, total_employer_tax_cents, total_tax_withheld_cents, total_super_benefit_cents, total_net_pay_cents,
