@@ -55,7 +55,7 @@ import { createAssets } from '../operations/assets.js';
 import { createPayables } from '../operations/payables.js';
 import { createReceivables } from '../operations/receivables.js';
 import { createApprovals } from '../operations/approvals.js';
-import { createInventory } from '../operations/inventory.js';
+import { createInventory } from '../../../apps/stock/inventory-service.js';
 import { createPayroll } from '../../../apps/payroll/payroll-service.js';
 import { createTaxEngine } from '../finance/tax.js';
 import { createFx } from '../finance/fx.js';
