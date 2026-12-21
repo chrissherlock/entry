@@ -6,14 +6,8 @@
 > **Updated:** 2026-12-22
 > **Roadmap Stage:** Cross-cutting UX Architecture & Usability Consolidation
 
-**Repository:** `chrissherlock/entry`
-**Related Spec:** `docs/specs/entry-ux-architecture-spec.md`
-**Related Audit:** `devdocs/audits/entry_full_audit_report.md` (Commit `2a963c5`)
-
-**Status:** Working Draft (Living Document)  
-**Date:** December 2026  
 **Repository:** `chrissherlock/entry`  
-**Related Spec:** `docs/specs/entry-ux-architecture-spec.md`  
+**Related Spec:** [entry-ux-architecture-spec.md](../../docs/specs/entry-ux-architecture-spec.md)  
 **Related Audit:** `devdocs/audits/entry_full_audit_report.md` (Commit `2a963c5`)
 
 ---
@@ -572,24 +566,24 @@ The roadmap weaves the **4-Wave Remediation Plan** from `devdocs/audits/entry_fu
 ### Wave 1 / Phase 0: Immediate P0 Security, SoD Hardening & Stop-the-Bleeding *(Immediate)*
 
 * **Audit Wave 1 — SSRF, Auth & SoD Hardening:**
-  * [ ] **`SEC-01` & `SEC-02`:** Remove client-supplied `leasingBaseUrl` and `erpBooksBaseUrl` across `src/app.js`, `reports.js`, and all 7 satellite dispatchers; route in-process or pin to server-configured allowlisted origins without forwarding `Cookie`/`Authorization`/`apiToken`.
-  * [ ] **`SEC-03`:** Strip `enforceSod` from client-writable `req.body.erpGrants` on `POST/PATCH /api/v1/users`; enforce `requireErpAdminDuty` + SoD and pass `req.user` as audit actor.
-  * [ ] **`SEC-04`:** Fix `Entry.Lease` RBAC/SoD bypasses (derive `userId` from `req.user.username`, `bookId` from `req.system?.slug`, gate `POST /leasing/api/v1/roles`, fail closed when `governanceMode !== 'SINGLE_OWNER'`).
-  * [ ] **`SEC-05`:** Authenticate `SUBLEDGER_API` producers on `POST /api/v1/ledger-events` (HMAC internal token or bound `int:` service principal) and block client-supplied control-account overrides.
-  * [ ] **`SEC-09`–`SEC-12`:** Lock down `PUT /api/v1/config`, `POST /api/v1/erp/provision`, `resolveAuthorizedLedgerId` on `/ledger-events` & `/identity/context`, and Service Token `allowedLedgerIds` scope escalation.
+  * [x] **`SEC-01` & `SEC-02`:** Remove client-supplied `leasingBaseUrl` and `erpBooksBaseUrl` across `src/app.js`, `reports.js`, and all 7 satellite dispatchers; route in-process or pin to server-configured allowlisted origins without forwarding `Cookie`/`Authorization`/`apiToken` (`e8b12196`, #72/#73).
+  * [x] **`SEC-03`:** Strip `enforceSod` from client-writable `req.body.erpGrants` on `POST/PATCH /api/v1/users`; enforce `requireErpAdminDuty` + SoD and pass `req.user` as audit actor (`d290d033`, `53834244`, #74/#105).
+  * [x] **`SEC-04`:** Fix `Entry.Lease` RBAC/SoD bypasses (derive `userId` from `req.user.username`, `bookId` from `req.system?.slug`, gate `POST /leasing/api/v1/roles`, fail closed when `governanceMode !== 'SINGLE_OWNER'`) (`3edc8dbf`, #75).
+  * [x] **`SEC-05`:** Authenticate `SUBLEDGER_API` producers on `POST /api/v1/ledger-events` (HMAC internal token or bound `int:` service principal) and block client-supplied control-account overrides (`d55b5c44`, #76; `0096c1f1`, #220).
+  * [x] **`SEC-09`–`SEC-12`:** Lock down `PUT /api/v1/config`, `POST /api/v1/erp/provision`, `resolveAuthorizedLedgerId` on `/ledger-events` & `/identity/context`, and Service Token `allowedLedgerIds` scope escalation (`e7993f55`, #86–#89).
   * [ ] **RBAC Policy Bugs (`sod-conflict-matrix.js`):** Fix fail-open fallback in `mapLegacyGlobalRoleToModuleGrants`, reject `domainRole` on `none`/`viewer` tiers + add tier guards to Payables SoD helpers, and close `owner` + `domainRole` SoD bypasses in Treasury and Books.
 * **UX Stop-the-Bleeding:**
   * [ ] Fix `erp-shell.js` to render `app.displayName` instead of `app.name`.
-  * [ ] Add a disposal proceeds input to `apps/assets/` (remove hardcoded `proceedsCents: 0`).
+  * [ ] Add a disposal proceeds input to `apps/assets/` (remove hardcoded `proceedsCents: 0` in `apps/assets/public/assets-app.js`).
   * [ ] Hide raw outbox sync buttons behind `Administration` diagnostics and freeze adding new features to `Entry.Books → Operations`.
-  * [ ] Publish the **13-Screen Canonical UI Map** declaring which `apps/*` modules replace legacy `public/` tabs (especially consolidating the 3 lease UIs).
+  * [ ] Publish the **13-Screen Canonical UI Map** declaring which `apps/*` modules replace legacy `public/` tabs (building on the canonical Novated/Commercial Leasing consolidation in `apps/leasing/`).
 
 ### Wave 2 / Phase 1A: Runtime RBAC, Accounting Invariants & Permission Graph Foundation *(1–2 Weeks)*
 
 * **Audit Wave 2 — Runtime RBAC & Accounting Integrity:**
-  * [ ] **`SEC-06`–`SEC-08`:** Add `requirePermission` to all 10 Commercial Lifecycle endpoints and `/api/v1/core/*`; enforce `requireModuleRole(appKey, { minRole, allowedDomainRoles })` across all satellite APIs so `viewer` cannot mutate and `ap_clerk` cannot approve.
-  * [ ] **`ACC-02`–`ACC-04`:** Wire `validateControlAccountLines` into `createItemizedExpense` and `saveOpeningBalances` (replacing hard `DELETE` with immutable reversals); fix tie-out variance sign inversion (`+` instead of `-`) and wire all satellite balance providers; emit `investment.trade_buy` / `investment.trade_sell` to fix backwards `SELL` postings.
-  * [ ] **`ACC-05`–`ACC-08`:** Normalize period lock / year-end close comparisons to `YYYY-MM-DD`, harden `assertReversalOrigin`, fix Commercial Lifecycle invoicing/GST/transaction bugs, and fix `journal.reverse` command options/return shape.
+  * [x] **`SEC-06`–`SEC-08`:** Add `requirePermission` to all 10 Commercial Lifecycle endpoints and `/api/v1/core/*`; enforce `requireModuleRole(appKey, { minRole, allowedDomainRoles })` across all satellite APIs so `viewer` cannot mutate and `ap_clerk` cannot approve (`2a963c50`, #71; `545ad920`, #83; `16a6ea6d`, #84/#85).
+  * [x] **`ACC-02`–`ACC-04`:** Wire `validateControlAccountLines` into `createItemizedExpense` and `saveOpeningBalances` (replacing hard `DELETE` with immutable reversals); fix tie-out variance sign inversion (`+` instead of `-`) and wire all satellite balance providers; emit `investment.trade_buy` / `investment.trade_sell` to fix backwards `SELL` postings (`1ba67da7`, #77; `808ed11e`, #78/#79).
+  * [x] **`ACC-05`–`ACC-08`:** Normalize period lock / year-end close comparisons to `YYYY-MM-DD`, harden `assertReversalOrigin`, fix Commercial Lifecycle invoicing/GST/transaction bugs, and fix `journal.reverse` command options/return shape (`2ad948ca`, #90/#91/#93; `545ad920`, #92; `a77c1489`).
 * **Permission Graph & CI Guardrails:**
   * [ ] Reconcile legacy `permissions.js` with `ADR-0012` (`sod-conflict-matrix.js`), formalize the **Prerequisite DAG ($G_{dep}$) + SoD Conflict Graph ($G_{sod}$)**, structural inference layer (`module:resource:action`, resource foreign-key `references`, `controlRole`), and `*:lookup` split in `GET /api/v1/me/capabilities`.
   * [ ] Add CI schema, cycle detection, no-orphan cross-check, and **least-privilege execution smoke tests**, plus the repo-root `AGENTS.md` *"Adding a New Permission"* guardrail.
@@ -598,11 +592,38 @@ The roadmap weaves the **4-Wave Remediation Plan** from `devdocs/audits/entry_fu
 ### Wave 3 / Phase 1B: Shared Outbox, Multi-DB Lifecycle & Thin UX Frame *(1–2 Weeks)*
 
 * **Audit Wave 3 — Outbox, Multi-DB & API Contracts:**
-  * [ ] **`OUT-01` & `OUT-03`:** Build one shared `packages/shared-outbox/` dispatcher (exponential backoff, max-attempt dead-lettering, lease locking, `X-Module-Guid`) and wire `Entry.Stock` plus all 6 incomplete satellite dispatchers.
-  * [ ] **`OUT-04`–`OUT-07`:** Wrap multi-step satellite writes + outbox inserts in `withTransaction`; extend `.zip` backup/restore (`OUT-02`) and `deleteSystem`/`resetTutorialSystems` (`OUT-05`) to cover `erp.db` and all 10 satellite DBs atomically; register all DB handles for graceful shutdown (`OUT-06`); sync `MODULE_MANIFESTS` and `docs/openapi/v1.json` (`OUT-07`); mount CSRF & rate limiting on satellite apps.
+  * [x] **`OUT-01` & `OUT-03`:** Build one shared `packages/shared-outbox/` dispatcher (exponential backoff, max-attempt dead-lettering, lease locking, `X-Module-Guid`) and wire `Entry.Stock` plus all 6 incomplete satellite dispatchers (`e4a32574`, #80/#94/#113; hardened in `d8fdd6e2` #205, `547d2779` #195, and `2c340083` #496).
+  * [x] **`OUT-04`–`OUT-07`:** Wrap multi-step satellite writes + outbox inserts in `withTransaction`; extend `.zip` backup/restore (`OUT-02`) and `deleteSystem`/`resetTutorialSystems` (`OUT-05`) to cover `erp.db` and all 10 satellite DBs atomically; register all DB handles for graceful shutdown (`OUT-06`); sync `MODULE_MANIFESTS` and `docs/openapi/v1.json` (`OUT-07`); mount CSRF & rate limiting on satellite apps (`3c9291d1`, `222eb502`, `b7af4b2b`).
 * **Thin UX Frame & Shared Shell (Audit Wave 4 Foundations):**
-  * [ ] **`UX-01` & `UX-02`:** Repair the broken ERP topbar shell across all 6 Layer 2–4 satellite apps (`APP_BRANDS`, `type="module"`, `#erp-nav-root`) and eliminate stored DOM XSS / inline handlers.
-  <!-- TODO: Restore the remaining Wave 3 / Wave 4 roadmap bullets from your local repo copy (truncated at this line in the Google Doc source). -->
+  * [x] **`UX-01` & `UX-02`:** Repair the broken ERP topbar shell across all 6 Layer 2–4 satellite apps (`APP_BRANDS`, `type="module"`, `#erp-nav-root`) and eliminate stored DOM XSS / inline handlers (`01dddd19`).
+  * [x] **`UX-03`–`UX-05`:** Fix Settings bugs (Job Role Template `.reset()` order, dead Organisation Logo card, and `multiDb` hiding Entry.ERP App Access controls) (`01dddd19`).
+  * [ ] Define the **Module UI Manifest** contract (self-collapsing chrome + declarative extension drawer cards) in `packages/shared-ui/`, build the **Slim Top Context Bar + Persistent Sidebar**, **Home Workbench**, shared CSS tokens, and reusable **Slide-Over Detail / Review-Before-Commit** drawers.
+  * [ ] Build the **Interactive Permission DAG Explorer** (dev visualizer + embedded in `Settings → People & Access`).
+  * [ ] Apply the Workbench frame end-to-end to **Entry.Books** (Everyday vs. Accounting split + split-pane CoA) and **Treasury** (Physical vs. Virtual offset allocations).
+
+### Wave 4 / Phase 2: Role-Driven Module Workbenches, Data Scoping & Extensibility *(Iterative)*
+
+* **Audit Wave 4 — Replace Stub Satellite Pages (`UX-06`) With Canonical Workbenches:**
+  * [ ] Upgrade **Payables**, **Tax**, **Assets**, and **Projects** (initial workbenches added in `3ae02bbb`) onto the canonical 4-slot, controls-driven **Module Workbench** pattern (clean SoD handoffs, inline control evidence, role-specific audit capture, Section 11 visual/accessibility gates), moving all GL mappings into `Settings → Accounting Configuration`.
+  * [ ] Upgrade **Stock**, **Payroll**, **Leasing**, **Loans**, **Investments**, and **Commercial Lifecycle** using the proven Workbench components.
+  * [ ] Seed the **QA Persona Deck** (Section 5) as dev/staging test accounts for rapid UX verification.
+* **Data Scoping & Third-Party Extensibility:**
+  * [ ] Implement **Account `access_tier` Data Scoping**, Payroll summary posting via clearing account, and masked contra lines on cross-tier journals.
+  * [ ] Add **Third-Party Extensibility Primitives**: `external_source`/`external_id`, `Idempotency-Key` support, namespaced `JSONB` metadata, scoped **Service Principals**, namespaced DAG extension support (`ext.<module>:*`), and outbox-backed signed webhooks.
+
+### Phase 3: Onboarding, Settings & Verification
+
+* [ ] Unify `onboarding.html`, `new-system.html`, and `life-check.html` into one plain-English guided first-run flow.
+* [ ] Split `settings.html` into `My Preferences`, `Organisation` (including Entity-Level SoD Mode), `People & Access` (embedding the Interactive Permission DAG Explorer and Service Principal management), and `Accounting Configuration`.
+* [ ] Run real-user "bite your tongue" usability sessions on the 3–4 core golden paths.
+* [ ] Resolve remaining WCAG 2.2 AA gaps (ARIA tab panels, unlabeled controls, Posting Rules badge contrast, `aria-live` banners) and add browser-level keyboard/zoom accessibility tests (tracked in #154).
+
+---
+
+### Open Decisions to Refine Next
+
+* [ ] **Canonical UI Map:** Confirm which legacy `public/` tabs are retired in favor of `apps/*`.
+* [ ] **First 3 Golden Paths:** Pick the exact 3 daily workflows to refine and test first during Wave 4 Workbench rollout.
 
 ---
 
