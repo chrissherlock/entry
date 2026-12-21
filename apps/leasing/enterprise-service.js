@@ -690,7 +690,11 @@ export function createLeasingEnterpriseService(db) {
       : (existing ? (existing.deed_id === null ? null : Number(existing.deed_id)) : null);
     const componentType = String(input.componentType ?? existing?.component_type ?? 'other').toLowerCase();
     if (!VALID_COMPONENT_TYPES.has(componentType)) throw new LedgerError('Invalid packaging schedule component type.', 400);
-    const taxType = String(input.taxType ?? existing?.tax_type ?? 'pre_tax').toLowerCase();
+    const defaultTaxType = input.preTaxAmountCents !== undefined && input.postTaxEcmAmountCents !== undefined
+      ? (Number(input.preTaxAmountCents) > 0 && Number(input.postTaxEcmAmountCents) > 0 ? 'mixed'
+        : (Number(input.postTaxEcmAmountCents) > 0 ? 'post_tax' : 'pre_tax'))
+      : (existing?.tax_type || 'pre_tax');
+    const taxType = String(input.taxType ?? defaultTaxType).toLowerCase();
     if (!VALID_TAX_TYPES.has(taxType) && taxType !== 'mixed') {
       throw new LedgerError('taxType must be pre_tax or post_tax.', 400);
     }
