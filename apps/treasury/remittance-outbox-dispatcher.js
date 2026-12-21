@@ -41,6 +41,7 @@ export function createTreasuryRemittanceDeliveryAdapter({ leasingBaseUrl } = {})
           envelope.producerModule !== 'entry.treasury' ||
           String(envelope.entityId || '') !== String(event.entity_id) ||
           Number(envelope.ledgerId) !== Number(event.ledger_id) ||
+          String(envelope.eventId || '') !== String(event.source_event_id || '') ||
           envelope.idempotencyKey !== idempotencyKey ||
           !envelope.eventId || !envelope.payload) {
         const error = new Error('Persisted Treasury remittance envelope identity is invalid.');
@@ -79,8 +80,7 @@ export function createTreasuryRemittanceDeliveryAdapter({ leasingBaseUrl } = {})
       return { ok: response.ok, status: Number(response.status), body: responseBody };
     },
     validateAcknowledgement(body, event) {
-      let expectedEventId = '';
-      try { expectedEventId = String(JSON.parse(event.payload_json || '{}').eventId || ''); } catch {}
+      const expectedEventId = String(event.source_event_id || '');
       const returnedEventId = String(body?.event?.event_id || body?.event?.eventId || '');
       if (!expectedEventId || returnedEventId !== expectedEventId) {
         const error = new Error('Leasing response did not confirm the expected provider remittance inbox event ID.');
