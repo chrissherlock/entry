@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createDatabase } from '../src/models/ledger/db.js';
-import { createLedger } from '../src/models/ledger/ledger.js';
-import { createReports } from '../src/models/finance/reports.js';
+import { createDatabase } from '../../../src/models/ledger/db.js';
+import { createLedger } from '../../../src/models/ledger/ledger.js';
+import { createReports } from '../../../src/models/finance/reports.js';
 import {
   sealAuditLogChain,
   verifyAuditLogChain,
   buildAuditorExportBundle,
-} from '../src/models/ledger/audit-chain.js';
+} from '../../../src/models/ledger/audit-chain.js';
 
 test('Tamper-Evident Audit Hash Chain seals rows, verifies intact chain, and mathematically detects out-of-band SQLite tampering', () => {
   const db = createDatabase(':memory:');

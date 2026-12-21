@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createDatabase } from '../src/models/ledger/db.js';
-import { createLedger } from '../src/models/ledger/ledger.js';
+import { createDatabase } from '../../../src/models/ledger/db.js';
+import { createLedger } from '../../../src/models/ledger/ledger.js';
 import {
   runUnrealizedFxRevaluation,
-} from '../src/models/finance/fx-revaluation.js';
+} from '../../../src/models/finance/fx-revaluation.js';
 
 test('Multi-Currency FX Phase 2: period-end unrealized FX revaluation posts a balanced journal', () => {
   // 2. Period-end unrealized FX revaluation on open USD bank account

@@ -30,7 +30,7 @@ The categories below are **filename-derived navigation groups**, not verified ow
 
 - `test/unit/books/amount-parsing.test.js`
 - `test/unit/books/money-and-fx-precision.test.js`
-- `test/unit/books/fx-revaluation-and-consolidation.test.js` — pure realized FX settlement calculation and multi-entity consolidation rollup/elimination rules; database-backed unrealized revaluation remains in the root integration suite.
+- `test/unit/books/fx-revaluation-and-consolidation.test.js` — pure realized FX settlement calculation and multi-entity consolidation rollup/elimination rules; database-backed unrealized revaluation is covered separately by `test/integration/books/fx-revaluation-and-consolidation.test.js`.
 - `test/integration/books/fx-schema-seeding.test.js` — SQLite-backed default currency seeding, restoration, preservation and idempotency during Books database initialisation.
 - `test/integration/books/receipt-attachments.test.js`
 - `test/integration/books/receipt-ocr.test.js`
@@ -229,7 +229,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/integration/modules/projects/job-costing-time-entry.test.js` — Wave 0.5 adds exact fractional-hour cost/billable rounding assertions.
 - `test/integration/books/expense-business-metadata.test.js`
 - `test/integration/books/fx-service.test.js`; `test/integration/books/fx-http-api.test.js`
-- `fx-revaluation-and-consolidation.test.js`
+- `test/integration/books/fx-revaluation-and-consolidation.test.js`
 - `test/unit/modules/investments/investment-precision-boundary.test.js`
 - `test/integration/modules/investments/investments-stage1-mvp.test.js` — Wave 0.5 adds exact FIFO multi-lot partial disposal, fee-inclusive cost basis, proceeds split, residual basis, fractional-unit FX settlement and realized-gain vectors.
 - `test/integration/modules/projects/projects-profitability-http.test.js` — retains the HTTP report boundary.
@@ -279,7 +279,7 @@ The reviewed mixed satellite root suites now have pure Payables normalization/AP
 
 ### Other (3)
 
-- `audit-chain-and-export.test.js`
+- `test/integration/books/audit-chain-and-export.test.js`
 - `test/architecture/docs-governance/docs-lifecycle-governance.test.js`
 - `entry-erp-satellite-apps.test.js`
 
@@ -631,7 +631,7 @@ The tax/BAS tests share concepts but use different engines and persistence model
 
 The BAS tests share the same underlying `cash-gst-engine.js` primitives, but exercise different layers: the focused test validates pure calculation/allocation and snapshot primitives, while the ledger-backed test validates the Books worksheet/persistence adapter and durable adjustment records. This is a real assertion-overlap candidate at the snapshot/hash/adjustment primitive level, but the wrapper test must retain proof of persisted ledger-facing behavior. Compare exact assertions before deciding whether any primitive-level assertion can be removed; do not merge the suites wholesale.
 
-FX is similarly layered: `test/integration/books/fx-service.test.js`; `test/integration/books/fx-http-api.test.js` covers money parsing, BigInt rounding, rate service and HTTP/RBAC; `fx-revaluation-and-consolidation.test.js` covers realized/unrealized FX and multi-entity eliminations; `test/integration/books/journal-line-transaction-currency.test.js` covers persisted transaction-currency provenance. These are complementary layers.
+FX is similarly layered: `test/integration/books/fx-service.test.js`; `test/integration/books/fx-http-api.test.js` covers money parsing, BigInt rounding, rate service and HTTP/RBAC; `test/integration/books/fx-revaluation-and-consolidation.test.js` uses the real Books SQLite ledger to prove period-end unrealized revaluation posts a balanced journal, complementing the pure realized-FX/consolidation unit suite; `test/integration/books/journal-line-transaction-currency.test.js` covers persisted transaction-currency provenance. These are complementary layers.
 
 ### 12.6 Other reviewed boundaries
 
@@ -681,7 +681,7 @@ The matrix is explicitly provisional. Rows distinguish reviewed test evidence fr
 
 | File | Observed scope | Review conclusion |
 |---|---|---|
-| `audit-chain-and-export.test.js` | 2 tests / 11 assertion calls; ledger audit-chain sealing/tamper detection and auditor export bundle/hash. | Ledger audit/reporting path; distinct from Core and Catalog audit stores. |
+| `test/integration/books/audit-chain-and-export.test.js` | 2 tests / 11 assertion calls; Books SQLite audit-chain sealing/tamper detection and auditor export bundle/hash, including chart of accounts and trial balance. | Books ledger audit/reporting integration; distinct from Core request-trace and Catalog audit stores. |
 | `catalog-audit-events.test.js` | 5 tests / 24; append-only hash chain, request context/redaction, cursor search, tamper detection and transaction participation. | Catalog audit store. |
 | `test/migrations/catalog/catalog-audit-legacy-migration.test.js` | 1 test / 11 assertion calls; migrates alpha Catalog audit rows into the structured stream, drops the legacy table and verifies the resulting hash chain. | Catalog migration; distinct from ongoing audit-store behavior and API integration. |
 | `catalog-database-inventory.test.js` | 12 tests / 108; scoped read tokens, transactional audit rollback, enabled/provisioned state, inventory filters, HTTP authorization, archive/tutorial representation, audit export and migration. | Catalog inventory/admin API and structured audit integration. |
