@@ -112,6 +112,147 @@ export function ensureTreasurySchema(db) {
       updated_at           TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
 
+    CREATE TABLE IF NOT EXISTS treasury_payment_allocations (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      allocation_id TEXT NOT NULL UNIQUE,
+      payment_id INTEGER NOT NULL REFERENCES treasury_payments(id) ON DELETE RESTRICT,
+      entity_id TEXT NOT NULL,
+      ledger_id INTEGER NOT NULL CHECK (ledger_id > 0),
+      agreement_id TEXT NOT NULL,
+      profile_id INTEGER NOT NULL CHECK (profile_id > 0),
+      deed_id INTEGER NOT NULL CHECK (deed_id > 0),
+      component_type TEXT NOT NULL CHECK (component_type IN ('LEASE_PAYMENT', 'RUNNING_COST', 'ADMIN_FEE', 'RESIDUAL_PAYOUT', 'INSURANCE', 'OTHER')),
+      amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+      currency TEXT NOT NULL CHECK (length(currency) = 3),
+      provider_name TEXT NOT NULL,
+      provider_reference TEXT NOT NULL,
+      invoice_reference TEXT NOT NULL,
+      effective_date TEXT NOT NULL,
+      source_reference TEXT NOT NULL,
+      evidence_json TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'ALLOCATED' CHECK (status IN ('ALLOCATED', 'SETTLED', 'ACKNOWLEDGED', 'REVERSED')),
+      outbox_event_id INTEGER UNIQUE,
+      leasing_event_id TEXT,
+      created_by TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      acknowledged_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_treasury_payment_allocations_payment
+      ON treasury_payment_allocations(payment_id, id);
+    CREATE INDEX IF NOT EXISTS idx_treasury_payment_allocations_agreement
+      ON treasury_payment_allocations(agreement_id, effective_date, id);
+
+    CREATE TABLE IF NOT EXISTS treasury_payment_settlements (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      payment_id INTEGER NOT NULL UNIQUE REFERENCES treasury_payments(id) ON DELETE RESTRICT,
+      statement_line_id INTEGER NOT NULL UNIQUE REFERENCES treasury_statement_lines(id) ON DELETE RESTRICT,
+      transaction_id INTEGER NOT NULL UNIQUE REFERENCES treasury_transactions(id) ON DELETE RESTRICT,
+      books_ledger_event_id INTEGER NOT NULL CHECK (books_ledger_event_id > 0),
+      journal_entry_id INTEGER NOT NULL CHECK (journal_entry_id > 0),
+      bank_evidence_digest TEXT NOT NULL CHECK (length(bank_evidence_digest) = 64),
+      settled_by TEXT NOT NULL,
+      settled_at TEXT NOT NULL,
+      evidence_json TEXT NOT NULL
+    );
+    CREATE TRIGGER IF NOT EXISTS trg_treasury_payment_settlement_immutable_update
+      BEFORE UPDATE ON treasury_payment_settlements
+      BEGIN SELECT RAISE(ABORT, 'Payment settlement evidence is immutable.'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_treasury_payment_settlement_immutable_delete
+      BEFORE DELETE ON treasury_payment_settlements
+      BEGIN SELECT RAISE(ABORT, 'Payment settlement evidence cannot be deleted.'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_treasury_payment_allocation_locked_update
+      BEFORE UPDATE ON treasury_payment_allocations
+      WHEN (SELECT status FROM treasury_payments WHERE id = OLD.payment_id) IN ('RELEASED', 'SETTLED')
+       AND (
+         NEW.allocation_id IS NOT OLD.allocation_id OR NEW.payment_id IS NOT OLD.payment_id OR
+         NEW.entity_id IS NOT OLD.entity_id OR NEW.ledger_id IS NOT OLD.ledger_id OR
+         NEW.agreement_id IS NOT OLD.agreement_id OR NEW.profile_id IS NOT OLD.profile_id OR
+         NEW.deed_id IS NOT OLD.deed_id OR NEW.component_type IS NOT OLD.component_type OR
+         NEW.amount_cents IS NOT OLD.amount_cents OR NEW.currency IS NOT OLD.currency OR
+         NEW.provider_name IS NOT OLD.provider_name OR NEW.provider_reference IS NOT OLD.provider_reference OR
+         NEW.invoice_reference IS NOT OLD.invoice_reference OR NEW.effective_date IS NOT OLD.effective_date OR
+         NEW.source_reference IS NOT OLD.source_reference OR NEW.evidence_json IS NOT OLD.evidence_json OR
+         NEW.created_by IS NOT OLD.created_by OR NEW.created_at IS NOT OLD.created_at
+       )
+      BEGIN SELECT RAISE(ABORT, 'Payment allocation identity and evidence are immutable after release.'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_treasury_payment_allocation_locked_delete
+      BEFORE DELETE ON treasury_payment_allocations
+      WHEN (SELECT status FROM treasury_payments WHERE id = OLD.payment_id) IN ('RELEASED', 'SETTLED')
+      BEGIN SELECT RAISE(ABORT, 'Payment allocations cannot be deleted after release.'); END;
+
+    CREATE TABLE IF NOT EXISTS treasury_remittance_outbox (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      idempotency_key TEXT NOT NULL UNIQUE,
+      source_event_id TEXT NOT NULL UNIQUE,
+      event_type TEXT NOT NULL CHECK (event_type IN ('PROVIDER_REMITTANCE_ACKNOWLEDGED', 'PROVIDER_REMITTANCE_REVERSED')),
+      aggregate_id INTEGER NOT NULL,
+      entity_id TEXT NOT NULL,
+      ledger_id INTEGER NOT NULL CHECK (ledger_id > 0),
+      effective_date TEXT NOT NULL,
+      external_ref TEXT NOT NULL,
+      description TEXT NOT NULL,
+      payload_json TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'posted', 'failed', 'dead_letter')),
+      attempts INTEGER NOT NULL DEFAULT 0,
+      replay_count INTEGER NOT NULL DEFAULT 0,
+      next_retry_at TEXT,
+      last_error TEXT NOT NULL DEFAULT '',
+      request_id TEXT NOT NULL DEFAULT '',
+      response_json TEXT,
+      leasing_event_id TEXT,
+      posted_at TEXT,
+      lease_token TEXT,
+      lease_expires_at TEXT,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_treasury_remittance_outbox_status
+      ON treasury_remittance_outbox(status, next_retry_at, lease_expires_at, id);
+
+    CREATE TABLE IF NOT EXISTS treasury_remittance_outbox_replays (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      outbox_event_id INTEGER NOT NULL REFERENCES treasury_remittance_outbox(id) ON DELETE RESTRICT,
+      source_event_id TEXT NOT NULL,
+      idempotency_key TEXT NOT NULL,
+      previous_attempts INTEGER NOT NULL,
+      replayed_by TEXT NOT NULL,
+      reason TEXT NOT NULL,
+      replayed_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_treasury_remittance_replays_event
+      ON treasury_remittance_outbox_replays(outbox_event_id, id);
+    CREATE TRIGGER IF NOT EXISTS trg_treasury_remittance_replay_immutable_update
+      BEFORE UPDATE ON treasury_remittance_outbox_replays
+      BEGIN SELECT RAISE(ABORT, 'Remittance replay audit records are immutable.'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_treasury_remittance_replay_immutable_delete
+      BEFORE DELETE ON treasury_remittance_outbox_replays
+      BEGIN SELECT RAISE(ABORT, 'Remittance replay audit records cannot be deleted.'); END;
+
+    CREATE TABLE IF NOT EXISTS treasury_payment_reversals (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      reversal_id TEXT NOT NULL UNIQUE,
+      allocation_id INTEGER NOT NULL REFERENCES treasury_payment_allocations(id) ON DELETE RESTRICT,
+      payment_id INTEGER NOT NULL REFERENCES treasury_payments(id) ON DELETE RESTRICT,
+      statement_line_id INTEGER NOT NULL UNIQUE REFERENCES treasury_statement_lines(id) ON DELETE RESTRICT,
+      transaction_id INTEGER NOT NULL UNIQUE REFERENCES treasury_transactions(id) ON DELETE RESTRICT,
+      books_ledger_event_id INTEGER NOT NULL CHECK (books_ledger_event_id > 0),
+      journal_entry_id INTEGER NOT NULL CHECK (journal_entry_id > 0),
+      amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+      reason TEXT NOT NULL,
+      reversed_by TEXT NOT NULL,
+      bank_evidence_digest TEXT NOT NULL CHECK (length(bank_evidence_digest) = 64),
+      evidence_json TEXT NOT NULL,
+      outbox_event_id INTEGER NOT NULL UNIQUE REFERENCES treasury_remittance_outbox(id) ON DELETE RESTRICT,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_treasury_payment_reversals_allocation
+      ON treasury_payment_reversals(allocation_id, id);
+    CREATE TRIGGER IF NOT EXISTS trg_treasury_payment_reversal_immutable_update
+      BEFORE UPDATE ON treasury_payment_reversals
+      BEGIN SELECT RAISE(ABORT, 'Payment reversal evidence is immutable.'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_treasury_payment_reversal_immutable_delete
+      BEFORE DELETE ON treasury_payment_reversals
+      BEGIN SELECT RAISE(ABORT, 'Payment reversal evidence cannot be deleted.'); END;
+
     CREATE TABLE IF NOT EXISTS treasury_events_outbox (
       id               INTEGER PRIMARY KEY AUTOINCREMENT,
       idempotency_key  TEXT NOT NULL UNIQUE,
@@ -232,6 +373,43 @@ export function ensureTreasurySchema(db) {
     CREATE INDEX IF NOT EXISTS idx_treasury_daily_acct ON treasury_daily_balances(account_id, balance_date);
     CREATE INDEX IF NOT EXISTS idx_treasury_outbox_status ON treasury_events_outbox(status, next_retry_at);
   `);
+
+  const remittanceOutboxColumns = new Set(db.prepare('PRAGMA table_info(treasury_remittance_outbox)').all().map((column) => column.name));
+  if (!remittanceOutboxColumns.has('source_event_id')) db.exec('ALTER TABLE treasury_remittance_outbox ADD COLUMN source_event_id TEXT;');
+  if (!remittanceOutboxColumns.has('leasing_event_id')) db.exec('ALTER TABLE treasury_remittance_outbox ADD COLUMN leasing_event_id TEXT;');
+  if (!remittanceOutboxColumns.has('replay_count')) db.exec('ALTER TABLE treasury_remittance_outbox ADD COLUMN replay_count INTEGER NOT NULL DEFAULT 0;');
+  for (const row of db.prepare('SELECT id, payload_json FROM treasury_remittance_outbox WHERE source_event_id IS NULL').all()) {
+    try {
+      const sourceEventId = String(JSON.parse(row.payload_json || '{}').eventId || '');
+      if (sourceEventId) db.prepare('UPDATE treasury_remittance_outbox SET source_event_id = ? WHERE id = ? AND source_event_id IS NULL').run(sourceEventId, Number(row.id));
+    } catch {
+      // Malformed legacy operational envelopes remain visible for manual repair.
+    }
+  }
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_treasury_remittance_source_event_id ON treasury_remittance_outbox(source_event_id) WHERE source_event_id IS NOT NULL;');
+
+  const paymentColumns = new Set(db.prepare('PRAGMA table_info(treasury_payments)').all().map((column) => column.name));
+  for (const [column, definition] of [
+    ['entity_id', "TEXT NOT NULL DEFAULT 'default'"],
+    ['ledger_id', 'INTEGER NOT NULL DEFAULT 1'],
+    ['release_reference', "TEXT NOT NULL DEFAULT ''"],
+    ['released_by', 'TEXT'],
+    ['released_at', 'TEXT'],
+    ['settled_at', 'TEXT'],
+  ]) {
+    if (!paymentColumns.has(column)) db.exec('ALTER TABLE treasury_payments ADD COLUMN ' + column + ' ' + definition + ';');
+  }
+  db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_treasury_payment_release_reference ON treasury_payments(entity_id, ledger_id, release_reference) WHERE release_reference <> '';");
+  const settlementColumns = new Set(db.prepare('PRAGMA table_info(treasury_payment_settlements)').all().map((column) => column.name));
+  if (!settlementColumns.has('books_ledger_event_id')) db.exec('ALTER TABLE treasury_payment_settlements ADD COLUMN books_ledger_event_id INTEGER NOT NULL DEFAULT 0;');
+  if (!settlementColumns.has('journal_entry_id')) db.exec('ALTER TABLE treasury_payment_settlements ADD COLUMN journal_entry_id INTEGER NOT NULL DEFAULT 0;');
+  const reversalColumns = new Set(db.prepare('PRAGMA table_info(treasury_payment_reversals)').all().map((column) => column.name));
+  if (!reversalColumns.has('books_ledger_event_id')) db.exec('ALTER TABLE treasury_payment_reversals ADD COLUMN books_ledger_event_id INTEGER NOT NULL DEFAULT 0;');
+  if (!reversalColumns.has('journal_entry_id')) db.exec('ALTER TABLE treasury_payment_reversals ADD COLUMN journal_entry_id INTEGER NOT NULL DEFAULT 0;');
+  const transactionColumns = new Set(db.prepare('PRAGMA table_info(treasury_transactions)').all().map((column) => column.name));
+  if (!transactionColumns.has('books_ledger_event_id')) {
+    db.exec('ALTER TABLE treasury_transactions ADD COLUMN books_ledger_event_id INTEGER;');
+  }
 
   const treasuryOutboxColumns = new Set(db.prepare('PRAGMA table_info(treasury_events_outbox)').all().map((column) => column.name));
   if (!treasuryOutboxColumns.has('claim_token')) db.exec('ALTER TABLE treasury_events_outbox ADD COLUMN claim_token TEXT;');

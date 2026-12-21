@@ -82,19 +82,34 @@ test('provider remittance acknowledgement retains Treasury Books event and journ
     eventType: 'PROVIDER_REMITTANCE_ACKNOWLEDGED',
     schemaVersion: 1,
     producerModule: 'entry.treasury',
+    entityId: 'entity-a', ledgerId: 7,
     eventId: 'treasury-remittance-001',
     idempotencyKey: 'treasury-remittance-001',
     payload: {
-      paymentId: 'PAYMENT-001', booksLedgerEventId: 82, journalEntryId: 93,
-      agreementId: 'EMP-VEH-001', profileId: 7, amountCents: 420000,
+      paymentId: 1, allocationId: 'ALLOCATION-001',
+      booksLedgerEventId: 82, journalEntryId: 93,
+      agreementId: 'EMP-VEH-001', profileId: 7, deedId: 11,
+      componentType: 'LEASE_PAYMENT', amountCents: 420000,
       currency: 'AUD', effectiveDate: '2026-12-16',
-      sourceReference: 'BANK-TRANSFER-001', evidence: { bankStatementLine: 'BANK-LINE-001' },
+      providerName: 'Vehicle Financier', providerReference: 'FIN-001',
+      invoiceReference: 'INV-001', sourceReference: 'BANK-TRANSFER-001',
+      bankStatementImportId: 2, bankStatementLineId: 3, treasuryTransactionId: 4,
+      bankEvidenceDigest: 'a'.repeat(64),
+      evidence: { bankStatementLine: 'BANK-LINE-001' },
     },
   });
   assert.equal(event.postingOwner, 'entry.treasury');
   assert.equal(event.payload.booksLedgerEventId, 82);
   assert.equal(event.payload.journalEntryId, 93);
+  assert.equal(event.payload.allocationId, 'ALLOCATION-001');
+  assert.equal(event.payload.bankEvidenceDigest, 'a'.repeat(64));
   assert.equal(event.createsBooksJournal, false);
+  assert.throws(() => validateEmployeeVehicleEvent({
+    eventType: 'PROVIDER_REMITTANCE_ACKNOWLEDGED', schemaVersion: 1, producerModule: 'entry.treasury',
+    entityId: 'entity-a', ledgerId: 7,
+    eventId: 'treasury-remittance-bad', idempotencyKey: 'treasury-remittance-bad',
+    payload: { ...event.payload, bankEvidenceDigest: 'not-a-digest' },
+  }), /SHA-256 hex digest/);
 });
 
 test('operational pool movement contract requires an explicit direction and does not imply GL ownership', () => {
@@ -119,4 +134,51 @@ test('operational pool movement contract requires an explicit direction and does
     idempotencyKey: 'bad-pool',
     payload: { ...event.payload, direction: 'MAYBE' },
   }), /direction must be INFLOW or OUTFLOW/);
+});
+
+test('provider remittance reversal requires its original allocation and independent bank evidence', () => {
+  const event = validateEmployeeVehicleEvent({
+    eventType: 'PROVIDER_REMITTANCE_REVERSED',
+    schemaVersion: 1,
+    producerModule: 'entry.treasury',
+    entityId: 'entity-a', ledgerId: 7,
+    eventId: 'treasury-remittance-reversal-001',
+    idempotencyKey: 'treasury-remittance-reversal-001',
+    payload: {
+      reversalId: 'reversal-001',
+      originalEventId: 'treasury-remittance-001',
+      originalAllocationId: 'ALLOCATION-001',
+      paymentId: 1,
+      booksLedgerEventId: 82,
+      journalEntryId: 93,
+      agreementId: 'EMP-VEH-001',
+      profileId: 7,
+      deedId: 11,
+      componentType: 'LEASE_PAYMENT',
+      amountCents: 12000,
+      currency: 'AUD',
+      effectiveDate: '2026-12-20',
+      providerName: 'Vehicle Financier',
+      providerReference: 'FIN-001',
+      invoiceReference: 'INV-001',
+      sourceReference: 'BANK-RETURN-001',
+      bankStatementImportId: 12,
+      bankStatementLineId: 13,
+      treasuryTransactionId: 14,
+      bankEvidenceDigest: 'c'.repeat(64),
+      reason: 'Financier returned funds.',
+      evidence: { bankStatementLine: 'BANK-RETURN-001' },
+    },
+  });
+  assert.equal(event.postingOwner, 'entry.treasury');
+  assert.equal(event.payload.originalAllocationId, 'ALLOCATION-001');
+  assert.equal(event.payload.amountCents, 12000);
+  assert.equal(event.createsBooksJournal, false);
+  assert.throws(() => validateEmployeeVehicleEvent({
+    eventType: 'PROVIDER_REMITTANCE_REVERSED',
+    schemaVersion: 1, producerModule: 'entry.treasury', entityId: 'entity-a', ledgerId: 7,
+    eventId: 'treasury-remittance-reversal-bad',
+    idempotencyKey: 'treasury-remittance-reversal-bad',
+    payload: { ...event.payload, reason: 'no', bankEvidenceDigest: 'invalid' },
+  }), /five characters|SHA-256 hex digest/);
 });
