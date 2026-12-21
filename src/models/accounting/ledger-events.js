@@ -26,6 +26,7 @@ import {
 } from './posting-rules.js';
 import { resolveCanonicalModuleId } from '../shared/module-registry.js';
 import { recordCurrentTraceEvent } from '../../middleware/request-tracing.js';
+import { inferControlAccountRole, verifySubledgerAccountOwnership } from '../ledger/control-accounts.js';
 
 export const TRUSTED_EVENT_PRODUCER_NAMESPACES = Object.freeze({
   'entry.lease': ['lease.', 'LEASE_'],
@@ -147,6 +148,8 @@ export const SUPPORTED_LEDGER_EVENT_TYPES = Object.freeze([
   'LEASE_RESIDUAL_DISPOSED',
   'LEASE_CREDIT_ADJUSTMENT',
   'LEASE_NOVATED_DEDUCTION_POSTED',
+  'LEASE_NOVATED_OPENING_RECORDED',
+  'LEASE_NOVATED_OPENING_REVERSED',
   'LEASE_PACKAGING_POOL_DISBURSED',
   'LEASE_NOVATION_REVERTED',
   'TREASURY_OPENING_RECORDED',
@@ -285,6 +288,27 @@ export function ensureLedgerEventsSchema(db) {
       UNIQUE (entity_id, ledger_id, treasury_module_guid, treasury_transaction_id),
       UNIQUE (entity_id, ledger_id, treasury_module_guid, statement_line_id)
     );
+
+    CREATE TABLE IF NOT EXISTS novated_opening_balance_postings (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      entity_id TEXT NOT NULL,
+      ledger_id INTEGER NOT NULL,
+      source_system TEXT NOT NULL,
+      source_module_guid TEXT NOT NULL DEFAULT '',
+      profile_id INTEGER NOT NULL,
+      opening_version INTEGER NOT NULL CHECK (opening_version > 0),
+      source_event_id INTEGER NOT NULL UNIQUE REFERENCES ledger_events_inbox(id) ON DELETE RESTRICT,
+      idempotency_key TEXT NOT NULL UNIQUE,
+      journal_entry_id INTEGER NOT NULL REFERENCES journal_entries(id) ON DELETE RESTRICT,
+      posting_lines_json TEXT NOT NULL,
+      reversed_by_event_id INTEGER REFERENCES ledger_events_inbox(id) ON DELETE RESTRICT,
+      reversal_journal_entry_id INTEGER REFERENCES journal_entries(id) ON DELETE RESTRICT,
+      reversal_reason TEXT,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      UNIQUE (entity_id, ledger_id, source_system, profile_id, opening_version)
+    );
+    CREATE INDEX IF NOT EXISTS idx_novated_opening_balance_profile
+      ON novated_opening_balance_postings(entity_id, ledger_id, profile_id, opening_version);
   `);
 
   const settlementColumns = new Set(db.prepare('PRAGMA table_info(treasury_ar_receipt_settlements)').all().map((column) => column.name));
@@ -357,6 +381,174 @@ export function createLedgerEventsService(db, ledger) {
     return matched;
   }
 
+
+  function buildNovatedOpeningBalancePosting({ resolvedLedger, sourceModuleGuid, payload = {} } = {}) {
+    const profileId = Number(payload.profileId);
+    const openingVersion = Number(payload.openingVersion);
+    const openingPoolCents = Number(payload.openingPoolCents ?? 0);
+    if (!Number.isSafeInteger(profileId) || profileId <= 0) {
+      throw new LedgerError('Novated opening event requires a positive profileId.', 400, 'INVALID_NOVATED_OPENING_PROFILE', { nonRetryable: true });
+    }
+    if (!Number.isSafeInteger(openingVersion) || openingVersion <= 0) {
+      throw new LedgerError('Novated opening event requires a positive openingVersion.', 400, 'INVALID_NOVATED_OPENING_VERSION', { nonRetryable: true });
+    }
+    if (!Number.isSafeInteger(openingPoolCents) || openingPoolCents < 0) {
+      throw new LedgerError('openingPoolCents must be a non-negative integer number of cents.', 400, 'INVALID_NOVATED_OPENING_AMOUNT', { nonRetryable: true });
+    }
+    if (!Array.isArray(payload.deeds)) {
+      throw new LedgerError('Novated opening event requires a deeds array.', 400, 'INVALID_NOVATED_OPENING_DEEDS', { nonRetryable: true });
+    }
+
+    const accounts = ledger.listAccounts(resolvedLedger.id);
+    const byId = (id) => accounts.find((account) => Number(account.id) === Number(id));
+    const requireActiveAccount = (accountId, label) => {
+      if (!Number.isSafeInteger(Number(accountId)) || Number(accountId) <= 0) {
+        throw new LedgerError(`${label} requires an explicit positive account ID.`, 400, 'NOVATED_OPENING_ACCOUNT_REQUIRED', {
+          accountLabel: label, accountId: accountId ?? null, nonRetryable: true,
+        });
+      }
+      const account = byId(accountId);
+      if (!account) {
+        throw new LedgerError(`${label} (#${accountId}) does not exist in ledger #${resolvedLedger.id}.`, 400, 'ACCOUNT_NOT_FOUND', {
+          accountId: Number(accountId), nonRetryable: true,
+        });
+      }
+      if (!account.isActive || account.isArchived) {
+        throw new LedgerError(`${label} (#${accountId}) is not active.`, 400, 'ACCOUNT_INACTIVE', {
+          accountId: Number(account.id), nonRetryable: true,
+        });
+      }
+      return account;
+    };
+    const requireNovatedControlAccount = (accountId, label, expectedType, expectedRole) => {
+      const account = requireActiveAccount(accountId, label);
+      if (account.type !== expectedType) {
+        throw new LedgerError(`${label} (#${account.id}) must be a ${expectedType} account; found ${account.type}.`, 400, 'ACCOUNT_TYPE_MISMATCH', {
+          accountId: Number(account.id), actualType: account.type, expectedTypes: [expectedType], nonRetryable: true,
+        });
+      }
+      if (!account.isControlAccount || inferControlAccountRole(account) !== expectedRole) {
+        throw new LedgerError(`${label} (#${account.id}) must be an Entry.Lease ${expectedRole} control account.`, 400, 'NOVATED_CONTROL_ACCOUNT_ROLE_MISMATCH', {
+          accountId: Number(account.id), expectedRole, actualRole: inferControlAccountRole(account), nonRetryable: true,
+        });
+      }
+      verifySubledgerAccountOwnership(account, { moduleKey: 'entry.lease', moduleGuid: sourceModuleGuid || null }, LedgerError);
+      return account;
+    };
+
+    const seenDeedIds = new Set();
+    const lines = [];
+    let residualTotalCents = 0;
+    for (const [index, deed] of payload.deeds.entries()) {
+      const deedId = Number(deed?.deedId);
+      const residualSavingsCents = Number(deed?.residualSavingsCents ?? 0);
+      if (!Number.isSafeInteger(deedId) || deedId <= 0 || seenDeedIds.has(deedId)) {
+        throw new LedgerError('Each Novated opening deed must have a unique positive deedId.', 400, 'INVALID_NOVATED_OPENING_DEED', {
+          deedIndex: index, deedId: deed?.deedId ?? null, nonRetryable: true,
+        });
+      }
+      seenDeedIds.add(deedId);
+      if (!Number.isSafeInteger(residualSavingsCents) || residualSavingsCents < 0) {
+        throw new LedgerError('Residual savings opening balances must be non-negative integer cents.', 400, 'INVALID_NOVATED_OPENING_AMOUNT', {
+          deedId, nonRetryable: true,
+        });
+      }
+      if (residualSavingsCents === 0) continue;
+      const account = requireNovatedControlAccount(
+        deed.residualAssetAccountId,
+        `Residual Savings asset for deed #${deedId}`,
+        'asset',
+        'NOVATED_RESIDUAL_ASSET'
+      );
+      residualTotalCents += residualSavingsCents;
+      if (!Number.isSafeInteger(residualTotalCents)) {
+        throw new LedgerError('Combined residual savings opening balance exceeds the supported integer-cent range.', 400, 'INVALID_NOVATED_OPENING_AMOUNT', { nonRetryable: true });
+      }
+      lines.push({ accountId: Number(account.id), debit: formatCentsToDecimal(residualSavingsCents), credit: '0' });
+    }
+
+    if (residualTotalCents === 0 && openingPoolCents === 0) {
+      throw new LedgerError('Novated opening event contains no non-zero opening balances.', 400, 'EMPTY_NOVATED_OPENING_BALANCE', { nonRetryable: true });
+    }
+
+    if (openingPoolCents > 0) {
+      const poolAccount = requireNovatedControlAccount(
+        payload.poolLiabilityAccountId,
+        'Novated Packaging Pool liability',
+        'liability',
+        'NOVATED_PACKAGING_POOL'
+      );
+      lines.push({ accountId: Number(poolAccount.id), debit: '0', credit: formatCentsToDecimal(openingPoolCents) });
+    }
+
+    const equityDifferenceCents = residualTotalCents - openingPoolCents;
+    if (equityDifferenceCents !== 0) {
+      const equityAccount = requireActiveAccount(payload.openingBalanceEquityAccountId, 'Opening Balance Equity account');
+      if (equityAccount.type !== 'equity' || equityAccount.isControlAccount ||
+          !/opening\s+balances?\s+equity/i.test(`${equityAccount.code} ${equityAccount.name}`)) {
+        throw new LedgerError('Opening Balance Equity must be an active, non-control equity account explicitly named Opening Balance Equity.', 400, 'OPENING_BALANCE_EQUITY_ACCOUNT_REQUIRED', {
+          accountId: Number(equityAccount.id), actualType: equityAccount.type,
+          isControlAccount: Boolean(equityAccount.isControlAccount), nonRetryable: true,
+        });
+      }
+      lines.push(equityDifferenceCents > 0
+        ? { accountId: Number(equityAccount.id), debit: '0', credit: formatCentsToDecimal(equityDifferenceCents) }
+        : { accountId: Number(equityAccount.id), debit: formatCentsToDecimal(-equityDifferenceCents), credit: '0' });
+    }
+
+    return { profileId, openingVersion, lines, residualTotalCents, openingPoolCents };
+  }
+
+  function buildNovatedOpeningBalanceReversal({ resolvedLedger, sourceModuleGuid, entityId, payload = {} } = {}) {
+    const profileId = Number(payload.profileId);
+    const openingVersion = Number(payload.openingVersion);
+    const originalEventId = Number(payload.originalEventId);
+    const reason = String(payload.reason || '').trim();
+    if (!Number.isSafeInteger(profileId) || profileId <= 0 ||
+        !Number.isSafeInteger(openingVersion) || openingVersion <= 0 ||
+        !Number.isSafeInteger(originalEventId) || originalEventId <= 0) {
+      throw new LedgerError('Novated opening reversal requires profileId, openingVersion and originalEventId.', 400, 'INVALID_NOVATED_OPENING_REVERSAL', { nonRetryable: true });
+    }
+    if (reason.length < 5) {
+      throw new LedgerError('A Novated opening reversal reason of at least five characters is required.', 400, 'NOVATED_OPENING_REVERSAL_REASON_REQUIRED', { nonRetryable: true });
+    }
+    const original = db.prepare(
+      'SELECT * FROM novated_opening_balance_postings WHERE entity_id = ? AND ledger_id = ? AND source_system = ? AND profile_id = ? AND opening_version = ?'
+    ).get(String(entityId || 'default'), Number(resolvedLedger.id), 'entry.lease', profileId, openingVersion);
+    if (!original || Number(original.source_event_id) !== originalEventId) {
+      throw new LedgerError('The referenced Novated opening event does not match this profile and version.', 404, 'NOVATED_OPENING_ORIGIN_NOT_FOUND', { profileId, openingVersion, originalEventId, nonRetryable: true });
+    }
+    if (String(original.source_module_guid || '') !== String(sourceModuleGuid || '')) {
+      throw new LedgerError('The Novated opening reversal must be published by the same Entry.Lease module instance as the original event.', 403, 'UNTRUSTED_EVENT_PRODUCER', { nonRetryable: true });
+    }
+    if (original.reversed_by_event_id !== null && original.reversed_by_event_id !== undefined) {
+      throw new LedgerError('This Novated opening version has already been reversed.', 409, 'NOVATED_OPENING_ALREADY_REVERSED', {
+        profileId, openingVersion, reversalEventId: Number(original.reversed_by_event_id), nonRetryable: true,
+      });
+    }
+    let originalLines;
+    try {
+      originalLines = JSON.parse(original.posting_lines_json || '[]');
+    } catch {
+      throw new LedgerError('The original Novated opening posting evidence is invalid and cannot be reversed automatically.', 500, 'NOVATED_OPENING_POSTING_EVIDENCE_INVALID', { nonRetryable: true });
+    }
+    if (!Array.isArray(originalLines) || originalLines.length < 2 ||
+        originalLines.some((line) => !Number.isSafeInteger(Number(line.accountId)) || Number(line.accountId) <= 0)) {
+      throw new LedgerError('The original Novated opening posting evidence is incomplete and cannot be reversed automatically.', 500, 'NOVATED_OPENING_POSTING_EVIDENCE_INVALID', { nonRetryable: true });
+    }
+    return {
+      postingId: Number(original.id),
+      originalJournalEntryId: Number(original.journal_entry_id),
+      profileId,
+      openingVersion,
+      reason,
+      lines: originalLines.map((line) => ({
+        accountId: Number(line.accountId),
+        debit: String(line.credit || '0'),
+        credit: String(line.debit || '0'),
+      })),
+    };
+  }
 
   function buildTreasuryArReceiptSettlement({ resolvedLedger, sourceModuleGuid, entityId, payload = {} } = {}) {
     const sourceEventId = Number(payload.sourceArReceiptEventId);
@@ -1159,7 +1351,11 @@ export function createLedgerEventsService(db, ledger) {
         // that resolver can otherwise choose the first asset account when no
         // Receivables control account is configured.
         const isReceivablesEvent = rawType.startsWith('AR_');
-        if (!matchedRule && (isReceivablesEvent || !matchedSupported || strictPostingRules)) {
+        const hasFixedBooksPostingContract = [
+          'LEASE_NOVATED_OPENING_RECORDED',
+          'LEASE_NOVATED_OPENING_REVERSED',
+        ].includes(String(rawType || '').toUpperCase());
+        if (!matchedRule && (isReceivablesEvent || !matchedSupported || (strictPostingRules && !hasFixedBooksPostingContract))) {
           const err = new LedgerError(
             `No active posting rule configured for (${normalizeRuleModuleKey(cleanSource)}, ${normalizeRuleEventType(rawType) || rawType}). Configure a posting rule in Entry.Books Settings -> Posting Rules.`,
             422,
@@ -1176,10 +1372,40 @@ export function createLedgerEventsService(db, ledger) {
 
         let lines;
         let settlementData = null;
+        let novatedOpeningData = null;
+        let novatedOpeningReversalData = null;
         let ruleDesc = '';
         const taxLineMetadata = [];
         const lineTaxAllocations = [];
-        if (cleanType === 'TREASURY_AR_RECEIPT_SETTLED') {
+        if (cleanType === 'LEASE_NOVATED_OPENING_RECORDED') {
+          if (cleanSource !== 'entry.lease' || !verifiedModuleProducer) {
+            throw new LedgerError('LEASE_NOVATED_OPENING_RECORDED requires the signed Entry.Lease module producer identity.', 403, 'UNTRUSTED_EVENT_PRODUCER', { nonRetryable: true });
+          }
+          if (matchedRule) {
+            throw new LedgerError('LEASE_NOVATED_OPENING_RECORDED has a fixed Books-owned posting contract and cannot be overridden by a configurable posting rule.', 422, 'NOVATED_OPENING_POSTING_RULE_FORBIDDEN', { nonRetryable: true });
+          }
+          novatedOpeningData = buildNovatedOpeningBalancePosting({ resolvedLedger, sourceModuleGuid, payload });
+          const existingOpening = db.prepare(
+            'SELECT id FROM novated_opening_balance_postings WHERE entity_id = ? AND ledger_id = ? AND source_system = ? AND profile_id = ? AND opening_version = ?'
+          ).get(cleanEntity, Number(resolvedLedger.id), cleanSource, novatedOpeningData.profileId, novatedOpeningData.openingVersion);
+          if (existingOpening) {
+            throw new LedgerError('This Novated profile opening version has already been posted. Reverse the prior version before posting a replacement.', 409, 'NOVATED_OPENING_VERSION_ALREADY_POSTED', {
+              profileId: novatedOpeningData.profileId, openingVersion: novatedOpeningData.openingVersion, existingPostingId: Number(existingOpening.id), nonRetryable: true,
+            });
+          }
+          lines = novatedOpeningData.lines;
+        } else if (cleanType === 'LEASE_NOVATED_OPENING_REVERSED') {
+          if (cleanSource !== 'entry.lease' || !verifiedModuleProducer) {
+            throw new LedgerError('LEASE_NOVATED_OPENING_REVERSED requires the signed Entry.Lease module producer identity.', 403, 'UNTRUSTED_EVENT_PRODUCER', { nonRetryable: true });
+          }
+          if (matchedRule) {
+            throw new LedgerError('LEASE_NOVATED_OPENING_REVERSED has a fixed Books-owned posting contract and cannot be overridden by a configurable posting rule.', 422, 'NOVATED_OPENING_POSTING_RULE_FORBIDDEN', { nonRetryable: true });
+          }
+          novatedOpeningReversalData = buildNovatedOpeningBalanceReversal({
+            resolvedLedger, sourceModuleGuid, entityId: cleanEntity, payload,
+          });
+          lines = novatedOpeningReversalData.lines;
+        } else if (cleanType === 'TREASURY_AR_RECEIPT_SETTLED') {
           if (cleanSource !== 'entry.treasury' || !verifiedModuleProducer || !sourceModuleGuid) {
             throw new LedgerError('TREASURY_AR_RECEIPT_SETTLED requires the signed Entry.Treasury module producer identity.', 403, 'UNTRUSTED_EVENT_PRODUCER', { nonRetryable: true });
           }
@@ -1683,6 +1909,30 @@ export function createLedgerEventsService(db, ledger) {
               ...(settlementId ? { settlementId } : {}),
             })
           );
+
+        if (novatedOpeningData) {
+          db.prepare(
+            'INSERT INTO novated_opening_balance_postings ' +
+            '(entity_id, ledger_id, source_system, source_module_guid, profile_id, opening_version, source_event_id, idempotency_key, journal_entry_id, posting_lines_json, created_at) ' +
+            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+          ).run(
+            cleanEntity, Number(resolvedLedger.id), cleanSource, String(sourceModuleGuid || ''),
+            novatedOpeningData.profileId, novatedOpeningData.openingVersion, Number(info.lastInsertRowid),
+            cleanKey, Number(journalEntry.id), JSON.stringify(lines), now
+          );
+        }
+        if (novatedOpeningReversalData) {
+          const update = db.prepare(
+            'UPDATE novated_opening_balance_postings SET reversed_by_event_id = ?, reversal_journal_entry_id = ?, reversal_reason = ? ' +
+            'WHERE id = ? AND reversed_by_event_id IS NULL'
+          ).run(
+            Number(info.lastInsertRowid), Number(journalEntry.id), novatedOpeningReversalData.reason,
+            novatedOpeningReversalData.postingId
+          );
+          if (Number(update.changes) !== 1) {
+            throw new LedgerError('This Novated opening version was reversed by another event.', 409, 'NOVATED_OPENING_ALREADY_REVERSED', { nonRetryable: true });
+          }
+        }
 
         return {
           eventId: Number(info.lastInsertRowid),

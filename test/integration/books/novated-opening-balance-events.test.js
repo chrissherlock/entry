@@ -1,0 +1,210 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createDatabase } from '../../../src/models/ledger/db.js';
+import { createLedger } from '../../../src/models/ledger/ledger.js';
+import { createLedgerEventsService } from '../../../src/models/accounting/ledger-events.js';
+
+test('Books posts one balanced profile-scoped Novated opening event for multiple vehicle deeds', () => {
+  let db = null;
+  try {
+    db = createDatabase(':memory:');
+    const ledger = createLedger(db);
+    const events = createLedgerEventsService(db, ledger);
+    const residualOne = ledger.createAccount({
+      code: 'NVR-01', name: 'Residual Savings Vehicle One', type: 'asset',
+      isControlAccount: true, ownerModuleKey: 'entry.lease',
+    }, 1);
+    const residualTwo = ledger.createAccount({
+      code: 'NVR-02', name: 'Residual Savings Vehicle Two', type: 'asset',
+      isControlAccount: true, ownerModuleKey: 'entry.lease',
+    }, 1);
+    const poolLiability = ledger.createAccount({
+      code: 'NVP-LIAB', name: 'Novated Packaging Pool Liability', type: 'liability',
+      isControlAccount: true, ownerModuleKey: 'entry.lease',
+    }, 1);
+    const openingEquity = ledger.createAccount({
+      code: 'OBE', name: 'Opening Balance Equity', type: 'equity',
+    }, 1);
+
+    const payload = {
+      profileId: 700,
+      openingVersion: 1,
+      openingPoolCents: 300000,
+      poolLiabilityAccountId: poolLiability.id,
+      openingBalanceEquityAccountId: openingEquity.id,
+      deeds: [
+        { deedId: 701, residualSavingsCents: 250000, residualAssetAccountId: residualOne.id },
+        { deedId: 702, residualSavingsCents: 100000, residualAssetAccountId: residualTwo.id },
+      ],
+    };
+    const posted = events.processLedgerEvent({
+      idempotencyKey: 'novated-profile-700-opening-v1',
+      eventType: 'LEASE_NOVATED_OPENING_RECORDED',
+      sourceSystem: 'entry.lease',
+      sourceModuleGuid: 'lease-module-instance-1',
+      entityId: 'default',
+      ledgerId: 1,
+      effectiveDate: '2026-01-01',
+      description: 'Novated profile opening balances',
+      payload,
+      verifiedModuleProducer: true,
+      strictPostingRules: true,
+    });
+    assert.equal(posted.status, 'posted');
+    assert.equal(posted.idempotentReplay, false);
+
+    const lines = db.prepare(
+      'SELECT account_id AS accountId, debit_cents AS debitCents, credit_cents AS creditCents FROM journal_lines WHERE entry_id = ? ORDER BY id'
+    ).all(posted.journalEntryId);
+    assert.equal(lines.length, 4);
+    assert.equal(lines.reduce((sum, line) => sum + Number(line.debitCents), 0), 350000);
+    assert.equal(lines.reduce((sum, line) => sum + Number(line.creditCents), 0), 350000);
+    assert.deepEqual(lines.map((line) => Number(line.accountId)), [
+      residualOne.id, residualTwo.id, poolLiability.id, openingEquity.id,
+    ]);
+
+    const record = db.prepare(
+      'SELECT profile_id AS profileId, opening_version AS openingVersion, source_event_id AS sourceEventId, journal_entry_id AS journalEntryId FROM novated_opening_balance_postings WHERE entity_id = ? AND ledger_id = ?'
+    ).get('default', 1);
+    assert.equal(record.profileId, 700);
+    assert.equal(record.openingVersion, 1);
+    assert.equal(record.sourceEventId, posted.eventId);
+    assert.equal(record.journalEntryId, posted.journalEntryId);
+
+    const replay = events.processLedgerEvent({
+      idempotencyKey: 'novated-profile-700-opening-v1',
+      eventType: 'LEASE_NOVATED_OPENING_RECORDED',
+      sourceSystem: 'entry.lease',
+      sourceModuleGuid: 'lease-module-instance-1',
+      entityId: 'default',
+      ledgerId: 1,
+      effectiveDate: '2026-01-01',
+      payload,
+      verifiedModuleProducer: true,
+    });
+    assert.equal(replay.idempotentReplay, true);
+    assert.equal(replay.journalEntryId, posted.journalEntryId);
+
+    const journalCountBeforeConflict = Number(db.prepare('SELECT COUNT(*) AS count FROM journal_entries').get().count);
+    assert.throws(() => events.processLedgerEvent({
+      idempotencyKey: 'novated-profile-700-opening-v1-different-key',
+      eventType: 'LEASE_NOVATED_OPENING_RECORDED',
+      sourceSystem: 'entry.lease',
+      sourceModuleGuid: 'lease-module-instance-1',
+      entityId: 'default',
+      ledgerId: 1,
+      effectiveDate: '2026-01-01',
+      payload,
+      verifiedModuleProducer: true,
+    }), (err) => err.status === 409 && err.code === 'NOVATED_OPENING_VERSION_ALREADY_POSTED');
+    assert.equal(Number(db.prepare('SELECT COUNT(*) AS count FROM journal_entries').get().count), journalCountBeforeConflict);
+
+    const reversal = events.processLedgerEvent({
+      idempotencyKey: 'novated-profile-700-opening-v1-reversal',
+      eventType: 'LEASE_NOVATED_OPENING_REVERSED',
+      sourceSystem: 'entry.lease',
+      sourceModuleGuid: 'lease-module-instance-1',
+      entityId: 'default',
+      ledgerId: 1,
+      effectiveDate: '2026-02-01',
+      description: 'Reverse Novated profile opening balances',
+      payload: {
+        profileId: 700, openingVersion: 1, originalEventId: posted.eventId,
+        reason: 'Correct opening balance evidence',
+      },
+      verifiedModuleProducer: true,
+    });
+    assert.equal(reversal.status, 'posted');
+    const reversalLines = db.prepare(
+      'SELECT account_id AS accountId, debit_cents AS debitCents, credit_cents AS creditCents FROM journal_lines WHERE entry_id = ? ORDER BY id'
+    ).all(reversal.journalEntryId);
+    assert.equal(reversalLines.length, 4);
+    assert.equal(reversalLines.reduce((sum, line) => sum + Number(line.debitCents), 0), 350000);
+    assert.equal(reversalLines.reduce((sum, line) => sum + Number(line.creditCents), 0), 350000);
+    assert.deepEqual(reversalLines.map((line) => Number(line.accountId)), [
+      residualOne.id, residualTwo.id, poolLiability.id, openingEquity.id,
+    ]);
+    assert.deepEqual(reversalLines.map((line) => [Number(line.debitCents), Number(line.creditCents)]), [
+      [0, 250000], [0, 100000], [300000, 0], [50000, 0],
+    ]);
+    const reversedRecord = db.prepare(
+      'SELECT reversed_by_event_id AS reversedByEventId, reversal_journal_entry_id AS reversalJournalEntryId, reversal_reason AS reversalReason FROM novated_opening_balance_postings WHERE profile_id = ? AND opening_version = ?'
+    ).get(700, 1);
+    assert.equal(reversedRecord.reversedByEventId, reversal.eventId);
+    assert.equal(reversedRecord.reversalJournalEntryId, reversal.journalEntryId);
+    assert.equal(reversedRecord.reversalReason, 'Correct opening balance evidence');
+
+    assert.throws(() => events.processLedgerEvent({
+      idempotencyKey: 'novated-profile-700-opening-v1-second-reversal',
+      eventType: 'LEASE_NOVATED_OPENING_REVERSED',
+      sourceSystem: 'entry.lease',
+      sourceModuleGuid: 'lease-module-instance-1',
+      entityId: 'default',
+      ledgerId: 1,
+      effectiveDate: '2026-02-02',
+      payload: {
+        profileId: 700, openingVersion: 1, originalEventId: posted.eventId,
+        reason: 'Second reversal attempt',
+      },
+      verifiedModuleProducer: true,
+    }), (err) => err.status === 409 && err.code === 'NOVATED_OPENING_ALREADY_REVERSED');
+
+    const versionTwo = events.processLedgerEvent({
+      idempotencyKey: 'novated-profile-700-opening-v2',
+      eventType: 'LEASE_NOVATED_OPENING_RECORDED',
+      sourceSystem: 'entry.lease',
+      sourceModuleGuid: 'lease-module-instance-1',
+      entityId: 'default',
+      ledgerId: 1,
+      effectiveDate: '2026-02-02',
+      payload: { ...payload, openingVersion: 2 },
+      verifiedModuleProducer: true,
+    });
+    assert.equal(versionTwo.status, 'posted');
+  } finally {
+    db?.close();
+  }
+});
+
+test('Books rejects wrong-type and wrong-role Novated opening accounts without creating a journal', () => {
+  let db = null;
+  try {
+    db = createDatabase(':memory:');
+    const ledger = createLedger(db);
+    const events = createLedgerEventsService(db, ledger);
+    const liability = ledger.createAccount({
+      code: 'NVP-LIAB-2', name: 'Novated Packaging Pool Liability', type: 'liability',
+      isControlAccount: true, ownerModuleKey: 'entry.lease',
+    }, 1);
+    const ordinaryAsset = ledger.createAccount({
+      code: 'NVR-GEN', name: 'General Vehicle Asset', type: 'asset',
+    }, 1);
+    const openingEquity = ledger.createAccount({
+      code: 'OBE-2', name: 'Opening Balance Equity', type: 'equity',
+    }, 1);
+    const journalCount = Number(db.prepare('SELECT COUNT(*) AS count FROM journal_entries').get().count);
+    const event = (idempotencyKey, residualAssetAccountId) => events.processLedgerEvent({
+      idempotencyKey,
+      eventType: 'LEASE_NOVATED_OPENING_RECORDED',
+      sourceSystem: 'entry.lease',
+      entityId: 'default',
+      ledgerId: 1,
+      effectiveDate: '2026-01-01',
+      payload: {
+        profileId: 701,
+        openingVersion: 1,
+        openingPoolCents: 0,
+        openingBalanceEquityAccountId: openingEquity.id,
+        deeds: [{ deedId: 711, residualSavingsCents: 10000, residualAssetAccountId }],
+      },
+      verifiedModuleProducer: true,
+    });
+    assert.throws(() => event('novated-wrong-type', liability.id),
+      (err) => err.status === 400 && err.code === 'ACCOUNT_TYPE_MISMATCH');
+    assert.throws(() => event('novated-wrong-role', ordinaryAsset.id),
+      (err) => err.status === 400 && err.code === 'NOVATED_CONTROL_ACCOUNT_ROLE_MISMATCH');
+    assert.equal(Number(db.prepare('SELECT COUNT(*) AS count FROM journal_entries').get().count), journalCount);
+  } finally {
+    db?.close();
+  }
+});
