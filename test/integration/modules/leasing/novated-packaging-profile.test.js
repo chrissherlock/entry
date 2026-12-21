@@ -574,6 +574,7 @@ test('unresolved legacy Novated lifecycle blocks edit, settlement and reversion 
         "UPDATE novated_deeds SET legacy_lifecycle_status = 'quoted', lifecycle_reconciliation_status = 'REVIEW_REQUIRED' WHERE id = ?"
       ).run(deed.id);
       db.prepare("UPDATE lease_contracts SET status = 'draft' WHERE id = ?").run(deed.contract_id);
+      db.prepare("UPDATE lease_assets SET status = 'disposed' WHERE contract_id = ?").run(deed.contract_id);
     } finally {
       db.close();
     }
