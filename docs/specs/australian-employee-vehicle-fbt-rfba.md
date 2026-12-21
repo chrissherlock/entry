@@ -189,7 +189,7 @@ The assessment must produce distinct results.
 
 For a non-exempt car benefit, calculate actual taxable value using the valid valuation method and eligible recipient contributions.
 
-Employer FBT is calculated from taxable value using the applicable gross-up type and FBT rate, plus any relevant employer-specific concessions/rebates or adjustments. The gross-up type depends on GST-credit entitlement for the benefit; it is not chosen from the vehicle's propulsion type.
+Employer FBT is calculated using the applicable gross-up type and FBT rate, plus relevant employer-specific concessions/rebates and adjustments. The gross-up type depends on GST-credit entitlement for the provision of the benefit; it is not chosen from the vehicle's propulsion type. A vehicle-level estimate is not the employer's final FBT liability: the employer return aggregates the employer's Type 1 and Type 2 benefit values across all relevant employees/benefit categories before applying the statutory FBT calculation and any concessions.
 
 An eligible EV exemption may reduce actual employer FBT to zero, but it does not necessarily eliminate the RFBA calculation.
 
