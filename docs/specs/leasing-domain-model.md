@@ -1,0 +1,377 @@
+# Entry.Lease — Domain Model and Accounting Boundaries
+
+> **Status:** Proposed normative domain specification — documentation rework
+> **Canonical module:** `entry.lease` (`apps/leasing/`, `/leasing`)
+> **Financial authority:** `entry.books`
+> **Related issues:** #230, #402, #508, #512
+> **Governing decision:** [ADR-0011 — Canonical Lease Module Consolidation](../adr/0011-canonical-lease-module-consolidation.md)
+
+This document defines the domain concepts, ownership boundaries, classification model and lifecycle principles for Entry.Lease. It is a target contract for design and implementation; it does not claim that every capability described here is implemented. Current implementation status must be checked against the source and the [Accounting Posting Rules Register](accounting-posting-rules-register.md).
+
+## 1. Purpose and product scope
+
+Entry.Lease is the operational and subledger module for lease and employee-vehicle arrangements. It must support materially different arrangements without treating every arrangement that contains the word "lease" as the same accounting object.
+
+The module has two broad product areas:
+
+1. **Commercial and equipment leasing** — contracts where an Entry entity acts as lessee or lessor, including supported lease accounting, asset/contract administration, schedules, modifications, compliance and lifecycle management.
+2. **Employee-vehicle and salary-packaging arrangements** — legal and commercial agreements involving an employee, employer, financier and/or packaging provider. These include novated arrangements, but the legal wrapper does not by itself establish the employer's accounting treatment.
+
+The design is jurisdiction-aware and standard-aware. It must not imply that all international lease structures or all lessor accounting models are currently supported. Unsupported structures must be identified and blocked from accounting posting rather than approximated.
+
+### 1.1 Non-goals
+
+Entry.Lease is not:
+- the general ledger, chart of accounts, journal authoring service or statutory reporting authority;
+- the payroll calculation engine or employer pay-run processor;
+- the tax authority or a substitute for legal, tax or accounting judgement;
+- a source of fabricated historical balances, settlement evidence or journals;
+- a mechanism for creating a separate GL account for each contract, deed, employee or vehicle.
+
+## 2. Normative ownership boundaries
+
+| Domain | Owns | Must not own |
+|---|---|---|
+| Entry.Lease | Legal/commercial lease records, parties, assets, schedules, employee-vehicle agreements, classification evidence, operational lifecycle, lease subledger measurements, lease-originated outbox events | Books journal lines, payroll deductions/pay runs, authoritative GL balances, statutory FBT/BAS/STP lodgement |
+| Entry.Pay | Employee payroll inputs, pay-run execution, gross-to-net calculation, payroll deductions, PAYG and super calculations, payroll payment outcomes | Lease classification, financier contract terms, vehicle settlement facts, lease ROU/liability schedules |
+| Entry.Books | Chart of accounts, account-role configuration, journal construction/posting, tax ledger treatment, accounting periods, ledger-event inbox, authoritative GL and financial reports | Legal deed administration, payroll execution, vehicle operational status |
+| Entry.Assets | Enterprise fixed-asset register and asset lifecycle where the asset is recognised/owned in its domain | Lease contract classification or lease liability measurement |
+| Entry.Tax | Tax workpapers and reporting workflows within its defined scope | Independent re-creation of Books ledger truth or unsubstantiated tax conclusions |
+
+A module may own a subledger projection and operational facts. A financial effect is authoritative only after Books has accepted and posted the relevant transaction under its account, tax, period, idempotency and validation controls.
+
+### 2.1 Cross-module communication
+
+- Module databases are isolated. Do not rely on cross-database foreign keys.
+- Use stable opaque identifiers for cross-module references: agreement, profile, deed, contract, asset, payroll run, source outbox event and Books event.
+- A source module records its operational change and outbox event atomically.
+- Books derives and validates journal lines. Leasing never sends arbitrary debit/credit lines as the accounting authority.
+- A source outbox ID, Books ledger-event/inbox ID and Books journal-entry ID are distinct identities. Persist and expose each under its own name.
+- A reversal that references an original Books event must use the original Books event ID required by the Books contract, not a source outbox ID or journal ID.
+- Event delivery, acknowledgement, correction, replay and reversal follow ADR-0010 and the shared outbox contract. Event-specific accounting semantics are governed by #230 and the posting register.
+
+## 3. Domain concepts — do not conflate these dimensions
+
+A lease-related record has several independent dimensions. They must not be collapsed into one profile enum or inferred from a product label.
+
+### 3.1 Commercial/legal arrangement
+
+Describes what the parties have agreed and their legal relationships. Examples include:
+- bilateral equipment lease;
+- vehicle finance lease;
+- full novation;
+- split-full novation;
+- partial novation;
+- reimbursement or salary-packaging arrangement;
+- head lease and sublease;
+- operating/service arrangement.
+
+Persist the actual parties, legal instruments, effective dates, rights, obligations, payment responsibilities, guarantees, residual obligations, termination rights and evidence. A label such as "novated lease" is not enough to determine accounting or GST treatment.
+
+### 3.2 Accounting role and classification
+
+Describes the reporting entity's accounting relationship under the applicable accounting framework, jurisdiction and effective date.
+
+For ordinary lease contracts, the relevant role may be lessee or lessor, with the applicable classification and measurement requirements under the selected standard. For employee-vehicle arrangements, use the separate classification model in §5.
+
+Accounting classification is an assessed conclusion supported by facts and approval. It is not a user-interface preference, commercial product type or tax flag.
+
+### 3.3 Tax treatment
+
+Tax treatment is independent of accounting classification. Record and assess separately:
+- GST/VAT recipient and supplier treatment;
+- input-tax-credit entitlement and evidence;
+- taxable supply and output GST on employee contributions;
+- FBT valuation method, exemption status, taxable value and recipient contributions;
+- PAYG and payroll withholding;
+- SG/OTE or equivalent payroll earnings treatment;
+- income-tax and jurisdiction-specific treatment.
+
+Do not infer one tax result from another. In particular, an employer's contractual payment obligation does not, by itself, establish GST input-tax-credit entitlement; a payroll deduction called ECM does not, by itself, establish the GST treatment; and a salary-sacrifice label does not, by itself, establish SG/OTE treatment.
+
+### 3.4 Operational product/profile
+
+A product profile may select a supported bundle of workflows, defaults and validations. It must not replace the underlying legal, accounting and tax facts. Profile names must not be used as proof of accounting treatment.
+
+## 4. Core aggregate model
+
+The following is the target conceptual model. It is not a demand to create one table per noun. Physical schema choices must preserve these boundaries and transactional invariants.
+
+### 4.1 Lease agreement / contract
+
+The contract aggregate represents a legal agreement or legally distinct lease component. It contains:
+- stable ID, tenant/entity and ledger scope;
+- contract number and external references;
+- contract type and legal wrapper;
+- parties and their roles;
+- commencement, effective, expiry and termination dates;
+- currency and contractual payment terms;
+- options, guarantees, residual terms and termination provisions;
+- linked assets and schedules;
+- document/evidence references;
+- lifecycle state and immutable audit history.
+
+A head lease and a sublease are separate contractual relationships. Link them through an explicit relationship; do not represent them as one lease with a single liability and receivable.
+
+### 4.2 Parties
+
+Parties are identified independently of display names. A party may be an employer, employee, financier/lessor, packaging provider, supplier, guarantor, broker or other defined role. Role assignments are effective-dated where the legal relationship changes. A display name is not a stable identity.
+
+### 4.3 Assets
+
+Assets identify the subject matter of the agreement and its operational state. Asset records do not, by themselves, establish that the reporting entity recognises an ROU asset or owns a fixed asset. Keep:
+- physical/operational asset identity and status;
+- legal ownership/title and custody facts;
+- lease accounting ROU measurement;
+- Entry.Assets fixed-asset register identity
+
+as distinct concepts with explicit links where applicable.
+
+### 4.4 Schedules and measurements
+
+Keep contractual payment schedules distinct from accounting measurement schedules and operational deduction schedules.
+
+- Contractual schedule: amounts and dates owed under the contract.
+- Lease accounting schedule: opening/closing lease liability, interest, payments, ROU depreciation/amortisation and applicable remeasurement data.
+- Payroll deduction schedule: employee pre-tax/post-tax deductions, pay frequency, effective dates and payroll instruction.
+- Packaging-pool transactions: actual profile-level inflows/outflows and adjustments.
+
+Never derive a posted amount solely from a forecast schedule. Preserve source facts, effective dates, calculation version and actual settlement/payment evidence.
+
+### 4.5 Employee-vehicle packaging profile and deed
+
+A packaging profile is an account-level aggregate for the employee/employer/provider relationship and may contain multiple vehicle deeds. Profile-level deductions and pool movements must be recorded once. Deed-attributed items carry optional deed attribution; they must not be duplicated across every vehicle.
+
+A deed represents the specific legal novation/employee-vehicle arrangement and links to the relevant contract/vehicle facts. Residual values, payout quotes and vehicle-specific settlement facts remain deed-specific. Profile pool balance remains profile-level.
+
+A packaging profile is not an accounting classification and is not a GL account.
+
+### 4.6 Classification assessment
+
+An assessment records:
+- subject agreement and reporting entity;
+- accounting framework/standard and jurisdiction;
+- proposed and approved classification;
+- effective date and assessment date;
+- facts considered, including rights to direct use, economic benefits, residual and termination risk, payment obligations and reversion rights;
+- evidence/document references;
+- rationale and material assumptions;
+- assessor and independent approver;
+- approval state and immutable history.
+
+A classification must be valid for the relevant period. A material change in facts does not silently mutate an active assessment. Use an approved reassessment and, where the legal/accounting relationship changes, an explicit successor agreement or component with effective-date and accounting-continuity treatment.
+
+## 5. Employee-vehicle accounting classifications
+
+The following classifications describe the employer/reporting entity's accounting relationship. They do not replace the legal wrapper or tax assessment.
+
+### 5.1 `CONDUIT_PAYROLL_ONLY`
+
+The employer facilitates salary packaging and employee benefits but does not obtain the right to control use of the vehicle as lessee under the applicable lease accounting framework.
+
+Consequences:
+- no employer ROU asset or lease liability is recognised merely because the employer administers deductions or pays invoices;
+- financier, residual/balloon and insurer settlement amounts are external commercial facts;
+- termination/reversion may stop or change payroll deductions and packaging administration;
+- those external settlement facts do not create employer vehicle derecognition journals;
+- Books may still need payroll, employer-benefit, clearing, GST and FBT postings where independently supported by the actual transaction and tax evidence.
+
+This is not a blanket conclusion for every Australian novated deed. The control assessment must be made from the actual rights and obligations.
+
+### 5.2 `EMPLOYER_LESSEE`
+
+The employer obtains the right to control use of the vehicle and is the lessee for the applicable accounting framework.
+
+Consequences:
+- apply the supported lessee accounting standard and classification;
+- recognise and subsequently measure the ROU asset and lease liability where required;
+- account for interest, payments, depreciation/amortisation, reassessment, modification, impairment and termination under the applicable standard;
+- track employee payroll/benefit arrangements separately from the employer's lease accounting;
+- a vehicle settlement fact must not be confused with the accounting measurement or derecognition trigger.
+
+### 5.3 `HEAD_LEASE_AND_SUBLEASE`
+
+The employer is lessee under a head lease and lessor/intermediate lessor under a separate sublease to the employee or another party.
+
+Consequences:
+- model the head lease and sublease as distinct agreements with linked identities;
+- assess sublease classification independently under the applicable standard;
+- maintain head-lease ROU/liability and sublease receivable/net investment as separate measurement streams;
+- account for employee return, sublease termination, head-lease continuation, vehicle retention and head-lease termination as distinct events;
+- do not assume employee return automatically terminates the head lease;
+- any regain, reclassification or continuation of the underlying ROU interest must follow the applicable accounting standard and documented facts.
+
+### 5.4 Classification transition
+
+Do not edit an active agreement's accounting classification in place. A material change requires:
+1. documented trigger and reassessment;
+2. independent approval;
+3. effective-dated closure or amendment of the old relationship;
+4. successor agreement/component where the legal/accounting relationship changes;
+5. explicit treatment of existing carrying values, schedules, open balances and Books event references;
+6. auditable linkage between predecessor and successor.
+
+No transition may manufacture an asset, liability, settlement, payroll deduction or historical journal.
+
+## 6. Lease lifecycle
+
+The lifecycle must distinguish legal status, operational status and accounting posting status. They are related but not interchangeable.
+
+Minimum conceptual states:
+- Draft / proposed
+- Approved / accepted
+- Commenced / active
+- Suspended (where the contract remains legally in force)
+- Modification pending / modified
+- Termination initiated
+- Terminated / expired
+- Casualty / write-off settlement
+- Closed for operational administration
+
+State names and allowed transitions must be explicit per arrangement type. A generic `closed` flag is not sufficient to represent normal expiry, early termination, casualty, deed reversion or employee departure.
+
+### 6.1 Effective-date discipline
+
+- Use the legally and economically effective date for each event, not the date the user entered it or the date the outbox dispatcher ran.
+- Accrue/measure through the exact effective termination/modification date where required by the applicable standard and contract.
+- Define inclusive/exclusive date conventions explicitly in each calculation.
+- Do not post future scheduled amounts as actual transactions.
+- Keep transaction, accounting and tax-period dates distinct where rules differ.
+
+### 6.2 Termination and wash-up
+
+There is no universal termination journal. The accounting result depends on:
+- the approved accounting classification;
+- the actual legal event (employee resignation, deed reversion, contract expiry, early termination, casualty/write-off);
+- the reporting entity and applicable standard;
+- measured balances at the effective date;
+- contractual break fees, settlement invoices and tax evidence;
+- employee recovery rights and actual payroll/cash transactions.
+
+Required principles:
+- Conduit mode does not derecognise employer ROU/liability balances that were never recognised.
+- Employer-lessee termination must use the applicable ROU/liability measurement and derecognition requirements.
+- Head-lease/sublease termination must treat the two contractual legs separately and must not assume the head lease ends when the employee returns the vehicle.
+- A break fee is a contractual settlement component, not automatically part of the lease derecognition gain/loss.
+- Employee recovery is recognised only when a valid enforceable right and measurable amount exist; payroll deduction floors and local law must be respected.
+- A clearing or subledger balance is not forced to zero merely to close a workflow. Timing differences and unresolved evidence remain visible exceptions until reconciled.
+- No balancing journal, refund, receivable, write-off or tax adjustment may be manufactured to satisfy a closure gate.
+
+Detailed Books event and journal contracts are specified under #230. The employee-vehicle agreement and conduit boundaries are specified under #512. Current alpha Novated closure work is #508; no historical settlement reconstruction is in scope because Entry has no historical production dataset.
+
+## 7. Australian Novated payroll, GST and FBT boundaries
+
+This section establishes separation and evidence requirements, not a complete tax calculation specification. Detailed FBT and GST rules require a separately maintained, source-cited, effective-dated tax specification before implementation.
+
+### 7.1 Payroll
+
+Entry.Pay owns actual pay-run calculations and deduction execution. Entry.Lease owns the agreement instructions and effective-dated schedule facts. Books owns the resulting accounting journals.
+
+Keep separate:
+- pre-tax salary-sacrifice instruction;
+- post-tax employee contribution / ECM instruction;
+- actual payroll deduction result;
+- PAYG withholding;
+- employer superannuation and qualifying-earnings treatment;
+- net pay and payment status.
+
+A scheduled deduction is not proof that the deduction occurred. A pay-run date, pay-period end date and cash/payment date are distinct facts.
+
+### 7.2 Packaging pool
+
+The pool is a profile-level operational subledger of actual recorded transactions. It must preserve:
+- transaction type and direction;
+- gross, pre-tax and post-tax components where applicable;
+- GST amount and tax treatment with provenance;
+- incurred/transaction/effective/payment dates as distinct fields when needed;
+- source document and external reference;
+- deed attribution where applicable;
+- Books event and journal acknowledgement identities;
+- correction/reversal linkage.
+
+Pool balances are derived from transaction history or maintained under a proven atomic/reconcilable invariant. A non-zero balance may be legitimate because payroll, supplier invoice, payment, GST and settlement timing differ. Reconciliation must explain differences; it must not manufacture a balancing transaction.
+
+### 7.3 GST
+
+GST treatment must be assessed at transaction/component level. Full, split-full and partial novation can have different recipient and credit-entitlement consequences. Require the relevant supplier/recipient, creditable-purpose, tax invoice, GST registration, mixed/input-taxed use and applicable car-limit evidence. Do not treat every packager invoice or lease payment as automatically creditable.
+
+Employee contributions are not automatically taxable supplies merely because the payroll code says ECM. Record the underlying supply and the legal/tax basis for any output GST and adjustment.
+
+### 7.4 FBT and RFBA
+
+FBT taxable value, employer FBT liability and employee RFBA are separate outputs:
+- actual taxable value may drive employer FBT;
+- notional taxable value may be needed for RFBA where a benefit is exempt from FBT;
+- RFBA is employee reporting data and does not itself create a GL journal;
+- the RFBA threshold and aggregation operate at employee/income-year reporting scope, not as a per-vehicle GL rule;
+- FBT year (1 April–31 March) and income year/STP reporting year (1 July–30 June) must be represented separately.
+
+The calculation specification must version rates, thresholds, vehicle eligibility, valuation methods, recipient contributions, evidence rules and reporting treatment by effective date. Proposed legislative changes must not be treated as enacted law.
+
+## 8. Accounting event and Books contract principles
+
+For every financially material event, the contract must specify:
+- event name and schema version;
+- producer and aggregate scope;
+- stable idempotency key and ordering/causality rules;
+- effective date and accounting period semantics;
+- currency and integer-minor-unit amounts;
+- source facts and calculation provenance;
+- tax treatment and evidence references;
+- account roles and dimensions, never hardcoded chart codes;
+- Books-side validation and journal derivation;
+- acknowledgement fields and persisted identities;
+- duplicate, retry, lost-response, rejection, correction and reversal behaviour;
+- reconciliation invariant and independent expected-result tests.
+
+A generic payload-driven two-line fallback is not an acceptable substitute for event-specific lease accounting where the transaction requires multiple lines, derecognition, tax, gain/loss or separate contractual components.
+
+The module may emit business facts and accounting intent. Books owns the final journal construction and posting decision.
+
+## 9. Reconciliation and closure invariants
+
+Reconciliation is performed at a stated as-of date and by the correct aggregate/dimension.
+
+Examples:
+- lease accounting schedule liability to Books lease-liability control account;
+- ROU carrying amount and accumulated depreciation to their configured Books control roles;
+- packaging profile transaction balance to the configured Books pool role, accounting for pending/rejected/unacknowledged events;
+- deed-level residual savings to the configured residual asset role where that accounting is approved;
+- payroll instructions to actual payroll deductions and acknowledged Books postings;
+- FBT assessments to tax workpapers and lodged/reporting snapshots.
+
+A closure workflow must not demand that unrelated dimensions or accounts equal zero. It must instead enforce the specific conditions required by the legal and accounting event, identify unresolved items, and preserve an auditable blocked state where evidence is incomplete.
+
+## 10. Security, approvals and audit
+
+- Scope every record and operation to the correct tenant/entity/ledger and aggregate.
+- Enforce capabilities and RBAC at service/API boundaries, not only in the UI.
+- Separate maker and approver for classification, material modification, write-off, settlement and manual correction as required by SoD policy.
+- Preserve immutable before/after evidence, actor, role, reason, timestamp, source document and linked event identities.
+- Do not let a user with operational access override Books account ownership, posting period, tax or journal controls.
+- Treat external identifiers and uploaded documents as untrusted input; validate ownership and provenance.
+
+## 11. Unsupported structures and fail-closed behaviour
+
+If the applicable legal structure, accounting standard, classification, tax treatment, evidence or posting contract is unsupported or ambiguous:
+- allow safe draft capture where appropriate;
+- identify the missing facts and required review;
+- block accounting posting or irreversible lifecycle transitions;
+- do not silently select a nearby profile, infer a tax result or manufacture a balancing entry.
+
+A blocked workflow must explain what is missing and how it can be resolved.
+
+## 12. Implementation status and source of truth
+
+This specification defines intended domain boundaries. It does not certify current implementation.
+
+Use:
+- [Entry.Lease module specification](modules/entry-lease.md) for module/API ownership and capability map;
+- [Leasing accounting profiles](leasing-accounting-profiles.md) for supported accounting scope and deferred profiles;
+- [Accounting Posting Rules Register](accounting-posting-rules-register.md) for source-verified event producer/Books handler status;
+- [ADR-0010](../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md) for outbox delivery semantics;
+- [#230](https://github.com/chrissherlock/entry/issues/230) for event-specific Lease-to-Books accounting contracts;
+- [#512](https://github.com/chrissherlock/entry/issues/512) for employee-vehicle classification and evidence;
+- [#402](https://github.com/chrissherlock/entry/issues/402) and [#508](https://github.com/chrissherlock/entry/issues/508) for current alpha Novated operational work.
+
+Any implementation claim must be backed by source, tests and the posting register. A specification or Books handler alone is not evidence that a producer workflow exists.
