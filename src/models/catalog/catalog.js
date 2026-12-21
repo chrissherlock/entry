@@ -1617,8 +1617,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     if (typeof currentPassword !== 'string' || !currentPassword) {
       throw new LedgerError('Current password is required.', 400);
     }
-    if (typeof newPassword !== 'string' || newPassword.length < 8 || newPassword.length > 128) {
-      throw new LedgerError('New password must be 8–128 characters long.', 400);
+    const minNewPwLen = getEffectiveMinPasswordLength(8);
+    if (typeof newPassword !== 'string' || newPassword.length < minNewPwLen || newPassword.length > 128) {
+      throw new LedgerError(`New password must be ${minNewPwLen}–128 characters long.`, 400);
     }
     const row = catalogDb
       .prepare('SELECT id, username, password_hash AS passwordHash FROM catalog_users WHERE id = ?')
@@ -2021,8 +2022,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       if (u.length < 3 || u.length > 80 || /\s/.test(u)) {
         throw new LedgerError('Master system admin username must be 3–80 characters with no spaces.', 400);
       }
-      if (p.length < 8 || p.length > 128) {
-        throw new LedgerError('Master system admin password must be 8–128 characters long.', 400);
+      const minMasterPwLen = getEffectiveMinPasswordLength(8);
+      if (p.length < minMasterPwLen || p.length > 128) {
+        throw new LedgerError(`Master system admin password must be ${minMasterPwLen}–128 characters long.`, 400);
       }
       const rawRole = String(initialAdmin.adminRole || 'admin').trim().toLowerCase();
       if (!ALLOWED_MASTER_ADMIN_ROLES.has(rawRole)) {
@@ -2745,8 +2747,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       if (!cleanName || cleanName.length > 68) {
         throw new LedgerError('Business / Pipeline name is required (1–68 characters).', 400);
       }
-      if (createProd && (typeof prodAdminPassword !== 'string' || prodAdminPassword.length < 8 || prodAdminPassword.length > 128)) {
-        throw new LedgerError('Production Admin Duty password must be 8–128 characters long.', 400);
+      const minProdPwLen = getEffectiveMinPasswordLength(8);
+      if (createProd && (typeof prodAdminPassword !== 'string' || prodAdminPassword.length < minProdPwLen || prodAdminPassword.length > 128)) {
+        throw new LedgerError(`Production Admin Duty password must be ${minProdPwLen}–128 characters long.`, 400);
       }
       const bg = breakGlassAdmin && typeof breakGlassAdmin === 'object' ? breakGlassAdmin : {};
       const bgUsername = String(bg.username || prodAdminUsername || 'admin').trim() || 'admin';
