@@ -19,7 +19,6 @@ test('Catalog read-token mutations roll back when structured audit append fails'
     password: 'A-strong-test-password-123',
   }, 'test');
   const beforeEvents = catalog.listCatalogAuditEvents({ limit: 500 }).events.length;
-  const beforeStructured = catalog.listCatalogAuditEvents({ limit: 500 }).events.length;
   catalog.catalogDb.exec(`
     CREATE TRIGGER reject_structured_catalog_token_audit
     BEFORE INSERT ON catalog_audit_events
@@ -32,5 +31,4 @@ test('Catalog read-token mutations roll back when structured audit append fails'
   );
   assert.equal(catalog.listCatalogReadTokens().length, 0);
   assert.equal(catalog.listCatalogAuditEvents({ limit: 500 }).events.length, beforeEvents);
-  assert.equal(catalog.listCatalogAuditEvents({ limit: 500 }).events.length, beforeStructured);
 });

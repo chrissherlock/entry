@@ -9,7 +9,7 @@
 The [Specialist Calculation Reference](specialist-calculation-reference.md) documents the current specialist calculation contracts and worked examples. This inventory remains the evidence/navigation index, not the calculation specification.
 
 
-The repository contains **138 Node.js test files** matching `test/*.test.js` and **4 Playwright browser files** under `tests/browser/`. This is a file inventory, not a count of individual test cases.
+The initial 20 December baseline contained **138 Node.js test files**. Current `main` (21 December 2026) contains **227 Node.js test files recursively under `test/`** and **4 Playwright browser files** under `tests/browser/`; there are now **zero root-level `test/*.test.js` files**. These are file counts, not individual test-case counts.
 
 The CI workflow currently:
 1. runs `test/integration/shared/shared-outbox-and-stock-dispatch.test.js` in isolation;
@@ -24,7 +24,7 @@ The focused outbox and Receivables files are therefore executed again during the
 
 The categories below are **filename-derived navigation groups**, not verified ownership or test-layer assignments. A file can exercise more than one domain. The detailed review must inspect its test cases and fixtures before assigning a final owner or deciding whether coverage overlaps.
 
-### Accounting, Books and ledger (43)
+### Accounting, Books and ledger (44)
 
 
 
@@ -64,6 +64,7 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `test/integration/books/gaap-reporting-spec.test.js`
 - `test/integration/books/journal-line-transaction-currency.test.js`
 - `test/integration/books/ledger-event-idempotency-tracing.test.js`
+- `test/integration/books/control-account-schema.test.js` — Books SQLite control-account schema migration/backfill and integrity constraints.
 - `test/integration/books/ledger-immutability-control-guards.test.js`
 - `ledger.test.js`
 - `test/integration/books/period-lock-reversal-commands.test.js`
@@ -86,7 +87,7 @@ Other reviewed Books candidates remain at their existing boundaries:
 
 Together with PRs #258 and #371, this completes the current Books Core pure-test classification: pure Books calculations are in `test/unit/books/`; SQLite-backed seeding and all service/persistence/HTTP workflows remain in integration suites. This is a placement correction, not a claim of runtime improvement. The relocated test still performs the same in-memory SQLite schema work and assertions; no test coverage has been removed.
 
-### Authorization, identity and SoD (20)
+### Authorization, identity and SoD (29)
 
 - `test/integration/core/legacy-role-provisioning.test.js`
 - `test/integration/core/system-access-permissions.test.js`
@@ -109,6 +110,15 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/integration/catalog/tutorial-admin-password-confirm.test.js`
 - `test/integration/catalog/wave1-auth-hardening.test.js`
 - `test/integration/cross-module/security-boundary-http.test.js`
+- `test/integration/catalog/catalog-admin-audit-rollback.test.js` — failed structured audit append rolls back Catalog Admin creation.
+- `test/integration/catalog/catalog-admin-session-audit.test.js` — failed login, successful login and logout produce structured audit events; audit chain remains valid.
+- `test/integration/catalog/catalog-master-admin-duties.test.js` — Master System Administrator duty separation and operational permission denial.
+- `test/integration/catalog/catalog-read-credentials-expiry.test.js` — bounded read-credential expiry and inventory filter validation.
+- `test/integration/catalog/catalog-read-credentials-scope.test.js` — scoped, hashed, expiring and revocable credentials; failed inventory-read audit leaves last-used state unchanged.
+- `test/integration/catalog/catalog-read-token-audit-rollback.test.js` — read-token create/revoke mutations roll back when audit append fails.
+- `test/integration/catalog/catalog-read-token-structured-audit-rollback.test.js` — structured audit append failure leaves token and audit history unchanged.
+- `test/integration/catalog/catalog-settings-audit-rollback.test.js` — Catalog settings mutation rolls back when audit append fails.
+- `test/integration/catalog/entry-erp-satellite-app-entitlements.test.js` — per-app entitlement enforcement, 403 denial, filtered ERP app listing and audited grants.
 
 ### Outbox, events and integration contracts (16)
 
@@ -137,7 +147,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/unit/shared/request-tracing.test.js` — in-memory request-context, trace ID, redaction, retention and span behavior.
 - `test/integration/core/request-tracing-store.test.js` — worker-backed durable trace storage and detached background persistence.
 
-### Core, catalog and module architecture (22)
+### Core, catalog and module architecture (23)
 
 - `test/integration/core/user-theme-preferences.test.js`
 - `test/integration/catalog/catalog-lifecycle-deployment.test.js`
@@ -155,6 +165,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/integration/core/core-onboarding-sufficiency.test.js`
 - `test/integration/core/core-parties.test.js`
 - `test/integration/core/core-reference-data.test.js`
+- `test/integration/catalog/module-governance-http.test.js` — Catalog Admin per-system module enable/disable, MODULE_DISABLED denial and debug diagnostics.
 - `test/architecture/domain-ownership/domain-ownership-boundaries.test.js`
 - `test/legacy/operational-retirement/legacy-retirement-readiness.test.js`
 - `test/integration/cross-module/module-architecture.test.js`
@@ -312,9 +323,16 @@ The reviewed mixed satellite root suites now have pure Payables normalization/AP
 
 - `test/migrations/backup-restore/system-multidb-backup-restore.test.js`
 
-### Catalog lifecycle (1)
+### Catalog lifecycle (8)
 
 - `test/integration/catalog/system-cleanup.test.js`
+- `test/integration/catalog/catalog-archived-tutorial-inventory.test.js` — archived/tutorial inventory classification and filters.
+- `test/integration/catalog/catalog-backup-restore.test.js` — Catalog system ZIP backup/restore round-trip including attachments.
+- `test/integration/catalog/catalog-change-package-promotion.test.js` — signed DEV→TEST→PROD change-package verification, tamper detection, automatic backup and production preservation.
+- `test/integration/catalog/catalog-environment-cloning.test.js` — DEV/TEST/PROD defaults and de-identified versus structure-only cloning.
+- `test/integration/catalog/catalog-inventory-provisioning-state.test.js` — distinguishes enabled modules from actual database-provisioning state.
+- `test/integration/catalog/catalog-pipeline-provisioning.test.js` — creates DEV/TEST/PROD pipelines from existing PROD or scratch.
+- `test/integration/catalog/catalog-tutorial-reset.test.js` — removes tutorial databases while preserving real business systems.
 
 ### Runtime lifecycle (3)
 
@@ -470,7 +488,7 @@ Consequences:
 
 ## 9. Confirmed next actions
 
-1. Continue the file-by-file content review beyond these clusters; the inventory is not yet a complete assertion-level audit of all 138 Node files.
+1. The file/path/layer/domain/purpose register now covers all 227 Node test files. Continue assertion-level content review separately; do not infer that every production enforcement branch has been exhaustively proven from path mapping alone.
 2. Treat the historical Phase 8/9/10 scenarios in `ledger.test.js` as migration/legacy-path questions, not proven duplicates. Trace their imports and supported status before changing them.
 3. Design a staged extraction plan for `ledger.test.js`, beginning with clear domain boundaries and preserving all existing assertions.
 4. Add runtime reporting to `ci-diagnose-test-files.sh` and retain useful failure evidence; measure before modifying repeated CI execution.
@@ -682,7 +700,7 @@ The placement portion of Wave 5 is complete. The separate Wave 5 migration-safet
 
 The first working invariant-to-test map is now maintained separately at `devdocs/testing/test-invariant-matrix.md`. It maps reviewed accounting, security, Core/onboarding, integration, specialist-module, UI and diagnostics invariants to their current test evidence and enforcement boundaries.
 
-The matrix is explicitly provisional. Rows distinguish reviewed test evidence from source-level enforcement verification still required. It is not a coverage percentage claim and must be completed against all 138 test files before any broad test removal or global coverage gate is considered.
+The matrix now has an invariant/purpose row for all 227 test files. It remains provisional about the completeness of production enforcement proof: rows distinguish reviewed test evidence from source-level verification still required. It is not a coverage percentage claim and does not authorise broad test removal or a global coverage gate.
 
 
 ## 16. Deeper content review — platform contracts, parsers, reporting and specialist modules
@@ -885,7 +903,7 @@ tests/
     *.spec.js
 ```
 
-The first implementation batch is tracked in [PR #249](https://github.com/chrissherlock/entry/pull/249). It relocates six deterministic calculation/policy/parser suites without changing test bodies or assertions and makes per-file CI diagnostics recurse through the new directory hierarchy. The baseline count remains 138 Node test files; relocation does not change the number of suites.
+The first implementation batch is tracked in [PR #249](https://github.com/chrissherlock/entry/pull/249). It relocates six deterministic calculation/policy/parser suites without changing test bodies or assertions and makes per-file CI diagnostics recurse through the new directory hierarchy. The initial baseline was 138 Node test files; current `main` has 227 Node test files recursively under `test/`. Relocation changes directory ownership, not the total number of test files.
 
 Further moves must follow content-level classification. Mixed-layer suites are not to be moved wholesale merely because some test cases are unit-like.
 
@@ -1025,3 +1043,26 @@ No additional extraction is justified by the current evidence: moving the compos
 
 
 For every newly created or relocated suite, record its test layer, domain owner and invariant tags here, and update the invariant matrix when the suite provides evidence for a system invariant. Where a suite proves only a helper contract, state explicitly which higher-level persistence, API or cross-module behaviour it does not prove.
+
+
+#### Wave 7 Catalog file-level inventory completion — 2026-12-21
+
+The following Catalog suites were present in the live tree but absent from the verified file register. Each is a Catalog database/service integration test with an owned temporary data directory; cleanup is registered with `t.after()` or performed in `finally`.
+
+| Suite | Test layer | Domain owner | Invariant / purpose | Production enforcement point(s) | Review status / limits |
+|---|---|---|---|---|---|
+| `test/integration/catalog/catalog-admin-audit-rollback.test.js` | Database/service integration | Catalog Admin lifecycle and structured audit | Failed `catalog.admin_create` audit append leaves neither admin row nor audit event | `createCatalogAdmin()` and `catalog_audit_events` transaction in `src/models/catalog/catalog.js` | 1 test / 3 assertion calls. SQLite trigger injects audit failure; verifies admin mutation rollback and no event. |
+| `test/integration/catalog/catalog-admin-session-audit.test.js` | Database/service integration | Catalog Admin authentication | Failed login, successful login and logout emit correctly attributed structured audit events; chain remains valid | Catalog Admin login/session/logout services and structured audit chain | 1 / 7. Verifies invalid-credential reason code, actor attribution and audit-chain validity; does not replace HTTP auth tests. |
+| `test/integration/catalog/catalog-archived-tutorial-inventory.test.js` | Database/service integration | Catalog system inventory | Archived and tutorial systems remain represented and consistently filtered in inventory queries | Catalog system registry, archive/tutorial flags and inventory service | 1 / 8. Distinct from provisioning-state reporting and tutorial database deletion. |
+| `test/integration/catalog/catalog-backup-restore.test.js` | Database/service integration | Catalog backup and restore | ZIP backup/restore round-trips system DB and attachments; restore-as-new collision handling | `backupSystemDatabase()` and `restoreSystemFromZip()` | 1 / 14. Tests Catalog-level archive/attachment restore; separate from multi-database ERP recovery migration tests. |
+| `test/integration/catalog/catalog-change-package-promotion.test.js` | Database/service integration | Catalog signed change-package pipeline | DEV→TEST→PROD verification, signature/tamper rejection, automatic backup and preservation of existing PROD entries | Catalog change-package export/import and promotion services | 1 / 27. Tests promotion semantics; separate from pipeline creation and environment cloning. |
+| `test/integration/catalog/catalog-environment-cloning.test.js` | Database/service integration | Catalog environment and cloning | DEV/TEST/PROD defaults; de-identified versus structure-only clone; PII/session/attachment handling | Catalog system creation and clone services | 1 / 21. Verifies two distinct clone modes and default-system selection; not the signed package promotion workflow. |
+| `test/integration/catalog/catalog-inventory-provisioning-state.test.js` | Database/service integration | Catalog module/database inventory | Enabled module state is distinct from whether its database has actually been provisioned | Catalog module enablement and database inventory service | 1 / 7. Explicitly checks `not-provisioned` state for enabled modules; distinct from archived/tutorial inventory filters. |
+| `test/integration/catalog/catalog-master-admin-duties.test.js` | Database/service integration | Catalog Master System Administrator duties | Admin Duty is segregated from operational Duty and cannot grant bookkeeping/operational permissions | Catalog Admin duty model, authentication and permission resolution | 1 / 20. Tests strict role/duty separation and denied operational sign-in; distinct from session audit event recording. |
+| `test/integration/catalog/catalog-pipeline-provisioning.test.js` | Database/service integration | Catalog environment pipeline provisioning | Creates DEV/TEST/PROD pipeline from an existing PROD system or from scratch | Catalog `provisionPipeline()` and system provisioning service | 1 / 9. Tests pipeline topology and environment assignments; does not test signed change-package promotion. |
+| `test/integration/catalog/catalog-read-credentials-expiry.test.js` | Database/service integration | Catalog read-only credentials and inventory | Read-token expiry is bounded and inventory filters reject invalid environment/archive inputs | Catalog read-token issuance and inventory query validation | 1 / 14. Covers expiry limits and filter validation; credential scope/hash/revocation are separate. |
+| `test/integration/catalog/catalog-read-credentials-scope.test.js` | Database/service integration | Catalog read-only credentials and inventory | Tokens are scoped, hashed, expiring and revocable; failed inventory-read audit does not update `last_used_at` | Catalog read-token authentication, access recording and audit transaction | 1 / 12. Covers token shape/scope/hash, expiry/revocation and access-audit rollback; separate from create/revoke audit-failure tests. |
+| `test/integration/catalog/catalog-read-token-audit-rollback.test.js` | Database/service integration | Catalog read-token mutation | Failed create and revoke audit appends roll back token mutations; failed revoke leaves issued token usable | Catalog read-token create/revoke services and structured audit append | 1 / 4. Tests both mutation paths and token-state rollback; separate from the audit-history row-count check below. |
+| `test/integration/catalog/catalog-read-token-structured-audit-rollback.test.js` | Database/service integration | Catalog read-token structured audit | Failed structured audit append leaves both token state and audit history unchanged | Catalog read-token create transaction and `catalog_audit_events` | 1 / 3 after removing one exact duplicate audit-count assertion. Keeps the distinct audit-history rollback proof; it is not a duplicate of the token-state/revoke test. |
+| `test/integration/catalog/catalog-settings-audit-rollback.test.js` | Database/service integration | Catalog settings and structured audit | Failed settings audit append rolls back the settings mutation | Catalog settings update service and structured audit transaction | 1 / 2. Distinct mutation boundary from Admin and read-token rollback suites. |
+| `test/integration/catalog/catalog-tutorial-reset.test.js` | Database/service integration | Catalog tutorial lifecycle | Tutorial reset deletes tutorial databases while preserving real business systems | Catalog tutorial flags and `resetTutorialSystems()` | 1 / 9. Verifies tutorial flag toggling and selective deletion; distinct from inventory classification/filtering. |
