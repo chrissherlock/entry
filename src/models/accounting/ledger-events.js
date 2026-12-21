@@ -503,8 +503,8 @@ export function createLedgerEventsService(db, ledger) {
       const creditAcc = resolveAccountByIdOrFallback(
         ledgerId,
         payload.creditAccountId,
-        ['asset', 'liability', 'income'],
-        /cash|bank|lease|gain|asset/i,
+        ['asset', 'liability', 'income', 'expense'],
+        /cash|bank|lease|gain|asset|expense/i,
         'Settlement Credit Account'
       );
       return [
