@@ -357,6 +357,11 @@ function applyLeasingSchema(db) {
       settlement_contract_payout_cents INTEGER,
       settlement_pool_refund_cents INTEGER,
       settlement_notes TEXT NOT NULL DEFAULT '',
+      legacy_lifecycle_status TEXT NOT NULL DEFAULT '',
+      lifecycle_reconciliation_status TEXT NOT NULL DEFAULT 'NOT_REQUIRED'
+        CHECK (lifecycle_reconciliation_status IN ('NOT_REQUIRED', 'REVIEW_REQUIRED', 'RECONCILED')),
+      lifecycle_reconciled_at TEXT,
+      lifecycle_reconciliation_reason TEXT NOT NULL DEFAULT '',
       status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'REVERTED', 'TERMINATED')),
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
@@ -932,6 +937,23 @@ function applyLeasingSchema(db) {
   }
   if (!schedCols.has('recorded_at')) {
     db.exec('ALTER TABLE lease_accounting_schedules ADD COLUMN recorded_at TEXT DEFAULT NULL;');
+  }
+
+  // Preserve legacy Novated lifecycle states without falsely translating pending or
+  // historical terminal states into canonical deed actions. Existing databases are
+  // upgraded in place; newly created databases already contain these columns.
+  const novatedDeedCols = new Set(db.prepare('PRAGMA table_info(novated_deeds)').all().map((c) => c.name));
+  if (!novatedDeedCols.has('legacy_lifecycle_status')) {
+    db.exec("ALTER TABLE novated_deeds ADD COLUMN legacy_lifecycle_status TEXT NOT NULL DEFAULT ''; ");
+  }
+  if (!novatedDeedCols.has('lifecycle_reconciliation_status')) {
+    db.exec("ALTER TABLE novated_deeds ADD COLUMN lifecycle_reconciliation_status TEXT NOT NULL DEFAULT 'NOT_REQUIRED';");
+  }
+  if (!novatedDeedCols.has('lifecycle_reconciled_at')) {
+    db.exec('ALTER TABLE novated_deeds ADD COLUMN lifecycle_reconciled_at TEXT;');
+  }
+  if (!novatedDeedCols.has('lifecycle_reconciliation_reason')) {
+    db.exec("ALTER TABLE novated_deeds ADD COLUMN lifecycle_reconciliation_reason TEXT NOT NULL DEFAULT '';");
   }
 
   // Tier 2 Enterprise & Multi-Entity Parity Schema Additions (§4.1-§4.3, §6.2)
