@@ -511,6 +511,8 @@
               <div class="field"><label for="nvp-edit-residual-ex">Contract residual ex GST ($)</label><input id="nvp-edit-residual-ex" type="number" min="0" step="0.01" /></div>
               <div class="field"><label for="nvp-edit-residual-inc">Contract residual inc GST ($)</label><input id="nvp-edit-residual-inc" type="number" min="0" step="0.01" /></div>
               <div class="field"><label for="nvp-edit-ato-bps">ATO minimum residual (bps)</label><input id="nvp-edit-ato-bps" type="number" min="0" max="10000" /></div>
+              <div class="field"><label for="nvp-edit-ato-ex">ATO estimate ex GST ($)</label><input id="nvp-edit-ato-ex" type="number" min="0" step="0.01" /></div>
+              <div class="field"><label for="nvp-edit-ato-inc">ATO estimate inc GST ($)</label><input id="nvp-edit-ato-inc" type="number" min="0" step="0.01" /></div>
               <div class="field"><label for="nvp-edit-residual-estimated">Residual source</label><select id="nvp-edit-residual-estimated"><option value="0">Contractual / entered</option><option value="1">ATO estimate applied</option></select></div>
               <div class="field"><label for="nvp-edit-midterm-date">Mid-term as-of date</label><input id="nvp-edit-midterm-date" type="date" /></div>
               <div class="field"><label for="nvp-edit-opening-residual">Opening residual savings ($)</label><input id="nvp-edit-opening-residual" type="number" min="0" step="0.01" /></div>
@@ -542,7 +544,9 @@
               <div class="field"><label for="nvp-fbt-treatment">FBT treatment</label><select id="nvp-fbt-treatment"><option value="statutory_fraction">Statutory fraction</option><option value="ev_exempt">EV exempt</option><option value="operating_cost">Operating cost</option></select></div>
               <div class="field"><label for="nvp-monthly-lease">Monthly lease ($)</label><input id="nvp-monthly-lease" type="number" min="0" step="0.01" value="0" /></div>
               <div class="field"><label for="nvp-residual-ex">Residual ex GST ($)</label><input id="nvp-residual-ex" type="number" min="0" step="0.01" value="0" /></div>
-              <div class="field"><label for="nvp-residual-inc">Residual inc GST ($)</label><input id="nvp-residual-inc" type="number" min="0" step="0.01" value="0" /></div>
+              <div class="field"><label for="nvp-residual-inc">Contract residual inc GST ($)</label><input id="nvp-residual-inc" type="number" min="0" step="0.01" value="0" /></div>
+              <div class="field"><label for="nvp-ato-ex">ATO estimate ex GST ($)</label><input id="nvp-ato-ex" type="number" min="0" step="0.01" readonly /></div>
+              <div class="field"><label for="nvp-ato-inc">ATO estimate inc GST ($)</label><input id="nvp-ato-inc" type="number" min="0" step="0.01" readonly /></div>
               <button id="nvp-ato-estimate" type="button" class="btn btn-ghost btn-sm">Calculate ATO minimum residual</button><button type="submit" class="btn btn-primary btn-sm">Create vehicle deed</button>
             </form>
           </section>
