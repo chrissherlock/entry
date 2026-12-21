@@ -1,0 +1,163 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { openTreasuryDatabase } from '../../../../apps/treasury/db.js';
+import { createTreasuryService, TreasuryError } from '../../../../apps/treasury/service.js';
+
+function statementCsv(ref, amountCents, valueDate = '2026-12-22') {
+  return [
+    'external_ref,posted_date,value_date,amount_cents,currency,txn_type,counterparty_name,description',
+    `${ref},${valueDate},${valueDate},${amountCents},AUD,PAYMENT,"Fleet Financier","Provider remittance"`,
+  ].join('\n');
+}
+
+function setupPayment(service, amountCents = 12000) {
+  const account = service.createAccount({ bookId: 'novated-alpha', name: 'Treasury Operating', currency: 'AUD' });
+  const payment = service.initiatePayment({
+    bookId: 'novated-alpha',
+    sourceAccountId: account.id,
+    beneficiaryName: 'Fleet Financier',
+    beneficiaryRef: 'financier-01',
+    amountCents,
+    currency: 'AUD',
+    requestedValueDate: '2026-12-22',
+    initiatedBy: 'maker',
+  });
+  service.approvePayment({ paymentId: payment.id, approverId: 'checker' });
+  const allocation = service.allocatePayment({
+    paymentId: payment.id,
+    agreementId: 'agreement-01',
+    profileId: 'profile-01',
+    deedId: 'deed-01',
+    component: 'FINANCIER_REPAYMENT',
+    amountCents,
+    currency: 'AUD',
+    providerReference: 'financier-01',
+    invoiceReference: 'INV-2026-1222',
+    createdBy: 'maker',
+  });
+  return { account, payment, allocation };
+}
+
+function importPayment(service, accountId, ref, amountCents) {
+  const tx = service.recordTransaction({
+    accountId,
+    txnType: 'PAYMENT',
+    amountCents,
+    postedDate: '2026-12-22',
+    valueDate: '2026-12-22',
+    clearingStatus: 'PENDING',
+    externalRef: ref,
+    counterpartyName: 'Fleet Financier',
+    description: 'Provider payment',
+  });
+  const imported = service.importStatementCsv({
+    accountId,
+    fileName: `${ref}.csv`,
+    importedBy: 'treasury.operator',
+    csvText: statementCsv(ref, amountCents),
+  });
+  const line = service.listStatementLines({ importId: imported.importId })[0];
+  assert.equal(line.transactionId, tx.transactionId);
+  assert.equal(line.status, 'MATCHED');
+  return line;
+}
+
+test('Treasury provider remittance requires release and matched cleared bank evidence', () => {
+  const db = openTreasuryDatabase(':memory:');
+  try {
+    const service = createTreasuryService(db);
+    const { account, payment, allocation } = setupPayment(service);
+    assert.equal(payment.status, 'PENDING_APPROVAL');
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM treasury_provider_remittance_outbox').get().n, 0);
+    assert.throws(
+      () => service.settleProviderRemittance({
+        allocationId: allocation.id, statementLineId: 1, amountCents: 12000,
+        entityId: 'entity-a', ledgerId: 1, settledBy: 'treasury.operator',
+      }),
+      (err) => err instanceof TreasuryError && err.code === 'PAYMENT_NOT_RELEASED'
+    );
+
+    assert.throws(
+      () => service.releasePayment({ paymentId: payment.id, releasedBy: 'maker' }),
+      (err) => err instanceof TreasuryError && err.code === 'SOD_PAYMENT_RELEASE_FORBIDDEN'
+    );
+    service.releasePayment({ paymentId: payment.id, releasedBy: 'releaser' });
+    const line = importPayment(service, account.id, 'bank-payment-01', -12000);
+    const settled = service.settleProviderRemittance({
+      allocationId: allocation.id, statementLineId: line.statementLineId, amountCents: 12000,
+      entityId: 'entity-a', ledgerId: 7, settledBy: 'treasury.operator',
+    });
+    assert.equal(settled.status, 'pending');
+    assert.equal(settled.remittedAmountCents, 12000);
+    assert.equal(settled.outstandingAllocationCents, 0);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM treasury_provider_remittance_outbox').get().n, 1);
+    assert.equal(db.prepare('SELECT status FROM treasury_provider_remittance_outbox').get().status, 'pending');
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM treasury_events_outbox').get().n, 0);
+    assert.equal(service.listProviderRemittances({ agreementId: 'agreement-01', ledgerId: 7 }).length, 1);
+    assert.throws(
+      () => service.settleProviderRemittance({
+        allocationId: allocation.id, statementLineId: line.statementLineId, amountCents: 12000,
+        entityId: 'entity-a', ledgerId: 7, settledBy: 'treasury.operator',
+      }),
+      (err) => err instanceof TreasuryError && err.code === 'REMITTANCE_ALLOCATION_OVER_SETTLED'
+    );
+  } finally {
+    db.close();
+  }
+});
+
+test('Treasury provider remittance preserves partial settlements and exact residual', () => {
+  const db = openTreasuryDatabase(':memory:');
+  try {
+    const service = createTreasuryService(db);
+    const { account, payment, allocation } = setupPayment(service);
+    service.releasePayment({ paymentId: payment.id, releasedBy: 'releaser' });
+    const firstLine = importPayment(service, account.id, 'bank-part-01', -7000);
+    const first = service.settleProviderRemittance({
+      allocationId: allocation.id, statementLineId: firstLine.statementLineId, amountCents: 7000,
+      entityId: 'entity-a', ledgerId: 7, settledBy: 'treasury.operator',
+    });
+    assert.equal(first.outstandingAllocationCents, 5000);
+    const secondLine = importPayment(service, account.id, 'bank-part-02', -5000);
+    const second = service.settleProviderRemittance({
+      allocationId: allocation.id, statementLineId: secondLine.statementLineId, amountCents: 5000,
+      entityId: 'entity-a', ledgerId: 7, settledBy: 'treasury.operator',
+    });
+    assert.equal(second.outstandingAllocationCents, 0);
+    const history = service.listProviderRemittances({ agreementId: 'agreement-01', ledgerId: 7 });
+    assert.equal(history.length, 2);
+    assert.equal(history.reduce((sum, row) => sum + row.remittedAmountCents, 0), 12000);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM treasury_provider_remittance_outbox').get().n, 2);
+  } finally {
+    db.close();
+  }
+});
+
+test('Treasury rejects bank evidence with currency or amount mismatch and prevents over-allocation', () => {
+  const db = openTreasuryDatabase(':memory:');
+  try {
+    const service = createTreasuryService(db);
+    const { account, payment, allocation } = setupPayment(service);
+    assert.throws(
+      () => service.allocatePayment({
+        paymentId: payment.id, agreementId: 'agreement-02', profileId: 'profile-01', deedId: 'deed-02',
+        component: 'FINANCIER_REPAYMENT', amountCents: 1, currency: 'AUD',
+        invoiceReference: 'INV-EXTRA', createdBy: 'maker',
+      }),
+      (err) => err instanceof TreasuryError && err.code === 'PAYMENT_OVER_ALLOCATED'
+    );
+    service.releasePayment({ paymentId: payment.id, releasedBy: 'releaser' });
+    const line = importPayment(service, account.id, 'bank-payment-short', -11000);
+    assert.throws(
+      () => service.settleProviderRemittance({
+        allocationId: allocation.id, statementLineId: line.statementLineId, amountCents: 12000,
+        entityId: 'entity-a', ledgerId: 7, settledBy: 'treasury.operator',
+      }),
+      (err) => err instanceof TreasuryError && err.code === 'REMITTANCE_BANK_LINE_OVER_ALLOCATED'
+    );
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM treasury_provider_remittance_settlements').get().n, 0);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM treasury_provider_remittance_outbox').get().n, 0);
+  } finally {
+    db.close();
+  }
+});
