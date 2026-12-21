@@ -187,7 +187,7 @@ export function inferControlAccountRole(account) {
   const patterns = MODULE_CONTROL_ACCOUNT_PATTERNS[owner] || [];
   const haystack = `${account?.code || ''} ${account?.name || ''}`;
   for (const p of patterns) {
-    if (p.match.test(haystack)) {
+    if ((!p.types || p.types.includes(account?.type)) && p.match.test(haystack)) {
       return p.role;
     }
   }
