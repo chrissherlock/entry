@@ -37,6 +37,19 @@ export function ensureTreasuryRemittanceSchema(db) {
       UNIQUE (payment_id, agreement_id, deed_id, component, invoice_reference)
     );
 
+    CREATE TABLE IF NOT EXISTS treasury_payment_bank_links (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      payment_id INTEGER NOT NULL REFERENCES treasury_payments(id) ON DELETE RESTRICT,
+      statement_line_id INTEGER NOT NULL UNIQUE REFERENCES treasury_statement_lines(id) ON DELETE RESTRICT,
+      transaction_id INTEGER NOT NULL UNIQUE REFERENCES treasury_transactions(id) ON DELETE RESTRICT,
+      amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+      currency TEXT NOT NULL,
+      entity_id TEXT NOT NULL,
+      ledger_id INTEGER NOT NULL CHECK (ledger_id > 0),
+      linked_by TEXT NOT NULL,
+      linked_at TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS treasury_provider_remittance_settlements (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       allocation_id INTEGER NOT NULL REFERENCES treasury_payment_allocations(id) ON DELETE RESTRICT,
@@ -96,6 +109,12 @@ export function ensureTreasuryRemittanceSchema(db) {
     CREATE TRIGGER IF NOT EXISTS trg_treasury_payment_allocations_no_delete
       BEFORE DELETE ON treasury_payment_allocations
       BEGIN SELECT RAISE(ABORT, 'provider remittance allocation evidence is immutable'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_treasury_payment_bank_links_no_update
+      BEFORE UPDATE ON treasury_payment_bank_links
+      BEGIN SELECT RAISE(ABORT, 'payment-to-bank evidence links are immutable'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_treasury_payment_bank_links_no_delete
+      BEFORE DELETE ON treasury_payment_bank_links
+      BEGIN SELECT RAISE(ABORT, 'payment-to-bank evidence links are immutable'); END;
     CREATE TRIGGER IF NOT EXISTS trg_treasury_provider_settlements_no_update
       BEFORE UPDATE ON treasury_provider_remittance_settlements
       BEGIN SELECT RAISE(ABORT, 'provider remittance settlement evidence is immutable'); END;
@@ -182,7 +201,8 @@ export function createTreasuryRemittanceService(db, { TreasuryError }) {
           a.deed_id AS deedId, a.component, a.amount_cents AS allocatedCents, a.currency,
           a.provider_reference AS providerReference, a.invoice_reference AS invoiceReference,
           a.entity_id AS allocationEntityId, a.ledger_id AS allocationLedgerId,
-          p.status AS paymentStatus, p.beneficiary_ref AS beneficiaryRef, p.book_id AS bookId,
+          p.status AS paymentStatus, p.beneficiary_ref AS beneficiaryRef, p.beneficiary_name AS beneficiaryName,
+          p.amount_cents AS paymentAmountCents, p.book_id AS bookId,
           p.currency AS paymentCurrency, p.source_account_id AS sourceAccountId
         FROM treasury_payment_allocations a JOIN treasury_payments p ON p.id = a.payment_id
         WHERE a.id = ?
@@ -245,9 +265,29 @@ export function createTreasuryRemittanceService(db, { TreasuryError }) {
       if (allocation.providerReference && allocation.providerReference !== allocation.beneficiaryRef) throw new TreasuryError('Allocation provider reference does not match the payment beneficiary.', 422, 'REMITTANCE_PROVIDER_MISMATCH');
       const linePayment = db.prepare('SELECT payment_id AS paymentId FROM treasury_provider_remittance_settlements WHERE statement_line_id = ? LIMIT 1').get(Number(statementLineId));
       if (linePayment && Number(linePayment.paymentId) !== Number(allocation.paymentId)) throw new TreasuryError('One bank statement payment cannot settle allocations belonging to different Treasury payments.', 409, 'REMITTANCE_BANK_LINE_PAYMENT_MISMATCH');
+      const bankAmount = Math.abs(Number(line.amountCents));
+      const existingBankLink = db.prepare('SELECT payment_id AS paymentId, transaction_id AS transactionId, amount_cents AS amountCents, currency, entity_id AS entityId, ledger_id AS ledgerId FROM treasury_payment_bank_links WHERE statement_line_id = ?').get(Number(statementLineId));
+      if (existingBankLink) {
+        if (Number(existingBankLink.paymentId) !== Number(allocation.paymentId) ||
+            Number(existingBankLink.transactionId) !== Number(line.transactionId) ||
+            Number(existingBankLink.amountCents) !== bankAmount ||
+            String(existingBankLink.currency).toUpperCase() !== String(line.currency).toUpperCase() ||
+            String(existingBankLink.entityId) !== entity || Number(existingBankLink.ledgerId) !== ledger) {
+          throw new TreasuryError('Bank statement line is already linked to a different payment or scope.', 409, 'REMITTANCE_BANK_LINE_PAYMENT_MISMATCH');
+        }
+      } else {
+        const priorTransactionLink = db.prepare('SELECT payment_id AS paymentId FROM treasury_payment_bank_links WHERE transaction_id = ?').get(Number(line.transactionId));
+        if (priorTransactionLink) throw new TreasuryError('Treasury transaction is already linked to a different payment.', 409, 'REMITTANCE_TRANSACTION_ALREADY_LINKED');
+        const linkedTotal = Number(db.prepare('SELECT COALESCE(SUM(amount_cents),0) AS total FROM treasury_payment_bank_links WHERE payment_id = ?').get(Number(allocation.paymentId)).total);
+        if (linkedTotal + bankAmount > Number(allocation.paymentAmountCents)) throw new TreasuryError('Bank-evidenced payment links exceed the approved Treasury payment amount.', 409, 'PAYMENT_BANK_LINK_OVER_ALLOCATED');
+        db.prepare(`
+          INSERT INTO treasury_payment_bank_links
+            (payment_id, statement_line_id, transaction_id, amount_cents, currency, entity_id, ledger_id, linked_by, linked_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(Number(allocation.paymentId), Number(statementLineId), Number(line.transactionId), bankAmount, line.currency, entity, ledger, actor, utcNowIso());
+      }
       const allocationSettled = Number(db.prepare('SELECT COALESCE(SUM(amount_cents),0) AS total FROM treasury_provider_remittance_settlements WHERE allocation_id = ?').get(Number(allocationId)).total);
       const lineSettled = Number(db.prepare('SELECT COALESCE(SUM(amount_cents),0) AS total FROM treasury_provider_remittance_settlements WHERE statement_line_id = ?').get(Number(statementLineId)).total);
-      const bankAmount = Math.abs(Number(line.amountCents));
       if (allocationSettled + amount > Number(allocation.allocatedCents)) throw new TreasuryError('Settlement exceeds the outstanding allocation amount.', 409, 'REMITTANCE_ALLOCATION_OVER_SETTLED');
       if (lineSettled + amount > bankAmount) throw new TreasuryError('Settlement allocations exceed the evidenced bank payment amount.', 409, 'REMITTANCE_BANK_LINE_OVER_ALLOCATED');
       const now = utcNowIso();
