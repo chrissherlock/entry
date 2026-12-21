@@ -455,6 +455,10 @@ function applyLeasingSchema(db) {
     ['opening_balance_equity_account_id', 'INTEGER DEFAULT NULL'],
     ['opening_journal_entry_id', 'INTEGER DEFAULT NULL'],
     ['opening_pool_migration_status', "TEXT NOT NULL DEFAULT 'NOT_REVIEWED'"],
+    ['opening_balance_version', 'INTEGER NOT NULL DEFAULT 0'],
+    ['opening_outbox_event_id', 'INTEGER DEFAULT NULL'],
+    ['opening_reversal_outbox_event_id', 'INTEGER DEFAULT NULL'],
+    ['opening_reversal_reason', "TEXT NOT NULL DEFAULT ''"],
   ];
   for (const [column, definition] of profileAdditions) {
     if (!profileCols.has(column)) {
