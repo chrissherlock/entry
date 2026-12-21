@@ -602,11 +602,9 @@ test('Novated deed settlement closes deed schedules, posts one profile-pool adju
     const refreshedProfile = await (await request('/api/v1/novated-packaging-profiles/' + profile.id)).json();
     const projectedClosedDeed = refreshedProfile.profile.deeds.find((row) => Number(row.id) === Number(deed.id));
     assert.equal(projectedClosedDeed.settlement_outbox_event_id, settled.outboxEvent.id);
-    assert.equal(projectedClosedDeed.settlement_outbox_status, 'pending');
-    assert.equal(projectedClosedDeed.settlement_ledger_event_id, null,
-      'Books event identity must remain null until Books acknowledges the outbox event');
-    assert.equal(projectedClosedDeed.settlement_journal_entry_id, null,
-      'Books journal identity must remain null until Books acknowledges the outbox event');
+    assert.equal(projectedClosedDeed.settlement_outbox_status, 'posted');
+    assert.equal(projectedClosedDeed.settlement_ledger_event_id, 91001);
+    assert.equal(projectedClosedDeed.settlement_journal_entry_id, 92002);
   } finally {
     await new Promise((resolve) => server.close(resolve));
     app.closeAll?.();
