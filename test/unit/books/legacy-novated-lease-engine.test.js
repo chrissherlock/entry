@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calculateAustralianIncomeTax, calculateIncomeTaxSavings, calculateLeaseTaxAndGstSavings, computePoolReconciliation, parseConfirmationReportText, resolveActiveSchedulesForDate, resolvePeriodWindow } from '../../../src/models/finance/novated-lease-engine.js';
+import { calculateAustralianIncomeTax, calculateIncomeTaxSavings, calculateLeaseTaxAndGstSavings, computePoolReconciliation, parseConfirmationReportText, resolveActiveSchedulesForDate, resolvePeriodWindow } from '../../../apps/leasing/novated-lease-engine.js';
 
 test('Novated Lease Engine: multi-vehicle overlapping schedules and effective-date step changes', () => {
   const leases = [
