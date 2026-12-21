@@ -219,8 +219,8 @@ export function createTreasuryRemittanceService(db, { TreasuryError }) {
           t.external_ref AS transactionExternalRef, t.posted_date AS transactionPostedDate,
           t.value_date AS transactionValueDate, t.clearing_status AS clearingStatus,
           t.reconciliation_status AS reconciliationStatus, t.journal_entry_id AS journalEntryId,
-          (SELECT o.ledger_event_id FROM treasury_events_outbox o WHERE o.aggregate_id = t.id AND o.status = 'posted' AND o.ledger_event_id IS NOT NULL ORDER BY o.id DESC LIMIT 1) AS booksLedgerEventId,
-          (SELECT o.journal_entry_id FROM treasury_events_outbox o WHERE o.aggregate_id = t.id AND o.status = 'posted' AND o.journal_entry_id IS NOT NULL ORDER BY o.id DESC LIMIT 1) AS outboxJournalEntryId,
+          (SELECT o.ledger_event_id FROM treasury_events_outbox o WHERE o.aggregate_id = t.id AND o.event_type = 'TREASURY_TRANSFER_SETTLED' AND o.status = 'posted' AND o.ledger_event_id IS NOT NULL ORDER BY o.id DESC LIMIT 1) AS booksLedgerEventId,
+          (SELECT o.journal_entry_id FROM treasury_events_outbox o WHERE o.aggregate_id = t.id AND o.event_type = 'TREASURY_TRANSFER_SETTLED' AND o.status = 'posted' AND o.journal_entry_id IS NOT NULL ORDER BY o.id DESC LIMIT 1) AS outboxJournalEntryId,
           sl.import_id AS statementImportId,
           si.file_sha256 AS statementFileSha256
         FROM treasury_statement_lines sl LEFT JOIN treasury_transactions t ON t.id = sl.transaction_id
