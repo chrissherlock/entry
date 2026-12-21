@@ -314,6 +314,30 @@
         }
       }
     },
+    "/me/capabilities": {
+      "get": {
+        "operationId": "getMyCapabilities",
+        "summary": "Resolve authenticated actor capabilities and self-collapsing UI composition",
+        "description": "Returns the downward-closed G_dep capability set, G_sod conflict evaluation, governanceMode, uiProfile, accessTiers, and deterministic workbench UI projection. Sets Cache-Control: no-store.",
+        "security": [{ "sessionCookie": [] }, { "bearerToken": [] }],
+        "responses": {
+          "200": { "description": "Resolved actor capabilities and UI composition" },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/workbench/summary": {
+      "get": {
+        "operationId": "getWorkbenchSummary",
+        "summary": "Return permission-filtered Home Workbench summary",
+        "description": "Returns headline metrics (up to 4), Needs Attention queue items, and permitted workspaces filtered strictly by the caller's resolved capabilities. Sets Cache-Control: no-store.",
+        "security": [{ "sessionCookie": [] }, { "bearerToken": [] }],
+        "responses": {
+          "200": { "description": "Permission-filtered Home Workbench summary" },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
     "/catalog/read-tokens": {
       "get": {
         "operationId": "listCatalogReadTokens",

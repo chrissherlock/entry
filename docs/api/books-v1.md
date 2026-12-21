@@ -57,6 +57,8 @@ Common authorization & control-account codes: `ADMIN_DUTY_REQUIRED`, `ERP_ADMIN_
 - `PATCH /api/v1/auth/me/regional` — Update own country, timezone, locale, date/time format, and currency overrides.
 - `POST /api/v1/auth/me/password` — Rotate own password (revoking other sessions).
 - `GET /api/v1/identity/context`, `POST /api/v1/identity/context` — Issue signed cross-module identity context envelope (`erpGuid`, `activeEntityId`, `activeLedgerId`, `duty`, `isErpAdmin`, `moduleGrants`).
+- `GET /api/v1/me/capabilities` — Resolve server-side capability closure (`module:resource:action`), `controlRole` tags, `accessTiers`, `governanceMode`, `uiProfile`, SoD notices, and self-collapsing `ui` workbench composition (`Cache-Control: no-store`; see [Permission Graph & Capabilities Guide](../guides/permission-graph-and-capabilities.md)).
+- `GET /api/v1/workbench/summary` — Return permission-filtered `headlineMetrics` (max 4), `needsAttention` queue items, and permitted `workspaces` for the Home Workbench (`Cache-Control: no-store`).
 
 ---
 
