@@ -276,10 +276,10 @@ export function createTaxService(db) {
 
     const warnings = [];
     for (const a of employeeVehicleGstAssessments) {
-      if (a.outcome === 'REVIEW_REQUIRED' || !a.decision) warnings.push({ code: 'GST_ASSESSMENT_REVIEW_REQUIRED', assessmentId: a.assessmentId, agreementId: a.agreementId });
+      if (a.outcome === 'REVIEW_REQUIRED' || a.decision !== 'APPROVED') warnings.push({ code: 'GST_ASSESSMENT_REVIEW_REQUIRED', assessmentId: a.assessmentId, agreementId: a.agreementId });
     }
     for (const a of employeeVehicleFbtAssessments) {
-      if (a.taxTreatment === 'REVIEW_REQUIRED' || !a.decision) warnings.push({ code: 'FBT_ASSESSMENT_REVIEW_REQUIRED', assessmentId: a.assessmentId, agreementId: a.agreementId });
+      if (a.taxTreatment === 'REVIEW_REQUIRED' || a.decision !== 'APPROVED') warnings.push({ code: 'FBT_ASSESSMENT_REVIEW_REQUIRED', assessmentId: a.assessmentId, agreementId: a.agreementId });
     }
     for (const s of loanSummaries) {
       if (s.unclassifiedInterestCents > 0 || s.unverifiedRedrawCents > 0) {
@@ -409,6 +409,13 @@ export function createTaxService(db) {
     }
     if (effectiveDate < period.startDate || effectiveDate > period.endDate) {
       throw new TaxError('GST component effectiveDate must fall inside its tax period.', 409, 'TAX_PERIOD_DATE_MISMATCH');
+    }
+    if (assessedItcCents > 0 && (!String(input.taxInvoiceRecipient || '').trim() || !String(input.taxInvoiceReference || '').trim())) {
+      throw new TaxError('A claimed GST credit requires the tax-invoice recipient and invoice/waiver reference to be identified.', 422, 'GST_TAX_INVOICE_IDENTITY_REQUIRED');
+    }
+    if (assessedItcCents > 0 && ['FULL_NOVATION', 'SPLIT_FULL_NOVATION'].includes(arrangementType) &&
+        (!taxableSupplyToEmployer || recipientPartyType !== 'EMPLOYER')) {
+      throw new TaxError('Full and split-full novation GST credits require the employer to be evidenced as the supply recipient.', 422, 'GST_RECIPIENT_MISMATCH');
     }
     const evidenceJson = requireTaxEvidence(input.evidence, 'GST component evidence');
     const rationale = requireTaxText(input.rationale, 'rationale', 2000);
@@ -560,8 +567,8 @@ export function createTaxService(db) {
     const ruleVersion = requireTaxText(input.ruleVersion, 'ruleVersion');
     const assessorUserId = requireTaxText(input.assessorUserId, 'assessorUserId');
     const assessmentVersion = Number(db.prepare(
-      'SELECT COALESCE(MAX(assessment_version), 0) AS version FROM employee_vehicle_fbt_assessments WHERE agreement_id = ? AND fbt_year = ?'
-    ).get(agreementId, fbtYear).version) + 1;
+      'SELECT COALESCE(MAX(assessment_version), 0) AS version FROM employee_vehicle_fbt_assessments WHERE book_id = ? AND agreement_id = ? AND fbt_year = ?'
+    ).get(bookId, agreementId, fbtYear).version) + 1;
     const assessmentId = 'evfbt_' + crypto.randomBytes(8).toString('hex');
     db.prepare(`
       INSERT INTO employee_vehicle_fbt_assessments (
