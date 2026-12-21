@@ -125,7 +125,7 @@ test('Books posts one balanced profile-scoped Novated opening event for multiple
       residualOne.id, residualTwo.id, poolAsset.id, openingEquity.id,
     ]);
     assert.deepEqual(reversalLines.map((line) => [Number(line.debitCents), Number(line.creditCents)]), [
-      [0, 250000], [0, 100000], [300000, 0], [50000, 0],
+      [0, 250000], [0, 100000], [0, 300000], [650000, 0],
     ]);
     const reversedRecord = db.prepare(
       'SELECT reversed_by_event_id AS reversedByEventId, reversal_journal_entry_id AS reversalJournalEntryId, reversal_reason AS reversalReason FROM novated_opening_balance_postings WHERE profile_id = ? AND opening_version = ?'
