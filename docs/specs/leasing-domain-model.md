@@ -436,4 +436,4 @@ The canonical Leasing schema now stores the legal/commercial employee-vehicle ag
 
 The current API exposes agreement detail and assessment creation/decision endpoints. This is the first persistence and approval tranche, not completion of the full #512 workflow: successor-agreement lifecycle, accounting consequence processing, employer-lessee/#230 routing, and the payroll/tax/Books event contracts remain separate implementation work.
 
-The Novated importer now creates an unassessed agreement for each imported deed and does not stamp the technical lease contract with AASB16_IFRS16. A technical LESSEE role used to represent the operational contract is not evidence that the employer is the accounting lessee.
+The Novated importer now creates an unassessed agreement for each imported deed. Its technical LESSEE role and accounting-framework metadata are not an assessment conclusion and do not establish that the employer is the accounting lessee.
