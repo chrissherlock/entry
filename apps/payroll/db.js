@@ -228,6 +228,9 @@ export function ensurePayrollAppSchema(db) {
     db.exec('ALTER TABLE payroll_posting_operations ADD COLUMN calculation_batch_id INTEGER;');
   }
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_payroll_posting_operations_calculation_batch ON payroll_posting_operations(calculation_batch_id) WHERE calculation_batch_id IS NOT NULL;');
+  db.exec(`CREATE TRIGGER IF NOT EXISTS trg_payroll_posting_operation_intent_immutable
+    BEFORE UPDATE OF ledger_id, idempotency_key, payload_hash, payload_json, calculation_batch_id ON payroll_posting_operations
+    BEGIN SELECT RAISE(ABORT, 'Payroll posting operation intent is immutable.'); END;`);
   const runCols = new Set(db.prepare('PRAGMA table_info(payroll_runs)').all().map((c) => c.name));
   if (!runCols.has('posting_operation_id')) {
     db.exec('ALTER TABLE payroll_runs ADD COLUMN posting_operation_id INTEGER;');
