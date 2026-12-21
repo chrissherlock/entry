@@ -51,6 +51,8 @@ Do not infer exemption solely from `BEV`, `FCEV` or another propulsion label. Re
 
 The electric-car exemption can apply to benefits provided under salary packaging. The private-use car benefit and qualifying associated car expenses may be exempt from FBT while the car benefit remains reportable for RFBA purposes. Associated car expense benefits are not automatically included in the car benefit's RFBA calculation. A home charging station/wallbox is a separate benefit and is not automatically an exempt associated car expense.
 
+For the EV home-charging shortcut, apply the applicable cents-per-kilometre rate only to kilometres attributable to home charging, not automatically to all annual vehicle kilometres. Where home and commercial charging are mixed, retain evidence of the home-charging proportion; do not use the shortcut to estimate commercial charging costs unless the charging split can be accurately determined. Actual electricity costs may be used where the relevant evidence and method permit. The choice of shortcut or actual-cost method is made per vehicle for the relevant year and must be retained with the calculation.
+
 A pooled/shared-car exclusion must be applied only where the specific statutory/ATO conditions for that exclusion are met. Do not exclude all vehicles merely because an operator labels them "pool" or "shared".
 
 ## 4. Versioned statutory parameter catalogue
