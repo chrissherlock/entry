@@ -74,7 +74,25 @@ function renderOpeningBalance(state = { status: 'not_posted' }) {
   identitiesNode.innerHTML = ids.length
     ? ids.map(([label, value]) => '<span class="muted">' + esc(label) + ': <strong>' + esc(value) + '</strong></span>').join(' &nbsp;·&nbsp; ')
     : '<span class="muted">No Books event or journal acknowledgement recorded.</span>';
-  const canPost = Boolean(activeProfile) && ['not_posted', 'reversed'].includes(status);
+  const openingPoolCents = Number(activeProfile?.opening_packaging_pool_cents || 0);
+  const residualDeeds = (activeProfile?.deeds || []).filter((deed) =>
+    deed.status === 'ACTIVE' && Number(deed.opening_residual_savings_cents || 0) > 0);
+  const totalResidualCents = residualDeeds.reduce((sum, deed) => sum + Number(deed.opening_residual_savings_cents || 0), 0);
+  const effectiveDates = [
+    ...(openingPoolCents > 0 ? [activeProfile?.opening_pool_as_of_date] : []),
+    ...residualDeeds.map((deed) => deed.midterm_as_of_date),
+  ].filter(Boolean);
+  const datesValid = effectiveDates.length > 0 &&
+    effectiveDates.every((date) => date === effectiveDates[0]) &&
+    (openingPoolCents <= 0 || Boolean(activeProfile?.opening_pool_as_of_date)) &&
+    residualDeeds.every((deed) => Boolean(deed.midterm_as_of_date));
+  const accountsValid = Number(activeProfile?.opening_balance_equity_account_id) > 0 &&
+    (openingPoolCents <= 0 || Number(activeProfile?.pool_asset_account_id) > 0) &&
+    residualDeeds.every((deed) => Number(deed.residual_asset_account_id) > 0);
+  const migrationReviewed = activeProfile?.opening_pool_migration_status !== 'REVIEW_REQUIRED' &&
+    (openingPoolCents <= 0 || activeProfile?.pool_account_migration_status !== 'REVIEW_REQUIRED');
+  const openingReady = openingPoolCents + totalResidualCents > 0 && datesValid && accountsValid && migrationReviewed;
+  const canPost = Boolean(activeProfile) && ['not_posted', 'reversed'].includes(status) && openingReady;
   const canReverse = Boolean(activeProfile) && status === 'posted';
   postButton.disabled = !canPost;
   reverseButton.disabled = !canReverse;
