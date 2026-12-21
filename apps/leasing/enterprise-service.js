@@ -967,6 +967,8 @@ export function createLeasingEnterpriseService(db) {
     if (!entityId || !Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
       throw new LedgerError('Authenticated entity and ledger scope are required for provider remittance acknowledgements.', 400, 'EVENT_SCOPE_REQUIRED');
     }
+
+    return withTransaction(db, () => {
     const agreement = getEmployeeVehicleAgreementOrThrow(event.payload.agreementId);
     const profile = assertProfileScope(getPackagingProfileOrThrow(event.payload.profileId), { entityId, ledgerId });
     if (Number(agreement.profile_id) !== Number(profile.id)) {
@@ -1036,6 +1038,7 @@ export function createLeasingEnterpriseService(db) {
       replayed: false,
       event: db.prepare('SELECT * FROM employee_vehicle_provider_remittance_events WHERE event_id = ?').get(event.eventId),
     };
+    });
   }
 
   function listEmployeeVehicleProviderRemittanceEvents(agreementId, context = {}) {
