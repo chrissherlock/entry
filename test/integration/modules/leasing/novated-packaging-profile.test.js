@@ -136,9 +136,9 @@ test('Novated packaging profile aggregates two deeds, account-level schedules an
 
     const approvals = await request('/api/v1/approvals?limit=100');
     const approvalLogs = (await approvals.json()).logs;
-    assert.ok(approvalLogs.some((row) => row.aggregate_type === 'novated_packaging_schedule' && row.action === 'UPDATE'));
-    assert.ok(approvalLogs.some((row) => row.aggregate_type === 'novated_packaging_schedule' && row.action === 'DELETE'));
-    assert.ok(approvalLogs.some((row) => row.aggregate_type === 'novated_packaging_pool_transaction' && row.action === 'REVERSE'));
+    assert.ok(approvalLogs.some((row) => row.aggregate_type === 'novated_packaging_schedule' && row.action === 'NOVATED_SCHEDULE_UPDATE'));
+    assert.ok(approvalLogs.some((row) => row.aggregate_type === 'novated_packaging_schedule' && row.action === 'NOVATED_SCHEDULE_DELETE'));
+    assert.ok(approvalLogs.some((row) => row.aggregate_type === 'novated_packaging_pool_transaction' && row.action === 'NOVATED_POOL_REVERSE'));
 
     const otherProfileResponse = await request('/api/v1/novated-packaging-profiles', 'POST', {
       employeeName: 'Other employee', payFrequency: 'MONTHLY',
