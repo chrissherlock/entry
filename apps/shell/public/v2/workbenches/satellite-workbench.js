@@ -12,7 +12,7 @@
  */
 
 import { openDrawer } from '/erp-shared/drawer.js';
-import { openNewCustomerDrawer, openRaiseInvoiceDrawer } from './receivables-drawers.js';
+import { renderNewCustomerView, renderRaiseInvoiceView } from './receivables-drawers.js';
 import {
   MODULE_UI_MANIFESTS,
   getExtensionDrawerCards,
@@ -405,7 +405,9 @@ export async function renderSatelliteWorkbench(root, capPayload, moduleKey) {
 
     document.getElementById('v2-sat-secondary-cta')?.addEventListener('click', () => {
       if (moduleKey === 'receivables') {
-        openNewCustomerDrawer({
+        renderNewCustomerView(root, {
+          existingCustomers: secondaryList,
+          onBack: () => renderSatelliteWorkbench(root, capPayload, moduleKey),
           onCreated: () => renderSatelliteWorkbench(root, capPayload, moduleKey),
         });
       }
@@ -413,13 +415,16 @@ export async function renderSatelliteWorkbench(root, capPayload, moduleKey) {
 
     document.getElementById('v2-sat-primary-cta')?.addEventListener('click', () => {
       if (moduleKey === 'receivables') {
-        openRaiseInvoiceDrawer({
+        renderRaiseInvoiceView(root, {
           customers: secondaryList,
           existingInvoicesCount: primaryList.length,
           currency,
+          onBack: () => renderSatelliteWorkbench(root, capPayload, moduleKey),
           onCreated: () => renderSatelliteWorkbench(root, capPayload, moduleKey),
           onRequestNewCustomer: () =>
-            openNewCustomerDrawer({
+            renderNewCustomerView(root, {
+              existingCustomers: secondaryList,
+              onBack: () => renderSatelliteWorkbench(root, capPayload, moduleKey),
               onCreated: () => renderSatelliteWorkbench(root, capPayload, moduleKey),
             }),
         });
