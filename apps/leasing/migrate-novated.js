@@ -435,7 +435,7 @@ export function migrateLegacyNovatedToLeasing(sourceDb, targetLeasingDb, sourceK
     schedules: Number(targetLeasingDb.prepare('SELECT COUNT(*) AS c FROM packaging_deduction_schedules').get().c),
     transactions: Number(targetLeasingDb.prepare('SELECT COUNT(*) AS c FROM packaging_pool_transactions').get().c),
   };
-  counts.complete = counts.unresolved.length === 0 &&
+  counts.complete = counts.unresolved.length === 0 && counts.lifecycleReviewRequired === 0 &&
     Object.values(counts.reconciliation).every((row) => row.unaccountedRows === 0);
   return counts;
 }
