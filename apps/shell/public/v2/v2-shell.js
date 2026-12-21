@@ -148,7 +148,7 @@ function renderSidebar(capPayload, activeView = 'home') {
   const groups = capPayload.ui?.sidebarGroups || [];
 
   const homeHtml = `<div class="v2-sidebar-group">
-    <a href="/v2/" class="v2-nav-link" ${activeView === 'home' ? 'aria-current="page"' : ''}>${navIcon('home')}<span>Home Workbench</span></a>
+    <a href="/v2/" class="v2-nav-link" ${activeView === 'home' ? 'aria-current="page"' : ''}>${navIcon('home')}<span>Overview</span></a>
   </div>`;
 
   const groupsHtml = groups
@@ -528,7 +528,38 @@ async function boot() {
 
     const viewBadge = document.getElementById('v2-view-indicator');
     if (viewBadge) {
-      viewBadge.textContent = capPayload.uiProfile === 'SIMPLIFIED_PERSONAL' ? 'Personal View' : 'Business View';
+      const isPersonal = capPayload.uiProfile === 'SIMPLIFIED_PERSONAL';
+      const nextProfile = isPersonal ? 'FULL_ACCOUNTING' : 'SIMPLIFIED_PERSONAL';
+      viewBadge.textContent = isPersonal ? 'Personal View ⇄' : 'Business View ⇄';
+      viewBadge.style.border = 'none';
+      viewBadge.style.cursor = 'pointer';
+      viewBadge.title = isPersonal
+        ? 'Currently in Personal View — click to switch to Business View (Full ERP)'
+        : 'Currently in Business View (Full ERP) — click to switch to Personal View';
+      viewBadge.addEventListener('click', async () => {
+        viewBadge.disabled = true;
+        try {
+          const res = await fetch('/api/v1/erp/ui-preferences', {
+            method: 'PUT',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Requested-With': 'fetch',
+            },
+            credentials: 'same-origin',
+            body: JSON.stringify({
+              uiProfile: nextProfile,
+              showAccountingDetails: nextProfile === 'FULL_ACCOUNTING',
+            }),
+          });
+          if (res.ok) {
+            window.location.reload();
+            return;
+          }
+        } catch {
+          // ignore
+        }
+        viewBadge.disabled = false;
+      });
     }
     const userLabel = document.getElementById('v2-user-label');
     if (userLabel) {
