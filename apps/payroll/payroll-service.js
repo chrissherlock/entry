@@ -704,6 +704,11 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
   }
 
   function savePayrollAccountMappings(payload, ledgerId = null, actor = null) {
+    const canConfigure = actor && (
+      actor.activeDuty === 'admin' || actor.role === 'admin' || actor.role === 'owner' ||
+      actorHasPermission(actor, 'settings.system')
+    );
+    if (!canConfigure) throw new LedgerError('Administrator or Owner privileges are required to modify Payroll accounting configuration.', 403);
     const activeLedger = resolveActiveLedger(ledgerId);
     return savePayrollAccountRoleMappings(db, entryDb, activeLedger, payload, actor);
   }
