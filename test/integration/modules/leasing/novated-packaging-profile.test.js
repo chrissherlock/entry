@@ -452,6 +452,19 @@ test('Novated deed settlement closes deed schedules, posts one profile-pool adju
       amountPerPayCents: 52000, effectiveFrom: '2026-01-01',
     });
     assert.equal(scheduleRes.status, 201, await scheduleRes.clone().text());
+    const activeSchedule = (await scheduleRes.json()).schedule;
+    const accountScheduleRes = await request('/api/v1/novated-packaging-profiles/' + profile.id + '/schedules', 'POST', {
+      deedId: null, componentType: 'admin_fee', taxType: 'pre_tax',
+      amountPerPayCents: 1500, effectiveFrom: '2026-01-01',
+    });
+    assert.equal(accountScheduleRes.status, 201, await accountScheduleRes.clone().text());
+    const accountSchedule = (await accountScheduleRes.json()).schedule;
+    const futureScheduleRes = await request('/api/v1/novated-packaging-profiles/' + profile.id + '/schedules', 'POST', {
+      deedId: deed.id, componentType: 'insurance', taxType: 'pre_tax',
+      amountPerPayCents: 900, effectiveFrom: '2028-01-01',
+    });
+    assert.equal(futureScheduleRes.status, 201, await futureScheduleRes.clone().text());
+    const futureSchedule = (await futureScheduleRes.json()).schedule;
 
     const settlement = {
       status: 'closed',
@@ -476,7 +489,18 @@ test('Novated deed settlement closes deed schedules, posts one profile-pool adju
     assert.equal(settled.outboxEvent.event_type, 'LEASE_PACKAGING_POOL_DISBURSED');
     assert.equal(settled.deed.settlement_pool_transaction_id, settled.transaction.id);
     const schedules = await (await request('/api/v1/novated-packaging-profiles/' + profile.id + '/schedules')).json();
-    assert.equal(schedules.schedules[0].effective_to, '2027-06-30');
+    const closedSchedule = schedules.schedules.find((row) => row.id === activeSchedule.id);
+    const preservedAccountSchedule = schedules.schedules.find((row) => row.id === accountSchedule.id);
+    assert.equal(closedSchedule.effective_to, '2027-06-30');
+    assert.equal(preservedAccountSchedule.effective_to, null, 'account-level schedules must remain unchanged');
+    assert.equal(schedules.schedules.some((row) => row.id === futureSchedule.id), false,
+      'future-effective deed schedules must be cancelled, not assigned an inverted effective interval');
+    const approvalsAfterSettlement = await (await request('/api/v1/approvals?limit=100')).json();
+    assert.ok(approvalsAfterSettlement.logs.some((row) =>
+      row.aggregate_type === 'novated_packaging_schedule' &&
+      row.aggregate_id === String(futureSchedule.id) &&
+      row.action === 'NOVATED_SCHEDULE_DELETE'
+    ), 'future schedule cancellation must have durable audit evidence');
 
     const replayRes = await request('/api/v1/novated-deeds/' + deed.id + '/settle', 'POST', settlement);
     assert.equal(replayRes.status, 201, await replayRes.clone().text());
