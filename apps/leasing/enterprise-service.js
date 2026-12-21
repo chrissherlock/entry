@@ -414,6 +414,7 @@ export function createLeasingEnterpriseService(db) {
 
   function applyContractCpiReset(contractId, input = {}, { userId = 'system', bookId = 'default' } = {}) {
     const c = getContractOrThrow(db, contractId);
+    assertNovatedContractAccountingEligible(c);
     rbac.assertAuthorized({
       userId,
       bookId,
@@ -2207,6 +2208,7 @@ export function createLeasingEnterpriseService(db) {
   // --- §3.2 Full 4-Type Bi-Temporal Lease Modification Engine ---
   function applyLeaseModification(contractId, input = {}, { userId = 'system', bookId = 'default' } = {}) {
     const c = getContractOrThrow(db, contractId);
+    assertNovatedContractAccountingEligible(c);
     const authInfo = rbac.assertAuthorized({
       userId,
       bookId,
