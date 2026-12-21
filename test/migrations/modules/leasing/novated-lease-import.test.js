@@ -305,3 +305,45 @@ test('Books-origin Novated migration rolls back a whole account on child-row fai
     targetDb.close();
   }
 });
+
+
+test('Novated settlement and pool-adjustment migration preserves signed inflow and outflow direction', () => {
+  const legacyDb = createDatabase(':memory:', {
+    initialAdmin: { username: 'admin.settlement.migration', password: 'AdminPassword123!' },
+  });
+  const targetDb = openLeasingDatabase(':memory:');
+  try {
+    const accountId = Number(legacyDb.prepare(
+      "INSERT INTO packaging_accounts (ledger_id, employee_name, employer_name, provider_name, pay_frequency) VALUES (1, 'Settlement employee', 'Acme', 'FleetCo', 'fortnightly')"
+    ).run().lastInsertRowid);
+    const deedId = Number(legacyDb.prepare(
+      "INSERT INTO novated_leases (packaging_account_id, vehicle_label, financier_name, status, lease_start_date, lease_end_date, fbt_base_cost, fbt_treatment, residual_value_inc_gst) VALUES (?, 'Settlement vehicle', 'Fleet Finance', 'active', '2026-01-01', '2030-12-31', 50000, 'ev_exempt', 18000)"
+    ).run(accountId).lastInsertRowid);
+    const insertEvent = legacyDb.prepare(
+      'INSERT INTO lease_ledger_events (packaging_account_id, novated_lease_id, event_date, event_type, pre_tax_amount, post_tax_amount, gst_credit_amount, memo) VALUES (?, ?, ?, ?, ?, ?, 0, ?)'
+    );
+    insertEvent.run(accountId, deedId, '2026-01-14', 'payroll_deduction', 100, 0, 'Opening pool inflow');
+    insertEvent.run(accountId, deedId, '2026-02-01', 'write_off_settlement', 0, 25, 'Settlement surplus');
+    insertEvent.run(accountId, deedId, '2026-03-01', 'write_off_settlement', 0, -10, 'Settlement shortfall');
+    insertEvent.run(accountId, deedId, '2026-04-01', 'pool_adjustment', 0, 5, 'Positive pool adjustment');
+    insertEvent.run(accountId, deedId, '2026-05-01', 'pool_adjustment', 0, -2, 'Negative pool adjustment');
+
+    const report = migrateLegacyNovatedToLeasing(legacyDb, targetDb, 'books');
+    assert.equal(report.complete, true);
+    const transactions = targetDb.prepare(
+      'SELECT tx_type, source_event_type, gross_amount_cents, net_amount_cents, post_tax_amount_cents, running_pool_balance_cents ' +
+      'FROM packaging_pool_transactions ORDER BY tx_date, id'
+    ).all();
+    assert.deepEqual(transactions.map((row) => row.tx_type),
+      ['DEDUCTION_INFLOW', 'REFUND', 'ADMIN_FEE', 'REFUND', 'ADMIN_FEE']);
+    assert.deepEqual(transactions.map((row) => row.source_event_type),
+      ['payroll_deduction', 'write_off_settlement', 'write_off_settlement', 'pool_adjustment', 'pool_adjustment']);
+    assert.deepEqual(transactions.map((row) => row.gross_amount_cents), [10000, 2500, 1000, 500, 200]);
+    assert.deepEqual(transactions.map((row) => row.net_amount_cents), [10000, 2500, -1000, 500, -200]);
+    assert.deepEqual(transactions.map((row) => row.post_tax_amount_cents), [0, 2500, -1000, 500, -200]);
+    assert.deepEqual(transactions.map((row) => row.running_pool_balance_cents), [10000, 12500, 11500, 12000, 11800]);
+  } finally {
+    legacyDb.close();
+    targetDb.close();
+  }
+});
