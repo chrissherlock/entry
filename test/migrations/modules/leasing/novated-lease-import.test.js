@@ -367,7 +367,7 @@ test('Novated migration preserves all legacy lifecycle labels and quarantines un
     }
 
     const report = migrateLegacyNovatedToLeasing(legacyDb, targetDb, 'apps-leases');
-    assert.equal(report.complete, true);
+    assert.equal(report.complete, false, 'unresolved legacy lifecycle states must keep the migration incomplete');
     assert.equal(report.lifecycleReviewRequired, 4);
     const rows = targetDb.prepare(
       'SELECT d.legacy_lifecycle_status, d.lifecycle_reconciliation_status, d.status AS deed_status, c.status AS contract_status ' +
