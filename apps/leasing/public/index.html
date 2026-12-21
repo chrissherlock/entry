@@ -489,6 +489,8 @@
               <div class="field"><label for="nvp-reference">Account reference</label><input id="nvp-reference" /></div>
               <div class="field"><label for="nvp-frequency">Pay frequency</label><select id="nvp-frequency"><option value="FORTNIGHTLY">Fortnightly</option><option value="WEEKLY">Weekly</option><option value="MONTHLY">Monthly</option></select></div>
               <div class="field"><label for="nvp-admin-fee">Pre-tax admin fee / pay ($)</label><input id="nvp-admin-fee" type="number" min="0" step="0.01" value="0" /></div>
+              <div class="field"><label for="nvp-opening-pool">Opening packaging pool ($)</label><input id="nvp-opening-pool" type="number" min="0" step="0.01" value="0" /></div>
+              <div class="field"><label for="nvp-opening-pool-date">Opening pool as-of date</label><input id="nvp-opening-pool-date" type="date" /></div>
               <div class="field field-grow"><label for="nvp-notes">Notes</label><input id="nvp-notes" /></div>
               <button id="nvp-profile-submit" type="submit" class="btn btn-primary btn-sm">Create profile</button><button id="nvp-profile-cancel" type="button" class="btn btn-ghost btn-sm" hidden>Cancel edit</button>
             </form>
@@ -516,7 +518,6 @@
               <div class="field"><label for="nvp-edit-residual-estimated">Residual source</label><select id="nvp-edit-residual-estimated"><option value="0">Contractual / entered</option><option value="1">ATO estimate applied</option></select></div>
               <div class="field"><label for="nvp-edit-midterm-date">Mid-term as-of date</label><input id="nvp-edit-midterm-date" type="date" /></div>
               <div class="field"><label for="nvp-edit-opening-residual">Opening residual savings ($)</label><input id="nvp-edit-opening-residual" type="number" min="0" step="0.01" /></div>
-              <div class="field"><label for="nvp-edit-opening-pool">Opening packaging pool ($)</label><input id="nvp-edit-opening-pool" type="number" min="0" step="0.01" /></div>
               <div class="field"><label for="nvp-edit-payout-quote">Latest payout quote ($)</label><input id="nvp-edit-payout-quote" type="number" min="0" step="0.01" /></div>
               <div class="field"><label for="nvp-edit-payout-date">Payout quote date</label><input id="nvp-edit-payout-date" type="date" /></div>
               <div class="field"><label for="nvp-edit-settlement-contract">Settlement contract payout ($)</label><input id="nvp-edit-settlement-contract" type="number" min="0" step="0.01" /></div>
