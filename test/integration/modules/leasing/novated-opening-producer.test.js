@@ -22,7 +22,7 @@ test('Novated opening producer emits one profile-scoped Books event and locks po
     const profileResponse = await request('/api/v1/novated-packaging-profiles', 'POST', {
       employeeName: 'Opening Test', employerName: 'Example Employer', providerName: 'Example Provider',
       openingPackagingPoolCents: 300000, openingPoolAsOfDate: '2026-01-01',
-      poolLiabilityAccountId: 1310, openingBalanceEquityAccountId: 3990,
+      poolAssetAccountId: 1260, openingBalanceEquityAccountId: 3990,
     });
     assert.equal(profileResponse.status, 201, await profileResponse.clone().text());
     const profile = (await profileResponse.json()).profile;
