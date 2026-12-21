@@ -305,6 +305,29 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
       });
     }
 
+    if (!accountingCommands) {
+      return runInTransaction(db, () => {
+        const journalEntry = ledger.createJournalEntry({ entryDate: validPayDate, description: cleanDesc, entryType: 'standard', lines: jeLines }, activeLedger.id, actor);
+        const info = db.prepare(`INSERT INTO payroll_runs (
+          ledger_id, pay_period_start, pay_period_end, pay_date, description,
+          total_gross_cents, total_employer_tax_cents, total_tax_withheld_cents, total_super_benefit_cents, total_net_pay_cents,
+          cash_account_id, wages_expense_account_id, payroll_tax_expense_account_id, tax_payable_account_id, super_payable_account_id,
+          journal_entry_id, created_by_user_id, created_by_username, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+          activeLedger.id, validStart, validEnd, validPayDate, cleanDesc, totalGrossCents, totalEmployerTaxCents,
+          totalTaxWithheldCents, totalSuperBenefitCents, totalNetPayCents, Number(cashAcc.id), Number(wagesAcc.id),
+          payrollTaxExpAcc ? Number(payrollTaxExpAcc.id) : null, taxPayableAcc ? Number(taxPayableAcc.id) : null,
+          superPayableAcc ? Number(superPayableAcc.id) : null, Number(journalEntry.id), actor && actor.id ? Number(actor.id) : null,
+          actor && actor.username || 'system', utcNowIso()
+        );
+        const runId = Number(info.lastInsertRowid);
+        const insertLine = db.prepare('INSERT INTO payroll_lines (run_id, employee_name, gross_cents, employer_tax_cents, tax_withheld_cents, super_benefit_cents, net_pay_cents) VALUES (?, ?, ?, ?, ?, ?, ?)');
+        for (const line of normalizedLines) insertLine.run(runId, line.employeeName, line.grossCents, line.employerTaxCents, line.taxWithheldCents, line.superBenefitCents, line.netPayCents);
+        const run = listPayrollRuns(activeLedger.id).find((item) => item.id === runId);
+        return { run, journalEntry };
+      });
+    }
+
     const operationKey = String(idempotencyKey || crypto.randomUUID()).trim();
     if (!operationKey || operationKey.length > 100) throw new LedgerError('A stable Idempotency-Key of at most 100 characters is required to post a payroll run.', 400);
     const postingPayload = {
@@ -330,13 +353,11 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
       return { completed: null, replay: false, id: Number(info.lastInsertRowid) };
     });
     if (operation.completed) return { ...operation.completed, idempotentReplay: true };
-    const commandResult = accountingCommands ? accountingCommands.executeCommand({
+    const commandResult = accountingCommands.executeCommand({
       commandType: 'journal.post_external', sourceSystem: 'entry.payroll', externalReference: 'payroll-run:' + operationKey,
       payload: { date: validPayDate, description: cleanDesc, reference: 'entry.payroll:payroll-run:' + operationKey, lines: jeLines },
-    }, activeLedger.id, actor) : null;
-    const journalEntry = commandResult ? commandResult.result : ledger.createJournalEntry(
-      { entryDate: validPayDate, description: cleanDesc, entryType: 'standard', lines: jeLines }, activeLedger.id, actor
-    );
+    }, activeLedger.id, actor);
+    const journalEntry = commandResult.result;
     if (!journalEntry || !journalEntry.id) throw new LedgerError('Books did not return a committed journal entry for the payroll posting operation.', 502);
     return runInTransaction(db, () => {
       const runInfo = db.prepare(`INSERT INTO payroll_runs (
