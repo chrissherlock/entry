@@ -55,3 +55,20 @@ test('UX Stage 4.3: QA Persona Deck evaluates all specialist and structural stre
   assert.equal(personal?.uiProfile, 'SIMPLIFIED_PERSONAL');
   assert.ok(personal?.visibleModuleCount >= 1);
 });
+
+test('Personal-profile users remain on the canonical Leasing workbench', () => {
+  const leasingJs = fs.readFileSync(
+    path.join(rootDir, 'apps/leasing/public/leasing-app.js'),
+    'utf8'
+  );
+  const leasingHtml = fs.readFileSync(
+    path.join(rootDir, 'apps/leasing/public/index.html'),
+    'utf8'
+  );
+
+  assert.match(leasingJs, /loadAll\(\);/);
+  assert.doesNotMatch(leasingJs, /window\.location\.replace\(['"]\/leases\//);
+  assert.match(leasingHtml, /data-lsg-tab="novated"/);
+  assert.match(leasingHtml, /id="novated-workbench"/);
+  assert.match(leasingJs, /\/leasing\/novated-workbench\.js/);
+});
