@@ -911,4 +911,5 @@ test('canonical Novated workbench loads Books account selectors and opening life
   await expect(page.locator('#nvp-post-opening')).toBeDisabled();
   await expect(page.locator('#nvp-reverse-opening')).toBeDisabled();
   await expect(page.locator('#nvp-opening-equity-account')).toContainText('Opening Balance Equity');
+  await expect(page.locator('#nvp-settlement-posting-status')).toBeVisible();
 });

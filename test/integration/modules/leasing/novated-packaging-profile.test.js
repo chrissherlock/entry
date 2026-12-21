@@ -566,6 +566,15 @@ test('Novated deed settlement closes deed schedules, posts one profile-pool adju
       'write-off must mark the linked vehicle asset as casualty');
     assert.equal(writtenOff.transaction, null, 'zero net settlement must not create a pool transaction');
     assert.equal(writtenOff.outboxEvent, null, 'zero net settlement must not emit a Books event');
+
+    const refreshedProfile = await (await request('/api/v1/novated-packaging-profiles/' + profile.id)).json();
+    const projectedClosedDeed = refreshedProfile.profile.deeds.find((row) => Number(row.id) === Number(deed.id));
+    assert.equal(projectedClosedDeed.settlement_outbox_event_id, settled.outboxEvent.id);
+    assert.equal(projectedClosedDeed.settlement_outbox_status, 'pending');
+    assert.equal(projectedClosedDeed.settlement_ledger_event_id, null,
+      'Books event identity must remain null until Books acknowledges the outbox event');
+    assert.equal(projectedClosedDeed.settlement_journal_entry_id, null,
+      'Books journal identity must remain null until Books acknowledges the outbox event');
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }

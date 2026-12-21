@@ -310,6 +310,37 @@ function editDeed(deed) {
     const nonce = globalThis.crypto?.randomUUID?.() || (Date.now() + '-' + Math.random().toString(16).slice(2));
     settlementKey.value = 'novated-deed-' + deed.id + '-' + nonce;
   }
+  const postingStatus = root.querySelector('#nvp-settlement-posting-status');
+  if (postingStatus) {
+    if (!deed.settlement_idempotency_key) {
+      postingStatus.textContent = 'No settlement has been recorded for this deed.';
+    } else if (!deed.settlement_outbox_event_id) {
+      const net = Number(deed.settlement_insurer_payout_cents || 0) +
+        Number(deed.settlement_pool_refund_cents || 0) -
+        Number(deed.settlement_contract_payout_cents || 0);
+      postingStatus.textContent = net === 0
+        ? 'Settlement recorded. The net pool movement is zero, so no Books event was required.'
+        : 'Settlement is recorded, but no linked Books outbox event is available. Review the outbox before treating the accounting as posted.';
+    } else {
+      const labels = {
+        pending: 'Queued for Books delivery',
+        leased: 'Delivery to Books is in progress',
+        posted: 'Posted and acknowledged by Books',
+        failed: 'Books delivery failed; retry/recovery is required',
+        dead_letter: 'Books rejected the event; correction/recovery is required',
+        corrected: 'Original event has a corrected replacement',
+        replayed: 'Event was replayed for recovery',
+      };
+      const identities = [
+        'Source outbox #' + deed.settlement_outbox_event_id,
+        deed.settlement_ledger_event_id == null ? null : 'Books event #' + deed.settlement_ledger_event_id,
+        deed.settlement_journal_entry_id == null ? null : 'Books journal #' + deed.settlement_journal_entry_id,
+      ].filter(Boolean);
+      postingStatus.textContent = (labels[deed.settlement_outbox_status] ||
+        'Books posting status: ' + String(deed.settlement_outbox_status || 'unknown')) +
+        '. ' + identities.join(' · ');
+    }
+  }
   const settlementButton = root.querySelector('#nvp-settle-deed');
   settlementButton.disabled = deed.status !== 'ACTIVE' && !deed.settlement_idempotency_key;
   settlementButton.textContent = deed.status !== 'ACTIVE' && deed.settlement_idempotency_key
