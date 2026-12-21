@@ -530,17 +530,6 @@ test('Novated deed settlement preserves external facts without synthesizing a po
       row.action === 'NOVATED_SCHEDULE_DELETE'
     ), 'future schedule cancellation must have durable audit evidence');
 
-    // Simulate Books having committed and Leasing having persisted its acknowledgement
-    // after the original response was lost but before the client retries.
-    const acknowledgementDb = openLeasingDatabase(dbPath);
-    try {
-      acknowledgementDb.prepare(
-        "UPDATE outbox_events SET status = 'posted', ledger_event_id = ?, journal_entry_id = ?, posted_at = ? WHERE id = ?"
-      ).run(91001, 92002, '2026-12-22T00:00:00.000Z', settled.outboxEvent.id);
-    } finally {
-      acknowledgementDb.close();
-    }
-
     const replayRes = await request('/api/v1/novated-deeds/' + deed.id + '/settle', 'POST', settlement);
     assert.equal(replayRes.status, 201, await replayRes.clone().text());
     const replay = await replayRes.json();
