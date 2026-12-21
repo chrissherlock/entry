@@ -725,6 +725,14 @@ export function createLeasingRouter({
     res.status(201).json(result);
   });
 
+  router.post('/api/v1/novated-deeds/:id/reconcile-lifecycle', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const result = ctx.enterprise.reconcileNovatedDeedLifecycle(
+      req.params.id, req.body ?? {}, { ...actorCtx(req), ...novatedScope(req) }
+    );
+    res.json(result);
+  });
+
   router.post('/api/v1/novated-deeds/:id/revert', (req, res) => {
     const ctx = getLeasingContext(req);
     const result = ctx.enterprise.revertNovatedDeed(req.params.id, req.body ?? {}, { ...actorCtx(req), ...novatedScope(req) });
