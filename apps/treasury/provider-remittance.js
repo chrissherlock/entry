@@ -124,7 +124,8 @@ export function createTreasuryRemittanceService(db, { TreasuryError }) {
       const cleanCurrency = String(currency || payment.currency).trim().toUpperCase();
       if (cleanCurrency !== String(payment.currency).toUpperCase()) throw new TreasuryError('Allocation currency must match the payment currency.', 422, 'REMITTANCE_CURRENCY_MISMATCH');
       const cleanProvider = String(providerReference || '').trim();
-      if (payment.beneficiaryRef && cleanProvider && cleanProvider !== payment.beneficiaryRef) throw new TreasuryError('Provider reference does not match the payment beneficiary reference.', 422, 'REMITTANCE_PROVIDER_MISMATCH');
+      if (!String(payment.beneficiaryRef || '').trim() || !cleanProvider) throw new TreasuryError('A stable provider reference matching the payment beneficiary is required for a remittance allocation.', 422, 'REMITTANCE_PROVIDER_REFERENCE_REQUIRED');
+      if (cleanProvider !== payment.beneficiaryRef) throw new TreasuryError('Provider reference does not match the payment beneficiary reference.', 422, 'REMITTANCE_PROVIDER_MISMATCH');
       const alreadyAllocated = Number(db.prepare('SELECT COALESCE(SUM(amount_cents),0) AS total FROM treasury_payment_allocations WHERE payment_id = ?').get(Number(paymentId)).total);
       if (alreadyAllocated + cleanAmount > Number(payment.amountCents)) throw new TreasuryError('Allocations cannot exceed the Treasury payment amount.', 409, 'PAYMENT_OVER_ALLOCATED');
       const info = db.prepare(`
