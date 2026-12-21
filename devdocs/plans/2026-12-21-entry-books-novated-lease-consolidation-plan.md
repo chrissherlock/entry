@@ -33,7 +33,7 @@ This is not permission to delete the Personal novated-lease feature. The old UI 
 - `apps/leases` still mounts a separate application and database and serves the Personal novated-lease UI.
 - `src/models/finance/novated-lease.js` still implements the old packaging-account/vehicle/schedule/event service. The Books Novated controller and Books UI still use it.
 - The Books database still creates the legacy `packaging_accounts`, `novated_leases`, `lease_deduction_schedules` and `lease_ledger_events` tables.
-- `apps/leasing/migrate-novated.js` imports data from both the old `apps/leases` database and the Books database.
+- `apps/leasing/migrate-novated.js` contains an importer for both the old `apps/leases` database and the Books database. Its automatic invocation during canonical app startup has been disabled in PR #401 because the current importer duplicates account-level schedules and pool events across vehicles.
 
 ## Behaviour parity inventory
 
