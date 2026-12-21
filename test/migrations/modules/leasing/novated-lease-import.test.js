@@ -405,6 +405,7 @@ test('Novated migration replay backfills lifecycle review onto deeds created by 
       "UPDATE novated_deeds SET legacy_lifecycle_status = '', lifecycle_reconciliation_status = 'NOT_REQUIRED', status = 'TERMINATED' WHERE id = ?"
     ).run(deed.id);
     targetDb.prepare("UPDATE lease_contracts SET status = 'terminated_early' WHERE id = ?").run(deed.contract_id);
+    targetDb.prepare("UPDATE lease_assets SET status = 'disposed' WHERE contract_id = ?").run(deed.contract_id);
 
     const replay = migrateLegacyNovatedToLeasing(legacyDb, targetDb, 'apps-leases');
     assert.equal(replay.lifecycleReviewRequired, 1);
@@ -417,6 +418,8 @@ test('Novated migration replay backfills lifecycle review onto deeds created by 
     assert.equal(backfilled.lifecycle_reconciliation_status, 'REVIEW_REQUIRED');
     assert.equal(backfilled.deed_status, 'ACTIVE');
     assert.equal(backfilled.contract_status, 'active');
+    assert.equal(targetDb.prepare('SELECT status FROM lease_assets WHERE contract_id = ?').get(deed.contract_id).status,
+      'active', 'replay must restore the pending vehicle asset to an active state for later reconciliation');
   } finally {
     legacyDb.close();
     targetDb.close();
