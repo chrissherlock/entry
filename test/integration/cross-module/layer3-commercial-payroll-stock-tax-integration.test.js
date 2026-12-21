@@ -159,7 +159,7 @@ test('Layer 3 Integration: Payables P2P -> Entry.Books, Payroll 7-Step, Stock Co
           code: 'NOVATED_ECM',
           componentType: 'NOVATED_ECM',
           agreementId: 'EV-AGREEMENT-L3-001',
-          amountCents: 10000,
+          amountCents: 200000,
           priorityRank: 1,
           effectiveDate: '2026-11-14',
           sourceReference: 'ECM-AUTH-001',
@@ -195,12 +195,15 @@ test('Layer 3 Integration: Payables P2P -> Entry.Books, Payroll 7-Step, Stock Co
     assert.equal(calcLine.pre_tax_deductions_cents, 50000);
     assert.equal(calcLine.taxable_gross_cents, 300000);
     assert.equal(calcLine.payg_withheld_cents, 50000);
-    assert.equal(calcLine.post_tax_deductions_cents, 10000);
-    assert.equal(calcLine.net_pay_cents, 240000);
+    assert.equal(calcLine.post_tax_deductions_cents, 150000);
+    assert.equal(calcLine.net_pay_cents, 100000);
     assert.equal(calcLine.employer_super_cents, 42000);
     assert.equal(calcLine.journalSynthesis.balanced, true);
     assert.deepEqual(calcLine.deductions.map((d) => d.component_type).sort(), ['NOVATED_ECM', 'NOVATED_PRE_TAX']);
-    assert.equal(calcLine.deductions.find((d) => d.component_type === 'NOVATED_ECM').applied_cents, 10000);
+    const ecmDeduction = calcLine.deductions.find((d) => d.component_type === 'NOVATED_ECM');
+    assert.equal(ecmDeduction.requested_cents, 200000);
+    assert.equal(ecmDeduction.applied_cents, 150000);
+    assert.equal(ecmDeduction.shortfall_cents, 50000);
     assert.equal(calcBatch.data.calculation.idempotentReplay, false);
     assert.equal(Number(ctx.db.prepare('SELECT COUNT(*) AS count FROM journal_entries').get().count), journalCountBeforeCalculation,
       'calculation snapshot must not create a Books journal');
