@@ -874,3 +874,142 @@ test('employee vehicle agreement keeps legal wrapper separate from independently
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+
+test('employee vehicle successor transition preserves both agreements and requires independent approved successor assessment', async () => {
+  const app = createStandaloneLeasingApp({
+    inMemory: true,
+    resolveSystemSlug: () => 'employee-vehicle-succession-test',
+    requireAuth: (req, _res, next) => {
+      const approver = req.headers['x-test-user'] === 'independent-approver';
+      req.user = {
+        id: approver ? 2 : 1,
+        username: approver ? 'independent.approver' : 'agreement.assessor',
+        role: 'admin',
+        activeDuty: 'admin',
+      };
+      next();
+    },
+  });
+  const server = app.listen(0);
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const request = (url, method = 'GET', body, actor = 'assessor') => fetch(base + url, {
+    method,
+    headers: { 'Content-Type': 'application/json', 'X-Test-User': actor },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  const assess = async (agreementId, classification) => {
+    const response = await request('/api/v1/employee-vehicle-agreements/' + agreementId + '/accounting-assessments', 'POST', {
+      classification,
+      framework: 'AASB 16',
+      jurisdiction: 'AU',
+      directsUseParty: classification === 'CONDUIT_PAYROLL_ONLY' ? 'employee' : 'employer',
+      economicBenefitsParty: classification === 'CONDUIT_PAYROLL_ONLY' ? 'employee' : 'employer',
+      residualRiskBearer: classification === 'CONDUIT_PAYROLL_ONLY' ? 'employee' : 'employer',
+      terminationRiskBearer: classification === 'CONDUIT_PAYROLL_ONLY' ? 'employee' : 'employer',
+      exitObligations: 'The documented successor agreement allocates all exit obligations to the assessed party.',
+      rationale: 'The assessment is based on the signed agreement and documented control and risk evidence.',
+      evidence: { signedAgreement: 'AGREEMENT-EVIDENCE', controlAnalysis: 'CONTROL-EVIDENCE' },
+      effectiveFrom: '2026-01-01',
+    });
+    assert.equal(response.status, 201, await response.clone().text());
+    return (await response.json()).assessment;
+  };
+  const approveAssessment = async (assessment) => {
+    const response = await request('/api/v1/employee-vehicle-accounting-assessments/' + assessment.id + '/decision', 'POST', {
+      decision: 'APPROVED',
+      rationale: 'Independent review of the source agreement and assessment evidence.',
+    }, 'independent-approver');
+    assert.equal(response.status, 201, await response.clone().text());
+    return (await response.json()).assessment;
+  };
+  try {
+    const profileResponse = await request('/api/v1/novated-packaging-profiles', 'POST', {
+      entityId: 'default', ledgerId: 1, employeeName: 'Successor Employee',
+      employerName: 'Example Employer', providerName: 'Example Packager',
+    });
+    assert.equal(profileResponse.status, 201);
+    const profile = (await profileResponse.json()).profile;
+    const createDeed = async (title, reference) => {
+      const contractResponse = await request('/api/v1/contracts', 'POST', {
+        role: 'LESSEE', leaseType: 'novated', title,
+      });
+      assert.equal(contractResponse.status, 201);
+      const contract = (await contractResponse.json()).contract;
+      const deedResponse = await request('/api/v1/contracts/' + contract.id + '/novated-deed', 'POST', {
+        profileId: profile.id, deedStartDate: '2026-01-01', employeeRef: reference,
+      });
+      assert.equal(deedResponse.status, 201, await deedResponse.clone().text());
+      return (await deedResponse.json()).deed;
+    };
+    const predecessorDeed = await createDeed('Predecessor vehicle agreement', 'EMP-SUCCESSOR');
+    const successorDeed = await createDeed('Successor vehicle agreement', 'EMP-SUCCESSOR');
+    const predecessorAgreement = (await (await request(
+      '/api/v1/novated-deeds/' + predecessorDeed.id + '/employee-vehicle-agreement'
+    )).json()).agreement;
+    const successorAgreement = (await (await request(
+      '/api/v1/novated-deeds/' + successorDeed.id + '/employee-vehicle-agreement'
+    )).json()).agreement;
+
+    const predecessorAssessment = await assess(predecessorAgreement.agreement_id, 'CONDUIT_PAYROLL_ONLY');
+    await approveAssessment(predecessorAssessment);
+
+    const transitionResponse = await request(
+      '/api/v1/employee-vehicle-agreements/' + predecessorAgreement.agreement_id + '/successions',
+      'POST',
+      {
+        successorDeedId: successorDeed.id,
+        transitionType: 'ACCOUNTING_RECLASSIFICATION',
+        accountingConsequence: 'MODIFICATION',
+        effectiveDate: '2026-07-01',
+        rationale: 'The signed successor agreement changes the employer control and risk obligations.',
+        evidence: { successorDeed: 'SUCCESSOR-DEED', variation: 'SIGNED-VARIATION' },
+      }
+    );
+    assert.equal(transitionResponse.status, 201, await transitionResponse.clone().text());
+    const succession = (await transitionResponse.json()).succession;
+    assert.equal(succession.decision, null);
+    assert.equal(succession.predecessor_agreement_id, predecessorAgreement.agreement_id);
+    assert.equal(succession.successor_agreement_id, successorAgreement.agreement_id);
+
+    const selfApproval = await request('/api/v1/employee-vehicle-agreement-successions/' + succession.id + '/decision', 'POST', {
+      decision: 'APPROVED',
+      rationale: 'The proposer cannot approve this transition.',
+    });
+    assert.equal(selfApproval.status, 403);
+
+    const missingSuccessorAssessment = await request('/api/v1/employee-vehicle-agreement-successions/' + succession.id + '/decision', 'POST', {
+      decision: 'APPROVED',
+      rationale: 'Cannot approve before successor assessment.',
+    }, 'independent-approver');
+    assert.equal(missingSuccessorAssessment.status, 409);
+
+    const successorAssessment = await assess(successorAgreement.agreement_id, 'EMPLOYER_LESSEE');
+    await approveAssessment(successorAssessment);
+    const approvedTransition = await request('/api/v1/employee-vehicle-agreement-successions/' + succession.id + '/decision', 'POST', {
+      decision: 'APPROVED',
+      rationale: 'Independent approval after review of the successor agreement and accounting assessment.',
+    }, 'independent-approver');
+    assert.equal(approvedTransition.status, 201, await approvedTransition.clone().text());
+    assert.equal((await approvedTransition.json()).succession.decision, 'APPROVED');
+
+    const duplicateDecision = await request('/api/v1/employee-vehicle-agreement-successions/' + succession.id + '/decision', 'POST', {
+      decision: 'REJECTED',
+      rationale: 'A second decision cannot replace the approved transition.',
+    }, 'independent-approver');
+    assert.equal(duplicateDecision.status, 409);
+
+    const predecessorAfter = (await (await request(
+      '/api/v1/novated-deeds/' + predecessorDeed.id + '/employee-vehicle-agreement'
+    )).json()).agreement;
+    const successorAfter = (await (await request(
+      '/api/v1/novated-deeds/' + successorDeed.id + '/employee-vehicle-agreement'
+    )).json()).agreement;
+    assert.equal(predecessorAfter.assessments[0].classification, 'CONDUIT_PAYROLL_ONLY');
+    assert.equal(successorAfter.assessments[0].classification, 'EMPLOYER_LESSEE');
+    assert.equal(predecessorAfter.successions[0].decision, 'APPROVED');
+    assert.equal(successorAfter.successions[0].decision, 'APPROVED');
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
