@@ -32,7 +32,7 @@ test('Layer 2 Slice 4: Loan outbox dispatches LOAN_INTEREST_ACCRUED, dead-letter
       fetchImpl: async (_url, opts) => {
         call += 1;
         assert.equal(JSON.parse(opts.body).sourceSystem, 'entry.loan');
-        if (call === 1) return { ok: true, status: 201, json: async () => ({ journalEntryId: 501 }) };
+        if (call === 1) return { ok: true, status: 201, json: async () => ({ eventId: 5010, journalEntryId: 501 }) };
         return {
           ok: false,
           status: 403,
