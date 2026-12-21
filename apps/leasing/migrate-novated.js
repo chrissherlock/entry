@@ -68,9 +68,78 @@ function addMapping(db, sourceKey, sourceTable, sourceRowId, targetTable, target
   ).run(sourceKey, sourceTable, Number(sourceRowId), targetTable, Number(targetRowId));
 }
 
+function assertMappedTargetExists(db, mapping, expectedTargetTable) {
+  if (mapping.target_table !== expectedTargetTable) {
+    throw new Error('Migration map target table mismatch for ' + expectedTargetTable + '.');
+  }
+  const allowedTables = new Set([
+    'novated_packaging_profiles',
+    'novated_deeds',
+    'packaging_deduction_schedules',
+    'packaging_pool_transactions',
+  ]);
+  if (!allowedTables.has(mapping.target_table)) throw new Error('Migration map contains an unsupported target table.');
+  const target = db.prepare('SELECT id FROM ' + mapping.target_table + ' WHERE id = ?')
+    .get(Number(mapping.target_row_id));
+  if (!target) throw new Error('Migration map points to a missing canonical row in ' + mapping.target_table + '.');
+}
+
+function addUnresolved(counts, sourceTable, sourceRowId, reason) {
+  const id = Number(sourceRowId);
+  if (counts.unresolved.some((row) => row.sourceTable === sourceTable && Number(row.sourceRowId) === id)) return;
+  counts.unresolved.push({ sourceTable, sourceRowId: id, reason });
+}
+
+function reconcileSourceRows(sourceDb, targetDb, sourceKey, counts) {
+  const specifications = [
+    ['packaging_accounts', 'novated_packaging_profiles'],
+    ['novated_leases', 'novated_deeds'],
+    ['lease_deduction_schedules', 'packaging_deduction_schedules'],
+    ['lease_ledger_events', 'packaging_pool_transactions'],
+  ];
+  const reconciliation = {};
+  for (const [sourceTable, targetTable] of specifications) {
+    if (!hasTable(sourceDb, sourceTable)) {
+      reconciliation[sourceTable] = { sourceRows: 0, mappedRows: 0, unresolvedRows: 0, unaccountedRows: 0 };
+      continue;
+    }
+    const sourceRows = sourceDb.prepare('SELECT id FROM ' + sourceTable + ' ORDER BY id').all();
+    const unresolvedIds = new Set(counts.unresolved
+      .filter((row) => row.sourceTable === sourceTable)
+      .map((row) => Number(row.sourceRowId)));
+    let mappedRows = 0;
+    for (const source of sourceRows) {
+      const mapping = getMapping(targetDb, sourceKey, sourceTable, source.id);
+      if (mapping) {
+        assertMappedTargetExists(targetDb, mapping, targetTable);
+        mappedRows++;
+      } else if (!unresolvedIds.has(Number(source.id))) {
+        addUnresolved(counts, sourceTable, source.id,
+          'Source row has no canonical migration mapping after the migration pass.');
+        unresolvedIds.add(Number(source.id));
+      }
+    }
+    const unresolvedRows = unresolvedIds.size;
+    reconciliation[sourceTable] = {
+      sourceRows: sourceRows.length,
+      mappedRows,
+      unresolvedRows,
+      unaccountedRows: sourceRows.length - mappedRows - unresolvedRows,
+    };
+    if (reconciliation[sourceTable].unaccountedRows !== 0) {
+      throw new Error('Novated migration reconciliation failed for ' + sourceTable + '.');
+    }
+  }
+  counts.reconciliation = reconciliation;
+}
+
 function ensureProfile(sourceDb, targetDb, sourceKey, account, counts) {
   const mapped = getMapping(targetDb, sourceKey, 'packaging_accounts', account.id);
-  if (mapped) return Number(mapped.target_row_id);
+  if (mapped) {
+    assertMappedTargetExists(targetDb, mapped, 'novated_packaging_profiles');
+    counts.skippedAlreadyMigrated++;
+    return Number(mapped.target_row_id);
+  }
   const frequency = String(account.pay_frequency || 'FORTNIGHTLY').toUpperCase();
   const validFrequency = ['WEEKLY', 'FORTNIGHTLY', 'MONTHLY'].includes(frequency) ? frequency : 'FORTNIGHTLY';
   const info = targetDb.prepare(
@@ -99,6 +168,8 @@ function ensureDeed(sourceDb, targetDb, sourceKey, legacyLease, account, profile
   if (mapped) {
     const deed = targetDb.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(Number(mapped.target_row_id));
     if (!deed) throw new Error('Migration map points to a missing canonical deed.');
+    assertMappedTargetExists(targetDb, mapped, 'novated_deeds');
+    counts.skippedAlreadyMigrated++;
     return deed;
   }
 
@@ -181,7 +252,12 @@ function migrateScheduleRows(sourceDb, targetDb, sourceKey, accountId, legacyLea
     'SELECT * FROM lease_deduction_schedules WHERE packaging_account_id = ? AND (novated_lease_id IS NULL OR novated_lease_id = ?) ORDER BY id'
   ).all(Number(accountId), Number(legacyLeaseId));
   for (const row of rows) {
-    if (getMapping(targetDb, sourceKey, 'lease_deduction_schedules', row.id)) continue;
+    const mapped = getMapping(targetDb, sourceKey, 'lease_deduction_schedules', row.id);
+    if (mapped) {
+      assertMappedTargetExists(targetDb, mapped, 'packaging_deduction_schedules');
+      counts.skippedAlreadyMigrated++;
+      continue;
+    }
     const attributedDeedId = row.novated_lease_id === null || row.novated_lease_id === undefined ? null : deedId;
     const taxType = String(row.tax_type || 'pre_tax').toLowerCase();
     const amount = cents(row.amount_per_pay || 0);
@@ -211,7 +287,12 @@ function migrateEventRows(sourceDb, targetDb, sourceKey, accountId, legacyLeaseI
     'SELECT * FROM lease_ledger_events WHERE packaging_account_id = ? AND (novated_lease_id IS NULL OR novated_lease_id = ?) ORDER BY event_date, id'
   ).all(Number(accountId), Number(legacyLeaseId));
   for (const row of rows) {
-    if (getMapping(targetDb, sourceKey, 'lease_ledger_events', row.id)) continue;
+    const mapped = getMapping(targetDb, sourceKey, 'lease_ledger_events', row.id);
+    if (mapped) {
+      assertMappedTargetExists(targetDb, mapped, 'packaging_pool_transactions');
+      counts.skippedAlreadyMigrated++;
+      continue;
+    }
     const attributedDeedId = row.novated_lease_id === null || row.novated_lease_id === undefined ? null : deedId;
     const preTax = cents(row.pre_tax_amount || 0);
     const postTax = cents(row.post_tax_amount || 0);
@@ -264,11 +345,8 @@ export function migrateLegacyNovatedToLeasing(sourceDb, targetLeasingDb, sourceK
   const accountIds = new Set(accounts.map((account) => Number(account.id)));
   for (const lease of leases) {
     if (!accountIds.has(Number(lease.packaging_account_id))) {
-      counts.unresolved.push({
-        sourceTable: 'novated_leases',
-        sourceRowId: Number(lease.id),
-        reason: 'The source lease references a missing packaging account.',
-      });
+      addUnresolved(counts, 'novated_leases', lease.id,
+        'The source lease references a missing packaging account.');
     }
   }
 
@@ -287,7 +365,11 @@ export function migrateLegacyNovatedToLeasing(sourceDb, targetLeasingDb, sourceK
       const accountLeases = leasesByAccount.get(Number(account.id)) || [];
       for (const lease of accountLeases) {
         const deed = ensureDeed(sourceDb, targetLeasingDb, origin, lease, account, profileId, counts, counts.unresolved);
-        if (!deed) continue;
+        if (!deed) {
+          addUnresolved(counts, 'novated_leases', lease.id,
+            'A canonical deed could not be safely adopted or created; its deed-attributed child rows remain unresolved.');
+          continue;
+        }
         migrateScheduleRows(sourceDb, targetLeasingDb, origin, account.id, lease.id, profileId, deed.id, counts);
         migrateEventRows(sourceDb, targetLeasingDb, origin, account.id, lease.id, profileId, deed.id, counts);
       }
@@ -322,12 +404,19 @@ export function migrateLegacyNovatedToLeasing(sourceDb, targetLeasingDb, sourceK
     }
   }
 
+  // Every source row must be represented by a verified mapping or an explicit
+  // unresolved record. This catches orphaned child rows and deed rows skipped
+  // after an unsafe marker collision instead of reporting a misleading success.
+  reconcileSourceRows(sourceDb, targetLeasingDb, origin, counts);
+
   counts.target = {
     profiles: Number(targetLeasingDb.prepare('SELECT COUNT(*) AS c FROM novated_packaging_profiles').get().c),
     deeds: Number(targetLeasingDb.prepare('SELECT COUNT(*) AS c FROM novated_deeds').get().c),
     schedules: Number(targetLeasingDb.prepare('SELECT COUNT(*) AS c FROM packaging_deduction_schedules').get().c),
     transactions: Number(targetLeasingDb.prepare('SELECT COUNT(*) AS c FROM packaging_pool_transactions').get().c),
   };
+  counts.complete = counts.unresolved.length === 0 &&
+    Object.values(counts.reconciliation).every((row) => row.unaccountedRows === 0);
   return counts;
 }
 
