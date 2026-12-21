@@ -106,6 +106,7 @@ test('provider remittance acknowledgement retains Treasury Books event and journ
   assert.equal(event.createsBooksJournal, false);
   assert.throws(() => validateEmployeeVehicleEvent({
     eventType: 'PROVIDER_REMITTANCE_ACKNOWLEDGED', schemaVersion: 1, producerModule: 'entry.treasury',
+    entityId: 'entity-a', ledgerId: 7,
     eventId: 'treasury-remittance-bad', idempotencyKey: 'treasury-remittance-bad',
     payload: { ...event.payload, bankEvidenceDigest: 'not-a-digest' },
   }), /SHA-256 hex digest/);
