@@ -27,8 +27,8 @@ test('signed Payroll deduction acknowledgements are immutable, scoped and never 
     'Content-Type': 'application/json', 'X-Test-User': 'nov.eve', 'X-Test-Book': 'corp-book',
     'X-Entity-Id': 'entity-1', 'X-Ledger-Id': '1',
   };
-  const post = (url, body) => fetch(`${base}${url}`, {
-    method: 'POST', headers: userHeaders, body: JSON.stringify(body),
+  const post = (url, body, actor = 'admin.user') => fetch(`${base}${url}`, {
+    method: 'POST', headers: { ...userHeaders, 'X-Test-User': actor }, body: JSON.stringify(body),
   });
   const signedHeaders = (envelope) => ({
     'Content-Type': 'application/json',
