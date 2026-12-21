@@ -93,6 +93,7 @@ test('#65: Timeout-after-commit and duplicate delivery replay safely with zero d
     const summary = getOutboxRecoverySummary(db);
     assert.equal(summary.countsByState.posted, 1);
     assert.equal(summary.reconciled[0].journalEntryId, 501);
+    assert.equal(summary.reconciled[0].ledgerEventId, 100501);
     assert.equal(summary.reconciled[0].idempotencyKey, idempotencyKey);
   } finally {
     db.close();
