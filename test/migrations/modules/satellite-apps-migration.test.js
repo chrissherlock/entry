@@ -7,6 +7,7 @@ import { createCatalog } from '../../../src/models/catalog/catalog.js';
 import { createApp } from '../../../src/app.js';
 import { createPayroll } from '../../../apps/payroll/payroll-service.js';
 import { createLoanAudit } from '../../../apps/loans/loan-audit-service.js';
+import { createInventory } from '../../../apps/stock/inventory-service.js';
 
 test('Entry.ERP Satellite Apps (Entry.Loan, Entry.Stock, Entry.Pay): isolated SQLite DBs, lossless migration, and Entry financial authority', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-erp-satellites-'));
@@ -63,7 +64,8 @@ test('Entry.ERP Satellite Apps (Entry.Loan, Entry.Stock, Entry.Pay): isolated SQ
     rateType: 'variable',
   });
 
-  const legacyItem = ctx.inventory.createInventoryItem({
+  const legacyInventoryService = createInventory(ctx.db, ctx.ledger);
+  const legacyItem = legacyInventoryService.createInventoryItem({
     sku: 'SKU-LEGACY-01',
     name: 'Legacy Widget',
     costingMethod: 'fifo',
@@ -121,6 +123,10 @@ test('Entry.ERP Satellite Apps (Entry.Loan, Entry.Stock, Entry.Pay): isolated SQ
     // The former Books Loan Audit endpoint is retired; Loan operations live in Entry.Loan.
     const legacyBooksLoanAudit = await fetch(`${base}/api/v1/loan-audit/facilities`, { headers: { Cookie: cookie } });
     assert.equal(legacyBooksLoanAudit.status, 404);
+
+    // The former Books Inventory endpoint is retired; stock operations live in Entry.Stock.
+    const legacyBooksInventory = await fetch(`${base}/api/v1/inventory/items`, { headers: { Cookie: cookie } });
+    assert.equal(legacyBooksInventory.status, 404);
 
     // --- Entry.Loan (/loans) ---
     const loanHtml = await fetch(`${base}/loans/`);
