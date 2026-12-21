@@ -50,14 +50,16 @@ Therefore `/leases` is still a second operational application and persistence pa
 
 | Specialist application | Current imported service | Current consumers found |
 | --- | --- | --- |
-| Stock | `src/models/operations/inventory.js` — `createInventory` | `apps/stock/app.js`; legacy Books inventory controller; historical Books operational acceptance tests |
-| Pay | `src/models/operations/payroll.js` — `createPayroll`, `parsePayrollCsv` | `apps/payroll/app.js`; legacy Books payroll controller; historical Books operational acceptance tests |
-| Loan | `src/models/finance/loan-audit.js` — `createLoanAudit` | `apps/loans/app.js`; legacy Books loan-audit controller; loan-audit tests |
-| Legacy novated lease | `src/models/finance/novated-lease.js` — `createNovatedLease` | `apps/leases/app.js`; legacy Books novated-lease controller; novated-lease regression tests |
+| Stock | `src/models/operations/inventory.js` — `createInventory` | `apps/stock/app.js`; `src/models/catalog/catalog.js` system-context composition; legacy Books inventory controller; historical Books operational acceptance tests |
+| Pay | `src/models/operations/payroll.js` — `createPayroll`, `parsePayrollCsv` | `apps/payroll/app.js`; `src/models/catalog/catalog.js` system-context composition; legacy Books payroll controller; historical Books operational acceptance tests |
+| Loan | `src/models/finance/loan-audit.js` — `createLoanAudit` | `apps/loans/app.js`; `src/models/catalog/catalog.js` system-context composition; legacy Books loan-audit controller; loan-audit tests |
+| Legacy novated lease | `src/models/finance/novated-lease.js` — `createNovatedLease` | `apps/leases/app.js`; `src/models/catalog/catalog.js` system-context composition; legacy Books novated-lease controller; novated-lease regression tests |
 
 The first three specialist apps still import their operational implementation from the old Books source tree. These services are parameterised with database/ledger collaborators, but their imports and shared helper dependencies still couple the specialist modules to Books paths. Move the implementation and its true domain-specific dependencies to the owning module (or an intentionally shared package) before deleting the old paths. Do not simply rename files without tracing their accounting, account metadata, permissions, transaction and audit dependencies.
 
 The canonical `apps/leasing` service is already implemented inside that module; the old `createNovatedLease` service belongs to the duplicate legacy path and its Books router.
+
+The coupling is not limited to the HTTP controllers. `src/models/catalog/catalog.js` imports and constructs all four services inside `buildSystemContext()` and returns them as part of the Books system context. Consequently, setting `ENTRY_DISABLE_LEGACY_OPERATIONAL_ROUTES=1` hides the legacy HTTP routers but does **not** stop Books from constructing these operational services. The final removal must also remove these imports, constructions and returned context properties after all callers have been relocated.
 
 ## 3. Actual Books database schema — correction to the old retirement manifest
 
