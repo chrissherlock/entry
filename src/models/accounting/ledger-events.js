@@ -149,6 +149,7 @@ export const SUPPORTED_LEDGER_EVENT_TYPES = Object.freeze([
   'LEASE_CREDIT_ADJUSTMENT',
   'LEASE_NOVATED_DEDUCTION_POSTED',
   'LEASE_NOVATED_OPENING_RECORDED',
+  'LEASE_NOVATED_OPENING_REVERSED',
   'LEASE_PACKAGING_POOL_DISBURSED',
   'LEASE_NOVATION_REVERTED',
   'TREASURY_OPENING_RECORDED',
@@ -491,6 +492,57 @@ export function createLedgerEventsService(db, ledger) {
     }
 
     return { profileId, openingVersion, lines, residualTotalCents, openingPoolCents };
+  }
+
+  function buildNovatedOpeningBalanceReversal({ resolvedLedger, sourceModuleGuid, entityId, payload = {} } = {}) {
+    const profileId = Number(payload.profileId);
+    const openingVersion = Number(payload.openingVersion);
+    const originalEventId = Number(payload.originalEventId);
+    const reason = String(payload.reason || '').trim();
+    if (!Number.isSafeInteger(profileId) || profileId <= 0 ||
+        !Number.isSafeInteger(openingVersion) || openingVersion <= 0 ||
+        !Number.isSafeInteger(originalEventId) || originalEventId <= 0) {
+      throw new LedgerError('Novated opening reversal requires profileId, openingVersion and originalEventId.', 400, 'INVALID_NOVATED_OPENING_REVERSAL', { nonRetryable: true });
+    }
+    if (reason.length < 5) {
+      throw new LedgerError('A Novated opening reversal reason of at least five characters is required.', 400, 'NOVATED_OPENING_REVERSAL_REASON_REQUIRED', { nonRetryable: true });
+    }
+    const original = db.prepare(
+      'SELECT * FROM novated_opening_balance_postings WHERE entity_id = ? AND ledger_id = ? AND source_system = ? AND profile_id = ? AND opening_version = ?'
+    ).get(String(entityId || 'default'), Number(resolvedLedger.id), 'entry.lease', profileId, openingVersion);
+    if (!original || Number(original.source_event_id) !== originalEventId) {
+      throw new LedgerError('The referenced Novated opening event does not match this profile and version.', 404, 'NOVATED_OPENING_ORIGIN_NOT_FOUND', { profileId, openingVersion, originalEventId, nonRetryable: true });
+    }
+    if (String(original.source_module_guid || '') !== String(sourceModuleGuid || '')) {
+      throw new LedgerError('The Novated opening reversal must be published by the same Entry.Lease module instance as the original event.', 403, 'UNTRUSTED_EVENT_PRODUCER', { nonRetryable: true });
+    }
+    if (original.reversed_by_event_id !== null && original.reversed_by_event_id !== undefined) {
+      throw new LedgerError('This Novated opening version has already been reversed.', 409, 'NOVATED_OPENING_ALREADY_REVERSED', {
+        profileId, openingVersion, reversalEventId: Number(original.reversed_by_event_id), nonRetryable: true,
+      });
+    }
+    let originalLines;
+    try {
+      originalLines = JSON.parse(original.posting_lines_json || '[]');
+    } catch {
+      throw new LedgerError('The original Novated opening posting evidence is invalid and cannot be reversed automatically.', 500, 'NOVATED_OPENING_POSTING_EVIDENCE_INVALID', { nonRetryable: true });
+    }
+    if (!Array.isArray(originalLines) || originalLines.length < 2 ||
+        originalLines.some((line) => !Number.isSafeInteger(Number(line.accountId)) || Number(line.accountId) <= 0)) {
+      throw new LedgerError('The original Novated opening posting evidence is incomplete and cannot be reversed automatically.', 500, 'NOVATED_OPENING_POSTING_EVIDENCE_INVALID', { nonRetryable: true });
+    }
+    return {
+      postingId: Number(original.id),
+      originalJournalEntryId: Number(original.journal_entry_id),
+      profileId,
+      openingVersion,
+      reason,
+      lines: originalLines.map((line) => ({
+        accountId: Number(line.accountId),
+        debit: String(line.credit || '0'),
+        credit: String(line.debit || '0'),
+      })),
+    };
   }
 
   function buildTreasuryArReceiptSettlement({ resolvedLedger, sourceModuleGuid, entityId, payload = {} } = {}) {
