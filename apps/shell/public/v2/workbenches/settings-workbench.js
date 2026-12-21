@@ -46,6 +46,7 @@ export async function renderSettingsWorkbench(root, capPayload, initialTab = nul
 
   const validIds = new Set(tabs.map((t) => t.id));
   let activeTab = initialTab && validIds.has(initialTab) ? initialTab : tabs[0].id;
+  let peopleSubTab = 'users'; // 'users' | 'sod' | 'access'
   let diagData = null;
   let orgStatusMsg = '';
   let orgStatusIsErr = false;
@@ -174,12 +175,14 @@ export async function renderSettingsWorkbench(root, capPayload, initialTab = nul
       </div>`;
     } else if (activeTab === 'people') {
       tabBody = `<div class="v2-stack">
-        <div id="v2-settings-sod-wizard-mount"></div>
-        <div id="v2-settings-users-mount"></div>
-        <div id="v2-settings-dag-mount"></div>
-        <div class="entry-control-evidence">
-          <strong>Scoped Service Principals &amp; Users:</strong> All human accounts and third-party integrations obey the same permission and Segregation of Duties rules. Service Principals can never hold ERP Admin Duty.
+        <div class="v2-segmented-tabs" role="tablist" aria-label="People & Access Sections" style="margin-bottom:8px;">
+          <button type="button" role="tab" class="v2-seg-tab" aria-selected="${peopleSubTab === 'users' ? 'true' : 'false'}" data-people-subtab="users">Users Directory</button>
+          <button type="button" role="tab" class="v2-seg-tab" aria-selected="${peopleSubTab === 'sod' ? 'true' : 'false'}" data-people-subtab="sod">SoD Diagnostic &amp; Fixer</button>
+          <button type="button" role="tab" class="v2-seg-tab" aria-selected="${peopleSubTab === 'access' ? 'true' : 'false'}" data-people-subtab="access">Effective Access</button>
         </div>
+        ${peopleSubTab === 'users' ? '<div id="v2-settings-users-mount"></div>' : ''}
+        ${peopleSubTab === 'sod' ? '<div id="v2-settings-sod-wizard-mount"></div>' : ''}
+        ${peopleSubTab === 'access' ? '<div id="v2-settings-dag-mount"></div>' : ''}
       </div>`;
     } else if (activeTab === 'accounting') {
       tabBody = `<div class="v2-stack">
@@ -368,35 +371,34 @@ export async function renderSettingsWorkbench(root, capPayload, initialTab = nul
     });
 
     if (activeTab === 'people') {
+      root.querySelectorAll('[data-people-subtab]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          peopleSubTab = btn.getAttribute('data-people-subtab') || 'users';
+          render();
+        });
+      });
+
       const wizardMount = document.getElementById('v2-settings-sod-wizard-mount');
       const usersMount = document.getElementById('v2-settings-users-mount');
       const dagMount = document.getElementById('v2-settings-dag-mount');
 
-      const refreshPeoplePanels = async () => {
+      const refreshCaps = async () => {
         const freshCaps = await fetchJson('/api/v1/me/capabilities');
         if (freshCaps) Object.assign(capPayload, freshCaps);
-        if (dagMount) renderPermissionDagExplorer(dagMount, capPayload);
-        if (wizardMount) {
-          renderSodFixerWizard(wizardMount, {
-            onChanged: refreshPeoplePanels,
-            onOpenUsers: () => usersMount?._openNewUser?.(),
-          });
-        }
       };
 
+      if (usersMount) {
+        renderV2UsersManager(usersMount, capPayload, { onChanged: refreshCaps });
+      }
       if (wizardMount) {
         renderSodFixerWizard(wizardMount, {
-          onChanged: async () => {
-            const freshCaps = await fetchJson('/api/v1/me/capabilities');
-            if (freshCaps) Object.assign(capPayload, freshCaps);
-            if (dagMount) renderPermissionDagExplorer(dagMount, capPayload);
-            if (usersMount) renderV2UsersManager(usersMount, capPayload, { onChanged: refreshPeoplePanels });
+          onChanged: refreshCaps,
+          onOpenUsers: () => {
+            peopleSubTab = 'users';
+            render();
+            setTimeout(() => document.getElementById('v2-settings-users-mount')?._openNewUser?.(), 50);
           },
-          onOpenUsers: () => usersMount?._openNewUser?.(),
         });
-      }
-      if (usersMount) {
-        renderV2UsersManager(usersMount, capPayload, { onChanged: refreshPeoplePanels });
       }
       if (dagMount) {
         renderPermissionDagExplorer(dagMount, capPayload);
@@ -408,7 +410,8 @@ export async function renderSettingsWorkbench(root, capPayload, initialTab = nul
         });
         dagMount.querySelectorAll('[data-v2-goto-users]').forEach((btn) => {
           btn.addEventListener('click', () => {
-            usersMount?._focusUsers?.();
+            peopleSubTab = 'users';
+            render();
           });
         });
       }

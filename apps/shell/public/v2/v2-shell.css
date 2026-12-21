@@ -516,29 +516,39 @@ a {
 
 .v2-segmented-tabs {
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-8);
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  gap: var(--space-4);
   border-bottom: 1px solid var(--ux-border);
-  padding-bottom: var(--space-12);
-  margin-bottom: var(--space-16);
+  padding-bottom: 0;
+  margin-bottom: var(--space-24);
 }
 
 .v2-seg-tab {
   min-height: var(--target-min);
   padding: var(--space-8) var(--space-16);
-  border: 1px solid var(--ux-border);
-  border-radius: 8px;
-  background: var(--ux-surface-subtle);
-  color: var(--ux-text-primary);
+  border: none;
+  border-bottom: 3px solid transparent;
+  border-radius: 6px 6px 0 0;
+  background: transparent;
+  color: var(--ux-text-secondary);
   font-size: var(--text-sm);
   font-weight: var(--weight-semibold);
+  white-space: nowrap;
   cursor: pointer;
+  margin-bottom: -1px;
+  transition: color 120ms ease, background 120ms ease, border-color 120ms ease;
+}
+
+.v2-seg-tab:hover {
+  color: var(--ux-text-primary);
+  background: var(--ux-surface-subtle);
 }
 
 .v2-seg-tab[aria-selected="true"] {
-  background: var(--ux-accent-bg);
-  border-color: var(--ux-accent-bg);
-  color: var(--ux-accent-fg);
+  background: transparent;
+  border-bottom-color: var(--ux-accent);
+  color: var(--ux-accent);
 }
 
 .v2-toolbar {

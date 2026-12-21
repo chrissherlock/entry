@@ -54,7 +54,7 @@ export async function renderV2UsersManager(container, capPayload, { onChanged } 
   let loadError = '';
   let statusMsg = '';
   let statusIsErr = false;
-  let activePanel = null; // null | 'new-user' | 'edit-grants'
+  let activePanel = null; // null | 'new-user' | 'edit-profile' | 'reset-password' | 'edit-grants'
   let editingGrants = null;
   let busy = false;
 
@@ -145,9 +145,73 @@ export async function renderV2UsersManager(container, capPayload, { onChanged } 
             <span style="font-weight:600;font-size:var(--text-sm);">Operator Password</span>
             <input type="password" name="password" required autocomplete="new-password" class="v2-input" placeholder="Set initial password" />
           </label>
+          <label class="v2-stack" style="gap:4px;">
+            <span style="font-weight:600;font-size:var(--text-sm);">Admin Duty Password (optional)</span>
+            <input type="password" name="adminPassword" autocomplete="new-password" class="v2-input" placeholder="Leave blank for Operator-only" />
+          </label>
         </div>
         <div class="v2-wb-actions">
           <button type="submit" class="v2-btn v2-btn--primary" ${busy ? 'disabled' : ''}>${busy ? 'Creating…' : 'Create User'}</button>
+        </div>
+      </form>`;
+    } else if (activePanel === 'edit-profile' && selectedUser) {
+      const curRole = String(selectedUser.role || 'operator').toLowerCase();
+      drawerHtml = `<form id="v2-edit-profile-form" class="v2-card" style="margin-bottom:16px;border-color:var(--ux-accent);">
+        <div class="v2-card-header" style="margin-bottom:12px;">
+          <div>
+            <h3>Edit User Profile — ${esc(selectedUser.formattedName || selectedUser.username)}</h3>
+            <p class="v2-muted">Update display name, email, and default operational role for @${esc(selectedUser.username)}.</p>
+          </div>
+          <button type="button" class="v2-btn v2-btn--ghost" id="v2-close-panel-btn">Cancel</button>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:14px;">
+          <label class="v2-stack" style="gap:4px;">
+            <span style="font-weight:600;font-size:var(--text-sm);">Given Name</span>
+            <input type="text" name="givenName" required class="v2-input" value="${esc(selectedUser.givenName || '')}" />
+          </label>
+          <label class="v2-stack" style="gap:4px;">
+            <span style="font-weight:600;font-size:var(--text-sm);">Family Name</span>
+            <input type="text" name="familyName" required class="v2-input" value="${esc(selectedUser.familyName || '')}" />
+          </label>
+          <label class="v2-stack" style="gap:4px;">
+            <span style="font-weight:600;font-size:var(--text-sm);">Email</span>
+            <input type="email" name="email" class="v2-input" value="${esc(selectedUser.email || '')}" placeholder="user@example.com" />
+          </label>
+          <label class="v2-stack" style="gap:4px;">
+            <span style="font-weight:600;font-size:var(--text-sm);">Default Operational Role</span>
+            <select name="role" class="v2-input">
+              <option value="viewer" ${curRole === 'viewer' ? 'selected' : ''}>Viewer (Read-Only)</option>
+              <option value="operator" ${curRole === 'operator' ? 'selected' : ''}>Operator (Maker)</option>
+              <option value="approver" ${curRole === 'approver' ? 'selected' : ''}>Approver (Checker)</option>
+              <option value="owner" ${curRole === 'owner' ? 'selected' : ''}>Owner (Co-Owner / Full)</option>
+            </select>
+          </label>
+        </div>
+        <div class="v2-wb-actions">
+          <button type="submit" class="v2-btn v2-btn--primary" ${busy ? 'disabled' : ''}>${busy ? 'Saving…' : 'Save Profile'}</button>
+        </div>
+      </form>`;
+    } else if (activePanel === 'reset-password' && selectedUser) {
+      drawerHtml = `<form id="v2-reset-pw-form" class="v2-card" style="margin-bottom:16px;border-color:var(--ux-accent);">
+        <div class="v2-card-header" style="margin-bottom:12px;">
+          <div>
+            <h3>Reset Passwords — ${esc(selectedUser.formattedName || selectedUser.username)}</h3>
+            <p class="v2-muted">Set a new Operator password, Admin Duty password, or both for @${esc(selectedUser.username)}. Leave a field blank to keep it unchanged.</p>
+          </div>
+          <button type="button" class="v2-btn v2-btn--ghost" id="v2-close-panel-btn">Cancel</button>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-bottom:14px;">
+          <label class="v2-stack" style="gap:4px;">
+            <span style="font-weight:600;font-size:var(--text-sm);">New Operator Password</span>
+            <input type="password" name="password" autocomplete="new-password" class="v2-input" placeholder="Leave blank to keep current" />
+          </label>
+          <label class="v2-stack" style="gap:4px;">
+            <span style="font-weight:600;font-size:var(--text-sm);">New Admin Duty Password</span>
+            <input type="password" name="adminPassword" autocomplete="new-password" class="v2-input" placeholder="Leave blank to keep current" />
+          </label>
+        </div>
+        <div class="v2-wb-actions">
+          <button type="submit" class="v2-btn v2-btn--primary" ${busy ? 'disabled' : ''}>${busy ? 'Updating…' : 'Update Passwords'}</button>
         </div>
       </form>`;
     } else if (activePanel === 'edit-grants' && selectedUser) {
@@ -208,7 +272,9 @@ export async function renderV2UsersManager(container, capPayload, { onChanged } 
       <div class="v2-wb-actions" role="toolbar" aria-label="User actions" style="margin-bottom:14px;justify-content:space-between;flex-wrap:wrap;">
         <div class="v2-wb-actions" style="flex-wrap:wrap;">
           <button type="button" class="v2-btn v2-btn--primary" id="v2-cmd-new-user">+ New User</button>
+          <button type="button" class="v2-btn v2-btn--secondary" id="v2-cmd-edit-profile" ${!selectedUser ? 'disabled' : ''}>Edit Profile</button>
           <button type="button" class="v2-btn v2-btn--secondary" id="v2-cmd-edit-grants" ${!selectedUser ? 'disabled' : ''}>Roles &amp; Grants</button>
+          <button type="button" class="v2-btn v2-btn--secondary" id="v2-cmd-reset-pw" ${!selectedUser ? 'disabled' : ''}>Reset Password</button>
           <button type="button" class="v2-btn v2-btn--ghost" id="v2-cmd-toggle-active" ${!selectedUser || isSelfSelected ? 'disabled' : ''}>${
             selectedUser && selectedUser.isActive === false ? 'Enable User' : 'Disable User'
           }</button>
@@ -292,6 +358,22 @@ export async function renderV2UsersManager(container, capPayload, { onChanged } 
       render();
     });
 
+    document.getElementById('v2-cmd-edit-profile')?.addEventListener('click', () => {
+      if (!selectedUser) return;
+      activePanel = activePanel === 'edit-profile' ? null : 'edit-profile';
+      statusMsg = '';
+      statusIsErr = false;
+      render();
+    });
+
+    document.getElementById('v2-cmd-reset-pw')?.addEventListener('click', () => {
+      if (!selectedUser) return;
+      activePanel = activePanel === 'reset-password' ? null : 'reset-password';
+      statusMsg = '';
+      statusIsErr = false;
+      render();
+    });
+
     document.getElementById('v2-cmd-edit-grants')?.addEventListener('click', () => {
       if (selectedUser) openGrantsPanel(selectedUser.id);
     });
@@ -337,6 +419,7 @@ export async function renderV2UsersManager(container, capPayload, { onChanged } 
       statusIsErr = false;
       render();
       try {
+        const adminPassword = String(fd.get('adminPassword') || '');
         const res = await fetch('/api/v1/users', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
@@ -348,6 +431,7 @@ export async function renderV2UsersManager(container, capPayload, { onChanged } 
             email: String(fd.get('email') || '').trim() || undefined,
             role: String(fd.get('role') || 'operator'),
             password: String(fd.get('password') || ''),
+            ...(adminPassword ? { hasAdminDuty: true, adminRole: 'admin', adminPassword } : {}),
             allAppsAccess: true,
             allSystemsAccess: true,
           }),
@@ -362,6 +446,84 @@ export async function renderV2UsersManager(container, capPayload, { onChanged } 
       } catch (err) {
         statusIsErr = true;
         statusMsg = err.message || 'Could not create user.';
+      } finally {
+        busy = false;
+        render();
+      }
+    });
+
+    document.getElementById('v2-edit-profile-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!selectedUser) return;
+      const fd = new FormData(e.target);
+      busy = true;
+      statusMsg = '';
+      statusIsErr = false;
+      render();
+      try {
+        const res = await fetch(`/api/v1/users/${encodeURIComponent(selectedUser.id)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+          credentials: 'same-origin',
+          body: JSON.stringify({
+            givenName: String(fd.get('givenName') || '').trim(),
+            familyName: String(fd.get('familyName') || '').trim(),
+            email: String(fd.get('email') || '').trim(),
+            role: String(fd.get('role') || 'operator'),
+          }),
+        });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(body.error || `Could not update profile (HTTP ${res.status}).`);
+        activePanel = null;
+        statusMsg = `Updated profile for @${selectedUser.username}.`;
+        await loadUsers();
+        if (typeof onChanged === 'function') await onChanged();
+      } catch (err) {
+        statusIsErr = true;
+        statusMsg = err.message || 'Could not update user profile.';
+      } finally {
+        busy = false;
+        render();
+      }
+    });
+
+    document.getElementById('v2-reset-pw-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!selectedUser) return;
+      const fd = new FormData(e.target);
+      const password = String(fd.get('password') || '');
+      const adminPassword = String(fd.get('adminPassword') || '');
+      if (!password && !adminPassword) {
+        statusIsErr = true;
+        statusMsg = 'Enter at least one new password to update.';
+        render();
+        return;
+      }
+      busy = true;
+      statusMsg = '';
+      statusIsErr = false;
+      render();
+      try {
+        const payload = {};
+        if (password) payload.password = password;
+        if (adminPassword) {
+          payload.adminPassword = adminPassword;
+          payload.hasAdminDuty = true;
+        }
+        const res = await fetch(`/api/v1/users/${encodeURIComponent(selectedUser.id)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+          credentials: 'same-origin',
+          body: JSON.stringify(payload),
+        });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(body.error || `Could not reset password (HTTP ${res.status}).`);
+        activePanel = null;
+        statusMsg = `Updated password for @${selectedUser.username}.`;
+        await loadUsers();
+      } catch (err) {
+        statusIsErr = true;
+        statusMsg = err.message || 'Could not reset password.';
       } finally {
         busy = false;
         render();
