@@ -29,9 +29,11 @@ export const EMPLOYEE_VEHICLE_EVENT_CONTRACTS = Object.freeze({
     postingOwner: 'entry.treasury',
     createsBooksJournal: false,
     required: Object.freeze([
-      'paymentId', 'booksLedgerEventId', 'journalEntryId', 'agreementId',
-      'profileId', 'amountCents', 'currency', 'effectiveDate',
-      'sourceReference', 'evidence',
+      'paymentId', 'allocationId', 'booksLedgerEventId', 'journalEntryId',
+      'agreementId', 'profileId', 'deedId', 'componentType', 'amountCents',
+      'currency', 'effectiveDate', 'providerName', 'providerReference',
+      'invoiceReference', 'sourceReference', 'bankStatementImportId',
+      'bankStatementLineId', 'treasuryTransactionId', 'bankEvidenceDigest', 'evidence',
     ]),
   }),
   PACKAGING_POOL_MOVEMENT_RECORDED: Object.freeze({
@@ -134,8 +136,24 @@ export function validateEmployeeVehicleEvent(envelope) {
     payload.payrollJournalEntryId = requirePositiveInteger(payload.payrollJournalEntryId, 'payrollJournalEntryId');
   }
   if (eventType === 'PROVIDER_REMITTANCE_ACKNOWLEDGED') {
-    for (const field of ['booksLedgerEventId', 'journalEntryId']) {
-      payload[field] = requirePositiveInteger(payload[field], field);
+    payload.paymentId = requirePositiveInteger(payload.paymentId, 'paymentId');
+    payload.deedId = requirePositiveInteger(payload.deedId, 'deedId');
+    payload.booksLedgerEventId = requirePositiveInteger(payload.booksLedgerEventId, 'booksLedgerEventId');
+    payload.journalEntryId = requirePositiveInteger(payload.journalEntryId, 'journalEntryId');
+    payload.bankStatementImportId = requirePositiveInteger(payload.bankStatementImportId, 'bankStatementImportId');
+    payload.bankStatementLineId = requirePositiveInteger(payload.bankStatementLineId, 'bankStatementLineId');
+    payload.treasuryTransactionId = requirePositiveInteger(payload.treasuryTransactionId, 'treasuryTransactionId');
+    payload.allocationId = requireText(payload.allocationId, 'allocationId');
+    payload.providerName = requireText(payload.providerName, 'providerName');
+    payload.providerReference = requireText(payload.providerReference, 'providerReference');
+    payload.invoiceReference = requireText(payload.invoiceReference, 'invoiceReference');
+    payload.componentType = requireText(payload.componentType, 'componentType').toUpperCase();
+    if (!['LEASE_PAYMENT', 'RUNNING_COST', 'ADMIN_FEE', 'RESIDUAL_PAYOUT', 'INSURANCE', 'OTHER'].includes(payload.componentType)) {
+      throw new TypeError('Unsupported provider remittance componentType.');
+    }
+    payload.bankEvidenceDigest = requireText(payload.bankEvidenceDigest, 'bankEvidenceDigest').toLowerCase();
+    if (!/^[a-f0-9]{64}$/.test(payload.bankEvidenceDigest)) {
+      throw new TypeError('bankEvidenceDigest must be a SHA-256 hex digest.');
     }
   }
   if (eventType === 'PACKAGING_POOL_MOVEMENT_RECORDED') {
