@@ -627,6 +627,9 @@ test('Treasury releases a payment only after exact component allocation and emit
     assert.equal(settled.idempotentReplay, false);
     assert.equal(settled.allocations.length, 1);
     assert.ok(settled.bankEvidenceDigest);
+    const settlementEvidence = db.prepare('SELECT books_ledger_event_id AS booksLedgerEventId, journal_entry_id AS journalEntryId FROM treasury_payment_settlements WHERE payment_id = ?').get(payment.id);
+    assert.equal(settlementEvidence.booksLedgerEventId, 701);
+    assert.equal(settlementEvidence.journalEntryId, 801);
     const persisted = db.prepare('SELECT status, leasing_event_id FROM treasury_payment_allocations WHERE id = ?').get(allocation.id);
     assert.equal(persisted.status, 'SETTLED');
     assert.equal(persisted.leasing_event_id, null);
