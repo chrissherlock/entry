@@ -137,3 +137,68 @@ test('Loan outbox rejects a successful Books response without its event ID', asy
     db.close();
   }
 });
+
+
+test('Loan shared outbox fences concurrent workers and preserves per-facility event order', async () => {
+  const db = openLoanDatabase(':memory:');
+  try {
+    enqueueLoanOutboxEvent(db, {
+      eventType: 'LOAN_INTEREST_ACCRUED', facilityId: 77,
+      effectiveDate: '2026-12-20', idempotencyKey: 'loan-order-first',
+      payload: { amountCents: 1000 },
+    });
+    enqueueLoanOutboxEvent(db, {
+      eventType: 'LOAN_REPAYMENT_POSTED', facilityId: 77,
+      effectiveDate: '2026-12-21', idempotencyKey: 'loan-order-second',
+      payload: { amountCents: 2000 },
+    });
+
+    let releaseFirst;
+    let firstStarted;
+    const firstStartedPromise = new Promise((resolve) => { firstStarted = resolve; });
+    const firstGate = new Promise((resolve) => { releaseFirst = resolve; });
+    let firstCalls = 0;
+    const firstDispatch = dispatchLoanOutbox(db, {
+      erpBooksBaseUrl: 'http://books.local',
+      fetchImpl: async () => {
+        firstCalls += 1;
+        firstStarted();
+        await firstGate;
+        return { ok: true, status: 201, json: async () => ({ eventId: 7701, journalEntryId: 771 }) };
+      },
+    });
+
+    await firstStartedPromise;
+    let secondCalls = 0;
+    const concurrentDispatch = await dispatchLoanOutbox(db, {
+      erpBooksBaseUrl: 'http://books.local',
+      fetchImpl: async () => {
+        secondCalls += 1;
+        return { ok: true, status: 201, json: async () => ({ eventId: 7702, journalEntryId: 772 }) };
+      },
+    });
+    assert.equal(concurrentDispatch.processed, 0, 'later event must remain blocked behind the in-flight facility event');
+    assert.equal(secondCalls, 0);
+    releaseFirst();
+    const firstResult = await firstDispatch;
+    assert.equal(firstResult.postedCount, 1);
+
+    const finalDispatch = await dispatchLoanOutbox(db, {
+      erpBooksBaseUrl: 'http://books.local',
+      fetchImpl: async () => {
+        secondCalls += 1;
+        return { ok: true, status: 201, json: async () => ({ eventId: 7702, journalEntryId: 772 }) };
+      },
+    });
+    assert.equal(firstCalls, 1);
+    assert.equal(finalDispatch.postedCount, 1);
+    assert.equal(secondCalls, 1);
+    const rows = db.prepare('SELECT idempotency_key, status FROM loan_events_outbox ORDER BY id').all();
+    assert.deepEqual(rows, [
+      { idempotency_key: 'loan-order-first', status: 'posted' },
+      { idempotency_key: 'loan-order-second', status: 'posted' },
+    ]);
+  } finally {
+    db.close();
+  }
+});
