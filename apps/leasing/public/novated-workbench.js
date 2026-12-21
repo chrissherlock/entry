@@ -292,12 +292,20 @@ function editDeed(deed) {
   root.querySelector('#nvp-settlement-status').value = deed.settlement_status || 'closed';
   root.querySelector('#nvp-settlement-date').value = deed.termination_date || today();
   const settlementKey = root.querySelector('#nvp-settlement-idempotency-key');
-  if (settlementKey.dataset.deedId !== String(deed.id)) {
+  if (deed.settlement_idempotency_key) {
+    // A persisted key is the authoritative retry identity after a page reload.
+    settlementKey.dataset.deedId = String(deed.id);
+    settlementKey.value = deed.settlement_idempotency_key;
+  } else if (settlementKey.dataset.deedId !== String(deed.id)) {
     settlementKey.dataset.deedId = String(deed.id);
     const nonce = globalThis.crypto?.randomUUID?.() || (Date.now() + '-' + Math.random().toString(16).slice(2));
     settlementKey.value = 'novated-deed-' + deed.id + '-' + nonce;
   }
-  root.querySelector('#nvp-settle-deed').disabled = deed.status !== 'ACTIVE';
+  const settlementButton = root.querySelector('#nvp-settle-deed');
+  settlementButton.disabled = deed.status !== 'ACTIVE' && !deed.settlement_idempotency_key;
+  settlementButton.textContent = deed.status !== 'ACTIVE' && deed.settlement_idempotency_key
+    ? 'Verify recorded settlement'
+    : 'Record settlement';
   root.querySelector('#nvp-revert-deed').disabled = deed.status !== 'ACTIVE';
   root.querySelector('#nvp-reversion-date').value = today();
   root.querySelector('#nvp-reversion-reason').value = 'Employment ended';
