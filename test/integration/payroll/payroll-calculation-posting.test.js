@@ -35,9 +35,11 @@ test('calculated Payroll batch posts through Books and recovers after a lost res
       payPeriodEnd: '2026-12-14',
       payDate: '2026-12-15',
       description: 'Novated calculation posting test',
+      currency: 'AUD',
       workers: [{
         workerId: 'worker-001',
         workerName: 'Payroll Test Worker',
+        employeeRef: 'EMPLOYEE-001',
         ordinaryEarningsCents: 100000,
         overtimeEarningsCents: 0,
         allowancesCents: 0,
@@ -46,7 +48,7 @@ test('calculated Payroll batch posts through Books and recovers after a lost res
         helpWithholdingCents: 0,
         superRateBps: 1200,
         employerPayrollTaxCents: 1000,
-        protectedNetFloorCents: 0,
+        protectedNetFloorCents: 20000,
         ordinaryHours: 76,
         annualLeaveAccrualRateBps: 769,
         hourlyRateCents: 0,
@@ -54,18 +56,32 @@ test('calculated Payroll batch posts through Books and recovers after a lost res
           componentType: 'NOVATED_PRE_TAX',
           amountCents: 10000,
           agreementId: 'novated-agreement-001',
+          profileId: 17,
+          deedId: 27,
           effectiveDate: '2026-12-10',
           sourceReference: 'novated-pre-tax-001',
           evidence: { source: 'leasing', evidenceId: 'pre-tax-001' },
         }],
         postTaxDeductions: [{
           componentType: 'NOVATED_ECM',
-          amountCents: 5000,
+          amountCents: 70000,
           priorityRank: 10,
           agreementId: 'novated-agreement-001',
+          profileId: 17,
+          deedId: 27,
           effectiveDate: '2026-12-10',
           sourceReference: 'novated-ecm-001',
           evidence: { source: 'leasing', evidenceId: 'ecm-001' },
+        }, {
+          componentType: 'NOVATED_ECM',
+          amountCents: 10000,
+          priorityRank: 20,
+          agreementId: 'novated-agreement-001',
+          profileId: 17,
+          deedId: 27,
+          effectiveDate: '2026-12-10',
+          sourceReference: 'novated-ecm-002',
+          evidence: { source: 'leasing', evidenceId: 'ecm-002' },
         }],
         oteRuleCode: 'TEST_OTE',
         oteRuleVersion: '1',
@@ -98,9 +114,9 @@ test('calculated Payroll batch posts through Books and recovers after a lost res
 
     const batchLine = batch.lines[0];
     const novatedEcm = batchLine.deductions.find((item) => item.component_type === 'NOVATED_ECM');
-    assert.equal(novatedEcm.requested_cents, 5000);
-    assert.equal(novatedEcm.applied_cents, 5000);
-    assert.equal(novatedEcm.shortfall_cents, 0);
+    assert.equal(novatedEcm.requested_cents, 70000);
+    assert.equal(novatedEcm.applied_cents, 50000);
+    assert.equal(novatedEcm.shortfall_cents, 20000);
 
     const beforeJournals = ctx.ledger.listJournalEntries(1).length;
     const input = {
@@ -127,7 +143,7 @@ test('calculated Payroll batch posts through Books and recovers after a lost res
     assert.equal(posted.run.lines[0].calculationLineId, batchLine.id);
     assert.equal(posted.run.lines[0].grossCents, 100000);
     assert.equal(posted.run.lines[0].taxWithheldCents, 20000);
-    assert.equal(posted.run.lines[0].netPayCents, 65000);
+    assert.equal(posted.run.lines[0].netPayCents, 20000);
     assert.equal(payroll.getPayrollCalculationBatch(batch.id, 1, actor).postedPayrollRunId, posted.run.id);
     assert.equal(ctx.ledger.listJournalEntries(1).length, beforeJournals + 1);
     assert.equal(payroll.listPayrollRuns(1, actor).length, 1);
@@ -139,6 +155,22 @@ test('calculated Payroll batch posts through Books and recovers after a lost res
       payrollDb.prepare('SELECT COUNT(*) AS count FROM payroll_run_calculation_line_links').get().count,
       1
     );
+    const ackRows = payrollDb.prepare('SELECT * FROM payroll_acknowledgement_outbox ORDER BY id').all();
+    assert.equal(ackRows.length, 2, 'only the applied pre-tax and partial ECM deductions are acknowledged');
+    const ackEnvelopes = ackRows.map((row) => JSON.parse(row.payload_json));
+    const preTaxAck = ackEnvelopes.find((event) => event.payload.componentType === 'NOVATED_PRE_TAX');
+    const ecmAck = ackEnvelopes.find((event) => event.payload.componentType === 'NOVATED_ECM');
+    assert.equal(preTaxAck.payload.amountCents, 10000);
+    assert.equal(ecmAck.payload.amountCents, 50000, 'the acknowledgement reports the applied amount, not the 70000 requested amount');
+    assert.equal(ecmAck.payload.payrollRunId, posted.run.id);
+    assert.equal(ecmAck.payload.payrollLineId, posted.run.lines[0].id);
+    assert.equal(ecmAck.payload.payrollJournalEntryId, posted.journalEntry.id);
+    assert.equal(ecmAck.payload.profileId, 17);
+    assert.equal(ecmAck.payload.deedId, 27);
+    assert.equal(ecmAck.payload.employeeRef, 'EMPLOYEE-001');
+    assert.equal(ecmAck.payload.currency, 'AUD');
+    assert.equal(ackRows.every((row) => row.status === 'pending' && row.entity_id === 'default' && Number(row.ledger_id) === 1), true);
+    assert.equal(ackEnvelopes.some((event) => event.payload.amountCents === 0 || event.payload.sourceReference === 'novated-ecm-002'), false, 'zero-applied deductions and protected-floor shortfalls are never acknowledged');
     assert.throws(
       () => payrollDb.prepare('UPDATE payroll_posting_operations SET payload_json = ? WHERE calculation_batch_id = ?').run('{}', batch.id),
       /intent is immutable/i
@@ -157,6 +189,7 @@ test('calculated Payroll batch posts through Books and recovers after a lost res
     assert.equal(replay.journalEntry.id, posted.journalEntry.id);
     assert.equal(replay.idempotentReplay, true);
     assert.equal(ctx.ledger.listJournalEntries(1).length, beforeJournals + 1);
+    assert.equal(payrollDb.prepare('SELECT COUNT(*) AS count FROM payroll_acknowledgement_outbox').get().count, 2, 'retry does not duplicate acknowledgement events');
 
     assert.throws(
       () => payroll.createPayrollRunFromCalculationBatch({
