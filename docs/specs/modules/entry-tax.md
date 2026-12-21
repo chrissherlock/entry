@@ -15,13 +15,14 @@
 
 ## 2. Storage & Database Schema
 - **Database:** `data/apps/tax/<slug>.db`
-- **Tables:** `tax_periods`, `loan_interest_tax_summaries`, `cgt_parcels`, `fbt_packaging_records`, `tax_review_packs`.
+- **Tables:** `tax_periods`, `loan_interest_tax_summaries`, `cgt_parcels`, `fbt_packaging_records`, `employee_vehicle_gst_component_assessments`, `employee_vehicle_fbt_assessments`, their immutable decision tables, `tax_review_packs`.
 
 ---
 
 ## 3. REST API Surface (`/tax/api/v1/*`)
 - **Health:** `GET /health`
 - **Periods & Workpapers:** `POST /api/v1/periods`, `PATCH /api/v1/periods/:id/status`, `POST /api/v1/loan-interest-summaries/ingest`, `GET /api/v1/periods/:id/workpaper`, `POST /api/v1/periods/:id/review-pack`.
+- **Employee-vehicle tax evidence:** `POST/GET /api/v1/employee-vehicle/gst-component-assessments`, `POST /api/v1/employee-vehicle/gst-component-assessments/:id/decision`, `POST/GET /api/v1/employee-vehicle/fbt-assessments`, `POST /api/v1/employee-vehicle/fbt-assessments/:id/decision`.
 
 ---
 
@@ -35,7 +36,20 @@ Entry.Tax currently reads authoritative Books balances and prepares tax workpape
 
 ---
 
-## 5. Control Accounts, RBAC & SoD (`ADR-0012`)
+## 5. Employee-vehicle GST and FBT evidence snapshots
+
+Entry.Tax now persists immutable, idempotent, independently approved assessment snapshots:
+
+- GST is assessed per invoice component, not per whole packaging account. The snapshot records the arrangement form (full/split-full novation, partial novation or reimbursement), supplier and recipient GST registration, who received the supply, taxable-supply status, tax-invoice/waiver evidence, creditable-purpose and input-taxed-activity percentages, invoice gross/GST, car-limit cap where relevant, the assessor's explicit outcome and assessed ITC amount.
+- The service rejects a positive ITC amount where the supplier/recipient registration, taxable-supply, recipient, tax-invoice or creditable-purpose facts do not support it. Partial novation requires an evidenced taxable supply to the employer; reimbursement requires an evidenced purchase on behalf of the employee. It does not infer a credit amount from a payroll deduction or from the employer's payment alone.
+- FBT is recorded as a versioned per-agreement/per-FBT-year snapshot. Gross taxable value, taxable value, employee contribution, pre-tax salary sacrifice, post-tax recipient contribution, FBT payable and the pre-gross-up taxable-value contribution for later RFBA aggregation are separate fields. An exempt EV can therefore have zero FBT payable and a non-zero RFBA contribution.
+- Both assessment types retain calculation inputs/outputs, rule/calculation versions, source evidence, rationale and assessor. A separate immutable decision requires an independent approver. Locked/lodged periods reject new assessments.
+- These endpoints persist and govern evidence-backed assessment results; they do **not** currently calculate statutory/operating-cost FBT or GST entitlement automatically. The assessor supplies the result and supporting calculation snapshot. Employer-level RFBA aggregation across all relevant benefits remains a separate employer-level service responsibility. RFBA is not a journal.
+- Books remains responsible for any employer FBT expense/liability journal. No tax event or journal is emitted by these assessment endpoints.
+
+Authoritative source references include [ATO GST and vehicles purchased under novated leases](https://www.ato.gov.au/businesses-and-organisations/gst-excise-and-indirect-taxes/gst/in-detail/your-industry/motor-vehicle-and-transport/gst-and-vehicles-purchased-under-novated-leases), [ATO taxable value of a car fringe benefit](https://www.ato.gov.au/businesses-and-organisations/hiring-and-paying-your-workers/fringe-benefits-tax/types-of-fringe-benefits/fbt-on-cars-other-vehicles-parking-and-tolls/cars-and-fbt/taxable-value-of-a-car-fringe-benefit), [ATO FBT rates and thresholds](https://www.ato.gov.au/tax-rates-and-codes/fringe-benefits-tax-rates-and-thresholds), and [ATO salary sacrificing](https://www.ato.gov.au/Business/Fringe-benefits-tax/Salary-sacrificing/). Effective source versions must be recorded with each assessment.
+
+## 6. Control Accounts, RBAC & SoD (ADR-0012)
 - **Tax Accounts:** `2100` GST Collected, `2110` GST Paid (Input Tax Credits, contra-liability).
 - **SoD Rules:**
   - `SOD-HIGH-06`: Tax Filer (`operator`/`approver`/`owner`) + Books Control Override (`owner`/`control_overrider`)
