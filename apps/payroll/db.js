@@ -18,6 +18,21 @@ export function ensurePayrollAppSchema(db) {
       completed_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
 
+    CREATE TABLE IF NOT EXISTS payroll_posting_operations (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ledger_id INTEGER NOT NULL,
+      idempotency_key TEXT NOT NULL,
+      payload_hash TEXT NOT NULL,
+      payload_json TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'PENDING_BOOKS' CHECK (status IN ('PENDING_BOOKS', 'COMPLETED')),
+      journal_entry_id INTEGER,
+      payroll_run_id INTEGER,
+      response_json TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE (ledger_id, idempotency_key)
+    );
+
     CREATE TABLE IF NOT EXISTS payroll_runs (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       ledger_id INTEGER NOT NULL,
@@ -150,7 +165,14 @@ export function ensurePayrollAppSchema(db) {
 
     CREATE INDEX IF NOT EXISTS idx_payroll_runs_ledger
       ON payroll_runs(ledger_id, pay_date, id);
+    CREATE INDEX IF NOT EXISTS idx_payroll_posting_operations_pending
+      ON payroll_posting_operations(status, updated_at);
   `);
+  const runCols = new Set(db.prepare('PRAGMA table_info(payroll_runs)').all().map((c) => c.name));
+  if (!runCols.has('posting_operation_id')) {
+    db.exec('ALTER TABLE payroll_runs ADD COLUMN posting_operation_id INTEGER;');
+  }
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_payroll_runs_posting_operation ON payroll_runs(posting_operation_id) WHERE posting_operation_id IS NOT NULL;');
 }
 
 export function openPayrollDatabase(dbPath) {
