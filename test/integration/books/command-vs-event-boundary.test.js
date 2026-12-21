@@ -22,7 +22,7 @@ function setupBooks(t) {
   return { db, ledger, eventsSvc, commandsSvc, cleanup };
 }
 
-test('#67: Arbitrary raw posting lines are rejected on both ledger-events and ordinary accounting commands', (t) => {
+test('#67/#159: Books command boundary rejects raw posting lines and retired Stock operations', (t) => {
   const { db, commandsSvc, cleanup } = setupBooks(t);
   try {
     assert.throws(
