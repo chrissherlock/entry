@@ -468,8 +468,6 @@ test('Books adapter trims its configured base URL and owns the signed ledger-eve
     entityId: 'default',
     ledgerId: 1,
     effectiveDate: '2026-12-22',
-    externalRef: undefined,
-    description: undefined,
     payload: { quantity: 2 },
   });
   assert.equal(response.ok, true);
