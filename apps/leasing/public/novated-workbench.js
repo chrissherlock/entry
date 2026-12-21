@@ -320,8 +320,7 @@ function editDeed(deed) {
         Number(deed.settlement_contract_payout_cents || 0);
       postingStatus.textContent = 'Settlement facts recorded; reconciliation difference ' +
         (net < 0 ? 'shortfall ' : net > 0 ? 'surplus ' : '') +
-        '$' + (Math.abs(net) / 100).toFixed(2) +
-        '. No pool movement or Books event was created. Record any actual pool cash movement separately from its own evidence.';
+        '
     } else {
       const labels = {
         pending: 'Queued for Books delivery',
