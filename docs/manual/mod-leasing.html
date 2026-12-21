@@ -162,7 +162,7 @@
             <hr />
 
             <h2>10.8 Authoritative Financial Outbox, Control Accounts &amp; Entry.Books Integration</h2>
-            <p>Lease-originated events are delivered through the transactional outbox to <strong>Entry.Books</strong> (<code>POST /api/v1/ledger-events</code>). Event names and Books handlers do not prove that every producer or event-specific journal contract is complete. Each event must be checked against the <a href="../specs/accounting-posting-rules-register.md">Accounting Posting Rules Register</a>; complex recognition, modification, termination and tax events require explicit Books-owned derivation and reconciliation rules. The reconciliation endpoint is <code>GET /leasing/api/v1/reconciliation/control-balances</code>.
+            <p>Lease-originated events are delivered through the transactional outbox to <strong>Entry.Books</strong> (<code>POST /api/v1/ledger-events</code>). Event names and Books handlers do not prove that every producer or event-specific journal contract is complete. Each event must be checked against the <a href="../specs/accounting-posting-rules-register.md">Accounting Posting Rules Register</a>; complex recognition, modification, termination and tax events require explicit Books-owned derivation and reconciliation rules. The reconciliation endpoint is <code>GET /leasing/api/v1/reconciliation/control-balances</code>.</p>
           </div>
           <footer class="manual-chapter-footer">
             <a href="leasing-introduction.html" class="btn btn-ghost btn-sm">&larr; 10a. Introduction to Leasing</a>
