@@ -1,3 +1,5 @@
+import crypto from 'node:crypto';
+
 /**
  * Versioned cross-module contracts for employee-vehicle operational facts.
  *
@@ -161,4 +163,24 @@ export function validateEmployeeVehicleEvent(envelope) {
     createsBooksJournal: false,
     payload: Object.freeze(payload),
   });
+}
+
+/**
+ * Bind the shared first-party module signature to the complete event envelope.
+ * The shared HMAC helper signs an idempotency key; appending the canonical
+ * envelope hash makes that signature tamper-evident for this event contract.
+ */
+export function employeeVehicleEventSignatureKey(envelope) {
+  const canonicalize = (value) => {
+    if (Array.isArray(value)) return value.map(canonicalize);
+    if (value && typeof value === 'object') {
+      return Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonicalize(value[key])]));
+    }
+    return value;
+  };
+  const idempotencyKey = requireText(envelope?.idempotencyKey, 'idempotencyKey');
+  const payloadHash = crypto.createHash('sha256')
+    .update(JSON.stringify(canonicalize(envelope)))
+    .digest('hex');
+  return idempotencyKey + ':' + payloadHash;
 }
