@@ -97,7 +97,7 @@ export function createPayrollApp({
 
   // Payroll account-role configuration is backend-only in this interim release.
   // The existing Payroll UI remains unchanged; accounting mappings are not operator inputs.
-  router.get('/api/v1/accounting-mappings', requireAuth, checkAppAccess, (req, res) => {
+  router.get('/api/v1/accounting-mappings', requireAuth, checkAppAccess, requirePermission('payroll.manage'), (req, res) => {
     const ctx = getPayrollContext(req);
     const active = ctx.ledger.resolveLedger(getLedgerId(req));
     res.json({
