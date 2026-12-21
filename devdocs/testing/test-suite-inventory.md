@@ -273,9 +273,9 @@ The reviewed mixed satellite root suites now have pure Payables normalization/AP
 - `test/architecture/accessibility/wcag-aaa-contract.test.js`
 - `frontend-shell-workbenches-a11y.test.js`
 - `test/integration/catalog/system-ui-preferences-and-entity-conversion.test.js`; `test/integration/catalog/system-ui-preferences-and-entity-conversion-http.test.js`
-- `tutorial-copy-and-flow.test.js`
-- `tutorial-scroll-stability.test.js`
-- `tutorial-spotlight-selectors.test.js`
+- `test/integration/catalog/tutorial-copy-and-flow.test.js`
+- `test/integration/catalog/tutorial-scroll-stability.test.js`
+- `test/integration/catalog/tutorial-spotlight-selectors.test.js`
 - `ui-responsive-and-layout.test.js`
 
 ### Other (3)
