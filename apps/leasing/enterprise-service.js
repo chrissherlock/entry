@@ -255,8 +255,33 @@ export function createLeasingEnterpriseService(db) {
   }
 
   // --- AASB 16 / ASC 842 Classification, Schedule Persistence & CPI Resets (SoD Guardrail #3) ---
+  function assertNovatedContractAccountingEligible(contract) {
+    if (String(contract.arrangement_type || '').toUpperCase() !== 'NOVATED' &&
+        String(contract.lease_type || '').toLowerCase() !== 'novated') return;
+    const assessment = db.prepare(
+      'SELECT x.classification, ap.decision FROM novated_deeds d ' +
+      'JOIN employee_vehicle_agreements a ON a.deed_id = d.id ' +
+      'JOIN employee_vehicle_accounting_assessments x ON x.agreement_id = a.agreement_id ' +
+      'JOIN employee_vehicle_assessment_approvals ap ON ap.assessment_id = x.id ' +
+      'WHERE d.contract_id = ? ORDER BY x.version DESC LIMIT 1'
+    ).get(contract.id);
+    if (!assessment || assessment.decision !== 'APPROVED') {
+      throw new LedgerError('Novated contract accounting is blocked until its employee-vehicle agreement has an independently approved accounting assessment.', 409);
+    }
+    if (assessment.classification === 'CONDUIT_PAYROLL_ONLY') {
+      throw new LedgerError('A CONDUIT_PAYROLL_ONLY agreement cannot create an employer ROU asset or lease liability.', 409);
+    }
+    if (assessment.classification === 'HEAD_LEASE_AND_SUBLEASE') {
+      throw new LedgerError('Head-lease/sublease accounting requires the linked agreement pair and #230 posting contract; this single-contract path is blocked.', 409);
+    }
+    if (assessment.classification !== 'EMPLOYER_LESSEE') {
+      throw new LedgerError('The employee-vehicle accounting assessment does not authorize employer-lessee accounting.', 409);
+    }
+  }
+
   function classifyContract(contractId, input = {}, { userId = 'system', bookId = 'default' } = {}) {
     const c = getContractOrThrow(db, contractId);
+    assertNovatedContractAccountingEligible(c);
     const authInfo = rbac.assertAuthorized({
       userId,
       bookId,
@@ -389,6 +414,7 @@ export function createLeasingEnterpriseService(db) {
 
   function applyContractCpiReset(contractId, input = {}, { userId = 'system', bookId = 'default' } = {}) {
     const c = getContractOrThrow(db, contractId);
+    assertNovatedContractAccountingEligible(c);
     rbac.assertAuthorized({
       userId,
       bookId,
@@ -806,6 +832,101 @@ export function createLeasingEnterpriseService(db) {
     return values;
   }
 
+  function getEmployeeVehicleAgreementOrThrow(agreementId) {
+    const agreement = db.prepare('SELECT * FROM employee_vehicle_agreements WHERE agreement_id = ?').get(String(agreementId));
+    if (!agreement) throw new LedgerError('Employee-vehicle agreement not found.', 404);
+    return agreement;
+  }
+
+  function getEmployeeVehicleAgreementForDeed(deedId, context = {}) {
+    const row = db.prepare(
+      'SELECT a.* FROM employee_vehicle_agreements a JOIN novated_packaging_profiles p ON p.id = a.profile_id WHERE a.deed_id = ?'
+    ).get(Number(deedId));
+    if (!row) throw new LedgerError('Employee-vehicle agreement not found for this deed.', 404);
+    assertProfileScope(getPackagingProfileOrThrow(row.profile_id), context);
+    return {
+      ...row,
+      assessments: db.prepare(
+        'SELECT x.*, ap.approver_user_id, ap.decision, ap.rationale AS approval_rationale, ap.decided_at ' +
+        'FROM employee_vehicle_accounting_assessments x LEFT JOIN employee_vehicle_assessment_approvals ap ON ap.assessment_id = x.id ' +
+        'WHERE x.agreement_id = ? ORDER BY x.version'
+      ).all(row.agreement_id),
+    };
+  }
+
+  function createEmployeeVehicleAccountingAssessment(agreementId, input = {}, context = {}) {
+    const agreement = getEmployeeVehicleAgreementOrThrow(agreementId);
+    const profile = assertProfileScope(getPackagingProfileOrThrow(agreement.profile_id), context);
+    const deed = db.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(agreement.deed_id);
+    const contract = deed ? getContractOrThrow(db, deed.contract_id) : null;
+    assertProfileAuthorized(profile, context, 'EMPLOYEE_VEHICLE_ASSESSMENT_CREATE', contract);
+    const classification = String(input.classification || '').toUpperCase();
+    const allowed = ['CONDUIT_PAYROLL_ONLY', 'EMPLOYER_LESSEE', 'HEAD_LEASE_AND_SUBLEASE'];
+    if (!allowed.includes(classification)) throw new LedgerError('A supported employee-vehicle accounting classification is required.', 400);
+    const required = ['framework', 'jurisdiction', 'directsUseParty', 'economicBenefitsParty',
+      'residualRiskBearer', 'terminationRiskBearer', 'exitObligations', 'rationale', 'effectiveFrom'];
+    for (const key of required) {
+      if (!String(input[key] || '').trim()) throw new LedgerError(key + ' is required for an accounting assessment.', 400);
+    }
+    const evidence = input.evidence;
+    if (!evidence || typeof evidence !== 'object' || Array.isArray(evidence) || Object.keys(evidence).length === 0) {
+      throw new LedgerError('Assessment evidence must be a non-empty structured object.', 400);
+    }
+    const effectiveFrom = normalizeIsoDate(input.effectiveFrom);
+    if (!effectiveFrom) throw new LedgerError('effectiveFrom must be a valid YYYY-MM-DD date.', 400);
+    const assessor = String(context.userId || '').trim();
+    if (!assessor) throw new LedgerError('An authenticated assessor is required.', 403);
+    const latest = db.prepare(
+      'SELECT x.id, x.version, ap.decision FROM employee_vehicle_accounting_assessments x ' +
+      'LEFT JOIN employee_vehicle_assessment_approvals ap ON ap.assessment_id = x.id ' +
+      'WHERE x.agreement_id = ? ORDER BY x.version DESC LIMIT 1'
+    ).get(agreement.agreement_id);
+    if (latest && !latest.decision) {
+      throw new LedgerError('The prior accounting assessment is awaiting an independent decision.', 409);
+    }
+    if (latest?.decision === 'APPROVED') {
+      throw new LedgerError('An approved active agreement classification cannot be changed in place; create an approved successor agreement.', 409);
+    }
+    const version = Number(latest?.version || 0) + 1;
+    const info = db.prepare(
+      'INSERT INTO employee_vehicle_accounting_assessments (agreement_id, version, classification, framework, jurisdiction, ' +
+      'directs_use_party, economic_benefits_party, residual_risk_bearer, termination_risk_bearer, exit_obligations, rationale, ' +
+      'evidence_json, assessor_user_id, effective_from, supersedes_assessment_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    ).run(
+      agreement.agreement_id, version, classification, String(input.framework).trim(), String(input.jurisdiction).trim(),
+      String(input.directsUseParty).trim(), String(input.economicBenefitsParty).trim(), String(input.residualRiskBearer).trim(),
+      String(input.terminationRiskBearer).trim(), String(input.exitObligations).trim(), String(input.rationale).trim(),
+      JSON.stringify(evidence), assessor, effectiveFrom, latest?.id || null
+    );
+    return db.prepare('SELECT * FROM employee_vehicle_accounting_assessments WHERE id = ?').get(Number(info.lastInsertRowid));
+  }
+
+  function decideEmployeeVehicleAccountingAssessment(assessmentId, input = {}, context = {}) {
+    const assessment = db.prepare('SELECT * FROM employee_vehicle_accounting_assessments WHERE id = ?').get(Number(assessmentId));
+    if (!assessment) throw new LedgerError('Employee-vehicle accounting assessment not found.', 404);
+    const agreement = getEmployeeVehicleAgreementOrThrow(assessment.agreement_id);
+    const profile = assertProfileScope(getPackagingProfileOrThrow(agreement.profile_id), context);
+    assertProfileAuthorized(profile, context, 'EMPLOYEE_VEHICLE_ASSESSMENT_APPROVE');
+    const approver = String(context.userId || '').trim();
+    const decision = String(input.decision || '').toUpperCase();
+    if (!approver) throw new LedgerError('An authenticated independent approver is required.', 403);
+    if (approver === assessment.assessor_user_id) throw new LedgerError('The assessor cannot approve their own accounting assessment.', 403);
+    if (!['APPROVED', 'REJECTED'].includes(decision)) throw new LedgerError('Decision must be APPROVED or REJECTED.', 400);
+    if (!String(input.rationale || '').trim()) throw new LedgerError('Approval rationale is required.', 400);
+    try {
+      db.prepare(
+        'INSERT INTO employee_vehicle_assessment_approvals (assessment_id, approver_user_id, decision, rationale) VALUES (?, ?, ?, ?)'
+      ).run(assessment.id, approver, decision, String(input.rationale).trim());
+    } catch (error) {
+      if (/UNIQUE constraint/.test(String(error.message))) throw new LedgerError('This assessment already has an immutable decision.', 409);
+      throw error;
+    }
+    return db.prepare(
+      'SELECT x.*, ap.approver_user_id, ap.decision, ap.rationale AS approval_rationale, ap.decided_at ' +
+      'FROM employee_vehicle_accounting_assessments x JOIN employee_vehicle_assessment_approvals ap ON ap.assessment_id = x.id WHERE x.id = ?'
+    ).get(assessment.id);
+  }
+
   function createNovatedDeed(contractId, input = {}, context = {}) {
     const contract = getContractOrThrow(db, contractId);
     if (context.entityId && String(contract.entity_id) !== String(context.entityId)) {
@@ -846,6 +967,22 @@ export function createLeasingEnterpriseService(db) {
         String(input.packagingProviderEntityId || profile.provider_name || ''), String(input.employeeRef || profile.employee_name || ''),
         ...columns.map((column) => values[column]));
       const deedId = Number(info.lastInsertRowid);
+      const legalWrapperType = String(input.legalWrapperType || 'NOVATED_DEED').toUpperCase();
+      const legalWrapperTypes = [
+        'NOVATED_DEED', 'FULL_NOVATION', 'SPLIT_FULL_NOVATION',
+        'PARTIAL_NOVATION', 'REIMBURSEMENT', 'HEAD_LEASE_SUBLEASE', 'OTHER',
+      ];
+      if (!legalWrapperTypes.includes(legalWrapperType)) {
+        throw new LedgerError('Unsupported employee-vehicle legal wrapper type.', 400);
+      }
+      db.prepare(
+        'INSERT INTO employee_vehicle_agreements (agreement_id, profile_id, deed_id, legal_wrapper_type, jurisdiction, effective_from, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)'
+      ).run(
+        'EMP-VEH-' + crypto.randomUUID(), profile.id, deedId,
+        legalWrapperType,
+        String(input.jurisdiction || 'AU').toUpperCase(),
+        String(values.deed_start_date), String(context.userId || 'system')
+      );
       rbac.recordApprovalLog({
         aggregateType: 'novated_deed', aggregateId: deedId, action: 'NOVATED_DEED_CREATE',
         actorUserId: context.userId || 'system', actorRole: auth.roleKey, decision: 'RECORDED',
@@ -1971,7 +2108,23 @@ export function createLeasingEnterpriseService(db) {
         `SELECT id, contract_number AS contractNumber, title, entity_id AS entityId, ledger_id AS ledgerId
          FROM lease_contracts
          WHERE role = 'LESSEE' AND status IN ('active', 'accepted', 'modified')
-           AND entity_id = ? AND ledger_id = ?`
+           AND entity_id = ? AND ledger_id = ?
+           AND (
+             (lower(COALESCE(lease_type, '')) != 'novated' AND upper(COALESCE(arrangement_type, '')) != 'NOVATED')
+             OR EXISTS (
+               SELECT 1 FROM novated_deeds d
+               JOIN employee_vehicle_agreements a ON a.deed_id = d.id
+               JOIN employee_vehicle_accounting_assessments x ON x.agreement_id = a.agreement_id
+               JOIN employee_vehicle_assessment_approvals ap ON ap.assessment_id = x.id
+               WHERE d.contract_id = lease_contracts.id
+                 AND ap.decision = 'APPROVED'
+                 AND x.classification = 'EMPLOYER_LESSEE'
+                 AND x.version = (
+                   SELECT MAX(x2.version) FROM employee_vehicle_accounting_assessments x2
+                   WHERE x2.agreement_id = x.agreement_id
+                 )
+             )
+           )`
       )
       .all(String(entityId), Number(ledgerId));
 
@@ -2077,6 +2230,7 @@ export function createLeasingEnterpriseService(db) {
   // --- §3.2 Full 4-Type Bi-Temporal Lease Modification Engine ---
   function applyLeaseModification(contractId, input = {}, { userId = 'system', bookId = 'default' } = {}) {
     const c = getContractOrThrow(db, contractId);
+    assertNovatedContractAccountingEligible(c);
     const authInfo = rbac.assertAuthorized({
       userId,
       bookId,
@@ -2934,6 +3088,9 @@ export function createLeasingEnterpriseService(db) {
     updatePackagingProfile,
     createNovatedDeed,
     updateNovatedDeed,
+    getEmployeeVehicleAgreementForDeed,
+    createEmployeeVehicleAccountingAssessment,
+    decideEmployeeVehicleAccountingAssessment,
     reconcileNovatedDeedLifecycle,
     createPackagingSchedule,
     listPackagingSchedules,

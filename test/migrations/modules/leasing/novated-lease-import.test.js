@@ -58,6 +58,14 @@ test('Entry Leasing Module: idempotent migration of legacy novated leases into N
     const migratedContract = targetDb.prepare("SELECT * FROM lease_contracts WHERE arrangement_type = 'NOVATED'").get();
     assert.equal(migratedContract.title, '2026 BYD Sealion 7');
     const deed = targetDb.prepare('SELECT * FROM novated_deeds WHERE contract_id = ?').get(migratedContract.id);
+    const agreement = targetDb.prepare('SELECT * FROM employee_vehicle_agreements WHERE deed_id = ?').get(deed.id);
+    assert.ok(agreement);
+    assert.equal(agreement.legal_wrapper_type, 'NOVATED_DEED');
+    assert.equal(
+      targetDb.prepare('SELECT COUNT(*) AS count FROM employee_vehicle_accounting_assessments WHERE agreement_id = ?').get(agreement.agreement_id).count,
+      0,
+      'migration preserves the agreement as unassessed rather than inventing an accounting conclusion'
+    );
     assert.equal(deed.residual_value_inc_gst_cents, 2175000);
     const schedules = targetDb.prepare('SELECT * FROM packaging_deduction_schedules WHERE deed_id = ? ORDER BY id').all(deed.id);
     assert.equal(schedules.length, 2);

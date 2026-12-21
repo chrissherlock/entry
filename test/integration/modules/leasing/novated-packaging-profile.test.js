@@ -756,3 +756,121 @@ test('unresolved legacy Novated lifecycle blocks edit, settlement and reversion 
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });
+
+
+test('employee vehicle agreement keeps legal wrapper separate from independently approved accounting assessment', async () => {
+  const app = createStandaloneLeasingApp({
+    inMemory: true,
+    resolveSystemSlug: () => 'employee-vehicle-assessment-test',
+    requireAuth: (req, _res, next) => {
+      const approver = req.headers['x-test-user'] === 'independent-approver';
+      req.user = {
+        id: approver ? 2 : 1,
+        username: approver ? 'independent.approver' : 'agreement.assessor',
+        role: 'admin',
+        activeDuty: 'admin',
+      };
+      next();
+    },
+  });
+  const server = app.listen(0);
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const request = (url, method = 'GET', body, actor = 'assessor') => fetch(base + url, {
+    method,
+    headers: { 'Content-Type': 'application/json', 'X-Test-User': actor },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  try {
+    const profileResponse = await request('/api/v1/novated-packaging-profiles', 'POST', {
+      entityId: 'default', ledgerId: 1, employeeName: 'Assessment Employee',
+      employerName: 'Example Employer', providerName: 'Example Packager',
+    });
+    assert.equal(profileResponse.status, 201);
+    const profile = (await profileResponse.json()).profile;
+    const contractResponse = await request('/api/v1/contracts', 'POST', {
+      role: 'LESSEE', leaseType: 'novated', title: 'Employee vehicle agreement',
+    });
+    assert.equal(contractResponse.status, 201);
+    const contract = (await contractResponse.json()).contract;
+    const deedResponse = await request('/api/v1/contracts/' + contract.id + '/novated-deed', 'POST', {
+      profileId: profile.id, deedStartDate: '2026-01-01', legalWrapperType: 'NOVATED_DEED',
+    });
+    assert.equal(deedResponse.status, 201, await deedResponse.clone().text());
+    const deed = (await deedResponse.json()).deed;
+
+    const unassessedClassification = await request('/api/v1/contracts/' + contract.id + '/classify', 'POST', {
+      termMonths: 48,
+      periodicPaymentCents: 75000,
+      startDate: '2026-01-01',
+    });
+    assert.equal(unassessedClassification.status, 409);
+
+    const agreementResponse = await request('/api/v1/novated-deeds/' + deed.id + '/employee-vehicle-agreement');
+    assert.equal(agreementResponse.status, 200);
+    const agreement = (await agreementResponse.json()).agreement;
+    assert.equal(agreement.legal_wrapper_type, 'NOVATED_DEED');
+    assert.equal(agreement.assessments.length, 0, 'new agreements begin unassessed');
+
+    const assessmentResponse = await request('/api/v1/employee-vehicle-agreements/' + agreement.agreement_id + '/accounting-assessments', 'POST', {
+      classification: 'CONDUIT_PAYROLL_ONLY',
+      framework: 'AASB 16',
+      jurisdiction: 'AU',
+      directsUseParty: 'employee',
+      economicBenefitsParty: 'employee',
+      residualRiskBearer: 'employee',
+      terminationRiskBearer: 'employee',
+      exitObligations: 'Employer has no continuing vehicle obligation after payroll cessation.',
+      rationale: 'The documented facts support a payroll conduit assessment, subject to independent approval.',
+      evidence: { deed: 'DEED-1', controlAssessment: 'ASSESSMENT-1', terminationClause: 'CLAUSE-9' },
+      effectiveFrom: '2026-01-01',
+    });
+    assert.equal(assessmentResponse.status, 201, await assessmentResponse.clone().text());
+    const assessment = (await assessmentResponse.json()).assessment;
+    assert.equal(assessment.classification, 'CONDUIT_PAYROLL_ONLY');
+    assert.equal(assessment.version, 1);
+
+    const selfApproval = await request('/api/v1/employee-vehicle-accounting-assessments/' + assessment.id + '/decision', 'POST', {
+      decision: 'APPROVED', rationale: 'Self approval must fail.',
+    });
+    assert.equal(selfApproval.status, 403);
+
+    const approved = await request('/api/v1/employee-vehicle-accounting-assessments/' + assessment.id + '/decision', 'POST', {
+      decision: 'APPROVED', rationale: 'Independent review of the agreement and supporting evidence.',
+    }, 'independent-approver');
+    assert.equal(approved.status, 201, await approved.clone().text());
+    const approvedAssessment = (await approved.json()).assessment;
+    assert.equal(approvedAssessment.decision, 'APPROVED');
+    assert.equal(approvedAssessment.approver_user_id, 'independent.approver');
+
+    const conduitLeaseClassification = await request('/api/v1/contracts/' + contract.id + '/classify', 'POST', {
+      termMonths: 48,
+      periodicPaymentCents: 75000,
+      startDate: '2026-01-01',
+    });
+    assert.equal(conduitLeaseClassification.status, 409);
+    assert.match((await conduitLeaseClassification.json()).error.message, /CONDUIT_PAYROLL_ONLY/);
+
+    const duplicateDecision = await request('/api/v1/employee-vehicle-accounting-assessments/' + assessment.id + '/decision', 'POST', {
+      decision: 'REJECTED', rationale: 'A second decision cannot overwrite the first.',
+    }, 'independent-approver');
+    assert.equal(duplicateDecision.status, 409);
+
+    const reassessment = await request('/api/v1/employee-vehicle-agreements/' + agreement.agreement_id + '/accounting-assessments', 'POST', {
+      classification: 'EMPLOYER_LESSEE',
+      framework: 'AASB 16',
+      jurisdiction: 'AU',
+      directsUseParty: 'employer',
+      economicBenefitsParty: 'employer',
+      residualRiskBearer: 'employer',
+      terminationRiskBearer: 'employer',
+      exitObligations: 'Employer retains the vehicle and contractual obligations.',
+      rationale: 'A changed classification requires a successor agreement, not an in-place assessment mutation.',
+      evidence: { variation: 'VARIATION-1' },
+      assessorUserId: 'agreement.assessor',
+      effectiveFrom: '2026-07-01',
+    });
+    assert.equal(reassessment.status, 409);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
