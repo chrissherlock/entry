@@ -26,6 +26,7 @@ import {
 } from './posting-rules.js';
 import { resolveCanonicalModuleId } from '../shared/module-registry.js';
 import { recordCurrentTraceEvent } from '../../middleware/request-tracing.js';
+import { inferControlAccountRole, verifySubledgerAccountOwnership } from '../ledger/control-accounts.js';
 
 export const TRUSTED_EVENT_PRODUCER_NAMESPACES = Object.freeze({
   'entry.lease': ['lease.', 'LEASE_'],
@@ -147,6 +148,7 @@ export const SUPPORTED_LEDGER_EVENT_TYPES = Object.freeze([
   'LEASE_RESIDUAL_DISPOSED',
   'LEASE_CREDIT_ADJUSTMENT',
   'LEASE_NOVATED_DEDUCTION_POSTED',
+  'LEASE_NOVATED_OPENING_RECORDED',
   'LEASE_PACKAGING_POOL_DISBURSED',
   'LEASE_NOVATION_REVERTED',
   'TREASURY_OPENING_RECORDED',
@@ -285,6 +287,27 @@ export function ensureLedgerEventsSchema(db) {
       UNIQUE (entity_id, ledger_id, treasury_module_guid, treasury_transaction_id),
       UNIQUE (entity_id, ledger_id, treasury_module_guid, statement_line_id)
     );
+
+    CREATE TABLE IF NOT EXISTS novated_opening_balance_postings (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      entity_id TEXT NOT NULL,
+      ledger_id INTEGER NOT NULL,
+      source_system TEXT NOT NULL,
+      source_module_guid TEXT NOT NULL DEFAULT '',
+      profile_id INTEGER NOT NULL,
+      opening_version INTEGER NOT NULL CHECK (opening_version > 0),
+      source_event_id INTEGER NOT NULL UNIQUE REFERENCES ledger_events_inbox(id) ON DELETE RESTRICT,
+      idempotency_key TEXT NOT NULL UNIQUE,
+      journal_entry_id INTEGER NOT NULL REFERENCES journal_entries(id) ON DELETE RESTRICT,
+      posting_lines_json TEXT NOT NULL,
+      reversed_by_event_id INTEGER REFERENCES ledger_events_inbox(id) ON DELETE RESTRICT,
+      reversal_journal_entry_id INTEGER REFERENCES journal_entries(id) ON DELETE RESTRICT,
+      reversal_reason TEXT,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      UNIQUE (entity_id, ledger_id, source_system, profile_id, opening_version)
+    );
+    CREATE INDEX IF NOT EXISTS idx_novated_opening_balance_profile
+      ON novated_opening_balance_postings(entity_id, ledger_id, profile_id, opening_version);
   `);
 
   const settlementColumns = new Set(db.prepare('PRAGMA table_info(treasury_ar_receipt_settlements)').all().map((column) => column.name));
