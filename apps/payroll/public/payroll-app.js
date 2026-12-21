@@ -262,11 +262,7 @@ runForm?.addEventListener('submit', async (e) => {
     }
     if (!lines.length) throw new Error('Add at least one employee line.');
 
-    const res = await fetch('/payroll/api/v1/runs', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
-      credentials: 'same-origin',
-      body: JSON.stringify({
+    const requestBody = {
         payPeriodStart: els.start.value,
         payPeriodEnd: els.end.value,
         payDate: els.date.value,
@@ -277,10 +273,23 @@ runForm?.addEventListener('submit', async (e) => {
         taxPayableAccountId: els.taxLiabAcc.value ? Number(els.taxLiabAcc.value) : null,
         superPayableAccountId: els.superLiabAcc.value ? Number(els.superLiabAcc.value) : null,
         lines,
-      }),
+      };
+    const serializedBody = JSON.stringify(requestBody);
+    let pending;
+    try { pending = JSON.parse(sessionStorage.getItem('entry.payroll.pendingRun') || 'null'); } catch { pending = null; }
+    if (!pending || pending.body !== serializedBody) {
+      pending = { key: crypto.randomUUID(), body: serializedBody };
+      sessionStorage.setItem('entry.payroll.pendingRun', JSON.stringify(pending));
+    }
+    const res = await fetch('/payroll/api/v1/runs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch', 'Idempotency-Key': pending.key },
+      credentials: 'same-origin',
+      body: serializedBody,
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Failed to post payroll run');
+    sessionStorage.removeItem('entry.payroll.pendingRun');
     showMsg(`Payroll run posted (Journal Entry #${data.journalEntry?.id}).`);
     els.desc.value = '';
     linesTbody.innerHTML = '';
