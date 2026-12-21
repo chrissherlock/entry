@@ -93,6 +93,21 @@ test('GST component assessment requires recipient, taxable-supply, invoice and c
       }),
       (error) => error instanceof TaxError && error.code === 'GST_CREDIT_EVIDENCE_INSUFFICIENT'
     );
+    assert.throws(
+      () => service.createEmployeeVehicleGstComponentAssessment({
+        ...input,
+        idempotencyKey: 'gst-invalid-waiver-partial',
+        arrangementType: 'PARTIAL_NOVATION',
+        taxInvoiceStatus: 'WAIVER_APPLIES',
+        taxableSupplyToEmployer: true,
+      }),
+      (error) => error instanceof TaxError && error.code === 'GST_TAX_INVOICE_WAIVER_SCOPE'
+    );
+    service.setTaxPeriodStatus('BAS-2026-Q2', 'LOCKED');
+    assert.throws(
+      () => service.createEmployeeVehicleGstComponentAssessment({ ...input, idempotencyKey: 'gst-locked-period' }),
+      (error) => error instanceof TaxError && error.code === 'TAX_PERIOD_LOCKED'
+    );
   } finally {
     db.close();
   }
