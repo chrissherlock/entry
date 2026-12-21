@@ -392,6 +392,99 @@ test('signed Payroll deduction acknowledgements are immutable, scoped and never 
         const poolAfterRemittance = await fetch(`${base}/api/v1/novated-packaging-profiles/${profile.id}/pool`, { headers: userHeaders });
         assert.equal((await poolAfterRemittance.json()).transactions.length, 0,
           'provider remittance acknowledgement is evidence only and must not mutate the packaging pool');
+
+        // A provider return is a separate bank-evidenced reversal event. It
+        // never edits the original acknowledgement and supports partial returns.
+        const returned = treasury.recordTransaction({
+          accountId: account.id, txnType: 'RECEIPT', amountCents: 5000,
+          postedDate: '2026-12-20', valueDate: '2026-12-20',
+          clearingStatus: 'PENDING', externalRef: 'BANK-RETURN-001',
+          counterpartyName: 'Vehicle Financier', description: 'Partial provider return',
+        });
+        const returnImport = treasury.importStatementCsv({
+          accountId: account.id,
+          importedBy: 'treasury.bank.reconciler',
+          csvText: [
+            'external_ref,posted_date,value_date,amount_cents,currency,txn_type,counterparty_name,description',
+            'BANK-RETURN-001,2026-12-20,2026-12-20,5000,AUD,RECEIPT,"Vehicle Financier","Partial provider return"',
+          ].join('\\n'),
+        });
+        const returnLine = treasury.listStatementLines({ importId: returnImport.importId })[0];
+        treasuryDb.prepare(`
+          UPDATE treasury_transactions
+          SET reconciliation_status = 'POSTED', books_ledger_event_id = 1702, journal_entry_id = 1802
+          WHERE id = ?
+        `).run(returned.transactionId);
+        const reversal = treasury.reverseProviderRemittance({
+          allocationId: 'treasury-allocation-integration-001',
+          statementLineId: returnLine.statementLineId,
+          amountCents: 5000,
+          reason: 'Financier returned a partial remittance.',
+          reversedBy: 'treasury.bank.reconciler',
+          entityId: 'entity-1',
+          ledgerId: 1,
+        });
+        assert.equal(reversal.remainingUnreversedCents, 7500);
+        const reversalDelivery = await dispatchTreasuryRemittanceOutbox(treasuryDb, {
+          leasingBaseUrl: base,
+          nowProvider: () => new Date('2026-12-20T12:00:00.000Z'),
+          fetchImpl: forwardToLeasing,
+        });
+        assert.equal(reversalDelivery.posted, 1);
+        const reversalHistoryResponse = await fetch(
+          `${base}/api/v1/employee-vehicle-agreements/${agreement.agreement_id}/provider-remittance-reversal-events`,
+          { headers: userHeaders }
+        );
+        assert.equal(reversalHistoryResponse.status, 200);
+        const reversalHistory = (await reversalHistoryResponse.json()).events;
+        assert.equal(reversalHistory.length, 1);
+        assert.equal(reversalHistory[0].original_event_id, outboxRow.leasing_event_id);
+        assert.equal(reversalHistory[0].amount_cents, 5000);
+        assert.equal(reversalHistory[0].books_ledger_event_id, 1702);
+        assert.equal(reversalHistory[0].journal_entry_id, 1802);
+
+        const returnedAgain = treasury.recordTransaction({
+          accountId: account.id, txnType: 'RECEIPT', amountCents: 7500,
+          postedDate: '2026-12-21', valueDate: '2026-12-21',
+          clearingStatus: 'PENDING', externalRef: 'BANK-RETURN-002',
+          counterpartyName: 'Vehicle Financier', description: 'Final provider return',
+        });
+        const finalReturnImport = treasury.importStatementCsv({
+          accountId: account.id,
+          importedBy: 'treasury.bank.reconciler',
+          csvText: [
+            'external_ref,posted_date,value_date,amount_cents,currency,txn_type,counterparty_name,description',
+            'BANK-RETURN-002,2026-12-21,2026-12-21,7500,AUD,RECEIPT,"Vehicle Financier","Final provider return"',
+          ].join('\\n'),
+        });
+        const finalReturnLine = treasury.listStatementLines({ importId: finalReturnImport.importId })[0];
+        treasuryDb.prepare(`
+          UPDATE treasury_transactions
+          SET reconciliation_status = 'POSTED', books_ledger_event_id = 1703, journal_entry_id = 1803
+          WHERE id = ?
+        `).run(returnedAgain.transactionId);
+        const finalReversal = treasury.reverseProviderRemittance({
+          allocationId: 'treasury-allocation-integration-001',
+          statementLineId: finalReturnLine.statementLineId,
+          amountCents: 7500,
+          reason: 'Financier returned the remaining remittance.',
+          reversedBy: 'treasury.bank.reconciler',
+          entityId: 'entity-1',
+          ledgerId: 1,
+        });
+        assert.equal(finalReversal.remainingUnreversedCents, 0);
+        const finalReversalDelivery = await dispatchTreasuryRemittanceOutbox(treasuryDb, {
+          leasingBaseUrl: base,
+          nowProvider: () => new Date('2026-12-21T12:00:00.000Z'),
+          fetchImpl: forwardToLeasing,
+        });
+        assert.equal(finalReversalDelivery.posted, 1);
+        const allReversals = await fetch(
+          `${base}/api/v1/employee-vehicle-agreements/${agreement.agreement_id}/provider-remittance-reversal-events`,
+          { headers: userHeaders }
+        );
+        assert.equal((await allReversals.json()).events.reduce((sum, event) => sum + Number(event.amount_cents), 0), 12500);
+        assert.equal(treasuryDb.prepare('SELECT COUNT(*) AS n FROM treasury_payment_reversals').get().n, 2);
       } finally {
         treasuryDb.close();
       }
