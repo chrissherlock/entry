@@ -86,9 +86,10 @@ function renderOpeningBalance(state = { status: 'not_posted' }) {
     effectiveDates.every((date) => date === effectiveDates[0]) &&
     (openingPoolCents <= 0 || Boolean(activeProfile?.opening_pool_as_of_date)) &&
     residualDeeds.every((deed) => Boolean(deed.midterm_as_of_date));
-  const accountsValid = Number(activeProfile?.opening_balance_equity_account_id) > 0 &&
-    (openingPoolCents <= 0 || Number(activeProfile?.pool_asset_account_id) > 0) &&
-    residualDeeds.every((deed) => Number(deed.residual_asset_account_id) > 0);
+  const hasAccount = (accounts, id) => Number(id) > 0 && accounts.some((account) => Number(account.id) === Number(id));
+  const accountsValid = hasAccount(openingEquityAccounts, activeProfile?.opening_balance_equity_account_id) &&
+    (openingPoolCents <= 0 || hasAccount(poolAssetAccounts, activeProfile?.pool_asset_account_id)) &&
+    residualDeeds.every((deed) => hasAccount(residualAssetAccounts, deed.residual_asset_account_id));
   const migrationReviewed = activeProfile?.opening_pool_migration_status !== 'REVIEW_REQUIRED' &&
     (openingPoolCents <= 0 || activeProfile?.pool_account_migration_status !== 'REVIEW_REQUIRED');
   const openingReady = openingPoolCents + totalResidualCents > 0 && datesValid && accountsValid && migrationReviewed;
