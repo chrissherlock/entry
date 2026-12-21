@@ -210,7 +210,9 @@ export function createLeasingRouter({
     }
     try {
       const ctx = getLeasingContext(req);
-      const result = ctx.enterprise.recordEmployeeVehicleProviderRemittanceEvent(envelope, { entityId, ledgerId });
+      const result = envelope.eventType === 'PROVIDER_REMITTANCE_REVERSED'
+        ? ctx.enterprise.recordEmployeeVehicleProviderRemittanceReversalEvent(envelope, { entityId, ledgerId })
+        : ctx.enterprise.recordEmployeeVehicleProviderRemittanceEvent(envelope, { entityId, ledgerId });
       return res.status(result.replayed ? 200 : 201).json(result);
     } catch (err) {
       const status = Number(err?.status || 500);
@@ -795,6 +797,14 @@ export function createLeasingRouter({
   router.get('/api/v1/employee-vehicle-agreements/:agreementId/provider-remittance-events', (req, res) => {
     const ctx = getLeasingContext(req);
     const events = ctx.enterprise.listEmployeeVehicleProviderRemittanceEvents(
+      req.params.agreementId, novatedScope(req)
+    );
+    res.json({ events });
+  });
+
+  router.get('/api/v1/employee-vehicle-agreements/:agreementId/provider-remittance-reversal-events', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const events = ctx.enterprise.listEmployeeVehicleProviderRemittanceReversals(
       req.params.agreementId, novatedScope(req)
     );
     res.json({ events });
