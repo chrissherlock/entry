@@ -259,6 +259,11 @@ function applyLoanAppSchema(db) {
       outbox_event_id INTEGER REFERENCES loan_events_outbox(id) ON DELETE SET NULL
     );
   `);
+
+  const outboxColumns = new Set(db.prepare('PRAGMA table_info(loan_events_outbox)').all().map((column) => column.name));
+  if (!outboxColumns.has('ledger_event_id')) {
+    db.exec('ALTER TABLE loan_events_outbox ADD COLUMN ledger_event_id INTEGER');
+  }
 }
 
 export function ensureLoanAppSchema(db) {
