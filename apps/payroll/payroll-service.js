@@ -871,7 +871,8 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
     const calculated = workers.map((worker, index) => {
       const workerId = String(worker?.workerId || '').trim();
       if (!workerId || workerId.length > 120) throw new LedgerError('Worker ' + (index + 1) + ' requires a stable workerId.', 400);
-      const employeeRef = String(worker?.employeeRef || '').trim().slice(0, 120);
+      const employeeRef = String(worker?.employeeRef || '').trim();
+      if (employeeRef.length > 120) throw new LedgerError('employeeRef must not exceed 120 characters.', 400);
       if (seenWorkers.has(workerId)) throw new LedgerError('Duplicate workerId in payroll calculation batch: ' + workerId, 409);
       seenWorkers.add(workerId);
       const ruleFields = ['oteRuleCode', 'oteRuleVersion', 'superRuleCode', 'superRuleVersion',
@@ -915,7 +916,7 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
           throw new LedgerError('Pre-tax component effective date must fall within the pay period.', 409);
         }
         const sourceReference = String(component?.sourceReference || '').trim();
-        if (!sourceReference) throw new LedgerError('Pre-tax component sourceReference is required.', 400);
+        if (!sourceReference || sourceReference.length > 200) throw new LedgerError('Pre-tax component sourceReference must contain 1 to 200 characters.', 400);
         if (sourceReferences.has(sourceReference)) throw new LedgerError('Deduction source references must be unique within a worker pay line.', 409);
         sourceReferences.add(sourceReference);
         if (['NOVATED_PRE_TAX', 'SALARY_SACRIFICED_SUPER'].includes(componentType) && !String(component?.agreementId || '').trim() && componentType === 'NOVATED_PRE_TAX') {
@@ -932,7 +933,7 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
           componentCode: String(component?.code || componentType).trim(),
           componentType,
           amountCents,
-          agreementId: component?.agreementId ? String(component.agreementId).trim() : null,
+          agreementId: component?.agreementId ? String(component.agreementId).trim().slice(0, 200) : null,
           profileId,
           deedId,
           effectiveDate,
@@ -949,7 +950,7 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
           throw new LedgerError('Post-tax component effective date must fall within the pay period.', 409);
         }
         const sourceReference = String(component?.sourceReference || '').trim();
-        if (!sourceReference) throw new LedgerError('Post-tax component sourceReference is required.', 400);
+        if (!sourceReference || sourceReference.length > 200) throw new LedgerError('Post-tax component sourceReference must contain 1 to 200 characters.', 400);
         if (sourceReferences.has(sourceReference)) throw new LedgerError('Deduction source references must be unique within a worker pay line.', 409);
         sourceReferences.add(sourceReference);
         if (componentType === 'NOVATED_ECM' && !String(component?.agreementId || '').trim()) {
