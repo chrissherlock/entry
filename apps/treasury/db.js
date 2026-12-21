@@ -357,6 +357,16 @@ export function ensureTreasurySchema(db) {
   const remittanceOutboxColumns = new Set(db.prepare('PRAGMA table_info(treasury_remittance_outbox)').all().map((column) => column.name));
   if (!remittanceOutboxColumns.has('source_event_id')) db.exec('ALTER TABLE treasury_remittance_outbox ADD COLUMN source_event_id TEXT;');
   if (!remittanceOutboxColumns.has('leasing_event_id')) db.exec('ALTER TABLE treasury_remittance_outbox ADD COLUMN leasing_event_id TEXT;');
+  for (const row of db.prepare('SELECT id, payload_json FROM treasury_remittance_outbox WHERE source_event_id IS NULL').all()) {
+    try {
+      const sourceEventId = String(JSON.parse(row.payload_json || '{}').eventId || '');
+      if (sourceEventId) db.prepare('UPDATE treasury_remittance_outbox SET source_event_id = ? WHERE id = ? AND source_event_id IS NULL').run(sourceEventId, Number(row.id));
+    } catch {
+      // Malformed legacy operational envelopes remain visible for manual repair.
+    }
+  }
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_treasury_remittance_source_event_id ON treasury_remittance_outbox(source_event_id) WHERE source_event_id IS NOT NULL;');
+
   const paymentColumns = new Set(db.prepare('PRAGMA table_info(treasury_payments)').all().map((column) => column.name));
   for (const [column, definition] of [
     ['entity_id', "TEXT NOT NULL DEFAULT 'default'"],
