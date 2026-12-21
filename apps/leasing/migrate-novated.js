@@ -274,9 +274,8 @@ export function migrateLegacyNovatedToLeasing(sourceDb, targetLeasingDb, sourceK
         migrateScheduleRows(sourceDb, targetLeasingDb, origin, account.id, -1, profileId, null, counts);
         migrateEventRows(sourceDb, targetLeasingDb, origin, account.id, -1, profileId, null, counts);
       } else {
-        const firstLeaseId = Number(accountLeases[0].id);
-        migrateScheduleRows(sourceDb, targetLeasingDb, origin, account.id, firstLeaseId, profileId, null, counts);
-        migrateEventRows(sourceDb, targetLeasingDb, origin, account.id, firstLeaseId, profileId, null, counts);
+        migrateScheduleRows(sourceDb, targetLeasingDb, origin, account.id, -1, profileId, null, counts);
+        migrateEventRows(sourceDb, targetLeasingDb, origin, account.id, -1, profileId, null, counts);
       }
       targetLeasingDb.exec('COMMIT;');
     } catch (error) {
