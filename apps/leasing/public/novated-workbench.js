@@ -43,6 +43,14 @@ function renderProfile(profile) {
     <div class="stat-card"><span class="stat-label">Employer</span><strong class="stat-value">${esc(profile.employer_name || '—')}</strong></div>
     <div class="stat-card"><span class="stat-label">Provider</span><strong class="stat-value">${esc(profile.provider_name || '—')}</strong></div>
     <div class="stat-card"><span class="stat-label">Pay cycle</span><strong class="stat-value">${esc(profile.pay_frequency || '—')}</strong></div>`;
+  const openingPoolWarning = root.querySelector('#nvp-opening-pool-warning');
+  if (profile.opening_pool_migration_status === 'REVIEW_REQUIRED') {
+    openingPoolWarning.textContent = 'Legacy vehicle-deed records contain multiple opening packaging-pool values or conflicting GL account selections. They have been preserved for review and were not summed or migrated automatically. Reconcile the source values before posting an opening balance.';
+    openingPoolWarning.hidden = false;
+  } else {
+    openingPoolWarning.textContent = '';
+    openingPoolWarning.hidden = true;
+  }
   root.querySelector('#nvp-employee').value = profile.employee_name || '';
   root.querySelector('#nvp-employer').value = profile.employer_name || '';
   root.querySelector('#nvp-provider').value = profile.provider_name || '';
