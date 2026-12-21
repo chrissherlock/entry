@@ -169,7 +169,8 @@ export function createLeasingRouter({
     if (!entityId || !Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
       return res.status(400).json({ error: 'X-Entity-Id and a positive X-Ledger-Id are required.', code: 'EVENT_SCOPE_REQUIRED' });
     }
-    if (String(envelope.entityId || '') !== entityId || Number(envelope.ledgerId) !== ledgerId) {
+    if (['PROVIDER_REMITTANCE_ACKNOWLEDGED', 'PROVIDER_REMITTANCE_REVERSED'].includes(envelope.eventType) &&
+        (String(envelope.entityId || '') !== entityId || Number(envelope.ledgerId) !== ledgerId)) {
       return res.status(403).json({ error: 'Signed event envelope entity/ledger does not match the authenticated delivery scope.', code: 'EVENT_SCOPE_MISMATCH' });
     }
     if (!verifyModuleDispatchHeader(req.headers['x-entry-module-auth'], {
