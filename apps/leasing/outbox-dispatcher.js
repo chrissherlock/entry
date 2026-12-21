@@ -15,9 +15,9 @@
  */
 
 import crypto from 'node:crypto';
-import { signModuleDispatchHeader } from '../../packages/shared-config/index.js';
+import { createBooksOutboxAdapter, dispatchSharedOutbox } from '../../packages/shared-outbox/index.js';
 import { withTransaction, utcNowIso } from '../../src/models/ledger/db.js';
-import { getCurrentTraceContext, recordCurrentTraceEvent, runWithCurrentTraceSpan, runWithTraceContext } from '../../src/middleware/request-tracing.js';
+import { getCurrentTraceContext, recordCurrentTraceEvent, runWithTraceContext } from '../../src/middleware/request-tracing.js';
 
 export const OUTBOX_DELIVERY_STATES = Object.freeze({
   PENDING: 'pending',
@@ -69,257 +69,170 @@ export function isPermanentRejection({ httpStatus = null, code = null, nonRetrya
   return false;
 }
 
-async function dispatchLeasingOutboxInContext(
-  db,
-  {
-    erpBooksBaseUrl,
-    authHeaders = {},
-    moduleGuid = null,
-    workerId = `worker_${process.pid}_${crypto.randomBytes(3).toString('hex')}`,
-    leaseTtlSeconds = 60,
-    fetchImpl = globalThis.fetch,
-    limit = 25,
-    maxAttempts = 5,
-  } = {}
-) {
-  if (!erpBooksBaseUrl) {
-    throw new Error('erpBooksBaseUrl is required to dispatch leasing outbox events.');
-  }
-  const nowIso = utcNowIso();
-  const leaseExpiresAt = new Date(Date.now() + Math.max(5, Number(leaseTtlSeconds || 60)) * 1000).toISOString();
-  const maxBatch = Math.min(100, Math.max(1, Number(limit || 25)));
-
-  // Atomically claim eligible rows (pending, replayed, retryable failed, or expired leases)
-  const claimed = withTransaction(db, () => {
-    const candidates = db
-      .prepare(`
-        SELECT id, idempotency_key AS idempotencyKey, contract_id AS contractId,
-               event_type AS eventType, entity_id AS entityId, ledger_id AS ledgerId,
-               effective_date AS effectiveDate, external_ref AS externalRef,
-               description, payload_json AS payloadJson, attempts, request_id AS requestId,
-               replay_count AS replayCount
-        FROM outbox_events
-        WHERE status IN ('pending', 'replayed')
-           OR (status = 'failed' AND attempts < 5 AND (next_retry_at IS NULL OR next_retry_at <= ?))
-           OR (status = 'leased' AND lease_expires_at IS NOT NULL AND lease_expires_at <= ?)
-        ORDER BY id ASC
-        LIMIT ?
-      `)
-      .all(nowIso, nowIso, maxBatch);
-
-    const leaseStmt = db.prepare(`
-      UPDATE outbox_events
-      SET status = 'leased', leased_by = ?, leased_at = ?, lease_expires_at = ?
-      WHERE id = ?
-    `);
-    for (const row of candidates) {
-      try {
-        leaseStmt.run(workerId, nowIso, leaseExpiresAt, row.id);
-      } catch {
-        // Legacy DBs whose CHECK constraint predates 'leased' can still dispatch safely
-      }
-    }
-    return candidates;
-  });
-
-  const results = [];
-  const traceContext = getCurrentTraceContext();
-  recordCurrentTraceEvent('outbox.dispatch.started', { sourceSystem: 'erp.leasing', tableName: 'outbox_events', eventCount: claimed.length });
-  const baseUrl = String(erpBooksBaseUrl).replace(/\/+$/, '');
-
-  for (const evt of claimed) {
-    const requestId = `req_lease_${crypto.randomBytes(6).toString('hex')}`;
-    await runWithCurrentTraceSpan('outbox.delivery', { outboxEventId: Number(evt.id), eventType: evt.eventType }, async (setSpanOutcome) => {
-
-    recordCurrentTraceEvent('outbox.event.dispatch.started', { outboxEventId: Number(evt.id), eventType: evt.eventType, deliveryRequestId: requestId });
-    let payload;
-    try {
-      payload = JSON.parse(evt.payloadJson || '{}');
-    } catch {
-      setSpanOutcome('error', { code: 'MALFORMED_OUTBOX_PAYLOAD' });
-      const code = 'MALFORMED_OUTBOX_PAYLOAD';
-      const message = 'Malformed leasing outbox payload.';
-      withTransaction(db, () => {
-        try {
-          db.prepare(`
-            UPDATE outbox_events
-            SET status = 'dead_letter', attempts = attempts + 1, next_retry_at = NULL,
-                last_error = ?, request_id = ?, http_status = 400, rejection_code = ?,
-                rejection_details_json = NULL, leased_by = NULL, leased_at = NULL, lease_expires_at = NULL
-            WHERE id = ?
-          `).run(message, requestId, code, evt.id);
-        } catch {
-          // Older schemas may lack the extended columns or dead_letter status.
-          db.prepare(`
-            UPDATE outbox_events
-            SET status = 'failed', attempts = attempts + 1, last_error = ?, request_id = ?
-            WHERE id = ?
-          `).run(message, requestId, evt.id);
-        }
-      });
-      results.push({ outboxEventId: Number(evt.id), eventType: evt.eventType, status: 'dead_letter', code, requestId });
-      recordCurrentTraceEvent('outbox.event.dispatch.failed', { outboxEventId: Number(evt.id), eventType: evt.eventType, outcome: 'dead_letter', code, deliveryRequestId: requestId }, 'error');
-      recordCurrentTraceEvent('outbox.event.dead_lettered', { outboxEventId: Number(evt.id), eventType: evt.eventType, outcome: 'dead_letter', code, deliveryRequestId: requestId }, 'error');
-      
-      return;
-    }
-
-    try {
-      const res = await fetchImpl(`${baseUrl}/api/v1/ledger-events`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'fetch',
-          'Idempotency-Key': evt.idempotencyKey,
-          'X-Request-Id': requestId,
-          ...(traceContext?.traceId ? { 'X-Trace-Id': traceContext.traceId } : {}),
-          'X-Entity-Id': String(evt.entityId || 'default'),
-          'X-Ledger-Id': String(evt.ledgerId || 1),
-          'X-Entry-Module-Auth': signModuleDispatchHeader({
-            moduleKey: 'erp.leasing',
-            moduleGuid: moduleGuid || '',
-            idempotencyKey: evt.idempotencyKey,
-          }),
-          ...(moduleGuid ? { 'X-Module-Guid': String(moduleGuid) } : {}),
-          ...authHeaders,
-        },
-        body: JSON.stringify({
-          eventType: evt.eventType,
-          sourceSystem: 'erp.leasing',
-          ...(moduleGuid ? { sourceModuleGuid: moduleGuid } : {}),
-          entityId: evt.entityId,
-          ledgerId: Number(evt.ledgerId),
-          effectiveDate: evt.effectiveDate,
-          externalRef: evt.externalRef,
-          description: evt.description,
-          payload,
-        }),
-      });
-
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        const errMsg =
-          (typeof body.error === 'string' ? body.error : body.error?.message) ||
-          `HTTP ${res.status}`;
-        const err = new Error(errMsg);
-        err.httpStatus = res.status;
-        err.code = body.code || body.error?.code || body.errorDetails?.code || null;
-        err.details = body.details || body.error?.details || null;
-        err.nonRetryable = isPermanentRejection({
-          httpStatus: res.status,
-          code: err.code,
-          nonRetryableFlag: Boolean(body.details?.nonRetryable || body.error?.details?.nonRetryable),
-        });
-        throw err;
-      }
-
-      if (
-        !body || typeof body !== 'object'
-        || !Number.isSafeInteger(Number(body.eventId)) || Number(body.eventId) <= 0
-        || !Number.isSafeInteger(Number(body.journalEntryId)) || Number(body.journalEntryId) <= 0
-      ) {
-        const ackError = new Error('Books returned a successful HTTP status without valid positive eventId and journalEntryId values.');
-        ackError.code = 'INVALID_BOOKS_ACKNOWLEDGEMENT';
-        throw ackError;
-      }
-
-      const postedAt = utcNowIso();
-      withTransaction(db, () => {
-        db.prepare(`
-          UPDATE outbox_events
-          SET status = 'posted', journal_entry_id = ?, ledger_event_id = ?, request_id = ?,
-              posted_at = ?, last_error = '', attempts = attempts + 1,
-              http_status = ?, rejection_code = NULL, rejection_details_json = NULL,
-              leased_by = NULL, leased_at = NULL, lease_expires_at = NULL
-          WHERE id = ?
-        `).run(Number(body.journalEntryId), Number(body.eventId), requestId, postedAt, Number(res.status || 200), evt.id);
-      });
-
-      results.push({
-        outboxEventId: Number(evt.id),
-        eventType: evt.eventType,
-        status: 'posted',
-        journalEntryId: Number(body.journalEntryId),
-        ledgerEventId: Number(body.eventId),
-        idempotentReplay: Boolean(body.idempotentReplay),
-        replayCount: Number(evt.replayCount || 0),
-        httpStatus: Number(res.status || 200),
-        requestId,
-      });
-      recordCurrentTraceEvent('outbox.event.dispatch.completed', { outboxEventId: Number(evt.id), eventType: evt.eventType, journalEntryId: Number(body.journalEntryId), ledgerEventId: Number(body.eventId), outcome: 'posted', deliveryRequestId: requestId });
-      
-    } catch (err) {
-      setSpanOutcome('error', { code: err?.code || 'OUTBOX_DELIVERY_FAILED' });
-      const nextAttempts = Number(evt.attempts || 0) + 1;
-      const isDeadLetter = Boolean(err?.nonRetryable) || nextAttempts >= maxAttempts;
-      const nextStatus = isDeadLetter ? 'dead_letter' : 'failed';
-      const backoffSec = Math.min(300, Math.pow(2, nextAttempts) * 5);
-      const nextRetryAt = isDeadLetter ? null : new Date(Date.now() + backoffSec * 1000).toISOString();
-      const httpStatus = Number.isInteger(err?.httpStatus) ? err.httpStatus : null;
-      const rejectionCode = err?.code ? String(err.code) : isDeadLetter ? 'PERMANENT_REJECTION' : null;
-      const rejectionDetailsJson = err?.details ? JSON.stringify(err.details) : null;
-
-      withTransaction(db, () => {
-        try {
-          db.prepare(`
-            UPDATE outbox_events
-            SET status = ?, attempts = ?, next_retry_at = ?,
-                last_error = ?, request_id = ?,
-                http_status = ?, rejection_code = ?, rejection_details_json = ?,
-                leased_by = NULL, leased_at = NULL, lease_expires_at = NULL
-            WHERE id = ?
-          `).run(
-            nextStatus,
-            isDeadLetter ? 99 : nextAttempts,
-            nextRetryAt,
-            String(err?.message || err).slice(0, 500),
-            requestId,
-            httpStatus,
-            rejectionCode,
-            rejectionDetailsJson,
-            evt.id
-          );
-        } catch {
-          db.prepare(`
-            UPDATE outbox_events
-            SET status = 'failed', attempts = ?, next_retry_at = NULL,
-                last_error = ?, request_id = ?
-            WHERE id = ?
-          `).run(99, String(err?.message || err).slice(0, 500), requestId, evt.id);
-        }
-      });
-      results.push({
-        outboxEventId: Number(evt.id),
-        eventType: evt.eventType,
-        status: nextStatus,
-        httpStatus,
-        code: rejectionCode,
-        error: String(err?.message || err),
-        requestId,
-      });
-      recordCurrentTraceEvent('outbox.event.dispatch.failed', { outboxEventId: Number(evt.id), eventType: evt.eventType, outcome: nextStatus, code: rejectionCode || 'OUTBOX_DELIVERY_FAILED', deliveryRequestId: requestId }, 'error');
-      recordCurrentTraceEvent(isDeadLetter ? 'outbox.event.dead_lettered' : 'outbox.event.retry_scheduled', { outboxEventId: Number(evt.id), eventType: evt.eventType, attempt: nextAttempts, outcome: nextStatus, code: rejectionCode || 'OUTBOX_DELIVERY_FAILED', nextRetryAt, deliveryRequestId: requestId }, isDeadLetter ? 'error' : 'warn');
-      
-    }
-    });
-  }
-
-  recordCurrentTraceEvent('outbox.dispatch.completed', { sourceSystem: 'erp.leasing', tableName: 'outbox_events', processed: results.length, posted: results.filter((r) => r.status === 'posted').length, failed: results.filter((r) => r.status === 'failed').length, deadLettered: results.filter((r) => r.status === 'dead_letter').length });
+/**
+ * Persistence adapter for Leasing's seven-state outbox. The shared lifecycle
+ * owns attempts, leases and token fencing; this adapter preserves Leasing's
+ * domain states, recovery diagnostics and per-contract ordering.
+ */
+export function createLeasingOutboxPersistenceAdapter(db, { workerId = 'shared-leasing-worker', maxAttempts = 5 } = {}) {
+  if (!db || typeof db.prepare !== 'function') throw new TypeError('Leasing database handle is required.');
+  const attemptsLimit = Math.min(20, Math.max(1, Number(maxAttempts) || 5));
+  let columns = new Set();
+  const has = (name) => columns.has(name);
   return {
-    workerId,
-    processed: results.length,
-    posted: results.filter((r) => r.status === 'posted').length,
-    failed: results.filter((r) => r.status === 'failed').length,
-    deadLettered: results.filter((r) => r.status === 'dead_letter').length,
-    results,
+    name: 'leasing-outbox-sqlite',
+    initialize() {
+      columns = new Set(db.prepare('PRAGMA table_info(outbox_events)').all().map((column) => column.name));
+      if (!columns.has('lease_token')) {
+        db.exec('ALTER TABLE outbox_events ADD COLUMN lease_token TEXT DEFAULT NULL');
+        columns.add('lease_token');
+      }
+      return new Set(columns);
+    },
+    recoverExhausted({ now, maxAttempts: requestedMax }) {
+      const limit = Math.min(attemptsLimit, Math.max(1, Number(requestedMax) || attemptsLimit));
+      const result = withTransaction(db, () => db.prepare(`
+        UPDATE outbox_events
+        SET status = 'dead_letter', next_retry_at = NULL,
+            last_error = COALESCE(NULLIF(last_error, ''), 'Maximum delivery attempts exhausted.'),
+            rejection_code = COALESCE(rejection_code, 'MAX_ATTEMPTS_EXCEEDED'),
+            lease_token = NULL, leased_by = NULL, leased_at = NULL, lease_expires_at = NULL
+        WHERE status IN ('pending', 'replayed', 'failed', 'leased')
+          AND attempts >= ?
+          AND (status <> 'leased' OR lease_expires_at IS NULL OR lease_expires_at <= ?)
+      `).run(limit, now));
+      return Number(result.changes || 0);
+    },
+    listCandidates({ now, limit, ledgerId = null }) {
+      const ledgerClause = Number.isSafeInteger(Number(ledgerId)) && Number(ledgerId) > 0 ? ' AND ledger_id = ?' : '';
+      const params = [attemptsLimit, now, now, now, ...(ledgerClause ? [Number(ledgerId)] : []), limit];
+      return db.prepare(`
+        SELECT * FROM outbox_events
+        WHERE (
+          status IN ('pending', 'replayed')
+          OR (status = 'failed' AND attempts < ? AND (next_retry_at IS NULL OR next_retry_at <= ?))
+          OR (status = 'leased' AND (lease_expires_at IS NULL OR lease_expires_at <= ?))
+        )
+        AND (status <> 'leased' OR lease_expires_at IS NULL OR lease_expires_at <= ?)
+        AND (lease_token IS NULL OR lease_expires_at IS NULL OR lease_expires_at <= ?)
+        AND (contract_id IS NULL OR NOT EXISTS (
+          SELECT 1 FROM outbox_events AS prior
+          WHERE prior.contract_id = outbox_events.contract_id
+            AND prior.id < outbox_events.id
+            AND prior.status NOT IN ('posted', 'corrected')
+        ))${ledgerClause}
+        ORDER BY id ASC LIMIT ?
+      `).all(...params);
+    },
+    claim({ candidate, now, leaseExpiresAt, ledgerId = null }) {
+      const ledgerClause = Number.isSafeInteger(Number(ledgerId)) && Number(ledgerId) > 0 ? ' AND ledger_id = ?' : '';
+      return withTransaction(db, () => {
+        if (candidate.contract_id !== null && candidate.contract_id !== undefined) {
+          const predecessor = db.prepare(`
+            SELECT 1 AS blocked FROM outbox_events
+            WHERE contract_id = ? AND id < ? AND status NOT IN ('posted', 'corrected')
+            LIMIT 1
+          `).get(candidate.contract_id, candidate.id);
+          if (predecessor) return null;
+        }
+        const token = crypto.randomUUID();
+        const result = db.prepare(`
+          UPDATE outbox_events
+          SET status = 'leased', leased_by = ?, leased_at = ?, lease_expires_at = ?,
+              lease_token = ?, attempts = attempts + 1
+          WHERE id = ?
+            AND (
+              status IN ('pending', 'replayed')
+              OR (status = 'failed' AND attempts < ? AND (next_retry_at IS NULL OR next_retry_at <= ?))
+              OR (status = 'leased' AND (lease_expires_at IS NULL OR lease_expires_at <= ?))
+            )
+            AND (status <> 'leased' OR lease_expires_at IS NULL OR lease_expires_at <= ?)
+            AND (lease_token IS NULL OR lease_expires_at IS NULL OR lease_expires_at <= ?)
+            ${ledgerClause}
+        `).run(workerId, now, leaseExpiresAt, token, candidate.id, attemptsLimit, now, now, now, ...(ledgerClause ? [Number(ledgerId)] : []));
+        if (Number(result.changes || 0) !== 1) return null;
+        return { ...db.prepare('SELECT * FROM outbox_events WHERE id = ?').get(candidate.id), _leaseToken: token };
+      });
+    },
+    updateClaimed({ id, leaseToken, assignments, values = [], metadata = null, onCommitted = null }) {
+      if (!Array.isArray(assignments) || assignments.length === 0) throw new Error('Leasing claimed update requires assignments.');
+      const nextAssignments = [...assignments];
+      const nextValues = [...values];
+      if (has('leased_by')) nextAssignments.push('leased_by = NULL');
+      if (has('leased_at')) nextAssignments.push('leased_at = NULL');
+      if (metadata && has('http_status')) {
+        nextAssignments.push('http_status = ?');
+        nextValues.push(Number.isInteger(metadata.httpStatus) ? metadata.httpStatus : (metadata.kind === 'dead_letter' ? 400 : null));
+      }
+      if (metadata && has('rejection_code')) {
+        nextAssignments.push('rejection_code = ?');
+        nextValues.push(metadata.kind === 'posted' ? null : (metadata.code || (metadata.kind === 'dead_letter' ? 'PERMANENT_REJECTION' : null)));
+      }
+      if (metadata && has('rejection_details_json')) {
+        nextAssignments.push('rejection_details_json = ?');
+        nextValues.push(metadata.details ? JSON.stringify(metadata.details) : null);
+      }
+      return withTransaction(db, () => {
+        const result = db.prepare(`UPDATE outbox_events SET ${nextAssignments.join(', ')} WHERE id = ? AND lease_token = ?`)
+          .run(...nextValues, id, leaseToken);
+        const changed = Number(result.changes || 0);
+        if (changed === 1 && typeof onCommitted === 'function') onCommitted();
+        return changed;
+      });
+    },
   };
 }
 
+/**
+ * Dispatch Leasing's Books events through the shared lifecycle while retaining
+ * Leasing-specific status, rejection diagnostics, replay and correction APIs.
+ */
 export async function dispatchLeasingOutbox(db, options = {}) {
   const parent = getCurrentTraceContext() || (options.traceContext ? { context: options.traceContext } : null);
-  return runWithTraceContext(options.requestTracing || null, parent, () =>
-    dispatchLeasingOutboxInContext(db, options)
-  );
+  const workerId = options.workerId || `worker_${process.pid}_${crypto.randomBytes(3).toString('hex')}`;
+  return runWithTraceContext(options.requestTracing || null, parent, async () => {
+    if (!options.erpBooksBaseUrl) throw new Error('erpBooksBaseUrl is required to dispatch leasing outbox events.');
+    const maxAttempts = Math.min(20, Math.max(1, Number(options.maxAttempts) || 5));
+    const result = await dispatchSharedOutbox(db, {
+      tableName: 'outbox_events',
+      sourceSystem: 'erp.leasing',
+      requestPrefix: 'req_lease',
+      erpBooksBaseUrl: options.erpBooksBaseUrl,
+      authHeaders: options.authHeaders || {},
+      moduleGuid: options.moduleGuid || null,
+      fetchImpl: options.fetchImpl || globalThis.fetch,
+      limit: options.limit ?? 25,
+      maxAttempts,
+      leaseTtlSeconds: options.leaseTtlSeconds ?? 60,
+      requestTimeoutMs: options.requestTimeoutMs ?? 30000,
+      retryPolicy: {
+        maxAttempts,
+        nextRetryAt: ({ attempt, now }) => new Date(
+          now.getTime() + Math.min(300, Math.pow(2, attempt) * 5) * 1000
+        ).toISOString(),
+        isPermanentFailure: ({ error }) => Boolean(error?.nonRetryable),
+      },
+      deliveryAdapter: Object.assign(
+        createBooksOutboxAdapter({
+          erpBooksBaseUrl: options.erpBooksBaseUrl,
+          permanentRejectionCodes: [...NON_RETRYABLE_REJECTION_CODES],
+        }),
+        { maxErrorLength: 500 }
+      ),
+      persistenceAdapter: createLeasingOutboxPersistenceAdapter(db, { workerId, maxAttempts }),
+    });
+    return {
+      workerId,
+      processed: result.processed,
+      posted: result.posted,
+      failed: result.failed,
+      deadLettered: result.deadLettered,
+      results: result.results.map((item) => ({
+        ...item,
+        ...(item.eventId !== undefined ? { ledgerEventId: item.eventId } : {}),
+      })),
+    };
+  });
 }
 
 /**
