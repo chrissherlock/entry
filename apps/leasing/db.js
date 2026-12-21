@@ -452,6 +452,8 @@ function applyLeasingSchema(db) {
     ['opening_packaging_pool_cents', 'INTEGER NOT NULL DEFAULT 0'],
     ['opening_pool_as_of_date', 'TEXT DEFAULT NULL'],
     ['pool_liability_account_id', 'INTEGER DEFAULT NULL'],
+    ['pool_asset_account_id', 'INTEGER DEFAULT NULL'],
+    ['pool_account_migration_status', "TEXT NOT NULL DEFAULT 'NOT_REVIEWED'"],
     ['opening_balance_equity_account_id', 'INTEGER DEFAULT NULL'],
     ['opening_journal_entry_id', 'INTEGER DEFAULT NULL'],
     ['opening_pool_migration_status', "TEXT NOT NULL DEFAULT 'NOT_REVIEWED'"],
@@ -465,6 +467,18 @@ function applyLeasingSchema(db) {
       db.exec('ALTER TABLE novated_packaging_profiles ADD COLUMN ' + column + ' ' + definition + ';');
     }
   }
+
+  // Older canonical profiles used the misleading pool_liability_account_id name.
+  // Preserve those selections for review; do not silently promote them to an asset
+  // account because their ledger type/role must be verified in Books.
+  db.exec(`
+    UPDATE novated_packaging_profiles
+       SET pool_account_migration_status = CASE
+         WHEN pool_liability_account_id IS NOT NULL THEN 'REVIEW_REQUIRED'
+         ELSE 'NO_LEGACY_DATA'
+       END
+     WHERE pool_account_migration_status = 'NOT_REVIEWED';
+  `);
 
   const deedAdditions = [
     ['vehicle_label', "TEXT NOT NULL DEFAULT ''"],
