@@ -36,6 +36,20 @@ export const EMPLOYEE_VEHICLE_EVENT_CONTRACTS = Object.freeze({
       'bankStatementLineId', 'treasuryTransactionId', 'bankEvidenceDigest', 'evidence',
     ]),
   }),
+  PROVIDER_REMITTANCE_REVERSED: Object.freeze({
+    producerModule: 'entry.treasury',
+    consumerModule: 'entry.lease',
+    postingOwner: 'entry.treasury',
+    createsBooksJournal: false,
+    required: Object.freeze([
+      'reversalId', 'originalEventId', 'originalAllocationId', 'paymentId',
+      'booksLedgerEventId', 'journalEntryId', 'agreementId', 'profileId', 'deedId',
+      'componentType', 'amountCents', 'currency', 'effectiveDate', 'providerName',
+      'providerReference', 'invoiceReference', 'sourceReference',
+      'bankStatementImportId', 'bankStatementLineId', 'treasuryTransactionId',
+      'bankEvidenceDigest', 'reason', 'evidence',
+    ]),
+  }),
   PACKAGING_POOL_MOVEMENT_RECORDED: Object.freeze({
     producerModule: 'entry.lease',
     consumerModule: 'entry.lease',
@@ -150,6 +164,24 @@ export function validateEmployeeVehicleEvent(envelope) {
     payload.componentType = requireText(payload.componentType, 'componentType').toUpperCase();
     if (!['LEASE_PAYMENT', 'RUNNING_COST', 'ADMIN_FEE', 'RESIDUAL_PAYOUT', 'INSURANCE', 'OTHER'].includes(payload.componentType)) {
       throw new TypeError('Unsupported provider remittance componentType.');
+    }
+    payload.bankEvidenceDigest = requireText(payload.bankEvidenceDigest, 'bankEvidenceDigest').toLowerCase();
+    if (!/^[a-f0-9]{64}$/.test(payload.bankEvidenceDigest)) {
+      throw new TypeError('bankEvidenceDigest must be a SHA-256 hex digest.');
+    }
+  }
+  if (eventType === 'PROVIDER_REMITTANCE_REVERSED') {
+    for (const field of ['reversalId', 'originalEventId', 'originalAllocationId', 'providerName',
+      'providerReference', 'invoiceReference', 'reason']) {
+      payload[field] = requireText(payload[field], field);
+    }
+    for (const field of ['paymentId', 'deedId', 'booksLedgerEventId', 'journalEntryId',
+      'bankStatementImportId', 'bankStatementLineId', 'treasuryTransactionId']) {
+      payload[field] = requirePositiveInteger(payload[field], field);
+    }
+    payload.componentType = requireText(payload.componentType, 'componentType').toUpperCase();
+    if (!['LEASE_PAYMENT', 'RUNNING_COST', 'ADMIN_FEE', 'RESIDUAL_PAYOUT', 'INSURANCE', 'OTHER'].includes(payload.componentType)) {
+      throw new TypeError('Unsupported provider remittance reversal componentType.');
     }
     payload.bankEvidenceDigest = requireText(payload.bankEvidenceDigest, 'bankEvidenceDigest').toLowerCase();
     if (!/^[a-f0-9]{64}$/.test(payload.bankEvidenceDigest)) {
