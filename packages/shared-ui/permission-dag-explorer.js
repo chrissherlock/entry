@@ -43,7 +43,9 @@ export function renderPermissionDagExplorer(container, capPayload) {
       ? 'Personal (Single Owner)'
       : 'Business (Maker / Checker)';
   const viewLabel =
-    capPayload.uiProfile === 'SIMPLIFIED_PERSONAL' ? 'Simplified View' : 'Full Accounting';
+    capPayload.bookType === 'PERSONAL' && capPayload.uiProfile === 'SIMPLIFIED_PERSONAL'
+      ? 'Regular View'
+      : 'Accountant View';
 
   const isAdminSession = String(capPayload.activeDuty || '').toLowerCase() === 'admin';
   const moduleEntries = Object.entries(modules);

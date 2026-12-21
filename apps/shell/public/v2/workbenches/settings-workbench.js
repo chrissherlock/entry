@@ -67,11 +67,15 @@ export async function renderSettingsWorkbench(root, capPayload, initialTab = nul
             { version: '1.0', codename: 'Kosciuszko', description: 'Classic multi-page Entry.ERP workspace' },
             { version: '2.0', codename: 'Daintree', description: 'Consolidated 16-screen Role-First Workbench' },
           ];
+      const viewModeLabel =
+        capPayload.bookType === 'PERSONAL' && capPayload.uiProfile === 'SIMPLIFIED_PERSONAL'
+          ? 'Regular View'
+          : 'Accountant View';
       tabBody = `<div class="v2-stack">
         <div class="v2-card-header">
           <div>
             <h3>Appearance &amp; Workspace Profile</h3>
-            <p class="v2-muted">Active theme: <strong>${isDark ? 'Dark (AAA 7:1)' : 'Light (AAA 7:1)'}</strong> · UI Profile: <strong>${esc(capPayload.uiProfile || 'FULL_ACCOUNTING')}</strong></p>
+            <p class="v2-muted">Active theme: <strong>${isDark ? 'Dark (AAA 7:1)' : 'Light (AAA 7:1)'}</strong> · View: <strong>${esc(viewModeLabel)}</strong></p>
           </div>
           <button type="button" class="v2-btn v2-btn--secondary" id="v2-settings-theme-btn">Switch to ${isDark ? 'Light' : 'Dark'} Theme</button>
         </div>

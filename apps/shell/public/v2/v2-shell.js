@@ -547,18 +547,19 @@ async function boot() {
 
     const viewBadge = document.getElementById('v2-view-indicator');
     if (viewBadge) {
-      if (isCurrentlyAdmin) {
+      const isPersonalBook = capPayload.bookType === 'PERSONAL';
+      if (isCurrentlyAdmin || !isPersonalBook) {
         viewBadge.hidden = true;
       } else {
         viewBadge.hidden = false;
-        const isSimplified = capPayload.uiProfile === 'SIMPLIFIED_PERSONAL';
-        const nextProfile = isSimplified ? 'FULL_ACCOUNTING' : 'SIMPLIFIED_PERSONAL';
-        viewBadge.textContent = isSimplified ? 'Simplified View ⇄' : 'Full Accounting ⇄';
+        const isRegular = capPayload.uiProfile === 'SIMPLIFIED_PERSONAL';
+        const nextProfile = isRegular ? 'FULL_ACCOUNTING' : 'SIMPLIFIED_PERSONAL';
+        viewBadge.textContent = isRegular ? 'Regular View ⇄' : 'Accountant View ⇄';
         viewBadge.style.border = 'none';
         viewBadge.style.cursor = 'pointer';
-        viewBadge.title = isSimplified
-          ? 'Currently in Simplified View — click to switch to Full Accounting detail'
-          : 'Currently in Full Accounting view — click to switch to Simplified View';
+        viewBadge.title = isRegular
+          ? 'Currently in Regular View — click to switch to Accountant View'
+          : 'Currently in Accountant View — click to switch to Regular View';
         viewBadge.addEventListener('click', async () => {
           viewBadge.disabled = true;
           try {
