@@ -1,18 +1,17 @@
 # Legacy Operational Endpoints & Tables Retirement Plan (`Entry.Books`)
 
 <!-- lifecycle-metadata -->
-> **Status:** `Implemented`
+> **Status:** `Superseded`
 > **Owner:** entry.books
-> **Updated:** 2026-12-15
-> **Roadmap Stage:** Wave 1 (Legacy Module Retirement)
-> **Linked Issues:** #62, #66
+> **Updated:** 2026-12-21
+> **Superseded By:** [Entry.Books operational retirement inventory](../2026-12-21-entry-books-operational-retirement-inventory.md)
+> **Historical plan date:** 2026-12-15
 
-> **Status:** Active Staged Retirement Plan (Issue `#64`)
-> **Enforcement Guard:** [`src/middleware/legacy-operational-deprecation.js`](../../src/middleware/legacy-operational-deprecation.js)
+> This document is retained as historical design context only. Its four-stage sunset/write-freeze/Stage 4 procedure and table inventory are not authoritative. The current, source-verified inventory is [Entry.Books operational retirement — verified repository inventory](../2026-12-21-entry-books-operational-retirement-inventory.md). In particular, the old Loan and novated-lease table names do not match the current Books schema; **do not run the old Stage 4 CLI or use its readiness result to authorise table removal**.
 
 ---
 
-## 1. Complete Legacy Inventory Inside `Entry.Books`
+## Historical inventory (superseded; not safe as a current inventory)
 
 | Legacy Prefix (`Entry.Books`) | Legacy Controller | Legacy `books.db` Tables | Authoritative Tier 3 Module | Authoritative API Base |
 | :--- | :--- | :--- | :--- | :--- |
@@ -25,7 +24,7 @@
 
 ---
 
-## 2. Four-Stage Retirement & Rollback Strategy
+## Historical four-stage strategy (superseded; do not execute)
 
 ### Stage 1 — Observable Deprecation *(Active Now)*
 - `createLegacyOperationalGuard()` emits `Deprecation: true`, `Sunset: Wed, 30 Jun 2027 00:00:00 GMT`, `X-Canonical-Module`, and `Link: <...>; rel="successor-version"` on every response to the four legacy prefixes.
