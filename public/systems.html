@@ -4,6 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Catalog &amp; System Administration — Entry</title>
+    <link rel="stylesheet" href="/erp-shared/tokens.css" />
+    <link rel="stylesheet" href="/erp-shared/components.css" />
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
@@ -90,9 +92,9 @@
           </button>
         </nav>
 
-        <!-- MANDATORY PASSWORD RESET SCREEN -->
+        <!-- MANDATORY PASSWORD RESET SCREEN (Auth Shell card) -->
         <section id="forced-password-reset-screen" class="panel hidden" aria-live="polite">
-          <div class="card" style="max-width: 680px; margin: 12px auto;">
+          <div class="card entry-auth-card" style="margin: 24px auto;">
             <div class="card-header">
               <div>
                 <h2>Mandatory Catalog Password Reset</h2>
@@ -1112,6 +1114,7 @@
     </dialog>
 
   <script src="/api-client.js"></script>
+    <script type="module" src="/erp-shared/auth-shell.js"></script>
     <script type="module" src="/systems.js"></script>
   </body>
 </html>
