@@ -890,8 +890,8 @@ test('canonical Novated workbench loads Books account selectors and opening life
   entryEnvironment,
   page,
 }) => {
-  const { baseURL, systemAdminCookie } = entryEnvironment;
-  const cookieValue = decodeURIComponent(systemAdminCookie.split('=', 2)[1]);
+  const { baseURL, systemAdmin } = entryEnvironment;
+  const cookieValue = decodeURIComponent(systemAdmin.sessionCookie.split('=', 2)[1]);
   await page.context().addCookies([{
     name: 'entry_session',
     value: cookieValue,
