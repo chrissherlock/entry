@@ -3,55 +3,188 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Discovery &amp; Onboarding Wizard — Entry.ERP</title>
+    <title>Financial Check-In &amp; Opening Balances — Entry</title>
     <link rel="stylesheet" href="/erp-shared/tokens.css" />
     <link rel="stylesheet" href="/styles.css" />
     <link rel="stylesheet" href="/erp-shared/components.css" />
+    <style>
+      .lc-reassurance {
+        background: var(--ux-pill-posted-bg);
+        color: var(--ux-text-primary);
+        border: 1px solid var(--ux-border);
+        border-left: 4px solid var(--ux-accent);
+        border-radius: 12px;
+        padding: 14px 18px;
+        margin-bottom: 16px;
+        font-size: 14px;
+        line-height: 1.55;
+      }
+      .lc-pills-grid {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 12px;
+        margin-bottom: 16px;
+      }
+      @media (max-width: 720px) {
+        .lc-pills-grid {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+      }
+      .lc-pill-card {
+        background: var(--ux-surface);
+        border: 1px solid var(--ux-border);
+        border-radius: 12px;
+        padding: 14px 16px;
+      }
+      .lc-pill-label {
+        font-size: 11px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: var(--ux-text-secondary);
+      }
+      .lc-pill-num {
+        font-size: 24px;
+        font-weight: 800;
+        margin-top: 4px;
+        font-variant-numeric: tabular-nums;
+      }
+      .lc-step-nav {
+        display: flex;
+        gap: 8px;
+        overflow-x: auto;
+        padding: 4px 0 12px;
+        margin-bottom: 12px;
+      }
+      .lc-step-btn {
+        flex: 0 0 auto;
+        min-height: 40px;
+        padding: 8px 14px;
+        border-radius: 999px;
+        border: 1px solid var(--ux-border);
+        background: var(--ux-surface);
+        color: var(--ux-text-primary);
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .lc-step-btn[aria-current="step"] {
+        background: var(--ux-accent-bg);
+        border-color: var(--ux-accent-bg);
+        color: var(--ux-accent-fg);
+      }
+      .lc-step-btn.step-done::after {
+        content: " ✓";
+      }
+      .lc-q-card {
+        background: var(--ux-surface-subtle);
+        border: 1px solid var(--ux-border);
+        border-radius: 12px;
+        padding: 16px;
+        transition: opacity 0.15s ease;
+      }
+      .lc-q-card.is-na {
+        opacity: 0.65;
+        border-style: dashed;
+      }
+      .lc-na-bar {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+        margin-bottom: 10px;
+        padding-bottom: 10px;
+        border-bottom: 1px solid var(--ux-border);
+      }
+      .lc-step-footer {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+        margin-top: 18px;
+        padding-top: 14px;
+        border-top: 1px solid var(--ux-border);
+        flex-wrap: wrap;
+      }
+    </style>
   </head>
   <body>
     <div id="erp-nav-root"></div>
 
-    <main class="container" style="padding: 20px 0 48px;">
+    <main class="container" style="padding: 20px 0 48px; max-width: 1040px;">
+      <!-- Warm Header -->
       <section class="card" style="margin-bottom: 16px;">
         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:14px;flex-wrap:wrap;">
           <div>
-            <h2 style="margin:0 0 6px;">Discovery &amp; Baseline Calibration Wizard</h2>
-            <p class="muted" style="margin:0;font-size:13px;">
-              Map your financial anchors by ERP module, ingest optional 90-day staging CSV transactions, commit your Starter Opening Baseline, and refine estimates anytime.
+            <h1 style="margin:0 0 6px;font-size:22px;">Financial Check-In &amp; Opening Balances</h1>
+            <p class="muted" style="margin:0;font-size:14px;">
+              Walk through your accounts, loans, income, and bills one step at a time to build a clean starting baseline.
             </p>
           </div>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <span id="ob-state-badge" class="badge badge-asset">Loading&hellip;</span>
-            <a href="/erp" class="btn btn-ghost btn-sm">&larr; Entry.ERP Portal</a>
-            <a href="/" class="btn btn-primary btn-sm">Open Entry.Books</a>
+            <button type="button" class="btn btn-ghost btn-sm" id="ob-export-json-btn">Save (.JSON)</button>
+            <label for="ob-import-json-input" class="btn btn-ghost btn-sm" style="cursor:pointer;margin:0;">Open (.JSON)</label>
+            <input type="file" id="ob-import-json-input" accept=".json,application/json" class="hidden" />
+            <a href="/v2/" class="btn btn-primary btn-sm">&larr; Back to Workspace</a>
           </div>
         </div>
         <div id="ob-feedback" class="hidden" style="margin-top:12px;"></div>
       </section>
 
-      <!-- Step 1: Start / Resume Discovery -->
+      <!-- Reassurance Box (life-check.html style) -->
+      <div class="lc-reassurance" role="note">
+        <strong>No rush, no jargon — answer one step at a time.</strong>
+        If a question doesn&rsquo;t apply to you (for example, no loans or no credit cards), tick
+        <strong>Doesn&rsquo;t Apply / None</strong> so you know it was checked and don&rsquo;t get stuck.
+        Rough guesses are completely fine — you can refine them anytime after cutover.
+      </div>
+
+      <!-- 4-Card Live Progress Strip -->
+      <div class="lc-pills-grid" id="ob-progress-strip">
+        <div class="lc-pill-card">
+          <div class="lc-pill-label">Items Recorded</div>
+          <div class="lc-pill-num" id="ob-pill-total">0</div>
+        </div>
+        <div class="lc-pill-card">
+          <div class="lc-pill-label">Known &amp; Checked</div>
+          <div class="lc-pill-num" id="ob-pill-verified">0</div>
+        </div>
+        <div class="lc-pill-card">
+          <div class="lc-pill-label">Rough Guesses</div>
+          <div class="lc-pill-num" id="ob-pill-estimated">0</div>
+        </div>
+        <div class="lc-pill-card">
+          <div class="lc-pill-label">To-Do Checks Left</div>
+          <div class="lc-pill-num" id="ob-pill-tasks">0</div>
+        </div>
+      </div>
+
+      <!-- Start / Resume Check-In -->
       <section id="ob-start-card" class="card hidden" style="margin-bottom: 16px;">
-        <h3 style="margin:0 0 8px;">1. Start Discovery Session</h3>
-        <p class="muted" style="margin:0 0 14px;font-size:13px;">
-          Choose the question pack that matches this system. Discovery cards are automatically filtered to the ERP modules enabled for this system and granted to your account.
+        <h2 style="margin:0 0 8px;font-size:18px;">Start Your Check-In</h2>
+        <p class="muted" style="margin:0 0 14px;font-size:14px;">
+          Choose the question pack that best fits this system. We&rsquo;ll guide you through one topic at a time.
         </p>
         <div style="display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;">
-          <div class="field" style="margin:0;min-width:240px;">
-            <label for="ob-profile-select">Question Pack Profile</label>
+          <div class="field" style="margin:0;min-width:260px;">
+            <label for="ob-profile-select">Check-In Pack</label>
             <select id="ob-profile-select">
               <option value="PERSONAL">Personal &amp; Household (AU)</option>
               <option value="BUSINESS">Small Business &amp; Enterprise (AU)</option>
             </select>
           </div>
-          <button type="button" class="btn btn-primary" id="ob-start-btn">Start Discovery Phase &rarr;</button>
+          <button type="button" class="btn btn-primary" id="ob-start-btn">Start Check-In &rarr;</button>
         </div>
       </section>
 
       <!-- Module Calibration Card (shown when ?module=<key> or uncalibrated modules exist on LIVE) -->
-      <section id="ob-module-cal-card" class="card hidden" style="margin-bottom: 16px; border-left: 4px solid var(--accent);">
+      <section id="ob-module-cal-card" class="card hidden" style="margin-bottom: 16px; border-left: 4px solid var(--ux-accent);">
         <h3 id="ob-module-cal-title" style="margin:0 0 6px;">Calibrate Newly Enabled Module</h3>
         <p class="muted" style="margin:0 0 12px;font-size:13px;">
-          This module was enabled after initial cutover. Record its opening balance anchor (or start cleanly from $0.00) without re-running full system cutover.
+          This module was enabled after initial setup. Record its opening balance (or start cleanly from $0.00).
         </p>
         <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;">
           <div class="field" style="margin:0;min-width:180px;">
@@ -61,60 +194,81 @@
           <div class="field" style="margin:0;min-width:160px;">
             <label for="ob-mod-cal-confidence">Confidence</label>
             <select id="ob-mod-cal-confidence">
-              <option value="VERIFIED">Verified</option>
-              <option value="ESTIMATED">Estimated (Refine Later)</option>
+              <option value="VERIFIED">Known &amp; Checked</option>
+              <option value="ESTIMATED">Rough Guess (Refine Later)</option>
             </select>
           </div>
-          <button type="button" class="btn btn-primary btn-sm" id="ob-mod-cal-save-btn">Save Module Anchor</button>
+          <button type="button" class="btn btn-primary btn-sm" id="ob-mod-cal-save-btn">Save Starting Balance</button>
           <button type="button" class="btn btn-ghost btn-sm" id="ob-mod-cal-zero-btn">Start from $0.00</button>
         </div>
       </section>
 
-      <!-- Step 2: Per-Module Discovery Cards -->
+      <!-- Step-by-Step Navigation Pills -->
+      <nav id="ob-step-nav" class="lc-step-nav hidden" aria-label="Check-in steps"></nav>
+
+      <!-- Active Step: Discovery Question Cards -->
       <section id="ob-items-section" class="card hidden" style="margin-bottom: 16px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:14px;">
           <div>
-            <h3 style="margin:0;">2. Financial Discovery Anchors (Filtered by Your Module Roles)</h3>
-            <p id="ob-rbac-note" class="muted" style="margin:4px 0 0;font-size:12px;"></p>
+            <div id="ob-step-kicker" class="muted" style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;"></div>
+            <h2 id="ob-step-title" style="margin:4px 0 0;font-size:19px;">Check-In Questions</h2>
+            <p id="ob-rbac-note" class="muted" style="margin:4px 0 0;font-size:13px;"></p>
           </div>
           <span id="ob-score-pill" class="badge badge-asset">Readiness: —</span>
         </div>
-        <div id="ob-items-list" style="display:grid;gap:12px;"></div>
-      </section>
-
-      <!-- Step 3: 90-Day Staging CSV Ingest -->
-      <section id="ob-staging-section" class="card hidden" style="margin-bottom: 16px;">
-        <h3 style="margin:0 0 6px;">3. Optional 90-Day Staging Import &amp; Recurring Pattern Detection</h3>
-        <p class="muted" style="margin:0 0 10px;font-size:12px;">
-          Paste simple CSV rows (<code>YYYY-MM-DD,Description,Amount</code> — negative for expenses) to detect recurring bills and income before cutover.
-        </p>
-        <textarea id="ob-staging-csv" aria-label="90-Day Staging CSV rows" rows="4" style="width:100%;font-family:monospace;font-size:12px;margin-bottom:10px;" placeholder="2026-07-01,Origin Electricity,-185.50&#10;2026-07-15,Employer Payroll,3200.00"></textarea>
-        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
-          <button type="button" class="btn btn-ghost btn-sm" id="ob-staging-ingest-btn">Ingest Staging Rows</button>
-          <span id="ob-patterns-summary" class="muted" style="font-size:12px;"></span>
+        <div id="ob-items-list" style="display:grid;gap:14px;"></div>
+        <div class="lc-step-footer">
+          <button type="button" class="btn btn-ghost" id="ob-step-prev">&larr; Back</button>
+          <span id="ob-step-counter" class="muted" style="font-weight:700;font-size:13px;">Step 1 of 1</span>
+          <button type="button" class="btn btn-primary" id="ob-step-next">Next Step &rarr;</button>
         </div>
       </section>
 
-      <!-- Step 4: Starter Cutover & Post-Cutover Refinement Queue -->
+      <!-- Optional 90-Day Bank Statement Import Step -->
+      <section id="ob-staging-section" class="card hidden" style="margin-bottom: 16px;">
+        <h2 style="margin:0 0 6px;font-size:19px;">Optional: Spot Recurring Bills &amp; Income</h2>
+        <p class="muted" style="margin:0 0 12px;font-size:13px;">
+          Paste recent bank lines (<code>YYYY-MM-DD,Description,Amount</code> — negative for expenses) and we&rsquo;ll automatically spot your recurring bills and paydays. Skip this step if you prefer to start fresh.
+        </p>
+        <textarea id="ob-staging-csv" aria-label="90-Day Staging CSV rows" rows="4" style="width:100%;font-family:monospace;font-size:12px;margin-bottom:10px;" placeholder="2026-07-01,Origin Electricity,-185.50&#10;2026-07-15,Employer Payroll,3200.00"></textarea>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+          <button type="button" class="btn btn-secondary btn-sm" id="ob-staging-ingest-btn">Scan for Recurring Patterns</button>
+          <span id="ob-patterns-summary" class="muted" style="font-size:13px;"></span>
+        </div>
+        <div class="lc-step-footer">
+          <button type="button" class="btn btn-ghost" data-ob-nav="prev">&larr; Back</button>
+          <button type="button" class="btn btn-primary" data-ob-nav="next">Review Summary &rarr;</button>
+        </div>
+      </section>
+
+      <!-- Final Step: Summary, Opening Balances Cutover & To-Do List -->
       <section id="ob-cutover-section" class="card hidden" style="margin-bottom: 16px;">
-        <h3 style="margin:0 0 6px;">4. Starter Cutover &amp; Refinement Queue</h3>
+        <h2 style="margin:0 0 6px;font-size:19px;">Summary &amp; Commit Opening Balances</h2>
+        <p class="muted" style="margin:0 0 14px;font-size:13px;">
+          Choose your starting date and commit your opening balances to Entry.Books. Any rough guesses will stay in your To-Do list below so you can true them up whenever you have the exact figure.
+        </p>
         <div id="ob-cutover-controls" style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;margin-bottom:14px;">
           <div class="field" style="margin:0;">
-            <label for="ob-cutover-date">Cutover Date</label>
+            <label for="ob-cutover-date">Starting / Cutover Date</label>
             <input id="ob-cutover-date" type="date" />
           </div>
           <label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;margin-bottom:8px;">
             <input type="checkbox" id="ob-allow-gaps" />
-            <span>Allow Known Gaps Override (Provisional Cutover)</span>
+            <span>Start now with rough guesses (refine later)</span>
           </label>
-          <button type="button" class="btn btn-primary" id="ob-cutover-btn">Commit Starter Cutover</button>
+          <button type="button" class="btn btn-primary" id="ob-cutover-btn">Commit Opening Balances</button>
         </div>
         <p id="ob-cutover-perm-note" class="muted hidden" style="font-size:12px;margin:0 0 12px;">
-          Only users with Entry.Books Approver/Owner role (or <code>opening_balances.manage</code>) can commit Starter Cutover or post Refinement True-Up journals.
+          Only users with Entry.Books Approver/Owner access can commit Opening Balances or post true-up journals.
         </p>
 
-        <h4 style="margin:12px 0 8px;font-size:14px;">Refinement Queue (Estimated / Needs Research Items)</h4>
+        <h3 style="margin:14px 0 8px;font-size:15px;">To-Do Checks Left (Rough Guesses &amp; Lookups)</h3>
         <div id="ob-refinements-list" style="display:grid;gap:10px;"></div>
+
+        <div class="lc-step-footer">
+          <button type="button" class="btn btn-ghost" data-ob-nav="prev">&larr; Back</button>
+          <a href="/v2/" class="btn btn-secondary">Go to Home Workbench &rarr;</a>
+        </div>
       </section>
     </main>
 
