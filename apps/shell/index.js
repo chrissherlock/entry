@@ -77,6 +77,11 @@ export function createErpShellRouter({
   }
 
   router.use('/erp-shared', express.static(SHARED_UI_DIR));
+  router.use('/v2', express.static(path.join(SHELL_PUBLIC_DIR, 'v2')));
+
+  router.get('/v2', (_req, res) => {
+    res.sendFile(path.join(SHELL_PUBLIC_DIR, 'v2', 'index.html'));
+  });
 
   router.get('/erp', (_req, res) => {
     res.sendFile(path.join(SHELL_PUBLIC_DIR, 'portal.html'));

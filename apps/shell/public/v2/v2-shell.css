@@ -1,0 +1,397 @@
+/**
+ * Entry Parallel /v2/ Tenant Shell & Home Workbench Styles
+ * (`apps/shell/public/v2/v2-shell.css`)
+ *
+ * Uses shared Light/Dark AAA tokens from /erp-shared/tokens.css:
+ * - Fixed 256px left sidebar + fluid main Workbench pane
+ * - >= 44x44px primary interactive hit targets
+ * - Zero #000000, zero em font-size
+ */
+
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: var(--text-base);
+  line-height: var(--leading-normal);
+  background: var(--ux-canvas);
+  color: var(--ux-text-primary);
+}
+
+.v2-skip-link {
+  position: absolute;
+  left: -9999px;
+  top: var(--space-8);
+  padding: var(--space-12) var(--space-16);
+  background: var(--ux-surface);
+  color: var(--ux-text-primary);
+  border: 2px solid var(--ux-focus-ring);
+  border-radius: 8px;
+  z-index: 1000;
+}
+
+.v2-skip-link:focus {
+  left: var(--space-16);
+}
+
+.v2-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.v2-layout {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ── Slim Top Context Bar (Max 4 Regions) ──────────────────────────────────── */
+.v2-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-16);
+  padding: var(--space-8) var(--space-24);
+  background: var(--ux-surface);
+  border-bottom: 1px solid var(--ux-border);
+  flex-wrap: wrap;
+}
+
+.v2-topbar-region {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+}
+
+.v2-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  text-decoration: none;
+  color: var(--ux-text-primary);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-bold);
+  min-height: var(--target-min);
+}
+
+.v2-context-name {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+
+.v2-user-menu-wrap {
+  position: relative;
+}
+
+.v2-popover {
+  position: absolute;
+  right: 0;
+  top: calc(100% + var(--space-8));
+  min-width: 224px;
+  background: var(--ux-surface);
+  border: 1px solid var(--ux-border);
+  border-radius: 10px;
+  box-shadow: var(--ux-shadow-md);
+  padding: var(--space-8);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  z-index: 50;
+}
+
+.v2-popover[hidden] {
+  display: none;
+}
+
+.v2-popover a,
+.v2-popover button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: var(--target-min);
+  padding: var(--space-8) var(--space-12);
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ux-text-primary);
+  text-decoration: none;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  text-align: left;
+  cursor: pointer;
+  box-sizing: border-box;
+}
+
+.v2-popover a:hover,
+.v2-popover button:hover {
+  background: var(--ux-surface-subtle);
+}
+
+/* ── Fixed-Width Sidebar (256px) + Fluid Workbench Body ────────────────────── */
+.v2-body {
+  flex: 1 1 auto;
+  display: flex;
+  min-height: 0;
+}
+
+.v2-sidebar {
+  width: 256px;
+  flex: 0 0 256px;
+  background: var(--ux-surface);
+  border-right: 1px solid var(--ux-border);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: var(--space-16) var(--space-12);
+  box-sizing: border-box;
+}
+
+.v2-sidebar-group {
+  margin-bottom: var(--space-24);
+}
+
+.v2-sidebar-group-title {
+  margin: 0 0 var(--space-8) var(--space-12);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-bold);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ux-text-secondary);
+}
+
+.v2-nav-link {
+  display: flex;
+  align-items: center;
+  min-height: var(--target-min);
+  padding: var(--space-8) var(--space-12);
+  border-radius: 8px;
+  color: var(--ux-text-primary);
+  text-decoration: none;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+}
+
+.v2-nav-link:hover,
+.v2-nav-link[aria-current="page"] {
+  background: var(--ux-surface-subtle);
+  font-weight: var(--weight-semibold);
+}
+
+.v2-sidebar-footer {
+  border-top: 1px solid var(--ux-border);
+  padding-top: var(--space-12);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.v2-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: var(--space-32);
+  box-sizing: border-box;
+}
+
+.v2-content {
+  max-width: 1120px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-24);
+}
+
+/* ── Cards, Metrics, Tables & Buttons ──────────────────────────────────────── */
+.v2-card {
+  background: var(--ux-surface);
+  border: 1px solid var(--ux-border);
+  border-radius: 12px;
+  padding: var(--space-24);
+  box-shadow: var(--ux-shadow-sm);
+}
+
+.v2-card-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-16);
+  margin-bottom: var(--space-16);
+  flex-wrap: wrap;
+}
+
+.v2-card h1,
+.v2-card h2 {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: var(--weight-bold);
+}
+
+.v2-muted {
+  margin: var(--space-4) 0 0;
+  font-size: var(--text-sm);
+  color: var(--ux-text-secondary);
+}
+
+.v2-metrics-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--space-16);
+}
+
+.v2-metric-cell {
+  background: var(--ux-surface);
+  border: 1px solid var(--ux-border);
+  border-radius: 10px;
+  padding: var(--space-16) var(--space-24);
+}
+
+.v2-metric-label {
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--ux-text-secondary);
+}
+
+.v2-metric-value {
+  margin-top: var(--space-8);
+  font-size: var(--text-2xl);
+  font-weight: var(--weight-bold);
+  font-variant-numeric: tabular-nums;
+}
+
+.v2-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+
+.v2-table-wrap {
+  overflow-x: auto;
+  margin-top: var(--space-16);
+}
+
+.v2-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+
+.v2-table th,
+.v2-table td {
+  padding: var(--space-12);
+  border-bottom: 1px solid var(--ux-border);
+  text-align: left;
+}
+
+.v2-table th {
+  font-size: var(--text-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ux-text-secondary);
+}
+
+.v2-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--target-min);
+  padding: 0 var(--space-16);
+  border-radius: 8px;
+  border: 1px solid transparent;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.v2-btn--primary {
+  background: var(--primary-700);
+  color: hsl(0, 0%, 100%);
+}
+
+.v2-btn--secondary {
+  background: var(--ux-surface-subtle);
+  color: var(--ux-text-primary);
+  border-color: var(--ux-border);
+}
+
+.v2-btn--ghost {
+  background: transparent;
+  color: var(--ux-text-primary);
+  border-color: var(--ux-border);
+}
+
+.v2-btn--danger {
+  background: var(--danger-700);
+  color: hsl(0, 0%, 100%);
+}
+
+.v2-btn:focus-visible,
+.v2-nav-link:focus-visible {
+  outline: 3px solid var(--ux-focus-ring);
+  outline-offset: 2px;
+}
+
+/* ── Slide-Over Detail / Review-Before-Commit Drawer ───────────────────────── */
+.v2-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  background: hsla(222, 47%, 11%, 0.48);
+  display: flex;
+  justify-content: flex-end;
+  z-index: 200;
+}
+
+.v2-drawer {
+  width: 100%;
+  max-width: 500px;
+  height: 100%;
+  background: var(--ux-surface);
+  color: var(--ux-text-primary);
+  display: flex;
+  flex-direction: column;
+  box-shadow: var(--ux-shadow-md);
+}
+
+.v2-drawer-header,
+.v2-drawer-footer {
+  padding: var(--space-16) var(--space-24);
+  border-bottom: 1px solid var(--ux-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-12);
+}
+
+.v2-drawer-footer {
+  border-bottom: none;
+  border-top: 1px solid var(--ux-border);
+  justify-content: flex-end;
+}
+
+.v2-drawer-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: var(--space-24);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+}
+
+@media (max-width: 820px) {
+  .v2-body {
+    flex-direction: column;
+  }
+  .v2-sidebar {
+    width: 100%;
+    flex: none;
+    border-right: none;
+    border-bottom: 1px solid var(--ux-border);
+  }
+  .v2-main {
+    padding: var(--space-16);
+  }
+}

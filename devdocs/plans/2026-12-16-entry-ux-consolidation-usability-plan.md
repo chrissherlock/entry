@@ -632,8 +632,8 @@ The roadmap weaves the **4-Wave Remediation Plan** from `devdocs/audits/entry_fu
 * **Thin UX Frame & Shared Shell (Audit Wave 4 Foundations):**
   * [x] **`UX-01` & `UX-02`:** Repair the broken ERP topbar shell across all 6 Layer 2–4 satellite apps (`APP_BRANDS`, `type="module"`, `#erp-nav-root`) and eliminate stored DOM XSS / inline handlers (`01dddd19`).
   * [x] **`UX-03`–`UX-05`:** Fix Settings bugs (Job Role Template `.reset()` order, dead Organisation Logo card, and `multiDb` hiding Entry.ERP App Access controls) (`01dddd19`).
-  * [ ] Define the **Module UI Manifest** contract (self-collapsing chrome + declarative extension drawer cards) in `packages/shared-ui/`, build the **Slim Top Context Bar + Persistent Sidebar**, **Unauthenticated / Auth Shell** (Sign In, Session Expired, First-Time Setup / Password Reset — centered `400–440 px` card, stripped navigation, pre-auth environment amber strip, password-manager & error hygiene), **Home Workbench**, shared CSS tokens, and reusable **Slide-Over Detail / Review-Before-Commit** drawers.
-  * [ ] Build the **Interactive Permission DAG Explorer** (dev visualizer + embedded in `Settings → People & Access`).
+  * [x] Define the **Module UI Manifest** contract (`packages/shared-ui/module-manifest.js`), build the **Slim Top Context Bar + Persistent Sidebar** on the parallel `/v2/` route (with *"Try New Workspace"* toggle), **Unauthenticated / Auth Shell** (`packages/shared-ui/auth-shell.js`), **Home Workbench** (`apps/shell/public/v2/`), shared Light/Dark AAA CSS tokens (`packages/shared-ui/tokens.css`, `components.css`), and reusable **Slide-Over Detail / Review-Before-Commit** drawers (`packages/shared-ui/drawer.js`).
+  * [x] Build the **Interactive Permission DAG Explorer** (`packages/shared-ui/permission-dag-explorer.js`, accessible at `/v2/#dag`).
   * [ ] Apply the Workbench frame end-to-end to **Entry.Books** (Everyday vs. Accounting split + split-pane CoA) and **Treasury** (Physical vs. Virtual offset allocations).
 
 ### Wave 4 / Phase 2: Role-Driven Module Workbenches, Data Scoping & Extensibility *(Iterative)*
