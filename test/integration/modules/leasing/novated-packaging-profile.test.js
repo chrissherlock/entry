@@ -798,6 +798,13 @@ test('employee vehicle agreement keeps legal wrapper separate from independently
     assert.equal(deedResponse.status, 201, await deedResponse.clone().text());
     const deed = (await deedResponse.json()).deed;
 
+    const unassessedClassification = await request('/api/v1/contracts/' + contract.id + '/classify', 'POST', {
+      termMonths: 48,
+      periodicPaymentCents: 75000,
+      startDate: '2026-01-01',
+    });
+    assert.equal(unassessedClassification.status, 409);
+
     const agreementResponse = await request('/api/v1/novated-deeds/' + deed.id + '/employee-vehicle-agreement');
     assert.equal(agreementResponse.status, 200);
     const agreement = (await agreementResponse.json()).agreement;
@@ -815,7 +822,6 @@ test('employee vehicle agreement keeps legal wrapper separate from independently
       exitObligations: 'Employer has no continuing vehicle obligation after payroll cessation.',
       rationale: 'The documented facts support a payroll conduit assessment, subject to independent approval.',
       evidence: { deed: 'DEED-1', controlAssessment: 'ASSESSMENT-1', terminationClause: 'CLAUSE-9' },
-      assessorUserId: 'agreement.assessor',
       effectiveFrom: '2026-01-01',
     });
     assert.equal(assessmentResponse.status, 201, await assessmentResponse.clone().text());
