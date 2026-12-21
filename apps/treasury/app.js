@@ -547,7 +547,7 @@ export function createTreasuryApp({
       const status = String(req.query.status || '').trim();
       const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 50));
       const rows = ctx.treasuryDb.prepare(`
-        SELECT id, idempotency_key, event_type, aggregate_id, effective_date, status,
+        SELECT id, idempotency_key, source_event_id, event_type, aggregate_id, effective_date, status,
                attempts, next_retry_at, last_error, leasing_event_id, posted_at, created_at
         FROM treasury_remittance_outbox
         WHERE entity_id = ? AND ledger_id = ? AND (? = '' OR status = ?)
