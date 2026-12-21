@@ -28,6 +28,8 @@
 - `POST /leasing/api/v1/securitization/pools`
 - `POST /leasing/api/v1/contracts/:id/novated-deed`, `POST /leasing/api/v1/novated-deeds/:id/schedules`, `POST /leasing/api/v1/novated-deeds/:id/pool`, `POST /leasing/api/v1/novated-deeds/:id/revert`
 - `GET/POST/PATCH /leasing/api/v1/novated-packaging-profiles/:id` — Manage one employee packaging profile, including the single profile-wide opening packaging-pool amount, as-of date, Books pool-liability account ID and Opening Balance Equity account ID. Vehicle residual-savings opening balances remain deed-specific.
+- `POST /leasing/api/v1/novated-packaging-profiles/:id/opening-balance/post` — Validate and enqueue one profile-scoped Books opening event containing per-deed residual savings plus the shared pool balance.
+- `POST /leasing/api/v1/novated-packaging-profiles/:id/opening-balance/reverse` — Enqueue the linked Books reversal for the latest posted opening version; requires a reason.
 - `GET /leases/api/v1/ato-residual-estimate?fbtBaseCost=...&termYears=...` — Computes ATO 1–5 year minimum residual percentages (`65.63%`–`28.13%`) in exact integer cents (Ex-GST and Inc-GST).
 
 ## Tier 1 & Tier 2 AASB 16 Remediation Endpoints (Surfaced in 6-Tab `/leasing/` UI)
@@ -63,4 +65,4 @@ The opening packaging-pool balance belongs to the packaging profile and is store
 
 `LEASE_NOVATED_OPENING_RECORDED` is a fixed Books-owned posting contract, not a configurable Posting Rule. Its structured payload contains `profileId`, positive `openingVersion`, `openingPoolCents`, `poolLiabilityAccountId`, `openingBalanceEquityAccountId`, and `deeds[]` entries containing `deedId`, `residualSavingsCents` and `residualAssetAccountId`. Books validates the account types and Entry.Lease control-account roles, creates one balanced journal, and enforces profile/version idempotency.
 
-`LEASE_NOVATED_OPENING_REVERSED` requires `profileId`, `openingVersion`, `originalEventId` and a reason. Books reverses the exact original journal lines and permits only one reversal for the original profile/version. Both event types require the signed Entry.Lease producer identity. The Books handlers are implemented; the Leasing outbox producer workflow remains a separate implementation step.
+`LEASE_NOVATED_OPENING_REVERSED` requires `profileId`, `openingVersion`, `originalEventId` and a reason. Books reverses the exact original journal lines and permits only one reversal for the original profile/version. Both event types require the signed Entry.Lease producer identity. The Books handlers and Leasing outbox producer workflow are implemented. Leasing records the profile/version lifecycle and Books event ID; the dispatcher updates profile and deed journal references only after Books confirms posting.
