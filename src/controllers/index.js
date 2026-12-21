@@ -22,7 +22,6 @@ import { createPayablesRouter } from './payables.js';
 import { createReceivablesRouter } from './receivables.js';
 import { createApprovalsRouter } from './approvals.js';
 import { createInventoryRouter } from './inventory.js';
-import { createPayrollRouter } from './payroll.js';
 import { createTaxRouter } from './tax.js';
 import { createFxRouter } from './fx.js';
 import { createLoanAuditRouter } from './loan-audit.js';
@@ -69,7 +68,6 @@ export function createApiV1Router(deps) {
   const disableLegacyRoutes = process.env.ENTRY_DISABLE_LEGACY_OPERATIONAL_ROUTES === '1';
   if (!disableLegacyRoutes) {
     router.use(createInventoryRouter(deps));
-    router.use(createPayrollRouter(deps));
   }
   router.use(createTaxRouter(deps));
   router.use(createFxRouter(deps));

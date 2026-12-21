@@ -56,7 +56,6 @@ import { createPayables } from '../operations/payables.js';
 import { createReceivables } from '../operations/receivables.js';
 import { createApprovals } from '../operations/approvals.js';
 import { createInventory } from '../../../apps/stock/inventory-service.js';
-import { createPayroll } from '../../../apps/payroll/payroll-service.js';
 import { createTaxEngine } from '../finance/tax.js';
 import { createFx } from '../finance/fx.js';
 import { createLoanAudit } from '../../../apps/loans/loan-audit-service.js';
@@ -361,7 +360,6 @@ export function buildSystemContext(db, { taxOptions = {} } = {}) {
   const receivables = createReceivables(db, ledger, payables);
   const approvals = createApprovals(db, ledger, payables, receivables);
   const inventory = createInventory(db, ledger);
-  const payroll = createPayroll(db, ledger);
   const tax = createTaxEngine(db, ledger, taxOptions);
   const fx = createFx(db, ledger);
   const loanAudit = createLoanAudit(db, ledger);
@@ -396,7 +394,6 @@ export function buildSystemContext(db, { taxOptions = {} } = {}) {
     receivables,
     approvals,
     inventory,
-    payroll,
     tax,
     fx,
     loanAudit,

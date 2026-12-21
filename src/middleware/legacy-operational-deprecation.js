@@ -17,12 +17,6 @@ export const LEGACY_OPERATIONAL_ROUTES = Object.freeze([
     legacyTables: Object.freeze(['inventory_items', 'inventory_movements']),
   }),
   Object.freeze({
-    legacyPrefix: '/payroll',
-    canonicalModuleId: 'entry.pay',
-    canonicalApiBase: '/payroll/api/v1',
-    legacyTables: Object.freeze(['payroll_runs', 'payroll_lines']),
-  }),
-  Object.freeze({
     legacyPrefix: '/loan-audits',
     canonicalModuleId: 'entry.loan',
     canonicalApiBase: '/loans/api/v1',

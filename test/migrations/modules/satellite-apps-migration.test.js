@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createCatalog } from '../../../src/models/catalog/catalog.js';
 import { createApp } from '../../../src/app.js';
+import { createPayroll } from '../../../apps/payroll/payroll-service.js';
 
 test('Entry.ERP Satellite Apps (Entry.Loan, Entry.Stock, Entry.Pay): isolated SQLite DBs, lossless migration, and Entry financial authority', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-erp-satellites-'));
@@ -68,7 +69,8 @@ test('Entry.ERP Satellite Apps (Entry.Loan, Entry.Stock, Entry.Pay): isolated SQ
     cogsAccountId: expAcc.id,
   }, ledger.id, ownerUser);
 
-  const legacyPayroll = ctx.payroll.createPayrollRun({
+  const legacyPayrollService = createPayroll(ctx.db, ctx.ledger);
+  const legacyPayroll = legacyPayrollService.createPayrollRun({
     payPeriodStart: '2026-01-01',
     payPeriodEnd: '2026-01-14',
     payDate: '2026-01-15',
@@ -109,6 +111,10 @@ test('Entry.ERP Satellite Apps (Entry.Loan, Entry.Stock, Entry.Pay): isolated SQ
     });
     assert.equal(loginRes.status, 200);
     const cookie = loginRes.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+
+    // The former Books payroll endpoint is retired; payroll operations are owned by Entry.Pay.
+    const legacyBooksPayroll = await fetch(`${base}/api/v1/payroll/runs`, { headers: { Cookie: cookie } });
+    assert.equal(legacyBooksPayroll.status, 404);
 
     // --- Entry.Loan (/loans) ---
     const loanHtml = await fetch(`${base}/loans/`);

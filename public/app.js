@@ -3994,12 +3994,11 @@ const opsSubtabBtns = document.querySelectorAll('[data-ops-subtab]');
 const opsContextBtns = document.querySelectorAll('[data-ops-context]');
 const opsNavGroups = document.querySelectorAll('[data-ops-group-context]');
 
-const ENTERPRISE_SUBTABS = new Set(['enterprise', 'approvals', 'inventory', 'payroll']);
+const ENTERPRISE_SUBTABS = new Set(['enterprise', 'approvals', 'inventory']);
 const ENTERPRISE_TITLES = {
   enterprise: '4-Eyes Approvals & Internal Controls',
   approvals: '4-Eyes Approvals & Internal Controls',
   inventory: 'Perpetual Inventory & COGS',
-  payroll: 'Payroll Register & CSV Import',
 };
 
 function applyOperationsContextFilter(context) {
@@ -4057,7 +4056,6 @@ async function activateOperationsSubtab(name) {
     const tabMap = {
       approvals: 'tab-ent-approvals',
       inventory: 'tab-ent-inventory',
-      payroll: 'tab-ent-payroll',
     };
     const innerTabBtn = document.getElementById(tabMap[normalized] || 'tab-ent-approvals');
     if (innerTabBtn) innerTabBtn.click();

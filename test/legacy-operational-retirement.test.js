@@ -31,8 +31,8 @@ function invokeGuard(guard, { method = 'GET', path = '/inventory' } = {}) {
   return { headers, statusCode, body, nextCalled };
 }
 
-test('#64: All 4 legacy operational prefixes emit RFC 8594 Deprecation, Sunset, and X-Canonical-Module headers', () => {
-  assert.equal(LEGACY_OPERATIONAL_ROUTES.length, 4);
+test('#159: All 3 remaining legacy operational prefixes emit RFC 8594 Deprecation, Sunset, and X-Canonical-Module headers', () => {
+  assert.equal(LEGACY_OPERATIONAL_ROUTES.length, 3);
   const guard = createLegacyOperationalGuard({ blockWrites: false });
 
   for (const r of LEGACY_OPERATIONAL_ROUTES) {
@@ -49,7 +49,7 @@ test('#64: All 4 legacy operational prefixes emit RFC 8594 Deprecation, Sunset, 
   assert.equal(booksRes.headers['deprecation'], undefined);
 });
 
-test('#64: Write-freeze mode blocks mutating requests to legacy operational routes with 410 while allowing GET reads and /ledger-events', () => {
+test('#159: Write-freeze mode blocks mutating requests to legacy operational routes with 410 while allowing GET reads and /ledger-events', () => {
   const guard = createLegacyOperationalGuard({ blockWrites: true });
 
   for (const r of LEGACY_OPERATIONAL_ROUTES) {
