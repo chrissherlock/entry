@@ -505,43 +505,56 @@ fixtures, and keep secrets and real personal/financial data out of them.
 
 ## 9. Continuous integration
 
-The `browser-e2e` job is separate from the existing Node.js test job and pins
-its hosted runner to Ubuntu 24.04. It runs inside the official Microsoft
-Playwright container image `mcr.microsoft.com/playwright:v1.57.0-noble`, which
-contains the Chromium build and Linux runtime dependencies matched to the
-repository's pinned Playwright 1.57.0 package.
+The `browser-e2e` job is separate from the Node.js test shards and pins its
+hosted runner to `ubuntu-24.04`. In CI (`CI=true`), `playwright.config.js` runs
+Playwright 1.57.0's pinned `chromium-headless-shell` build (revision `1200`)
+and `ffmpeg` (revision `1011`), while local runs default to Google Chrome
+(`channel: 'chrome'`, overridable via `ENTRY_E2E_CHANNEL` or `'none'` for
+bundled Chromium).
 
-This deliberately avoids downloading browser binaries from the Playwright
-browser CDN during every CI run. The browser image tag and npm package version
-must be kept in lockstep; changing the Playwright package requires updating the
-container image tag in the same change. The image is pinned rather than using
-a floating tag, and the host OS is pinned because GitHub's `ubuntu-latest`
-alias can move ahead of the supported image.
+Rather than pulling a multi-gigabyte container image or cold-faulting the
+runner's 296 MB desktop Chrome binary from cold EBS storage on every run, the
+job caches `~/.cache/ms-playwright` (pinned `chromium-headless-shell` r1200 and
+`ffmpeg` r1011) alongside exact pure-JS `node_modules` using `actions/cache@v6`,
+keyed strictly on OS, architecture, pinned browser/ffmpeg revisions, `.nvmrc`
+and `package-lock.json` (with no `restore-keys` fallback). A runtime check
+against `node_modules/playwright-core/browsers.json` fails fast if a Playwright
+upgrade changes the expected revisions without updating the cache key.
 
 The job:
 
 1. checks out the exact commit;
-2. installs the repository's Node version from `.nvmrc`;
-3. runs `npm ci`;
-4. prints the Node and Playwright versions and lists the preinstalled browsers;
-5. launches Chromium headlessly as a separate preflight check;
-6. runs `npm run test:e2e` with CI safeguards and a four-minute step bound;
-7. uploads diagnostics even if an earlier step fails.
+2. restores the version-pinned Playwright headless runtime and `node_modules`
+   cache (falling back to `npm ci` and parallel verified ZIP downloads from the
+   Playwright CDN on cache miss);
+3. selects the preinstalled `.nvmrc` Node.js binary directly from
+   `$RUNNER_TOOL_CACHE` and verifies `chrome-headless-shell`, `ffmpeg`,
+   `node_modules/.bin/playwright` and the pinned `browsers.json` revisions;
+4. executes `package.json`'s `scripts["test:e2e"]` directly with `CI=true` and
+   a four-minute step bound (with `use.contextOptions.reducedMotion = 'reduce'`
+   and application-level `prefers-reduced-motion` scroll support);
+5. uploads `test-results/`, `playwright-report/` and `.artifacts/playwright/`
+   under `if: always()` (14-day retention).
 
-The Chromium launch preflight distinguishes a missing/incompatible browser
-runtime from an Entry server or browser-test failure. There is no browser CDN
-download or browser cache restore in this job. The overall browser job remains
-bounded to 15 minutes.
+Live npm dependency vulnerability auditing runs in parallel in the required
+`dependency-audit` job (`npm audit --package-lock-only`), so warm dependency
+caches never skip security auditing. The overall browser job remains bounded to
+15 minutes.
 
-The existing unit/service test job remains independently responsible for its
-current isolated tests and full Node test suite. A green browser job does not
-replace or imply a green accounting integration test. Review both jobs and the
-tested commit SHA before treating CI as acceptance evidence.
+The Node.js test shards remain independently responsible for the complete Node
+unit, integration, migration, architecture and contract test suite. A green
+browser job does not replace or imply a green accounting integration test.
+Review all required jobs and the tested commit SHA before treating CI as
+acceptance evidence.
 
-The browser job currently runs one Chromium worker. Keep it serial until
-fixtures and server/data isolation have been explicitly designed for safe
-parallelism. Retries are disabled so that an intermittent failure is visible
-rather than silently converted into a green result.
+`playwright.config.js` sets `workers: 2` with `fullyParallel: false`: tests
+within `tests/browser/entry-fixtures.spec.js` remain strictly sequential inside
+one worker (sharing their isolated worker-scoped ERP fixture), while the
+read-only `tests/browser/entry-smoke.spec.js` suite runs concurrently in the
+second worker with its own isolated browser context and full failure trace,
+screenshot and video capture. Retries remain disabled (`retries: 0`) so that an
+intermittent failure is visible rather than silently converted into a green
+result.
 
 ## 10. Planned Receivables acceptance coverage
 

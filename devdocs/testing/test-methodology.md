@@ -195,14 +195,14 @@ Test runtime is part of the test suite's engineering budget. A change is not per
 
 ### Budgets and regression triggers
 
-The current end-to-end objective is **40 seconds or less for the complete required CI workflow**, as tracked in [#290](https://github.com/chrissherlock/entry/issues/290) and defined in [Aggregation of marginal gains](aggregation-of-marginal-gains.md). This is a workflow-level budget, not a per-test or Node-only allowance. The target remains an objective until sustained evidence establishes it; a run above 40 seconds must be reported as over budget, not presented as compliant.
+The current end-to-end objective is **under 26 seconds for the complete required CI workflow**, as tracked in [#290](https://github.com/chrissherlock/entry/issues/290) and defined in [Aggregation of marginal gains](aggregation-of-marginal-gains.md). This is a workflow-level budget, not a per-test or Node-only allowance. The target remains an objective until sustained evidence establishes it; a run at or above 26 seconds must be reported as over budget, not presented as compliant.
 
 For routine regression detection:
 
 1. Compare each required job and test-execution step against the recent baseline for that same boundary. Use the median of at least three comparable successful runs where available; retain the range and note cold/warm cache and runner differences.
 2. Investigate a repeatable increase of **both at least 10% and at least 3 seconds** in a required job or test-execution step. Also investigate any single change that clearly adds a new serial step or moves work onto the critical path, even if the percentage threshold is not met.
 3. If fewer than three comparable runs exist, record the result as provisional. Do not claim a sustained regression or improvement from one noisy run.
-4. Distinguish workflow scheduling/queue delay from job execution and test-process time. A workflow exceeding 40 seconds does not, by itself, prove that the code or tests regressed; identify the job and step responsible.
+4. Distinguish workflow scheduling/queue delay from job execution and test-process time. A workflow exceeding 26 seconds does not, by itself, prove that the code or tests regressed; identify the job and step responsible.
 5. If a baseline is already over budget, do not normalize further growth as acceptable. Record the over-budget state and avoid worsening it without an explicit, measured trade-off.
 
 These thresholds are investigation triggers, not permission to ignore smaller cumulative costs. Repeated small increases should be considered together, consistent with the aggregation-of-marginal-gains principle.
