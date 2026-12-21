@@ -63,7 +63,7 @@ test('signed Payroll deduction acknowledgements are immutable, scoped and never 
       monthlyLeaseNetCents: 90000, fbtBaseCostCents: 4500000,
       legalWrapperType: 'FULL_NOVATION',
     }, 'nov.eve');
-    assert.equal(deedResponse.status, 201);
+    assert.equal(deedResponse.status, 201, await deedResponse.clone().text());
     const deedId = (await deedResponse.json()).deed.id;
     const agreementResponse = await fetch(`${base}/api/v1/novated-deeds/${deedId}/employee-vehicle-agreement`, { headers: userHeaders });
     assert.equal(agreementResponse.status, 200);
