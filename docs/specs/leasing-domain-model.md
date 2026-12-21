@@ -442,3 +442,19 @@ The Novated importer now creates an unassessed agreement for each imported deed.
 ## Implementation note — approved successor agreements
 
 Employee-vehicle agreement transitions are stored as immutable predecessor/successor links with an explicit transition type, effective date, rationale, evidence and accounting consequence. The successor agreement's effective date must equal the approved transition date, preventing an unexplained overlap or coverage gap. A separate immutable decision requires an independent approver. Approval is blocked until the successor agreement has its own current independently approved accounting assessment. The predecessor and successor records and their assessment histories remain intact; this workflow records the approved transition but does not itself create a journal or mutate a Lease contract. Employer-lessee and head-lease/sublease posting consequences remain subject to #230 and the separately defined Books event contracts.
+
+
+## 16. Employee-vehicle event contracts and posting ownership
+
+Schema-v1 event envelopes are defined in `apps/leasing/employee-vehicle-event-contracts.js`. They separate four facts:
+
+- `PAYROLL_DEDUCTION_ACKNOWLEDGED`: Entry.Pay confirms an actual withheld component against a stable employee-vehicle agreement. The calculation snapshot alone is not an acknowledgement. Entry.Pay remains the owner of its payroll journal; Entry.Lease records the operational acknowledgement without posting a duplicate journal.
+- `PROVIDER_REMITTANCE_ACKNOWLEDGED`: Entry.Treasury confirms an actual provider payment and supplies the Books inbox event ID and journal ID as distinct acknowledged identities. Entry.Treasury remains the posting owner.
+- `PACKAGING_POOL_MOVEMENT_RECORDED`: Entry.Lease records an evidenced operational profile-pool movement with explicit direction. A pool row does not establish that the employer owns a GL asset or liability.
+- `EXTERNAL_SETTLEMENT_FACT_RECORDED`: Entry.Lease records insurer proceeds, financier payout or a reported pool refund as separate source facts. These facts are non-posting for `CONDUIT_PAYROLL_ONLY`.
+
+Every envelope has an event type, schema version, producer module, stable event ID and idempotency key. Payloads carry agreement/profile identity, effective date, amount in integer minor units, currency, source reference and structured evidence. Producer identity and entity/ledger ownership must still be authenticated by the receiving module; payload claims alone are not trust.
+
+The old `LEASE_NOVATED_DEDUCTION_POSTED` and `LEASE_PACKAGING_POOL_DISBURSED` names were removed from the Books allowlist because no fixed Books-owned handler or valid versioned accounting payload existed. The profile-pool service no longer emits them. Pool transactions and audited corrections remain operational subledger records until an evidence-backed accounting contract is implemented. The fixed Novated opening-balance Books contract is separate and unchanged.
+
+This schema/validation tranche does not claim that Payroll actual-run acknowledgements, Treasury remittance delivery, Books posting, or clearing reconciliation are complete. Those producer/consumer integrations remain in #524 and #526.
