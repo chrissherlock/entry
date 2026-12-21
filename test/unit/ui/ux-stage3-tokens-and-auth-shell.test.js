@@ -86,9 +86,14 @@ test('UX Stage 3.2: auth-shell.js detects non-PROD environments and updates pre-
   assert.equal(isNonProductionEnvironment('production'), false);
 
   const mockStrip = { hidden: true, textContent: '' };
-  updatePreAuthEnvStrip(mockStrip, 'testing', 'Acme (TEST)');
+  updatePreAuthEnvStrip(mockStrip, 'development');
   assert.equal(mockStrip.hidden, false);
-  assert.match(mockStrip.textContent, /TESTING ENVIRONMENT/);
+  assert.match(mockStrip.textContent, /DEVELOPMENT ENVIRONMENT/);
+  assert.match(mockStrip.textContent, /Do not enter production credentials/);
+
+  updatePreAuthEnvStrip(mockStrip, 'test', 'Acme (TEST)');
+  assert.equal(mockStrip.hidden, false);
+  assert.match(mockStrip.textContent, /TEST SYSTEM/);
   assert.match(mockStrip.textContent, /Do not enter production credentials/);
 
   updatePreAuthEnvStrip(mockStrip, 'prod', 'Acme (PROD)');

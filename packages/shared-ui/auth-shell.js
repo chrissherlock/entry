@@ -69,9 +69,16 @@ export function updatePreAuthEnvStrip(stripEl, envValue, systemName = '') {
     stripEl.textContent = '';
     return;
   }
-  const label = normalizeEnvLabel(envValue);
+  const val = String(envValue || '').trim().toLowerCase();
   const sysPart = systemName ? ` — ${systemName}` : '';
-  stripEl.textContent = `${label} ENVIRONMENT${sysPart}: Do not enter production credentials here.`;
+  if (val === 'test' || val === 'testing') {
+    stripEl.textContent = `TEST SYSTEM${sysPart}: Non-production UAT tier. Do not enter production credentials here.`;
+  } else if (val === 'dev' || val === 'development') {
+    stripEl.textContent = `DEVELOPMENT ENVIRONMENT${sysPart}: Local development mode. Do not enter production credentials here.`;
+  } else {
+    const label = normalizeEnvLabel(envValue);
+    stripEl.textContent = `${label} ENVIRONMENT${sysPart}: Do not enter production credentials here.`;
+  }
   stripEl.hidden = false;
 }
 
@@ -100,10 +107,15 @@ export function initAuthShell(root = document) {
   const stripEl = root.getElementById?.('auth-env-strip') || root.querySelector?.('#auth-env-strip');
   const systemSelect = root.getElementById?.('auth-system') || root.querySelector?.('#auth-system');
   if (stripEl) {
+    let serverRuntimeMode = '';
     const syncEnv = () => {
       const fromSelect = detectEnvironmentFromSelect(systemSelect);
       if (isNonProductionEnvironment(fromSelect.env)) {
         updatePreAuthEnvStrip(stripEl, fromSelect.env, fromSelect.name);
+        return;
+      }
+      if (isNonProductionEnvironment(serverRuntimeMode)) {
+        updatePreAuthEnvStrip(stripEl, serverRuntimeMode);
         return;
       }
       const queryEnv = typeof window !== 'undefined'
@@ -120,6 +132,18 @@ export function initAuthShell(root = document) {
       }
     }
     syncEnv();
+
+    if (typeof fetch === 'function') {
+      fetch('/api/v1/auth/setup-status', { credentials: 'same-origin' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (data?.runtimeMode) {
+            serverRuntimeMode = data.runtimeMode;
+            syncEnv();
+          }
+        })
+        .catch(() => {});
+    }
   }
 
   // 3. Surface calm Session Expired notice if redirected from expired session

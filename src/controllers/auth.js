@@ -32,9 +32,11 @@ export function createAuthRouter(deps) {
   }
 
   router.get('/auth/setup-status', (_req, res) => {
+    const devMode = isDevelopmentWeakPasswordMode();
     res.json({
       setupRequired: computeSetupRequired(),
-      setupTokenRequired: !isDevelopmentWeakPasswordMode(),
+      setupTokenRequired: !devMode,
+      runtimeMode: devMode ? 'development' : 'production',
       mode: isMultiDb ? 'catalog' : 'system',
     });
   });
@@ -103,12 +105,14 @@ export function createAuthRouter(deps) {
           hasLogo,
         };
       });
+      const devMode = isDevelopmentWeakPasswordMode();
       res.json({
         systems,
         defaultSystemId,
         multiDb: true,
         setupRequired,
-        setupTokenRequired: !isDevelopmentWeakPasswordMode(),
+        setupTokenRequired: !devMode,
+        runtimeMode: devMode ? 'development' : 'production',
       });
       return;
     }
@@ -125,11 +129,13 @@ export function createAuthRouter(deps) {
       currency: l.currency || 'AUD',
       hasLogo,
     }));
+    const devMode = isDevelopmentWeakPasswordMode();
     res.json({
       systems,
       multiDb: false,
       setupRequired,
-      setupTokenRequired: !isDevelopmentWeakPasswordMode(),
+      setupTokenRequired: !devMode,
+      runtimeMode: devMode ? 'development' : 'production',
     });
   });
 
