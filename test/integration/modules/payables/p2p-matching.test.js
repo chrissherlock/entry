@@ -143,14 +143,15 @@ test('Payables schema upgrade adds Books provenance columns without rewriting ex
     const outboxColumns = new Set(db.prepare('PRAGMA table_info(payables_events_outbox)').all().map((column) => column.name));
     assert.ok(invoiceColumns.has('books_event_id'));
     assert.ok(outboxColumns.has('ledger_event_id'));
-    assert.deepEqual(
-      db.prepare('SELECT id, journal_entry_id, books_event_id FROM payables_invoices').get(),
-      { id: 1, journal_entry_id: 77, books_event_id: null }
-    );
-    assert.deepEqual(
-      db.prepare('SELECT id, journal_entry_id, ledger_event_id FROM payables_events_outbox').get(),
-      { id: 1, journal_entry_id: 77, ledger_event_id: null }
-    );
+    const invoice = db.prepare('SELECT id, journal_entry_id, books_event_id FROM payables_invoices').get();
+    assert.equal(invoice.id, 1);
+    assert.equal(invoice.journal_entry_id, 77);
+    assert.equal(invoice.books_event_id, null);
+
+    const outbox = db.prepare('SELECT id, journal_entry_id, ledger_event_id FROM payables_events_outbox').get();
+    assert.equal(outbox.id, 1);
+    assert.equal(outbox.journal_entry_id, 77);
+    assert.equal(outbox.ledger_event_id, null);
   } finally {
     db.close();
   }
