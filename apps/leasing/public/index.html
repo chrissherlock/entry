@@ -498,14 +498,14 @@
             <div class="table-wrap"><table class="ledger-table"><thead><tr><th>Vehicle</th><th>Financier</th><th>Term</th><th>Residual (inc GST)</th><th>Status</th></tr></thead><tbody id="nvp-deeds"><tr><td colspan="5" class="muted">Loading…</td></tr></tbody></table></div>
           </section>
           <section class="card" style="margin-bottom:18px;"><div class="card-header"><div><h2>Deduction schedules</h2><p class="muted">Profile-wide deductions are shared across all vehicles; optionally attribute a schedule to one deed.</p></div></div>
-            <form id="nvp-schedule-form" class="form-row" style="align-items:flex-end;">
+            <form id="nvp-schedule-form" class="form-row" style="align-items:flex-end;"><input type="hidden" id="nvp-schedule-id" value="" />
               <div class="field"><label for="nvp-schedule-deed">Vehicle attribution</label><select id="nvp-schedule-deed" data-nvp-deed></select></div>
               <div class="field"><label for="nvp-component">Component</label><select id="nvp-component"><option value="lease_finance">Lease finance</option><option value="fuel">Fuel / charging</option><option value="maintenance">Maintenance</option><option value="rego_ctp">Rego &amp; CTP</option><option value="tyres">Tyres</option><option value="insurance">Insurance</option><option value="roadside">Roadside</option><option value="admin_fee">Admin fee</option><option value="other">Other</option></select></div>
               <div class="field"><label for="nvp-tax-type">Tax treatment</label><select id="nvp-tax-type"><option value="pre_tax">Pre-tax</option><option value="post_tax">Post-tax (ECM)</option></select></div>
               <div class="field"><label for="nvp-amount">Amount / pay ($)</label><input id="nvp-amount" type="number" min="0.01" step="0.01" required /></div>
               <div class="field"><label for="nvp-from">Effective from</label><input id="nvp-from" type="date" required /></div>
               <div class="field"><label for="nvp-to">Effective to</label><input id="nvp-to" type="date" /></div>
-              <button type="submit" class="btn btn-primary btn-sm">Add deduction</button>
+              <button id="nvp-schedule-submit" type="submit" class="btn btn-primary btn-sm">Add deduction</button>
             </form>
             <div class="table-wrap" style="margin-top:12px;"><table class="ledger-table"><thead><tr><th>Effective period</th><th>Attribution</th><th>Component</th><th>Tax</th><th>Amount</th><th>Action</th></tr></thead><tbody id="nvp-schedules"></tbody></table></div>
           </section>
