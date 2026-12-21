@@ -37,7 +37,7 @@ export function createTreasuryRemittanceDeliveryAdapter({ leasingBaseUrl } = {})
         error.code = 'MALFORMED_TREASURY_REMITTANCE';
         throw error;
       }
-      if (envelope.eventType !== 'PROVIDER_REMITTANCE_ACKNOWLEDGED' ||
+      if (!['PROVIDER_REMITTANCE_ACKNOWLEDGED', 'PROVIDER_REMITTANCE_REVERSED'].includes(envelope.eventType) ||
           envelope.producerModule !== 'entry.treasury' ||
           envelope.idempotencyKey !== idempotencyKey ||
           !envelope.eventId || !envelope.payload) {
