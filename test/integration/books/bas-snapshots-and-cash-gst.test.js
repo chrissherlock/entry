@@ -89,11 +89,27 @@ test('Cash-Basis vs. Accrual BAS Worksheet & Immutable SHA-256 Lodged BAS Snapsh
     assert.equal(adj.netDeltaPayableCents, 2_000);
     assert.equal(adj.mutatesLodgedSnapshot, false);
 
+    // Verify the persisted adjustment retains the complete audit/provenance fields,
+    // not merely the derived net amount and row count.
+    assert.equal(adj.originalSnapshotHash, snap.snapshotHash);
+    assert.equal(adj.sourceTransactionId, 'JE-999');
+    assert.equal(adj.delta1aCents, 2_500);
+    assert.equal(adj.delta1bCents, 500);
+    assert.equal(adj.actorId, 'chris');
+    assert.equal(adj.reason, 'Late supplier invoice discovered after Q1 lodgement');
+
     const snaps = listBasSnapshots(db, 1);
     assert.equal(snaps.length, 1);
     assert.equal(snaps[0].adjustmentCount, 1);
     assert.equal(snaps[0].hashValid, true);
-    assert.equal(listBasAdjustments(db, 1, snap.id).length, 1);
+    const storedAdjustments = listBasAdjustments(db, 1, snap.id);
+    assert.equal(storedAdjustments.length, 1);
+    assert.equal(storedAdjustments[0].originalSnapshotHash, snap.snapshotHash);
+    assert.equal(storedAdjustments[0].sourceTransactionId, 'JE-999');
+    assert.equal(storedAdjustments[0].delta1aCents, 2_500);
+    assert.equal(storedAdjustments[0].delta1bCents, 500);
+    assert.equal(storedAdjustments[0].actorId, 'chris');
+    assert.equal(storedAdjustments[0].reason, 'Late supplier invoice discovered after Q1 lodgement');
   } finally {
     db?.close();
   }

@@ -628,8 +628,8 @@ This classification correction does not claim those replacement migration guaran
 
 The tax/BAS tests share concepts but use different engines and persistence models:
 
-- `test/integration/books/bas-snapshots-and-cash-gst.test.js` exercises the ledger-backed `bas-snapshots.js` worksheet/persistence adapter, which calls the shared `cash-gst-engine.js` calculation and snapshot primitives; it tests worksheet generation, immutable SHA-256 lodged snapshots and append-only persisted adjustments.
-- `test/unit/modules/tax/cash-gst-and-bas-adjustments.test.js` uses `cash-gst-engine.js` to test payment-date allocation across periods, partial-payment cent conservation, mixed taxable/GST-free allocations, refunds/bad debt and post-lodgement adjustments. Wave 0.5 adds a tiny multi-payment 7-cent invoice vector proving cumulative GST rounding and exact final-payment residual.
+- `test/integration/books/bas-snapshots-and-cash-gst.test.js` exercises the ledger-backed `bas-snapshots.js` worksheet/persistence adapter, which calls the shared `cash-gst-engine.js` calculation and snapshot primitives; it tests worksheet generation, SQLite UPDATE/DELETE immutability triggers, snapshot hash verification, and persisted post-lodgement adjustment provenance (source transaction, deltas, actor and reason).
+- `test/unit/modules/tax/cash-gst-and-bas-adjustments.test.js` uses `cash-gst-engine.js` to test payment-date allocation across periods, partial-payment cent conservation, mixed taxable/GST-free allocations, refunds/bad debt and the exact 7-cent/3-cent-GST four-payment vector. Its snapshot-helper test is now scoped to pure deterministic hashing, object freezing, invalid-input rejection and delta rounding; it no longer repeats the ledger adapter's happy-path persistence assertions.
 - `test/integration/books/tax-presets-vectors.test.js` tests jurisdiction presets, effective-date vectors, rounding and reversal.
 - `test/integration/modules/tax/tax-redraw-workpaper.test.js` tests loan redraw classification and locked-period workpaper behavior.
 - `test/integration/books/tax-deductible-giving.test.js` tests DGR donations, refunds, receipts and reporting.
