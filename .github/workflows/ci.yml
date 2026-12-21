@@ -90,7 +90,7 @@ jobs:
         run: bash scripts/ci-diagnose-test-files.sh
 
       - name: Upload isolated test diagnostics
-        if: always()
+        if: ${{ always() && steps.full-test.outcome == 'failure' }}
         uses: actions/upload-artifact@v6
         with:
           name: isolated-test-diagnostics-shard-${{ matrix.shard }}
