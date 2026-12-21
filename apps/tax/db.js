@@ -75,6 +75,7 @@ export function ensureTaxSchema(db) {
 
     CREATE TABLE IF NOT EXISTS employee_vehicle_gst_component_assessments (
       assessment_id TEXT PRIMARY KEY,
+      idempotency_key TEXT NOT NULL,
       book_id TEXT NOT NULL DEFAULT 'default',
       tax_period_id TEXT NOT NULL REFERENCES tax_periods(tax_period_id) ON DELETE RESTRICT,
       agreement_id TEXT NOT NULL,
@@ -127,6 +128,7 @@ export function ensureTaxSchema(db) {
 
     CREATE TABLE IF NOT EXISTS employee_vehicle_fbt_assessments (
       assessment_id TEXT PRIMARY KEY,
+      idempotency_key TEXT NOT NULL,
       book_id TEXT NOT NULL DEFAULT 'default',
       tax_period_id TEXT NOT NULL REFERENCES tax_periods(tax_period_id) ON DELETE RESTRICT,
       agreement_id TEXT NOT NULL,
@@ -180,6 +182,10 @@ export function ensureTaxSchema(db) {
       decided_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
 
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_employee_vehicle_gst_assessment_idempotency
+      ON employee_vehicle_gst_component_assessments(book_id, idempotency_key);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_employee_vehicle_fbt_assessment_idempotency
+      ON employee_vehicle_fbt_assessments(book_id, idempotency_key);
     CREATE INDEX IF NOT EXISTS idx_employee_vehicle_gst_assessments_period
       ON employee_vehicle_gst_component_assessments(book_id, tax_period_id, effective_date);
     CREATE INDEX IF NOT EXISTS idx_employee_vehicle_fbt_assessments_period
@@ -196,6 +202,14 @@ export function ensureTaxSchema(db) {
     CREATE TRIGGER IF NOT EXISTS trg_employee_vehicle_fbt_assessment_immutable_delete
       BEFORE DELETE ON employee_vehicle_fbt_assessments
       BEGIN SELECT RAISE(ABORT, 'FBT assessments cannot be deleted.'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_employee_vehicle_gst_decision_independent
+      BEFORE INSERT ON employee_vehicle_gst_assessment_decisions
+      WHEN NEW.approver_user_id = (SELECT assessor_user_id FROM employee_vehicle_gst_component_assessments WHERE assessment_id = NEW.assessment_id)
+      BEGIN SELECT RAISE(ABORT, 'GST assessment requires an independent approver.'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_employee_vehicle_fbt_decision_independent
+      BEFORE INSERT ON employee_vehicle_fbt_assessment_decisions
+      WHEN NEW.approver_user_id = (SELECT assessor_user_id FROM employee_vehicle_fbt_assessments WHERE assessment_id = NEW.assessment_id)
+      BEGIN SELECT RAISE(ABORT, 'FBT assessment requires an independent approver.'); END;
     CREATE TRIGGER IF NOT EXISTS trg_employee_vehicle_gst_decision_immutable_update
       BEFORE UPDATE ON employee_vehicle_gst_assessment_decisions
       BEGIN SELECT RAISE(ABORT, 'GST assessment decisions are immutable.'); END;
