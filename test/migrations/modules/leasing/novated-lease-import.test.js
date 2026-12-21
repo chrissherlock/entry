@@ -44,26 +44,134 @@ test('Entry Leasing Module: idempotent migration of legacy novated leases into N
       )
       .run(accId, leaseId, accId, leaseId);
 
-    const first = migrateLegacyNovatedToLeasing(legacyDb, targetDb);
+    const first = migrateLegacyNovatedToLeasing(legacyDb, targetDb, 'books');
     assert.equal(first.migratedContracts, 1);
-    assert.equal(first.migratedSchedules, 1);
+    assert.equal(first.migratedSchedules, 2);
     assert.equal(first.migratedTransactions, 2);
 
     const migratedContract = targetDb.prepare("SELECT * FROM lease_contracts WHERE arrangement_type = 'NOVATED'").get();
     assert.equal(migratedContract.title, '2026 BYD Sealion 7');
     const deed = targetDb.prepare('SELECT * FROM novated_deeds WHERE contract_id = ?').get(migratedContract.id);
     assert.equal(deed.residual_value_inc_gst_cents, 2175000);
-    const sched = targetDb.prepare('SELECT * FROM packaging_deduction_schedules WHERE deed_id = ?').get(deed.id);
-    assert.equal(sched.pre_tax_amount_cents, 60000);
-    assert.equal(sched.fbt_method, 'EV_FBT_EXEMPT');
+    const schedules = targetDb.prepare('SELECT * FROM packaging_deduction_schedules WHERE deed_id = ? ORDER BY id').all(deed.id);
+    assert.equal(schedules.length, 2);
+    assert.deepEqual(schedules.map((row) => row.component_type), ['lease_finance', 'insurance']);
+    assert.deepEqual(schedules.map((row) => row.pre_tax_amount_cents), [52000, 8000]);
+    assert.ok(schedules.every((row) => row.fbt_method === 'EV_FBT_EXEMPT'));
     const lastTx = targetDb.prepare('SELECT * FROM packaging_pool_transactions WHERE deed_id = ? ORDER BY id DESC LIMIT 1').get(deed.id);
     assert.equal(lastTx.running_pool_balance_cents, 12000);
 
     // Second run is strictly idempotent (zero duplicates)
-    const second = migrateLegacyNovatedToLeasing(legacyDb, targetDb);
+    const second = migrateLegacyNovatedToLeasing(legacyDb, targetDb, 'books');
     assert.equal(second.migratedContracts, 0);
   } finally {
     legacyDb.close();
+    targetDb.close();
+  }
+});
+
+
+test('Novated migration preserves one multi-vehicle packaging profile and imports account-level rows once', () => {
+  const legacyDb = createDatabase(':memory:', {
+    initialAdmin: { username: 'admin.multi', password: 'AdminPassword123!' },
+  });
+  const targetDb = openLeasingDatabase(':memory:');
+  try {
+    const account = legacyDb.prepare(
+      "INSERT INTO packaging_accounts (ledger_id, employee_name, employer_name, provider_name, pay_frequency, account_admin_fee_pretax) VALUES (1, 'Alex Employee', 'Acme', 'FleetCo', 'fortnightly', 12.50)"
+    ).run();
+    const accountId = Number(account.lastInsertRowid);
+    const insertLease = legacyDb.prepare(
+      "INSERT INTO novated_leases (packaging_account_id, vehicle_label, financier_name, status, lease_start_date, lease_end_date, fbt_base_cost, fbt_treatment, residual_value_inc_gst) VALUES (?, ?, 'Fleet Finance', 'active', '2026-01-01', '2030-12-31', 50000, 'ev_exempt', 18000)"
+    );
+    const firstLease = Number(insertLease.run(accountId, 'Vehicle One').lastInsertRowid);
+    const secondLease = Number(insertLease.run(accountId, 'Vehicle Two').lastInsertRowid);
+
+    const insertSchedule = legacyDb.prepare(
+      'INSERT INTO lease_deduction_schedules (packaging_account_id, novated_lease_id, effective_from, component_type, tax_type, amount_per_pay) VALUES (?, ?, ?, ?, ?, ?)'
+    );
+    insertSchedule.run(accountId, null, '2026-01-01', 'admin_fee', 'pre_tax', 25);
+    insertSchedule.run(accountId, firstLease, '2026-01-01', 'lease_finance', 'pre_tax', 520);
+    insertSchedule.run(accountId, secondLease, '2026-01-01', 'insurance', 'post_tax', 80);
+
+    const insertEvent = legacyDb.prepare(
+      'INSERT INTO lease_ledger_events (packaging_account_id, novated_lease_id, event_date, event_type, pre_tax_amount, post_tax_amount, gst_credit_amount, memo) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+    );
+    insertEvent.run(accountId, null, '2026-01-14', 'payroll_deduction', 600, 0, 0, 'Shared payroll deduction');
+    insertEvent.run(accountId, firstLease, '2026-01-15', 'financier_payment', 480, 0, 43.64, 'Vehicle one finance');
+    insertEvent.run(accountId, secondLease, '2026-01-16', 'running_cost_disbursement', 75, 0, 6.82, 'Vehicle two running cost');
+
+    const report = migrateLegacyNovatedToLeasing(legacyDb, targetDb, 'books');
+    assert.equal(report.migratedProfiles, 1);
+    assert.equal(report.migratedDeeds, 2);
+    assert.equal(report.migratedSchedules, 3);
+    assert.equal(report.migratedTransactions, 3);
+    assert.deepEqual(report.unresolved, []);
+
+    const profiles = targetDb.prepare('SELECT * FROM novated_packaging_profiles').all();
+    assert.equal(profiles.length, 1);
+    assert.equal(profiles[0].pre_tax_admin_fee_cents, 1250);
+    const deeds = targetDb.prepare('SELECT * FROM novated_deeds WHERE profile_id = ? ORDER BY id').all(profiles[0].id);
+    assert.equal(deeds.length, 2);
+
+    const schedules = targetDb.prepare('SELECT * FROM packaging_deduction_schedules WHERE profile_id = ? ORDER BY id').all(profiles[0].id);
+    assert.equal(schedules.length, 3);
+    assert.equal(schedules.filter((row) => row.deed_id === null).length, 1);
+    assert.equal(schedules.find((row) => row.component_type === 'lease_finance').deed_id, deeds[0].id);
+    assert.equal(schedules.find((row) => row.component_type === 'insurance').deed_id, deeds[1].id);
+
+    const events = targetDb.prepare('SELECT * FROM packaging_pool_transactions WHERE profile_id = ? ORDER BY tx_date, id').all(profiles[0].id);
+    assert.equal(events.length, 3);
+    assert.equal(events.filter((row) => row.deed_id === null).length, 1);
+    assert.equal(events[0].source_event_type, 'payroll_deduction');
+    assert.equal(events[0].pre_tax_amount_cents, 60000);
+    assert.equal(events[1].journal_entry_id, null);
+    assert.equal(events[2].source_event_type, 'running_cost_disbursement');
+    assert.equal(events[2].post_tax_amount_cents, 0);
+    assert.equal(events[2].running_pool_balance_cents, 45000);
+
+    const secondRun = migrateLegacyNovatedToLeasing(legacyDb, targetDb, 'books');
+    assert.equal(secondRun.migratedProfiles, 0);
+    assert.equal(secondRun.migratedDeeds, 0);
+    assert.equal(secondRun.migratedSchedules, 0);
+    assert.equal(secondRun.migratedTransactions, 0);
+    assert.equal(targetDb.prepare('SELECT COUNT(*) AS c FROM novated_packaging_profiles').get().c, 1);
+    assert.equal(targetDb.prepare('SELECT COUNT(*) AS c FROM novated_deeds').get().c, 2);
+  } finally {
+    legacyDb.close();
+    targetDb.close();
+  }
+});
+
+test('Novated migration source keys prevent collisions between Books and old apps/leases databases', () => {
+  const booksDb = createDatabase(':memory:', {
+    initialAdmin: { username: 'admin.books.origin', password: 'AdminPassword123!' },
+  });
+  const leasesDb = createDatabase(':memory:', {
+    initialAdmin: { username: 'admin.leases.origin', password: 'AdminPassword123!' },
+  });
+  const targetDb = openLeasingDatabase(':memory:');
+  try {
+    for (const [source, label] of [[booksDb, 'Books origin'], [leasesDb, 'apps/leases origin']]) {
+      const account = source.prepare(
+        "INSERT INTO packaging_accounts (ledger_id, employee_name, employer_name, provider_name, pay_frequency) VALUES (1, ?, 'Acme', 'FleetCo', 'fortnightly')"
+      ).run(label);
+      source.prepare(
+        "INSERT INTO novated_leases (packaging_account_id, vehicle_label, financier_name, status, lease_start_date, lease_end_date, fbt_base_cost, fbt_treatment, residual_value_inc_gst) VALUES (?, ?, 'Fleet Finance', 'active', '2026-01-01', '2030-12-31', 50000, 'ev_exempt', 18000)"
+      ).run(Number(account.lastInsertRowid), label + ' vehicle');
+    }
+    const books = migrateLegacyNovatedToLeasing(booksDb, targetDb, 'books');
+    const oldLeases = migrateLegacyNovatedToLeasing(leasesDb, targetDb, 'apps-leases');
+    assert.equal(books.migratedProfiles, 1);
+    assert.equal(oldLeases.migratedProfiles, 1);
+    assert.equal(books.migratedDeeds, 1);
+    assert.equal(oldLeases.migratedDeeds, 1);
+    assert.equal(targetDb.prepare('SELECT COUNT(*) AS c FROM novated_packaging_profiles').get().c, 2);
+    assert.equal(targetDb.prepare('SELECT COUNT(*) AS c FROM novated_deeds').get().c, 2);
+    assert.equal(targetDb.prepare('SELECT COUNT(DISTINCT source_key) AS c FROM novated_migration_map').get().c, 2);
+  } finally {
+    booksDb.close();
+    leasesDb.close();
     targetDb.close();
   }
 });
