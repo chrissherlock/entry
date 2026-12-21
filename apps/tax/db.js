@@ -95,7 +95,7 @@ export function ensureTaxSchema(db) {
       tax_invoice_recipient TEXT NOT NULL DEFAULT '',
       tax_invoice_reference TEXT NOT NULL DEFAULT '',
       taxable_supply_to_employer INTEGER NOT NULL CHECK (taxable_supply_to_employer IN (0, 1)),
-      reimbursement_on_behalf_of_employee INTEGER NOT NULL CHECK (reimbursement_on_behalf_of_employee IN (0, 1)),
+      purchase_on_behalf_of_employer INTEGER NOT NULL CHECK (purchase_on_behalf_of_employer IN (0, 1)),
       creditable_purpose_bps INTEGER NOT NULL CHECK (creditable_purpose_bps BETWEEN 0 AND 10000),
       input_taxed_activity_bps INTEGER NOT NULL CHECK (input_taxed_activity_bps BETWEEN 0 AND 10000),
       invoice_gross_cents INTEGER NOT NULL CHECK (invoice_gross_cents >= 0),
@@ -121,7 +121,7 @@ export function ensureTaxSchema(db) {
         supplier_gst_registered = 1 AND recipient_gst_registered = 1 AND
         supply_tax_status IN ('TAXABLE', 'MIXED') AND
         tax_invoice_status IN ('HELD', 'WAIVER_APPLIES') AND
-        (recipient_party_type = 'EMPLOYER' OR reimbursement_on_behalf_of_employee = 1)
+        (recipient_party_type = 'EMPLOYER' OR purchase_on_behalf_of_employer = 1)
       )),
       CHECK (car_limit_applies = 0 OR car_limit_gst_cap_cents IS NULL OR assessed_itc_cents <= car_limit_gst_cap_cents)
     );
