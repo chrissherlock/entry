@@ -364,6 +364,74 @@ export function createTreasuryApp({
     }
   });
 
+  router.post('/api/v1/payments/:id/release', authMw, (req, res) => {
+    try {
+      const ctx = getTreasuryContext(req);
+      const payment = ctx.service.releasePayment({
+        paymentId: req.params.id,
+        releasedBy: getTreasuryActor(req),
+      });
+      res.json({ payment });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/payments/:id/allocations', authMw, (req, res) => {
+    try {
+      const ctx = getTreasuryContext(req);
+      const allocation = ctx.service.allocatePayment({
+        paymentId: req.params.id,
+        agreementId: req.body?.agreementId,
+        profileId: req.body?.profileId,
+        deedId: req.body?.deedId,
+        component: req.body?.component,
+        amountCents: req.body?.amountCents,
+        currency: req.body?.currency,
+        providerReference: req.body?.providerReference,
+        invoiceReference: req.body?.invoiceReference,
+        createdBy: getTreasuryActor(req),
+      });
+      res.status(201).json({ allocation });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/provider-remittances/settle', authMw, (req, res) => {
+    try {
+      const ctx = getTreasuryContext(req);
+      const eventContext = getTreasuryEventContext(req);
+      const settlement = ctx.service.settleProviderRemittance({
+        allocationId: req.body?.allocationId,
+        statementLineId: req.body?.statementLineId,
+        amountCents: req.body?.amountCents,
+        ...eventContext,
+        settledBy: getTreasuryActor(req),
+      });
+      res.status(201).json({ settlement });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.get('/api/v1/provider-remittances', authMw, (req, res) => {
+    try {
+      const ctx = getTreasuryContext(req);
+      const ledgerId = typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : NaN;
+      if (!Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
+        throw new TreasuryError('An authorized ledger context is required.', 403, 'TREASURY_LEDGER_CONTEXT_REQUIRED');
+      }
+      res.json({ remittances: ctx.service.listProviderRemittances({
+        agreementId: req.query.agreementId || null,
+        paymentId: req.query.paymentId || null,
+        ledgerId,
+      }) });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
   router.post('/api/v1/payments', authMw, (req, res) => {
     try {
       const ctx = getTreasuryContext(req);
