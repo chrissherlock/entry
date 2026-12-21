@@ -1,6 +1,6 @@
 # Entry test-suite architecture
 
-**Status: APPROVED — implementation in progress**  
+**Status: APPROVED — hybrid layout implemented; Wave 7 closeout in progress**  
 **Approved:** 20 December 2026  
 **Tracking:** [#243 — Review and consolidate the Entry test-suite architecture](https://github.com/chrissherlock/entry/issues/243)
 
@@ -95,13 +95,13 @@ This is a hybrid layout: the top-level directories communicate test responsibili
 
 ## 5. CI and diagnostics
 
-- `npm test` runs the Node suite with up to eight test files concurrently. The real-PDF OCR system test is excluded by its exact test-name pattern and runs as a separate required `receipt-ocr` job, because Poppler/Tesseract installation is expensive and only that test needs those system tools.
-- Playwright remains a separate browser acceptance job.
-- `scripts/ci-diagnose-test-files.sh` discovers `*.test.js` recursively beneath `test/` and runs each file in its own process with an explicit timeout and per-file result.
-- Diagnostic log/result paths preserve each test's relative path to avoid collisions between equal basenames in different domain directories.
-- The complete Node suite and the real-PDF OCR system integration test are separate required jobs. The diagnostic pass skips the separately owned OCR test and runs only when the main Node suite fails, so successful CI does not pay for a duplicate full execution. Isolated execution is diagnostic evidence, not a replacement for the full suite.
-- Keep focused early-feedback jobs only while their runtime and diagnostic value justify the additional execution.
-- Review CI timing across the Node, OCR-system and Playwright jobs. If cross-test resource collisions appear, fix test isolation rather than reducing assertions or silently lowering concurrency.
+- The required Node CI suite runs the exact `package.json` `scripts.test` command with eight-way test concurrency, partitioned into three non-overlapping Node test-runner shards (`--test-shard=1/3`, `2/3`, `3/3`). Recursive discovery currently finds 227 Node `*.test.js` files beneath `test/`.
+- The exact `PDF text-layer extraction` case is excluded from the Node shards by its test-name pattern and runs once in a separate required PDF integration job, which installs Poppler. The other tests in `receipt-ocr.test.js` remain in the Node suite. This fixture uses `pdftotext`; it does not require Tesseract.
+- Playwright remains a separate required browser acceptance job; dependency vulnerability auditing is a separate required job.
+- `scripts/ci-diagnose-test-files.sh` recursively discovers `*.test.js` beneath `test/`, sorts and passes paths as null-delimited values, and runs each file in its own process with a 90-second timeout and nested per-file result path.
+- Failure-only diagnostics run after a Node shard fails, not on successful CI. They exclude both `PDF text-layer extraction` and `local OCR engine` tests, because those require separately provisioned tools. Isolated execution is diagnostic evidence, not a replacement for the full suite.
+- No unconditional focused outbox or Receivables test jobs remain; those suites are exercised in the normal sharded Node suite.
+- Review CI timing across the Node, PDF and Playwright jobs. If cross-test resource collisions appear, fix test isolation rather than reducing assertions or silently lowering concurrency.
 
 ## 6. First implementation batch
 
