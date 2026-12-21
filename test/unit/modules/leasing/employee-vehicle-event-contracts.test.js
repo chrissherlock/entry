@@ -177,5 +177,5 @@ test('provider remittance reversal requires its original allocation and independ
     eventId: 'treasury-remittance-reversal-bad',
     idempotencyKey: 'treasury-remittance-reversal-bad',
     payload: { ...event.payload, reason: 'no', bankEvidenceDigest: 'invalid' },
-  }), /at most 200 characters|SHA-256 hex digest/);
+  }), /five characters|SHA-256 hex digest/);
 });
