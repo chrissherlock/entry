@@ -63,7 +63,7 @@ The current `migrateLegacyNovatedToLeasing()` implementation is a useful startin
 7. It maps several distinct legacy ledger event types to generic `SERVICING` transactions and loses the pre-tax/post-tax split and some journal linkage.
 8. It must detect and reconcile duplicate source records across the two legacy databases rather than silently treating matching integer IDs as the same record.
 
-The replacement must be source-aware, transactional, idempotent after partial failure, and produce a migration report with source/target row counts and reconciliation results. Keep the existing migration mechanism; this is a one-off local-data upgrade, not a reason to build a multi-release compatibility framework.
+The replacement must be source-aware, transactional, idempotent after partial failure, and produce a migration report with source/target row counts and reconciliation results. PR #500 now verifies every source row against a canonical mapping or explicit unresolved classification, rejects dangling/wrong-table mappings, and reports per-table reconciliation plus a `complete` flag. The next migration safety tranche must prove account-transaction rollback and retry under injected failure, then coordinate backup/restore safeguards with #159. Keep the existing migration mechanism; this is a one-off local-data upgrade, not a reason to build a multi-release compatibility framework.
 
 ## Delivery sequence
 
