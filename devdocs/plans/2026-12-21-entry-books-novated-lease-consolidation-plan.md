@@ -120,3 +120,9 @@ Revised path for the owner's empty local database:
 5. Verify fresh provisioning, test suites, compatibility checks and a repository-wide legacy-reference audit.
 
 No database was inspected or modified as part of this update.
+
+### 2026-12-22 — Personal-profile canonical workbench routing
+
+PR #555 removes the final Personal-profile redirect from canonical `/leasing` to legacy `/leases/`. Personal and full-accounting profiles now remain in the canonical Leasing application, where the existing Novated Packaging tab lazy-loads the canonical profile workbench. A regression test guards the absence of the redirect and the presence of the canonical tab, mount and lazy-loaded module.
+
+This is a routing/parity step only. The old `/leases` mount, app, database and model are not removed in this tranche. Retirement remains gated on validating the complete Personal-profile workflow and auditing every remaining caller and schema dependency. No database was accessed or modified.

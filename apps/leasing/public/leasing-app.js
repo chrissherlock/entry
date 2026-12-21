@@ -933,13 +933,7 @@ document.getElementById('ibr-lookup-btn')?.addEventListener('click', async () =>
 });
 
 initDefaultDates();
-fetch('/api/v1/erp/ui-preferences', { credentials: 'same-origin' })
-  .then((r) => (r.ok ? r.json() : null))
-  .then((prefs) => {
-    if (prefs?.uiProfile === 'SIMPLIFIED_PERSONAL') {
-      window.location.replace('/leases/');
-      return;
-    }
-    loadAll();
-  })
-  .catch(() => loadAll());
+// Personal and full-accounting profiles use the same canonical Leasing app.
+ // Novated Packaging is available from this app's existing tab; do not redirect
+ // Personal users to the retired /leases compatibility application.
+loadAll();
