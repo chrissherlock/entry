@@ -15,6 +15,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import expressPkg from 'express';
 import { LedgerError } from '../../src/models/ledger/ledger.js';
+import { withTransaction } from '../../src/models/ledger/db.js';
 import {
   getLocalConfig,
   mountStandardModuleEndpoints,
@@ -645,6 +646,35 @@ export function createLeasingRouter({
     const ctx = getLeasingContext(req);
     const deed = ctx.enterprise.createNovatedDeed(req.params.id, req.body ?? {}, { ...actorCtx(req), ...novatedScope(req) });
     res.status(201).json({ deed });
+  });
+
+  // Create the underlying lease contract and its Novated deed atomically. A failed
+  // deed validation must not leave an orphaned novated lease contract behind.
+  router.post('/api/v1/novated-packaging-profiles/:id/deeds', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const body = req.body ?? {};
+    const result = withTransaction(ctx.leasingDb, () => {
+      const contract = ctx.service.createContract({
+        title: body.vehicleLabel,
+        contractNumber: body.contractNumber || '',
+        counterpartyName: body.financierName || '',
+        role: 'LESSEE',
+        leaseType: 'novated',
+        primaryStartDate: body.deedStartDate,
+        maturityDate: body.deedEndDate,
+        periodicPaymentCents: Number(body.monthlyLeaseNetCents || 0),
+        paymentFrequency: 'monthly',
+        principalCents: Number(body.fbtBaseCostCents || 0),
+        entityId: novatedScope(req).entityId,
+        ledgerId: novatedScope(req).ledgerId,
+      });
+      const deed = ctx.enterprise.createNovatedDeed(contract.id, {
+        ...body,
+        profileId: Number(req.params.id),
+      }, { ...actorCtx(req), ...novatedScope(req) });
+      return { contract, deed };
+    });
+    res.status(201).json(result);
   });
 
   router.patch('/api/v1/novated-deeds/:id', (req, res) => {
