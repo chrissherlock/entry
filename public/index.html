@@ -4,13 +4,17 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Entry.Books — Double-Entry Bookkeeping</title>
+    <link rel="stylesheet" href="/erp-shared/tokens.css" />
+    <link rel="stylesheet" href="/erp-shared/components.css" />
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
     <a href="#main-content" class="skip-link">Skip to main content</a>
-    <!-- Auth Screen -->
-    <div id="auth-view" class="auth-shell hidden">
-      <section class="auth-card" aria-labelledby="auth-heading">
+    <!-- Auth Screen (Canonical Screen #1: Unauthenticated Auth Shell) -->
+    <div id="auth-view" class="auth-shell entry-auth-shell hidden">
+      <div id="auth-env-strip" class="entry-env-strip" role="status" aria-live="polite" hidden></div>
+      <div class="entry-auth-stage">
+      <section class="auth-card entry-auth-card" aria-labelledby="auth-heading">
         <div class="auth-brand" style="justify-content: space-between;">
           <div style="display: flex; align-items: center; gap: 12px;">
             <span class="brand-mark" aria-hidden="true">⊞</span>
@@ -69,6 +73,7 @@
         <p id="auth-hint" class="muted auth-hint">
           Sign in to an ERP System using your ERP user account.
         </p>
+        <div id="auth-session-expired" class="entry-auth-notice" role="status" aria-live="polite" hidden></div>
         <div id="auth-error" class="toast toast-err hidden" role="alert"></div>
 
         <form id="auth-form" novalidate>
@@ -205,6 +210,7 @@
           </p>
         </div>
       </section>
+      </div>
     </div>
 
     <!-- Main App Shell -->
@@ -3673,6 +3679,7 @@
     </div>
 
   <script src="/api-client.js"></script>
+    <script type="module" src="/erp-shared/auth-shell.js"></script>
     <script type="module" src="/app.js?v=2"></script>
   </body>
 </html>
