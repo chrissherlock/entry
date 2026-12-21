@@ -11,7 +11,6 @@ import {
   getModuleDisplayLabel,
   getModuleTargetPath,
 } from '/erp-shared/module-manifest.js';
-import { openDrawer } from '/erp-shared/drawer.js';
 import { renderPermissionDagExplorer } from '/erp-shared/permission-dag-explorer.js';
 import { updatePreAuthEnvStrip } from '/erp-shared/auth-shell.js';
 import { renderBooksWorkbench } from './workbenches/books-workbench.js';
@@ -107,6 +106,34 @@ function initUserMenu() {
   });
 }
 
+const NAV_ICON_PATHS = Object.freeze({
+  home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+  books: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>',
+  treasury: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/>',
+  payables: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M9 15h6"/>',
+  receivables: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M12 18v-6"/><path d="M9 15h6"/>',
+  stock: '<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>',
+  payroll: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/>',
+  assets: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/>',
+  leases: '<path d="M5 17H3a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h14l4 4v4a2 2 0 0 1-2 2h-2"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/>',
+  loans: '<path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/>',
+  tax: '<path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1z"/><path d="M8 10h8"/><path d="M8 14h5"/>',
+  projects: '<path d="M3 3h7v7H3z"/><path d="M14 3h7v7h-7z"/><path d="M14 14h7v7h-7z"/><path d="M3 14h7v7H3z"/>',
+  investments: '<path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/>',
+});
+
+function navIcon(key) {
+  const inner = NAV_ICON_PATHS[key] || NAV_ICON_PATHS.books;
+  return `<svg class="v2-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
+}
+
+const ACCESS_MODE_LABELS = Object.freeze({
+  direct_post: 'Full Access',
+  checker_or_releaser: 'Approver & Full Access',
+  maker_handoff: 'Contributor',
+  read_only: 'Read-Only',
+});
+
 function renderSidebar(capPayload, activeView = 'home') {
   const nav = document.getElementById('v2-sidebar-nav');
   if (!nav) return;
@@ -115,7 +142,7 @@ function renderSidebar(capPayload, activeView = 'home') {
   const groups = capPayload.ui?.sidebarGroups || [];
 
   const homeHtml = `<div class="v2-sidebar-group">
-    <a href="/v2/" class="v2-nav-link" ${activeView === 'home' ? 'aria-current="page"' : ''}>Home Workbench</a>
+    <a href="/v2/" class="v2-nav-link" ${activeView === 'home' ? 'aria-current="page"' : ''}>${navIcon('home')}<span>Home Workbench</span></a>
   </div>`;
 
   const groupsHtml = groups
@@ -127,7 +154,7 @@ function renderSidebar(capPayload, activeView = 'home') {
             const label = getModuleDisplayLabel(modKey, uiProfile);
             const href = getModuleTargetPath(modKey, uiProfile, { preferV2: true });
             const isCurrent = activeView === modKey;
-            return `<a href="${esc(href)}" class="v2-nav-link" data-v2-module="${esc(modKey)}" ${isCurrent ? 'aria-current="page"' : ''}>${esc(label)}</a>`;
+            return `<a href="${esc(href)}" class="v2-nav-link" data-v2-module="${esc(modKey)}" ${isCurrent ? 'aria-current="page"' : ''}>${navIcon(modKey)}<span>${esc(label)}</span></a>`;
           })
           .join('')}
       </div>`
@@ -187,10 +214,11 @@ function renderHomeWorkbench(root, capPayload, summaryPayload) {
       const desc = MODULE_UI_MANIFESTS[ws.module]?.description || '';
       const href = getModuleTargetPath(ws.module, uiProfile, { preferV2: true });
       const pillClass = ws.actionCount > 0 ? 'entry-status-pill--posted' : 'entry-status-pill--draft';
+      const accessLabel = ACCESS_MODE_LABELS[ws.handoffMode] || 'Full Access';
       return `<tr>
         <td><strong>${esc(label)}</strong><br/><span class="v2-muted">${esc(desc)}</span></td>
-        <td><span class="entry-status-pill ${pillClass}">${esc(ws.handoffMode)}</span></td>
-        <td><a href="${esc(href)}" class="v2-btn v2-btn--secondary">Open →</a></td>
+        <td><span class="entry-status-pill ${pillClass}">${esc(accessLabel)}</span></td>
+        <td class="v2-action-cell"><a href="${esc(href)}" class="v2-btn v2-btn--ghost">Open &rarr;</a></td>
       </tr>`;
     })
     .join('');
@@ -201,40 +229,16 @@ function renderHomeWorkbench(root, capPayload, summaryPayload) {
       <div class="v2-card-header">
         <div>
           <h2 id="v2-workspaces-heading">Your Workspaces</h2>
-          <p class="v2-muted">Composed directly from <code>GET /api/v1/me/capabilities</code>.</p>
+          <p class="v2-muted">Jump into any workspace you have access to.</p>
         </div>
-        <button type="button" class="v2-btn v2-btn--ghost" id="v2-preview-drawer-btn">Preview Review-Before-Commit Drawer</button>
       </div>
       <div class="v2-table-wrap">
         <table class="v2-table">
-          <thead><tr><th scope="col">Workspace</th><th scope="col">Mode</th><th scope="col">Action</th></tr></thead>
+          <thead><tr><th scope="col">Workspace</th><th scope="col">Your Access</th><th scope="col" class="v2-action-cell">Open</th></tr></thead>
           <tbody>${workspaceRows}</tbody>
         </table>
       </div>
     </section>`;
-
-  document.getElementById('v2-preview-drawer-btn')?.addEventListener('click', () => {
-    openDrawer({
-      title: 'Review Before Commit (Preview)',
-      subtitle: 'Example consequential accounting action preview',
-      controlEvidence: [
-        { severity: 'info', text: '3-Way Match Verified (PO + Receipt + Bill)' },
-        { severity: 'warning', text: 'Reversibility: Immutable once posted (requires reversing journal).' },
-      ],
-      journalLines: [
-        { accountName: 'Cloud Infrastructure Expense', debitCents: 290909, creditCents: 0 },
-        { accountName: 'GST Paid', debitCents: 29091, creditCents: 0 },
-        { accountName: 'Accounts Payable (Control)', debitCents: 0, creditCents: 320000 },
-      ],
-      currency: capPayload.system?.currency || 'AUD',
-      reversibility: 'Posting creates an immutable Entry.Books journal.',
-      confirmLabel: 'Confirm & Post',
-      onConfirm: () => {
-        const live = document.getElementById('v2-status-live');
-        if (live) live.textContent = 'Preview drawer confirmed (no live ledger mutation performed).';
-      },
-    });
-  });
 }
 
 async function boot() {
