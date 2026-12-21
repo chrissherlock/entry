@@ -1166,6 +1166,7 @@ export function createTreasuryService(db) {
       if (!payment || String(payment.entity_id) !== entity || Number(payment.ledger_id) !== ledger) {
         throw new TreasuryError('Original Treasury payment is outside the active entity or ledger.', 403, 'PAYMENT_SCOPE_MISMATCH');
       }
+      if (payment.status !== 'SETTLED') throw new TreasuryError('Only a settled Treasury payment can have a provider remittance reversed.', 409, 'PAYMENT_NOT_SETTLED');
       const alreadyReversed = Number(db.prepare(
         'SELECT COALESCE(SUM(amount_cents),0) AS total FROM treasury_payment_reversals WHERE allocation_id = ?'
       ).get(Number(allocation.id)).total);
