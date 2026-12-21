@@ -148,6 +148,9 @@ test('Novated migration preserves one multi-vehicle packaging profile and import
     targetDb.prepare(
       'UPDATE novated_deeds SET opening_packaging_pool_cents = 125000, pool_liability_account_id = 1310, midterm_as_of_date = ? WHERE profile_id = ?'
     ).run('2026-01-01', profiles[0].id);
+    targetDb.prepare(
+      "UPDATE novated_packaging_profiles SET opening_pool_migration_status = 'NOT_REVIEWED' WHERE id = ?"
+    ).run(profiles[0].id);
     targetDb.close();
     targetDb = openLeasingDatabase(targetDbPath);
     const reopenedProfile = targetDb.prepare('SELECT * FROM novated_packaging_profiles WHERE id = ?').get(profiles[0].id);
@@ -180,6 +183,9 @@ test('Novated migration preserves one multi-vehicle packaging profile and import
     targetDb.prepare(
       'UPDATE novated_deeds SET opening_packaging_pool_cents = 84000, pool_liability_account_id = 1310, midterm_as_of_date = ? WHERE id = ?'
     ).run('2026-02-01', singleDeed.id);
+    targetDb.prepare(
+      "UPDATE novated_packaging_profiles SET opening_pool_migration_status = 'NOT_REVIEWED' WHERE id = ?"
+    ).run(singleProfile.id);
     targetDb.close();
     targetDb = openLeasingDatabase(targetDbPath);
     const migratedSingleProfile = targetDb.prepare(
