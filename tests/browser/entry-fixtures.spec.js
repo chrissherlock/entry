@@ -901,7 +901,7 @@ test('canonical Novated workbench loads Books account selectors and opening life
   const response = await page.goto(new URL('/leasing', baseURL).toString());
   expect(response, 'Entry.Lease navigation should return an HTTP response').not.toBeNull();
   expect(response.status()).toBe(200);
-  await expect(page).toHaveTitle(/Entry\\.Lease/);
+  await expect(page).toHaveTitle(/Entry\.Lease/);
 
   await page.getByRole('tab', { name: 'Novated Packaging' }).click();
   await expect(page.locator('#nvp-opening-balance-panel')).toBeVisible();
