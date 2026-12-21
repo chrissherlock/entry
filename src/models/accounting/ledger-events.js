@@ -332,6 +332,18 @@ export function createLedgerEventsService(db, ledger) {
         recordCurrentTraceEvent('ledger.account.resolution_failed', { ledgerId: Number(ledgerId), accountId: Number(accountId), resolution: 'configured' }, 'error');
         throw new LedgerError(`${label} (#${accountId}) does not exist in ledger #${ledgerId}.`, 400);
       }
+      if (!preferredTypes.includes(found.type)) {
+        recordCurrentTraceEvent('ledger.account.resolution_failed', {
+          ledgerId: Number(ledgerId), accountId: Number(found.id), accountType: found.type,
+          expectedTypes: preferredTypes, resolution: 'configured_type_mismatch',
+        }, 'error');
+        throw new LedgerError(
+          `${label} (#${accountId}) must be an ${preferredTypes.join('/')} account; found ${found.type}.`,
+          400,
+          'ACCOUNT_TYPE_MISMATCH',
+          { accountId: Number(found.id), actualType: found.type, expectedTypes: preferredTypes, nonRetryable: true }
+        );
+      }
       recordCurrentTraceEvent('ledger.account.resolved', { ledgerId: Number(ledgerId), accountId: Number(found.id), accountType: found.type, resolution: 'configured' });
       return found;
     }
