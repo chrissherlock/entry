@@ -448,13 +448,15 @@ export function createTreasuryApp({
   router.get('/api/v1/provider-remittances', authMw, (req, res) => {
     try {
       const ctx = getTreasuryContext(req);
-      const ledgerId = typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : NaN;
+      const eventContext = getTreasuryEventContext(req);
+      const ledgerId = Number(eventContext.ledgerId);
       if (!Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
         throw new TreasuryError('An authorized ledger context is required.', 403, 'TREASURY_LEDGER_CONTEXT_REQUIRED');
       }
       res.json({ remittances: ctx.service.listProviderRemittances({
         agreementId: req.query.agreementId || null,
         paymentId: req.query.paymentId || null,
+        entityId: eventContext.entityId,
         ledgerId,
       }) });
     } catch (err) {
