@@ -390,13 +390,13 @@ export function createTaxService(db) {
     const supplierGstRegistered = input.supplierGstRegistered;
     const recipientGstRegistered = input.recipientGstRegistered;
     const taxableSupplyToEmployer = input.taxableSupplyToEmployer;
-    const reimbursementOnBehalfOfEmployee = input.reimbursementOnBehalfOfEmployee;
+    const purchaseOnBehalfOfEmployer = input.purchaseOnBehalfOfEmployer;
     const carLimitApplies = input.carLimitApplies;
     for (const [value, field] of [
       [supplierGstRegistered, 'supplierGstRegistered'],
       [recipientGstRegistered, 'recipientGstRegistered'],
       [taxableSupplyToEmployer, 'taxableSupplyToEmployer'],
-      [reimbursementOnBehalfOfEmployee, 'reimbursementOnBehalfOfEmployee'],
+      [purchaseOnBehalfOfEmployer, 'purchaseOnBehalfOfEmployer'],
       [carLimitApplies, 'carLimitApplies'],
     ]) {
       if (typeof value !== 'boolean') throw new TaxError(field + ' must be explicitly true or false.', 400, 'INVALID_EMPLOYEE_VEHICLE_TAX_INPUT');
@@ -454,9 +454,9 @@ export function createTaxService(db) {
     const canSupportCredit = supplierGstRegistered && recipientGstRegistered &&
       ['TAXABLE', 'MIXED'].includes(supplyTaxStatus) &&
       ['HELD', 'WAIVER_APPLIES'].includes(taxInvoiceStatus) &&
-      (recipientPartyType === 'EMPLOYER' || reimbursementOnBehalfOfEmployee) &&
+      (recipientPartyType === 'EMPLOYER' || purchaseOnBehalfOfEmployer) &&
       (arrangementType !== 'PARTIAL_NOVATION' || taxableSupplyToEmployer) &&
-      (arrangementType !== 'REIMBURSEMENT' || reimbursementOnBehalfOfEmployee) &&
+      (arrangementType !== 'REIMBURSEMENT' || purchaseOnBehalfOfEmployer) &&
       creditablePurposeBps > 0 && inputTaxedActivityBps < 10000;
     if (assessedItcCents > 0 && !canSupportCredit) {
       throw new TaxError('The supplied recipient, taxable-supply, tax-invoice and creditable-purpose facts do not support a GST credit.', 422, 'GST_CREDIT_EVIDENCE_INSUFFICIENT');
@@ -479,7 +479,7 @@ export function createTaxService(db) {
         invoice_id, invoice_component_id, arrangement_type, component_type, supplier_gst_registered,
         recipient_party_type, recipient_gst_registered, supply_tax_status, tax_invoice_status,
         tax_invoice_recipient, tax_invoice_reference, taxable_supply_to_employer,
-        reimbursement_on_behalf_of_employee, creditable_purpose_bps, input_taxed_activity_bps,
+        purchase_on_behalf_of_employer, creditable_purpose_bps, input_taxed_activity_bps,
         invoice_gross_cents, invoice_gst_cents, car_limit_applies, car_limit_gst_cap_cents,
         assessment_outcome, assessed_itc_cents, effective_date, rule_version, evidence_json,
         rationale, assessor_user_id, payload_hash
@@ -489,7 +489,7 @@ export function createTaxService(db) {
       invoiceId, invoiceComponentId, arrangementType, componentType, supplierGstRegistered ? 1 : 0,
       recipientPartyType, recipientGstRegistered ? 1 : 0, supplyTaxStatus, taxInvoiceStatus,
       String(input.taxInvoiceRecipient || ''), String(input.taxInvoiceReference || ''),
-      taxableSupplyToEmployer ? 1 : 0, reimbursementOnBehalfOfEmployee ? 1 : 0,
+      taxableSupplyToEmployer ? 1 : 0, purchaseOnBehalfOfEmployer ? 1 : 0,
       creditablePurposeBps, inputTaxedActivityBps, invoiceGrossCents, invoiceGstCents,
       carLimitApplies ? 1 : 0, carLimitGstCapCents, assessmentOutcome, assessedItcCents,
       effectiveDate, ruleVersion, evidenceJson, rationale, assessorUserId, payloadHash
