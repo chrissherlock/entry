@@ -306,12 +306,33 @@ export function buildSodEdges() {
     }
   }
 
-  // 2. Explicit pairwise conflicts
+  // 2. Explicit pairwise conflicts (plain-English descriptions, never raw keys or !=)
+  const CAP_PHRASES = {
+    'treasury:statement:manage': 'reconcile bank statements',
+    'treasury:transfer:create': 'create bank transfers',
+    'payables:bill:create': 'enter supplier bills',
+    'payables:supplier:manage': 'manage supplier records',
+    'payables:batch:release': 'release supplier payment batches',
+    'receivables:customer:manage': 'manage customer records',
+    'receivables:receipt:create': 'record customer receipts',
+    'payroll:employee:manage': 'manage employee records',
+    'payroll:run:approve': 'approve pay runs',
+  };
+  const describeCap = (capKey) => {
+    if (CAP_PHRASES[capKey]) return CAP_PHRASES[capKey];
+    const [mod, res, act] = String(capKey).split(':');
+    const modLabel = MODULE_ROLE_CATALOG[mod]?.label || mod;
+    return `${act || 'use'} ${(res || '').replace(/_/g, ' ')} in ${modLabel}`;
+  };
   for (const key of keys) {
     const cap = CAPABILITY_REGISTRY[key];
     if (Array.isArray(cap.sodConflicts)) {
       for (const other of cap.sodConflicts) {
-        addEdge(key, other, `Explicit SoD conflict: ${key} != ${other}`);
+        addEdge(
+          key,
+          other,
+          `Separation of Duties: this account can both ${describeCap(key)} and ${describeCap(other)}.`
+        );
       }
     }
   }
