@@ -3,6 +3,9 @@
 ## Core Contract, Outbox & Reconciliation Endpoints
 - `GET /leasing/health` — Readiness & service metadata
 - `GET /leasing/api/v1/contracts`, `POST /leasing/api/v1/contracts`, `GET /leasing/api/v1/contracts/:id`
+- Novated lifecycle migration preserves the original legacy value on `novated_deeds.legacy_lifecycle_status`. Non-`active` legacy values are marked `lifecycle_reconciliation_status: "REVIEW_REQUIRED"`; they are not silently converted into canonical deed settlement or reversion.
+- `POST /leasing/api/v1/novated-deeds/:id/reconcile-lifecycle` accepts `{ "resolution": "confirm_active", "reason": "..." }` for reviewed legacy `quoted` or `terminating` deeds only. It promotes the linked contract to `active`, records reconciliation time/reason, and writes an approval-log entry. Legacy `closed` and `written_off` records remain blocked pending settlement-evidence reconciliation; this endpoint does not synthesize settlement postings.
+- Deed edit, settlement, and reversion endpoints return `409` while `lifecycle_reconciliation_status` is `REVIEW_REQUIRED`. Migration reports expose `lifecycleReviewRequired`; `complete` remains false until all imported lifecycle reviews are resolved.
 - `PATCH /leasing/api/v1/contracts/:id/metadata` — Update `arrangementType`, `structureType`, `accountingStandard`
 - `POST /leasing/api/v1/contracts/:id/assets`, `POST /leasing/api/v1/contracts/:id/schedules`, `POST /leasing/api/v1/contracts/:id/loss-schedules`
 - `POST /leasing/api/v1/contracts/:id/events` — Transition lifecycle & enqueue outbox event
