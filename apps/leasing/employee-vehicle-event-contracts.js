@@ -122,6 +122,9 @@ export function validateEmployeeVehicleEvent(envelope) {
   }
   const eventId = requireText(envelope.eventId, 'eventId');
   const idempotencyKey = requireText(envelope.idempotencyKey, 'idempotencyKey');
+  const hasTreasuryScope = eventType === 'PROVIDER_REMITTANCE_ACKNOWLEDGED' || eventType === 'PROVIDER_REMITTANCE_REVERSED';
+  const entityId = hasTreasuryScope ? requireText(envelope.entityId, 'entityId') : null;
+  const ledgerId = hasTreasuryScope ? requirePositiveInteger(envelope.ledgerId, 'ledgerId') : null;
   if (!envelope.payload || typeof envelope.payload !== 'object' || Array.isArray(envelope.payload)) {
     throw new TypeError('Employee-vehicle event payload must be an object.');
   }
@@ -208,6 +211,7 @@ export function validateEmployeeVehicleEvent(envelope) {
     schemaVersion: EMPLOYEE_VEHICLE_EVENT_SCHEMA_VERSION,
     producerModule: contract.producerModule,
     consumerModule: contract.consumerModule,
+    ...(hasTreasuryScope ? { entityId, ledgerId } : {}),
     eventId,
     idempotencyKey,
     postingOwner: contract.postingOwner,
