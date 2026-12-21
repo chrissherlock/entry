@@ -1065,6 +1065,113 @@ export function createLeasingEnterpriseService(db) {
     });
   }
 
+  function recordEmployeeVehicleProviderRemittanceReversalEvent(envelope, context = {}) {
+    let event;
+    try {
+      event = validateEmployeeVehicleEvent(envelope);
+    } catch (error) {
+      if (error instanceof TypeError) throw new LedgerError(error.message, 400, 'INVALID_EMPLOYEE_VEHICLE_EVENT');
+      throw error;
+    }
+    if (event.eventType !== 'PROVIDER_REMITTANCE_REVERSED') {
+      throw new LedgerError('Only Treasury provider remittance reversal events are accepted by this inbox.', 400, 'UNSUPPORTED_EMPLOYEE_VEHICLE_EVENT');
+    }
+    const entityId = String(context.entityId || '').trim();
+    const ledgerId = Number(context.ledgerId);
+    if (!entityId || !Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
+      throw new LedgerError('Authenticated entity and ledger scope are required for Treasury remittance reversals.', 400, 'EVENT_SCOPE_REQUIRED');
+    }
+
+    return withTransaction(db, () => {
+      const original = db.prepare(
+        'SELECT * FROM employee_vehicle_provider_remittance_events WHERE event_id = ? AND allocation_id = ?'
+      ).get(event.payload.originalEventId, event.payload.originalAllocationId);
+      if (!original) throw new LedgerError('Original acknowledged provider remittance was not found.', 404, 'ORIGINAL_REMITTANCE_NOT_FOUND');
+      if (String(original.entity_id) !== entityId || Number(original.ledger_id) !== ledgerId) {
+        throw new LedgerError('Original provider remittance is outside the authenticated entity or ledger.', 404, 'ORIGINAL_REMITTANCE_SCOPE_MISMATCH');
+      }
+      const profile = assertProfileScope(getPackagingProfileOrThrow(original.profile_id), { entityId, ledgerId });
+      const agreement = getEmployeeVehicleAgreementOrThrow(original.agreement_id);
+      const deed = db.prepare('SELECT * FROM novated_deeds WHERE id = ? AND profile_id = ?').get(Number(original.deed_id), Number(profile.id));
+      if (!deed || String(event.payload.agreementId) !== String(agreement.agreement_id) ||
+          Number(event.payload.profileId) !== Number(profile.id) || Number(event.payload.deedId) !== Number(deed.id) ||
+          Number(event.payload.paymentId) !== Number(original.payment_id) ||
+          String(event.payload.componentType) !== String(original.component_type) ||
+          String(event.payload.currency) !== String(original.currency) ||
+          String(event.payload.providerName).toLocaleLowerCase() !== String(original.provider_name).toLocaleLowerCase() ||
+          String(event.payload.providerReference).toLocaleLowerCase() !== String(original.provider_reference).toLocaleLowerCase() ||
+          String(event.payload.invoiceReference) !== String(original.invoice_reference)) {
+        throw new LedgerError('Provider remittance reversal does not match its original agreement, component, provider or payment.', 409, 'REMITTANCE_REVERSAL_ORIGINAL_MISMATCH');
+      }
+
+      const canonicalize = (value) => {
+        if (Array.isArray(value)) return value.map(canonicalize);
+        if (value && typeof value === 'object') {
+          return Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonicalize(value[key])]));
+        }
+        return value;
+      };
+      const payloadHash = crypto.createHash('sha256').update(JSON.stringify(canonicalize(event))).digest('hex');
+      const prior = db.prepare(
+        'SELECT event_id, payload_hash FROM employee_vehicle_provider_remittance_reversals WHERE idempotency_key = ?'
+      ).get(event.idempotencyKey);
+      if (prior) {
+        if (prior.payload_hash !== payloadHash) throw new LedgerError('Provider remittance reversal idempotency key was reused with different data.', 409, 'IDEMPOTENCY_CONFLICT');
+        return {
+          replayed: true,
+          event: db.prepare('SELECT * FROM employee_vehicle_provider_remittance_reversals WHERE event_id = ?').get(prior.event_id),
+        };
+      }
+      if (db.prepare('SELECT event_id FROM employee_vehicle_provider_remittance_reversals WHERE event_id = ? OR reversal_id = ?').get(event.eventId, event.payload.reversalId)) {
+        throw new LedgerError('Provider remittance reversal event or reversal ID already exists.', 409, 'REMITTANCE_REVERSAL_ID_CONFLICT');
+      }
+      const priorReversed = Number(db.prepare(
+        'SELECT COALESCE(SUM(amount_cents),0) AS total FROM employee_vehicle_provider_remittance_reversals WHERE original_allocation_id = ?'
+      ).get(event.payload.originalAllocationId).total);
+      const remaining = Number(original.amount_cents) - priorReversed;
+      if (event.payload.amountCents > remaining) {
+        throw new LedgerError('Provider remittance reversal exceeds the un-reversed acknowledged amount.', 409, 'REMITTANCE_REVERSAL_OVER_ALLOCATED', {
+          originalAmountCents: Number(original.amount_cents), alreadyReversedCents: priorReversed,
+          requestedReversalCents: Number(event.payload.amountCents),
+        });
+      }
+      db.prepare(`
+        INSERT INTO employee_vehicle_provider_remittance_reversals (
+          event_id, idempotency_key, reversal_id, original_event_id, original_allocation_id,
+          payload_hash, schema_version, source_module, entity_id, ledger_id, payment_id,
+          books_ledger_event_id, journal_entry_id, agreement_id, profile_id, deed_id,
+          component_type, amount_cents, currency, effective_date, provider_name,
+          provider_reference, invoice_reference, source_reference, bank_statement_import_id,
+          bank_statement_line_id, treasury_transaction_id, bank_evidence_digest, reason,
+          evidence_json, payload_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        event.eventId, event.idempotencyKey, event.payload.reversalId, event.payload.originalEventId,
+        event.payload.originalAllocationId, payloadHash, event.schemaVersion, event.producerModule,
+        entityId, ledgerId, event.payload.paymentId, event.payload.booksLedgerEventId,
+        event.payload.journalEntryId, agreement.agreement_id, profile.id, deed.id,
+        event.payload.componentType, event.payload.amountCents, event.payload.currency,
+        event.payload.effectiveDate, event.payload.providerName, event.payload.providerReference,
+        event.payload.invoiceReference, event.payload.sourceReference, event.payload.bankStatementImportId,
+        event.payload.bankStatementLineId, event.payload.treasuryTransactionId,
+        event.payload.bankEvidenceDigest, event.payload.reason, JSON.stringify(event.payload.evidence),
+        JSON.stringify(event)
+      );
+      return {
+        replayed: false,
+        event: db.prepare('SELECT * FROM employee_vehicle_provider_remittance_reversals WHERE event_id = ?').get(event.eventId),
+      };
+    });
+  }
+
+  function listEmployeeVehicleProviderRemittanceReversals(agreementId, context = {}) {
+    const agreement = getEmployeeVehicleAgreementOrThrow(agreementId);
+    assertProfileScope(getPackagingProfileOrThrow(agreement.profile_id), context);
+    return db.prepare(
+      'SELECT * FROM employee_vehicle_provider_remittance_reversals WHERE agreement_id = ? ORDER BY effective_date, event_id'
+    ).all(String(agreementId));
+  }
+
   function listEmployeeVehicleProviderRemittanceEvents(agreementId, context = {}) {
     const agreement = getEmployeeVehicleAgreementOrThrow(agreementId);
     assertProfileScope(getPackagingProfileOrThrow(agreement.profile_id), context);
@@ -3455,6 +3562,8 @@ export function createLeasingEnterpriseService(db) {
     listEmployeeVehiclePayrollDeductionEvents,
     recordEmployeeVehicleProviderRemittanceEvent,
     listEmployeeVehicleProviderRemittanceEvents,
+    recordEmployeeVehicleProviderRemittanceReversalEvent,
+    listEmployeeVehicleProviderRemittanceReversals,
     createEmployeeVehicleAccountingAssessment,
     decideEmployeeVehicleAccountingAssessment,
     createEmployeeVehicleAgreementSuccession,
