@@ -2,9 +2,9 @@
 
 **Status:** Normative engineering principle  
 **Owner:** Engineering  
-**Updated:** 2026-12-20  
+**Updated:** 2026-12-21  
 **Scope:** Test design, local feedback, test execution, CI orchestration, diagnostics and test infrastructure  
-**Tracking:** [#250 — Hybrid test-suite reorganisation](https://github.com/chrissherlock/entry/issues/250); [#290 — CI performance: full workflow under 40 seconds](https://github.com/chrissherlock/entry/issues/290)
+**Tracking:** [#250 — Hybrid test-suite reorganisation](https://github.com/chrissherlock/entry/issues/250); [#290 — CI performance: full workflow under 26 seconds](https://github.com/chrissherlock/entry/issues/290)
 
 ## 1. Principle
 
@@ -114,17 +114,17 @@ Do not use automatic retries to turn unstable tests green without recording the 
 
 A test should be removed or merged with another only when its evidence is genuinely redundant. Preserve distinct boundaries: unit tests prove local policy and calculations; integration tests prove persistence and cross-component workflows; contract tests prove compatibility; browser tests prove rendered user behaviour.
 
-## 7. The 40-second CI target
+## 7. The 26-second CI target
 
 The current performance objective tracked by [#290](https://github.com/chrissherlock/entry/issues/290) is:
 
-> **Complete the full required CI workflow in 40 seconds or less, without reducing coverage, weakening required checks or removing failure diagnostics.**
+> **Complete the full required CI workflow in under 26 seconds, without reducing coverage, weakening required checks or removing failure diagnostics.**
 
-The target is measured from workflow start until all required jobs finish. It is not the duration of the Node test command alone.
+The target is measured from workflow start until all required jobs finish. It is not the duration of the Node test command alone. Always report both the end-to-end workflow duration (`workflow.created_at` to final job completion) and the repository-controlled critical path alongside runner queue delay (`job.created_at` to `job.started_at`).
 
-The target is not considered sustainably achieved until at least three comparable successful full-workflow runs complete in 40 seconds or less. Record the individual job timings and cold/warm cache conditions.
+The target is not considered sustainably achieved until at least three comparable successful full-workflow runs complete under 26 seconds. Record the individual job timings and cold/warm cache conditions.
 
-The 40-second objective is a performance target, not permission to bypass meaningful verification. If the only way to meet it is to weaken evidence, retain the stronger suite and report the constraint honestly.
+The 26-second objective is a performance target, not permission to bypass meaningful verification. If external hosted-runner infrastructure constraints prevent every run from staying under 26 seconds without weakening evidence, retain the stronger suite and report the constraint honestly with raw timestamp evidence.
 
 ## 8. Maintain a marginal-gains register
 
