@@ -332,14 +332,14 @@ export function createTraceStore({
     const where = [];
     const params = [];
     if (requestId) { where.push('request_id = ?'); params.push(String(requestId)); }
-    if (traceId) { where.push('trace_id = ?'); params.push(String(traceId)); }
+    if (traceId) { where.push('trace_id = ?'); params.push(String(traceId).trim().toLowerCase()); }
     if (tenantSlug) { where.push('tenant_slug = ?'); params.push(String(tenantSlug)); }
     if (ledgerId) { where.push('ledger_id = ?'); params.push(String(ledgerId)); }
     if (module) { where.push('module = ?'); params.push(String(module)); }
     params.push(Math.min(200, Math.max(1, Number(limit) || 50)));
     return db.prepare(`
-      SELECT trace_id AS traceId, request_id AS requestId, started_at AS startedAt,
-             completed_at AS completedAt, tenant_slug AS tenantSlug,
+      SELECT trace_id AS traceId, upstream_trace_id AS upstreamTraceId, request_id AS requestId,
+             started_at AS startedAt, completed_at AS completedAt, tenant_slug AS tenantSlug,
              ledger_id AS ledgerId, module, event_count AS eventCount
       FROM traces
       ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
@@ -358,7 +358,7 @@ export function createTraceStore({
              database_id AS databaseId, ledger_id AS ledgerId, module,
              actor_id AS actorId, duty, upstream_trace_id AS upstreamTraceId
       FROM traces WHERE trace_id = ?
-    `).get(String(traceId || ''));
+    `).get(String(traceId || '').trim().toLowerCase());
     if (!row) return null;
     const events = db.prepare(`
       SELECT event_json AS eventJson FROM trace_events
@@ -385,13 +385,13 @@ export function createTraceStore({
   }
 
   function findRelatedTraces(upstreamTraceId, { tenantSlug = '', limit = 20 } = {}) {
-    const params = [String(upstreamTraceId || '')];
+    const params = [String(upstreamTraceId || '').trim().toLowerCase()];
     const tenantClause = tenantSlug ? 'AND t.tenant_slug = ?' : '';
     if (tenantSlug) params.push(String(tenantSlug));
     params.push(Math.min(100, Math.max(1, Number(limit) || 20)));
     return db.prepare(`
-      SELECT t.trace_id AS traceId, t.request_id AS requestId,
-             t.started_at AS startedAt, t.completed_at AS completedAt,
+      SELECT t.trace_id AS traceId, t.upstream_trace_id AS upstreamTraceId,
+             t.request_id AS requestId, t.started_at AS startedAt, t.completed_at AS completedAt,
              t.tenant_slug AS tenantSlug, t.ledger_id AS ledgerId,
              t.module, t.event_count AS eventCount
       FROM traces t

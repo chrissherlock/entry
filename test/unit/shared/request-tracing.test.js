@@ -286,3 +286,96 @@ test('account update, read-back and ledger posting retain one trace context and 
   assert.equal(mismatch.ledgerResolution, 'database_local_fallback');
 });
 
+test('concurrent interleaved requests with nested async spans remain isolated', async () => {
+  const tracing = createRequestTracing();
+  let releaseA;
+  let releaseB;
+  const gateA = new Promise((resolve) => { releaseA = resolve; });
+  const gateB = new Promise((resolve) => { releaseB = resolve; });
+
+  let runA;
+  let runB;
+  const reqA = runRequest(tracing, { requestId: 'req-concurrent-a', traceId: 'a'.repeat(32) }, () => {
+    tracing.setContext({ tenantSlug: 'tenant-a', ledgerId: 1 });
+    const rootSpanA = tracing.currentContext().spanId;
+    runA = tracing.withSpan('outer.a', {}, async () => {
+      const outerSpanA = tracing.currentContext().spanId;
+      assert.equal(tracing.currentContext().parentSpanId, rootSpanA);
+      await gateA;
+      return tracing.withSpan('inner.a', {}, async () => {
+        await Promise.resolve();
+        assert.equal(tracing.currentContext().traceId, reqA.traceId);
+        assert.equal(tracing.currentContext().parentSpanId, outerSpanA);
+        assert.equal(tracing.currentContext().context.tenantSlug, 'tenant-a');
+        tracing.record('work.a.done');
+      });
+    });
+  });
+
+  const reqB = runRequest(tracing, { requestId: 'req-concurrent-b', traceId: 'b'.repeat(32) }, () => {
+    tracing.setContext({ tenantSlug: 'tenant-b', ledgerId: 2 });
+    const rootSpanB = tracing.currentContext().spanId;
+    runB = tracing.withSpan('outer.b', {}, async () => {
+      const outerSpanB = tracing.currentContext().spanId;
+      assert.equal(tracing.currentContext().parentSpanId, rootSpanB);
+      await gateB;
+      return tracing.withSpan('inner.b', {}, async () => {
+        await Promise.resolve();
+        assert.equal(tracing.currentContext().traceId, reqB.traceId);
+        assert.equal(tracing.currentContext().parentSpanId, outerSpanB);
+        assert.equal(tracing.currentContext().context.tenantSlug, 'tenant-b');
+        tracing.record('work.b.done');
+      });
+    });
+  });
+
+  releaseB();
+  releaseA();
+  await Promise.all([runA, runB]);
+  reqA.res.emit('finish');
+  reqB.res.emit('finish');
+
+  const traceA = tracing.getTrace(reqA.traceId);
+  const traceB = tracing.getTrace(reqB.traceId);
+  assert.ok(traceA.events.some((event) => event.event === 'work.a.done'));
+  assert.equal(traceA.events.some((event) => event.event === 'work.b.done'), false);
+  assert.ok(traceB.events.some((event) => event.event === 'work.b.done'));
+  assert.equal(traceB.events.some((event) => event.event === 'work.a.done'), false);
+});
+
+test('runWithContext preserves upstreamTraceId and trace lookups normalize case and include startedAt', async () => {
+  const tracing = createRequestTracing();
+  const upstream = 'e'.repeat(32);
+  let parent;
+  const req = runRequest(tracing, { requestId: 'req-upstream-bg', traceId: upstream }, () => {
+    tracing.setContext({ tenantSlug: 'tenant-bg', module: 'entry.books' });
+    parent = tracing.currentContext();
+  });
+  req.res.emit('finish');
+
+  assert.equal(parent.upstreamTraceId, upstream);
+
+  let bgContext;
+  await tracing.runWithContext(parent, async () => {
+    bgContext = tracing.currentContext();
+    tracing.record('background.upstream.check');
+  });
+  assert.equal(bgContext.upstreamTraceId, upstream);
+
+  const byUpper = tracing.getTrace(req.traceId.toUpperCase());
+  assert.ok(byUpper);
+  assert.equal(byUpper.traceId, req.traceId);
+  assert.equal(byUpper.upstreamTraceId, upstream);
+  assert.ok(byUpper.events.some((event) => event.event === 'background.operation.started' && event.upstreamTraceId === upstream));
+
+  const searchRows = tracing.search({ traceId: req.traceId.toUpperCase() });
+  assert.equal(searchRows.length, 1);
+  assert.equal(typeof searchRows[0].startedAt, 'string');
+  assert.match(searchRows[0].startedAt, /^\d{4}-\d{2}-\d{2}T/);
+
+  const relatedRows = tracing.findRelatedTraces(upstream.toUpperCase(), { tenantSlug: 'tenant-bg' });
+  assert.equal(relatedRows.length, 1);
+  assert.equal(relatedRows[0].traceId, req.traceId);
+  assert.equal(typeof relatedRows[0].startedAt, 'string');
+});
+
