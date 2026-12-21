@@ -698,17 +698,19 @@ export function createLeasingEnterpriseService(db) {
     if (['openingPackagingPoolCents', 'openingPoolAsOfDate', 'poolAssetAccountId', 'openingBalanceEquityAccountId'].some((key) => Object.hasOwn(changes, key))) {
       novatedOpening.assertProfileOpeningFieldsMutable(profile);
     }
-    if (!Object.keys(changes).length) return getPackagingProfile(profile.id);
+    const openingPoolReviewed = ['openingPackagingPoolCents', 'openingPoolAsOfDate', 'poolAssetAccountId'].some((key) => Object.hasOwn(updates, key));
+    if (!Object.keys(changes).length && !openingPoolReviewed) return getPackagingProfile(profile.id);
     return withTransaction(db, () => {
       db.prepare(
         'UPDATE novated_packaging_profiles SET employee_name = ?, employer_name = ?, provider_name = ?, ' +
         'account_reference = ?, pay_frequency = ?, pre_tax_admin_fee_cents = ?, opening_packaging_pool_cents = ?, ' +
         'opening_pool_as_of_date = ?, pool_asset_account_id = ?, opening_balance_equity_account_id = ?, ' +
+        "opening_pool_migration_status = CASE WHEN ? = 1 THEN 'REVIEWED' ELSE opening_pool_migration_status END, " +
         "pool_account_migration_status = CASE WHEN ? IS NOT NULL THEN 'REVIEWED' WHEN pool_liability_account_id IS NOT NULL THEN 'REVIEW_REQUIRED' ELSE 'NO_LEGACY_DATA' END, notes = ?, " +
         "updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?"
       ).run(after.employeeName, after.employerName, after.providerName, after.accountReference,
         after.payFrequency, after.preTaxAdminFeeCents, after.openingPackagingPoolCents, after.openingPoolAsOfDate,
-        after.poolAssetAccountId, after.openingBalanceEquityAccountId, after.poolAssetAccountId, after.notes, profile.id);
+        after.poolAssetAccountId, after.openingBalanceEquityAccountId, openingPoolReviewed ? 1 : 0, after.poolAssetAccountId, after.notes, profile.id);
       rbac.recordApprovalLog({
         aggregateType: 'novated_packaging_profile',
         aggregateId: profile.id,
