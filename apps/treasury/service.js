@@ -1063,10 +1063,14 @@ export function createTreasuryService(db) {
       const settledAt = utcNowIso();
       const settlementInfo = db.prepare(`
         INSERT INTO treasury_payment_settlements (
-          payment_id, statement_line_id, transaction_id, bank_evidence_digest,
-          settled_by, settled_at, evidence_json
-        ) VALUES (?, ?, ?, ?, ?, ?, ?)
-      `).run(Number(paymentId), Number(statementLineId), Number(row.transactionId), evidenceDigest, actor, settledAt, JSON.stringify(evidence));
+          payment_id, statement_line_id, transaction_id, books_ledger_event_id,
+          journal_entry_id, bank_evidence_digest, settled_by, settled_at, evidence_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        Number(paymentId), Number(statementLineId), Number(row.transactionId),
+        Number(row.booksLedgerEventId), Number(row.journalEntryId), evidenceDigest,
+        actor, settledAt, JSON.stringify(evidence)
+      );
       db.prepare("UPDATE treasury_payments SET status = 'SETTLED', settled_at = ?, updated_at = ? WHERE id = ? AND status = 'RELEASED'")
         .run(settledAt, settledAt, Number(paymentId));
       const lineUpdate = db.prepare("UPDATE treasury_statement_lines SET status = 'SETTLED' WHERE id = ? AND status = 'MATCHED' AND transaction_id = ?")
