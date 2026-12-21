@@ -1531,7 +1531,8 @@ export function createLeasingEnterpriseService(db) {
         actorRole: auth.roleKey,
         decision: 'APPROVED',
         reason: JSON.stringify({ ...requested, netSurplusOrShortfallCents,
-          poolTransactionId: transactionResult.transaction.id, outboxEventId: transactionResult.outboxEvent.id }),
+          poolTransactionId: transactionResult?.transaction.id ?? null,
+          outboxEventId: transactionResult?.outboxEvent.id ?? null }),
       });
 
       return {
