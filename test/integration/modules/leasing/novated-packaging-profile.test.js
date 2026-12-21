@@ -485,6 +485,16 @@ test('Novated deed settlement preserves external facts without synthesizing a po
     assert.equal(futureScheduleRes.status, 201, await futureScheduleRes.clone().text());
     const futureSchedule = (await futureScheduleRes.json()).schedule;
 
+    const priorPoolMovementRes = await request('/api/v1/novated-packaging-profiles/' + profile.id + '/pool', 'POST', {
+      txType: 'DEDUCTION_INFLOW', txDate: '2027-06-01',
+      grossAmountCents: 100000, gstAmountCents: 0, netAmountCents: 100000,
+      preTaxAmountCents: 100000, postTaxAmountCents: 0,
+      memo: 'Separately evidenced payroll deduction',
+      externalRef: 'PAYROLL-SETTLEMENT-TEST-001',
+    });
+    assert.equal(priorPoolMovementRes.status, 201, await priorPoolMovementRes.clone().text());
+    const priorPoolMovement = (await priorPoolMovementRes.json()).transaction;
+
     const settlement = {
       status: 'closed',
       terminationDate: '2027-06-30',
@@ -510,8 +520,8 @@ test('Novated deed settlement preserves external facts without synthesizing a po
     assert.equal(settled.deed.settlement_outbox_event_id, null);
     assert.equal(settled.netSurplusOrShortfallCents, -2150000,
       'the calculated difference remains available as a reconciliation figure');
-    assert.equal(settled.runningPoolBalanceCents, 0);
-    assert.equal(settled.currentPoolBalanceCents, 0,
+    assert.equal(settled.runningPoolBalanceCents, 100000);
+    assert.equal(settled.currentPoolBalanceCents, 100000,
       'settlement facts must not alter the profile pool balance');
     assert.equal(settled.contract.status, 'expired', 'normal closure must expire the canonical lease contract');
     assert.equal(settled.assets.length, 1);
@@ -546,8 +556,10 @@ test('Novated deed settlement preserves external facts without synthesizing a po
     assert.equal(replay.currentPoolBalanceCents, settled.currentPoolBalanceCents);
     assert.equal(replay.netSurplusOrShortfallCents, settled.netSurplusOrShortfallCents);
     const profileAfterReplay = await (await request('/api/v1/novated-packaging-profiles/' + profile.id)).json();
-    assert.equal(profileAfterReplay.profile.transactions.length, 0,
-      'replaying settlement must not create a profile-pool transaction');
+    assert.equal(profileAfterReplay.profile.transactions.length, 1,
+      'replaying settlement must not create a second profile-pool transaction');
+    assert.equal(profileAfterReplay.profile.transactions[0].id, priorPoolMovement.id,
+      'the existing independently recorded pool movement must remain unchanged');
     const projectedDeed = profileAfterReplay.profile.deeds.find((row) => Number(row.id) === Number(deed.id));
     assert.equal(projectedDeed.settlement_outbox_status, null);
     assert.equal(projectedDeed.settlement_ledger_event_id, null);
