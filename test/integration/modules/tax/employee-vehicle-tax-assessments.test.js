@@ -19,7 +19,7 @@ test('GST component assessment requires recipient, taxable-supply, invoice and c
       supplierGstRegistered: true, recipientPartyType: 'EMPLOYER', recipientGstRegistered: true,
       supplyTaxStatus: 'TAXABLE', taxInvoiceStatus: 'HELD',
       taxInvoiceRecipient: 'Example Employer Pty Ltd', taxInvoiceReference: 'TAX-INVOICE-001',
-      taxableSupplyToEmployer: true, reimbursementOnBehalfOfEmployee: false,
+      taxableSupplyToEmployer: true, purchaseOnBehalfOfEmployer: false,
       creditablePurposeBps: 10000, inputTaxedActivityBps: 0,
       invoiceGrossCents: 110000, invoiceGstCents: 10000,
       carLimitApplies: false, assessmentOutcome: 'ELIGIBLE', assessedItcCents: 10000,
