@@ -1100,6 +1100,23 @@
               <form id="user-blade-roles-form" novalidate>
                 <input type="hidden" id="blade-roles-user-id" />
 
+                <div
+                  id="blade-roles-admin-only-banner"
+                  class="feedback err hidden"
+                  role="alert"
+                  style="margin-bottom:14px;padding:12px 14px;border-radius:8px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;"
+                >
+                  <div style="flex:1;min-width:240px;">
+                    <strong>Admin-Duty-Only Account &mdash; Operational Sign-In Disabled</strong>
+                    <div style="margin-top:4px;font-size:13px;">
+                      This account is configured as a dedicated Master System Administrator without Operational Duty. Per-module operational tiers below cannot be used to sign in until you assign an Operational Role and Operational Password in <strong>Edit Profile &amp; Passwords</strong>.
+                    </div>
+                  </div>
+                  <button type="button" class="btn btn-ghost btn-sm" id="blade-roles-goto-profile-btn">
+                    Open Edit Profile &amp; Passwords &rarr;
+                  </button>
+                </div>
+
                 <div class="system-access-box" style="margin-bottom:14px;padding:12px;border-radius:8px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
                   <div style="flex:1;min-width:240px;">
                     <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:600;">

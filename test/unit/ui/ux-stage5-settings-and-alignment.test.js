@@ -37,3 +37,12 @@ test('UX Stage 5.2: Tenant Settings /v2/#settings implements 5-tab split with em
   assert.doesNotMatch(settingsJs, /onclick=/i);
   assert.doesNotMatch(settingsJs, /\/api\/v1\/catalog\//);
 });
+
+test('Settings Per-Module Roles UI warns and disables operational controls for Admin-Duty-only accounts', () => {
+  const settingsHtml = fs.readFileSync(path.join(rootDir, 'public/settings.html'), 'utf8');
+  const settingsClientJs = fs.readFileSync(path.join(rootDir, 'public/settings.js'), 'utf8');
+  assert.match(settingsHtml, /id="blade-roles-admin-only-banner"/);
+  assert.match(settingsHtml, /id="blade-roles-goto-profile-btn"/);
+  assert.match(settingsClientJs, /const isAdminOnly = targetUser\.hasOperationalDuty === false;/);
+  assert.match(settingsClientJs, /blade-roles-admin-only-banner/);
+});

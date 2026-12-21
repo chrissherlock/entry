@@ -3495,8 +3495,20 @@ async function loadUserBladeRolesTab(targetUser) {
   }
 
   erpAdminChk.checked = Boolean(grants?.isErpAdmin);
+  const isAdminOnly = targetUser.hasOperationalDuty === false;
+  const adminOnlyBanner = document.getElementById('blade-roles-admin-only-banner');
+  if (adminOnlyBanner) {
+    adminOnlyBanner.classList.toggle('hidden', !isAdminOnly);
+  }
+  const applyTplBtn = document.getElementById('blade-roles-apply-template-btn');
+  if (tplSelect) tplSelect.disabled = isAdminOnly;
+  if (applyTplBtn) applyTplBtn.disabled = isAdminOnly;
+
   const roleOptions = ['none', 'viewer', 'operator', 'approver', 'owner'];
   const roleLabels = { none: 'No Access', viewer: 'Viewer (Read-Only)', operator: 'Operator', approver: 'Approver', owner: 'Owner' };
+
+  const tableWrap = tbody.closest('.table-wrap');
+  if (tableWrap) tableWrap.style.opacity = isAdminOnly ? '0.65' : '';
 
   tbody.innerHTML = ERP_GRANTS_MODULES.map((m) => {
     const g = grants?.modules?.[m.key] || { operationalRole: 'none', domainRole: '', isModuleAdmin: false };
@@ -3510,8 +3522,8 @@ async function loadUserBladeRolesTab(targetUser) {
     const hasSpecialist = domainRoles.length > 1;
     return `<tr>
       <td><strong>${escapeHtml(m.label)}</strong></td>
-      <td><select data-blade-op-role="${m.key}" style="width:100%;">${opts}</select></td>
-      <td><select data-blade-domain-role="${m.key}" style="width:100%;" ${!hasSpecialist ? 'disabled' : ''}>${domOpts}</select></td>
+      <td><select data-blade-op-role="${m.key}" style="width:100%;" ${isAdminOnly ? 'disabled' : ''}>${opts}</select></td>
+      <td><select data-blade-domain-role="${m.key}" style="width:100%;" ${isAdminOnly || !hasSpecialist ? 'disabled' : ''}>${domOpts}</select></td>
       <td style="text-align:center;">
         <input type="checkbox" data-blade-mod-admin="${m.key}" ${g.isModuleAdmin ? 'checked' : ''} aria-label="Module Admin for ${escapeHtml(m.label)}" />
       </td>
@@ -3525,6 +3537,10 @@ async function loadUserBladeRolesTab(targetUser) {
 }
 
 document.getElementById('blade-roles-is-erp-admin')?.addEventListener('change', () => refreshBladeLiveSodPreview());
+
+document.getElementById('blade-roles-goto-profile-btn')?.addEventListener('click', () => {
+  document.querySelector('[data-user-blade-tab="edit"]')?.click();
+});
 
 document.getElementById('blade-roles-apply-template-btn')?.addEventListener('click', () => {
   const card = document.getElementById('user-blade-roles-card');
