@@ -3,10 +3,10 @@ import { readFileSync } from 'node:fs';
 import { Script } from 'node:vm';
 import test from 'node:test';
 
-const appSource = readFileSync(new URL('../apps/receivables/public/app.js', import.meta.url), 'utf8');
-const pageSource = readFileSync(new URL('../apps/receivables/public/index.html', import.meta.url), 'utf8');
-const apiSource = readFileSync(new URL('../apps/receivables/app.js', import.meta.url), 'utf8');
-const shellSource = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+const appSource = readFileSync(new URL('../../../../apps/receivables/public/app.js', import.meta.url), 'utf8');
+const pageSource = readFileSync(new URL('../../../../apps/receivables/public/index.html', import.meta.url), 'utf8');
+const apiSource = readFileSync(new URL('../../../../apps/receivables/app.js', import.meta.url), 'utf8');
+const shellSource = readFileSync(new URL('../../../../public/index.html', import.meta.url), 'utf8');
 
 test('adjustment workbench provides source-linked debit memo composition and policy-based late-fee assessment', () => {
   assert.doesNotThrow(() => new Script(appSource), 'Receivables browser script must parse');

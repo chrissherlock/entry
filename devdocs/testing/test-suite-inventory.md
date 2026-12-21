@@ -168,12 +168,12 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 
 - `test/unit/modules/payables/supplier-normalization.test.js`
 - `test/integration/modules/payables/p2p-matching.test.js`
-- `receivables-adjustments-workbench.test.js`
+- `test/integration/modules/receivables/receivables-adjustments-workbench.test.js`
 - `test/integration/modules/receivables/receivables-http.test.js`
 - `test/migrations/modules/receivables/receivables-legacy-migration.test.js`
 - `test/integration/modules/receivables/receivables-module.test.js`
 - `test/integration/catalog/receivables-tenant-lifecycle.test.js`
-- `receivables-ui.test.js`
+- `test/integration/modules/receivables/receivables-ui.test.js`
 - `test/unit/books/statement-parsers-and-fingerprinting.test.js`
 
 ### Lease and Loan (17)
@@ -405,7 +405,7 @@ A second pass inspected the complete test titles and assertion structure in the 
 |---|---|---|
 | `test/integration/modules/receivables/receivables-module.test.js` | 25 tests / 299 assertion calls; customer and invoice validation, integer-cent totals, tax classification, historical balances/aging, audit, credit limits and group exposure, credit holds/disputes, pending reservations, credit/debit memos, concurrent dispatch, receipt application, write-offs/bad debt and Books acknowledgement/rejection. | Receivables database/service integration suite; all 25 cases remain cohesive at the tenant-aware service boundary. |
 | `test/integration/cross-module/receivables-books-reconciliation-tenant.test.js` | 1 test / 132 assertion calls; resolves each tenant's Receivables database and module GUID and verifies Books AR tie-out. | Separate cross-database/tenant reconciliation boundary. |
-| `receivables-adjustments-workbench.test.js` | 3 tests / 35 assertion calls; source-level/workbench, API capability and role-gated write checks. | UI/workbench contract, not a duplicate of service accounting tests. |
+| `test/integration/modules/receivables/receivables-adjustments-workbench.test.js` | 3 tests / 36 assertion calls; source-level/workbench, API capability and role-gated write checks. | UI/workbench source contract, not a duplicate of service accounting tests. |
 | `test/integration/modules/receivables/receivables-http.test.js` | 2 tests / 71 assertion calls; HTTP role gates, Books queueing and audit attribution. | HTTP/API boundary. |
 | `test/unit/shared/trusted-event-producer-boundary.test.js` | Shared event-producer authorization policy, including canonical Receivables namespace ownership and rejection of unsigned/cross-namespace producers. | Shared platform policy boundary. |
 | `test/migrations/modules/receivables/receivables-legacy-migration.test.js` | 4 tests / 87 assertion calls; dry-run/idempotent legacy migration, destination-ledger scope, deriving balances from posted movements and rehearsal/rollback. | Receivables migration boundary; kept separate from the module service, HTTP and Catalog tenant-lifecycle suites. |
@@ -751,7 +751,7 @@ Additional files reviewed after the preceding section:
 - `test/unit/modules/loans/loan-interest-audit-engine.test.js` (4 tests / 18 assertion calls): the separate micro-cent daily accrual and interest-audit engine, covering exact/rounding/unexplained-overcharge classification, transfer-correction impact, payoff strategy comparison and pre-period offset carry-forward.
 - `test/integration/modules/loans/loan-audit-service.test.js` (1 test / 12 assertion calls): SQLite-backed facility creation, persisted daily schedule, what-if calculation and bank-statement reconciliation. `apps/loans/loan-audit-service.js` delegates schedule calculations to `loan-audit-engine.js`; this service test adds database/ledger orchestration rather than duplicating pure engine vectors.
 - The corporate-debt Tier 1/Tier 2 integration suites remain separate again: facility headroom, current/non-current classification, modification PV, covenants, FX, period-end and operational tools.
-- `receivables-ui.test.js` (3 / 34): invoice/credit memo composer contracts and browser client idempotency-key retention. Separate from workbench markup and service lifecycle tests.
+- `test/integration/modules/receivables/receivables-ui.test.js` (3 / 37): invoice/credit memo composer contracts and browser client idempotency-key retention. Separate from workbench markup and service lifecycle tests.
 - Tutorial tests for account lockout, Admin Duty password confirmation and spotlight selectors each cover a distinct tutorial control/security/selector behavior.
 - `entry-erp-satellite-apps.test.js` (3 / 70): isolated satellite databases, lossless migration, financial authority, app entitlements and Catalog Admin module governance.
 - `test/integration/cross-module/entry-erp-leases-extraction.test.js` (1 / 18): Leasing shell extraction, isolated database, lossless migration and Entry DB write isolation. It overlaps migration vocabulary with the canonical migration tests but exercises ERP shell/database isolation.

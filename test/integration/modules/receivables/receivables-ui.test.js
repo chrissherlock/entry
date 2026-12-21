@@ -3,8 +3,8 @@ import { readFileSync } from 'node:fs';
 import { Script } from 'node:vm';
 import test from 'node:test';
 
-const appSource = readFileSync(new URL('../apps/receivables/public/app.js', import.meta.url), 'utf8');
-const pageSource = readFileSync(new URL('../apps/receivables/public/index.html', import.meta.url), 'utf8');
+const appSource = readFileSync(new URL('../../../../apps/receivables/public/app.js', import.meta.url), 'utf8');
+const pageSource = readFileSync(new URL('../../../../apps/receivables/public/index.html', import.meta.url), 'utf8');
 
 test('Receivables invoice composer exposes multiple tax-coded lines and parses cleanly', () => {
   assert.doesNotThrow(() => new Script(appSource), 'Receivables browser script must remain valid JavaScript');
