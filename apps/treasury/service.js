@@ -767,6 +767,7 @@ export function createTreasuryService(db) {
   } = {}) {
     const acct = getAccount(sourceAccountId);
     if (!acct) throw new TreasuryError(`Source account #${sourceAccountId} not found.`, 404, 'ACCOUNT_NOT_FOUND');
+    if (String(acct.bookId) !== String(bookId)) throw new TreasuryError('Source Treasury account is outside the requested book.', 403, 'PAYMENT_ACCOUNT_SCOPE_MISMATCH');
     const amt = Number(amountCents);
     if (!Number.isSafeInteger(amt) || amt <= 0) throw new TreasuryError('Payment amountCents must be a positive integer number of cents.', 400, 'INVALID_AMOUNT');
     if (!String(beneficiaryName || '').trim()) throw new TreasuryError('Payment beneficiary name is required.', 400, 'PAYMENT_BENEFICIARY_REQUIRED');
