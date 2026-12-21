@@ -161,7 +161,14 @@ The system may calculate both methods to support the employer's decision. It mus
 
 ## 6. ECM and recipient contributions
 
-"ECM" is a common operational label, not a complete tax classification.
+"ECM" is a common operational label, not a complete tax classification. Keep at least these cashflows distinct:
+
+- **Pre-tax salary sacrifice:** an employee's agreed reduction in future salary/wages in exchange for benefits. It is not, merely because it is allocated to a vehicle packaging pool, an after-tax recipient contribution that reduces the car fringe benefit's taxable value under ECM.
+- **Post-tax recipient contribution / ECM:** an actual employee payment towards the particular car fringe benefit. ATO guidance generally requires the contribution to be made from after-tax income. The GST-inclusive amount reduces taxable value where the contribution is legally attributable to that benefit; GST treatment must be assessed separately.
+- **Employee-paid third-party operating cost:** may qualify as a recipient payment for a car benefit in the circumstances allowed by the FBT rules, but is not automatically a payment to the employer and must not be duplicated as an employer-incurred cost and recipient contribution.
+- **Unspent packaging-pool cash:** a pool/clearing balance, not automatically salary, a recipient contribution, a refund entitlement or an employee receivable. Its treatment depends on the benefit supplied, legal arrangement and actual settlement.
+
+An excess recipient contribution for one benefit cannot be used to reduce the taxable value of another benefit. ATO guidance allows an excess contribution to be refunded or, by agreement, deferred to the following FBT year and applied to the same benefit. Preserve that decision and its evidence; do not silently carry it across benefits or years.
 
 Record contribution facts with:
 - agreement/deed and employee;
