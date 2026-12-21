@@ -300,11 +300,12 @@ function migrateEventRows(sourceDb, targetDb, sourceKey, accountId, legacyLeaseI
     const preTax = cents(row.pre_tax_amount || 0);
     const postTax = cents(row.post_tax_amount || 0);
     const signedAmount = preTax + postTax;
-    const isSettlement = String(row.event_type || '').toLowerCase() === 'write_off_settlement';
-    const gross = isSettlement ? Math.abs(signedAmount) : signedAmount;
+    const eventType = String(row.event_type || '').toLowerCase();
+    const isSignedAdjustment = eventType === 'write_off_settlement' || eventType === 'pool_adjustment';
+    const gross = isSignedAdjustment ? Math.abs(signedAmount) : signedAmount;
     const gst = cents(row.gst_credit_amount || 0);
     const txType = mapPoolTxType(row.event_type, signedAmount);
-    const net = isSettlement ? signedAmount - gst : gross - gst;
+    const net = isSignedAdjustment ? signedAmount - gst : gross - gst;
     const txInfo = targetDb.prepare(
       'INSERT INTO packaging_pool_transactions (profile_id, deed_id, tx_date, tx_type, source_event_type, gross_amount_cents, ' +
       'gst_amount_cents, net_amount_cents, pre_tax_amount_cents, post_tax_amount_cents, journal_entry_id, memo, external_ref) ' +
