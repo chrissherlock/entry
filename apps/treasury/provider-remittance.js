@@ -328,6 +328,10 @@ export function createTreasuryRemittanceService(db, { TreasuryError }) {
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(Number(allocationId), Number(allocation.paymentId), Number(statementLineId), Number(line.transactionId), amount, allocation.currency, entity, ledger, actor, now, outboxId);
       const allocationOutstanding = Number(allocation.allocatedCents) - allocationSettled - amount;
+      const bankLineOutstanding = bankAmount - lineSettled - amount;
+      if (bankLineOutstanding === 0) {
+        db.prepare("UPDATE treasury_statement_lines SET status = 'SETTLED' WHERE id = ? AND status = 'MATCHED'").run(Number(statementLineId));
+      }
       const paymentTotals = db.prepare(`
         SELECT p.amount_cents AS paymentAmountCents,
           COALESCE((SELECT SUM(a.amount_cents) FROM treasury_payment_allocations a WHERE a.payment_id = p.id), 0) AS allocatedCents,
@@ -342,6 +346,7 @@ export function createTreasuryRemittanceService(db, { TreasuryError }) {
         idempotencyKey, eventId, eventType: 'PROVIDER_REMITTANCE_ACKNOWLEDGED',
         allocationId: Number(allocationId), paymentId: Number(allocation.paymentId),
         remittedAmountCents: amount, outstandingAllocationCents: allocationOutstanding,
+        bankLineOutstandingCents: bankLineOutstanding,
         status: 'pending',
       };
     });
