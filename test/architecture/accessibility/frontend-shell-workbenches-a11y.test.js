@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { buildShellNavigationModel } from '../packages/shared-ui/dual-ui-profile.js';
+import { buildShellNavigationModel } from '../../../packages/shared-ui/dual-ui-profile.js';
 
 const root = process.cwd();
 

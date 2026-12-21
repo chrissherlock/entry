@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const rootDir = path.resolve(__dirname, '..');
+const rootDir = path.resolve(__dirname, '../../..');
 
 test('#32: Topbar CSS uses container queries, wrapping flex controls, and hides secondary timezone pill at narrow widths', () => {
   const css = fs.readFileSync(path.join(rootDir, 'public', 'styles.css'), 'utf8');
