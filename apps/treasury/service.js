@@ -1146,6 +1146,22 @@ export function createTreasuryService(db) {
       if (String(allocation.entity_id) !== entity || Number(allocation.ledger_id) !== ledger) {
         throw new TreasuryError('Provider remittance allocation is outside the active entity or ledger.', 403, 'PAYMENT_SCOPE_MISMATCH');
       }
+      const priorReversal = db.prepare('SELECT * FROM treasury_payment_reversals WHERE statement_line_id = ?').get(Number(statementLineId));
+      if (priorReversal) {
+        if (Number(priorReversal.allocation_id) !== Number(allocation.id) ||
+            Number(priorReversal.amount_cents) !== amount || String(priorReversal.reason) !== cleanReason) {
+          throw new TreasuryError('Bank reversal evidence was already applied to a different allocation or amount.', 409, 'REMITTANCE_REVERSAL_EVIDENCE_CONFLICT');
+        }
+        return {
+          reversalId: priorReversal.reversal_id,
+          originalAllocationId: allocation.allocation_id,
+          originalEventId: allocation.leasing_event_id,
+          amountCents: Number(priorReversal.amount_cents),
+          bankEvidenceDigest: priorReversal.bank_evidence_digest,
+          outboxEventId: Number(priorReversal.outbox_event_id),
+          idempotentReplay: true,
+        };
+      }
       const payment = db.prepare('SELECT * FROM treasury_payments WHERE id = ?').get(Number(allocation.payment_id));
       if (!payment || String(payment.entity_id) !== entity || Number(payment.ledger_id) !== ledger) {
         throw new TreasuryError('Original Treasury payment is outside the active entity or ledger.', 403, 'PAYMENT_SCOPE_MISMATCH');
@@ -1284,6 +1300,7 @@ export function createTreasuryService(db) {
         eventId,
         idempotencyKey,
         remainingUnreversedCents: remaining - amount,
+        idempotentReplay: false,
       };
     });
   }
