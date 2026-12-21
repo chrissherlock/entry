@@ -51,9 +51,16 @@
   - `GET/POST /leasing/api/v1/contracts/:id/documents` (immutable SHA-256 contract document vault)
 
 ## Authoritative `erp.books` Ledger Event Types (`POST /api/v1/ledger-events`)
-`LEASE_COMMENCED`, `LEASE_RENT_BILLED`, `LEASE_PERIOD_ACCRUAL`, `LEASE_PAYMENT_SETTLED`, `LEASE_MODIFIED_OR_REMEASURED`, `LEASE_CASUALTY_OR_TERMINATED`, `LEASE_RESIDUAL_DISPOSED`, `LEASE_CREDIT_ADJUSTMENT`, `LEASE_NOVATED_DEDUCTION_POSTED`, `LEASE_PACKAGING_POOL_DISBURSED`, `LEASE_NOVATION_REVERTED`.
+`LEASE_COMMENCED`, `LEASE_RENT_BILLED`, `LEASE_PERIOD_ACCRUAL`, `LEASE_PAYMENT_SETTLED`, `LEASE_MODIFIED_OR_REMEASURED`, `LEASE_CASUALTY_OR_TERMINATED`, `LEASE_RESIDUAL_DISPOSED`, `LEASE_CREDIT_ADJUSTMENT`, `LEASE_NOVATED_DEDUCTION_POSTED`, `LEASE_NOVATED_OPENING_RECORDED`, `LEASE_NOVATED_OPENING_REVERSED`, `LEASE_PACKAGING_POOL_DISBURSED`, `LEASE_NOVATION_REVERTED`.
 
 
 ### Novated opening-balance ownership
 
 The opening packaging-pool balance belongs to the packaging profile and is stored once, regardless of how many vehicle deeds are linked to it. Do not submit it through `PATCH /novated-deeds/:id`. Residual-savings opening balances remain deed-specific. Legacy deed-level pool values that are ambiguous across multiple deeds are preserved and flagged for review rather than summed.
+
+
+### Books-owned Novated opening event contract
+
+`LEASE_NOVATED_OPENING_RECORDED` is a fixed Books-owned posting contract, not a configurable Posting Rule. Its structured payload contains `profileId`, positive `openingVersion`, `openingPoolCents`, `poolLiabilityAccountId`, `openingBalanceEquityAccountId`, and `deeds[]` entries containing `deedId`, `residualSavingsCents` and `residualAssetAccountId`. Books validates the account types and Entry.Lease control-account roles, creates one balanced journal, and enforces profile/version idempotency.
+
+`LEASE_NOVATED_OPENING_REVERSED` requires `profileId`, `openingVersion`, `originalEventId` and a reason. Books reverses the exact original journal lines and permits only one reversal for the original profile/version. Both event types require the signed Entry.Lease producer identity. The Books handlers are implemented; the Leasing outbox producer workflow remains a separate implementation step.
