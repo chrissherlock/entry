@@ -15,17 +15,19 @@
 
 ## 2. Storage & Database Schema
 - **Database:** `data/apps/payroll/<slug>.db`
-- **Tables:** `payroll_migrations`, `payroll_runs`, `payroll_lines`.
+- **Tables:** `payroll_migrations`, `payroll_runs`, `payroll_lines`, `payroll_calculation_batches`, `payroll_calculation_lines`, `payroll_calculation_deductions`.
 
 ---
 
 ## 3. REST API Surface (`/payroll/api/v1/*`)
 - **Status & Runs:** `GET /api/v1/status`, `GET/POST /api/v1/runs`.
-- **Calculation & Validation:** `POST /api/v1/parse-csv`, `POST /api/v1/gross-to-net/calculate`, `POST /api/v1/pay-runs/validate-transition`.
+- **Calculation & Validation:** `POST /api/v1/parse-csv`, `POST /api/v1/gross-to-net/calculate`, `POST /api/v1/calculations`, `GET /api/v1/calculations/:id`, `POST /api/v1/pay-runs/validate-transition`.
 
 ---
 
 ## 4. Payroll journal posting (implemented — direct Books journal)
+
+The new `POST /api/v1/calculations` endpoint persists immutable, idempotent, per-worker gross-to-net calculation snapshots and typed deduction components (including agreement-linked pre-tax Novated and post-tax ECM). It requires explicit effective-dated OTE, SG, PAYG and payroll-tax rule identifiers and explicit PAYG/SG/payroll-tax inputs. The endpoint does not post a journal or create an actual payroll run; it is a calculation artifact for the later posting/acknowledgement contract.
 
 The current direct journal path is not the target Novated payroll contract. The future integration must preserve per-worker and per-component calculations, use explicit configured clearing account roles, and distinguish the payroll journal acknowledgement from the operational event that a particular agreement deduction was withheld. Do not infer provider remittance or profile-pool funding from the payroll journal.
 
