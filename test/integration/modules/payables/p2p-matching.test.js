@@ -26,6 +26,7 @@ test('Layer 3 Slice 1: 3-way PO+Receipt matching, duplicate invoice blocking, an
       invoiceNumber: 'INV-00077',
       subtotalCents: 100000,
       taxCents: 10000,
+      taxTreatment: 'TAX_EXCLUSIVE',
       requireThreeWayMatch: true,
     });
     assert.equal(matched.invoice.matchStatus, 'MATCHED');
@@ -40,6 +41,7 @@ test('Layer 3 Slice 1: 3-way PO+Receipt matching, duplicate invoice blocking, an
           invoiceNumber: '0077',
           subtotalCents: 100000,
           taxCents: 10000,
+          taxTreatment: 'TAX_EXCLUSIVE',
         }),
       (err) => err instanceof PayablesError && err.code === 'DUPLICATE_INVOICE'
     );
@@ -52,6 +54,7 @@ test('Layer 3 Slice 1: 3-way PO+Receipt matching, duplicate invoice blocking, an
       invoiceNumber: 'INV-00078',
       subtotalCents: 120000,
       taxCents: 12000,
+      taxTreatment: 'TAX_EXCLUSIVE',
       toleranceCents: 100,
       requireThreeWayMatch: true,
     });
@@ -90,20 +93,26 @@ test('Payables persists both Books acknowledgement identities on invoice posting
       invoiceNumber: 'INV-ACK-1',
       subtotalCents: 25000,
       taxCents: 2500,
+      taxTreatment: 'TAX_EXCLUSIVE',
     });
 
+    let dispatchedPayload = null;
     const results = await svc.dispatchPayablesOutbox({
       erpBooksBaseUrl: 'https://books.example.test',
       moduleGuid: 'payables-test-module',
-      fetchImpl: async () => ({
+      fetchImpl: async (_url, options) => {
+        dispatchedPayload = JSON.parse(options.body).payload;
+        return {
         ok: true,
         status: 200,
         json: async () => ({ eventId: 81001, journalEntryId: 91001 }),
-      }),
+        };
+      },
     });
 
     assert.equal(results.posted, 1);
     assert.equal(results.results[0].status, 'posted');
+    assert.deepEqual(dispatchedPayload, { invoiceId: captured.invoice.id, supplierId: supplier.id, subtotalCents: 25000, taxCents: 2500, taxTreatment: 'TAX_EXCLUSIVE', amountCents: 27500 });
     const invoice = db.prepare(
       'SELECT posting_status, books_event_id, journal_entry_id FROM payables_invoices WHERE id = ?'
     ).get(captured.invoice.id);
@@ -143,6 +152,7 @@ test('Payables schema upgrade adds Books provenance columns without rewriting ex
     const invoiceColumns = new Set(db.prepare('PRAGMA table_info(payables_invoices)').all().map((column) => column.name));
     const outboxColumns = new Set(db.prepare('PRAGMA table_info(payables_events_outbox)').all().map((column) => column.name));
     assert.ok(invoiceColumns.has('books_event_id'));
+    assert.ok(invoiceColumns.has('tax_treatment'));
     assert.ok(outboxColumns.has('ledger_event_id'));
     const invoice = db.prepare('SELECT id, journal_entry_id, books_event_id FROM payables_invoices').get();
     assert.equal(invoice.id, 1);
