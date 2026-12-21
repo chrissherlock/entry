@@ -766,6 +766,7 @@ export function createLeasingEnterpriseService(db) {
     const values = {};
     for (const [key, column] of [
       ['vehicleLabel', 'vehicle_label'], ['financierName', 'financier_name'],
+      ['financierReference', 'financier_reference'],
       ['legacyContractRef', 'legacy_contract_ref'], ['fbtTreatment', 'fbt_treatment'],
       ['deedStartDate', 'deed_start_date'], ['deedEndDate', 'deed_end_date'],
       ['midtermAsOfDate', 'midterm_as_of_date'], ['latestPayoutQuoteDate', 'latest_payout_quote_date'],
@@ -827,7 +828,7 @@ export function createLeasingEnterpriseService(db) {
     if (values.deed_end_date && values.deed_end_date < values.deed_start_date) {
       throw new LedgerError('deedEndDate must be on or after deedStartDate.', 400);
     }
-    for (const column of ['vehicle_label', 'financier_name', 'legacy_contract_ref', 'settlement_notes']) {
+    for (const column of ['vehicle_label', 'financier_name', 'financier_reference', 'legacy_contract_ref', 'settlement_notes']) {
       if (values[column] !== undefined) values[column] = String(values[column] ?? '');
     }
     return values;
@@ -984,6 +985,12 @@ export function createLeasingEnterpriseService(db) {
     }
     const expectedProvider = String(deed.financier_name || profile.provider_name || '').trim();
     const actualProvider = String(event.payload.providerName || '').trim();
+    const expectedProviderReference = String(deed.financier_reference || '').trim();
+    if (!expectedProviderReference || expectedProviderReference.toLocaleLowerCase() !== String(event.payload.providerReference || '').trim().toLocaleLowerCase()) {
+      throw new LedgerError('Provider remittance beneficiary reference does not match the deed financier reference.', 409, 'EMPLOYEE_VEHICLE_PROVIDER_REFERENCE_MISMATCH', {
+        agreementId: agreement.agreement_id,
+      });
+    }
     if (!expectedProvider || expectedProvider.toLocaleLowerCase() !== actualProvider.toLocaleLowerCase()) {
       throw new LedgerError('Provider remittance beneficiary does not match the agreement financier/provider.', 409, 'EMPLOYEE_VEHICLE_PROVIDER_MISMATCH', {
         agreementId: agreement.agreement_id,
