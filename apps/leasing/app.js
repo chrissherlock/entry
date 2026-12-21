@@ -188,6 +188,39 @@ export function createLeasingRouter({
     }
   });
 
+  // Treasury machine-to-machine provider remittance inbox. This records an
+  // operational acknowledgement only; it never moves the packaging pool or
+  // creates a second Books journal.
+  router.post('/api/v1/employee-vehicle/provider-remittance-events', (req, res) => {
+    const idempotencyKey = String(req.headers['idempotency-key'] || '').trim();
+    const entityId = String(req.headers['x-entity-id'] || '').trim();
+    const ledgerId = Number(req.headers['x-ledger-id']);
+    const envelope = req.body ?? {};
+    if (!idempotencyKey || envelope.idempotencyKey !== idempotencyKey) {
+      return res.status(400).json({ error: 'Idempotency-Key must match the signed event envelope.', code: 'IDEMPOTENCY_KEY_REQUIRED' });
+    }
+    if (!entityId || !Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
+      return res.status(400).json({ error: 'X-Entity-Id and a positive X-Ledger-Id are required.', code: 'EVENT_SCOPE_REQUIRED' });
+    }
+    if (!verifyModuleDispatchHeader(req.headers['x-entry-module-auth'], {
+      moduleKey: 'entry.treasury', moduleGuid: '',
+      idempotencyKey: employeeVehicleEventSignatureKey(envelope, { entityId, ledgerId }),
+    })) {
+      return res.status(403).json({ error: 'A valid first-party Entry.Treasury signature is required.', code: 'UNTRUSTED_EVENT_PRODUCER' });
+    }
+    try {
+      const ctx = getLeasingContext(req);
+      const result = ctx.enterprise.recordEmployeeVehicleProviderRemittanceEvent(envelope, { entityId, ledgerId });
+      return res.status(result.replayed ? 200 : 201).json(result);
+    } catch (err) {
+      const status = Number(err?.status || 500);
+      return res.status(status).json({
+        error: err?.message || 'Unable to record Treasury provider remittance acknowledgement.',
+        code: err?.code || 'PROVIDER_REMITTANCE_ACKNOWLEDGEMENT_FAILED',
+        requestId: req.requestId || null,
+      });
+    }
+  });
   router.use('/api/v1', authGuard, checkAppAccess);
 
   router.get('/api/v1/contracts', (req, res) => {
