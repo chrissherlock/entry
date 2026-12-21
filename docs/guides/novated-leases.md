@@ -77,9 +77,9 @@ Do not automatically classify the employee's continuing arrangement as a direct 
 
 ## 7. Early termination and write-off
 
-The current alpha settlement workflow records deed settlement facts (including insurer payout, contract payout and pool refund), calculates the net profile-pool movement and records the associated operational lifecycle changes. It does not, by itself, prove that each gross insurer/financier settlement leg has been separately accounted for or that every possible tax and accounting consequence has been posted.
+The current alpha settlement workflow records deed settlement facts (including insurer proceeds, contract payout and the reported pool-refund amount), calculates a reconciliation difference and records the associated operational lifecycle changes. The difference is not a profile-pool movement and does not create a pool transaction or Books outbox event. It does not, by itself, prove that each gross insurer/financier settlement leg has been separately accounted for or that every possible tax and accounting consequence has been posted.
 
-- A positive net pool movement is recorded as a refund inflow; a negative movement as an administrative-fee outflow; a zero net movement creates no pool transaction.
+- The insurer, financier and reported pool-refund amounts remain separate facts. Their net difference is reconciliation only; it must not be booked as a synthetic refund or administration-fee movement.
 - The Books posting status must be read from the persisted acknowledgement, not inferred from the Leasing outbox row.
 - Conduit external settlement facts do not create employer vehicle derecognition journals.
 - Employer-lessee and head-lease/sublease termination require their own approved measurement and Books event contracts; there is no universal wash-up journal.
