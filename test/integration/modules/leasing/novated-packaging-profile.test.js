@@ -85,7 +85,8 @@ test('Novated packaging profile aggregates two deeds, account-level schedules an
       grossAmountCents: 48000, preTaxAmountCents: 48000, memo: 'Vehicle one finance',
     });
     assert.equal(vehiclePayment.status, 201);
-    assert.equal((await vehiclePayment.json()).runningPoolBalanceCents, 12000);
+    const vehiclePaymentBody = await vehiclePayment.json();
+    assert.equal(vehiclePaymentBody.runningPoolBalanceCents, 12000);
 
     const profileDetail = await request('/api/v1/novated-packaging-profiles/' + profile.id);
     const detail = (await profileDetail.json()).profile;
@@ -103,7 +104,7 @@ test('Novated packaging profile aggregates two deeds, account-level schedules an
 
     const reverse = await request(
       '/api/v1/novated-packaging-profiles/' + profile.id + '/pool/' +
-        (await vehiclePayment.clone().json()).transaction.id + '/reverse',
+        vehiclePaymentBody.transaction.id + '/reverse',
       'POST',
       { reason: 'Correct incorrectly posted finance payment', correctionDate: '2026-01-16' },
     );
