@@ -300,7 +300,8 @@ test('Novated deed update preserves mid-term, payout and settlement data before 
       latestPayoutQuoteCents: 2450000, latestPayoutQuoteDate: '2027-02-01',
       midtermAsOfDate: '2027-01-31', openingResidualSavingsCents: 175000,
       openingPackagingPoolCents: 225000, atoMinimumResidualBps: 4688,
-      residualIsEstimated: true, settlementNotes: 'Quote and onboarding evidence recorded',
+      residualIsEstimated: false, atoMinimumResidualExGstCents: 3047200,
+      atoMinimumResidualIncGstCents: 3351920, settlementNotes: 'Quote and onboarding evidence recorded',
       settlementContractPayoutCents: 2400000, settlementInsurerPayoutCents: 0, settlementPoolRefundCents: 25000,
     });
     assert.equal(update.status, 200, await update.clone().text());
@@ -309,7 +310,10 @@ test('Novated deed update preserves mid-term, payout and settlement data before 
     assert.equal(updated.midterm_as_of_date, '2027-01-31');
     assert.equal(updated.opening_packaging_pool_cents, 225000);
     assert.equal(updated.ato_minimum_residual_bps, 4688);
-    assert.equal(updated.residual_is_estimated, 1);
+    assert.equal(updated.ato_minimum_residual_ex_gst_cents, 3047200);
+    assert.equal(updated.ato_minimum_residual_inc_gst_cents, 3351920);
+    assert.equal(updated.residual_value_ex_gst_cents, 0, 'ATO estimate must not overwrite the contractual residual');
+    assert.equal(updated.residual_is_estimated, 0);
     const reverted = await request('/api/v1/novated-deeds/' + deed.id + '/revert', 'POST', {
       reversionDate: '2027-03-01', reason: 'Employee employment ended',
     });
