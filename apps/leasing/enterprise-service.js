@@ -916,22 +916,29 @@ export function createLeasingEnterpriseService(db) {
     ).get(event.eventId);
     if (eventIdPrior) throw new LedgerError('Payroll acknowledgement event ID already exists under another idempotency key.', 409, 'EVENT_ID_CONFLICT');
 
-    db.prepare(`
-      INSERT INTO employee_vehicle_payroll_deduction_events (
-        event_id, idempotency_key, payload_hash, schema_version, source_module,
-        entity_id, ledger_id, agreement_id, profile_id, deed_id, employee_ref,
-        component_type, amount_cents, currency, effective_date, pay_date,
-        payroll_run_id, payroll_line_id, payroll_journal_entry_id, source_reference,
-        evidence_json, payload_json
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
-      event.eventId, event.idempotencyKey, payloadHash, event.schemaVersion, event.producerModule,
-      entityId, ledgerId, agreement.agreement_id, profile.id, deed.id, event.payload.employeeRef,
-      event.payload.componentType, event.payload.amountCents, event.payload.currency,
-      event.payload.effectiveDate, event.payload.payDate, event.payload.payrollRunId,
-      event.payload.payrollLineId, event.payload.payrollJournalEntryId, event.payload.sourceReference,
-      JSON.stringify(event.payload.evidence), JSON.stringify(event)
-    );
+    try {
+      db.prepare(`
+        INSERT INTO employee_vehicle_payroll_deduction_events (
+          event_id, idempotency_key, payload_hash, schema_version, source_module,
+          entity_id, ledger_id, agreement_id, profile_id, deed_id, employee_ref,
+          component_type, amount_cents, currency, effective_date, pay_date,
+          payroll_run_id, payroll_line_id, payroll_journal_entry_id, source_reference,
+          evidence_json, payload_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        event.eventId, event.idempotencyKey, payloadHash, event.schemaVersion, event.producerModule,
+        entityId, ledgerId, agreement.agreement_id, profile.id, deed.id, event.payload.employeeRef,
+        event.payload.componentType, event.payload.amountCents, event.payload.currency,
+        event.payload.effectiveDate, event.payload.payDate, event.payload.payrollRunId,
+        event.payload.payrollLineId, event.payload.payrollJournalEntryId, event.payload.sourceReference,
+        JSON.stringify(event.payload.evidence), JSON.stringify(event)
+      );
+    } catch (error) {
+      if (/UNIQUE constraint/.test(String(error.message))) {
+        throw new LedgerError('A Payroll deduction acknowledgement already exists for this run, line, agreement and component.', 409, 'PAYROLL_ACKNOWLEDGEMENT_EXISTS');
+      }
+      throw error;
+    }
     return {
       replayed: false,
       event: db.prepare('SELECT * FROM employee_vehicle_payroll_deduction_events WHERE event_id = ?').get(event.eventId),
