@@ -364,3 +364,52 @@ test('Leasing outbox rejects a successful Books response without its event ID', 
     db.close();
   }
 });
+
+
+test('shared Leasing dispatcher fences a stale worker after an expired lease is reclaimed', async () => {
+  const db = openLeasingDatabase(':memory:');
+  try {
+    const { id } = insertOutboxRow(db, { idempotencyKey: 'lease_shared_fencing_1' });
+    let releaseOldWorker;
+    let oldWorkerStarted;
+    const oldStarted = new Promise((resolve) => { oldWorkerStarted = resolve; });
+    const oldGate = new Promise((resolve) => { releaseOldWorker = resolve; });
+
+    const oldDispatch = dispatchLeasingOutbox(db, {
+      erpBooksBaseUrl: 'http://books.local',
+      workerId: 'old-worker',
+      fetchImpl: async () => {
+        oldWorkerStarted();
+        await oldGate;
+        return { ok: true, status: 201, json: async () => ({ eventId: 9101, journalEntryId: 911 }) };
+      },
+    });
+
+    await oldStarted;
+    db.prepare('UPDATE outbox_events SET lease_expires_at = ? WHERE id = ?')
+      .run('2000-01-01T00:00:00.000Z', id);
+
+    const reclaimed = await dispatchLeasingOutbox(db, {
+      erpBooksBaseUrl: 'http://books.local',
+      workerId: 'new-worker',
+      fetchImpl: async () => ({
+        ok: true,
+        status: 201,
+        json: async () => ({ eventId: 9202, journalEntryId: 922 }),
+      }),
+    });
+    assert.equal(reclaimed.posted, 1);
+    assert.equal(reclaimed.workerId, 'new-worker');
+
+    releaseOldWorker();
+    const stale = await oldDispatch;
+    assert.equal(stale.results[0].status, 'claim_lost');
+    const row = db.prepare('SELECT status, ledger_event_id, journal_entry_id, lease_token FROM outbox_events WHERE id = ?').get(id);
+    assert.equal(row.status, 'posted');
+    assert.equal(row.ledger_event_id, 9202);
+    assert.equal(row.journal_entry_id, 922);
+    assert.equal(row.lease_token, null);
+  } finally {
+    db.close();
+  }
+});
