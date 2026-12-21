@@ -633,6 +633,81 @@ export function createLeasingEnterpriseService(db) {
     return getPackagingProfile(profile.id);
   }
 
+  function resolveNovatedDeedValues(input = {}, existing = {}) {
+    const centsFields = [
+      'fbtBaseCostCents', 'annualEcmTargetCents', 'monthlyLeaseNetCents',
+      'monthlyLeaseGstCents', 'residualValueIncGstCents', 'residualValueExGstCents',
+      'latestPayoutQuoteCents', 'openingResidualSavingsCents', 'openingPackagingPoolCents',
+      'settlementInsurerPayoutCents', 'settlementContractPayoutCents', 'settlementPoolRefundCents',
+    ];
+    const values = {};
+    for (const [key, column] of [
+      ['vehicleLabel', 'vehicle_label'], ['financierName', 'financier_name'],
+      ['legacyContractRef', 'legacy_contract_ref'], ['fbtTreatment', 'fbt_treatment'],
+      ['deedStartDate', 'deed_start_date'], ['deedEndDate', 'deed_end_date'],
+      ['midtermAsOfDate', 'midterm_as_of_date'], ['latestPayoutQuoteDate', 'latest_payout_quote_date'],
+      ['settlementNotes', 'settlement_notes'],
+    ]) {
+      const current = existing[column] ?? (key === 'deedStartDate' ? new Date().toISOString().slice(0, 10) : '');
+      if (input[key] !== undefined || existing[column] !== undefined) {
+        values[column] = input[key] === undefined ? current : input[key];
+      }
+    }
+    for (const key of centsFields) {
+      const column = key.replace(/[A-Z]/g, (m) => '_' + m.toLowerCase());
+      const raw = input[key] === undefined ? (existing[column] ?? (key === 'latestPayoutQuoteCents' ? null : 0)) : input[key];
+      if (raw === null && key === 'latestPayoutQuoteCents') { values[column] = null; continue; }
+      const amount = Number(raw ?? 0);
+      if (!Number.isSafeInteger(amount) || amount < 0) throw new LedgerError(key + ' must be a non-negative integer number of cents.', 400);
+      values[column] = amount;
+    }
+    for (const [key, column] of [
+      ['statutoryRateBps', 'statutory_rate_bps'], ['atoMinimumResidualBps', 'ato_minimum_residual_bps'],
+    ]) {
+      const raw = input[key] === undefined ? (existing[column] ?? null) : input[key];
+      if (raw === null && key === 'atoMinimumResidualBps') { values[column] = null; continue; }
+      const amount = Number(raw ?? 0);
+      if (!Number.isSafeInteger(amount) || amount < 0 || amount > 10000) {
+        throw new LedgerError(key + ' must be an integer between 0 and 10000 basis points.', 400);
+      }
+      values[column] = amount;
+    }
+    for (const [key, column] of [
+      ['residualAssetAccountId', 'residual_asset_account_id'],
+      ['poolLiabilityAccountId', 'pool_liability_account_id'],
+    ]) {
+      const raw = input[key] === undefined ? (existing[column] ?? null) : input[key];
+      if (raw === null || raw === '') { values[column] = null; continue; }
+      const id = Number(raw);
+      if (!Number.isSafeInteger(id) || id <= 0) throw new LedgerError(key + ' must be a positive account ID.', 400);
+      values[column] = id;
+    }
+    const estimated = input.residualIsEstimated === undefined
+      ? Number(existing.residual_is_estimated || 0) === 1
+      : Boolean(input.residualIsEstimated);
+    values.residual_is_estimated = estimated ? 1 : 0;
+    const treatment = String(input.fbtTreatment ?? existing.fbt_treatment ?? 'statutory_fraction');
+    if (!['statutory_fraction', 'ev_exempt', 'operating_cost'].includes(treatment)) {
+      throw new LedgerError('Invalid FBT treatment.', 400);
+    }
+    values.fbt_treatment = treatment;
+    for (const column of ['deed_start_date', 'deed_end_date', 'midterm_as_of_date', 'latest_payout_quote_date']) {
+      if (values[column] === undefined) continue;
+      if (values[column] === null || values[column] === '') { values[column] = null; continue; }
+      const date = normalizeIsoDate(values[column]);
+      if (!date) throw new LedgerError(column + ' must be a valid YYYY-MM-DD date.', 400);
+      values[column] = date;
+    }
+    if (!values.deed_start_date) throw new LedgerError('deedStartDate (YYYY-MM-DD) is required.', 400);
+    if (values.deed_end_date && values.deed_end_date < values.deed_start_date) {
+      throw new LedgerError('deedEndDate must be on or after deedStartDate.', 400);
+    }
+    for (const column of ['vehicle_label', 'financier_name', 'legacy_contract_ref', 'settlement_notes']) {
+      if (values[column] !== undefined) values[column] = String(values[column] ?? '');
+    }
+    return values;
+  }
+
   function createNovatedDeed(contractId, input = {}, context = {}) {
     const contract = getContractOrThrow(db, contractId);
     if (context.entityId && String(contract.entity_id) !== String(context.entityId)) {
@@ -641,7 +716,7 @@ export function createLeasingEnterpriseService(db) {
     if (context.ledgerId && Number(contract.ledger_id) !== Number(context.ledgerId)) {
       throw new LedgerError('Lease contract is outside the active ledger scope.', 404);
     }
-    rbac.assertAuthorized({
+    const auth = rbac.assertAuthorized({
       userId: context.userId || 'system', bookId: context.bookId || 'default',
       allowedRoles: ['NOVATED_PACKAGING_ADMIN', 'LEASING_ADMIN', 'LEASE_ADMINISTRATOR'],
       contract, action: 'NOVATED_DEED_CREATE',
@@ -652,10 +727,9 @@ export function createLeasingEnterpriseService(db) {
     return withTransaction(db, () => {
       let profile;
       if (input.profileId !== undefined && input.profileId !== null) {
-        profile = getPackagingProfileOrThrow(input.profileId);
-        if (profile.entity_id !== contract.entity_id || Number(profile.ledger_id) !== Number(contract.ledger_id)) {
-          throw new LedgerError('Novated deed and profile must share entity and ledger.', 409);
-        }
+        profile = assertProfileScope(getPackagingProfileOrThrow(input.profileId), {
+          entityId: contract.entity_id, ledgerId: contract.ledger_id,
+        });
       } else {
         const info = db.prepare(
           'INSERT INTO novated_packaging_profiles (entity_id, ledger_id, employee_name, employer_name, provider_name, account_reference, pay_frequency, notes) ' +
@@ -665,14 +739,51 @@ export function createLeasingEnterpriseService(db) {
           String(input.accountReference || ''), String(input.payFrequency || 'FORTNIGHTLY').toUpperCase(), String(input.notes || ''));
         profile = getPackagingProfileOrThrow(Number(info.lastInsertRowid));
       }
+      const values = resolveNovatedDeedValues(input);
+      const columns = Object.keys(values);
       const info = db.prepare(
         'INSERT INTO novated_deeds (contract_id, profile_id, employer_entity_id, packaging_provider_entity_id, employee_ref, ' +
-        "deed_start_date, deed_end_date, residual_value_inc_gst_cents, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE')"
+        columns.join(', ') + ', status) VALUES (?, ?, ?, ?, ?, ' + columns.map(() => '?').join(', ') + ", 'ACTIVE')"
       ).run(contract.id, profile.id, String(input.employerEntityId || profile.employer_name || ''),
         String(input.packagingProviderEntityId || profile.provider_name || ''), String(input.employeeRef || profile.employee_name || ''),
-        String(input.deedStartDate || new Date().toISOString().slice(0, 10)), input.deedEndDate || null,
-        Math.max(0, Math.round(Number(input.residualValueIncGstCents || 0))));
-      return db.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(Number(info.lastInsertRowid));
+        ...columns.map((column) => values[column]));
+      const deedId = Number(info.lastInsertRowid);
+      rbac.recordApprovalLog({
+        aggregateType: 'novated_deed', aggregateId: deedId, action: 'NOVATED_DEED_CREATE',
+        actorUserId: context.userId || 'system', actorRole: auth.roleKey, decision: 'RECORDED',
+        reason: JSON.stringify({ profileId: profile.id, contractId: contract.id, deed: values }),
+      });
+      return db.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(deedId);
+    });
+  }
+
+  function updateNovatedDeed(deedId, updates = {}, context = {}) {
+    const deed = db.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(Number(deedId));
+    if (!deed) throw new LedgerError('Novated deed #' + deedId + ' not found.', 404);
+    const profile = assertProfileScope(getPackagingProfileOrThrow(deed.profile_id), context);
+    const contract = getContractOrThrow(db, deed.contract_id);
+    const auth = rbac.assertAuthorized({
+      userId: context.userId || 'system', bookId: context.bookId || 'default',
+      allowedRoles: ['NOVATED_PACKAGING_ADMIN', 'LEASING_ADMIN', 'LEASE_ADMINISTRATOR'],
+      contract, action: 'NOVATED_DEED_UPDATE',
+    });
+    const values = resolveNovatedDeedValues(updates, deed);
+    const changes = {};
+    for (const [column, after] of Object.entries(values)) {
+      const before = deed[column] ?? null;
+      if (before !== after) changes[column] = { from: before, to: after };
+    }
+    if (!Object.keys(changes).length) return { deed, changes };
+    return withTransaction(db, () => {
+      const assignments = Object.keys(values).map((column) => column + ' = ?').join(', ');
+      db.prepare('UPDATE novated_deeds SET ' + assignments + ' WHERE id = ?')
+        .run(...Object.keys(values).map((column) => values[column]), deed.id);
+      rbac.recordApprovalLog({
+        aggregateType: 'novated_deed', aggregateId: deed.id, action: 'NOVATED_DEED_UPDATE',
+        actorUserId: context.userId || 'system', actorRole: auth.roleKey, decision: 'RECORDED',
+        reason: JSON.stringify({ profileId: profile.id, contractId: contract.id, changes }),
+      });
+      return { deed: db.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(deed.id), changes };
     });
   }
 
