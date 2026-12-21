@@ -785,6 +785,23 @@ export function createLeasingRouter({
     res.json({ agreement });
   });
 
+  router.get('/api/v1/employee-vehicle-agreements/:agreementId/provider-remittance-events', (req, res) => {
+    try {
+      const ctx = getLeasingContext(req);
+      const entityId = String(req.headers['x-entity-id'] || req.context?.activeEntityId || 'default');
+      const ledgerId = Number(req.headers['x-ledger-id'] || req.context?.activeLedgerId || 1);
+      const events = ctx.enterprise.listEmployeeVehicleProviderRemittanceEvents(req.params.agreementId, { entityId, ledgerId });
+      return res.json({ events });
+    } catch (err) {
+      const status = Number(err?.status || 500);
+      return res.status(status).json({
+        error: err?.message || 'Unable to list provider remittance acknowledgements.',
+        code: err?.code || 'PROVIDER_REMITTANCE_HISTORY_FAILED',
+        requestId: req.requestId || null,
+      });
+    }
+  });
+
   router.get('/api/v1/employee-vehicle-agreements/:agreementId/payroll-deduction-events', (req, res) => {
     const ctx = getLeasingContext(req);
     const events = ctx.enterprise.listEmployeeVehiclePayrollDeductionEvents(
