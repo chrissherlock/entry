@@ -6,19 +6,24 @@
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 
-function mapStatus(value) {
-  const status = String(value || 'active').toLowerCase();
-  if (status === 'quoted') return 'draft';
-  if (status === 'written_off') return 'casualty_settled';
-  if (status === 'terminating') return 'terminated_early';
-  if (status === 'closed') return 'expired';
-  return 'active';
+function normalizeLegacyLifecycleStatus(value) {
+  return String(value || 'active').trim().toLowerCase();
 }
 
-function mapDeedStatus(value) {
-  const status = String(value || 'active').toLowerCase();
-  if (status === 'closed' || status === 'written_off' || status === 'terminating') return 'TERMINATED';
-  return 'ACTIVE';
+function mapContractStatus(value) {
+  const status = normalizeLegacyLifecycleStatus(value);
+  if (status === 'quoted') return 'draft';
+  if (status === 'written_off') return 'casualty_settled';
+  if (status === 'closed') return 'expired';
+  // "terminating" is a pending workflow in the legacy application, not proof
+  // that the deed has completed settlement or reversion.
+  if (status === 'terminating' || status === 'active') return 'active';
+  // Unknown legacy values must not become an active contract by default.
+  return 'draft';
+}
+
+function lifecycleReconciliationStatus(value) {
+  return normalizeLegacyLifecycleStatus(value) === 'active' ? 'NOT_REQUIRED' : 'REVIEW_REQUIRED';
 }
 
 function mapFbtMethod(value) {
@@ -189,7 +194,7 @@ function ensureDeed(sourceDb, targetDb, sourceKey, legacyLease, account, profile
     return null;
   }
 
-  const status = mapStatus(legacyLease.status);
+  const status = mapContractStatus(legacyLease.status);
   const contractInfo = targetDb.prepare(
     'INSERT INTO lease_contracts (entity_id, ledger_id, role, lease_type, is_master_lease, contract_number, title, ' +
     'counterparty_name, status, currency, primary_start_date, maturity_date, structure_type, arrangement_type, accounting_standard, book_mode) ' +
@@ -218,8 +223,9 @@ function ensureDeed(sourceDb, targetDb, sourceKey, legacyLease, account, profile
     'residual_value_inc_gst_cents, residual_value_ex_gst_cents, residual_is_estimated, ato_minimum_residual_bps, midterm_as_of_date, ' +
     'opening_residual_savings_cents, opening_packaging_pool_cents, opening_journal_entry_id, latest_payout_quote_cents, ' +
     'latest_payout_quote_date, residual_asset_account_id, pool_liability_account_id, settlement_insurer_payout_cents, ' +
-    'settlement_contract_payout_cents, settlement_pool_refund_cents, settlement_notes, status) ' +
-    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    'settlement_contract_payout_cents, settlement_pool_refund_cents, settlement_notes, legacy_lifecycle_status, ' +
+    'lifecycle_reconciliation_status, status) ' +
+    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
   ).run(
     contractId, profileId, String(account.employer_name || ''), String(account.provider_name || ''),
     String(account.employee_name || ''), legacyLease.lease_start_date || new Date().toISOString().slice(0, 10),
@@ -239,7 +245,8 @@ function ensureDeed(sourceDb, targetDb, sourceKey, legacyLease, account, profile
     legacyLease.settlement_insurer_payout === null || legacyLease.settlement_insurer_payout === undefined ? null : cents(legacyLease.settlement_insurer_payout),
     legacyLease.settlement_contract_payout === null || legacyLease.settlement_contract_payout === undefined ? null : cents(legacyLease.settlement_contract_payout),
     legacyLease.settlement_pool_refund === null || legacyLease.settlement_pool_refund === undefined ? null : cents(legacyLease.settlement_pool_refund),
-    String(legacyLease.settlement_notes || ''), mapDeedStatus(legacyLease.status)
+    String(legacyLease.settlement_notes || ''), normalizeLegacyLifecycleStatus(legacyLease.status),
+    lifecycleReconciliationStatus(legacyLease.status), 'ACTIVE'
   );
   const deedId = Number(deedInfo.lastInsertRowid);
   addMapping(targetDb, sourceKey, 'novated_leases', legacyLease.id, 'novated_deeds', deedId);
