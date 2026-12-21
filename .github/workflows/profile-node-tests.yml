@@ -4,6 +4,15 @@ on:
   pull_request:
     branches:
       - main
+    paths:
+      - 'test/**'
+      - 'scripts/**'
+      - '.github/workflows/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.nvmrc'
+      - '.npmrc'
+      - 'playwright.config.js'
   workflow_dispatch:
 
 permissions:
@@ -12,7 +21,6 @@ permissions:
 jobs:
   profile:
     name: Profile Node.js unit-test timings
-    if: ${{ github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'perf/unit-test-profiling') || startsWith(github.head_ref, 'perf/catalog-lifecycle') || startsWith(github.head_ref, 'perf/bulk-currency') || startsWith(github.head_ref, 'perf/batch-trace-store') || startsWith(github.head_ref, 'perf/phase10-schema') || startsWith(github.head_ref, 'perf/enterprise-schema-batch') || startsWith(github.head_ref, 'perf/receivables-schema') || startsWith(github.head_ref, 'perf/disable-unused-test-trace-store') || startsWith(github.head_ref, 'feat/books-current-schema-baseline') || startsWith(github.head_ref, 'perf/books-migration-path-profiling') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
