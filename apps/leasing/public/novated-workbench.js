@@ -246,20 +246,25 @@ root.querySelector('#nvp-profile-cancel').addEventListener('click', clearProfile
 profileForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   try {
-    const data = await api('/leasing/api/v1/novated-packaging-profiles', { method: 'POST', body: JSON.stringify({
-      employeeName: root.querySelector('#nvp-employee').value.trim(),
-      employerName: root.querySelector('#nvp-employer').value.trim(),
-      providerName: root.querySelector('#nvp-provider').value.trim(),
-      accountReference: root.querySelector('#nvp-reference').value.trim(),
-      payFrequency: root.querySelector('#nvp-frequency').value,
-      preTaxAdminFeeCents: Math.round(Number(root.querySelector('#nvp-admin-fee').value || 0) * 100),
-      notes: root.querySelector('#nvp-notes').value.trim(),
-    }) });
-    profileForm.reset();
-    message('Packaging profile created.');
+    const editId = Number(root.querySelector('#nvp-profile-edit-id').value || 0);
+    const data = await api(
+      editId ? `/leasing/api/v1/novated-packaging-profiles/${editId}` : '/leasing/api/v1/novated-packaging-profiles',
+      { method: editId ? 'PATCH' : 'POST', body: JSON.stringify({
+        employeeName: root.querySelector('#nvp-employee').value.trim(),
+        employerName: root.querySelector('#nvp-employer').value.trim(),
+        providerName: root.querySelector('#nvp-provider').value.trim(),
+        accountReference: root.querySelector('#nvp-reference').value.trim(),
+        payFrequency: root.querySelector('#nvp-frequency').value,
+        preTaxAdminFeeCents: Math.round(Number(root.querySelector('#nvp-admin-fee').value || 0) * 100),
+        notes: root.querySelector('#nvp-notes').value.trim(),
+      }) }
+    );
+    message(editId ? 'Packaging profile updated and audit-recorded.' : 'Packaging profile created.');
+    clearProfileEdit();
     await loadProfiles(data.profile.id);
   } catch (err) { message(err.message, true); }
 });
+
 scheduleForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   const id = activeId();
