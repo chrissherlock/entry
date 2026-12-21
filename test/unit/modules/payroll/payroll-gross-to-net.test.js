@@ -185,7 +185,6 @@ test('Wave 0.5 payroll: casual loading, OTE, PAYG/HELP, payroll tax, leave and p
   assert.equal(res.journalSynthesis.balanced, true);
 });
 
-
 test('Explicit OTE basis is preserved independently from gross and pre-tax salary sacrifice', () => {
   const result = calculateEmployeePayLine({
     workerId: 'emp_ote_override',
