@@ -36,7 +36,7 @@ function getTableColumns(db, tableName) {
   }
 }
 
-function ensureLeaseColumns(db, tableName, leaseTokenColumn, leaseExpiresAtColumn) {
+function ensureLeaseColumns(db, tableName, leaseTokenColumn, leaseExpiresAtColumn, includeBooksColumns = true) {
   for (const name of [tableName, leaseTokenColumn, leaseExpiresAtColumn]) {
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(String(name || ''))) throw new Error('Valid outbox table and lease column names are required.');
   }
@@ -49,7 +49,7 @@ function ensureLeaseColumns(db, tableName, leaseTokenColumn, leaseExpiresAtColum
       if (!columns.has(name)) throw new Error(`Unable to add ${name} to ${tableName}.`);
     }
   }
-  if (!columns.has('ledger_event_id')) {
+  if (includeBooksColumns && !columns.has('ledger_event_id')) {
     db.exec(`ALTER TABLE ${tableName} ADD COLUMN ledger_event_id INTEGER`);
     columns = getTableColumns(db, tableName);
     if (!columns.has('ledger_event_id')) throw new Error(`Unable to add ledger_event_id to ${tableName}.`);
@@ -100,7 +100,7 @@ async function dispatchSharedOutboxInContext(
   const adapterName = String(deliveryAdapter?.name || 'books');
   const claimTokenColumn = leaseTokenColumn || 'lease_token';
   const claimExpiryColumn = leaseExpiresAtColumn || 'lease_expires_at';
-  const cols = ensureLeaseColumns(db, tableName, claimTokenColumn, claimExpiryColumn);
+  const cols = ensureLeaseColumns(db, tableName, claimTokenColumn, claimExpiryColumn, !deliveryAdapter);
   const hasNextRetry = cols.has('next_retry_at');
   const hasEntityId = cols.has('entity_id');
   const hasLedgerId = cols.has('ledger_id');
