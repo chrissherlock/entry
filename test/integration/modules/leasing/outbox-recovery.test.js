@@ -263,6 +263,39 @@ test('#65: Expired worker leases are reclaimed cleanly by a subsequent worker', 
   }
 });
 
+
+test('leasing outbox persists the authoritative Books ledger event ID with its journal acknowledgement', async () => {
+  const db = openLeasingDatabase(':memory:');
+  try {
+    db.prepare(`
+      INSERT INTO outbox_events (
+        idempotency_key, event_type, entity_id, ledger_id, effective_date, payload_json
+      ) VALUES ('lease_books_event_ack_1', 'LEASE_NOVATED_OPENING_RECORDED', 'entity-1', 7, '2026-12-21', '{}')
+    `).run();
+
+    const result = await dispatchLeasingOutbox(db, {
+      erpBooksBaseUrl: 'http://books.local',
+      fetchImpl: async () => ({
+        ok: true,
+        status: 201,
+        json: async () => ({ eventId: 741, journalEntryId: 912, status: 'posted' }),
+      }),
+    });
+
+    assert.equal(result.posted, 1);
+    assert.equal(result.results[0].ledgerEventId, 741);
+    const row = db.prepare(`
+      SELECT status, ledger_event_id, journal_entry_id
+      FROM outbox_events WHERE idempotency_key = 'lease_books_event_ack_1'
+    `).get();
+    assert.equal(row.status, 'posted');
+    assert.equal(row.ledger_event_id, 741);
+    assert.equal(row.journal_entry_id, 912);
+  } finally {
+    db.close();
+  }
+});
+
 test('Leasing outbox retries mint a fresh per-attempt X-Request-Id while preserving Idempotency-Key', async () => {
   const db = openLeasingDatabase(':memory:');
   try {
