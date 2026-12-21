@@ -22,12 +22,12 @@ import {
   VALID_LEASE_STATUSES,
   VALID_PAY_FREQUENCIES,
   VALID_TAX_TYPES,
-} from './novated-lease-engine.js';
+} from '../../../apps/leasing/novated-lease-engine.js';
 
 import {
   estimateAtoMinimumResidual,
   exGstToIncGstCents,
-} from './ato-residual.js';
+} from '../../../apps/leasing/ato-residual.js';
 
 export function createNovatedLease(db, ledger) {
   // Ensure mid-term onboarding columns exist on both legacy books.db and isolated apps/leases DB
