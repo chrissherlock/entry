@@ -412,6 +412,12 @@ function applyLeasingSchema(db) {
       rationale TEXT NOT NULL,
       decided_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
+    CREATE TRIGGER IF NOT EXISTS trg_employee_vehicle_agreement_immutable_update
+      BEFORE UPDATE ON employee_vehicle_agreements
+      BEGIN SELECT RAISE(ABORT, 'Employee-vehicle agreements are immutable; create a successor agreement.'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_employee_vehicle_agreement_immutable_delete
+      BEFORE DELETE ON employee_vehicle_agreements
+      BEGIN SELECT RAISE(ABORT, 'Employee-vehicle agreements cannot be deleted.'); END;
     CREATE INDEX IF NOT EXISTS idx_employee_vehicle_assessments_agreement
       ON employee_vehicle_accounting_assessments(agreement_id, version DESC);
     CREATE TRIGGER IF NOT EXISTS trg_employee_vehicle_assessment_approval_independent
