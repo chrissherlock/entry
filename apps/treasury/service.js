@@ -811,10 +811,11 @@ export function createTreasuryService(db) {
     return db
       .prepare(`
         SELECT id, book_id AS bookId, source_account_id AS sourceAccountId,
-               beneficiary_name AS beneficiaryName, rail, amount_cents AS amountCents,
-               currency, requested_value_date AS requestedValueDate, status,
+               beneficiary_name AS beneficiaryName, beneficiary_ref AS beneficiaryRef,
+               rail, amount_cents AS amountCents, currency,
+               requested_value_date AS requestedValueDate, status,
                initiated_by AS initiatedBy, approved_by AS approvedBy,
-               self_attested AS selfAttested
+               self_attested AS selfAttested, entity_id AS entityId, ledger_id AS ledgerId
         FROM treasury_payments WHERE id = ?
       `)
       .get(Number(info.lastInsertRowid));
