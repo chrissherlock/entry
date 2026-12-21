@@ -4,7 +4,7 @@
 - **Date:** 2026-12-19
 - **Originating implementation:** [PR #196](https://github.com/chrissherlock/entry/pull/196) (merged; introduced Treasury's adoption of the shared dispatcher).
 - **Reliability implementation:** [PR #205](https://github.com/chrissherlock/entry/pull/205) (merged 2026-12-19 as [`d8fdd6e`](https://github.com/chrissherlock/entry/commit/d8fdd6e2f50a5e31a8f867c8f817ad900610f6d6); implements the reliability and trust-boundary requirements below).
-- **Tracked issues:** [#491](https://github.com/chrissherlock/entry/issues/491) canonical Books acknowledgement identity and cross-module recovery; [#198](https://github.com/chrissherlock/entry/issues/198) acknowledgement validation; [#199](https://github.com/chrissherlock/entry/issues/199) per-aggregate ordering; [#200](https://github.com/chrissherlock/entry/issues/200) just-in-time claims and lease safety; [#201](https://github.com/chrissherlock/entry/issues/201) durable attempt accounting; [#202](https://github.com/chrissherlock/entry/issues/202) status/lease lifecycle semantics; [#203](https://github.com/chrissherlock/entry/issues/203) timeout, clock and jitter policy; [#204](https://github.com/chrissherlock/entry/issues/204) trusted headers and accounting context (closed).
+- **Tracked issues:** [#558](https://github.com/chrissherlock/entry/issues/558) destination-neutral lifecycle and adapters; [#491](https://github.com/chrissherlock/entry/issues/491) canonical Books acknowledgement identity and cross-module recovery; [#198](https://github.com/chrissherlock/entry/issues/198) acknowledgement validation; [#199](https://github.com/chrissherlock/entry/issues/199) per-aggregate ordering; [#200](https://github.com/chrissherlock/entry/issues/200) just-in-time claims and lease safety; [#201](https://github.com/chrissherlock/entry/issues/201) durable attempt accounting; [#202](https://github.com/chrissherlock/entry/issues/202) status/lease lifecycle semantics; [#203](https://github.com/chrissherlock/entry/issues/203) timeout, clock and jitter policy; [#204](https://github.com/chrissherlock/entry/issues/204) trusted headers and accounting context (closed).
 - **Related ADRs:** [ADR-0010](0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0014](0014-correlated-request-tracing-and-execution-diagnostics.md), [ADR-0016](0016-receivables-cash-settlement-across-treasury-and-books.md).
 
 ## Context
@@ -15,20 +15,29 @@ ADR-0010 defines the transactional outbox and financial event delivery lifecycle
 
 ## Decision
 
-`packages/shared-outbox/` is the common outbox delivery engine for operational modules that deliver financial events to Books.
+`packages/shared-outbox/` is the common **destination-neutral outbox delivery lifecycle** for first-party operational modules. The original implementation is Books-specific; the package must be separated into a destination-neutral lifecycle engine and explicit destination adapters. The Books journal dispatcher is one adapter, not the definition of the shared engine.
 
-The shared package owns:
-- atomic claiming of eligible events and expiring worker leases;
-- claim-token-fenced acknowledgement and failure updates, preventing stale workers from overwriting newer attempts;
-- delivery, retry/backoff and dead-letter transitions;
-- stable idempotency keys and producer authentication;
-- request tracing, delivery diagnostics and consistent result semantics.
+The shared lifecycle owns:
+- bounded candidate scans and just-in-time per-event claims;
+- expiring worker leases, claim-token fencing and stale-worker protection;
+- durable attempt accounting, timeout, retry/backoff and dead-letter transitions;
+- stable idempotency and replay mechanics;
+- common trace propagation, delivery diagnostics and lifecycle result semantics.
 
-A module may supply validated table/column mappings for an existing schema, producer identity, transport configuration, retry-policy inputs and domain callbacks. Identifier mappings must be validated before interpolation into SQL. New outbox schemas should use the shared lease vocabulary (`lease_token`, `lease_expires_at`). Existing schemas may be adapted explicitly; schema changes must not silently invalidate active claims.
+A destination adapter owns:
+- destination URL/transport and request envelope;
+- destination-specific authentication/signing policy;
+- response parsing and acknowledgement validation;
+- destination-specific permanent-rejection classification;
+- translation of a validated acknowledgement into the common delivery result and module-owned callback input.
 
-Domain callbacks may update module-owned projections after Books acknowledges an event. Such callbacks must participate in the same local transaction as the shared acknowledgement so the module cannot record successful delivery without recording corresponding domain state. Callbacks do not own or replace the shared claim/lease/delivery lifecycle.
+The Books adapter remains strict: a successful journal-posting response must contain positive safe-integer `eventId` and `journalEntryId`; both are persisted distinctly and atomically with the source posted transition and domain callback. This contract applies only to Books journal delivery. An operational acknowledgement adapter must validate its own explicit response contract and must not require, fabricate or persist Books journal identifiers.
 
-No satellite module should introduce a separate delivery loop or independent claim/acknowledgement algorithm. Any exception requires an ADR explaining why the shared engine is unsuitable.
+Event construction, payload validation and transactional event persistence remain module-owned and atomic with the originating business transaction. A module may supply validated table/column mappings for an existing schema, producer identity, adapter configuration, retry-policy inputs and domain callbacks. Identifier mappings must be validated before interpolation into SQL. New outbox schemas should use the shared lease vocabulary (`lease_token`, `lease_expires_at`). Existing schemas may be adapted explicitly; schema changes must not silently invalidate active claims.
+
+Domain callbacks update module-owned projections only after the selected destination validates its acknowledgement. Such callbacks must participate in the same local transaction as the shared acknowledgement so the module cannot record successful delivery without recording corresponding domain state. Callbacks do not own or replace the shared claim/lease/delivery lifecycle.
+
+No satellite module should introduce a separate delivery loop or independent claim/acknowledgement algorithm. Financial events use the Books adapter; operational notifications use an explicitly configured operational adapter. Any exception requires an ADR explaining why the shared lifecycle is unsuitable.
 
 ## Boundaries and consequences
 
