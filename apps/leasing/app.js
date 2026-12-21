@@ -21,10 +21,12 @@ import {
   mountStandardModuleEndpoints,
   resolveTrustedErpBooksBaseUrl,
   UntrustedServiceUrlError,
+  verifyModuleDispatchHeader,
 } from '../../packages/shared-config/index.js';
 import { openLeasingDatabase } from './db.js';
 import { createLeasingService } from './service.js';
 import { createLeasingEnterpriseService } from './enterprise-service.js';
+import { employeeVehicleEventSignatureKey } from './employee-vehicle-event-contracts.js';
 import { estimateAtoMinimumResidual } from './ato-residual.js';
 import {
   computeGlAndTaxWorkpaper,
@@ -150,6 +152,40 @@ export function createLeasingRouter({
     allowedKeys: ALLOWED_CONFIG_KEYS,
     requireAuth: authGuard,
     requireAppAccess: checkAppAccess,
+  });
+
+  // Payroll machine-to-machine acknowledgement endpoint. This route is
+  // authenticated by the first-party HMAC signature rather than a user session.
+  // It records an operational deduction fact only: it never moves the packaging
+  // pool or creates a Books journal.
+  router.post('/api/v1/employee-vehicle/payroll-deduction-events', (req, res) => {
+    const idempotencyKey = String(req.headers['idempotency-key'] || '').trim();
+    const entityId = String(req.headers['x-entity-id'] || '').trim();
+    const ledgerId = Number(req.headers['x-ledger-id']);
+    const envelope = req.body ?? {};
+    if (!idempotencyKey || envelope.idempotencyKey !== idempotencyKey) {
+      return res.status(400).json({ error: 'Idempotency-Key must match the signed event envelope.', code: 'IDEMPOTENCY_KEY_REQUIRED' });
+    }
+    if (!verifyModuleDispatchHeader(req.headers['x-entry-module-auth'], {
+      moduleKey: 'entry.pay', moduleGuid: '', idempotencyKey: employeeVehicleEventSignatureKey(envelope),
+    })) {
+      return res.status(403).json({ error: 'A valid first-party Entry.Pay signature is required.', code: 'UNTRUSTED_EVENT_PRODUCER' });
+    }
+    if (!entityId || !Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
+      return res.status(400).json({ error: 'X-Entity-Id and a positive X-Ledger-Id are required.', code: 'EVENT_SCOPE_REQUIRED' });
+    }
+    try {
+      const ctx = getLeasingContext(req);
+      const result = ctx.enterprise.recordEmployeeVehiclePayrollDeductionEvent(envelope, { entityId, ledgerId });
+      return res.status(result.replayed ? 200 : 201).json(result);
+    } catch (err) {
+      const status = Number(err?.status || 500);
+      return res.status(status).json({
+        error: err?.message || 'Unable to record Payroll deduction acknowledgement.',
+        code: err?.code || 'PAYROLL_ACKNOWLEDGEMENT_FAILED',
+        requestId: req.requestId || null,
+      });
+    }
   });
 
   router.use('/api/v1', authGuard, checkAppAccess);
@@ -713,6 +749,14 @@ export function createLeasingRouter({
       req.params.id, novatedScope(req)
     );
     res.json({ agreement });
+  });
+
+  router.get('/api/v1/employee-vehicle-agreements/:agreementId/payroll-deduction-events', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const events = ctx.enterprise.listEmployeeVehiclePayrollDeductionEvents(
+      req.params.agreementId, novatedScope(req)
+    );
+    res.json({ events });
   });
 
   router.post('/api/v1/employee-vehicle-agreements/:agreementId/accounting-assessments', (req, res) => {
