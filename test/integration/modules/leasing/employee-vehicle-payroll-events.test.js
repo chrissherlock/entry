@@ -105,6 +105,13 @@ test('signed Payroll deduction acknowledgements are immutable, scoped and never 
     assert.equal(tamperedResponse.status, 403);
     assert.equal((await tamperedResponse.json()).code, 'UNTRUSTED_EVENT_PRODUCER');
 
+    const scopeTamperHeaders = { ...signedHeaders(envelope), 'X-Entity-Id': 'another-entity' };
+    const scopeTamper = await fetch(`${base}/api/v1/employee-vehicle/payroll-deduction-events`, {
+      method: 'POST', headers: scopeTamperHeaders, body: JSON.stringify(envelope),
+    });
+    assert.equal(scopeTamper.status, 403,
+      'the signed producer identity must cover entity and ledger scope as well as the event body');
+
     const conflicting = { ...envelope, payload: { ...envelope.payload, amountCents: 56000 } };
     const conflictResponse = await fetch(`${base}/api/v1/employee-vehicle/payroll-deduction-events`, {
       method: 'POST', headers: signedHeaders(conflicting), body: JSON.stringify(conflicting),
