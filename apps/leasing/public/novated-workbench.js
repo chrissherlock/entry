@@ -93,21 +93,9 @@ deedForm.addEventListener('submit', async (event) => {
   const monthlyCents = Math.round(Number(root.querySelector('#nvp-monthly-lease').value || 0) * 100);
   if (endDate < startDate) return message('The deed end date must be on or after its start date.', true);
   try {
-    const contract = await api('/leasing/api/v1/contracts', { method: 'POST', body: JSON.stringify({
-      title: vehicleLabel,
-      contractNumber: root.querySelector('#nvp-contract-ref').value.trim() || `NOV-${Date.now()}`,
-      counterpartyName: financierName,
-      role: 'LESSEE',
-      leaseType: 'novated',
-      primaryStartDate: startDate,
-      maturityDate: endDate,
-      periodicPaymentCents: monthlyCents,
-      paymentFrequency: 'monthly',
-      principalCents: Math.round(Number(root.querySelector('#nvp-fbt-base').value || 0) * 100),
-    }) });
-    await api(`/leasing/api/v1/contracts/${contract.contract.id}/novated-deed`, { method: 'POST', body: JSON.stringify({
-      profileId,
+    await api(`/leasing/api/v1/novated-packaging-profiles/${profileId}/deeds`, { method: 'POST', body: JSON.stringify({
       vehicleLabel,
+      contractNumber: root.querySelector('#nvp-contract-ref').value.trim() || `NOV-${Date.now()}`,
       financierName,
       legacyContractRef: root.querySelector('#nvp-contract-ref').value.trim(),
       deedStartDate: startDate,
