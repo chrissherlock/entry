@@ -53,6 +53,7 @@ test('Novated opening producer emits one profile-scoped Books event and locks po
     assert.equal(posting.openingVersion, 1);
     assert.equal(posting.payload.profileId, profile.id);
     assert.equal(posting.payload.openingPoolCents, 300000);
+    assert.equal(posting.payload.poolAssetAccountId, 1260);
     assert.deepEqual(posting.payload.deeds, [{
       deedId: deed.id, residualSavingsCents: 250000, residualAssetAccountId: 1260,
     }]);
