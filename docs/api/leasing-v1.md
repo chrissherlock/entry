@@ -40,6 +40,7 @@ This is an API reference, not the domain or accounting specification. The canoni
 - `POST /leasing/api/v1/employee-vehicle/payroll-deduction-events` — Signed Entry.Pay machine-to-machine inbox for actual withheld payroll components.
 - `POST /leasing/api/v1/employee-vehicle/provider-remittance-events` — Signed Entry.Treasury machine-to-machine inbox for bank-evidenced provider remittances. Requires the exact Treasury payment/allocation, agreement/profile/deed, component, provider/invoice/source references, bank evidence digest, and distinct Books event/journal identities; it records an immutable operational acknowledgement only.
 - `GET /leasing/api/v1/employee-vehicle-agreements/:agreementId/provider-remittance-events` — Agreement-scoped immutable provider remittance history.
+- `GET /leasing/api/v1/employee-vehicle-agreements/:agreementId/provider-remittance-reversal-events` — Agreement-scoped immutable, reasoned partial/full provider remittance reversals.
 - `POST /leasing/api/v1/employee-vehicle-agreements/:agreementId/accounting-assessments` — Record a versioned evidence-backed assessment; it is not active until independently approved.
 - `POST /leasing/api/v1/employee-vehicle-accounting-assessments/:id/decision` — Record the independent immutable approval/rejection decision. The assessor cannot approve their own assessment.
 - `POST /leasing/api/v1/employee-vehicle-agreements/:agreementId/successions` — Propose an effective-dated successor agreement transition with evidence and an explicit accounting consequence.
