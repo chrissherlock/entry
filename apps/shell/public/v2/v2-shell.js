@@ -486,6 +486,13 @@ async function boot() {
     }
     updatePreAuthEnvStrip(document.getElementById('v2-env-strip'), env, capPayload.system?.name || '');
 
+    const dutyBadge = document.getElementById('v2-duty-badge');
+    if (dutyBadge) {
+      const isCurrentlyAdmin = String(capPayload.activeDuty || '').toLowerCase() === 'admin';
+      dutyBadge.textContent = isCurrentlyAdmin ? 'Admin Duty' : 'Operator';
+      dutyBadge.className = `entry-status-pill ${isCurrentlyAdmin ? 'entry-status-pill--awaiting' : 'entry-status-pill--draft'}`;
+    }
+
     const viewBadge = document.getElementById('v2-view-indicator');
     if (viewBadge) {
       viewBadge.textContent = capPayload.uiProfile === 'SIMPLIFIED_PERSONAL' ? 'Personal View' : 'Business View';

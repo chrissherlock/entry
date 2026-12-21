@@ -31,14 +31,22 @@ function fmtMoney(cents, currency = 'AUD') {
   }
 }
 
-async function fetchJson(url) {
+async function fetchJsonWithStatus(url) {
   const res = await fetch(url, { credentials: 'same-origin' });
   if (res.status === 401) {
     window.location.assign('/?reason=session_expired');
-    return null;
+    return { status: 401, data: null };
   }
-  if (!res.ok) return null;
-  return res.json();
+  if (!res.ok) {
+    const errBody = await res.json().catch(() => ({}));
+    return { status: res.status, data: null, error: errBody.error || `HTTP ${res.status}` };
+  }
+  return { status: res.status, data: await res.json() };
+}
+
+async function fetchJson(url) {
+  const { data } = await fetchJsonWithStatus(url);
+  return data;
 }
 
 export async function renderBooksWorkbench(root, capPayload) {
@@ -48,12 +56,16 @@ export async function renderBooksWorkbench(root, capPayload) {
 
   root.innerHTML = `<section class="v2-card"><p class="v2-muted">Loading ${esc(title)}&hellip;</p></section>`;
 
-  const [accountsData, entriesData, tbData, periodsData] = await Promise.all([
-    fetchJson('/api/v1/accounts'),
-    fetchJson('/api/v1/journal-entries?limit=50'),
+  const [accountsRes, entriesRes, tbData, periodsData] = await Promise.all([
+    fetchJsonWithStatus('/api/v1/accounts'),
+    fetchJsonWithStatus('/api/v1/journal-entries?limit=50'),
     isPersonal ? Promise.resolve(null) : fetchJson('/api/v1/reports/trial-balance'),
     isPersonal ? Promise.resolve(null) : fetchJson('/api/v1/periods'),
   ]);
+
+  const accountsForbidden = accountsRes.status === 403 || entriesRes.status === 403;
+  const accountsData = accountsRes.data;
+  const entriesData = entriesRes.data;
 
   const accounts = Array.isArray(accountsData?.accounts)
     ? accountsData.accounts
@@ -98,6 +110,13 @@ export async function renderBooksWorkbench(root, capPayload) {
       ...(!isPersonal ? [{ id: 'operations', label: 'Accounting Operations' }] : []),
     ];
 
+    const adminDutyBannerHtml = accountsForbidden
+      ? `<div class="entry-control-evidence entry-control-evidence--warning" role="status" style="margin-bottom:16px;">
+          <strong>Signed in under Admin Duty — Operational Ledger Hidden.</strong>
+          Admin Duty is restricted to users, settings, and diagnostics. Open the <strong>${esc(capPayload.user?.displayName || 'Account')} ▾</strong> menu in the top bar and choose <strong>Switch to Operational Duty…</strong> to view your Chart of Accounts and record transactions.
+        </div>`
+      : '';
+
     let tabBody = '';
     if (activeTab === 'transactions') {
       const rows = filteredEntries.length
@@ -126,9 +145,9 @@ export async function renderBooksWorkbench(root, capPayload) {
               </tr>`;
             })
             .join('')
-        : `<tr><td colspan="4" class="v2-muted">No journal entries recorded yet.</td></tr>`;
+        : `<tr><td colspan="4" class="v2-muted">${accountsForbidden ? 'Switch to Operational Duty to view transactions.' : 'No journal entries recorded yet.'}</td></tr>`;
 
-      tabBody = `<div class="v2-toolbar">
+      tabBody = `${adminDutyBannerHtml}<div class="v2-toolbar">
         <label class="v2-sr-only" for="v2-books-search">Search transactions</label>
         <input id="v2-books-search" class="v2-input" type="search" placeholder="Filter by description or reference…" value="${esc(searchQuery)}" />
       </div>
@@ -171,10 +190,10 @@ export async function renderBooksWorkbench(root, capPayload) {
             </div>
             <div id="v2-coa-ledger-lines" class="v2-muted">Loading recent account movements&hellip;</div>
           </div>`
-        : `<div class="v2-card"><p class="v2-muted">Select an account to inspect its balance and movements.</p></div>`;
+        : `<div class="v2-card"><p class="v2-muted">${accountsForbidden ? 'Switch to Operational Duty to inspect your Chart of Accounts.' : 'Select an account to inspect its balance and movements.'}</p></div>`;
 
-      tabBody = `<div class="v2-split-pane">
-        <div class="v2-coa-tree" role="navigation" aria-label="Chart of Accounts">${treeHtml || '<p class="v2-muted">No accounts configured.</p>'}</div>
+      tabBody = `${adminDutyBannerHtml}<div class="v2-split-pane">
+        <div class="v2-coa-tree" role="navigation" aria-label="Chart of Accounts">${treeHtml || `<p class="v2-muted">${accountsForbidden ? 'Hidden while in Admin Duty.' : 'No accounts configured.'}</p>`}</div>
         <div>${detailHtml}</div>
       </div>`;
     } else if (activeTab === 'operations') {
