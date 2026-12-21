@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { openTreasuryDatabase } from './db.js';
 import { createTreasuryService, TreasuryError } from './service.js';
 import { dispatchTreasuryOutbox } from './outbox-dispatcher.js';
+import { dispatchTreasuryProviderRemittanceOutbox } from './provider-remittance-dispatcher.js';
 import {
   resolveTrustedErpBooksBaseUrl,
   UntrustedServiceUrlError,
@@ -33,6 +34,13 @@ export function createTreasuryApp({
 } = {}) {
   const router = express.Router();
   const dbCache = new Map();
+
+  function resolveLeasingDeliveryBaseUrl(req) {
+    const configured = String(process.env.ENTRY_LEASING_BASE_URL || '').trim();
+    if (configured) return configured;
+    const localPort = req.socket?.localPort || req.connection?.localPort || null;
+    return localPort ? `http://127.0.0.1:${localPort}` : '';
+  }
 
   function getTreasuryContext(req) {
     const slug = String(req?._forcedSlug || resolveSystemSlug?.(req) || 'default').trim().toLowerCase();
@@ -395,6 +403,24 @@ export function createTreasuryApp({
         createdBy: getTreasuryActor(req),
       });
       res.status(201).json({ allocation });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/provider-remittances/outbox/dispatch', authMw, async (req, res) => {
+    try {
+      const ctx = getTreasuryContext(req);
+      const eventContext = getTreasuryEventContext(req);
+      const leasingBaseUrl = resolveLeasingDeliveryBaseUrl(req);
+      if (!leasingBaseUrl) {
+        throw new TreasuryError('Configure ENTRY_LEASING_BASE_URL or expose the local ERP listener before dispatching remittance acknowledgements.', 503, 'LEASING_DELIVERY_URL_REQUIRED');
+      }
+      const result = await dispatchTreasuryProviderRemittanceOutbox(ctx.treasuryDb, {
+        leasingBaseUrl,
+        limit: req.body?.limit || 25,
+      });
+      res.json({ ...result, entityId: eventContext.entityId, ledgerId: eventContext.ledgerId });
     } catch (err) {
       handleError(res, req, err);
     }
