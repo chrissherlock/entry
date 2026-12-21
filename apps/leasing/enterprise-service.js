@@ -255,8 +255,33 @@ export function createLeasingEnterpriseService(db) {
   }
 
   // --- AASB 16 / ASC 842 Classification, Schedule Persistence & CPI Resets (SoD Guardrail #3) ---
+  function assertNovatedContractAccountingEligible(contract) {
+    if (String(contract.arrangement_type || '').toUpperCase() !== 'NOVATED' &&
+        String(contract.lease_type || '').toLowerCase() !== 'novated') return;
+    const assessment = db.prepare(
+      'SELECT x.classification, ap.decision FROM novated_deeds d ' +
+      'JOIN employee_vehicle_agreements a ON a.deed_id = d.id ' +
+      'JOIN employee_vehicle_accounting_assessments x ON x.agreement_id = a.agreement_id ' +
+      'JOIN employee_vehicle_assessment_approvals ap ON ap.assessment_id = x.id ' +
+      'WHERE d.contract_id = ? ORDER BY x.version DESC LIMIT 1'
+    ).get(contract.id);
+    if (!assessment || assessment.decision !== 'APPROVED') {
+      throw new LedgerError('Novated contract accounting is blocked until its employee-vehicle agreement has an independently approved accounting assessment.', 409);
+    }
+    if (assessment.classification === 'CONDUIT_PAYROLL_ONLY') {
+      throw new LedgerError('A CONDUIT_PAYROLL_ONLY agreement cannot create an employer ROU asset or lease liability.', 409);
+    }
+    if (assessment.classification === 'HEAD_LEASE_AND_SUBLEASE') {
+      throw new LedgerError('Head-lease/sublease accounting requires the linked agreement pair and #230 posting contract; this single-contract path is blocked.', 409);
+    }
+    if (assessment.classification !== 'EMPLOYER_LESSEE') {
+      throw new LedgerError('The employee-vehicle accounting assessment does not authorize employer-lessee accounting.', 409);
+    }
+  }
+
   function classifyContract(contractId, input = {}, { userId = 'system', bookId = 'default' } = {}) {
     const c = getContractOrThrow(db, contractId);
+    assertNovatedContractAccountingEligible(c);
     const authInfo = rbac.assertAuthorized({
       userId,
       bookId,
