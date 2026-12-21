@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createCatalog } from '../../../src/models/catalog/catalog.js';
+import { openLeasingDatabase } from '../../../apps/leasing/db.js';
 
 test('Database-Per-System Catalog backup (.zip) and restoreSystemFromZip round-trip DB + attachments', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-zip-restore-test-'));
@@ -13,6 +14,13 @@ test('Database-Per-System Catalog backup (.zip) and restoreSystemFromZip round-t
     const srcSys = cat.createSystem({ name: 'Coffee Cart', currency: 'AUD', provisionModulesNow: false }, 'admin');
     const srcCtx = cat.getSystemContext(srcSys.slug);
     const srcAdmin = srcCtx.auth.listUsers()[0];
+    cat.provisionErpModules(srcSys.id, ['leases'], 'admin');
+    const sourceLeasingPath = path.join(tmpDir, 'apps', 'leasing', `${srcSys.slug}.db`);
+    const sourceLeasingDb = openLeasingDatabase(sourceLeasingPath);
+    sourceLeasingDb.prepare(
+      "INSERT INTO novated_packaging_profiles (entity_id, ledger_id, employee_name, employer_name, provider_name, account_reference, pay_frequency) VALUES ('default', 1, 'Backup employee', 'Backup employer', 'FleetCo', 'BACKUP-LEASE-001', 'FORTNIGHTLY')"
+    ).run();
+    sourceLeasingDb.close();
     const accounts = srcCtx.ledger.listAccounts();
     const cash = accounts.find((a) => a.code === '1000');
     const sales = accounts.find((a) => a.code === '4000');
@@ -53,6 +61,20 @@ test('Database-Per-System Catalog backup (.zip) and restoreSystemFromZip round-t
     assert.equal(newEntries[0].description, 'Morning espresso sales');
     const newCash = newCtx.ledger.getSummary(1).accounts.find((a) => a.code === '1000');
     assert.equal(newCash.balanceCents, 25000);
+    const restoredLeasingDb = openLeasingDatabase(
+      path.join(tmpDir, 'apps', 'leasing', `${restoredNew.system.slug}.db`)
+    );
+    try {
+      const restoredProfile = restoredLeasingDb.prepare(
+        "SELECT employee_name, account_reference FROM novated_packaging_profiles WHERE account_reference = 'BACKUP-LEASE-001'"
+      ).get();
+      assert.deepEqual(restoredProfile, {
+        employee_name: 'Backup employee',
+        account_reference: 'BACKUP-LEASE-001',
+      });
+    } finally {
+      restoredLeasingDb.close();
+    }
 
     // Attachment restored byte-for-byte in isolated folder
     const newAttPath = path.join(
@@ -74,6 +96,20 @@ test('Database-Per-System Catalog backup (.zip) and restoreSystemFromZip round-t
     assert.equal(overwritten.system.id, targetSys.id);
     const targetCtx = cat.getSystemContext(targetSys.slug);
     assert.equal(targetCtx.ledger.listJournalEntries(1).length, 1);
+    const overwrittenLeasingDb = openLeasingDatabase(
+      path.join(tmpDir, 'apps', 'leasing', `${targetSys.slug}.db`)
+    );
+    try {
+      assert.equal(
+        overwrittenLeasingDb.prepare(
+          "SELECT COUNT(*) AS c FROM novated_packaging_profiles WHERE account_reference = 'BACKUP-LEASE-001'"
+        ).get().c,
+        1,
+        'overwrite restore must replace the canonical Leasing database too'
+      );
+    } finally {
+      overwrittenLeasingDb.close();
+    }
     const bakFiles = fs
       .readdirSync(cat.systemsDir)
       .filter((f) => f.startsWith(`${targetSys.dbFilename}.pre-restore-`));
