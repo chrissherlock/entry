@@ -1,5 +1,5 @@
 /**
- * Temporary write guard for the remaining legacy Books Inventory and Novated Lease routes (#159).
+ * Temporary write guard for the remaining legacy Books Novated Lease route (#159).
  *
  * Entry is alpha with no external business-record consumers, so these routes do not
  * carry a long public deprecation/sunset window. The guard identifies the canonical
@@ -8,12 +8,6 @@
  */
 
 export const LEGACY_OPERATIONAL_ROUTES = Object.freeze([
-  Object.freeze({
-    legacyPrefix: '/inventory',
-    canonicalModuleId: 'entry.stock',
-    canonicalApiBase: '/stock/api/v1',
-    legacyTables: Object.freeze(['inventory_items', 'inventory_movements']),
-  }),
   Object.freeze({
     legacyPrefix: '/novated-leases',
     canonicalModuleId: 'entry.lease',
