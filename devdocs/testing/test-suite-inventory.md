@@ -194,6 +194,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/integration/modules/loans/loan-outbox-reconciliation.test.js`
 - `test/unit/modules/loans/loan-audit-engine.test.js` — pure daily loan-balance timeline, interest, schedule and statement reconciliation calculations.
 - `test/unit/modules/loans/loan-interest-audit-engine.test.js`
+- `test/unit/modules/leasing/employee-vehicle-event-contracts.test.js` — schema-version, producer ownership, source evidence, integer-cent and non-posting boundaries for payroll, remittance, pool and conduit settlement facts.
 - `test/unit/modules/leasing/leasing-accounting.test.js` — pure Leasing profile, AASB 16 initial valuation, lease schedule conservation and current/non-current calculation tests.
 - `test/integration/modules/loans/loan-remediation-tier1.test.js`
 - `test/integration/modules/loans/loan-remediation-tier2-kestrel.test.js` — exact foreign-currency debt remeasurement amounts added in Wave 0.5.
