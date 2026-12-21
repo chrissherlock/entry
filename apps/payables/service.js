@@ -120,22 +120,9 @@ export function createPayablesService(db) {
     subtotalCents = 0,
     taxCents = 0,
   } = {}) {
-    const sub = Number(subtotalCents);
-    const tax = Number(taxCents);
-    const treatment = String(taxTreatment || 'NONE').trim().toUpperCase();
-    if (!Number.isSafeInteger(sub) || sub <= 0 || !Number.isSafeInteger(tax) || tax < 0) {
-      throw new PayablesError('Supplier invoice subtotal and tax must be valid integer-cent amounts; subtotal must be positive.', 400, 'INVALID_INVOICE_AMOUNTS');
-    }
-    if (!['NONE', 'GST_FREE', 'TAX_EXCLUSIVE'].includes(treatment)) {
-      throw new PayablesError('Supplier invoice taxTreatment must be NONE, GST_FREE or TAX_EXCLUSIVE.', 400, 'INVALID_INVOICE_TAX_TREATMENT');
-    }
-    if ((tax > 0 && treatment !== 'TAX_EXCLUSIVE') || (tax === 0 && treatment === 'TAX_EXCLUSIVE')) {
-      throw new PayablesError('A positive invoice tax amount requires TAX_EXCLUSIVE treatment; a zero-tax invoice must use NONE or GST_FREE.', 422, 'INVOICE_TAX_TREATMENT_MISMATCH');
-    }
+    const sub = Math.max(0, Math.round(Number(subtotalCents || 0)));
+    const tax = Math.max(0, Math.round(Number(taxCents || 0)));
     const total = sub + tax;
-    if (!Number.isSafeInteger(total)) {
-      throw new PayablesError('Supplier invoice gross amount exceeds the supported integer-cent range.', 400, 'INVALID_INVOICE_AMOUNTS');
-    }
     const poNo = String(poNumber || `PO-${crypto.randomBytes(3).toString('hex').toUpperCase()}`).trim();
     const info = db
       .prepare(`
@@ -227,9 +214,22 @@ export function createPayablesService(db) {
       );
     }
 
-    const sub = Math.max(0, Math.round(Number(subtotalCents || 0)));
-    const tax = Math.max(0, Math.round(Number(taxCents || 0)));
+    const sub = Number(subtotalCents);
+    const tax = Number(taxCents);
+    const treatment = String(taxTreatment || 'NONE').trim().toUpperCase();
+    if (!Number.isSafeInteger(sub) || sub <= 0 || !Number.isSafeInteger(tax) || tax < 0) {
+      throw new PayablesError('Supplier invoice subtotal and tax must be valid integer-cent amounts; subtotal must be positive.', 400, 'INVALID_INVOICE_AMOUNTS');
+    }
+    if (!['NONE', 'GST_FREE', 'TAX_EXCLUSIVE'].includes(treatment)) {
+      throw new PayablesError('Supplier invoice taxTreatment must be NONE, GST_FREE or TAX_EXCLUSIVE.', 400, 'INVALID_INVOICE_TAX_TREATMENT');
+    }
+    if ((tax > 0 && treatment !== 'TAX_EXCLUSIVE') || (tax === 0 && treatment === 'TAX_EXCLUSIVE')) {
+      throw new PayablesError('A positive invoice tax amount requires TAX_EXCLUSIVE treatment; a zero-tax invoice must use NONE or GST_FREE.', 422, 'INVOICE_TAX_TREATMENT_MISMATCH');
+    }
     const total = sub + tax;
+    if (!Number.isSafeInteger(total)) {
+      throw new PayablesError('Supplier invoice gross amount exceeds the supported integer-cent range.', 400, 'INVALID_INVOICE_AMOUNTS');
+    }
 
     let matchStatus = 'UNMATCHED';
     let matchVarianceCents = 0;
