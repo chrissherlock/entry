@@ -212,6 +212,10 @@ test('Layer 3 Integration: Payables P2P -> Entry.Books, Payroll 7-Step, Stock Co
     assert.equal(ecmDeduction.applied_cents, 150000);
     assert.equal(ecmDeduction.shortfall_cents, 50000);
     assert.equal(calcBatch.data.calculation.idempotentReplay, false);
+
+    const calcRead = await reqJson(base, 'GET', '/payroll/api/v1/calculations/' + calcBatch.data.calculation.id, { cookie });
+    assert.equal(calcRead.status, 200);
+    assert.equal(calcRead.data.calculation.lines[0].worker_id, 'emp_l3_novated');
     assert.equal(Number(ctx.db.prepare('SELECT COUNT(*) AS count FROM journal_entries').get().count), journalCountBeforeCalculation,
       'calculation snapshot must not create a Books journal');
 
