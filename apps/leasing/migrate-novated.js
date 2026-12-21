@@ -104,11 +104,13 @@ function ensureDeed(sourceDb, targetDb, sourceKey, legacyLease, account, profile
 
   const marker = 'NOV-MIG-' + sourceKey.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80) + '-' + legacyLease.id;
   const existing = targetDb.prepare('SELECT id FROM lease_contracts WHERE contract_number = ?').get(marker);
-  if (existing) {
+  const priorUnscoped = targetDb.prepare('SELECT id FROM lease_contracts WHERE contract_number = ?')
+    .get('NOV-MIG-' + legacyLease.id);
+  if (existing || priorUnscoped) {
     unresolved.push({
       sourceTable: 'novated_leases',
       sourceRowId: Number(legacyLease.id),
-      reason: 'A legacy marker contract exists without a source-aware migration-map entry; automatic adoption is unsafe.',
+      reason: 'A legacy marker contract exists without a matching source-aware migration-map entry; automatic adoption is unsafe.',
     });
     return null;
   }
@@ -249,6 +251,17 @@ export function migrateLegacyNovatedToLeasing(sourceDb, targetLeasingDb, sourceK
     events: hasTable(sourceDb, 'lease_ledger_events')
       ? Number(sourceDb.prepare('SELECT COUNT(*) AS c FROM lease_ledger_events').get().c) : 0,
   };
+
+  const accountIds = new Set(accounts.map((account) => Number(account.id)));
+  for (const lease of leases) {
+    if (!accountIds.has(Number(lease.packaging_account_id))) {
+      counts.unresolved.push({
+        sourceTable: 'novated_leases',
+        sourceRowId: Number(lease.id),
+        reason: 'The source lease references a missing packaging account.',
+      });
+    }
+  }
 
   const leasesByAccount = new Map();
   for (const lease of leases) {
