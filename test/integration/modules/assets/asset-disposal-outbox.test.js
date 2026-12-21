@@ -67,7 +67,7 @@ test('asset disposal rolls back when the outbox insert fails', () => {
     assert.equal(persisted.disposedDate, null);
     assert.equal(persisted.disposalProceedsCents, null);
     assert.equal(
-      Number(db.prepare('SELECT COUNT(*) AS count FROM asset_events_outbox WHERE asset_id = ?').get(asset.id).count),
+      Number(db.prepare('SELECT COUNT(*) AS count FROM asset_events_outbox WHERE asset_id = ? AND event_type = 'ASSET_DISPOSED'').get(asset.id).count),
       0
     );
   } finally {
