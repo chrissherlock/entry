@@ -140,9 +140,12 @@ export function createTreasuryRemittancePersistenceAdapter(db) {
             } else if (row.event_type === 'PROVIDER_REMITTANCE_REVERSED') {
               const reversal = db.prepare('SELECT id, allocation_id FROM treasury_payment_reversals WHERE outbox_event_id = ?').get(Number(args.id));
               if (!reversal) throw new Error('Treasury remittance reversal evidence is missing for the acknowledged outbox event.');
-              const reversedTotal = Number(db.prepare(
-                'SELECT COALESCE(SUM(amount_cents),0) AS total FROM treasury_payment_reversals WHERE allocation_id = ?'
-              ).get(Number(reversal.allocation_id)).total);
+              const reversedTotal = Number(db.prepare(`
+                SELECT COALESCE(SUM(r.amount_cents),0) AS total
+                FROM treasury_payment_reversals r
+                JOIN treasury_remittance_outbox o ON o.id = r.outbox_event_id
+                WHERE r.allocation_id = ? AND o.status = 'posted'
+              `).get(Number(reversal.allocation_id)).total);
               const allocation = db.prepare('SELECT amount_cents, status FROM treasury_payment_allocations WHERE id = ?')
                 .get(Number(reversal.allocation_id));
               if (!allocation) throw new Error('Original Treasury remittance allocation is missing for the reversal.');
