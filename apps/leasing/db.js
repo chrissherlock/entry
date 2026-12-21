@@ -422,6 +422,45 @@ function applyLeasingSchema(db) {
       BEFORE DELETE ON employee_vehicle_payroll_deduction_events
       BEGIN SELECT RAISE(ABORT, 'Payroll deduction acknowledgements cannot be deleted.'); END;
 
+    CREATE TABLE IF NOT EXISTS employee_vehicle_provider_remittance_events (
+      event_id TEXT PRIMARY KEY,
+      idempotency_key TEXT NOT NULL UNIQUE,
+      payload_hash TEXT NOT NULL,
+      schema_version INTEGER NOT NULL CHECK (schema_version = 1),
+      source_module TEXT NOT NULL CHECK (source_module = 'entry.treasury'),
+      entity_id TEXT NOT NULL,
+      ledger_id INTEGER NOT NULL CHECK (ledger_id > 0),
+      agreement_id TEXT NOT NULL REFERENCES employee_vehicle_agreements(agreement_id) ON DELETE RESTRICT,
+      profile_id INTEGER NOT NULL REFERENCES novated_packaging_profiles(id) ON DELETE RESTRICT,
+      deed_id INTEGER NOT NULL,
+      payment_id INTEGER NOT NULL CHECK (payment_id > 0),
+      allocation_id INTEGER,
+      books_ledger_event_id INTEGER NOT NULL CHECK (books_ledger_event_id > 0),
+      journal_entry_id INTEGER NOT NULL CHECK (journal_entry_id > 0),
+      component TEXT NOT NULL DEFAULT '',
+      amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+      currency TEXT NOT NULL CHECK (length(currency) = 3),
+      effective_date TEXT NOT NULL,
+      source_reference TEXT NOT NULL,
+      invoice_reference TEXT NOT NULL DEFAULT '',
+      provider_reference TEXT NOT NULL DEFAULT '',
+      evidence_json TEXT NOT NULL,
+      payload_json TEXT NOT NULL,
+      received_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      FOREIGN KEY (deed_id, profile_id) REFERENCES novated_deeds(id, profile_id) ON DELETE RESTRICT,
+      UNIQUE (entity_id, ledger_id, payment_id, agreement_id, source_reference, component)
+    );
+    CREATE INDEX IF NOT EXISTS idx_employee_vehicle_provider_remit_agreement
+      ON employee_vehicle_provider_remittance_events(agreement_id, effective_date, event_id);
+    CREATE INDEX IF NOT EXISTS idx_employee_vehicle_provider_remit_profile
+      ON employee_vehicle_provider_remittance_events(profile_id, ledger_id, effective_date);
+    CREATE TRIGGER IF NOT EXISTS trg_employee_vehicle_provider_remit_immutable_update
+      BEFORE UPDATE ON employee_vehicle_provider_remittance_events
+      BEGIN SELECT RAISE(ABORT, 'Provider remittance acknowledgements are immutable.'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_employee_vehicle_provider_remit_immutable_delete
+      BEFORE DELETE ON employee_vehicle_provider_remittance_events
+      BEGIN SELECT RAISE(ABORT, 'Provider remittance acknowledgements cannot be deleted.'); END;
+
     CREATE TABLE IF NOT EXISTS employee_vehicle_accounting_assessments (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       agreement_id TEXT NOT NULL REFERENCES employee_vehicle_agreements(agreement_id) ON DELETE RESTRICT,
