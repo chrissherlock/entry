@@ -199,7 +199,7 @@ test('Entry.ERP Satellite Apps (Entry.Loan, Entry.Stock, Entry.Pay): isolated SQ
 
     const runRes = await fetch(`${base}/payroll/api/v1/runs`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      headers: { 'Content-Type': 'application/json', Cookie: cookie, 'Idempotency-Key': 'legacy-payroll-run-001' },
       body: JSON.stringify({
         payPeriodStart: '2026-01-15',
         payPeriodEnd: '2026-01-28',
@@ -224,6 +224,21 @@ test('Entry.ERP Satellite Apps (Entry.Loan, Entry.Stock, Entry.Pay): isolated SQ
       .prepare('SELECT id FROM journal_entries WHERE id = ?')
       .get(runBody.journalEntry.id);
     assert.ok(postedPayJe);
+    const runReplayRes = await fetch(`${base}/payroll/api/v1/runs`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: cookie, 'Idempotency-Key': 'legacy-payroll-run-001' },
+      body: JSON.stringify({
+        payPeriodStart: '2026-01-15', payPeriodEnd: '2026-01-28', payDate: '2026-01-29',
+        description: 'Entry.Pay Second Fortnight', cashAccountId: cashAcc.id, wagesExpenseAccountId: expAcc.id,
+        taxPayableAccountId: taxPayableAcc.id,
+        lines: [{ employeeName: 'Bob Satellite', grossCents: 300000, employerTaxCents: 0, taxWithheldCents: 60000, superBenefitCents: 0 }],
+      }),
+    });
+    assert.equal(runReplayRes.status, 200);
+    const runReplay = await runReplayRes.json();
+    assert.equal(runReplay.run.id, runBody.run.id);
+    assert.equal(runReplay.journalEntry.id, runBody.journalEntry.id);
+    assert.equal(ctx.db.prepare('SELECT COUNT(*) AS c FROM journal_entries').get().c, 2, 'an exact Payroll retry must not create another Books journal');
   } finally {
     server.close();
     app.erpApps?.leaseApp?.closeAll?.();
