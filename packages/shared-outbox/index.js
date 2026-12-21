@@ -92,11 +92,12 @@ async function dispatchSharedOutboxInContext(
     permanentRejectionCodes = [],
     requestTimeoutMs = 30000,
     randomProvider = Math.random,
+    deliveryAdapter = null,
   } = {}
 ) {
-  if (!erpBooksBaseUrl) {
-    throw new Error(`erpBooksBaseUrl is required to dispatch ${sourceSystem} outbox events.`);
-  }
+  if (!deliveryAdapter && !erpBooksBaseUrl) throw new Error(`erpBooksBaseUrl is required to dispatch ${sourceSystem} outbox events.`);
+  if (deliveryAdapter && (typeof deliveryAdapter.deliver !== 'function' || typeof deliveryAdapter.validateAcknowledgement !== 'function')) throw new Error('deliveryAdapter must provide deliver() and validateAcknowledgement() functions.');
+  const adapterName = String(deliveryAdapter?.name || 'books');
   const claimTokenColumn = leaseTokenColumn || 'lease_token';
   const claimExpiryColumn = leaseExpiresAtColumn || 'lease_expires_at';
   const cols = ensureLeaseColumns(db, tableName, claimTokenColumn, claimExpiryColumn);
@@ -133,7 +134,7 @@ async function dispatchSharedOutboxInContext(
   );
   const endpoint = `${String(erpBooksBaseUrl).replace(/\/+$/, '')}/api/v1/ledger-events`;
   const results = [];
-  recordCurrentTraceEvent('outbox.dispatch.started', { sourceSystem, tableName, eventCount: candidates.length });
+  recordCurrentTraceEvent('outbox.dispatch.started', { sourceSystem, adapter: adapterName, tableName, eventCount: candidates.length });
 
   for (const candidate of candidates) {
     const claimNowValue = nowProvider();
@@ -191,78 +192,72 @@ async function dispatchSharedOutboxInContext(
     }
 
     try {
-      if (!entityId || !Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
+      if (!deliveryAdapter && (!entityId || !Number.isSafeInteger(ledgerId) || ledgerId <= 0)) {
         const contextError = new Error('Outbox event is missing an explicit entity or positive ledger context.');
         contextError.code = 'OUTBOX_ACCOUNTING_CONTEXT_REQUIRED';
         contextError.nonRetryable = true;
         throw contextError;
       }
-      const res = await fetchImpl(endpoint, {
-        method: 'POST',
-        headers: {
-          ...authHeaders,
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'fetch',
-          'Idempotency-Key': idemKey,
-          'X-Request-Id': requestId,
-          ...(traceContext?.traceId ? { 'X-Trace-Id': traceContext.traceId } : {}),
-          'X-Entity-Id': entityId,
-          'X-Ledger-Id': String(ledgerId),
-          'X-Entry-Module-Auth': signModuleDispatchHeader({
-            moduleKey: sourceSystem,
-            moduleGuid: moduleGuid || '',
-            idempotencyKey: idemKey,
-          }),
-          ...(moduleGuid ? { 'X-Module-Guid': String(moduleGuid) } : {}),
-        },
-        signal: (() => { const controller = new AbortController(); evt._timeout = setTimeout(() => controller.abort(new Error('Outbox HTTP request timed out.')), timeoutMs); return controller.signal; })(),
-        body: JSON.stringify({
-          eventType: evt.event_type,
-          sourceSystem,
-          ...(moduleGuid ? { sourceModuleGuid: moduleGuid } : {}),
-          entityId,
-          ledgerId,
-          effectiveDate: evt.effective_date,
-          externalRef,
-          description,
-          payload,
-        }),
-      });
+      let res;
       let body;
-      try { body = await res.json(); } catch { body = null; }
+      if (deliveryAdapter) {
+        const controller = new AbortController();
+        evt._timeout = setTimeout(() => controller.abort(new Error('Outbox delivery request timed out.')), timeoutMs);
+        res = await deliveryAdapter.deliver({ event: evt, payload, requestId, idempotencyKey: idemKey, sourceSystem, moduleGuid, traceContext, authHeaders, fetchImpl, signal: controller.signal, entityId, ledgerId, externalRef, description, effectiveDate: evt.effective_date });
+        if (!res || typeof res !== 'object' || typeof res.ok !== 'boolean') throw new Error('Outbox adapter deliver() must return { ok, status, body }.');
+        body = res.body ?? null;
+      } else {
+        const response = await fetchImpl(endpoint, {
+          method: 'POST',
+          headers: {
+            ...authHeaders, 'Content-Type': 'application/json', 'X-Requested-With': 'fetch',
+            'Idempotency-Key': idemKey, 'X-Request-Id': requestId,
+            ...(traceContext?.traceId ? { 'X-Trace-Id': traceContext.traceId } : {}),
+            'X-Entity-Id': entityId, 'X-Ledger-Id': String(ledgerId),
+            'X-Entry-Module-Auth': signModuleDispatchHeader({ moduleKey: sourceSystem, moduleGuid: moduleGuid || '', idempotencyKey: idemKey }),
+            ...(moduleGuid ? { 'X-Module-Guid': String(moduleGuid) } : {}),
+          },
+          signal: (() => { const controller = new AbortController(); evt._timeout = setTimeout(() => controller.abort(new Error('Outbox HTTP request timed out.')), timeoutMs); return controller.signal; })(),
+          body: JSON.stringify({ eventType: evt.event_type, sourceSystem, ...(moduleGuid ? { sourceModuleGuid: moduleGuid } : {}), entityId, ledgerId, effectiveDate: evt.effective_date, externalRef, description, payload }),
+        });
+        let parsedBody;
+        try { parsedBody = await response.json(); } catch { parsedBody = null; }
+        res = { ok: response.ok, status: response.status };
+        body = parsedBody;
+      }
       if (!res.ok) {
-        const errMsg = (typeof body.error === 'string' ? body.error : body.error?.message) || `HTTP ${res.status}`;
+        const errMsg = (typeof body?.error === 'string' ? body.error : body?.error?.message) || `HTTP ${res.status}`;
         const err = new Error(errMsg);
         err.httpStatus = res.status;
-        err.code = body.code || body.error?.code || body.errorDetails?.code || null;
-        err.details = body.details || body.error?.details || body.errorDetails || null;
-        err.nonRetryable = isPermanentRejection(res.status, err.code, err.details, permanentRejectionCodes);
+        err.code = body?.code || body?.error?.code || body?.errorDetails?.code || null;
+        err.details = body?.details || body?.error?.details || body?.errorDetails || null;
+        err.nonRetryable = deliveryAdapter ? Boolean(deliveryAdapter.isPermanentRejection?.(res.status, err.code, err.details)) : isPermanentRejection(res.status, err.code, err.details, permanentRejectionCodes);
         throw err;
       }
 
-      if (
-        !body || typeof body !== 'object'
-        || !Number.isSafeInteger(Number(body.eventId)) || Number(body.eventId) <= 0
-        || !Number.isSafeInteger(Number(body.journalEntryId)) || Number(body.journalEntryId) <= 0
-      ) {
-        const ackError = new Error('Books returned a successful HTTP status without valid positive eventId and journalEntryId values.');
-        ackError.code = 'INVALID_BOOKS_ACKNOWLEDGEMENT';
-        throw ackError;
-      }
+      const acknowledgement = deliveryAdapter ? deliveryAdapter.validateAcknowledgement(body) : (() => {
+        if (!body || typeof body !== 'object' || !Number.isSafeInteger(Number(body.eventId)) || Number(body.eventId) <= 0 || !Number.isSafeInteger(Number(body.journalEntryId)) || Number(body.journalEntryId) <= 0) {
+          const ackError = new Error('Books returned a successful HTTP status without valid positive eventId and journalEntryId values.');
+          ackError.code = 'INVALID_BOOKS_ACKNOWLEDGEMENT';
+          throw ackError;
+        }
+        return { eventId: Number(body.eventId), journalEntryId: Number(body.journalEntryId), idempotentReplay: Boolean(body.idempotentReplay) };
+      })();
+      if (!acknowledgement || typeof acknowledgement !== 'object' || Array.isArray(acknowledgement)) throw new Error('Outbox adapter must return a normalized acknowledgement object.');
       const postedAt = utcNowIso();
       const acknowledged = withTransaction(db, () => {
         const setParts = ["status = 'posted'"];
         const params = [];
         if (hasRequestId) { setParts.push('request_id = ?'); params.push(requestId); }
-        if (hasJournalEntryId) { setParts.push('journal_entry_id = ?'); params.push(Number(body.journalEntryId)); }
-        if (hasLedgerEventId) { setParts.push('ledger_event_id = ?'); params.push(Number(body.eventId)); }
+        if (hasJournalEntryId && acknowledgement.journalEntryId !== undefined) { setParts.push('journal_entry_id = ?'); params.push(Number(acknowledgement.journalEntryId)); }
+        if (hasLedgerEventId && acknowledgement.eventId !== undefined) { setParts.push('ledger_event_id = ?'); params.push(Number(acknowledgement.eventId)); }
         if (hasPostedAt) { setParts.push('posted_at = ?'); params.push(postedAt); }
         if (hasNextRetry) { setParts.push('next_retry_at = NULL'); }
         if (hasLastError) { setParts.push("last_error = ''"); }
         setParts.push(`${claimTokenColumn} = NULL`, `${claimExpiryColumn} = NULL`);
         params.push(evt.id, evt._leaseToken);
         const update = db.prepare(`UPDATE ${tableName} SET ${setParts.join(', ')} WHERE id = ? AND ${claimTokenColumn} = ?`).run(...params);
-        if (Number(update.changes || 0) === 1 && typeof onPosted === 'function') onPosted(evt, payload, body);
+        if (Number(update.changes || 0) === 1 && typeof onPosted === 'function') onPosted(evt, payload, body, acknowledgement);
         return Number(update.changes || 0);
       });
       if (Number(acknowledged || 0) !== 1) { results.push({ outboxEventId: Number(evt.id), eventType: evt.event_type, status: 'claim_lost' }); return; }
@@ -270,12 +265,13 @@ async function dispatchSharedOutboxInContext(
         outboxEventId: Number(evt.id),
         eventType: evt.event_type,
         status: 'posted',
-        eventId: Number(body.eventId),
-        journalEntryId: Number(body.journalEntryId),
-        idempotentReplay: Boolean(body.idempotentReplay),
+        ...(acknowledgement.eventId !== undefined ? { eventId: Number(acknowledgement.eventId) } : {}),
+        ...(acknowledgement.journalEntryId !== undefined ? { journalEntryId: Number(acknowledgement.journalEntryId) } : {}),
+        acknowledgement,
+        idempotentReplay: Boolean(acknowledgement.idempotentReplay),
         requestId,
       });
-      recordCurrentTraceEvent('outbox.event.dispatch.completed', { outboxEventId: Number(evt.id), eventType: evt.event_type, eventId: Number(body.eventId || 0), journalEntryId: Number(body.journalEntryId || 0), idempotentReplay: Boolean(body.idempotentReplay), outcome: 'posted', deliveryRequestId: requestId });
+      recordCurrentTraceEvent('outbox.event.dispatch.completed', { outboxEventId: Number(evt.id), eventType: evt.event_type, adapter: adapterName, eventId: Number(acknowledgement.eventId || 0), journalEntryId: Number(acknowledgement.journalEntryId || 0), idempotentReplay: Boolean(acknowledgement.idempotentReplay), outcome: 'posted', deliveryRequestId: requestId });
       
     } catch (err) {
       setSpanOutcome('error', { code: err?.code || 'OUTBOX_DELIVERY_FAILED' });
@@ -326,7 +322,7 @@ async function dispatchSharedOutboxInContext(
   }
 
   const posted = results.filter((r) => r.status === 'posted').length;
-  recordCurrentTraceEvent('outbox.dispatch.completed', { sourceSystem, tableName, processed: results.length, posted, failed: results.filter((r) => r.status === 'failed').length, deadLettered: results.filter((r) => r.status === 'dead_letter').length });
+  recordCurrentTraceEvent('outbox.dispatch.completed', { sourceSystem, adapter: adapterName, tableName, processed: results.length, posted, failed: results.filter((r) => r.status === 'failed').length, deadLettered: results.filter((r) => r.status === 'dead_letter').length });
   return {
     processed: results.length,
     posted,
