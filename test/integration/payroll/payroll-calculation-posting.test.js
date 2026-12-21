@@ -128,6 +128,7 @@ test('calculated Payroll batch posts through Books and recovers after a lost res
     assert.equal(posted.run.lines[0].grossCents, 100000);
     assert.equal(posted.run.lines[0].taxWithheldCents, 20000);
     assert.equal(posted.run.lines[0].netPayCents, 65000);
+    assert.equal(payroll.getPayrollCalculationBatch(batch.id, 1, actor).postedPayrollRunId, posted.run.id);
     assert.equal(ctx.ledger.listJournalEntries(1).length, beforeJournals + 1);
     assert.equal(payroll.listPayrollRuns(1, actor).length, 1);
     assert.equal(
@@ -137,6 +138,10 @@ test('calculated Payroll batch posts through Books and recovers after a lost res
     assert.equal(
       payrollDb.prepare('SELECT COUNT(*) AS count FROM payroll_run_calculation_line_links').get().count,
       1
+    );
+    assert.throws(
+      () => payrollDb.prepare('UPDATE payroll_posting_operations SET payload_json = ? WHERE calculation_batch_id = ?').run('{}', batch.id),
+      /intent is immutable/i
     );
 
     const replay = payroll.createPayrollRunFromCalculationBatch(input, 1, actor);
