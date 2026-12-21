@@ -83,8 +83,16 @@ function main() {
 
   const sourcePath = path.resolve(args.sourceDb);
   const targetPath = path.resolve(args.targetDb);
-  if (sourcePath === targetPath) throw new Error('Source and target database paths must be different.');
   if (!fs.existsSync(sourcePath)) throw new Error('Source database does not exist: ' + sourcePath);
+  if (fs.existsSync(targetPath)) {
+    const sourceStat = fs.statSync(sourcePath);
+    const targetStat = fs.statSync(targetPath);
+    if (sourceStat.dev === targetStat.dev && sourceStat.ino === targetStat.ino) {
+      throw new Error('Source and target resolve to the same database file.');
+    }
+  } else if (sourcePath === targetPath) {
+    throw new Error('Source and target database paths must be different.');
+  }
   if (args.apply && !args.confirmOffline) throw new Error('Apply requires --confirm-offline. Stop Entry and ensure no process has either database open.');
   if (args.apply && !args.backupDir) throw new Error('Apply requires --backup-dir so pre-migration backups have an explicit destination.');
 

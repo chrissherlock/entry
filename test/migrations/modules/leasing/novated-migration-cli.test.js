@@ -47,6 +47,12 @@ test('Novated local migration CLI defaults to a non-mutating dry-run and require
     const target = openLeasingDatabase(targetPath);
     target.close();
 
+    const aliasPath = path.join(dir, 'books-alias.db');
+    fs.symlinkSync(sourcePath, aliasPath);
+    const aliasAttempt = runCli(['--source-db', sourcePath, '--target-db', aliasPath, '--source-key', 'books']);
+    assert.notEqual(aliasAttempt.status, 0);
+    assert.match(aliasAttempt.stderr, /same database file/);
+
     const args = ['--source-db', sourcePath, '--target-db', targetPath, '--source-key', 'books'];
     const preview = runCli(args);
     assert.equal(preview.status, 0, preview.stderr || preview.stdout);
