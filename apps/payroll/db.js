@@ -52,6 +52,79 @@ export function ensurePayrollAppSchema(db) {
       net_pay_cents INTEGER NOT NULL CHECK (net_pay_cents >= 0)
     );
 
+    CREATE TABLE IF NOT EXISTS payroll_calculation_batches (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ledger_id INTEGER NOT NULL,
+      pay_period_start TEXT NOT NULL,
+      pay_period_end TEXT NOT NULL,
+      pay_date TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      calculation_version TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'CALCULATED' CHECK (status IN ('CALCULATED', 'SUPERSEDED')),
+      total_gross_cents INTEGER NOT NULL CHECK (total_gross_cents >= 0),
+      total_ote_cents INTEGER NOT NULL CHECK (total_ote_cents >= 0),
+      total_pre_tax_deductions_cents INTEGER NOT NULL CHECK (total_pre_tax_deductions_cents >= 0),
+      total_taxable_gross_cents INTEGER NOT NULL CHECK (total_taxable_gross_cents >= 0),
+      total_payg_withheld_cents INTEGER NOT NULL CHECK (total_payg_withheld_cents >= 0),
+      total_help_withholding_cents INTEGER NOT NULL CHECK (total_help_withholding_cents >= 0),
+      total_post_tax_deductions_cents INTEGER NOT NULL CHECK (total_post_tax_deductions_cents >= 0),
+      total_net_pay_cents INTEGER NOT NULL CHECK (total_net_pay_cents >= 0),
+      total_employer_super_cents INTEGER NOT NULL CHECK (total_employer_super_cents >= 0),
+      total_employer_payroll_tax_cents INTEGER NOT NULL CHECK (total_employer_payroll_tax_cents >= 0),
+      total_leave_liability_delta_cents INTEGER NOT NULL CHECK (total_leave_liability_delta_cents >= 0),
+      created_by_username TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS payroll_calculation_lines (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      batch_id INTEGER NOT NULL REFERENCES payroll_calculation_batches(id) ON DELETE RESTRICT,
+      worker_id TEXT NOT NULL,
+      worker_name TEXT NOT NULL DEFAULT '',
+      gross_earnings_cents INTEGER NOT NULL CHECK (gross_earnings_cents >= 0),
+      ote_cents INTEGER NOT NULL CHECK (ote_cents >= 0),
+      pre_tax_deductions_cents INTEGER NOT NULL CHECK (pre_tax_deductions_cents >= 0),
+      taxable_gross_cents INTEGER NOT NULL CHECK (taxable_gross_cents >= 0),
+      payg_withheld_cents INTEGER NOT NULL CHECK (payg_withheld_cents >= 0),
+      help_withholding_cents INTEGER NOT NULL CHECK (help_withholding_cents >= 0),
+      post_tax_deductions_cents INTEGER NOT NULL CHECK (post_tax_deductions_cents >= 0),
+      net_pay_cents INTEGER NOT NULL CHECK (net_pay_cents >= 0),
+      employer_super_cents INTEGER NOT NULL CHECK (employer_super_cents >= 0),
+      employer_payroll_tax_cents INTEGER NOT NULL CHECK (employer_payroll_tax_cents >= 0),
+      leave_liability_delta_cents INTEGER NOT NULL CHECK (leave_liability_delta_cents >= 0),
+      journal_synthesis_json TEXT NOT NULL,
+      calculation_json TEXT NOT NULL,
+      UNIQUE (batch_id, worker_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS payroll_calculation_deductions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      payroll_line_id INTEGER NOT NULL REFERENCES payroll_calculation_lines(id) ON DELETE RESTRICT,
+      component_code TEXT NOT NULL,
+      component_type TEXT NOT NULL CHECK (component_type IN (
+        'NOVATED_PRE_TAX', 'NOVATED_ECM', 'SALARY_SACRIFICED_SUPER',
+        'OTHER_PRE_TAX', 'OTHER_POST_TAX'
+      )),
+      requested_cents INTEGER NOT NULL CHECK (requested_cents >= 0),
+      applied_cents INTEGER NOT NULL CHECK (applied_cents >= 0),
+      shortfall_cents INTEGER NOT NULL CHECK (shortfall_cents >= 0),
+      agreement_id TEXT,
+      effective_date TEXT NOT NULL,
+      source_reference TEXT NOT NULL,
+      evidence_json TEXT NOT NULL,
+      CHECK (
+        (component_type IN ('NOVATED_PRE_TAX', 'NOVATED_ECM') AND length(trim(COALESCE(agreement_id, ''))) > 0)
+        OR component_type NOT IN ('NOVATED_PRE_TAX', 'NOVATED_ECM')
+      )
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_payroll_calculation_batches_ledger
+      ON payroll_calculation_batches(ledger_id, pay_date, id);
+    CREATE INDEX IF NOT EXISTS idx_payroll_calculation_lines_batch
+      ON payroll_calculation_lines(batch_id, id);
+    CREATE INDEX IF NOT EXISTS idx_payroll_calculation_deductions_agreement
+      ON payroll_calculation_deductions(agreement_id, effective_date, id);
+
     CREATE INDEX IF NOT EXISTS idx_payroll_runs_ledger
       ON payroll_runs(ledger_id, pay_date, id);
   `);
