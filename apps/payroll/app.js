@@ -25,6 +25,7 @@ export function createPayrollApp({
   resolveSystemSlug,
   resolveSourceEntryDb,
   resolveEntryLedger,
+  resolveAccountingCommands,
   resolveAudit,
   requireAuth,
   requirePermission,
@@ -53,7 +54,7 @@ export function createPayrollApp({
     }
 
     const entryLedger = resolveEntryLedger?.(req);
-    const service = createPayroll(entry.payrollDb, entryLedger, { entryDb: sourceEntryDb });
+    const service = createPayroll(entry.payrollDb, entryLedger, { entryDb: sourceEntryDb, accountingCommands: resolveAccountingCommands?.(req) || null });
     return { ...entry, service, ledger: entryLedger };
   }
 
@@ -98,7 +99,9 @@ export function createPayrollApp({
   router.post('/api/v1/runs', requireAuth, requirePermission('payroll.manage'), (req, res) => {
     const ctx = getPayrollContext(req);
     const active = ctx.ledger.resolveLedger(getLedgerId(req));
-    const result = ctx.service.createPayrollRun(req.body ?? {}, active.id, req.user);
+    const idempotencyKey = String(req.headers['idempotency-key'] || '').trim();
+    if (!idempotencyKey) return res.status(400).json({ error: 'Idempotency-Key is required to post a payroll run.' });
+    const result = ctx.service.createPayrollRun({ ...(req.body ?? {}), idempotencyKey }, active.id, req.user);
     const audit = resolveAudit?.(req);
     audit?.record?.({
       actor: req.user,
@@ -108,7 +111,7 @@ export function createPayrollApp({
       targetLabel: result.run?.description || `Payroll Run #${result.run?.id}`,
       details: { app: 'Entry.Pay', runId: result.run?.id, journalEntryId: result.journalEntry?.id },
     });
-    res.status(201).json(result);
+    res.status(result.idempotentReplay ? 200 : 201).json(result);
   });
 
   router.post('/api/v1/parse-csv', requireAuth, requirePermission('payroll.manage'), (req, res) => {
