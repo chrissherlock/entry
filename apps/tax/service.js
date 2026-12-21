@@ -531,7 +531,7 @@ export function createTaxService(db) {
     const bookId = requireTaxText(input.bookId || 'default', 'bookId');
     const period = assertTaxPeriodWritable(input.taxPeriodId, bookId, ['FBT_YEAR']);
     const idempotencyKey = requireTaxText(input.idempotencyKey, 'idempotencyKey');
-    const payloadHash = crypto.createHash('sha256').update(JSON.stringify({ ...input, assessorUserId: undefined })).digest('hex');
+    const payloadHash = hashTaxPayload(input);
     const prior = db.prepare(
       'SELECT assessment_id, payload_hash FROM employee_vehicle_fbt_assessments WHERE book_id = ? AND idempotency_key = ?'
     ).get(bookId, idempotencyKey);
