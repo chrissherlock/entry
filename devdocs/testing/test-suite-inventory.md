@@ -93,7 +93,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/integration/books/legacy-auth-user-api.test.js`
 - `test/integration/books/api-v1-hardening.test.js`
 - `test/unit/shared/password-policy.test.js`; `test/integration/books/auth-hardening-http.test.js`
-- `csp-hardening.test.js`
+- `test/unit/shared/csp-hardening.test.js`
 - `test/integration/catalog/discovery-onboarding-wizard-rbac.test.js`
 - `test/integration/cross-module/erp-guid-and-sod-architecture.test.js`
 - `test/unit/shared/file-parser-hardening.test.js`
@@ -131,9 +131,9 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 
 ### Request tracing and diagnostics (7)
 
-- `api-client-tracing.test.js`
+- `test/unit/shared/api-client-tracing.test.js`
 - `test/integration/core/request-trace-store.test.js`
-- `request-tracing-ui.test.js`
+- `test/integration/core/request-tracing-ui.test.js`
 - `test/unit/shared/request-tracing.test.js` — in-memory request-context, trace ID, redaction, retention and span behavior.
 - `test/integration/core/request-tracing-store.test.js` — worker-backed durable trace storage and detached background persistence.
 
@@ -337,7 +337,7 @@ These observations come from inspecting representative test files in the main ri
 Reviewed `test/unit/shared/per-module-rbac-sod.test.js`; `test/integration/catalog/per-module-rbac-sod-http.test.js`, `test/unit/shared/actor-permission-fail-closed.test.js`; `test/integration/catalog/sod-and-rbac-http.test.js` and `test/integration/cross-module/satellite-roles-and-core-rbac.test.js`. The per-module unit suite exercises specialist-role compatibility, cross-module SoD conflicts and waiver constraints; its separate Catalog HTTP suite proves preview, hard-block and waiver enforcement. The smaller hardening suites cover narrower fail-closed and satellite/core guard regressions. These are adjacent but not obviously duplicates; keep policy and route evidence separate.
 
 ### Request tracing
-Reviewed `test/unit/shared/request-tracing.test.js`, `test/integration/core/request-tracing-store.test.js`, `test/integration/catalog/request-tracing-auth.test.js` and `request-tracing-ui.test.js`. In-memory correlation, tenant-scoped search, retention, ID validation, redaction, storage-failure fallback, span restoration and Books ledger-context binding are unit/component coverage. Worker-backed durable trace storage and detached background persistence remain database integration. The auth suite covers access isolation and trace export permissions; the UI suite is a small source/markup integration check. These are distinct layers (unit/component, database, authorization/API, UI).
+Reviewed `test/unit/shared/request-tracing.test.js`, `test/integration/core/request-tracing-store.test.js`, `test/integration/catalog/request-tracing-auth.test.js` and `test/integration/core/request-tracing-ui.test.js`. In-memory correlation, tenant-scoped search, retention, ID validation, redaction, storage-failure fallback, span restoration and Books ledger-context binding are unit/component coverage. Worker-backed durable trace storage and detached background persistence remain database integration. The auth suite covers access isolation and trace export permissions; the UI suite is a small source/markup integration check. These are distinct layers (unit/component, database, authorization/API, UI).
 
 ### Lease and Loan
 Reviewed `test/integration/modules/leasing/leasing-remediation-tier1.test.js`, `test/integration/modules/leasing/leasing-remediation-tier2.test.js` and `test/unit/shared/canonical-leasing-registration.test.js`; `test/legacy/module-compatibility/canonical-leasing-compatibility-http.test.js`; `test/migrations/modules/leasing/canonical-lease-consolidation.test.js`. Tier 1 and Tier 2 cover materially different accounting and operational behaviours (initial recognition/reclassification/modification/disclosures versus asset routing, subleases and FX/IBR). Canonical Leasing registration is a unit/config test, the old `/leases` adapter is a legacy module-compatibility HTTP test, and old Lease database import is a separate migration test. The phase/tier filenames are historical, but the tests are not demonstrated duplicates. The mid-term onboarding test is cross-module integration because it composes the old Lease database with Books opening-balance posting and reversal.
@@ -504,8 +504,8 @@ The reviewed files contain several tests that mention the same broad topics (mod
 | `test/integration/core/request-trace-store.test.js` | 10 tests / 46 assertion calls; durable trace persistence across store instances, tenant filtering, pruning, event caps, retention, bounded worker queue, downstream lookup, correlation retention, v3 migration and batched worker cleanup. | Core diagnostics database/worker integration; complements the smaller worker-backed visibility/background-persistence suite. |
 | `test/integration/catalog/request-tracing-auth.test.js` | 8 tests / 28 assertion calls; catalog-admin versus tenant isolation, unauthenticated access, sanitized export and audit permission. | API authorization and tenant isolation. |
 | `test/integration/catalog/catalog-trace-store-option.test.js` | 1 test / 2 assertion calls; Catalog service creation with durable trace storage disabled does not create a `traces.db` file and exposes a null trace store. | Catalog database/service integration; validates the explicit no-trace-store construction option. |
-| `api-client-tracing.test.js` | 5 tests / 29 assertion calls; browser client correlation ID, server trace/request IDs, network-only errors and concurrent request correlation. | Browser-to-server correlation boundary. |
-| `request-tracing-ui.test.js` | 1 test / 8 assertion calls; diagnostics UI filters, timeline and protected API integration. | UI wiring and source/markup contract. |
+| `test/unit/shared/api-client-tracing.test.js` | 5 tests / 29 assertion calls; browser client correlation ID, server trace/request IDs, network-only errors and concurrent request correlation. | Browser-to-server correlation boundary. |
+| `test/integration/core/request-tracing-ui.test.js` | 1 test / 8 assertion calls; diagnostics UI filters, timeline and protected API integration. | UI wiring and source/markup contract. |
 
 | `test/integration/books/ledger-event-idempotency-tracing.test.js` | 2 tests / 20 assertion calls; idempotent replay versus payload conflict and signed first-party event enforcement. | Ledger-event trust/idempotency boundary, not a general trace-store test. |
 
