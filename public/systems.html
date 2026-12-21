@@ -697,7 +697,7 @@
             </div>
             <div class="field" id="pw-sandbox-pass-wrap">
               <label for="pw-sandbox-pass" id="pw-sandbox-pass-label">Temporary Onboarding / Bootstrap Password (min 8 chars)</label>
-              <input id="pw-sandbox-pass" type="password" minlength="8" maxlength="128" placeholder="At least 8 characters" />
+              <input id="pw-sandbox-pass" type="password" maxlength="128" placeholder="Sandbox password" />
               <span class="field-hint" id="pw-sandbox-pass-hint"></span>
             </div>
           </div>
@@ -822,7 +822,7 @@
                 </div>
                 <div class="field field-grow">
                   <label for="pw-scratch-sandbox-pass">DEV &amp; TEST Admin Duty Password (min 8 chars)</label>
-                  <input id="pw-scratch-sandbox-pass" type="password" minlength="8" maxlength="128" placeholder="Admin Duty password for DEV &amp; TEST" required />
+                  <input id="pw-scratch-sandbox-pass" type="password" maxlength="128" placeholder="Admin Duty password for DEV &amp; TEST" required />
                 </div>
               </div>
               <span class="field-hint" style="margin-top: 6px; display: block;">
@@ -958,7 +958,7 @@
           </div>
           <div class="field" id="sys-clone-password-wrap">
             <label for="sys-clone-password" id="sys-clone-password-label">Temporary Onboarding / Sandbox Password (min 8 chars)</label>
-            <input id="sys-clone-password" type="password" minlength="8" maxlength="128" value="dev-sandbox-pass" />
+            <input id="sys-clone-password" type="password" maxlength="128" placeholder="Enter clone password" />
             <span class="field-hint" id="sys-clone-password-hint">Users will be prompted to change this password on first sign-in.</span>
           </div>
         </div>
@@ -1104,7 +1104,7 @@
           </div>
           <div class="field">
             <label for="cat-edit-admin-password">New Password (optional — leave blank to keep current)</label>
-            <input id="cat-edit-admin-password" type="password" minlength="8" maxlength="128" autocomplete="new-password" placeholder="Min 8 characters" />
+            <input id="cat-edit-admin-password" type="password" maxlength="128" autocomplete="new-password" placeholder="Enter new password" />
           </div>
           <p id="cat-edit-admin-feedback" class="hidden" style="margin:0;font-size:13px;"></p>
         </div>

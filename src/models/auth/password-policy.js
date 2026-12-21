@@ -16,12 +16,25 @@ const COMMON_WEAK_PASSWORDS = new Set([
   'password123',
 ]);
 
+/**
+ * Returns true ONLY when Entry is explicitly running in development mode
+ * (`NODE_ENV === 'development'`). Never enabled in production or test modes.
+ */
+export function isDevelopmentWeakPasswordMode() {
+  return String(process.env.NODE_ENV || '').trim().toLowerCase() === 'development';
+}
+
+export function getEffectiveMinPasswordLength(defaultMin = 8) {
+  return isDevelopmentWeakPasswordMode() ? 1 : Number(defaultMin || 8);
+}
+
 export function validatePasswordPolicy(
   password,
   {
     username = '',
     minLength = Number(process.env.ENTRY_MIN_PASSWORD_LENGTH || 8),
     rejectCommon = true,
+    enforceStrict = false,
   } = {}
 ) {
   if (typeof password !== 'string' || password.length === 0) {
@@ -32,6 +45,9 @@ export function validatePasswordPolicy(
       valid: false,
       error: `Password must be ${MAX_PASSWORD_LENGTH} characters or fewer.`,
     };
+  }
+  if (!enforceStrict && isDevelopmentWeakPasswordMode()) {
+    return { valid: true, error: null };
   }
   if (password.length < minLength) {
     return {

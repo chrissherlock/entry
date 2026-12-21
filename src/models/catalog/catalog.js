@@ -30,7 +30,7 @@ import {
   verifySetupTokenHash,
   writeFirstRunSetupTokenFile,
 } from '../ledger/db.js';
-import { validatePasswordPolicy } from '../auth/password-policy.js';
+import { validatePasswordPolicy, getEffectiveMinPasswordLength } from '../auth/password-policy.js';
 import { seedModuleControlAccounts } from '../ledger/control-accounts.js';
 import { seedDefaultPostingRulesForModules } from '../accounting/posting-rule-presets.js';
 import { hashPassword, verifyPassword } from '../auth/password.js';
@@ -1446,8 +1446,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     if (cleanUsername.length < 3 || cleanUsername.length > 80 || /\s/.test(cleanUsername)) {
       throw new LedgerError('Username must be 3–80 characters with no spaces.', 400);
     }
-    if (typeof password !== 'string' || password.length < 8 || password.length > 128) {
-      throw new LedgerError('Password must be 8–128 characters long.', 400);
+    const minPwLen = getEffectiveMinPasswordLength(8);
+    if (typeof password !== 'string' || password.length < minPwLen || password.length > 128) {
+      throw new LedgerError(`Password must be ${minPwLen}–128 characters long.`, 400);
     }
     const cleanDisplay = String(displayName || '').trim() || cleanUsername;
     try {
@@ -1534,8 +1535,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     let passwordChanged = false;
     let nextPasswordHash = null;
     if (password !== undefined && password !== '') {
-      if (typeof password !== 'string' || password.length < 8 || password.length > 128) {
-        throw new LedgerError('Password must be 8–128 characters long.', 400);
+      const minPwLen = getEffectiveMinPasswordLength(8);
+      if (typeof password !== 'string' || password.length < minPwLen || password.length > 128) {
+        throw new LedgerError(`Password must be ${minPwLen}–128 characters long.`, 400);
       }
       nextPasswordHash = hashPassword(password);
       passwordChanged = true;
@@ -2726,11 +2728,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       cloneMode === 'deidentified' ||
       !Array.isArray(selectedUserIds) ||
       selectedUserIds.length === 0;
+    const minSandboxPwLen = getEffectiveMinPasswordLength(8);
     if (
       needsSandboxPassword &&
-      (typeof sandboxPassword !== 'string' || sandboxPassword.length < 8 || sandboxPassword.length > 128)
+      (typeof sandboxPassword !== 'string' || sandboxPassword.length < minSandboxPwLen || sandboxPassword.length > 128)
     ) {
-      throw new LedgerError('Password must be 8–128 characters long.', 400);
+      throw new LedgerError(`Password must be ${minSandboxPwLen}–128 characters long.`, 400);
     }
 
     if (mode === 'from_scratch') {
@@ -3083,8 +3086,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         : !needsDevPassword
           ? crypto.randomBytes(16).toString('hex')
           : '';
-    if (!effectiveDevPassword || effectiveDevPassword.length < 8 || effectiveDevPassword.length > 128) {
-      throw new LedgerError('Password must be 8–128 characters long.', 400);
+    const minDevPwLen = getEffectiveMinPasswordLength(8);
+    if (!effectiveDevPassword || effectiveDevPassword.length < minDevPwLen || effectiveDevPassword.length > 128) {
+      throw new LedgerError(`Password must be ${minDevPwLen}–128 characters long.`, 400);
     }
 
     const effectivePipelineId =

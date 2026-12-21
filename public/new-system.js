@@ -260,8 +260,8 @@ function validateStep1() {
       els.adminUsername?.focus();
       return false;
     }
-    if (adminPass.length < 8 || adminPass.length > 128) {
-      showFeedback('Master System Admin password must be at least 8 characters.');
+    if (adminPass.length < 1 || adminPass.length > 128) {
+      showFeedback('Master System Admin password is required (1–128 characters).');
       els.adminPassword?.focus();
       return false;
     }

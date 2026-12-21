@@ -15,7 +15,11 @@ import {
 } from '../ledger/db.js';
 import { LedgerError } from '../ledger/ledger.js';
 import { hashPassword, verifyPassword } from './password.js';
-import { validatePasswordPolicy } from './password-policy.js';
+import {
+  validatePasswordPolicy,
+  isDevelopmentWeakPasswordMode,
+  getEffectiveMinPasswordLength,
+} from './password-policy.js';
 import {
   DEFAULT_USER_ROLE,
   LEGACY_ROLE_ALIASES,
@@ -275,7 +279,7 @@ function mapSystemSettings(row) {
     timeFormat: row?.timeFormat || '24h',
     defaultCurrency: row?.defaultCurrency || 'AUD',
     logoDataUrl: row?.logoDataUrl || '',
-    minPasswordLength: Number(row?.minPasswordLength ?? 8),
+    minPasswordLength: isDevelopmentWeakPasswordMode() ? 1 : Number(row?.minPasswordLength ?? 8),
     rejectCommonPasswords: row?.rejectCommonPasswords === undefined ? true : Boolean(row.rejectCommonPasswords),
     loginMaxAttempts: Number(row?.loginMaxAttempts ?? 5),
     loginLockoutMinutes: Number(row?.loginLockoutMinutes ?? 15),
@@ -576,8 +580,9 @@ function normalizeStructuredName(input = {}, fallback = null) {
 }
 
 function validatePassword(password) {
-  if (typeof password !== 'string' || password.length < 8 || password.length > 128) {
-    throw new LedgerError('Password must be 8–128 characters long.');
+  const minLen = getEffectiveMinPasswordLength(8);
+  if (typeof password !== 'string' || password.length < minLen || password.length > 128) {
+    throw new LedgerError(`Password must be ${minLen}–128 characters long.`);
   }
   return password;
 }
@@ -1197,7 +1202,7 @@ export function createAuth(db) {
         );
       }
       enforcePasswordPolicy(rawAdminPw, cleanUsername);
-      if (rawAdminPw === password) {
+      if (!isDevelopmentWeakPasswordMode() && rawAdminPw === password) {
         throw new LedgerError(
           'Admin Password must be different from the Operational Password for Separation of Duties.'
         );
@@ -1565,7 +1570,7 @@ export function createAuth(db) {
         throw new LedgerError('Select an Administrative Role before setting an Admin Password.');
       }
       enforcePasswordPolicy(updates.adminPassword, nextUsername);
-      if (updates.password && updates.adminPassword === updates.password) {
+      if (!isDevelopmentWeakPasswordMode() && updates.password && updates.adminPassword === updates.password) {
         throw new LedgerError(
           'Admin Password must be different from the Operational Password for Separation of Duties.'
         );
