@@ -27,7 +27,8 @@
 - `POST /leasing/api/v1/contracts/:id/payment-lines`, `GET /leasing/api/v1/collections/aging`
 - `POST /leasing/api/v1/securitization/pools`
 - `POST /leasing/api/v1/contracts/:id/novated-deed`, `POST /leasing/api/v1/novated-deeds/:id/schedules`, `POST /leasing/api/v1/novated-deeds/:id/pool`, `POST /leasing/api/v1/novated-deeds/:id/revert`
-- `GET/POST/PATCH /leasing/api/v1/novated-packaging-profiles/:id` — Manage one employee packaging profile, including the single profile-wide opening packaging-pool amount, as-of date, Books pool-liability account ID and Opening Balance Equity account ID. Vehicle residual-savings opening balances remain deed-specific.\n- `GET/POST /leasing/api/v1/novated-packaging-profiles/:id/opening-balance` — Inspect and enqueue the single profile-scoped Books opening journal.\n- `POST /leasing/api/v1/novated-packaging-profiles/:id/opening-balance/reverse` — Enqueue a reasoned reversal linked to the original Books event acknowledgement.
+- `GET/POST/PATCH /leasing/api/v1/novated-packaging-profiles/:id` — Manage one employee packaging profile, including the single profile-wide opening packaging-pool amount, as-of date, Books pool-liability account ID and Opening Balance Equity account ID. Vehicle residual-savings opening balances remain deed-specific.
+- `GET/POST /leasing/api/v1/novated-packaging-profiles/:id/opening-balance` — Inspect and enqueue the single profile-scoped Books opening journal.\n- `POST /leasing/api/v1/novated-packaging-profiles/:id/opening-balance/reverse` — Enqueue a reasoned reversal linked to the original Books event acknowledgement.
 - `GET /leases/api/v1/ato-residual-estimate?fbtBaseCost=...&termYears=...` — Computes ATO 1–5 year minimum residual percentages (`65.63%`–`28.13%`) in exact integer cents (Ex-GST and Inc-GST).
 
 ## Tier 1 & Tier 2 AASB 16 Remediation Endpoints (Surfaced in 6-Tab `/leasing/` UI)
