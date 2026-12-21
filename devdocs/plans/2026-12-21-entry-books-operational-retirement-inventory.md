@@ -172,7 +172,7 @@ Each slice should be a separate PR linked to #159. No slice should remove data o
 
 1. The existing Stage 4 script is unsafe to rely on: its Loan and novated-lease table names do not match the real schema, and its tests do not catch that mismatch.
 2. The old `/leases` application is still mounted as a full app despite ADR-0011 describing it as a compatibility adapter.
-3. The canonical Stock, Pay and Loan applications still import service implementations from `src/models` paths that are treated as Books-owned.
+3. Stock, Pay and Loan service implementations now live in their canonical module directories; the Books Payroll and Loan Audit routes and context construction have been removed. Stock remains temporarily composed in Books for its legacy Inventory route and `inventory.event` command.
 4. Existing migrations do not yet provide strong enough row-by-row reconciliation evidence to authorise destructive removal.
 5. Fresh Books database initialisation still creates all 13 operational tables, so route removal alone would not complete retirement.
 
