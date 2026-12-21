@@ -15,7 +15,7 @@
 
 ## 2. Storage & Database Schema
 - **Database:** `data/apps/treasury/<slug>.db`
-- **Tables:** `treasury_institutions`, `treasury_accounts`, `treasury_transactions`, `treasury_daily_balances`, `treasury_virtual_buckets`, `treasury_payments`, `treasury_payment_allocations`, `treasury_payment_settlements`, `treasury_payment_reversals`, `treasury_events_outbox`, `treasury_remittance_outbox`.
+- **Tables:** `treasury_institutions`, `treasury_accounts`, `treasury_transactions`, `treasury_daily_balances`, `treasury_virtual_buckets`, `treasury_payments`, `treasury_payment_allocations`, `treasury_payment_settlements`, `treasury_payment_reversals`, `treasury_events_outbox`, `treasury_remittance_outbox`, `treasury_remittance_outbox_replays`.
 
 ---
 
