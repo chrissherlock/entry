@@ -920,11 +920,12 @@ export function createLeasingEnterpriseService(db) {
         externalRef: tx.external_ref,
         description: type + ' for novated packaging profile #' + profile.id,
         payload: { profileId: profile.id, deedId: deed ? deed.id : null, txType: type, grossAmountCents: gross,
-          gstAmountCents: gst, netAmountCents: net, runningPoolBalanceCents: balance,
+          gstAmountCents: gst, netAmountCents: net, runningPoolBalanceCents: transactionBalance,
+          currentPoolBalanceCents: balance,
           preTaxAmountCents: tx.pre_tax_amount_cents, postTaxAmountCents: tx.post_tax_amount_cents,
           journalEntryId: tx.journal_entry_id },
       });
-      return { transaction: tx, runningPoolBalanceCents: balance, outboxEvent: event };
+      return { transaction: tx, runningPoolBalanceCents: transactionBalance, currentPoolBalanceCents: balance, outboxEvent: event };
     });
   }
 
@@ -1074,6 +1075,7 @@ export function createLeasingEnterpriseService(db) {
       };
     });
     const leases = deeds.map((deed) => ({
+      id: Number(deed.id),
       novatedLeaseId: Number(deed.id),
       vehicleLabel: deed.vehicle_label,
       status: deed.status === 'ACTIVE' ? 'active' : 'closed',
