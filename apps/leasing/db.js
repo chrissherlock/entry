@@ -525,7 +525,7 @@ function applyLeasingSchema(db) {
       Number(source?.opening_packaging_pool_cents || 0),
       source?.midterm_as_of_date || null,
       accountIds[0] ?? null,
-      legacyRows.length ? 'MIGRATED' : 'NO_LEGACY_DATA',
+      (nonZeroRows.length || accountIds.length) ? 'MIGRATED' : 'NO_LEGACY_DATA',
       profileId
     );
   }
