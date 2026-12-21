@@ -154,6 +154,19 @@ export function createTreasuryApp({
   });
 
   router.use('/api/v1', authMw, appAccessMw);
+  // Reattach the tenant/ledger remittance retry worker after restart on the
+  // first authenticated Treasury request. Missing ledger context does not
+  // block unrelated Treasury reads; the dispatch endpoint still requires it.
+  router.use('/api/v1', (req, _res, next) => {
+    try {
+      const ctx = getTreasuryContext(req);
+      const eventContext = getTreasuryEventContext(req);
+      ensureProviderRemittanceWorker(ctx, resolveLeasingDeliveryBaseUrl(req), eventContext);
+    } catch {
+      // Worker attachment is best-effort; endpoint-level authorization remains authoritative.
+    }
+    next();
+  });
 
   router.get('/api/v1/accounts', authMw, (req, res) => {
     try {
