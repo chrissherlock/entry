@@ -124,16 +124,22 @@ export function createTreasuryRemittancePersistenceAdapter(db) {
           if (typeof args.onCommitted === 'function') args.onCommitted();
           if (args.metadata?.kind === 'posted') {
             const leasingEventId = String(args.metadata.acknowledgement.eventId);
-            const allocationId = Number(args.id);
-            const row = db.prepare('SELECT aggregate_id FROM treasury_remittance_outbox WHERE id = ?').get(allocationId);
+            const row = db.prepare('SELECT aggregate_id, event_type FROM treasury_remittance_outbox WHERE id = ?').get(Number(args.id));
             if (!row) throw new Error('Treasury remittance outbox row disappeared during acknowledgement.');
-            const updated = db.prepare(`
-              UPDATE treasury_payment_allocations
-              SET status = 'ACKNOWLEDGED', leasing_event_id = ?, acknowledged_at = ?
-              WHERE id = ? AND status = 'SETTLED' AND outbox_event_id = ?
-            `).run(leasingEventId, new Date().toISOString(), Number(row.aggregate_id), Number(args.id));
-            if (Number(updated.changes || 0) !== 1) {
-              throw new Error('Treasury allocation could not be acknowledged against the fenced outbox event.');
+            if (row.event_type === 'PROVIDER_REMITTANCE_ACKNOWLEDGED') {
+              const updated = db.prepare(`
+                UPDATE treasury_payment_allocations
+                SET status = 'ACKNOWLEDGED', leasing_event_id = ?, acknowledged_at = ?
+                WHERE id = ? AND status = 'SETTLED' AND outbox_event_id = ?
+              `).run(leasingEventId, new Date().toISOString(), Number(row.aggregate_id), Number(args.id));
+              if (Number(updated.changes || 0) !== 1) {
+                throw new Error('Treasury allocation could not be acknowledged against the fenced outbox event.');
+              }
+            } else if (row.event_type === 'PROVIDER_REMITTANCE_REVERSED') {
+              const reversal = db.prepare('SELECT id FROM treasury_payment_reversals WHERE outbox_event_id = ?').get(Number(args.id));
+              if (!reversal) throw new Error('Treasury remittance reversal evidence is missing for the acknowledged outbox event.');
+            } else {
+              throw new Error('Unsupported Treasury remittance outbox event type.');
             }
           }
         },
