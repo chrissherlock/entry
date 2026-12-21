@@ -12,7 +12,7 @@
     "app:status": "bash scripts/entry-ctl.sh status",
     "app:logs": "bash scripts/entry-ctl.sh logs",
     "test": "node --test --test-skip-pattern=PDF\\ text-layer\\ extraction --test-concurrency=8",
-    "test:accounting": "node --test test/accounting-correctness-suite.test.js",
+    "test:accounting": "node --test test/integration/books/accounting-correctness-suite.test.js",
     "check:compatibility": "node --test test/contracts/manifests/compatibility-matrix-drift.test.js",
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui",
@@ -24,10 +24,10 @@
     "mode:dev": "bash scripts/set-runtime-mode.sh development",
     "mode:production": "bash scripts/set-runtime-mode.sh production",
     "mode:status": "bash scripts/set-runtime-mode.sh status",
-    "test:mode": "node --test test/dev-reset-and-runtime-mode.test.js",
-    "test:reset": "node --test test/alpha-development-reset.test.js",
+    "test:mode": "node --test test/integration/runtime/dev-reset-and-runtime-mode.test.js",
+    "test:reset": "node --test test/integration/runtime/alpha-development-reset.test.js",
     "help": "node scripts/help.js",
-    "test:help": "node --test --test-name-pattern='npm help' test/dev-reset-and-runtime-mode.test.js"
+    "test:help": "node --test --test-name-pattern='npm help' test/integration/runtime/dev-reset-and-runtime-mode.test.js"
   },
   "keywords": [],
   "author": "",
