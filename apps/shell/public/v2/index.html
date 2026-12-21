@@ -53,14 +53,26 @@
       </header>
 
       <div class="v2-body">
-        <!-- Fixed-Width Persistent Left Sidebar -->
-        <aside class="v2-sidebar" aria-label="Primary Workspace Navigation">
+        <!-- Resizable Persistent Left Sidebar -->
+        <aside id="v2-sidebar" class="v2-sidebar" aria-label="Primary Workspace Navigation">
           <nav id="v2-sidebar-nav" class="v2-sidebar-nav"></nav>
           <div class="v2-sidebar-footer">
             <a href="#dag" class="v2-nav-link" data-v2-view="dag" id="v2-nav-dag">Permission DAG</a>
             <a href="#settings" class="v2-nav-link" data-v2-view="settings" id="v2-nav-settings">Settings &amp; IAM</a>
           </div>
         </aside>
+        <div
+          id="v2-sidebar-resizer"
+          class="v2-sidebar-resizer"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize navigation sidebar"
+          aria-valuemin="200"
+          aria-valuemax="420"
+          aria-valuenow="256"
+          tabindex="0"
+          title="Drag to resize sidebar (double-click to reset)"
+        ></div>
 
         <!-- Fluid Main Workbench Pane -->
         <main id="v2-main-content" class="v2-main" tabindex="-1">

@@ -217,6 +217,38 @@ body {
   gap: var(--space-4);
 }
 
+.v2-sidebar-resizer {
+  width: 6px;
+  flex: 0 0 6px;
+  cursor: col-resize;
+  background: transparent;
+  position: relative;
+  touch-action: none;
+  user-select: none;
+}
+
+.v2-sidebar-resizer::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  width: 2px;
+  background: transparent;
+  transition: background 0.12s ease;
+}
+
+.v2-sidebar-resizer:hover::after,
+.v2-sidebar-resizer.is-resizing::after,
+.v2-sidebar-resizer:focus-visible::after {
+  background: var(--primary-700);
+}
+
+.v2-sidebar-resizer:focus-visible {
+  outline: 2px solid var(--ux-focus-ring);
+  outline-offset: -2px;
+}
+
 .v2-btn {
   white-space: nowrap;
 }
@@ -620,10 +652,13 @@ body {
     flex-direction: column;
   }
   .v2-sidebar {
-    width: 100%;
-    flex: none;
+    width: 100% !important;
+    flex: none !important;
     border-right: none;
     border-bottom: 1px solid var(--ux-border);
+  }
+  .v2-sidebar-resizer {
+    display: none;
   }
   .v2-main {
     padding: var(--space-16);

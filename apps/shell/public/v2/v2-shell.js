@@ -245,8 +245,86 @@ function renderHomeWorkbench(root, capPayload, summaryPayload) {
     </section>`;
 }
 
+function initSidebarResizer() {
+  const sidebar = document.getElementById('v2-sidebar');
+  const resizer = document.getElementById('v2-sidebar-resizer');
+  if (!sidebar || !resizer) return;
+
+  const MIN_W = 200;
+  const MAX_W = 420;
+  const DEFAULT_W = 256;
+  const STORAGE_KEY = 'entry.v2.sidebarWidth';
+
+  const applyWidth = (px, persist = true) => {
+    const clamped = Math.max(MIN_W, Math.min(MAX_W, Math.round(px)));
+    sidebar.style.width = `${clamped}px`;
+    sidebar.style.flexBasis = `${clamped}px`;
+    resizer.setAttribute('aria-valuenow', String(clamped));
+    if (persist) {
+      try {
+        localStorage.setItem(STORAGE_KEY, String(clamped));
+      } catch {
+        // ignore storage restrictions
+      }
+    }
+  };
+
+  try {
+    const saved = Number(localStorage.getItem(STORAGE_KEY));
+    if (Number.isFinite(saved) && saved >= MIN_W && saved <= MAX_W) {
+      applyWidth(saved, false);
+    }
+  } catch {
+    // ignore
+  }
+
+  let dragging = false;
+  resizer.addEventListener('pointerdown', (e) => {
+    dragging = true;
+    resizer.classList.add('is-resizing');
+    resizer.setPointerCapture?.(e.pointerId);
+    e.preventDefault();
+  });
+
+  resizer.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    const rect = sidebar.getBoundingClientRect();
+    applyWidth(e.clientX - rect.left, true);
+  });
+
+  const stopDrag = (e) => {
+    if (!dragging) return;
+    dragging = false;
+    resizer.classList.remove('is-resizing');
+    try {
+      resizer.releasePointerCapture?.(e.pointerId);
+    } catch {
+      // ignore
+    }
+  };
+  resizer.addEventListener('pointerup', stopDrag);
+  resizer.addEventListener('pointercancel', stopDrag);
+
+  resizer.addEventListener('dblclick', () => applyWidth(DEFAULT_W, true));
+
+  resizer.addEventListener('keydown', (e) => {
+    const cur = sidebar.getBoundingClientRect().width || DEFAULT_W;
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      applyWidth(cur + 16, true);
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      applyWidth(cur - 16, true);
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      applyWidth(DEFAULT_W, true);
+    }
+  });
+}
+
 async function boot() {
   bootTheme();
+  initSidebarResizer();
   initUserMenu();
 
   const root = document.getElementById('v2-content-root');
