@@ -33,6 +33,29 @@ export function ensurePayrollAppSchema(db) {
       UNIQUE (ledger_id, idempotency_key)
     );
 
+    CREATE TABLE IF NOT EXISTS payroll_account_role_mappings (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ledger_id INTEGER NOT NULL,
+      role TEXT NOT NULL,
+      account_id INTEGER NOT NULL,
+      effective_from TEXT NOT NULL,
+      created_by_user_id INTEGER,
+      created_by_username TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      UNIQUE (ledger_id, role, effective_from)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_payroll_account_role_mappings_effective
+      ON payroll_account_role_mappings(ledger_id, role, effective_from DESC);
+
+    CREATE TRIGGER IF NOT EXISTS trg_payroll_account_role_mappings_immutable_update
+      BEFORE UPDATE ON payroll_account_role_mappings
+      BEGIN SELECT RAISE(ABORT, 'Payroll account-role mapping history is immutable.'); END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_payroll_account_role_mappings_immutable_delete
+      BEFORE DELETE ON payroll_account_role_mappings
+      BEGIN SELECT RAISE(ABORT, 'Payroll account-role mapping history cannot be deleted.'); END;
+
     CREATE TABLE IF NOT EXISTS payroll_runs (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       ledger_id INTEGER NOT NULL,
