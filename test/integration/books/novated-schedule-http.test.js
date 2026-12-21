@@ -30,6 +30,7 @@ test('Issue #53: Novated Lease Deduction Schedules validate > $0, support audite
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-nl-53-'));
   const catalog = createCatalog(tmpDir, {
     initialAdmin: { username: 'admin', password: 'AdminPassword123!' },
+    disableTraceStore: true,
   });
   const sys = catalog.createSystem({
     name: 'Novated Schedule Test',

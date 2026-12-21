@@ -1,11 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { ensureLeasingSchema } from '../../../apps/leasing/db.js';
 import { ensureLoanAppSchema } from '../../../apps/loans/db.js';
 import { ensureReceivablesSchema } from '../../../apps/receivables/db.js';
 import { ensureLoanAuditSchema } from '../../../src/models/finance/loan-audit-schema.js';
-import { ensurePhase10EnterpriseModulesSchema, ensureEnterpriseModuleSchemas } from '../../../src/models/ledger/db.js';
+import {
+  createDatabase,
+  ensureAuthTables,
+  ensureBooksCoreSchema,
+  ensurePhase10EnterpriseModulesSchema,
+  ensureEnterpriseModuleSchemas,
+} from '../../../src/models/ledger/db.js';
+import { createCatalog } from '../../../src/models/catalog/catalog.js';
+import { createCatalogAuditEvents } from '../../../src/models/catalog/audit-events.js';
 
 const schemaInitialisers = [
   {
@@ -299,5 +310,341 @@ test('enterprise module schema failure rolls back its savepoint and preserves ca
   } finally {
     if (db.isTransaction) db.exec('ROLLBACK;');
     db.close();
+  }
+});
+
+function authBaseDatabase() {
+  const db = new DatabaseSync(':memory:');
+  db.exec('CREATE TABLE ledgers (id INTEGER PRIMARY KEY);');
+  return db;
+}
+
+test('auth schema initialisation commits atomically on success', () => {
+  const db = authBaseDatabase();
+  try {
+    ensureAuthTables(db, { skipEnvInitialAdmin: true });
+    assert.equal(db.isTransaction, false, 'auth schema setup must commit its own transaction');
+    for (const name of ['roles', 'users', 'system_settings', 'sessions', 'audit_logs', 'api_tokens', 'idempotency_keys', 'user_ledger_access', 'user_app_access']) {
+      assert.equal(tableExists(db, name), true, `${name} must exist`);
+    }
+    assert.ok(db.prepare('SELECT COUNT(*) AS c FROM roles').get().c >= 5, 'predefined roles must be seeded');
+  } finally {
+    db.close();
+  }
+});
+
+test('auth schema initialisation rolls back roles and partial DDL on mid-batch failure', () => {
+  const db = authBaseDatabase();
+  try {
+    const failingDb = failAfterSchemaDdl(db, 'CREATE TABLE IF NOT EXISTS users');
+    assert.throws(() => ensureAuthTables(failingDb, { skipEnvInitialAdmin: true }), /syntax error/i);
+    assert.equal(db.isTransaction, false, 'failed auth setup must not leave a transaction open');
+    assert.deepEqual(userTables(db), ['ledgers'], 'roles and partial auth DDL must be rolled back');
+  } finally {
+    db.close();
+  }
+});
+
+test('auth schema initialisation uses a savepoint inside a caller transaction and preserves caller work on failure', () => {
+  const db = authBaseDatabase();
+  try {
+    db.exec('BEGIN;');
+    db.exec('CREATE TABLE caller_work (id INTEGER PRIMARY KEY);');
+    db.prepare('INSERT INTO caller_work (id) VALUES (?)').run(7);
+
+    const failingDb = failAfterSchemaDdl(db, 'CREATE TABLE IF NOT EXISTS users');
+    assert.throws(() => ensureAuthTables(failingDb, { skipEnvInitialAdmin: true }), /syntax error/i);
+    assert.equal(db.isTransaction, true, 'caller transaction must remain active');
+    assert.equal(db.prepare('SELECT id FROM caller_work').get().id, 7);
+    assert.equal(tableExists(db, 'roles'), false);
+
+    ensureAuthTables(db, { skipEnvInitialAdmin: true });
+    assert.equal(db.isTransaction, true, 'successful nested auth setup must not commit caller transaction');
+    assert.equal(tableExists(db, 'users'), true);
+
+    db.exec('ROLLBACK;');
+    assert.deepEqual(userTables(db), ['ledgers']);
+  } finally {
+    if (db.isTransaction) db.exec('ROLLBACK;');
+    db.close();
+  }
+});
+
+test('Books core schema rolls back completely on mid-DDL failure without writing setup token file', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-books-tx-rollback-'));
+  const dbPath = path.join(tmpDir, 'books.db');
+  const db = new DatabaseSync(dbPath);
+  try {
+    db.exec('PRAGMA foreign_keys = ON;');
+    const failingDb = failAfterSchemaDdl(db, 'CREATE TABLE IF NOT EXISTS tax_settings');
+    assert.throws(
+      () => ensureBooksCoreSchema(failingDb, { dbPath, attachmentsDir: path.join(tmpDir, 'attachments'), skipEnvInitialAdmin: true }),
+      /syntax error/i,
+    );
+    assert.equal(db.isTransaction, false, 'failed Books core init must not leave a transaction open');
+    assert.deepEqual(userTables(db), [], 'all earlier tables, roles and default ledger must be rolled back');
+    assert.equal(
+      fs.existsSync(path.join(tmpDir, '.first-run-setup-token')),
+      false,
+      'setup token file must not be written when schema transaction rolls back',
+    );
+  } finally {
+    db.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Books core schema nests cleanly inside a caller transaction savepoint', () => {
+  const db = new DatabaseSync(':memory:');
+  try {
+    db.exec('PRAGMA foreign_keys = ON;');
+    db.exec('BEGIN;');
+    db.exec('CREATE TABLE caller_work (id INTEGER PRIMARY KEY);');
+    db.prepare('INSERT INTO caller_work (id) VALUES (?)').run(99);
+
+    const failingDb = failAfterSchemaDdl(db, 'CREATE TABLE IF NOT EXISTS tax_settings');
+    assert.throws(
+      () => ensureBooksCoreSchema(failingDb, { dbPath: ':memory:', skipEnvInitialAdmin: true }),
+      /syntax error/i,
+    );
+    assert.equal(db.isTransaction, true, 'caller transaction must stay open after savepoint rollback');
+    assert.equal(db.prepare('SELECT id FROM caller_work').get().id, 99);
+    assert.deepEqual(userTables(db), ['caller_work']);
+
+    ensureBooksCoreSchema(db, { dbPath: ':memory:', skipEnvInitialAdmin: true });
+    assert.equal(db.isTransaction, true, 'nested Books schema init must not commit caller transaction');
+    assert.equal(tableExists(db, 'tax_settings'), true);
+    assert.equal(tableExists(db, 'currencies'), true);
+    assert.equal(tableExists(db, 'loan_facilities'), true);
+    assert.equal(tableExists(db, 'novated_leases'), true);
+
+    db.exec('ROLLBACK;');
+    assert.deepEqual(userTables(db), []);
+  } finally {
+    if (db.isTransaction) db.exec('ROLLBACK;');
+    db.close();
+  }
+});
+
+test('createDatabase creates a fresh on-disk DB and supports idempotent repeated initialisation', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-books-fresh-repeat-'));
+  const dbPath = path.join(tmpDir, 'books.db');
+  try {
+    const db1 = createDatabase(dbPath, { skipEnvInitialAdmin: true });
+    try {
+      assert.equal(db1.isTransaction, false);
+      assert.equal(db1.prepare('PRAGMA user_version').get().user_version, 6);
+      assert.equal(fs.existsSync(path.join(tmpDir, '.first-run-setup-token')), true);
+      const ledger = db1.prepare('SELECT id, name FROM ledgers').get();
+      assert.equal(ledger.name, 'Default');
+      db1.prepare("INSERT INTO ledgers (name, currency) VALUES ('Secondary Entity', 'USD')").run();
+    } finally {
+      db1.close();
+    }
+
+    // Re-opening the same DB must be idempotent and preserve existing rows
+    const db2 = createDatabase(dbPath, { skipEnvInitialAdmin: true });
+    try {
+      assert.equal(db2.isTransaction, false);
+      assert.equal(db2.prepare('PRAGMA user_version').get().user_version, 6);
+      const ledgers = db2.prepare('SELECT name, currency FROM ledgers ORDER BY id ASC').all();
+      assert.deepEqual(
+        ledgers.map((l) => ({ name: l.name, currency: l.currency })),
+        [
+          { name: 'Default', currency: 'AUD' },
+          { name: 'Secondary Entity', currency: 'USD' },
+        ],
+      );
+    } finally {
+      db2.close();
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('createDatabase upgrades a legacy pre-column Books database losslessly', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-books-legacy-upgrade-'));
+  const dbPath = path.join(tmpDir, 'legacy-books.db');
+  try {
+    const legacy = new DatabaseSync(dbPath);
+    try {
+      legacy.exec(`
+        CREATE TABLE ledgers (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+          created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        CREATE TABLE accounts (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
+          code TEXT NOT NULL,
+          name TEXT NOT NULL,
+          type TEXT NOT NULL CHECK (type IN ('asset', 'liability', 'equity', 'income', 'expense')),
+          is_system INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          UNIQUE (ledger_id, code)
+        );
+        CREATE TABLE users (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+          display_name TEXT NOT NULL DEFAULT '',
+          password_hash TEXT NOT NULL,
+          role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('admin', 'user')),
+          theme TEXT NOT NULL DEFAULT 'light' CHECK (theme IN ('light', 'dark')),
+          created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        CREATE TABLE system_settings (
+          id INTEGER PRIMARY KEY CHECK (id = 1),
+          country TEXT NOT NULL DEFAULT 'AU',
+          timezone TEXT NOT NULL DEFAULT 'Australia/Sydney',
+          locale TEXT NOT NULL DEFAULT 'en-AU',
+          date_format TEXT NOT NULL DEFAULT 'DMY',
+          time_format TEXT NOT NULL DEFAULT '24h',
+          default_currency TEXT NOT NULL DEFAULT 'AUD',
+          updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        CREATE TABLE journal_entries (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
+          entry_date TEXT NOT NULL,
+          description TEXT NOT NULL,
+          entry_type TEXT NOT NULL DEFAULT 'standard' CHECK (entry_type IN ('opening', 'standard')),
+          created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        CREATE TABLE journal_lines (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          entry_id INTEGER NOT NULL REFERENCES journal_entries(id) ON DELETE CASCADE,
+          account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+          debit_cents INTEGER NOT NULL DEFAULT 0,
+          credit_cents INTEGER NOT NULL DEFAULT 0,
+          memo TEXT NOT NULL DEFAULT ''
+        );
+
+        INSERT INTO ledgers (id, name) VALUES (1, 'Legacy Co');
+        INSERT INTO accounts (id, ledger_id, code, name, type) VALUES (1, 1, '1000', 'Cash at Bank', 'asset');
+        INSERT INTO accounts (id, ledger_id, code, name, type) VALUES (2, 1, '4000', 'Sales Revenue', 'income');
+        INSERT INTO users (id, username, display_name, password_hash, role, theme) VALUES (1, 'legacyadmin', 'Legacy Admin', 'hash-placeholder', 'admin', 'dark');
+        INSERT INTO system_settings (id, country, timezone) VALUES (1, 'AU', 'Australia/Sydney');
+        INSERT INTO journal_entries (id, ledger_id, entry_date, description, entry_type) VALUES (1, 1, '2025-07-01', 'Legacy Sale', 'standard');
+        INSERT INTO journal_lines (entry_id, account_id, debit_cents, credit_cents, memo) VALUES (1, 1, 10000, 0, 'Cash in');
+        INSERT INTO journal_lines (entry_id, account_id, debit_cents, credit_cents, memo) VALUES (1, 2, 0, 10000, 'Revenue');
+      `);
+    } finally {
+      legacy.close();
+    }
+
+    const upgraded = createDatabase(dbPath, { skipEnvInitialAdmin: true });
+    try {
+      assert.equal(upgraded.isTransaction, false);
+      assert.equal(upgraded.prepare('PRAGMA user_version').get().user_version, 6);
+      assert.equal(upgraded.prepare('PRAGMA foreign_keys').get().foreign_keys, 1);
+
+      const ledgerCols = new Set(upgraded.prepare('PRAGMA table_info(ledgers)').all().map((c) => c.name));
+      assert.equal(ledgerCols.has('is_archived'), true);
+
+      const accountCols = new Set(upgraded.prepare('PRAGMA table_info(accounts)').all().map((c) => c.name));
+      for (const col of ['subtype', 'is_contra', 'normal_balance', 'cash_flow_bucket', 'is_non_cash', 'is_active']) {
+        assert.equal(accountCols.has(col), true, `accounts.${col} must be added on legacy upgrade`);
+      }
+
+      const jlCols = new Set(upgraded.prepare('PRAGMA table_info(journal_lines)').all().map((c) => c.name));
+      for (const col of ['department_id', 'is_reconciled', 'reconciliation_id', 'tax_code_id', 'merchant_name', 'net_amount_cents', 'tax_amount_cents', 'tx_currency']) {
+        assert.equal(jlCols.has(col), true, `journal_lines.${col} must be added on legacy upgrade`);
+      }
+
+      const userCols = new Set(upgraded.prepare('PRAGMA table_info(users)').all().map((c) => c.name));
+      assert.equal(userCols.has('all_systems_access'), true);
+      assert.equal(userCols.has('all_apps_access'), true);
+
+      // Verify existing data survived and legacy CHECK constraints were lifted
+      assert.equal(upgraded.prepare('SELECT name FROM ledgers WHERE id = 1').get().name, 'Legacy Co');
+      assert.equal(upgraded.prepare('SELECT COUNT(*) AS c FROM journal_lines WHERE entry_id = 1').get().c, 2);
+      upgraded.prepare("UPDATE users SET theme = 'auto' WHERE id = 1").run();
+      assert.equal(upgraded.prepare('SELECT theme FROM users WHERE id = 1').get().theme, 'auto');
+    } finally {
+      upgraded.close();
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('createCatalog upgrades legacy catalog schema losslessly and prepared audit-events preserves hash chain', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-catalog-legacy-upgrade-'));
+  const catalogPath = path.join(tmpDir, 'catalog.db');
+  try {
+    const legacy = new DatabaseSync(catalogPath);
+    try {
+      legacy.exec(`
+        CREATE TABLE catalog_settings (
+          id INTEGER PRIMARY KEY CHECK (id = 1),
+          country TEXT NOT NULL DEFAULT 'AU',
+          timezone TEXT NOT NULL DEFAULT 'Australia/Sydney',
+          locale TEXT NOT NULL DEFAULT 'en-AU',
+          date_format TEXT NOT NULL DEFAULT 'DMY',
+          time_format TEXT NOT NULL DEFAULT '24h',
+          default_currency TEXT NOT NULL DEFAULT 'AUD',
+          first_run_setup_token_hash TEXT NOT NULL DEFAULT '',
+          updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        CREATE TABLE systems (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          slug TEXT NOT NULL UNIQUE COLLATE NOCASE,
+          name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+          db_filename TEXT NOT NULL UNIQUE,
+          attachments_dirname TEXT NOT NULL,
+          currency TEXT NOT NULL DEFAULT 'AUD',
+          accounting_method TEXT NOT NULL DEFAULT 'accrual',
+          fiscal_year_start TEXT NOT NULL DEFAULT '',
+          fiscal_year_end TEXT NOT NULL DEFAULT '',
+          description TEXT NOT NULL DEFAULT '',
+          is_archived INTEGER NOT NULL DEFAULT 0,
+          is_tutorial INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        CREATE TABLE erp_modules (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          module_guid TEXT NOT NULL UNIQUE,
+          erp_guid TEXT NOT NULL,
+          module_type TEXT NOT NULL CHECK (module_type IN ('books', 'leases', 'loans', 'stock', 'payroll')),
+          display_name TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'active',
+          db_filename TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        INSERT INTO systems (slug, name, db_filename, attachments_dirname)
+        VALUES ('legacy-sys', 'Legacy System', 'legacy-sys.db', 'legacy-sys-attachments');
+      `);
+    } finally {
+      legacy.close();
+    }
+
+    const catalog = createCatalog(tmpDir, { skipAutoSeed: true, disableTraceStore: true });
+    try {
+      const upgradedSys = catalog.getSystemBySlug('legacy-sys');
+      assert.ok(upgradedSys, 'existing legacy system row must survive catalog upgrade');
+      assert.ok(upgradedSys.erpGuid, 'erp_guid must be backfilled');
+      assert.equal(catalog.listErpModules(upgradedSys.erpGuid).length, 12, 'all 12 module definitions must be registered');
+    } finally {
+      await catalog.closeAll();
+    }
+
+    // Verify prepared statements in createCatalogAuditEvents preserve append-only hash chain across repeated calls
+    const auditDb = new DatabaseSync(':memory:');
+    try {
+      const auditEvents = createCatalogAuditEvents(auditDb);
+      const first = auditEvents.record({ actor: 'admin', action: 'catalog.test.one', outcome: 'success', details: { step: 1 } });
+      const second = auditEvents.record({ actor: 'admin', action: 'catalog.test.two', outcome: 'denied', reasonCode: 'FORBIDDEN', details: { secret: 'hide-me' } });
+      assert.notEqual(first.eventHash, second.eventHash);
+      assert.deepEqual(auditEvents.verify(), { valid: true, eventCount: 2, headHash: second.eventHash });
+      const listed = auditEvents.list({ limit: 10 });
+      assert.equal(listed.events[0].details.secret, '[REDACTED]');
+    } finally {
+      auditDb.close();
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

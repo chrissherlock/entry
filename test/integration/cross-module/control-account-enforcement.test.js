@@ -38,6 +38,7 @@ test('Phase 6.2-6.6: Full End-to-End Control Account Enforcement, Ownership, Rev
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-ctrl-e2e-'));
   const catalog = createCatalog(tmpDir, {
     initialAdmin: { username: 'admin', password: 'AdminPassword123!' },
+    disableTraceStore: true,
   });
   const sys = catalog.createSystem({
     name: 'Default ERP',

@@ -28,6 +28,7 @@ test('Layer 4 Integration: Projects WBS/CapEx Gate, Investments Stage 1 MVP FIFO
   try {
     catalog = createCatalog(tmpDir, {
       initialAdmin: { username: 'sysadmin', password: 'CatalogPassword123!' },
+      disableTraceStore: true,
     });
     const sys = catalog.createSystem(
       {

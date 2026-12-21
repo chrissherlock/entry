@@ -10,6 +10,7 @@ test('HTTP SSRF hardening (#72, #73): tie-out ignores leasingBaseUrl and all 7 s
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-ssrf-test-'));
   const catalog = createCatalog(tmpDir, {
     initialAdmin: { username: 'sysadmin', password: 'CatalogPassword123!' },
+    disableTraceStore: true,
   });
   const sys = catalog.createSystem(
     {

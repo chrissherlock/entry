@@ -58,6 +58,7 @@ test('Master Plan Verification: Shared Identity, Nested Tx Safety, Per-System Co
   // 3. Spin up erp.books (Entry) server + a completely SEPARATE standalone erp.leasing Express server on its own port
   const catalog = createCatalog(tmpDir, {
     initialAdmin: { username: 'sysadmin', password: 'CatalogPassword123!' },
+    disableTraceStore: true,
   });
   const sys = catalog.createSystem(
     {

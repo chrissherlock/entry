@@ -11,6 +11,7 @@ describe('Security Issue #71 (P0): Module-Level requireAppAccess & Server-Side S
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-sec71-'));
     const catalog = createCatalog(tmpDir, {
       initialAdmin: { username: 'sysadmin', password: 'CatalogPassword123!' },
+      disableTraceStore: true,
     });
 
     // 1. Create system with ONLY leases & loans enabled (treasury, payables, tax, assets, projects, investments are DISABLED)

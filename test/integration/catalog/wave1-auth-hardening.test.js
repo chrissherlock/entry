@@ -10,6 +10,7 @@ test('Wave 1 Auth Hardening (#86, #87, #88, #89)', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-wave1-auth-'));
   const catalog = createCatalog(tmpDir, {
     initialAdmin: { username: 'sysadmin', password: 'CatalogPassword123!' },
+    disableTraceStore: true,
   });
   const sys = catalog.createSystem(
     {

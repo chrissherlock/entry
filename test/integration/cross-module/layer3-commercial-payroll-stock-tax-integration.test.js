@@ -28,6 +28,7 @@ test('Layer 3 Integration: Payables P2P -> Entry.Books, Payroll 7-Step, Stock Co
   try {
     catalog = createCatalog(tmpDir, {
       initialAdmin: { username: 'sysadmin', password: 'CatalogPassword123!' },
+      disableTraceStore: true,
     });
     const sys = catalog.createSystem(
       {

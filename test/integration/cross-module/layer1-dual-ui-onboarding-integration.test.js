@@ -28,6 +28,7 @@ test('Layer 1 Integration: Dual-UI Shell Preferences + End-to-End Onboarding Cut
   try {
     catalog = createCatalog(tmpDir, {
       initialAdmin: { username: 'sysadmin', password: 'CatalogPassword123!' },
+      disableTraceStore: true,
     });
     const sys = catalog.createSystem(
       {

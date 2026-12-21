@@ -9,7 +9,7 @@ import { createApp } from '../../../src/app.js';
 
 test('#13 Readiness: multi-DB readiness distinguishes ready, per-system degraded, system-targeted unready, and catalog unavailable without leaking file paths', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-readyz-'));
-  const cat = createCatalog(tmpDir, { seedDefaultAdmin: true });
+  const cat = createCatalog(tmpDir, { seedDefaultAdmin: true, disableTraceStore: true });
   try {
     const s1 = cat.createSystem({ name: 'Alpha Entity', currency: 'AUD' }, 'admin');
     const s2 = cat.createSystem({ name: 'Beta Entity', currency: 'AUD' }, 'admin');

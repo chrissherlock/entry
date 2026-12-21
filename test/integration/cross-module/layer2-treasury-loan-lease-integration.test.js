@@ -28,6 +28,7 @@ test('Layer 2 Integration: Entry.Treasury daily offset feed -> Entry.Loan intere
   try {
     catalog = createCatalog(tmpDir, {
       initialAdmin: { username: 'sysadmin', password: 'CatalogPassword123!' },
+      disableTraceStore: true,
     });
     const sys = catalog.createSystem(
       {
