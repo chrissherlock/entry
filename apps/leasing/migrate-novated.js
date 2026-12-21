@@ -181,9 +181,6 @@ function ensureDeed(sourceDb, targetDb, sourceKey, legacyLease, account, profile
       'SELECT agreement_id FROM employee_vehicle_agreements WHERE deed_id = ?'
     ).get(deed.id);
     if (!existingAgreement) {
-      // Older importer versions stamped the technical lease row with AASB 16.
-      // That is not an evidence-backed employee-vehicle assessment.
-      targetDb.prepare('UPDATE lease_contracts SET accounting_standard = NULL WHERE id = ?').run(deed.contract_id);
       const agreementId = 'EMP-VEH-' + sourceKey.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 60) + '-' + legacyLease.id;
       targetDb.prepare(
         'INSERT INTO employee_vehicle_agreements (agreement_id, profile_id, deed_id, legal_wrapper_type, jurisdiction, effective_from, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)'
@@ -233,7 +230,7 @@ function ensureDeed(sourceDb, targetDb, sourceKey, legacyLease, account, profile
   const contractInfo = targetDb.prepare(
     'INSERT INTO lease_contracts (entity_id, ledger_id, role, lease_type, is_master_lease, contract_number, title, ' +
     'counterparty_name, status, currency, primary_start_date, maturity_date, structure_type, arrangement_type, accounting_standard, book_mode) ' +
-    "VALUES ('default', ?, 'LESSEE', 'novated', 0, ?, ?, ?, ?, 'AUD', ?, ?, 'TRAC', 'NOVATED', NULL, 'PERSONAL')"
+    "VALUES ('default', ?, 'LESSEE', 'novated', 0, ?, ?, ?, ?, 'AUD', ?, ?, 'TRAC', 'NOVATED', 'AASB16_IFRS16', 'PERSONAL')"
   ).run(
     Number(account.ledger_id || 1), marker,
     String(legacyLease.vehicle_label || 'Novated Vehicle #' + legacyLease.id),
