@@ -1364,6 +1364,7 @@ export function createLedgerEventsService(db, ledger) {
         let lines;
         let settlementData = null;
         let novatedOpeningData = null;
+        let novatedOpeningReversalData = null;
         let ruleDesc = '';
         const taxLineMetadata = [];
         const lineTaxAllocations = [];
@@ -1384,6 +1385,17 @@ export function createLedgerEventsService(db, ledger) {
             });
           }
           lines = novatedOpeningData.lines;
+        } else if (cleanType === 'LEASE_NOVATED_OPENING_REVERSED') {
+          if (cleanSource !== 'entry.lease' || !verifiedModuleProducer) {
+            throw new LedgerError('LEASE_NOVATED_OPENING_REVERSED requires the signed Entry.Lease module producer identity.', 403, 'UNTRUSTED_EVENT_PRODUCER', { nonRetryable: true });
+          }
+          if (matchedRule) {
+            throw new LedgerError('LEASE_NOVATED_OPENING_REVERSED has a fixed Books-owned posting contract and cannot be overridden by a configurable posting rule.', 422, 'NOVATED_OPENING_POSTING_RULE_FORBIDDEN', { nonRetryable: true });
+          }
+          novatedOpeningReversalData = buildNovatedOpeningBalanceReversal({
+            resolvedLedger, sourceModuleGuid, entityId: cleanEntity, payload,
+          });
+          lines = novatedOpeningReversalData.lines;
         } else if (cleanType === 'TREASURY_AR_RECEIPT_SETTLED') {
           if (cleanSource !== 'entry.treasury' || !verifiedModuleProducer || !sourceModuleGuid) {
             throw new LedgerError('TREASURY_AR_RECEIPT_SETTLED requires the signed Entry.Treasury module producer identity.', 403, 'UNTRUSTED_EVENT_PRODUCER', { nonRetryable: true });
@@ -1899,6 +1911,18 @@ export function createLedgerEventsService(db, ledger) {
             novatedOpeningData.profileId, novatedOpeningData.openingVersion, Number(info.lastInsertRowid),
             cleanKey, Number(journalEntry.id), JSON.stringify(lines), now
           );
+        }
+        if (novatedOpeningReversalData) {
+          const update = db.prepare(
+            'UPDATE novated_opening_balance_postings SET reversed_by_event_id = ?, reversal_journal_entry_id = ?, reversal_reason = ? ' +
+            'WHERE id = ? AND reversed_by_event_id IS NULL'
+          ).run(
+            Number(info.lastInsertRowid), Number(journalEntry.id), novatedOpeningReversalData.reason,
+            novatedOpeningReversalData.postingId
+          );
+          if (Number(update.changes) !== 1) {
+            throw new LedgerError('This Novated opening version was reversed by another event.', 409, 'NOVATED_OPENING_ALREADY_REVERSED', { nonRetryable: true });
+          }
         }
 
         return {
