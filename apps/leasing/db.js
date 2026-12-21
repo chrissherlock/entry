@@ -490,6 +490,12 @@ function applyLeasingSchema(db) {
   const scheduleCols = new Set(scheduleInfo.map((c) => c.name));
   const scheduleDeed = scheduleInfo.find((c) => c.name === 'deed_id');
   if (!scheduleCols.has('profile_id') || Number(scheduleDeed?.notnull) === 1) {
+    const orphanSchedules = Number(db.prepare(
+      'SELECT COUNT(*) AS c FROM packaging_deduction_schedules s LEFT JOIN novated_deeds d ON d.id = s.deed_id WHERE d.id IS NULL'
+    ).get().c);
+    if (orphanSchedules > 0) {
+      throw new Error('Cannot upgrade Novated schedules: ' + orphanSchedules + ' rows reference missing deeds.');
+    }
     db.exec('DROP TABLE IF EXISTS packaging_deduction_schedules_profile_upgrade;');
     db.exec(`
       CREATE TABLE packaging_deduction_schedules_profile_upgrade (
@@ -531,6 +537,12 @@ function applyLeasingSchema(db) {
   const txCols = new Set(txInfo.map((c) => c.name));
   const txDeed = txInfo.find((c) => c.name === 'deed_id');
   if (!txCols.has('profile_id') || Number(txDeed?.notnull) === 1) {
+    const orphanTransactions = Number(db.prepare(
+      'SELECT COUNT(*) AS c FROM packaging_pool_transactions t LEFT JOIN novated_deeds d ON d.id = t.deed_id WHERE d.id IS NULL'
+    ).get().c);
+    if (orphanTransactions > 0) {
+      throw new Error('Cannot upgrade Novated pool transactions: ' + orphanTransactions + ' rows reference missing deeds.');
+    }
     db.exec('DROP TABLE IF EXISTS packaging_pool_transactions_profile_upgrade;');
     db.exec(`
       CREATE TABLE packaging_pool_transactions_profile_upgrade (
@@ -597,6 +609,12 @@ function applyLeasingSchema(db) {
     WHEN EXISTS (SELECT 1 FROM novated_deeds d WHERE d.profile_id = OLD.id)
     BEGIN SELECT RAISE(ABORT, 'NOVATED_PROFILE_SCOPE_IMMUTABLE'); END;
   `);
+
+  const scheduleForeignKeyViolations = db.prepare('PRAGMA foreign_key_check(packaging_deduction_schedules)').all();
+  const poolForeignKeyViolations = db.prepare('PRAGMA foreign_key_check(packaging_pool_transactions)').all();
+  if (scheduleForeignKeyViolations.length || poolForeignKeyViolations.length) {
+    throw new Error('Novated profile migration left invalid schedule or pool deed/profile relationships.');
+  }
 
   db.exec(`
     CREATE INDEX IF NOT EXISTS idx_packaging_schedules_profile_effective
