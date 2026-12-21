@@ -2461,6 +2461,7 @@ export function createLeasingEnterpriseService(db) {
     getPackagingProfile,
     updatePackagingProfile,
     createNovatedDeed,
+    updateNovatedDeed,
     createPackagingSchedule,
     listPackagingSchedules,
     updatePackagingSchedule,
