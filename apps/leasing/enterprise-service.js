@@ -682,9 +682,12 @@ export function createLeasingEnterpriseService(db) {
       if (!Number.isSafeInteger(id) || id <= 0) throw new LedgerError(key + ' must be a positive account ID.', 400);
       values[column] = id;
     }
+    if (input.residualIsEstimated !== undefined && typeof input.residualIsEstimated !== 'boolean') {
+      throw new LedgerError('residualIsEstimated must be a boolean.', 400);
+    }
     const estimated = input.residualIsEstimated === undefined
       ? Number(existing.residual_is_estimated || 0) === 1
-      : Boolean(input.residualIsEstimated);
+      : input.residualIsEstimated;
     values.residual_is_estimated = estimated ? 1 : 0;
     const treatment = String(input.fbtTreatment ?? existing.fbt_treatment ?? 'statutory_fraction');
     if (!['statutory_fraction', 'ev_exempt', 'operating_cost'].includes(treatment)) {
