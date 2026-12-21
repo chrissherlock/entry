@@ -15,7 +15,7 @@ import { createAssets } from '../../../src/models/operations/assets.js';
 import { createPayables } from '../../../src/models/operations/payables.js';
 import { createReceivables } from '../../../src/models/operations/receivables.js';
 import { createApprovals, detectSodWarnings } from '../../../src/models/operations/approvals.js';
-import { createInventory } from '../../../src/models/operations/inventory.js';
+import { createInventory } from '../../../apps/stock/inventory-service.js';
 import { createPayroll } from '../../../apps/payroll/payroll-service.js';
 
 
