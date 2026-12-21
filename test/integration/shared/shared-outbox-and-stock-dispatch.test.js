@@ -355,7 +355,6 @@ test('shared outbox preserves both authoritative Books IDs after timeout-after-c
       nowProvider: () => new Date('2026-12-21T00:00:00.000Z'), randomProvider: () => 0,
     });
     assert.equal(first.failed, 1);
-    db.prepare("UPDATE stock_outbox SET next_retry_at = '2020-01-01T00:00:00.000Z' WHERE idempotency_key = 'books_ack_replay_pair'").run();
     const second = await dispatchSharedOutbox(db, {
       tableName: 'stock_outbox', sourceSystem: 'entry.stock', erpBooksBaseUrl: 'http://books.local',
       traceContext: { ledgerId: '1' }, fetchImpl,
