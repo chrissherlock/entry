@@ -318,11 +318,13 @@ test('Novated deed update preserves mid-term, payout and settlement data before 
       vehicleLabel: 'Lifecycle EV', financierName: 'Example Finance', contractNumber: 'NOV-LIFECYCLE-01',
       deedStartDate: '2026-07-01', deedEndDate: '2029-06-30', fbtBaseCostCents: 6500000,
       residualValueExGstCents: 3047200, residualValueIncGstCents: 3351920,
+      monthlyLeaseNetCents: 185000,
     });
     assert.equal(deedRes.status, 201, await deedRes.clone().text());
     const deed = (await deedRes.json()).deed;
     const update = await request('/api/v1/novated-deeds/' + deed.id, 'PATCH', {
       latestPayoutQuoteCents: 2450000, latestPayoutQuoteDate: '2027-02-01',
+      monthlyLeaseNetCents: 192500,
       midtermAsOfDate: '2027-01-31', openingResidualSavingsCents: 175000,
       atoMinimumResidualBps: 4688,
       residualIsEstimated: false, atoMinimumResidualExGstCents: 3047200,
@@ -332,6 +334,13 @@ test('Novated deed update preserves mid-term, payout and settlement data before 
     assert.equal(update.status, 200, await update.clone().text());
     const updated = (await update.json()).deed;
     assert.equal(updated.latest_payout_quote_cents, 2450000);
+    assert.equal(updated.monthly_lease_net_cents, 192500);
+    const contractAfterUpdate = (await (await request('/api/v1/contracts/' + deed.contract_id)).json()).contract;
+    assert.equal(contractAfterUpdate.periodic_payment_cents, 192500,
+      'Novated deed monthly lease amount and canonical lease contract payment must stay in sync');
+    assert.equal(contractAfterUpdate.title, 'Lifecycle EV');
+    assert.equal(contractAfterUpdate.counterparty_name, 'Example Finance');
+    assert.equal(contractAfterUpdate.maturity_date, '2029-06-30');
     assert.equal(updated.midterm_as_of_date, '2027-01-31');
     assert.equal(updated.opening_packaging_pool_cents, 0, 'opening packaging pool is no longer deed-owned');
     const poolUpdate = await request('/api/v1/novated-packaging-profiles/' + profile.id, 'PATCH', {
