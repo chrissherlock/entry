@@ -775,7 +775,7 @@ export function createTreasuryService(db) {
     const cleanValueDate = String(requestedValueDate || '').slice(0, 10);
     const valueDate = new Date(cleanValueDate + 'T00:00:00Z');
     if (!['NPP', 'RTGS', 'ACH_BACS', 'SWIFT', 'DIRECT_DEBIT', 'CHEQUE'].includes(cleanRail)) throw new TreasuryError('Unsupported payment rail.', 400, 'INVALID_PAYMENT_RAIL');
-    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(cleanValueDate) || Number.isNaN(valueDate.getTime()) || valueDate.toISOString().slice(0, 10) !== cleanValueDate) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanValueDate) || Number.isNaN(valueDate.getTime()) || valueDate.toISOString().slice(0, 10) !== cleanValueDate) {
       throw new TreasuryError('requestedValueDate must be a valid YYYY-MM-DD date.', 400, 'INVALID_VALUE_DATE');
     }
     if (!/^[A-Z]{3}$/.test(cleanCurrency) || cleanCurrency !== String(acct.currency || '').toUpperCase()) throw new TreasuryError('Payment currency must match the source Treasury account currency.', 422, 'PAYMENT_CURRENCY_MISMATCH');
