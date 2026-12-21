@@ -51,11 +51,8 @@ jobs:
           fi
           echo "$node_bin" >> "$GITHUB_PATH"
           export PATH="$node_bin:$PATH"
-          t0="$(date +%s%3N)"
           npm ci --omit=dev --prefer-offline
-          t1="$(date +%s%3N)"
           "$node_bin/node" --version
-          echo "[ci-timing] npm_ci=$((t1 - t0))ms"
 
       # Validate the shared request-tracing fixture repeatedly before the full suite.
       # Keep this targeted regression check on one shard so matrix expansion does not multiply it.
@@ -215,8 +212,6 @@ jobs:
       # Playwright runtime downloads or a headless-shell shared-library warm-up
       # with npm ci.
       - name: Select pinned Node.js and prepare Playwright runtime
-        env:
-          PLAYWRIGHT_CACHE_HIT: ${{ steps.playwright-cache.outputs.cache-hit }}
         run: |
           set -euo pipefail
           node_version="$(tr -d '[:space:]' < .nvmrc)"
@@ -312,13 +307,10 @@ jobs:
             bg_pids+=("$!")
           fi
 
-          t0="$(date +%s%3N)"
           npm ci --prefer-offline
-          t1="$(date +%s%3N)"
           for pid in "${bg_pids[@]}"; do
             wait "$pid"
           done
-          t2="$(date +%s%3N)"
 
           test -x "$shell_bin"
           test -x "$ffmpeg_bin"
@@ -332,7 +324,6 @@ jobs:
           '
           "$node_bin/node" --version
           "$ffmpeg_bin" -version | head -n 1
-          echo "[ci-timing] npm_ci=$((t1 - t0))ms bg_wait=$((t2 - t1))ms cache_hit=${PLAYWRIGHT_CACHE_HIT:-false}"
 
       - name: Inspect Playwright browser cache
         if: failure()

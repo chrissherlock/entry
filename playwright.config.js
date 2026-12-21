@@ -20,10 +20,14 @@ process.env.ENTRY_E2E_ARTIFACT_DIR = artifactDir;
 export default defineConfig({
   testDir: './tests/browser',
   testMatch: '**/*.spec.js',
+  // Keep tests within each spec file strictly sequential (entry-fixtures.spec.js
+  // builds stateful ERP workflows on its worker-scoped fixture), while allowing
+  // the two independent spec files (entry-fixtures.spec.js and read-only
+  // entry-smoke.spec.js) to execute concurrently across 2 workers.
   fullyParallel: false,
   forbidOnly: Boolean(process.env.CI),
   retries: 0,
-  workers: 1,
+  workers: 2,
   timeout: 30_000,
   expect: { timeout: 5_000 },
   outputDir: 'test-results',
