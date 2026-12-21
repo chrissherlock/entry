@@ -17,6 +17,7 @@ let booksAccounts = [];
 let poolAssetAccounts = [];
 let residualAssetAccounts = [];
 let openingEquityAccounts = [];
+let activeOpeningState = { status: 'not_posted' };
 
 const today = () => new Date().toISOString().slice(0, 10);
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({
@@ -41,6 +42,7 @@ async function api(path, options = {}) {
 }
 function activeId() { return Number(profileSelect.value || 0); }
 function renderOpeningBalance(state = { status: 'not_posted' }) {
+  activeOpeningState = state;
   const statusNode = root.querySelector('#nvp-opening-balance-status');
   const identitiesNode = root.querySelector('#nvp-opening-balance-identities');
   const postButton = root.querySelector('#nvp-post-opening');
@@ -252,6 +254,7 @@ function editDeed(deed) {
   root.querySelector('#nvp-edit-midterm-date').value = deed.midterm_as_of_date || '';
   centsInput('#nvp-edit-opening-residual', deed.opening_residual_savings_cents);
   populateAccountSelect('#nvp-edit-residual-asset-account', residualAssetAccounts, deed.residual_asset_account_id, 'Select Entry.Lease residual asset');
+  root.querySelector('#nvp-edit-residual-asset-account').disabled = ['pending', 'posted', 'dead_letter', 'reversal_pending', 'reversal_dead_letter'].includes(activeOpeningState.status);
   centsInput('#nvp-edit-payout-quote', deed.latest_payout_quote_cents);
   root.querySelector('#nvp-edit-payout-date').value = deed.latest_payout_quote_date || '';
   centsInput('#nvp-edit-settlement-contract', deed.settlement_contract_payout_cents);
