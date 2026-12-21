@@ -326,9 +326,8 @@ Cross-cutting Wave 1 platform primitives (`core.db` v1, `src/controllers/core.js
 - `GET /api/v1/reports/budget-scenarios`, `POST /api/v1/reports/budget-scenarios`, `GET /api/v1/reports/budget-scenarios/compare?fiscalYear=...&baselineScenario=Original&comparisonScenario=Reforecast` — Named multi-scenario budgets.
 - `POST /api/v1/reports/consolidated` — Multi-entity Balance Sheet & Income Statement consolidation with balanced intercompany elimination validation.
 
-### Multi-Currency FX Phase 2, Audit Hash Chain & Legacy Retirement Readiness
+### Multi-Currency FX Phase 2, Audit Hash Chain & Auditor Export
 - `POST /api/v1/fx/realized` — Exact integer-cent realized FX gain/loss on receivable/payable settlement.
 - `POST /api/v1/fx/revalue` (`fx.revalue`) — Period-end unrealized FX revaluation across open `books.db` v4 foreign-currency monetary lines (`tx_currency != baseCurrency`) with optional balanced journal posting (`post: true`).
 - `GET /api/v1/reports/audit-chain/verify` (`audit.view`) — Seals and mathematically verifies the SHA-256 `prev_hash` → `row_hash` chain on `audit_logs`.
 - `GET /api/v1/reports/auditor-export` (`audit.view`) — Returns a SHA-256 signed Auditor Export Package (Chart of Accounts, Trial Balance, Balance Sheet, Income Statement, GL entries, and verified Audit Log chain).
-- `GET /api/v1/reports/legacy-retirement-readiness` (`audit.view`) — Stage 3 parity audit across all 11 legacy operational tables gating Stage 4 drops (`scripts/retire-legacy-operational.mjs`, `ENTRY_DISABLE_LEGACY_OPERATIONAL_ROUTES=1`).

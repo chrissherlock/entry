@@ -2,7 +2,7 @@
 
 > **Status:** Current file-level inventory and evidence register for the implemented hybrid test-suite layout. The 228-file snapshot recorded on 21 December was subsequently extended. The 14 additional Node test files in the 22 December live-tree reconciliation are mapped below to their production enforcement points; the four browser/support files remain separately classified. Zero provisional source-symbol mappings remain.  
 > **Baseline:** 138 Node.js test files before the first hybrid-layout relocation batch (20 December 2026).  
-> **Current snapshot:** 256 Node.js test files under `test/` and 4 Playwright browser/support files under `tests/browser/` (22 December 2026).  
+> **Current snapshot:** 254 Node.js test files under `test/` and 4 Playwright browser/support files under `tests/browser/` (22 December 2026).  
 > **Tracking:** [#250 — Implement and complete the hybrid test-suite reorganisation](https://github.com/chrissherlock/entry/issues/250), originating from [#243 — Review and consolidate the Entry test-suite architecture](https://github.com/chrissherlock/entry/issues/243).
 
 ## 1. Scope and baseline
@@ -10,7 +10,7 @@
 The [Specialist Calculation Reference](specialist-calculation-reference.md) documents the current specialist calculation contracts and worked examples. This inventory remains the evidence/navigation index, not the calculation specification.
 
 
-The initial 20 December baseline contained **138 Node.js test files**. Current `main` (22 December 2026) contains **256 Node.js test files recursively under `test/`** and **4 Playwright browser files** under `tests/browser/`; there are now **zero root-level `test/*.test.js` files**. These are file counts, not individual test-case counts.
+The initial 20 December baseline contained **138 Node.js test files**. Current `main` (22 December 2026) contains **254 Node.js test files recursively under `test/`** and **4 Playwright browser files** under `tests/browser/`; there are now **zero root-level `test/*.test.js` files**. These are file counts, not individual test-case counts.
 
 The current pull-request CI has six independent required jobs: three Node.js test shards, PDF receipt text extraction, Playwright browser acceptance and dependency security audit. Each Node shard runs the package's `scripts.test` command with its own `--test-shard=N/3` partition and concurrency 8. The PDF text-layer test is excluded from the Node shards and run once in its dedicated Poppler-enabled job. Per-file diagnostics run only after a Node shard fails; they are not a second full pass on successful CI. The diagnostic script recursively discovers nested paths with null-delimited sorting and excludes both the PDF text-layer and local OCR-engine tests. The separate full-suite/V8 profiling workflow excludes the PDF test for the same reason and captures CPU profiles and per-file timing summaries.
 
@@ -161,7 +161,6 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/integration/core/core-reference-data.test.js`
 - `test/integration/catalog/module-governance-http.test.js` — Catalog Admin per-system module enable/disable, MODULE_DISABLED denial and debug diagnostics.
 - `test/architecture/domain-ownership/domain-ownership-boundaries.test.js`
-- `test/legacy/operational-retirement/legacy-retirement-readiness.test.js`
 - `test/integration/cross-module/module-architecture.test.js`
 - `test/architecture/module-registry/module-lifecycle-governance.test.js`
 - `test/architecture/module-registry/module-registry.test.js`
@@ -268,11 +267,10 @@ The reviewed mixed satellite root suites now have pure Payables normalization/AP
 
 - `test/legacy/books/phase1-10-operational-workflows.test.js` — ten end-to-end Phase 1–10 legacy Books acceptance workflows, intentionally retained intact pending module-by-module retirement mapping.
 
-### Onboarding, migration and legacy (5)
+### Onboarding, migration and legacy (4)
 
 - `test/integration/core/tutorial-curriculum.test.js`
 - `test/legacy/books/commercial-transaction-lifecycle.test.js`
-- `test/legacy/operational-retirement/legacy-operational-retirement-stage4.test.js`
 - `test/legacy/operational-retirement/legacy-operational-retirement.test.js`
 - `test/integration/cross-module/master-plan-unification.test.js`
 
@@ -637,11 +635,7 @@ The separate `test/integration/books/integration-identities-http.test.js` covers
 
 ### 12.4 Legacy operational-retirement tests: historical coverage, not current safety authority
 
-Three tests are now grouped under `test/legacy/operational-retirement/`. Their folder records historical implementation ownership only; it does not endorse the superseded four-stage retirement process:
-
-- `test/legacy/operational-retirement/legacy-operational-retirement.test.js` covers the temporary legacy route guard's successor headers and write-freeze mode.
-- `test/legacy/operational-retirement/legacy-operational-retirement-stage4.test.js` covers the old archive helper, its SHA-256 envelope, drop preconditions, dry-run/table removal and final route-disable mode.
-- `test/legacy/operational-retirement/legacy-retirement-readiness.test.js` covers the old parity inspector's readiness calculation against its configured legacy-table list.
+One test remains under `test/legacy/operational-retirement/`: `legacy-operational-retirement.test.js` covers the temporary Books Novated route guard's successor headers and write-freeze response. Its folder records historical compatibility-middleware coverage only; it does not endorse the superseded staged-retirement process. The obsolete parity inspector, archive/drop helper, CLI and their tests have been removed under #159. The remaining route-guard test will be retired with the last Books Novated compatibility route.
 
 These tests are **not three current retirement safety gates**. Issue [#159](https://github.com/chrissherlock/entry/issues/159) supersedes the staged public sunset/write-freeze/parity-window design. The old Stage 4 helper and readiness result are explicitly non-authoritative: their Loan/Lease table inventory is stale and must not authorise destructive schema work. Keep the assertions intact while the corresponding obsolete production code remains in the repository, but treat these suites only as temporary historical implementation coverage pending #159. The move is a placement correction, not approval of the old staged process. When #159 removes the obsolete guard/parity/drop machinery, retire these tests with that code and replace them with tests for the actual one-off local-database migration: verified pre-migration backup, accurate current table inventory, row migration/classification, reconciliation, fresh provisioning, rollback/recovery and safe schema upgrade.
 
@@ -946,9 +940,7 @@ The broad groups in Section 2 remain navigation aids; they are not a substitute 
 | `test/integration/catalog/versioning-compatibility-http.test.js` | HTTP/API + database integration | Catalog compatibility and backup/restore diagnostics | Compatibility matrix; diagnostics API; backup/restore version guards | Catalog diagnostics and backup/restore routes | **Split in Wave 4.** One real HTTP test and 12 assertion calls; original title/assertions preserved. |
 | `test/unit/shared/canonical-leasing-registration.test.js` | Unit | ERP shell module registration | Exactly one canonical Entry.Lease app points to `/leasing` | `DEFAULT_ERP_APPS` in `apps/shell/index.js` | **Split in Wave 4.** One deterministic test and 5 assertion calls; original title/assertions preserved. |
 | `test/legacy/module-compatibility/canonical-leasing-compatibility-http.test.js` | Legacy module-compatibility HTTP/API integration | Canonical Leasing compatibility alias | Catalog provisioning normalization; diagnostics; `/leases` deprecation headers and canonical successor | Catalog module registry, diagnostics and compatibility routes | **Reclassified in Wave 5.** One real HTTP test and 16 assertion calls; original title/assertions preserved. Moved from Catalog integration because its defining contract is the temporary legacy `/leases` compatibility surface. |
-| `test/legacy/operational-retirement/legacy-operational-retirement.test.js` | Temporary legacy implementation coverage | Superseded Books operational route guard | Canonical successor headers; legacy write-freeze response behavior | `src/middleware/legacy-operational-deprecation.js` | **Reclassified in Wave 5.** Two tests and 14 assertion call sites preserved. Historical middleware coverage only; not an approved retirement safety gate. Retire with the obsolete guard under #159. |
-| `test/legacy/operational-retirement/legacy-operational-retirement-stage4.test.js` | Temporary legacy implementation coverage | Superseded Books operational archive/drop helper | Old archive hash envelope; drop preconditions; dry-run/table removal; final route-disable mode | `src/models/ledger/legacy-retirement.js` and `src/middleware/legacy-operational-deprecation.js` | **Reclassified in Wave 5.** Two tests and 14 assertion call sites preserved. The helper's table inventory is stale/non-authoritative; do not use it for destructive schema work. Retire with the obsolete machinery under #159. |
-| `test/legacy/operational-retirement/legacy-retirement-readiness.test.js` | Temporary legacy implementation coverage | Superseded Books operational parity inspector | Readiness calculation against the configured legacy-table list | `src/models/ledger/legacy-parity.js` | **Reclassified in Wave 5.** One test and 8 assertion call sites preserved. Historical readiness behavior only; not a current safety gate. Retire with the obsolete machinery under #159. |
+| `test/legacy/operational-retirement/legacy-operational-retirement.test.js` | Temporary legacy compatibility coverage | Remaining Books Novated route guard | Canonical successor headers; legacy write-freeze response behavior | `src/middleware/legacy-operational-deprecation.js` | Historical middleware coverage only. Retire with the final Books Novated compatibility route under #159; it is not a table-migration or data-safety gate. |
 | `test/migrations/modules/leasing/canonical-lease-consolidation.test.js` | Migration | Leasing import from old Lease app database | Source-aware idempotent migration, per-source-row reconciliation, unsafe marker collision handling, account-transaction rollback and clean retry | `migrateLegacyNovatedToLeasing(sourceDb, targetDb, 'apps-leases')` and `openLeaseDatabase()` | **Expanded for #402.** Three migration tests cover successful import, explicit unresolved deed/schedule/event rows after marker collision, and injected child-row failure with whole-account rollback and successful retry. Distinct from the Books database migration origin. |
 | `test/migrations/catalog/catalog-audit-legacy-migration.test.js` | Migration | Catalog alpha audit-stream conversion | Migrates historical audit rows, removes legacy table and verifies structured chain integrity | Catalog migration during `createCatalog()` | **Reclassified in Wave 5.** One test and 11 assertion calls preserved; moved from Catalog integration because the asserted behavior is historical schema/data conversion. |
 | `test/integration/catalog/entry-erp-satellite-app-entitlements.test.js` | HTTP/API + database integration | Catalog per-app user entitlements | Restricted app access; 403 denial; filtered ERP app listing; audited grants | ERP app listing and entitlement routes in `src/app.js`; Catalog grants and app-access middleware | **Relocated in Wave 4.** One real HTTP test and 19 assertion calls; original title/assertions preserved. |
@@ -1178,7 +1170,7 @@ The latest #402 profile/API tranche passed all six required CI jobs in [run 5078
 
 The 29.005-second profile is a measured full Node-suite run, not the end-to-end PR CI critical-path duration. The six CI jobs are independent; compare their individual durations and queue delays when evaluating the CI target. No claim is made here that the complete PR critical path is below 26 seconds.
 
-The remaining Wave 5 safety-evidence dependency is canonical Novated profile-level schema/service/migration work in [#402](https://github.com/chrissherlock/entry/issues/402), under [#159](https://github.com/chrissherlock/entry/issues/159). Historical staged-retirement tests remain classified as legacy implementation coverage and are not evidence of current backup, reconciliation or recovery safeguards. The two distinct Novated migration origins remain separate.
+The remaining Wave 5 safety-evidence dependency is canonical Novated profile-level schema/service/migration work in [#402](https://github.com/chrissherlock/entry/issues/402), under [#159](https://github.com/chrissherlock/entry/issues/159). The remaining Books Novated route-guard test is compatibility-middleware coverage only, not evidence of backup, reconciliation or recovery safeguards. The two distinct Novated migration origins remain separate.
 
 This snapshot closes the publication of the current architecture, inventory, invariant mapping, complete Node-suite source-symbol trace and measured verification evidence. It does not close the #402 implementation dependency.
 
@@ -1198,7 +1190,7 @@ The subsequent CI-diagnostic boundary correction is recorded in [CI run #5077020
 
 ## 5. Live-tree reconciliation — 22 December 2026
 
-The 21 December Wave 7 register was a point-in-time snapshot, not a permanent inventory. Reconciliation against the recursive main tree on 22 December found **256 Node.js .test.js files** and **4 Playwright browser/support files**. The 14 Node files added since the prior inventory snapshot are listed below with their production boundaries. The obsolete path references removed during this reconciliation were superseded or removed from the live tree; historical implementation notes remain historical and do not count as current suite entries.
+The 21 December Wave 7 register was a point-in-time snapshot, not a permanent inventory. Reconciliation against the recursive main tree on 22 December found **254 Node.js .test.js files** and **4 Playwright browser/support files**. The 14 Node files added since the prior inventory snapshot are listed below with their production boundaries. The obsolete path references removed during this reconciliation were superseded or removed from the live tree; historical implementation notes remain historical and do not count as current suite entries.
 
 ### Additional database, Books and Payroll integration evidence
 

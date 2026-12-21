@@ -9,6 +9,8 @@
 
 > **Context:** `Entry.Books` (`books.db` v4, `books-api 1.2`) serves as the mandatory financial foundation and single system of record for Entry.ERP.
 > **Last Audited Against Codebase:** 2026-12-15 (all "Do Soon" gaps implemented and moved to Section 6; remaining rows are strictly "Defer Until Felt" / "Skip for Now").
+>
+> **Historical note (2026-12-22):** The staged Books operational-retirement process described in this document was superseded by [#159](https://github.com/chrissherlock/entry/issues/159). Its parity endpoint and generic Stage 4 archive/drop CLI are not current retirement authority and have been removed. Current local-data migration and schema retirement must use the module-specific, reviewed migration paths under #159.
 
 ---
 
@@ -56,7 +58,7 @@ Because `Entry.Books` is the central financial authority for all isolated Tier 3
 
 | Gap | Current State / Risk | What Needs to Be Built | Triage |
 | :--- | :--- | :--- | :---: |
-| **Final Removal of Retired Legacy Operational Tables (`books.db` Stage 4)** | Stages 1–3 complete: RFC 8594 deprecation headers, `ENTRY_BLOCK_LEGACY_OPERATIONAL_WRITES=1` write-freeze, and `GET /api/v1/reports/legacy-retirement-readiness` Stage 3 parity inspector (`src/models/ledger/legacy-parity.js`) are live; physical table drop awaits post-Sunset window (`2027-06-30`). | Execute Stage 4 table drop migration after Sunset window once `stage4Ready: true` across all environments. | **Defer Until Sunset** |
+| **Final Removal of Retired Legacy Operational Tables (`books.db` Stage 4)** | **Superseded by #159.** The former Stage 3 parity endpoint and generic Stage 4 drop CLI are removed; do not use the old 2027 sunset or `stage4Ready` model. | Use the current module-specific, reviewed migration and retirement sequence under #159. | **Superseded** |
 | **Tamper-Evident Audit Hash Chaining & Accountant Export Pack** | Structured audit logs exist in `books.db` and `erp.db`, and attachments store SHA-256 checksums, but `audit_logs` rows are not hash-chained and there is no one-click auditor ZIP bundle. | Cryptographic `prev_hash` + `row_hash` chaining on `audit_logs`, plus a one-click **Auditor Export Package** (ZIP containing Trial Balance, GL CSV, CoA, Audit Log, and attachments). | **Defer Until Felt** |
 | **SQLite Batch-Write Contention** | Adequate for single-user / small-team load, but concurrent heavy batch imports (payroll + lease accruals + bank CSV) could contend on SQLite write locks. | Busy-timeout tuning and serialized write-queue / batch-posting endpoints for `books.db` under high concurrency. | **Defer Until Felt** |
 
@@ -68,7 +70,7 @@ The following capabilities were previously listed as gaps and are **verified as 
 
 - **Bank Categorization Rules & Auto-Transfer Pairing:** `bank_categorization_rules` table (`src/models/ledger/bank-rules.js`, `/api/v1/reconciliations/rules/*`) with priority-ordered narration matching (`contains`/`starts_with`/`regex`, direction, amount bounds) and `detectInterAccountTransfers()` pairing equal-and-opposite credit card repayments and offset sweeps within ±3 days.
 - **Cash-Basis GST Worksheet & Immutable Lodged BAS Snapshots (`#57`):** `src/models/finance/bas-snapshots.js`, `/api/v1/tax/bas-worksheet`, `/api/v1/tax/bas-snapshots`, `/api/v1/tax/bas-snapshots/:id/adjustments`, SQLite `BEFORE UPDATE`/`BEFORE DELETE` immutability triggers, SHA-256 digest verification, and **Operations → Tax / BAS** UI panel (`public/tax.js`).
-- **Stage 3 Legacy Operational Parity Inspector (`#64`):** `src/models/ledger/legacy-parity.js` and `GET /api/v1/reports/legacy-retirement-readiness` auditing all 11 legacy tables across 4 domains to gate Stage 4 table drops.
+- **Stage 3 Legacy Operational Parity Inspector (`#64`):** Historical staged-retirement tooling, superseded by #159 and removed on 22 December 2026. It is not a current API or safety gate.
 - **Configurable Posting Rules Engine (`books.db` v3, `books-api 1.2`):** `posting_rules` table (`src/models/accounting/posting-rules.js`, `/api/v1/posting-rules/*`, Settings → **Posting Rules** tab) mapping `(moduleKey, eventType, roleScope, taxTreatment)` to Debit/Credit/Tax GL accounts with exact integer-cent tax splits, control-account ownership validation, dry-run preview, and `422 UNMAPPED_EVENT_TYPE` (`nonRetryable: true`).
 - **Deterministic `PERIOD_LOCKED`, `SYSTEM_CLOSE` & Outbox Recovery (`#65`, `ADR-0010`):** `assertDateNotLocked` returns `423 PERIOD_LOCKED` (`nonRetryable: true`), `closeFiscalYear` tags `source_channel = 'SYSTEM_CLOSE'`, and `apps/leasing/outbox-dispatcher.js` implements the 7-state outbox lifecycle (worker leases, `dead_letter`, controlled `replayed`, linked `corrected`, and `/api/v1/outbox/recovery`).
 - **Cash-Basis GST Allocation & Immutable Lodged BAS Engine (`#57`):** `src/models/finance/cash-gst-engine.js` implements ATO Div 29 cash vs. accrual GST attribution (partial payments, multi-invoice allocations, mixed taxable/GST-free lines, refunds, bad debts) and SHA-256 frozen lodged BAS snapshots + post-lodgement adjustments.
