@@ -1118,7 +1118,7 @@ export function createTreasuryService(db) {
           String(row.valueDate), String(allocation.source_reference),
           'Provider remittance for ' + allocation.agreement_id + ' / ' + allocation.component_type,
           JSON.stringify({ eventType: 'PROVIDER_REMITTANCE_ACKNOWLEDGED', schemaVersion: 1,
-            producerModule: 'entry.treasury', eventId, idempotencyKey, payload })
+            producerModule: 'entry.treasury', entityId: entity, ledgerId: ledger, eventId, idempotencyKey, payload })
         );
         const outboxId = Number(outbox.lastInsertRowid);
         db.prepare("UPDATE treasury_payment_allocations SET status = 'SETTLED', outbox_event_id = ? WHERE id = ? AND status = 'ALLOCATED'")
@@ -1280,6 +1280,8 @@ export function createTreasuryService(db) {
         eventType: 'PROVIDER_REMITTANCE_REVERSED',
         schemaVersion: 1,
         producerModule: 'entry.treasury',
+        entityId: entity,
+        ledgerId: ledger,
         eventId,
         idempotencyKey,
         payload,
