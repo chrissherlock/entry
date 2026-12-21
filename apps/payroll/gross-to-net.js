@@ -161,12 +161,17 @@ export function calculateEmployeePayLine({
   const employerSuperCents = Number(
     roundHalfUpBigInt(BigInt(oteCents) * BigInt(Math.max(0, Math.round(Number(superRateBps || 0)))), 10000n)
   );
-  const employerPayrollTaxCents = Number(
-    roundHalfUpBigInt(
-      BigInt(grossEarningsCents + employerSuperCents) * BigInt(Math.max(0, Math.round(Number(payrollTaxRateBps || 0)))),
-      10000n
+  const calculatedEmployerPayrollTaxCents = employerPayrollTaxCents === null || employerPayrollTaxCents === undefined
+    ? Number(
+      roundHalfUpBigInt(
+        BigInt(grossEarningsCents + employerSuperCents) * BigInt(Math.max(0, Math.round(Number(payrollTaxRateBps || 0)))),
+        10000n
+      )
     )
-  );
+    : Math.round(Number(employerPayrollTaxCents));
+  if (!Number.isSafeInteger(calculatedEmployerPayrollTaxCents) || calculatedEmployerPayrollTaxCents < 0) {
+    throw new PayrollEngineError('Employer payroll tax must be a non-negative integer-cent amount.', 422, 'INVALID_EMPLOYER_PAYROLL_TAX');
+  }
 
   // Step 6: Leave Entitlement Accrual
   const accruedLeaveMilliHours = Math.round(
@@ -181,14 +186,14 @@ export function calculateEmployeePayLine({
   const journalLines = [
     ...(grossEarningsCents > 0 ? [{ role: 'GROSS_WAGES_EXPENSE', side: 'DEBIT', amountCents: grossEarningsCents }] : []),
     ...(employerSuperCents > 0 ? [{ role: 'EMPLOYER_SUPER_EXPENSE', side: 'DEBIT', amountCents: employerSuperCents }] : []),
-    ...(employerPayrollTaxCents > 0 ? [{ role: 'PAYROLL_TAX_EXPENSE', side: 'DEBIT', amountCents: employerPayrollTaxCents }] : []),
+    ...(calculatedEmployerPayrollTaxCents > 0 ? [{ role: 'PAYROLL_TAX_EXPENSE', side: 'DEBIT', amountCents: calculatedEmployerPayrollTaxCents }] : []),
     ...(leaveLiabilityDeltaCents > 0 ? [{ role: 'LEAVE_ACCRUAL_EXPENSE', side: 'DEBIT', amountCents: leaveLiabilityDeltaCents }] : []),
     ...(netPayCents > 0 ? [{ role: 'NET_PAY_CLEARING', side: 'CREDIT', amountCents: netPayCents }] : []),
     ...(totalStatutoryWithholdingCents > 0 ? [{ role: 'PAYG_WITHHOLDING_PAYABLE', side: 'CREDIT', amountCents: totalStatutoryWithholdingCents }] : []),
     ...(preTax > 0 ? [{ role: 'PRETAX_PACKAGING_CLEARING', side: 'CREDIT', amountCents: preTax }] : []),
     ...(totalPostTaxCents > 0 ? [{ role: 'POSTTAX_DEDUCTION_CLEARING', side: 'CREDIT', amountCents: totalPostTaxCents }] : []),
     ...(employerSuperCents > 0 ? [{ role: 'SUPER_PAYABLE', side: 'CREDIT', amountCents: employerSuperCents }] : []),
-    ...(employerPayrollTaxCents > 0 ? [{ role: 'PAYROLL_TAX_PAYABLE', side: 'CREDIT', amountCents: employerPayrollTaxCents }] : []),
+    ...(calculatedEmployerPayrollTaxCents > 0 ? [{ role: 'PAYROLL_TAX_PAYABLE', side: 'CREDIT', amountCents: calculatedEmployerPayrollTaxCents }] : []),
     ...(leaveLiabilityDeltaCents > 0 ? [{ role: 'LEAVE_PROVISION_LIABILITY', side: 'CREDIT', amountCents: leaveLiabilityDeltaCents }] : []),
   ];
 
