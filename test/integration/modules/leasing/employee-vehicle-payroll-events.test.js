@@ -4,6 +4,8 @@ import { createStandaloneLeasingApp } from '../../../../apps/leasing/app.js';
 import { signModuleDispatchHeader } from '../../../../packages/shared-config/index.js';
 import { employeeVehicleEventSignatureKey } from '../../../../apps/leasing/employee-vehicle-event-contracts.js';
 import { openPayrollDatabase } from '../../../../apps/payroll/db.js';
+import { openTreasuryDatabase } from '../../../../apps/treasury/db.js';
+import { dispatchTreasuryProviderRemittanceOutbox } from '../../../../apps/treasury/provider-remittance-dispatcher.js';
 import { dispatchPayrollAcknowledgementOutbox } from '../../../../apps/payroll/acknowledgement-dispatcher.js';
 
 test('signed Payroll deduction acknowledgements are immutable, scoped and never create pool or Books movements', async () => {
@@ -157,6 +159,62 @@ test('signed Payroll deduction acknowledgements are immutable, scoped and never 
     assert.equal(providerEvents.length, 1);
     assert.equal(providerEvents[0].amount_cents, 65000);
     assert.equal(providerEvents[0].source_module, 'entry.treasury');
+
+    // Exercise the real Treasury dispatcher against the real Leasing receiver.
+    // The first HTTP response is discarded after Leasing commits; retry must
+    // return the same immutable inbox event and mark the Treasury outbox delivered.
+    const treasuryDb = openTreasuryDatabase(':memory:');
+    try {
+      const dispatchedProviderEnvelope = {
+        ...providerEnvelope,
+        eventId: 'provider-remittance-event-timeout-replay',
+        idempotencyKey: 'entry.treasury:payment-42:allocation-52:statement-62',
+        payload: {
+          ...providerEnvelope.payload,
+          paymentId: 42, allocationId: 52, booksLedgerEventId: 942, journalEntryId: 952,
+          amountCents: 12500, sourceReference: 'BANK-SETTLEMENT-002',
+          evidence: { statementImportId: 81, statementLineId: 82, treasuryTransactionId: 83 },
+        },
+      };
+      treasuryDb.prepare(`
+        INSERT INTO treasury_provider_remittance_outbox
+          (idempotency_key, event_type, aggregate_id, entity_id, ledger_id, effective_date, payload_json, status, created_at)
+        VALUES (?, 'PROVIDER_REMITTANCE_ACKNOWLEDGED', 42, 'entity-1', 1, '2026-12-20', ?, 'pending', '2026-12-20T00:00:00.000Z')
+      `).run(dispatchedProviderEnvelope.idempotencyKey, JSON.stringify(dispatchedProviderEnvelope));
+      let discardProviderResponse = true;
+      const forwardProviderToLeasing = async (url, options) => {
+        const target = new URL(url);
+        target.pathname = target.pathname.startsWith('/leasing/') ? target.pathname.slice('/leasing'.length) : target.pathname;
+        const response = await globalThis.fetch(target, options);
+        if (discardProviderResponse) {
+          discardProviderResponse = false;
+          await response.text();
+          throw new Error('connection lost after Leasing committed provider remittance');
+        }
+        return response;
+      };
+      const fixedNow = Date.parse('2026-12-21T00:00:00.000Z');
+      const firstProviderDelivery = await dispatchTreasuryProviderRemittanceOutbox(treasuryDb, {
+        leasingBaseUrl: base, now: fixedNow, fetchImpl: forwardProviderToLeasing,
+      });
+      assert.equal(firstProviderDelivery.failed, 1);
+      const replayProviderDelivery = await dispatchTreasuryProviderRemittanceOutbox(treasuryDb, {
+        leasingBaseUrl: base, now: fixedNow + 31000, fetchImpl: forwardProviderToLeasing,
+      });
+      assert.equal(replayProviderDelivery.delivered, 1);
+      const deliveredOutbox = treasuryDb.prepare('SELECT * FROM treasury_provider_remittance_outbox').get();
+      assert.equal(deliveredOutbox.status, 'delivered');
+      assert.equal(deliveredOutbox.attempts, 2);
+      assert.equal(deliveredOutbox.leasing_inbox_event_id, dispatchedProviderEnvelope.eventId);
+      const deliveredHistory = await fetch(`${base}/api/v1/employee-vehicle-agreements/${agreement.agreement_id}/provider-remittance-events`, {
+        headers: userHeaders,
+      });
+      assert.equal(deliveredHistory.status, 200);
+      const deliveredProviderEvents = (await deliveredHistory.json()).events;
+      assert.equal(deliveredProviderEvents.filter((event) => event.event_id === dispatchedProviderEnvelope.eventId).length, 1);
+    } finally {
+      treasuryDb.close();
+    }
 
     const tampered = { ...envelope, payload: { ...envelope.payload, amountCents: 99000 } };
     const tamperedResponse = await fetch(`${base}/api/v1/employee-vehicle/payroll-deduction-events`, {
