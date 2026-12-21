@@ -1,14 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createDatabase } from '../src/models/ledger/db.js';
-import { createLedger } from '../src/models/ledger/ledger.js';
-import { openLeaseDatabase } from '../apps/leases/db.js';
-import { createNovatedLease } from '../src/models/finance/novated-lease.js';
+import { createDatabase } from '../../../src/models/ledger/db.js';
+import { createLedger } from '../../../src/models/ledger/ledger.js';
+import { openLeaseDatabase } from '../../../apps/leases/db.js';
+import { createNovatedLease } from '../../../src/models/finance/novated-lease.js';
 import {
   estimateAtoMinimumResidual,
   exGstToIncGstCents,
   incGstToExGstCents,
-} from '../apps/leasing/ato-residual.js';
+} from '../../../apps/leasing/ato-residual.js';
 
 test('ATO minimum residual estimator computes exact 1-5 year percentages and linked 10% GST cents', () => {
   const expectedBps = [
