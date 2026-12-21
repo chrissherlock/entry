@@ -37,6 +37,49 @@ async function api(path, options = {}) {
   return data;
 }
 function activeId() { return Number(profileSelect.value || 0); }
+function renderOpeningBalance(state = { status: 'not_posted' }) {
+  const statusNode = root.querySelector('#nvp-opening-balance-status');
+  const identitiesNode = root.querySelector('#nvp-opening-balance-identities');
+  const postButton = root.querySelector('#nvp-post-opening');
+  const reverseButton = root.querySelector('#nvp-reverse-opening');
+  const status = state.status || 'not_posted';
+  const messages = {
+    not_posted: 'Not yet posted to Books. Check the profile pool asset, Opening Balance Equity and each deed residual asset selection before posting.',
+    pending: 'Opening event queued. Waiting for Books acknowledgement; opening amounts and account selections are locked. Use Outbox recovery if delivery fails.',
+    posted: 'Opening balances successfully posted to Books. The source values are locked until this posting is reversed.',
+    dead_letter: 'Books rejected the opening event. Resolve or replay/correct the outbox event before changing opening data or creating another version.',
+    reversal_pending: 'Reversal event queued. Waiting for Books acknowledgement; opening data remains locked.',
+    reversal_dead_letter: 'Books rejected the reversal. Resolve or replay/correct the reversal outbox event before proceeding.',
+    reversed: 'The opening journal has been reversed in Books. You may now correct the opening values and post a new version.',
+  };
+  statusNode.textContent = messages[status] || 'Opening-balance state: ' + status;
+  const ids = [
+    ['Leasing opening outbox ID', state.openingOutboxEventId],
+    ['Books opening event ID', state.openingLedgerEventId],
+    ['Books opening journal ID', state.openingJournalEntryId],
+    ['Leasing reversal outbox ID', state.reversalOutboxEventId],
+    ['Books reversal event ID', state.reversalLedgerEventId],
+    ['Books reversal journal ID', state.reversalJournalEntryId],
+  ].filter(([, value]) => value !== null && value !== undefined);
+  identitiesNode.innerHTML = ids.length
+    ? ids.map(([label, value]) => '<span class="muted">' + esc(label) + ': <strong>' + esc(value) + '</strong></span>').join(' &nbsp;·&nbsp; ')
+    : '<span class="muted">No Books event or journal acknowledgement recorded.</span>';
+  const canPost = Boolean(activeProfile) && ['not_posted', 'reversed'].includes(status);
+  const canReverse = Boolean(activeProfile) && status === 'posted';
+  postButton.disabled = !canPost;
+  reverseButton.disabled = !canReverse;
+  root.querySelector('#nvp-opening-reversal-date').disabled = !canReverse;
+  root.querySelector('#nvp-opening-reversal-reason').disabled = !canReverse;
+  const locked = ['pending', 'posted', 'dead_letter', 'reversal_pending', 'reversal_dead_letter'].includes(status);
+  [
+    '#nvp-opening-pool', '#nvp-opening-pool-date', '#nvp-pool-asset-account',
+    '#nvp-opening-equity-account', '#nvp-edit-opening-residual',
+    '#nvp-edit-midterm-date', '#nvp-edit-residual-asset-account',
+  ].forEach((selector) => {
+    const input = root.querySelector(selector);
+    if (input) input.disabled = locked;
+  });
+}
 function flattenAccounts(accounts) {
   return (accounts || []).flatMap((account) => [account, ...flattenAccounts(account.children || [])]);
 }
@@ -124,7 +167,7 @@ function renderProfile(profile) {
   });
 }
 async function loadProfile(id = activeId()) {
-  if (!id) { activeProfile = null; profileSummary.innerHTML = '<p class="muted">Create or select a packaging profile to begin.</p>'; return; }
+  if (!id) { activeProfile = null; profileSummary.innerHTML = '<p class="muted">Create or select a packaging profile to begin.</p>'; renderOpeningBalance({ status: 'not_posted' }); return; }
   const data = await api(`/leasing/api/v1/novated-packaging-profiles/${id}`);
   renderProfile(data.profile);
   const opening = await api(`/leasing/api/v1/novated-packaging-profiles/${id}/opening-balance`);
@@ -417,6 +460,32 @@ root.querySelector('#nvp-report-btn').addEventListener('click', async () => {
   } catch (err) { message(err.message, true); }
 });
 root.querySelector('#nvp-reload').addEventListener('click', () => loadProfiles().catch((err) => message(err.message, true)));
+root.querySelector('#nvp-post-opening').addEventListener('click', async () => {
+  const id = activeId();
+  if (!id) return message('Select a packaging profile first.', true);
+  if (!window.confirm('Post this profile\'s opening pool asset and deed residual savings to Entry.Books as one journal?')) return;
+  try {
+    await api(`/leasing/api/v1/novated-packaging-profiles/${id}/opening-balance`, { method: 'POST' });
+    message('Profile opening event queued for Books. The source amounts and account selections are now locked pending acknowledgement.');
+    await loadProfile(id);
+  } catch (err) { message(err.message, true); }
+});
+root.querySelector('#nvp-reverse-opening').addEventListener('click', async () => {
+  const id = activeId();
+  if (!id) return message('Select a packaging profile first.', true);
+  const reason = root.querySelector('#nvp-opening-reversal-reason').value.trim();
+  const reversalDate = root.querySelector('#nvp-opening-reversal-date').value;
+  if (reason.length < 5) return message('Enter a reversal reason of at least five characters.', true);
+  if (!reversalDate) return message('Select an explicit reversal date.', true);
+  if (!window.confirm('Reverse the original Books opening journal exactly? This creates a compensating journal and does not delete the original.')) return;
+  try {
+    await api(`/leasing/api/v1/novated-packaging-profiles/${id}/opening-balance/reverse`, {
+      method: 'POST', body: JSON.stringify({ reason, reversalDate }),
+    });
+    message('Opening reversal queued for Books; waiting for its acknowledgement.');
+    await loadProfile(id);
+  } catch (err) { message(err.message, true); }
+});
 root.querySelector('#nvp-from').value = today();
 root.querySelector('#nvp-pool-date').value = today();
 root.querySelector('#nvp-report-year').value = new Date().getMonth() >= 6 ? new Date().getFullYear() : new Date().getFullYear() - 1;
