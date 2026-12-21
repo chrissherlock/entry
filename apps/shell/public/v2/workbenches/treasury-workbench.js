@@ -224,7 +224,7 @@ export async function renderTreasuryWorkbench(root, capPayload) {
         title: 'Review Before Commit — Inter-Account Transfer',
         subtitle: 'Entry.Treasury → Entry.Books Control Preview',
         controlEvidence: [
-          { severity: 'info', text: 'Physical bank transfer posts balanced Dr/Cr to Entry.Books via outbox.' },
+          { severity: 'info', text: 'Physical bank transfers post balanced debits and credits automatically to Entry.Books.' },
         ],
         journalLines: [
           { accountName: accounts[0]?.name || 'Destination Bank Account', debitCents: 50000, creditCents: 0 },

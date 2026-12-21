@@ -177,7 +177,7 @@ export const SATELLITE_WORKBENCH_SPECS = Object.freeze({
     primaryEndpoints: ['/payroll/api/v1/runs'],
     listKeys: ['runs', 'payRuns', 'items'],
     tabs: [{ id: 'primary', label: 'Pay Runs & Payroll Clearing' }],
-    controlNote: 'Individual payslips stay confidential in payroll.db; Entry.Books receives aggregated Payroll Clearing journals.',
+    controlNote: 'Individual payslips stay confidential in Entry.Pay; Entry.Books receives aggregated Payroll Clearing journals.',
     previewJournal: [
       { accountName: 'Wages & Salaries Expense', debitCents: 850000, creditCents: 0 },
       { accountName: 'PAYG Withholding Payable', debitCents: 0, creditCents: 210000 },
@@ -384,7 +384,7 @@ export async function renderSatelliteWorkbench(root, capPayload, moduleKey) {
             ...extCards.map((c) => ({ severity: 'info', text: `${c.namespace}: ${c.title}` })),
           ],
           currency,
-          reversibility: 'Changes dispatch via the transactional outbox to Entry.Books.',
+          reversibility: 'Approved changes post automatically to Entry.Books.',
           confirmLabel: 'Open in Classic Module',
           onConfirm: () => window.location.assign(classicHref),
         });

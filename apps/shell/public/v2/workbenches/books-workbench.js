@@ -343,7 +343,7 @@ export async function renderBooksWorkbench(root, capPayload) {
           { accountName: accounts[1]?.name || 'Cash at Bank', debitCents: 0, creditCents: 10000 },
         ],
         currency,
-        reversibility: 'Creates an immutable double-entry journal in books.db.',
+        reversibility: 'Creates a permanent double-entry journal in Entry.Books.',
         confirmLabel: 'Open Full Entry Form',
         onConfirm: () => {
           window.location.assign('/#journal');

@@ -94,7 +94,7 @@ export async function renderSettingsWorkbench(root, capPayload) {
     } else if (activeTab === 'people') {
       tabBody = `<div class="v2-stack">
         <div class="entry-control-evidence">
-          <strong>Scoped Service Principals &amp; Users:</strong> All human accounts and third-party Service Principals resolve through the same $G_{dep}$ / $G_{sod}$ capability graph. Service Principals can never hold ERP Admin Duty.
+          <strong>Scoped Service Principals &amp; Users:</strong> All human accounts and third-party integrations obey the same permission and Segregation of Duties rules. Service Principals can never hold ERP Admin Duty.
         </div>
         <div id="v2-settings-dag-mount"></div>
         <div><a href="/settings.html#users" class="v2-btn v2-btn--secondary">Manage Users &amp; Grants →</a></div>
