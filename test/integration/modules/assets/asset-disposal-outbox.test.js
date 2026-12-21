@@ -65,7 +65,7 @@ test('asset disposal rolls back when the outbox insert fails', () => {
     const persisted = svc.getAsset(asset.id);
     assert.equal(persisted.status, 'ACTIVE');
     assert.equal(persisted.disposedDate, null);
-    assert.equal(persisted.disposalProceedsCents, 0);
+    assert.equal(persisted.disposalProceedsCents, null);
     assert.equal(
       Number(db.prepare('SELECT COUNT(*) AS count FROM asset_events_outbox WHERE asset_id = ?').get(asset.id).count),
       0
