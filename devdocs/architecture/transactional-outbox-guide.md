@@ -39,7 +39,7 @@ sequenceDiagram
     Op->>ModDB: INSERT outbox_events (status='pending', idempotency_key)
     Op->>ModDB: COMMIT
 
-    Disp->>ModDB: Claim row (status='leased', leased_by, lease_expires_at)
+    Disp->>ModDB: Claim row (claim token + lease expiry; status remains pending/failed)
     Disp->>Books: POST /api/v1/ledger-events (Idempotency-Key, X-Request-Id, X-Module-Guid)
     Books->>BooksDB: Check ledger_events_inbox by Idempotency-Key
     alt Already committed (same payload)
