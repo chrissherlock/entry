@@ -954,6 +954,7 @@ export function createLeasingEnterpriseService(db) {
   }
 
   function createEmployeeVehicleAgreementSuccession(predecessorAgreementId, input = {}, context = {}) {
+    return withTransaction(db, () => {
     const predecessor = getEmployeeVehicleAgreementOrThrow(predecessorAgreementId);
     const predecessorProfile = assertProfileScope(getPackagingProfileOrThrow(predecessor.profile_id), context);
     const successorDeedId = Number(input.successorDeedId);
@@ -1017,9 +1018,11 @@ export function createLeasingEnterpriseService(db) {
       accountingConsequence, effectiveDate, rationale, JSON.stringify(evidence), proposedBy
     );
     return getEmployeeVehicleAgreementSuccessionOrThrow(Number(info.lastInsertRowid));
+    });
   }
 
   function decideEmployeeVehicleAgreementSuccession(successionId, input = {}, context = {}) {
+    return withTransaction(db, () => {
     const succession = getEmployeeVehicleAgreementSuccessionOrThrow(successionId);
     if (succession.decision) throw new LedgerError('This successor transition already has an immutable decision.', 409);
     const predecessor = getEmployeeVehicleAgreementOrThrow(succession.predecessor_agreement_id);
@@ -1064,6 +1067,7 @@ export function createLeasingEnterpriseService(db) {
       throw error;
     }
     return getEmployeeVehicleAgreementSuccessionOrThrow(succession.id);
+    });
   }
 
   function createNovatedDeed(contractId, input = {}, context = {}) {
