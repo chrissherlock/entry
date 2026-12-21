@@ -97,6 +97,10 @@ export function ensureTreasuryRemittanceSchema(db) {
   `);
 }
 
+/**
+ * Treasury-owned provider remittance evidence. This outbox is deliberately
+ * separate from treasury_events_outbox, whose dispatcher posts to Books.
+ */
 export function createTreasuryRemittanceService(db, { TreasuryError }) {
   function allocatePayment({
     paymentId, agreementId, profileId, deedId, component, amountCents,
@@ -226,9 +230,6 @@ export function createTreasuryRemittanceService(db, { TreasuryError }) {
       const bankAmount = Math.abs(Number(line.amountCents));
       if (allocationSettled + amount > Number(allocation.allocatedCents)) throw new TreasuryError('Settlement exceeds the outstanding allocation amount.', 409, 'REMITTANCE_ALLOCATION_OVER_SETTLED');
       if (lineSettled + amount > bankAmount) throw new TreasuryError('Settlement allocations exceed the evidenced bank payment amount.', 409, 'REMITTANCE_BANK_LINE_OVER_ALLOCATED');
-      const replay = db.prepare('SELECT id, outbox_id AS outboxId FROM treasury_provider_remittance_settlements WHERE allocation_id = ? AND statement_line_id = ?').get(Number(allocationId), Number(statementLineId));
-      if (replay) throw new TreasuryError('This allocation is already linked to this bank statement line; create a correction rather than replaying a second settlement.', 409, 'REMITTANCE_SETTLEMENT_ALREADY_RECORDED', { settlementId: Number(replay.id), outboxId: Number(replay.outboxId) });
-
       const now = utcNowIso();
       const idempotencyKey = 'treasury-provider-remittance:v1:' + entity + ':' + ledger + ':' + Number(allocationId) + ':' + Number(statementLineId) + ':' + amount;
       const payload = {
