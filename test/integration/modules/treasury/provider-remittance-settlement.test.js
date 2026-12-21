@@ -26,8 +26,8 @@ function setupPayment(service, amountCents = 12000) {
   const allocation = service.allocatePayment({
     paymentId: payment.id,
     agreementId: 'agreement-01',
-    profileId: 'profile-01',
-    deedId: 'deed-01',
+    profileId: 17,
+    deedId: 27,
     component: 'FINANCIER_REPAYMENT',
     amountCents,
     currency: 'AUD',
@@ -38,7 +38,7 @@ function setupPayment(service, amountCents = 12000) {
   return { account, payment, allocation };
 }
 
-function importPayment(service, accountId, ref, amountCents) {
+function importPayment(service, db, accountId, ref, amountCents) {
   const tx = service.recordTransaction({
     accountId,
     txnType: 'PAYMENT',
@@ -47,9 +47,14 @@ function importPayment(service, accountId, ref, amountCents) {
     valueDate: '2026-12-22',
     clearingStatus: 'PENDING',
     externalRef: ref,
+    emitOutboxEvent: true,
+    entityId: 'entity-a',
+    ledgerId: 7,
     counterpartyName: 'Fleet Financier',
     description: 'Provider payment',
   });
+  db.prepare("UPDATE treasury_events_outbox SET status = 'posted', ledger_event_id = 9000 + ?, journal_entry_id = 9100 + ?, posted_at = '2026-12-22T00:00:00.000Z' WHERE id = ?").run(tx.transactionId, tx.transactionId, tx.outboxEvent.outboxEventId);
+  db.prepare("UPDATE treasury_transactions SET reconciliation_status = 'POSTED', journal_entry_id = ? WHERE id = ?").run(9100 + tx.transactionId, tx.transactionId);
   const imported = service.importStatementCsv({
     accountId,
     fileName: `${ref}.csv`,
@@ -83,17 +88,25 @@ test('Treasury provider remittance requires release and matched cleared bank evi
     );
     service.releasePayment({ paymentId: payment.id, releasedBy: 'releaser' });
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM treasury_payment_release_events WHERE payment_id = ?').get(payment.id).n, 1);
-    const line = importPayment(service, account.id, 'bank-payment-01', -12000);
+    const line = importPayment(service, db, account.id, 'bank-payment-01', -12000);
     const settled = service.settleProviderRemittance({
       allocationId: allocation.id, statementLineId: line.statementLineId, amountCents: 12000,
       entityId: 'entity-a', ledgerId: 7, settledBy: 'treasury.operator',
     });
     assert.equal(settled.status, 'pending');
+    assert.equal(settled.eventType, 'PROVIDER_REMITTANCE_ACKNOWLEDGED');
     assert.equal(settled.remittedAmountCents, 12000);
     assert.equal(settled.outstandingAllocationCents, 0);
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM treasury_provider_remittance_outbox').get().n, 1);
     assert.equal(db.prepare('SELECT status FROM treasury_provider_remittance_outbox').get().status, 'pending');
-    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM treasury_events_outbox').get().n, 0);
+    const eventEnvelope = JSON.parse(db.prepare('SELECT payload_json AS payloadJson FROM treasury_provider_remittance_outbox').get().payloadJson);
+    assert.equal(eventEnvelope.eventType, 'PROVIDER_REMITTANCE_ACKNOWLEDGED');
+    assert.equal(eventEnvelope.producerModule, 'entry.treasury');
+    assert.equal(eventEnvelope.payload.booksLedgerEventId, 9001);
+    assert.equal(eventEnvelope.payload.journalEntryId, 9101);
+    assert.equal(eventEnvelope.payload.profileId, 17);
+    assert.equal(eventEnvelope.payload.deedId, 27);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM treasury_events_outbox').get().n, 1);
     assert.equal(service.listProviderRemittances({ agreementId: 'agreement-01', ledgerId: 7 }).length, 1);
     assert.equal(db.prepare('SELECT status FROM treasury_payments WHERE id = ?').get(payment.id).status, 'SETTLED');
     const replay = service.settleProviderRemittance({
@@ -126,6 +139,7 @@ test('Treasury provider remittance preserves partial settlements and exact resid
       entityId: 'entity-a', ledgerId: 7, settledBy: 'treasury.operator',
     });
     assert.equal(second.outstandingAllocationCents, 0);
+    assert.equal(db.prepare('SELECT status FROM treasury_payments WHERE id = ?').get(payment.id).status, 'SETTLED');
     const history = service.listProviderRemittances({ agreementId: 'agreement-01', ledgerId: 7 });
     assert.equal(history.length, 2);
     assert.equal(history.reduce((sum, row) => sum + row.remittedAmountCents, 0), 12000);
@@ -142,7 +156,7 @@ test('Treasury rejects bank evidence with currency or amount mismatch and preven
     const { account, payment, allocation } = setupPayment(service);
     assert.throws(
       () => service.allocatePayment({
-        paymentId: payment.id, agreementId: 'agreement-02', profileId: 'profile-01', deedId: 'deed-02',
+        paymentId: payment.id, agreementId: 'agreement-02', profileId: 17, deedId: 28,
         component: 'FINANCIER_REPAYMENT', amountCents: 1, currency: 'AUD',
         invoiceReference: 'INV-EXTRA', createdBy: 'maker',
       }),
