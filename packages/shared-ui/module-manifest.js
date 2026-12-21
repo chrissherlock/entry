@@ -74,7 +74,8 @@ export const MODULE_UI_MANIFESTS = Object.freeze({
     key: 'leases',
     businessLabel: 'Entry.Lease',
     personalLabel: 'Novated Leases',
-    description: 'Commercial AASB 16 leases and salary-packaged novated leases.',
+    description: 'Commercial & equipment AASB 16 leases, right-of-use assets, CPI resets & disclosures.',
+    personalDescription: 'Salary-packaged vehicle leases, deduction schedules, residual tracking & FBT savings.',
     legacyPath: '/leasing/',
     personalLegacyPath: '/leases/',
     v2Path: '/v2/#leases',
@@ -138,6 +139,15 @@ export function getModuleDisplayLabel(moduleKey, uiProfile = 'FULL_ACCOUNTING') 
   const manifest = MODULE_UI_MANIFESTS[moduleKey];
   if (!manifest) return moduleKey;
   return uiProfile === 'SIMPLIFIED_PERSONAL' ? manifest.personalLabel : manifest.businessLabel;
+}
+
+export function getModuleDescription(moduleKey, uiProfile = 'FULL_ACCOUNTING') {
+  const manifest = MODULE_UI_MANIFESTS[moduleKey];
+  if (!manifest) return '';
+  if (uiProfile === 'SIMPLIFIED_PERSONAL' && manifest.personalDescription) {
+    return manifest.personalDescription;
+  }
+  return manifest.description || '';
 }
 
 export function getModuleTargetPath(moduleKey, uiProfile = 'FULL_ACCOUNTING', { preferV2 = false } = {}) {

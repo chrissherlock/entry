@@ -15,6 +15,7 @@ import { openDrawer } from '/erp-shared/drawer.js';
 import {
   MODULE_UI_MANIFESTS,
   getExtensionDrawerCards,
+  getModuleDescription,
   getModuleDisplayLabel,
 } from '/erp-shared/module-manifest.js';
 
@@ -136,7 +137,8 @@ export const SATELLITE_WORKBENCH_SPECS = Object.freeze({
       { id: 'primary', label: 'Lease Portfolio' },
       { id: 'secondary', label: 'Critical Dates & Compliance' },
     ],
-    controlNote: 'Full ERP uses Commercial AASB 16 (/leasing); Personal Finances uses Novated Leases (/leases).',
+    controlNote: 'Commercial AASB 16 lease schedules reconcile directly to Entry.Books.',
+    personalControlNote: 'Novated lease packaging deductions and residual progress reconcile directly to your Everyday Ledger.',
     previewJournal: [
       { accountName: 'Right-of-Use Asset (AASB 16)', debitCents: 2400000, creditCents: 0 },
       { accountName: 'Lease Liability', debitCents: 0, creditCents: 2400000 },
@@ -314,7 +316,7 @@ export async function renderSatelliteWorkbench(root, capPayload, moduleKey) {
             <h1>${esc(title)}</h1>
             <span class="entry-status-pill entry-status-pill--posted">v2.0 Daintree</span>
           </div>
-          <p class="v2-muted">${esc(manifest.description)}</p>
+          <p class="v2-muted">${esc(getModuleDescription(moduleKey, uiProfile))}</p>
         </div>
         <div class="v2-wb-actions">
           <button type="button" class="v2-btn v2-btn--primary" id="v2-sat-primary-cta">${esc(spec.ctaLabel)}</button>
@@ -327,7 +329,7 @@ export async function renderSatelliteWorkbench(root, capPayload, moduleKey) {
         <div class="v2-metric-cell"><div class="v2-metric-label">Secondary Queue</div><div class="v2-metric-value">${esc(secondaryList.length)}</div></div>
       </section>
       <div class="entry-control-evidence" role="note">
-        <strong>Control Boundary:</strong> ${esc(spec.controlNote)}
+        <strong>Control Boundary:</strong> ${esc(isPersonal && spec.personalControlNote ? spec.personalControlNote : spec.controlNote)}
       </div>
       <section class="v2-card">
         <div class="v2-segmented-tabs" role="tablist" aria-label="${esc(title)} views">

@@ -8,6 +8,7 @@
 
 import {
   MODULE_UI_MANIFESTS,
+  getModuleDescription,
   getModuleDisplayLabel,
   getModuleTargetPath,
 } from '/erp-shared/module-manifest.js';
@@ -216,7 +217,7 @@ function renderHomeWorkbench(root, capPayload, summaryPayload) {
   const workspaceRows = (summaryPayload.workspaces || [])
     .map((ws) => {
       const label = getModuleDisplayLabel(ws.module, uiProfile);
-      const desc = MODULE_UI_MANIFESTS[ws.module]?.description || '';
+      const desc = getModuleDescription(ws.module, uiProfile);
       const href = getModuleTargetPath(ws.module, uiProfile, { preferV2: true });
       const pillClass = ws.actionCount > 0 ? 'entry-status-pill--posted' : 'entry-status-pill--draft';
       const accessLabel = ACCESS_MODE_LABELS[ws.handoffMode] || 'Full Access';
