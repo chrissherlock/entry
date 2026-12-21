@@ -54,7 +54,7 @@ test('#80 & #94: Shared outbox dispatches Entry.Stock events, dead-letters malfo
       return {
         ok: true,
         status: 201,
-        json: async () => ({ journalEntryId: 42 }),
+        json: async () => ({ eventId: 420, journalEntryId: 42 }),
       };
     };
 
@@ -178,12 +178,12 @@ test('shared outbox claims are exclusive while a worker is delivering', async ()
       sourceSystem: 'entry.stock',
       erpBooksBaseUrl: 'http://books.local',
       traceContext: { ledgerId: '1' },
-      fetchImpl: async () => { calls += 1; return { ok: true, status: 200, json: async () => ({ journalEntryId: 77 }) }; },
+      fetchImpl: async () => { calls += 1; return { ok: true, status: 200, json: async () => ({ eventId: 770, journalEntryId: 77 }) }; },
     });
     assert.equal(second.processed, 0, 'a second worker must not acquire an unexpired claim');
     assert.equal(calls, 1, 'only the owner may begin delivery');
 
-    releaseFetch({ ok: true, status: 200, json: async () => ({ journalEntryId: 77 }) });
+    releaseFetch({ ok: true, status: 200, json: async () => ({ eventId: 770, journalEntryId: 77 }) });
     const firstResult = await first;
     assert.equal(firstResult.posted, 1);
     const row = db.prepare("SELECT status, lease_token, lease_expires_at FROM stock_outbox WHERE idempotency_key = 'stock_claim_once'").get();
