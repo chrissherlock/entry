@@ -18,14 +18,12 @@ export function initEnterpriseUI({
     panels: {
       approvals: document.getElementById('ent-panel-approvals'),
       inventory: document.getElementById('ent-panel-inventory'),
-      payroll: document.getElementById('ent-panel-payroll'),
     },
     // Controls & Approvals
     controlsForm: document.getElementById('ent-controls-form'),
     approvalEnabled: document.getElementById('ent-approval-enabled'),
     approvalThreshold: document.getElementById('ent-approval-threshold'),
     enableInventory: document.getElementById('ent-enable-inventory'),
-    enablePayroll: document.getElementById('ent-enable-payroll'),
     saveControlsBtn: document.getElementById('ent-save-controls-btn'),
     approvalsTbody: document.getElementById('ent-approvals-tbody'),
     // Inventory
@@ -37,24 +35,11 @@ export function initEnterpriseUI({
     invAssetAcc: document.getElementById('ent-inv-asset-acc'),
     invCogsAcc: document.getElementById('ent-inv-cogs-acc'),
     invCreateBtn: document.getElementById('ent-inv-create-btn'),
-    // Payroll
-    payrollTbody: document.getElementById('ent-payroll-tbody'),
-    payrollForm: document.getElementById('ent-payroll-form'),
-    prStart: document.getElementById('ent-pr-start'),
-    prEnd: document.getElementById('ent-pr-end'),
-    prPayDate: document.getElementById('ent-pr-paydate'),
-    prDesc: document.getElementById('ent-pr-desc'),
-    prCash: document.getElementById('ent-pr-cash'),
-    prWages: document.getElementById('ent-pr-wages'),
-    prTaxLiab: document.getElementById('ent-pr-tax-liab'),
-    prCsv: document.getElementById('ent-pr-csv'),
-    prSubmitBtn: document.getElementById('ent-pr-submit-btn'),
   };
 
   let controls = null;
   let approvals = [];
   let items = [];
-  let runs = [];
 
   function switchTab(name) {
     for (const btn of els.tabBtns) {
@@ -81,9 +66,6 @@ export function initEnterpriseUI({
 
     if (els.invAssetAcc) els.invAssetAcc.innerHTML = build(assets, 'Select Inventory Asset...');
     if (els.invCogsAcc) els.invCogsAcc.innerHTML = build(expenses, 'Select COGS Expense...');
-    if (els.prCash) els.prCash.innerHTML = build(assets, 'Select Cash / Bank...');
-    if (els.prWages) els.prWages.innerHTML = build(expenses, 'Select Wages Expense...');
-    if (els.prTaxLiab) els.prTaxLiab.innerHTML = build(liabilities, 'Select Tax / Super Payable...');
   }
 
   function renderControls() {
@@ -93,7 +75,6 @@ export function initEnterpriseUI({
       els.approvalThreshold.value = (controls.approvalThresholdCents / 100).toFixed(2);
     }
     if (els.enableInventory) els.enableInventory.checked = Boolean(controls.enableInventory);
-    if (els.enablePayroll) els.enablePayroll.checked = Boolean(controls.enablePayroll);
 
     const canEdit = hasPerm('period.lock') || hasPerm('settings.system');
     if (els.saveControlsBtn) els.saveControlsBtn.disabled = !canEdit;
@@ -178,60 +159,19 @@ export function initEnterpriseUI({
       .join('');
   }
 
-  function renderPayroll() {
-    const canPayroll = hasPerm('payroll.manage');
-    const payrollTabBtn = document.getElementById('tab-ent-payroll');
-    payrollTabBtn?.classList.toggle('hidden', !canPayroll);
-    els.payrollForm?.classList.toggle('hidden', !canPayroll);
-
-    if (!canPayroll) {
-      els.payrollTbody.innerHTML = `
-        <tr><td colspan="7" class="empty-state">Payroll access requires the <code>payroll.manage</code> permission.</td></tr>
-      `;
-      return;
-    }
-
-    if (!runs.length) {
-      els.payrollTbody.innerHTML = `
-        <tr><td colspan="7" class="empty-state">No payroll runs recorded yet.</td></tr>
-      `;
-      return;
-    }
-
-    els.payrollTbody.innerHTML = runs
-      .map(
-        (r) => `
-          <tr>
-            <td class="code">${escapeHtml(r.payDate)}</td>
-            <td class="code">${escapeHtml(r.payPeriodStart)} – ${escapeHtml(r.payPeriodEnd)}</td>
-            <td>${r.lines.length}</td>
-            <td class="num money">${formatCents(r.totalGrossCents)}</td>
-            <td class="num money"><strong>${formatCents(r.totalNetPayCents)}</strong></td>
-            <td class="num money">${formatCents(r.totalTaxWithheldCents + r.totalEmployerTaxCents + r.totalSuperBenefitCents)}</td>
-            <td class="code">${r.journalEntryId ? `#${r.journalEntryId}` : '—'}</td>
-          </tr>
-        `
-      )
-      .join('');
-  }
-
   async function loadAll() {
     try {
-      const canPayroll = hasPerm('payroll.manage');
-      const [cfg, appRes, invRes, prRes] = await Promise.all([
+      const [cfg, appRes, invRes] = await Promise.all([
         api(ledgerUrl('/api/v1/enterprise/controls')),
         api(ledgerUrl('/api/v1/approvals')),
         api(ledgerUrl('/api/v1/inventory/items')),
-        canPayroll ? api(ledgerUrl('/api/v1/payroll/runs')) : Promise.resolve({ runs: [] }),
       ]);
       controls = cfg;
       approvals = appRes.approvals || [];
       items = invRes.items || [];
-      runs = prRes.runs || [];
       renderControls();
       renderApprovals();
       renderInventory();
-      renderPayroll();
     } catch (err) {
       showToast(err.message, 'err');
     }
@@ -239,9 +179,6 @@ export function initEnterpriseUI({
 
   async function openDialog() {
     const today = todayISO();
-    if (els.prStart && !els.prStart.value) els.prStart.value = `${today.slice(0, 7)}-01`;
-    if (els.prEnd && !els.prEnd.value) els.prEnd.value = today;
-    if (els.prPayDate && !els.prPayDate.value) els.prPayDate.value = today;
     populatePickers();
     switchTab('approvals');
     await loadAll();
@@ -261,7 +198,6 @@ export function initEnterpriseUI({
           approvalEnabled: els.approvalEnabled.checked,
           approvalThreshold: els.approvalThreshold.value,
           enableInventory: els.enableInventory.checked,
-          enablePayroll: els.enablePayroll.checked,
         }),
       });
       renderControls();
@@ -416,37 +352,6 @@ export function initEnterpriseUI({
       } catch (err) {
         showToast(err.message, 'err');
       }
-    }
-  });
-
-  els.payrollForm?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    els.prSubmitBtn.disabled = true;
-    try {
-      const data = await api(ledgerUrl('/api/v1/payroll/runs'), {
-        method: 'POST',
-        body: JSON.stringify({
-          payPeriodStart: els.prStart.value,
-          payPeriodEnd: els.prEnd.value,
-          payDate: els.prPayDate.value,
-          description: els.prDesc.value.trim(),
-          cashAccountId: Number(els.prCash.value),
-          wagesExpenseAccountId: Number(els.prWages.value),
-          taxPayableAccountId: els.prTaxLiab.value ? Number(els.prTaxLiab.value) : null,
-          superPayableAccountId: els.prTaxLiab.value ? Number(els.prTaxLiab.value) : null,
-          csvText: els.prCsv.value,
-        }),
-      });
-      runs = data.runs || [];
-      if (data.state && onStateUpdated) onStateUpdated(data.state);
-      els.prCsv.value = '';
-      els.prDesc.value = '';
-      renderPayroll();
-      showToast(`Payroll run posted (Entry #${data.journalEntry.id}).`, 'ok');
-    } catch (err) {
-      showToast(err.message, 'err');
-    } finally {
-      els.prSubmitBtn.disabled = false;
     }
   });
 
