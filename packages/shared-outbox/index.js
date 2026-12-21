@@ -224,6 +224,7 @@ async function dispatchSharedOutboxInContext(
     const requestId = `${requestPrefix}_${crypto.randomBytes(6).toString('hex')}`;
     await runWithCurrentTraceSpan('outbox.delivery', { outboxEventId: Number(evt.id), eventType: evt.event_type }, async (setSpanOutcome) => {
     recordCurrentTraceEvent('outbox.event.dispatch.started', { outboxEventId: Number(evt.id), eventType: evt.event_type, deliveryRequestId: requestId });
+    let responseBody = null;
 
     const idemKey = String(evt.idempotency_key || `${requestPrefix}_${evt.id}`);
     const entityId = hasEntityId ? String(evt.entity_id || 'default') : 'default';
@@ -271,6 +272,7 @@ async function dispatchSharedOutboxInContext(
       res = await activeAdapter.deliver({ event: evt, payload, rawPayloadJson: evt.payload_json, requestId, idempotencyKey: idemKey, sourceSystem, moduleGuid, traceContext, authHeaders, fetchImpl, signal: controller.signal, entityId, ledgerId, externalRef, description, effectiveDate: evt.effective_date });
       if (!res || typeof res !== 'object' || typeof res.ok !== 'boolean') throw new Error('Outbox adapter deliver() must return { ok, status, body }.');
       body = res.body ?? null;
+      responseBody = body;
       if (!res.ok) {
         const errMsg = (typeof body?.error === 'string' ? body.error : body?.error?.message) || `HTTP ${res.status}`;
         const err = new Error(errMsg);
@@ -342,7 +344,7 @@ async function dispatchSharedOutboxInContext(
           if (hasLastError) { setParts.push('last_error = ?'); params.push(String(err?.message || err).slice(0, 500)); }
           if (hasNextRetry) { setParts.push('next_retry_at = ?'); params.push(nextRetryAt); }
           if (hasRequestId) { setParts.push('request_id = ?'); params.push(requestId); }
-          if (hasResponseJson) { setParts.push('response_json = ?'); params.push(body === null ? null : JSON.stringify(body)); }
+          if (hasResponseJson) { setParts.push('response_json = ?'); params.push(responseBody === null ? null : JSON.stringify(responseBody)); }
           setParts.push(`${claimTokenColumn} = NULL`, `${claimExpiryColumn} = NULL`);
           params.push(evt.id, evt._leaseToken);
           return db.prepare(`UPDATE ${tableName} SET ${setParts.join(', ')} WHERE id = ? AND ${claimTokenColumn} = ?`).run(...params);
