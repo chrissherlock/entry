@@ -5,8 +5,8 @@
  * assumption comparisons — strictly read-only against the authoritative ledger.
  */
 
-import { runInTransaction, utcNowIso } from '../ledger/db.js';
-import { LedgerError } from '../ledger/ledger.js';
+import { runInTransaction, utcNowIso } from '../../src/models/ledger/db.js';
+import { LedgerError } from '../../src/models/ledger/ledger.js';
 import {
   generateLoanSchedule,
   normalizeIsoDate,

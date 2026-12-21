@@ -183,7 +183,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/integration/modules/leasing/leasing-remediation-phase6-kestrel.test.js`
 - `test/integration/modules/leasing/leasing-remediation-tier1.test.js`
 - `test/integration/modules/leasing/leasing-remediation-tier2.test.js` — exact finance-sublease net-investment/gain and AASB 121 lease FX remeasurement amounts added in Wave 0.5.
-- `loan-audit.test.js`
+- `test/integration/modules/loans/loan-audit-service.test.js`
 - `test/integration/modules/loans/loan-outbox-reconciliation.test.js`
 - `test/unit/modules/loans/loan-audit-engine.test.js` — pure daily loan-balance timeline, interest, schedule and statement reconciliation calculations.
 - `test/unit/modules/loans/loan-interest-audit-engine.test.js`
@@ -724,7 +724,7 @@ Additional files reviewed after the preceding section:
 
 - `test/unit/modules/leasing/leasing-accounting.test.js` (6 tests): supported/deferred lease structures, estimated residual safeguards, jurisdiction/effective-date exemption thresholds, initial ROU valuation, AASB 16 schedule conservation and current/non-current split.
 - `test/integration/modules/leasing/leasing-remediation-phase6-kestrel.test.js` (2 / 23): Kestrel lease scenario, deferred tax, batch period-end and operational tools. Complements Tier 1/Tier 2 accounting tests.
-- `loan-audit.test.js` (7 / 48): offset ratio, cap behavior, effective-date rates, leap-year day count, business-day cutoff, variance classification and persisted loan schedule/service. The later interest-audit engine suite covers a different engine/API generation; check supported status before consolidation.
+- `test/integration/modules/loans/loan-audit-service.test.js` (7 / 48): offset ratio, cap behavior, effective-date rates, leap-year day count, business-day cutoff, variance classification and persisted loan schedule/service. The later interest-audit engine suite covers a different engine/API generation; check supported status before consolidation.
 - `receivables-ui.test.js` (3 / 34): invoice/credit memo composer contracts and browser client idempotency-key retention. Separate from workbench markup and service lifecycle tests.
 - Tutorial tests for account lockout, Admin Duty password confirmation and spotlight selectors each cover a distinct tutorial control/security/selector behavior.
 - `entry-erp-satellite-apps.test.js` (3 / 70): isolated satellite databases, lossless migration, financial authority, app entitlements and Catalog Admin module governance.

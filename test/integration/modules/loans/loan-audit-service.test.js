@@ -1,16 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createDatabase } from '../src/models/ledger/db.js';
-import { createLedger } from '../src/models/ledger/ledger.js';
-import { createLoanAudit } from '../src/models/finance/loan-audit.js';
+import { createDatabase } from '../../../../src/models/ledger/db.js';
+import { openLoanDatabase } from '../../../../apps/loans/db.js';
+import { createLedger } from '../../../../src/models/ledger/ledger.js';
+import { createLoanAudit } from '../../../../apps/loans/loan-audit-service.js';
 
 
 
 test('Loan Audit Service: end-to-end SQLite facility, schedule persistence, what-if, and statement reconciliation', (t) => {
-  const db = createDatabase(':memory:');
-  t.after(() => db.close());
-  const ledger = createLedger(db);
-  const loanAudit = createLoanAudit(db, ledger);
+  const booksDb = createDatabase(':memory:');
+  const loanDb = openLoanDatabase(':memory:');
+  t.after(() => {
+    loanDb.close();
+    booksDb.close();
+  });
+  const ledger = createLedger(booksDb);
+  const loanAudit = createLoanAudit(loanDb, ledger, { entryDb: booksDb });
 
   const homeLoan = ledger.createAccount({ code: '2200', name: 'Home Loan', type: 'liability' }, 1);
   const offsetAcc = ledger.createAccount({ code: '1150', name: 'Offset Account', type: 'asset' }, 1);
@@ -45,7 +50,7 @@ test('Loan Audit Service: end-to-end SQLite facility, schedule persistence, what
     null
   );
 
-  const journalCountBefore = db.prepare('SELECT COUNT(*) AS cnt FROM journal_entries').get().cnt;
+  const journalCountBefore = booksDb.prepare('SELECT COUNT(*) AS cnt FROM journal_entries').get().cnt;
 
   const facility = loanAudit.createFacility(1, {
     name: 'Home Loan Variable',
@@ -75,7 +80,7 @@ test('Loan Audit Service: end-to-end SQLite facility, schedule persistence, what
   assert.equal(sched.rows[15].netPrincipal, 290000);
   assert.equal(sched.rows[15].sourceEntryIds.length, 1);
 
-  const persistedCount = db
+  const persistedCount = loanDb
     .prepare('SELECT COUNT(*) AS cnt FROM loan_daily_schedules WHERE facility_id = ?')
     .get(facility.id).cnt;
   assert.equal(persistedCount, 31);
@@ -102,7 +107,7 @@ test('Loan Audit Service: end-to-end SQLite facility, schedule persistence, what
   assert.equal(rec.reconciliation.varianceAmount, 0);
 
   // Authoritative ledger must be completely untouched
-  const journalCountAfter = db.prepare('SELECT COUNT(*) AS cnt FROM journal_entries').get().cnt;
+  const journalCountAfter = booksDb.prepare('SELECT COUNT(*) AS cnt FROM journal_entries').get().cnt;
   assert.equal(journalCountAfter, journalCountBefore);
 
 });

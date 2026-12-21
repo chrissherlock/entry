@@ -59,7 +59,7 @@ import { createInventory } from '../operations/inventory.js';
 import { createPayroll } from '../../../apps/payroll/payroll-service.js';
 import { createTaxEngine } from '../finance/tax.js';
 import { createFx } from '../finance/fx.js';
-import { createLoanAudit } from '../finance/loan-audit.js';
+import { createLoanAudit } from '../../../apps/loans/loan-audit-service.js';
 import { createNovatedLease } from '../finance/novated-lease.js';
 import { createTutorial } from '../tutorials/tutorial.js';
 import { createAccountingCommands } from '../accounting/commands.js';

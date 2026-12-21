@@ -5,7 +5,7 @@ import {
   computeExpectedDailyInterest,
   generateLoanSchedule,
   reconcileStatementPeriod,
-} from '../../../../src/models/finance/loan-audit-engine.js';
+} from '../../../../apps/loans/loan-audit-engine.js';
 
 test('Loan Audit Engine: 100% and partial (50%) offset_ratio reduce net principal accurately', () => {
   const entries = [

@@ -9,7 +9,7 @@
 
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createLoanAudit } from '../../src/models/finance/loan-audit.js';
+import { createLoanAudit } from './loan-audit-service.js';
 import { openLoanDatabase } from './db.js';
 import { migrateLoansFromEntryDb } from './migrate.js';
 import {
