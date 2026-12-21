@@ -44,6 +44,10 @@ test('Layer 2 Slice 4: Loan outbox dispatches LOAN_INTEREST_ACCRUED, dead-letter
     assert.equal(res.processed, 2);
     assert.equal(res.postedCount, 1);
     assert.equal(res.deadLetterCount, 1);
+    const postedAck = db.prepare("SELECT ledger_event_id, journal_entry_id FROM loan_events_outbox WHERE status = 'posted'").get();
+    assert.equal(postedAck.ledger_event_id, 5010);
+    assert.equal(postedAck.journal_entry_id, 501);
+    assert.equal(res.results.find((item) => item.status === 'posted').eventId, 5010);
 
     const ctrl = getLoanControlBalances(db, { asOfDate: '2026-11-30' });
     assert.equal(ctrl.moduleKey, 'entry.loan');
