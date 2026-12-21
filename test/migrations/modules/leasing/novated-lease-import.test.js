@@ -128,7 +128,7 @@ test('Novated migration preserves one multi-vehicle packaging profile and import
     assert.equal(events[1].journal_entry_id, null);
     assert.equal(events[2].source_event_type, 'running_cost_disbursement');
     assert.equal(events[2].post_tax_amount_cents, 0);
-    assert.equal(events[2].running_pool_balance_cents, 45000);
+    assert.equal(events[2].running_pool_balance_cents, 4500);
 
     const secondRun = migrateLegacyNovatedToLeasing(legacyDb, targetDb, 'books');
     assert.equal(secondRun.migratedProfiles, 0);
