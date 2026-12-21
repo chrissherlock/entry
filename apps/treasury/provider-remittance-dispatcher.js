@@ -44,9 +44,9 @@ export async function dispatchTreasuryProviderRemittanceOutbox(
       UPDATE treasury_provider_remittance_outbox
       SET status = 'dead_letter', claim_token = NULL, claim_expires_at = NULL,
           last_error = COALESCE(NULLIF(last_error, ''), 'Maximum delivery attempts exhausted.')
-      WHERE status IN ('pending', 'failed') AND attempts >= ?
+      WHERE status IN ('pending', 'failed') AND entity_id = ? AND ledger_id = ? AND attempts >= ?
         AND (claim_token IS NULL OR claim_expires_at IS NULL OR claim_expires_at <= ?)
-    `).run(attemptsLimit, nowIso);
+    `).run(cleanEntityId, cleanLedgerId, attemptsLimit, nowIso);
     const candidates = db.prepare(`
       SELECT id, event_type AS eventType, idempotency_key AS idempotencyKey,
              entity_id AS entityId, ledger_id AS ledgerId, payload_json AS payloadJson,
