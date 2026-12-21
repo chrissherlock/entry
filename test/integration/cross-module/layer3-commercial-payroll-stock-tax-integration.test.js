@@ -167,7 +167,7 @@ test('Layer 3 Integration: Payables P2P -> Entry.Books, Payroll 7-Step, Stock Co
         }],
         protectedNetFloorCents: 100000,
         superRateBps: 1200,
-        employerPayrollTaxCents: 0,
+        employerPayrollTaxCents: 5000,
         ordinaryHours: 76,
         annualLeaveAccrualRateBps: 769,
         hourlyRateCents: 0,
@@ -204,6 +204,7 @@ test('Layer 3 Integration: Payables P2P -> Entry.Books, Payroll 7-Step, Stock Co
     assert.equal(calcLine.post_tax_deductions_cents, 150000);
     assert.equal(calcLine.net_pay_cents, 100000);
     assert.equal(calcLine.employer_super_cents, 42000);
+    assert.equal(calcLine.employer_payroll_tax_cents, 5000);
     assert.equal(calcLine.journalSynthesis.balanced, true);
     assert.deepEqual(calcLine.deductions.map((d) => d.component_type).sort(), ['NOVATED_ECM', 'NOVATED_PRE_TAX']);
     const ecmDeduction = calcLine.deductions.find((d) => d.component_type === 'NOVATED_ECM');
