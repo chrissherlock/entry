@@ -308,6 +308,12 @@ function applyLeasingSchema(db) {
       pay_frequency TEXT NOT NULL DEFAULT 'FORTNIGHTLY'
         CHECK (pay_frequency IN ('WEEKLY', 'FORTNIGHTLY', 'MONTHLY')),
       pre_tax_admin_fee_cents INTEGER NOT NULL DEFAULT 0 CHECK (pre_tax_admin_fee_cents >= 0),
+      opening_packaging_pool_cents INTEGER NOT NULL DEFAULT 0 CHECK (opening_packaging_pool_cents >= 0),
+      opening_pool_as_of_date TEXT,
+      pool_liability_account_id INTEGER,
+      opening_balance_equity_account_id INTEGER,
+      opening_journal_entry_id INTEGER,
+      opening_pool_migration_status TEXT NOT NULL DEFAULT 'NO_LEGACY_DATA',
       notes TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
       updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
@@ -441,6 +447,21 @@ function applyLeasingSchema(db) {
     db.exec('ALTER TABLE novated_deeds ADD COLUMN profile_id INTEGER REFERENCES novated_packaging_profiles(id) ON DELETE RESTRICT;');
   }
 
+  const profileCols = new Set(db.prepare('PRAGMA table_info(novated_packaging_profiles)').all().map((c) => c.name));
+  const profileAdditions = [
+    ['opening_packaging_pool_cents', 'INTEGER NOT NULL DEFAULT 0'],
+    ['opening_pool_as_of_date', 'TEXT DEFAULT NULL'],
+    ['pool_liability_account_id', 'INTEGER DEFAULT NULL'],
+    ['opening_balance_equity_account_id', 'INTEGER DEFAULT NULL'],
+    ['opening_journal_entry_id', 'INTEGER DEFAULT NULL'],
+    ['opening_pool_migration_status', "TEXT NOT NULL DEFAULT 'NOT_REVIEWED'"],
+  ];
+  for (const [column, definition] of profileAdditions) {
+    if (!profileCols.has(column)) {
+      db.exec('ALTER TABLE novated_packaging_profiles ADD COLUMN ' + column + ' ' + definition + ';');
+    }
+  }
+
   const deedAdditions = [
     ['vehicle_label', "TEXT NOT NULL DEFAULT ''"],
     ['financier_name', "TEXT NOT NULL DEFAULT ''"],
@@ -472,6 +493,41 @@ function applyLeasingSchema(db) {
   ];
   for (const [column, definition] of deedAdditions) {
     if (!deedCols.has(column)) db.exec('ALTER TABLE novated_deeds ADD COLUMN ' + column + ' ' + definition + ';');
+  }
+
+  // The packaging pool is profile-wide. Migrate only unambiguous legacy deed
+  // values; preserve ambiguous source rows for explicit operator reconciliation.
+  const pendingPoolMigrations = db.prepare(
+    "SELECT id FROM novated_packaging_profiles WHERE opening_pool_migration_status = 'NOT_REVIEWED' ORDER BY id"
+  ).all();
+  for (const { id: profileId } of pendingPoolMigrations) {
+    const legacyRows = db.prepare(
+      'SELECT id, opening_packaging_pool_cents, pool_liability_account_id, midterm_as_of_date ' +
+      'FROM novated_deeds WHERE profile_id = ? ORDER BY id'
+    ).all(profileId);
+    const nonZeroRows = legacyRows.filter((row) => Number(row.opening_packaging_pool_cents || 0) > 0);
+    const accountIds = [...new Set(legacyRows.map((row) => row.pool_liability_account_id)
+      .filter((value) => value !== null && value !== undefined).map(Number))];
+    const openingDates = [...new Set(nonZeroRows.map((row) => row.midterm_as_of_date)
+      .filter((value) => value !== null && value !== undefined && value !== ''))];
+    const ambiguous = nonZeroRows.length > 1 || accountIds.length > 1 || openingDates.length > 1;
+    if (ambiguous) {
+      db.prepare(
+        "UPDATE novated_packaging_profiles SET opening_pool_migration_status = 'REVIEW_REQUIRED' WHERE id = ?"
+      ).run(profileId);
+      continue;
+    }
+    const source = nonZeroRows[0] || null;
+    db.prepare(
+      "UPDATE novated_packaging_profiles SET opening_packaging_pool_cents = ?, opening_pool_as_of_date = ?, " +
+      "pool_liability_account_id = ?, opening_pool_migration_status = ? WHERE id = ?"
+    ).run(
+      Number(source?.opening_packaging_pool_cents || 0),
+      source?.midterm_as_of_date || null,
+      accountIds[0] ?? null,
+      (nonZeroRows.length || accountIds.length) ? 'MIGRATED' : 'NO_LEGACY_DATA',
+      profileId
+    );
   }
 
   db.exec(`

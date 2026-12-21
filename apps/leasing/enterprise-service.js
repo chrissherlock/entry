@@ -577,12 +577,29 @@ export function createLeasingEnterpriseService(db) {
     }
     const fee = Number(input.preTaxAdminFeeCents || 0);
     if (!Number.isSafeInteger(fee) || fee < 0) throw new LedgerError('Invalid pre-tax administration fee.', 400);
+    const openingPoolCents = Number(input.openingPackagingPoolCents || 0);
+    if (!Number.isSafeInteger(openingPoolCents) || openingPoolCents < 0) {
+      throw new LedgerError('openingPackagingPoolCents must be a non-negative integer number of cents.', 400);
+    }
+    const openingPoolDate = input.openingPoolAsOfDate ? normalizeIsoDate(input.openingPoolAsOfDate) : null;
+    if (input.openingPoolAsOfDate && !openingPoolDate) {
+      throw new LedgerError('openingPoolAsOfDate must be a valid YYYY-MM-DD date.', 400);
+    }
+    const poolAccountId = input.poolLiabilityAccountId === undefined || input.poolLiabilityAccountId === null || input.poolLiabilityAccountId === ''
+      ? null : Number(input.poolLiabilityAccountId);
+    const equityAccountId = input.openingBalanceEquityAccountId === undefined || input.openingBalanceEquityAccountId === null || input.openingBalanceEquityAccountId === ''
+      ? null : Number(input.openingBalanceEquityAccountId);
+    for (const [field, id] of [['poolLiabilityAccountId', poolAccountId], ['openingBalanceEquityAccountId', equityAccountId]]) {
+      if (id !== null && (!Number.isSafeInteger(id) || id <= 0)) throw new LedgerError(field + ' must be a positive account ID.', 400);
+    }
     const info = db.prepare(
       'INSERT INTO novated_packaging_profiles ' +
-      '(entity_id, ledger_id, employee_name, employer_name, provider_name, account_reference, pay_frequency, pre_tax_admin_fee_cents, notes) ' +
-      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+      '(entity_id, ledger_id, employee_name, employer_name, provider_name, account_reference, pay_frequency, pre_tax_admin_fee_cents, ' +
+      'opening_packaging_pool_cents, opening_pool_as_of_date, pool_liability_account_id, opening_balance_equity_account_id, notes) ' +
+      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
     ).run(entityId, ledgerId, String(input.employeeName || ''), String(input.employerName || ''),
-      String(input.providerName || ''), String(input.accountReference || ''), frequency, fee, String(input.notes || ''));
+      String(input.providerName || ''), String(input.accountReference || ''), frequency, fee,
+      openingPoolCents, openingPoolDate, poolAccountId, equityAccountId, String(input.notes || ''));
     return getPackagingProfile(Number(info.lastInsertRowid));
   }
 
@@ -623,6 +640,22 @@ export function createLeasingEnterpriseService(db) {
     }
     const fee = Number(updates.preTaxAdminFeeCents ?? profile.pre_tax_admin_fee_cents);
     if (!Number.isSafeInteger(fee) || fee < 0) throw new LedgerError('Invalid pre-tax administration fee.', 400);
+    const openingPoolCents = Number(updates.openingPackagingPoolCents ?? profile.opening_packaging_pool_cents ?? 0);
+    if (!Number.isSafeInteger(openingPoolCents) || openingPoolCents < 0) {
+      throw new LedgerError('openingPackagingPoolCents must be a non-negative integer number of cents.', 400);
+    }
+    const rawOpeningPoolDate = updates.openingPoolAsOfDate === undefined ? profile.opening_pool_as_of_date : updates.openingPoolAsOfDate;
+    const openingPoolDate = rawOpeningPoolDate ? normalizeIsoDate(rawOpeningPoolDate) : null;
+    if (rawOpeningPoolDate && !openingPoolDate) {
+      throw new LedgerError('openingPoolAsOfDate must be a valid YYYY-MM-DD date.', 400);
+    }
+    const rawPoolAccountId = updates.poolLiabilityAccountId === undefined ? profile.pool_liability_account_id : updates.poolLiabilityAccountId;
+    const poolAccountId = rawPoolAccountId === null || rawPoolAccountId === '' ? null : Number(rawPoolAccountId);
+    const rawEquityAccountId = updates.openingBalanceEquityAccountId === undefined ? profile.opening_balance_equity_account_id : updates.openingBalanceEquityAccountId;
+    const equityAccountId = rawEquityAccountId === null || rawEquityAccountId === '' ? null : Number(rawEquityAccountId);
+    for (const [field, id] of [['poolLiabilityAccountId', poolAccountId], ['openingBalanceEquityAccountId', equityAccountId]]) {
+      if (id !== null && (!Number.isSafeInteger(id) || id <= 0)) throw new LedgerError(field + ' must be a positive account ID.', 400);
+    }
     const before = {
       employeeName: profile.employee_name,
       employerName: profile.employer_name,
@@ -630,6 +663,10 @@ export function createLeasingEnterpriseService(db) {
       accountReference: profile.account_reference,
       payFrequency: profile.pay_frequency,
       preTaxAdminFeeCents: Number(profile.pre_tax_admin_fee_cents || 0),
+      openingPackagingPoolCents: Number(profile.opening_packaging_pool_cents || 0),
+      openingPoolAsOfDate: profile.opening_pool_as_of_date || null,
+      poolLiabilityAccountId: profile.pool_liability_account_id ?? null,
+      openingBalanceEquityAccountId: profile.opening_balance_equity_account_id ?? null,
       notes: profile.notes,
     };
     const after = {
@@ -639,6 +676,10 @@ export function createLeasingEnterpriseService(db) {
       accountReference: String(updates.accountReference ?? profile.account_reference),
       payFrequency: frequency,
       preTaxAdminFeeCents: fee,
+      openingPackagingPoolCents: openingPoolCents,
+      openingPoolAsOfDate: openingPoolDate,
+      poolLiabilityAccountId: poolAccountId,
+      openingBalanceEquityAccountId: equityAccountId,
       notes: String(updates.notes ?? profile.notes),
     };
     const changes = {};
@@ -649,10 +690,12 @@ export function createLeasingEnterpriseService(db) {
     return withTransaction(db, () => {
       db.prepare(
         'UPDATE novated_packaging_profiles SET employee_name = ?, employer_name = ?, provider_name = ?, ' +
-        'account_reference = ?, pay_frequency = ?, pre_tax_admin_fee_cents = ?, notes = ?, ' +
+        'account_reference = ?, pay_frequency = ?, pre_tax_admin_fee_cents = ?, opening_packaging_pool_cents = ?, ' +
+        'opening_pool_as_of_date = ?, pool_liability_account_id = ?, opening_balance_equity_account_id = ?, notes = ?, ' +
         "updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?"
       ).run(after.employeeName, after.employerName, after.providerName, after.accountReference,
-        after.payFrequency, after.preTaxAdminFeeCents, after.notes, profile.id);
+        after.payFrequency, after.preTaxAdminFeeCents, after.openingPackagingPoolCents, after.openingPoolAsOfDate,
+        after.poolLiabilityAccountId, after.openingBalanceEquityAccountId, after.notes, profile.id);
       rbac.recordApprovalLog({
         aggregateType: 'novated_packaging_profile',
         aggregateId: profile.id,
@@ -670,7 +713,7 @@ export function createLeasingEnterpriseService(db) {
     const centsFields = [
       'fbtBaseCostCents', 'annualEcmTargetCents', 'monthlyLeaseNetCents',
       'monthlyLeaseGstCents', 'residualValueIncGstCents', 'residualValueExGstCents',
-      'latestPayoutQuoteCents', 'openingResidualSavingsCents', 'openingPackagingPoolCents',
+      'latestPayoutQuoteCents', 'openingResidualSavingsCents',
       'atoMinimumResidualExGstCents', 'atoMinimumResidualIncGstCents',
       'settlementInsurerPayoutCents', 'settlementContractPayoutCents', 'settlementPoolRefundCents',
     ];
@@ -708,7 +751,6 @@ export function createLeasingEnterpriseService(db) {
     }
     for (const [key, column] of [
       ['residualAssetAccountId', 'residual_asset_account_id'],
-      ['poolLiabilityAccountId', 'pool_liability_account_id'],
     ]) {
       const raw = input[key] === undefined ? (existing[column] ?? null) : input[key];
       if (raw === null || raw === '') { values[column] = null; continue; }

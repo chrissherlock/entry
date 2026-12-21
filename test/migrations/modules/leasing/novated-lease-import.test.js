@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { openLeasingDatabase } from '../../../../apps/leasing/db.js';
 import { migrateLegacyNovatedToLeasing } from '../../../../apps/leasing/migrate-novated.js';
 import { createDatabase } from '../../../../src/models/ledger/db.js';
@@ -75,7 +78,9 @@ test('Novated migration preserves one multi-vehicle packaging profile and import
   const legacyDb = createDatabase(':memory:', {
     initialAdmin: { username: 'admin.multi', password: 'AdminPassword123!' },
   });
-  const targetDb = openLeasingDatabase(':memory:');
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-novated-profile-opening-migration-'));
+  const targetDbPath = path.join(tempDir, 'leasing.db');
+  let targetDb = openLeasingDatabase(targetDbPath);
   try {
     const account = legacyDb.prepare(
       "INSERT INTO packaging_accounts (ledger_id, employee_name, employer_name, provider_name, pay_frequency, account_admin_fee_pretax) VALUES (1, 'Alex Employee', 'Acme', 'FleetCo', 'fortnightly', 12.50)"
@@ -137,9 +142,77 @@ test('Novated migration preserves one multi-vehicle packaging profile and import
     assert.equal(secondRun.migratedTransactions, 0);
     assert.equal(targetDb.prepare('SELECT COUNT(*) AS c FROM novated_packaging_profiles').get().c, 1);
     assert.equal(targetDb.prepare('SELECT COUNT(*) AS c FROM novated_deeds').get().c, 2);
+
+    // The historical deed-level pool field may have been copied onto each vehicle.
+    // Do not sum two such values into the one profile-level opening balance.
+    targetDb.prepare(
+      'UPDATE novated_deeds SET opening_packaging_pool_cents = 125000, pool_liability_account_id = 1310, midterm_as_of_date = ? WHERE profile_id = ?'
+    ).run('2026-01-01', profiles[0].id);
+    targetDb.prepare(
+      "UPDATE novated_packaging_profiles SET opening_pool_migration_status = 'NOT_REVIEWED' WHERE id = ?"
+    ).run(profiles[0].id);
+    targetDb.close();
+    targetDb = openLeasingDatabase(targetDbPath);
+    const reopenedProfile = targetDb.prepare('SELECT * FROM novated_packaging_profiles WHERE id = ?').get(profiles[0].id);
+    assert.equal(reopenedProfile.opening_pool_migration_status, 'REVIEW_REQUIRED');
+    assert.equal(reopenedProfile.opening_packaging_pool_cents, 0,
+      'ambiguous per-deed pool values must not be summed or automatically posted');
+    assert.equal(reopenedProfile.pool_liability_account_id, null,
+      'ambiguous legacy account selections must remain unresolved');
+    const preservedLegacyRows = targetDb.prepare(
+      'SELECT opening_packaging_pool_cents FROM novated_deeds WHERE profile_id = ? ORDER BY id'
+    ).all(profiles[0].id);
+    assert.deepEqual(preservedLegacyRows.map((row) => row.opening_packaging_pool_cents), [125000, 125000]);
+
+    // A single legacy source value is safe to migrate to the profile exactly once.
+    const singleAccount = legacyDb.prepare(
+      "INSERT INTO packaging_accounts (ledger_id, employee_name, employer_name, provider_name, pay_frequency) VALUES (1, 'Single employee', 'Acme', 'FleetCo', 'fortnightly')"
+    ).run();
+    legacyDb.prepare(
+      "INSERT INTO novated_leases (packaging_account_id, vehicle_label, financier_name, status, lease_start_date, lease_end_date, fbt_base_cost, fbt_treatment, residual_value_inc_gst) VALUES (?, 'Single vehicle', 'Fleet Finance', 'active', '2026-01-01', '2030-12-31', 50000, 'ev_exempt', 18000)"
+    ).run(Number(singleAccount.lastInsertRowid));
+    const singleMigration = migrateLegacyNovatedToLeasing(legacyDb, targetDb, 'books');
+    assert.equal(singleMigration.migratedProfiles, 1);
+    const singleDeed = targetDb.prepare(
+      "SELECT d.id FROM novated_deeds d JOIN novated_packaging_profiles p ON p.id = d.profile_id WHERE p.employee_name = 'Single employee'"
+    ).get();
+    const singleProfile = targetDb.prepare(
+      "SELECT id FROM novated_packaging_profiles WHERE employee_name = 'Single employee'"
+    ).get();
+    assert.ok(singleDeed && singleProfile);
+    targetDb.prepare(
+      'UPDATE novated_deeds SET opening_packaging_pool_cents = 84000, pool_liability_account_id = 1310, midterm_as_of_date = ? WHERE id = ?'
+    ).run('2026-02-01', singleDeed.id);
+    targetDb.prepare(
+      "UPDATE novated_packaging_profiles SET opening_pool_migration_status = 'NOT_REVIEWED' WHERE id = ?"
+    ).run(singleProfile.id);
+    targetDb.close();
+    targetDb = openLeasingDatabase(targetDbPath);
+    const migratedSingleProfile = targetDb.prepare(
+      'SELECT * FROM novated_packaging_profiles WHERE id = ?'
+    ).get(singleProfile.id);
+    assert.equal(migratedSingleProfile.opening_pool_migration_status, 'MIGRATED');
+    assert.equal(migratedSingleProfile.opening_packaging_pool_cents, 84000);
+    assert.equal(migratedSingleProfile.opening_pool_as_of_date, '2026-02-01');
+    assert.equal(migratedSingleProfile.pool_liability_account_id, 1310);
+
+    const configuredProfile = targetDb.prepare(
+      "INSERT INTO novated_packaging_profiles (entity_id, ledger_id, employee_name, opening_packaging_pool_cents, opening_pool_as_of_date, pool_liability_account_id) VALUES ('default', 1, 'New profile', 99000, '2026-03-01', 1310)"
+    ).run();
+    targetDb.close();
+    targetDb = openLeasingDatabase(targetDbPath);
+    const persistedConfiguredProfile = targetDb.prepare(
+      'SELECT * FROM novated_packaging_profiles WHERE id = ?'
+    ).get(Number(configuredProfile.lastInsertRowid));
+    assert.equal(persistedConfiguredProfile.opening_pool_migration_status, 'NO_LEGACY_DATA');
+    assert.equal(persistedConfiguredProfile.opening_packaging_pool_cents, 99000,
+      'normal database startup must not reset profile opening balances entered after migration');
+    assert.equal(persistedConfiguredProfile.opening_pool_as_of_date, '2026-03-01');
+    assert.equal(persistedConfiguredProfile.pool_liability_account_id, 1310);
   } finally {
     legacyDb.close();
-    targetDb.close();
+    targetDb?.close();
+    fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });
 

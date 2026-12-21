@@ -43,12 +43,22 @@ function renderProfile(profile) {
     <div class="stat-card"><span class="stat-label">Employer</span><strong class="stat-value">${esc(profile.employer_name || '—')}</strong></div>
     <div class="stat-card"><span class="stat-label">Provider</span><strong class="stat-value">${esc(profile.provider_name || '—')}</strong></div>
     <div class="stat-card"><span class="stat-label">Pay cycle</span><strong class="stat-value">${esc(profile.pay_frequency || '—')}</strong></div>`;
+  const openingPoolWarning = root.querySelector('#nvp-opening-pool-warning');
+  if (profile.opening_pool_migration_status === 'REVIEW_REQUIRED') {
+    openingPoolWarning.textContent = 'Legacy vehicle-deed records contain multiple opening packaging-pool values or conflicting GL account selections. They have been preserved for review and were not summed or migrated automatically. Reconcile the source values before posting an opening balance.';
+    openingPoolWarning.hidden = false;
+  } else {
+    openingPoolWarning.textContent = '';
+    openingPoolWarning.hidden = true;
+  }
   root.querySelector('#nvp-employee').value = profile.employee_name || '';
   root.querySelector('#nvp-employer').value = profile.employer_name || '';
   root.querySelector('#nvp-provider').value = profile.provider_name || '';
   root.querySelector('#nvp-reference').value = profile.account_reference || '';
   root.querySelector('#nvp-frequency').value = profile.pay_frequency || 'FORTNIGHTLY';
   root.querySelector('#nvp-admin-fee').value = (Number(profile.pre_tax_admin_fee_cents || 0) / 100).toFixed(2);
+  root.querySelector('#nvp-opening-pool').value = (Number(profile.opening_packaging_pool_cents || 0) / 100).toFixed(2);
+  root.querySelector('#nvp-opening-pool-date').value = profile.opening_pool_as_of_date || '';
   root.querySelector('#nvp-notes').value = profile.notes || '';
   root.querySelector('#nvp-profile-edit-id').value = String(profile.id);
   root.querySelector('#nvp-profile-submit').textContent = 'Save profile changes';
@@ -152,7 +162,6 @@ function editDeed(deed) {
   root.querySelector('#nvp-edit-residual-estimated').value = String(deed.residual_is_estimated || 0);
   root.querySelector('#nvp-edit-midterm-date').value = deed.midterm_as_of_date || '';
   centsInput('#nvp-edit-opening-residual', deed.opening_residual_savings_cents);
-  centsInput('#nvp-edit-opening-pool', deed.opening_packaging_pool_cents);
   centsInput('#nvp-edit-payout-quote', deed.latest_payout_quote_cents);
   root.querySelector('#nvp-edit-payout-date').value = deed.latest_payout_quote_date || '';
   centsInput('#nvp-edit-settlement-contract', deed.settlement_contract_payout_cents);
@@ -193,7 +202,6 @@ deedEditForm.addEventListener('submit', async (event) => {
       residualIsEstimated: root.querySelector('#nvp-edit-residual-estimated').value === '1',
       midtermAsOfDate: root.querySelector('#nvp-edit-midterm-date').value || null,
       openingResidualSavingsCents: amount('#nvp-edit-opening-residual'),
-      openingPackagingPoolCents: amount('#nvp-edit-opening-pool'),
       latestPayoutQuoteCents: root.querySelector('#nvp-edit-payout-quote').value === '' ? null : amount('#nvp-edit-payout-quote'),
       latestPayoutQuoteDate: root.querySelector('#nvp-edit-payout-date').value || null,
       settlementContractPayoutCents: amount('#nvp-edit-settlement-contract'),
@@ -239,6 +247,8 @@ function clearProfileEdit() {
   profileForm.reset();
   root.querySelector('#nvp-profile-edit-id').value = '';
   root.querySelector('#nvp-admin-fee').value = '0';
+  root.querySelector('#nvp-opening-pool').value = '0';
+  root.querySelector('#nvp-opening-pool-date').value = '';
   root.querySelector('#nvp-profile-submit').textContent = 'Create profile';
   root.querySelector('#nvp-profile-cancel').hidden = true;
 }
@@ -256,6 +266,8 @@ profileForm.addEventListener('submit', async (event) => {
         accountReference: root.querySelector('#nvp-reference').value.trim(),
         payFrequency: root.querySelector('#nvp-frequency').value,
         preTaxAdminFeeCents: Math.round(Number(root.querySelector('#nvp-admin-fee').value || 0) * 100),
+        openingPackagingPoolCents: Math.round(Number(root.querySelector('#nvp-opening-pool').value || 0) * 100),
+        openingPoolAsOfDate: root.querySelector('#nvp-opening-pool-date').value || null,
         notes: root.querySelector('#nvp-notes').value.trim(),
       }) }
     );
