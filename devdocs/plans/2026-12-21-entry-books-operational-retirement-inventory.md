@@ -33,7 +33,6 @@ The extraction is incomplete while specialist modules still depend on operationa
 | Books API surface | Controller | Runtime registration | Specialist owner |
 | --- | --- | --- | --- |
 | `/api/v1/inventory*` | `src/controllers/inventory.js` | `createInventoryRouter(deps)` | Stock |
-| `/api/v1/payroll*` | `src/controllers/payroll.js` | `createPayrollRouter(deps)` | Pay |
 | `/api/v1/loan-audits*` | `src/controllers/loan-audit.js` | `createLoanAuditRouter(deps)` | Loan |
 | `/api/v1/novated-leases*` | `src/controllers/novated-lease.js` | `createNovatedLeaseRouter(deps)` | Lease |
 
@@ -56,7 +55,7 @@ Therefore `/leases` is still a second operational application and persistence pa
 | Specialist application | Current imported service | Current consumers found |
 | --- | --- | --- |
 | Stock | `apps/stock/inventory-service.js` — `createInventory` (moved from `src/models/operations/inventory.js` in the service-ownership slice) | `apps/stock/app.js`; `src/models/catalog/catalog.js` system-context composition; `src/models/accounting/commands.js` inventory-event command; legacy Books inventory controller; historical Books operational acceptance tests |
-| Pay | `apps/payroll/payroll-service.js` — `createPayroll`, `parsePayrollCsv` (moved from `src/models/operations/payroll.js` in the first service-ownership slice) | `apps/payroll/app.js`; `src/models/catalog/catalog.js` system-context composition; legacy Books payroll controller; historical Books operational acceptance tests |
+| Pay | `apps/payroll/payroll-service.js` — `createPayroll`, `parsePayrollCsv` (moved from `src/models/operations/payroll.js`) | `apps/payroll/app.js`; direct legacy-source seeding in `test/migrations/modules/satellite-apps-migration.test.js`; preserved Phase 1–10 acceptance test |
 | Loan | `apps/loans/loan-audit-service.js` — `createLoanAudit` (moved from `src/models/finance/loan-audit.js` in the service-ownership slice); pure calculation engine is now `apps/loans/loan-audit-engine.js` | `apps/loans/app.js`; `src/models/catalog/catalog.js` system-context composition; legacy Books loan-audit controller; module unit/integration tests |
 | Legacy novated lease | `src/models/finance/novated-lease.js` — `createNovatedLease` | `apps/leases/app.js`; `src/models/catalog/catalog.js` system-context composition; legacy Books novated-lease controller; novated-lease regression tests |
 
@@ -64,7 +63,7 @@ Stock still imports its operational implementation from the old Books source tre
 
 The canonical `apps/leasing` service is already implemented inside that module; the old `createNovatedLease` service belongs to the duplicate legacy path and its Books router.
 
-The coupling is not limited to the HTTP controllers. `src/models/catalog/catalog.js` imports and constructs all four services inside `buildSystemContext()` and returns them as part of the Books system context. Consequently, setting `ENTRY_DISABLE_LEGACY_OPERATIONAL_ROUTES=1` hides the legacy HTTP routers but does **not** stop Books from constructing these operational services. The final removal must also remove these imports, constructions and returned context properties after all callers have been relocated.
+The coupling is not limited to the HTTP controllers. `src/models/catalog/catalog.js` still constructs Inventory, Loan Audit and legacy Novated Lease services inside `buildSystemContext()` for the remaining Books routes/command boundary; Payroll has been removed from the Books context along with its legacy route. Consequently, setting `ENTRY_DISABLE_LEGACY_OPERATIONAL_ROUTES=1` hides the remaining legacy HTTP routers but does **not** stop Books from constructing those remaining operational services. The final removal must also remove their imports, constructions and returned context properties after all callers have been relocated.
 
 There is one additional dependency that must be resolved deliberately: `createAccountingCommands()` in `src/models/accounting/commands.js` receives the Books-context `inventory` service and its `inventory.event` command directly calls `recordInventoryPurchase`, `recordInventorySale` or `recordPhysicalCount`. This is not just a legacy HTTP-controller dependency. The command boundary currently combines Stock operational mutation with Books posting. Before removing `inventory` from `buildSystemContext()`, move operational event ownership to Entry.Stock and retain an explicit, validated Books financial-posting boundary. Do not simply delete the `inventory.event` command or leave it writing to Books-owned inventory tables.
 
@@ -178,4 +177,4 @@ Each slice should be a separate PR linked to #159. No slice should remove data o
 4. Existing migrations do not yet provide strong enough row-by-row reconciliation evidence to authorise destructive removal.
 5. Fresh Books database initialisation still creates all 13 operational tables, so route removal alone would not complete retirement.
 
-These findings are the baseline for the implementation PRs. No data has been deleted and no production code has been changed by this inventory.
+These findings are the baseline for the implementation PRs. Subsequent service-ownership and route-retirement PRs are recorded in the #159 issue progress log. No data has been deleted by this inventory.
