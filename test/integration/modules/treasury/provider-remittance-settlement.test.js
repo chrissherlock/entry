@@ -104,6 +104,7 @@ test('Treasury provider remittance requires release and matched cleared bank evi
     const eventEnvelope = JSON.parse(db.prepare('SELECT payload_json AS payloadJson FROM treasury_provider_remittance_outbox').get().payloadJson);
     assert.equal(eventEnvelope.eventType, 'PROVIDER_REMITTANCE_ACKNOWLEDGED');
     assert.equal(eventEnvelope.producerModule, 'entry.treasury');
+    assert.equal(eventEnvelope.payload.allocationId, allocation.id);
     assert.equal(eventEnvelope.payload.booksLedgerEventId, 9001);
     assert.equal(eventEnvelope.payload.journalEntryId, 9101);
     assert.equal(eventEnvelope.payload.profileId, 17);
