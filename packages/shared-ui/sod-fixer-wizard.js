@@ -61,7 +61,13 @@ async function applyFixAction(fix) {
     if (!res.ok) {
       throw new Error(body.error || `Unable to update governance mode (HTTP ${res.status}).`);
     }
-    return `Governance mode switched to ${fix.targetMode === 'SINGLE_OWNER' ? 'Single-Owner (Solo)' : 'Business (Maker / Checker)'}.`;
+    return `Governance mode switched to ${
+      fix.targetMode === 'SINGLE_OWNER'
+        ? 'Single-Owner (Solo)'
+        : fix.targetMode === 'TWO_PARTY_FOUR_EYES'
+          ? 'Two-Party (Co-Owner / Four-Eyes)'
+          : 'Business (Maker / Checker)'
+    }.`;
   }
 
   if (fix.actionType === 'SET_MODULE_ROLE') {
@@ -282,6 +288,23 @@ export async function renderSodFixerWizard(container, { onChanged } = {}) {
         selectDefaultFix(finding);
       }
 
+      const twoPartyHtml = finding.twoPartyMatrix
+        ? `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-bottom:16px;">
+            <div class="v2-card" style="padding:14px 16px;margin:0;">
+              <strong style="display:block;margin-bottom:6px;">What CAN be separated (2 people)</strong>
+              <ul class="v2-muted" style="margin:0;padding-left:18px;font-size:var(--text-sm);">
+                ${(finding.twoPartyMatrix.canSeparate || []).map((item) => `<li style="margin-bottom:4px;">${esc(item)}</li>`).join('')}
+              </ul>
+            </div>
+            <div class="v2-card" style="padding:14px 16px;margin:0;border-color:var(--ux-pill-awaiting-fg, #b45309);">
+              <strong style="display:block;margin-bottom:6px;">What CANNOT be separated (needs 3+ people)</strong>
+              <ul class="v2-muted" style="margin:0;padding-left:18px;font-size:var(--text-sm);">
+                ${(finding.twoPartyMatrix.cannotSeparate || []).map((item) => `<li style="margin-bottom:4px;">${esc(item)}</li>`).join('')}
+              </ul>
+            </div>
+          </div>`
+        : '';
+
       const displayPos = Math.min(stepIndex + 1, remaining.length);
       container.innerHTML = `<section class="v2-card" aria-labelledby="sod-step-title">
         <div class="v2-card-header">
@@ -303,6 +326,7 @@ export async function renderSodFixerWizard(container, { onChanged } = {}) {
           <strong>What’s happening:</strong> ${esc(finding.summary)}
           <p class="v2-muted" style="margin:6px 0 0;"><strong>Why it matters:</strong> ${esc(finding.whyItMatters)}</p>
         </div>
+        ${twoPartyHtml}
         <fieldset style="border:none;padding:0;margin:0 0 18px;">
           <legend style="font-weight:600;margin-bottom:10px;">Choose how you’d like to resolve this:</legend>
           <div class="v2-stack">
@@ -355,6 +379,20 @@ export async function renderSodFixerWizard(container, { onChanged } = {}) {
       document.getElementById('sod-apply-btn')?.addEventListener('click', async () => {
         const chosen = finding.fixes.find((fx) => fx.id === selectedFixId);
         if (!chosen) return;
+        if (chosen.actionType === 'CONTINUE_ROLE_SPLIT') {
+          skippedIds.add(finding.id);
+          const nextRemaining = actionable.filter((f) => !skippedIds.has(f.id));
+          statusMsg = 'Staying in Strict Maker / Checker mode — split each workspace role between your two users below.';
+          statusIsErr = false;
+          if (!nextRemaining.length) {
+            mode = 'done';
+          } else {
+            stepIndex = 0;
+            selectDefaultFix(nextRemaining[0]);
+          }
+          render();
+          return;
+        }
         busy = true;
         statusMsg = '';
         statusIsErr = false;

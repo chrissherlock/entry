@@ -344,10 +344,15 @@ const CACHED_SOD_EDGES = Object.freeze(buildSodEdges());
 
 /**
  * Evaluates SoD conflicts on the transitive closure of a capability set.
- * Under `SINGLE_OWNER`, conflicts are surfaced as non-blocking INFORMATIONAL notices.
+ * - Under `SINGLE_OWNER`, conflicts are surfaced as non-blocking INFORMATIONAL notices (direct posting).
+ * - Under `TWO_PARTY_FOUR_EYES`, static Maker/Checker overlaps are INFORMATIONAL because both co-owners
+ *   may initiate and approve, while Four-Eyes enforcement prevents approving one's own transaction.
+ * - Under `DUAL_DUTY_MAKER_CHECKER`, static Maker/Checker overlaps are BLOCKING.
  */
 export function evaluateCapabilitySod(capabilityKeys = [], { governanceMode = 'DUAL_DUTY_MAKER_CHECKER' } = {}) {
   const closure = new Set(computeTransitiveClosure(capabilityKeys));
+  const allowsStaticOverlap =
+    governanceMode === 'SINGLE_OWNER' || governanceMode === 'TWO_PARTY_FOUR_EYES';
   const conflicts = [];
   for (const edge of CACHED_SOD_EDGES) {
     if (closure.has(edge.a) && closure.has(edge.b)) {
@@ -355,7 +360,7 @@ export function evaluateCapabilitySod(capabilityKeys = [], { governanceMode = 'D
         a: edge.a,
         b: edge.b,
         reason: edge.reason,
-        severity: governanceMode === 'SINGLE_OWNER' ? 'INFORMATIONAL' : 'BLOCKING',
+        severity: allowsStaticOverlap ? 'INFORMATIONAL' : 'BLOCKING',
       });
     }
   }
@@ -363,7 +368,7 @@ export function evaluateCapabilitySod(capabilityKeys = [], { governanceMode = 'D
     governanceMode,
     closure: [...closure].sort(),
     conflicts,
-    isValid: governanceMode === 'SINGLE_OWNER' || conflicts.length === 0,
+    isValid: allowsStaticOverlap || conflicts.length === 0,
   };
 }
 

@@ -77,6 +77,19 @@ export function diagnoseTenantAccess({
     (e.resolved?.sodConflicts || []).some((c) => c.severity === 'BLOCKING')
   );
 
+  const TWO_PARTY_CAPABILITY_MATRIX = Object.freeze({
+    canSeparate: Object.freeze([
+      '2-way Maker / Checker on journals, bills, invoices, and transfers (Partner A enters, Partner B approves).',
+      'Co-Owner Four-Eyes approval: both partners can initiate and approve entries, as long as neither approves their own entry.',
+      'Admin Duty vs. Operational Duty session separation (system configuration stays isolated from day-to-day ledger posting).',
+    ]),
+    cannotSeparate: Object.freeze([
+      '3-way Payables chains (Manage Suppliers → Enter Bills → Release Payment Batches) mathematically require at least 3 distinct people.',
+      '3-way Receivables / Cash chains (Manage Customers → Record Receipts → Reconcile Bank Statements) require at least 3 distinct people.',
+      'Independent Payroll + Bank Reconciliation + Approval chains require a 3rd person (such as an external bookkeeper or accountant).',
+    ]),
+  });
+
   if (
     governanceMode === 'DUAL_DUTY_MAKER_CHECKER' &&
     operationalEvaluated.length === 1 &&
@@ -113,6 +126,88 @@ export function diagnoseTenantAccess({
           label: 'Keep Maker / Checker & Add a Second User',
           description:
             'Open the Users Directory to invite a bookkeeper, accountant, or second approver so duties can be split between two people.',
+        },
+      ],
+    });
+  } else if (
+    governanceMode === 'DUAL_DUTY_MAKER_CHECKER' &&
+    operationalEvaluated.length === 2 &&
+    usersWithBlockingSod.length > 0
+  ) {
+    const names = operationalEvaluated.map((e) => e.displayName).join(' and ');
+    findings.push({
+      id: 'two-party-governance-advisory',
+      type: 'TWO_PARTY_GOVERNANCE_ADVISORY',
+      severity: 'BLOCKING',
+      title: '2-party team detected — full 3-way Separation of Duties is not possible with 2 users',
+      summary: `Only 2 operational users exist (${names}). Under strict Maker / Checker mode, 3-way chains cannot be fully separated without either switching to Two-Party (Co-Owner / Four-Eyes) or adding a 3rd user.`,
+      whyItMatters:
+        'With 2 co-owners or a business owner + bookkeeper, locking one person to Maker-only and the other to Checker-only breaks holiday cover and still cannot separate 3-stage chains (e.g. Supplier Setup → Bill Entry → Payment Release).',
+      affectedUserId: operationalEvaluated[0].user.id,
+      affectedUserName: names,
+      moduleKey: null,
+      moduleLabel: 'Two-Party Governance',
+      twoPartyMatrix: TWO_PARTY_CAPABILITY_MATRIX,
+      fixes: [
+        {
+          id: 'switch-two-party-four-eyes',
+          actionType: 'SET_GOVERNANCE_MODE',
+          targetMode: 'TWO_PARTY_FOUR_EYES',
+          recommended: true,
+          label: 'Switch to Two-Party (Co-Owner / Four-Eyes) Mode',
+          description:
+            'Recommended for 2-person teams. Both users can initiate and approve transactions while preventing anyone from approving their own entries.',
+        },
+        {
+          id: 'keep-strict-split-two-party',
+          actionType: 'CONTINUE_ROLE_SPLIT',
+          recommended: false,
+          label: 'Cannot use Four-Eyes? Stay in Strict Maker / Checker & split 2-way roles below',
+          description:
+            'Proceed to assign one user as Maker (Operator) and the other as Checker (Approver) per workspace. Note: 3-way chains will still require a 3rd user.',
+        },
+        {
+          id: 'add-third-user',
+          actionType: 'OPEN_LINK',
+          href: '/settings.html#users',
+          recommended: false,
+          label: 'Add a 3rd User (e.g. External Accountant / Bookkeeper)',
+          description:
+            'Open the Users Directory to add a 3rd operational user so 3-way Creator / Approver / Releaser separation can be enforced.',
+        },
+      ],
+    });
+  } else if (governanceMode === 'TWO_PARTY_FOUR_EYES' && operationalEvaluated.length <= 2) {
+    findings.push({
+      id: 'two-party-scope-note',
+      type: 'TWO_PARTY_SCOPE_NOTE',
+      severity: 'ADVISORY',
+      title: 'Two-Party (Co-Owner / Four-Eyes) Mode is active',
+      summary:
+        'Both co-owners can create and approve transactions, while Four-Eyes controls prevent anyone from approving their own entries.',
+      whyItMatters:
+        'Because there are 2 operational users, 2-way approval is protected, while full 3-way separation (Creator, Approver, Releaser) requires adding a 3rd user.',
+      affectedUserId: null,
+      affectedUserName: null,
+      moduleKey: null,
+      moduleLabel: 'Two-Party Governance',
+      twoPartyMatrix: TWO_PARTY_CAPABILITY_MATRIX,
+      fixes: [
+        {
+          id: 'add-third-user-advisory',
+          actionType: 'OPEN_LINK',
+          href: '/settings.html#users',
+          recommended: false,
+          label: 'Add a 3rd User to Enable Full 3-Way Separation',
+          description: 'When your team grows to 3+ operational users, you can upgrade to full Business (Maker / Checker) mode.',
+        },
+        {
+          id: 'upgrade-maker-checker',
+          actionType: 'SET_GOVERNANCE_MODE',
+          targetMode: 'DUAL_DUTY_MAKER_CHECKER',
+          recommended: false,
+          label: 'Switch to Strict Business (Maker / Checker) Mode',
+          description: 'Enforce strict static role separation across every workspace.',
         },
       ],
     });

@@ -108,3 +108,50 @@ test('Access Diagnostics groups conflicts per module instead of dumping all modu
   assert.ok(sodModules.includes('treasury'));
   assert.ok(sodModules.includes('payables'));
 });
+
+test('Access Diagnostics detects 2-party team in Maker/Checker mode and explains what can vs cannot be separated', () => {
+  const report = diagnoseTenantAccess({
+    users: [
+      { id: 1, username: 'alice', formattedName: 'Alice Co-Owner', role: 'owner', isActive: true },
+      { id: 2, username: 'bob', formattedName: 'Bob Co-Owner', role: 'owner', isActive: true },
+    ],
+    getUserGrants: () => ({
+      isErpAdmin: false,
+      modules: {
+        books: { operationalRole: 'owner', domainRole: '' },
+        payables: { operationalRole: 'owner', domainRole: '' },
+      },
+    }),
+    governanceMode: 'DUAL_DUTY_MAKER_CHECKER',
+    bookType: 'BUSINESS',
+  });
+
+  const twoParty = report.findings.find((f) => f.type === 'TWO_PARTY_GOVERNANCE_ADVISORY');
+  assert.ok(twoParty, 'Expected TWO_PARTY_GOVERNANCE_ADVISORY for 2-person team');
+  assert.ok(Array.isArray(twoParty.twoPartyMatrix.canSeparate) && twoParty.twoPartyMatrix.canSeparate.length >= 2);
+  assert.ok(Array.isArray(twoParty.twoPartyMatrix.cannotSeparate) && twoParty.twoPartyMatrix.cannotSeparate.length >= 2);
+  assert.equal(twoParty.fixes[0].actionType, 'SET_GOVERNANCE_MODE');
+  assert.equal(twoParty.fixes[0].targetMode, 'TWO_PARTY_FOUR_EYES');
+  assert.equal(twoParty.fixes[1].actionType, 'CONTINUE_ROLE_SPLIT');
+});
+
+test('Two-Party (Co-Owner / Four-Eyes) mode reports healthy with advisory scope note on 3-way limits', () => {
+  const report = diagnoseTenantAccess({
+    users: [
+      { id: 1, username: 'alice', formattedName: 'Alice Co-Owner', role: 'owner', isActive: true },
+      { id: 2, username: 'bob', formattedName: 'Bob Co-Owner', role: 'owner', isActive: true },
+    ],
+    getUserGrants: () => ({
+      isErpAdmin: false,
+      modules: { books: { operationalRole: 'owner', domainRole: '' } },
+    }),
+    governanceMode: 'TWO_PARTY_FOUR_EYES',
+    bookType: 'BUSINESS',
+  });
+
+  assert.equal(report.summary.healthy, true);
+  assert.equal(report.summary.blockingCount, 0);
+  const scopeNote = report.findings.find((f) => f.type === 'TWO_PARTY_SCOPE_NOTE');
+  assert.ok(scopeNote);
+  assert.equal(scopeNote.severity, 'ADVISORY');
+});

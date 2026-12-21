@@ -97,8 +97,15 @@ export async function renderSettingsWorkbench(root, capPayload, initialTab = nul
         </div>
       </div>`;
     } else if (activeTab === 'organisation') {
-      const isSingleOwner = capPayload.governanceMode === 'SINGLE_OWNER';
-      const govLabel = isSingleOwner ? 'Personal / Solo (Single Owner)' : 'Business (Maker / Checker)';
+      const govMode = capPayload.governanceMode || 'DUAL_DUTY_MAKER_CHECKER';
+      const isSingleOwner = govMode === 'SINGLE_OWNER';
+      const isTwoParty = govMode === 'TWO_PARTY_FOUR_EYES';
+      const isStrictBusiness = !isSingleOwner && !isTwoParty;
+      const govLabel = isSingleOwner
+        ? 'Single Owner (Solo)'
+        : isTwoParty
+          ? 'Two-Party (Co-Owner / Four-Eyes)'
+          : 'Business (Maker / Checker)';
       tabBody = `<div class="v2-stack">
         ${
           orgStatusMsg
@@ -114,22 +121,27 @@ export async function renderSettingsWorkbench(root, capPayload, initialTab = nul
         <div class="v2-card-header" style="margin-bottom:0;">
           <div>
             <h3>Governance &amp; Separation of Duties Mode</h3>
-            <p class="v2-muted">Choose whether one owner can post directly or whether independent Maker / Checker approvals are enforced.</p>
+            <p class="v2-muted">Choose how approvals are enforced based on your team size (1 owner, 2 co-owners, or 3+ team members).</p>
           </div>
           <div class="v2-wb-actions" role="group" aria-label="Governance mode">
             <button type="button" class="v2-btn ${isSingleOwner ? 'v2-btn--primary' : 'v2-btn--secondary'}" data-gov-mode="SINGLE_OWNER" aria-pressed="${isSingleOwner ? 'true' : 'false'}">Single Owner (Solo)</button>
-            <button type="button" class="v2-btn ${!isSingleOwner ? 'v2-btn--primary' : 'v2-btn--secondary'}" data-gov-mode="DUAL_DUTY_MAKER_CHECKER" aria-pressed="${!isSingleOwner ? 'true' : 'false'}">Business (Maker / Checker)</button>
+            <button type="button" class="v2-btn ${isTwoParty ? 'v2-btn--primary' : 'v2-btn--secondary'}" data-gov-mode="TWO_PARTY_FOUR_EYES" aria-pressed="${isTwoParty ? 'true' : 'false'}">Two-Party (Four-Eyes)</button>
+            <button type="button" class="v2-btn ${isStrictBusiness ? 'v2-btn--primary' : 'v2-btn--secondary'}" data-gov-mode="DUAL_DUTY_MAKER_CHECKER" aria-pressed="${isStrictBusiness ? 'true' : 'false'}">Business (Maker / Checker)</button>
           </div>
         </div>
         ${
           isSingleOwner
             ? `<div class="entry-control-evidence entry-control-evidence--warning" role="note">
                 <strong>Single-Owner Mode is active.</strong> You can create, approve, and post directly without a second person.
-                To switch out of Single-Owner mode when adding a bookkeeper, accountant, or team member, return to <strong>Settings &amp; IAM → Organisation</strong> and click <strong>Business (Maker / Checker)</strong> above.
+                To switch out of Single-Owner mode when adding a co-owner, bookkeeper, or team member, return to <strong>Organisation</strong> and choose <strong>Two-Party (Four-Eyes)</strong> or <strong>Business (Maker / Checker)</strong> above.
               </div>`
-            : `<div class="entry-control-evidence" role="note">
-                <strong>Business (Maker / Checker) Mode is active.</strong> Separation of Duties controls require independent approval for sensitive actions. If you manage this system solo, click <strong>Single Owner (Solo)</strong> above.
-              </div>`
+            : isTwoParty
+              ? `<div class="entry-control-evidence" role="note">
+                  <strong>Two-Party (Co-Owner / Four-Eyes) Mode is active.</strong> Both co-owners can create and approve transactions, while Four-Eyes rules prevent anyone from approving their own entry. Note: full 3-way separation (Creator, Approver, Releaser) requires at least 3 operational users.
+                </div>`
+              : `<div class="entry-control-evidence" role="note">
+                  <strong>Business (Maker / Checker) Mode is active.</strong> Strict static Separation of Duties requires distinct roles for creating, approving, and releasing sensitive actions. For 1 or 2-person teams, choose <strong>Single Owner</strong> or <strong>Two-Party (Four-Eyes)</strong> above.
+                </div>`
         }
       </div>`;
     } else if (activeTab === 'people') {
@@ -305,8 +317,10 @@ export async function renderSettingsWorkbench(root, capPayload, initialTab = nul
             }
             orgStatusMsg =
               nextMode === 'SINGLE_OWNER'
-                ? 'Switched to Single Owner (Solo) mode. You can switch back to Business (Maker / Checker) anytime right here.'
-                : 'Switched to Business (Maker / Checker) mode.';
+                ? 'Switched to Single Owner (Solo) mode. You can switch to Two-Party or Business Maker / Checker anytime right here.'
+                : nextMode === 'TWO_PARTY_FOUR_EYES'
+                  ? 'Switched to Two-Party (Co-Owner / Four-Eyes) mode. Both co-owners can create and approve, while self-approval is prevented.'
+                  : 'Switched to Business (Maker / Checker) mode.';
           }
         } catch (err) {
           orgStatusIsErr = true;

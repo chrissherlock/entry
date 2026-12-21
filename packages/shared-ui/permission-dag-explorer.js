@@ -40,8 +40,10 @@ export function renderPermissionDagExplorer(container, capPayload) {
 
   const govLabel =
     capPayload.governanceMode === 'SINGLE_OWNER'
-      ? 'Personal (Single Owner)'
-      : 'Business (Maker / Checker)';
+      ? 'Single Owner (Solo)'
+      : capPayload.governanceMode === 'TWO_PARTY_FOUR_EYES'
+        ? 'Two-Party (Co-Owner / Four-Eyes)'
+        : 'Business (Maker / Checker)';
   const viewLabel =
     capPayload.bookType === 'PERSONAL' && capPayload.uiProfile === 'SIMPLIFIED_PERSONAL'
       ? 'Regular View'
@@ -97,7 +99,9 @@ export function renderPermissionDagExplorer(container, capPayload) {
     uniqueConflicts.push(c);
   }
 
-  const isBusinessGov = capPayload.governanceMode !== 'SINGLE_OWNER';
+  const isBusinessGov =
+    capPayload.governanceMode !== 'SINGLE_OWNER' &&
+    capPayload.governanceMode !== 'TWO_PARTY_FOUR_EYES';
   const conflictListHtml = `<ul style="margin:8px 0 10px;padding-left:20px;">
     ${uniqueConflicts.map((c) => `<li style="margin-bottom:4px;">${esc(c.reason)}</li>`).join('')}
   </ul>`;

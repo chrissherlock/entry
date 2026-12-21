@@ -29,6 +29,7 @@ export const BOOK_PURPOSES = Object.freeze([
 
 export const GOVERNANCE_MODES = Object.freeze([
   'SINGLE_OWNER',
+  'TWO_PARTY_FOUR_EYES',
   'DUAL_DUTY_MAKER_CHECKER',
 ]);
 

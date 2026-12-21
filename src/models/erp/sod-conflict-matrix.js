@@ -693,6 +693,7 @@ export function evaluateSodConflicts({
 } = {}) {
   const mode = String(governanceMode || 'DUAL_DUTY_MAKER_CHECKER').toUpperCase();
   const isSingleOwner = mode === 'SINGLE_OWNER';
+  const isTwoPartyFourEyes = mode === 'TWO_PARTY_FOUR_EYES';
   const nowMs = Date.parse(nowIso);
 
   const waiverByRule = new Map();
@@ -713,11 +714,13 @@ export function evaluateSodConflicts({
       ? 'INFORMATIONAL'
       : rule.severity === 'CRITICAL'
         ? 'BLOCKED'
-        : rule.severity === 'HIGH'
-          ? waiver
-            ? 'WAIVED'
-            : 'WAIVER_REQUIRED'
-          : 'WARNING';
+        : isTwoPartyFourEyes
+          ? 'INFORMATIONAL'
+          : rule.severity === 'HIGH'
+            ? waiver
+              ? 'WAIVED'
+              : 'WAIVER_REQUIRED'
+            : 'WARNING';
     conflicts.push({
       ruleCode: rule.code,
       severity: rule.severity,
