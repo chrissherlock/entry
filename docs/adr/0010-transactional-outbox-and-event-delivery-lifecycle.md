@@ -128,7 +128,7 @@ sequenceDiagram
     B->>G: BEGIN; validate inbox/payload; post journal + persist inbox result; COMMIT
     B-->>W: 2xx + { eventId, journalEntryId }\n    Note over W: Both IDs must be positive safe integers
     W->>D: BEGIN; validate response; fenced posted update + onPosted projection; COMMIT
-    Note over W,B: Lost response means retry; Books returns the original journal result.
+    Note over W,B: Lost response means retry; Books returns the original acknowledgement pair.
 ```
 
 ### Failure and recovery model
@@ -139,7 +139,7 @@ stateDiagram-v2
     pending --> pending: Claim token + lease acquired; attempt incremented
     failed --> failed: Retry time reached; claim token + lease acquired
     pending --> posted: Valid Books acknowledgement pair + local callback commit
-    failed --> posted: Valid Books acknowledgement + local callback commit
+    failed --> posted: Valid Books acknowledgement pair + local callback commit
     pending --> failed: Transient/unknown delivery outcome
     failed --> failed: Transient outcome; bounded jittered retry scheduled
     pending --> dead_letter: Permanent rejection or attempt exhaustion
