@@ -273,6 +273,7 @@ function editDeed(deed) {
   root.querySelector('#nvp-edit-end').value = deed.deed_end_date || '';
   centsInput('#nvp-edit-fbt-base', deed.fbt_base_cost_cents);
   root.querySelector('#nvp-edit-fbt-treatment').value = deed.fbt_treatment || 'statutory_fraction';
+  centsInput('#nvp-edit-monthly-lease', deed.monthly_lease_net_cents);
   centsInput('#nvp-edit-residual-ex', deed.residual_value_ex_gst_cents);
   centsInput('#nvp-edit-residual-inc', deed.residual_value_inc_gst_cents);
   root.querySelector('#nvp-edit-ato-bps').value = deed.ato_minimum_residual_bps ?? '';
@@ -333,6 +334,7 @@ deedEditForm.addEventListener('submit', async (event) => {
       deedStartDate: start, deedEndDate: end,
       fbtBaseCostCents: amount('#nvp-edit-fbt-base'),
       fbtTreatment: root.querySelector('#nvp-edit-fbt-treatment').value,
+      monthlyLeaseNetCents: amount('#nvp-edit-monthly-lease'),
       residualValueExGstCents: amount('#nvp-edit-residual-ex'),
       residualValueIncGstCents: amount('#nvp-edit-residual-inc'),
       atoMinimumResidualBps: root.querySelector('#nvp-edit-ato-bps').value === '' ? null : Number(root.querySelector('#nvp-edit-ato-bps').value),
