@@ -105,14 +105,117 @@ deedForm.addEventListener('submit', async (event) => {
       monthlyLeaseNetCents: monthlyCents,
       residualValueExGstCents: Math.round(Number(root.querySelector('#nvp-residual-ex').value || 0) * 100),
       residualValueIncGstCents: Math.round(Number(root.querySelector('#nvp-residual-inc').value || 0) * 100),
+      atoMinimumResidualBps: root.querySelector('#nvp-ato-bps').value ? Number(root.querySelector('#nvp-ato-bps').value) : null,
+      residualIsEstimated: root.querySelector('#nvp-residual-estimated').value === '1',
     }) });
     deedForm.reset();
     root.querySelector('#nvp-deed-start').value = today();
+    root.querySelector('#nvp-residual-estimated').value = '0';
     message('Vehicle deed created and linked to the packaging profile.');
     await loadProfile(profileId);
   } catch (err) { message(err.message, true); }
 });
 root.querySelector('#nvp-deed-start').value = today();
+
+const deedEditForm = root.querySelector('#nvp-deed-edit-form');
+function centsInput(id, cents) {
+  root.querySelector(id).value = cents === null || cents === undefined ? '' : (Number(cents) / 100).toFixed(2);
+}
+function editDeed(deed) {
+  root.querySelector('#nvp-edit-deed-id').value = String(deed.id);
+  root.querySelector('#nvp-edit-vehicle').value = deed.vehicle_label || deed.title || '';
+  root.querySelector('#nvp-edit-financier').value = deed.financier_name || '';
+  root.querySelector('#nvp-edit-contract-ref').value = deed.legacy_contract_ref || deed.contract_number || '';
+  root.querySelector('#nvp-edit-start').value = deed.deed_start_date || '';
+  root.querySelector('#nvp-edit-end').value = deed.deed_end_date || '';
+  centsInput('#nvp-edit-fbt-base', deed.fbt_base_cost_cents);
+  root.querySelector('#nvp-edit-fbt-treatment').value = deed.fbt_treatment || 'statutory_fraction';
+  centsInput('#nvp-edit-residual-ex', deed.residual_value_ex_gst_cents);
+  centsInput('#nvp-edit-residual-inc', deed.residual_value_inc_gst_cents);
+  root.querySelector('#nvp-edit-ato-bps').value = deed.ato_minimum_residual_bps ?? '';
+  root.querySelector('#nvp-edit-residual-estimated').value = String(deed.residual_is_estimated || 0);
+  root.querySelector('#nvp-edit-midterm-date').value = deed.midterm_as_of_date || '';
+  centsInput('#nvp-edit-opening-residual', deed.opening_residual_savings_cents);
+  centsInput('#nvp-edit-opening-pool', deed.opening_packaging_pool_cents);
+  centsInput('#nvp-edit-payout-quote', deed.latest_payout_quote_cents);
+  root.querySelector('#nvp-edit-payout-date').value = deed.latest_payout_quote_date || '';
+  centsInput('#nvp-edit-settlement-contract', deed.settlement_contract_payout_cents);
+  centsInput('#nvp-edit-settlement-insurer', deed.settlement_insurer_payout_cents);
+  centsInput('#nvp-edit-settlement-refund', deed.settlement_pool_refund_cents);
+  root.querySelector('#nvp-edit-settlement-notes').value = deed.settlement_notes || '';
+  root.querySelector('#nvp-reversion-date').value = today();
+  root.querySelector('#nvp-reversion-reason').value = 'Employment ended';
+  root.querySelector('#nvp-deed-management').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+deedsBody.addEventListener('click', (event) => {
+  const button = event.target.closest('[data-edit-deed]');
+  if (!button) return;
+  const deed = (activeProfile?.deeds || []).find((item) => Number(item.id) === Number(button.dataset.editDeed));
+  if (deed) editDeed(deed);
+});
+deedEditForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const deedId = Number(root.querySelector('#nvp-edit-deed-id').value || 0);
+  if (!deedId) return message('Choose a vehicle deed to manage first.', true);
+  const start = root.querySelector('#nvp-edit-start').value;
+  const end = root.querySelector('#nvp-edit-end').value;
+  if (end < start) return message('The deed end date must be on or after its start date.', true);
+  const amount = (id) => Math.round(Number(root.querySelector(id).value || 0) * 100);
+  try {
+    await api(`/leasing/api/v1/novated-deeds/${deedId}`, { method: 'PATCH', body: JSON.stringify({
+      vehicleLabel: root.querySelector('#nvp-edit-vehicle').value.trim(),
+      financierName: root.querySelector('#nvp-edit-financier').value.trim(),
+      legacyContractRef: root.querySelector('#nvp-edit-contract-ref').value.trim(),
+      deedStartDate: start, deedEndDate: end,
+      fbtBaseCostCents: amount('#nvp-edit-fbt-base'),
+      fbtTreatment: root.querySelector('#nvp-edit-fbt-treatment').value,
+      residualValueExGstCents: amount('#nvp-edit-residual-ex'),
+      residualValueIncGstCents: amount('#nvp-edit-residual-inc'),
+      atoMinimumResidualBps: root.querySelector('#nvp-edit-ato-bps').value === '' ? null : Number(root.querySelector('#nvp-edit-ato-bps').value),
+      residualIsEstimated: root.querySelector('#nvp-edit-residual-estimated').value === '1',
+      midtermAsOfDate: root.querySelector('#nvp-edit-midterm-date').value || null,
+      openingResidualSavingsCents: amount('#nvp-edit-opening-residual'),
+      openingPackagingPoolCents: amount('#nvp-edit-opening-pool'),
+      latestPayoutQuoteCents: root.querySelector('#nvp-edit-payout-quote').value === '' ? null : amount('#nvp-edit-payout-quote'),
+      latestPayoutQuoteDate: root.querySelector('#nvp-edit-payout-date').value || null,
+      settlementContractPayoutCents: amount('#nvp-edit-settlement-contract'),
+      settlementInsurerPayoutCents: amount('#nvp-edit-settlement-insurer'),
+      settlementPoolRefundCents: amount('#nvp-edit-settlement-refund'),
+      settlementNotes: root.querySelector('#nvp-edit-settlement-notes').value.trim(),
+    }) });
+    message('Vehicle deed details updated and audit-recorded.');
+    await loadProfile();
+  } catch (err) { message(err.message, true); }
+});
+root.querySelector('#nvp-cancel-deed-edit').addEventListener('click', () => deedEditForm.reset());
+root.querySelector('#nvp-revert-deed').addEventListener('click', async () => {
+  const deedId = Number(root.querySelector('#nvp-edit-deed-id').value || 0);
+  if (!deedId) return message('Choose a vehicle deed to manage first.', true);
+  const reason = root.querySelector('#nvp-reversion-reason').value.trim();
+  if (reason.length < 5) return message('Enter a reversion reason of at least five characters.', true);
+  if (!window.confirm('Revert this deed of novation? The vehicle finance contract will continue as a direct lessee lease.')) return;
+  try {
+    await api(`/leasing/api/v1/novated-deeds/${deedId}/revert`, { method: 'POST', body: JSON.stringify({
+      reversionDate: root.querySelector('#nvp-reversion-date').value || today(), reason,
+    }) });
+    message('Deed reverted; the underlying finance lease continues as a direct lessee lease.');
+    await loadProfile();
+  } catch (err) { message(err.message, true); }
+});
+root.querySelector('#nvp-ato-estimate').addEventListener('click', async () => {
+  const start = root.querySelector('#nvp-deed-start').value;
+  const end = root.querySelector('#nvp-deed-end').value;
+  const baseCents = Math.round(Number(root.querySelector('#nvp-fbt-base').value || 0) * 100);
+  if (!start || !end || baseCents <= 0) return message('Enter deed dates and a positive FBT base cost before estimating the ATO residual.', true);
+  try {
+    const estimate = await api(`/leasing/api/v1/ato-residual-estimate?leaseStartDate=${encodeURIComponent(start)}&leaseEndDate=${encodeURIComponent(end)}&fbtBaseCostCents=${baseCents}`);
+    root.querySelector('#nvp-residual-ex').value = (estimate.residualExGstCents / 100).toFixed(2);
+    root.querySelector('#nvp-residual-inc').value = (estimate.residualIncGstCents / 100).toFixed(2);
+    root.querySelector('#nvp-ato-bps').value = String(estimate.atoMinimumResidualBps);
+    root.querySelector('#nvp-residual-estimated').value = '1';
+    message(`ATO minimum estimate: ${estimate.atoMinimumResidualPct}% over ${estimate.termYears} years. Review it before saving; it does not alter existing contractual residuals.`);
+  } catch (err) { message(err.message, true); }
+});
 
 profileForm.addEventListener('submit', async (event) => {
   event.preventDefault();
