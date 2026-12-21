@@ -194,6 +194,7 @@ export function ensureTreasurySchema(db) {
       payload_json TEXT NOT NULL,
       status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'posted', 'failed', 'dead_letter')),
       attempts INTEGER NOT NULL DEFAULT 0,
+      replay_count INTEGER NOT NULL DEFAULT 0,
       next_retry_at TEXT,
       last_error TEXT NOT NULL DEFAULT '',
       request_id TEXT NOT NULL DEFAULT '',
@@ -206,6 +207,25 @@ export function ensureTreasurySchema(db) {
     );
     CREATE INDEX IF NOT EXISTS idx_treasury_remittance_outbox_status
       ON treasury_remittance_outbox(status, next_retry_at, lease_expires_at, id);
+
+    CREATE TABLE IF NOT EXISTS treasury_remittance_outbox_replays (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      outbox_event_id INTEGER NOT NULL REFERENCES treasury_remittance_outbox(id) ON DELETE RESTRICT,
+      source_event_id TEXT NOT NULL,
+      idempotency_key TEXT NOT NULL,
+      previous_attempts INTEGER NOT NULL,
+      replayed_by TEXT NOT NULL,
+      reason TEXT NOT NULL,
+      replayed_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_treasury_remittance_replays_event
+      ON treasury_remittance_outbox_replays(outbox_event_id, id);
+    CREATE TRIGGER IF NOT EXISTS trg_treasury_remittance_replay_immutable_update
+      BEFORE UPDATE ON treasury_remittance_outbox_replays
+      BEGIN SELECT RAISE(ABORT, 'Remittance replay audit records are immutable.'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_treasury_remittance_replay_immutable_delete
+      BEFORE DELETE ON treasury_remittance_outbox_replays
+      BEGIN SELECT RAISE(ABORT, 'Remittance replay audit records cannot be deleted.'); END;
 
     CREATE TABLE IF NOT EXISTS treasury_payment_reversals (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -357,6 +377,7 @@ export function ensureTreasurySchema(db) {
   const remittanceOutboxColumns = new Set(db.prepare('PRAGMA table_info(treasury_remittance_outbox)').all().map((column) => column.name));
   if (!remittanceOutboxColumns.has('source_event_id')) db.exec('ALTER TABLE treasury_remittance_outbox ADD COLUMN source_event_id TEXT;');
   if (!remittanceOutboxColumns.has('leasing_event_id')) db.exec('ALTER TABLE treasury_remittance_outbox ADD COLUMN leasing_event_id TEXT;');
+  if (!remittanceOutboxColumns.has('replay_count')) db.exec('ALTER TABLE treasury_remittance_outbox ADD COLUMN replay_count INTEGER NOT NULL DEFAULT 0;');
   for (const row of db.prepare('SELECT id, payload_json FROM treasury_remittance_outbox WHERE source_event_id IS NULL').all()) {
     try {
       const sourceEventId = String(JSON.parse(row.payload_json || '{}').eventId || '');
