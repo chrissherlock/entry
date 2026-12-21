@@ -24,11 +24,12 @@ The focused outbox and Receivables files are therefore executed again during the
 
 The categories below are **filename-derived navigation groups**, not verified ownership or test-layer assignments. A file can exercise more than one domain. The detailed review must inspect its test cases and fixtures before assigning a final owner or deciding whether coverage overlaps.
 
-### Accounting, Books and ledger (42)
+### Accounting, Books and ledger (43)
 
 
 
 - `test/unit/books/amount-parsing.test.js`
+- `test/unit/books/cutover-controls.test.js` — pure opening-balance verification, provisional reconciliation and cutover-override authority rules.
 - `test/unit/books/money-and-fx-precision.test.js`
 - `test/unit/books/fx-revaluation-and-consolidation.test.js` — pure realized FX settlement calculation and multi-entity consolidation rollup/elimination rules; database-backed unrealized revaluation is covered separately by `test/integration/books/fx-revaluation-and-consolidation.test.js`.
 - `test/integration/books/fx-schema-seeding.test.js` — SQLite-backed default currency seeding, restoration, preservation and idempotency during Books database initialisation.
@@ -204,8 +205,10 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/unit/modules/treasury/statement-csv.test.js`
 - `test/integration/modules/treasury/statement-import-reconciliation.test.js`
 
-### Shared platform policy and utilities (3)
+### Shared platform policy and utilities (5)
 
+- `test/unit/shared/book-context-vs-ui-profile.test.js` — pure policy tests separating legal/accounting context from UI preferences and proving presentation choices do not grant workflow access.
+- `test/unit/shared/dual-ui-profile.test.js` — pure terminology, navigation-model and starter-template presentation tests.
 - `test/unit/shared/tutorial-dsl-and-discovery.test.js`
 - `test/unit/shared/core-onboarding-frequency-normalization.test.js`
 - `test/unit/shared/trusted-event-producer-boundary.test.js` — includes Books recognition of the Receivables event namespace and cross-module producer authorization.
@@ -257,20 +260,17 @@ The reviewed mixed satellite root suites now have pure Payables normalization/AP
 
 - `test/legacy/books/phase1-10-operational-workflows.test.js` — ten end-to-end Phase 1–10 legacy Books acceptance workflows, intentionally retained intact pending module-by-module retirement mapping.
 
-### Onboarding, migration and legacy (6)
+### Onboarding, migration and legacy (5)
 
 - `test/integration/core/tutorial-curriculum.test.js`
-- `cutover-controls.test.js`
 - `test/legacy/books/commercial-transaction-lifecycle.test.js`
 - `test/legacy/operational-retirement/legacy-operational-retirement-stage4.test.js`
 - `test/legacy/operational-retirement/legacy-operational-retirement.test.js`
 - `test/integration/cross-module/master-plan-unification.test.js`
 
-### UI, browser and tutorials (9)
+### UI, browser and tutorials (7)
 
 - `test/architecture/accessibility/wcag-aaa-contract.test.js`
-- `book-context-vs-ui-profile.test.js`
-- `dual-ui-profile.test.js`
 - `frontend-shell-workbenches-a11y.test.js`
 - `test/integration/catalog/system-ui-preferences-and-entity-conversion.test.js`; `test/integration/catalog/system-ui-preferences-and-entity-conversion-http.test.js`
 - `tutorial-copy-and-flow.test.js`
@@ -591,7 +591,7 @@ The Core tests share the same database/service family but assert different bound
 Three tests touch cutover:
 
 - `test/integration/core/core-onboarding-cutover.test.js` tests the Core onboarding service's atomic cutover and linked Books true-up.
-- `cutover-controls.test.js` tests Books cutover authority: verified opening balances, provisional loan/lease treatment, explicit override permission, reason and audit.
+- `test/unit/books/cutover-controls.test.js` tests pure Books cutover authority: verified opening balances, provisional loan/lease treatment, explicit override permission, reason and audit.
 - `test/integration/cross-module/layer1-dual-ui-onboarding-integration.test.js` exercises the HTTP journey from UI preferences through discovery, staging, cutover and a real Books journal.
 
 They overlap in lifecycle vocabulary but not in the same implementation boundary. Keep all three. The invariant matrix should link their shared lifecycle while naming the different guarantees.
