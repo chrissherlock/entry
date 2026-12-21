@@ -527,6 +527,19 @@ test('Novated deed settlement closes deed schedules, posts one profile-pool adju
     const replay = await replayRes.json();
     assert.equal(replay.idempotentReplay, true);
     assert.equal(replay.transaction.id, settled.transaction.id);
+    assert.equal(replay.outboxEvent.id, settled.outboxEvent.id,
+      'lost-response replay must return the original source outbox event identity');
+    assert.equal(replay.outboxEvent.ledger_event_id, settled.outboxEvent.ledger_event_id,
+      'replay must preserve the acknowledged Books ledger-event identity');
+    assert.equal(replay.outboxEvent.journal_entry_id, settled.outboxEvent.journal_entry_id,
+      'replay must preserve the Books journal-entry identity');
+    assert.equal(replay.deed.settlement_outbox_event_id, settled.deed.settlement_outbox_event_id);
+    assert.equal(replay.contract.id, settled.contract.id);
+    assert.equal(replay.contract.status, settled.contract.status);
+    assert.deepEqual(replay.assets, settled.assets);
+    assert.equal(replay.runningPoolBalanceCents, settled.runningPoolBalanceCents);
+    assert.equal(replay.currentPoolBalanceCents, settled.currentPoolBalanceCents);
+    assert.equal(replay.netSurplusOrShortfallCents, settled.netSurplusOrShortfallCents);
     const profileAfterReplay = await (await request('/api/v1/novated-packaging-profiles/' + profile.id)).json();
     assert.equal(profileAfterReplay.profile.transactions.length, 1);
 
