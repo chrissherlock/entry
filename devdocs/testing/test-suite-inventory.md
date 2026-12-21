@@ -9,7 +9,7 @@
 The [Specialist Calculation Reference](specialist-calculation-reference.md) documents the current specialist calculation contracts and worked examples. This inventory remains the evidence/navigation index, not the calculation specification.
 
 
-The repository contains **138 Node.js test files** matching `test/*.test.js` and **4 Playwright browser files** under `tests/browser/`. This is a file inventory, not a count of individual test cases.
+The initial 20 December baseline contained **138 Node.js test files**. Current `main` (21 December 2026) contains **227 Node.js test files recursively under `test/`** and **4 Playwright browser files** under `tests/browser/`; there are now **zero root-level `test/*.test.js` files**. These are file counts, not individual test-case counts.
 
 The CI workflow currently:
 1. runs `test/integration/shared/shared-outbox-and-stock-dispatch.test.js` in isolation;
@@ -86,7 +86,7 @@ Other reviewed Books candidates remain at their existing boundaries:
 
 Together with PRs #258 and #371, this completes the current Books Core pure-test classification: pure Books calculations are in `test/unit/books/`; SQLite-backed seeding and all service/persistence/HTTP workflows remain in integration suites. This is a placement correction, not a claim of runtime improvement. The relocated test still performs the same in-memory SQLite schema work and assertions; no test coverage has been removed.
 
-### Authorization, identity and SoD (20)
+### Authorization, identity and SoD (28)
 
 - `test/integration/core/legacy-role-provisioning.test.js`
 - `test/integration/core/system-access-permissions.test.js`
@@ -109,6 +109,14 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/integration/catalog/tutorial-admin-password-confirm.test.js`
 - `test/integration/catalog/wave1-auth-hardening.test.js`
 - `test/integration/cross-module/security-boundary-http.test.js`
+- `test/integration/catalog/catalog-admin-audit-rollback.test.js` — failed structured audit append rolls back Catalog Admin creation.
+- `test/integration/catalog/catalog-admin-session-audit.test.js` — failed login, successful login and logout produce structured audit events; audit chain remains valid.
+- `test/integration/catalog/catalog-master-admin-duties.test.js` — Master System Administrator duty separation and operational permission denial.
+- `test/integration/catalog/catalog-read-credentials-expiry.test.js` — bounded read-credential expiry and inventory filter validation.
+- `test/integration/catalog/catalog-read-credentials-scope.test.js` — scoped, hashed, expiring and revocable credentials; failed inventory-read audit leaves last-used state unchanged.
+- `test/integration/catalog/catalog-read-token-audit-rollback.test.js` — read-token create/revoke mutations roll back when audit append fails.
+- `test/integration/catalog/catalog-read-token-structured-audit-rollback.test.js` — structured audit append failure leaves token and audit history unchanged.
+- `test/integration/catalog/catalog-settings-audit-rollback.test.js` — Catalog settings mutation rolls back when audit append fails.
 
 ### Outbox, events and integration contracts (16)
 
@@ -312,9 +320,16 @@ The reviewed mixed satellite root suites now have pure Payables normalization/AP
 
 - `test/migrations/backup-restore/system-multidb-backup-restore.test.js`
 
-### Catalog lifecycle (1)
+### Catalog lifecycle (8)
 
 - `test/integration/catalog/system-cleanup.test.js`
+- `test/integration/catalog/catalog-archived-tutorial-inventory.test.js` — archived/tutorial inventory classification and filters.
+- `test/integration/catalog/catalog-backup-restore.test.js` — Catalog system ZIP backup/restore round-trip including attachments.
+- `test/integration/catalog/catalog-change-package-promotion.test.js` — signed DEV→TEST→PROD change-package verification, tamper detection, automatic backup and production preservation.
+- `test/integration/catalog/catalog-environment-cloning.test.js` — DEV/TEST/PROD defaults and de-identified versus structure-only cloning.
+- `test/integration/catalog/catalog-inventory-provisioning-state.test.js` — distinguishes enabled modules from actual database-provisioning state.
+- `test/integration/catalog/catalog-pipeline-provisioning.test.js` — creates DEV/TEST/PROD pipelines from existing PROD or scratch.
+- `test/integration/catalog/catalog-tutorial-reset.test.js` — removes tutorial databases while preserving real business systems.
 
 ### Runtime lifecycle (3)
 
