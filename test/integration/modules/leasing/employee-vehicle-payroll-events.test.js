@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { createStandaloneLeasingApp } from '../../../../apps/leasing/app.js';
 import { signModuleDispatchHeader } from '../../../../packages/shared-config/index.js';
 import { employeeVehicleEventSignatureKey } from '../../../../apps/leasing/employee-vehicle-event-contracts.js';
+import { openPayrollDatabase } from '../../../../apps/payroll/db.js';
+import { dispatchPayrollAcknowledgementOutbox } from '../../../../apps/payroll/acknowledgement-dispatcher.js';
 
 test('signed Payroll deduction acknowledgements are immutable, scoped and never create pool or Books movements', async () => {
   const priorSecret = process.env.ENTRY_INTERNAL_DISPATCH_SECRET;
@@ -143,6 +145,69 @@ test('signed Payroll deduction acknowledgements are immutable, scoped and never 
     assert.equal(pool.status, 200);
     assert.equal((await pool.json()).transactions.length, 0,
       'a Payroll deduction acknowledgement is not a profile-pool cash movement');
+
+    // Exercise the real Payroll dispatcher against the real Leasing inbox. The
+    // first HTTP response is deliberately discarded after Leasing commits, then
+    // the same immutable event is retried and must be acknowledged as a replay.
+    const payrollDb = openPayrollDatabase(':memory:');
+    try {
+      const dispatchedEnvelope = {
+        eventType: 'PAYROLL_DEDUCTION_ACKNOWLEDGED', schemaVersion: 1, producerModule: 'entry.pay',
+        eventId: 'payroll-deduction-event-timeout-replay',
+        idempotencyKey: 'entry.pay:run-002:line-002:agreement-001:ecm',
+        payload: {
+          payrollRunId: 902, payrollLineId: 302, payrollJournalEntryId: 9021,
+          agreementId: agreement.agreement_id, profileId: profile.id, deedId, employeeRef: 'EMP-001',
+          componentType: 'NOVATED_ECM', amountCents: 25000, currency: 'AUD',
+          effectiveDate: '2026-12-02', payDate: '2026-12-16',
+          sourceReference: 'PAYRUN-002-PAYLINE-002-ECM',
+          evidence: { payslip: 'DOC-PAYSLIP-002', salarySacrificeAuthority: 'DOC-AUTH-001' },
+        },
+      };
+      payrollDb.prepare(`
+        INSERT INTO payroll_acknowledgement_outbox
+          (event_id, idempotency_key, entity_id, ledger_id, event_type, payload_json, status, created_at)
+        VALUES (?, ?, ?, ?, 'PAYROLL_DEDUCTION_ACKNOWLEDGED', ?, 'pending', ?)
+      `).run(
+        dispatchedEnvelope.eventId, dispatchedEnvelope.idempotencyKey, 'entity-1', 1,
+        JSON.stringify(dispatchedEnvelope), '2026-12-16T00:00:00.000Z'
+      );
+      let discardFirstResponse = true;
+      const forwardToStandaloneLeasing = async (url, options) => {
+        const target = new URL(url);
+        target.pathname = target.pathname.replace(/^\\/leasing(?=\\/)/, '');
+        const response = await globalThis.fetch(target, options);
+        if (discardFirstResponse) {
+          discardFirstResponse = false;
+          await response.text(); // receiver has committed; producer never receives its response
+          throw new Error('connection lost after Leasing committed the acknowledgement');
+        }
+        return response;
+      };
+      const fixedNow = Date.parse('2026-12-16T00:00:00.000Z');
+      const firstDelivery = await dispatchPayrollAcknowledgementOutbox(payrollDb, {
+        leasingBaseUrl: base, now: fixedNow, fetchImpl: forwardToStandaloneLeasing,
+      });
+      assert.equal(firstDelivery.failed, 1);
+      assert.equal(payrollDb.prepare('SELECT status FROM payroll_acknowledgement_outbox').get().status, 'failed');
+
+      const replayDelivery = await dispatchPayrollAcknowledgementOutbox(payrollDb, {
+        leasingBaseUrl: base, now: fixedNow + 31000, fetchImpl: forwardToStandaloneLeasing,
+      });
+      assert.equal(replayDelivery.posted, 1);
+      const deliveredRow = payrollDb.prepare('SELECT * FROM payroll_acknowledgement_outbox').get();
+      assert.equal(deliveredRow.status, 'posted');
+      assert.equal(deliveredRow.attempts, 2);
+      const deliveredHistory = await fetch(`${base}/api/v1/employee-vehicle-agreements/${agreement.agreement_id}/payroll-deduction-events`, {
+        headers: userHeaders,
+      });
+      assert.equal(deliveredHistory.status, 200);
+      const deliveredEvents = (await deliveredHistory.json()).events;
+      assert.equal(deliveredEvents.filter((event) => event.event_id === dispatchedEnvelope.eventId).length, 1,
+        'timeout-after-commit replay must leave exactly one Leasing inbox event');
+    } finally {
+      payrollDb.close();
+    }
   } finally {
     await new Promise((resolve) => server.close(resolve));
     app.closeAll?.();
