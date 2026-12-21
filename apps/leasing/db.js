@@ -273,7 +273,9 @@ function applyLeasingSchema(db) {
       aggregate_id TEXT NOT NULL,
       action TEXT NOT NULL CHECK (action IN (
         'CREDIT_APPROVE', 'CLASSIFICATION_APPROVE', 'FUNDING_RELEASE',
-        'WRITE_OFF_APPROVE', 'OUTBOX_DISPATCH', 'AUDIT_REVIEW', 'DEED_REVERT'
+        'WRITE_OFF_APPROVE', 'OUTBOX_DISPATCH', 'AUDIT_REVIEW', 'DEED_REVERT',
+         'NOVATED_SCHEDULE_CREATE', 'NOVATED_SCHEDULE_UPDATE', 'NOVATED_SCHEDULE_DELETE',
+         'NOVATED_POOL_REVERSE'
       )),
       actor_user_id TEXT NOT NULL,
       actor_role TEXT NOT NULL,
@@ -387,10 +389,47 @@ function applyLeasingSchema(db) {
       journal_entry_id INTEGER,
       memo TEXT NOT NULL DEFAULT '',
       external_ref TEXT NOT NULL DEFAULT '',
+      correction_of_transaction_id INTEGER REFERENCES packaging_pool_transactions(id) ON DELETE RESTRICT,
+      correction_reason TEXT NOT NULL DEFAULT '',
+      corrected_by TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
       FOREIGN KEY (deed_id, profile_id) REFERENCES novated_deeds(id, profile_id) ON DELETE CASCADE
     );
   `);
+
+  // Extend the durable approval log action vocabulary without dropping existing audit evidence.
+  const approvalLogSql = String(db.prepare(
+    "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'lease_approval_logs'"
+  ).get()?.sql || '');
+  if (!approvalLogSql.includes('NOVATED_SCHEDULE_CREATE')) {
+    db.exec(`
+      CREATE TABLE lease_approval_logs_profile_upgrade (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        aggregate_type TEXT NOT NULL,
+        aggregate_id TEXT NOT NULL,
+        action TEXT NOT NULL CHECK (action IN (
+          'CREDIT_APPROVE', 'CLASSIFICATION_APPROVE', 'FUNDING_RELEASE',
+          'WRITE_OFF_APPROVE', 'OUTBOX_DISPATCH', 'AUDIT_REVIEW', 'DEED_REVERT',
+          'NOVATED_SCHEDULE_CREATE', 'NOVATED_SCHEDULE_UPDATE', 'NOVATED_SCHEDULE_DELETE',
+          'NOVATED_POOL_REVERSE'
+        )),
+        actor_user_id TEXT NOT NULL,
+        actor_role TEXT NOT NULL,
+        approval_amount_cents INTEGER NOT NULL DEFAULT 0,
+        decision TEXT NOT NULL CHECK (decision IN ('APPROVED', 'REJECTED', 'RECORDED')),
+        reason TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+      );
+      INSERT INTO lease_approval_logs_profile_upgrade
+        (id, aggregate_type, aggregate_id, action, actor_user_id, actor_role,
+         approval_amount_cents, decision, reason, created_at)
+      SELECT id, aggregate_type, aggregate_id, action, actor_user_id, actor_role,
+             approval_amount_cents, decision, reason, created_at
+        FROM lease_approval_logs;
+      DROP TABLE lease_approval_logs;
+      ALTER TABLE lease_approval_logs_profile_upgrade RENAME TO lease_approval_logs;
+    `);
+  }
 
   // Canonical packaging profiles: upgrade pre-profile databases without losing deed-owned rows.
   const deedCols = new Set(db.prepare('PRAGMA table_info(novated_deeds)').all().map((c) => c.name));
@@ -564,6 +603,9 @@ function applyLeasingSchema(db) {
         journal_entry_id INTEGER,
         memo TEXT NOT NULL DEFAULT '',
         external_ref TEXT NOT NULL DEFAULT '',
+        correction_of_transaction_id INTEGER REFERENCES packaging_pool_transactions_profile_upgrade(id) ON DELETE RESTRICT,
+        correction_reason TEXT NOT NULL DEFAULT '',
+        corrected_by TEXT NOT NULL DEFAULT '',
         created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
         FOREIGN KEY (deed_id, profile_id) REFERENCES novated_deeds(id, profile_id) ON DELETE CASCADE
       );
@@ -608,6 +650,22 @@ function applyLeasingSchema(db) {
     BEFORE UPDATE OF entity_id, ledger_id ON novated_packaging_profiles
     WHEN EXISTS (SELECT 1 FROM novated_deeds d WHERE d.profile_id = OLD.id)
     BEGIN SELECT RAISE(ABORT, 'NOVATED_PROFILE_SCOPE_IMMUTABLE'); END;
+  `);
+
+  const currentTxCols = new Set(db.prepare('PRAGMA table_info(packaging_pool_transactions)').all().map((c) => c.name));
+  if (!currentTxCols.has('correction_of_transaction_id')) {
+    db.exec('ALTER TABLE packaging_pool_transactions ADD COLUMN correction_of_transaction_id INTEGER REFERENCES packaging_pool_transactions(id) ON DELETE RESTRICT;');
+  }
+  if (!currentTxCols.has('correction_reason')) {
+    db.exec("ALTER TABLE packaging_pool_transactions ADD COLUMN correction_reason TEXT NOT NULL DEFAULT ''; ");
+  }
+  if (!currentTxCols.has('corrected_by')) {
+    db.exec("ALTER TABLE packaging_pool_transactions ADD COLUMN corrected_by TEXT NOT NULL DEFAULT ''; ");
+  }
+  db.exec(`
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_packaging_pool_single_correction
+      ON packaging_pool_transactions(correction_of_transaction_id)
+      WHERE correction_of_transaction_id IS NOT NULL;
   `);
 
   const scheduleForeignKeyViolations = db.prepare('PRAGMA foreign_key_check(packaging_deduction_schedules)').all();

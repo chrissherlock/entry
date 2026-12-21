@@ -244,13 +244,15 @@ test('Entry Leasing Module: AASB 16 vs ASC 842, CPI Reset, Pricing/Tax Guardrail
     })).json()).deed;
     assert.equal(deed.status, 'ACTIVE');
 
-    const sched = (await (await post(`/api/v1/novated-deeds/${deed.id}/schedules`, {
+    const scheduleResponse = await post(`/api/v1/novated-deeds/${deed.id}/schedules`, {
       effectiveFrom: '2026-07-01',
       payFrequency: 'FORTNIGHTLY',
       preTaxAmountCents: 55000,
       postTaxEcmAmountCents: 15000,
       fbtMethod: 'EV_FBT_EXEMPT',
-    })).json()).schedule;
+    });
+    assert.equal(scheduleResponse.status, 201, await scheduleResponse.clone().text());
+    const sched = (await scheduleResponse.json()).schedule;
     assert.equal(sched.fbt_method, 'EV_FBT_EXEMPT');
 
     const inflow = await (await post(`/api/v1/novated-deeds/${deed.id}/pool`, {

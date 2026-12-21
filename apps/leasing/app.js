@@ -594,6 +594,22 @@ export function createLeasingRouter({
     res.status(201).json({ schedule });
   });
 
+  router.patch('/api/v1/novated-packaging-profiles/:id/schedules/:scheduleId', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const result = ctx.enterprise.updatePackagingSchedule(
+      req.params.id, req.params.scheduleId, req.body ?? {}, { ...actorCtx(req), ...novatedScope(req) }
+    );
+    res.json(result);
+  });
+
+  router.delete('/api/v1/novated-packaging-profiles/:id/schedules/:scheduleId', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const result = ctx.enterprise.deletePackagingSchedule(
+      req.params.id, req.params.scheduleId, { ...actorCtx(req), ...novatedScope(req) }
+    );
+    res.json(result);
+  });
+
   router.get('/api/v1/novated-packaging-profiles/:id/pool', (req, res) => {
     const ctx = getLeasingContext(req);
     const transactions = ctx.enterprise.listPackagingPoolTransactions(req.params.id, { asOfDate: req.query.asOfDate ?? null, ...novatedScope(req) });
@@ -604,6 +620,20 @@ export function createLeasingRouter({
     const ctx = getLeasingContext(req);
     const result = ctx.enterprise.createPackagingPoolTransaction(req.params.id, req.body ?? {}, { ...actorCtx(req), ...novatedScope(req) });
     res.status(201).json(result);
+  });
+
+  router.post('/api/v1/novated-packaging-profiles/:id/pool/:transactionId/reverse', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const result = ctx.enterprise.reversePackagingPoolTransaction(
+      req.params.id, req.params.transactionId, req.body ?? {}, { ...actorCtx(req), ...novatedScope(req) }
+    );
+    res.status(201).json(result);
+  });
+
+  router.get('/api/v1/novated-packaging-profiles/:id/tax-report', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const result = ctx.enterprise.getTaxSavingsReport(req.params.id, req.query, novatedScope(req));
+    res.json(result);
   });
 
   router.get('/api/v1/novated-packaging-profiles/:id/reconcile', (req, res) => {

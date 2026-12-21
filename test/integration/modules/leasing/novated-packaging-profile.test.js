@@ -47,8 +47,20 @@ test('Novated packaging profile aggregates two deeds, account-level schedules an
     const accountSchedule = await request('/api/v1/novated-packaging-profiles/' + profile.id + '/schedules', 'POST', {
       componentType: 'admin_fee', taxType: 'pre_tax', amountPerPayCents: 1250, effectiveFrom: '2026-01-01',
     });
-    assert.equal(accountSchedule.status, 201);
-    assert.equal((await accountSchedule.json()).schedule.deed_id, null);
+    assert.equal(accountSchedule.status, 201, await accountSchedule.clone().text());
+    const accountScheduleRow = (await accountSchedule.json()).schedule;
+    assert.equal(accountScheduleRow.deed_id, null);
+
+    const updatedAccountSchedule = await request(
+      '/api/v1/novated-packaging-profiles/' + profile.id + '/schedules/' + accountScheduleRow.id,
+      'PATCH',
+      { amountPerPayCents: 1500 },
+    );
+    assert.equal(updatedAccountSchedule.status, 200, await updatedAccountSchedule.clone().text());
+    const scheduleUpdate = await updatedAccountSchedule.json();
+    assert.equal(scheduleUpdate.schedule.amount_per_pay_cents, 1500);
+    assert.equal(scheduleUpdate.changes.amountPerPayCents.from, 1250);
+    assert.equal(scheduleUpdate.changes.amountPerPayCents.to, 1500);
 
     for (const [deed, componentType, amount] of [
       [firstDeed, 'lease_finance', 52000],
@@ -73,7 +85,8 @@ test('Novated packaging profile aggregates two deeds, account-level schedules an
       grossAmountCents: 48000, preTaxAmountCents: 48000, memo: 'Vehicle one finance',
     });
     assert.equal(vehiclePayment.status, 201);
-    assert.equal((await vehiclePayment.json()).runningPoolBalanceCents, 12000);
+    const vehiclePaymentBody = await vehiclePayment.json();
+    assert.equal(vehiclePaymentBody.runningPoolBalanceCents, 12000);
 
     const profileDetail = await request('/api/v1/novated-packaging-profiles/' + profile.id);
     const detail = (await profileDetail.json()).profile;
@@ -82,10 +95,50 @@ test('Novated packaging profile aggregates two deeds, account-level schedules an
     assert.equal(detail.transactions.length, 2);
     assert.equal(detail.schedules.filter((row) => row.deed_id === null).length, 1);
 
+    const deletedSchedule = await request(
+      '/api/v1/novated-packaging-profiles/' + profile.id + '/schedules/' + accountScheduleRow.id,
+      'DELETE',
+    );
+    assert.equal(deletedSchedule.status, 200);
+    assert.equal((await deletedSchedule.json()).deletedId, accountScheduleRow.id);
+
+    const reverse = await request(
+      '/api/v1/novated-packaging-profiles/' + profile.id + '/pool/' +
+        vehiclePaymentBody.transaction.id + '/reverse',
+      'POST',
+      { reason: 'Correct incorrectly posted finance payment', correctionDate: '2026-01-16' },
+    );
+    assert.equal(reverse.status, 201);
+    const reversed = await reverse.json();
+    assert.equal(reversed.reversal.tx_type, 'REFUND');
+    assert.equal(reversed.runningPoolBalanceCents, 60000);
+    const duplicateReverse = await request(
+      '/api/v1/novated-packaging-profiles/' + profile.id + '/pool/' + reversed.original.id + '/reverse',
+      'POST',
+      { reason: 'Attempt second reversal' },
+    );
+    assert.equal(duplicateReverse.status, 409);
+
+    const taxReportResponse = await request(
+      '/api/v1/novated-packaging-profiles/' + profile.id +
+        '/tax-report?periodType=custom&startDate=2026-01-01&endDate=2026-01-31&grossAnnualIncome=110000',
+    );
+    assert.equal(taxReportResponse.status, 200);
+    const taxReport = await taxReportResponse.json();
+    assert.equal(taxReport.report.sourceMode, 'actual_events');
+    assert.equal(taxReport.report.pool.payrollPreTaxIn, 600);
+    assert.equal(taxReport.report.pool.financierPaymentsOut, 0);
+
     const reconcile = await request('/api/v1/novated-packaging-profiles/' + profile.id + '/reconcile');
     const reconciliation = await reconcile.json();
     assert.equal(reconciliation.reconciled, true);
-    assert.equal(reconciliation.calculatedBalanceCents, 12000);
+    assert.equal(reconciliation.calculatedBalanceCents, 60000);
+
+    const approvals = await request('/api/v1/approvals?limit=100');
+    const approvalLogs = (await approvals.json()).logs;
+    assert.ok(approvalLogs.some((row) => row.aggregate_type === 'novated_packaging_schedule' && row.action === 'NOVATED_SCHEDULE_UPDATE'));
+    assert.ok(approvalLogs.some((row) => row.aggregate_type === 'novated_packaging_schedule' && row.action === 'NOVATED_SCHEDULE_DELETE'));
+    assert.ok(approvalLogs.some((row) => row.aggregate_type === 'novated_packaging_pool_transaction' && row.action === 'NOVATED_POOL_REVERSE'));
 
     const otherProfileResponse = await request('/api/v1/novated-packaging-profiles', 'POST', {
       employeeName: 'Other employee', payFrequency: 'MONTHLY',
