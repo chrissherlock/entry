@@ -117,3 +117,15 @@ flowchart TD
 Monitoring must distinguish ready events, valid active claims, expired claims, retry-delayed failures, posted events and dead letters. It must expose event ID, producer, aggregate identity, attempt count, claim age/expiry, last delivery request ID, last error code and Books journal ID where present. It must not expose authentication material.
 
 Contract tests must cover invalid 2xx acknowledgements, lost responses after Books commit, aggregate ordering, independent aggregate progress, just-in-time leases, stale-worker fencing, crash-after-attempt-start, attempt exhaustion, timeout recovery, jitter bounds, clock injection, reserved-header override attempts, invalid accounting context and atomic domain callbacks.
+
+
+### Books acknowledgement identity (Issue #491)
+
+A successful ledger-event delivery must return **both** positive safe-integer identifiers:
+
+- `eventId`: the authoritative Entry.Books ledger-event inbox record;
+- `journalEntryId`: the journal created by that event.
+
+These identifiers are distinct from the source module's outbox row ID. A 2xx response missing either identifier is an unknown/invalid acknowledgement: the source event remains retryable, no domain `onPosted` callback runs, and neither identifier is persisted. Retries retain the same idempotency key and must receive the original Books event and journal identifiers.
+
+The shared dispatcher adds `ledger_event_id` to adopting outbox tables through an additive migration, persists it with `journal_entry_id` in the same claim-token-fenced acknowledgement transaction, and exposes both IDs in result and trace data. Module-specific dispatchers must implement the same contract or be migrated to the shared engine. Reversals and corrections that refer to an original Books posting must use the Books event ID, never the source outbox ID or journal ID as a substitute.
