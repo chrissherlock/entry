@@ -54,11 +54,15 @@ export function getHourForTimezone(timezone, now = new Date()) {
   return now.getHours();
 }
 
-export function resolveTheme(preference, { timezone = activeTimezone, now = new Date() } = {}) {
+export function resolveTheme(preference, { timezone = activeTimezone, now } = {}) {
   const pref = normalizeTheme(preference);
   if (pref === 'dark') return 'dark';
   if (pref === 'light') return 'light';
-  const hour = getHourForTimezone(timezone, now);
+  // In a browser, follow the OS appearance (including OS Auto sunrise/sunset schedules)
+  if (!now && typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  }
+  const hour = getHourForTimezone(timezone, now || new Date());
   return hour >= AUTO_DAY_START_HOUR && hour < AUTO_NIGHT_START_HOUR ? 'light' : 'dark';
 }
 
@@ -80,8 +84,8 @@ export function updateThemeToggleButtons(preference, resolved) {
     label = 'Theme: Dark (click for Auto Day/Night)';
   } else if (pref === 'auto') {
     icon = AUTO_SVG;
-    const effLabel = eff === 'dark' ? 'Night / Dark' : 'Day / Light';
-    label = `Theme: Auto (${effLabel} — click for Light)`;
+    const effLabel = eff === 'dark' ? 'Dark' : 'Light';
+    label = `Theme: Auto (Follows OS: ${effLabel} — click for Light)`;
   }
 
   for (const btn of document.querySelectorAll('[data-theme-toggle]')) {
@@ -93,20 +97,35 @@ export function updateThemeToggleButtons(preference, resolved) {
   }
 }
 
+let osMediaQuery = null;
+let osMediaListener = null;
+
 function syncAutoTimer() {
   if (autoTimerId !== null) {
     clearInterval(autoTimerId);
     autoTimerId = null;
   }
+  if (osMediaQuery && osMediaListener) {
+    osMediaQuery.removeEventListener('change', osMediaListener);
+    osMediaQuery = null;
+    osMediaListener = null;
+  }
   if (activePreference === 'auto') {
-    autoTimerId = setInterval(() => {
+    const refreshAuto = () => {
       const resolved = resolveTheme('auto', { timezone: activeTimezone });
       if (document.documentElement.dataset.theme !== resolved) {
         document.documentElement.dataset.theme = resolved;
         document.documentElement.style.colorScheme = resolved;
         updateThemeToggleButtons('auto', resolved);
       }
-    }, 60_000);
+    };
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      osMediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+      osMediaListener = refreshAuto;
+      osMediaQuery.addEventListener('change', osMediaListener);
+    } else {
+      autoTimerId = setInterval(refreshAuto, 60_000);
+    }
   }
 }
 
@@ -142,7 +161,7 @@ export function toggleTheme() {
   const resolved = resolveTheme(pref, { timezone: activeTimezone });
   announce(
     pref === 'auto'
-      ? `Theme set to Auto Day and Night, currently ${resolved} mode.`
+      ? `Theme set to Auto (follows system appearance), currently ${resolved} mode.`
       : `Theme set to ${pref} mode.`
   );
   return pref;
