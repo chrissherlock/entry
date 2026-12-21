@@ -156,12 +156,12 @@ async function dispatchSharedOutboxInContext(
     deliveryAdapter = null,
   } = {}
 ) {
-  if (!deliveryAdapter && !erpBooksBaseUrl) throw new Error(`erpBooksBaseUrl is required to dispatch ${sourceSystem} outbox events.`);
-  if (deliveryAdapter && (typeof deliveryAdapter.deliver !== 'function' || typeof deliveryAdapter.validateAcknowledgement !== 'function')) throw new Error('deliveryAdapter must provide deliver() and validateAcknowledgement() functions.');
-  const adapterName = String(deliveryAdapter?.name || 'books');
+  const activeAdapter = deliveryAdapter || createBooksOutboxAdapter({ erpBooksBaseUrl, permanentRejectionCodes });
+  if (typeof activeAdapter.deliver !== 'function' || typeof activeAdapter.validateAcknowledgement !== 'function') throw new Error('deliveryAdapter must provide deliver() and validateAcknowledgement() functions.');
+  const adapterName = String(activeAdapter.name || 'unnamed');
   const claimTokenColumn = leaseTokenColumn || 'lease_token';
   const claimExpiryColumn = leaseExpiresAtColumn || 'lease_expires_at';
-  const cols = ensureLeaseColumns(db, tableName, claimTokenColumn, claimExpiryColumn, !deliveryAdapter);
+  const cols = ensureLeaseColumns(db, tableName, claimTokenColumn, claimExpiryColumn, Boolean(activeAdapter.addsBooksColumns));
   const hasNextRetry = cols.has('next_retry_at');
   const hasEntityId = cols.has('entity_id');
   const hasLedgerId = cols.has('ledger_id');
@@ -253,7 +253,7 @@ async function dispatchSharedOutboxInContext(
     }
 
     try {
-      if (!deliveryAdapter && (!entityId || !Number.isSafeInteger(ledgerId) || ledgerId <= 0)) {
+      if (activeAdapter.requiresAccountingContext && (!entityId || !Number.isSafeInteger(ledgerId) || ledgerId <= 0)) {
         const contextError = new Error('Outbox event is missing an explicit entity or positive ledger context.');
         contextError.code = 'OUTBOX_ACCOUNTING_CONTEXT_REQUIRED';
         contextError.nonRetryable = true;
@@ -261,13 +261,13 @@ async function dispatchSharedOutboxInContext(
       }
       let res;
       let body;
-      if (deliveryAdapter) {
-        const controller = new AbortController();
-        evt._timeout = setTimeout(() => controller.abort(new Error('Outbox delivery request timed out.')), timeoutMs);
-        res = await deliveryAdapter.deliver({ event: evt, payload, requestId, idempotencyKey: idemKey, sourceSystem, moduleGuid, traceContext, authHeaders, fetchImpl, signal: controller.signal, entityId, ledgerId, externalRef, description, effectiveDate: evt.effective_date });
-        if (!res || typeof res !== 'object' || typeof res.ok !== 'boolean') throw new Error('Outbox adapter deliver() must return { ok, status, body }.');
-        body = res.body ?? null;
-      } else {
+      const controller = new AbortController();
+      evt._timeout = setTimeout(() => controller.abort(new Error('Outbox delivery request timed out.')), timeoutMs);
+      res = await activeAdapter.deliver({ event: evt, payload, requestId, idempotencyKey: idemKey, sourceSystem, moduleGuid, traceContext, authHeaders, fetchImpl, signal: controller.signal, entityId, ledgerId, externalRef, description, effectiveDate: evt.effective_date });
+      if (!res || typeof res !== 'object' || typeof res.ok !== 'boolean') throw new Error('Outbox adapter deliver() must return { ok, status, body }.');
+      body = res.body ?? null;
+      /* legacy inline Books transport removed: all delivery is adapter-owned */
+      if (false) {
         const response = await fetchImpl(endpoint, {
           method: 'POST',
           headers: {
@@ -292,18 +292,11 @@ async function dispatchSharedOutboxInContext(
         err.httpStatus = res.status;
         err.code = body?.code || body?.error?.code || body?.errorDetails?.code || null;
         err.details = body?.details || body?.error?.details || body?.errorDetails || null;
-        err.nonRetryable = deliveryAdapter ? Boolean(deliveryAdapter.isPermanentRejection?.(res.status, err.code, err.details)) : isPermanentRejection(res.status, err.code, err.details, permanentRejectionCodes);
+        err.nonRetryable = Boolean(activeAdapter.isPermanentRejection?.(res.status, err.code, err.details));
         throw err;
       }
 
-      const acknowledgement = deliveryAdapter ? deliveryAdapter.validateAcknowledgement(body) : (() => {
-        if (!body || typeof body !== 'object' || !Number.isSafeInteger(Number(body.eventId)) || Number(body.eventId) <= 0 || !Number.isSafeInteger(Number(body.journalEntryId)) || Number(body.journalEntryId) <= 0) {
-          const ackError = new Error('Books returned a successful HTTP status without valid positive eventId and journalEntryId values.');
-          ackError.code = 'INVALID_BOOKS_ACKNOWLEDGEMENT';
-          throw ackError;
-        }
-        return { eventId: Number(body.eventId), journalEntryId: Number(body.journalEntryId), idempotentReplay: Boolean(body.idempotentReplay) };
-      })();
+      const acknowledgement = activeAdapter.validateAcknowledgement(body);
       if (!acknowledgement || typeof acknowledgement !== 'object' || Array.isArray(acknowledgement)) throw new Error('Outbox adapter must return a normalized acknowledgement object.');
       const postedAt = utcNowIso();
       const acknowledged = withTransaction(db, () => {
