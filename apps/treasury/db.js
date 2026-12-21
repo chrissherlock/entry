@@ -368,6 +368,9 @@ export function ensureTreasurySchema(db) {
   const settlementColumns = new Set(db.prepare('PRAGMA table_info(treasury_payment_settlements)').all().map((column) => column.name));
   if (!settlementColumns.has('books_ledger_event_id')) db.exec('ALTER TABLE treasury_payment_settlements ADD COLUMN books_ledger_event_id INTEGER NOT NULL DEFAULT 0;');
   if (!settlementColumns.has('journal_entry_id')) db.exec('ALTER TABLE treasury_payment_settlements ADD COLUMN journal_entry_id INTEGER NOT NULL DEFAULT 0;');
+  const reversalColumns = new Set(db.prepare('PRAGMA table_info(treasury_payment_reversals)').all().map((column) => column.name));
+  if (!reversalColumns.has('books_ledger_event_id')) db.exec('ALTER TABLE treasury_payment_reversals ADD COLUMN books_ledger_event_id INTEGER NOT NULL DEFAULT 0;');
+  if (!reversalColumns.has('journal_entry_id')) db.exec('ALTER TABLE treasury_payment_reversals ADD COLUMN journal_entry_id INTEGER NOT NULL DEFAULT 0;');
   const transactionColumns = new Set(db.prepare('PRAGMA table_info(treasury_transactions)').all().map((column) => column.name));
   if (!transactionColumns.has('books_ledger_event_id')) {
     db.exec('ALTER TABLE treasury_transactions ADD COLUMN books_ledger_event_id INTEGER;');
