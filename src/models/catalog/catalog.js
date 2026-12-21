@@ -370,7 +370,6 @@ export function buildSystemContext(db, { taxOptions = {} } = {}) {
     ledger,
     receivables,
     payables,
-    inventory,
     tax,
     audit,
     outbox,
