@@ -7,7 +7,6 @@ import { createCatalog } from '../../../src/models/catalog/catalog.js';
 import { createApp } from '../../../src/app.js';
 import { createPayroll } from '../../../apps/payroll/payroll-service.js';
 import { createLoanAudit } from '../../../apps/loans/loan-audit-service.js';
-import { createLoanAudit } from '../../../apps/loans/loan-audit-service.js';
 
 test('Entry.ERP Satellite Apps (Entry.Loan, Entry.Stock, Entry.Pay): isolated SQLite DBs, lossless migration, and Entry financial authority', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-erp-satellites-'));
@@ -118,10 +117,6 @@ test('Entry.ERP Satellite Apps (Entry.Loan, Entry.Stock, Entry.Pay): isolated SQ
     // The former Books payroll endpoint is retired; payroll operations are owned by Entry.Pay.
     const legacyBooksPayroll = await fetch(`${base}/api/v1/payroll/runs`, { headers: { Cookie: cookie } });
     assert.equal(legacyBooksPayroll.status, 404);
-
-    // The former Books Loan Audit endpoint is retired; Loan operations live in Entry.Loan.
-    const legacyBooksLoanAudit = await fetch(`${base}/api/v1/loan-audit/facilities`, { headers: { Cookie: cookie } });
-    assert.equal(legacyBooksLoanAudit.status, 404);
 
     // The former Books Loan Audit endpoint is retired; Loan operations live in Entry.Loan.
     const legacyBooksLoanAudit = await fetch(`${base}/api/v1/loan-audit/facilities`, { headers: { Cookie: cookie } });
