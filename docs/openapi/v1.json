@@ -120,7 +120,6 @@
               "receipt.record",
               "bill.record",
               "bill.pay",
-              "inventory.event",
               "journal.post_external",
               "journal.reverse"
             ]
