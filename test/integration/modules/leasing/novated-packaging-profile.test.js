@@ -930,20 +930,20 @@ test('employee vehicle successor transition preserves both agreements and requir
     });
     assert.equal(profileResponse.status, 201);
     const profile = (await profileResponse.json()).profile;
-    const createDeed = async (title, reference) => {
+    const createDeed = async (title, reference, startDate = '2026-01-01') => {
       const contractResponse = await request('/api/v1/contracts', 'POST', {
         role: 'LESSEE', leaseType: 'novated', title,
       });
       assert.equal(contractResponse.status, 201);
       const contract = (await contractResponse.json()).contract;
       const deedResponse = await request('/api/v1/contracts/' + contract.id + '/novated-deed', 'POST', {
-        profileId: profile.id, deedStartDate: '2026-01-01', employeeRef: reference,
+        profileId: profile.id, deedStartDate: startDate, employeeRef: reference,
       });
       assert.equal(deedResponse.status, 201, await deedResponse.clone().text());
       return (await deedResponse.json()).deed;
     };
     const predecessorDeed = await createDeed('Predecessor vehicle agreement', 'EMP-SUCCESSOR');
-    const successorDeed = await createDeed('Successor vehicle agreement', 'EMP-SUCCESSOR');
+    const successorDeed = await createDeed('Successor vehicle agreement', 'EMP-SUCCESSOR', '2026-07-01');
     const predecessorAgreement = (await (await request(
       '/api/v1/novated-deeds/' + predecessorDeed.id + '/employee-vehicle-agreement'
     )).json()).agreement;
