@@ -241,8 +241,9 @@ The snapshot must be reproducible and correctable through a versioned adjustment
 Entry.Lease/Pay/Tax may supply approved tax facts and calculations. Entry.Books owns the journal and posting controls.
 
 - RFBA never creates a GL journal by itself.
-- Employer FBT liability/expense is recognised through a Books-owned posting contract when the actual liability is assessed and approved.
-- Do not post an FBT accrual simply because an individual vehicle assessment exists; aggregate and account for the employer's actual liability and relevant adjustments at the proper reporting scope.
+- Employer FBT expense/liability is recognised through a Books-owned posting contract at the reporting-entity scope. The applicable accounting policy may require periodic estimates/accruals before the FBT return is lodged; the posting contract must distinguish an approved estimate/provision, year-end true-up, assessed return liability, payment and later amendment.
+- The calculation for the employer's FBT liability aggregates the employer's Type 1 and Type 2 benefit values across relevant employees and benefit categories, applies the correct gross-up and statutory rate, and considers employer-specific concessions/rebates and adjustments. Do not calculate final employer FBT by independently grossing up each vehicle assessment and summing those amounts.
+- Do not post an FBT accrual simply because an individual vehicle assessment exists; aggregate and account for the employer's liability at the proper legal entity and reporting scope.
 - Account roles are resolved from Books configuration. No fixed chart codes or per-deed GL accounts.
 - Employee recovery of FBT is a separate transaction. It requires a valid legal/deed basis, actual deduction/receipt and appropriate GST/payroll treatment. Do not automatically credit FBT expense merely because a deed permits recovery.
 - Posting contracts must define tax period, effective date, calculation snapshot, liability account role, expense/recovery roles, idempotency and reversal/correction.
