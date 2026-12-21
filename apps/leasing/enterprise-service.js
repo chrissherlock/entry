@@ -1630,8 +1630,6 @@ export function createLeasingEnterpriseService(db) {
       // settlement facts, not a cash movement through the profile pool.
       // Their arithmetic difference is reconciliation only. A real pool
       // movement must be recorded independently from its own evidence.
-      const transactionResult = null;
-
       // Future-effective components must not be given an end date before their
       // start date. Cancel them explicitly with durable audit evidence; close
       // only schedules that had already become effective by termination.
@@ -1717,14 +1715,15 @@ export function createLeasingEnterpriseService(db) {
           settlementNetIsReconciliationOnly: true }),
       });
 
+      const currentPoolBalanceCents = recomputePackagingPoolBalances(profile.id);
       return {
         deed: db.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(deed.id),
         contract: getContractOrThrow(db, contract.id),
         assets: db.prepare('SELECT id, status FROM lease_assets WHERE contract_id = ? ORDER BY id').all(contract.id),
-        transaction: transactionResult?.transaction || null,
-        runningPoolBalanceCents: recomputePackagingPoolBalances(profile.id),
-        currentPoolBalanceCents: recomputePackagingPoolBalances(profile.id),
-        outboxEvent: transactionResult?.outboxEvent || null,
+        transaction: null,
+        runningPoolBalanceCents: currentPoolBalanceCents,
+        currentPoolBalanceCents,
+        outboxEvent: null,
         netSurplusOrShortfallCents,
         idempotentReplay: false,
       };
