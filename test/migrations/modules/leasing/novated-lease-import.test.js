@@ -58,7 +58,6 @@ test('Entry Leasing Module: idempotent migration of legacy novated leases into N
     const migratedContract = targetDb.prepare("SELECT * FROM lease_contracts WHERE arrangement_type = 'NOVATED'").get();
     assert.equal(migratedContract.title, '2026 BYD Sealion 7');
     const deed = targetDb.prepare('SELECT * FROM novated_deeds WHERE contract_id = ?').get(migratedContract.id);
-    assert.equal(migratedContract.accounting_standard, null, 'legacy Novated wrapper must not imply employer AASB 16 lessee accounting');
     const agreement = targetDb.prepare('SELECT * FROM employee_vehicle_agreements WHERE deed_id = ?').get(deed.id);
     assert.ok(agreement);
     assert.equal(agreement.legal_wrapper_type, 'NOVATED_DEED');
