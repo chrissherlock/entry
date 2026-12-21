@@ -143,6 +143,14 @@ test('calculated Payroll batch posts through Books and recovers after a lost res
       () => payrollDb.prepare('UPDATE payroll_posting_operations SET payload_json = ? WHERE calculation_batch_id = ?').run('{}', batch.id),
       /intent is immutable/i
     );
+    assert.throws(
+      () => payrollDb.prepare('DELETE FROM payroll_posting_operations WHERE calculation_batch_id = ?').run(batch.id),
+      /history cannot be deleted/i
+    );
+    assert.throws(
+      () => payrollDb.prepare('UPDATE payroll_run_calculation_links SET calculation_batch_id = ? WHERE payroll_run_id = ?').run(batch.id + 1, posted.run.id),
+      /links are immutable/i
+    );
 
     const replay = payroll.createPayrollRunFromCalculationBatch(input, 1, actor);
     assert.equal(replay.run.id, posted.run.id);
