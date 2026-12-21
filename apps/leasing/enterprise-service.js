@@ -864,7 +864,7 @@ export function createLeasingEnterpriseService(db) {
     const allowed = ['CONDUIT_PAYROLL_ONLY', 'EMPLOYER_LESSEE', 'HEAD_LEASE_AND_SUBLEASE'];
     if (!allowed.includes(classification)) throw new LedgerError('A supported employee-vehicle accounting classification is required.', 400);
     const required = ['framework', 'jurisdiction', 'directsUseParty', 'economicBenefitsParty',
-      'residualRiskBearer', 'terminationRiskBearer', 'exitObligations', 'rationale', 'assessorUserId', 'effectiveFrom'];
+      'residualRiskBearer', 'terminationRiskBearer', 'exitObligations', 'rationale', 'effectiveFrom'];
     for (const key of required) {
       if (!String(input[key] || '').trim()) throw new LedgerError(key + ' is required for an accounting assessment.', 400);
     }
@@ -874,10 +874,8 @@ export function createLeasingEnterpriseService(db) {
     }
     const effectiveFrom = normalizeIsoDate(input.effectiveFrom);
     if (!effectiveFrom) throw new LedgerError('effectiveFrom must be a valid YYYY-MM-DD date.', 400);
-    const assessor = String(context.userId || input.assessorUserId).trim();
-    if (context.userId && String(input.assessorUserId) !== String(context.userId)) {
-      throw new LedgerError('The assessment assessor must be the authenticated actor.', 403);
-    }
+    const assessor = String(context.userId || '').trim();
+    if (!assessor) throw new LedgerError('An authenticated assessor is required.', 403);
     const latest = db.prepare(
       'SELECT x.id, x.version, ap.decision FROM employee_vehicle_accounting_assessments x ' +
       'LEFT JOIN employee_vehicle_assessment_approvals ap ON ap.assessment_id = x.id ' +
@@ -909,7 +907,7 @@ export function createLeasingEnterpriseService(db) {
     const agreement = getEmployeeVehicleAgreementOrThrow(assessment.agreement_id);
     const profile = assertProfileScope(getPackagingProfileOrThrow(agreement.profile_id), context);
     assertProfileAuthorized(profile, context, 'EMPLOYEE_VEHICLE_ASSESSMENT_APPROVE');
-    const approver = String(context.userId || input.approverUserId || '').trim();
+    const approver = String(context.userId || '').trim();
     const decision = String(input.decision || '').toUpperCase();
     if (!approver) throw new LedgerError('An authenticated independent approver is required.', 403);
     if (approver === assessment.assessor_user_id) throw new LedgerError('The assessor cannot approve their own accounting assessment.', 403);
