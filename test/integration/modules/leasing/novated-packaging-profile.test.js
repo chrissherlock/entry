@@ -47,7 +47,7 @@ test('Novated packaging profile aggregates two deeds, account-level schedules an
     const accountSchedule = await request('/api/v1/novated-packaging-profiles/' + profile.id + '/schedules', 'POST', {
       componentType: 'admin_fee', taxType: 'pre_tax', amountPerPayCents: 1250, effectiveFrom: '2026-01-01',
     });
-    assert.equal(accountSchedule.status, 201);
+    assert.equal(accountSchedule.status, 201, await accountSchedule.clone().text());
     const accountScheduleRow = (await accountSchedule.json()).schedule;
     assert.equal(accountScheduleRow.deed_id, null);
 
