@@ -335,3 +335,30 @@ test('Leasing outbox retries mint a fresh per-attempt X-Request-Id while preserv
     db.close();
   }
 });
+
+
+test('Leasing outbox rejects a successful Books response without its event ID', async () => {
+  const db = openLeasingDatabase(':memory:');
+  try {
+    insertOutboxRow(db, { idempotencyKey: 'lease_missing_books_event_id' });
+    const result = await dispatchLeasingOutbox(db, {
+      erpBooksBaseUrl: 'http://books.local',
+      fetchImpl: async () => ({
+        ok: true,
+        status: 201,
+        json: async () => ({ journalEntryId: 991 }),
+      }),
+    });
+    assert.equal(result.posted, 0);
+    assert.equal(result.failed, 1);
+    const row = db.prepare(`
+      SELECT status, ledger_event_id, journal_entry_id
+      FROM outbox_events WHERE idempotency_key = 'lease_missing_books_event_id'
+    `).get();
+    assert.equal(row.status, 'failed');
+    assert.equal(row.ledger_event_id, null);
+    assert.equal(row.journal_entry_id, null);
+  } finally {
+    db.close();
+  }
+});
