@@ -1043,10 +1043,12 @@ export function createLeasingEnterpriseService(db) {
 
   function listEmployeeVehicleProviderRemittanceEvents(agreementId, context = {}) {
     const agreement = getEmployeeVehicleAgreementOrThrow(agreementId);
-    assertProfileScope(getPackagingProfileOrThrow(agreement.profile_id), context);
+    const entityId = String(context.entityId || '').trim();
+    const ledgerId = Number(context.ledgerId);
+    assertProfileScope(getPackagingProfileOrThrow(agreement.profile_id), { entityId, ledgerId });
     return db.prepare(
-      'SELECT * FROM employee_vehicle_provider_remittance_events WHERE agreement_id = ? ORDER BY effective_date, event_id'
-    ).all(String(agreementId));
+      'SELECT * FROM employee_vehicle_provider_remittance_events WHERE agreement_id = ? AND entity_id = ? AND ledger_id = ? ORDER BY effective_date, event_id'
+    ).all(String(agreementId), entityId, ledgerId);
   }
 
   function listEmployeeVehiclePayrollDeductionEvents(agreementId, context = {}) {
