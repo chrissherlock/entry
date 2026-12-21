@@ -1625,26 +1625,12 @@ export function createLeasingEnterpriseService(db) {
       throw new LedgerError('Only an active Novated deed can be settled.', 409);
     }
 
-    const memo = notes || (
-      (settlementStatus === 'written_off' ? 'Write-off' : 'Early termination') +
-      ' settlement: insurer payout ' + amounts.insurerPayoutCents +
-      ', contract payout ' + amounts.contractPayoutCents +
-      ', pool refund ' + amounts.poolRefundCents
-    );
     return withTransaction(db, () => {
-      const transactionResult = netSurplusOrShortfallCents === 0 ? null : createPackagingPoolTransaction(profile.id, {
-        deedId: deed.id,
-        txDate: terminationDate,
-        txType: netSurplusOrShortfallCents > 0 ? 'REFUND' : 'ADMIN_FEE',
-        sourceEventType: 'write_off_settlement',
-        grossAmountCents: Math.abs(netSurplusOrShortfallCents),
-        netAmountCents: netSurplusOrShortfallCents,
-        gstAmountCents: 0,
-        preTaxAmountCents: 0,
-        postTaxAmountCents: 0,
-        memo,
-        externalRef: 'NOVATED-SETTLEMENT-' + deed.id,
-      }, context);
+      // Insurer proceeds, financier payout and the reported pool refund are
+      // settlement facts, not a cash movement through the profile pool.
+      // Their arithmetic difference is reconciliation only. A real pool
+      // movement must be recorded independently from its own evidence.
+      const transactionResult = null;
 
       // Future-effective components must not be given an end date before their
       // start date. Cancel them explicitly with durable audit evidence; close
@@ -1726,8 +1712,9 @@ export function createLeasingEnterpriseService(db) {
           assetStatuses: priorAssetStates.map((asset) => ({
             id: Number(asset.id), from: asset.status, to: terminalAssetStatus,
           })),
-          poolTransactionId: transactionResult?.transaction.id ?? null,
-          outboxEventId: transactionResult?.outboxEvent.id ?? null }),
+          poolTransactionCreated: false,
+          booksOutboxEventCreated: false,
+          settlementNetIsReconciliationOnly: true }),
       });
 
       return {
@@ -1735,8 +1722,8 @@ export function createLeasingEnterpriseService(db) {
         contract: getContractOrThrow(db, contract.id),
         assets: db.prepare('SELECT id, status FROM lease_assets WHERE contract_id = ? ORDER BY id').all(contract.id),
         transaction: transactionResult?.transaction || null,
-        runningPoolBalanceCents: transactionResult?.runningPoolBalanceCents ?? recomputePackagingPoolBalances(profile.id),
-        currentPoolBalanceCents: transactionResult?.currentPoolBalanceCents ?? recomputePackagingPoolBalances(profile.id),
+        runningPoolBalanceCents: recomputePackagingPoolBalances(profile.id),
+        currentPoolBalanceCents: recomputePackagingPoolBalances(profile.id),
         outboxEvent: transactionResult?.outboxEvent || null,
         netSurplusOrShortfallCents,
         idempotentReplay: false,
