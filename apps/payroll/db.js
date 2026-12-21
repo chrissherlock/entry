@@ -99,6 +99,7 @@ export function ensurePayrollAppSchema(db) {
       pay_date TEXT NOT NULL,
       description TEXT NOT NULL DEFAULT '',
       calculation_version TEXT NOT NULL,
+      currency TEXT NOT NULL DEFAULT 'AUD',
       idempotency_key TEXT NOT NULL,
       payload_hash TEXT NOT NULL,
       status TEXT NOT NULL DEFAULT 'CALCULATED' CHECK (status = 'CALCULATED'),
@@ -121,6 +122,7 @@ export function ensurePayrollAppSchema(db) {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       batch_id INTEGER NOT NULL REFERENCES payroll_calculation_batches(id) ON DELETE RESTRICT,
       worker_id TEXT NOT NULL,
+      employee_ref TEXT NOT NULL DEFAULT '',
       worker_name TEXT NOT NULL DEFAULT '',
       gross_earnings_cents INTEGER NOT NULL CHECK (gross_earnings_cents >= 0),
       ote_cents INTEGER NOT NULL CHECK (ote_cents >= 0),
@@ -150,6 +152,8 @@ export function ensurePayrollAppSchema(db) {
       applied_cents INTEGER NOT NULL CHECK (applied_cents >= 0),
       shortfall_cents INTEGER NOT NULL CHECK (shortfall_cents >= 0),
       agreement_id TEXT,
+      profile_id INTEGER,
+      deed_id INTEGER,
       effective_date TEXT NOT NULL,
       source_reference TEXT NOT NULL,
       evidence_json TEXT NOT NULL,
@@ -158,6 +162,37 @@ export function ensurePayrollAppSchema(db) {
         OR component_type NOT IN ('NOVATED_PRE_TAX', 'NOVATED_ECM')
       )
     );
+
+    CREATE TABLE IF NOT EXISTS payroll_acknowledgement_outbox (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      event_id TEXT NOT NULL UNIQUE,
+      idempotency_key TEXT NOT NULL UNIQUE,
+      entity_id TEXT NOT NULL,
+      ledger_id INTEGER NOT NULL,
+      event_type TEXT NOT NULL CHECK (event_type = 'PAYROLL_DEDUCTION_ACKNOWLEDGED'),
+      payload_json TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'failed', 'posted', 'dead_letter')),
+      attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+      next_retry_at TEXT,
+      lease_token TEXT,
+      lease_expires_at TEXT,
+      last_error TEXT,
+      request_id TEXT,
+      response_json TEXT,
+      created_at TEXT NOT NULL,
+      posted_at TEXT
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_payroll_ack_outbox_delivery
+      ON payroll_acknowledgement_outbox(status, next_retry_at, id);
+
+    CREATE TRIGGER IF NOT EXISTS trg_payroll_ack_outbox_payload_immutable
+      BEFORE UPDATE OF event_id, idempotency_key, entity_id, ledger_id, event_type, payload_json, created_at ON payroll_acknowledgement_outbox
+      BEGIN SELECT RAISE(ABORT, 'Payroll acknowledgement outbox payload is immutable.'); END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_payroll_ack_outbox_no_delete
+      BEFORE DELETE ON payroll_acknowledgement_outbox
+      BEGIN SELECT RAISE(ABORT, 'Payroll acknowledgement outbox history cannot be deleted.'); END;
 
     CREATE TABLE IF NOT EXISTS payroll_run_calculation_links (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -223,7 +258,14 @@ export function ensurePayrollAppSchema(db) {
     CREATE INDEX IF NOT EXISTS idx_payroll_posting_operations_pending
       ON payroll_posting_operations(status, updated_at);
   `);
-  const operationCols = new Set(db.prepare('PRAGMA table_info(payroll_posting_operations)').all().map((c) => c.name));
+  const batchCols = new Set(db.prepare('PRAGMA table_info(payroll_calculation_batches)').all().map((c) => c.name));
+  if (!batchCols.has('currency')) db.exec("ALTER TABLE payroll_calculation_batches ADD COLUMN currency TEXT NOT NULL DEFAULT 'AUD';");
+  const calculationLineCols = new Set(db.prepare('PRAGMA table_info(payroll_calculation_lines)').all().map((c) => c.name));
+  if (!calculationLineCols.has('employee_ref')) db.exec("ALTER TABLE payroll_calculation_lines ADD COLUMN employee_ref TEXT NOT NULL DEFAULT '';");
+  const deductionCols = new Set(db.prepare('PRAGMA table_info(payroll_calculation_deductions)').all().map((c) => c.name));
+  if (!deductionCols.has('profile_id')) db.exec('ALTER TABLE payroll_calculation_deductions ADD COLUMN profile_id INTEGER;');
+  if (!deductionCols.has('deed_id')) db.exec('ALTER TABLE payroll_calculation_deductions ADD COLUMN deed_id INTEGER;');
+    const operationCols = new Set(db.prepare('PRAGMA table_info(payroll_posting_operations)').all().map((c) => c.name));
   if (!operationCols.has('calculation_batch_id')) {
     db.exec('ALTER TABLE payroll_posting_operations ADD COLUMN calculation_batch_id INTEGER;');
   }

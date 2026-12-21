@@ -412,7 +412,7 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
   }
 
   function createPayrollRunFromCalculationBatch(
-    { calculationBatchId, idempotencyKey = '' } = {},
+    { calculationBatchId, idempotencyKey = '', entityId = 'default' } = {},
     ledgerId = null,
     actor = null
   ) {
@@ -428,6 +428,8 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
       throw new LedgerError('A valid payroll calculation batch ID is required.', 400);
     }
     const operationKey = String(idempotencyKey || '').trim();
+    const normalizedEntityId = String(entityId || '').trim();
+    if (!normalizedEntityId || normalizedEntityId.length > 120) throw new LedgerError('A valid Payroll acknowledgement entity scope is required.', 400);
     if (!operationKey || operationKey.length > 100) {
       throw new LedgerError('A stable Idempotency-Key of at most 100 characters is required to post a calculated payroll run.', 400);
     }
@@ -441,6 +443,8 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
     ).get(batchId, activeLedger.id);
     if (!batch) throw new LedgerError('Payroll calculation batch not found.', 404);
     if (batch.status !== 'CALCULATED') throw new LedgerError('Only a completed immutable calculation batch can be posted.', 409);
+    const batchCurrency = String(batch.currency || '').trim().toUpperCase();
+    if (!/^[A-Z]{3}$/.test(batchCurrency)) throw new LedgerError('Calculated Payroll batch has no valid ISO currency.', 422);
 
     const calculationLines = db.prepare(
       'SELECT * FROM payroll_calculation_lines WHERE batch_id = ? ORDER BY id'
@@ -505,6 +509,7 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
       workerFacts.push({
         calculationLineId: Number(line.id),
         workerId: line.worker_id,
+        employeeRef: String(line.employee_ref || '').trim(),
         employeeName: String(line.worker_name || line.worker_id).slice(0, 120),
         grossCents: gross,
         employerTaxCents: employerTax,
@@ -512,6 +517,57 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
         superBenefitCents: superCents,
         netPayCents: net,
       });
+    }
+
+    let acknowledgementFacts = [];
+    const novatedDeductionRows = db.prepare(
+      "SELECT id, component_type AS componentType, applied_cents AS appliedCents, requested_cents AS requestedCents, " +
+      "shortfall_cents AS shortfallCents, agreement_id AS agreementId, profile_id AS profileId, deed_id AS deedId, " +
+      "effective_date AS effectiveDate, source_reference AS sourceReference, evidence_json AS evidenceJson " +
+      "FROM payroll_calculation_deductions WHERE payroll_line_id = ? AND component_type IN ('NOVATED_PRE_TAX', 'NOVATED_ECM') ORDER BY id"
+    );
+    for (const line of calculationLines) {
+      const employeeRef = String(line.employee_ref || '').trim();
+      for (const deduction of novatedDeductionRows.all(line.id)) {
+        const appliedCents = Number(deduction.appliedCents);
+        const requestedCents = Number(deduction.requestedCents);
+        const shortfallCents = Number(deduction.shortfallCents);
+        if (!Number.isSafeInteger(requestedCents) || requestedCents < 0 || !Number.isSafeInteger(shortfallCents) || shortfallCents < 0 || requestedCents !== appliedCents + shortfallCents) {
+          throw new LedgerError('Novated deduction requested, applied and shortfall amounts do not reconcile.', 422);
+        }
+        if (!Number.isSafeInteger(appliedCents) || appliedCents < 0) {
+          throw new LedgerError('Novated deduction applied amount is not a valid integer-cent value.', 422);
+        }
+        if (appliedCents === 0) continue;
+        const profileId = Number(deduction.profileId);
+        const deedId = Number(deduction.deedId);
+        if (!employeeRef || !Number.isSafeInteger(profileId) || profileId <= 0 ||
+            !Number.isSafeInteger(deedId) || deedId <= 0 || !String(deduction.agreementId || '').trim()) {
+          throw new LedgerError('An applied Novated deduction requires employeeRef, agreementId, profileId and deedId before Payroll posting.', 422);
+        }
+        let evidence;
+        try {
+          evidence = JSON.parse(deduction.evidenceJson);
+        } catch {
+          throw new LedgerError('Applied Novated deduction evidence is unreadable; Payroll posting is blocked.', 422);
+        }
+        if (!evidence || typeof evidence !== 'object' || Array.isArray(evidence) || Object.keys(evidence).length === 0) {
+          throw new LedgerError('Applied Novated deduction requires non-empty structured evidence.', 422);
+        }
+        acknowledgementFacts.push({
+          calculationLineId: Number(line.id),
+          deductionId: Number(deduction.id),
+          componentType: deduction.componentType,
+          amountCents: appliedCents,
+          agreementId: String(deduction.agreementId),
+          profileId,
+          deedId,
+          employeeRef,
+          effectiveDate: deduction.effectiveDate,
+          sourceReference: deduction.sourceReference,
+          evidence,
+        });
+      }
     }
 
     const expectedTotals = {
@@ -548,7 +604,7 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
         throw new LedgerError('Persisted Payroll posting intent is unreadable and requires administrator recovery.', 500);
       }
       if (postingPayload.calculationBatchHash !== batch.payload_hash ||
-          postingPayload.calculationBatchId !== batchId) {
+          postingPayload.calculationBatchId !== batchId || postingPayload.entityId !== normalizedEntityId) {
         throw new LedgerError('Persisted Payroll posting intent no longer matches its immutable calculation batch.', 409);
       }
       operation = {
@@ -586,10 +642,12 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
       postingPayload = {
         calculationBatchId: batchId,
         calculationBatchHash: batch.payload_hash,
+        entityId: normalizedEntityId,
         effectiveDate: batch.pay_date,
         description: cleanDesc,
         roleAccountIds,
         journalLines,
+        acknowledgementFacts,
         totals: {
           grossCents: totals.gross,
           employerTaxCents: totals.employerTax,
@@ -642,9 +700,13 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
     } catch {
       throw new LedgerError('Persisted Payroll posting intent is unreadable and requires administrator recovery.', 500);
     }
-    if (postingPayload.calculationBatchId !== batchId || postingPayload.calculationBatchHash !== batch.payload_hash) {
+    if (postingPayload.calculationBatchId !== batchId || postingPayload.calculationBatchHash !== batch.payload_hash || postingPayload.entityId !== normalizedEntityId) {
       throw new LedgerError('Persisted Payroll posting intent no longer matches its immutable calculation batch.', 409);
     }
+    if (!Array.isArray(postingPayload.acknowledgementFacts)) {
+      throw new LedgerError('Persisted Payroll posting intent has no acknowledgement evidence snapshot.', 500);
+    }
+    acknowledgementFacts = postingPayload.acknowledgementFacts;
     if (operation.completed) return { ...operation.completed, idempotentReplay: true };
 
     const commandResult = accountingCommands.executeCommand({
@@ -702,7 +764,41 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
           runId, line.employeeName, line.grossCents, line.employerTaxCents,
           line.taxWithheldCents, line.superBenefitCents, line.netPayCents
         );
-        insertLineLink.run(linkId, Number(info.lastInsertRowid), line.calculationLineId);
+        const payrollLineId = Number(info.lastInsertRowid);
+        insertLineLink.run(linkId, payrollLineId, line.calculationLineId);
+        for (const acknowledgement of acknowledgementFacts.filter((item) => item.calculationLineId === line.calculationLineId)) {
+          const eventId = `payroll-deduction:${runId}:${payrollLineId}:${acknowledgement.deductionId}`;
+          const identityHash = crypto.createHash('sha256')
+            .update(`${acknowledgement.agreementId}|${acknowledgement.componentType}|${acknowledgement.sourceReference}`)
+            .digest('hex');
+          const acknowledgementKey = `entry.pay:${runId}:${payrollLineId}:${identityHash}`;
+          const envelope = {
+            eventType: 'PAYROLL_DEDUCTION_ACKNOWLEDGED',
+            schemaVersion: 1,
+            producerModule: 'entry.pay',
+            eventId,
+            idempotencyKey: acknowledgementKey,
+            payload: {
+              payrollRunId: runId,
+              payrollLineId,
+              payrollJournalEntryId: Number(journalEntry.id),
+              agreementId: acknowledgement.agreementId,
+              profileId: acknowledgement.profileId,
+              deedId: acknowledgement.deedId,
+              employeeRef: acknowledgement.employeeRef,
+              componentType: acknowledgement.componentType,
+              amountCents: acknowledgement.amountCents,
+              currency: batchCurrency,
+              effectiveDate: acknowledgement.effectiveDate,
+              payDate: batch.pay_date,
+              sourceReference: acknowledgement.sourceReference,
+              evidence: acknowledgement.evidence,
+            },
+          };
+          db.prepare(
+            "INSERT INTO payroll_acknowledgement_outbox (event_id, idempotency_key, entity_id, ledger_id, event_type, payload_json, status, created_at) VALUES (?, ?, ?, ?, 'PAYROLL_DEDUCTION_ACKNOWLEDGED', ?, 'pending', ?)"
+          ).run(eventId, acknowledgementKey, postingPayload.entityId, activeLedger.id, JSON.stringify(envelope), utcNowIso());
+        }
       }
       const run = listPayrollRuns(activeLedger.id).find((item) => item.id === runId);
       const response = { run, journalEntry };
@@ -721,6 +817,7 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
       payDate,
       description = '',
       calculationVersion = 'ENTRY_PAY_GROSS_TO_NET_V1',
+      currency = null,
       workers = [],
     } = {},
     ledgerId = null,
@@ -744,14 +841,19 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
     if (!Array.isArray(workers) || workers.length === 0) {
       throw new LedgerError('At least one worker calculation is required.', 400);
     }
-    const payloadHash = crypto.createHash('sha256').update(JSON.stringify({
+    const normalizedCurrency = String(currency || activeLedger.currency || 'AUD').trim().toUpperCase();
+    if (!/^[A-Z]{3}$/.test(normalizedCurrency)) throw new LedgerError('Payroll calculation currency must be a three-letter ISO currency code.', 400);
+    const legacyPayloadHash = crypto.createHash('sha256').update(JSON.stringify({
       ledgerId: activeLedger.id, validStart, validEnd, validPayDate, description, calculationVersion, workers,
+    })).digest('hex');
+    const payloadHash = crypto.createHash('sha256').update(JSON.stringify({
+      ledgerId: activeLedger.id, validStart, validEnd, validPayDate, description, calculationVersion, currency: normalizedCurrency, workers,
     })).digest('hex');
     const prior = db.prepare(
       'SELECT id, payload_hash FROM payroll_calculation_batches WHERE ledger_id = ? AND idempotency_key = ?'
     ).get(activeLedger.id, idem);
     if (prior) {
-      if (prior.payload_hash !== payloadHash) {
+      if (prior.payload_hash !== payloadHash && prior.payload_hash !== legacyPayloadHash) {
         throw new LedgerError('Idempotency-Key was already used for a different payroll calculation payload.', 409);
       }
       return { ...getPayrollCalculationBatch(Number(prior.id), activeLedger.id, actor), idempotentReplay: true };
@@ -774,6 +876,8 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
     const calculated = workers.map((worker, index) => {
       const workerId = String(worker?.workerId || '').trim();
       if (!workerId || workerId.length > 120) throw new LedgerError('Worker ' + (index + 1) + ' requires a stable workerId.', 400);
+      const employeeRef = String(worker?.employeeRef || '').trim();
+      if (employeeRef.length > 120) throw new LedgerError('employeeRef must not exceed 120 characters.', 400);
       if (seenWorkers.has(workerId)) throw new LedgerError('Duplicate workerId in payroll calculation batch: ' + workerId, 409);
       seenWorkers.add(workerId);
       const ruleFields = ['oteRuleCode', 'oteRuleVersion', 'superRuleCode', 'superRuleVersion',
@@ -817,19 +921,28 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
           throw new LedgerError('Pre-tax component effective date must fall within the pay period.', 409);
         }
         const sourceReference = String(component?.sourceReference || '').trim();
-        if (!sourceReference) throw new LedgerError('Pre-tax component sourceReference is required.', 400);
+        if (!sourceReference || sourceReference.length > 200) throw new LedgerError('Pre-tax component sourceReference must contain 1 to 200 characters.', 400);
+        const agreementId = component?.agreementId ? String(component.agreementId).trim() : null;
+        if (agreementId && agreementId.length > 200) throw new LedgerError('Pre-tax component agreementId must not exceed 200 characters.', 400);
         if (sourceReferences.has(sourceReference)) throw new LedgerError('Deduction source references must be unique within a worker pay line.', 409);
         sourceReferences.add(sourceReference);
         if (['NOVATED_PRE_TAX', 'SALARY_SACRIFICED_SUPER'].includes(componentType) && !String(component?.agreementId || '').trim() && componentType === 'NOVATED_PRE_TAX') {
           throw new LedgerError('NOVATED_PRE_TAX requires a stable employee-vehicle agreementId.', 400);
         }
         const evidence = evidenceJson(component?.evidence, 'Pre-tax component');
+        const profileId = component?.profileId === undefined || component?.profileId === null || component?.profileId === '' ? null : Number(component.profileId);
+        const deedId = component?.deedId === undefined || component?.deedId === null || component?.deedId === '' ? null : Number(component.deedId);
+        if ((profileId === null) !== (deedId === null) || (profileId !== null && (!Number.isSafeInteger(profileId) || profileId <= 0 || !Number.isSafeInteger(deedId) || deedId <= 0))) {
+          throw new LedgerError('Pre-tax component profileId and deedId must be supplied together as positive integer IDs.', 400);
+        }
         preTaxDeductionsCents += amountCents;
         return {
           componentCode: String(component?.code || componentType).trim(),
           componentType,
           amountCents,
-          agreementId: component?.agreementId ? String(component.agreementId).trim() : null,
+          agreementId,
+          profileId,
+          deedId,
           effectiveDate,
           sourceReference,
           evidenceJson: evidence,
@@ -844,17 +957,26 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
           throw new LedgerError('Post-tax component effective date must fall within the pay period.', 409);
         }
         const sourceReference = String(component?.sourceReference || '').trim();
-        if (!sourceReference) throw new LedgerError('Post-tax component sourceReference is required.', 400);
+        if (!sourceReference || sourceReference.length > 200) throw new LedgerError('Post-tax component sourceReference must contain 1 to 200 characters.', 400);
+        const agreementId = component?.agreementId ? String(component.agreementId).trim() : null;
+        if (agreementId && agreementId.length > 200) throw new LedgerError('Post-tax component agreementId must not exceed 200 characters.', 400);
         if (sourceReferences.has(sourceReference)) throw new LedgerError('Deduction source references must be unique within a worker pay line.', 409);
         sourceReferences.add(sourceReference);
         if (componentType === 'NOVATED_ECM' && !String(component?.agreementId || '').trim()) {
           throw new LedgerError('NOVATED_ECM requires a stable employee-vehicle agreementId.', 400);
         }
         const evidence = evidenceJson(component?.evidence, 'Post-tax component');
+        const profileId = component?.profileId === undefined || component?.profileId === null || component?.profileId === '' ? null : Number(component.profileId);
+        const deedId = component?.deedId === undefined || component?.deedId === null || component?.deedId === '' ? null : Number(component.deedId);
+        if ((profileId === null) !== (deedId === null) || (profileId !== null && (!Number.isSafeInteger(profileId) || profileId <= 0 || !Number.isSafeInteger(deedId) || deedId <= 0))) {
+          throw new LedgerError('Post-tax component profileId and deedId must be supplied together as positive integer IDs.', 400);
+        }
         return {
           code: String(component?.code || componentType).trim(),
           componentType,
-          agreementId: component?.agreementId ? String(component.agreementId).trim() : null,
+          agreementId,
+          profileId,
+          deedId,
           amountCents,
           priorityRank: Number(component?.priorityRank || 99),
           effectiveDate,
@@ -898,6 +1020,7 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
       }
       return {
         workerId,
+        employeeRef,
         workerName: calculation.workerName,
         calculation,
         preTaxComponents: normalizedPreTax,
@@ -939,48 +1062,48 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
         'SELECT id, payload_hash FROM payroll_calculation_batches WHERE ledger_id = ? AND idempotency_key = ?'
       ).get(activeLedger.id, idem);
       if (priorInTransaction) {
-        if (priorInTransaction.payload_hash !== payloadHash) {
+        if (priorInTransaction.payload_hash !== payloadHash && priorInTransaction.payload_hash !== legacyPayloadHash) {
           throw new LedgerError('Idempotency-Key was already used for a different payroll calculation payload.', 409);
         }
         return { ...getPayrollCalculationBatch(Number(priorInTransaction.id), activeLedger.id, actor), idempotentReplay: true };
       }
       const info = db.prepare(
         'INSERT INTO payroll_calculation_batches (ledger_id, pay_period_start, pay_period_end, pay_date, description, ' +
-        'calculation_version, idempotency_key, payload_hash, total_gross_cents, total_ote_cents, total_pre_tax_deductions_cents, ' +
+        'calculation_version, currency, idempotency_key, payload_hash, total_gross_cents, total_ote_cents, total_pre_tax_deductions_cents, ' +
         'total_taxable_gross_cents, total_payg_withheld_cents, total_help_withholding_cents, total_post_tax_deductions_cents, ' +
         'total_net_pay_cents, total_employer_super_cents, total_employer_payroll_tax_cents, total_leave_liability_delta_cents, ' +
-        'created_by_username, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        'created_by_username, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
       ).run(
         activeLedger.id, validStart, validEnd, validPayDate, String(description || '').slice(0, 200),
-        String(calculationVersion), idem, payloadHash, totals.gross, totals.ote, totals.preTax, totals.taxable,
+        String(calculationVersion), normalizedCurrency, idem, payloadHash, totals.gross, totals.ote, totals.preTax, totals.taxable,
         totals.payg, totals.help, totals.postTax, totals.net, totals.super, totals.payrollTax, totals.leave,
         actor?.username || 'system', utcNowIso()
       );
       const batchId = Number(info.lastInsertRowid);
       const insertLine = db.prepare(
-        'INSERT INTO payroll_calculation_lines (batch_id, worker_id, worker_name, gross_earnings_cents, ote_cents, ' +
+        'INSERT INTO payroll_calculation_lines (batch_id, worker_id, employee_ref, worker_name, gross_earnings_cents, ote_cents, ' +
         'pre_tax_deductions_cents, taxable_gross_cents, payg_withheld_cents, help_withholding_cents, post_tax_deductions_cents, ' +
         'net_pay_cents, employer_super_cents, employer_payroll_tax_cents, leave_liability_delta_cents, journal_synthesis_json, calculation_json) ' +
-        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
       );
       const insertDeduction = db.prepare(
         'INSERT INTO payroll_calculation_deductions (payroll_line_id, component_code, component_type, requested_cents, applied_cents, ' +
-        'shortfall_cents, agreement_id, effective_date, source_reference, evidence_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        'shortfall_cents, agreement_id, profile_id, deed_id, effective_date, source_reference, evidence_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
       );
       for (const row of calculated) {
         const c = row.calculation;
         const lineInfo = insertLine.run(
-          batchId, row.workerId, row.workerName, c.grossEarningsCents, c.oteCents,
+          batchId, row.workerId, row.employeeRef, row.workerName, c.grossEarningsCents, c.oteCents,
           c.preTaxDeductionsCents, c.taxableGrossCents, c.paygWithheldCents, c.helpWithholdingCents,
           c.totalPostTaxCents, c.netPayCents, c.employerSuperCents, c.employerPayrollTaxCents,
           c.leaveLiabilityDeltaCents, JSON.stringify(c.journalSynthesis),
-          JSON.stringify({ ...c, ruleEvidence: row.ruleEvidence })
+          JSON.stringify({ ...c, employeeRef: row.employeeRef, ruleEvidence: row.ruleEvidence })
         );
         const lineId = Number(lineInfo.lastInsertRowid);
         for (const component of row.preTaxComponents) {
           insertDeduction.run(
             lineId, component.componentCode, component.componentType, component.amountCents, component.amountCents,
-            0, component.agreementId, component.effectiveDate, component.sourceReference, component.evidenceJson
+            0, component.agreementId, component.profileId, component.deedId, component.effectiveDate, component.sourceReference, component.evidenceJson
           );
         }
         for (const component of row.postTaxComponents) {
@@ -990,7 +1113,7 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
           if (!applied) throw new LedgerError('Calculated post-tax component could not be matched to its source evidence.', 500);
           insertDeduction.run(
             lineId, component.code, component.componentType, applied.requestedCents, applied.appliedCents,
-            applied.shortfallCents, component.agreementId, component.effectiveDate, component.sourceReference,
+            applied.shortfallCents, component.agreementId, component.profileId, component.deedId, component.effectiveDate, component.sourceReference,
             JSON.stringify(component.evidence)
           );
         }
@@ -1018,6 +1141,7 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
       postedPayrollRunId: postedLink ? Number(postedLink.payrollRunId) : null,
       lines: lines.map((line) => ({
         ...line,
+        employeeRef: line.employee_ref || '',
         calculation: JSON.parse(line.calculation_json),
         journalSynthesis: JSON.parse(line.journal_synthesis_json),
         deductions: deductions.all(line.id),

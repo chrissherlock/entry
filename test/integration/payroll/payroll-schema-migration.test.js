@@ -25,6 +25,13 @@ test('Payroll schema adds calculation-batch posting identity to an existing post
     ensurePayrollAppSchema(db);
     const columns = new Set(db.prepare('PRAGMA table_info(payroll_posting_operations)').all().map((row) => row.name));
     assert.ok(columns.has('calculation_batch_id'));
+    const batchColumns = new Set(db.prepare('PRAGMA table_info(payroll_calculation_batches)').all().map((row) => row.name));
+    const lineColumns = new Set(db.prepare('PRAGMA table_info(payroll_calculation_lines)').all().map((row) => row.name));
+    const deductionColumns = new Set(db.prepare('PRAGMA table_info(payroll_calculation_deductions)').all().map((row) => row.name));
+    assert.ok(batchColumns.has('currency'));
+    assert.ok(lineColumns.has('employee_ref'));
+    assert.ok(deductionColumns.has('profile_id') && deductionColumns.has('deed_id'));
+    assert.ok(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'payroll_acknowledgement_outbox'").get());
     const indexes = db.prepare('PRAGMA index_list(payroll_posting_operations)').all().map((row) => row.name);
     assert.ok(indexes.includes('idx_payroll_posting_operations_calculation_batch'));
     db.prepare(
