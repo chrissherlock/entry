@@ -31,7 +31,7 @@ test('GST component assessment requires recipient, taxable-supply, invoice and c
     const created = service.createEmployeeVehicleGstComponentAssessment(input);
     assert.equal(created.replayed, false);
     assert.equal(created.assessment.assessed_itc_cents, 10000);
-    const replay = service.createEmployeeVehicleGstComponentAssessment(input);
+    const replay = service.createEmployeeVehicleGstComponentAssessment(Object.fromEntries(Object.entries(input).reverse()));
     assert.equal(replay.replayed, true);
     assert.equal(replay.assessment.assessment_id, created.assessment.assessment_id);
     assert.throws(
@@ -94,7 +94,7 @@ test('FBT assessment keeps taxable value, FBT payable and RFBA contribution sepa
     assert.equal(created.assessment.tax_treatment, 'EXEMPT');
     assert.equal(created.assessment.fbt_payable_cents, 0);
     assert.equal(created.assessment.rfba_taxable_value_cents, 50000);
-    const replay = service.createEmployeeVehicleFbtAssessment(input);
+    const replay = service.createEmployeeVehicleFbtAssessment(Object.fromEntries(Object.entries(input).reverse()));
     assert.equal(replay.replayed, true);
     assert.equal(replay.assessment.assessment_id, created.assessment.assessment_id);
     assert.throws(
