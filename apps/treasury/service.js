@@ -1349,6 +1349,60 @@ export function createTreasuryService(db) {
     });
   }
 
+  function replayTreasuryRemittanceOutboxEvent({
+    outboxEventId, replayedBy, reason, entityId, ledgerId,
+  } = {}) {
+    const actor = String(replayedBy || '').trim();
+    const cleanReason = String(reason || '').trim();
+    const entity = String(entityId || '').trim();
+    const ledger = Number(ledgerId);
+    if (!actor || cleanReason.length < 5) throw new TreasuryError('Replay actor and reason of at least five characters are required.', 400, 'REMITTANCE_REPLAY_REASON_REQUIRED');
+    if (!entity || !Number.isSafeInteger(ledger) || ledger <= 0) throw new TreasuryError('A valid entity and ledger scope are required.', 400, 'PAYMENT_SCOPE_REQUIRED');
+    return withTransaction(db, () => {
+      const row = db.prepare('SELECT * FROM treasury_remittance_outbox WHERE id = ?').get(Number(outboxEventId));
+      if (!row || String(row.entity_id) !== entity || Number(row.ledger_id) !== ledger) {
+        throw new TreasuryError('Treasury remittance outbox event not found in the active entity/ledger.', 404, 'REMITTANCE_OUTBOX_EVENT_NOT_FOUND');
+      }
+      if (row.status !== 'dead_letter') {
+        throw new TreasuryError('Only a dead-lettered remittance event can be manually replayed.', 409, 'REMITTANCE_OUTBOX_NOT_DEAD_LETTERED');
+      }
+      let envelope;
+      try { envelope = JSON.parse(row.payload_json || '{}'); }
+      catch { throw new TreasuryError('Dead-lettered remittance envelope is malformed and cannot be replayed.', 409, 'REMITTANCE_OUTBOX_ENVELOPE_INVALID'); }
+      if (!row.source_event_id || envelope.eventId !== row.source_event_id ||
+          envelope.idempotencyKey !== row.idempotency_key ||
+          String(envelope.entityId || '') !== entity || Number(envelope.ledgerId) !== ledger) {
+        throw new TreasuryError('Dead-lettered remittance identity or scope evidence is inconsistent.', 409, 'REMITTANCE_OUTBOX_IDENTITY_INVALID');
+      }
+      const replayedAt = utcNowIso();
+      db.prepare(`
+        INSERT INTO treasury_remittance_outbox_replays (
+          outbox_event_id, source_event_id, idempotency_key, previous_attempts,
+          replayed_by, reason, replayed_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        Number(row.id), row.source_event_id, row.idempotency_key, Number(row.attempts || 0),
+        actor, cleanReason, replayedAt
+      );
+      db.prepare(`
+        UPDATE treasury_remittance_outbox
+        SET status = 'pending', attempts = 0, next_retry_at = NULL, last_error = '',
+            request_id = '', response_json = NULL, leasing_event_id = NULL,
+            posted_at = NULL, lease_token = NULL, lease_expires_at = NULL,
+            replay_count = replay_count + 1
+        WHERE id = ? AND status = 'dead_letter'
+      `).run(Number(row.id));
+      return {
+        outboxEventId: Number(row.id),
+        sourceEventId: row.source_event_id,
+        idempotencyKey: row.idempotency_key,
+        replayCount: Number(row.replay_count || 0) + 1,
+        previousAttempts: Number(row.attempts || 0),
+        status: 'pending',
+      };
+    });
+  }
+
   function enqueueOutboxEvent({
     eventType,
     aggregateId,
@@ -1511,6 +1565,7 @@ export function createTreasuryService(db) {
     releasePayment,
     settleProviderRemittance,
     reverseProviderRemittance,
+    replayTreasuryRemittanceOutboxEvent,
     enqueueOutboxEvent,
     computeCashForecast,
     getControlBalances,
