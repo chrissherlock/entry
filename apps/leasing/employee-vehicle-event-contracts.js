@@ -113,6 +113,10 @@ export function validateEmployeeVehicleEvent(envelope) {
       throw new TypeError(field + ' is required for ' + eventType + '.');
     }
   }
+  payload.profileId = requirePositiveInteger(payload.profileId, 'profileId');
+  if (payload.deedId !== undefined && payload.deedId !== null) {
+    payload.deedId = requirePositiveInteger(payload.deedId, 'deedId');
+  }
   payload.amountCents = requirePositiveInteger(payload.amountCents, 'amountCents');
   payload.currency = requireText(payload.currency, 'currency').toUpperCase();
   if (!/^[A-Z]{3}$/.test(payload.currency)) throw new TypeError('currency must be a three-letter ISO currency code.');
@@ -125,15 +129,11 @@ export function validateEmployeeVehicleEvent(envelope) {
       throw new TypeError('componentType must be NOVATED_PRE_TAX or NOVATED_ECM.');
     }
     payload.payDate = requireDate(payload.payDate, 'payDate');
-    if (Number(payload.payrollJournalEntryId) <= 0 || !Number.isSafeInteger(Number(payload.payrollJournalEntryId))) {
-      throw new TypeError('payrollJournalEntryId must identify the posted payroll journal.');
-    }
+    payload.payrollJournalEntryId = requirePositiveInteger(payload.payrollJournalEntryId, 'payrollJournalEntryId');
   }
   if (eventType === 'PROVIDER_REMITTANCE_ACKNOWLEDGED') {
     for (const field of ['booksLedgerEventId', 'journalEntryId']) {
-      if (!Number.isSafeInteger(Number(payload[field])) || Number(payload[field]) <= 0) {
-        throw new TypeError(field + ' must identify the acknowledged Books record.');
-      }
+      payload[field] = requirePositiveInteger(payload[field], field);
     }
   }
   if (eventType === 'PACKAGING_POOL_MOVEMENT_RECORDED') {
