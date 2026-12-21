@@ -162,7 +162,7 @@ Keep unit/service tests with their domain owner, database migrations under `test
 
 1. **Ownership and service extraction:** move Stock, Pay and Loan service implementations out of Books-owned source paths, retaining narrow Books accounting collaborators and preserving all tests. Identify whether any shared primitives genuinely belong in a shared package.
 2. **Canonical Lease completion:** verify the full Personal-profile novated workflow in `apps/leasing`; port missing workflows and regression tests; verify both legacy data origins; then remove the full `apps/leases` application and its duplicate DB wiring.
-3. **Books API retirement:** remove the four legacy Books routers/controllers, their mounts, and only the operational UI that is genuinely still part of Books. Remove deprecation/write-freeze switches and guard after no legacy routes remain.
+3. **Books API retirement:** remove the remaining legacy Books Inventory and Novated Lease routers/controllers, their mounts, and the remaining operational UI that is genuinely still part of Books. Remove deprecation/write-freeze switches and guard after no legacy routes remain.
 4. **Migration hardening and local DB upgrade:** replace the incorrect Stage 3/4 table manifest with a verified one-off backup/migration/verification path, then remove old Books schema creation and retire the 13 operational tables from existing local databases.
 5. **Documentation and residue audit:** reconcile ADR-0008/0011, API docs, architecture, tutorials, the old retirement plan, and test inventory/matrix; search the repository for all retired symbols, routes, tables and imports.
 
