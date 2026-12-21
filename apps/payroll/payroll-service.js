@@ -838,6 +838,9 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
     }
     const normalizedCurrency = String(currency || 'AUD').trim().toUpperCase();
     if (!/^[A-Z]{3}$/.test(normalizedCurrency)) throw new LedgerError('Payroll calculation currency must be a three-letter ISO currency code.', 400);
+    const legacyPayloadHash = crypto.createHash('sha256').update(JSON.stringify({
+      ledgerId: activeLedger.id, validStart, validEnd, validPayDate, description, calculationVersion, workers,
+    })).digest('hex');
     const payloadHash = crypto.createHash('sha256').update(JSON.stringify({
       ledgerId: activeLedger.id, validStart, validEnd, validPayDate, description, calculationVersion, currency: normalizedCurrency, workers,
     })).digest('hex');
@@ -845,7 +848,7 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
       'SELECT id, payload_hash FROM payroll_calculation_batches WHERE ledger_id = ? AND idempotency_key = ?'
     ).get(activeLedger.id, idem);
     if (prior) {
-      if (prior.payload_hash !== payloadHash) {
+      if (prior.payload_hash !== payloadHash && prior.payload_hash !== legacyPayloadHash) {
         throw new LedgerError('Idempotency-Key was already used for a different payroll calculation payload.', 409);
       }
       return { ...getPayrollCalculationBatch(Number(prior.id), activeLedger.id, actor), idempotentReplay: true };
@@ -1049,7 +1052,7 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
         'SELECT id, payload_hash FROM payroll_calculation_batches WHERE ledger_id = ? AND idempotency_key = ?'
       ).get(activeLedger.id, idem);
       if (priorInTransaction) {
-        if (priorInTransaction.payload_hash !== payloadHash) {
+        if (priorInTransaction.payload_hash !== payloadHash && priorInTransaction.payload_hash !== legacyPayloadHash) {
           throw new LedgerError('Idempotency-Key was already used for a different payroll calculation payload.', 409);
         }
         return { ...getPayrollCalculationBatch(Number(priorInTransaction.id), activeLedger.id, actor), idempotentReplay: true };
