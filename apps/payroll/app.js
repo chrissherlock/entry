@@ -91,7 +91,11 @@ export function createPayrollApp({
 
     const entryLedger = resolveEntryLedger?.(req);
     const service = createPayroll(entry.payrollDb, entryLedger, { entryDb: sourceEntryDb, accountingCommands: resolveAccountingCommands?.(req) || null });
-    return { ...entry, service, ledger: entryLedger };
+    const context = { ...entry, service, ledger: entryLedger };
+    // Reattach the tenant's retry poller after process restart on the first
+    // authenticated Payroll API request, even when no new payroll run is posted.
+    ensureAcknowledgementWorker(context, resolveLeasingDeliveryBaseUrl(req));
+    return context;
   }
 
   router.use(express.static(PUBLIC_DIR));
