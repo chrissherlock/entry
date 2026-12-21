@@ -1,0 +1,164 @@
+/**
+ * Versioned cross-module contracts for employee-vehicle operational facts.
+ *
+ * These contracts describe facts exchanged between modules. They do not
+ * authorize a Books journal. Journal ownership remains with the module that
+ * owns the underlying financial transaction (for example Entry.Pay or
+ * Entry.Treasury), and Books remains the journal authority.
+ */
+
+export const EMPLOYEE_VEHICLE_EVENT_SCHEMA_VERSION = 1;
+
+export const EMPLOYEE_VEHICLE_EVENT_CONTRACTS = Object.freeze({
+  PAYROLL_DEDUCTION_ACKNOWLEDGED: Object.freeze({
+    producerModule: 'entry.pay',
+    consumerModule: 'entry.lease',
+    postingOwner: 'entry.pay',
+    createsBooksJournal: false,
+    required: Object.freeze([
+      'payrollRunId', 'payrollLineId', 'payrollJournalEntryId', 'agreementId',
+      'profileId', 'employeeRef', 'componentType', 'amountCents', 'currency',
+      'effectiveDate', 'payDate', 'sourceReference', 'evidence',
+    ]),
+  }),
+  PROVIDER_REMITTANCE_ACKNOWLEDGED: Object.freeze({
+    producerModule: 'entry.treasury',
+    consumerModule: 'entry.lease',
+    postingOwner: 'entry.treasury',
+    createsBooksJournal: false,
+    required: Object.freeze([
+      'paymentId', 'booksLedgerEventId', 'journalEntryId', 'agreementId',
+      'profileId', 'amountCents', 'currency', 'effectiveDate',
+      'sourceReference', 'evidence',
+    ]),
+  }),
+  PACKAGING_POOL_MOVEMENT_RECORDED: Object.freeze({
+    producerModule: 'entry.lease',
+    consumerModule: 'entry.lease',
+    postingOwner: 'not_implied_by_operational_pool',
+    createsBooksJournal: false,
+    required: Object.freeze([
+      'profileId', 'movementType', 'direction', 'amountCents', 'currency',
+      'effectiveDate', 'sourceReference', 'evidence',
+    ]),
+  }),
+  EXTERNAL_SETTLEMENT_FACT_RECORDED: Object.freeze({
+    producerModule: 'entry.lease',
+    consumerModule: 'entry.lease',
+    postingOwner: 'none_for_conduit',
+    createsBooksJournal: false,
+    required: Object.freeze([
+      'agreementId', 'profileId', 'settlementComponent', 'amountCents',
+      'currency', 'effectiveDate', 'sourceReference', 'evidence',
+    ]),
+  }),
+});
+
+function requireText(value, field) {
+  const text = String(value ?? '').trim();
+  if (!text || text.length > 200) throw new TypeError(field + ' must be a non-empty string of at most 200 characters.');
+  return text;
+}
+
+function requireDate(value, field) {
+  const date = requireText(value, field);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date + 'T00:00:00Z')) ||
+      new Date(date + 'T00:00:00Z').toISOString().slice(0, 10) !== date) {
+    throw new TypeError(field + ' must be a valid YYYY-MM-DD date.');
+  }
+  return date;
+}
+
+function requirePositiveInteger(value, field) {
+  const amount = Number(value);
+  if (!Number.isSafeInteger(amount) || amount <= 0) {
+    throw new TypeError(field + ' must be a positive integer in minor currency units.');
+  }
+  return amount;
+}
+
+function requireEvidence(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length === 0) {
+    throw new TypeError('evidence must be a non-empty structured object.');
+  }
+  return value;
+}
+
+/**
+ * Validate and normalize an employee-vehicle event envelope.
+ * The caller must separately authenticate producer identity and enforce
+ * tenant/ledger ownership; a payload field is never proof of module identity.
+ */
+export function validateEmployeeVehicleEvent(envelope) {
+  if (!envelope || typeof envelope !== 'object' || Array.isArray(envelope)) {
+    throw new TypeError('Employee-vehicle event envelope must be an object.');
+  }
+  const eventType = requireText(envelope.eventType, 'eventType');
+  const contract = EMPLOYEE_VEHICLE_EVENT_CONTRACTS[eventType];
+  if (!contract) throw new TypeError('Unsupported employee-vehicle event type: ' + eventType + '.');
+  if (Number(envelope.schemaVersion) !== EMPLOYEE_VEHICLE_EVENT_SCHEMA_VERSION) {
+    throw new TypeError('Unsupported employee-vehicle event schema version.');
+  }
+  if (requireText(envelope.producerModule, 'producerModule') !== contract.producerModule) {
+    throw new TypeError('Employee-vehicle event producer does not own this event type.');
+  }
+  const eventId = requireText(envelope.eventId, 'eventId');
+  const idempotencyKey = requireText(envelope.idempotencyKey, 'idempotencyKey');
+  if (!envelope.payload || typeof envelope.payload !== 'object' || Array.isArray(envelope.payload)) {
+    throw new TypeError('Employee-vehicle event payload must be an object.');
+  }
+  const payload = { ...envelope.payload };
+  for (const field of contract.required) {
+    if (payload[field] === undefined || payload[field] === null || payload[field] === '') {
+      throw new TypeError(field + ' is required for ' + eventType + '.');
+    }
+  }
+  payload.amountCents = requirePositiveInteger(payload.amountCents, 'amountCents');
+  payload.currency = requireText(payload.currency, 'currency').toUpperCase();
+  if (!/^[A-Z]{3}$/.test(payload.currency)) throw new TypeError('currency must be a three-letter ISO currency code.');
+  payload.effectiveDate = requireDate(payload.effectiveDate, 'effectiveDate');
+  payload.sourceReference = requireText(payload.sourceReference, 'sourceReference');
+  payload.evidence = requireEvidence(payload.evidence);
+
+  if (eventType === 'PAYROLL_DEDUCTION_ACKNOWLEDGED') {
+    if (!['NOVATED_PRE_TAX', 'NOVATED_ECM'].includes(String(payload.componentType))) {
+      throw new TypeError('componentType must be NOVATED_PRE_TAX or NOVATED_ECM.');
+    }
+    payload.payDate = requireDate(payload.payDate, 'payDate');
+    if (Number(payload.payrollJournalEntryId) <= 0 || !Number.isSafeInteger(Number(payload.payrollJournalEntryId))) {
+      throw new TypeError('payrollJournalEntryId must identify the posted payroll journal.');
+    }
+  }
+  if (eventType === 'PROVIDER_REMITTANCE_ACKNOWLEDGED') {
+    for (const field of ['booksLedgerEventId', 'journalEntryId']) {
+      if (!Number.isSafeInteger(Number(payload[field])) || Number(payload[field]) <= 0) {
+        throw new TypeError(field + ' must identify the acknowledged Books record.');
+      }
+    }
+  }
+  if (eventType === 'PACKAGING_POOL_MOVEMENT_RECORDED') {
+    if (!['INFLOW', 'OUTFLOW'].includes(String(payload.direction))) {
+      throw new TypeError('direction must be INFLOW or OUTFLOW.');
+    }
+    if (!['PAYROLL_DEDUCTION', 'PROVIDER_REFUND', 'FINANCE_PAYMENT', 'RUNNING_COST', 'ADMIN_FEE', 'CORRECTION'].includes(String(payload.movementType))) {
+      throw new TypeError('Unsupported packaging-pool movementType.');
+    }
+  }
+  if (eventType === 'EXTERNAL_SETTLEMENT_FACT_RECORDED') {
+    if (!['INSURER_PROCEEDS', 'FINANCIER_PAYOUT', 'REPORTED_POOL_REFUND'].includes(String(payload.settlementComponent))) {
+      throw new TypeError('Unsupported external settlement component.');
+    }
+  }
+
+  return Object.freeze({
+    eventType,
+    schemaVersion: EMPLOYEE_VEHICLE_EVENT_SCHEMA_VERSION,
+    producerModule: contract.producerModule,
+    consumerModule: contract.consumerModule,
+    eventId,
+    idempotencyKey,
+    postingOwner: contract.postingOwner,
+    createsBooksJournal: false,
+    payload: Object.freeze(payload),
+  });
+}
