@@ -348,6 +348,7 @@ async function dispatchSharedOutboxInContext(
       setParts.push(`${claimTokenColumn} = NULL`, `${claimExpiryColumn} = NULL`);
       const acknowledged = activePersistence.updateClaimed({
         id: evt.id, leaseToken: evt._leaseToken, assignments: setParts, values: params,
+        metadata: { kind: 'dead_letter', code: 'MALFORMED_OUTBOX_PAYLOAD', error: parseErr, requestId },
         onCommitted: () => { if (typeof onDeadLetter === 'function') onDeadLetter(evt, null, parseErr); },
       });
       if (Number(acknowledged || 0) !== 1) { results.push({ outboxEventId: Number(evt.id), status: 'claim_lost' }); return; }
@@ -401,6 +402,7 @@ async function dispatchSharedOutboxInContext(
       setParts.push(`${claimTokenColumn} = NULL`, `${claimExpiryColumn} = NULL`);
       const acknowledged = activePersistence.updateClaimed({
         id: evt.id, leaseToken: evt._leaseToken, assignments: setParts, values: params,
+        metadata: { kind: 'posted', responseBody: body, acknowledgement, requestId },
         onCommitted: () => { if (typeof onPosted === 'function') onPosted(evt, payload, body, acknowledgement); },
       });
       if (Number(acknowledged || 0) !== 1) { results.push({ outboxEventId: Number(evt.id), eventType: evt.event_type, status: 'claim_lost' }); return; }
@@ -459,6 +461,7 @@ async function dispatchSharedOutboxInContext(
         setParts.push(`${claimTokenColumn} = NULL`, `${claimExpiryColumn} = NULL`);
         return activePersistence.updateClaimed({
           id: evt.id, leaseToken: evt._leaseToken, assignments: setParts, values: params,
+          metadata: { kind: status, error: err, httpStatus: err?.httpStatus ?? null, code: err?.code ?? null, details: err?.details ?? null, responseBody, requestId },
           onCommitted: () => { if (status === 'dead_letter' && typeof onDeadLetter === 'function') onDeadLetter(evt, payload, err); },
         });
       };
