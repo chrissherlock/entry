@@ -698,7 +698,7 @@ export function createLeasingEnterpriseService(db) {
     if (['openingPackagingPoolCents', 'openingPoolAsOfDate', 'poolAssetAccountId', 'openingBalanceEquityAccountId'].some((key) => Object.hasOwn(changes, key))) {
       novatedOpening.assertProfileOpeningFieldsMutable(profile);
     }
-    const openingPoolReviewed = ['openingPackagingPoolCents', 'openingPoolAsOfDate', 'poolAssetAccountId'].some((key) => Object.hasOwn(updates, key));
+    const openingPoolReviewed = ['openingPackagingPoolCents', 'openingPoolAsOfDate'].some((key) => Object.hasOwn(updates, key));
     if (!Object.keys(changes).length && !openingPoolReviewed) return getPackagingProfile(profile.id);
     return withTransaction(db, () => {
       db.prepare(
