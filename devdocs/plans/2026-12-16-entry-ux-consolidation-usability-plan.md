@@ -1,28 +1,23 @@
 # Entry UX Consolidation & Usability Plan
 
-<!-- lifecycle-metadata -->
-> **Status:** `In Progress`
-> **Owner:** entry.erp
-> **Updated:** 2026-12-22
-> **Roadmap Stage:** Cross-cutting UX Architecture & Usability Consolidation
-
-
-**Document State:** Living implementation plan; the lifecycle block above is authoritative.
-**Repository:** `chrissherlock/entry`
-**Related Specifications:** [Operations UX information architecture](../../docs/specs/operations-ux-ia.md); [ERP module ownership matrix](../../docs/specs/erp-module-ownership-matrix.md)
+**Status:** Working Draft (Living Document)  
+**Date:** December 2026  
+**Repository:** `chrissherlock/entry`  
+**Related Spec:** `docs/specs/entry-ux-architecture-spec.md`  
+**Related Audit:** `devdocs/audits/entry_full_audit_report.md` (Commit `2a963c5`)
 
 ---
 
 ## Executive Summary
 
-This plan defines a unified UX and permission architecture for **Entry** that keeps the interface calm, action-first, and role-driven while making custom-role edge cases mathematically testable—and integrates cross-cutting security, accounting, outbox, and UX remediation tracked in the repository issue backlog.
+This plan defines a unified UX and permission architecture for **Entry** that keeps the interface calm, action-first, and role-driven while making custom-role edge cases mathematically testable—and integrates the **4-Wave Security, Accounting, Outbox, and UX Remediation** milestones from the full codebase audit.
 
-1. **Permission Model as Graph Theory:** Rather than scattering ad-hoc `if (user.can(...))` checks across the frontend, Entry's permissions are modeled as two overlaid graphs on the same set of permission nodes: a **Prerequisite DAG ($G_{\text{dep}}$)** for dependencies and an **Undirected SoD Conflict Graph ($G_{\text{sod}}$)** for Segregation of Duties. A role is valid if and only if it is downward-closed in $G_{\text{dep}}$ (an order ideal) and an independent set in $G_{\text{sod}}$ (checked after transitive closure so indirect conflicts are caught automatically). True submodules inherit user-permission ceilings from their parent module, whereas standalone operational modules (like Payables or Stock) sit as sibling roots with only a *system-level* posting link to `Entry.Books`.
-2. **Combinatorics & Automated Testing:** Inside a single module, dependencies and SoD conflicts collapse a $2^k$ power set down to roughly **8–30 valid states** (currently **137 saveable per-module states** across the 11 modules in `sod-conflict-matrix.js`, tightening to **\~90–100** once `domainRole` prerequisites are enforced). Because the UI is compositional, automated testing verifies the **sum** of valid states per module ($\sum V_i$) rather than the global Cartesian product ($\prod V_i$), backed by minimal invalid witnesses, a pairwise cross-module covering array, and Home/Sidebar presence checks.
+1. **Permission Model as Graph Theory:** Rather than scattering ad-hoc `if (user.can(...))` checks across the frontend, Entry's permissions are modeled as two overlaid graphs on the same set of permission nodes: a **Prerequisite DAG ($G_{dep}$)** for dependencies and an **Undirected SoD Conflict Graph ($G_{sod}$)** for Segregation of Duties. A role is valid if and only if it is downward-closed in $G_{dep}$ (an order ideal) and an independent set in $G_{sod}$ (checked after transitive closure so indirect conflicts are caught automatically). True submodules inherit user-permission ceilings from their parent module, whereas standalone operational modules (like Payables or Stock) sit as sibling roots with only a *system-level* posting link to `Entry.Books`.
+2. **Combinatorics & Automated Testing:** Inside a single module, dependencies and SoD conflicts collapse a $2^k$ power set down to roughly **8–30 valid states** (currently **137 saveable per-module states** across the 11 modules in `sod-conflict-matrix.js`, tightening to **~90–100** once `domainRole` prerequisites are enforced). Because the UI is compositional, automated testing verifies the **sum** of valid states per module ($\sum V_i$) rather than the global Cartesian product ($\prod V_i$), backed by minimal invalid witnesses, a pairwise cross-module covering array, and Home/Sidebar presence checks.
 3. **Account-Level Data Scoping (Payroll Confidentiality):** Account visibility stays out of feature RBAC (`permissions.js`) so it does not explode the permission space. Accounts instead carry a small, orthogonal `access_tier` attribute (`general`, `payroll`, `banking`, `executive`). Payroll posts aggregated summary journals via a `Payroll Clearing` account, cross-tier journals render **masked contra lines** so debits and credits stay balanced visually, and statutory whole-entity reports either require full CoA visibility or roll restricted tiers into an anonymized summary line.
 4. **Structural Inference & CI Governance:** Most permission rules are derived automatically from `module:resource:action` grammar entailment, resource foreign-key `references` (auto-inheriting `:lookup`), and `controlRole` tags (`maker`, `checker`, `releaser`, etc.) for algebraic SoD rules. Automated CI guardrails enforce a self-describing permission schema, cycle detection, no-orphan cross-checks between backend routes and UI manifests, least-privilege runtime smoke tests, and a repo-root rule file (`AGENTS.md` / `CONTRIBUTING.md`).
-5. **The Workbench Pattern, Controls-Driven UX & Screen Scope:** Combinatorial counts do **not** multiply the screens you build. Entry separates **Canonical Screens (13 total: Home Workbench, 11 Module Workbenches, and Settings / IAM)**, **Visual Modes (\~3–5 per module)**, and **Valid Combinatorial Test States (\~10–30 per module)**. Each Module Workbench is assembled from four predictable slots—**Top Action Bar**, **Status & Queue Strip**, **Domain Tabs** (landing dynamically on the first permitted tab), and an **In-Place Detail Drawer**—using internal controls and `controlRole` metadata to drive clean handoffs, inline verification evidence, and graceful record-level SoD messaging.
-6. **Extensibility, Custom Modules & Sole-Trader SoD:** Specialized third-party utilities and custom vertical modules integrate cleanly without polluting Entry's core schema or UI by combining **Service Principals**, **namespaced DAG extensions (`ext.<module>:*`)**, **`external_id`/idempotency keys**, **namespaced `JSONB` metadata**, **outbox-backed webhooks**, **declarative Workbench drawer cards**, and an **entity-level SoD mode** (`strict` vs. `SINGLE_OWNER` / `advisory`) for solo operators.
+5. **The Workbench Pattern, Controls-Driven UX & Screen Scope:** Combinatorial counts do **not** multiply the screens you build. Entry separates **Canonical Screens (13 total: Home Workbench, 11 Module Workbenches, and Settings / IAM)**, **Visual Modes (~3–5 per module)**, and **Valid Combinatorial Test States (~10–30 per module)**. Each Module Workbench is assembled from four predictable slots—**Top Action Bar**, **Status & Queue Strip**, **Domain Tabs** (landing dynamically on the first permitted tab), and an **In-Place Detail Drawer**—using internal controls and `controlRole` metadata to drive clean handoffs, inline verification evidence, and graceful record-level SoD messaging.
+6. **Extensibility, Custom Modules & Sole-Trader SoD:** Specialized third-party utilities and custom vertical modules integrate cleanly without polluting Entry's core schema or UI by combining **Service Principals**, **namespaced DAG extensions (`ext.*`)**, **`external_id`/idempotency keys**, **namespaced `JSONB` metadata**, **outbox-backed webhooks**, **declarative Workbench drawer cards**, and an **entity-level SoD mode** (`strict` vs. `SINGLE_OWNER` / `advisory`) for solo operators.
 
 ---
 
@@ -106,8 +101,8 @@ Because each Module Workbench is composed dynamically from `GET /api/v1/me/capab
 | Layer | Exact Scale in Entry | What It Actually Is | How You Use It |
 | :--- | :--- | :--- | :--- |
 | **Canonical Screens** | **13** *(Home Workbench + 11 Module Workbenches + Settings / IAM)* | The actual UI views designed and built. | Your build list—every job has one door. |
-| **Visual Modes per Screen** | **\~3–5 per module** (e.g., *Maker*, *Checker*, *Releaser*, *Read-Only*, *Config*) | Distinct visual shapes the same screen takes when inspected by eye. | What you design for and spot-check in the browser. |
-| **Valid Combinatorial States** | **137 currently saveable** *(\~90–100 after `domainRole` prerequisites)* | Every legal subset of permissions inside each module. | What the automated Node/Playwright test suite runs through to verify zero dead tabs, empty bars, or `403`s. |
+| **Visual Modes per Screen** | **~3–5 per module** (e.g., *Maker*, *Checker*, *Releaser*, *Read-Only*, *Config*) | Distinct visual shapes the same screen takes when inspected by eye. | What you design for and spot-check in the browser. |
+| **Valid Combinatorial States** | **137 currently saveable** *(~90–100 after `domainRole` prerequisites)* | Every legal subset of permissions inside each module. | What the automated Node/Playwright test suite runs through to verify zero dead tabs, empty bars, or `403`s. |
 
 ### 3.5 Worked Example: Payables Workbench Across Four Visual Modes
 
@@ -119,15 +114,15 @@ This walkthrough demonstrates how **one canonical Payables Workbench** (`apps/pa
 * **SoD Boundary:** Cannot approve bills or release payment batches.
 
 ```text
-PAYABLES                                      [ + New Bill ]  [ Draft Payment Batch ]
-─────────────────────────────────────────────────────────────────────────────────────
+PAYABLES                                           [ + New Bill ]  [ Draft Payment Batch ]
+──────────────────────────────────────────────────────────────────────────────────────────
 [ 4 Drafts ]   [ 2 Rejected ]   [ 9 Awaiting Approval ]   [ 3 Due This Week ]
 
 [ Bills ]   Payment Batches
-─────────────────────────────────────────────────────────────────────────────────────
-Supplier            Ref          Due Date     Amount      Status
-Acme Office Co.     INV-4091     18 Dec       $1,240.00   Saved (Draft)
-Bright Logistics    BL-882       19 Dec       $4,850.00   Rejected · Fix Needed
+──────────────────────────────────────────────────────────────────────────────────────────
+Supplier           Ref         Due Date    Amount       Status
+Acme Office Co.    INV-4091    18 Dec      $1,240.00    Saved (Draft)
+Bright Logistics   BL-882      19 Dec      $4,850.00    Rejected · Fix Needed
 ...
 ```
 
@@ -142,14 +137,14 @@ Bright Logistics    BL-882       19 Dec       $4,850.00   Rejected · Fix Needed
 
 ```text
 PAYABLES
-─────────────────────────────────────────────────────────────────────────────────────
+──────────────────────────────────────────────────────────────────────────────────────────
 [ 9 Awaiting Your Approval ]   [ 3 Overdue ]   [ 14 Approved This Week ]
 
 [ Bills ]
-─────────────────────────────────────────────────────────────────────────────────────
-Supplier            Ref          Due Date     Amount      Status
-CloudHost Pty Ltd   CH-9921      20 Dec       $3,200.00   Awaiting Approval
-Northside Legal     NL-104       22 Dec       $8,500.00   Awaiting Approval
+──────────────────────────────────────────────────────────────────────────────────────────
+Supplier           Ref         Due Date    Amount       Status
+CloudHost Pty Ltd  CH-9921     20 Dec      $3,200.00    Awaiting Approval
+Northside Legal    NL-104      22 Dec      $8,500.00    Awaiting Approval
 ...
 ```
 
@@ -164,14 +159,14 @@ Northside Legal     NL-104       22 Dec       $8,500.00   Awaiting Approval
 
 ```text
 PAYABLES
-─────────────────────────────────────────────────────────────────────────────────────
+──────────────────────────────────────────────────────────────────────────────────────────
 [ 2 Batches Ready to Release ]   [ 1 Released Today ]
 
 [ Payment Batches ]
-─────────────────────────────────────────────────────────────────────────────────────
-Batch ID        Source Account        Bills   Total Amount   Status
-PAY-2026-12A    Operating Bank        12      $24,680.00     Approved · Ready
-PAY-2026-12B    Operating Bank        4       $6,120.00      Approved · Ready
+──────────────────────────────────────────────────────────────────────────────────────────
+Batch ID        Source Account    Bills    Total Amount   Status
+PAY-2026-12A    Operating Bank    12       $24,680.00     Approved · Ready
+PAY-2026-12B    Operating Bank    4        $6,120.00      Approved · Ready
 ...
 ```
 
@@ -186,13 +181,13 @@ PAY-2026-12B    Operating Bank        4       $6,120.00      Approved · Ready
 
 ```text
 PAYABLES
-─────────────────────────────────────────────────────────────────────────────────────
+──────────────────────────────────────────────────────────────────────────────────────────
 [ 4 Drafts ]   [ 9 Awaiting Approval ]   [ 142 Posted to Books ]
 
 [ Bills ]   Payment Batches   Suppliers
-─────────────────────────────────────────────────────────────────────────────────────
-Supplier            Ref          Due Date     Amount      Status
-CloudHost Pty Ltd   CH-9921      20 Dec       $3,200.00   Approved · Posted to Books
+──────────────────────────────────────────────────────────────────────────────────────────
+Supplier           Ref         Due Date    Amount       Status
+CloudHost Pty Ltd  CH-9921     20 Dec      $3,200.00    Approved · Posted to Books
 ...
 ```
 
@@ -271,26 +266,26 @@ Because administrators can combine fine-grained permissions into arbitrary custo
 
 Entry's permission model consists of **two overlaid graphs on the same vertex set** $V$ (permissions):
 
-1. **Prerequisite DAG** $G_{\text{dep}} = (V, E_{\text{dep}})$: Directed edges $(u \to v)$ meaning *"granting $u$ requires $v$."* Because a single permission can require multiple parents (e.g., both a module read and a cross-module `*:lookup`), this is a true **Directed Acyclic Graph (DAG)** rather than a strict tree.
-2. **SoD Conflict Graph** $G_{\text{sod}} = (V, E_{\text{sod}})$: Undirected edges $\{u, v\}$ meaning *"$u$ and $v$ cannot coexist in the same role."*
+1. **Prerequisite DAG** $G_{dep} = (V, E_{dep})$: Directed edges $(u \rightarrow v)$ meaning *"granting $u$ requires $v$."* Because a single permission can require multiple parents (e.g., both a module read and a cross-module `*:lookup`), this is a true **Directed Acyclic Graph (DAG)** rather than a strict tree.
+2. **SoD Conflict Graph** $G_{sod} = (V, E_{sod})$: Undirected edges $\{u, v\}$ meaning *"$u$ and $v$ cannot coexist in the same role."*
 
 A role $R \subseteq V$ is **valid** if and only if it is:
 
-* **Downward-closed in $G_{\text{dep}}$** (an *order ideal*): for every $u \in R$, all reachable prerequisites of $u$ are also in $R$.
-* **Independent in $G_{\text{sod}}$** (an *independent set*): no edge in $E_{\text{sod}}$ has both endpoints in $R$.
+* **Downward-closed in $G_{dep}$** (an *order ideal*): for every $u \in R$, all reachable prerequisites of $u$ are also in $R$.
+* **Independent in $G_{sod}$** (an *independent set*): no edge in $E_{sod}$ has both endpoints in $R$.
 
 Model prerequisites directly in `src/models/auth/permissions.js`:
 
 ```js
-'payables:bill:create':   { requires: ['payables:bill:read', 'payables:supplier:lookup'] },
-'payables:bill:approve':  { requires: ['payables:bill:read'] },
+'payables:bill:create': { requires: ['payables:bill:read', 'payables:supplier:lookup'] },
+'payables:bill:approve': { requires: ['payables:bill:read'] },
 'payables:batch:release': { requires: ['payables:batch:read', 'treasury:account:lookup'] }
 ```
 
 **Why Graph Theory Resolves the Custom-Role UI Problem:** Most ERPs scatter hundreds of ad-hoc `if (user.can(...))` checks across the frontend and hope administrators never combine the wrong checkboxes. Replacing ad-hoc checks with two formal adjacency lists gives Entry four architectural guarantees:
 
 * **Structural correctness via order ideals:** Enforcing downward-closed subsets prevents half-built forms and broken dropdowns before a user can ever hit a `403`.
-* **Automatic indirect SoD enforcement:** Checking the transitive closure of $R$ against $E_{\text{sod}}$ catches indirect Segregation-of-Duties violations (if $A$ requires $B$, and $B$ conflicts with $C$, then $A$ implicitly conflicts with $C$) automatically, even across modules.
+* **Automatic indirect SoD enforcement:** Checking the transitive closure of $R$ against $E_{sod}$ catches indirect Segregation-of-Duties violations (if $A$ requires $B$, and $B$ conflicts with $C$, then $A$ implicitly conflicts with $C$) automatically, even across modules.
 * **Tractable verification:** Graph decomposition (combined with orthogonal `access_tier` data scoping) turns an intractable $2^N$ UI state space into a few hundred fast, deterministic tests.
 * **Single source of truth across the stack:** The exact same graph definition drives the Admin Role Editor, the interactive DAG explorer, the `GET /api/v1/me/capabilities` resolver, and CI acyclicity (Kahn's algorithm / DFS) and invariant checks—so docs, UI, and backend cannot drift apart.
 * **Pairing math with human clarity:** Graph theory guarantees the interface never breaks or contradicts itself; pairing it with the Role-First Workflow Map (Section 4) and Anti-SAP principles (Section 2) ensures the screens that *do* appear feel effortless to use at 9 AM.
@@ -303,9 +298,7 @@ Keep **system/entity dependencies** strictly separate from **user-permission dep
 * **User-Permission Dependency:** Operational clerks (e.g., AP Clerk, Stock Clerk) must **not** require direct `Entry.Books` read/write permissions just to use their operational module, preserving least privilege and SoD.
 * **True Submodule Coupling:** Where a submodule lives directly inside a parent domain (e.g., *Bank Reconciliation* under `Entry.Books`, or *Novated Leases* under `Leasing`), apply tiered parent-to-child permission gating. This prunes the valid state space sharply:
 
-  $$
-  V_{\text{tree}} = \sum_{p \in V_P} \prod_{j=1}^{k} V_{S_j}(p)
-  $$
+$$V_{tree} = \sum_{p \in V_P} \prod_{j=1}^{k} V_{S_j}(p)$$
 
 ### 6.3 Lookup vs. Management Read Split
 
@@ -328,8 +321,8 @@ Every UI slot in the Module Manifest declares its visibility rule (`anyOf` / `al
 
 With $N$ fine-grained permissions across $M$ modules, the raw power set ($2^N$) and even the valid global Cartesian product ($\prod V_i$, currently $7.2 \times 10^{12}$ across `MODULE_ROLE_CATALOG`) cannot be brute-forced. Because the UI is **compositional**, we decompose testing from a product into a **sum** across four fast automated suites (`test/ui-capability-fuzz.test.js`):
 
-1. **Exhaustive Valid Per-Module Tests ($\sum_{i=1}^{M} V_i$):** Generate and test *every* valid permission subset (order ideals in $G_{\text{dep}}$ that are independent sets in $G_{\text{sod}}$) inside each module independently (**137 saveable states today; \~90–100 after tightening `domainRole` prerequisites**).
-2. **Minimal Invalid Witnesses ($O(E_{\text{dep}} + E_{\text{sod}})$):** Deterministically test 1 minimal failing case per dependency edge (`B` without `A`), 1 per intra- or cross-module SoD conflict rule (**11 rules in `SOD_CONFLICT_RULES`**), and indirect SoD conflicts via transitive closure.
+1. **Exhaustive Valid Per-Module Tests ($\sum_{i=1}^{M} V_i$):** Generate and test *every* valid permission subset (order ideals in $G_{dep}$ that are independent sets in $G_{sod}$) inside each module independently (**137 saveable states today; ~90–100 after tightening `domainRole` prerequisites**).
+2. **Minimal Invalid Witnesses ($O(E_{dep} + E_{sod})$):** Deterministically test 1 minimal failing case per dependency edge (`B` without `A`), 1 per intra- or cross-module SoD conflict rule (**11 rules in `SOD_CONFLICT_RULES`**), and indirect SoD conflicts via transitive closure.
 3. **Cross-Module Pairwise (2-Way) Covering Array:** Guarantee every valid `(Module A state, Module B state)` pair appears together at least once on the Home Workbench and Sidebar.
 4. **Randomized Fuzz Suite (200–500 custom roles):** Assert five hard UI invariants on every generated bundle:
    * **No dead doors:** Every rendered sidebar link resolves to an authorized landing tab (zero `403`s on navigation).
@@ -340,76 +333,77 @@ With $N$ fine-grained permissions across $M$ modules, the raw power set ($2^N$) 
 
 ### 6.6 Visual Permission DAG & Interactive Explorer
 
-Entry's permission model is structured as a **Prerequisite DAG ($G_{\text{dep}}$) with overlaid SoD Conflict edges ($G_{\text{sod}}$)**, paired with an orthogonal account data-scoping filter.
+Entry's permission model is structured as a **Prerequisite DAG ($G_{dep}$) with overlaid SoD Conflict edges ($G_{sod}$)**, paired with an orthogonal account data-scoping filter.
 
 #### Single-Module DAG (Illustrative: Payables)
 
 ```text
-[payables:bill:read]  (Root — unlocks Payables workbench)
+[payables:bill:read] (Root — unlocks Payables workbench)
  │
  ├── [payables:bill:create] ──────────┐
  │    ├── [payables:bill:edit]        │ (multiple parents: requires BOTH
  │    └── [payables:batch:draft]      │  bill:read AND supplier:lookup)
  │         ║                          ▼
- │         ║  != SoD Conflict    [payables:supplier:lookup]  (id + name only)
+ │         ║ != SoD Conflict   [payables:supplier:lookup] (id + name only)
  │         ║
  ├── [payables:bill:approve]
  │         ║
- │         ║  != SoD Conflict
+ │         ║ != SoD Conflict
  │         ║
- ├── [payables:batch:release] ── ─ ─ ─► [treasury:account:lookup]  (cross-module lookup)
+ ├── [payables:batch:release] ── ─ ─ ─► [treasury:account:lookup] (cross-module lookup)
  │
  ├── [payables:supplier:read]
- │    └── [payables:supplier:manage]  (!= SoD with batch:release)
+ │    └── [payables:supplier:manage] (!= SoD with batch:release)
  │
- └── [payables:config:manage]         (GL defaults — independent of SoD branches)
+ └── [payables:config:manage] (GL defaults — independent of SoD branches)
 ```
 
 #### Cross-Module Structure (Parent → Submodule vs. Independent Workbenches)
 
 ```text
 ENTRY USER-PERMISSION GRAPH
-│
-├── Entry.Books (Parent)
-│    ├── Everyday Transactions (expense / income / transfer)
-│    ├── Manual & Adjusting Journals
-│    ├── Bank Reconciliation
-│    ├── Period Close & Locking
-│    └── Financial Statements
-│
-├── Leasing (Parent)
-│    ├── Commercial Leases
-│    └── Novated Leases
-│
-├── Payables    (Sibling Root) ── ─ ─ ─► [System-level posting to Books]
-├── Payroll     (Sibling Root) ── ─ ─ ─► [System-level summary posting to Books]
-├── Treasury    (Sibling Root) ── ─ ─ ─► [System-level posting to Books]
-├── Stock       (Sibling Root) ── ─ ─ ─► [System-level posting to Books]
-├── Assets      (Sibling Root) ── ─ ─ ─► [System-level posting to Books]
-├── Projects    (Sibling Root)
-├── Tax / BAS   (Sibling Root)
-└── Investments (Sibling Root)
+ │
+ ├── Entry.Books (Parent)
+ │    ├── Everyday Transactions (expense / income / transfer)
+ │    ├── Manual & Adjusting Journals
+ │    ├── Bank Reconciliation
+ │    ├── Period Close & Locking
+ │    └── Financial Statements
+ │
+ ├── Leasing (Parent)
+ │    ├── Commercial Leases
+ │    └── Novated Leases
+ │
+ ├── Payables (Sibling Root)    ── ─ ─ ─► [System-level posting to Books]
+ ├── Payroll (Sibling Root)     ── ─ ─ ─► [System-level summary posting to Books]
+ ├── Treasury (Sibling Root)    ── ─ ─ ─► [System-level posting to Books]
+ ├── Stock (Sibling Root)       ── ─ ─ ─► [System-level posting to Books]
+ ├── Assets (Sibling Root)      ── ─ ─ ─► [System-level posting to Books]
+ ├── Projects (Sibling Root)
+ ├── Tax / BAS (Sibling Root)
+ └── Investments (Sibling Root)
 
-Legend:   ├──  User permission requires parent permission (G_dep)
-          ─ ─► System/outbox dependency only (user does NOT need Books access)
+Legend:
+ ├──  User permission requires parent permission (G_dep)
+ ─ ─► System/outbox dependency only (user does NOT need Books access)
 ```
 
 #### Orthogonal Account Data-Scoping Filter
 
 ```text
-  Permission DAG + SoD Graph              Data-Scoping Filter (Row-Level)
-  ──────────────────────────────          ───────────────────────────────
-  "Can I open Chart of Accounts     +     [✓] General    (visible)
-   or view Journal Ledger?"               [ ] Payroll    (hidden / masked contra line)
-                                          [ ] Executive  (hidden / masked contra line)
+Permission DAG + SoD Graph            Data-Scoping Filter (Row-Level)
+──────────────────────────────        ───────────────────────────────
+"Can I open Chart of Accounts      +  [✓] General (visible)
+ or view Journal Ledger?"             [ ] Payroll (hidden / masked contra line)
+                                      [ ] Executive (hidden / masked contra line)
 ```
 
 #### Deliverable: Interactive Permission DAG Explorer
 
-An **interactive version** of this permission graph must be built (both as a standalone developer/documentation visualizer and embedded into `Settings → People & Access` for administrators). Driven directly by `src/models/auth/permissions.js` ($G_{\text{dep}}$) and `src/models/erp/sod-conflict-matrix.js` ($G_{\text{sod}}$), the interactive explorer must support:
+An **interactive version** of this permission graph must be built (both as a standalone developer/documentation visualizer and embedded into `Settings → People & Access` for administrators). Driven directly by `src/models/auth/permissions.js` ($G_{dep}$) and `src/models/erp/sod-conflict-matrix.js` ($G_{sod}$), the interactive explorer must support:
 
-* **Click-to-toggle nodes:** Selecting a permission computes its transitive closure in $G_{\text{dep}}$, automatically highlighting and enabling all parent prerequisites and implied `*:lookup` nodes.
-* **Live direct & indirect SoD conflict highlighting:** Selecting a node visually locks and highlights both direct and indirect conflicting nodes in $G_{\text{sod}}$ with a plain-English explanation of the SoD rule.
+* **Click-to-toggle nodes:** Selecting a permission computes its transitive closure in $G_{dep}$, automatically highlighting and enabling all parent prerequisites and implied `*:lookup` nodes.
+* **Live direct & indirect SoD conflict highlighting:** Selecting a node visually locks and highlights both direct and indirect conflicting nodes in $G_{sod}$ with a plain-English explanation of the SoD rule.
 * **Live UI capability preview:** Displays the resulting Sidebar items, default landing tabs, and Action Bar buttons that would render for the selected custom role.
 * **Role preset loader & combinatorial readout:** Lets admins/developers load any predefined role or QA Persona Deck preset and inspect valid vs. pruned permission counts per module.
 
@@ -419,18 +413,19 @@ As new features and permissions are added over time, compliance must be enforced
 
 1. **Self-Describing Permission Schema (`src/models/auth/permissions.js`):** Every permission entry must be a structured object with required metadata—never a bare string. A startup/test validator rejects any entry missing required fields:
 
-   ```js
-   'payables:bill:approve': {
-     module: 'payables',
-     kind: 'approve',                     // 'read' | 'lookup' | 'write' | 'approve' | 'admin'
-     controlRole: 'checker',              // 'maker' | 'checker' | 'releaser' | 'custodian' | 'observer'
-     requires: [],                        // Escape hatch for non-obvious business prerequisites only
-     dataScope: null,                     // Or 'account_tier' if row-level scoped
-     uiSlots: ['payables.action.approve'] // Or explicit backendOnly: true
-   }
-   ```
+```js
+'payables:bill:approve': {
+  module: 'payables',
+  kind: 'approve',          // 'read' | 'lookup' | 'write' | 'approve' | 'admin'
+  controlRole: 'checker',   // 'maker' | 'checker' | 'releaser' | 'custodian' | 'observer'
+  requires: [],             // Escape hatch for non-obvious business prerequisites only
+  dataScope: null,          // Or 'account_tier' if row-level scoped
+  uiSlots: ['payables.action.approve'] // Or explicit backendOnly: true
+}
+```
+
 2. **Automated CI Guardrails (Run on Every Commit):**
-   * **Graph Integrity Check:** Runs Kahn's algorithm / DFS cycle detection on $G_{\text{dep}}$ and verifies every referenced prerequisite and SoD conflict key exists.
+   * **Graph Integrity Check:** Runs Kahn's algorithm / DFS cycle detection on $G_{dep}$ and verifies every referenced prerequisite and SoD conflict key exists.
    * **No-Orphan Cross-Check:** Cross-checks `permissions.js`, API route middleware, and the Module UI Manifest. Any backend permission lacking a UI slot (unless marked `backendOnly: true`) or any UI button referencing an unregistered permission fails CI.
    * **Auto-Scaling Combinatorial & Fuzz Suite:** Because the valid-state enumerator and UI invariant fuzzer read directly from the registry, adding a new permission automatically puts it under exhaustive per-module and randomized UI testing.
    * **Explicit SoD Acknowledgment:** Any new `write`, `approve`, or `release` permission must either carry a `controlRole` (inheriting algebraic SoD rules) or explicitly declare `sodConflicts: 'none'` so SoD review is always visible in the diff.
@@ -438,41 +433,40 @@ As new features and permissions are added over time, compliance must be enforced
 
 ### 6.8 Structural Permission Inference (Baking Dependencies Into the Model)
 
-To avoid relying on developers manually typing every prerequisite into `requires: [...]`, derive the majority of $G_{\text{dep}}$ and $G_{\text{sod}}$ **structurally** from the permission grammar, resource foreign keys, and control-loop roles—leaving `requires` as a small escape hatch for non-obvious business rules.
+To avoid relying on developers manually typing every prerequisite into `requires: [...]`, derive the majority of $G_{dep}$ and $G_{sod}$ **structurally** from the permission grammar, resource foreign keys, and control-loop roles—leaving `requires` as a small escape hatch for non-obvious business rules.
 
 1. **Grammar-Inferred Intra-Resource Prerequisites:** Enforce a strict three-part key grammar: `module:resource:action` (e.g., `payables:bill:approve`). A fixed `ACTION_IMPLIES` map automatically entails same-resource prerequisites:
 
-   ```js
-   const ACTION_IMPLIES = {
-     lookup:  [],
-     read:    ['lookup'],
-     create:  ['read'],
-     edit:    ['create'],
-     approve: ['read'],
-     release: ['read'],
-     void:    ['read']
-   };
-   ```
+```js
+const ACTION_IMPLIES = {
+  lookup: [],
+  read: ['lookup'],
+  create: ['read'],
+  edit: ['create'],
+  approve: ['read'],
+  release: ['read'],
+  void: ['read']
+};
+```
 
-   Defining `payables:bill:approve` automatically implies `payables:bill:read` and `payables:bill:lookup` without manual repetition.
+Defining `payables:bill:approve` automatically implies `payables:bill:read` and `payables:bill:lookup` without manual repetition.
 
 2. **Foreign-Key Lookup Inheritance (Resource Schema):** Declare cross-resource references once on the resource definition (or extract from OpenAPI / DB schema):
 
-   ```js
-   const RESOURCES = {
-     'payables:bill': {
-       references: ['payables:supplier', 'books:tax_code', 'projects:project']
-     }
-   };
-   ```
+```js
+const RESOURCES = {
+  'payables:bill': {
+    references: ['payables:supplier', 'books:tax_code', 'projects:project']
+  }
+};
+```
 
-   **Universal Rule:** Any mutating action (`create`, `edit`, `draft`) on a resource automatically inherits `:lookup` on every resource in its `references` list. Adding a new foreign key (e.g., `cost_center_id`) to a resource updates every mutating permission's lookup closure automatically.
+**Universal Rule:** Any mutating action (`create`, `edit`, `draft`) on a resource automatically inherits `:lookup` on every resource in its `references` list. Adding a new foreign key (e.g., `cost_center_id`) to a resource updates every mutating permission's lookup closure automatically.
 
 3. **Control-Role Algebraic SoD Rules:** Tag each permission with a mandatory `controlRole` (`maker`, `checker`, `releaser`, `custodian`, `observer`) so SoD conflicts are derived algebraically:
-
-   * Within a module: `maker` $\neq$ `checker`, `maker` $\neq$ `releaser`, `checker` $\neq$ `releaser`.
-   * Across modules: e.g., `payables:maker` $\neq$ `treasury:reconciler`. New permissions tagged with a `controlRole` automatically inherit all applicable SoD boundaries; `sod-conflict-matrix.js` only needs explicit pairwise entries for genuine exceptions.
-
+   * Within a module: `maker` ≠ `checker`, `maker` ≠ `releaser`, `checker` ≠ `releaser`.
+   * Across modules: e.g., `payables:maker` ≠ `treasury:reconciler`.
+   New permissions tagged with a `controlRole` automatically inherit all applicable SoD boundaries; `sod-conflict-matrix.js` only needs explicit pairwise entries for genuine exceptions.
 4. **Least-Privilege Execution Smoke Tests (Runtime Proof):** For each action permission $p$, run an automated API/Playwright test using a synthetic user holding **only** the inferred closure of $p$. If a form or controller calls an undeclared endpoint, the server returns `403` and CI fails with the exact missing resource reference—closing the gap between declared permissions and runtime reality.
 
 ---
@@ -513,36 +507,37 @@ Keep core Entry strictly focused on universal financial and operational primitiv
 1. **External References & Idempotency Keys:** Core entities (`item`, `lot`, `location`, `stock_movement`, `bill`, etc.) accept optional `external_source` and `external_id` fields (e.g., `dave_aqua:tank_04`), and all mutating endpoints support an `Idempotency-Key` header so network retries never duplicate stock adjustments or ledger postings.
 2. **Namespaced Custom Metadata (`JSONB`):** Core records include a `metadata` JSONB column keyed by integration namespace so external tools can attach structured context without core schema migrations:
 
-   ```json
-   "metadata": {
-     "ext.dave_aqua": {
-       "water_type": "marine",
-       "quarantine_ends": "2026-12-22",
-       "supplier_batch_temp_c": 25.5
-     }
-   }
-   ```
+```json
+"metadata": {
+  "ext.dave_aqua": {
+    "water_type": "marine",
+    "quarantine_ends": "2026-12-22",
+    "supplier_batch_temp_c": 25.5
+  }
+}
+```
+
 3. **Outbound Webhooks (Outbox-Backed):** Leverage Entry's shared outbox (`packages/shared-outbox/`) to emit signed webhooks (e.g., `stock.lot.received`, `payables.bill.posted`) so third-party utilities can react in real time without polling.
 4. **Scoped Service Principals (Machine Tokens):** External utilities authenticate as revocable **Service Principals** rather than personal user accounts, holding narrow permission bundles (e.g., `stock:adjustment:create` and `stock:lot:read`, with zero access to Banking or Payroll).
 
 ### 8.3 Namespaced DAG Extensions & Custom Modules
 
-Third-party integrations and custom vertical modules plug directly into the **same Prerequisite DAG ($G_{\text{dep}}$) and SoD Conflict Graph ($G_{\text{sod}}$)** without creating a second security model:
+Third-party integrations and custom vertical modules plug directly into the **same Prerequisite DAG ($G_{dep}$) and SoD Conflict Graph ($G_{sod}$)** without creating a second security model:
 
-* **Service Principals obey $G_{\text{dep}}$ and $G_{\text{sod}}$:** Granting a Service Principal `stock:adjustment:create` automatically computes its transitive closure (including `stock:item:lookup` and `stock:location:lookup`) so API calls do not fail with surprise `403`s, while still blocking toxic combinations (such as granting a stock sync bot `treasury:batch:release`).
-* **One-Way Namespaced Extension Nodes:** Custom modules register permissions under an isolated prefix (`ext.<module>:<resource>:<action>`, e.g., `ext.aquarium:mortality:sync`). Extension nodes may declare prerequisite edges pointing *into* core Entry permissions (e.g., `ext.aquarium:mortality:sync` $\to$ `stock:adjustment:create`), never the reverse—ensuring uninstalling an extension cleanly prunes its subgraph without leaving orphans.
+* **Service Principals obey $G_{dep}$ and $G_{sod}$:** Granting a Service Principal `stock:adjustment:create` automatically computes its transitive closure (including `stock:item:lookup` and `stock:location:lookup`) so API calls do not fail with surprise `403`s, while still blocking toxic combinations (such as granting a stock sync bot `treasury:batch:release`).
+* **One-Way Namespaced Extension Nodes:** Custom modules register permissions under an isolated prefix (`ext.<namespace>:<resource>:<action>`, e.g., `ext.aquarium:mortality:sync`). Extension nodes may declare prerequisite edges pointing *into* core Entry permissions (e.g., `ext.aquarium:mortality:sync` → `stock:adjustment:create`), never the reverse—ensuring uninstalling an extension cleanly prunes its subgraph without leaving orphans.
 
 ### 8.4 Entity-Level SoD Mode (Sole-Trader / Micro-Business Support)
 
 Strict multi-person Segregation of Duties cannot be enforced on a one-person business where the owner is simultaneously Maker, Checker, and Releaser. Entry supports an **Entity-Level SoD Mode** configured in `Settings → Organisation` (already backed by `governanceMode` in `sod-conflict-matrix.js`):
 
-* **`DUAL_DUTY_MAKER_CHECKER` (Default for Multi-User Companies):** Enforces $G_{\text{sod}}$ hard blocks in the Role Editor, API, and Workbench UI.
+* **`DUAL_DUTY_MAKER_CHECKER` (Default for Multi-User Companies):** Enforces $G_{sod}$ hard blocks in the Role Editor, API, and Workbench UI.
 * **`SINGLE_OWNER` (Sole Traders & Micro-Businesses):** Allows the solo owner to hold overlapping control roles without being blocked from daily operations, while logging self-approved actions in the audit trail for their external accountant or tax agent. Service Principals in multi-user entities remain bound by strict SoD boundaries.
 
 ### 8.5 Surfacing External Data in Entry's Workbench UI
 
 * **Declarative Detail Drawer Cards:** Integrations can register a lightweight display schema instructing a core Module Workbench's **In-Place Detail Drawer** how to render their namespaced `metadata` as a clean, read-only card styled natively by Entry (e.g., an *"Aquarium Details"* card inside `entry.stock`).
-* **Capability-Gated Custom Module Links:** Full third-party or vertical custom modules (with their own decoupled frontends) register a sidebar entry gated by `ext.<module>:read` and talk to the same Entry API.
+* **Capability-Gated Custom Module Links:** Full third-party or vertical custom modules (with their own decoupled frontends) register a sidebar entry gated by `ext.<namespace>:read` and talk to the same Entry API.
 
 ---
 
@@ -562,66 +557,218 @@ Because Entry is API-first with static HTML/JS frontends, the view layer can be 
 
 ## 10. Phased Execution Roadmap (Integrated With Audit Waves 1–4)
 
-The UX consolidation sequence is coordinated with the repository's dependency-ordered remediation backlog: security and accounting invariants precede cross-module outbox and multi-database reliability work, which in turn precede broad Workbench rollout.
+The roadmap weaves the **4-Wave Remediation Plan** from `devdocs/audits/entry_full_audit_report.md` directly into the UX consolidation phases so P0 security, accounting integrity, and multi-DB reliability are locked down before building out the new Module Workbenches.
 
 ### Wave 1 / Phase 0: Immediate P0 Security, SoD Hardening & Stop-the-Bleeding *(Immediate)*
 
 * **Audit Wave 1 — SSRF, Auth & SoD Hardening:**
-  * \[ \] **`SEC-01` & `SEC-02`:** Remove client-supplied `leasingBaseUrl` and `erpBooksBaseUrl` across `src/app.js`, `reports.js`, and all 7 satellite dispatchers; route in-process or pin to server-configured allowlisted origins without forwarding `Cookie`/`Authorization`/`apiToken`.
-  * \[ \] **`SEC-03`:** Strip `enforceSod` from client-writable `req.body.erpGrants` on `POST/PATCH /api/v1/users`; enforce `requireErpAdminDuty` + SoD and pass `req.user` as audit actor.
-  * \[ \] **`SEC-04`:** Fix `Entry.Lease` RBAC/SoD bypasses (derive `userId` from `req.user.username`, `bookId` from `req.system?.slug`, gate `POST /leasing/api/v1/roles`, fail closed when `governanceMode !== 'SINGLE_OWNER'`).
-  * \[ \] **`SEC-05`:** Authenticate `SUBLEDGER_API` producers on `POST /api/v1/ledger-events` (HMAC internal token or bound `int:<module>` service principal) and block client-supplied control-account overrides.
-  * \[ \] **`SEC-09`–`SEC-12`:** Lock down `PUT /api/v1/config`, `POST /api/v1/erp/provision`, `resolveAuthorizedLedgerId` on `/ledger-events` & `/identity/context`, and Service Token `allowedLedgerIds` scope escalation.
-  * \[ \] **RBAC Policy Bugs (`sod-conflict-matrix.js`):** Fix fail-open fallback in `mapLegacyGlobalRoleToModuleGrants`, reject `domainRole` on `none`/`viewer` tiers + add tier guards to Payables SoD helpers, and close `owner` + `domainRole` SoD bypasses in Treasury and Books.
+  * [ ] **`SEC-01` & `SEC-02`:** Remove client-supplied `leasingBaseUrl` and `erpBooksBaseUrl` across `src/app.js`, `reports.js`, and all 7 satellite dispatchers; route in-process or pin to server-configured allowlisted origins without forwarding `Cookie`/`Authorization`/`apiToken`.
+  * [ ] **`SEC-03`:** Strip `enforceSod` from client-writable `req.body.erpGrants` on `POST/PATCH /api/v1/users`; enforce `requireErpAdminDuty` + SoD and pass `req.user` as audit actor.
+  * [ ] **`SEC-04`:** Fix `Entry.Lease` RBAC/SoD bypasses (derive `userId` from `req.user.username`, `bookId` from `req.system?.slug`, gate `POST /leasing/api/v1/roles`, fail closed when `governanceMode !== 'SINGLE_OWNER'`).
+  * [ ] **`SEC-05`:** Authenticate `SUBLEDGER_API` producers on `POST /api/v1/ledger-events` (HMAC internal token or bound `int:` service principal) and block client-supplied control-account overrides.
+  * [ ] **`SEC-09`–`SEC-12`:** Lock down `PUT /api/v1/config`, `POST /api/v1/erp/provision`, `resolveAuthorizedLedgerId` on `/ledger-events` & `/identity/context`, and Service Token `allowedLedgerIds` scope escalation.
+  * [ ] **RBAC Policy Bugs (`sod-conflict-matrix.js`):** Fix fail-open fallback in `mapLegacyGlobalRoleToModuleGrants`, reject `domainRole` on `none`/`viewer` tiers + add tier guards to Payables SoD helpers, and close `owner` + `domainRole` SoD bypasses in Treasury and Books.
 * **UX Stop-the-Bleeding:**
-  * \[ \] Fix `erp-shell.js` to render `app.displayName` instead of `app.name`.
-  * \[ \] Add a disposal proceeds input to `apps/assets/` (remove hardcoded `proceedsCents: 0`).
-  * \[ \] Hide raw outbox sync buttons behind `Administration` diagnostics and freeze adding new features to `Entry.Books → Operations`.
-  * \[ \] Publish the **13-Screen Canonical UI Map** declaring which `apps/*` modules replace legacy `public/` tabs (especially consolidating the 3 lease UIs).
+  * [ ] Fix `erp-shell.js` to render `app.displayName` instead of `app.name`.
+  * [ ] Add a disposal proceeds input to `apps/assets/` (remove hardcoded `proceedsCents: 0`).
+  * [ ] Hide raw outbox sync buttons behind `Administration` diagnostics and freeze adding new features to `Entry.Books → Operations`.
+  * [ ] Publish the **13-Screen Canonical UI Map** declaring which `apps/*` modules replace legacy `public/` tabs (especially consolidating the 3 lease UIs).
 
 ### Wave 2 / Phase 1A: Runtime RBAC, Accounting Invariants & Permission Graph Foundation *(1–2 Weeks)*
 
 * **Audit Wave 2 — Runtime RBAC & Accounting Integrity:**
-  * \[ \] **`SEC-06`–`SEC-08`:** Add `requirePermission` to all 10 Commercial Lifecycle endpoints and `/api/v1/core/*`; enforce `requireModuleRole(appKey, { minRole, allowedDomainRoles })` across all satellite APIs so `viewer` cannot mutate and `ap_clerk` cannot approve.
-  * \[ \] **`ACC-02`–`ACC-04`:** Wire `validateControlAccountLines` into `createItemizedExpense` and `saveOpeningBalances` (replacing hard `DELETE` with immutable reversals); fix tie-out variance sign inversion (`+` instead of `-`) and wire all satellite balance providers; emit `investment.trade_buy` / `investment.trade_sell` to fix backwards `SELL` postings.
-  * \[ \] **`ACC-05`–`ACC-08`:** Normalize period lock / year-end close comparisons to `YYYY-MM-DD`, harden `assertReversalOrigin`, fix Commercial Lifecycle invoicing/GST/transaction bugs, and fix `journal.reverse` command options/return shape.
+  * [ ] **`SEC-06`–`SEC-08`:** Add `requirePermission` to all 10 Commercial Lifecycle endpoints and `/api/v1/core/*`; enforce `requireModuleRole(appKey, { minRole, allowedDomainRoles })` across all satellite APIs so `viewer` cannot mutate and `ap_clerk` cannot approve.
+  * [ ] **`ACC-02`–`ACC-04`:** Wire `validateControlAccountLines` into `createItemizedExpense` and `saveOpeningBalances` (replacing hard `DELETE` with immutable reversals); fix tie-out variance sign inversion (`+` instead of `-`) and wire all satellite balance providers; emit `investment.trade_buy` / `investment.trade_sell` to fix backwards `SELL` postings.
+  * [ ] **`ACC-05`–`ACC-08`:** Normalize period lock / year-end close comparisons to `YYYY-MM-DD`, harden `assertReversalOrigin`, fix Commercial Lifecycle invoicing/GST/transaction bugs, and fix `journal.reverse` command options/return shape.
 * **Permission Graph & CI Guardrails:**
-  * \[ \] Reconcile legacy `permissions.js` with `ADR-0012` (`sod-conflict-matrix.js`), formalize the **Prerequisite DAG ($G_{\text{dep}}$) + SoD Conflict Graph ($G_{\text{sod}}$)**, structural inference layer (`module:resource:action`, resource foreign-key `references`, `controlRole`), and `*:lookup` split in `GET /api/v1/me/capabilities`.
-  * \[ \] Add CI schema, cycle detection, no-orphan cross-check, and **least-privilege execution smoke tests**, plus the repo-root `AGENTS.md` *"Adding a New Permission"* guardrail.
-  * \[ \] Add the **Combinatorial & Custom-Role Fuzz-Testing Suite** (`test/ui-capability-fuzz.test.js`) covering all valid per-module states (\~90–100), minimal invalid witnesses, pairwise cross-module pairs, and the 5 UI invariants.
+  * [ ] Reconcile legacy `permissions.js` with `ADR-0012` (`sod-conflict-matrix.js`), formalize the **Prerequisite DAG ($G_{dep}$) + SoD Conflict Graph ($G_{sod}$)**, structural inference layer (`module:resource:action`, resource foreign-key `references`, `controlRole`), and `*:lookup` split in `GET /api/v1/me/capabilities`.
+  * [ ] Add CI schema, cycle detection, no-orphan cross-check, and **least-privilege execution smoke tests**, plus the repo-root `AGENTS.md` *"Adding a New Permission"* guardrail.
+  * [ ] Add the **Combinatorial & Custom-Role Fuzz-Testing Suite** (`test/ui-capability-fuzz.test.js`) covering all valid per-module states (~90–100), minimal invalid witnesses, pairwise cross-module pairs, and the 5 UI invariants.
 
 ### Wave 3 / Phase 1B: Shared Outbox, Multi-DB Lifecycle & Thin UX Frame *(1–2 Weeks)*
 
 * **Audit Wave 3 — Outbox, Multi-DB & API Contracts:**
-  * \[ \] **`OUT-01` & `OUT-03`:** Build one shared `packages/shared-outbox/` dispatcher (exponential backoff, max-attempt dead-lettering, lease locking, `X-Module-Guid`) and wire `Entry.Stock` plus all 6 incomplete satellite dispatchers.
-  * \[ \] **`OUT-04`–`OUT-07`:** Wrap multi-step satellite writes + outbox inserts in `withTransaction`; extend `.zip` backup/restore (`OUT-02`) and `deleteSystem`/`resetTutorialSystems` (`OUT-05`) to cover `erp.db` and all 10 satellite DBs atomically; register all DB handles for graceful shutdown (`OUT-06`); sync `MODULE_MANIFESTS` and `docs/openapi/v1.json` (`OUT-07`); mount CSRF & rate limiting on satellite apps.
+  * [ ] **`OUT-01` & `OUT-03`:** Build one shared `packages/shared-outbox/` dispatcher (exponential backoff, max-attempt dead-lettering, lease locking, `X-Module-Guid`) and wire `Entry.Stock` plus all 6 incomplete satellite dispatchers.
+  * [ ] **`OUT-04`–`OUT-07`:** Wrap multi-step satellite writes + outbox inserts in `withTransaction`; extend `.zip` backup/restore (`OUT-02`) and `deleteSystem`/`resetTutorialSystems` (`OUT-05`) to cover `erp.db` and all 10 satellite DBs atomically; register all DB handles for graceful shutdown (`OUT-06`); sync `MODULE_MANIFESTS` and `docs/openapi/v1.json` (`OUT-07`); mount CSRF & rate limiting on satellite apps.
 * **Thin UX Frame & Shared Shell (Audit Wave 4 Foundations):**
-  * \[ \] **`UX-01` & `UX-02`:** Repair the broken ERP topbar shell across all 6 Layer 2–4 satellite apps (`APP_BRANDS`, `type="module"`, `#erp-nav-root`) and eliminate stored DOM XSS / inline `<script>` CSP conflicts in `investments` and `treasury`.
-  * \[ \] **`UX-03`–`UX-05`:** Fix Settings bugs (Job Role Template `.reset()` order, dead Organisation Logo card, and `multiDb` hiding Entry.ERP App Access controls).
-  * \[ \] Define the **Module UI Manifest** contract (self-collapsing chrome + declarative extension drawer cards) in `packages/shared-ui/`, build the **Slim Top Context Bar + Persistent Sidebar**, **Home Workbench**, shared CSS tokens, and reusable **Slide-Over Detail / Review-Before-Commit** drawers.
-  * \[ \] Build the **Interactive Permission DAG Explorer** (dev visualizer + embedded in `Settings → People & Access`).
-  * \[ \] Apply the Workbench frame end-to-end to **Entry.Books** (Everyday vs. Accounting split + split-pane CoA) and **Treasury** (Physical vs. Virtual offset allocations).
-
-### Wave 4 / Phase 2: Role-Driven Module Workbenches, Data Scoping & Extensibility *(Iterative)*
-
-* **Audit Wave 4 — Replace Stub Satellite Pages (`UX-06`) With Canonical Workbenches:**
-  * \[ \] Build **Payables**, **Tax**, **Assets**, and **Projects** directly on the 4-slot, controls-driven **Module Workbench** pattern (clean SoD handoffs, inline control evidence, role-specific audit capture), moving all GL mappings into `Settings → Accounting Configuration`.
-  * \[ \] Upgrade **Stock**, **Payroll**, **Leasing**, **Loans**, **Investments**, and **Commercial Lifecycle** using the proven Workbench components.
-  * \[ \] Seed the **QA Persona Deck** (Section 5) as dev/staging test accounts for rapid UX verification.
-* **Data Scoping & Third-Party Extensibility:**
-  * \[ \] Implement **Account `access_tier` Data Scoping**, Payroll summary posting via clearing account, and masked contra lines on cross-tier journals.
-  * \[ \] Add **Third-Party Extensibility Primitives**: `external_source`/`external_id`, `Idempotency-Key` support, namespaced `JSONB` metadata, scoped **Service Principals**, namespaced DAG extension support (`ext.<module>:*`), and outbox-backed signed webhooks.
-
-### Phase 3: Onboarding, Settings & Verification
-
-* \[ \] Unify `onboarding.html`, `new-system.html`, and `life-check.html` into one plain-English guided first-run flow.
-* \[ \] Split `settings.html` into `My Preferences`, `Organisation` (including Entity-Level SoD Mode), `People & Access` (embedding the Interactive Permission DAG Explorer and Service Principal management), and `Accounting Configuration`.
-* \[ \] Run real-user "bite your tongue" usability sessions on the 3–4 core golden paths.
-* \[ \] Resolve remaining WCAG 2.2 AA/AAA gaps (ARIA tab panels, unlabeled controls, Posting Rules badge contrast, `aria-live` banners) and add browser-level keyboard/zoom accessibility tests.
+  * [ ] **`UX-01` & `UX-02`:** Repair the broken ERP topbar shell across all 6 Layer 2–4 satellite apps (`APP_BRANDS`, `type="module"`, `#erp-nav-root`) and eliminate stored DOM XSS / inline handlers.
+  <!-- TODO: Restore the remaining Wave 3 / Wave 4 roadmap bullets from your local repo copy (truncated at this line in the Google Doc source). -->
 
 ---
 
-## 11. Open Decisions to Refine Next
+## 11. Wave 4 Design, Interaction & Quality Standards
 
-* \[ \] **Canonical UI Map:** Confirm which legacy `public/` tabs are retired in favor of `apps/*`.
-* \[ \] **First 3 Golden Paths:** Pick the exact 3 daily workflows to refine and test first once Wave 1–2 security and accounting fixes land.
+This section establishes enforceable visual, interaction, usability, and accessibility standards for building Entry's 13 Canonical Screens (Home Workbench, 11 Module Workbenches, and Settings / IAM) in Wave 4. It pairs five curated UI/UX reference books with two industry-standard evaluation checklists—Jakob Nielsen's 10 Usability Heuristics and the W3C WCAG 2.2 POUR framework—so both human contributors and AI coding assistants share one concrete engineering bar.
+
+### 11.1 Reference Stack & Excluded Titles
+
+#### Core Reference Stack (Adopted)
+
+| Reference | Author(s) / Body | Role in Entry Wave 4 |
+| :--- | :--- | :--- |
+| *Refactoring UI* | Adam Wathan & Steve Schoger | Core visual spec: layout mechanics, non-linear spacing, `px`/`rem` type scale, upfront HSL color scales, hierarchy by weight/contrast, status badge contrast, and empty states. |
+| *Practical UI Patterns for Design Systems* | Diana MacDonald | Core system & pattern spec: "Even Over" tie-breaker principles, Interface Inventory, Living Style Guide, anti-pattern governance, Progressive/Staged Disclosure, Progressive Reduction, Good Defaults, and Pagination vs. Infinite Scroll. |
+| *Don't Make Me Think, Revisited* | Steve Krug | Usability & copy gate: Trunk Test navigation audit, *Clarity trumps consistency*, *Omit needless words*, Reservoir of Goodwill, and 3-user DIY usability testing. |
+| *Designing User Interfaces* (selected chapters) | Michał & Diana Malewicz | Component spec for dense data Tables & Graphs (grayscale-first, alignment, padding, narrow-screen stacking) and Forms (5 field states, widths, radio vs. dropdown thresholds). |
+| *Designing Interfaces*, 2nd Edition (2011; 3rd ed. published 2020) | Jenifer Tidwell | Core interaction & behavior spec for daily-use tools: keyboard-only operation, streamlined repetition, spatial memory, habituation guardrails, safe exploration, reentrance, 80/20 distance reduction, deep-linked URL state, and forgiving input formats. |
+| 10 Usability Heuristics for User Interface Design | Jakob Nielsen (Nielsen Norman Group) | Standard usability inspection checklist for Wave 4 heuristic walkthroughs across all 13 Canonical Screens. |
+| WCAG 2.2 — POUR Principles (Level AA Target) | W3C Web Accessibility Initiative | Standard accessibility conformance checklist covering Perceivable, Operable, Understandable, and Robust criteria. |
+
+#### Excluded Titles (Evaluated & Out of Scope)
+
+The following evaluated books are intentionally excluded from Entry's standards to avoid adding noise, dated platform guidance, or beginner filler: *UI Design Principles* (Michael Filipiuk), *The Ultimate UI Design Roadmap* (Michael Filipiuk), *Effective UI* (Anderson, McRee & Wilson, 2010), *Fixing Bad UX Designs* (Lisandra Maioli — standard Nielsen/WCAG checklists adopted directly instead), *UX Fundamentals for Non-UX Professionals* (Edward Stull), *The Basics of User Experience Design* (IxDF), and *Principles of Mobile Site Design* (Google & AnswerLab, 2014 — notably excludes its outdated advice to disable pinch-to-zoom).
+
+---
+
+### 11.2 Design-System Governance & "Even Over" Principles
+
+*(Source: Practical UI Patterns for Design Systems; Refactoring UI)*
+
+* **Explicit "Even Over" Tie-Breaker Principles:** When design goals collide during Wave 4 implementation, resolve trade-offs using ranked pairs:
+  * **Financial safety** even over click count.
+  * **Clarity** even over aesthetics or minimalism.
+  * **Explicitness** even over cleverness or hidden gestures.
+  * **Daily operator speed** even over one-time onboarding decoration.
+* **Interface Inventory Before Tokens:** Before locking shared CSS tokens, inventory existing components across all 11 modules (buttons, pills, tables, forms, modals, alerts, nav chrome) to collapse duplicate patterns into one canonical component per job.
+* **Living Style Guide & Anti-Pattern Governance:** Maintain a lightweight Living Style Guide / component showcase documenting approved states and explicitly naming banned "design smells" (e.g., nested modals, border-heavy wireframe tables, pure black text, hover-only actions, unwired placeholder chrome).
+* **Be a Pessimist (No Unwired Chrome):** Never render UI controls, upload cards, or tabs for functionality that is not yet implemented on the backend (prevents dead surfaces such as unwired logo uploaders). *(Source: Refactoring UI)*
+* **Feature-First, Grayscale-First Cycles:** Build and review each Workbench screen feature in grayscale first using short design-code cycles so spacing, weight, and contrast carry the hierarchy before introducing color accents. *(Source: Refactoring UI; Designing User Interfaces)*
+
+---
+
+### 11.3 Layout, Spacing, Typography & Color Tokens
+
+*(Source: Refactoring UI; Practical UI Patterns for Design Systems)*
+
+#### Layout & Grid Mechanics
+
+* **Fixed Sidebar + Fluid Workbench (Skip 12-Column Shell Grids):** Size the persistent left navigation sidebar to a fixed pixel width that fits its labels cleanly without wrapping or bloating on ultrawide monitors. Let the main Workbench flex into the remaining viewport width. Constrain forms, dialogs, and drawers with `max-width` values rather than fluid percentage columns so controls only shrink when the viewport genuinely forces them to.
+* **Two-Column Settings Layout:** Structure Settings pages (Settings / IAM) as a narrow left column (section title + plain-English explanation) paired with a constrained right column of form controls, preventing stretched desktop inputs and awkward empty voids.
+* **Start with Generous Whitespace & Unambiguous Grouping:** Start with generous whitespace and tighten deliberately where dense scanning is required (e.g., ledger registers). Always put more space between distinct groups (form field pairs, list items, horizontal toolbar clusters) than within a group.
+
+#### Spacing & Type Scale
+
+* **Non-Linear Spacing Scale (16px Base):** Restrict layout and component spacing to a predefined non-linear scale where adjacent values differ by at least ~25%: `4, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256, 384, 512, 640, and 768 px`. Avoid linear "any multiple of 4px" tweaking at large sizes and avoid proportional scaling of button padding purely via `em` units.
+* **Hand-Crafted `px`/`rem` Type Scale (Never `em` for Font Size):** Define a fixed, rounded type scale in `px` or `rem`—never `em`, which compounds unpredictably inside nested components.
+* **Weight, Contrast & Hierarchy Over Giant Sizes:** Keep UI text to two core font weights—normal (`400` or `500`) and bold/semibold (`600` or `700`), avoiding weights under `400` at small sizes—and three neutral text levels (dark primary, grey secondary, lighter grey tertiary). Separate visual hierarchy from document hierarchy: preserve semantic `<h1>`/`<h2>` elements for accessibility, but style supporting section headings modestly (around `16px`) so balances, work queues, and primary actions hold the visual focus.
+* **Readability Rules:** Constrain prose paragraphs to 45–75 characters per line. Scale line-height inversely with font size (tighter on large headings, taller on small/wide body text). Align mixed font sizes on the same row by their text baseline rather than vertical center. Slightly tighten letter-spacing on large headings and slightly widen tracking on small uppercase micro-labels.
+
+#### Color, Depth & Status Badges
+
+* **Upfront HSL Shade Scales (100–900) — No Pure Black:** Define 8–10 cool blue-tinted neutral greys (replacing `#000000` with a dark tinted neutral) and 5–10 shades per primary and semantic color upfront in HSL rather than generating ad-hoc shades via `lighten()`/`darken()`. Increase saturation near lightness extremes so tints and shades stay crisp. Rotate warning yellow hues ~20–30° toward orange as they darken so warning states remain warm and legible instead of muddy brown.
+* **Flip Contrast on Status Badges & Banners:** For Entry's 5-category status taxonomy (`Saved (Draft)`, `Awaiting Approval`, `Approved · Posting Delayed`, `Approved · Posted to Books`, `Failed`), use dark saturated text on a light tinted background rather than white text on heavy dark pills—achieving ≥ 4.5:1 contrast without visually overpowering dense tables. On dark/colored panels, never place grey or low-opacity white secondary text; hand-pick a lighter shade sharing the panel's hue.
+* **Depth & De-Emphasized Chrome:** Reduce heavy borders by separating regions with subtle background-tint shifts, generous spacing, or a two-part elevation shadow scale (soft direct shadow + tight ambient shadow, fading the ambient shadow at higher elevations). Soften solid icons (whose greater pixel density competes with adjacent text) using lower contrast so icons sit calmly beside labels.
+* **Inline Control Evidence Accent Borders:** Render Detail Drawer internal-control alerts (3-way match status, delegated limit checks, bank-detail-change warnings, soft-SoD notices) with crisp colored left accent borders rather than full warning boxes.
+* **Don't Rely on Color Alone:** Always pair semantic colors (positive/negative figures, status pills, validation alerts) with icons and explicit text labels for color-vision accessibility.
+
+---
+
+### 11.4 Interaction Ergonomics for Daily-Use Workbenches
+
+*(Source: Designing Interfaces, 2nd Ed.; Practical UI Patterns for Design Systems)*
+
+* **Keyboard-Only & Streamlined Repetition:** Every Workbench table, form, journal line grid, and Detail Drawer must be fully operable via `Tab`/`Shift-Tab`, arrow keys, `Escape`, and standard shortcuts without forcing frequent operators to bounce between keyboard and mouse. Design high-volume repetitive tasks (approvals, bank coding, reconciliation, line matching) to minimize clicks per repetition.
+* **Spatial Memory & Habituation Guardrails:** Keep sidebar navigation items, Top Action Bar buttons, and drawer/dialog footer actions in consistent, fixed positions—never dynamically reorder them based on usage frequency, because daily staff locate controls by position. Avoid confirmation modals on routine, reversible actions so users do not develop a reflex to dismiss real warnings without reading them.
+* **Safe Exploration, Reentrance & Prospective Memory:** Guarantee predictable Back navigation, Cancel buttons, and clear Escape Hatches out of Wizards and Modal Panels. Preserve in-progress draft inputs when a user switches tasks or closes a drawer mid-entry so interrupted work can be resumed safely.
+* **Keep Distances Short (80/20 Rule):** Structure the 13 Workbenches so roughly 80% of daily actions finish in zero or one navigation jump using Two-Panel Selectors (list + In-Place Detail Drawer) or List Inlays rather than multi-page hops or nested modals.
+* **Deep-Linked State:** Encode active filters, sort order, entity/book context, active tab, and open record/drawer ID in the URL so bookkeepers, controllers, and external auditors can bookmark, reload, or share exact ledger views.
+* **Progressive Disclosure, Staged Disclosure & Progressive Reduction:**
+  * Use **Progressive Disclosure** for Personal vs. Business/Full Accounting views (revealing GL/Dr-Cr/control metadata on demand).
+  * Use **Staged Disclosure** inside multi-step Onboarding and Cutover flows (via Responsive Disclosure / Responsive Enabling).
+  * Use **Progressive Reduction** so coachmarks, inline onboarding tips, and "getting started" banners permanently disappear once dismissed or mastered by returning users.
+* **Settings Editor vs. Wizard:** Keep Settings as a random-access Settings Editor displaying current configuration values at a glance. Reserve linear Wizards strictly for infrequent, branched sequential setup tasks (initial Onboarding, Cutover, bulk import).
+* **Multi-Level Help:** Layer brief captions/input hints, supplementary tooltips, collapsible help sections, dismissible introductory cards, and links to the User Manual—never walls of permanent instructions.
+
+---
+
+### 11.5 Data Tables, Cards & Empty States (Financial Authority Standard)
+
+*(Source: Designing User Interfaces; Practical UI Patterns for Design Systems; Refactoring UI)*
+
+* **Grayscale-First Table Layout:** Build and verify register/ledger tables in grayscale first; introduce color sparingly for status badges, left accent alerts, and exception flags.
+* **Alignment & Numerals:** Left-align text columns; right-align numeric and currency columns using tabular numerals so decimal points align cleanly for rapid vertical comparison.
+* **Whitespace Over Gridlines:** Use generous cell padding and subtle horizontal row separators—avoid heavy borders and vertical gridlines.
+* **Combine Non-Sortable Columns:** In dense Workbenches (`Entry.Investments`, `Entry.Payables`, `Entry.Stock`), stack closely related non-sortable values inside one cell (e.g., bold ticker above muted security name; dollar gain above percentage) to prevent cramped horizontal scrolling.
+* **Neutral Row Actions:** Keep row-level action buttons visually subdued (neutral secondary/tertiary style) instead of loud saturated solid buttons so dense tables stay calm.
+* **Pagination + Filters (Never Infinite Scroll on Ledgers):** Use explicit Pagination paired with live or batch filters (showing expected match counts where useful to prevent dead-end zero-result filters) on all ledgers, registers, and audit trails so users can compare positions, bookmark pages, and audit deterministically.
+* **Narrow-Screen Reflow:** Below desktop breakpoints, stack table rows cleanly into labeled key-value cells or allow contained horizontal scrolling on 2D financial matrices without forcing page-level zoom or overflow.
+* **Drop "Label: Value" Dumps:** In Detail Drawers and KPI cards, omit redundant `Label: Value` prefixes when format or context is self-evident (dates, emails, currency amounts), combine label and value into natural units (e.g., `"12 left in stock"`), or de-emphasize small uppercase micro-labels above bold KPI figures.
+* **Purposeful Empty States:** For newly provisioned or empty modules, hide non-functional filter bars, tabs, and pagination controls and show one plain-English explanation with a single clear primary call-to-action.
+
+---
+
+### 11.6 Forms, Validation, Destructive Actions & Accounting Guardrails
+
+*(Source: Designing User Interfaces; Practical UI Patterns for Design Systems; Refactoring UI; Designing Interfaces, 2nd Ed.)*
+
+* **Single-Column Width & Persistent Labels:** Lay out forms in a single column (`320–500 px` max width) with persistent left-aligned labels placed directly above each field—never rely on disappearing placeholder text as a label. Size input widths proportionally to expected content (e.g., shorter inputs for dates, tax codes, postcodes, or reference numbers).
+* **Five Explicit Field States:** Define and test Default, Focus, Filled/Read-Only/Disabled, Error, and Validated/Success states across every form control.
+* **Optional Marking & Control Selection:** Prefer marking optional fields explicitly (e.g., `(optional)`) rather than scattering red asterisks across every required field. Use radio buttons for 4–5 or fewer simple choices, **selectable cards** for high-stakes structural choices (such as Entity Type or `SINGLE_OWNER` vs. `DUAL_DUTY_MAKER_CHECKER` governance mode), and searchable dropdowns/comboboxes for long lists (suppliers, accounts, tax codes).
+* **Forgiving Input Formatting:** Accept flexible formats for dates, phone numbers, currency strings, and ABN/ACN identifiers, normalizing valid inputs on blur/submit rather than rejecting harmless formatting differences.
+* **Error Recovery Without Data Loss:** Validate fields clearly in context, preserve all user-entered input after any validation or server error, and explain *what* failed plus *how* to fix it in plain language.
+* **Good Defaults With Accounting Guardrails:** Pre-fill sensible low-risk defaults (e.g., today's date, active entity currency, supplier's mapped expense category) to cut friction—but **never pre-fill a default when an overlooked wrong value carries financial risk** (for example, fixed-asset disposal proceeds, tax treatment overrides, or payment-release bank accounts).
+* **Destructive-Action Hierarchy:** Never render an in-page destructive trigger (`Delete`, `Void`, `Reverse`, `Close Period`) as a large solid red button. Style in-page triggers as secondary or tertiary controls, and reserve bold solid red styling strictly for the final confirmation action inside the Review-Before-Commit drawer/dialog—with **Cancel** set as the default `Enter`/safe action.
+
+---
+
+### 11.7 Microcopy, Wayfinding & Krug's Trunk Test
+
+*(Source: Don't Make Me Think, Revisited)*
+
+* **Krug's Trunk Test (Required on All 13 Canonical Screens):** A user dropped blind onto any screen must instantly identify:
+  1. **Site ID:** Entry brand mark (links back to Home).
+  2. **Active Context:** Entity/book name, currency, and Environment badge (plus amber strip outside Production).
+  3. **Page Name:** Heading matching the exact sidebar item the user clicked.
+  4. **Primary Sections:** Persistent grouped left sidebar navigation.
+  5. **Local Navigation:** Workbench Domain Tabs (and active tab state).
+  6. **"You Are Here" Indicator:** Clear active highlight in both sidebar and tab strip.
+  7. **Search:** Consistent, easy-to-find lookup/search control.
+* **Clarity Trumps Consistency:** Follow shared conventions everywhere, except where strict adherence would genuinely confuse a user—in that case, choose clarity explicitly and document the exception.
+* **Omit Needless Words:** Eliminate "happy talk" (welcome filler, promotional fluff, robotic phrasing) and instruction walls. Replace technical/database jargon (`anchors`, `outbox`, `cutover plumbing`) with plain operational language.
+* **Protect the Reservoir of Goodwill:** Treat dead-end states, lost form entries, confusing `403` errors, unexpected modal interruptions, and buried actions as bugs that actively erode user trust.
+* **No Hover-Only Meaning or Mystery Icons:** Never rely on hover-only tooltips for essential facts and never ship unlabeled non-standard icons.
+
+---
+
+### 11.8 Standard Checklist A: Jakob Nielsen's 10 Usability Heuristics (Entry Audit Gate)
+
+Nielsen's 10 Usability Heuristics (published 1994, maintained by Nielsen Norman Group) are the classic broad-spectrum usability inspection checklist for catching interaction defects during walkthroughs before writing user-test scripts. Wave 4 reviews evaluate every Canonical Screen against all 10:
+
+| # | Heuristic | Concrete Entry Requirement & What to Check |
+| :--- | :--- | :--- |
+| 1 | Visibility of system status | Always show active entity/book, environment (Testing/Development amber strip), loading/saving progress, live queue counts, and plain posting status (`Saved (Draft)`, `Awaiting Approval`, `Approved · Posting Delayed`, `Approved · Posted to Books`, `Failed`). |
+| 2 | Match between system and the real world | Speak everyday financial language (Business View / Personal View), not database or architecture terms. Hide outbox sync buttons, raw GL wiring, and jargon during normal operational entry. |
+| 3 | User control and freedom | Provide Cancel, Back, and Escape Hatches on every Wizard, Modal, and Detail Drawer; preserve unsaved form drafts; use immutable accounting reversals and Request Changes handoffs cleanly. |
+| 4 | Consistency and standards | Enforce the exact four-slot Workbench layout, shared Slim Top Context Bar, fixed sidebar order, unified 5-category status taxonomy, and consistent button/icon vocabulary across all 13 Canonical Screens. |
+| 5 | Error prevention | Replace `window.confirm()` with the Review-Before-Commit Dr/Cr preview drawer; apply Good Defaults only where safe (never risking financial fields like disposal proceeds); surface 3-way match and bank-change warnings inline before approval; enforce DAG/SoD constraints structurally so invalid actions never render. |
+| 6 | Recognition rather than recall | Keep entity/period context visible, pin control evidence and rejection notes inside the Detail Drawer, use persistent field labels (not disappearing placeholders), show searchable pickers (instead of memorizing account codes), and preserve deep-linked filters. |
+| 7 | Flexibility and efficiency of use | Support full keyboard navigation (`Tab`/arrows/`Escape`/shortcuts), quick Queue Strip filter pills, In-Place Detail Drawer triage (next/previous items without losing queue position), and streamlined repetitive actions for frequent bookkeepers and approvers. |
+| 8 | Aesthetic and minimalist design | Apply the Anti-SAP filter: collapse empty Top Action Bars, remove unused tabs/filters on empty states, omit needless words and "happy talk", drop `Label: Value` noise, combine non-sortable columns, and limit borders and saturated colors. |
+| 9 | Help users recognize, diagnose, and recover from errors | Replace raw HTTP/stack-trace/`403` walls with calm plain-English diagnostics (including soft-SoD explanations with one-click Request Review), identify the exact failing field or precondition, suggest the next step, and keep all entered data intact. |
+| 10 | Help and documentation | Provide Multi-Level Help: concise inline captions/hints, collapsible accounting detail panels, dismissible starter intros (Progressive Reduction), and searchable contextual links to the User Manual in the User Menu. |
+
+---
+
+### 11.9 Standard Checklist B: WCAG 2.2 POUR Principles (Level AA Target)
+
+WCAG 2.2 (W3C Web Content Accessibility Guidelines) organizes accessibility testing around four foundational principles—**Perceivable, Operable, Understandable, and Robust (POUR)**. Targeting Level AA ensures Entry remains usable with keyboards, screen readers, zoom/low-vision settings, and color-vision deficiencies across office and remote contexts:
+
+| Principle | Core WCAG 2.2 AA Focus Areas | Concrete Entry Implementation & CI/QA Checks |
+| :--- | :--- | :--- |
+| P — Perceivable | Text alternatives (1.1.1); semantic structure & reading order (1.3.1); color not sole cue (1.4.1); contrast ≥ 4.5:1 normal text, ≥ 3:1 large text & UI components/borders (1.4.3, 1.4.11); resize/reflow without horizontal page overflow (1.4.4, 1.4.10). | Provide `alt`/`aria-label` text on icon-only controls and charts; use proper semantic table headers (`<th scope>`); pair status badge colors and P&L variance colors with icons + text; verify flipped light-tint badge contrast; never disable pinch-to-zoom; stack narrow-screen rows gracefully (allowing local scroll only inside dense 2D financial grids). |
+| O — Operable | Full keyboard access & zero keyboard traps (2.1.1, 2.1.2); skip-to-content / landmark navigation (2.4.1); descriptive page titles (2.4.2); logical focus order & visible unobscured focus indicator (2.4.3, 2.4.7, 2.4.11); pointer target sizes ≥ 24×24 CSS px minimum, 44×44 px preferred for touch (2.5.8). | Drive every sidebar link, Domain Tab, Queue Strip filter, table row, Review-Before-Commit drawer, and confirmation modal by keyboard alone; trap focus inside open modal dialogs, close on `Escape`, and restore focus to the triggering row/button on close; keep focus rings high-contrast and never hidden behind sticky bars; ensure no essential actions rely exclusively on hover. |
+| U — Understandable | Page language attribute (3.1.1); predictable navigation & no surprise context shifts on input (3.2.1–3.2.4); clear error identification in text (3.3.1); persistent visible labels (3.3.2); actionable error suggestions (3.3.3); financial/data error prevention via review, reversal, or confirmation (3.3.4). | Set HTML `lang` attribute accurately; keep sidebar/tab order consistent across all 13 screens; never auto-submit or navigate solely on focus/dropdown change without clear affordance; associate every input via explicit `<label for="id">`; list validation errors clearly in text alongside exact recovery guidance; require Review-Before-Commit previews before posting journals, releasing payment batches, running payroll, disposing assets, or closing periods. |
+| R — Robust | Valid semantic HTML and accurate Name, Role, Value exposure (4.1.2); programmatically determinable status messages (4.1.3). | Use native `<button>`/`<a>`/`<nav>`/`<main>`/`<aside>`/`<table>` elements before custom ARIA; expose dynamic state on custom components (`role="tablist"`/`aria-selected` on Domain Tabs, `role="dialog"`/`aria-modal` on Detail Drawers, `aria-expanded` on collapsible sections); announce live updates (saved confirmation, posting delayed/posted transitions, validation error summaries, updated queue counts) via `aria-live` regions so screen readers speak changes without stealing focus. |
+
+---
+
+### 11.10 Wave 4 Design, Usability & Accessibility Release Gates
+
+Before retiring a legacy screen under Section 9's Strangler Fig migration, each upgraded Module Workbench (and the Home Workbench and Settings / IAM screens) must pass five release gates:
+
+1. **Trunk Test Pass (Krug):** Every Canonical Screen passes all 7 Trunk Test orientation checks across Maker, Checker, Releaser, and Read-Only visual modes.
+2. **Nielsen 10-Heuristic Inspection:** Zero unresolved severity-3 (major) or severity-4 (usability catastrophe) violations against the table in 11.8.
+3. **WCAG 2.2 AA Verification:** Automated accessibility scan (e.g., axe-core in Playwright) returns zero critical/serious violations across desktop and narrow viewports, paired with a manual keyboard-only walkthrough (tab order, focus restoration, `Escape` handling, visible focus indicators, zero traps).
+4. **3-User DIY Usability Test (Krug):** Run lightweight 15–30 minute task-based sessions with 3 representative users per core Workbench cluster (e.g., Personal/Household, AP/AR/Payroll clerk, Approver/Controller) watching for hesitations, jargon confusion, or missed control evidence—fixing the highest-severity friction immediately rather than logging long backlogs.
+5. **Visual & Token Consistency Check:** Confirm zero hardcoded off-scale spacing/hex colors, zero `em`-based nested font sizes, zero pure `#000000` text, zero unwired placeholder chrome, and zero regression against the 5 Combinatorial UI Invariants in `test/ui-capability-fuzz.test.js`.
+
