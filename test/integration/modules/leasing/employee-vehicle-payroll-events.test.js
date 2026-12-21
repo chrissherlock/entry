@@ -12,14 +12,19 @@ test('signed Payroll deduction acknowledgements are immutable, scoped and never 
     resolveSystemSlug: (req) => String(req.headers['x-test-book'] || 'corp-book'),
     requireAuth: (req, _res, next) => {
       const username = String(req.headers['x-test-user'] || 'admin.user');
-      req.user = { id: username, username, role: 'admin', activeDuty: 'admin' };
+      req.user = {
+        id: username === 'admin.user' ? 1 : 2,
+        username,
+        role: username === 'admin.user' ? 'admin' : 'bookkeeper',
+        activeDuty: username === 'admin.user' ? 'admin' : 'operator',
+      };
       next();
     },
   });
   const server = app.listen(0);
   const base = `http://127.0.0.1:${server.address().port}`;
   const userHeaders = {
-    'Content-Type': 'application/json', 'X-Test-User': 'admin.user', 'X-Test-Book': 'corp-book',
+    'Content-Type': 'application/json', 'X-Test-User': 'nov.eve', 'X-Test-Book': 'corp-book',
     'X-Entity-Id': 'entity-1', 'X-Ledger-Id': '1',
   };
   const post = (url, body) => fetch(`${base}${url}`, {
@@ -38,7 +43,7 @@ test('signed Payroll deduction acknowledgements are immutable, scoped and never 
 
   try {
     const role = await post('/api/v1/roles', {
-      bookId: 'corp-book', userId: 'admin.user', roleKey: 'NOVATED_PACKAGING_ADMIN',
+      bookId: 'corp-book', userId: 'nov.eve', roleKey: 'NOVATED_PACKAGING_ADMIN',
     });
     assert.equal(role.status, 201);
 
@@ -46,7 +51,7 @@ test('signed Payroll deduction acknowledgements are immutable, scoped and never 
       employeeName: 'Alex Employee', employerName: 'Example Employer Pty Ltd',
       providerName: 'Packaging Provider Pty Ltd', accountReference: 'PACK-001',
       payFrequency: 'FORTNIGHTLY',
-    });
+    }, 'nov.eve');
     assert.equal(profileResponse.status, 201);
     const { profile } = await profileResponse.json();
 
@@ -57,7 +62,7 @@ test('signed Payroll deduction acknowledgements are immutable, scoped and never 
       deedStartDate: '2026-01-01', deedEndDate: '2028-12-31',
       monthlyLeaseNetCents: 90000, fbtBaseCostCents: 4500000,
       legalWrapperType: 'FULL_NOVATION',
-    });
+    }, 'nov.eve');
     assert.equal(deedResponse.status, 201);
     const deedId = (await deedResponse.json()).deed.id;
     const agreementResponse = await fetch(`${base}/api/v1/novated-deeds/${deedId}/employee-vehicle-agreement`, { headers: userHeaders });
