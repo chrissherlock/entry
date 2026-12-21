@@ -1238,7 +1238,10 @@ export function createTreasuryService(db) {
         journalEntryId: Number(row.journalEntryId),
       };
       const reversalId = 'treasury-reversal-' + crypto.randomUUID();
+      const originalSettlement = db.prepare('SELECT bank_evidence_digest FROM treasury_payment_settlements WHERE payment_id = ?').get(Number(payment.id));
+      const originalBankEvidenceDigest = String(originalSettlement?.bank_evidence_digest || '');
       const evidenceDigest = crypto.createHash('sha256').update(JSON.stringify({
+        originalBankEvidenceDigest,
         originalAllocationId: allocation.allocation_id,
         originalEventId: allocation.leasing_event_id,
         reversalId,
@@ -1271,7 +1274,7 @@ export function createTreasuryService(db) {
         treasuryTransactionId: Number(row.transactionId),
         bankEvidenceDigest: evidenceDigest,
         reason: cleanReason,
-        evidence: { ...evidence, originalBankEvidenceDigest: null },
+        evidence: { ...evidence, originalBankEvidenceDigest },
       };
       const envelope = {
         eventType: 'PROVIDER_REMITTANCE_REVERSED',
