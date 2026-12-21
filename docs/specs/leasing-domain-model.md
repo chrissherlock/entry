@@ -394,3 +394,12 @@ Use:
 - [#402](https://github.com/chrissherlock/entry/issues/402) and [#508](https://github.com/chrissherlock/entry/issues/508) for current alpha Novated operational work.
 
 Any implementation claim must be backed by source, tests and the posting register. A specification or Books handler alone is not evidence that a producer workflow exists.
+
+## 13. Accounting standard references and maintenance
+
+The accounting classification and measurement rules must be applied from the standard effective for the reporting entity and reporting period. These references are starting authorities, not a substitute for the complete standard or a documented accounting assessment:
+
+- [AASB 16 — Leases](https://standards.aasb.gov.au/aasb-16-nov-2022): lease identification and control (paragraphs 9 and B9–B31); lessee recognition and measurement (paragraphs 22–30); modifications and scope reductions (paragraphs 44–46); and intermediate-lessor sublease classification by reference to the head-lease right-of-use asset (paragraph B58).
+- [IFRS 16 — Leases](https://www.ifrs.org/issued-standards/list-of-standards/ifrs-16-leases/): international lease recognition, measurement, presentation and disclosure requirements. The applicable issued/amended text must be confirmed for the reporting period and jurisdiction.
+
+The implementation must retain the applicable standard identifier, edition/amendment state, effective interval and calculation-rule version with each classification and measurement snapshot. Do not treat a reference to AASB 16/IFRS 16 in a contract or product profile as proof that the arrangement is a lease or that a particular entity is the lessee.
