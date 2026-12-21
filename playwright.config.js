@@ -20,10 +20,14 @@ process.env.ENTRY_E2E_ARTIFACT_DIR = artifactDir;
 export default defineConfig({
   testDir: './tests/browser',
   testMatch: '**/*.spec.js',
+  // Keep tests within each spec file strictly sequential (entry-fixtures.spec.js
+  // builds stateful ERP workflows on its worker-scoped fixture), while allowing
+  // the two independent spec files (entry-fixtures.spec.js and read-only
+  // entry-smoke.spec.js) to execute concurrently across 2 workers.
   fullyParallel: false,
   forbidOnly: Boolean(process.env.CI),
   retries: 0,
-  workers: 1,
+  workers: 2,
   timeout: 30_000,
   expect: { timeout: 5_000 },
   outputDir: 'test-results',
@@ -35,8 +39,13 @@ export default defineConfig({
     baseURL,
     entryDataDir: dataDir,
     browserName: 'chromium',
-    // Use the Google Chrome binary preinstalled on GitHub's ubuntu-24.04 runner.
-    channel: 'chrome',
+    // In CI, run Playwright's pinned chromium-headless-shell (cached alongside
+    // ffmpeg and restored into warm page cache, avoiding cold AWS EBS stalls
+    // on the 296 MB desktop Chrome binary). Locally, default to Google Chrome
+    // unless ENTRY_E2E_CHANNEL overrides it (use 'none' for bundled Chromium).
+    ...(process.env.ENTRY_E2E_CHANNEL
+      ? (process.env.ENTRY_E2E_CHANNEL === 'none' ? {} : { channel: process.env.ENTRY_E2E_CHANNEL })
+      : (process.env.CI ? {} : { channel: 'chrome' })),
     contextOptions: {
       reducedMotion: 'reduce',
     },
