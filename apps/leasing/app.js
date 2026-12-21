@@ -707,6 +707,30 @@ export function createLeasingRouter({
     res.status(201).json(result);
   });
 
+  router.get('/api/v1/novated-deeds/:id/employee-vehicle-agreement', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const agreement = ctx.enterprise.getEmployeeVehicleAgreementForDeed(
+      req.params.id, novatedScope(req)
+    );
+    res.json({ agreement });
+  });
+
+  router.post('/api/v1/employee-vehicle-agreements/:agreementId/accounting-assessments', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const assessment = ctx.enterprise.createEmployeeVehicleAccountingAssessment(
+      req.params.agreementId, req.body ?? {}, { ...actorCtx(req), ...novatedScope(req) }
+    );
+    res.status(201).json({ assessment });
+  });
+
+  router.post('/api/v1/employee-vehicle-accounting-assessments/:id/decision', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const assessment = ctx.enterprise.decideEmployeeVehicleAccountingAssessment(
+      req.params.id, req.body ?? {}, { ...actorCtx(req), ...novatedScope(req) }
+    );
+    res.status(201).json({ assessment });
+  });
+
   router.patch('/api/v1/novated-deeds/:id', (req, res) => {
     const ctx = getLeasingContext(req);
     const result = ctx.enterprise.updateNovatedDeed(req.params.id, req.body ?? {}, { ...actorCtx(req), ...novatedScope(req) });
