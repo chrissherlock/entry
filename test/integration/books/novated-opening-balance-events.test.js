@@ -97,6 +97,69 @@ test('Books posts one balanced profile-scoped Novated opening event for multiple
       verifiedModuleProducer: true,
     }), (err) => err.status === 409 && err.code === 'NOVATED_OPENING_VERSION_ALREADY_POSTED');
     assert.equal(Number(db.prepare('SELECT COUNT(*) AS count FROM journal_entries').get().count), journalCountBeforeConflict);
+
+    const reversal = events.processLedgerEvent({
+      idempotencyKey: 'novated-profile-700-opening-v1-reversal',
+      eventType: 'LEASE_NOVATED_OPENING_REVERSED',
+      sourceSystem: 'entry.lease',
+      sourceModuleGuid: 'lease-module-instance-1',
+      entityId: 'default',
+      ledgerId: 1,
+      effectiveDate: '2026-02-01',
+      description: 'Reverse Novated profile opening balances',
+      payload: {
+        profileId: 700, openingVersion: 1, originalEventId: posted.eventId,
+        reason: 'Correct opening balance evidence',
+      },
+      verifiedModuleProducer: true,
+    });
+    assert.equal(reversal.status, 'posted');
+    const reversalLines = db.prepare(
+      'SELECT account_id AS accountId, debit_cents AS debitCents, credit_cents AS creditCents FROM journal_lines WHERE entry_id = ? ORDER BY id'
+    ).all(reversal.journalEntryId);
+    assert.equal(reversalLines.length, 4);
+    assert.equal(reversalLines.reduce((sum, line) => sum + Number(line.debitCents), 0), 350000);
+    assert.equal(reversalLines.reduce((sum, line) => sum + Number(line.creditCents), 0), 350000);
+    assert.deepEqual(reversalLines.map((line) => Number(line.accountId)), [
+      residualOne.id, residualTwo.id, poolLiability.id, openingEquity.id,
+    ]);
+    assert.deepEqual(reversalLines.map((line) => [Number(line.debitCents), Number(line.creditCents)]), [
+      [0, 250000], [0, 100000], [300000, 0], [50000, 0],
+    ]);
+    const reversedRecord = db.prepare(
+      'SELECT reversed_by_event_id AS reversedByEventId, reversal_journal_entry_id AS reversalJournalEntryId, reversal_reason AS reversalReason FROM novated_opening_balance_postings WHERE profile_id = ? AND opening_version = ?'
+    ).get(700, 1);
+    assert.equal(reversedRecord.reversedByEventId, reversal.eventId);
+    assert.equal(reversedRecord.reversalJournalEntryId, reversal.journalEntryId);
+    assert.equal(reversedRecord.reversalReason, 'Correct opening balance evidence');
+
+    assert.throws(() => events.processLedgerEvent({
+      idempotencyKey: 'novated-profile-700-opening-v1-second-reversal',
+      eventType: 'LEASE_NOVATED_OPENING_REVERSED',
+      sourceSystem: 'entry.lease',
+      sourceModuleGuid: 'lease-module-instance-1',
+      entityId: 'default',
+      ledgerId: 1,
+      effectiveDate: '2026-02-02',
+      payload: {
+        profileId: 700, openingVersion: 1, originalEventId: posted.eventId,
+        reason: 'Second reversal attempt',
+      },
+      verifiedModuleProducer: true,
+    }), (err) => err.status === 409 && err.code === 'NOVATED_OPENING_ALREADY_REVERSED');
+
+    const versionTwo = events.processLedgerEvent({
+      idempotencyKey: 'novated-profile-700-opening-v2',
+      eventType: 'LEASE_NOVATED_OPENING_RECORDED',
+      sourceSystem: 'entry.lease',
+      sourceModuleGuid: 'lease-module-instance-1',
+      entityId: 'default',
+      ledgerId: 1,
+      effectiveDate: '2026-02-02',
+      payload: { ...payload, openingVersion: 2 },
+      verifiedModuleProducer: true,
+    });
+    assert.equal(versionTwo.status, 'posted');
   } finally {
     db?.close();
   }
