@@ -95,7 +95,6 @@ export function initEnterpriseUI({
       const [cfg, appRes] = await Promise.all([
         api(ledgerUrl('/api/v1/enterprise/controls')),
         api(ledgerUrl('/api/v1/approvals')),
-        api(ledgerUrl('/api/v1/inventory/items')),
       ]);
       controls = cfg;
       approvals = appRes.approvals || [];
