@@ -116,7 +116,7 @@ async function applyFixAction(fix) {
  * @param {object} options
  * @param {() => Promise<void>} [options.onChanged] - Called after any live fix is applied so parent views refresh
  */
-export async function renderSodFixerWizard(container, { onChanged } = {}) {
+export async function renderSodFixerWizard(container, { onChanged, onOpenUsers } = {}) {
   if (!container) return;
 
   let diag = null;
@@ -379,6 +379,12 @@ export async function renderSodFixerWizard(container, { onChanged } = {}) {
       document.getElementById('sod-apply-btn')?.addEventListener('click', async () => {
         const chosen = finding.fixes.find((fx) => fx.id === selectedFixId);
         if (!chosen) return;
+        if (chosen.actionType === 'OPEN_LINK' && chosen.href === '/settings.html#users' && typeof onOpenUsers === 'function') {
+          mode = 'overview';
+          render();
+          onOpenUsers();
+          return;
+        }
         if (chosen.actionType === 'CONTINUE_ROLE_SPLIT') {
           skippedIds.add(finding.id);
           const nextRemaining = actionable.filter((f) => !skippedIds.has(f.id));

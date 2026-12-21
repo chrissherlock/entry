@@ -124,7 +124,7 @@ export function renderPermissionDagExplorer(container, capPayload) {
           }
         </p>
         <div class="v2-wb-actions">
-          <a href="/settings.html#users" class="v2-btn v2-btn--secondary">Edit User Roles &rarr;</a>
+          <button type="button" class="v2-btn v2-btn--secondary" data-v2-goto-users="true">Edit User Roles &rarr;</button>
           <button type="button" class="v2-btn v2-btn--ghost" data-v2-goto-org="true">${
             isBusinessGov ? 'Switch to Single-Owner Mode &rarr;' : 'Switch to Business (Maker / Checker) &rarr;'
           }</button>

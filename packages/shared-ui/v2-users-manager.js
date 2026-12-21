@@ -1,0 +1,428 @@
+/**
+ * Native v2 Users & Per-Module Grants Manager (Admin Duty Only)
+ * (`packages/shared-ui/v2-users-manager.js`)
+ *
+ * Microsoft 365 / Entra-style top command bar with row selection, inline
+ * New User drawer, and inline Per-Module Roles & Grants editor right inside
+ * `/v2/#settings:people` — never redirects back to the classic v1 Settings UI.
+ */
+
+function esc(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+async function fetchJson(url) {
+  const res = await fetch(url, { credentials: 'same-origin' });
+  if (!res.ok) return null;
+  return res.json();
+}
+
+const MODULE_ORDER = Object.freeze([
+  { key: 'books', label: 'Everyday Ledger (Entry.Books)' },
+  { key: 'treasury', label: 'Bank & Cash (Entry.Treasury)' },
+  { key: 'payables', label: 'Bills to Pay (Entry.Payables)' },
+  { key: 'receivables', label: 'Invoices & Income (Entry.Receivables)' },
+  { key: 'payroll', label: 'Payroll (Entry.Pay)' },
+  { key: 'stock', label: 'Inventory (Entry.Stock)' },
+  { key: 'assets', label: 'Assets (Entry.Assets)' },
+  { key: 'leases', label: 'Leases (Entry.Lease)' },
+  { key: 'loans', label: 'Loans (Entry.Loan)' },
+  { key: 'tax', label: 'Tax & BAS (Entry.Tax)' },
+  { key: 'projects', label: 'Projects (Entry.Projects)' },
+  { key: 'investments', label: 'Investments (Entry.Investments)' },
+]);
+
+const ROLE_OPTIONS = Object.freeze([
+  { value: 'none', label: 'No Access' },
+  { value: 'viewer', label: 'Viewer (Read-Only)' },
+  { value: 'operator', label: 'Operator (Maker)' },
+  { value: 'approver', label: 'Approver (Checker)' },
+  { value: 'owner', label: 'Owner (Full)' },
+]);
+
+export async function renderV2UsersManager(container, capPayload, { onChanged } = {}) {
+  if (!container) return;
+
+  let users = [];
+  let selectedUserId = null;
+  let filterText = '';
+  let loadError = '';
+  let statusMsg = '';
+  let statusIsErr = false;
+  let activePanel = null; // null | 'new-user' | 'edit-grants'
+  let editingGrants = null;
+  let busy = false;
+
+  const currentUserId = Number(capPayload?.user?.id || 0);
+
+  async function loadUsers() {
+    loadError = '';
+    const data = await fetchJson('/api/v1/users');
+    if (!data || !Array.isArray(data.users)) {
+      loadError = 'Could not load the users directory. Make sure you are signed in under Admin Duty.';
+      return;
+    }
+    users = data.users;
+    if (selectedUserId && !users.some((u) => Number(u.id) === Number(selectedUserId))) {
+      selectedUserId = null;
+    }
+  }
+
+  async function openGrantsPanel(userId) {
+    const user = users.find((u) => Number(u.id) === Number(userId));
+    if (!user) return;
+    selectedUserId = user.id;
+    activePanel = 'edit-grants';
+    editingGrants = null;
+    statusMsg = '';
+    statusIsErr = false;
+    render();
+    const data = await fetchJson(`/api/v1/erp/users/${encodeURIComponent(user.id)}/grants`);
+    editingGrants = data?.grants || { isErpAdmin: Boolean(user.hasAdminDuty), modules: {} };
+    render();
+  }
+
+  function render() {
+    if (loadError) {
+      container.innerHTML = `<section class="v2-card" id="v2-users-directory">
+        <div class="entry-control-evidence entry-control-evidence--danger">${esc(loadError)}</div>
+      </section>`;
+      return;
+    }
+
+    const q = filterText.trim().toLowerCase();
+    const filtered = users.filter((u) => {
+      if (!q) return true;
+      const hay = `${u.formattedName || ''} ${u.fullName || ''} ${u.username || ''} ${u.email || ''}`.toLowerCase();
+      return hay.includes(q);
+    });
+
+    const selectedUser = users.find((u) => Number(u.id) === Number(selectedUserId)) || null;
+    const isSelfSelected = selectedUser && Number(selectedUser.id) === currentUserId;
+
+    let drawerHtml = '';
+    if (activePanel === 'new-user') {
+      drawerHtml = `<form id="v2-new-user-form" class="v2-card" style="margin-bottom:16px;border-color:var(--ux-accent);">
+        <div class="v2-card-header" style="margin-bottom:12px;">
+          <div>
+            <h3>Create New User</h3>
+            <p class="v2-muted">Add an operational team member, bookkeeper, or co-owner to this system.</p>
+          </div>
+          <button type="button" class="v2-btn v2-btn--ghost" id="v2-close-panel-btn">Cancel</button>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:14px;">
+          <label class="v2-stack" style="gap:4px;">
+            <span style="font-weight:600;font-size:var(--text-sm);">Username</span>
+            <input type="text" name="username" required autocomplete="off" class="v2-input" placeholder="e.g. alex" />
+          </label>
+          <label class="v2-stack" style="gap:4px;">
+            <span style="font-weight:600;font-size:var(--text-sm);">Given Name</span>
+            <input type="text" name="givenName" required class="v2-input" placeholder="Alex" />
+          </label>
+          <label class="v2-stack" style="gap:4px;">
+            <span style="font-weight:600;font-size:var(--text-sm);">Family Name</span>
+            <input type="text" name="familyName" required class="v2-input" placeholder="Taylor" />
+          </label>
+          <label class="v2-stack" style="gap:4px;">
+            <span style="font-weight:600;font-size:var(--text-sm);">Email (optional)</span>
+            <input type="email" name="email" class="v2-input" placeholder="alex@example.com" />
+          </label>
+          <label class="v2-stack" style="gap:4px;">
+            <span style="font-weight:600;font-size:var(--text-sm);">Operational Role</span>
+            <select name="role" class="v2-input">
+              <option value="operator">Operator (Maker)</option>
+              <option value="approver">Approver (Checker)</option>
+              <option value="viewer">Viewer (Read-Only)</option>
+              <option value="owner">Owner (Co-Owner / Full)</option>
+            </select>
+          </label>
+          <label class="v2-stack" style="gap:4px;">
+            <span style="font-weight:600;font-size:var(--text-sm);">Operator Password</span>
+            <input type="password" name="password" required autocomplete="new-password" class="v2-input" placeholder="Set initial password" />
+          </label>
+        </div>
+        <div class="v2-wb-actions">
+          <button type="submit" class="v2-btn v2-btn--primary" ${busy ? 'disabled' : ''}>${busy ? 'Creating…' : 'Create User'}</button>
+        </div>
+      </form>`;
+    } else if (activePanel === 'edit-grants' && selectedUser) {
+      const modRows = editingGrants
+        ? MODULE_ORDER.map((m) => {
+            const currentRole = String(editingGrants.modules?.[m.key]?.operationalRole || 'none').toLowerCase();
+            return `<tr>
+              <td><strong>${esc(m.label)}</strong></td>
+              <td>
+                <select class="v2-input" data-grant-module="${esc(m.key)}" aria-label="${esc(m.label)} role" style="max-width:240px;">
+                  ${ROLE_OPTIONS.map(
+                    (opt) => `<option value="${esc(opt.value)}" ${currentRole === opt.value ? 'selected' : ''}>${esc(opt.label)}</option>`
+                  ).join('')}
+                </select>
+              </td>
+            </tr>`;
+          }).join('')
+        : '<tr><td colspan="2" class="v2-muted">Loading module grants…</td></tr>';
+
+      drawerHtml = `<form id="v2-edit-grants-form" class="v2-card" style="margin-bottom:16px;border-color:var(--ux-accent);">
+        <div class="v2-card-header" style="margin-bottom:12px;">
+          <div>
+            <h3>Roles &amp; Grants — ${esc(selectedUser.formattedName || selectedUser.username)}</h3>
+            <p class="v2-muted">Choose each workspace’s operational role for @${esc(selectedUser.username)}. Saving immediately re-checks Separation of Duties.</p>
+          </div>
+          <button type="button" class="v2-btn v2-btn--ghost" id="v2-close-panel-btn">Close</button>
+        </div>
+        <div class="v2-table-wrap" style="margin-bottom:14px;">
+          <table class="v2-table">
+            <thead>
+              <tr>
+                <th scope="col">Workspace</th>
+                <th scope="col">Operational Role</th>
+              </tr>
+            </thead>
+            <tbody>${modRows}</tbody>
+          </table>
+        </div>
+        <div class="v2-wb-actions">
+          <button type="submit" class="v2-btn v2-btn--primary" ${busy || !editingGrants ? 'disabled' : ''}>${busy ? 'Saving…' : 'Save Roles & Grants'}</button>
+        </div>
+      </form>`;
+    }
+
+    container.innerHTML = `<section class="v2-card" id="v2-users-directory" aria-labelledby="v2-users-heading">
+      <div class="v2-card-header">
+        <div>
+          <h2 id="v2-users-heading">Users &amp; Grants Directory</h2>
+          <p class="v2-muted">Select a user below, then use the top action bar to edit per-workspace roles or toggle account status.</p>
+        </div>
+        <span class="entry-status-pill entry-status-pill--draft">${esc(users.length)} ${users.length === 1 ? 'User' : 'Users'}</span>
+      </div>
+      ${
+        statusMsg
+          ? `<div class="entry-control-evidence ${statusIsErr ? 'entry-control-evidence--danger' : ''}" role="status" style="margin-bottom:14px;">${esc(statusMsg)}</div>`
+          : ''
+      }
+      <div class="v2-wb-actions" role="toolbar" aria-label="User actions" style="margin-bottom:14px;justify-content:space-between;flex-wrap:wrap;">
+        <div class="v2-wb-actions" style="flex-wrap:wrap;">
+          <button type="button" class="v2-btn v2-btn--primary" id="v2-cmd-new-user">+ New User</button>
+          <button type="button" class="v2-btn v2-btn--secondary" id="v2-cmd-edit-grants" ${!selectedUser ? 'disabled' : ''}>Roles &amp; Grants</button>
+          <button type="button" class="v2-btn v2-btn--ghost" id="v2-cmd-toggle-active" ${!selectedUser || isSelfSelected ? 'disabled' : ''}>${
+            selectedUser && selectedUser.isActive === false ? 'Enable User' : 'Disable User'
+          }</button>
+        </div>
+        <input type="search" id="v2-users-search" class="v2-input" value="${esc(filterText)}" placeholder="Filter users…" aria-label="Filter users" style="max-width:240px;" />
+      </div>
+      ${drawerHtml}
+      <div class="v2-table-wrap">
+        <table class="v2-table">
+          <thead>
+            <tr>
+              <th scope="col" style="width:44px;">Select</th>
+              <th scope="col">User</th>
+              <th scope="col">Duties</th>
+              <th scope="col">Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${
+              filtered.length
+                ? filtered
+                    .map((u) => {
+                      const isSel = Number(u.id) === Number(selectedUserId);
+                      const isMe = Number(u.id) === currentUserId;
+                      const isActive = u.isActive !== false && u.is_active !== 0;
+                      const hasOp = u.hasOperationalDuty !== false;
+                      const hasAdm = Boolean(u.hasAdminDuty || u.adminRole || u.role === 'admin');
+                      return `<tr style="${isSel ? 'background:var(--ux-surface-subtle);' : ''}">
+                        <td>
+                          <input type="radio" name="v2-user-select" value="${esc(u.id)}" ${isSel ? 'checked' : ''} aria-label="Select ${esc(u.formattedName || u.username)}" style="min-width:18px;min-height:18px;cursor:pointer;" />
+                        </td>
+                        <td>
+                          <strong>${esc(u.formattedName || u.fullName || u.username)}</strong>
+                          ${isMe ? '<span class="entry-status-pill entry-status-pill--draft" style="margin-left:6px;">You</span>' : ''}
+                          <br/><span class="v2-muted">@${esc(u.username)}${u.email ? ` · ${esc(u.email)}` : ''}</span>
+                        </td>
+                        <td>
+                          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                            ${hasOp ? `<span class="entry-status-pill entry-status-pill--posted">Operator (${esc(u.role || 'viewer')})</span>` : ''}
+                            ${hasAdm ? '<span class="entry-status-pill entry-status-pill--awaiting">Admin Duty</span>' : ''}
+                          </div>
+                        </td>
+                        <td>
+                          <span class="entry-status-pill ${isActive ? 'entry-status-pill--posted' : 'entry-status-pill--failed'}">${isActive ? 'Active' : 'Disabled'}</span>
+                        </td>
+                      </tr>`;
+                    })
+                    .join('')
+                : '<tr><td colspan="4" class="v2-muted">No matching users found.</td></tr>'
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>`;
+
+    container.querySelectorAll('input[name="v2-user-select"]').forEach((radio) => {
+      radio.addEventListener('change', () => {
+        selectedUserId = Number(radio.value);
+        if (activePanel === 'edit-grants') {
+          openGrantsPanel(selectedUserId);
+        } else {
+          render();
+        }
+      });
+    });
+
+    document.getElementById('v2-users-search')?.addEventListener('input', (e) => {
+      filterText = e.target.value || '';
+      render();
+      const input = document.getElementById('v2-users-search');
+      if (input) {
+        input.focus();
+        input.setSelectionRange(filterText.length, filterText.length);
+      }
+    });
+
+    document.getElementById('v2-cmd-new-user')?.addEventListener('click', () => {
+      activePanel = activePanel === 'new-user' ? null : 'new-user';
+      statusMsg = '';
+      statusIsErr = false;
+      render();
+    });
+
+    document.getElementById('v2-cmd-edit-grants')?.addEventListener('click', () => {
+      if (selectedUser) openGrantsPanel(selectedUser.id);
+    });
+
+    document.getElementById('v2-close-panel-btn')?.addEventListener('click', () => {
+      activePanel = null;
+      render();
+    });
+
+    document.getElementById('v2-cmd-toggle-active')?.addEventListener('click', async () => {
+      if (!selectedUser || isSelfSelected) return;
+      const nextActive = selectedUser.isActive === false;
+      busy = true;
+      statusMsg = '';
+      statusIsErr = false;
+      render();
+      try {
+        const res = await fetch(`/api/v1/users/${encodeURIComponent(selectedUser.id)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ isActive: nextActive }),
+        });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(body.error || `Failed (HTTP ${res.status})`);
+        statusMsg = `${selectedUser.formattedName || selectedUser.username} is now ${nextActive ? 'Active' : 'Disabled'}.`;
+        await loadUsers();
+        if (typeof onChanged === 'function') await onChanged();
+      } catch (err) {
+        statusIsErr = true;
+        statusMsg = err.message || 'Unable to update user status.';
+      } finally {
+        busy = false;
+        render();
+      }
+    });
+
+    document.getElementById('v2-new-user-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      busy = true;
+      statusMsg = '';
+      statusIsErr = false;
+      render();
+      try {
+        const res = await fetch('/api/v1/users', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+          credentials: 'same-origin',
+          body: JSON.stringify({
+            username: String(fd.get('username') || '').trim(),
+            givenName: String(fd.get('givenName') || '').trim(),
+            familyName: String(fd.get('familyName') || '').trim(),
+            email: String(fd.get('email') || '').trim() || undefined,
+            role: String(fd.get('role') || 'operator'),
+            password: String(fd.get('password') || ''),
+            allAppsAccess: true,
+            allSystemsAccess: true,
+          }),
+        });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(body.error || `Could not create user (HTTP ${res.status}).`);
+        activePanel = null;
+        statusMsg = `Created user @${body.user?.username || fd.get('username')}.`;
+        await loadUsers();
+        if (body.user?.id) selectedUserId = body.user.id;
+        if (typeof onChanged === 'function') await onChanged();
+      } catch (err) {
+        statusIsErr = true;
+        statusMsg = err.message || 'Could not create user.';
+      } finally {
+        busy = false;
+        render();
+      }
+    });
+
+    document.getElementById('v2-edit-grants-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!selectedUser || !editingGrants) return;
+      const modules = { ...(editingGrants.modules || {}) };
+      container.querySelectorAll('[data-grant-module]').forEach((sel) => {
+        const modKey = sel.getAttribute('data-grant-module');
+        const prev = modules[modKey] || {};
+        modules[modKey] = {
+          operationalRole: sel.value,
+          domainRole: prev.domainRole || '',
+          isModuleAdmin: Boolean(prev.isModuleAdmin),
+        };
+      });
+      busy = true;
+      statusMsg = '';
+      statusIsErr = false;
+      render();
+      try {
+        const res = await fetch(`/api/v1/erp/users/${encodeURIComponent(selectedUser.id)}/grants`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+          credentials: 'same-origin',
+          body: JSON.stringify({
+            isErpAdmin: editingGrants.isErpAdmin,
+            modules,
+          }),
+        });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(body.error || `Could not save grants (HTTP ${res.status}).`);
+        activePanel = null;
+        statusMsg = `Saved workspace roles for ${selectedUser.formattedName || selectedUser.username}.`;
+        await loadUsers();
+        if (typeof onChanged === 'function') await onChanged();
+      } catch (err) {
+        statusIsErr = true;
+        statusMsg = err.message || 'Could not save grants.';
+      } finally {
+        busy = false;
+        render();
+      }
+    });
+  }
+
+  // Expose quick trigger so Fixer Wizard / Effective Access buttons stay in /v2/
+  container._openNewUser = () => {
+    activePanel = 'new-user';
+    statusMsg = '';
+    statusIsErr = false;
+    render();
+    container.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+  container._focusUsers = () => {
+    container.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  await loadUsers();
+  render();
+}
