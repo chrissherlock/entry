@@ -64,14 +64,14 @@ export function createNovatedOpeningService(db, {
     };
   }
 
-  function assertAuthorized(profile, context = {}) {
+  function assertAuthorized(profile, context = {}, action = 'NOVATED_OPENING_POST') {
     const contract = getProfileContract(profile.id);
     return rbac.assertAuthorized({
       userId: context.userId || 'system',
       bookId: context.bookId || 'default',
       allowedRoles: ['NOVATED_PACKAGING_ADMIN', 'LEASING_ADMIN', 'LEASE_ADMINISTRATOR'],
       contract,
-      action: 'NOVATED_OPENING_POST',
+      action,
     });
   }
 
@@ -189,7 +189,7 @@ export function createNovatedOpeningService(db, {
 
   function reverseOpeningBalance(profileId, input = {}, context = {}) {
     const profile = assertProfileScope(getPackagingProfileOrThrow(profileId), context);
-    assertAuthorized(profile, context);
+    assertAuthorized(profile, context, 'NOVATED_OPENING_REVERSE');
     const state = readState(profile);
     if (state.status !== 'posted' || !state.openingLedgerEventId) {
       throw new LedgerError('Only a successfully posted Novated opening balance can be reversed. The original Books event acknowledgement is required.', 409,
@@ -197,8 +197,8 @@ export function createNovatedOpeningService(db, {
     }
     const reason = String(input.reason || '').trim();
     if (reason.length < 5) throw new LedgerError('A reversal reason of at least five characters is required.', 400);
-    const correctionDate = normalizeIsoDate(input.reversalDate || input.correctionDate || new Date().toISOString().slice(0, 10));
-    if (!correctionDate) throw new LedgerError('reversalDate must be a valid YYYY-MM-DD date.', 400);
+    const correctionDate = normalizeIsoDate(input.reversalDate || input.correctionDate);
+    if (!correctionDate) throw new LedgerError('A valid reversalDate (YYYY-MM-DD) is required.', 400);
     return withTransaction(db, () => {
       const latest = getPackagingProfileOrThrow(profile.id);
       const latestState = readState(latest);
