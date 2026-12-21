@@ -4,7 +4,7 @@ import { createStandaloneLeasingApp } from '../../../../apps/leasing/app.js';
 import { signModuleDispatchHeader } from '../../../../packages/shared-config/index.js';
 import { employeeVehicleEventSignatureKey } from '../../../../apps/leasing/employee-vehicle-event-contracts.js';
 import { openPayrollDatabase } from '../../../../apps/payroll/db.js';
-import { dispatchPayrollAcknowledgementOutbox } from '../../../../apps/payroll/acknowledgement-dispatcher.js';
+import { dispatchPayrollAcknowledgementOutbox, dispatchPayrollAcknowledgementOutboxShared } from '../../../../apps/payroll/acknowledgement-dispatcher.js';
 
 test('signed Payroll deduction acknowledgements are immutable, scoped and never create pool or Books movements', async () => {
   const priorSecret = process.env.ENTRY_INTERNAL_DISPATCH_SECRET;
@@ -205,6 +205,55 @@ test('signed Payroll deduction acknowledgements are immutable, scoped and never 
       const deliveredEvents = (await deliveredHistory.json()).events;
       assert.equal(deliveredEvents.filter((event) => event.event_id === dispatchedEnvelope.eventId).length, 1,
         'timeout-after-commit replay must leave exactly one Leasing inbox event');
+
+      // Exercise the opt-in shared lifecycle against the same real Leasing inbox,
+      // not merely a mocked destination response.
+      const sharedEnvelope = {
+        ...dispatchedEnvelope,
+        eventId: 'payroll-deduction-event-shared-lifecycle',
+        idempotencyKey: 'entry.pay:run-003:line-003:agreement-001:pre-tax',
+        payload: {
+          ...dispatchedEnvelope.payload,
+          payrollRunId: 903,
+          payrollLineId: 303,
+          payrollJournalEntryId: 9031,
+          componentType: 'NOVATED_PRE_TAX',
+          amountCents: 17500,
+          effectiveDate: '2026-12-03',
+          payDate: '2026-12-17',
+          sourceReference: 'PAYRUN-003-PAYLINE-003-PRETAX',
+        },
+      };
+      payrollDb.prepare(`
+        INSERT INTO payroll_acknowledgement_outbox
+          (event_id, idempotency_key, entity_id, ledger_id, event_type, payload_json, status, created_at)
+        VALUES (?, ?, ?, ?, 'PAYROLL_DEDUCTION_ACKNOWLEDGED', ?, 'pending', ?)
+      `).run(
+        sharedEnvelope.eventId, sharedEnvelope.idempotencyKey, 'entity-1', 1,
+        JSON.stringify(sharedEnvelope), '2026-12-17T00:00:00.000Z'
+      );
+      const sharedDelivery = await dispatchPayrollAcknowledgementOutboxShared(payrollDb, {
+        leasingBaseUrl: base,
+        now: fixedNow + 60000,
+        fetchImpl: async (url, options) => {
+          const target = new URL(url);
+          target.pathname = target.pathname.startsWith('/leasing/') ? target.pathname.slice('/leasing'.length) : target.pathname;
+          return globalThis.fetch(target, options);
+        },
+      });
+      assert.equal(sharedDelivery.posted, 1);
+      const sharedRow = payrollDb.prepare(
+        'SELECT status, attempts, response_json, request_id FROM payroll_acknowledgement_outbox WHERE event_id = ?'
+      ).get(sharedEnvelope.eventId);
+      assert.equal(sharedRow.status, 'posted');
+      assert.equal(sharedRow.attempts, 1);
+      assert.match(sharedRow.request_id, /^req_pay_/);
+      assert.equal(JSON.parse(sharedRow.response_json).event.event_id, sharedEnvelope.eventId);
+      const finalHistory = await fetch(`${base}/api/v1/employee-vehicle-agreements/${agreement.agreement_id}/payroll-deduction-events`, {
+        headers: userHeaders,
+      });
+      const finalEvents = (await finalHistory.json()).events;
+      assert.equal(finalEvents.filter((event) => event.event_id === sharedEnvelope.eventId).length, 1);
     } finally {
       payrollDb.close();
     }
