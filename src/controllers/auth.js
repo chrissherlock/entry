@@ -1,4 +1,5 @@
 import { createSystemLogger } from '../middleware/logger.js';
+import { isDevelopmentWeakPasswordMode } from '../models/auth/password-policy.js';
 const authLogger = createSystemLogger({ service: 'entry' });
 /**
  * Express router for system/catalog discovery, authentication, session lifecycle,
@@ -33,6 +34,7 @@ export function createAuthRouter(deps) {
   router.get('/auth/setup-status', (_req, res) => {
     res.json({
       setupRequired: computeSetupRequired(),
+      setupTokenRequired: !isDevelopmentWeakPasswordMode(),
       mode: isMultiDb ? 'catalog' : 'system',
     });
   });
@@ -101,7 +103,13 @@ export function createAuthRouter(deps) {
           hasLogo,
         };
       });
-      res.json({ systems, defaultSystemId, multiDb: true, setupRequired });
+      res.json({
+        systems,
+        defaultSystemId,
+        multiDb: true,
+        setupRequired,
+        setupTokenRequired: !isDevelopmentWeakPasswordMode(),
+      });
       return;
     }
     let hasLogo = false;
@@ -117,7 +125,12 @@ export function createAuthRouter(deps) {
       currency: l.currency || 'AUD',
       hasLogo,
     }));
-    res.json({ systems, multiDb: false, setupRequired });
+    res.json({
+      systems,
+      multiDb: false,
+      setupRequired,
+      setupTokenRequired: !isDevelopmentWeakPasswordMode(),
+    });
   });
 
   router.get('/auth/systems/:slug/logo', (req, res) => {

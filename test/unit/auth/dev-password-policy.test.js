@@ -86,3 +86,38 @@ test('NODE_ENV=development allows username=chris with identical operational and 
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('First-run setup skips setupToken strictly in NODE_ENV=development and enforces it in production', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-dev-setup-'));
+  const db = createDatabase(path.join(tmpDir, 'books.db'));
+  const auth = createAuth(db);
+
+  try {
+    withNodeEnv('production', () => {
+      assert.throws(
+        () =>
+          auth.completeFirstRunSetup({
+            setupToken: '',
+            username: 'chris',
+            displayName: 'Chris',
+            password: 'StrongPassword#2026!',
+          }),
+        /setup token|Invalid|required/i
+      );
+    });
+
+    withNodeEnv('development', () => {
+      const result = auth.completeFirstRunSetup({
+        setupToken: '',
+        username: 'chris',
+        displayName: 'Chris',
+        password: 'chris',
+      });
+      assert.equal(result.user.username, 'chris');
+      assert.ok(result.token);
+    });
+  } finally {
+    db.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

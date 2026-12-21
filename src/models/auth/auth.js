@@ -2442,7 +2442,7 @@ export function createAuth(db) {
     const row = db
       .prepare('SELECT first_run_setup_token_hash AS hash FROM system_settings WHERE id = 1')
       .get();
-    if (!verifySetupTokenHash(setupToken, row?.hash)) {
+    if (!isDevelopmentWeakPasswordMode() && !verifySetupTokenHash(setupToken, row?.hash)) {
       throw new LedgerError('Invalid or missing first-run setup token.', 403);
     }
     if (String(password || '').trim().toLowerCase() === 'admin') {

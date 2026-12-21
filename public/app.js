@@ -533,12 +533,20 @@ async function loadLoginSystems() {
     const setupForm = document.getElementById('first-run-setup-form');
     const modeTabs = document.getElementById('auth-mode-tabs');
     if (data.setupRequired && setupForm) {
+      const tokenRequired = data.setupTokenRequired !== false;
+      const tokenInput = document.getElementById('setup-token');
+      const tokenField = tokenInput?.closest('.field');
+      if (tokenField) tokenField.classList.toggle('hidden', !tokenRequired);
+      if (tokenInput) tokenInput.required = tokenRequired;
+      setupForm.dataset.tokenRequired = tokenRequired ? '1' : '0';
+
       els.authForm?.classList.add('hidden');
       modeTabs?.classList.add('hidden');
       setupForm.classList.remove('hidden');
       if (els.authHint) {
-        els.authHint.textContent =
-          'First-run setup is required. Enter the one-time setup token from your server data folder (.first-run-setup-token) to create your named Administrator account.';
+        els.authHint.textContent = tokenRequired
+          ? 'First-run setup is required. Enter the one-time setup token from your server data folder (.first-run-setup-token) to create your named Administrator account.'
+          : 'Development mode: create your named Administrator account to get started (setup token skipped in development mode).';
       }
       if (!setupForm.dataset.bound) {
         setupForm.dataset.bound = '1';
@@ -549,14 +557,17 @@ async function loadLoginSystems() {
             errEl.textContent = '';
             errEl.classList.add('hidden');
           }
+          const requiresToken = setupForm.dataset.tokenRequired !== '0';
           const setupToken = document.getElementById('setup-token')?.value?.trim() || '';
           const displayName = document.getElementById('setup-display-name')?.value?.trim() || '';
           const username = document.getElementById('setup-username')?.value?.trim() || '';
           const password = document.getElementById('setup-password')?.value || '';
           const confirm = document.getElementById('setup-password-confirm')?.value || '';
-          if (!setupToken || !username || !password) {
+          if ((requiresToken && !setupToken) || !username || !password) {
             if (errEl) {
-              errEl.textContent = 'Setup token, username, and password are required.';
+              errEl.textContent = requiresToken
+                ? 'Setup token, username, and password are required.'
+                : 'Username and password are required.';
               errEl.classList.remove('hidden');
             }
             return;
