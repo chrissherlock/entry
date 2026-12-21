@@ -85,10 +85,10 @@ test('provider remittance acknowledgement retains Treasury Books event and journ
     eventId: 'treasury-remittance-001',
     idempotencyKey: 'treasury-remittance-001',
     payload: {
-      paymentId: 'PAYMENT-001', booksLedgerEventId: 82, journalEntryId: 93,
-      agreementId: 'EMP-VEH-001', profileId: 7, amountCents: 420000,
+      paymentId: 12, allocationId: 13, booksLedgerEventId: 82, journalEntryId: 93,
+      agreementId: 'EMP-VEH-001', profileId: 7, deedId: 11, component: 'FINANCIER_REPAYMENT', amountCents: 420000,
       currency: 'AUD', effectiveDate: '2026-12-16',
-      sourceReference: 'BANK-TRANSFER-001', evidence: { bankStatementLine: 'BANK-LINE-001' },
+      sourceReference: 'BANK-TRANSFER-001', providerReference: 'FIN-001', invoiceReference: 'INV-001', evidence: { bankStatementLine: 'BANK-LINE-001' },
     },
   });
   assert.equal(event.postingOwner, 'entry.treasury');
