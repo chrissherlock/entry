@@ -134,11 +134,11 @@ export function calculateEmployeePayLine({
     const applied = Math.min(reqAmt, maxAllowed);
     appliedPostTax.push({
       code: d.code || 'POST_TAX',
-      componentType: d.componentType || 'OTHER_POST_TAX',
-      agreementId: d.agreementId || null,
-      effectiveDate: d.effectiveDate || null,
-      sourceReference: d.sourceReference || '',
-      evidence: d.evidence || null,
+      ...(d.componentType ? { componentType: d.componentType } : {}),
+      ...(d.agreementId ? { agreementId: d.agreementId } : {}),
+      ...(d.effectiveDate ? { effectiveDate: d.effectiveDate } : {}),
+      ...(d.sourceReference ? { sourceReference: d.sourceReference } : {}),
+      ...(d.evidence ? { evidence: d.evidence } : {}),
       priorityRank: Number(d.priorityRank || 99),
       requestedCents: reqAmt,
       appliedCents: applied,
