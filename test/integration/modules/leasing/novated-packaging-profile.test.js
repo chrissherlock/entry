@@ -250,3 +250,76 @@ test('Novated workbench creates a contract and deed atomically within one packag
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test('canonical ATO residual estimate route returns exact integer-cent results', async () => {
+  const app = createStandaloneLeasingApp({
+    inMemory: true,
+    resolveSystemSlug: () => 'ato-residual-route-test',
+    requireAuth: (req, _res, next) => { req.user = { id: 1, username: 'profile.admin', role: 'admin', activeDuty: 'admin' }; next(); },
+  });
+  const server = app.listen(0);
+  const base = 'http://127.0.0.1:' + server.address().port;
+  try {
+    const response = await fetch(base + '/api/v1/ato-residual-estimate?leaseStartDate=2026-07-01&leaseEndDate=2029-06-30&fbtBaseCostCents=6500000');
+    assert.equal(response.status, 200);
+    const estimate = await response.json();
+    assert.equal(estimate.termYears, 3);
+    assert.equal(estimate.atoMinimumResidualBps, 4688);
+    assert.equal(estimate.residualExGstCents, 3047200);
+    assert.equal(estimate.residualIncGstCents, 3351920);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('Novated deed update preserves mid-term, payout and settlement data before audited reversion', async () => {
+  const app = createStandaloneLeasingApp({
+    inMemory: true,
+    resolveSystemSlug: () => 'deed-lifecycle-test',
+    requireAuth: (req, _res, next) => { req.user = { id: 1, username: 'profile.admin', role: 'admin', activeDuty: 'admin' }; next(); },
+  });
+  const server = app.listen(0);
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const request = (path, method = 'GET', body = undefined) => fetch(base + path, {
+    method, headers: { 'Content-Type': 'application/json', 'X-Test-User': 'profile.admin' },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  try {
+    const profileRes = await request('/api/v1/novated-packaging-profiles', 'POST', {
+      employeeName: 'Alex Employee', employerName: 'Example Ltd', providerName: 'Fleet Provider',
+    });
+    const profile = (await profileRes.json()).profile;
+    const deedRes = await request('/api/v1/novated-packaging-profiles/' + profile.id + '/deeds', 'POST', {
+      vehicleLabel: 'Lifecycle EV', financierName: 'Example Finance', contractNumber: 'NOV-LIFECYCLE-01',
+      deedStartDate: '2026-07-01', deedEndDate: '2029-06-30', fbtBaseCostCents: 6500000,
+      residualValueExGstCents: 3047200, residualValueIncGstCents: 3351920,
+    });
+    assert.equal(deedRes.status, 201, await deedRes.clone().text());
+    const deed = (await deedRes.json()).deed;
+    const update = await request('/api/v1/novated-deeds/' + deed.id, 'PATCH', {
+      latestPayoutQuoteCents: 2450000, latestPayoutQuoteDate: '2027-02-01',
+      midtermAsOfDate: '2027-01-31', openingResidualSavingsCents: 175000,
+      openingPackagingPoolCents: 225000, atoMinimumResidualBps: 4688,
+      residualIsEstimated: true, settlementNotes: 'Quote and onboarding evidence recorded',
+      settlementContractPayoutCents: 2400000, settlementInsurerPayoutCents: 0, settlementPoolRefundCents: 25000,
+    });
+    assert.equal(update.status, 200, await update.clone().text());
+    const updated = (await update.json()).deed;
+    assert.equal(updated.latest_payout_quote_cents, 2450000);
+    assert.equal(updated.midterm_as_of_date, '2027-01-31');
+    assert.equal(updated.opening_packaging_pool_cents, 225000);
+    assert.equal(updated.ato_minimum_residual_bps, 4688);
+    assert.equal(updated.residual_is_estimated, 1);
+    const reverted = await request('/api/v1/novated-deeds/' + deed.id + '/revert', 'POST', {
+      reversionDate: '2027-03-01', reason: 'Employee employment ended',
+    });
+    assert.equal(reverted.status, 200, await reverted.clone().text());
+    const result = await reverted.json();
+    assert.equal(result.deed.status, 'REVERTED');
+    assert.equal(result.deed.reversion_date, '2027-03-01');
+    assert.equal(result.contract.role, 'LESSEE');
+    assert.ok(result.outboxEvent?.id);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
