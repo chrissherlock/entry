@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 
 test('request tracing diagnostics UI exposes filters, trace timeline, and protected API integration', () => {
   const html = fs.readFileSync(path.join(root, 'public/request-traces.html'), 'utf8');

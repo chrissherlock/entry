@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { createSecurityHeadersMiddleware } from '../src/middleware/security-headers.js';
+import { createSecurityHeadersMiddleware } from '../../../src/middleware/security-headers.js';
 
 test('#12 CSP Hardening: security headers enforce strict script-src, object-src, frame-ancestors, and api-client has zero inline .style. assignments', () => {
   const middleware = createSecurityHeadersMiddleware();
@@ -33,6 +33,6 @@ test('#12 CSP Hardening: security headers enforce strict script-src, object-src,
   assert.ok(csp.includes("form-action 'self'"));
 
   // Verify api-client.js no longer uses inline .style. assignments
-  const apiClientSrc = fs.readFileSync(new URL('../public/api-client.js', import.meta.url), 'utf8');
+  const apiClientSrc = fs.readFileSync(new URL('../../../public/api-client.js', import.meta.url), 'utf8');
   assert.equal(/\.style\./.test(apiClientSrc), false);
 });
