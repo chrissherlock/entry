@@ -167,7 +167,7 @@ test('Layer 3 Integration: Payables P2P -> Entry.Books, Payroll 7-Step, Stock Co
         }],
         protectedNetFloorCents: 100000,
         superRateBps: 1200,
-        payrollTaxRateBps: 0,
+        employerPayrollTaxCents: 0,
         ordinaryHours: 76,
         annualLeaveAccrualRateBps: 769,
         hourlyRateCents: 0,
