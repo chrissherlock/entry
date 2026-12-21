@@ -647,6 +647,12 @@ export function createLeasingRouter({
     res.status(201).json({ deed });
   });
 
+  router.patch('/api/v1/novated-deeds/:id', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const result = ctx.enterprise.updateNovatedDeed(req.params.id, req.body ?? {}, { ...actorCtx(req), ...novatedScope(req) });
+    res.json(result);
+  });
+
   router.post('/api/v1/novated-deeds/:id/schedules', (req, res) => {
     const ctx = getLeasingContext(req);
     const schedule = ctx.enterprise.addPackagingSchedule(req.params.id, req.body ?? {}, { ...actorCtx(req), ...novatedScope(req) });
