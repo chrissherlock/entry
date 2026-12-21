@@ -13,7 +13,7 @@
     "app:logs": "bash scripts/entry-ctl.sh logs",
     "test": "node --test --test-skip-pattern=PDF\\ text-layer\\ extraction --test-concurrency=8",
     "test:accounting": "node --test test/accounting-correctness-suite.test.js",
-    "check:compatibility": "node --test test/compatibility-matrix-drift.test.js",
+    "check:compatibility": "node --test test/contracts/manifests/compatibility-matrix-drift.test.js",
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui",
     "test:pdf-text": "node --test --test-name-pattern='PDF text-layer extraction' test/integration/books/receipt-ocr.test.js",
