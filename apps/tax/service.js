@@ -421,6 +421,13 @@ export function createTaxService(db) {
     const rationale = requireTaxText(input.rationale, 'rationale', 2000);
     const ruleVersion = requireTaxText(input.ruleVersion, 'ruleVersion');
     const assessorUserId = requireTaxText(input.assessorUserId, 'assessorUserId');
+    if (taxInvoiceStatus === 'WAIVER_APPLIES' &&
+        !['FULL_NOVATION', 'SPLIT_FULL_NOVATION'].includes(arrangementType)) {
+      throw new TaxError('The Novated vehicle tax-invoice waiver is limited to qualifying full or split-full novation cases.', 422, 'GST_TAX_INVOICE_WAIVER_SCOPE');
+    }
+    if (taxInvoiceStatus === 'WAIVER_APPLIES' && recipientPartyType !== 'EMPLOYER') {
+      throw new TaxError('A Novated vehicle tax-invoice waiver assessment must identify the employer as recipient.', 422, 'GST_TAX_INVOICE_RECIPIENT_REQUIRED');
+    }
     const canSupportCredit = supplierGstRegistered && recipientGstRegistered &&
       ['TAXABLE', 'MIXED'].includes(supplyTaxStatus) &&
       ['HELD', 'WAIVER_APPLIES'].includes(taxInvoiceStatus) &&
