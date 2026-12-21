@@ -261,6 +261,12 @@ function applyLoanAppSchema(db) {
   `);
 
   const outboxColumns = new Set(db.prepare('PRAGMA table_info(loan_events_outbox)').all().map((column) => column.name));
+  if (!outboxColumns.has('aggregate_id')) {
+    db.exec('ALTER TABLE loan_events_outbox ADD COLUMN aggregate_id INTEGER');
+  }
+  // Existing facility-scoped events are one ordered aggregate per facility.
+  db.exec('UPDATE loan_events_outbox SET aggregate_id = facility_id WHERE aggregate_id IS NULL');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_loan_outbox_aggregate_order ON loan_events_outbox (aggregate_id, id, status)');
   if (!outboxColumns.has('ledger_event_id')) {
     db.exec('ALTER TABLE loan_events_outbox ADD COLUMN ledger_event_id INTEGER');
   }

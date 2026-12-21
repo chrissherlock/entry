@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { openStockDatabase } from '../../../apps/stock/db.js';
 import { openReceivablesDatabase } from '../../../apps/receivables/db.js';
 import { createConsumablesService } from '../../../apps/stock/consumables.js';
-import { dispatchSharedOutbox } from '../../../packages/shared-outbox/index.js';
+import { createBooksOutboxAdapter, createSqliteOutboxPersistenceAdapter, dispatchSharedOutbox } from '../../../packages/shared-outbox/index.js';
 import { createRequestTracing } from '../../../src/middleware/request-tracing.js';
 import { openLeasingDatabase } from '../../../apps/leasing/db.js';
 import { dispatchLeasingOutbox } from '../../../apps/leasing/outbox-dispatcher.js';
@@ -368,6 +368,234 @@ test('shared outbox preserves both authoritative Books IDs after timeout-after-c
     assert.equal(row.status, 'posted');
     assert.equal(row.ledger_event_id, 6501);
     assert.equal(row.journal_entry_id, 7501);
+  } finally {
+    db.close();
+  }
+});
+
+
+test('destination-neutral adapter uses shared claims/retries without Books acknowledgement fields', async () => {
+  const db = openStockDatabase(':memory:');
+  try {
+    db.exec(`CREATE TABLE operational_outbox (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, idempotency_key TEXT NOT NULL,
+      event_type TEXT NOT NULL, aggregate_id INTEGER, effective_date TEXT,
+      payload_json TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
+      next_retry_at TEXT, lease_token TEXT, lease_expires_at TEXT
+    )`);
+    db.prepare(`INSERT INTO operational_outbox (idempotency_key, event_type, aggregate_id, effective_date, payload_json)
+      VALUES ('ops_ack_1', 'REMITTANCE_DELIVERY_REQUESTED', 991, '2026-12-22', '{"remittanceId":"rem-991"}')`).run();
+    let delivered = 0;
+    let callbackAck = null;
+    const adapter = {
+      name: 'operational-remittance',
+      async deliver({ event, payload, idempotencyKey, signal }) {
+        delivered += 1;
+        assert.equal(event.event_type, 'REMITTANCE_DELIVERY_REQUESTED');
+        assert.equal(payload.remittanceId, 'rem-991');
+        assert.equal(idempotencyKey, 'ops_ack_1');
+        assert.equal(signal instanceof AbortSignal, true);
+        return { ok: true, status: 202, body: { receipt: 'receiver-ack-991' } };
+      },
+      validateAcknowledgement(body) {
+        assert.equal(body.receipt, 'receiver-ack-991');
+        return { receiptId: body.receipt };
+      },
+      isPermanentRejection(status) { return [400, 403, 404, 422].includes(status); },
+    };
+    const result = await dispatchSharedOutbox(db, {
+      tableName: 'operational_outbox',
+      sourceSystem: 'entry.stock',
+      deliveryAdapter: adapter,
+      onPosted(_event, _payload, _body, acknowledgement) { callbackAck = acknowledgement; },
+    });
+    assert.equal(delivered, 1);
+    assert.equal(result.posted, 1);
+    assert.deepEqual(result.results[0].acknowledgement, { receiptId: 'receiver-ack-991' });
+    assert.deepEqual(callbackAck, { receiptId: 'receiver-ack-991' });
+    const row = db.prepare("SELECT status FROM operational_outbox WHERE idempotency_key = 'ops_ack_1'").get();
+    assert.equal(row.status, 'posted');
+    assert.equal(db.prepare('PRAGMA table_info(operational_outbox)').all().some((column) => column.name === 'ledger_event_id'), false);
+  } finally {
+    db.close();
+  }
+});
+
+
+test('Books adapter owns the strict two-identifier acknowledgement contract', () => {
+  const adapter = createBooksOutboxAdapter({ erpBooksBaseUrl: 'http://books.test/' });
+  assert.equal(adapter.name, 'books-ledger-events');
+  assert.equal(adapter.requiresAccountingContext, true);
+  assert.deepEqual(adapter.validateAcknowledgement({ eventId: 17, journalEntryId: 29, idempotentReplay: true }), {
+    eventId: 17, journalEntryId: 29, idempotentReplay: true,
+  });
+  assert.throws(() => adapter.validateAcknowledgement({ eventId: 17 }), { code: 'INVALID_BOOKS_ACKNOWLEDGEMENT' });
+  assert.equal(adapter.isPermanentRejection(422, null, null), true);
+  assert.equal(adapter.isPermanentRejection(503, null, null), false);
+});
+
+test('Books adapter trims its configured base URL and owns the signed ledger-event request', async () => {
+  const adapter = createBooksOutboxAdapter({ erpBooksBaseUrl: 'http://books.test///' });
+  let capturedUrl;
+  let capturedOptions;
+  const response = await adapter.deliver({
+    fetchImpl: async (url, options) => {
+      capturedUrl = url;
+      capturedOptions = options;
+      return { ok: true, status: 201, json: async () => ({ eventId: 31, journalEntryId: 41 }) };
+    },
+    authHeaders: {},
+    idempotencyKey: 'books-adapter-request-1',
+    requestId: 'req_books_adapter_1',
+    traceContext: { traceId: 'trace-books-adapter' },
+    sourceSystem: 'entry.stock',
+    moduleGuid: '11111111-1111-4111-8111-111111111111',
+    entityId: 'default',
+    ledgerId: 1,
+    event: { event_type: 'STOCK_TEST', effective_date: '2026-12-22' },
+    payload: { quantity: 2 },
+    signal: new AbortController().signal,
+  });
+  assert.equal(capturedUrl, 'http://books.test/api/v1/ledger-events');
+  assert.equal(capturedOptions.method, 'POST');
+  assert.equal(capturedOptions.headers['Idempotency-Key'], 'books-adapter-request-1');
+  assert.equal(capturedOptions.headers['X-Trace-Id'], 'trace-books-adapter');
+  assert.ok(capturedOptions.headers['X-Entry-Module-Auth'].startsWith('v1.'));
+  assert.deepEqual(JSON.parse(capturedOptions.body), {
+    eventType: 'STOCK_TEST',
+    sourceSystem: 'entry.stock',
+    sourceModuleGuid: '11111111-1111-4111-8111-111111111111',
+    entityId: 'default',
+    ledgerId: 1,
+    effectiveDate: '2026-12-22',
+    payload: { quantity: 2 },
+  });
+  assert.equal(response.ok, true);
+  assert.equal(response.status, 201);
+  assert.deepEqual(response.body, { eventId: 31, journalEntryId: 41 });
+});
+
+
+test('shared outbox accepts module retry policy and persists destination response evidence', async () => {
+  const db = openStockDatabase(':memory:');
+  try {
+    db.exec(`CREATE TABLE operational_outbox (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, idempotency_key TEXT NOT NULL,
+      event_type TEXT NOT NULL, aggregate_id INTEGER, effective_date TEXT,
+      payload_json TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
+      attempts INTEGER NOT NULL DEFAULT 0, next_retry_at TEXT,
+      lease_token TEXT, lease_expires_at TEXT, request_id TEXT, response_json TEXT
+    )`);
+    const rawPayload = '{"eventId":"immutable-1","amount":12500}';
+    db.prepare(`INSERT INTO operational_outbox
+      (idempotency_key, event_type, aggregate_id, effective_date, payload_json)
+      VALUES ('ops_retry_1', 'OPERATIONAL_ACK', 991, '2026-12-22', ?)`).run(rawPayload);
+    let deliveredRawPayload = null;
+    const now = new Date('2026-12-22T00:00:00.000Z');
+    const result = await dispatchSharedOutbox(db, {
+      tableName: 'operational_outbox',
+      sourceSystem: 'entry.pay',
+      nowProvider: () => now,
+      deliveryAdapter: {
+        name: 'operational-ack',
+        async deliver({ rawPayloadJson }) {
+          deliveredRawPayload = rawPayloadJson;
+          return { ok: false, status: 429, body: { code: 'RATE_LIMITED', message: 'Try later' } };
+        },
+        validateAcknowledgement() { throw new Error('must not validate a rejected response'); },
+        isPermanentRejection(status) { return status >= 400 && status < 500 && status !== 408 && status !== 429; },
+      },
+      retryPolicy: {
+        maxAttempts: 8,
+        nextRetryAt({ attempt, now: retryNow }) {
+          assert.equal(attempt, 1);
+          return new Date(retryNow.getTime() + 30000).toISOString();
+        },
+      },
+    });
+    assert.equal(result.failed, 1);
+    assert.equal(deliveredRawPayload, rawPayload);
+    const row = db.prepare('SELECT status, attempts, next_retry_at, request_id, response_json FROM operational_outbox').get();
+    assert.equal(row.status, 'failed');
+    assert.equal(row.attempts, 1);
+    assert.equal(row.next_retry_at, '2026-12-22T00:00:30.000Z');
+    assert.match(row.request_id, /^req_out_/);
+    assert.deepEqual(JSON.parse(row.response_json), { code: 'RATE_LIMITED', message: 'Try later' });
+  } finally {
+    db.close();
+  }
+});
+
+
+test('a broken module retry policy dead-letters safely and releases its claim', async () => {
+  const db = openStockDatabase(':memory:');
+  try {
+    db.exec(`CREATE TABLE operational_outbox (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, idempotency_key TEXT NOT NULL,
+      event_type TEXT NOT NULL, payload_json TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0,
+      next_retry_at TEXT, lease_token TEXT, lease_expires_at TEXT
+    )`);
+    db.prepare(`INSERT INTO operational_outbox (idempotency_key, event_type, payload_json)
+      VALUES ('ops_bad_policy_1', 'OPERATIONAL_ACK', '{}')`).run();
+    const result = await dispatchSharedOutbox(db, {
+      tableName: 'operational_outbox',
+      sourceSystem: 'entry.pay',
+      deliveryAdapter: {
+        name: 'operational-ack',
+        async deliver() { return { ok: false, status: 503, body: { message: 'temporary outage' } }; },
+        validateAcknowledgement() { throw new Error('not reached'); },
+      },
+      retryPolicy: { nextRetryAt() { throw new Error('policy unavailable'); } },
+    });
+    assert.equal(result.deadLettered, 1);
+    const row = db.prepare('SELECT status, lease_token, lease_expires_at FROM operational_outbox').get();
+    assert.equal(row.status, 'dead_letter');
+    assert.equal(row.lease_token, null);
+    assert.equal(row.lease_expires_at, null);
+  } finally {
+    db.close();
+  }
+});
+
+
+test('shared dispatcher delegates schema, candidate, claim and fenced writes to persistence adapter', async () => {
+  const db = openStockDatabase(':memory:');
+  try {
+    db.prepare(`INSERT INTO stock_outbox (idempotency_key, event_type, aggregate_id, effective_date, payload_json)
+      VALUES ('persistence_contract_1', 'STOCK_TEST', 995, '2026-12-22', '{}')`).run();
+    const sqlite = createSqliteOutboxPersistenceAdapter({
+      db, tableName: 'stock_outbox', includeBooksColumns: true,
+    });
+    const calls = [];
+    let committedMetadata = null;
+    const persistence = {
+      initialize() { calls.push('initialize'); return sqlite.initialize(); },
+      recoverExhausted(args) { calls.push('recoverExhausted'); return sqlite.recoverExhausted(args); },
+      listCandidates(args) { calls.push('listCandidates'); return sqlite.listCandidates(args); },
+      claim(args) { calls.push('claim'); return sqlite.claim(args); },
+      updateClaimed(args) { calls.push('updateClaimed'); committedMetadata = args.metadata; return sqlite.updateClaimed(args); },
+    };
+    const result = await dispatchSharedOutbox(db, {
+      tableName: 'stock_outbox',
+      sourceSystem: 'entry.stock',
+      erpBooksBaseUrl: 'http://books.local',
+      traceContext: { ledgerId: '1' },
+      persistenceAdapter: persistence,
+      fetchImpl: async () => ({ ok: true, status: 201, json: async () => ({ eventId: 9950, journalEntryId: 995 }) }),
+    });
+    assert.equal(result.posted, 1);
+    assert.deepEqual(committedMetadata, {
+      kind: 'posted', responseBody: { eventId: 9950, journalEntryId: 995 },
+      acknowledgement: { eventId: 9950, journalEntryId: 995, idempotentReplay: false },
+      httpStatus: 201, requestId: result.results[0].requestId,
+    });
+    assert.deepEqual(calls, ['initialize', 'recoverExhausted', 'listCandidates', 'claim', 'updateClaimed']);
+    const row = db.prepare("SELECT status, ledger_event_id, journal_entry_id, lease_token FROM stock_outbox WHERE idempotency_key = 'persistence_contract_1'").get();
+    assert.equal(row.status, 'posted');
+    assert.equal(row.ledger_event_id, 9950);
+    assert.equal(row.journal_entry_id, 995);
+    assert.equal(row.lease_token, null);
   } finally {
     db.close();
   }

@@ -4,7 +4,7 @@
 - **Date:** 2026-12-19
 - **Originating implementation:** [PR #196](https://github.com/chrissherlock/entry/pull/196) (merged; introduced Treasury's adoption of the shared dispatcher).
 - **Reliability implementation:** [PR #205](https://github.com/chrissherlock/entry/pull/205) (merged 2026-12-19 as [`d8fdd6e`](https://github.com/chrissherlock/entry/commit/d8fdd6e2f50a5e31a8f867c8f817ad900610f6d6); implements the reliability and trust-boundary requirements below).
-- **Tracked issues:** [#491](https://github.com/chrissherlock/entry/issues/491) canonical Books acknowledgement identity and cross-module recovery; [#198](https://github.com/chrissherlock/entry/issues/198) acknowledgement validation; [#199](https://github.com/chrissherlock/entry/issues/199) per-aggregate ordering; [#200](https://github.com/chrissherlock/entry/issues/200) just-in-time claims and lease safety; [#201](https://github.com/chrissherlock/entry/issues/201) durable attempt accounting; [#202](https://github.com/chrissherlock/entry/issues/202) status/lease lifecycle semantics; [#203](https://github.com/chrissherlock/entry/issues/203) timeout, clock and jitter policy; [#204](https://github.com/chrissherlock/entry/issues/204) trusted headers and accounting context (closed).
+- **Tracked issues:** [#558](https://github.com/chrissherlock/entry/issues/558) destination-neutral lifecycle and adapters; [#491](https://github.com/chrissherlock/entry/issues/491) canonical Books acknowledgement identity and cross-module recovery; [#198](https://github.com/chrissherlock/entry/issues/198) acknowledgement validation; [#199](https://github.com/chrissherlock/entry/issues/199) per-aggregate ordering; [#200](https://github.com/chrissherlock/entry/issues/200) just-in-time claims and lease safety; [#201](https://github.com/chrissherlock/entry/issues/201) durable attempt accounting; [#202](https://github.com/chrissherlock/entry/issues/202) status/lease lifecycle semantics; [#203](https://github.com/chrissherlock/entry/issues/203) timeout, clock and jitter policy; [#204](https://github.com/chrissherlock/entry/issues/204) trusted headers and accounting context (closed).
 - **Related ADRs:** [ADR-0010](0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0014](0014-correlated-request-tracing-and-execution-diagnostics.md), [ADR-0016](0016-receivables-cash-settlement-across-treasury-and-books.md).
 
 ## Context
@@ -15,20 +15,29 @@ ADR-0010 defines the transactional outbox and financial event delivery lifecycle
 
 ## Decision
 
-`packages/shared-outbox/` is the common outbox delivery engine for operational modules that deliver financial events to Books.
+`packages/shared-outbox/` is the common **destination-neutral outbox delivery lifecycle** for first-party operational modules. The original implementation is Books-specific; the package must be separated into a destination-neutral lifecycle engine and explicit destination adapters. The Books journal dispatcher is one adapter, not the definition of the shared engine.
 
-The shared package owns:
-- atomic claiming of eligible events and expiring worker leases;
-- claim-token-fenced acknowledgement and failure updates, preventing stale workers from overwriting newer attempts;
-- delivery, retry/backoff and dead-letter transitions;
-- stable idempotency keys and producer authentication;
-- request tracing, delivery diagnostics and consistent result semantics.
+The shared lifecycle owns:
+- bounded candidate scans and just-in-time per-event claims;
+- expiring worker leases, claim-token fencing and stale-worker protection;
+- durable attempt accounting, timeout, retry/backoff and dead-letter transitions;
+- stable idempotency and replay mechanics;
+- common trace propagation, delivery diagnostics and lifecycle result semantics.
 
-A module may supply validated table/column mappings for an existing schema, producer identity, transport configuration, retry-policy inputs and domain callbacks. Identifier mappings must be validated before interpolation into SQL. New outbox schemas should use the shared lease vocabulary (`lease_token`, `lease_expires_at`). Existing schemas may be adapted explicitly; schema changes must not silently invalidate active claims.
+A destination adapter owns:
+- destination URL/transport and request envelope;
+- destination-specific authentication/signing policy;
+- response parsing and acknowledgement validation;
+- destination-specific permanent-rejection classification;
+- translation of a validated acknowledgement into the common delivery result and module-owned callback input.
 
-Domain callbacks may update module-owned projections after Books acknowledges an event. Such callbacks must participate in the same local transaction as the shared acknowledgement so the module cannot record successful delivery without recording corresponding domain state. Callbacks do not own or replace the shared claim/lease/delivery lifecycle.
+The Books adapter remains strict: a successful journal-posting response must contain positive safe-integer `eventId` and `journalEntryId`; both are persisted distinctly and atomically with the source posted transition and domain callback. This contract applies only to Books journal delivery. An operational acknowledgement adapter must validate its own explicit response contract and must not require, fabricate or persist Books journal identifiers.
 
-No satellite module should introduce a separate delivery loop or independent claim/acknowledgement algorithm. Any exception requires an ADR explaining why the shared engine is unsuitable.
+Event construction, payload validation and transactional event persistence remain module-owned and atomic with the originating business transaction. A module may supply validated table/column mappings for an existing schema, producer identity, adapter configuration, retry-policy inputs and domain callbacks. Identifier mappings must be validated before interpolation into SQL. New outbox schemas should use the shared lease vocabulary (`lease_token`, `lease_expires_at`). Existing schemas may be adapted explicitly; schema changes must not silently invalidate active claims.
+
+Domain callbacks update module-owned projections only after the selected destination validates its acknowledgement. Such callbacks must participate in the same local transaction as the shared acknowledgement so the module cannot record successful delivery without recording corresponding domain state. Callbacks do not own or replace the shared claim/lease/delivery lifecycle.
+
+No satellite module should introduce a separate delivery loop or independent claim/acknowledgement algorithm. Financial events use the Books adapter; operational notifications use an explicitly configured operational adapter. Any exception requires an ADR explaining why the shared lifecycle is unsuitable.
 
 ## Boundaries and consequences
 
@@ -136,3 +145,26 @@ A successful ledger-event delivery must return **both** positive safe-integer id
 These identifiers are distinct from the source module's outbox row ID. A 2xx response missing either identifier is an unknown/invalid acknowledgement: the source event remains retryable, no domain `onPosted` callback runs, and neither identifier is persisted. Retries retain the same idempotency key and must receive the original Books event and journal identifiers.
 
 The shared dispatcher and every standalone adapter must implement the same contract. Each producer schema must add `ledger_event_id` additively without discarding existing journal references; the acknowledgement transaction stores it alongside `journal_entry_id`. Dispatcher results, traces, recovery APIs and audit views expose the source outbox ID, `ledgerEventId` and `journalEntryId` separately. Reversals and corrections that refer to an original Books posting must use the Books event ID where required by the Books contract, never the source outbox ID or journal ID as a substitute. See [Trusted First-Party Module-Posting Authority](../specs/trusted-module-posting-authority.md) for the producer/adoption inventory.
+### Persistence adapter boundary (Payroll adoption gate)
+
+The delivery adapter boundary above is necessary but not sufficient to migrate every existing producer. A module's persistence adapter must preserve the source schema's durable state contract; the common lifecycle must not assume that every outbox is a Books-style ledger-event table.
+
+Before a producer is migrated, its persistence adapter contract must explicitly cover:
+
+- **Eligibility and claiming:** exhausted-attempt recovery after worker death, candidate selection, retry eligibility, lease expiry, and an atomic claim that records one attempt before network I/O.
+- **Fencing:** every completion, failure, dead-letter, and lease release must compare the exact claim token. A stale worker must not overwrite a newer claim.
+- **Durable completion evidence:** persist the destination response evidence and request correlation ID where the source contract requires them, in the same transaction as the fenced state transition.
+- **Retry semantics:** policy must be injectable per adapter, including attempt ceiling, backoff function, clock source, and classification of permanent versus transient outcomes. A shared default must not silently shorten or lengthen an established module retry window.
+- **Immutable request identity:** the adapter must be able to deliver the exact persisted envelope bytes when the module contract requires byte-for-byte preservation; parsing for validation must not cause re-serialization of the transmitted body.
+- **Domain transaction boundary:** the source status transition, acknowledgement evidence, and module-owned projection callback must commit atomically where they share a database.
+
+Payroll acknowledgement delivery is the first adoption gate. Its existing contract is not interchangeable with Books journal delivery: it sends the persisted payload_json unchanged to a trusted Leasing endpoint, derives a signature key from the immutable envelope plus entity/ledger context, validates the returned Payroll event identity, persists response_json and request_id, and uses an eight-attempt default with a 30-second exponential retry base capped at one hour. A non-network local identity/signature failure is terminal; HTTP 408 and 429 remain retryable while other 4xx responses are terminal.
+
+Accordingly, the deliveryAdapter seam is the transport/acknowledgement boundary, and the dispatcher accepts an injectable retryPolicy plus a persistenceAdapter contract. The persistence adapter owns schema initialization, exhausted-attempt recovery, candidate selection, just-in-time atomic claim, and token-fenced completion/failure writes. The shared lifecycle passes normalized delivery metadata to persistence adapters so module-specific diagnostics can be committed atomically with the fenced transition.
+
+Adoption results:
+- **Payroll:** production acknowledgement delivery uses the shared lifecycle with a custom persistence adapter and signed Leasing operational destination adapter. The exact immutable payload, scoped HMAC, response evidence, null-clearing semantics and eight-attempt retry policy are retained. This path does not call Books and does not fabricate Books identifiers.
+- **Loans:** production Books delivery uses the shared Books adapter and SQLite persistence contract. Its five-attempt exponential retry policy and public result counters are retained. Facility IDs are the explicit aggregate ordering key, added additively and backfilled from existing facility IDs. Event payloads and Books acknowledgement identities are unchanged.
+- **Leasing:** production Books delivery now uses the shared Books adapter with a module-specific persistence adapter. The adapter retains all seven domain states, rejection diagnostics, replay count, correction/supersession metadata and recovery projections while introducing just-in-time claims and token-fenced writes. Contract IDs are the aggregate ordering key; dead-lettered predecessors block later events until replay or correction. Replay and correction clear the active claim token so a stale worker cannot overwrite the resulting state. The adapter also preserves the existing five-attempt retry schedule and worker ID/result contract.
+
+The versioned `PROVIDER_REMITTANCE_ACKNOWLEDGED` event contract exists, but the bank-evidenced Treasury producer, transactional operational outbox and Leasing receiver are not yet implemented. Issue [#556](https://github.com/chrissherlock/entry/issues/556) owns that separate workflow. It must use an operational destination adapter when implemented; it must not be routed through the Books adapter, inferred from Payroll withholding, or reconstructed from historical data. The previous standalone-dispatcher findings below describe the pre-migration state and the reasons for the adapters. They are retained as design history; all three production producers now use the shared lifecycle. Leasing rollout must drain/restart every process running the old row-ID-only dispatcher before enabling the new shared dispatcher. The new claim token fences workers running the new implementation, but it cannot fence a stale binary that still writes by row ID. Existing legacy `leased` rows with a future expiry are left untouched until expiry; deployment must not run old and new Leasing dispatchers concurrently during that transition. The latest full CI workflow passed on the Leasing migration head, including all four Node.js shards, security audit, browser smoke tests, PDF extraction and OCR integrations. Profiling remains a separate check. No module is migrated merely to make the code paths look uniform.

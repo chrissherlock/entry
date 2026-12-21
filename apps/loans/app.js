@@ -256,7 +256,7 @@ export function createLoanApp({
     try {
       const ctx = getLoanContext(req);
       const baseUrl = resolveTrustedErpBooksBaseUrl(req);
-      const authHeaders = { 'X-Requested-With': 'fetch' };
+      const authHeaders = {}; // Shared Books adapter owns reserved transport headers.
       if (req.headers.cookie) authHeaders.Cookie = req.headers.cookie;
       if (req.headers.authorization) authHeaders.Authorization = req.headers.authorization;
       const out = await dispatchLoanOutbox(ctx.loanDb, {
