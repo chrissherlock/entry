@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { openStockDatabase } from '../../../apps/stock/db.js';
 import { openReceivablesDatabase } from '../../../apps/receivables/db.js';
 import { createConsumablesService } from '../../../apps/stock/consumables.js';
-import { dispatchSharedOutbox } from '../../../packages/shared-outbox/index.js';
+import { createBooksOutboxAdapter, dispatchSharedOutbox } from '../../../packages/shared-outbox/index.js';
 import { createRequestTracing } from '../../../src/middleware/request-tracing.js';
 import { openLeasingDatabase } from '../../../apps/leasing/db.js';
 import { dispatchLeasingOutbox } from '../../../apps/leasing/outbox-dispatcher.js';
@@ -419,4 +419,17 @@ test('destination-neutral adapter uses shared claims/retries without Books ackno
   } finally {
     db.close();
   }
+});
+
+
+test('Books adapter owns the strict two-identifier acknowledgement contract', () => {
+  const adapter = createBooksOutboxAdapter({ erpBooksBaseUrl: 'http://books.test/' });
+  assert.equal(adapter.name, 'books-ledger-events');
+  assert.equal(adapter.requiresAccountingContext, true);
+  assert.deepEqual(adapter.validateAcknowledgement({ eventId: 17, journalEntryId: 29, idempotentReplay: true }), {
+    eventId: 17, journalEntryId: 29, idempotentReplay: true,
+  });
+  assert.throws(() => adapter.validateAcknowledgement({ eventId: 17 }), { code: 'INVALID_BOOKS_ACKNOWLEDGEMENT' });
+  assert.equal(adapter.isPermanentRejection(422, null, null), true);
+  assert.equal(adapter.isPermanentRejection(503, null, null), false);
 });
