@@ -8,6 +8,7 @@
  * posts atomically via the underlying domain services inside `runInTransaction`.
  */
 
+import crypto from 'node:crypto';
 import { runInTransaction, utcNowIso } from '../ledger/db.js';
 import { LedgerError } from '../ledger/ledger.js';
 import { actorHasPermission } from '../auth/permissions.js';
@@ -65,6 +66,18 @@ export const ACCOUNTING_COMMAND_CONTRACTS = Object.freeze({
   },
 });
 
+function canonicalize(value) {
+  if (Array.isArray(value)) return value.map(canonicalize);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonicalize(value[key])]));
+  }
+  return value;
+}
+
+function commandRequestHash(commandType, payload) {
+  return crypto.createHash('sha256').update(JSON.stringify(canonicalize({ commandType, payload }))).digest('hex');
+}
+
 function ensureCommandLogTable(db) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS accounting_command_log (
@@ -88,6 +101,8 @@ function ensureCommandLogTable(db) {
   if (!cols.has('correlation_id')) {
     db.exec("ALTER TABLE accounting_command_log ADD COLUMN correlation_id TEXT NOT NULL DEFAULT '';");
   }
+  if (!cols.has('request_hash')) db.exec('ALTER TABLE accounting_command_log ADD COLUMN request_hash TEXT;');
+  if (!cols.has('response_json')) db.exec('ALTER TABLE accounting_command_log ADD COLUMN response_json TEXT;');
 }
 
 function assertNoArbitraryPostingLines(commandType, payload) {
@@ -226,18 +241,26 @@ export function createAccountingCommands(
       assertNoArbitraryPostingLines(cleanType, payload);
     }
 
+    const requestHash = cleanSource && cleanExtRef ? commandRequestHash(cleanType, payload) : null;
+
     return runInTransaction(db, () => {
       if (cleanSource && cleanExtRef) {
-        const dup = db
-          .prepare(
-            `SELECT id, command_type AS commandType, journal_entry_id AS journalEntryId
-             FROM accounting_command_log
-             WHERE ledger_id = ? AND source_system = ? AND external_reference = ?`
-          )
-          .get(activeLedger.id, cleanSource, cleanExtRef);
+        const dup = db.prepare(
+          `SELECT id, command_type AS commandType, request_hash AS requestHash,
+                  response_json AS responseJson
+           FROM accounting_command_log
+           WHERE ledger_id = ? AND source_system = ? AND external_reference = ?`
+        ).get(activeLedger.id, cleanSource, cleanExtRef);
         if (dup) {
+          if (dup.commandType === cleanType && dup.requestHash === requestHash && dup.responseJson) {
+            try {
+              return JSON.parse(dup.responseJson);
+            } catch {
+              throw new LedgerError(`Stored result for accounting command #${dup.id} is unreadable; manual reconciliation is required.`, 500);
+            }
+          }
           throw new LedgerError(
-            `Duplicate accounting command: external reference "${cleanExtRef}" from "${cleanSource}" was already posted (command #${dup.id}).`,
+            `Duplicate accounting command: external reference "${cleanExtRef}" from "${cleanSource}" was already used by command #${dup.id} with a different or unverifiable request.`,
             409
           );
         }
@@ -313,8 +336,9 @@ export function createAccountingCommands(
         .prepare(
           `INSERT INTO accounting_command_log (
             ledger_id, command_type, correlation_id, source_system, external_reference,
-            resource_type, resource_id, journal_entry_id, actor_username, status, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'posted', ?)`
+            resource_type, resource_id, journal_entry_id, actor_username, status, created_at,
+            request_hash
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'posted', ?, ?)`
         )
         .run(
           activeLedger.id,
@@ -326,7 +350,8 @@ export function createAccountingCommands(
           resourceId,
           journalEntryId,
           actor.username || 'system',
-          postedAt
+          postedAt,
+          requestHash
         );
 
       const commandId = Number(info.lastInsertRowid);
@@ -376,7 +401,7 @@ export function createAccountingCommands(
         });
       }
 
-      return {
+      const response = {
         commandId,
         commandType: cleanType,
         status: 'posted',
@@ -390,6 +415,11 @@ export function createAccountingCommands(
         postedAt,
         result,
       };
+      if (requestHash) {
+        db.prepare('UPDATE accounting_command_log SET response_json = ? WHERE id = ?')
+          .run(JSON.stringify(response), commandId);
+      }
+      return response;
     });
   }
 
