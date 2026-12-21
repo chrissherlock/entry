@@ -105,14 +105,14 @@ test('Treasury remittance dispatcher does not steal live leases and dead-letters
     db.prepare("UPDATE treasury_provider_remittance_outbox SET claim_token = 'live-worker', claim_expires_at = ?")
       .run(new Date(now + 60000).toISOString());
     const blocked = await dispatchTreasuryProviderRemittanceOutbox(db, {
-      leasingBaseUrl: 'http://127.0.0.1:3000', now,
+      leasingBaseUrl: 'http://127.0.0.1:3000', entityId: 'entity-1', ledgerId: 3, now,
       fetchImpl: async () => { throw new Error('must not dispatch a live lease'); },
     });
     assert.equal(blocked.claimed, 0);
     db.prepare("UPDATE treasury_provider_remittance_outbox SET claim_expires_at = ?")
       .run(new Date(now - 1000).toISOString());
     const rejected = await dispatchTreasuryProviderRemittanceOutbox(db, {
-      leasingBaseUrl: 'http://127.0.0.1:3000', now,
+      leasingBaseUrl: 'http://127.0.0.1:3000', entityId: 'entity-1', ledgerId: 3, now,
       fetchImpl: async () => ({ ok: false, status: 422, text: async () => JSON.stringify({ error: 'Invalid remittance event.' }) }),
     });
     assert.equal(rejected.deadLetter, 1);
