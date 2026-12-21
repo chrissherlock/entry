@@ -80,6 +80,13 @@ The list below is a catalogue of event names referenced by the Lease/Books integ
 `LEASE_COMMENCED`, `LEASE_RENT_BILLED`, `LEASE_PERIOD_ACCRUAL`, `LEASE_PAYMENT_SETTLED`, `LEASE_MODIFIED_OR_REMEASURED`, `LEASE_CASUALTY_OR_TERMINATED`, `LEASE_RESIDUAL_DISPOSED`, `LEASE_CREDIT_ADJUSTMENT`, `LEASE_NOVATED_OPENING_RECORDED`, `LEASE_NOVATED_OPENING_REVERSED`.
 
 
+### Payroll deduction acknowledgement inbox
+
+- `POST /api/v1/employee-vehicle/payroll-deduction-events` accepts only a schema-v1 `PAYROLL_DEDUCTION_ACKNOWLEDGED` envelope signed by the first-party `entry.pay` producer. Required headers: `Idempotency-Key` (must match the envelope), `X-Entry-Module-Auth`, `X-Entity-Id` and `X-Ledger-Id`. The HMAC signature binds the canonical complete event envelope, entity ID and ledger ID as well as the idempotency key. The event must include the exact deed ID associated with its agreement.
+- `GET /api/v1/employee-vehicle-agreements/:agreementId/payroll-deduction-events` lists persisted acknowledgements in effective/pay-date order.
+- The receiver verifies agreement/profile/deed/employee identity and entity/ledger ownership, checks the effective date against the agreement term, and persists an immutable idempotent event inbox row. Conflicting retries and mismatched identity/scope are rejected.
+- The acknowledgement records what Payroll actually withheld and references its posted payroll journal. It does not create a pool cash movement, Books event or second journal. Payroll's durable producer outbox and automated delivery are a follow-on integration; this receiver alone does not claim end-to-end delivery is complete.
+
 ### Employee-vehicle event boundary (schema v1)
 
 The versioned contract registry is in `apps/leasing/employee-vehicle-event-contracts.js`. It distinguishes payroll deduction acknowledgement, Treasury provider-remittance acknowledgement, operational packaging-pool movement and external settlement facts. Each event carries a stable event/idempotency identity, agreement/profile identity, effective date, source reference and structured evidence. Payroll and Treasury retain ownership of their own financial postings; a Leasing acknowledgement does not create a second Books journal. A profile-pool transaction is an operational subledger fact and does not prove employer GL ownership. External insurer proceeds, financier payout and reported pool refund remain separate facts; in `CONDUIT_PAYROLL_ONLY` they do not create employer vehicle asset/liability journals.

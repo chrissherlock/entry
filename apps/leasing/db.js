@@ -384,6 +384,44 @@ function applyLeasingSchema(db) {
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
       FOREIGN KEY (deed_id, profile_id) REFERENCES novated_deeds(id, profile_id) ON DELETE RESTRICT
     );
+    CREATE TABLE IF NOT EXISTS employee_vehicle_payroll_deduction_events (
+      event_id TEXT PRIMARY KEY,
+      idempotency_key TEXT NOT NULL UNIQUE,
+      payload_hash TEXT NOT NULL,
+      schema_version INTEGER NOT NULL CHECK (schema_version = 1),
+      source_module TEXT NOT NULL CHECK (source_module = 'entry.pay'),
+      entity_id TEXT NOT NULL,
+      ledger_id INTEGER NOT NULL CHECK (ledger_id > 0),
+      agreement_id TEXT NOT NULL REFERENCES employee_vehicle_agreements(agreement_id) ON DELETE RESTRICT,
+      profile_id INTEGER NOT NULL REFERENCES novated_packaging_profiles(id) ON DELETE RESTRICT,
+      deed_id INTEGER NOT NULL,
+      employee_ref TEXT NOT NULL,
+      component_type TEXT NOT NULL CHECK (component_type IN ('NOVATED_PRE_TAX', 'NOVATED_ECM')),
+      amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+      currency TEXT NOT NULL CHECK (length(currency) = 3),
+      effective_date TEXT NOT NULL,
+      pay_date TEXT NOT NULL,
+      payroll_run_id TEXT NOT NULL,
+      payroll_line_id TEXT NOT NULL,
+      payroll_journal_entry_id INTEGER NOT NULL CHECK (payroll_journal_entry_id > 0),
+      source_reference TEXT NOT NULL,
+      evidence_json TEXT NOT NULL,
+      payload_json TEXT NOT NULL,
+      received_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      FOREIGN KEY (deed_id, profile_id) REFERENCES novated_deeds(id, profile_id) ON DELETE RESTRICT,
+      UNIQUE (entity_id, ledger_id, payroll_run_id, payroll_line_id, agreement_id, component_type, source_reference)
+    );
+    CREATE INDEX IF NOT EXISTS idx_employee_vehicle_payroll_events_agreement
+      ON employee_vehicle_payroll_deduction_events(agreement_id, effective_date, pay_date);
+    CREATE INDEX IF NOT EXISTS idx_employee_vehicle_payroll_events_profile
+      ON employee_vehicle_payroll_deduction_events(profile_id, ledger_id, pay_date);
+    CREATE TRIGGER IF NOT EXISTS trg_employee_vehicle_payroll_event_immutable_update
+      BEFORE UPDATE ON employee_vehicle_payroll_deduction_events
+      BEGIN SELECT RAISE(ABORT, 'Payroll deduction acknowledgements are immutable.'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_employee_vehicle_payroll_event_immutable_delete
+      BEFORE DELETE ON employee_vehicle_payroll_deduction_events
+      BEGIN SELECT RAISE(ABORT, 'Payroll deduction acknowledgements cannot be deleted.'); END;
+
     CREATE TABLE IF NOT EXISTS employee_vehicle_accounting_assessments (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       agreement_id TEXT NOT NULL REFERENCES employee_vehicle_agreements(agreement_id) ON DELETE RESTRICT,

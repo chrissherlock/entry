@@ -458,3 +458,8 @@ Every envelope has an event type, schema version, producer module, stable event 
 The old `LEASE_NOVATED_DEDUCTION_POSTED` and `LEASE_PACKAGING_POOL_DISBURSED` names were removed from the Books allowlist because no fixed Books-owned handler or valid versioned accounting payload existed. The profile-pool service no longer emits them. Pool transactions and audited corrections remain operational subledger records until an evidence-backed accounting contract is implemented. The fixed Novated opening-balance Books contract is separate and unchanged.
 
 This schema/validation tranche does not claim that Payroll actual-run acknowledgements, Treasury remittance delivery, Books posting, or clearing reconciliation are complete. Those producer/consumer integrations remain in #524 and #526.
+
+
+## 17. Actual Payroll deduction acknowledgement inbox
+
+Entry.Lease now accepts a signed schema-v1 `PAYROLL_DEDUCTION_ACKNOWLEDGED` envelope from `entry.pay`. The receiving endpoint verifies a payload-bound HMAC over the canonical event envelope plus entity and ledger scope, idempotency identity, required agreement/profile/deed/employee linkage, effective date and tenant/ledger ownership. It stores the posted Payroll journal ID separately from the Leasing event identity in an immutable inbox table. Acknowledgement rows are operational evidence only: they do not alter the profile pool or emit a Books outbox event. The producer-side Payroll outbox and automatic dispatch are not yet implemented; this is the receiving boundary only.

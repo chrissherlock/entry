@@ -1,3 +1,5 @@
+import crypto from 'node:crypto';
+
 /**
  * Versioned cross-module contracts for employee-vehicle operational facts.
  *
@@ -17,7 +19,7 @@ export const EMPLOYEE_VEHICLE_EVENT_CONTRACTS = Object.freeze({
     createsBooksJournal: false,
     required: Object.freeze([
       'payrollRunId', 'payrollLineId', 'payrollJournalEntryId', 'agreementId',
-      'profileId', 'employeeRef', 'componentType', 'amountCents', 'currency',
+      'profileId', 'deedId', 'employeeRef', 'componentType', 'amountCents', 'currency',
       'effectiveDate', 'payDate', 'sourceReference', 'evidence',
     ]),
   }),
@@ -161,4 +163,26 @@ export function validateEmployeeVehicleEvent(envelope) {
     createsBooksJournal: false,
     payload: Object.freeze(payload),
   });
+}
+
+/**
+ * Bind the shared first-party module signature to the complete event envelope.
+ * The shared HMAC helper signs an idempotency key; appending the canonical
+ * envelope hash makes that signature tamper-evident for this event contract.
+ */
+export function employeeVehicleEventSignatureKey(envelope, scope = {}) {
+  const canonicalize = (value) => {
+    if (Array.isArray(value)) return value.map(canonicalize);
+    if (value && typeof value === 'object') {
+      return Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonicalize(value[key])]));
+    }
+    return value;
+  };
+  const idempotencyKey = requireText(envelope?.idempotencyKey, 'idempotencyKey');
+  const entityId = requireText(scope.entityId, 'entityId');
+  const ledgerId = requirePositiveInteger(scope.ledgerId, 'ledgerId');
+  const payloadHash = crypto.createHash('sha256')
+    .update(JSON.stringify(canonicalize({ envelope, entityId, ledgerId })))
+    .digest('hex');
+  return idempotencyKey + ':' + payloadHash;
 }
