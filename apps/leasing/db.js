@@ -276,7 +276,7 @@ function applyLeasingSchema(db) {
         'WRITE_OFF_APPROVE', 'OUTBOX_DISPATCH', 'AUDIT_REVIEW', 'DEED_REVERT',
          'NOVATED_DEED_CREATE', 'NOVATED_DEED_UPDATE', 'NOVATED_PROFILE_UPDATE',
          'NOVATED_SCHEDULE_CREATE', 'NOVATED_SCHEDULE_UPDATE', 'NOVATED_SCHEDULE_DELETE',
-         'NOVATED_POOL_REVERSE'
+         'NOVATED_POOL_REVERSE', 'NOVATED_DEED_SETTLE'
       )),
       actor_user_id TEXT NOT NULL,
       actor_role TEXT NOT NULL,
@@ -410,7 +410,7 @@ function applyLeasingSchema(db) {
   const approvalLogSql = String(db.prepare(
     "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'lease_approval_logs'"
   ).get()?.sql || '');
-  if (!approvalLogSql.includes('NOVATED_PROFILE_UPDATE')) {
+  if (!approvalLogSql.includes('NOVATED_DEED_SETTLE')) {
     db.exec(`
       CREATE TABLE lease_approval_logs_profile_upgrade (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -419,9 +419,9 @@ function applyLeasingSchema(db) {
         action TEXT NOT NULL CHECK (action IN (
           'CREDIT_APPROVE', 'CLASSIFICATION_APPROVE', 'FUNDING_RELEASE',
           'WRITE_OFF_APPROVE', 'OUTBOX_DISPATCH', 'AUDIT_REVIEW', 'DEED_REVERT',
-          'NOVATED_DEED_CREATE', 'NOVATED_DEED_UPDATE',
+          'NOVATED_DEED_CREATE', 'NOVATED_DEED_UPDATE', 'NOVATED_PROFILE_UPDATE',
           'NOVATED_SCHEDULE_CREATE', 'NOVATED_SCHEDULE_UPDATE', 'NOVATED_SCHEDULE_DELETE',
-          'NOVATED_POOL_REVERSE'
+          'NOVATED_POOL_REVERSE', 'NOVATED_DEED_SETTLE'
         )),
         actor_user_id TEXT NOT NULL,
         actor_role TEXT NOT NULL,
@@ -512,6 +512,12 @@ function applyLeasingSchema(db) {
   for (const [column, definition] of deedAdditions) {
     if (!deedCols.has(column)) db.exec('ALTER TABLE novated_deeds ADD COLUMN ' + column + ' ' + definition + ';');
   }
+
+  db.exec(`
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_novated_deeds_settlement_idempotency
+      ON novated_deeds(profile_id, settlement_idempotency_key)
+      WHERE settlement_idempotency_key IS NOT NULL AND settlement_idempotency_key <> '';
+  `);
 
   // The packaging pool is profile-wide. Migrate only unambiguous legacy deed
   // values; preserve ambiguous source rows for explicit operator reconciliation.
