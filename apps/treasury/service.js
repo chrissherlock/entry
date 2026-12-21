@@ -894,12 +894,13 @@ export function createTreasuryService(db) {
     });
   }
 
-  function approvePayment({ paymentId, approverId } = {}) {
+  function approvePayment({ paymentId, approverId, entityId = null, ledgerId = null } = {}) {
     return withTransaction(db, () => {
       const p = db
-        .prepare('SELECT id, status, initiated_by AS initiatedBy FROM treasury_payments WHERE id = ?')
+        .prepare('SELECT id, status, initiated_by AS initiatedBy, entity_id AS entityId, ledger_id AS ledgerId FROM treasury_payments WHERE id = ?')
         .get(Number(paymentId));
       if (!p) throw new TreasuryError(`Payment #${paymentId} not found.`, 404, 'PAYMENT_NOT_FOUND');
+      if (entityId !== null && String(p.entityId) !== String(entityId) || ledgerId !== null && Number(p.ledgerId) !== Number(ledgerId)) throw new TreasuryError('Payment is outside the active entity or ledger.', 403, 'PAYMENT_SCOPE_MISMATCH');
       if (p.status !== 'PENDING_APPROVAL') {
         throw new TreasuryError(`Payment #${paymentId} is not pending approval (status: ${p.status}).`, 409, 'INVALID_PAYMENT_STATE');
       }
@@ -938,6 +939,9 @@ export function createTreasuryService(db) {
       if (!payment) throw new TreasuryError('Treasury payment not found.', 404, 'PAYMENT_NOT_FOUND');
       if (payment.status !== 'APPROVED') throw new TreasuryError('Only an approved payment can be released.', 409, 'INVALID_PAYMENT_STATE');
       if (String(payment.entity_id) !== entity || Number(payment.ledger_id) !== ledger) throw new TreasuryError('Payment is outside the active entity or ledger.', 403, 'PAYMENT_SCOPE_MISMATCH');
+      if (Number(payment.self_attested || 0) !== 1 && [payment.initiated_by, payment.approved_by].some((name) => String(name || '').trim().toLocaleLowerCase() === actor.toLocaleLowerCase())) {
+        throw new TreasuryError('Segregation of Duties violation: a maker or approver cannot release the payment.', 403, 'SOD_PAYMENT_RELEASE_FORBIDDEN');
+      }
       const allocations = db.prepare("SELECT COUNT(*) AS count, COALESCE(SUM(amount_cents),0) AS total FROM treasury_payment_allocations WHERE payment_id = ? AND status = 'ALLOCATED'").get(Number(paymentId));
       if (Number(allocations.count) < 1 || Number(allocations.total) !== Number(payment.amount_cents)) {
         throw new TreasuryError('Payment cannot be released until its component allocations exactly equal the payment amount.', 409, 'PAYMENT_ALLOCATION_TOTAL_MISMATCH', {
