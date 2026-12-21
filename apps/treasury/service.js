@@ -1152,9 +1152,6 @@ export function createTreasuryService(db) {
     return withTransaction(db, () => {
       const allocation = db.prepare('SELECT * FROM treasury_payment_allocations WHERE allocation_id = ?').get(String(allocationId || ''));
       if (!allocation) throw new TreasuryError('Provider remittance allocation not found.', 404, 'REMITTANCE_ALLOCATION_NOT_FOUND');
-      if (allocation.status !== 'ACKNOWLEDGED' || !allocation.leasing_event_id) {
-        throw new TreasuryError('Only a provider remittance acknowledged by Leasing can be reversed.', 409, 'REMITTANCE_NOT_ACKNOWLEDGED');
-      }
       if (String(allocation.entity_id) !== entity || Number(allocation.ledger_id) !== ledger) {
         throw new TreasuryError('Provider remittance allocation is outside the active entity or ledger.', 403, 'PAYMENT_SCOPE_MISMATCH');
       }
@@ -1173,6 +1170,9 @@ export function createTreasuryService(db) {
           outboxEventId: Number(priorReversal.outbox_event_id),
           idempotentReplay: true,
         };
+      }
+      if (allocation.status !== 'ACKNOWLEDGED' || !allocation.leasing_event_id) {
+        throw new TreasuryError('Only a provider remittance acknowledged by Leasing and not fully reversed can be reversed.', 409, 'REMITTANCE_NOT_ACKNOWLEDGED');
       }
       const payment = db.prepare('SELECT * FROM treasury_payments WHERE id = ?').get(Number(allocation.payment_id));
       if (!payment || String(payment.entity_id) !== entity || Number(payment.ledger_id) !== ledger) {
