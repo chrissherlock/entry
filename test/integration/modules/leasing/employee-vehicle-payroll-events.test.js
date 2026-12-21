@@ -502,6 +502,15 @@ test('signed Payroll deduction acknowledgements are immutable, scoped and never 
           fetchImpl: forwardToLeasing,
         });
         assert.equal(finalReversalDelivery.posted, 1);
+        assert.equal(treasuryDb.prepare('SELECT status FROM treasury_payment_allocations').get().status, 'REVERSED');
+        const finalReversalReplay = treasury.reverseProviderRemittance({
+          allocationId: 'treasury-allocation-integration-001',
+          statementLineId: finalReturnLine.statementLineId,
+          amountCents: 7500,
+          reason: 'Financier returned the remaining remittance.',
+          reversedBy: 'treasury.bank.reconciler', entityId: 'entity-1', ledgerId: 1,
+        });
+        assert.equal(finalReversalReplay.idempotentReplay, true);
         const allReversals = await fetch(
           `${base}/api/v1/employee-vehicle-agreements/${agreement.agreement_id}/provider-remittance-reversal-events`,
           { headers: userHeaders }
