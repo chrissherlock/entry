@@ -16,7 +16,7 @@ If a module wrote to its own database and then made a direct HTTP call to `Entry
 The **Transactional Outbox + Idempotent Inbox** pattern eliminates both failure modes:
 1. The operational mutation and the outbox event row are committed **in the exact same SQLite transaction**.
 2. A decoupled dispatcher delivers outbox rows over versioned HTTP with a stable `Idempotency-Key`.
-3. `Entry.Books` deduplicates by `Idempotency-Key` in `ledger_events_inbox`, posts the balanced journal entry atomically, and returns the immutable `journalEntryId`.
+3. `Entry.Books` deduplicates by `Idempotency-Key` in `ledger_events_inbox`, posts the balanced journal entry atomically, and returns the immutable acknowledgement pair: `eventId` (Books inbox record) and `journalEntryId` (Books journal).
 
 Entry.ERP uses this pattern in **two directions**:
 - **Inbound to Books (Module → `Entry.Books`):** `outbox_events` in module DBs (`apps/leasing/outbox-dispatcher.js`) → `POST /api/v1/ledger-events` → `ledger_events_inbox` (`src/models/accounting/ledger-events.js`).
@@ -43,13 +43,13 @@ sequenceDiagram
     Disp->>Books: POST /api/v1/ledger-events (Idempotency-Key, X-Request-Id, X-Module-Guid)
     Books->>BooksDB: Check ledger_events_inbox by Idempotency-Key
     alt Already committed (same payload)
-        Books-->>Disp: 200 { journalEntryId, idempotentReplay: true }
+        Books-->>Disp: 200 { eventId, journalEntryId, idempotentReplay: true }
     else New event
         Books->>BooksDB: Validate control accounts + period locks + posting rules
         Books->>BooksDB: INSERT journal_entries + ledger_events_inbox (atomic)
-        Books-->>Disp: 201 { journalEntryId }
+        Books-->>Disp: 201 { eventId, journalEntryId }
     end
-    Disp->>ModDB: UPDATE outbox_events SET status='posted', journal_entry_id=...
+    Disp->>ModDB: Fenced transaction: persist ledger_event_id + journal_entry_id; run onPosted
 ```
 
 ---
@@ -60,8 +60,8 @@ sequenceDiagram
 stateDiagram-v2
     [*] --> pending: Operational write commits
     pending --> leased: Worker claims lease
-    leased --> posted: 2xx (journal_entry_id recorded)
-    leased --> failed: Network error / 5xx / 408 / 429
+    pending/failed --> posted: Valid eventId + journalEntryId; both persisted
+    pending/failed --> failed: Network error / 5xx / 408 / 429 or invalid acknowledgement
     leased --> dead_letter: Permanent 4xx accounting rejection
     leased --> leased: Lease expired -> reclaimed by next worker
     failed --> leased: Backoff elapsed (attempts < 5)
@@ -118,7 +118,7 @@ Every dispatch to `POST /api/v1/ledger-events` carries:
 ## 6. Operational Recovery API (`Entry.Lease`)
 
 - `GET /leasing/api/v1/outbox` — List recent outbox events (filterable by `?status=dead_letter`).
-- `GET /leasing/api/v1/outbox/recovery` — Operational recovery view returning `countsByState`, `permanentlyRejected`, `correctedChains`, and `reconciled` (`outboxEventId → journalEntryId`).
+- `GET /leasing/api/v1/outbox/recovery` — Operational recovery view returning `countsByState`, `permanentlyRejected`, `correctedChains`, and `reconciled` with `outboxEventId`, `ledgerEventId` and `journalEntryId` as three distinct identifiers.
 - `POST /leasing/api/v1/outbox/dispatch` — Trigger an immediate dispatch pass (requires `LEASE_ACCOUNTANT` or `LEASING_ADMIN`).
 - `POST /leasing/api/v1/outbox/:id/replay` — Re-queue a rejected event with its exact immutable original payload and `Idempotency-Key`.
 - `POST /leasing/api/v1/outbox/:id/correct` — Create a linked superseding correction event while preserving the rejected original as `status = 'corrected'`.
@@ -215,9 +215,9 @@ The ordering identity is the producer's stable `aggregate_id` plus its outbox in
 
 ### 9.4 Acknowledgement, attempts and retry
 
-For journal-producing events, Books must return a JSON object containing a positive safe-integer `journalEntryId`. Malformed JSON, empty response, missing ID or invalid ID is treated as an unknown/retryable acknowledgement failure. The source must not mark the event posted or call `onPosted`.
+For every journal-producing event, Books must return a JSON object containing both `eventId` and `journalEntryId`, each a positive safe integer. `eventId` identifies the authoritative Books inbox record; `journalEntryId` identifies the resulting journal. Neither is the source module's outbox row ID. Malformed JSON, an empty response, a missing/invalid value for either ID, or an unsafe integer is an unknown/retryable acknowledgement failure. The source must not mark the event posted, persist either Books ID, or call `onPosted`.
 
-An attempt is durably counted when the event is claimed for actual delivery. A crash after that point consumes the attempt because Books may have committed. The retry reuses the same key, allowing Books to return the original journal. A claim that is blocked or never acquired does not consume an attempt.
+The source acknowledgement transaction atomically persists `eventId` to `ledger_event_id` and `journalEntryId` to `journal_entry_id`, clears the claim and invokes `onPosted`. If the callback fails, the acknowledgement and both ID writes roll back. An attempt is durably counted when the event is claimed for actual delivery. A crash after that point consumes the attempt because Books may have committed. The retry reuses the exact same idempotency key and immutable payload; Books returns the original `eventId` and `journalEntryId`. A claim that is blocked or never acquired does not consume an attempt.
 
 HTTP requests have bounded timeouts. Retry delays use bounded exponential backoff with jitter. The clock and random source are injectable so tests can verify exact boundaries without sleeping.
 
@@ -234,20 +234,15 @@ For an event, operators should be able to answer:
 - How many actual delivery attempts began?
 - Is there a valid active claim, or has its lease expired?
 - What was the last request ID and error classification?
-- Did Books commit? If so, what is the authoritative journal ID?
+- Did Books commit? If so, what are the authoritative Books inbox event ID (`ledgerEventId`) and journal ID (`journalEntryId`)? Keep both distinct from the source outbox row ID.
 - Is the event blocked behind an earlier aggregate event?
 - Is the event retryable, dead-lettered, replayed or superseded by a correction?
 
-A timeout after Books commit is not evidence that Books failed. Never change the idempotency key to force a retry. Resolve permanent accounting rejections through the documented replay/correction workflow.
+A timeout after Books commit is not evidence that Books failed. Never change the idempotency key to force a retry. Resolve permanent accounting rejections through the documented replay/correction workflow. A linked reversal or correction must reference the original Books event ID wherever the Books contract requires it; do not substitute a source outbox ID or journal ID.
 
 
-### Books acknowledgement identity (Issue #491)
+### 9.7 Canonical acknowledgement identity and adoption
 
-A successful ledger-event delivery must return **both** positive safe-integer identifiers:
+The canonical contract is the pair `(eventId, journalEntryId)` returned by Books. The corresponding source-side columns are `ledger_event_id` and `journal_entry_id`. The shared dispatcher and standalone adapters must validate and persist both IDs atomically, and recovery/audit projections must expose them separately from the source outbox row ID.
 
-- `eventId`: the authoritative Entry.Books ledger-event inbox record;
-- `journalEntryId`: the journal created by that event.
-
-These identifiers are distinct from the source module's outbox row ID. A 2xx response missing either identifier is an unknown/invalid acknowledgement: the source event remains retryable, no domain `onPosted` callback runs, and neither identifier is persisted. Retries retain the same idempotency key and must receive the original Books event and journal identifiers.
-
-The shared dispatcher adds `ledger_event_id` to adopting outbox tables through an additive migration, persists it with `journal_entry_id` in the same claim-token-fenced acknowledgement transaction, and exposes both IDs in result and trace data. Module-specific dispatchers must implement the same contract or be migrated to the shared engine. Reversals and corrections that refer to an original Books posting must use the Books event ID, never the source outbox ID or journal ID as a substitute.
+The module-by-module implementation inventory and recovery endpoint list are maintained in [Trusted First-Party Module-Posting Authority](../../docs/specs/trusted-module-posting-authority.md). The normative accounting semantics are defined in [ADR-0010](../../docs/adr/0010-transactional-outbox-and-event-delivery-lifecycle.md); the shared engine implementation requirements are defined in [ADR-0018](../../docs/adr/0018-shared-outbox-delivery-infrastructure.md).
