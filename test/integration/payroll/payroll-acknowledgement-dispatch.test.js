@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { openPayrollDatabase } from '../../../apps/payroll/db.js';
-import { dispatchPayrollAcknowledgementOutbox } from '../../../apps/payroll/acknowledgement-dispatcher.js';
+import { dispatchPayrollAcknowledgementOutbox, dispatchPayrollAcknowledgementOutboxShared } from '../../../apps/payroll/acknowledgement-dispatcher.js';
 import { verifyModuleDispatchHeader } from '../../../packages/shared-config/trusted-url.js';
 import { employeeVehicleEventSignatureKey } from '../../../packages/shared-config/employee-vehicle-event-signature.js';
 
@@ -153,4 +153,88 @@ test('permanent Leasing rejection is dead-lettered rather than retried forever',
   } finally {
     db.close();
   }
+});
+
+
+test('shared lifecycle Payroll adapter preserves signed immutable delivery and response evidence', async () => {
+  const db = openPayrollDatabase(':memory:');
+  try {
+    const envelope = createOutboxRow(db);
+    let request;
+    const result = await dispatchPayrollAcknowledgementOutboxShared(db, {
+      leasingBaseUrl: 'http://127.0.0.1:3000',
+      now: Date.parse('2026-12-16T00:00:00.000Z'),
+      fetchImpl: async (url, options) => {
+        request = { url, options };
+        const signatureKey = employeeVehicleEventSignatureKey(envelope, { entityId: 'entity-1', ledgerId: 3 });
+        assert.equal(options.headers['idempotency-key'], envelope.idempotencyKey);
+        assert.equal(options.headers['x-entity-id'], 'entity-1');
+        assert.equal(options.headers['x-ledger-id'], '3');
+        assert.equal(verifyModuleDispatchHeader(options.headers['x-entry-module-auth'], {
+          moduleKey: 'entry.pay', moduleGuid: '', idempotencyKey: signatureKey,
+        }), true);
+        assert.equal(options.body, JSON.stringify(envelope), 'the exact persisted envelope string must be sent');
+        return { ok: true, status: 201, text: async () => JSON.stringify({ replayed: false, event: { event_id: envelope.eventId } }) };
+      },
+    });
+    assert.equal(request.url, 'http://127.0.0.1:3000/leasing/api/v1/employee-vehicle/payroll-deduction-events');
+    assert.equal(result.posted, 1);
+    const row = db.prepare('SELECT * FROM payroll_acknowledgement_outbox').get();
+    assert.equal(row.status, 'posted');
+    assert.equal(row.attempts, 1);
+    assert.ok(row.posted_at);
+    assert.match(row.request_id, /^req_pay_/);
+    assert.deepEqual(JSON.parse(row.response_json), { replayed: false, event: { event_id: envelope.eventId } });
+    assert.equal(row.lease_token, null);
+  } finally { db.close(); }
+});
+
+test('shared Payroll adapter preserves timeout-after-commit replay and module retry timing', async () => {
+  const db = openPayrollDatabase(':memory:');
+  try {
+    const envelope = createOutboxRow(db);
+    const now = Date.parse('2026-12-16T00:00:00.000Z');
+    const received = [];
+    let calls = 0;
+    const fetchImpl = async (_url, options) => {
+      calls += 1;
+      received.push(options.body);
+      if (calls === 1) throw new Error('socket closed after receiver commit');
+      return { ok: true, status: 200, text: async () => JSON.stringify({ replayed: true, event: { event_id: envelope.eventId } }) };
+    };
+    const first = await dispatchPayrollAcknowledgementOutboxShared(db, {
+      leasingBaseUrl: 'http://127.0.0.1:3000', now, fetchImpl,
+    });
+    assert.equal(first.failed, 1);
+    const pending = db.prepare('SELECT status, attempts, next_retry_at FROM payroll_acknowledgement_outbox').get();
+    assert.equal(pending.status, 'failed');
+    assert.equal(pending.attempts, 1);
+    assert.equal(pending.next_retry_at, new Date(now + 30000).toISOString());
+    const second = await dispatchPayrollAcknowledgementOutboxShared(db, {
+      leasingBaseUrl: 'http://127.0.0.1:3000', now: now + 30000, fetchImpl,
+    });
+    assert.equal(second.posted, 1);
+    assert.equal(calls, 2);
+    assert.deepEqual(received, [JSON.stringify(envelope), JSON.stringify(envelope)]);
+    const row = db.prepare('SELECT status, attempts, response_json FROM payroll_acknowledgement_outbox').get();
+    assert.equal(row.status, 'posted');
+    assert.equal(row.attempts, 2);
+    assert.equal(JSON.parse(row.response_json).replayed, true);
+  } finally { db.close(); }
+});
+
+test('shared Payroll adapter dead-letters permanent receiver rejection and malformed local identity', async () => {
+  const db = openPayrollDatabase(':memory:');
+  try {
+    createOutboxRow(db);
+    const rejected = await dispatchPayrollAcknowledgementOutboxShared(db, {
+      leasingBaseUrl: 'http://127.0.0.1:3000',
+      now: Date.parse('2026-12-16T00:00:00.000Z'),
+      fetchImpl: async () => ({ ok: false, status: 422, text: async () => JSON.stringify({ error: 'Invalid event.' }) }),
+    });
+    assert.equal(rejected.deadLettered, 1);
+    const row = db.prepare('SELECT status, attempts, last_error FROM payroll_acknowledgement_outbox').get();
+    assert.equal(row.status, 'dead_letter');
+    assert.match(row.last_error, /Invalid event/);
+  } finally { db.close(); }
 });
