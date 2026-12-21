@@ -441,6 +441,7 @@ export function createPayroll(db, ledger, { entryDb = db } = {}) {
       for (const field of ruleFields) {
         if (!String(worker[field] || '').trim()) throw new LedgerError('Worker ' + workerId + ' requires ' + field + '.', 400);
       }
+      const ruleEvidence = evidenceJson(worker.ruleEvidence, 'Payroll calculation rules');
       const ruleEffectiveFrom = validateDate(worker.ruleEffectiveFrom).slice(0, 10);
       const ruleEffectiveTo = worker.ruleEffectiveTo ? validateDate(worker.ruleEffectiveTo).slice(0, 10) : null;
       if (ruleEffectiveFrom > validStart || (ruleEffectiveTo && ruleEffectiveTo < validEnd)) {
@@ -553,7 +554,7 @@ export function createPayroll(db, ledger, { entryDb = db } = {}) {
           superRuleCode: String(worker.superRuleCode), superRuleVersion: String(worker.superRuleVersion),
           paygRuleCode: String(worker.paygRuleCode), paygRuleVersion: String(worker.paygRuleVersion),
           payrollTaxRuleCode: String(worker.payrollTaxRuleCode), payrollTaxRuleVersion: String(worker.payrollTaxRuleVersion),
-          ruleEffectiveFrom, ruleEffectiveTo,
+          ruleEffectiveFrom, ruleEffectiveTo, ruleEvidence: JSON.parse(ruleEvidence),
         },
       };
     });
