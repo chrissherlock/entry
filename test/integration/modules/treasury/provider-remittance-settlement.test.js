@@ -101,6 +101,7 @@ test('Treasury provider remittance requires release and matched cleared bank evi
     assert.equal(settled.outstandingAllocationCents, 0);
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM treasury_provider_remittance_outbox').get().n, 1);
     assert.equal(db.prepare('SELECT status FROM treasury_provider_remittance_outbox').get().status, 'pending');
+    assert.throws(() => db.prepare('UPDATE treasury_provider_remittance_outbox SET payload_json = ? WHERE id = ?').run('{}', settled.outboxId), /provider remittance outbox event identity is immutable/);
     const eventEnvelope = JSON.parse(db.prepare('SELECT payload_json AS payloadJson FROM treasury_provider_remittance_outbox').get().payloadJson);
     assert.equal(eventEnvelope.eventType, 'PROVIDER_REMITTANCE_ACKNOWLEDGED');
     assert.equal(eventEnvelope.producerModule, 'entry.treasury');
