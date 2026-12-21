@@ -62,6 +62,9 @@ test('Books posts one balanced profile-scoped Novated opening event for multiple
     assert.deepEqual(lines.map((line) => Number(line.accountId)), [
       residualOne.id, residualTwo.id, poolAsset.id, openingEquity.id,
     ]);
+    assert.deepEqual(lines.map((line) => [Number(line.debitCents), Number(line.creditCents)]), [
+      [250000, 0], [100000, 0], [300000, 0], [0, 650000],
+    ]);
 
     const record = db.prepare(
       'SELECT profile_id AS profileId, opening_version AS openingVersion, source_event_id AS sourceEventId, journal_entry_id AS journalEntryId FROM novated_opening_balance_postings WHERE entity_id = ? AND ledger_id = ?'
