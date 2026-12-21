@@ -841,7 +841,7 @@ export function createTreasuryService(db) {
     if (!['LEASE_PAYMENT', 'RUNNING_COST', 'ADMIN_FEE', 'RESIDUAL_PAYOUT', 'INSURANCE', 'OTHER'].includes(cleanComponent)) {
       throw new TreasuryError('Unsupported provider remittance component type.', 400, 'INVALID_REMITTANCE_COMPONENT');
     }
-    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(cleanDate) || Number.isNaN(Date.parse(cleanDate + 'T00:00:00Z'))) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate) || Number.isNaN(Date.parse(cleanDate + 'T00:00:00Z'))) {
       throw new TreasuryError('Allocation effectiveDate must be a valid YYYY-MM-DD date.', 400, 'INVALID_EFFECTIVE_DATE');
     }
     if (!evidence || typeof evidence !== 'object' || Array.isArray(evidence) || Object.keys(evidence).length === 0) {
