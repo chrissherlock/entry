@@ -608,10 +608,10 @@ The roadmap weaves the **4-Wave Remediation Plan** from `devdocs/audits/entry_fu
   * [x] **`SEC-09`–`SEC-12`:** Lock down `PUT /api/v1/config`, `POST /api/v1/erp/provision`, `resolveAuthorizedLedgerId` on `/ledger-events` & `/identity/context`, and Service Token `allowedLedgerIds` scope escalation (`e7993f55`, #86–#89).
   * [ ] **RBAC Policy Bugs (`sod-conflict-matrix.js`):** Fix fail-open fallback in `mapLegacyGlobalRoleToModuleGrants`, reject `domainRole` on `none`/`viewer` tiers + add tier guards to Payables SoD helpers, and close `owner` + `domainRole` SoD bypasses in Treasury and Books.
 * **UX Stop-the-Bleeding:**
-  * [ ] Fix `erp-shell.js` to render `app.displayName` instead of `app.name`.
-  * [ ] Add a disposal proceeds input to `apps/assets/` (remove hardcoded `proceedsCents: 0` in `apps/assets/public/assets-app.js`).
-  * [ ] Hide raw outbox sync buttons behind `Administration` diagnostics and freeze adding new features to `Entry.Books → Operations`.
-  * [ ] Publish the **16-Screen Canonical UI Map** (1 Unauthenticated Auth Shell + 14 Tenant Authenticated Screens + 1 Platform Catalog Administration Console, plus shared-token utility surfaces) declaring which `apps/*` modules replace legacy `public/` tabs (building on the canonical Novated/Commercial Leasing consolidation in `apps/leasing/` & `apps/leases/`).
+  * [x] Fix `erp-shell.js` to render `app.displayName || app.name` instead of bare `app.name`.
+  * [x] Add a disposal proceeds input dialog to `apps/assets/` (removed hardcoded `proceedsCents: 0` in `apps/assets/public/assets-app.js`; never pre-fills `$0`).
+  * [x] Hide raw outbox sync buttons behind `Admin Duty` (`data-admin-diagnostics-only`) across satellite apps (`assets`, `payables`, `projects`, `investments`) and freeze adding new features to `Entry.Books → Operations`.
+  * [x] Publish the **16-Screen Legacy-to-Canonical Retirement Map** in [entry-ux-architecture-spec.md](../../docs/specs/entry-ux-architecture-spec.md#51-legacy-to-canonical-16-screen-retirement-map) declaring which `apps/*` modules replace legacy `public/` tabs (building on the canonical Novated/Commercial Leasing consolidation in `apps/leasing/` & `apps/leases/`).
 
 ### Wave 2 / Phase 1A: Runtime RBAC, Accounting Invariants & Permission Graph Foundation *(1–2 Weeks)*
 
