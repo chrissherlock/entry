@@ -643,6 +643,8 @@ test('Treasury releases a payment only after exact component allocation and emit
     assert.equal(envelope.payload.amountCents, 12500);
     assert.equal(envelope.payload.bankStatementLineId, line.statementLineId);
     assert.equal(envelope.payload.allocationId, 'allocation-556-001');
+    assert.ok(envelope.payload.evidence.parsedRecordSha256);
+    assert.equal(envelope.payload.evidence.rawRecord, undefined, 'raw bank statement rows remain in Treasury evidence storage');
     assert.equal(db.prepare('SELECT status FROM treasury_payments WHERE id = ?').get(payment.id).status, 'SETTLED');
     assert.equal(db.prepare('SELECT status FROM treasury_statement_lines WHERE id = ?').get(line.statementLineId).status, 'SETTLED');
     const replay = service.settleProviderRemittance({
