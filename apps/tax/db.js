@@ -160,7 +160,7 @@ export function ensureTaxSchema(db) {
       rationale TEXT NOT NULL,
       assessor_user_id TEXT NOT NULL,
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
-      UNIQUE (agreement_id, fbt_year, assessment_version),
+      UNIQUE (book_id, agreement_id, fbt_year, assessment_version),
       CHECK (tax_treatment <> 'NO_BENEFIT' OR (taxable_value_cents = 0 AND rfba_taxable_value_cents = 0 AND fbt_payable_cents = 0)),
       CHECK (tax_treatment <> 'EXEMPT' OR fbt_payable_cents = 0),
       CHECK (tax_treatment <> 'REVIEW_REQUIRED' OR fbt_payable_cents = 0)
