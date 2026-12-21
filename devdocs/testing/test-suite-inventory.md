@@ -99,6 +99,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/unit/shared/per-module-rbac-sod.test.js`; `test/integration/catalog/per-module-rbac-sod-http.test.js`
 - `test/integration/books/transaction-savepoints.test.js`; `test/unit/shared/system-logger-redaction.test.js`; `test/integration/books/first-run-setup.test.js`; `test/integration/catalog/first-run-setup.test.js`; `test/integration/books/first-run-setup-http.test.js`
 - `test/integration/catalog/request-tracing-auth.test.js`
+- `test/integration/catalog/catalog-trace-store-option.test.js`
 - `test/integration/cross-module/satellite-roles-and-core-rbac.test.js`
 - `test/integration/cross-module/security-issue-71-module-access-and-sod.test.js`
 - `test/unit/shared/actor-permission-fail-closed.test.js`; `test/integration/catalog/sod-and-rbac-http.test.js`
@@ -127,10 +128,10 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/integration/shared/shared-outbox-and-stock-dispatch.test.js`
 - `test/integration/modules/treasury/treasury-outbox-forecast.test.js`
 
-### Request tracing and diagnostics (5)
+### Request tracing and diagnostics (7)
 
 - `api-client-tracing.test.js`
-- `request-trace-store.test.js`
+- `test/integration/core/request-trace-store.test.js`
 - `request-tracing-ui.test.js`
 - `test/unit/shared/request-tracing.test.js` — in-memory request-context, trace ID, redaction, retention and span behavior.
 - `test/integration/core/request-tracing-store.test.js` — worker-backed durable trace storage and detached background persistence.
@@ -498,8 +499,9 @@ The reviewed files contain several tests that mention the same broad topics (mod
 | `test/unit/shared/request-tracing.test.js` | 11 in-memory unit/component tests covering async correlation, tenant-scoped search, retention, ID validation, W3C parent correlation, redaction, storage-failure fallback, span restoration and Books ledger-context binding. | Shared tracing and request-context component behavior. |
 | `test/integration/core/request-tracing-store.test.js` | 2 tests covering worker-backed visibility and detached background persistence. | Durable trace-store integration. |
 | `test/integration/core/database-schema-transactions.test.js` | 24 tests covering real SQLite DDL commit/rollback, nested savepoints and caller-owned transaction preservation across module schemas. | Shared database integration. |
-| `request-trace-store.test.js` | 8 tests / 36 assertion calls; persistence across store instances, pruning, event caps, retention, bounded worker queue, downstream lookup, correlation retention and schema migration. | Persistence and storage lifecycle. |
+| `test/integration/core/request-trace-store.test.js` | 10 tests / 46 assertion calls; durable trace persistence across store instances, tenant filtering, pruning, event caps, retention, bounded worker queue, downstream lookup, correlation retention, v3 migration and batched worker cleanup. | Core diagnostics database/worker integration; complements the smaller worker-backed visibility/background-persistence suite. |
 | `test/integration/catalog/request-tracing-auth.test.js` | 8 tests / 28 assertion calls; catalog-admin versus tenant isolation, unauthenticated access, sanitized export and audit permission. | API authorization and tenant isolation. |
+| `test/integration/catalog/catalog-trace-store-option.test.js` | 1 test / 2 assertion calls; Catalog service creation with durable trace storage disabled does not create a `traces.db` file and exposes a null trace store. | Catalog database/service integration; validates the explicit no-trace-store construction option. |
 | `api-client-tracing.test.js` | 5 tests / 29 assertion calls; browser client correlation ID, server trace/request IDs, network-only errors and concurrent request correlation. | Browser-to-server correlation boundary. |
 | `request-tracing-ui.test.js` | 1 test / 8 assertion calls; diagnostics UI filters, timeline and protected API integration. | UI wiring and source/markup contract. |
 

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { createTraceStore } from '../src/models/diagnostics/trace-store.js';
+import { createTraceStore } from '../../../src/models/diagnostics/trace-store.js';
 
 test('trace store persists complete traces across store instances and filters by tenant', async (t) => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-trace-store-'));
