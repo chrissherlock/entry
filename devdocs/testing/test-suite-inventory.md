@@ -24,7 +24,7 @@ The focused outbox and Receivables files are therefore executed again during the
 
 The categories below are **filename-derived navigation groups**, not verified ownership or test-layer assignments. A file can exercise more than one domain. The detailed review must inspect its test cases and fixtures before assigning a final owner or deciding whether coverage overlaps.
 
-### Accounting, Books and ledger (43)
+### Accounting, Books and ledger (44)
 
 
 
@@ -64,6 +64,7 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `test/integration/books/gaap-reporting-spec.test.js`
 - `test/integration/books/journal-line-transaction-currency.test.js`
 - `test/integration/books/ledger-event-idempotency-tracing.test.js`
+- `test/integration/books/control-account-schema.test.js` — Books SQLite control-account schema migration/backfill and integrity constraints.
 - `test/integration/books/ledger-immutability-control-guards.test.js`
 - `ledger.test.js`
 - `test/integration/books/period-lock-reversal-commands.test.js`
@@ -86,7 +87,7 @@ Other reviewed Books candidates remain at their existing boundaries:
 
 Together with PRs #258 and #371, this completes the current Books Core pure-test classification: pure Books calculations are in `test/unit/books/`; SQLite-backed seeding and all service/persistence/HTTP workflows remain in integration suites. This is a placement correction, not a claim of runtime improvement. The relocated test still performs the same in-memory SQLite schema work and assertions; no test coverage has been removed.
 
-### Authorization, identity and SoD (28)
+### Authorization, identity and SoD (29)
 
 - `test/integration/core/legacy-role-provisioning.test.js`
 - `test/integration/core/system-access-permissions.test.js`
@@ -117,6 +118,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/integration/catalog/catalog-read-token-audit-rollback.test.js` — read-token create/revoke mutations roll back when audit append fails.
 - `test/integration/catalog/catalog-read-token-structured-audit-rollback.test.js` — structured audit append failure leaves token and audit history unchanged.
 - `test/integration/catalog/catalog-settings-audit-rollback.test.js` — Catalog settings mutation rolls back when audit append fails.
+- `test/integration/catalog/entry-erp-satellite-app-entitlements.test.js` — per-app entitlement enforcement, 403 denial, filtered ERP app listing and audited grants.
 
 ### Outbox, events and integration contracts (16)
 
@@ -145,7 +147,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/unit/shared/request-tracing.test.js` — in-memory request-context, trace ID, redaction, retention and span behavior.
 - `test/integration/core/request-tracing-store.test.js` — worker-backed durable trace storage and detached background persistence.
 
-### Core, catalog and module architecture (22)
+### Core, catalog and module architecture (23)
 
 - `test/integration/core/user-theme-preferences.test.js`
 - `test/integration/catalog/catalog-lifecycle-deployment.test.js`
@@ -163,6 +165,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/integration/core/core-onboarding-sufficiency.test.js`
 - `test/integration/core/core-parties.test.js`
 - `test/integration/core/core-reference-data.test.js`
+- `test/integration/catalog/module-governance-http.test.js` — Catalog Admin per-system module enable/disable, MODULE_DISABLED denial and debug diagnostics.
 - `test/architecture/domain-ownership/domain-ownership-boundaries.test.js`
 - `test/legacy/operational-retirement/legacy-retirement-readiness.test.js`
 - `test/integration/cross-module/module-architecture.test.js`
