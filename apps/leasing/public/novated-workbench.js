@@ -13,8 +13,16 @@ const poolForm = root.querySelector('#nvp-pool-form');
 const profileForm = root.querySelector('#nvp-profile-form');
 let profiles = [];
 let activeProfile = null;
+let booksAccounts = [];
+let poolAssetAccounts = [];
+let residualAssetAccounts = [];
+let openingEquityAccounts = [];
+let activeOpeningState = { status: 'not_posted' };
 
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => {
+  const now = new Date();
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+};
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 }[c]));
@@ -36,6 +44,106 @@ async function api(path, options = {}) {
   return data;
 }
 function activeId() { return Number(profileSelect.value || 0); }
+function renderOpeningBalance(state = { status: 'not_posted' }) {
+  activeOpeningState = state;
+  const statusNode = root.querySelector('#nvp-opening-balance-status');
+  const identitiesNode = root.querySelector('#nvp-opening-balance-identities');
+  const postButton = root.querySelector('#nvp-post-opening');
+  const reverseButton = root.querySelector('#nvp-reverse-opening');
+  const status = state.status || 'not_posted';
+  const messages = {
+    loading: 'Loading the current Books opening state…',
+    not_posted: 'Not yet posted to Books. Check the profile pool asset, Opening Balance Equity and each deed residual asset selection before posting.',
+    pending: 'Opening event queued. Waiting for Books acknowledgement; opening amounts and account selections are locked. Use Outbox recovery if delivery fails.',
+    posted: 'Opening balances successfully posted to Books. The source values are locked until this posting is reversed.',
+    dead_letter: 'Books rejected the opening event. Resolve or replay/correct the outbox event before changing opening data or creating another version.',
+    reversal_pending: 'Reversal event queued. Waiting for Books acknowledgement; opening data remains locked.',
+    reversal_dead_letter: 'Books rejected the reversal. Resolve or replay/correct the reversal outbox event before proceeding.',
+    reversed: 'The opening journal has been reversed in Books. You may now correct the opening values and post a new version.',
+  };
+  const versionLabel = Number(state.openingVersion || 0) > 0 ? 'Opening version ' + Number(state.openingVersion) + '. ' : '';
+  statusNode.textContent = versionLabel + (messages[status] || 'Opening-balance state: ' + status);
+  const ids = [
+    ['Leasing opening outbox ID', state.openingOutboxEventId],
+    ['Books opening event ID', state.openingLedgerEventId],
+    ['Books opening journal ID', state.openingJournalEntryId],
+    ['Leasing reversal outbox ID', state.reversalOutboxEventId],
+    ['Books reversal event ID', state.reversalLedgerEventId],
+    ['Books reversal journal ID', state.reversalJournalEntryId],
+  ].filter(([, value]) => value !== null && value !== undefined);
+  identitiesNode.innerHTML = ids.length
+    ? ids.map(([label, value]) => '<span class="muted">' + esc(label) + ': <strong>' + esc(value) + '</strong></span>').join(' &nbsp;·&nbsp; ')
+    : '<span class="muted">No Books event or journal acknowledgement recorded.</span>';
+  const openingPoolCents = Number(activeProfile?.opening_packaging_pool_cents || 0);
+  const residualDeeds = (activeProfile?.deeds || []).filter((deed) =>
+    deed.status === 'ACTIVE' && Number(deed.opening_residual_savings_cents || 0) > 0);
+  const totalResidualCents = residualDeeds.reduce((sum, deed) => sum + Number(deed.opening_residual_savings_cents || 0), 0);
+  const effectiveDates = [
+    ...(openingPoolCents > 0 ? [activeProfile?.opening_pool_as_of_date] : []),
+    ...residualDeeds.map((deed) => deed.midterm_as_of_date),
+  ].filter(Boolean);
+  const datesValid = effectiveDates.length > 0 &&
+    effectiveDates.every((date) => date === effectiveDates[0]) &&
+    (openingPoolCents <= 0 || Boolean(activeProfile?.opening_pool_as_of_date)) &&
+    residualDeeds.every((deed) => Boolean(deed.midterm_as_of_date));
+  const hasAccount = (accounts, id) => Number(id) > 0 && accounts.some((account) => Number(account.id) === Number(id));
+  const accountsValid = hasAccount(openingEquityAccounts, activeProfile?.opening_balance_equity_account_id) &&
+    (openingPoolCents <= 0 || hasAccount(poolAssetAccounts, activeProfile?.pool_asset_account_id)) &&
+    residualDeeds.every((deed) => hasAccount(residualAssetAccounts, deed.residual_asset_account_id));
+  const migrationReviewed = activeProfile?.opening_pool_migration_status !== 'REVIEW_REQUIRED' &&
+    (openingPoolCents <= 0 || activeProfile?.pool_account_migration_status !== 'REVIEW_REQUIRED');
+  const openingReady = openingPoolCents + totalResidualCents > 0 && datesValid && accountsValid && migrationReviewed;
+  const canPost = Boolean(activeProfile) && ['not_posted', 'reversed'].includes(status) && openingReady;
+  const canReverse = Boolean(activeProfile) && status === 'posted';
+  postButton.disabled = !canPost;
+  reverseButton.disabled = !canReverse;
+  root.querySelector('#nvp-opening-reversal-date').disabled = !canReverse;
+  root.querySelector('#nvp-opening-reversal-reason').disabled = !canReverse;
+  const locked = ['loading', 'pending', 'posted', 'dead_letter', 'reversal_pending', 'reversal_dead_letter'].includes(status);
+  [
+    '#nvp-opening-pool', '#nvp-opening-pool-date', '#nvp-pool-asset-account',
+    '#nvp-opening-equity-account', '#nvp-edit-opening-residual',
+    '#nvp-edit-midterm-date', '#nvp-edit-residual-asset-account',
+  ].forEach((selector) => {
+    const input = root.querySelector(selector);
+    if (input) input.disabled = locked;
+  });
+}
+function flattenAccounts(accounts) {
+  return (accounts || []).flatMap((account) => [account, ...flattenAccounts(account.children || [])]);
+}
+function leaseControlAccount(account, pattern) {
+  return account.isActive !== false && !account.isSystem && account.type === 'asset' &&
+    account.isControlAccount && account.ownerModuleKey === 'entry.lease' &&
+    pattern.test(String(account.code || '') + ' ' + String(account.name || ''));
+}
+function populateAccountSelect(selector, accounts, selectedId, placeholder) {
+  const select = root.querySelector(selector);
+  if (!select) return;
+  const selectedExists = selectedId && accounts.some((account) => Number(account.id) === Number(selectedId));
+  select.innerHTML = '<option value="">' + esc(placeholder) + '</option>' +
+    accounts.map((account) => '<option value="' + Number(account.id) + '">' +
+      esc(String(account.code || '') + ' — ' + String(account.name || '')) + '</option>').join('') +
+    (selectedId && !selectedExists
+      ? '<option value="' + Number(selectedId) + '">Current selection #' + Number(selectedId) + ' — not in eligible account list</option>'
+      : '');
+  select.value = selectedId ? String(selectedId) : '';
+}
+async function loadBooksAccounts() {
+  const data = await api('/api/v1/accounts');
+  booksAccounts = flattenAccounts(data.accounts || []).filter((account) => account.isActive !== false);
+  poolAssetAccounts = booksAccounts.filter((account) =>
+    leaseControlAccount(account, /novated\s+(packaging|pool|clearing)/i));
+  residualAssetAccounts = booksAccounts.filter((account) =>
+    leaseControlAccount(account, /residual\s+(savings|asset)|novated\s+residual/i));
+  openingEquityAccounts = booksAccounts.filter((account) =>
+    account.type === 'equity' && !account.isControlAccount &&
+    /opening\s+balances?\s+equity/i.test(String(account.code || '') + ' ' + String(account.name || '')));
+  populateAccountSelect('#nvp-pool-asset-account', poolAssetAccounts, null, 'Select Entry.Lease pool asset');
+  populateAccountSelect('#nvp-edit-residual-asset-account', residualAssetAccounts, null, 'Select Entry.Lease residual asset');
+  populateAccountSelect('#nvp-opening-equity-account', openingEquityAccounts, null, 'Select Opening Balance Equity');
+}
+
 function renderProfile(profile) {
   activeProfile = profile;
   profileSummary.innerHTML = `
@@ -44,13 +152,18 @@ function renderProfile(profile) {
     <div class="stat-card"><span class="stat-label">Provider</span><strong class="stat-value">${esc(profile.provider_name || '—')}</strong></div>
     <div class="stat-card"><span class="stat-label">Pay cycle</span><strong class="stat-value">${esc(profile.pay_frequency || '—')}</strong></div>`;
   const openingPoolWarning = root.querySelector('#nvp-opening-pool-warning');
+  const migrationWarnings = [];
   if (profile.opening_pool_migration_status === 'REVIEW_REQUIRED') {
-    openingPoolWarning.textContent = 'Legacy vehicle-deed records contain multiple opening packaging-pool values or conflicting GL account selections. They have been preserved for review and were not summed or migrated automatically. Reconcile the source values before posting an opening balance.';
-    openingPoolWarning.hidden = false;
-  } else {
-    openingPoolWarning.textContent = '';
-    openingPoolWarning.hidden = true;
+    migrationWarnings.push('Legacy vehicle-deed pool amounts or dates are ambiguous. Re-enter and confirm the profile-wide opening pool amount and as-of date before posting.');
   }
+  if (profile.pool_account_migration_status === 'REVIEW_REQUIRED') {
+    migrationWarnings.push('The legacy pool account selection has not been verified as an asset control account. Select the correct Entry.Lease pool asset explicitly; the old account ID was preserved but not promoted.');
+  }
+  openingPoolWarning.textContent = migrationWarnings.join(' ');
+  openingPoolWarning.hidden = migrationWarnings.length === 0;
+  const reviewWrap = root.querySelector('#nvp-opening-pool-review-wrap');
+  reviewWrap.hidden = profile.opening_pool_migration_status !== 'REVIEW_REQUIRED';
+  root.querySelector('#nvp-confirm-opening-pool-review').checked = false;
   root.querySelector('#nvp-employee').value = profile.employee_name || '';
   root.querySelector('#nvp-employer').value = profile.employer_name || '';
   root.querySelector('#nvp-provider').value = profile.provider_name || '';
@@ -59,6 +172,8 @@ function renderProfile(profile) {
   root.querySelector('#nvp-admin-fee').value = (Number(profile.pre_tax_admin_fee_cents || 0) / 100).toFixed(2);
   root.querySelector('#nvp-opening-pool').value = (Number(profile.opening_packaging_pool_cents || 0) / 100).toFixed(2);
   root.querySelector('#nvp-opening-pool-date').value = profile.opening_pool_as_of_date || '';
+  populateAccountSelect('#nvp-pool-asset-account', poolAssetAccounts, profile.pool_asset_account_id, 'Select Entry.Lease pool asset');
+  populateAccountSelect('#nvp-opening-equity-account', openingEquityAccounts, profile.opening_balance_equity_account_id, 'Select Opening Balance Equity');
   root.querySelector('#nvp-notes').value = profile.notes || '';
   root.querySelector('#nvp-profile-edit-id').value = String(profile.id);
   root.querySelector('#nvp-profile-submit').textContent = 'Save profile changes';
@@ -87,9 +202,13 @@ function renderProfile(profile) {
   });
 }
 async function loadProfile(id = activeId()) {
-  if (!id) { activeProfile = null; profileSummary.innerHTML = '<p class="muted">Create or select a packaging profile to begin.</p>'; return; }
+  if (!id) { activeProfile = null; profileSummary.innerHTML = '<p class="muted">Create or select a packaging profile to begin.</p>'; renderOpeningBalance({ status: 'not_posted' }); return; }
+  renderOpeningBalance({ status: 'loading' });
   const data = await api(`/leasing/api/v1/novated-packaging-profiles/${id}`);
   renderProfile(data.profile);
+  renderOpeningBalance({ status: 'loading' });
+  const opening = await api(`/leasing/api/v1/novated-packaging-profiles/${id}/opening-balance`);
+  renderOpeningBalance(opening.openingBalance);
 }
 async function loadProfiles(selectId = null) {
   const data = await api('/leasing/api/v1/novated-packaging-profiles');
@@ -162,6 +281,8 @@ function editDeed(deed) {
   root.querySelector('#nvp-edit-residual-estimated').value = String(deed.residual_is_estimated || 0);
   root.querySelector('#nvp-edit-midterm-date').value = deed.midterm_as_of_date || '';
   centsInput('#nvp-edit-opening-residual', deed.opening_residual_savings_cents);
+  populateAccountSelect('#nvp-edit-residual-asset-account', residualAssetAccounts, deed.residual_asset_account_id, 'Select Entry.Lease residual asset');
+  root.querySelector('#nvp-edit-residual-asset-account').disabled = ['loading', 'pending', 'posted', 'dead_letter', 'reversal_pending', 'reversal_dead_letter'].includes(activeOpeningState.status);
   centsInput('#nvp-edit-payout-quote', deed.latest_payout_quote_cents);
   root.querySelector('#nvp-edit-payout-date').value = deed.latest_payout_quote_date || '';
   centsInput('#nvp-edit-settlement-contract', deed.settlement_contract_payout_cents);
@@ -202,6 +323,7 @@ deedEditForm.addEventListener('submit', async (event) => {
       residualIsEstimated: root.querySelector('#nvp-edit-residual-estimated').value === '1',
       midtermAsOfDate: root.querySelector('#nvp-edit-midterm-date').value || null,
       openingResidualSavingsCents: amount('#nvp-edit-opening-residual'),
+      residualAssetAccountId: root.querySelector('#nvp-edit-residual-asset-account').value || null,
       latestPayoutQuoteCents: root.querySelector('#nvp-edit-payout-quote').value === '' ? null : amount('#nvp-edit-payout-quote'),
       latestPayoutQuoteDate: root.querySelector('#nvp-edit-payout-date').value || null,
       settlementContractPayoutCents: amount('#nvp-edit-settlement-contract'),
@@ -249,6 +371,7 @@ function clearProfileEdit() {
   root.querySelector('#nvp-admin-fee').value = '0';
   root.querySelector('#nvp-opening-pool').value = '0';
   root.querySelector('#nvp-opening-pool-date').value = '';
+  root.querySelector('#nvp-confirm-opening-pool-review').checked = false;
   root.querySelector('#nvp-profile-submit').textContent = 'Create profile';
   root.querySelector('#nvp-profile-cancel').hidden = true;
 }
@@ -268,6 +391,9 @@ profileForm.addEventListener('submit', async (event) => {
         preTaxAdminFeeCents: Math.round(Number(root.querySelector('#nvp-admin-fee').value || 0) * 100),
         openingPackagingPoolCents: Math.round(Number(root.querySelector('#nvp-opening-pool').value || 0) * 100),
         openingPoolAsOfDate: root.querySelector('#nvp-opening-pool-date').value || null,
+        poolAssetAccountId: root.querySelector('#nvp-pool-asset-account').value || null,
+        openingBalanceEquityAccountId: root.querySelector('#nvp-opening-equity-account').value || null,
+        confirmOpeningPoolMigrationReview: root.querySelector('#nvp-confirm-opening-pool-review').checked,
         notes: root.querySelector('#nvp-notes').value.trim(),
       }) }
     );
@@ -373,8 +499,45 @@ root.querySelector('#nvp-report-btn').addEventListener('click', async () => {
       <div class="stat-card"><span class="stat-label">Estimated total savings</span><strong class="stat-value money">${money(Math.round(Number(report.totalEstimatedSavings || 0) * 100))}</strong></div></div>`;
   } catch (err) { message(err.message, true); }
 });
-root.querySelector('#nvp-reload').addEventListener('click', () => loadProfiles().catch((err) => message(err.message, true)));
+root.querySelector('#nvp-reload').addEventListener('click', async () => {
+  try { await loadBooksAccounts(); await loadProfiles(); } catch (err) { message(err.message, true); }
+});
+root.querySelector('#nvp-post-opening').addEventListener('click', async () => {
+  const id = activeId();
+  if (!id) return message('Select a packaging profile first.', true);
+  if (!window.confirm('Post this profile\'s opening pool asset and deed residual savings to Entry.Books as one journal?')) return;
+  try {
+    await api(`/leasing/api/v1/novated-packaging-profiles/${id}/opening-balance`, { method: 'POST' });
+    message('Profile opening event queued for Books. The source amounts and account selections are now locked pending acknowledgement.');
+    await loadProfile(id);
+  } catch (err) { message(err.message, true); }
+});
+root.querySelector('#nvp-reverse-opening').addEventListener('click', async () => {
+  const id = activeId();
+  if (!id) return message('Select a packaging profile first.', true);
+  const reason = root.querySelector('#nvp-opening-reversal-reason').value.trim();
+  const reversalDate = root.querySelector('#nvp-opening-reversal-date').value;
+  if (reason.length < 5) return message('Enter a reversal reason of at least five characters.', true);
+  if (!reversalDate) return message('Select an explicit reversal date.', true);
+  if (!window.confirm('Reverse the original Books opening journal exactly? This creates a compensating journal and does not delete the original.')) return;
+  try {
+    await api(`/leasing/api/v1/novated-packaging-profiles/${id}/opening-balance/reverse`, {
+      method: 'POST', body: JSON.stringify({ reason, reversalDate }),
+    });
+    message('Opening reversal queued for Books; waiting for its acknowledgement.');
+    await loadProfile(id);
+  } catch (err) { message(err.message, true); }
+});
 root.querySelector('#nvp-from').value = today();
 root.querySelector('#nvp-pool-date').value = today();
 root.querySelector('#nvp-report-year').value = new Date().getMonth() >= 6 ? new Date().getFullYear() : new Date().getFullYear() - 1;
-loadProfiles().catch((err) => message(err.message, true));
+root.querySelector('#nvp-opening-reversal-date').value = today();
+async function initialiseNovatedWorkbench() {
+  try {
+    await loadBooksAccounts();
+  } catch (err) {
+    message('Books account selectors could not be loaded: ' + err.message, true);
+  }
+  await loadProfiles();
+}
+initialiseNovatedWorkbench().catch((err) => message(err.message, true));

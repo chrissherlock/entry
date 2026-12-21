@@ -884,3 +884,31 @@ test('Receivables debit-memo and late-fee workbench enforces browser workflows a
     { 'Idempotency-Key': 'pw-ar-187-readonly-denial' });
   expect(forbiddenWrite.response.status()).toBe(403);
 });
+
+
+test('canonical Novated workbench loads Books account selectors and opening lifecycle controls', async ({
+  entryEnvironment,
+  page,
+}) => {
+  const { baseURL, systemAdmin } = entryEnvironment;
+  const cookieValue = decodeURIComponent(systemAdmin.sessionCookie.slice(systemAdmin.sessionCookie.indexOf('=') + 1));
+  await page.context().addCookies([{
+    name: 'entry_session',
+    value: cookieValue,
+    url: baseURL,
+  }]);
+
+  const response = await page.goto(new URL('/leasing', baseURL).toString());
+  expect(response, 'Entry.Lease navigation should return an HTTP response').not.toBeNull();
+  expect(response.status()).toBe(200);
+  await expect(page).toHaveTitle(/Entry\.Lease/);
+
+  await page.getByRole('tab', { name: 'Novated Packaging' }).click();
+  await expect(page.locator('#nvp-opening-balance-panel')).toBeVisible();
+  await expect(page.locator('#nvp-pool-asset-account')).toBeVisible();
+  await expect(page.locator('#nvp-opening-equity-account')).toBeVisible();
+  await expect(page.locator('#nvp-edit-residual-asset-account')).toBeVisible();
+  await expect(page.locator('#nvp-post-opening')).toBeDisabled();
+  await expect(page.locator('#nvp-reverse-opening')).toBeDisabled();
+  await expect(page.locator('#nvp-opening-equity-account')).toContainText('Opening Balance Equity');
+});

@@ -23,9 +23,8 @@
           <button type="button" class="seg-btn" role="tab" aria-selected="false" aria-controls="panel-simulator" data-lsg-tab="simulator">What-If Simulator</button>
           <button type="button" class="seg-btn" role="tab" aria-selected="false" aria-controls="panel-pipeline" data-lsg-tab="pipeline">Critical Dates &amp; Sync</button>
           <button type="button" class="seg-btn" role="tab" aria-selected="false" aria-controls="panel-enterprise" data-lsg-tab="enterprise">Subleases, FX &amp; IBR</button>
+          <button type="button" class="seg-btn" role="tab" aria-selected="false" aria-controls="panel-novated" data-lsg-tab="novated">Novated Packaging</button>
         </div>
-
-      <button type="button" class="seg-btn" role="tab" aria-selected="false" aria-controls="panel-novated" data-lsg-tab="novated">Novated Packaging</button>
         <a href="/manual/leasing-introduction.html" class="btn btn-ghost btn-sm" target="_blank" rel="noopener" title="Plain-English guide to commercial &amp; novated leasing" style="white-space:nowrap;">? Guide</a>
       </div>
 
@@ -474,6 +473,7 @@
           </form>
           <div id="lsg-ibr-result" class="hidden" style="margin-top:8px;padding:10px;border:1px solid var(--border);border-radius:10px;"></div>
         </section>
+      </div>
 
       <!-- Canonical Novated Packaging workbench. Loaded on demand to keep commercial leasing isolated. -->
       <section id="panel-novated" data-lsg-panel="novated" class="hidden">
@@ -491,11 +491,25 @@
               <div class="field"><label for="nvp-admin-fee">Pre-tax admin fee / pay ($)</label><input id="nvp-admin-fee" type="number" min="0" step="0.01" value="0" /></div>
               <div class="field"><label for="nvp-opening-pool">Opening packaging pool ($)</label><input id="nvp-opening-pool" type="number" min="0" step="0.01" value="0" /></div>
               <div class="field"><label for="nvp-opening-pool-date">Opening pool as-of date</label><input id="nvp-opening-pool-date" type="date" /></div>
+              <div class="field"><label for="nvp-pool-asset-account">Opening pool asset account</label><select id="nvp-pool-asset-account"><option value="">Select Entry.Lease pool asset</option></select><small class="muted">Only an active Entry.Lease NOVATED_PACKAGING_POOL asset control account is accepted. If none appears, configure one in Books.</small></div>
+              <div class="field"><label for="nvp-opening-equity-account">Opening Balance Equity account</label><select id="nvp-opening-equity-account"><option value="">Select Opening Balance Equity</option></select></div>
               <div class="field field-grow"><label for="nvp-notes">Notes</label><input id="nvp-notes" /></div>
               <button id="nvp-profile-submit" type="submit" class="btn btn-primary btn-sm">Create profile</button><button id="nvp-profile-cancel" type="button" class="btn btn-ghost btn-sm" hidden>Cancel edit</button>
             </form>
             <p id="nvp-opening-pool-warning" class="muted" hidden></p>
+            <label id="nvp-opening-pool-review-wrap" class="muted" hidden><input id="nvp-confirm-opening-pool-review" type="checkbox" /> I have reconciled the legacy opening pool amount and as-of date against the source records.</label>
             <div id="nvp-profile-summary" class="stat-grid" style="margin-top:14px;"><p class="muted">Loading packaging profiles…</p></div>
+          </section>
+          <section class="card" id="nvp-opening-balance-panel" style="margin-bottom:18px;">
+            <div class="card-header"><div><h2>Opening balances &amp; Books posting</h2><p class="muted">Post one profile-level opening journal: shared pool asset once, residual savings separately for each vehicle deed.</p></div></div>
+            <p id="nvp-opening-balance-status" class="muted" role="status" aria-live="polite">Select a packaging profile to inspect its Books opening state.</p>
+            <div id="nvp-opening-balance-identities" class="muted"></div>
+            <div class="form-row" style="align-items:flex-end;margin-top:12px;">
+              <div class="field"><label for="nvp-opening-reversal-date">Reversal date</label><input id="nvp-opening-reversal-date" type="date" /></div>
+              <div class="field field-grow"><label for="nvp-opening-reversal-reason">Reversal reason</label><input id="nvp-opening-reversal-reason" minlength="5" /></div>
+              <button id="nvp-post-opening" type="button" class="btn btn-primary btn-sm" disabled>Post opening balances to Books</button>
+              <button id="nvp-reverse-opening" type="button" class="btn btn-ghost btn-sm" disabled>Reverse Books opening</button>
+            </div>
           </section>
           <section class="card" style="margin-bottom:18px;"><div class="card-header"><div><h2>Vehicle deeds</h2><p class="muted">Deeds are separate vehicles attached to the selected employee packaging profile.</p></div></div>
             <div class="table-wrap"><table class="ledger-table"><thead><tr><th>Vehicle</th><th>Financier</th><th>Term</th><th>Residual (inc GST)</th><th>Status</th><th>Actions</th></tr></thead><tbody id="nvp-deeds"><tr><td colspan="6" class="muted">Loading…</td></tr></tbody></table></div>
@@ -519,6 +533,7 @@
               <div class="field"><label for="nvp-edit-residual-estimated">Residual source</label><select id="nvp-edit-residual-estimated"><option value="0">Contractual / entered</option><option value="1">ATO estimate applied</option></select></div>
               <div class="field"><label for="nvp-edit-midterm-date">Mid-term as-of date</label><input id="nvp-edit-midterm-date" type="date" /></div>
               <div class="field"><label for="nvp-edit-opening-residual">Opening residual savings ($)</label><input id="nvp-edit-opening-residual" type="number" min="0" step="0.01" /></div>
+              <div class="field"><label for="nvp-edit-residual-asset-account">Residual savings asset account</label><select id="nvp-edit-residual-asset-account"><option value="">Select Entry.Lease residual asset</option></select><small class="muted">Choose an active Entry.Lease NOVATED_RESIDUAL_ASSET control account; Books validates the role at posting.</small></div>
               <div class="field"><label for="nvp-edit-payout-quote">Latest payout quote ($)</label><input id="nvp-edit-payout-quote" type="number" min="0" step="0.01" /></div>
               <div class="field"><label for="nvp-edit-payout-date">Payout quote date</label><input id="nvp-edit-payout-date" type="date" /></div>
               <div class="field"><label for="nvp-edit-settlement-contract">Settlement contract payout ($)</label><input id="nvp-edit-settlement-contract" type="number" min="0" step="0.01" /></div>
@@ -584,7 +599,6 @@
           </section>
         </div>
       </section>
-      </div>
     </main>
 
     <script type="module" src="/leasing/leasing-app.js"></script>
