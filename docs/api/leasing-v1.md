@@ -60,6 +60,12 @@
 The opening packaging-pool balance belongs to the packaging profile and is stored once, regardless of how many vehicle deeds are linked to it. Do not submit it through `PATCH /novated-deeds/:id`. Residual-savings opening balances remain deed-specific. Legacy deed-level pool values that are ambiguous across multiple deeds are preserved and flagged for review rather than summed. The canonical pool account is an asset control account (`poolAssetAccountId`), consistent with the existing `novated.deduction` posting rule (debit the pool asset, credit payroll clearing). The older `pool_liability_account_id` field is retained only as migration evidence; existing selections are flagged for explicit review and are not silently promoted to the asset field. Ambiguous legacy opening pool amounts/dates remain blocked until an operator explicitly confirms reconciliation with `confirmOpeningPoolMigrationReview`.
 
 
+### Canonical Novated deed settlement
+
+`POST /leasing/api/v1/novated-deeds/:id/settle` records a one-time deed termination. The request requires `status` (`closed` or `written_off`), `terminationDate`, a stable `idempotencyKey`, and non-negative integer-cent `insurerPayoutCents`, `contractPayoutCents`, and `poolRefundCents`. `notes` is optional.
+
+The net profile-pool movement is `insurerPayoutCents + poolRefundCents - contractPayoutCents`. A positive surplus is recorded as a `REFUND` inflow; a negative shortfall is recorded as an `ADMIN_FEE` outflow; a zero net creates no pool transaction. Non-zero movements use the existing Books outbox pool-event contract. The service closes open-ended deed-attributed deduction schedules on the termination date, marks the deed `TERMINATED`, and records an approval-log entry. Repeating the same request with the same key and payload returns the original transaction; a conflicting replay or second settlement is rejected. A terminated deed cannot be edited, reverted, or used for new deed-attributed pool transactions.
+
 ### Books-owned Novated opening event contract
 
 `LEASE_NOVATED_OPENING_RECORDED` is a fixed Books-owned posting contract, not a configurable Posting Rule. Its structured payload contains `profileId`, positive `openingVersion`, `openingPoolCents`, `poolAssetAccountId`, `openingBalanceEquityAccountId`, and `deeds[]` entries containing `deedId`, `residualSavingsCents` and `residualAssetAccountId`. Books validates the account types and Entry.Lease control-account roles, creates one balanced journal, and enforces profile/version idempotency.
