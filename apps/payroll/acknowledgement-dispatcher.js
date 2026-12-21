@@ -25,7 +25,6 @@ export async function dispatchPayrollAcknowledgementOutbox(
   {
     leasingBaseUrl,
     fetchImpl = globalThis.fetch,
-    workerId = `payroll-outbox-${process.pid}-${crypto.randomBytes(4).toString('hex')}`,
     leaseTtlSeconds = 60,
     limit = 25,
     maxAttempts = 8,
