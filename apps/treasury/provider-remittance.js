@@ -6,6 +6,17 @@ export function ensureTreasuryRemittanceSchema(db) {
   if (!paymentColumns.has('released_at')) db.exec('ALTER TABLE treasury_payments ADD COLUMN released_at TEXT;');
 
   db.exec(`
+    CREATE TABLE IF NOT EXISTS treasury_payment_release_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      payment_id INTEGER NOT NULL REFERENCES treasury_payments(id) ON DELETE RESTRICT,
+      from_status TEXT NOT NULL,
+      to_status TEXT NOT NULL CHECK (to_status = 'RELEASED'),
+      released_by TEXT NOT NULL,
+      initiated_by TEXT NOT NULL,
+      approved_by TEXT,
+      released_at TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS treasury_payment_allocations (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       payment_id INTEGER NOT NULL REFERENCES treasury_payments(id) ON DELETE RESTRICT,
@@ -65,6 +76,12 @@ export function ensureTreasuryRemittanceSchema(db) {
   `);
 
   db.exec(`
+    CREATE TRIGGER IF NOT EXISTS trg_treasury_payment_release_events_no_update
+      BEFORE UPDATE ON treasury_payment_release_events
+      BEGIN SELECT RAISE(ABORT, 'payment release audit evidence is append-only'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_treasury_payment_release_events_no_delete
+      BEFORE DELETE ON treasury_payment_release_events
+      BEGIN SELECT RAISE(ABORT, 'payment release audit evidence is append-only'); END;
     CREATE TRIGGER IF NOT EXISTS trg_treasury_payment_allocations_no_update
       BEFORE UPDATE ON treasury_payment_allocations
       BEGIN SELECT RAISE(ABORT, 'provider remittance allocation evidence is immutable'); END;
@@ -127,6 +144,7 @@ export function createTreasuryRemittanceService(db, { TreasuryError }) {
       }
       const now = utcNowIso();
       db.prepare("UPDATE treasury_payments SET status = 'RELEASED', released_by = ?, released_at = ?, updated_at = ? WHERE id = ? AND status = 'APPROVED'").run(actor, now, now, Number(paymentId));
+      db.prepare("INSERT INTO treasury_payment_release_events (payment_id, from_status, to_status, released_by, initiated_by, approved_by, released_at) VALUES (?, 'APPROVED', 'RELEASED', ?, ?, ?, ?)").run(Number(paymentId), actor, payment.initiatedBy, payment.approvedBy, now);
       return db.prepare('SELECT id, status, released_by AS releasedBy, released_at AS releasedAt FROM treasury_payments WHERE id = ?').get(Number(paymentId));
     });
   }
@@ -154,13 +172,13 @@ export function createTreasuryRemittanceService(db, { TreasuryError }) {
       if (!allocation) throw new TreasuryError('Payment allocation not found.', 404, 'REMITTANCE_ALLOCATION_NOT_FOUND');
       const priorSettlement = db.prepare(`
         SELECT s.id AS settlementId, s.amount_cents AS amountCents, s.ledger_id AS ledgerId,
-          s.outbox_id AS outboxId, o.idempotency_key AS idempotencyKey, o.status AS status
+          s.entity_id AS entityId, s.outbox_id AS outboxId, o.idempotency_key AS idempotencyKey, o.status AS status
         FROM treasury_provider_remittance_settlements s
         JOIN treasury_provider_remittance_outbox o ON o.id = s.outbox_id
         WHERE s.allocation_id = ? AND s.statement_line_id = ?
       `).get(Number(allocationId), Number(statementLineId));
       if (priorSettlement) {
-        if (Number(priorSettlement.amountCents) !== amount || Number(priorSettlement.ledgerId) !== ledger) {
+        if (Number(priorSettlement.amountCents) !== amount || Number(priorSettlement.ledgerId) !== ledger || String(priorSettlement.entityId) !== entity) {
           throw new TreasuryError('A repeated settlement must preserve the original amount and ledger identity.', 409, 'REMITTANCE_REPLAY_MISMATCH');
         }
         const settledTotal = Number(db.prepare('SELECT COALESCE(SUM(amount_cents),0) AS total FROM treasury_provider_remittance_settlements WHERE allocation_id = ?').get(Number(allocationId)).total);
@@ -201,6 +219,8 @@ export function createTreasuryRemittanceService(db, { TreasuryError }) {
         throw new TreasuryError('Bank statement, payment and allocation currencies must match.', 422, 'REMITTANCE_CURRENCY_MISMATCH');
       }
       if (allocation.providerReference && allocation.providerReference !== allocation.beneficiaryRef) throw new TreasuryError('Allocation provider reference does not match the payment beneficiary.', 422, 'REMITTANCE_PROVIDER_MISMATCH');
+      const linePayment = db.prepare('SELECT payment_id AS paymentId FROM treasury_provider_remittance_settlements WHERE statement_line_id = ? LIMIT 1').get(Number(statementLineId));
+      if (linePayment && Number(linePayment.paymentId) !== Number(allocation.paymentId)) throw new TreasuryError('One bank statement payment cannot settle allocations belonging to different Treasury payments.', 409, 'REMITTANCE_BANK_LINE_PAYMENT_MISMATCH');
       const allocationSettled = Number(db.prepare('SELECT COALESCE(SUM(amount_cents),0) AS total FROM treasury_provider_remittance_settlements WHERE allocation_id = ?').get(Number(allocationId)).total);
       const lineSettled = Number(db.prepare('SELECT COALESCE(SUM(amount_cents),0) AS total FROM treasury_provider_remittance_settlements WHERE statement_line_id = ?').get(Number(statementLineId)).total);
       const bankAmount = Math.abs(Number(line.amountCents));
@@ -210,7 +230,7 @@ export function createTreasuryRemittanceService(db, { TreasuryError }) {
       if (replay) throw new TreasuryError('This allocation is already linked to this bank statement line; create a correction rather than replaying a second settlement.', 409, 'REMITTANCE_SETTLEMENT_ALREADY_RECORDED', { settlementId: Number(replay.id), outboxId: Number(replay.outboxId) });
 
       const now = utcNowIso();
-      const idempotencyKey = `treasury-provider-remittance:v1:${ledger}:${Number(allocationId)}:${Number(statementLineId)}:${amount}`;
+      const idempotencyKey = 'treasury-provider-remittance:v1:' + entity + ':' + ledger + ':' + Number(allocationId) + ':' + Number(statementLineId) + ':' + amount;
       const payload = {
         schemaVersion: 1, producer: 'entry.treasury', eventIdempotencyKey: idempotencyKey,
         entityId: entity, ledgerId: ledger,
