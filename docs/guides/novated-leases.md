@@ -1,21 +1,105 @@
-# Novated Leases (`NOVATED_PACKAGING`) User & Migration Guide
+# Novated Leases — User and Operational Guide
 
-## 1. Personal / Household Book (`LESSEE`, `BOOK_OWNER` Mode)
-1. Create a vehicle lease contract with `arrangementType: "NOVATED"`.
-2. Attach a **Deed of Novation** (`POST /leasing/api/v1/contracts/:id/novated-deed`) linking the employer (`NOVATING_EMPLOYER`), packaging provider (`PACKAGING_PROVIDER`), and editable `residualValueIncGstCents` (may start at `0` at draft time).
-3. Add effective-dated **Pay-Cycle Deduction Schedules** (`POST /leasing/api/v1/novated-deeds/:id/schedules`) with weekly/fortnightly/monthly **pre-tax** and **post-tax (ECM)** amounts and FBT method (`ECM_STATUTORY`, `EV_FBT_EXEMPT`, `OPERATING_COST`).
-4. Post **Packaging Pool Transactions** (`POST /leasing/api/v1/novated-deeds/:id/pool`) for `DEDUCTION_INFLOW` and running-cost disbursements (`FINANCE_PAYMENT`, `FUEL`, `REGO`, `INSURANCE`, `SERVICING`, `TYRES`, `ADMIN_FEE`), emitting `LEASE_NOVATED_DEDUCTION_POSTED` / `LEASE_PACKAGING_POOL_DISBURSED` to `erp.books`.
-5. On job change, execute **Deed Reversion** (`POST /leasing/api/v1/novated-deeds/:id/revert`) — the deed transitions to `REVERTED`, `LEASE_NOVATION_REVERTED` is emitted, and the underlying vehicle lease continues uninterrupted as a direct `LESSEE` finance lease.
-6. On early termination or write-off, execute **Deed Settlement** (`POST /leasing/api/v1/novated-deeds/:id/settle`) with a stable idempotency key. The service records insurer payout, contract payout and pool refund, closes deed-attributed schedules, and posts the net surplus/shortfall through the profile pool outbox boundary.
+> **Scope:** Operational guidance for employee-vehicle packaging in Entry.Lease. This guide is not an accounting or tax determination. Use the [Leasing Domain Model](../specs/leasing-domain-model.md), [Accounting Profiles](../specs/leasing-accounting-profiles.md) and [Australian FBT/RFBA Specification](../specs/australian-employee-vehicle-fbt-rfba.md) for the normative design boundaries.
+>
+> **Implementation status:** Endpoint behaviour is described in the [Leasing API reference](../api/leasing-v1.md). A workflow or Books handler being present does not mean every end-to-end accounting consequence is implemented.
 
-## 2. Employer Book (`NOVATING_EMPLOYER`)
-Assign HR/Payroll staff the `NOVATED_PACKAGING_ADMIN` role to manage employee Deeds of Novation, coordinate fortnightly deductions with `Entry.Pay`, and execute clean reversions when employees depart without granting access to non-novated commercial equipment leases.
+## 1. Start with the reporting entity and legal arrangement
 
+Before creating records, identify:
 
-## 3. Canonical multi-vehicle packaging profile ownership
+- the reporting entity whose books are being maintained (employee/household, employer or another entity);
+- the actual parties to the finance lease, deed of novation and packaging agreement;
+- whether the arrangement is full, split-full, partial novation or another legal structure;
+- who holds each right and obligation, including lease payments, residual/balloon obligations, guarantees, insurance and termination rights;
+- the effective dates and source documents.
 
-A packaging profile represents one employee/provider packaging account and may own multiple vehicle deeds. Deduction schedules and packaging-pool transactions are profile-level unless a transaction or schedule is explicitly attributed to a deed.
+Do not infer the employer's accounting treatment from the phrase “novated lease”. Record the legal wrapper separately from the employer's evidence-backed accounting classification.
 
-The mid-term **opening packaging-pool balance is profile-level** and must be recorded once for the profile, not repeated on each vehicle deed. Residual savings remains deed-specific because it belongs to an individual vehicle. The profile stores the opening pool amount, its as-of date, and the selected Books pool-liability and Opening Balance Equity account IDs.
+## 2. Employer accounting classification
 
-When upgrading databases that contain historical deed-level opening pool values, the migration copies only an unambiguous single source value. If multiple deeds contain opening pool values or conflicting account selections, the source rows are preserved and the profile is marked `REVIEW_REQUIRED`; the values are not summed or automatically posted. Resolve these records before any opening-balance journal workflow is run.
+For an employee-vehicle agreement, the employer's accounting role must be assessed and approved under issue [#512](https://github.com/chrissherlock/entry/issues/512). The target modes are:
+
+- `CONDUIT_PAYROLL_ONLY` — the employer administers packaging/payroll and may have payroll, GST or FBT obligations, but does not recognise vehicle ROU assets or lease liabilities solely because it facilitates payments.
+- `EMPLOYER_LESSEE` — the employer controls the right to use the vehicle and applies the supported lessee accounting requirements.
+- `HEAD_LEASE_AND_SUBLEASE` — the employer has a head lease and grants a separate sublease; each contract and measurement stream is assessed separately.
+
+The classification requires facts, evidence, framework, effective date, rationale, assessor and independent approval. It is not selected automatically from a product profile or deed label. A material change during an active arrangement requires reassessment and an approved successor/reclassification process; do not mutate the classification in place.
+
+## 3. Personal / household book
+
+An employee or household may maintain a separate Entry book for its own contractual and financial position. If that reporting entity is the lessee under the actual finance contract, record that lease in the personal/household book using the supported accounting treatment for that reporting entity.
+
+A deed of novation records the legal transfer or assumption of specified rights and obligations. It does not, by itself, prove that the employer is the lessee for accounting purposes, nor does a later deed reversion automatically prove that the employee has become the direct lessee again. The underlying financier contract and executed novation/reversion documents determine the legal position.
+
+## 4. Packaging profile, deed and payroll instructions
+
+A packaging profile represents the employee/employer/provider packaging account and may contain multiple vehicle deeds. A deed represents one vehicle-specific legal arrangement.
+
+Create the profile and deed using the current canonical API resources documented in [Leasing API v1](../api/leasing-v1.md). Keep profile-level and deed-specific facts distinct.
+
+Payroll schedules are instructions, not completed payroll transactions. Keep separate:
+
+- pre-tax salary-sacrifice instructions;
+- post-tax recipient-contribution/ECM instructions;
+- actual deductions returned by Entry.Pay;
+- pay-run ID, actual pay date and payment outcome;
+- failed, partial, corrected or reversed deductions.
+
+A scheduled deduction is not proof that money was withheld or that it qualifies as an FBT recipient contribution. The FBT valuation method/election belongs to the vehicle's FBT-year assessment and evidence, not merely to a pay-cycle schedule. Do not use a generic “ECM” label to infer GST, FBT or SG/OTE treatment.
+
+## 5. Packaging pool transactions
+
+The packaging pool is profile-level. Record each actual inflow, disbursement, adjustment or refund once, with optional deed attribution where the underlying transaction is vehicle-specific. Do not duplicate a profile-level deduction or movement across every deed.
+
+Each transaction should retain its source, amount components, GST treatment/provenance, effective and payment dates, supporting document, correction/reversal link and any Books acknowledgement.
+
+A Leasing outbox event is not proof that Books has posted a journal. Retain separately:
+- the Leasing source outbox event ID;
+- the Books ledger-event/inbox ID;
+- the Books journal-entry ID.
+
+Only show a financial posting as acknowledged after Books has returned and Leasing has persisted the acknowledgement. See the [Accounting Posting Rules Register](../specs/accounting-posting-rules-register.md).
+
+## 6. Employee departure and deed reversion
+
+A job change or resignation is not, by itself, proof that a deed has legally reverted or that the employee has become the direct lessee.
+
+Before using the deed reversion workflow:
+
+1. Confirm the executed deed and financier documents establish the reversion and its effective date.
+2. Determine which employer obligations cease, which employee obligations resume and whether the financier contract continues or is replaced.
+3. Stop or amend future payroll instructions from the correct effective date; reconcile actual deductions already made.
+4. Preserve any outstanding packaging-pool, supplier, employee or employer balances with their evidence.
+5. Reassess the employer accounting classification only if the underlying rights/obligations materially change; use the approved successor/reclassification process where required.
+
+Do not automatically classify the employee's continuing arrangement as a direct finance lease or post an employer ROU/liability derecognition journal. In `CONDUIT_PAYROLL_ONLY`, there are no employer vehicle ROU/liability balances to derecognise solely because the deed reverts.
+
+## 7. Early termination and write-off
+
+The current alpha settlement workflow records deed settlement facts (including insurer payout, contract payout and pool refund), calculates the net profile-pool movement and records the associated operational lifecycle changes. It does not, by itself, prove that each gross insurer/financier settlement leg has been separately accounted for or that every possible tax and accounting consequence has been posted.
+
+- A positive net pool movement is recorded as a refund inflow; a negative movement as an administrative-fee outflow; a zero net movement creates no pool transaction.
+- The Books posting status must be read from the persisted acknowledgement, not inferred from the Leasing outbox row.
+- Conduit external settlement facts do not create employer vehicle derecognition journals.
+- Employer-lessee and head-lease/sublease termination require their own approved measurement and Books event contracts; there is no universal wash-up journal.
+- Employee recoveries, break fees and tax treatment require separate contractual, legal and tax evidence.
+- Clearing balances are reconciled, not forcibly zeroed to make a deed appear closed.
+
+See issues [#402](https://github.com/chrissherlock/entry/issues/402), [#508](https://github.com/chrissherlock/entry/issues/508) and [#230](https://github.com/chrissherlock/entry/issues/230). Entry is alpha and has no historical production dataset; do not reconstruct historical settlement evidence or manufacture opening/closing journals.
+
+## 8. Opening balances and migration
+
+The opening packaging-pool balance belongs to the packaging profile and is recorded once. Vehicle residual-savings balances remain deed-specific. If legacy deed-level pool values are ambiguous across multiple deeds, preserve and flag them for review; do not sum them or post a synthetic opening balance.
+
+The current implemented Books opening event has an explicit account contract, including a configured pool asset account role and Opening Balance Equity account. This is a specific opening-balance workflow contract, not a universal conclusion that every packaging pool is an asset or that every future pool movement uses the same accounts. Resolve account roles through Books configuration; do not hardcode chart codes or create one GL account per deed.
+
+See the [Novated opening-balance contract](../api/leasing-v1.md#books-owned-novated-opening-event-contract) and [Accounting Posting Rules Register](../specs/accounting-posting-rules-register.md).
+
+## 9. Related documentation
+
+- [Leasing Domain Model and Accounting Boundaries](../specs/leasing-domain-model.md)
+- [Leasing Accounting Profiles](../specs/leasing-accounting-profiles.md)
+- [Australian Employee-Vehicle Tax, FBT and RFBA](../specs/australian-employee-vehicle-fbt-rfba.md)
+- [Entry.Lease Module Specification](../specs/modules/entry-lease.md)
+- [Leasing API v1](../api/leasing-v1.md)
