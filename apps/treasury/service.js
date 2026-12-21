@@ -1294,11 +1294,13 @@ export function createTreasuryService(db) {
       db.prepare(`
         INSERT INTO treasury_payment_reversals (
           reversal_id, allocation_id, payment_id, statement_line_id, transaction_id,
-          amount_cents, reason, reversed_by, bank_evidence_digest, evidence_json, outbox_event_id
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          books_ledger_event_id, journal_entry_id, amount_cents, reason, reversed_by,
+          bank_evidence_digest, evidence_json, outbox_event_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         reversalId, Number(allocation.id), Number(payment.id), Number(row.statementLineId),
-        Number(row.transactionId), amount, cleanReason, actor, evidenceDigest, JSON.stringify(evidence), outboxId
+        Number(row.transactionId), Number(row.booksLedgerEventId), Number(row.journalEntryId),
+        amount, cleanReason, actor, evidenceDigest, JSON.stringify(evidence), outboxId
       );
       db.prepare("UPDATE treasury_statement_lines SET status = 'SETTLED' WHERE id = ? AND status = 'MATCHED' AND transaction_id = ?")
         .run(Number(statementLineId), Number(row.transactionId));
