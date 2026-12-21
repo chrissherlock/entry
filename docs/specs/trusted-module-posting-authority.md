@@ -109,7 +109,7 @@ The namespace ownership map is defined in `TRUSTED_EVENT_PRODUCER_NAMESPACES` in
 |---|---|---|---|
 | `entry.books.ar` | `receivables.`, `RECEIVABLES_`, `AR_` | `apps/receivables/service.js`, `ar_events_outbox`, `dispatchReceivablesOutbox`; invoked by `apps/receivables/app.js` | Shared `dispatchSharedOutbox` |
 | `entry.books.ap` | `payables.`, `PAYABLES_` | `apps/payables/service.js`, `payables_events_outbox`, `dispatchPayablesOutbox`; invoked by `apps/payables/app.js` | Shared `dispatchSharedOutbox` |
-| `entry.lease` | `lease.`, `LEASE_` | `apps/leasing/outbox-dispatcher.js`, `outbox_events`, `dispatchLeasingOutbox`; invoked by `apps/leasing/app.js` | Standalone dispatcher |
+| `entry.lease` | `lease.`, `LEASE_` | `apps/leasing/outbox-dispatcher.js`, `outbox_events`, `dispatchLeasingOutbox`; invoked by `apps/leasing/app.js` | Shared lifecycle + Books adapter |
 | `entry.loan` | `loan.`, `LOAN_` | `apps/loans/outbox-dispatcher.js`, `loan_events_outbox`, `dispatchLoanOutbox`; invoked by `apps/loans/app.js` | Shared lifecycle + Books adapter |
 | `entry.treasury` | `treasury.`, `TREASURY_` | `apps/treasury/outbox-dispatcher.js`, `treasury_events_outbox`, `dispatchTreasuryOutbox`; invoked by `apps/treasury/app.js` | Shared `dispatchSharedOutbox` |
 | `entry.stock` | `stock.`, `STOCK_` | `apps/stock/app.js`, `stock_outbox`, `POST /api/v1/outbox/dispatch` route | Shared `dispatchSharedOutbox` |
@@ -143,7 +143,7 @@ Aliases are resolved case-insensitively by the module registry. Unknown, ambiguo
 |---|---|
 | HMAC signer and verifier | `packages/shared-config/trusted-url.js`; re-exported from `packages/shared-config/index.js` |
 | Shared signing and reserved-header protection | `packages/shared-outbox/index.js`; `test/shared-outbox-and-stock-dispatch.test.js` |
-| Direct Leasing signing | `apps/leasing/outbox-dispatcher.js`; `test/shared-outbox-and-stock-dispatch.test.js` |
+| Shared Leasing Books delivery | `apps/leasing/outbox-dispatcher.js`; `test/integration/modules/leasing/outbox-recovery.test.js`; `test/integration/cross-module/master-plan-unification.test.js` |
 | HTTP verification, actor authentication and scope | `src/controllers/ledger-events.js`; `test/ledger-event-idempotency-tracing.test.js`; `test/command-vs-event-boundary.test.js` |
 | Namespace ownership, arbitrary-line rejection and internal capability propagation | `src/models/accounting/ledger-events.js`; `test/command-vs-event-boundary.test.js`; `test/receivables-ledger-events.test.js` |
 | Narrow journal permission gate | `src/models/ledger/ledger.js`; `test/control-account-enforcement.test.js`; `test/posting-rules-engine.test.js` |
@@ -178,7 +178,7 @@ Every trusted module dispatcher that posts to `POST /api/v1/ledger-events` must 
 
 Both must be positive safe integers. A successful HTTP status without either value is an invalid/unknown acknowledgement and must not transition the producer event to `posted`. The source module's outbox row ID is a separate identity. Persist the Books event ID in `ledger_event_id` and the journal ID in `journal_entry_id`; expose both in recovery and audit diagnostics. Retries must retain the original idempotency key so Books returns the original pair after a lost response.
 
-This applies to the shared dispatcher and standalone adapters alike. The shared dispatcher validates and persists both IDs; Loans now uses the shared Books adapter. Leasing's standalone adapter still implements the same acknowledgement pair and remains transitional. The Books acknowledgement contract is specific to the Books adapter; it is not a universal outbox acknowledgement schema. The destination-neutral shared lifecycle and adapter boundary are tracked by [#558](https://github.com/chrissherlock/entry/issues/558). Leasing must migrate to its appropriate shared adapter after lifecycle and domain recovery parity is proven. Operational acknowledgement producers must use an explicit operational adapter contract and must not be routed to Books or required to return Books identifiers. The canonical Books contract and producer/adoption inventory must be updated whenever another first-party financial producer or recovery endpoint is added.
+This applies to the shared dispatcher and its Books adapter. Payroll's operational acknowledgement adapter validates its own Leasing event identity and does not require Books IDs. Loans and Leasing use the shared Books adapter, which validates and persists both identifiers. The Books acknowledgement contract is specific to the Books adapter; it is not a universal outbox acknowledgement schema. The destination-neutral shared lifecycle and adapter boundary are tracked by [#558](https://github.com/chrissherlock/entry/issues/558). Operational acknowledgement producers must use an explicit operational adapter contract and must not be routed to Books or required to return Books identifiers. The canonical Books contract and producer/adoption inventory must be updated whenever another first-party financial producer or recovery endpoint is added.
 
 
 ### Recovery API inventory
