@@ -13,6 +13,7 @@
 
 import { openDrawer } from '/erp-shared/drawer.js';
 import { renderNewCustomerView, renderRaiseInvoiceView } from './receivables-drawers.js';
+import { renderNewSupplierView, renderEnterBillView } from './payables-views.js';
 import {
   MODULE_UI_MANIFESTS,
   getExtensionDrawerCards,
@@ -73,7 +74,8 @@ function pillForStatus(statusRaw) {
 
 export const SATELLITE_WORKBENCH_SPECS = Object.freeze({
   payables: {
-    ctaLabel: '+ Preview Supplier Bill',
+    ctaLabel: '+ Enter Supplier Bill',
+    secondaryCtaLabel: '+ New Supplier',
     primaryEndpoints: ['/payables/api/v1/invoices', '/payables/api/v1/suppliers', '/payables/api/v1/payment-batches'],
     listKeys: ['invoices', 'bills', 'items'],
     secondaryKeys: ['suppliers'],
@@ -410,6 +412,12 @@ export async function renderSatelliteWorkbench(root, capPayload, moduleKey) {
           onBack: () => renderSatelliteWorkbench(root, capPayload, moduleKey),
           onCreated: () => renderSatelliteWorkbench(root, capPayload, moduleKey),
         });
+      } else if (moduleKey === 'payables') {
+        renderNewSupplierView(root, {
+          currency,
+          onBack: () => renderSatelliteWorkbench(root, capPayload, moduleKey),
+          onCreated: () => renderSatelliteWorkbench(root, capPayload, moduleKey),
+        });
       }
     });
 
@@ -424,6 +432,21 @@ export async function renderSatelliteWorkbench(root, capPayload, moduleKey) {
           onRequestNewCustomer: () =>
             renderNewCustomerView(root, {
               existingCustomers: secondaryList,
+              onBack: () => renderSatelliteWorkbench(root, capPayload, moduleKey),
+              onCreated: () => renderSatelliteWorkbench(root, capPayload, moduleKey),
+            }),
+        });
+        return;
+      }
+      if (moduleKey === 'payables') {
+        renderEnterBillView(root, {
+          suppliers: secondaryList,
+          currency,
+          onBack: () => renderSatelliteWorkbench(root, capPayload, moduleKey),
+          onCreated: () => renderSatelliteWorkbench(root, capPayload, moduleKey),
+          onRequestNewSupplier: () =>
+            renderNewSupplierView(root, {
+              currency,
               onBack: () => renderSatelliteWorkbench(root, capPayload, moduleKey),
               onCreated: () => renderSatelliteWorkbench(root, capPayload, moduleKey),
             }),
