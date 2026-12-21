@@ -189,6 +189,20 @@ test('Novated migration preserves one multi-vehicle packaging profile and import
     assert.equal(migratedSingleProfile.opening_packaging_pool_cents, 84000);
     assert.equal(migratedSingleProfile.opening_pool_as_of_date, '2026-02-01');
     assert.equal(migratedSingleProfile.pool_liability_account_id, 1310);
+
+    const configuredProfile = targetDb.prepare(
+      "INSERT INTO novated_packaging_profiles (entity_id, ledger_id, employee_name, opening_packaging_pool_cents, opening_pool_as_of_date, pool_liability_account_id) VALUES ('default', 1, 'New profile', 99000, '2026-03-01', 1310)"
+    ).run();
+    targetDb.close();
+    targetDb = openLeasingDatabase(targetDbPath);
+    const persistedConfiguredProfile = targetDb.prepare(
+      'SELECT * FROM novated_packaging_profiles WHERE id = ?'
+    ).get(Number(configuredProfile.lastInsertRowid));
+    assert.equal(persistedConfiguredProfile.opening_pool_migration_status, 'NO_LEGACY_DATA');
+    assert.equal(persistedConfiguredProfile.opening_packaging_pool_cents, 99000,
+      'normal database startup must not reset profile opening balances entered after migration');
+    assert.equal(persistedConfiguredProfile.opening_pool_as_of_date, '2026-03-01');
+    assert.equal(persistedConfiguredProfile.pool_liability_account_id, 1310);
   } finally {
     legacyDb.close();
     targetDb?.close();
