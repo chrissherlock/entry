@@ -913,6 +913,7 @@ export function createLeasingEnterpriseService(db) {
         input.journalEntryId === undefined ? null : Number(input.journalEntryId), String(input.memo || ''), String(input.externalRef || ''));
       const balance = recomputePackagingPoolBalances(profile.id);
       const tx = db.prepare('SELECT * FROM packaging_pool_transactions WHERE id = ?').get(Number(info.lastInsertRowid));
+      const transactionBalance = Number(tx.running_pool_balance_cents || 0);
       const inflow = type === 'DEDUCTION_INFLOW' || type === 'REFUND';
       const event = enqueueOutbox(db, {
         contractId: deed ? deed.contract_id : null,
@@ -2351,6 +2352,8 @@ export function createLeasingEnterpriseService(db) {
     createNovatedDeed,
     createPackagingSchedule,
     listPackagingSchedules,
+    updatePackagingSchedule,
+    deletePackagingSchedule,
     addPackagingSchedule,
     createPackagingPoolTransaction,
     listPackagingPoolTransactions,
