@@ -509,6 +509,7 @@ test('signed Payroll deduction acknowledgements are immutable, scoped and never 
         assert.equal((await allReversals.json()).events.reduce((sum, event) => sum + Number(event.amount_cents), 0), 12500);
         assert.equal(treasuryDb.prepare('SELECT COUNT(*) AS n FROM treasury_payment_reversals').get().n, 2);
         const reversalBooksIds = treasuryDb.prepare('SELECT books_ledger_event_id AS booksLedgerEventId, journal_entry_id AS journalEntryId FROM treasury_payment_reversals ORDER BY id').all();
+          .map((row) => ({ ...row }));
         assert.deepEqual(reversalBooksIds, [{ booksLedgerEventId: 1702, journalEntryId: 1802 }, { booksLedgerEventId: 1703, journalEntryId: 1803 }]);
       } finally {
         treasuryDb.close();
