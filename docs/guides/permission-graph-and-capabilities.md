@@ -1,0 +1,56 @@
+# Developer Guide: Permission Graph (`G_dep` / `G_sod`) & UI Capabilities
+
+- **Source Module:** [`src/models/auth/permission-graph.js`](../../src/models/auth/permission-graph.js)
+- **HTTP Endpoints:** `GET /api/v1/me/capabilities`, `GET /api/v1/workbench/summary` (mounted in [`src/app.js`](../../src/app.js))
+- **Normative Specs & ADRs:** [ADR-0012](../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md), [Entry UX Architecture Spec](../specs/entry-ux-architecture-spec.md)
+- **Automated Verification:** `test/unit/auth/permission-graph.test.js`, `test/architecture/ux/ui-capability-fuzz.test.js`, `test/integration/api/workbench-capabilities.test.js`
+
+---
+
+## 1. Mental Model: Two Overlaid Graphs
+
+Rather than scattering ad-hoc `if (user.role === 'ap_clerk')` checks across frontend code, Entry models authorization as **two overlaid graphs** over canonical `module:resource:action` capability keys:
+
+1. **Prerequisite DAG (`G_dep`):** Directed edges `u -> v` meaning *"granting `u` requires `v`."*
+   - **Grammar-inferred intra-resource edges (`ACTION_IMPLIES`):** `read` implies `lookup`; `create`, `draft`, `approve`, `release`, `void`, `manage` imply `read`; `edit` implies `create`.
+   - **Foreign-key `:lookup` inheritance (`RESOURCES`):** Any mutating action (`create`, `edit`, `draft`, `release`) on a resource automatically inherits `:lookup` on every referenced resource (e.g., `payables:bill:create` automatically inherits `payables:supplier:lookup`, `books:tax_code:lookup`, and `projects:project:lookup`) without granting management `:read`.
+   - **Explicit escape hatch (`requires`):** Reserved strictly for non-obvious business prerequisites.
+2. **Undirected SoD Conflict Graph (`G_sod`):** Undirected edges `{u, v}` meaning *"`u` and `v` cannot coexist in the same role"* under `governanceMode = 'DUAL_DUTY_MAKER_CHECKER'`.
+   - **Algebraic intra-module rules:** Derived automatically from `controlRole` (`maker != checker`, `maker != releaser`, `checker != releaser`) unless a node declares `sodConflicts: 'none'`.
+   - **Explicit cross-module or custodian pairs:** Declared via `sodConflicts: [...]` (e.g., `payables:supplier:manage != payables:batch:release`, `treasury:statement:manage != payables:bill:create`).
+
+A role's effective capability set is always evaluated on its **downward-closed transitive closure** in `G_dep` (`computeTransitiveClosure()`), ensuring indirect SoD conflicts are caught automatically.
+
+---
+
+## 2. Governance Modes (`DUAL_DUTY_MAKER_CHECKER` vs. `SINGLE_OWNER`)
+
+- **`DUAL_DUTY_MAKER_CHECKER` (multi-user entities):** `evaluateCapabilitySod()` marks conflicts `BLOCKING` (`isValid: false`). Workbenches render Maker handoffs (`Submit for Approval`) and Checker/Releaser approval controls cleanly separated.
+- **`SINGLE_OWNER` (Personal Finances, Sole Traders & Micro-Businesses):** `evaluateCapabilitySod()` marks overlaps `INFORMATIONAL` (`isValid: true`) and `composeWorkbenchUiState()` sets `handoffMode: 'direct_post'` so a solo operator is never trapped in self-review loops while self-approved actions remain durably audited.
+
+---
+
+## 3. UI-Shaped Read Endpoints
+
+Both endpoints require authentication (`requireAuth`) and emit `Cache-Control: no-store`:
+
+- **`GET /api/v1/me/capabilities`:** Resolves the caller's `erp.db` per-module grants (or single-DB legacy fallback via `mapLegacyGlobalRoleToModuleGrants()`), computes the transitive capability closure, evaluates SoD, and returns `{ user, system, governanceMode, uiProfile, activeDuty, isErpAdmin, accessTiers, controlRoles, capabilities, sodConflicts, modules, ui }`.
+  - `ui` is produced by the pure `composeWorkbenchUiState()` projector (`zeroPermissionFallback`, `sidebarGroups`, `workbenches[moduleKey] = { visible, defaultLandingTab, tabs, showTopActionBar, actions, handoffMode }`).
+- **`GET /api/v1/workbench/summary`:** Uses the same capability resolution to return permission-filtered `headlineMetrics` (max 4), `needsAttention`, and `workspaces` for the Home Workbench.
+
+---
+
+## 4. How to Add a New Permission or Workbench Slot
+
+1. **Add the node in `src/models/auth/permission-graph.js` (`CAPABILITY_REGISTRY`):**
+   - Use canonical 3-part `module:resource:action` naming.
+   - Provide `kind` (`'lookup' | 'read' | 'write' | 'approve' | 'admin'`), `controlRole` (`'maker' | 'checker' | 'releaser' | 'custodian' | 'observer' | 'reconciler' | 'admin'`), and either `uiSlots: ['<module>.tab.<name>']` / `['<module>.action.<name>']` or `backendOnly: true`.
+   - If the capability mutates a resource with foreign-key dropdowns, declare those references in `RESOURCES` so `:lookup` inheritance is automatic.
+   - If a write/admin capability intentionally has no SoD conflicts, declare `sodConflicts: 'none'` explicitly so reviewers see the decision in the diff.
+2. **Map any specialist `domainRole` in `mapModuleGrantToCapabilities()`** (if applicable).
+3. **Consume `ui.workbenches[moduleKey]` in the frontend** — never branch on hardcoded role strings.
+4. **Run the mandatory graph & combinatorial fuzz checks:**
+   ```bash
+   node --test test/unit/auth/permission-graph.test.js test/architecture/ux/ui-capability-fuzz.test.js test/integration/api/workbench-capabilities.test.js
+   ```
+   `validatePermissionGraph()` runs Kahn's algorithm cycle detection and schema checks; `ui-capability-fuzz.test.js` exhaustively tests every valid per-module state across all 12 modules, all `JOB_ROLE_TEMPLATES`, and 250 seeded random bundles against the 5 UI invariants (no dead doors, no broken forms, no empty chrome, zero-permission fallback, and SoD integrity).

@@ -3,6 +3,7 @@
 - **Status:** Accepted & Implementing
 - **Date:** 2026-12-14
 - **Extends:** [ADR-0005](0005-erp-guid-per-erp-identity-db-and-three-tier-sod.md), [ADR-0006](0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0008](0008-cross-module-domain-ownership-matrix.md), [ADR-0009](0009-entity-book-type-vs-ui-profile.md)
+- **Implementation & Developer Guide:** `src/models/erp/sod-conflict-matrix.js`, `src/models/auth/permission-graph.js` ($G_{dep}$ / $G_{sod}$ capability resolver), and [Permission Graph & Capabilities Guide](../guides/permission-graph-and-capabilities.md)
 
 ## Context
 
