@@ -248,6 +248,7 @@ async function dispatchSharedOutboxInContext(
     randomProvider = Math.random,
     deliveryAdapter = null,
     retryPolicy = null,
+    persistenceAdapter = null,
   } = {}
 ) {
   const activeAdapter = deliveryAdapter || createBooksOutboxAdapter({ erpBooksBaseUrl, permanentRejectionCodes });
@@ -255,7 +256,14 @@ async function dispatchSharedOutboxInContext(
   const adapterName = String(activeAdapter.name || 'unnamed');
   const claimTokenColumn = leaseTokenColumn || 'lease_token';
   const claimExpiryColumn = leaseExpiresAtColumn || 'lease_expires_at';
-  const cols = ensureLeaseColumns(db, tableName, claimTokenColumn, claimExpiryColumn, Boolean(activeAdapter.addsBooksColumns));
+  const activePersistence = persistenceAdapter || createSqliteOutboxPersistenceAdapter({
+    db, tableName, leaseTokenColumn: claimTokenColumn, leaseExpiresAtColumn: claimExpiryColumn,
+    includeBooksColumns: Boolean(activeAdapter.addsBooksColumns),
+  });
+  for (const method of ['initialize', 'listCandidates', 'claim', 'updateClaimed']) {
+    if (typeof activePersistence[method] !== 'function') throw new Error(`persistenceAdapter must provide ${method}().`);
+  }
+  const cols = activePersistence.initialize();
   const hasNextRetry = cols.has('next_retry_at');
   const hasEntityId = cols.has('entity_id');
   const hasLedgerId = cols.has('ledger_id');
@@ -283,15 +291,12 @@ async function dispatchSharedOutboxInContext(
   if (retryPolicy?.isPermanentFailure !== undefined && typeof retryPolicy.isPermanentFailure !== 'function') throw new Error('retryPolicy.isPermanentFailure must be a function.');
   const requestedLedgerId = ledgerId === null || ledgerId === undefined ? null : Number(ledgerId);
   const filterLedger = hasLedgerId && Number.isSafeInteger(requestedLedgerId) && requestedLedgerId > 0;
-  const retryClause = hasNextRetry ? "status IN ('pending', 'failed') AND (next_retry_at IS NULL OR next_retry_at <= ?)" : "status IN ('pending', 'failed')";
-  const whereRetry = retryClause + (filterLedger ? ' AND ledger_id = ?' : '');
-  const aggregateEligibility = hasAggregateId ? ` AND (aggregate_id IS NULL OR NOT EXISTS (SELECT 1 FROM ${tableName} AS prior WHERE prior.aggregate_id = ${tableName}.aggregate_id AND prior.id < ${tableName}.id AND prior.status NOT IN ('posted', 'corrected')))` : '';
-  // Snapshot candidate IDs only; acquire each lease immediately before sending.
-  const candidates = db.prepare(`SELECT * FROM ${tableName} WHERE ${whereRetry}${aggregateEligibility} AND (${claimTokenColumn} IS NULL OR ${claimExpiryColumn} IS NULL OR ${claimExpiryColumn} <= ?) ORDER BY id ASC LIMIT ?`).all(
-    ...(hasNextRetry ? [new Date(nowProvider()).toISOString()] : []),
-    ...(filterLedger ? [requestedLedgerId] : []),
-    new Date(nowProvider()).toISOString(), maxRows
-  );
+  // Snapshot candidate rows only; persistence adapter acquires each lease just before sending.
+  const candidates = activePersistence.listCandidates({
+    now: new Date(nowProvider()).toISOString(),
+    limit: maxRows,
+    ledgerId: filterLedger ? requestedLedgerId : null,
+  });
   const results = [];
   recordCurrentTraceEvent('outbox.dispatch.started', { sourceSystem, adapter: adapterName, tableName, eventCount: candidates.length });
 
@@ -299,19 +304,11 @@ async function dispatchSharedOutboxInContext(
     const claimNowValue = nowProvider();
     const claimNow = (claimNowValue instanceof Date ? claimNowValue : new Date(claimNowValue)).toISOString();
     const leaseExpiresAt = new Date(Date.parse(claimNow) + Math.max(5, Number(leaseTtlSeconds || 120)) * 1000).toISOString();
-    const evt = withTransaction(db, () => {
-      if (hasAggregateId && candidate.aggregate_id !== undefined && candidate.aggregate_id !== null) {
-        const predecessor = db.prepare(`SELECT 1 AS blocked FROM ${tableName} WHERE aggregate_id = ? AND id < ? AND status NOT IN ('posted', 'corrected') LIMIT 1`).get(candidate.aggregate_id, candidate.id);
-        if (predecessor) return null;
-      }
-      const token = crypto.randomUUID();
-      const assignments = [`${claimTokenColumn} = ?`, `${claimExpiryColumn} = ?`];
-      if (hasAttempts) assignments.push('attempts = attempts + 1');
-      const params = [token, leaseExpiresAt, candidate.id, ...(hasNextRetry ? [claimNow] : []), ...(filterLedger ? [requestedLedgerId] : []), claimNow];
-      const update = db.prepare(`UPDATE ${tableName} SET ${assignments.join(', ')} WHERE id = ? AND ${whereRetry} AND (${claimTokenColumn} IS NULL OR ${claimExpiryColumn} IS NULL OR ${claimExpiryColumn} <= ?)`).run(...params);
-      if (Number(update.changes || 0) !== 1) return null;
-      const row = db.prepare(`SELECT * FROM ${tableName} WHERE id = ?`).get(candidate.id);
-      return { ...row, _leaseToken: token };
+    const evt = activePersistence.claim({
+      candidate,
+      now: claimNow,
+      leaseExpiresAt,
+      ledgerId: filterLedger ? requestedLedgerId : null,
     });
     if (!evt) continue;
     const requestId = `${requestPrefix}_${crypto.randomBytes(6).toString('hex')}`;
