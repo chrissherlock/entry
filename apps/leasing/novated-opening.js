@@ -93,6 +93,12 @@ export function createNovatedOpeningService(db, {
       "FROM novated_deeds WHERE profile_id = ? AND status = 'ACTIVE' ORDER BY id"
     ).all(profile.id);
     const openingPoolCents = Number(profile.opening_packaging_pool_cents || 0);
+    if (profile.opening_pool_migration_status === 'REVIEW_REQUIRED') {
+      throw new LedgerError('Legacy profile-wide opening pool data is ambiguous and must be explicitly reconciled before posting.', 409, 'NOVATED_OPENING_MIGRATION_REVIEW_REQUIRED');
+    }
+    if (openingPoolCents > 0 && profile.pool_account_migration_status === 'REVIEW_REQUIRED') {
+      throw new LedgerError('The legacy pool account selection must be explicitly re-selected as an asset control account before posting.', 409, 'NOVATED_POOL_ACCOUNT_REVIEW_REQUIRED');
+    }
     if (!Number.isSafeInteger(openingPoolCents) || openingPoolCents < 0) {
       throw new LedgerError('Profile opening packaging pool must be a non-negative integer number of cents.', 400);
     }
