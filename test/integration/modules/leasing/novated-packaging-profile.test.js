@@ -74,14 +74,14 @@ test('Novated packaging profile aggregates two deeds, account-level schedules an
     const profileUpdate = await request('/api/v1/novated-packaging-profiles/' + profile.id, 'PATCH', {
       openingPackagingPoolCents: 125000,
       openingPoolAsOfDate: '2026-01-01',
-      poolLiabilityAccountId: 1310,
+      poolAssetAccountId: 1310,
       openingBalanceEquityAccountId: 3990,
     });
     assert.equal(profileUpdate.status, 200, await profileUpdate.clone().text());
     const updatedProfile = (await profileUpdate.json()).profile;
     assert.equal(updatedProfile.opening_packaging_pool_cents, 125000);
     assert.equal(updatedProfile.opening_pool_as_of_date, '2026-01-01');
-    assert.equal(updatedProfile.pool_liability_account_id, 1310);
+    assert.equal(updatedProfile.pool_asset_account_id, 1310);
     assert.equal(updatedProfile.opening_balance_equity_account_id, 3990);
     assert.equal(updatedProfile.deeds.length, 2);
     assert.ok(updatedProfile.deeds.every((row) => Number(row.opening_packaging_pool_cents || 0) === 0),
@@ -336,7 +336,7 @@ test('Novated deed update preserves mid-term, payout and settlement data before 
     assert.equal(updated.opening_packaging_pool_cents, 0, 'opening packaging pool is no longer deed-owned');
     const poolUpdate = await request('/api/v1/novated-packaging-profiles/' + profile.id, 'PATCH', {
       openingPackagingPoolCents: 225000, openingPoolAsOfDate: '2027-01-31',
-      poolLiabilityAccountId: 1310, openingBalanceEquityAccountId: 3990,
+      poolAssetAccountId: 1310, openingBalanceEquityAccountId: 3990,
     });
     assert.equal(poolUpdate.status, 200, await poolUpdate.clone().text());
     const updatedProfile = (await poolUpdate.json()).profile;
