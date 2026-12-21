@@ -1018,6 +1018,12 @@ export function createLeasingEnterpriseService(db) {
       'LEFT JOIN employee_vehicle_agreement_succession_decisions d ON d.succession_id = s.id ' +
       'WHERE s.predecessor_agreement_id = ? ORDER BY s.id DESC LIMIT 1'
     ).get(predecessor.agreement_id);
+    const existingSuccessorLink = db.prepare(
+      'SELECT id FROM employee_vehicle_agreement_successions WHERE successor_agreement_id = ?'
+    ).get(successor.agreement_id);
+    if (existingSuccessorLink) {
+      throw new LedgerError('The proposed successor agreement already participates in a predecessor transition.', 409);
+    }
     if (prior && (!prior.decision || prior.decision === 'APPROVED')) {
       throw new LedgerError('The predecessor already has a pending or approved successor transition.', 409);
     }
