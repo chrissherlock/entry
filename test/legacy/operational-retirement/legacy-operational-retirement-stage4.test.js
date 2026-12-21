@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { createDatabase } from '../src/models/ledger/db.js';
+import { createDatabase } from '../../../src/models/ledger/db.js';
 import {
   exportLegacyOperationalArchive,
   executeStage4LegacyTableDrop,
-} from '../src/models/ledger/legacy-retirement.js';
-import { createLegacyOperationalGuard } from '../src/middleware/legacy-operational-deprecation.js';
+} from '../../../src/models/ledger/legacy-retirement.js';
+import { createLegacyOperationalGuard } from '../../../src/middleware/legacy-operational-deprecation.js';
 
 test('Legacy retirement helper smoke test: archive and drop its supported legacy table subset only', () => {
   const db = createDatabase(':memory:');

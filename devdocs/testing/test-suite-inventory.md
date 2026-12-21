@@ -154,7 +154,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/integration/core/core-parties.test.js`
 - `test/integration/core/core-reference-data.test.js`
 - `test/architecture/domain-ownership/domain-ownership-boundaries.test.js`
-- `legacy-retirement-readiness.test.js`
+- `test/legacy/operational-retirement/legacy-retirement-readiness.test.js`
 - `test/integration/cross-module/module-architecture.test.js`
 - `test/architecture/module-registry/module-lifecycle-governance.test.js`
 - `test/architecture/module-registry/module-registry.test.js`
@@ -261,8 +261,8 @@ The reviewed mixed satellite root suites now have pure Payables normalization/AP
 - `test/integration/core/tutorial-curriculum.test.js`
 - `cutover-controls.test.js`
 - `test/legacy/books/commercial-transaction-lifecycle.test.js`
-- `legacy-operational-retirement-stage4.test.js`
-- `legacy-operational-retirement.test.js`
+- `test/legacy/operational-retirement/legacy-operational-retirement-stage4.test.js`
+- `test/legacy/operational-retirement/legacy-operational-retirement.test.js`
 - `test/integration/cross-module/master-plan-unification.test.js`
 
 ### UI, browser and tutorials (9)
@@ -609,13 +609,13 @@ The separate `test/integration/books/integration-identities-http.test.js` covers
 
 ### 12.4 Legacy operational-retirement tests: historical coverage, not current safety authority
 
-Three root-level tests still exercise the superseded four-stage retirement implementation:
+Three tests are now grouped under `test/legacy/operational-retirement/`. Their folder records historical implementation ownership only; it does not endorse the superseded four-stage retirement process:
 
-- `test/legacy-operational-retirement.test.js` covers the temporary legacy route guard's successor headers and write-freeze mode.
-- `test/legacy-operational-retirement-stage4.test.js` covers the old archive helper, its SHA-256 envelope, drop preconditions, dry-run/table removal and final route-disable mode.
-- `test/legacy-retirement-readiness.test.js` covers the old parity inspector's readiness calculation against its configured legacy-table list.
+- `test/legacy/operational-retirement/legacy-operational-retirement.test.js` covers the temporary legacy route guard's successor headers and write-freeze mode.
+- `test/legacy/operational-retirement/legacy-operational-retirement-stage4.test.js` covers the old archive helper, its SHA-256 envelope, drop preconditions, dry-run/table removal and final route-disable mode.
+- `test/legacy/operational-retirement/legacy-retirement-readiness.test.js` covers the old parity inspector's readiness calculation against its configured legacy-table list.
 
-These tests are **not three current retirement safety gates**. Issue [#159](https://github.com/chrissherlock/entry/issues/159) supersedes the staged public sunset/write-freeze/parity-window design. The old Stage 4 helper and readiness result are explicitly non-authoritative: their Loan/Lease table inventory is stale and must not authorise destructive schema work. Keep the existing tests intact for now because the corresponding legacy code remains in the repository, but classify them as temporary historical/legacy implementation coverage pending the #159 replacement. Do not move or rename them as if the old staged process were still approved. When #159 removes the obsolete guard/parity/drop machinery, retire these tests with that code and replace them with tests for the actual one-off local-database migration: verified pre-migration backup, accurate current table inventory, row migration/classification, reconciliation, fresh provisioning, rollback/recovery and safe schema upgrade.
+These tests are **not three current retirement safety gates**. Issue [#159](https://github.com/chrissherlock/entry/issues/159) supersedes the staged public sunset/write-freeze/parity-window design. The old Stage 4 helper and readiness result are explicitly non-authoritative: their Loan/Lease table inventory is stale and must not authorise destructive schema work. Keep the assertions intact while the corresponding obsolete production code remains in the repository, but treat these suites only as temporary historical implementation coverage pending #159. The move is a placement correction, not approval of the old staged process. When #159 removes the obsolete guard/parity/drop machinery, retire these tests with that code and replace them with tests for the actual one-off local-database migration: verified pre-migration backup, accurate current table inventory, row migration/classification, reconciliation, fresh provisioning, rollback/recovery and safe schema upgrade.
 
 This classification correction does not claim those replacement migration guarantees are implemented or tested.
 
@@ -649,7 +649,7 @@ FX is similarly layered: `test/integration/books/fx-service.test.js`; `test/inte
 | BAS snapshot behavior | Similar lodged-snapshot immutability/adjustment concepts but different legacy/new tax engines. | **Do not merge yet.** Resolve engine ownership/migration first. |
 | Core onboarding/cutover | Same lifecycle but Core service, Books control and full HTTP journey boundaries. | **Keep separate.** Cross-link in invariant matrix. |
 | Layer 1–4 integration | Broad end-to-end business journeys plus module-local suites. | **Keep separate.** Use to identify cross-module transition gaps (#135). |
-| Legacy retirement | Three root-level tests exercise the superseded deprecation/write-freeze/archive/drop/parity implementation; the Stage 4/readiness table inventory is stale and non-authoritative. | **Do not treat as current safety gates or move as approved retirement workflow.** Retain only while the old code remains; retire alongside it under #159 and replace with tests for verified local-database migration, backup, reconciliation and recovery. |
+| Legacy retirement | Three tests under `test/legacy/operational-retirement/` exercise the superseded deprecation/write-freeze/archive/drop/parity implementation; the Stage 4/readiness table inventory is stale and non-authoritative. | **Historical implementation coverage only, not current safety gates.** Their folder placement does not endorse the old workflow. Retain only while the old code remains; retire alongside it under #159 and replace with tests for verified local-database migration, backup, reconciliation and recovery. |
 | RBAC and tracing clusters | Similar terms but different enforcement/storage/client layers. | **Keep separate.** Improve naming and invariant mapping. |
 
 No test or assertion has been removed, moved or weakened in this review.
@@ -915,6 +915,9 @@ The broad groups in Section 2 remain navigation aids; they are not a substitute 
 | `test/integration/catalog/versioning-compatibility-http.test.js` | HTTP/API + database integration | Catalog compatibility and backup/restore diagnostics | Compatibility matrix; diagnostics API; backup/restore version guards | Catalog diagnostics and backup/restore routes | **Split in Wave 4.** One real HTTP test and 12 assertion calls; original title/assertions preserved. |
 | `test/unit/shared/canonical-leasing-registration.test.js` | Unit | ERP shell module registration | Exactly one canonical Entry.Lease app points to `/leasing` | `DEFAULT_ERP_APPS` in `apps/shell/index.js` | **Split in Wave 4.** One deterministic test and 5 assertion calls; original title/assertions preserved. |
 | `test/legacy/module-compatibility/canonical-leasing-compatibility-http.test.js` | Legacy module-compatibility HTTP/API integration | Canonical Leasing compatibility alias | Catalog provisioning normalization; diagnostics; `/leases` deprecation headers and canonical successor | Catalog module registry, diagnostics and compatibility routes | **Reclassified in Wave 5.** One real HTTP test and 16 assertion calls; original title/assertions preserved. Moved from Catalog integration because its defining contract is the temporary legacy `/leases` compatibility surface. |
+| `test/legacy/operational-retirement/legacy-operational-retirement.test.js` | Temporary legacy implementation coverage | Superseded Books operational route guard | Canonical successor headers; legacy write-freeze response behavior | `src/middleware/legacy-operational-deprecation.js` | **Reclassified in Wave 5.** Two tests and 14 assertion call sites preserved. Historical middleware coverage only; not an approved retirement safety gate. Retire with the obsolete guard under #159. |
+| `test/legacy/operational-retirement/legacy-operational-retirement-stage4.test.js` | Temporary legacy implementation coverage | Superseded Books operational archive/drop helper | Old archive hash envelope; drop preconditions; dry-run/table removal; final route-disable mode | `src/models/ledger/legacy-retirement.js` and `src/middleware/legacy-operational-deprecation.js` | **Reclassified in Wave 5.** Two tests and 14 assertion call sites preserved. The helper's table inventory is stale/non-authoritative; do not use it for destructive schema work. Retire with the obsolete machinery under #159. |
+| `test/legacy/operational-retirement/legacy-retirement-readiness.test.js` | Temporary legacy implementation coverage | Superseded Books operational parity inspector | Readiness calculation against the configured legacy-table list | `src/models/ledger/legacy-parity.js` | **Reclassified in Wave 5.** One test and 8 assertion call sites preserved. Historical readiness behavior only; not a current safety gate. Retire with the obsolete machinery under #159. |
 | `test/migrations/modules/leasing/canonical-lease-consolidation.test.js` | Migration | Leasing import from old Lease app database | Lossless, idempotent import of legacy novated data from old Lease DB | `migrateLegacyNovatedToLeasing()` and `openLeaseDatabase()` | **Split in Wave 4.** One migration test and 5 assertion calls; distinct from the Books database migration origin. |
 | `test/migrations/catalog/catalog-audit-legacy-migration.test.js` | Migration | Catalog alpha audit-stream conversion | Migrates historical audit rows, removes legacy table and verifies structured chain integrity | Catalog migration during `createCatalog()` | **Reclassified in Wave 5.** One test and 11 assertion calls preserved; moved from Catalog integration because the asserted behavior is historical schema/data conversion. |
 | `test/integration/catalog/entry-erp-satellite-app-entitlements.test.js` | HTTP/API + database integration | Catalog per-app user entitlements | Restricted app access; 403 denial; filtered ERP app listing; audited grants | ERP app listing and entitlement routes in `src/app.js`; Catalog grants and app-access middleware | **Relocated in Wave 4.** One real HTTP test and 19 assertion calls; original title/assertions preserved. |

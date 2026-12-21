@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   LEGACY_OPERATIONAL_ROUTES,
   createLegacyOperationalGuard,
-} from '../src/middleware/legacy-operational-deprecation.js';
+} from '../../../src/middleware/legacy-operational-deprecation.js';
 
 function invokeGuard(guard, { method = 'GET', path = '/inventory' } = {}) {
   const headers = {};

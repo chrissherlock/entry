@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createDatabase } from '../src/models/ledger/db.js';
-import { inspectLegacyOperationalTables } from '../src/models/ledger/legacy-parity.js';
+import { createDatabase } from '../../../src/models/ledger/db.js';
+import { inspectLegacyOperationalTables } from '../../../src/models/ledger/legacy-parity.js';
 
 test('Legacy Operational Parity Inspector reports Stage 4 readiness accurately across write-freeze and non-empty tables', () => {
   const db = createDatabase(':memory:');
