@@ -322,7 +322,7 @@ test('signed Payroll deduction acknowledgements are immutable, scoped and never 
           csvText: [
             'external_ref,posted_date,value_date,amount_cents,currency,txn_type,counterparty_name,description',
             'BANK-REMIT-001,2026-12-18,2026-12-18,-12500,AUD,PAYMENT,"Vehicle Financier","Verified provider remittance"',
-          ].join('\\n'),
+          ].join('\n'),
         });
         const bankLine = treasury.listStatementLines({ importId: bankImport.importId })[0];
         assert.equal(bankLine.status, 'MATCHED');
@@ -407,7 +407,7 @@ test('signed Payroll deduction acknowledgements are immutable, scoped and never 
           csvText: [
             'external_ref,posted_date,value_date,amount_cents,currency,txn_type,counterparty_name,description',
             'BANK-RETURN-001,2026-12-20,2026-12-20,5000,AUD,RECEIPT,"Vehicle Financier","Partial provider return"',
-          ].join('\\n'),
+          ].join('\n'),
         });
         const returnLine = treasury.listStatementLines({ importId: returnImport.importId })[0];
         treasuryDb.prepare(`
@@ -466,7 +466,7 @@ test('signed Payroll deduction acknowledgements are immutable, scoped and never 
           csvText: [
             'external_ref,posted_date,value_date,amount_cents,currency,txn_type,counterparty_name,description',
             'BANK-RETURN-002,2026-12-21,2026-12-21,7500,AUD,RECEIPT,"Vehicle Financier","Final provider return"',
-          ].join('\\n'),
+          ].join('\n'),
         });
         const finalReturnLine = treasury.listStatementLines({ importId: finalReturnImport.importId })[0];
         assert.throws(
