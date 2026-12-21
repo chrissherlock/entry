@@ -1126,6 +1126,168 @@ export function createTreasuryService(db) {
     });
   }
 
+  function reverseProviderRemittance({
+    allocationId, statementLineId, amountCents, reason, reversedBy, entityId, ledgerId,
+  } = {}) {
+    const actor = String(reversedBy || '').trim();
+    const cleanReason = String(reason || '').trim();
+    const amount = Number(amountCents);
+    const entity = String(entityId || '').trim();
+    const ledger = Number(ledgerId);
+    if (!actor || cleanReason.length < 5) throw new TreasuryError('A reversal actor and reason of at least five characters are required.', 400, 'REMITTANCE_REVERSAL_REASON_REQUIRED');
+    if (!Number.isSafeInteger(amount) || amount <= 0) throw new TreasuryError('Reversal amount must be positive integer cents.', 400, 'INVALID_AMOUNT');
+    if (!entity || !Number.isSafeInteger(ledger) || ledger <= 0) throw new TreasuryError('A valid entity and ledger scope are required.', 400, 'PAYMENT_SCOPE_REQUIRED');
+    return withTransaction(db, () => {
+      const allocation = db.prepare('SELECT * FROM treasury_payment_allocations WHERE allocation_id = ?').get(String(allocationId || ''));
+      if (!allocation) throw new TreasuryError('Provider remittance allocation not found.', 404, 'REMITTANCE_ALLOCATION_NOT_FOUND');
+      if (allocation.status !== 'ACKNOWLEDGED' || !allocation.leasing_event_id) {
+        throw new TreasuryError('Only a provider remittance acknowledged by Leasing can be reversed.', 409, 'REMITTANCE_NOT_ACKNOWLEDGED');
+      }
+      if (String(allocation.entity_id) !== entity || Number(allocation.ledger_id) !== ledger) {
+        throw new TreasuryError('Provider remittance allocation is outside the active entity or ledger.', 403, 'PAYMENT_SCOPE_MISMATCH');
+      }
+      const payment = db.prepare('SELECT * FROM treasury_payments WHERE id = ?').get(Number(allocation.payment_id));
+      if (!payment || String(payment.entity_id) !== entity || Number(payment.ledger_id) !== ledger) {
+        throw new TreasuryError('Original Treasury payment is outside the active entity or ledger.', 403, 'PAYMENT_SCOPE_MISMATCH');
+      }
+      const alreadyReversed = Number(db.prepare(
+        'SELECT COALESCE(SUM(amount_cents),0) AS total FROM treasury_payment_reversals WHERE allocation_id = ?'
+      ).get(Number(allocation.id)).total);
+      const remaining = Number(allocation.amount_cents) - alreadyReversed;
+      if (amount > remaining) {
+        throw new TreasuryError('Reversal exceeds the un-reversed acknowledged allocation amount.', 409, 'REMITTANCE_REVERSAL_OVER_ALLOCATED', {
+          allocationAmountCents: Number(allocation.amount_cents), alreadyReversedCents: alreadyReversed, requestedReversalCents: amount,
+        });
+      }
+      const row = db.prepare(`
+        SELECT l.id AS statementLineId, l.import_id AS importId, l.account_id AS accountId,
+               l.external_ref AS externalRef, l.txn_type AS txnType, l.amount_cents AS amountCents,
+               l.value_date AS valueDate, l.currency, l.counterparty_name AS counterpartyName,
+               l.parsed_record_sha256 AS parsedRecordSha256, l.raw_record_json AS rawRecordJson,
+               l.transaction_id AS transactionId, l.status AS lineStatus,
+               i.file_sha256 AS importFileSha256,
+               t.external_ref AS transactionExternalRef, t.txn_type AS transactionType,
+               t.amount_cents AS transactionAmountCents, t.clearing_status AS clearingStatus,
+               t.reconciliation_status AS reconciliationStatus, t.journal_entry_id AS journalEntryId,
+               t.books_ledger_event_id AS booksLedgerEventId, t.account_id AS transactionAccountId
+        FROM treasury_statement_lines l
+        JOIN treasury_statement_imports i ON i.id = l.import_id
+        JOIN treasury_transactions t ON t.id = l.transaction_id
+        WHERE l.id = ?
+      `).get(Number(statementLineId));
+      if (!row || row.lineStatus !== 'MATCHED' || Number(row.transactionId) <= 0) {
+        throw new TreasuryError('A matched bank reversal statement line and Treasury transaction are required.', 409, 'REMITTANCE_REVERSAL_BANK_EVIDENCE_NOT_MATCHED');
+      }
+      if (Number(row.accountId) !== Number(payment.source_account_id) ||
+          Number(row.transactionAccountId) !== Number(payment.source_account_id)) {
+        throw new TreasuryError('Bank reversal evidence belongs to a different source account.', 409, 'PAYMENT_BANK_ACCOUNT_MISMATCH');
+      }
+      if (String(row.txnType).toUpperCase() !== 'RECEIPT' || String(row.transactionType).toUpperCase() !== 'RECEIPT' ||
+          Number(row.amountCents) !== amount || Number(row.transactionAmountCents) !== amount ||
+          String(row.currency).toUpperCase() !== String(allocation.currency).toUpperCase()) {
+        throw new TreasuryError('Bank reversal amount, sign, type or currency does not match the reversal request.', 409, 'REMITTANCE_REVERSAL_BANK_AMOUNT_MISMATCH');
+      }
+      if (String(row.clearingStatus).toUpperCase() !== 'CLEARED' || String(row.reconciliationStatus).toUpperCase() !== 'POSTED' ||
+          !Number.isSafeInteger(Number(row.booksLedgerEventId)) || Number(row.booksLedgerEventId) <= 0 ||
+          !Number.isSafeInteger(Number(row.journalEntryId)) || Number(row.journalEntryId) <= 0) {
+        throw new TreasuryError('The bank reversal transaction must be cleared and its Books event and journal acknowledgement persisted.', 409, 'REMITTANCE_REVERSAL_BOOKS_EVIDENCE_PENDING');
+      }
+      if (String(row.counterpartyName || '').trim().toLocaleLowerCase() !== String(allocation.provider_name).trim().toLocaleLowerCase()) {
+        throw new TreasuryError('Bank reversal counterparty does not match the original provider.', 409, 'PAYMENT_BENEFICIARY_MISMATCH');
+      }
+      const evidence = {
+        statementImportId: Number(row.importId),
+        statementLineId: Number(row.statementLineId),
+        transactionId: Number(row.transactionId),
+        importFileSha256: String(row.importFileSha256),
+        parsedRecordSha256: String(row.parsedRecordSha256),
+        rawRecord: JSON.parse(row.rawRecordJson || '{}'),
+        externalReference: String(row.externalRef),
+        amountCents: Number(row.amountCents),
+        currency: String(row.currency),
+        valueDate: String(row.valueDate),
+        booksLedgerEventId: Number(row.booksLedgerEventId),
+        journalEntryId: Number(row.journalEntryId),
+      };
+      const reversalId = 'treasury-reversal-' + crypto.randomUUID();
+      const evidenceDigest = crypto.createHash('sha256').update(JSON.stringify({
+        originalAllocationId: allocation.allocation_id,
+        originalEventId: allocation.leasing_event_id,
+        reversalId,
+        amountCents: amount,
+        reason: cleanReason,
+        evidence,
+      })).digest('hex');
+      const eventId = 'treasury-remittance-reversal-' + crypto.randomUUID();
+      const idempotencyKey = 'entry.treasury:provider-remittance-reversal:' + reversalId;
+      const payload = {
+        reversalId,
+        originalEventId: allocation.leasing_event_id,
+        originalAllocationId: allocation.allocation_id,
+        paymentId: Number(payment.id),
+        booksLedgerEventId: Number(row.booksLedgerEventId),
+        journalEntryId: Number(row.journalEntryId),
+        agreementId: allocation.agreement_id,
+        profileId: Number(allocation.profile_id),
+        deedId: Number(allocation.deed_id),
+        componentType: allocation.component_type,
+        amountCents: amount,
+        currency: allocation.currency,
+        effectiveDate: String(row.valueDate),
+        providerName: allocation.provider_name,
+        providerReference: allocation.provider_reference,
+        invoiceReference: allocation.invoice_reference,
+        sourceReference: String(row.externalRef),
+        bankStatementImportId: Number(row.importId),
+        bankStatementLineId: Number(row.statementLineId),
+        treasuryTransactionId: Number(row.transactionId),
+        bankEvidenceDigest: evidenceDigest,
+        reason: cleanReason,
+        evidence: { ...evidence, originalBankEvidenceDigest: null },
+      };
+      const envelope = {
+        eventType: 'PROVIDER_REMITTANCE_REVERSED',
+        schemaVersion: 1,
+        producerModule: 'entry.treasury',
+        eventId,
+        idempotencyKey,
+        payload,
+      };
+      const outbox = db.prepare(`
+        INSERT INTO treasury_remittance_outbox (
+          idempotency_key, event_type, aggregate_id, entity_id, ledger_id,
+          effective_date, external_ref, description, payload_json, status
+        ) VALUES (?, 'PROVIDER_REMITTANCE_REVERSED', ?, ?, ?, ?, ?, ?, ?, 'pending')
+      `).run(
+        idempotencyKey, Number(allocation.id), entity, ledger, String(row.valueDate),
+        String(row.externalRef), 'Provider remittance reversal: ' + cleanReason, JSON.stringify(envelope)
+      );
+      const outboxId = Number(outbox.lastInsertRowid);
+      db.prepare(`
+        INSERT INTO treasury_payment_reversals (
+          reversal_id, allocation_id, payment_id, statement_line_id, transaction_id,
+          amount_cents, reason, reversed_by, bank_evidence_digest, evidence_json, outbox_event_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        reversalId, Number(allocation.id), Number(payment.id), Number(row.statementLineId),
+        Number(row.transactionId), amount, cleanReason, actor, evidenceDigest, JSON.stringify(evidence), outboxId
+      );
+      db.prepare("UPDATE treasury_statement_lines SET status = 'SETTLED' WHERE id = ? AND status = 'MATCHED' AND transaction_id = ?")
+        .run(Number(statementLineId), Number(row.transactionId));
+      return {
+        reversalId,
+        originalAllocationId: allocation.allocation_id,
+        originalEventId: allocation.leasing_event_id,
+        amountCents: amount,
+        bankEvidenceDigest: evidenceDigest,
+        outboxEventId: outboxId,
+        eventId,
+        idempotencyKey,
+        remainingUnreversedCents: remaining - amount,
+      };
+    });
+  }
+
   function enqueueOutboxEvent({
     eventType,
     aggregateId,
@@ -1287,6 +1449,7 @@ export function createTreasuryService(db) {
     approvePayment,
     releasePayment,
     settleProviderRemittance,
+    reverseProviderRemittance,
     enqueueOutboxEvent,
     computeCashForecast,
     getControlBalances,
