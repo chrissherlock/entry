@@ -432,14 +432,15 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
       throw new LedgerError('A stable Idempotency-Key of at most 100 characters is required to post a calculated payroll run.', 400);
     }
 
+    const hasCalculationLinkSchema = Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'payroll_calculation_batches'").get()) &&
+      Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'payroll_run_calculation_links'").get()) &&
+      Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'payroll_run_calculation_line_links'").get());
+    if (!hasCalculationLinkSchema) throw new LedgerError('Payroll calculation posting schema is not available in this legacy database; use the isolated Entry.Pay database.', 503);
     const batch = db.prepare(
       'SELECT * FROM payroll_calculation_batches WHERE id = ? AND ledger_id = ?'
     ).get(batchId, activeLedger.id);
     if (!batch) throw new LedgerError('Payroll calculation batch not found.', 404);
     if (batch.status !== 'CALCULATED') throw new LedgerError('Only a completed immutable calculation batch can be posted.', 409);
-    const hasCalculationLinkSchema = Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'payroll_run_calculation_links'").get()) &&
-      Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'payroll_run_calculation_line_links'").get());
-    if (!hasCalculationLinkSchema) throw new LedgerError('Payroll calculation posting schema is not available in this legacy database; use the isolated Entry.Pay database.', 503);
 
     const calculationLines = db.prepare(
       'SELECT * FROM payroll_calculation_lines WHERE batch_id = ? ORDER BY id'
