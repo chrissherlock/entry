@@ -44,6 +44,39 @@ test('Novated packaging profile aggregates two deeds, account-level schedules an
     const firstDeed = await makeDeed(firstContract, 'EMP-1');
     const secondDeed = await makeDeed(secondContract, 'EMP-1');
 
+    const deedUpdate = await request('/api/v1/novated-deeds/' + firstDeed.id, 'PATCH', {
+      vehicleLabel: '2026 Kia EV6 Air',
+      financierName: 'Example Finance',
+      legacyContractRef: 'FIN-2026-001',
+      fbtBaseCostCents: 6845000,
+      fbtTreatment: 'ev_exempt',
+      residualValueExGstCents: 1600000,
+      residualValueIncGstCents: 1760000,
+      residualIsEstimated: true,
+      atoMinimumResidualBps: 2800,
+      latestPayoutQuoteCents: 4125000,
+      latestPayoutQuoteDate: '2026-01-15',
+      midtermAsOfDate: '2026-01-01',
+      openingResidualSavingsCents: 250000,
+      openingPackagingPoolCents: 125000,
+    });
+    assert.equal(deedUpdate.status, 200, await deedUpdate.clone().text());
+    const updatedDeed = (await deedUpdate.json()).deed;
+    assert.equal(updatedDeed.vehicle_label, '2026 Kia EV6 Air');
+    assert.equal(updatedDeed.financier_name, 'Example Finance');
+    assert.equal(updatedDeed.fbt_base_cost_cents, 6845000);
+    assert.equal(updatedDeed.fbt_treatment, 'ev_exempt');
+    assert.equal(updatedDeed.residual_value_inc_gst_cents, 1760000);
+    assert.equal(updatedDeed.residual_is_estimated, 1);
+    assert.equal(updatedDeed.latest_payout_quote_cents, 4125000);
+    assert.equal(updatedDeed.midterm_as_of_date, '2026-01-01');
+    assert.equal(updatedDeed.opening_packaging_pool_cents, 125000);
+
+    const invalidDeedUpdate = await request('/api/v1/novated-deeds/' + firstDeed.id, 'PATCH', {
+      residualValueIncGstCents: -1,
+    });
+    assert.equal(invalidDeedUpdate.status, 400);
+
     const accountSchedule = await request('/api/v1/novated-packaging-profiles/' + profile.id + '/schedules', 'POST', {
       componentType: 'admin_fee', taxType: 'pre_tax', amountPerPayCents: 1250, effectiveFrom: '2026-01-01',
     });
@@ -139,6 +172,8 @@ test('Novated packaging profile aggregates two deeds, account-level schedules an
     assert.ok(approvalLogs.some((row) => row.aggregate_type === 'novated_packaging_schedule' && row.action === 'NOVATED_SCHEDULE_UPDATE'));
     assert.ok(approvalLogs.some((row) => row.aggregate_type === 'novated_packaging_schedule' && row.action === 'NOVATED_SCHEDULE_DELETE'));
     assert.ok(approvalLogs.some((row) => row.aggregate_type === 'novated_packaging_pool_transaction' && row.action === 'NOVATED_POOL_REVERSE'));
+    assert.ok(approvalLogs.some((row) => row.aggregate_type === 'novated_deed' && row.action === 'NOVATED_DEED_CREATE'));
+    assert.ok(approvalLogs.some((row) => row.aggregate_type === 'novated_deed' && row.action === 'NOVATED_DEED_UPDATE'));
 
     const otherProfileResponse = await request('/api/v1/novated-packaging-profiles', 'POST', {
       employeeName: 'Other employee', payFrequency: 'MONTHLY',
