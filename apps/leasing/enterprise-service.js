@@ -2740,6 +2740,8 @@ export function createLeasingEnterpriseService(db) {
     listPackagingProfiles,
     getPackagingProfile,
     updatePackagingProfile,
+    recordNovatedOpeningBalances,
+    reverseNovatedOpeningBalances,
     createNovatedDeed,
     updateNovatedDeed,
     createPackagingSchedule,
