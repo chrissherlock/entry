@@ -18,10 +18,12 @@ test('canonical Novated workbench exposes Books account selectors and opening po
     'nvp-reverse-opening',
     'nvp-opening-reversal-date',
     'nvp-opening-reversal-reason',
+    'nvp-confirm-opening-pool-review',
   ]) {
     assert.match(html, new RegExp('id="' + id + '"'), 'missing workbench control #' + id);
   }
   assert.match(script, /api\('\/api\/v1\/accounts'\)/, 'Books accounts must be loaded from the authoritative ledger API');
+  assert.match(script, /confirmOpeningPoolMigrationReview:/, 'ambiguous legacy pool data requires explicit review confirmation');
   assert.match(script, /poolAssetAccountId:/, 'profile updates must send the canonical pool asset account ID');
   assert.match(script, /openingBalanceEquityAccountId:/, 'profile updates must send the explicit balancing account ID');
   assert.match(script, /residualAssetAccountId:/, 'deed updates must send the deed-specific residual asset account ID');
