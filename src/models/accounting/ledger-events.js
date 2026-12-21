@@ -1311,10 +1311,28 @@ export function createLedgerEventsService(db, ledger) {
 
         let lines;
         let settlementData = null;
+        let novatedOpeningData = null;
         let ruleDesc = '';
         const taxLineMetadata = [];
         const lineTaxAllocations = [];
-        if (cleanType === 'TREASURY_AR_RECEIPT_SETTLED') {
+        if (cleanType === 'LEASE_NOVATED_OPENING_RECORDED') {
+          if (cleanSource !== 'entry.lease' || !verifiedModuleProducer) {
+            throw new LedgerError('LEASE_NOVATED_OPENING_RECORDED requires the signed Entry.Lease module producer identity.', 403, 'UNTRUSTED_EVENT_PRODUCER', { nonRetryable: true });
+          }
+          if (matchedRule) {
+            throw new LedgerError('LEASE_NOVATED_OPENING_RECORDED has a fixed Books-owned posting contract and cannot be overridden by a configurable posting rule.', 422, 'NOVATED_OPENING_POSTING_RULE_FORBIDDEN', { nonRetryable: true });
+          }
+          novatedOpeningData = buildNovatedOpeningBalancePosting({ resolvedLedger, sourceModuleGuid, payload });
+          const existingOpening = db.prepare(
+            'SELECT id FROM novated_opening_balance_postings WHERE entity_id = ? AND ledger_id = ? AND source_system = ? AND profile_id = ? AND opening_version = ?'
+          ).get(cleanEntity, Number(resolvedLedger.id), cleanSource, novatedOpeningData.profileId, novatedOpeningData.openingVersion);
+          if (existingOpening) {
+            throw new LedgerError('This Novated profile opening version has already been posted. Reverse the prior version before posting a replacement.', 409, 'NOVATED_OPENING_VERSION_ALREADY_POSTED', {
+              profileId: novatedOpeningData.profileId, openingVersion: novatedOpeningData.openingVersion, existingPostingId: Number(existingOpening.id), nonRetryable: true,
+            });
+          }
+          lines = novatedOpeningData.lines;
+        } else if (cleanType === 'TREASURY_AR_RECEIPT_SETTLED') {
           if (cleanSource !== 'entry.treasury' || !verifiedModuleProducer || !sourceModuleGuid) {
             throw new LedgerError('TREASURY_AR_RECEIPT_SETTLED requires the signed Entry.Treasury module producer identity.', 403, 'UNTRUSTED_EVENT_PRODUCER', { nonRetryable: true });
           }
@@ -1818,6 +1836,18 @@ export function createLedgerEventsService(db, ledger) {
               ...(settlementId ? { settlementId } : {}),
             })
           );
+
+        if (novatedOpeningData) {
+          db.prepare(
+            'INSERT INTO novated_opening_balance_postings ' +
+            '(entity_id, ledger_id, source_system, source_module_guid, profile_id, opening_version, source_event_id, idempotency_key, journal_entry_id, posting_lines_json, created_at) ' +
+            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+          ).run(
+            cleanEntity, Number(resolvedLedger.id), cleanSource, String(sourceModuleGuid || ''),
+            novatedOpeningData.profileId, novatedOpeningData.openingVersion, Number(info.lastInsertRowid),
+            cleanKey, Number(journalEntry.id), JSON.stringify(lines), now
+          );
+        }
 
         return {
           eventId: Number(info.lastInsertRowid),
