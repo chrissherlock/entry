@@ -39,6 +39,8 @@ export function createTreasuryRemittanceDeliveryAdapter({ leasingBaseUrl } = {})
       }
       if (!['PROVIDER_REMITTANCE_ACKNOWLEDGED', 'PROVIDER_REMITTANCE_REVERSED'].includes(envelope.eventType) ||
           envelope.producerModule !== 'entry.treasury' ||
+          String(envelope.entityId || '') !== String(event.entity_id) ||
+          Number(envelope.ledgerId) !== Number(event.ledger_id) ||
           envelope.idempotencyKey !== idempotencyKey ||
           !envelope.eventId || !envelope.payload) {
         const error = new Error('Persisted Treasury remittance envelope identity is invalid.');
