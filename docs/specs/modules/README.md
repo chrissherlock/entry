@@ -23,6 +23,16 @@ Each specification documents module boundaries, storage, APIs, accounting respon
 | 12 | **Entry.Receivables** | `entry.books.ar` (`entry.receivables` alias) | Layer 3 | [entry-receivables.md](entry-receivables.md) |
 
 
+### Entry.Lease companion specifications
+
+The module specification is supported by these domain-specific documents:
+
+- [Leasing Domain Model and Accounting Boundaries](../leasing-domain-model.md) — legal/commercial wrapper, accounting classification, tax treatment, aggregates and lifecycle invariants.
+- [Leasing Accounting Profiles](../leasing-accounting-profiles.md) — supported accounting scope and deferred capabilities.
+- [Australian Employee-Vehicle Tax, FBT and RFBA](../australian-employee-vehicle-fbt-rfba.md) — FBT valuation, logbook/operating-cost method, ECM, EV exemption, RFBA and forecast controls.
+- [Leasing Architecture and Integration](../../architecture/erp-leasing.md) — persistence, service topology, cross-module events and reconciliation.
+
+
 ## Accounting posting rules
 
 Start with the [Cross-Module Accounting Posting Rules Register](../accounting-posting-rules-register.md) for the current event catalogue, debit/credit account roles, producer status, known implementation gaps and the required documentation contract. The per-module tables below are not proof that a producer or posting path exists.

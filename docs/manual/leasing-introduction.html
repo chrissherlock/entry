@@ -135,54 +135,45 @@
 
             <hr />
 
-            <h2 id="novated-leasing">4. Personal Leasing (Australian Novated Leases)</h2>
-            <p>A <strong>novated lease</strong> is a three-way Australian salary-packaging arrangement governed by a <strong>Deed of Novation</strong> between:</p>
-            <ol>
-              <li><strong>The Employee</strong> (who chooses the car and owns the underlying lease obligation),</li>
-              <li><strong>The Employer</strong> (who agrees to make the lease and running-cost payments out of the employee's salary while employed), and</li>
-              <li><strong>The Financier / Packaging Provider</strong> (who funds the vehicle and administers the running-cost pool).</li>
-            </ol>
-
-            <h3>Why People Use Novated Leases</h3>
-            <ul>
-              <li><strong>Income Tax Savings:</strong> Eligible lease payments and running costs are deducted from <em>pre-tax</em> salary, reducing your taxable income at your marginal tax rate (plus Medicare levy).</li>
-              <li><strong>GST Savings:</strong> You do not pay the 10% GST on the vehicle purchase price (up to the ATO car depreciation limit) nor on bundled running costs such as servicing, tyres, and charging/fuel.</li>
-              <li><strong>Bundled Running-Cost Pool:</strong> Registration, comprehensive insurance, servicing, tyres, fuel/electricity, and roadside assistance are budgeted into a single predictable deduction each pay cycle.</li>
-            </ul>
-
-            <h3>Fringe Benefits Tax (FBT) &amp; the Employee Contribution Method (ECM)</h3>
-            <p>When an employer pays for a car that you use privately, the ATO treats it as a <strong>car fringe benefit</strong> subject to Fringe Benefits Tax (47%). To avoid paying FBT on petrol, diesel, or non-exempt hybrid vehicles, almost all novated leases use the <strong>Employee Contribution Method (ECM)</strong>:</p>
-            <ul>
-              <li>Under the statutory formula, the taxable value of the car benefit is generally <strong>20% of the car's FBT base value per year</strong>.</li>
-              <li>You contribute that exact 20% from your <strong>post-tax</strong> pay. Every $1 of post-tax ECM contribution reduces the taxable FBT value by $1 — bringing the FBT payable to <strong>$0</strong>, while every dollar above that 20% threshold remains <strong>pre-tax</strong>.</li>
-            </ul>
-
-            <h3>Electric Vehicle (EV) FBT Exemption &amp; RFBA</h3>
+            <h2 id="novated-leasing">4. Employee-Vehicle Packaging (Australian Novated Leases)</h2>
             <blockquote>
-              <p><strong>Zero-Emission EV Exemption:</strong> Eligible battery electric vehicles (BEVs) and hydrogen fuel-cell vehicles first held and used on or after 1 July 2022 and priced below the <strong>Luxury Car Tax (LCT) threshold for fuel-efficient vehicles</strong> are <strong>FBT-exempt</strong>. That means <strong>100% of the lease and running costs can be paid pre-tax</strong> with no 20% post-tax ECM offset.</p>
-              <p><strong>Important Caveats:</strong> (1) Plug-in hybrid electric vehicles (<strong>PHEVs</strong>) ceased to be eligible for the FBT exemption from <strong>1 April 2025</strong> unless a binding pre-April 2025 arrangement was already in place. (2) Even though an eligible EV pays $0 FBT, the employer must still calculate a <strong>Reportable Fringe Benefit Amount (RFBA)</strong> on your income statement, which counts toward income tests for <strong>HECS/HELP repayments</strong>, the <strong>Medicare Levy Surcharge (MLS)</strong>, and <strong>Child Care Subsidy / Family Tax Benefits</strong>.</p>
+              <p>A novated lease is a legal and commercial arrangement involving an employee, employer and financier/lessor, documented through a deed of novation. The precise rights and obligations depend on the executed documents: full, split-full and partial novation are not interchangeable. The employer's accounting classification and the tax treatment must be assessed separately.</p>
+              <p>For the authoritative design boundaries, see the <a href="../specs/leasing-domain-model.md">Leasing Domain Model</a>, <a href="../specs/leasing-accounting-profiles.md">Accounting Profiles</a> and <a href="../specs/australian-employee-vehicle-fbt-rfba.md">Australian FBT/RFBA specification</a>. This chapter is an educational overview, not individual tax, legal or accounting advice.</p>
             </blockquote>
 
-            <h3>ATO Minimum Residual (Balloon) Percentages &amp; Key Watch-Outs</h3>
-            <p>To qualify as a genuine lease for Australian tax purposes, the residual value (Ex-GST) at the end of the lease cannot be lower than the ATO's minimum percentage of the financed vehicle cost:</p>
-            <div class="table-wrap">
-              <table class="ledger-table">
-                <thead>
-                  <tr><th>Lease Term</th><th>ATO Minimum Residual (% of Cost, Ex-GST)</th><th>Notes</th></tr>
-                </thead>
-                <tbody>
-                  <tr><td><strong>1 Year</strong></td><td>65.63%</td><td>Shortest standard term</td></tr>
-                  <tr><td><strong>2 Years</strong></td><td>56.25%</td><td>High balloon due at 24 months</td></tr>
-                  <tr><td><strong>3 Years</strong></td><td>46.88%</td><td>Common balance of payment &amp; balloon</td></tr>
-                  <tr><td><strong>4 Years</strong></td><td>37.50%</td><td>Moderate balloon</td></tr>
-                  <tr><td><strong>5 Years</strong></td><td>28.13%</td><td>Lowest standard ATO minimum residual</td></tr>
-                </tbody>
-              </table>
-            </div>
+            <h3>Who has the rights and obligations?</h3>
+            <p>A typical arrangement involves:</p>
+            <ol>
+              <li><strong>The Employee</strong>, who receives the vehicle benefit and may retain some contractual obligations (for example, a residual obligation in a split-full novation);</li>
+              <li><strong>The Employer</strong>, which may assume specified lease obligations and administer payroll/benefits, but is not automatically the accounting lessee merely because it pays invoices;</li>
+              <li><strong>The Financier / Lessor</strong>, which provides the vehicle finance and remains a party to the underlying contract; and</li>
+              <li><strong>The Packaging Provider</strong>, where one administers deductions, budgets and running-cost payments.</li>
+            </ol>
+
+            <h3>Payroll, salary sacrifice and employee contributions</h3>
             <ul>
-              <li><strong>Residual Savings Goal:</strong> Remember that the residual (plus 10% GST) must be paid, refinanced, or covered by trade-in value at the end of the lease. <code>Entry.Lease</code> tracks your dedicated Residual Savings account against this exact target (and can estimate the ATO minimum for you if you don't have the contract sheet handy).</li>
-              <li><strong>Interest Rates &amp; Admin Fees:</strong> Always compare the effective interest rate and ongoing packaging administration fees against a standard car loan or paying cash.</li>
-              <li><strong>Job Changes &amp; Portability:</strong> The lease belongs to <em>you</em>, not your employer. If you leave your job, the Deed of Novation pauses and you must pay the lease directly from after-tax funds until you re-novate with a new employer or pay out the lease.</li>
+              <li><strong>Pre-tax salary sacrifice</strong> is an agreed reduction in future salary/wages in exchange for benefits. It is not automatically an FBT recipient contribution and does not, by itself, establish GST or superannuation treatment.</li>
+              <li><strong>Post-tax recipient contributions / ECM</strong> are separate payments towards the relevant car fringe benefit. They reduce taxable value only where they qualify under the FBT rules, are attributable to that benefit and are properly evidenced.</li>
+              <li><strong>Actual payroll outcomes matter:</strong> a scheduled deduction is not proof that it was withheld or paid. Preserve the pay-run ID, actual pay date, amount and any failure/correction.</li>
+            </ul>
+
+            <h3>Fringe Benefits Tax (FBT) valuation</h3>
+            <p>Where a car fringe benefit is provided, the employer must determine its taxable value using a valid method and the relevant records. The statutory formula method generally uses the statutory percentage (usually 20%) applied to the statutory base value and days the car was used or available for private use, less eligible recipient contributions. The operating-cost method uses eligible operating costs, the substantiated private-use percentage and eligible recipient payments. The method must be elected and supported by the applicable evidence; a 20% ECM amount is not a universal rule for every arrangement.</p>
+            <p>For a novated lease where the employer is regarded as the lessee for FBT purposes, ATO guidance includes lease repayments in operating costs and does not include deemed depreciation or deemed interest on that basis. Other legal arrangements, including hire-purchase, can be treated differently. Where no valid logbook supports a business-use reduction, do not invent a percentage; the applicable operating-cost treatment may require costs to be treated as wholly private.</p>
+
+            <h3>Eligible electric vehicles and RFBA</h3>
+            <blockquote>
+              <p>An eligible zero or low-emissions car (currently qualifying battery-electric and hydrogen fuel-cell cars) may be exempt from FBT if the statutory conditions are met. These include first being held and used on or after 1 July 2022 and no luxury car tax having been payable on importation or sale. Eligibility must be checked against the vehicle's actual history and the threshold/rules applying to the relevant transaction; do not compare only with the current year's threshold.</p>
+              <p>From 1 April 2025, PHEVs are generally no longer eligible for new benefits, subject to specific grandfathering rules for qualifying pre-existing commitments. A home charging station is a separate benefit and is not automatically covered by the car exemption.</p>
+              <p><strong>FBT exemption does not mean RFBA is zero.</strong> Eligible exempt electric-car benefits can still have a notional taxable value for RFBA reporting. The $2,000 threshold is tested against the employee's combined relevant reportable benefits for the FBT year, and the Type 2 gross-up applies. The final RFBA must include relevant benefits from across the employer, not just the vehicle record in Entry.Lease.</p>
+            </blockquote>
+
+            <h3>Residual values and end-of-term planning</h3>
+            <p>ATO minimum residuals are commonly referenced when finance providers structure vehicle leases. The familiar 1–5 year guideline schedule ranges from 65.63% to 28.13% of the relevant cost base. Treat these as tax/lease-structuring guidance and an estimator input, not as a universal test of accounting classification, a substitute for the signed contract or a guarantee that an arrangement is tax-effective. The applicable ATO guidance and transaction facts must be checked for the actual arrangement. Record the contractual residual separately from an estimate, payout quote and any operational residual-savings balance. Entry.Lease may display an <strong>ATO estimator</strong> result marked <strong>Estimated</strong>; the executed contract and current authoritative guidance remain the source of truth.</p>
+            <ul>
+              <li><strong>Residual obligation:</strong> identify who is legally responsible for the balloon/residual and under what circumstances.</li>
+              <li><strong>Packaging pool:</strong> the pool is profile-level and may support multiple vehicle deeds; vehicle-specific residual savings remain deed-attributed. Neither is automatically a GL account.</li>
+              <li><strong>Job changes and reversion:</strong> employment ending does not by itself prove that the deed has reverted or that the employee has become the direct lessee. Confirm the deed, financier documents and effective date before changing payroll instructions or legal/accounting records.</li>
             </ul>
 
             <hr />
