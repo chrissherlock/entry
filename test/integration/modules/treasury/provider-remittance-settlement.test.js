@@ -127,13 +127,13 @@ test('Treasury provider remittance preserves partial settlements and exact resid
     const service = createTreasuryService(db);
     const { account, payment, allocation } = setupPayment(service);
     service.releasePayment({ paymentId: payment.id, releasedBy: 'releaser' });
-    const firstLine = importPayment(service, account.id, 'bank-part-01', -7000);
+    const firstLine = importPayment(service, db, account.id, 'bank-part-01', -7000);
     const first = service.settleProviderRemittance({
       allocationId: allocation.id, statementLineId: firstLine.statementLineId, amountCents: 7000,
       entityId: 'entity-a', ledgerId: 7, settledBy: 'treasury.operator',
     });
     assert.equal(first.outstandingAllocationCents, 5000);
-    const secondLine = importPayment(service, account.id, 'bank-part-02', -5000);
+    const secondLine = importPayment(service, db, account.id, 'bank-part-02', -5000);
     const second = service.settleProviderRemittance({
       allocationId: allocation.id, statementLineId: secondLine.statementLineId, amountCents: 5000,
       entityId: 'entity-a', ledgerId: 7, settledBy: 'treasury.operator',
@@ -163,7 +163,7 @@ test('Treasury rejects bank evidence with currency or amount mismatch and preven
       (err) => err instanceof TreasuryError && err.code === 'PAYMENT_OVER_ALLOCATED'
     );
     service.releasePayment({ paymentId: payment.id, releasedBy: 'releaser' });
-    const line = importPayment(service, account.id, 'bank-payment-short', -11000);
+    const line = importPayment(service, db, account.id, 'bank-payment-short', -11000);
     assert.throws(
       () => service.settleProviderRemittance({
         allocationId: allocation.id, statementLineId: line.statementLineId, amountCents: 12000,
