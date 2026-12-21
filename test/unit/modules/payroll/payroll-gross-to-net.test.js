@@ -184,3 +184,26 @@ test('Wave 0.5 payroll: casual loading, OTE, PAYG/HELP, payroll tax, leave and p
   assert.equal(res.journalSynthesis.totalCreditsCents, 25882);
   assert.equal(res.journalSynthesis.balanced, true);
 });
+
+
+test('Explicit OTE basis is preserved independently from gross and pre-tax salary sacrifice', () => {
+  const result = calculateEmployeePayLine({
+    workerId: 'emp_ote_override',
+    ordinaryEarningsCents: 350000,
+    overtimeEarningsCents: 50000,
+    allowancesCents: 10000,
+    oteEarningsCents: 300000,
+    preTaxDeductionsCents: 50000,
+    paygWithheldCents: 40000,
+    superRateBps: 1200,
+    payrollTaxRateBps: 0,
+    ordinaryHours: 76,
+    annualLeaveAccrualRateBps: 0,
+    hourlyRateCents: 0,
+  });
+  assert.equal(result.grossEarningsCents, 410000);
+  assert.equal(result.oteCents, 300000);
+  assert.equal(result.taxableGrossCents, 360000);
+  assert.equal(result.employerSuperCents, 36000);
+  assert.equal(result.journalSynthesis.balanced, true);
+});
