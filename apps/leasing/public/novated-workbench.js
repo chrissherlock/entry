@@ -108,12 +108,12 @@ async function loadBooksAccounts() {
   booksAccounts = flattenAccounts(data.accounts || []).filter((account) =>
     account.isActive !== false && !account.isSystem);
   poolAssetAccounts = booksAccounts.filter((account) =>
-    leaseControlAccount(account, /novated\\s+(packaging|pool|clearing)/i));
+    leaseControlAccount(account, /novated\s+(packaging|pool|clearing)/i));
   residualAssetAccounts = booksAccounts.filter((account) =>
-    leaseControlAccount(account, /residual\\s+(savings|asset)|novated\\s+residual/i));
+    leaseControlAccount(account, /residual\s+(savings|asset)|novated\s+residual/i));
   openingEquityAccounts = booksAccounts.filter((account) =>
     account.type === 'equity' && !account.isControlAccount &&
-    /opening\\s+balances?\\s+equity/i.test(String(account.code || '') + ' ' + String(account.name || '')));
+    /opening\s+balances?\s+equity/i.test(String(account.code || '') + ' ' + String(account.name || '')));
   populateAccountSelect('#nvp-pool-asset-account', poolAssetAccounts, null, 'Select Entry.Lease pool asset');
   populateAccountSelect('#nvp-edit-residual-asset-account', residualAssetAccounts, null, 'Select Entry.Lease residual asset');
   populateAccountSelect('#nvp-opening-equity-account', openingEquityAccounts, null, 'Select Opening Balance Equity');
