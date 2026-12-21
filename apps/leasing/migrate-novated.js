@@ -337,6 +337,7 @@ export function migrateLegacyNovatedToLeasing(sourceDb, targetLeasingDb, sourceK
     migratedDeeds: 0,
     migratedSchedules: 0,
     migratedTransactions: 0,
+    lifecycleReviewRequired: 0,
     skippedAlreadyMigrated: 0,
     unresolved: [],
     source: {},
@@ -401,6 +402,11 @@ export function migrateLegacyNovatedToLeasing(sourceDb, targetLeasingDb, sourceK
       throw error;
     }
   }
+
+  counts.lifecycleReviewRequired = Number(targetLeasingDb.prepare(
+    "SELECT COUNT(*) AS c FROM novated_deeds WHERE lifecycle_reconciliation_status = 'REVIEW_REQUIRED' " +
+    "AND contract_id IN (SELECT target_row_id FROM novated_migration_map WHERE source_key = ? AND source_table = 'novated_leases')"
+  ).get(origin).c);
 
   // Recompute the profile-wide running balance in stable business-date/row order.
   const profileIds = targetLeasingDb.prepare(
