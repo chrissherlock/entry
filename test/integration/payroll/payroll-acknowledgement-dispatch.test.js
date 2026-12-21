@@ -107,6 +107,35 @@ test('timeout after Leasing commits is replayed with the same idempotency identi
   }
 });
 
+test('expired delivery leases are reclaimed but live leases are not stolen', async () => {
+  const db = openPayrollDatabase(':memory:');
+  try {
+    const envelope = createOutboxRow(db);
+    const now = Date.parse('2026-12-16T00:00:00.000Z');
+    db.prepare("UPDATE payroll_acknowledgement_outbox SET lease_token = 'live-worker', lease_expires_at = ?")
+      .run(new Date(now + 60000).toISOString());
+    const blocked = await dispatchPayrollAcknowledgementOutbox(db, {
+      leasingBaseUrl: 'http://127.0.0.1:3000', now,
+      fetchImpl: async () => { throw new Error('must not dispatch a live lease'); },
+    });
+    assert.equal(blocked.claimed, 0);
+
+    db.prepare("UPDATE payroll_acknowledgement_outbox SET lease_expires_at = ?")
+      .run(new Date(now - 1000).toISOString());
+    const reclaimed = await dispatchPayrollAcknowledgementOutbox(db, {
+      leasingBaseUrl: 'http://127.0.0.1:3000', now,
+      fetchImpl: async (_url, options) => {
+        assert.equal(JSON.parse(options.body).eventId, envelope.eventId);
+        return { ok: true, status: 200, text: async () => JSON.stringify({ replayed: false, event: { event_id: envelope.eventId } }) };
+      },
+    });
+    assert.equal(reclaimed.posted, 1);
+    assert.equal(db.prepare('SELECT attempts FROM payroll_acknowledgement_outbox').get().attempts, 1);
+  } finally {
+    db.close();
+  }
+});
+
 test('permanent Leasing rejection is dead-lettered rather than retried forever', async () => {
   const db = openPayrollDatabase(':memory:');
   try {
