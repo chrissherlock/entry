@@ -12,6 +12,7 @@
 import crypto from 'node:crypto';
 import { withTransaction } from '../../src/models/ledger/db.js';
 import { LedgerError } from '../../src/models/ledger/ledger.js';
+import { validateEmployeeVehicleEvent } from './employee-vehicle-event-contracts.js';
 import {
   calculateLeaseTaxAndGstSavings,
   normalizeIsoDate,
@@ -859,6 +860,105 @@ export function createLeasingEnterpriseService(db) {
     };
   }
 
+  function recordEmployeeVehiclePayrollDeductionEvent(envelope, context = {}) {
+    let event;
+    try {
+      event = validateEmployeeVehicleEvent(envelope);
+    } catch (error) {
+      if (error instanceof TypeError) throw new LedgerError(error.message, 400, 'INVALID_EMPLOYEE_VEHICLE_EVENT');
+      throw error;
+    }
+    if (event.eventType !== 'PAYROLL_DEDUCTION_ACKNOWLEDGED') {
+      throw new LedgerError('Only Payroll deduction acknowledgement events are accepted by this inbox.', 400, 'UNSUPPORTED_EMPLOYEE_VEHICLE_EVENT');
+    }
+    const entityId = String(context.entityId || '').trim();
+    const ledgerId = Number(context.ledgerId);
+    if (!entityId || !Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
+      throw new LedgerError('Authenticated entity and ledger scope are required for Payroll acknowledgements.', 400, 'EVENT_SCOPE_REQUIRED');
+    }
+
+    const agreement = getEmployeeVehicleAgreementOrThrow(event.payload.agreementId);
+    const profile = assertProfileScope(getPackagingProfileOrThrow(event.payload.profileId), { entityId, ledgerId });
+    if (Number(agreement.profile_id) !== Number(profile.id)) {
+      throw new LedgerError('Payroll acknowledgement profile does not match the employee-vehicle agreement.', 409, 'EMPLOYEE_VEHICLE_PROFILE_MISMATCH');
+    }
+    const deed = db.prepare('SELECT * FROM novated_deeds WHERE id = ? AND profile_id = ?')
+      .get(Number(agreement.deed_id), Number(profile.id));
+    if (!deed) throw new LedgerError('Employee-vehicle agreement deed is missing or outside the profile.', 409, 'EMPLOYEE_VEHICLE_DEED_MISMATCH');
+    if (event.payload.deedId !== undefined && Number(event.payload.deedId) !== Number(deed.id)) {
+      throw new LedgerError('Payroll acknowledgement deed attribution does not match the agreement.', 409, 'EMPLOYEE_VEHICLE_DEED_MISMATCH');
+    }
+    if (!String(deed.employee_ref || '').trim() ||
+        String(deed.employee_ref).trim() !== String(event.payload.employeeRef).trim()) {
+      throw new LedgerError('Payroll acknowledgement employee reference does not match the agreement deed.', 409, 'EMPLOYEE_VEHICLE_EMPLOYEE_MISMATCH');
+    }
+    if (event.payload.effectiveDate < String(agreement.effective_from) ||
+        (agreement.effective_to && event.payload.effectiveDate > String(agreement.effective_to))) {
+      throw new LedgerError('Payroll deduction effective date falls outside the employee-vehicle agreement term.', 409, 'EMPLOYEE_VEHICLE_AGREEMENT_DATE_MISMATCH');
+    }
+
+    const canonicalize = (value) => {
+      if (Array.isArray(value)) return value.map(canonicalize);
+      if (value && typeof value === 'object') {
+        return Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonicalize(value[key])]));
+      }
+      return value;
+    };
+    const payloadHash = crypto.createHash('sha256').update(JSON.stringify(canonicalize(event))).digest('hex');
+    const prior = db.prepare(
+      'SELECT event_id, payload_hash FROM employee_vehicle_payroll_deduction_events WHERE idempotency_key = ?'
+    ).get(event.idempotencyKey);
+    if (prior) {
+      if (prior.payload_hash !== payloadHash) {
+        throw new LedgerError('Payroll acknowledgement idempotency key was reused with a different payload.', 409, 'IDEMPOTENCY_CONFLICT');
+      }
+      return {
+        replayed: true,
+        event: db.prepare('SELECT * FROM employee_vehicle_payroll_deduction_events WHERE event_id = ?').get(prior.event_id),
+      };
+    }
+    const eventIdPrior = db.prepare(
+      'SELECT event_id, payload_hash FROM employee_vehicle_payroll_deduction_events WHERE event_id = ?'
+    ).get(event.eventId);
+    if (eventIdPrior) throw new LedgerError('Payroll acknowledgement event ID already exists under another idempotency key.', 409, 'EVENT_ID_CONFLICT');
+
+    try {
+      db.prepare(`
+        INSERT INTO employee_vehicle_payroll_deduction_events (
+          event_id, idempotency_key, payload_hash, schema_version, source_module,
+          entity_id, ledger_id, agreement_id, profile_id, deed_id, employee_ref,
+          component_type, amount_cents, currency, effective_date, pay_date,
+          payroll_run_id, payroll_line_id, payroll_journal_entry_id, source_reference,
+          evidence_json, payload_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        event.eventId, event.idempotencyKey, payloadHash, event.schemaVersion, event.producerModule,
+        entityId, ledgerId, agreement.agreement_id, profile.id, deed.id, event.payload.employeeRef,
+        event.payload.componentType, event.payload.amountCents, event.payload.currency,
+        event.payload.effectiveDate, event.payload.payDate, event.payload.payrollRunId,
+        event.payload.payrollLineId, event.payload.payrollJournalEntryId, event.payload.sourceReference,
+        JSON.stringify(event.payload.evidence), JSON.stringify(event)
+      );
+    } catch (error) {
+      if (/UNIQUE constraint/.test(String(error.message))) {
+        throw new LedgerError('A Payroll deduction acknowledgement already exists for this run, line, agreement and component.', 409, 'PAYROLL_ACKNOWLEDGEMENT_EXISTS');
+      }
+      throw error;
+    }
+    return {
+      replayed: false,
+      event: db.prepare('SELECT * FROM employee_vehicle_payroll_deduction_events WHERE event_id = ?').get(event.eventId),
+    };
+  }
+
+  function listEmployeeVehiclePayrollDeductionEvents(agreementId, context = {}) {
+    const agreement = getEmployeeVehicleAgreementOrThrow(agreementId);
+    assertProfileScope(getPackagingProfileOrThrow(agreement.profile_id), context);
+    return db.prepare(
+      'SELECT * FROM employee_vehicle_payroll_deduction_events WHERE agreement_id = ? ORDER BY effective_date, pay_date, event_id'
+    ).all(String(agreementId));
+  }
+
   function createEmployeeVehicleAccountingAssessment(agreementId, input = {}, context = {}) {
     const agreement = getEmployeeVehicleAgreementOrThrow(agreementId);
     const profile = assertProfileScope(getPackagingProfileOrThrow(agreement.profile_id), context);
@@ -1097,14 +1197,18 @@ export function createLeasingEnterpriseService(db) {
     if (context.ledgerId && Number(contract.ledger_id) !== Number(context.ledgerId)) {
       throw new LedgerError('Lease contract is outside the active ledger scope.', 404);
     }
+    if (String(contract.arrangement_type || '').toUpperCase() !== 'NOVATED') {
+      db.prepare("UPDATE lease_contracts SET arrangement_type = 'NOVATED' WHERE id = ?").run(contract.id);
+      // Keep the in-memory authorization subject aligned with the persisted
+      // arrangement type. NOVATED_PACKAGING_ADMIN must be able to create the
+      // deed that establishes the NOVATED classification in the first place.
+      contract.arrangement_type = 'NOVATED';
+    }
     const auth = rbac.assertAuthorized({
       userId: context.userId || 'system', bookId: context.bookId || 'default',
       allowedRoles: ['NOVATED_PACKAGING_ADMIN', 'LEASING_ADMIN', 'LEASE_ADMINISTRATOR'],
       contract, action: 'NOVATED_DEED_CREATE',
     });
-    if (String(contract.arrangement_type || '').toUpperCase() !== 'NOVATED') {
-      db.prepare("UPDATE lease_contracts SET arrangement_type = 'NOVATED' WHERE id = ?").run(contract.id);
-    }
     return withTransaction(db, () => {
       let profile;
       if (input.profileId !== undefined && input.profileId !== null) {
@@ -3220,6 +3324,8 @@ export function createLeasingEnterpriseService(db) {
     createNovatedDeed,
     updateNovatedDeed,
     getEmployeeVehicleAgreementForDeed,
+    recordEmployeeVehiclePayrollDeductionEvent,
+    listEmployeeVehiclePayrollDeductionEvents,
     createEmployeeVehicleAccountingAssessment,
     decideEmployeeVehicleAccountingAssessment,
     createEmployeeVehicleAgreementSuccession,
