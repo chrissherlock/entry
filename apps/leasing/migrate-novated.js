@@ -177,6 +177,24 @@ function ensureDeed(sourceDb, targetDb, sourceKey, legacyLease, account, profile
     let deed = targetDb.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(Number(mapped.target_row_id));
     if (!deed) throw new Error('Migration map points to a missing canonical deed.');
     assertMappedTargetExists(targetDb, mapped, 'novated_deeds');
+    const existingAgreement = targetDb.prepare(
+      'SELECT agreement_id FROM employee_vehicle_agreements WHERE deed_id = ?'
+    ).get(deed.id);
+    if (!existingAgreement) {
+      // Older importer versions stamped the technical lease row with AASB 16.
+      // That is not an evidence-backed employee-vehicle assessment.
+      targetDb.prepare('UPDATE lease_contracts SET accounting_standard = NULL WHERE id = ?').run(deed.contract_id);
+      const agreementId = 'EMP-VEH-' + sourceKey.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 60) + '-' + legacyLease.id;
+      targetDb.prepare(
+        'INSERT INTO employee_vehicle_agreements (agreement_id, profile_id, deed_id, legal_wrapper_type, jurisdiction, effective_from, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)'
+      ).run(
+        agreementId, profileId, deed.id,
+        String(legacyLease.legal_wrapper_type || 'NOVATED_DEED').toUpperCase(),
+        String(legacyLease.jurisdiction || 'AU').toUpperCase(),
+        String(legacyLease.lease_start_date || new Date().toISOString().slice(0, 10)),
+        'novated-migration:' + sourceKey
+      );
+    }
     // Upgrade rows created by an earlier importer version. A migration-map hit
     // must not leave the old lossy TERMINATED mapping in place or default the
     // new review fields to NOT_REQUIRED.
