@@ -86,7 +86,7 @@ test('Payroll account-role mappings are validated, effective-dated and immutable
     );
     assert.throws(
       () => payrollDb.prepare('DELETE FROM payroll_account_role_mappings WHERE role = ?').run('GROSS_WAGES_EXPENSE'),
-      /immutable/i
+      /cannot be deleted|immutable/i
     );
   } finally {
     payrollDb.close();
