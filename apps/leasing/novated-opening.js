@@ -36,6 +36,9 @@ export function createNovatedOpeningService(db, {
   function readState(profile) {
     const opening = resolveLatestOutboxEvent(profile.opening_outbox_event_id);
     const reversal = resolveLatestOutboxEvent(profile.opening_reversal_outbox_event_id);
+    if ((profile.opening_outbox_event_id && !opening) || (profile.opening_reversal_outbox_event_id && !reversal)) {
+      throw new LedgerError('Novated opening state references a missing outbox event; refusing to create another posting.', 500, 'NOVATED_OPENING_OUTBOX_REFERENCE_MISSING');
+    }
     let status = 'not_posted';
     if (opening) {
       if (reversal) {
@@ -126,7 +129,7 @@ export function createNovatedOpeningService(db, {
     }
     const effectiveDates = [...new Set([...(openingPoolCents > 0 ? [profileDate] : []), ...deedDates].filter(Boolean))];
     if ((openingPoolCents > 0 && !profileDate) || effectiveDates.length !== 1 ||
-        (profileDate && deedDates.some((date) => date !== profileDate))) {
+        (openingPoolCents > 0 && profileDate && deedDates.some((date) => date !== profileDate))) {
       throw new LedgerError(
         'A single profile opening journal must use one common as-of date. Align the profile pool date and all deed residual opening dates before posting.',
         400,
@@ -138,6 +141,9 @@ export function createNovatedOpeningService(db, {
     if (!effectiveDate) throw new LedgerError('An opening-balance as-of date is required.', 400);
 
     const openingVersion = Number(profile.opening_balance_version || 0) + 1;
+    if (!Number.isSafeInteger(openingVersion) || openingVersion <= 0) {
+      throw new LedgerError('Opening-balance version exceeds the supported integer range.', 409, 'NOVATED_OPENING_VERSION_EXHAUSTED');
+    }
     const payload = {
       profileId: Number(profile.id),
       openingVersion,
