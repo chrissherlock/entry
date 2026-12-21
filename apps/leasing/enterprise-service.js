@@ -151,7 +151,7 @@ export function createLeasingEnterpriseService(db) {
       aggregateType: 'lease_credit_review',
       aggregateId: review.id,
       action: 'CREDIT_APPROVE',
-      actorUserId: userId,
+      actorUserId: context.userId || 'system',
       actorRole: authInfo.roleKey,
       approvalAmountCents: review.requested_amount_cents,
       decision: cleanDecision,
@@ -794,7 +794,7 @@ export function createLeasingEnterpriseService(db) {
   function revertNovatedDeed(deedId, { reversionDate = new Date().toISOString().slice(0, 10), reason = 'Employment ended' } = {}, context = {}) {
     const deed = db.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(Number(deedId));
     if (!deed) throw new LedgerError(`Novated deed #${deedId} not found.`, 404);
-    const profile = assertProfileScope(getPackagingProfileOrThrow(deed.profile_id), context);
+    assertProfileScope(getPackagingProfileOrThrow(deed.profile_id), context);
     const c = getContractOrThrow(db, deed.contract_id);
     if (context.entityId && String(c.entity_id) !== String(context.entityId)) {
       throw new LedgerError('Lease contract is outside the active entity scope.', 404);
