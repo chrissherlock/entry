@@ -128,7 +128,7 @@ Every dispatch to `POST /api/v1/ledger-events` carries:
 ## 7. Outbound Webhook Outbox (`Entry.Books` → External Subscribers)
 
 `src/models/integrations/outbox.js` implements the outbound direction inside `books.db`:
-- **Catalogue:** `invoice.posted`, `payment.received`, `bill.posted`, `bill.paid`, `inventory.valuation.changed`, `journal.posted`, `journal.reversed`, `period.closed` (`EVENT_SCHEMA_VERSION = '1.0'`).
+- **Catalogue:** `invoice.posted`, `payment.received`, `bill.posted`, `bill.paid`, `journal.posted`, `journal.reversed`, `period.closed` (`EVENT_SCHEMA_VERSION = '1.0'`).
 - **Signing:** Every webhook delivery includes an HMAC-SHA256 signature header (`t=<unix-seconds>,v1=<hex-digest>`) computed over `${timestampSec}.${rawBody}`, with zero-downtime secret-rotation verification (`verifyWebhookSignature`).
 - **Reliability:** Events are written inside the same `runInTransaction` block as the ledger mutation and delivered asynchronously with bounded exponential backoff, dead-letter tracking, and audited operator replay.
 
