@@ -335,7 +335,7 @@ The review of the Wave 3 moves found no intentional deletion or weakening of the
 
 ### Wave 7 final verification and evidence limits — 2026-12-21
 
-The implemented hybrid layout is represented by 227 Node.js test files and four Playwright browser/support files. The inventory contains structured entries for all 231 files; 80 Node.js mappings remain explicitly provisional pending exact production source-symbol tracing and assertion-level verification. Do not treat those provisional mappings as independently verified enforcement-point evidence.
+The implemented hybrid layout is represented by 227 Node.js test files and four Playwright browser/support files. The inventory contains structured entries for all 231 files. All 227 Node test entries now have concrete production source-symbol/enforcement mappings traced against their imports and exercised assertions; zero provisional source-symbol mappings remain. The four browser/support files are separately classified by browser acceptance or fixture/teardown responsibility.
 
 Final-layout PR CI [50769188839](https://github.com/chrissherlock/entry/actions/runs/50769188839) passed all six required jobs: three Node shards, PDF receipt text extraction, Playwright browser acceptance and dependency security audit. Separate full-suite/V8 profiling [50769188605](https://github.com/chrissherlock/entry/actions/runs/50769188605) passed 544/544 Node tests across 227 files, zero failures and zero skips, concurrency 8, in 29.005 seconds. The profile artifact is [node-unit-test-profile-247](https://github.com/chrissherlock/entry/actions/runs/50769188605/artifacts/17423907255). This is Node-suite wall time, not the full six-job PR critical path; no sub-26-second end-to-end CI claim is made.
 
