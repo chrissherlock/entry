@@ -105,7 +105,7 @@ export function createLeasingOutboxPersistenceAdapter(db, { workerId = 'shared-l
     },
     listCandidates({ now, limit, ledgerId = null }) {
       const ledgerClause = Number.isSafeInteger(Number(ledgerId)) && Number(ledgerId) > 0 ? ' AND ledger_id = ?' : '';
-      const params = [attemptsLimit, now, now, now, ...(ledgerClause ? [Number(ledgerId)] : []), limit];
+      const params = [attemptsLimit, now, now, now, now, ...(ledgerClause ? [Number(ledgerId)] : []), limit];
       return db.prepare(`
         SELECT * FROM outbox_events
         WHERE (
@@ -149,7 +149,7 @@ export function createLeasingOutboxPersistenceAdapter(db, { workerId = 'shared-l
             AND (status <> 'leased' OR lease_expires_at IS NULL OR lease_expires_at <= ?)
             AND (lease_token IS NULL OR lease_expires_at IS NULL OR lease_expires_at <= ?)
             ${ledgerClause}
-        `).run(workerId, now, leaseExpiresAt, token, candidate.id, attemptsLimit, now, now, now, ...(ledgerClause ? [Number(ledgerId)] : []));
+        `).run(workerId, now, leaseExpiresAt, token, candidate.id, attemptsLimit, now, now, now, now, ...(ledgerClause ? [Number(ledgerId)] : []));
         if (Number(result.changes || 0) !== 1) return null;
         return { ...db.prepare('SELECT * FROM outbox_events WHERE id = ?').get(candidate.id), _leaseToken: token };
       });
