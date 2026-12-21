@@ -41,13 +41,26 @@ test('Layer 2 Slice 4: Loan outbox dispatches LOAN_INTEREST_ACCRUED, dead-letter
       },
     });
 
-    assert.equal(res.processed, 2);
+    assert.equal(res.processed, 1);
     assert.equal(res.postedCount, 1);
-    assert.equal(res.deadLetterCount, 1);
+    assert.equal(res.deadLetterCount, 0);
     const postedAck = db.prepare("SELECT ledger_event_id, journal_entry_id FROM loan_events_outbox WHERE status = 'posted'").get();
     assert.equal(postedAck.ledger_event_id, 5010);
     assert.equal(postedAck.journal_entry_id, 501);
     assert.equal(res.results.find((item) => item.status === 'posted').eventId, 5010);
+
+    // The later event for this facility is intentionally held until the first
+    // event is acknowledged; a subsequent dispatch now sees it as eligible.
+    const second = await dispatchLoanOutbox(db, {
+      erpBooksBaseUrl: 'http://books.local',
+      fetchImpl: async () => ({
+        ok: false,
+        status: 403,
+        json: async () => ({ code: 'CONTROL_ACCOUNT_OWNER_MISMATCH', error: 'Mismatch', details: { nonRetryable: true } }),
+      }),
+    });
+    assert.equal(second.processed, 1);
+    assert.equal(second.deadLetterCount, 1);
 
     const ctrl = getLoanControlBalances(db, { asOfDate: '2026-11-30' });
     assert.equal(ctrl.moduleKey, 'entry.loan');
@@ -194,7 +207,7 @@ test('Loan shared outbox fences concurrent workers and preserves per-facility ev
     assert.equal(finalDispatch.postedCount, 1);
     assert.equal(secondCalls, 1);
     const rows = db.prepare('SELECT idempotency_key, status FROM loan_events_outbox ORDER BY id').all();
-    assert.deepEqual(rows, [
+    assert.deepEqual(rows.map((row) => ({ ...row })), [
       { idempotency_key: 'loan-order-first', status: 'posted' },
       { idempotency_key: 'loan-order-second', status: 'posted' },
     ]);
