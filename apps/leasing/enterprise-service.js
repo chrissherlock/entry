@@ -516,135 +516,295 @@ export function createLeasingEnterpriseService(db) {
     return db.prepare('SELECT * FROM lease_securitization_pools WHERE id = ?').get(Number(info.lastInsertRowid));
   }
 
-  // --- Novated Lease Extension (`NOVATED_PACKAGING`) ---
-  function createNovatedDeed(contractId, input = {}, { userId = 'system', bookId = 'default' } = {}) {
-    const c = getContractOrThrow(db, contractId);
-    if (String(c.arrangement_type || '').toUpperCase() !== 'NOVATED') {
-      db.prepare("UPDATE lease_contracts SET arrangement_type = 'NOVATED' WHERE id = ?").run(c.id);
-      c.arrangement_type = 'NOVATED';
-    }
-    rbac.assertAuthorized({
-      userId,
-      bookId,
-      allowedRoles: ['NOVATED_PACKAGING_ADMIN', 'LEASING_ADMIN', 'LEASE_ADMINISTRATOR'],
-      contract: c,
-      action: 'NOVATED_DEED_CREATE',
-    });
-    const info = db
-      .prepare(
-        `INSERT INTO novated_deeds (
-           contract_id, employer_entity_id, packaging_provider_entity_id, employee_ref,
-           deed_start_date, deed_end_date, residual_value_inc_gst_cents, status
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, 'ACTIVE')`
-      )
-      .run(
-        c.id,
-        String(input.employerEntityId || ''),
-        String(input.packagingProviderEntityId || ''),
-        String(input.employeeRef || ''),
-        String(input.deedStartDate || new Date().toISOString().slice(0, 10)),
-        input.deedEndDate || null,
-        Math.max(0, Math.round(Number(input.residualValueIncGstCents || 0)))
-      );
-    return db.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(Number(info.lastInsertRowid));
+
+  // --- Canonical Novated Packaging Profiles ---
+  function getPackagingProfileOrThrow(profileId) {
+    const profile = db.prepare('SELECT * FROM novated_packaging_profiles WHERE id = ?').get(Number(profileId));
+    if (!profile) throw new LedgerError('Novated packaging profile #' + profileId + ' not found.', 404);
+    return profile;
   }
 
-  function addPackagingSchedule(deedId, input = {}, { userId = 'system', bookId = 'default' } = {}) {
-    const deed = db.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(Number(deedId));
-    if (!deed) throw new LedgerError(`Novated deed #${deedId} not found.`, 404);
-    const c = getContractOrThrow(db, deed.contract_id);
-    rbac.assertAuthorized({
-      userId,
-      bookId,
-      allowedRoles: ['NOVATED_PACKAGING_ADMIN', 'LEASING_ADMIN'],
-      contract: c,
-      action: 'NOVATED_SCHEDULE_ADD',
+  function getProfileContract(profileId) {
+    return db.prepare(
+      'SELECT c.* FROM novated_deeds d JOIN lease_contracts c ON c.id = d.contract_id ' +
+      'WHERE d.profile_id = ? ORDER BY d.id LIMIT 1'
+    ).get(Number(profileId)) || null;
+  }
+
+  function assertProfileScope(profile, context = {}) {
+    if (context.entityId !== undefined && context.entityId !== null &&
+        String(profile.entity_id) !== String(context.entityId)) {
+      throw new LedgerError('Packaging profile is outside the active entity scope.', 404);
+    }
+    if (context.ledgerId !== undefined && context.ledgerId !== null && context.ledgerId !== '' &&
+        Number(profile.ledger_id) !== Number(context.ledgerId)) {
+      throw new LedgerError('Packaging profile is outside the active ledger scope.', 404);
+    }
+    return profile;
+  }
+
+  function assertProfileAuthorized(profile, context, action, contract = null) {
+    return rbac.assertAuthorized({
+      userId: context.userId || 'system',
+      bookId: context.bookId || 'default',
+      allowedRoles: ['NOVATED_PACKAGING_ADMIN', 'LEASING_ADMIN', 'LEASE_ADMINISTRATOR'],
+      contract,
+      action,
     });
-    const info = db
-      .prepare(
-        `INSERT INTO packaging_deduction_schedules (
-           deed_id, effective_from, effective_to, pay_frequency,
-           pre_tax_amount_cents, post_tax_ecm_amount_cents, fbt_method, gst_credit_eligible
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-      .run(
-        deed.id,
-        String(input.effectiveFrom || deed.deed_start_date),
-        input.effectiveTo || null,
-        String(input.payFrequency || 'FORTNIGHTLY').toUpperCase(),
-        Math.max(0, Math.round(Number(input.preTaxAmountCents || 0))),
-        Math.max(0, Math.round(Number(input.postTaxEcmAmountCents || 0))),
-        String(input.fbtMethod || 'ECM_STATUTORY').toUpperCase(),
-        input.gstCreditEligible === false ? 0 : 1
-      );
+  }
+
+  function createPackagingProfile(input = {}, context = {}) {
+    const entityId = String(input.entityId || context.entityId || 'default');
+    const ledgerId = Number(input.ledgerId || context.ledgerId || 1);
+    if (context.entityId && entityId !== String(context.entityId)) {
+      throw new LedgerError('Packaging profile must belong to the active entity.', 403);
+    }
+    if (context.ledgerId && ledgerId !== Number(context.ledgerId)) {
+      throw new LedgerError('Packaging profile must belong to the active ledger.', 403);
+    }
+    assertProfileAuthorized({ entity_id: entityId, ledger_id: ledgerId }, context, 'NOVATED_PROFILE_CREATE');
+    const frequency = String(input.payFrequency || 'FORTNIGHTLY').toUpperCase();
+    if (!['WEEKLY', 'FORTNIGHTLY', 'MONTHLY'].includes(frequency)) {
+      throw new LedgerError('Invalid packaging pay frequency.', 400);
+    }
+    const fee = Number(input.preTaxAdminFeeCents || 0);
+    if (!Number.isSafeInteger(fee) || fee < 0) throw new LedgerError('Invalid pre-tax administration fee.', 400);
+    const info = db.prepare(
+      'INSERT INTO novated_packaging_profiles ' +
+      '(entity_id, ledger_id, employee_name, employer_name, provider_name, account_reference, pay_frequency, pre_tax_admin_fee_cents, notes) ' +
+      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    ).run(entityId, ledgerId, String(input.employeeName || ''), String(input.employerName || ''),
+      String(input.providerName || ''), String(input.accountReference || ''), frequency, fee, String(input.notes || ''));
+    return getPackagingProfile(Number(info.lastInsertRowid));
+  }
+
+  function listPackagingProfiles({ entityId = null, ledgerId = null } = {}) {
+    const where = [];
+    const params = [];
+    if (entityId !== null && entityId !== '') { where.push('p.entity_id = ?'); params.push(String(entityId)); }
+    if (ledgerId !== null && ledgerId !== '') { where.push('p.ledger_id = ?'); params.push(Number(ledgerId)); }
+    return db.prepare(
+      'SELECT p.*, COUNT(DISTINCT d.id) AS deed_count, ' +
+      "COALESCE(SUM(CASE WHEN d.status = 'ACTIVE' THEN 1 ELSE 0 END), 0) AS active_deed_count " +
+      'FROM novated_packaging_profiles p LEFT JOIN novated_deeds d ON d.profile_id = p.id ' +
+      (where.length ? 'WHERE ' + where.join(' AND ') + ' ' : '') +
+      'GROUP BY p.id ORDER BY p.id'
+    ).all(...params);
+  }
+
+  function getPackagingProfile(profileId, context = {}) {
+    const profile = assertProfileScope(getPackagingProfileOrThrow(profileId), context);
+    return {
+      ...profile,
+      deeds: db.prepare(
+        'SELECT d.*, c.contract_number, c.title, c.status AS contract_status ' +
+        'FROM novated_deeds d JOIN lease_contracts c ON c.id = d.contract_id ' +
+        'WHERE d.profile_id = ? ORDER BY d.id'
+      ).all(profile.id),
+      schedules: listPackagingSchedules(profile.id),
+      transactions: listPackagingPoolTransactions(profile.id),
+    };
+  }
+
+  function updatePackagingProfile(profileId, updates = {}, context = {}) {
+    const profile = assertProfileScope(getPackagingProfileOrThrow(profileId), context);
+    assertProfileAuthorized(profile, context, 'NOVATED_PROFILE_UPDATE', getProfileContract(profile.id));
+    const frequency = String(updates.payFrequency ?? profile.pay_frequency).toUpperCase();
+    if (!['WEEKLY', 'FORTNIGHTLY', 'MONTHLY'].includes(frequency)) {
+      throw new LedgerError('Invalid packaging pay frequency.', 400);
+    }
+    const fee = Number(updates.preTaxAdminFeeCents ?? profile.pre_tax_admin_fee_cents);
+    if (!Number.isSafeInteger(fee) || fee < 0) throw new LedgerError('Invalid pre-tax administration fee.', 400);
+    db.prepare(
+      'UPDATE novated_packaging_profiles SET employee_name = ?, employer_name = ?, provider_name = ?, ' +
+      'account_reference = ?, pay_frequency = ?, pre_tax_admin_fee_cents = ?, notes = ?, ' +
+      "updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?"
+    ).run(String(updates.employeeName ?? profile.employee_name), String(updates.employerName ?? profile.employer_name),
+      String(updates.providerName ?? profile.provider_name), String(updates.accountReference ?? profile.account_reference),
+      frequency, fee, String(updates.notes ?? profile.notes), profile.id);
+    return getPackagingProfile(profile.id);
+  }
+
+  function createNovatedDeed(contractId, input = {}, context = {}) {
+    const contract = getContractOrThrow(db, contractId);
+    if (context.entityId && String(contract.entity_id) !== String(context.entityId)) {
+      throw new LedgerError('Lease contract is outside the active entity scope.', 404);
+    }
+    if (context.ledgerId && Number(contract.ledger_id) !== Number(context.ledgerId)) {
+      throw new LedgerError('Lease contract is outside the active ledger scope.', 404);
+    }
+    rbac.assertAuthorized({
+      userId: context.userId || 'system', bookId: context.bookId || 'default',
+      allowedRoles: ['NOVATED_PACKAGING_ADMIN', 'LEASING_ADMIN', 'LEASE_ADMINISTRATOR'],
+      contract, action: 'NOVATED_DEED_CREATE',
+    });
+    if (String(contract.arrangement_type || '').toUpperCase() !== 'NOVATED') {
+      db.prepare("UPDATE lease_contracts SET arrangement_type = 'NOVATED' WHERE id = ?").run(contract.id);
+    }
+    return withTransaction(db, () => {
+      let profile;
+      if (input.profileId !== undefined && input.profileId !== null) {
+        profile = getPackagingProfileOrThrow(input.profileId);
+        if (profile.entity_id !== contract.entity_id || Number(profile.ledger_id) !== Number(contract.ledger_id)) {
+          throw new LedgerError('Novated deed and profile must share entity and ledger.', 409);
+        }
+      } else {
+        const info = db.prepare(
+          'INSERT INTO novated_packaging_profiles (entity_id, ledger_id, employee_name, employer_name, provider_name, account_reference, pay_frequency, notes) ' +
+          'VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+        ).run(contract.entity_id, contract.ledger_id, String(input.employeeName || input.employeeRef || ''),
+          String(input.employerName || input.employerEntityId || ''), String(input.providerName || input.packagingProviderEntityId || ''),
+          String(input.accountReference || ''), String(input.payFrequency || 'FORTNIGHTLY').toUpperCase(), String(input.notes || ''));
+        profile = getPackagingProfileOrThrow(Number(info.lastInsertRowid));
+      }
+      const info = db.prepare(
+        'INSERT INTO novated_deeds (contract_id, profile_id, employer_entity_id, packaging_provider_entity_id, employee_ref, ' +
+        "deed_start_date, deed_end_date, residual_value_inc_gst_cents, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE')"
+      ).run(contract.id, profile.id, String(input.employerEntityId || profile.employer_name || ''),
+        String(input.packagingProviderEntityId || profile.provider_name || ''), String(input.employeeRef || profile.employee_name || ''),
+        String(input.deedStartDate || new Date().toISOString().slice(0, 10)), input.deedEndDate || null,
+        Math.max(0, Math.round(Number(input.residualValueIncGstCents || 0))));
+      return db.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(Number(info.lastInsertRowid));
+    });
+  }
+
+  function resolveProfileDeed(profileId, deedId) {
+    if (deedId === undefined || deedId === null || deedId === '') return null;
+    const deed = db.prepare('SELECT * FROM novated_deeds WHERE id = ? AND profile_id = ?').get(Number(deedId), Number(profileId));
+    if (!deed) throw new LedgerError('Deed attribution must belong to the packaging profile.', 409);
+    return deed;
+  }
+
+  function createPackagingSchedule(profileId, input = {}, context = {}) {
+    const profile = assertProfileScope(getPackagingProfileOrThrow(profileId), context);
+    const deed = resolveProfileDeed(profile.id, input.deedId);
+    const contract = deed ? getContractOrThrow(db, deed.contract_id) : getProfileContract(profile.id);
+    assertProfileAuthorized(profile, context, 'NOVATED_SCHEDULE_ADD', contract);
+    const frequency = String(input.payFrequency || profile.pay_frequency).toUpperCase();
+    if (!['WEEKLY', 'FORTNIGHTLY', 'MONTHLY'].includes(frequency)) throw new LedgerError('Invalid schedule frequency.', 400);
+    const taxType = String(input.taxType || 'mixed').toLowerCase();
+    if (!['pre_tax', 'post_tax', 'mixed'].includes(taxType)) throw new LedgerError('Invalid schedule tax type.', 400);
+    const preTax = Math.max(0, Math.round(Number(input.preTaxAmountCents || 0)));
+    const postTax = Math.max(0, Math.round(Number(input.postTaxEcmAmountCents || 0)));
+    const amount = input.amountPerPayCents === undefined ? preTax + postTax : Math.max(0, Math.round(Number(input.amountPerPayCents)));
+    const info = db.prepare(
+      'INSERT INTO packaging_deduction_schedules (profile_id, deed_id, component_type, tax_type, amount_per_pay_cents, ' +
+      'effective_from, effective_to, pay_frequency, pre_tax_amount_cents, post_tax_ecm_amount_cents, fbt_method, gst_credit_eligible) ' +
+      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    ).run(profile.id, deed ? deed.id : null, String(input.componentType || 'other'), taxType, amount,
+      String(input.effectiveFrom || (deed && deed.deed_start_date) || new Date().toISOString().slice(0, 10)),
+      input.effectiveTo || null, frequency, preTax, postTax, String(input.fbtMethod || 'ECM_STATUTORY').toUpperCase(),
+      input.gstCreditEligible === false ? 0 : 1);
     return db.prepare('SELECT * FROM packaging_deduction_schedules WHERE id = ?').get(Number(info.lastInsertRowid));
   }
 
-  function postPackagingPoolTransaction(deedId, input = {}, { userId = 'system', bookId = 'default' } = {}) {
+  function addPackagingSchedule(deedId, input = {}, context = {}) {
     const deed = db.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(Number(deedId));
-    if (!deed) throw new LedgerError(`Novated deed #${deedId} not found.`, 404);
-    const c = getContractOrThrow(db, deed.contract_id);
-    rbac.assertAuthorized({
-      userId,
-      bookId,
-      allowedRoles: ['NOVATED_PACKAGING_ADMIN', 'LEASING_ADMIN'],
-      contract: c,
-      action: 'NOVATED_POOL_POST',
-    });
-    const txType = String(input.txType || 'DEDUCTION_INFLOW').toUpperCase();
+    if (!deed) throw new LedgerError('Novated deed #' + deedId + ' not found.', 404);
+    return createPackagingSchedule(deed.profile_id, { ...input, deedId: deed.id }, context);
+  }
+
+  function listPackagingSchedules(profileId, { asOfDate = null, entityId = null, ledgerId = null } = {}) {
+    assertProfileScope(getPackagingProfileOrThrow(profileId), { entityId, ledgerId });
+    const clauses = ['profile_id = ?'];
+    const params = [Number(profileId)];
+    if (asOfDate) { clauses.push('effective_from <= ?'); params.push(String(asOfDate).slice(0, 10)); clauses.push('(effective_to IS NULL OR effective_to >= ?)'); params.push(String(asOfDate).slice(0, 10)); }
+    return db.prepare('SELECT * FROM packaging_deduction_schedules WHERE ' + clauses.join(' AND ') + ' ORDER BY effective_from, id').all(...params);
+  }
+
+  function recomputePackagingPoolBalances(profileId) {
+    const rows = db.prepare(
+      'SELECT id, tx_type, gross_amount_cents FROM packaging_pool_transactions WHERE profile_id = ? ORDER BY tx_date, id'
+    ).all(Number(profileId));
+    let balance = 0;
+    const update = db.prepare('UPDATE packaging_pool_transactions SET running_pool_balance_cents = ? WHERE id = ?');
+    for (const row of rows) {
+      const inflow = row.tx_type === 'DEDUCTION_INFLOW' || row.tx_type === 'REFUND';
+      balance += (inflow ? 1 : -1) * Number(row.gross_amount_cents || 0);
+      update.run(balance, row.id);
+    }
+    return balance;
+  }
+
+  function createPackagingPoolTransaction(profileId, input = {}, context = {}) {
+    const profile = assertProfileScope(getPackagingProfileOrThrow(profileId), context);
+    const deed = resolveProfileDeed(profile.id, input.deedId);
+    const contract = deed ? getContractOrThrow(db, deed.contract_id) : getProfileContract(profile.id);
+    assertProfileAuthorized(profile, context, 'NOVATED_POOL_POST', contract);
+    const type = String(input.txType || 'DEDUCTION_INFLOW').toUpperCase();
+    const allowed = ['DEDUCTION_INFLOW', 'FINANCE_PAYMENT', 'FUEL', 'REGO', 'INSURANCE', 'SERVICING', 'TYRES', 'ADMIN_FEE', 'REFUND'];
+    if (!allowed.includes(type)) throw new LedgerError('Unsupported packaging pool transaction type.', 400);
     const gross = Math.max(0, Math.round(Number(input.grossAmountCents || 0)));
     const gst = Math.max(0, Math.round(Number(input.gstAmountCents || 0)));
-    const net = input.netAmountCents !== undefined ? Math.round(Number(input.netAmountCents)) : gross - gst;
-
+    const net = input.netAmountCents === undefined ? gross - gst : Math.round(Number(input.netAmountCents));
+    const txDate = String(input.txDate || new Date().toISOString().slice(0, 10)).slice(0, 10);
     return withTransaction(db, () => {
-      const lastRow = db
-        .prepare('SELECT running_pool_balance_cents AS bal FROM packaging_pool_transactions WHERE deed_id = ? ORDER BY id DESC LIMIT 1')
-        .get(deed.id);
-      const prevBal = Number(lastRow?.bal || 0);
-      const isInflow = txType === 'DEDUCTION_INFLOW' || txType === 'REFUND';
-      const nextBal = isInflow ? prevBal + gross : prevBal - gross;
-
-      const info = db
-        .prepare(
-          `INSERT INTO packaging_pool_transactions (
-             deed_id, tx_date, tx_type, gross_amount_cents, gst_amount_cents,
-             net_amount_cents, running_pool_balance_cents, external_ref
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-        )
-        .run(
-          deed.id,
-          String(input.txDate || new Date().toISOString().slice(0, 10)),
-          txType,
-          gross,
-          gst,
-          net,
-          nextBal,
-          String(input.externalRef || '')
-        );
+      const info = db.prepare(
+        'INSERT INTO packaging_pool_transactions (profile_id, deed_id, tx_date, tx_type, source_event_type, gross_amount_cents, ' +
+        'gst_amount_cents, net_amount_cents, pre_tax_amount_cents, post_tax_amount_cents, journal_entry_id, memo, external_ref) ' +
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+      ).run(profile.id, deed ? deed.id : null, txDate, type, String(input.sourceEventType || ''), gross, gst, net,
+        Math.max(0, Math.round(Number(input.preTaxAmountCents || 0))), Math.max(0, Math.round(Number(input.postTaxAmountCents || 0))),
+        input.journalEntryId === undefined ? null : Number(input.journalEntryId), String(input.memo || ''), String(input.externalRef || ''));
+      const balance = recomputePackagingPoolBalances(profile.id);
       const tx = db.prepare('SELECT * FROM packaging_pool_transactions WHERE id = ?').get(Number(info.lastInsertRowid));
-
-      const eventType = isInflow ? 'LEASE_NOVATED_DEDUCTION_POSTED' : 'LEASE_PACKAGING_POOL_DISBURSED';
-      const outboxEvent = enqueueOutbox(db, {
-        contractId: c.id,
-        eventType,
-        entityId: c.entity_id,
-        ledgerId: c.ledger_id,
-        effectiveDate: tx.tx_date,
-        description: `${txType} for novated deed #${deed.id}`,
-        payload: { deedId: deed.id, txType, grossAmountCents: gross, gstAmountCents: gst, netAmountCents: net, runningPoolBalanceCents: nextBal },
+      const inflow = type === 'DEDUCTION_INFLOW' || type === 'REFUND';
+      const event = enqueueOutbox(db, {
+        contractId: deed ? deed.contract_id : null,
+        entityId: profile.entity_id,
+        ledgerId: profile.ledger_id,
+        effectiveDate: txDate,
+        eventType: inflow ? 'LEASE_NOVATED_DEDUCTION_POSTED' : 'LEASE_PACKAGING_POOL_DISBURSED',
+        externalRef: tx.external_ref,
+        description: type + ' for novated packaging profile #' + profile.id,
+        payload: { profileId: profile.id, deedId: deed ? deed.id : null, txType: type, grossAmountCents: gross,
+          gstAmountCents: gst, netAmountCents: net, runningPoolBalanceCents: balance,
+          preTaxAmountCents: tx.pre_tax_amount_cents, postTaxAmountCents: tx.post_tax_amount_cents,
+          journalEntryId: tx.journal_entry_id },
       });
-
-      return { transaction: tx, runningPoolBalanceCents: nextBal, outboxEvent };
+      return { transaction: tx, runningPoolBalanceCents: balance, outboxEvent: event };
     });
   }
 
-  function revertNovatedDeed(deedId, { reversionDate = new Date().toISOString().slice(0, 10), reason = 'Employment ended' } = {}, { userId = 'system', bookId = 'default' } = {}) {
+  function postPackagingPoolTransaction(deedId, input = {}, context = {}) {
+    const deed = db.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(Number(deedId));
+    if (!deed) throw new LedgerError('Novated deed #' + deedId + ' not found.', 404);
+    return createPackagingPoolTransaction(deed.profile_id, { ...input, deedId: deed.id }, context);
+  }
+
+  function listPackagingPoolTransactions(profileId, { asOfDate = null, entityId = null, ledgerId = null } = {}) {
+    assertProfileScope(getPackagingProfileOrThrow(profileId), { entityId, ledgerId });
+    return db.prepare(
+      'SELECT * FROM packaging_pool_transactions WHERE profile_id = ?' +
+      (asOfDate ? ' AND tx_date <= ?' : '') + ' ORDER BY tx_date, id'
+    ).all(...(asOfDate ? [Number(profileId), String(asOfDate).slice(0, 10)] : [Number(profileId)]));
+  }
+
+  function reconcilePackagingPool(profileId, { asOfDate = null, entityId = null, ledgerId = null } = {}) {
+    const rows = listPackagingPoolTransactions(profileId, { asOfDate, entityId, ledgerId });
+    let balance = 0;
+    for (const row of rows) {
+      balance += ((row.tx_type === 'DEDUCTION_INFLOW' || row.tx_type === 'REFUND') ? 1 : -1) * Number(row.gross_amount_cents || 0);
+    }
+    const stored = rows.length ? Number(rows[rows.length - 1].running_pool_balance_cents || 0) : 0;
+    return { profileId: Number(profileId), asOfDate: asOfDate || null, transactionCount: rows.length,
+      calculatedBalanceCents: balance, storedBalanceCents: stored, reconciled: balance === stored };
+  }
+
+  function revertNovatedDeed(deedId, { reversionDate = new Date().toISOString().slice(0, 10), reason = 'Employment ended' } = {}, context = {}) {
     const deed = db.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(Number(deedId));
     if (!deed) throw new LedgerError(`Novated deed #${deedId} not found.`, 404);
+    assertProfileScope(getPackagingProfileOrThrow(deed.profile_id), context);
     const c = getContractOrThrow(db, deed.contract_id);
+    if (context.entityId && String(c.entity_id) !== String(context.entityId)) {
+      throw new LedgerError('Lease contract is outside the active entity scope.', 404);
+    }
+    if (context.ledgerId && Number(c.ledger_id) !== Number(context.ledgerId)) {
+      throw new LedgerError('Lease contract is outside the active ledger scope.', 404);
+    }
     const authInfo = rbac.assertAuthorized({
-      userId,
-      bookId,
+      userId: context.userId || 'system',
+      bookId: context.bookId || 'default',
       allowedRoles: ['NOVATED_PACKAGING_ADMIN', 'LEASING_ADMIN', 'LEASE_ADMINISTRATOR'],
       contract: c,
       action: 'DEED_REVERT',
@@ -664,7 +824,7 @@ export function createLeasingEnterpriseService(db) {
         aggregateType: 'novated_deed',
         aggregateId: deed.id,
         action: 'DEED_REVERT',
-        actorUserId: userId,
+        actorUserId: context.userId || 'system',
         actorRole: authInfo.roleKey,
         decision: 'APPROVED',
         reason,
@@ -766,30 +926,21 @@ export function createLeasingEnterpriseService(db) {
       }
     }
 
-    // Novated packaging pool net balance as of cleanDate
-    const poolRows = db
-      .prepare(
-        `SELECT t.deed_id, t.running_pool_balance_cents AS bal
-         FROM packaging_pool_transactions t
-         JOIN novated_deeds d ON d.id = t.deed_id
-         JOIN lease_contracts c ON c.id = d.contract_id
-         WHERE t.tx_date <= ?
-           ${entityId ? 'AND c.entity_id = ?' : ''}
-           ${ledgerId !== null && ledgerId !== undefined && ledgerId !== '' ? 'AND c.ledger_id = ?' : ''}
-         ORDER BY t.deed_id ASC, t.tx_date DESC, t.id DESC`
-      )
-      .all(
-        cleanDate,
-        ...(entityId ? [String(entityId)] : []),
-        ...(ledgerId !== null && ledgerId !== undefined && ledgerId !== '' ? [Number(ledgerId)] : [])
-      );
-    const seenDeeds = new Set();
-    let novatedPoolCents = 0;
-    for (const pr of poolRows) {
-      if (seenDeeds.has(pr.deed_id)) continue;
-      seenDeeds.add(pr.deed_id);
-      novatedPoolCents += Number(pr.bal || 0);
+    // Novated packaging pool is an account/profile aggregate, not a deed balance.
+    const profileClauses = ['1=1'];
+    const profileParams = [cleanDate];
+    if (entityId) { profileClauses.push('p.entity_id = ?'); profileParams.push(String(entityId)); }
+    if (ledgerId !== null && ledgerId !== undefined && ledgerId !== '') {
+      profileClauses.push('p.ledger_id = ?'); profileParams.push(Number(ledgerId));
     }
+    const profileRows = db.prepare(
+      'SELECT p.id, COALESCE((' +
+      'SELECT t.running_pool_balance_cents FROM packaging_pool_transactions t ' +
+      'WHERE t.profile_id = p.id AND t.tx_date <= ? ORDER BY t.tx_date DESC, t.id DESC LIMIT 1' +
+      '), 0) AS bal FROM novated_packaging_profiles p WHERE ' + profileClauses.join(' AND ')
+    ).all(...profileParams);
+    let novatedPoolCents = 0;
+    for (const profile of profileRows) novatedPoolCents += Number(profile.bal || 0);
 
     // Pending outbox events as of cleanDate
     const outboxClauses = ["status IN ('pending', 'failed')", 'effective_date <= ?'];
@@ -860,7 +1011,7 @@ export function createLeasingEnterpriseService(db) {
           controlAccountRole: 'NOVATED_PACKAGING_POOL',
           subledgerBalanceCents: novatedPoolCents,
           subledgerBalance: Number((novatedPoolCents / 100).toFixed(2)),
-          activeContractCount: seenDeeds.size,
+          activeContractCount: profileRows.length,
           pendingOutboxCount: pendingNovatedCount,
           pendingOutboxNetCents: pendingNovatedNetCents,
           pendingOutboxNetAmount: Number((pendingNovatedNetCents / 100).toFixed(2)),
@@ -1843,8 +1994,17 @@ export function createLeasingEnterpriseService(db) {
     addPaymentLine,
     getDelinquencyAging,
     createSecuritizationPool,
+    createPackagingProfile,
+    listPackagingProfiles,
+    getPackagingProfile,
+    updatePackagingProfile,
     createNovatedDeed,
+    createPackagingSchedule,
+    listPackagingSchedules,
     addPackagingSchedule,
+    createPackagingPoolTransaction,
+    listPackagingPoolTransactions,
+    reconcilePackagingPool,
     postPackagingPoolTransaction,
     revertNovatedDeed,
     getControlBalances,

@@ -554,27 +554,84 @@ export function createLeasingRouter({
     res.status(201).json({ pool });
   });
 
+  const novatedScope = (req) => ({
+    entityId: String(req.context?.activeEntityId || req.headers['x-entity-id'] || 'default'),
+    ledgerId: Number(req.context?.activeLedgerId || req.headers['x-ledger-id'] || 1),
+  });
+
+  router.get('/api/v1/novated-packaging-profiles', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const profiles = ctx.enterprise.listPackagingProfiles(novatedScope(req));
+    res.json({ profiles });
+  });
+
+  router.post('/api/v1/novated-packaging-profiles', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const profile = ctx.enterprise.createPackagingProfile(req.body ?? {}, { ...actorCtx(req), ...novatedScope(req) });
+    res.status(201).json({ profile });
+  });
+
+  router.get('/api/v1/novated-packaging-profiles/:id', (req, res) => {
+    const ctx = getLeasingContext(req);
+    res.json({ profile: ctx.enterprise.getPackagingProfile(req.params.id, novatedScope(req)) });
+  });
+
+  router.patch('/api/v1/novated-packaging-profiles/:id', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const profile = ctx.enterprise.updatePackagingProfile(req.params.id, req.body ?? {}, { ...actorCtx(req), ...novatedScope(req) });
+    res.json({ profile });
+  });
+
+  router.get('/api/v1/novated-packaging-profiles/:id/schedules', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const schedules = ctx.enterprise.listPackagingSchedules(req.params.id, { asOfDate: req.query.asOfDate ?? null, ...novatedScope(req) });
+    res.json({ schedules });
+  });
+
+  router.post('/api/v1/novated-packaging-profiles/:id/schedules', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const schedule = ctx.enterprise.createPackagingSchedule(req.params.id, req.body ?? {}, { ...actorCtx(req), ...novatedScope(req) });
+    res.status(201).json({ schedule });
+  });
+
+  router.get('/api/v1/novated-packaging-profiles/:id/pool', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const transactions = ctx.enterprise.listPackagingPoolTransactions(req.params.id, { asOfDate: req.query.asOfDate ?? null, ...novatedScope(req) });
+    res.json({ transactions });
+  });
+
+  router.post('/api/v1/novated-packaging-profiles/:id/pool', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const result = ctx.enterprise.createPackagingPoolTransaction(req.params.id, req.body ?? {}, { ...actorCtx(req), ...novatedScope(req) });
+    res.status(201).json(result);
+  });
+
+  router.get('/api/v1/novated-packaging-profiles/:id/reconcile', (req, res) => {
+    const ctx = getLeasingContext(req);
+    res.json(ctx.enterprise.reconcilePackagingPool(req.params.id, { asOfDate: req.query.asOfDate ?? null, ...novatedScope(req) }));
+  });
+
   router.post('/api/v1/contracts/:id/novated-deed', (req, res) => {
     const ctx = getLeasingContext(req);
-    const deed = ctx.enterprise.createNovatedDeed(req.params.id, req.body ?? {}, actorCtx(req));
+    const deed = ctx.enterprise.createNovatedDeed(req.params.id, req.body ?? {}, { ...actorCtx(req), ...novatedScope(req) });
     res.status(201).json({ deed });
   });
 
   router.post('/api/v1/novated-deeds/:id/schedules', (req, res) => {
     const ctx = getLeasingContext(req);
-    const schedule = ctx.enterprise.addPackagingSchedule(req.params.id, req.body ?? {}, actorCtx(req));
+    const schedule = ctx.enterprise.addPackagingSchedule(req.params.id, req.body ?? {}, { ...actorCtx(req), ...novatedScope(req) });
     res.status(201).json({ schedule });
   });
 
   router.post('/api/v1/novated-deeds/:id/pool', (req, res) => {
     const ctx = getLeasingContext(req);
-    const result = ctx.enterprise.postPackagingPoolTransaction(req.params.id, req.body ?? {}, actorCtx(req));
+    const result = ctx.enterprise.postPackagingPoolTransaction(req.params.id, req.body ?? {}, { ...actorCtx(req), ...novatedScope(req) });
     res.status(201).json(result);
   });
 
   router.post('/api/v1/novated-deeds/:id/revert', (req, res) => {
     const ctx = getLeasingContext(req);
-    const result = ctx.enterprise.revertNovatedDeed(req.params.id, req.body ?? {}, actorCtx(req));
+    const result = ctx.enterprise.revertNovatedDeed(req.params.id, req.body ?? {}, { ...actorCtx(req), ...novatedScope(req) });
     res.json(result);
   });
 

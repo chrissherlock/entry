@@ -294,23 +294,69 @@ function applyLeasingSchema(db) {
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
 
+    CREATE TABLE IF NOT EXISTS novated_packaging_profiles (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      entity_id TEXT NOT NULL DEFAULT 'default',
+      ledger_id INTEGER NOT NULL DEFAULT 1,
+      employee_name TEXT NOT NULL DEFAULT '',
+      employer_name TEXT NOT NULL DEFAULT '',
+      provider_name TEXT NOT NULL DEFAULT '',
+      account_reference TEXT NOT NULL DEFAULT '',
+      pay_frequency TEXT NOT NULL DEFAULT 'FORTNIGHTLY'
+        CHECK (pay_frequency IN ('WEEKLY', 'FORTNIGHTLY', 'MONTHLY')),
+      pre_tax_admin_fee_cents INTEGER NOT NULL DEFAULT 0 CHECK (pre_tax_admin_fee_cents >= 0),
+      notes TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+
     CREATE TABLE IF NOT EXISTS novated_deeds (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       contract_id INTEGER NOT NULL REFERENCES lease_contracts(id) ON DELETE CASCADE,
+      profile_id INTEGER REFERENCES novated_packaging_profiles(id) ON DELETE RESTRICT,
       employer_entity_id TEXT NOT NULL DEFAULT '',
       packaging_provider_entity_id TEXT NOT NULL DEFAULT '',
       employee_ref TEXT NOT NULL DEFAULT '',
       deed_start_date TEXT NOT NULL,
       deed_end_date TEXT,
       reversion_date TEXT,
+      vehicle_label TEXT NOT NULL DEFAULT '',
+      financier_name TEXT NOT NULL DEFAULT '',
+      legacy_contract_ref TEXT NOT NULL DEFAULT '',
+      termination_date TEXT,
+      fbt_base_cost_cents INTEGER NOT NULL DEFAULT 0,
+      fbt_treatment TEXT NOT NULL DEFAULT 'statutory_fraction',
+      statutory_rate_bps INTEGER NOT NULL DEFAULT 0,
+      annual_ecm_target_cents INTEGER NOT NULL DEFAULT 0,
+      monthly_lease_net_cents INTEGER NOT NULL DEFAULT 0,
+      monthly_lease_gst_cents INTEGER NOT NULL DEFAULT 0,
       residual_value_inc_gst_cents INTEGER NOT NULL DEFAULT 0,
+      residual_value_ex_gst_cents INTEGER NOT NULL DEFAULT 0,
+      residual_is_estimated INTEGER NOT NULL DEFAULT 0 CHECK (residual_is_estimated IN (0, 1)),
+      ato_minimum_residual_bps INTEGER,
+      midterm_as_of_date TEXT,
+      opening_residual_savings_cents INTEGER NOT NULL DEFAULT 0,
+      opening_packaging_pool_cents INTEGER NOT NULL DEFAULT 0,
+      opening_journal_entry_id INTEGER,
+      latest_payout_quote_cents INTEGER,
+      latest_payout_quote_date TEXT,
+      residual_asset_account_id INTEGER,
+      pool_liability_account_id INTEGER,
+      settlement_insurer_payout_cents INTEGER,
+      settlement_contract_payout_cents INTEGER,
+      settlement_pool_refund_cents INTEGER,
+      settlement_notes TEXT NOT NULL DEFAULT '',
       status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'REVERTED', 'TERMINATED')),
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
 
     CREATE TABLE IF NOT EXISTS packaging_deduction_schedules (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
-      deed_id INTEGER NOT NULL REFERENCES novated_deeds(id) ON DELETE CASCADE,
+      profile_id INTEGER NOT NULL REFERENCES novated_packaging_profiles(id) ON DELETE CASCADE,
+      deed_id INTEGER,
+      component_type TEXT NOT NULL DEFAULT 'legacy_combined',
+      tax_type TEXT NOT NULL DEFAULT 'mixed' CHECK (tax_type IN ('pre_tax', 'post_tax', 'mixed')),
+      amount_per_pay_cents INTEGER NOT NULL DEFAULT 0 CHECK (amount_per_pay_cents >= 0),
       effective_from TEXT NOT NULL,
       effective_to TEXT,
       pay_frequency TEXT NOT NULL DEFAULT 'FORTNIGHTLY' CHECK (pay_frequency IN ('WEEKLY', 'FORTNIGHTLY', 'MONTHLY')),
@@ -318,24 +364,265 @@ function applyLeasingSchema(db) {
       post_tax_ecm_amount_cents INTEGER NOT NULL DEFAULT 0,
       fbt_method TEXT NOT NULL DEFAULT 'ECM_STATUTORY' CHECK (fbt_method IN ('ECM_STATUTORY', 'EV_FBT_EXEMPT', 'OPERATING_COST')),
       gst_credit_eligible INTEGER NOT NULL DEFAULT 1 CHECK (gst_credit_eligible IN (0, 1)),
-      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      FOREIGN KEY (deed_id, profile_id) REFERENCES novated_deeds(id, profile_id) ON DELETE CASCADE
     );
 
     CREATE TABLE IF NOT EXISTS packaging_pool_transactions (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
-      deed_id INTEGER NOT NULL REFERENCES novated_deeds(id) ON DELETE CASCADE,
+      profile_id INTEGER NOT NULL REFERENCES novated_packaging_profiles(id) ON DELETE CASCADE,
+      deed_id INTEGER,
       tx_date TEXT NOT NULL,
       tx_type TEXT NOT NULL CHECK (tx_type IN (
         'DEDUCTION_INFLOW', 'FINANCE_PAYMENT', 'FUEL', 'REGO', 'INSURANCE',
         'SERVICING', 'TYRES', 'ADMIN_FEE', 'REFUND'
       )),
+      source_event_type TEXT NOT NULL DEFAULT '',
       gross_amount_cents INTEGER NOT NULL DEFAULT 0,
       gst_amount_cents INTEGER NOT NULL DEFAULT 0,
       net_amount_cents INTEGER NOT NULL DEFAULT 0,
+      pre_tax_amount_cents INTEGER NOT NULL DEFAULT 0,
+      post_tax_amount_cents INTEGER NOT NULL DEFAULT 0,
       running_pool_balance_cents INTEGER NOT NULL DEFAULT 0,
+      journal_entry_id INTEGER,
+      memo TEXT NOT NULL DEFAULT '',
       external_ref TEXT NOT NULL DEFAULT '',
-      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      FOREIGN KEY (deed_id, profile_id) REFERENCES novated_deeds(id, profile_id) ON DELETE CASCADE
     );
+  `);
+
+  // Canonical packaging profiles: upgrade pre-profile databases without losing deed-owned rows.
+  const deedCols = new Set(db.prepare('PRAGMA table_info(novated_deeds)').all().map((c) => c.name));
+  if (!deedCols.has('profile_id')) {
+    db.exec('ALTER TABLE novated_deeds ADD COLUMN profile_id INTEGER REFERENCES novated_packaging_profiles(id) ON DELETE RESTRICT;');
+  }
+
+  const deedAdditions = [
+    ['vehicle_label', "TEXT NOT NULL DEFAULT ''"],
+    ['financier_name', "TEXT NOT NULL DEFAULT ''"],
+    ['legacy_contract_ref', "TEXT NOT NULL DEFAULT ''"],
+    ['termination_date', 'TEXT DEFAULT NULL'],
+    ['fbt_base_cost_cents', 'INTEGER NOT NULL DEFAULT 0'],
+    ['fbt_treatment', "TEXT NOT NULL DEFAULT 'statutory_fraction'"],
+    ['statutory_rate_bps', 'INTEGER NOT NULL DEFAULT 0'],
+    ['annual_ecm_target_cents', 'INTEGER NOT NULL DEFAULT 0'],
+    ['monthly_lease_net_cents', 'INTEGER NOT NULL DEFAULT 0'],
+    ['monthly_lease_gst_cents', 'INTEGER NOT NULL DEFAULT 0'],
+    ['residual_value_ex_gst_cents', 'INTEGER NOT NULL DEFAULT 0'],
+    ['residual_is_estimated', 'INTEGER NOT NULL DEFAULT 0'],
+    ['ato_minimum_residual_bps', 'INTEGER DEFAULT NULL'],
+    ['midterm_as_of_date', 'TEXT DEFAULT NULL'],
+    ['opening_residual_savings_cents', 'INTEGER NOT NULL DEFAULT 0'],
+    ['opening_packaging_pool_cents', 'INTEGER NOT NULL DEFAULT 0'],
+    ['opening_journal_entry_id', 'INTEGER DEFAULT NULL'],
+    ['latest_payout_quote_cents', 'INTEGER DEFAULT NULL'],
+    ['latest_payout_quote_date', 'TEXT DEFAULT NULL'],
+    ['residual_asset_account_id', 'INTEGER DEFAULT NULL'],
+    ['pool_liability_account_id', 'INTEGER DEFAULT NULL'],
+    ['settlement_insurer_payout_cents', 'INTEGER DEFAULT NULL'],
+    ['settlement_contract_payout_cents', 'INTEGER DEFAULT NULL'],
+    ['settlement_pool_refund_cents', 'INTEGER DEFAULT NULL'],
+    ['settlement_notes', "TEXT NOT NULL DEFAULT ''"],
+  ];
+  for (const [column, definition] of deedAdditions) {
+    if (!deedCols.has(column)) db.exec('ALTER TABLE novated_deeds ADD COLUMN ' + column + ' ' + definition + ';');
+  }
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS novated_migration_map (
+      source_key TEXT NOT NULL,
+      source_table TEXT NOT NULL,
+      source_row_id INTEGER NOT NULL,
+      target_table TEXT NOT NULL,
+      target_row_id INTEGER NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      PRIMARY KEY (source_key, source_table, source_row_id),
+      UNIQUE (source_key, target_table, target_row_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_novated_migration_target
+      ON novated_migration_map(target_table, target_row_id);
+  `);
+
+  // The composite child foreign keys are checked as soon as existing deeds are updated.
+  // Install the referenced unique parent key before assigning profile IDs.
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_novated_deeds_id_profile ON novated_deeds(id, profile_id);');
+
+  // Existing canonical databases did not retain the legacy account aggregate. The safe
+  // compatibility baseline is one profile per existing deed; never guess multi-deed groups.
+  const unprofiledDeeds = db.prepare(
+    `SELECT d.id, d.employer_entity_id, d.packaging_provider_entity_id, d.employee_ref,
+            c.entity_id, c.ledger_id
+       FROM novated_deeds d
+       JOIN lease_contracts c ON c.id = d.contract_id
+      WHERE d.profile_id IS NULL
+      ORDER BY d.id`
+  ).all();
+  const insertProfile = db.prepare(
+    `INSERT INTO novated_packaging_profiles
+       (entity_id, ledger_id, employee_name, employer_name, provider_name)
+     VALUES (?, ?, ?, ?, ?)`
+  );
+  const assignProfile = db.prepare('UPDATE novated_deeds SET profile_id = ? WHERE id = ?');
+  for (const deed of unprofiledDeeds) {
+    const info = insertProfile.run(
+      String(deed.entity_id || 'default'),
+      Number(deed.ledger_id || 1),
+      String(deed.employee_ref || ''),
+      String(deed.employer_entity_id || ''),
+      String(deed.packaging_provider_entity_id || '')
+    );
+    assignProfile.run(Number(info.lastInsertRowid), Number(deed.id));
+  }
+
+  db.exec(`
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_novated_deeds_id_profile
+      ON novated_deeds(id, profile_id);
+    CREATE INDEX IF NOT EXISTS idx_novated_profiles_scope
+      ON novated_packaging_profiles(entity_id, ledger_id, id);
+    CREATE INDEX IF NOT EXISTS idx_novated_deeds_profile
+      ON novated_deeds(profile_id, id);
+  `);
+
+  // Rebuild the old deed-only child tables. Copy every existing amount and running
+  // balance exactly; the one-profile-per-deed baseline preserves their old scope.
+  const scheduleInfo = db.prepare('PRAGMA table_info(packaging_deduction_schedules)').all();
+  const scheduleCols = new Set(scheduleInfo.map((c) => c.name));
+  const scheduleDeed = scheduleInfo.find((c) => c.name === 'deed_id');
+  if (!scheduleCols.has('profile_id') || Number(scheduleDeed?.notnull) === 1) {
+    const orphanSchedules = Number(db.prepare(
+      'SELECT COUNT(*) AS c FROM packaging_deduction_schedules s LEFT JOIN novated_deeds d ON d.id = s.deed_id WHERE d.id IS NULL'
+    ).get().c);
+    if (orphanSchedules > 0) {
+      throw new Error('Cannot upgrade Novated schedules: ' + orphanSchedules + ' rows reference missing deeds.');
+    }
+    db.exec('DROP TABLE IF EXISTS packaging_deduction_schedules_profile_upgrade;');
+    db.exec(`
+      CREATE TABLE packaging_deduction_schedules_profile_upgrade (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        profile_id INTEGER NOT NULL REFERENCES novated_packaging_profiles(id) ON DELETE CASCADE,
+        deed_id INTEGER,
+        component_type TEXT NOT NULL DEFAULT 'legacy_combined',
+        tax_type TEXT NOT NULL DEFAULT 'mixed' CHECK (tax_type IN ('pre_tax', 'post_tax', 'mixed')),
+        amount_per_pay_cents INTEGER NOT NULL DEFAULT 0 CHECK (amount_per_pay_cents >= 0),
+        effective_from TEXT NOT NULL,
+        effective_to TEXT,
+        pay_frequency TEXT NOT NULL DEFAULT 'FORTNIGHTLY' CHECK (pay_frequency IN ('WEEKLY', 'FORTNIGHTLY', 'MONTHLY')),
+        pre_tax_amount_cents INTEGER NOT NULL DEFAULT 0,
+        post_tax_ecm_amount_cents INTEGER NOT NULL DEFAULT 0,
+        fbt_method TEXT NOT NULL DEFAULT 'ECM_STATUTORY' CHECK (fbt_method IN ('ECM_STATUTORY', 'EV_FBT_EXEMPT', 'OPERATING_COST')),
+        gst_credit_eligible INTEGER NOT NULL DEFAULT 1 CHECK (gst_credit_eligible IN (0, 1)),
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+        FOREIGN KEY (deed_id, profile_id) REFERENCES novated_deeds(id, profile_id) ON DELETE CASCADE
+      );
+    `);
+    db.exec(`
+      INSERT INTO packaging_deduction_schedules_profile_upgrade
+        (id, profile_id, deed_id, component_type, tax_type, amount_per_pay_cents,
+         effective_from, effective_to, pay_frequency, pre_tax_amount_cents,
+         post_tax_ecm_amount_cents, fbt_method, gst_credit_eligible, created_at)
+      SELECT s.id, d.profile_id, s.deed_id, 'legacy_combined', 'mixed',
+             s.pre_tax_amount_cents + s.post_tax_ecm_amount_cents,
+             s.effective_from, s.effective_to, s.pay_frequency,
+             s.pre_tax_amount_cents, s.post_tax_ecm_amount_cents,
+             s.fbt_method, s.gst_credit_eligible, s.created_at
+        FROM packaging_deduction_schedules s
+        JOIN novated_deeds d ON d.id = s.deed_id;
+      DROP TABLE packaging_deduction_schedules;
+      ALTER TABLE packaging_deduction_schedules_profile_upgrade RENAME TO packaging_deduction_schedules;
+    `);
+  }
+
+  const txInfo = db.prepare('PRAGMA table_info(packaging_pool_transactions)').all();
+  const txCols = new Set(txInfo.map((c) => c.name));
+  const txDeed = txInfo.find((c) => c.name === 'deed_id');
+  if (!txCols.has('profile_id') || Number(txDeed?.notnull) === 1) {
+    const orphanTransactions = Number(db.prepare(
+      'SELECT COUNT(*) AS c FROM packaging_pool_transactions t LEFT JOIN novated_deeds d ON d.id = t.deed_id WHERE d.id IS NULL'
+    ).get().c);
+    if (orphanTransactions > 0) {
+      throw new Error('Cannot upgrade Novated pool transactions: ' + orphanTransactions + ' rows reference missing deeds.');
+    }
+    db.exec('DROP TABLE IF EXISTS packaging_pool_transactions_profile_upgrade;');
+    db.exec(`
+      CREATE TABLE packaging_pool_transactions_profile_upgrade (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        profile_id INTEGER NOT NULL REFERENCES novated_packaging_profiles(id) ON DELETE CASCADE,
+        deed_id INTEGER,
+        tx_date TEXT NOT NULL,
+        tx_type TEXT NOT NULL CHECK (tx_type IN (
+          'DEDUCTION_INFLOW', 'FINANCE_PAYMENT', 'FUEL', 'REGO', 'INSURANCE',
+          'SERVICING', 'TYRES', 'ADMIN_FEE', 'REFUND'
+        )),
+        source_event_type TEXT NOT NULL DEFAULT '',
+        gross_amount_cents INTEGER NOT NULL DEFAULT 0,
+        gst_amount_cents INTEGER NOT NULL DEFAULT 0,
+        net_amount_cents INTEGER NOT NULL DEFAULT 0,
+        pre_tax_amount_cents INTEGER NOT NULL DEFAULT 0,
+        post_tax_amount_cents INTEGER NOT NULL DEFAULT 0,
+        running_pool_balance_cents INTEGER NOT NULL DEFAULT 0,
+        journal_entry_id INTEGER,
+        memo TEXT NOT NULL DEFAULT '',
+        external_ref TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+        FOREIGN KEY (deed_id, profile_id) REFERENCES novated_deeds(id, profile_id) ON DELETE CASCADE
+      );
+    `);
+    db.exec(`
+      INSERT INTO packaging_pool_transactions_profile_upgrade
+        (id, profile_id, deed_id, tx_date, tx_type, source_event_type,
+         gross_amount_cents, gst_amount_cents, net_amount_cents,
+         running_pool_balance_cents, external_ref, memo, created_at)
+      SELECT t.id, d.profile_id, t.deed_id, t.tx_date, t.tx_type, t.tx_type,
+             t.gross_amount_cents, t.gst_amount_cents, t.net_amount_cents,
+             t.running_pool_balance_cents, t.external_ref, t.external_ref, t.created_at
+        FROM packaging_pool_transactions t
+        JOIN novated_deeds d ON d.id = t.deed_id;
+      DROP TABLE packaging_pool_transactions;
+      ALTER TABLE packaging_pool_transactions_profile_upgrade RENAME TO packaging_pool_transactions;
+    `);
+  }
+
+  // Triggers close SQLite's nullable-ALTER limitation and enforce profile ownership
+  // for deed writes and both optional-deed child relationships.
+  db.exec(`
+    CREATE TRIGGER IF NOT EXISTS trg_novated_deeds_profile_required_insert
+    BEFORE INSERT ON novated_deeds
+    WHEN NEW.profile_id IS NULL OR NOT EXISTS (
+      SELECT 1 FROM novated_packaging_profiles p
+       JOIN lease_contracts c ON c.id = NEW.contract_id
+       WHERE p.id = NEW.profile_id AND p.entity_id = c.entity_id AND p.ledger_id = c.ledger_id
+    )
+    BEGIN SELECT RAISE(ABORT, 'NOVATED_PROFILE_SCOPE_MISMATCH'); END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_novated_deeds_profile_required_update
+    BEFORE UPDATE OF profile_id, contract_id ON novated_deeds
+    WHEN NEW.profile_id IS NULL OR NOT EXISTS (
+      SELECT 1 FROM novated_packaging_profiles p
+       JOIN lease_contracts c ON c.id = NEW.contract_id
+       WHERE p.id = NEW.profile_id AND p.entity_id = c.entity_id AND p.ledger_id = c.ledger_id
+    )
+    BEGIN SELECT RAISE(ABORT, 'NOVATED_PROFILE_SCOPE_MISMATCH'); END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_novated_profiles_scope_immutable
+    BEFORE UPDATE OF entity_id, ledger_id ON novated_packaging_profiles
+    WHEN EXISTS (SELECT 1 FROM novated_deeds d WHERE d.profile_id = OLD.id)
+    BEGIN SELECT RAISE(ABORT, 'NOVATED_PROFILE_SCOPE_IMMUTABLE'); END;
+  `);
+
+  const scheduleForeignKeyViolations = db.prepare('PRAGMA foreign_key_check(packaging_deduction_schedules)').all();
+  const poolForeignKeyViolations = db.prepare('PRAGMA foreign_key_check(packaging_pool_transactions)').all();
+  if (scheduleForeignKeyViolations.length || poolForeignKeyViolations.length) {
+    throw new Error('Novated profile migration left invalid schedule or pool deed/profile relationships.');
+  }
+
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_packaging_schedules_profile_effective
+      ON packaging_deduction_schedules(profile_id, effective_from, effective_to, id);
+    CREATE INDEX IF NOT EXISTS idx_packaging_pool_profile_date
+      ON packaging_pool_transactions(profile_id, tx_date, id);
+    CREATE INDEX IF NOT EXISTS idx_packaging_pool_deed_date
+      ON packaging_pool_transactions(deed_id, tx_date, id);
   `);
 
   // Additive columns on lease_contracts for existing databases

@@ -29,11 +29,11 @@ test('#66: Lossless idempotent migration from legacy novated DB to canonical lea
     )
     .run(accId);
 
-  const first = migrateLegacyNovatedToLeasing(legacyDb, canonicalDb);
+  const first = migrateLegacyNovatedToLeasing(legacyDb, canonicalDb, 'apps-leases');
   assert.equal(first.migratedContracts, 1);
 
   // Second run is strictly idempotent (zero duplicates)
-  const second = migrateLegacyNovatedToLeasing(legacyDb, canonicalDb);
+  const second = migrateLegacyNovatedToLeasing(legacyDb, canonicalDb, 'apps-leases');
   assert.equal(second.migratedContracts, 0);
 
   const contracts = canonicalDb.prepare('SELECT * FROM lease_contracts').all();
