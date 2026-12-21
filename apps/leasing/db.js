@@ -387,6 +387,9 @@ function applyLeasingSchema(db) {
       journal_entry_id INTEGER,
       memo TEXT NOT NULL DEFAULT '',
       external_ref TEXT NOT NULL DEFAULT '',
+      correction_of_transaction_id INTEGER REFERENCES packaging_pool_transactions(id) ON DELETE RESTRICT,
+      correction_reason TEXT NOT NULL DEFAULT '',
+      corrected_by TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
       FOREIGN KEY (deed_id, profile_id) REFERENCES novated_deeds(id, profile_id) ON DELETE CASCADE
     );
@@ -564,6 +567,9 @@ function applyLeasingSchema(db) {
         journal_entry_id INTEGER,
         memo TEXT NOT NULL DEFAULT '',
         external_ref TEXT NOT NULL DEFAULT '',
+        correction_of_transaction_id INTEGER REFERENCES packaging_pool_transactions(id) ON DELETE RESTRICT,
+        correction_reason TEXT NOT NULL DEFAULT '',
+        corrected_by TEXT NOT NULL DEFAULT '',
         created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
         FOREIGN KEY (deed_id, profile_id) REFERENCES novated_deeds(id, profile_id) ON DELETE CASCADE
       );
@@ -608,6 +614,22 @@ function applyLeasingSchema(db) {
     BEFORE UPDATE OF entity_id, ledger_id ON novated_packaging_profiles
     WHEN EXISTS (SELECT 1 FROM novated_deeds d WHERE d.profile_id = OLD.id)
     BEGIN SELECT RAISE(ABORT, 'NOVATED_PROFILE_SCOPE_IMMUTABLE'); END;
+  `);
+
+  const currentTxCols = new Set(db.prepare('PRAGMA table_info(packaging_pool_transactions)').all().map((c) => c.name));
+  if (!currentTxCols.has('correction_of_transaction_id')) {
+    db.exec('ALTER TABLE packaging_pool_transactions ADD COLUMN correction_of_transaction_id INTEGER REFERENCES packaging_pool_transactions(id) ON DELETE RESTRICT;');
+  }
+  if (!currentTxCols.has('correction_reason')) {
+    db.exec("ALTER TABLE packaging_pool_transactions ADD COLUMN correction_reason TEXT NOT NULL DEFAULT ''; ");
+  }
+  if (!currentTxCols.has('corrected_by')) {
+    db.exec("ALTER TABLE packaging_pool_transactions ADD COLUMN corrected_by TEXT NOT NULL DEFAULT ''; ");
+  }
+  db.exec(`
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_packaging_pool_single_correction
+      ON packaging_pool_transactions(correction_of_transaction_id)
+      WHERE correction_of_transaction_id IS NOT NULL;
   `);
 
   const scheduleForeignKeyViolations = db.prepare('PRAGMA foreign_key_check(packaging_deduction_schedules)').all();
