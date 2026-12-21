@@ -190,10 +190,10 @@ The following first-party module outbox APIs expose the three identities separat
 | Leasing | `GET /api/v1/outbox`, `GET /api/v1/outbox/recovery` | Merged in PRs #490 and #495; dispatcher persists Books `eventId`, and recovery reconciliation includes `ledgerEventId` and `journalEntryId`. |
 | Loan | `GET /api/v1/outbox` | Added in PR #496; pending merge and CI/profiling completion. Standalone dispatcher persists the Books acknowledgement pair. |
 | Receivables | `GET /api/v1/outbox` | Merged in PR #494; additive schema migration persists `ledger_event_id`. |
-| Treasury | `GET /api/v1/outbox` | Filters by authorized ledger and optional status. | Recovery projection added in PR #496; pending merge and CI/profiling completion. |
-| Payables | `GET /api/v1/outbox` | Filters by authorized ledger and optional status. | Recovery projection added in PR #496; pending merge and CI/profiling completion. |
-| Assets | `GET /api/v1/outbox` | Filters by authorized ledger and optional status. | Recovery projection added in PR #496; pending merge and CI/profiling completion. |
-| Projects | `GET /api/v1/outbox` | Filters by authorized ledger and optional status. | Recovery projection added in PR #496; pending merge and CI/profiling completion. |
-| Stock | `GET /api/v1/outbox` | Uses the canonical recovery projection; stock database is isolated per tenant and its outbox does not currently store a row-level ledger ID. | Recovery projection added in PR #496; pending merge and CI/profiling completion. |
+| Treasury | `GET /api/v1/outbox` | Recovery projection added in PR #496; pending merge and CI/profiling completion. |
+| Payables | `GET /api/v1/outbox` | Recovery projection added in PR #496; pending merge and CI/profiling completion. |
+| Assets | `GET /api/v1/outbox` | Recovery projection added in PR #496; pending merge and CI/profiling completion. |
+| Projects | `GET /api/v1/outbox` | Recovery projection added in PR #496; pending merge and CI/profiling completion. |
+| Stock | `GET /api/v1/outbox` | Recovery projection added in PR #496; pending merge and CI/profiling completion. Stock's database is isolated per tenant and its outbox does not currently store a row-level ledger ID. |
 
 The recovery projection field names are `sourceOutboxId`, `ledgerEventId`, and `journalEntryId`. `sourceOutboxId` identifies the module-owned outbox row; `ledgerEventId` maps to Books' response field `eventId` and identifies the Books inbox row; `journalEntryId` maps to Books' response field `journalEntryId`. These are never interchangeable. Before Books acknowledges an event, both Books identifiers are `null`; they are not fabricated from the source outbox ID. The `ledgerEventId` and `journalEntryId` values must be persisted together with the source's posted transition in one local transaction.
