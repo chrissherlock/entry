@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createDatabase } from '../src/models/ledger/db.js';
-import { createLedger } from '../src/models/ledger/ledger.js';
-import { createCommercialLifecycleService } from '../src/models/commercial/lifecycle.js';
+import { createDatabase } from '../../../src/models/ledger/db.js';
+import { createLedger } from '../../../src/models/ledger/ledger.js';
+import { createCommercialLifecycleService } from '../../../src/models/commercial/lifecycle.js';
 
 describe('Issue #27: Complete Industry-Neutral Commercial Transaction Lifecycle (O2C & P2P)', () => {
   it('runs Sales Quote -> Acceptance -> Sales Order -> Partial/Full Delivery -> GL Invoice -> Credit Note', () => {
