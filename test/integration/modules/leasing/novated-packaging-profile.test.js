@@ -56,7 +56,7 @@ test('Novated packaging profile aggregates two deeds, account-level schedules an
       'PATCH',
       { amountPerPayCents: 1500 },
     );
-    assert.equal(updatedAccountSchedule.status, 200);
+    assert.equal(updatedAccountSchedule.status, 200, await updatedAccountSchedule.clone().text());
     const scheduleUpdate = await updatedAccountSchedule.json();
     assert.equal(scheduleUpdate.schedule.amount_per_pay_cents, 1500);
     assert.equal(scheduleUpdate.changes.amountPerPayCents.from, 1250);
