@@ -655,3 +655,89 @@ test('Treasury releases a payment only after exact component allocation and emit
     db?.close();
   }
 });
+
+
+test('Treasury supports multiple partial provider remittances against the same agreement component and invoice', () => {
+  let db = null;
+  try {
+    db = openTreasuryDatabase(':memory:');
+    const service = createTreasuryService(db);
+    const account = service.createAccount({ name: 'Partial Provider Payments', currency: 'AUD' });
+    const partials = [6000, 6500];
+    for (let index = 0; index < partials.length; index += 1) {
+      const amountCents = partials[index];
+      const suffix = String(index + 1).padStart(3, '0');
+      const payment = service.initiatePayment({
+        sourceAccountId: account.id,
+        beneficiaryName: 'Vehicle Financier',
+        beneficiaryRef: 'FIN-REF-001',
+        amountCents,
+        currency: 'AUD',
+        requestedValueDate: '2026-12-18',
+        initiatedBy: 'maker-' + suffix,
+        entityId: 'entity-a',
+        ledgerId: 7,
+      });
+      service.allocatePayment({
+        paymentId: payment.id,
+        allocationId: 'partial-allocation-' + suffix,
+        entityId: 'entity-a',
+        ledgerId: 7,
+        agreementId: 'agreement-partial-001',
+        profileId: 11,
+        deedId: 21,
+        componentType: 'LEASE_PAYMENT',
+        amountCents,
+        currency: 'AUD',
+        providerName: 'Vehicle Financier',
+        providerReference: 'FIN-REF-001',
+        invoiceReference: 'FIN-INV-001',
+        effectiveDate: '2026-12-15',
+        sourceReference: 'FIN-INV-001-' + suffix,
+        evidence: { invoice: 'FIN-INV-001', allocation: suffix },
+        createdBy: 'maker-' + suffix,
+      });
+      service.approvePayment({ paymentId: payment.id, approverId: 'checker-' + suffix, entityId: 'entity-a', ledgerId: 7 });
+      service.releasePayment({
+        paymentId: payment.id, releasedBy: 'releaser-' + suffix,
+        releaseReference: 'PARTIAL-BANK-' + suffix, entityId: 'entity-a', ledgerId: 7,
+      });
+      const pending = service.recordTransaction({
+        accountId: account.id, txnType: 'PAYMENT', amountCents: -amountCents,
+        postedDate: '2026-12-18', valueDate: '2026-12-18',
+        clearingStatus: 'PENDING', externalRef: 'PARTIAL-BANK-' + suffix,
+        counterpartyName: 'Vehicle Financier',
+      });
+      const imported = service.importStatementCsv({
+        accountId: account.id,
+        importedBy: 'bank-reconciler',
+        csvText: csv([
+          'PARTIAL-BANK-' + suffix + ',2026-12-18,2026-12-18,-' + amountCents + ',AUD,PAYMENT,"Vehicle Financier","Partial remittance ' + suffix + '"',
+        ]),
+      });
+      const line = service.listStatementLines({ importId: imported.importId })[0];
+      db.prepare(`
+        UPDATE treasury_transactions
+        SET reconciliation_status = 'POSTED', books_ledger_event_id = ?, journal_entry_id = ?
+        WHERE id = ?
+      `).run(700 + index, 800 + index, pending.transactionId);
+      const settlement = service.settleProviderRemittance({
+        paymentId: payment.id, statementLineId: line.statementLineId,
+        settledBy: 'bank-reconciler', entityId: 'entity-a', ledgerId: 7,
+      });
+      assert.equal(settlement.allocations.length, 1);
+      assert.equal(settlement.allocations[0].allocationId, 'partial-allocation-' + suffix);
+    }
+    const allocations = db.prepare(`
+      SELECT allocation_id AS allocationId, amount_cents AS amountCents, invoice_reference AS invoiceReference, status
+      FROM treasury_payment_allocations ORDER BY id
+    `).all();
+    assert.equal(allocations.length, 2);
+    assert.deepEqual(allocations.map((row) => Number(row.amountCents)), [6000, 6500]);
+    assert.ok(allocations.every((row) => row.invoiceReference === 'FIN-INV-001' && row.status === 'SETTLED'));
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM treasury_payment_settlements').get().n, 2);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM treasury_remittance_outbox').get().n, 2);
+  } finally {
+    db?.close();
+  }
+});
