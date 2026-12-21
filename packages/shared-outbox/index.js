@@ -127,6 +127,13 @@ export function createBooksOutboxAdapter({ erpBooksBaseUrl, permanentRejectionCo
  * - deliver(context) -> { ok, status, body }
  * - validateAcknowledgement(body) -> normalized destination-specific object
  * - optional isPermanentRejection(status, code, details) -> boolean
+ * - receives rawPayloadJson alongside parsed payload for byte-preserving protocols
+ *
+ * retryPolicy (independent of the destination adapter) may provide:
+ * - maxAttempts: durable attempt ceiling;
+ * - nextRetryAt({ attempt, now, error, event, random }) -> Date|string;
+ * - isPermanentFailure({ error, attempt, event }) -> boolean.
+ * Outbox schemas with response_json/request_id columns retain destination evidence.
  *
  * The adapter owns destination URL, request envelope, authentication and
  * acknowledgement semantics. The shared lifecycle never invents destination IDs.
