@@ -15,6 +15,7 @@ import { renderPermissionDagExplorer } from '/erp-shared/permission-dag-explorer
 import { updatePreAuthEnvStrip } from '/erp-shared/auth-shell.js';
 import { initTheme } from '/theme.js';
 import { renderBooksWorkbench } from './workbenches/books-workbench.js';
+import { openRecordTransactionDrawer } from './workbenches/record-transaction-drawer.js';
 import { renderTreasuryWorkbench } from './workbenches/treasury-workbench.js';
 import {
   SATELLITE_WORKBENCH_SPECS,
@@ -235,6 +236,7 @@ function renderHomeWorkbench(root, capPayload, summaryPayload) {
           <h2 id="v2-workspaces-heading">Your Workspaces</h2>
           <p class="v2-muted">Jump into any workspace you have access to.</p>
         </div>
+        <button type="button" class="v2-btn v2-btn--primary" id="v2-home-record-expense-btn">+ Record Expense</button>
       </div>
       <div class="v2-table-wrap">
         <table class="v2-table">
@@ -243,6 +245,17 @@ function renderHomeWorkbench(root, capPayload, summaryPayload) {
         </table>
       </div>
     </section>`;
+
+  document.getElementById('v2-home-record-expense-btn')?.addEventListener('click', () => {
+    openRecordTransactionDrawer({
+      currency: capPayload.system?.currency || 'AUD',
+      initialMode: 'expense',
+      onSaved: async () => {
+        const freshSummary = await fetchJson('/api/v1/workbench/summary');
+        if (freshSummary) renderHomeWorkbench(root, capPayload, freshSummary);
+      },
+    });
+  });
 }
 
 function initSidebarResizer() {

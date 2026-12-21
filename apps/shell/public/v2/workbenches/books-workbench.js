@@ -11,6 +11,7 @@
 
 import { openDrawer } from '/erp-shared/drawer.js';
 import { getExtensionDrawerCards } from '/erp-shared/module-manifest.js';
+import { openRecordTransactionDrawer } from './record-transaction-drawer.js';
 
 function esc(value) {
   return String(value ?? '')
@@ -218,7 +219,7 @@ export async function renderBooksWorkbench(root, capPayload) {
         </div>
         <div class="v2-wb-actions">
           <a href="/" class="v2-btn v2-btn--ghost">Open Classic View</a>
-          <button type="button" class="v2-btn v2-btn--primary" id="v2-books-new-entry-btn">+ Preview Journal Entry</button>
+          <button type="button" class="v2-btn v2-btn--primary" id="v2-books-new-entry-btn">+ Record Expense</button>
         </div>
       </section>
       <section class="v2-metrics-strip" aria-label="Ledger Headline Metrics">
@@ -329,25 +330,13 @@ export async function renderBooksWorkbench(root, capPayload) {
       });
     });
 
-    // Bind Review-Before-Commit preview CTA
+    // Bind live Record Expense / Income / Transfer drawer CTA
     document.getElementById('v2-books-new-entry-btn')?.addEventListener('click', () => {
-      openDrawer({
-        title: 'Review Before Commit — Manual Journal',
-        subtitle: 'Entry.Books Double-Entry Posting Preview',
-        controlEvidence: [
-          { severity: 'info', text: 'Integer-cent balance check: Debits must equal Credits before commit.' },
-          { severity: 'warning', text: 'Reversibility: Immutable once posted to Entry.Books.' },
-        ],
-        journalLines: [
-          { accountName: accounts[0]?.name || 'Operating Expense', debitCents: 10000, creditCents: 0 },
-          { accountName: accounts[1]?.name || 'Cash at Bank', debitCents: 0, creditCents: 10000 },
-        ],
+      openRecordTransactionDrawer({
+        accounts,
         currency,
-        reversibility: 'Creates a permanent double-entry journal in Entry.Books.',
-        confirmLabel: 'Open Full Entry Form',
-        onConfirm: () => {
-          window.location.assign('/#journal');
-        },
+        initialMode: 'expense',
+        onSaved: () => renderBooksWorkbench(root, capPayload),
       });
     });
   };
