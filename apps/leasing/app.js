@@ -25,6 +25,7 @@ import {
 import { openLeasingDatabase } from './db.js';
 import { createLeasingService } from './service.js';
 import { createLeasingEnterpriseService } from './enterprise-service.js';
+import { estimateAtoMinimumResidual } from './ato-residual.js';
 import {
   computeGlAndTaxWorkpaper,
   runLeasePeriodEndBatch,
@@ -558,6 +559,11 @@ export function createLeasingRouter({
   const novatedScope = (req) => ({
     entityId: String(req.context?.activeEntityId || req.headers['x-entity-id'] || 'default'),
     ledgerId: Number(req.context?.activeLedgerId || req.headers['x-ledger-id'] || 1),
+  });
+
+  router.get('/api/v1/ato-residual-estimate', (req, res) => {
+    const result = estimateAtoMinimumResidual({ leaseStartDate: req.query.leaseStartDate, leaseEndDate: req.query.leaseEndDate, fbtBaseCostCents: req.query.fbtBaseCostCents !== undefined ? Number(req.query.fbtBaseCostCents) : 0, termYears: req.query.termYears !== undefined ? Number(req.query.termYears) : null });
+    res.json(result);
   });
 
   router.get('/api/v1/novated-packaging-profiles', (req, res) => {
