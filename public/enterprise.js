@@ -54,7 +54,6 @@ export function initEnterpriseUI({
     const accounts = (getAccounts() || []).filter((a) => !a.isSystem && a.isActive !== false);
     const assets = accounts.filter((a) => a.type === 'asset');
     const expenses = accounts.filter((a) => a.type === 'expense');
-    const liabilities = accounts.filter((a) => a.type === 'liability');
 
     const build = (list, ph) =>
       [
@@ -178,7 +177,6 @@ export function initEnterpriseUI({
   }
 
   async function openDialog() {
-    const today = todayISO();
     populatePickers();
     switchTab('approvals');
     await loadAll();
