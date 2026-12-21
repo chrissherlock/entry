@@ -1563,9 +1563,9 @@ export function createLeasingEnterpriseService(db) {
         throw new LedgerError(field + ' must be a non-negative integer number of cents.', 400);
       }
     }
-    const netSurplusOrShortfallCents =
+    const settlementReconciliationDifferenceCents =
       amounts.insurerPayoutCents + amounts.poolRefundCents - amounts.contractPayoutCents;
-    if (!Number.isSafeInteger(netSurplusOrShortfallCents)) {
+    if (!Number.isSafeInteger(settlementReconciliationDifferenceCents)) {
       throw new LedgerError('Settlement net amount exceeds the safe integer range.', 400);
     }
     const notes = String(input.notes || '').trim().slice(0, 500);
@@ -1614,7 +1614,7 @@ export function createLeasingEnterpriseService(db) {
         runningPoolBalanceCents: transaction ? Number(transaction.running_pool_balance_cents || 0) : currentPoolBalance,
         currentPoolBalanceCents: currentPoolBalance,
         outboxEvent,
-        netSurplusOrShortfallCents:
+        settlementReconciliationDifferenceCents:
           Number(deed.settlement_insurer_payout_cents || 0) +
           Number(deed.settlement_pool_refund_cents || 0) -
           Number(deed.settlement_contract_payout_cents || 0),
@@ -1705,7 +1705,7 @@ export function createLeasingEnterpriseService(db) {
         actorUserId: context.userId || 'system',
         actorRole: auth.roleKey,
         decision: 'APPROVED',
-        reason: JSON.stringify({ ...requested, netSurplusOrShortfallCents,
+        reason: JSON.stringify({ ...requested, settlementReconciliationDifferenceCents,
           contractStatus: { from: contract.status, to: terminalContractStatus },
           assetStatuses: priorAssetStates.map((asset) => ({
             id: Number(asset.id), from: asset.status, to: terminalAssetStatus,
@@ -1724,7 +1724,7 @@ export function createLeasingEnterpriseService(db) {
         runningPoolBalanceCents: currentPoolBalanceCents,
         currentPoolBalanceCents,
         outboxEvent: null,
-        netSurplusOrShortfallCents,
+        settlementReconciliationDifferenceCents,
         idempotentReplay: false,
       };
     });
