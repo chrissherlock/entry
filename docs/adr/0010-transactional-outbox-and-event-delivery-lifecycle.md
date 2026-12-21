@@ -25,7 +25,7 @@ Adopt the **Transactional Outbox + Idempotent Inbox** pattern in both integratio
    - `Entry.Books` (`src/models/accounting/ledger-events.js`) deduplicates by `Idempotency-Key` in `ledger_events_inbox` (replaying matching payloads with `idempotentReplay: true`, rejecting payload mismatches with `422`), validates control-account ownership (`ADR-0006`), resolves configurable posting rules, and posts balanced double-entry journals atomically.
 
 2. **Explicit 7-State Delivery Lifecycle & Immutability (`#65`):**
-   - `pending` → `leased` → `posted` (reconciled to `journal_entry_id`) | `failed` (retryable transient network/`5xx`/`408`/`429` with exponential backoff) | `dead_letter` (permanent `4xx` accounting/contract rejection with `next_retry_at = NULL`).
+   - `pending` / `failed` → `posted` only after the Books acknowledgement pair (`ledger_event_id`, `journal_entry_id`) is validated and persisted | `failed` (retryable transient network/`5xx`/`408`/`429` with exponential backoff) | `dead_letter` (permanent `4xx` accounting/contract rejection with `next_retry_at = NULL`).
    - Original `payload_json` and `idempotency_key` are **immutable**.
    - **Controlled Replay (`replayed`):** After fixing external configuration (e.g., adding a missing posting rule in `Entry.Books`), an authorized operator triggers `POST /api/v1/outbox/:id/replay`, preserving the exact original payload and `Idempotency-Key`.
    - **Linked Correction (`corrected`):** When the payload or posting date must change, `POST /api/v1/outbox/:id/correct` inserts a new linked row (`corrects_event_id`) and marks the rejected original `corrected` (`superseded_by_event_id`) without erasing history.
@@ -37,7 +37,7 @@ Adopt the **Transactional Outbox + Idempotent Inbox** pattern in both integratio
 ## Consequences
 
 - **Zero dual-write drift:** Every committed operational mutation is guaranteed to have a durable outbox record; every timeout-after-commit retries safely with zero duplicate journals.
-- **Full operational observability:** `GET /api/v1/outbox/recovery` reconciles source-module events to `Entry.Books` `journal_entry_id` and surfaces permanently rejected items and correction chains.
+- **Full operational observability:** Recovery and audit views reconcile three distinct identities: the source module's outbox row ID, Books' `ledger_event_id` (inbox record), and Books' `journal_entry_id` (journal). They also surface permanently rejected items and correction chains.
 - **Strict accounting controls preserved:** Transient transport errors heal automatically, while accounting/control rejections halt cleanly for authorized human resolution.
 
 
@@ -72,11 +72,18 @@ Delivery order is guaranteed **per aggregate**, not globally. A candidate event 
 
 The ordering key is the producer's stable aggregate identity and monotonically increasing local outbox identity/sequence. Producers must write related events in the same database transaction and must not reuse aggregate identity for unrelated lifecycles. Where a producer cannot supply a stable aggregate key, its events must be serialized at producer scope until an explicit sequence contract exists.
 
-### Acknowledgement contract
+### Canonical Books acknowledgement contract (Issue #491)
 
-A successful HTTP status is necessary but not sufficient. For journal-producing ledger events, a successful response must contain a positive safe-integer `journalEntryId`. Invalid JSON, an empty response, a missing identifier or an invalid identifier is an invalid acknowledgement and must not transition the source event to `posted` or invoke its domain callback.
+For every successful `POST /api/v1/ledger-events` that produces a journal, Books must return a JSON object containing both:
 
-The source acknowledgement transaction atomically records the journal identity, clears the claim and invokes the module-owned projection callback. A callback failure rolls back the local acknowledgement; a later retry uses the original idempotency key and obtains the same Books result.
+- `eventId`: a positive safe integer identifying the authoritative row in Books' `ledger_events_inbox`;
+- `journalEntryId`: a positive safe integer identifying the journal entry created by that inbox event.
+
+The source module's outbox row ID is a third, independent identity. It must never be substituted for either Books identifier. A 2xx response with malformed JSON, a missing identifier, a non-integer, a non-positive value or an unsafe integer is an invalid/unknown acknowledgement—not a successful posting.
+
+The source acknowledgement transaction must atomically persist `eventId` as `ledger_event_id` and `journalEntryId` as `journal_entry_id`, clear the exact claim, and run the module-owned `onPosted` projection callback. If validation or the callback fails, the transaction must not leave the source event marked posted or persist either identifier. A later attempt reuses the original immutable idempotency key and payload; Books must return the original `eventId` and `journalEntryId` for that idempotent replay.
+
+Recovery, audit and correction workflows must preserve the three identities separately. A linked reversal/correction that refers to the original Books posting must use the Books `eventId` where the Books contract requires the original inbox event reference; it must not pass the source outbox ID or journal ID as a substitute.
 
 ### Attempts, leases and retry timing
 
@@ -118,7 +125,7 @@ sequenceDiagram
     W->>D: BEGIN IMMEDIATE; check aggregate predecessor; claim one row; increment attempt; COMMIT
     W->>B: POST with stable Idempotency-Key + trusted entity/ledger
     B->>G: BEGIN; validate inbox/payload; post journal + persist inbox result; COMMIT
-    B-->>W: 2xx + positive journalEntryId
+    B-->>W: 2xx + { eventId, journalEntryId }\n    Note over W: Both IDs must be positive safe integers
     W->>D: BEGIN; validate response; fenced posted update + onPosted projection; COMMIT
     Note over W,B: Lost response means retry; Books returns the original journal result.
 ```
