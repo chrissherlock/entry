@@ -106,11 +106,15 @@ deedForm.addEventListener('submit', async (event) => {
       residualValueExGstCents: Math.round(Number(root.querySelector('#nvp-residual-ex').value || 0) * 100),
       residualValueIncGstCents: Math.round(Number(root.querySelector('#nvp-residual-inc').value || 0) * 100),
       atoMinimumResidualBps: root.querySelector('#nvp-ato-bps').value ? Number(root.querySelector('#nvp-ato-bps').value) : null,
-      residualIsEstimated: root.querySelector('#nvp-residual-estimated').value === '1',
+      atoMinimumResidualExGstCents: root.querySelector('#nvp-ato-ex').value ? Math.round(Number(root.querySelector('#nvp-ato-ex').value) * 100) : null,
+      atoMinimumResidualIncGstCents: root.querySelector('#nvp-ato-inc').value ? Math.round(Number(root.querySelector('#nvp-ato-inc').value) * 100) : null,
     }) });
     deedForm.reset();
     root.querySelector('#nvp-deed-start').value = today();
     root.querySelector('#nvp-residual-estimated').value = '0';
+    root.querySelector('#nvp-ato-ex').value = '';
+    root.querySelector('#nvp-ato-inc').value = '';
+    root.querySelector('#nvp-ato-bps').value = '';
     message('Vehicle deed created and linked to the packaging profile.');
     await loadProfile(profileId);
   } catch (err) { message(err.message, true); }
@@ -133,6 +137,8 @@ function editDeed(deed) {
   centsInput('#nvp-edit-residual-ex', deed.residual_value_ex_gst_cents);
   centsInput('#nvp-edit-residual-inc', deed.residual_value_inc_gst_cents);
   root.querySelector('#nvp-edit-ato-bps').value = deed.ato_minimum_residual_bps ?? '';
+  centsInput('#nvp-edit-ato-ex', deed.ato_minimum_residual_ex_gst_cents);
+  centsInput('#nvp-edit-ato-inc', deed.ato_minimum_residual_inc_gst_cents);
   root.querySelector('#nvp-edit-residual-estimated').value = String(deed.residual_is_estimated || 0);
   root.querySelector('#nvp-edit-midterm-date').value = deed.midterm_as_of_date || '';
   centsInput('#nvp-edit-opening-residual', deed.opening_residual_savings_cents);
@@ -172,6 +178,8 @@ deedEditForm.addEventListener('submit', async (event) => {
       residualValueExGstCents: amount('#nvp-edit-residual-ex'),
       residualValueIncGstCents: amount('#nvp-edit-residual-inc'),
       atoMinimumResidualBps: root.querySelector('#nvp-edit-ato-bps').value === '' ? null : Number(root.querySelector('#nvp-edit-ato-bps').value),
+      atoMinimumResidualExGstCents: root.querySelector('#nvp-edit-ato-ex').value === '' ? null : amount('#nvp-edit-ato-ex'),
+      atoMinimumResidualIncGstCents: root.querySelector('#nvp-edit-ato-inc').value === '' ? null : amount('#nvp-edit-ato-inc'),
       residualIsEstimated: root.querySelector('#nvp-edit-residual-estimated').value === '1',
       midtermAsOfDate: root.querySelector('#nvp-edit-midterm-date').value || null,
       openingResidualSavingsCents: amount('#nvp-edit-opening-residual'),
@@ -209,10 +217,10 @@ root.querySelector('#nvp-ato-estimate').addEventListener('click', async () => {
   if (!start || !end || baseCents <= 0) return message('Enter deed dates and a positive FBT base cost before estimating the ATO residual.', true);
   try {
     const estimate = await api(`/leasing/api/v1/ato-residual-estimate?leaseStartDate=${encodeURIComponent(start)}&leaseEndDate=${encodeURIComponent(end)}&fbtBaseCostCents=${baseCents}`);
-    root.querySelector('#nvp-residual-ex').value = (estimate.residualExGstCents / 100).toFixed(2);
-    root.querySelector('#nvp-residual-inc').value = (estimate.residualIncGstCents / 100).toFixed(2);
+    root.querySelector('#nvp-ato-ex').value = (estimate.residualExGstCents / 100).toFixed(2);
+    root.querySelector('#nvp-ato-inc').value = (estimate.residualIncGstCents / 100).toFixed(2);
     root.querySelector('#nvp-ato-bps').value = String(estimate.atoMinimumResidualBps);
-    root.querySelector('#nvp-residual-estimated').value = '1';
+    root.querySelector('#nvp-residual-estimated').value = '0';
     message(`ATO minimum estimate: ${estimate.atoMinimumResidualPct}% over ${estimate.termYears} years. Review it before saving; it does not alter existing contractual residuals.`);
   } catch (err) { message(err.message, true); }
 });
