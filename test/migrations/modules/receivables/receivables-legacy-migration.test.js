@@ -4,9 +4,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { openReceivablesDatabase } from '../apps/receivables/db.js';
-import { createReceivablesService } from '../apps/receivables/service.js';
-import { migrateLegacyReceivables } from '../apps/receivables/migrate-legacy.js';
+import { openReceivablesDatabase } from '../../../../apps/receivables/db.js';
+import { createReceivablesService } from '../../../../apps/receivables/service.js';
+import { migrateLegacyReceivables } from '../../../../apps/receivables/migrate-legacy.js';
 
 function makeLegacyBooksDb() {
   const db = new DatabaseSync(':memory:');
