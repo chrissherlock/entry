@@ -103,6 +103,29 @@ For the complete HMAC producer-proof lifecycle, initiating-actor separation, int
 - `GET /api/v1/ledger-events` — List processed inbox events (`?sourceSystem=&requestId=&limit=`; `ledger.view`).
 - `POST /api/v1/ledger-events` — Authenticates the initiating principal and resolves its entity/ledger scope. First-party namespaced events additionally require the server-generated HMAC `X-Entry-Module-Auth` proof for the canonical producer key, optional module GUID and idempotency key; this narrow producer authority is independent of the actor's `journal.create` permission. Direct/manual event submissions still require `journal.create`. Books validates the event namespace, posting rules (`(moduleKey, eventType, roleScope, taxTreatment)`), `eventVersion` (currently `[1]`), period locks, control-account ownership (`403 CONTROL_ACCOUNT_OWNER_MISMATCH`), and idempotency before atomically posting a balanced journal. The initiating actor remains recorded on the journal/audit trail. Returns `403 UNTRUSTED_EVENT_PRODUCER` for unsigned or cross-namespace module events and `422 UNMAPPED_EVENT_TYPE` (`details.nonRetryable: true`) for unmapped custom events or when `strictPostingRules: true`.
 
+### Ledger-event posting acknowledgement
+
+A successful journal-producing `POST /api/v1/ledger-events` returns both authoritative Books identifiers:
+
+```json
+{
+  "eventId": 741,
+  "journalEntryId": 912,
+  "eventType": "EXAMPLE_EVENT",
+  "status": "posted",
+  "idempotentReplay": false
+}
+```
+
+- `eventId` is the primary key of the committed `ledger_events_inbox` record.
+- `journalEntryId` is the primary key of the journal entry created by that inbox event.
+- `idempotentReplay` is `true` when the same idempotency key and matching payload return the previously committed result; a new posting returns `false`.
+- Both identifiers are positive safe integers. A replay returns the original pair, not newly allocated identifiers.
+
+A 2xx response without either identifier is not a valid financial acknowledgement for a module dispatcher. The producer must leave its outbox event retryable, persist neither Books ID, and retry with the original idempotency key and immutable payload. The source's own outbox row ID is a separate identifier and must never be substituted for `eventId` or `journalEntryId`.
+
+See [ADR-0010](../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0018](../adr/0018-shared-outbox-delivery-infrastructure.md) and [Trusted First-Party Module-Posting Authority](../specs/trusted-module-posting-authority.md) for the end-to-end persistence, recovery and producer contract.
+
 > **Receivables posting rules:** The event-by-event debit/credit rationale, control-account distinctions, receipt/application lifecycle, bad-debt provision versus write-off, worked journals and reconciliation invariants are documented in the [Receivables–Books Posting Rules specification](../specs/receivables-books-posting-rules.md). The [Receivables module specification](../specs/modules/entry-receivables.md) defines the operational event and account-role contract.
 
 ### Receivables tax posting contract (ADR-0013)
