@@ -618,7 +618,11 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
     if (!persistedIntent || crypto.createHash('sha256').update(persistedIntent.payloadJson).digest('hex') !== persistedIntent.payloadHash) {
       throw new LedgerError('Persisted Payroll posting intent failed its integrity check and requires administrator recovery.', 500);
     }
-    postingPayload = JSON.parse(persistedIntent.payloadJson);
+    try {
+      postingPayload = JSON.parse(persistedIntent.payloadJson);
+    } catch {
+      throw new LedgerError('Persisted Payroll posting intent is unreadable and requires administrator recovery.', 500);
+    }
     if (postingPayload.calculationBatchId !== batchId || postingPayload.calculationBatchHash !== batch.payload_hash) {
       throw new LedgerError('Persisted Payroll posting intent no longer matches its immutable calculation batch.', 409);
     }
