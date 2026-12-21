@@ -403,3 +403,16 @@ The accounting classification and measurement rules must be applied from the sta
 - [IFRS 16 — Leases](https://www.ifrs.org/issued-standards/list-of-standards/ifrs-16-leases/): international lease recognition, measurement, presentation and disclosure requirements. The applicable issued/amended text must be confirmed for the reporting period and jurisdiction.
 
 The implementation must retain the applicable standard identifier, edition/amendment state, effective interval and calculation-rule version with each classification and measurement snapshot. Do not treat a reference to AASB 16/IFRS 16 in a contract or product profile as proof that the arrangement is a lease or that a particular entity is the lessee.
+
+## 14. Legacy Novated migration and accounting-assessment boundary
+
+The one-off migration of legacy Books and `apps/leases` Novated data is a **data-preservation operation**, not an accounting-classification exercise.
+
+- A source row labelled `NOVATED`, a legacy contract role, an FBT method, a payroll deduction or the fact that an employer paid a financier does not establish that the employer is the accounting lessee.
+- Do not infer `CONDUIT_PAYROLL_ONLY`, `EMPLOYER_LESSEE` or `HEAD_LEASE_AND_SUBLEASE` from the legacy wrapper or from default fields written by an earlier importer.
+- Preserve the source legal/operational facts and source-origin mapping. Keep accounting classification explicitly unassessed until the rights, obligations and supporting documents are assessed under §5 and the assessment is approved.
+- A migrated operational deed must not create an employer ROU asset, lease liability, lessor net investment or related lease-accounting journal solely because the importer creates or links a technical contract/vehicle record.
+- Migration completeness and accounting-assessment completeness are separate measures. A complete row-for-row migration can still contain agreements awaiting accounting assessment; report that state separately rather than inventing a classification or treating missing accounting evidence as a missing source row.
+- Existing alpha installations have no historical production dataset. Compatibility handling for legacy-origin rows is not a mandate to reconstruct settlement history or manufacture evidence. Any future real-data migration must be assessed against the source documents and records actually available at that time.
+
+**Implementation gap to close:** the current legacy importer writes a technical `lease_contracts.role = 'LESSEE'` and `accounting_standard = 'AASB16_IFRS16'` for each imported Novated deed. Those values must not be treated as an approved employer accounting assessment. The canonical model must make the distinction explicit before any such record can enter an employer-lessee accounting workflow. See [#402](https://github.com/chrissherlock/entry/issues/402) and [#512](https://github.com/chrissherlock/entry/issues/512).
