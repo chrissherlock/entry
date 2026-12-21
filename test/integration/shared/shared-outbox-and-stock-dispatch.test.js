@@ -230,7 +230,7 @@ test('stale shared-outbox failure cannot overwrite a newer Receivables acknowled
       erpBooksBaseUrl: 'http://books.local',
       leaseTtlSeconds: 5,
       nowProvider: () => new Date(initialTime.getTime() + 6000),
-      fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ journalEntryId: 88 }) }),
+      fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ eventId: 880, journalEntryId: 88 }) }),
     });
     assert.equal(second.posted, 1);
 
@@ -280,7 +280,7 @@ test('shared outbox refuses reserved header overrides before dispatch', async ()
     await assert.rejects(() => dispatchSharedOutbox(db, {
       tableName: 'stock_outbox', sourceSystem: 'entry.stock', erpBooksBaseUrl: 'http://books.local',
       authHeaders: { 'iDeMpOtEnCy-Key': 'attacker-value' },
-      fetchImpl: async () => { calls += 1; return { ok: true, status: 201, json: async () => ({ journalEntryId: 1 }) }; },
+      fetchImpl: async () => { calls += 1; return { ok: true, status: 201, json: async () => ({ eventId: 10, journalEntryId: 1 }) }; },
     }), /cannot override reserved header/i);
     assert.equal(calls, 0);
   } finally { db.close(); }
@@ -314,11 +314,11 @@ test('shared outbox preserves aggregate order and does not pre-lease later batch
     const secondWorker = await dispatchSharedOutbox(db, {
       tableName: 'stock_outbox', sourceSystem: 'entry.stock', erpBooksBaseUrl: 'http://books.local',
       traceContext: { ledgerId: '1' }, limit: 3,
-      fetchImpl: async (_url, options) => ({ ok: true, status: 201, json: async () => ({ journalEntryId: options.headers['Idempotency-Key'] === 'independent_1' ? 94 : 95 }) }),
+      fetchImpl: async (_url, options) => ({ ok: true, status: 201, json: async () => ({ eventId: options.headers['Idempotency-Key'] === 'independent_1' ? 940 : 950, journalEntryId: options.headers['Idempotency-Key'] === 'independent_1' ? 94 : 95 }) }),
     });
     assert.equal(secondWorker.results.some(x => x.status === 'posted'), true, 'independent aggregate may progress');
     assert.equal(db.prepare("SELECT lease_token FROM stock_outbox WHERE idempotency_key = 'ordered_2'").get().lease_token, null);
-    releaseFirst({ ok: true, status: 201, json: async () => ({ journalEntryId: 93 }) });
+    releaseFirst({ ok: true, status: 201, json: async () => ({ eventId: 930, journalEntryId: 93 }) });
     const firstResult = await first;
     assert.equal(firstResult.posted, 1);
     assert.equal(db.prepare("SELECT status, attempts FROM stock_outbox WHERE idempotency_key = 'ordered_1'").get().status, 'posted');
