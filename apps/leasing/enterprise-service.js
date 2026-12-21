@@ -1684,8 +1684,7 @@ export function createLeasingEnterpriseService(db) {
         'settlement_outbox_event_id = ? WHERE id = ?'
       ).run(terminationDate, settlementStatus, amounts.insurerPayoutCents,
         amounts.contractPayoutCents, amounts.poolRefundCents, notes, idempotencyKey,
-        transactionResult ? Number(transactionResult.transaction.id) : null,
-        transactionResult ? Number(transactionResult.outboxEvent.id) : null, deed.id);
+        null, null, deed.id);
 
       const terminalContractStatus = settlementStatus === 'written_off' ? 'casualty_settled' : 'expired';
       const terminalAssetStatus = settlementStatus === 'written_off' ? 'casualty' : 'disposed';
