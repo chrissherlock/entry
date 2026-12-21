@@ -545,7 +545,8 @@ test('Novated deed settlement preserves external facts without synthesizing a po
     assert.equal(replay.currentPoolBalanceCents, settled.currentPoolBalanceCents);
     assert.equal(replay.netSurplusOrShortfallCents, settled.netSurplusOrShortfallCents);
     const profileAfterReplay = await (await request('/api/v1/novated-packaging-profiles/' + profile.id)).json();
-    assert.equal(profileAfterReplay.profile.transactions.length, 1);
+    assert.equal(profileAfterReplay.profile.transactions.length, 0,
+      'replaying settlement must not create a profile-pool transaction');
     const projectedDeed = profileAfterReplay.profile.deeds.find((row) => Number(row.id) === Number(deed.id));
     assert.equal(projectedDeed.settlement_outbox_status, null);
     assert.equal(projectedDeed.settlement_ledger_event_id, null);
