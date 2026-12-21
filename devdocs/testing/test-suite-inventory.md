@@ -30,7 +30,7 @@ The categories below are **filename-derived navigation groups**, not verified ow
 
 - `test/unit/books/amount-parsing.test.js`
 - `test/unit/books/money-and-fx-precision.test.js`
-- `test/unit/books/fx-revaluation-and-consolidation.test.js` — pure realized FX settlement calculation and multi-entity consolidation rollup/elimination rules; database-backed unrealized revaluation remains in the root integration suite.
+- `test/unit/books/fx-revaluation-and-consolidation.test.js` — pure realized FX settlement calculation and multi-entity consolidation rollup/elimination rules; database-backed unrealized revaluation is covered separately by `test/integration/books/fx-revaluation-and-consolidation.test.js`.
 - `test/integration/books/fx-schema-seeding.test.js` — SQLite-backed default currency seeding, restoration, preservation and idempotency during Books database initialisation.
 - `test/integration/books/receipt-attachments.test.js`
 - `test/integration/books/receipt-ocr.test.js`
