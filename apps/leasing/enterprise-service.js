@@ -2108,7 +2108,23 @@ export function createLeasingEnterpriseService(db) {
         `SELECT id, contract_number AS contractNumber, title, entity_id AS entityId, ledger_id AS ledgerId
          FROM lease_contracts
          WHERE role = 'LESSEE' AND status IN ('active', 'accepted', 'modified')
-           AND entity_id = ? AND ledger_id = ?`
+           AND entity_id = ? AND ledger_id = ?
+           AND (
+             (lower(COALESCE(lease_type, '')) != 'novated' AND upper(COALESCE(arrangement_type, '')) != 'NOVATED')
+             OR EXISTS (
+               SELECT 1 FROM novated_deeds d
+               JOIN employee_vehicle_agreements a ON a.deed_id = d.id
+               JOIN employee_vehicle_accounting_assessments x ON x.agreement_id = a.agreement_id
+               JOIN employee_vehicle_assessment_approvals ap ON ap.assessment_id = x.id
+               WHERE d.contract_id = lease_contracts.id
+                 AND ap.decision = 'APPROVED'
+                 AND x.classification = 'EMPLOYER_LESSEE'
+                 AND x.version = (
+                   SELECT MAX(x2.version) FROM employee_vehicle_accounting_assessments x2
+                   WHERE x2.agreement_id = x.agreement_id
+                 )
+             )
+           )`
       )
       .all(String(entityId), Number(ledgerId));
 
