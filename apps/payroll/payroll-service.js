@@ -398,6 +398,9 @@ export function createPayroll(db, ledger, { entryDb = db } = {}) {
     if (validStart > validEnd || validPayDate < validEnd) {
       throw new LedgerError('Payroll period dates and pay date are inconsistent.', 400);
     }
+    if (String(calculationVersion) !== 'ENTRY_PAY_GROSS_TO_NET_V1') {
+      throw new LedgerError('Unsupported payroll calculation version.', 400);
+    }
     if (!Array.isArray(workers) || workers.length === 0) {
       throw new LedgerError('At least one worker calculation is required.', 400);
     }
@@ -449,6 +452,7 @@ export function createPayroll(db, ledger, { entryDb = db } = {}) {
       }
       const preTaxComponents = Array.isArray(worker.preTaxComponents) ? worker.preTaxComponents : [];
       const postTaxComponents = Array.isArray(worker.postTaxDeductions) ? worker.postTaxDeductions : [];
+      const sourceReferences = new Set();
       let preTaxDeductionsCents = 0;
       const normalizedPreTax = preTaxComponents.map((component, componentIndex) => {
         const componentType = String(component?.componentType || '').toUpperCase();
@@ -460,6 +464,8 @@ export function createPayroll(db, ledger, { entryDb = db } = {}) {
         }
         const sourceReference = String(component?.sourceReference || '').trim();
         if (!sourceReference) throw new LedgerError('Pre-tax component sourceReference is required.', 400);
+        if (sourceReferences.has(sourceReference)) throw new LedgerError('Deduction source references must be unique within a worker pay line.', 409);
+        sourceReferences.add(sourceReference);
         if (['NOVATED_PRE_TAX', 'SALARY_SACRIFICED_SUPER'].includes(componentType) && !String(component?.agreementId || '').trim() && componentType === 'NOVATED_PRE_TAX') {
           throw new LedgerError('NOVATED_PRE_TAX requires a stable employee-vehicle agreementId.', 400);
         }
@@ -485,6 +491,8 @@ export function createPayroll(db, ledger, { entryDb = db } = {}) {
         }
         const sourceReference = String(component?.sourceReference || '').trim();
         if (!sourceReference) throw new LedgerError('Post-tax component sourceReference is required.', 400);
+        if (sourceReferences.has(sourceReference)) throw new LedgerError('Deduction source references must be unique within a worker pay line.', 409);
+        sourceReferences.add(sourceReference);
         if (componentType === 'NOVATED_ECM' && !String(component?.agreementId || '').trim()) {
           throw new LedgerError('NOVATED_ECM requires a stable employee-vehicle agreementId.', 400);
         }
@@ -503,7 +511,10 @@ export function createPayroll(db, ledger, { entryDb = db } = {}) {
       const superRateBps = cents(worker.superRateBps, 'SG rate in basis points');
       const payrollTaxRateBps = cents(worker.payrollTaxRateBps, 'Payroll tax rate in basis points');
       const casualLoadingBps = cents(worker.casualLoadingBps ?? 0, 'Casual loading rate');
-      if ([superRateBps, payrollTaxRateBps, casualLoadingBps].some((rate) => rate > 10000)) {
+      const annualLeaveAccrualRateBps = cents(worker.annualLeaveAccrualRateBps ?? 0, 'Annual leave accrual rate');
+      const ordinaryHours = Number(worker.ordinaryHours ?? 0);
+      if (!Number.isFinite(ordinaryHours) || ordinaryHours < 0) throw new LedgerError('Ordinary hours must be a non-negative number.', 400);
+      if ([superRateBps, payrollTaxRateBps, casualLoadingBps, annualLeaveAccrualRateBps].some((rate) => rate > 10000)) {
         throw new LedgerError('Payroll percentage rates must not exceed 10000 basis points.', 400);
       }
       const paygWithheldCents = cents(worker.paygWithheldCents, 'PAYG withholding');
@@ -524,8 +535,8 @@ export function createPayroll(db, ledger, { entryDb = db } = {}) {
         protectedNetFloorCents: cents(worker.protectedNetFloorCents ?? 0, 'Protected net-pay floor'),
         superRateBps,
         payrollTaxRateBps,
-        ordinaryHours: Number(worker.ordinaryHours ?? 0),
-        annualLeaveAccrualRateBps: cents(worker.annualLeaveAccrualRateBps ?? 0, 'Annual leave accrual rate'),
+        ordinaryHours,
+        annualLeaveAccrualRateBps,
         hourlyRateCents: cents(worker.hourlyRateCents ?? 0, 'Hourly rate'),
       });
       if (!calculation.journalSynthesis.balanced) {
