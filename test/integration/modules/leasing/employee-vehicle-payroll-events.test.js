@@ -100,6 +100,64 @@ test('signed Payroll deduction acknowledgements are immutable, scoped and never 
     assert.equal(replay.status, 200);
     assert.equal((await replay.json()).replayed, true);
 
+    const providerEnvelope = {
+      eventType: 'PROVIDER_REMITTANCE_ACKNOWLEDGED', schemaVersion: 1, producerModule: 'entry.treasury',
+      eventId: 'provider-remittance-event-001',
+      idempotencyKey: 'entry.treasury:payment-41:allocation-51:statement-61',
+      payload: {
+        paymentId: 41, allocationId: 51, booksLedgerEventId: 941, journalEntryId: 951,
+        agreementId: agreement.agreement_id, profileId: profile.id, deedId,
+        component: 'FINANCIER_REPAYMENT', amountCents: 65000, currency: 'AUD',
+        effectiveDate: '2026-12-20', sourceReference: 'BANK-SETTLEMENT-001',
+        providerReference: 'FINANCIER-001', invoiceReference: 'FIN-INV-2026-12',
+        evidence: { statementImportId: 71, statementLineId: 72, treasuryTransactionId: 73, statementFileSha256: 'a'.repeat(64) },
+      },
+    };
+    const providerSignedHeaders = (event) => ({
+      'Content-Type': 'application/json',
+      'Idempotency-Key': event.idempotencyKey,
+      'X-Entry-Module-Auth': signModuleDispatchHeader({
+        moduleKey: 'entry.treasury', moduleGuid: '',
+        idempotencyKey: employeeVehicleEventSignatureKey(event, { entityId: 'entity-1', ledgerId: 1 }),
+        secret: 'test-payroll-event-secret',
+      }),
+      'X-Entity-Id': 'entity-1', 'X-Ledger-Id': '1', 'X-Test-Book': 'corp-book',
+    });
+    const providerCreated = await fetch(`${base}/api/v1/employee-vehicle/provider-remittance-events`, {
+      method: 'POST', headers: providerSignedHeaders(providerEnvelope), body: JSON.stringify(providerEnvelope),
+    });
+    assert.equal(providerCreated.status, 201, await providerCreated.clone().text());
+    const providerBody = await providerCreated.json();
+    assert.equal(providerBody.replayed, false);
+    assert.equal(providerBody.event.payment_id, 41);
+    assert.equal(providerBody.event.books_ledger_event_id, 941);
+    assert.equal(providerBody.event.journal_entry_id, 951);
+
+    const providerReplay = await fetch(`${base}/api/v1/employee-vehicle/provider-remittance-events`, {
+      method: 'POST', headers: providerSignedHeaders(providerEnvelope), body: JSON.stringify(providerEnvelope),
+    });
+    assert.equal(providerReplay.status, 200);
+    assert.equal((await providerReplay.json()).replayed, true);
+
+    const providerConflict = {
+      ...providerEnvelope,
+      payload: { ...providerEnvelope.payload, amountCents: 66000 },
+    };
+    const providerConflictResponse = await fetch(`${base}/api/v1/employee-vehicle/provider-remittance-events`, {
+      method: 'POST', headers: providerSignedHeaders(providerConflict), body: JSON.stringify(providerConflict),
+    });
+    assert.equal(providerConflictResponse.status, 409);
+    assert.equal((await providerConflictResponse.json()).code, 'IDEMPOTENCY_CONFLICT');
+
+    const providerHistory = await fetch(`${base}/api/v1/employee-vehicle-agreements/${agreement.agreement_id}/provider-remittance-events`, {
+      headers: userHeaders,
+    });
+    assert.equal(providerHistory.status, 200);
+    const providerEvents = (await providerHistory.json()).events;
+    assert.equal(providerEvents.length, 1);
+    assert.equal(providerEvents[0].amount_cents, 65000);
+    assert.equal(providerEvents[0].source_module, 'entry.treasury');
+
     const tampered = { ...envelope, payload: { ...envelope.payload, amountCents: 99000 } };
     const tamperedResponse = await fetch(`${base}/api/v1/employee-vehicle/payroll-deduction-events`, {
       method: 'POST', headers: signedHeaders(envelope), body: JSON.stringify(tampered),
