@@ -70,6 +70,9 @@ test('#80 & #94: Shared outbox dispatches Entry.Stock events, dead-letters malfo
     });
     assert.equal(res.processed, 2);
     assert.equal(res.posted, 1);
+    assert.equal(res.results.find((item) => item.status === 'posted').eventId, 420);
+    assert.equal(stockDb.prepare("SELECT ledger_event_id FROM stock_outbox WHERE idempotency_key = 'stk_bad_json'").get().ledger_event_id, null);
+    assert.equal(stockDb.prepare("SELECT ledger_event_id FROM stock_outbox WHERE status = 'posted'").get().ledger_event_id, 420);
     assert.equal(res.deadLettered, 1);
     assert.equal(capturedHeaders[0]['X-Module-Guid'], '11111111-1111-4111-8111-111111111111');
     assert.ok(capturedHeaders[0]['X-Entry-Module-Auth'].startsWith('v1.'));
