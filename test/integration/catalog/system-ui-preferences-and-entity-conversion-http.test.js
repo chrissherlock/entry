@@ -11,6 +11,7 @@ describe('System UI Preferences & Entity Conversion — HTTP Integration Tests',
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-ui-conv-http-'));
     const catalog = createCatalog(tmpDir, {
       initialAdmin: { username: 'sysadmin', password: 'CatalogPassword123!' },
+      disableTraceStore: true,
     });
 
     const sys = catalog.createSystem(

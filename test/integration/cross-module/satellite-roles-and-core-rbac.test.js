@@ -10,6 +10,7 @@ test('#84 & #85: Satellite operationalRole/domainRole enforcement and /api/v1/co
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-sat-core-'));
   const catalog = createCatalog(tmpDir, {
     initialAdmin: { username: 'sysadmin', password: 'CatalogPassword123!' },
+    disableTraceStore: true,
   });
   const sysA = catalog.createSystem(
     {

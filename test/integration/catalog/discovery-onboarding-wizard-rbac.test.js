@@ -11,6 +11,7 @@ describe('Discovery & Onboarding Wizard — Per-Module RBAC & Calibration HTTP T
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-disc-rbac-'));
     const catalog = createCatalog(tmpDir, {
       initialAdmin: { username: 'sysadmin', password: 'CatalogPassword123!' },
+      disableTraceStore: true,
     });
 
     const sys = catalog.createSystem(

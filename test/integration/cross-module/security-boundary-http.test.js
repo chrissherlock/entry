@@ -17,7 +17,7 @@ async function startServer(app) {
 
 test('Issues #104, #106, #107, #120: CSRF on satellites, diagnostics RBAC, accounting commands RBAC, and posting-rules admin scoping', async () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-w3-sec-'));
-  const catalog = createCatalog(dataDir, { skipAutoSeed: true });
+  const catalog = createCatalog(dataDir, { skipAutoSeed: true, disableTraceStore: true });
   catalog.createCatalogAdmin({ username: 'catadmin', password: 'Password123!' });
   const sys = catalog.createSystem(
     { name: 'Wave3 Sec Corp', currency: 'AUD', accountingMethod: 'accrual' },

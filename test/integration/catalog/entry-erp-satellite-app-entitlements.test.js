@@ -10,6 +10,7 @@ test('Entry.ERP Per-App User Entitlements: restricted app access, 403 enforcemen
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-erp-app-access-'));
   const catalog = createCatalog(tmpDir, {
     initialAdmin: { username: 'sysadmin', password: 'CatalogPassword123!' },
+    disableTraceStore: true,
   });
 
   const sys = catalog.createSystem(

@@ -26,6 +26,7 @@ test('Issue #54: Commercial lease contracts persist financial/GL terms, support 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-lsg-54-'));
   const catalog = createCatalog(tmpDir, {
     initialAdmin: { username: 'admin', password: 'AdminPassword123!' },
+    disableTraceStore: true,
   });
   const sys = catalog.createSystem({
     name: 'Commercial Leasing ERP',

@@ -28,6 +28,7 @@ test('Tutorial account locking can be disabled via Catalog Settings or per-tutor
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-tut-lockout-'));
   const catalog = createCatalog(tmpDir, {
     initialAdmin: { username: 'catadmin', password: 'CatPassword123!' },
+    disableTraceStore: true,
   });
   const tutSys = catalog.createSystem({
     name: 'Tutorial: Mazo Sandbox',

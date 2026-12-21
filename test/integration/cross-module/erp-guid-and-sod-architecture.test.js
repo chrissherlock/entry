@@ -12,6 +12,7 @@ test('Entry.ERP Foundational Architecture: erp_guid, erp_modules, per-ERP erp.db
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-erp-arch-'));
   const catalog = createCatalog(tmpDir, {
     initialAdmin: { username: 'sysadmin', password: 'CatalogPassword123!' },
+    disableTraceStore: true,
   });
 
   const sys = catalog.createSystem(

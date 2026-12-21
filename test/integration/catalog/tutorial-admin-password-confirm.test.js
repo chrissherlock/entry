@@ -34,6 +34,7 @@ test('Issue #30: Tutorial wizard demo re-enters Admin Duty password in #wiz-admi
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-tut-30-'));
   const catalog = createCatalog(tmpDir, {
     initialAdmin: { username: 'catadmin', password: 'CatalogPassword123!' },
+    disableTraceStore: true,
   });
   const app = createApp(catalog, { dataDir: tmpDir, disableRateLimit: true, disableAuthLockout: true });
   const srv = await startHttpServer(app);
