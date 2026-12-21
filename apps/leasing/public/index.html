@@ -497,6 +497,22 @@
           <section class="card" style="margin-bottom:18px;"><div class="card-header"><div><h2>Vehicle deeds</h2><p class="muted">Deeds are separate vehicles attached to the selected employee packaging profile.</p></div></div>
             <div class="table-wrap"><table class="ledger-table"><thead><tr><th>Vehicle</th><th>Financier</th><th>Term</th><th>Residual (inc GST)</th><th>Status</th></tr></thead><tbody id="nvp-deeds"><tr><td colspan="5" class="muted">Loading…</td></tr></tbody></table></div>
           </section>
+          <section class="card" style="margin-bottom:18px;">
+            <div class="card-header"><div><h2>Add vehicle deed</h2><p class="muted">Create the lease contract and attach its deed to the selected packaging profile. Each vehicle remains a separate deed.</p></div></div>
+            <form id="nvp-deed-form" class="form-row" style="align-items:flex-end;">
+              <div class="field"><label for="nvp-vehicle">Vehicle label</label><input id="nvp-vehicle" required placeholder="Vehicle / registration" /></div>
+              <div class="field"><label for="nvp-financier">Financier</label><input id="nvp-financier" required /></div>
+              <div class="field"><label for="nvp-contract-ref">Contract reference</label><input id="nvp-contract-ref" /></div>
+              <div class="field"><label for="nvp-deed-start">Deed start</label><input id="nvp-deed-start" type="date" required /></div>
+              <div class="field"><label for="nvp-deed-end">Deed end</label><input id="nvp-deed-end" type="date" required /></div>
+              <div class="field"><label for="nvp-fbt-base">FBT base cost ($)</label><input id="nvp-fbt-base" type="number" min="0" step="0.01" value="0" /></div>
+              <div class="field"><label for="nvp-fbt-treatment">FBT treatment</label><select id="nvp-fbt-treatment"><option value="statutory_fraction">Statutory fraction</option><option value="ev_exempt">EV exempt</option><option value="operating_cost">Operating cost</option></select></div>
+              <div class="field"><label for="nvp-monthly-lease">Monthly lease ($)</label><input id="nvp-monthly-lease" type="number" min="0" step="0.01" value="0" /></div>
+              <div class="field"><label for="nvp-residual-ex">Residual ex GST ($)</label><input id="nvp-residual-ex" type="number" min="0" step="0.01" value="0" /></div>
+              <div class="field"><label for="nvp-residual-inc">Residual inc GST ($)</label><input id="nvp-residual-inc" type="number" min="0" step="0.01" value="0" /></div>
+              <button type="submit" class="btn btn-primary btn-sm">Create vehicle deed</button>
+            </form>
+          </section>
           <section class="card" style="margin-bottom:18px;"><div class="card-header"><div><h2>Deduction schedules</h2><p class="muted">Profile-wide deductions are shared across all vehicles; optionally attribute a schedule to one deed.</p></div></div>
             <form id="nvp-schedule-form" class="form-row" style="align-items:flex-end;"><input type="hidden" id="nvp-schedule-id" value="" />
               <div class="field"><label for="nvp-schedule-deed">Vehicle attribution</label><select id="nvp-schedule-deed" data-nvp-deed></select></div>
