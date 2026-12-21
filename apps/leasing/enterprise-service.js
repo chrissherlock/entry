@@ -762,7 +762,7 @@ export function createLeasingEnterpriseService(db) {
       rbac.recordApprovalLog({
         aggregateType: 'novated_packaging_schedule',
         aggregateId: scheduleId,
-        action: 'CREATE',
+        action: 'NOVATED_SCHEDULE_CREATE',
         actorUserId: context.userId || 'system',
         actorRole: auth.roleKey,
         decision: 'RECORDED',
@@ -814,7 +814,7 @@ export function createLeasingEnterpriseService(db) {
       rbac.recordApprovalLog({
         aggregateType: 'novated_packaging_schedule',
         aggregateId: Number(scheduleId),
-        action: 'UPDATE',
+        action: 'NOVATED_SCHEDULE_UPDATE',
         actorUserId: context.userId || 'system',
         actorRole: auth.roleKey,
         decision: 'RECORDED',
@@ -853,7 +853,7 @@ export function createLeasingEnterpriseService(db) {
       rbac.recordApprovalLog({
         aggregateType: 'novated_packaging_schedule',
         aggregateId: Number(scheduleId),
-        action: 'DELETE',
+        action: 'NOVATED_SCHEDULE_DELETE',
         actorUserId: context.userId || 'system',
         actorRole: auth.roleKey,
         decision: 'RECORDED',
@@ -1016,7 +1016,7 @@ export function createLeasingEnterpriseService(db) {
       rbac.recordApprovalLog({
         aggregateType: 'novated_packaging_pool_transaction',
         aggregateId: original.id,
-        action: 'REVERSE',
+        action: 'NOVATED_POOL_REVERSE',
         actorUserId: context.userId || 'system',
         actorRole: auth.roleKey,
         decision: 'RECORDED',
