@@ -209,7 +209,7 @@ export function calculateEmployeePayLine({
     totalPostTaxCents,
     netPayCents,
     employerSuperCents,
-    employerPayrollTaxCents,
+    employerPayrollTaxCents: calculatedEmployerPayrollTaxCents,
     accruedLeaveMilliHours,
     leaveLiabilityDeltaCents,
     journalSynthesis: {
