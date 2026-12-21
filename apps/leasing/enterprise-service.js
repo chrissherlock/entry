@@ -6,7 +6,8 @@
  * - Compliance documents (UCC-1, PPSR, Insurance 30-day suspense alerts)
  * - Delinquency aging (`0-30`, `31-60`, `61-90`, `90+`, `180+`) & Securitization pools
  * - Novated Lease Extension (`NOVATED_PACKAGING`): Deeds of Novation, pre-tax/post-tax ECM
- *   schedules, running-cost packaging pool ledger, and Deed Reversion (`LEASE_NOVATION_REVERTED`).
+ *   schedules and running-cost packaging pool ledger. Deed reversion is operational; its
+ *   successor-accounting event remains deferred until the Books contract is defined.
  */
 
 import crypto from 'node:crypto';
