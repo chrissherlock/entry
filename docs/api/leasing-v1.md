@@ -57,7 +57,7 @@
 
 ### Novated opening-balance ownership
 
-The opening packaging-pool balance belongs to the packaging profile and is stored once, regardless of how many vehicle deeds are linked to it. Do not submit it through `PATCH /novated-deeds/:id`. Residual-savings opening balances remain deed-specific. Legacy deed-level pool values that are ambiguous across multiple deeds are preserved and flagged for review rather than summed. The canonical pool account is an asset control account (`poolAssetAccountId`), consistent with the existing `novated.deduction` posting rule (debit the pool asset, credit payroll clearing). The older `pool_liability_account_id` field is retained only as migration evidence; existing selections are flagged for explicit review and are not silently promoted to the asset field.
+The opening packaging-pool balance belongs to the packaging profile and is stored once, regardless of how many vehicle deeds are linked to it. Do not submit it through `PATCH /novated-deeds/:id`. Residual-savings opening balances remain deed-specific. Legacy deed-level pool values that are ambiguous across multiple deeds are preserved and flagged for review rather than summed. The canonical pool account is an asset control account (`poolAssetAccountId`), consistent with the existing `novated.deduction` posting rule (debit the pool asset, credit payroll clearing). The older `pool_liability_account_id` field is retained only as migration evidence; existing selections are flagged for explicit review and are not silently promoted to the asset field. Ambiguous legacy opening pool amounts/dates remain blocked until an operator explicitly confirms reconciliation with `confirmOpeningPoolMigrationReview`.
 
 
 ### Books-owned Novated opening event contract
