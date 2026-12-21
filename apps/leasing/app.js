@@ -731,6 +731,14 @@ export function createLeasingRouter({
     res.json(result);
   });
 
+  router.post('/api/v1/novated-deeds/:id/settle', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const result = ctx.enterprise.settleNovatedDeed(
+      req.params.id, req.body ?? {}, { ...actorCtx(req), ...novatedScope(req) }
+    );
+    res.status(201).json(result);
+  });
+
   router.post('/api/v1/analytics/lease-vs-buy', (req, res) => {
     const ctx = getLeasingContext(req);
     res.json(ctx.enterprise.analytics.calculateLeaseVsBorrowToBuy(req.body ?? {}));

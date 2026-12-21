@@ -289,6 +289,24 @@ function editDeed(deed) {
   centsInput('#nvp-edit-settlement-insurer', deed.settlement_insurer_payout_cents);
   centsInput('#nvp-edit-settlement-refund', deed.settlement_pool_refund_cents);
   root.querySelector('#nvp-edit-settlement-notes').value = deed.settlement_notes || '';
+  root.querySelector('#nvp-settlement-status').value = deed.settlement_status || 'closed';
+  root.querySelector('#nvp-settlement-date').value = deed.termination_date || today();
+  const settlementKey = root.querySelector('#nvp-settlement-idempotency-key');
+  if (deed.settlement_idempotency_key) {
+    // A persisted key is the authoritative retry identity after a page reload.
+    settlementKey.dataset.deedId = String(deed.id);
+    settlementKey.value = deed.settlement_idempotency_key;
+  } else if (settlementKey.dataset.deedId !== String(deed.id)) {
+    settlementKey.dataset.deedId = String(deed.id);
+    const nonce = globalThis.crypto?.randomUUID?.() || (Date.now() + '-' + Math.random().toString(16).slice(2));
+    settlementKey.value = 'novated-deed-' + deed.id + '-' + nonce;
+  }
+  const settlementButton = root.querySelector('#nvp-settle-deed');
+  settlementButton.disabled = deed.status !== 'ACTIVE' && !deed.settlement_idempotency_key;
+  settlementButton.textContent = deed.status !== 'ACTIVE' && deed.settlement_idempotency_key
+    ? 'Verify recorded settlement'
+    : 'Record settlement';
+  root.querySelector('#nvp-revert-deed').disabled = deed.status !== 'ACTIVE';
   root.querySelector('#nvp-reversion-date').value = today();
   root.querySelector('#nvp-reversion-reason').value = 'Employment ended';
   root.querySelector('#nvp-deed-management').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -347,6 +365,37 @@ root.querySelector('#nvp-revert-deed').addEventListener('click', async () => {
       reversionDate: root.querySelector('#nvp-reversion-date').value || today(), reason,
     }) });
     message('Deed reverted; the underlying finance lease continues as a direct lessee lease.');
+    await loadProfile();
+  } catch (err) { message(err.message, true); }
+});
+
+root.querySelector('#nvp-settle-deed').addEventListener('click', async () => {
+  const deedId = Number(root.querySelector('#nvp-edit-deed-id').value || 0);
+  if (!deedId) return message('Choose a vehicle deed to manage first.', true);
+  const amount = (id) => Math.round(Number(root.querySelector(id).value || 0) * 100);
+  const terminationDate = root.querySelector('#nvp-settlement-date').value;
+  const idempotencyKey = root.querySelector('#nvp-settlement-idempotency-key').value.trim();
+  if (!terminationDate || !idempotencyKey) return message('Enter a termination date and settlement request key.', true);
+  const status = root.querySelector('#nvp-settlement-status').value;
+  const contractPayoutCents = amount('#nvp-edit-settlement-contract');
+  const insurerPayoutCents = amount('#nvp-edit-settlement-insurer');
+  const poolRefundCents = amount('#nvp-edit-settlement-refund');
+  if (![contractPayoutCents, insurerPayoutCents, poolRefundCents].every((value) => Number.isSafeInteger(value) && value >= 0)) {
+    return message('Settlement amounts must be non-negative currency values.', true);
+  }
+  if (!window.confirm('Record this settlement? The deed will be terminated and its open deduction schedules will be closed.')) return;
+  try {
+    const result = await api(`/leasing/api/v1/novated-deeds/${deedId}/settle`, {
+      method: 'POST',
+      body: JSON.stringify({
+        status, terminationDate, idempotencyKey, contractPayoutCents,
+        insurerPayoutCents, poolRefundCents,
+        notes: root.querySelector('#nvp-edit-settlement-notes').value.trim(),
+      }),
+    });
+    message(result.idempotentReplay
+      ? 'The original settlement was already recorded; no duplicate pool transaction was created.'
+      : 'Settlement recorded; the deed is terminated and the profile pool has been adjusted.');
     await loadProfile();
   } catch (err) { message(err.message, true); }
 });

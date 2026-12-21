@@ -416,3 +416,109 @@ test('Novated packaging profile updates persist all account fields and record an
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+
+test('Novated deed settlement closes deed schedules, posts one profile-pool adjustment and replays idempotently', async () => {
+  const app = createStandaloneLeasingApp({
+    inMemory: true,
+    resolveSystemSlug: () => 'deed-settlement-test',
+    requireAuth: (req, _res, next) => {
+      req.user = { id: 1, username: 'profile.admin', role: 'admin', activeDuty: 'admin' };
+      next();
+    },
+  });
+  const server = app.listen(0);
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const request = (url, method = 'GET', body = undefined) => fetch(base + url, {
+    method, headers: { 'Content-Type': 'application/json', 'X-Test-User': 'profile.admin' },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  try {
+    const profileRes = await request('/api/v1/novated-packaging-profiles', 'POST', {
+      employeeName: 'Settlement employee', employerName: 'Acme', providerName: 'FleetCo',
+    });
+    assert.equal(profileRes.status, 201);
+    const profile = (await profileRes.json()).profile;
+    const deedRes = await request('/api/v1/novated-packaging-profiles/' + profile.id + '/deeds', 'POST', {
+      vehicleLabel: 'Settlement vehicle', financierName: 'Fleet Finance',
+      contractNumber: 'NOV-SETTLE-001', deedStartDate: '2026-01-01',
+      deedEndDate: '2030-12-31', fbtBaseCostCents: 5000000,
+      residualValueIncGstCents: 1800000,
+    });
+    assert.equal(deedRes.status, 201, await deedRes.clone().text());
+    const deed = (await deedRes.json()).deed;
+    const scheduleRes = await request('/api/v1/novated-packaging-profiles/' + profile.id + '/schedules', 'POST', {
+      deedId: deed.id, componentType: 'lease_finance', taxType: 'pre_tax',
+      amountPerPayCents: 52000, effectiveFrom: '2026-01-01',
+    });
+    assert.equal(scheduleRes.status, 201, await scheduleRes.clone().text());
+    const activeSchedule = (await scheduleRes.json()).schedule;
+    const accountScheduleRes = await request('/api/v1/novated-packaging-profiles/' + profile.id + '/schedules', 'POST', {
+      deedId: null, componentType: 'admin_fee', taxType: 'pre_tax',
+      amountPerPayCents: 1500, effectiveFrom: '2026-01-01',
+    });
+    assert.equal(accountScheduleRes.status, 201, await accountScheduleRes.clone().text());
+    const accountSchedule = (await accountScheduleRes.json()).schedule;
+    const futureScheduleRes = await request('/api/v1/novated-packaging-profiles/' + profile.id + '/schedules', 'POST', {
+      deedId: deed.id, componentType: 'insurance', taxType: 'pre_tax',
+      amountPerPayCents: 900, effectiveFrom: '2028-01-01',
+    });
+    assert.equal(futureScheduleRes.status, 201, await futureScheduleRes.clone().text());
+    const futureSchedule = (await futureScheduleRes.json()).schedule;
+
+    const settlement = {
+      status: 'closed',
+      terminationDate: '2027-06-30',
+      insurerPayoutCents: 0,
+      contractPayoutCents: 2400000,
+      poolRefundCents: 250000,
+      notes: 'Contract payout less pool refund',
+      idempotencyKey: 'settlement-NOV-SETTLE-001-v1',
+    };
+    const settledRes = await request('/api/v1/novated-deeds/' + deed.id + '/settle', 'POST', settlement);
+    assert.equal(settledRes.status, 201, await settledRes.clone().text());
+    const settled = await settledRes.json();
+    assert.equal(settled.deed.status, 'TERMINATED');
+    assert.equal(settled.deed.termination_date, '2027-06-30');
+    assert.equal(settled.deed.settlement_status, 'closed');
+    assert.equal(settled.deed.settlement_contract_payout_cents, 2400000);
+    assert.equal(settled.deed.settlement_pool_refund_cents, 250000);
+    assert.equal(settled.transaction.tx_type, 'ADMIN_FEE');
+    assert.equal(settled.transaction.gross_amount_cents, 2150000);
+    assert.equal(settled.transaction.net_amount_cents, -2150000);
+    assert.equal(settled.outboxEvent.event_type, 'LEASE_PACKAGING_POOL_DISBURSED');
+    assert.equal(settled.deed.settlement_pool_transaction_id, settled.transaction.id);
+    const schedules = await (await request('/api/v1/novated-packaging-profiles/' + profile.id + '/schedules')).json();
+    const closedSchedule = schedules.schedules.find((row) => row.id === activeSchedule.id);
+    const preservedAccountSchedule = schedules.schedules.find((row) => row.id === accountSchedule.id);
+    assert.equal(closedSchedule.effective_to, '2027-06-30');
+    assert.equal(preservedAccountSchedule.effective_to, null, 'account-level schedules must remain unchanged');
+    assert.equal(schedules.schedules.some((row) => row.id === futureSchedule.id), false,
+      'future-effective deed schedules must be cancelled, not assigned an inverted effective interval');
+    const approvalsAfterSettlement = await (await request('/api/v1/approvals?limit=100')).json();
+    assert.ok(approvalsAfterSettlement.logs.some((row) =>
+      row.aggregate_type === 'novated_packaging_schedule' &&
+      row.aggregate_id === String(futureSchedule.id) &&
+      row.action === 'NOVATED_SCHEDULE_DELETE'
+    ), 'future schedule cancellation must have durable audit evidence');
+
+    const replayRes = await request('/api/v1/novated-deeds/' + deed.id + '/settle', 'POST', settlement);
+    assert.equal(replayRes.status, 201, await replayRes.clone().text());
+    const replay = await replayRes.json();
+    assert.equal(replay.idempotentReplay, true);
+    assert.equal(replay.transaction.id, settled.transaction.id);
+    const profileAfterReplay = await (await request('/api/v1/novated-packaging-profiles/' + profile.id)).json();
+    assert.equal(profileAfterReplay.profile.transactions.length, 1);
+
+    const conflictingReplay = await request('/api/v1/novated-deeds/' + deed.id + '/settle', 'POST', {
+      ...settlement, contractPayoutCents: 2300000,
+    });
+    assert.equal(conflictingReplay.status, 409);
+    const revertAfterSettlement = await request('/api/v1/novated-deeds/' + deed.id + '/revert', 'POST', {
+      reversionDate: '2027-07-01', reason: 'Already settled',
+    });
+    assert.equal(revertAfterSettlement.status, 409);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

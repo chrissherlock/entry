@@ -855,6 +855,7 @@ export function createLeasingEnterpriseService(db) {
     const deed = db.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(Number(deedId));
     if (!deed) throw new LedgerError('Novated deed #' + deedId + ' not found.', 404);
     const profile = assertProfileScope(getPackagingProfileOrThrow(deed.profile_id), context);
+    if (deed.status !== 'ACTIVE') throw new LedgerError('A settled or reverted deed cannot be edited.', 409);
     const contract = getContractOrThrow(db, deed.contract_id);
     const auth = rbac.assertAuthorized({
       userId: context.userId || 'system', bookId: context.bookId || 'default',
@@ -896,6 +897,12 @@ export function createLeasingEnterpriseService(db) {
     const deedId = input.deedId !== undefined
       ? (input.deedId === null || input.deedId === '' ? null : Number(input.deedId))
       : (existing ? (existing.deed_id === null ? null : Number(existing.deed_id)) : null);
+    if (deedId !== null) {
+      const attributedDeed = resolveProfileDeed(profile.id, deedId);
+      if (attributedDeed.status !== 'ACTIVE') {
+        throw new LedgerError('Schedules cannot be created or changed for a settled or reverted deed.', 409);
+      }
+    }
     const componentType = String(input.componentType ?? existing?.component_type ?? 'other').toLowerCase();
     if (!VALID_COMPONENT_TYPES.has(componentType)) throw new LedgerError('Invalid packaging schedule component type.', 400);
     const defaultTaxType = input.preTaxAmountCents !== undefined && input.postTaxEcmAmountCents !== undefined
@@ -1102,6 +1109,9 @@ export function createLeasingEnterpriseService(db) {
   function createPackagingPoolTransaction(profileId, input = {}, context = {}) {
     const profile = assertProfileScope(getPackagingProfileOrThrow(profileId), context);
     const deed = resolveProfileDeed(profile.id, input.deedId);
+    if (deed && deed.status !== 'ACTIVE') {
+      throw new LedgerError('Pool transactions cannot be posted against a settled or reverted deed.', 409);
+    }
     const contract = deed ? getContractOrThrow(db, deed.contract_id) : getProfileContract(profile.id);
     assertProfileAuthorized(profile, context, 'NOVATED_POOL_POST', contract);
     const type = String(input.txType || 'DEDUCTION_INFLOW').toUpperCase();
@@ -1348,6 +1358,7 @@ export function createLeasingEnterpriseService(db) {
   function revertNovatedDeed(deedId, { reversionDate = new Date().toISOString().slice(0, 10), reason = 'Employment ended' } = {}, context = {}) {
     const deed = db.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(Number(deedId));
     if (!deed) throw new LedgerError(`Novated deed #${deedId} not found.`, 404);
+    if (deed.status !== 'ACTIVE') throw new LedgerError('Only an active Novated deed can be reverted.', 409);
     assertProfileScope(getPackagingProfileOrThrow(deed.profile_id), context);
     const c = getContractOrThrow(db, deed.contract_id);
     if (context.entityId && String(c.entity_id) !== String(context.entityId)) {
@@ -1398,6 +1409,191 @@ export function createLeasingEnterpriseService(db) {
         deed: db.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(deed.id),
         contract: getContractOrThrow(db, c.id),
         outboxEvent,
+      };
+    });
+  }
+
+  function settleNovatedDeed(deedId, input = {}, context = {}) {
+    const deed = db.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(Number(deedId));
+    if (!deed) throw new LedgerError('Novated deed #' + deedId + ' not found.', 404);
+    const profile = assertProfileScope(getPackagingProfileOrThrow(deed.profile_id), context);
+    const contract = getContractOrThrow(db, deed.contract_id);
+    if (context.entityId && String(contract.entity_id) !== String(context.entityId)) {
+      throw new LedgerError('Lease contract is outside the active entity scope.', 404);
+    }
+    if (context.ledgerId && Number(contract.ledger_id) !== Number(context.ledgerId)) {
+      throw new LedgerError('Lease contract is outside the active ledger scope.', 404);
+    }
+    if (String(contract.entity_id) !== String(profile.entity_id) ||
+        Number(contract.ledger_id) !== Number(profile.ledger_id)) {
+      throw new LedgerError('Novated deed and packaging profile ownership do not match.', 409);
+    }
+    const auth = rbac.assertAuthorized({
+      userId: context.userId || 'system',
+      bookId: context.bookId || 'default',
+      allowedRoles: ['NOVATED_PACKAGING_ADMIN', 'LEASING_ADMIN', 'LEASE_ADMINISTRATOR'],
+      contract,
+      action: 'NOVATED_DEED_SETTLE',
+    });
+
+    const settlementStatus = String(input.status || '').trim().toLowerCase();
+    if (!['closed', 'written_off'].includes(settlementStatus)) {
+      throw new LedgerError('Settlement status must be closed or written_off.', 400);
+    }
+    const terminationDate = normalizeIsoDate(input.terminationDate);
+    if (!terminationDate) throw new LedgerError('Valid terminationDate (YYYY-MM-DD) is required.', 400);
+    if (terminationDate < String(deed.deed_start_date).slice(0, 10)) {
+      throw new LedgerError('terminationDate cannot precede the deed start date.', 400);
+    }
+    const idempotencyKey = String(input.idempotencyKey || '').trim();
+    if (!idempotencyKey || idempotencyKey.length > 200) {
+      throw new LedgerError('A settlement idempotencyKey between 1 and 200 characters is required.', 400);
+    }
+    const amounts = {
+      insurerPayoutCents: Number(input.insurerPayoutCents ?? 0),
+      contractPayoutCents: Number(input.contractPayoutCents ?? 0),
+      poolRefundCents: Number(input.poolRefundCents ?? 0),
+    };
+    for (const [field, value] of Object.entries(amounts)) {
+      if (!Number.isSafeInteger(value) || value < 0) {
+        throw new LedgerError(field + ' must be a non-negative integer number of cents.', 400);
+      }
+    }
+    const netSurplusOrShortfallCents =
+      amounts.insurerPayoutCents + amounts.poolRefundCents - amounts.contractPayoutCents;
+    if (!Number.isSafeInteger(netSurplusOrShortfallCents)) {
+      throw new LedgerError('Settlement net amount exceeds the safe integer range.', 400);
+    }
+    const notes = String(input.notes || '').trim().slice(0, 500);
+    const keyOwner = db.prepare(
+      'SELECT id FROM novated_deeds WHERE profile_id = ? AND settlement_idempotency_key = ? AND id <> ?'
+    ).get(profile.id, idempotencyKey, deed.id);
+    if (keyOwner) throw new LedgerError('Settlement idempotencyKey is already used by another deed in this profile.', 409);
+    const requested = { settlementStatus, terminationDate, ...amounts, notes };
+
+    if (deed.settlement_idempotency_key) {
+      const existing = {
+        settlementStatus: deed.settlement_status,
+        terminationDate: deed.termination_date,
+        insurerPayoutCents: Number(deed.settlement_insurer_payout_cents || 0),
+        contractPayoutCents: Number(deed.settlement_contract_payout_cents || 0),
+        poolRefundCents: Number(deed.settlement_pool_refund_cents || 0),
+        notes: deed.settlement_notes || '',
+      };
+      if (deed.settlement_idempotency_key !== idempotencyKey ||
+          JSON.stringify(existing) !== JSON.stringify(requested)) {
+        throw new LedgerError('This deed already has a different recorded settlement.', 409);
+      }
+      return {
+        deed,
+        transaction: deed.settlement_pool_transaction_id
+          ? db.prepare('SELECT * FROM packaging_pool_transactions WHERE id = ?').get(deed.settlement_pool_transaction_id)
+          : null,
+        idempotentReplay: true,
+      };
+    }
+    if (deed.status !== 'ACTIVE') {
+      throw new LedgerError('Only an active Novated deed can be settled.', 409);
+    }
+
+    const memo = notes || (
+      (settlementStatus === 'written_off' ? 'Write-off' : 'Early termination') +
+      ' settlement: insurer payout ' + amounts.insurerPayoutCents +
+      ', contract payout ' + amounts.contractPayoutCents +
+      ', pool refund ' + amounts.poolRefundCents
+    );
+    return withTransaction(db, () => {
+      const transactionResult = netSurplusOrShortfallCents === 0 ? null : createPackagingPoolTransaction(profile.id, {
+        deedId: deed.id,
+        txDate: terminationDate,
+        txType: netSurplusOrShortfallCents > 0 ? 'REFUND' : 'ADMIN_FEE',
+        sourceEventType: 'write_off_settlement',
+        grossAmountCents: Math.abs(netSurplusOrShortfallCents),
+        netAmountCents: netSurplusOrShortfallCents,
+        gstAmountCents: 0,
+        preTaxAmountCents: 0,
+        postTaxAmountCents: 0,
+        memo,
+        externalRef: 'NOVATED-SETTLEMENT-' + deed.id,
+      }, context);
+
+      // Future-effective components must not be given an end date before their
+      // start date. Cancel them explicitly with durable audit evidence; close
+      // only schedules that had already become effective by termination.
+      const futureSchedules = db.prepare(
+        'SELECT * FROM packaging_deduction_schedules ' +
+        'WHERE profile_id = ? AND deed_id = ? AND effective_from > ? ORDER BY id'
+      ).all(profile.id, deed.id, terminationDate);
+      for (const schedule of futureSchedules) {
+        db.prepare(
+          'DELETE FROM packaging_deduction_schedules WHERE id = ? AND profile_id = ?'
+        ).run(Number(schedule.id), profile.id);
+        rbac.recordApprovalLog({
+          aggregateType: 'novated_packaging_schedule',
+          aggregateId: Number(schedule.id),
+          action: 'NOVATED_SCHEDULE_DELETE',
+          actorUserId: context.userId || 'system',
+          actorRole: auth.roleKey,
+          decision: 'RECORDED',
+          reason: JSON.stringify({
+            profileId: profile.id,
+            deedId: deed.id,
+            terminationDate,
+            reason: 'Future-effective schedule cancelled by deed settlement',
+            before: {
+              deedId: schedule.deed_id === null ? null : Number(schedule.deed_id),
+              componentType: schedule.component_type,
+              taxType: schedule.tax_type,
+              amountPerPayCents: Number(schedule.amount_per_pay_cents),
+              effectiveFrom: schedule.effective_from,
+              effectiveTo: schedule.effective_to,
+              payFrequency: schedule.pay_frequency,
+              preTaxAmountCents: Number(schedule.pre_tax_amount_cents),
+              postTaxEcmAmountCents: Number(schedule.post_tax_ecm_amount_cents),
+              fbtMethod: schedule.fbt_method,
+              gstCreditEligible: Number(schedule.gst_credit_eligible),
+            },
+          }),
+        });
+      }
+
+      db.prepare(
+        'UPDATE packaging_deduction_schedules SET effective_to = ? ' +
+        'WHERE profile_id = ? AND deed_id = ? AND effective_from <= ? ' +
+        'AND (effective_to IS NULL OR effective_to = ? OR effective_to > ?)'
+      ).run(terminationDate, profile.id, deed.id, terminationDate, '', terminationDate);
+
+      db.prepare(
+        "UPDATE novated_deeds SET status = 'TERMINATED', termination_date = ?, " +
+        'settlement_status = ?, settlement_insurer_payout_cents = ?, ' +
+        'settlement_contract_payout_cents = ?, settlement_pool_refund_cents = ?, ' +
+        'settlement_notes = ?, settlement_idempotency_key = ?, settlement_pool_transaction_id = ?, ' +
+        'settlement_outbox_event_id = ? WHERE id = ?'
+      ).run(terminationDate, settlementStatus, amounts.insurerPayoutCents,
+        amounts.contractPayoutCents, amounts.poolRefundCents, notes, idempotencyKey,
+        transactionResult ? Number(transactionResult.transaction.id) : null,
+        transactionResult ? Number(transactionResult.outboxEvent.id) : null, deed.id);
+
+      rbac.recordApprovalLog({
+        aggregateType: 'novated_deed',
+        aggregateId: deed.id,
+        action: 'NOVATED_DEED_SETTLE',
+        actorUserId: context.userId || 'system',
+        actorRole: auth.roleKey,
+        decision: 'APPROVED',
+        reason: JSON.stringify({ ...requested, netSurplusOrShortfallCents,
+          poolTransactionId: transactionResult?.transaction.id ?? null,
+          outboxEventId: transactionResult?.outboxEvent.id ?? null }),
+      });
+
+      return {
+        deed: db.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(deed.id),
+        transaction: transactionResult?.transaction || null,
+        runningPoolBalanceCents: transactionResult?.runningPoolBalanceCents ?? recomputePackagingPoolBalances(profile.id),
+        currentPoolBalanceCents: transactionResult?.currentPoolBalanceCents ?? recomputePackagingPoolBalances(profile.id),
+        outboxEvent: transactionResult?.outboxEvent || null,
+        netSurplusOrShortfallCents,
+        idempotentReplay: false,
       };
     });
   }
@@ -2574,6 +2770,7 @@ export function createLeasingEnterpriseService(db) {
     getNovatedOpeningBalanceState: novatedOpening.getNovatedOpeningBalanceState,
     postPackagingPoolTransaction,
     revertNovatedDeed,
+    settleNovatedDeed,
     getControlBalances,
     analytics: {
       calculateLeaseVsBorrowToBuy,

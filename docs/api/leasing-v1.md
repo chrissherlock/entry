@@ -26,7 +26,7 @@
 - `POST /leasing/api/v1/contracts/:id/compliance-docs`, `GET /leasing/api/v1/compliance/expiring?withinDays=30`
 - `POST /leasing/api/v1/contracts/:id/payment-lines`, `GET /leasing/api/v1/collections/aging`
 - `POST /leasing/api/v1/securitization/pools`
-- `POST /leasing/api/v1/contracts/:id/novated-deed`, `POST /leasing/api/v1/novated-deeds/:id/schedules`, `POST /leasing/api/v1/novated-deeds/:id/pool`, `POST /leasing/api/v1/novated-deeds/:id/revert`
+- `POST /leasing/api/v1/contracts/:id/novated-deed`, `POST /leasing/api/v1/novated-deeds/:id/schedules`, `POST /leasing/api/v1/novated-deeds/:id/pool`, `POST /leasing/api/v1/novated-deeds/:id/revert`, `POST /leasing/api/v1/novated-deeds/:id/settle`
 - `GET/POST/PATCH /leasing/api/v1/novated-packaging-profiles/:id` — Manage one employee packaging profile, including the single profile-wide opening packaging-pool amount, as-of date, Books pool asset account ID and Opening Balance Equity account ID. Vehicle residual-savings opening balances remain deed-specific.
 - `GET/POST /leasing/api/v1/novated-packaging-profiles/:id/opening-balance` — Inspect and enqueue the single profile-scoped Books opening journal.\n- `POST /leasing/api/v1/novated-packaging-profiles/:id/opening-balance/reverse` — Enqueue a reasoned reversal linked to the original Books event acknowledgement; both a five-character reason and an explicit `reversalDate` are required.
 - `GET /leases/api/v1/ato-residual-estimate?fbtBaseCost=...&termYears=...` — Computes ATO 1–5 year minimum residual percentages (`65.63%`–`28.13%`) in exact integer cents (Ex-GST and Inc-GST).
@@ -59,6 +59,12 @@
 
 The opening packaging-pool balance belongs to the packaging profile and is stored once, regardless of how many vehicle deeds are linked to it. Do not submit it through `PATCH /novated-deeds/:id`. Residual-savings opening balances remain deed-specific. Legacy deed-level pool values that are ambiguous across multiple deeds are preserved and flagged for review rather than summed. The canonical pool account is an asset control account (`poolAssetAccountId`), consistent with the existing `novated.deduction` posting rule (debit the pool asset, credit payroll clearing). The older `pool_liability_account_id` field is retained only as migration evidence; existing selections are flagged for explicit review and are not silently promoted to the asset field. Ambiguous legacy opening pool amounts/dates remain blocked until an operator explicitly confirms reconciliation with `confirmOpeningPoolMigrationReview`.
 
+
+### Canonical Novated deed settlement
+
+`POST /leasing/api/v1/novated-deeds/:id/settle` records a one-time deed termination. The request requires `status` (`closed` or `written_off`), `terminationDate`, a stable `idempotencyKey`, and non-negative integer-cent `insurerPayoutCents`, `contractPayoutCents`, and `poolRefundCents`. `notes` is optional.
+
+The net profile-pool movement is `insurerPayoutCents + poolRefundCents - contractPayoutCents`. A positive surplus is recorded as a `REFUND` inflow; a negative shortfall is recorded as an `ADMIN_FEE` outflow; a zero net creates no pool transaction. Non-zero movements use the existing Books outbox pool-event contract. The service closes open-ended deed-attributed deduction schedules on the termination date, marks the deed `TERMINATED`, and records an approval-log entry. Repeating the same request with the same key and payload returns the original transaction; a conflicting replay or second settlement is rejected. A terminated deed cannot be edited, reverted, or used for new deed-attributed pool transactions.
 
 ### Books-owned Novated opening event contract
 
