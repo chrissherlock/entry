@@ -157,6 +157,8 @@
   --ux-canvas: hsl(152, 26%, 96%);
   --ux-surface: hsl(0, 0%, 100%);
   --ux-surface-subtle: hsl(152, 24%, 91%);
+  --ux-pill-draft-bg: hsl(152, 24%, 91%);
+  --ux-pill-draft-fg: hsl(164, 46%, 11%);
   --ux-border: hsl(154, 20%, 82%);
   --ux-border-strong: hsl(156, 18%, 62%);
   --ux-text-primary: hsl(164, 46%, 11%);
@@ -188,6 +190,8 @@
   --ux-canvas: hsl(36, 38%, 95%);
   --ux-surface: hsl(38, 42%, 99%);
   --ux-surface-subtle: hsl(34, 34%, 90%);
+  --ux-pill-draft-bg: hsl(34, 34%, 90%);
+  --ux-pill-draft-fg: hsl(24, 42%, 12%);
   --ux-border: hsl(32, 26%, 80%);
   --ux-border-strong: hsl(30, 22%, 60%);
   --ux-text-primary: hsl(24, 42%, 12%);
@@ -305,6 +309,42 @@
   --ux-accent-fg: hsl(222, 60%, 8%);
   --ux-link: hsl(52, 98%, 76%);
   --ux-focus-ring: hsl(52, 100%, 72%);
+}
+
+/* Warm Linen (Light-Only Sunlit Paper & Deep Olive Ink) */
+[data-palette="linen-light"] {
+  --ux-canvas: hsl(44, 36%, 95%);
+  --ux-surface: hsl(45, 50%, 99%);
+  --ux-surface-subtle: hsl(42, 30%, 90%);
+  --ux-pill-draft-bg: hsl(42, 30%, 90%);
+  --ux-pill-draft-fg: hsl(84, 34%, 12%);
+  --ux-border: hsl(40, 22%, 80%);
+  --ux-border-strong: hsl(40, 20%, 60%);
+  --ux-text-primary: hsl(84, 34%, 12%);
+  --ux-text-secondary: hsl(84, 22%, 26%);
+  --ux-accent: hsl(88, 46%, 24%);
+  --ux-accent-bg: hsl(88, 46%, 24%);
+  --ux-accent-fg: hsl(0, 0%, 100%);
+  --ux-link: hsl(88, 46%, 24%);
+  --ux-focus-ring: hsl(88, 50%, 26%);
+}
+
+/* Midnight Harbour (Dark-Only Deep Navy & Luminous Gold) */
+[data-theme="dark"][data-palette="midnight-harbour"] {
+  --ux-canvas: hsl(226, 48%, 7%);
+  --ux-surface: hsl(226, 40%, 12%);
+  --ux-surface-subtle: hsl(226, 34%, 18%);
+  --ux-pill-draft-bg: hsl(226, 34%, 20%);
+  --ux-pill-draft-fg: hsl(44, 38%, 96%);
+  --ux-border: hsl(224, 28%, 29%);
+  --ux-border-strong: hsl(224, 30%, 44%);
+  --ux-text-primary: hsl(44, 38%, 96%);
+  --ux-text-secondary: hsl(220, 28%, 82%);
+  --ux-accent: hsl(42, 96%, 72%);
+  --ux-accent-bg: hsl(42, 96%, 68%);
+  --ux-accent-fg: hsl(226, 52%, 10%);
+  --ux-link: hsl(42, 96%, 74%);
+  --ux-focus-ring: hsl(42, 98%, 72%);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -256,37 +256,43 @@ export async function renderV2UsersManager(container, capPayload, { onChanged } 
       </form>`;
     }
 
-    container.innerHTML = `<section class="v2-card" id="v2-users-directory" aria-labelledby="v2-users-heading">
-      <div class="v2-card-header">
+    const cmdBtnStyle = (disabled) =>
+      `display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:6px 10px;border:none;border-radius:6px;background:transparent;color:var(--ux-text-primary);font-size:var(--text-sm);font-weight:600;white-space:nowrap;cursor:${disabled ? 'not-allowed' : 'pointer'};opacity:${disabled ? '0.4' : '1'};`;
+
+    container.innerHTML = `<section id="v2-users-directory" aria-labelledby="v2-users-heading">
+      <div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
         <div>
-          <h2 id="v2-users-heading">Users &amp; Grants Directory</h2>
-          <p class="v2-muted">Select a user below, then use the top action bar to edit per-workspace roles or toggle account status.</p>
+          <h2 id="v2-users-heading" style="margin:0;display:inline-flex;align-items:center;gap:8px;">
+            Users &amp; Grants Directory
+            <span class="entry-status-pill entry-status-pill--draft" style="font-weight:600;">${esc(users.length)} ${users.length === 1 ? 'User' : 'Users'}</span>
+          </h2>
+          <p class="v2-muted" style="margin:4px 0 0;">Click a user row to select them, then choose an action from the command bar.</p>
         </div>
-        <span class="entry-status-pill entry-status-pill--draft">${esc(users.length)} ${users.length === 1 ? 'User' : 'Users'}</span>
       </div>
       ${
         statusMsg
-          ? `<div class="entry-control-evidence ${statusIsErr ? 'entry-control-evidence--danger' : ''}" role="status" style="margin-bottom:14px;">${esc(statusMsg)}</div>`
+          ? `<div class="entry-control-evidence ${statusIsErr ? 'entry-control-evidence--danger' : ''}" role="status" style="margin-bottom:12px;">${esc(statusMsg)}</div>`
           : ''
       }
-      <div class="v2-wb-actions" role="toolbar" aria-label="User actions" style="margin-bottom:14px;justify-content:space-between;flex-wrap:wrap;">
-        <div class="v2-wb-actions" style="flex-wrap:wrap;">
-          <button type="button" class="v2-btn v2-btn--primary" id="v2-cmd-new-user">+ New User</button>
-          <button type="button" class="v2-btn v2-btn--secondary" id="v2-cmd-edit-profile" ${!selectedUser ? 'disabled' : ''}>Edit Profile</button>
-          <button type="button" class="v2-btn v2-btn--secondary" id="v2-cmd-edit-grants" ${!selectedUser ? 'disabled' : ''}>Roles &amp; Grants</button>
-          <button type="button" class="v2-btn v2-btn--secondary" id="v2-cmd-reset-pw" ${!selectedUser ? 'disabled' : ''}>Reset Password</button>
-          <button type="button" class="v2-btn v2-btn--ghost" id="v2-cmd-toggle-active" ${!selectedUser || isSelfSelected ? 'disabled' : ''}>${
+      <div role="toolbar" aria-label="User actions" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:6px 10px;margin-bottom:14px;border:1px solid var(--ux-border);border-radius:8px;background:var(--ux-surface-subtle);">
+        <div style="display:flex;align-items:center;gap:2px;flex-wrap:wrap;">
+          <button type="button" id="v2-cmd-new-user" style="display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:6px 12px;border:none;border-radius:6px;background:var(--ux-accent-bg);color:var(--ux-accent-fg);font-size:var(--text-sm);font-weight:600;white-space:nowrap;cursor:pointer;">+ New User</button>
+          <span aria-hidden="true" style="width:1px;height:20px;background:var(--ux-border-strong);margin:0 6px;"></span>
+          <button type="button" id="v2-cmd-edit-profile" ${!selectedUser ? 'disabled' : ''} style="${cmdBtnStyle(!selectedUser)}">Edit Profile</button>
+          <button type="button" id="v2-cmd-edit-grants" ${!selectedUser ? 'disabled' : ''} style="${cmdBtnStyle(!selectedUser)}">Roles &amp; Grants</button>
+          <button type="button" id="v2-cmd-reset-pw" ${!selectedUser ? 'disabled' : ''} style="${cmdBtnStyle(!selectedUser)}">Reset Password</button>
+          <button type="button" id="v2-cmd-toggle-active" ${!selectedUser || isSelfSelected ? 'disabled' : ''} style="${cmdBtnStyle(!selectedUser || isSelfSelected)}">${
             selectedUser && selectedUser.isActive === false ? 'Enable User' : 'Disable User'
           }</button>
         </div>
-        <input type="search" id="v2-users-search" class="v2-input" value="${esc(filterText)}" placeholder="Filter users…" aria-label="Filter users" style="max-width:240px;" />
+        <input type="search" id="v2-users-search" class="v2-input" value="${esc(filterText)}" placeholder="Search users…" aria-label="Search users" style="max-width:220px;min-height:36px;padding:6px 10px;background:var(--ux-surface);" />
       </div>
       ${drawerHtml}
       <div class="v2-table-wrap">
         <table class="v2-table">
           <thead>
             <tr>
-              <th scope="col" style="width:44px;">Select</th>
+              <th scope="col" style="width:40px;"><span class="v2-sr-only">Select</span></th>
               <th scope="col">User</th>
               <th scope="col">Duties</th>
               <th scope="col">Status</th>
@@ -302,14 +308,16 @@ export async function renderV2UsersManager(container, capPayload, { onChanged } 
                       const isActive = u.isActive !== false && u.is_active !== 0;
                       const hasOp = u.hasOperationalDuty !== false;
                       const hasAdm = Boolean(u.hasAdminDuty || u.adminRole || u.role === 'admin');
-                      return `<tr style="${isSel ? 'background:var(--ux-surface-subtle);' : ''}">
+                      return `<tr data-user-row="${esc(u.id)}" style="cursor:pointer;${isSel ? 'background:var(--ux-surface-subtle);' : ''}">
                         <td>
                           <input type="radio" name="v2-user-select" value="${esc(u.id)}" ${isSel ? 'checked' : ''} aria-label="Select ${esc(u.formattedName || u.username)}" style="min-width:18px;min-height:18px;cursor:pointer;" />
                         </td>
                         <td>
-                          <strong>${esc(u.formattedName || u.fullName || u.username)}</strong>
-                          ${isMe ? '<span class="entry-status-pill entry-status-pill--draft" style="margin-left:6px;">You</span>' : ''}
-                          <br/><span class="v2-muted">@${esc(u.username)}${u.email ? ` · ${esc(u.email)}` : ''}</span>
+                          <div style="display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                            <strong>${esc(u.formattedName || u.fullName || u.username)}</strong>
+                            ${isMe ? '<span class="entry-status-pill entry-status-pill--draft">You</span>' : ''}
+                          </div>
+                          <div class="v2-muted" style="font-size:var(--text-xs);margin-top:2px;">@${esc(u.username)}${u.email ? ` · ${esc(u.email)}` : ''}</div>
                         </td>
                         <td>
                           <div style="display:flex;gap:6px;flex-wrap:wrap;">
@@ -329,6 +337,20 @@ export async function renderV2UsersManager(container, capPayload, { onChanged } 
         </table>
       </div>
     </section>`;
+
+    container.querySelectorAll('tr[data-user-row]').forEach((row) => {
+      row.addEventListener('click', (e) => {
+        if (e.target && e.target.tagName === 'INPUT') return;
+        const uid = Number(row.getAttribute('data-user-row'));
+        if (!uid || uid === Number(selectedUserId)) return;
+        selectedUserId = uid;
+        if (activePanel === 'edit-grants') {
+          openGrantsPanel(selectedUserId);
+        } else {
+          render();
+        }
+      });
+    });
 
     container.querySelectorAll('input[name="v2-user-select"]').forEach((radio) => {
       radio.addEventListener('change', () => {

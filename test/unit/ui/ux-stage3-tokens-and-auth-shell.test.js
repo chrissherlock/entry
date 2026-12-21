@@ -83,6 +83,10 @@ test('UX Stage 3.1: tokens.css enforces zero #000000, zero em font-size, Light &
     ['High Contrast Light accent btn', [0, 0, 100], [228, 92, 24]],
     ['High Contrast Dark text/surface', [0, 0, 99], [222, 42, 10]],
     ['High Contrast Dark accent btn', [222, 60, 8], [52, 96, 68]],
+    ['Warm Linen Light text/canvas', [84, 34, 12], [44, 36, 95]],
+    ['Warm Linen Light accent btn', [0, 0, 100], [88, 46, 24]],
+    ['Midnight Harbour Dark text/surface', [44, 38, 96], [226, 40, 12]],
+    ['Midnight Harbour Dark accent btn', [226, 52, 10], [42, 96, 68]],
   ];
   for (const [label, fg, bg] of pairs) {
     const ratio = contrastRatio(fg, bg);
