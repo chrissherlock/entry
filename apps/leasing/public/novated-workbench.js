@@ -1,0 +1,234 @@
+const root = document.getElementById('novated-workbench');
+if (!root) throw new Error('Novated workbench mount point is missing.');
+
+const feedback = root.querySelector('#nvp-feedback');
+const profileSelect = root.querySelector('#nvp-profile');
+const profileSummary = root.querySelector('#nvp-profile-summary');
+const deedsBody = root.querySelector('#nvp-deeds');
+const schedulesBody = root.querySelector('#nvp-schedules');
+const poolBody = root.querySelector('#nvp-pool');
+const reportOutput = root.querySelector('#nvp-report-output');
+const scheduleForm = root.querySelector('#nvp-schedule-form');
+const poolForm = root.querySelector('#nvp-pool-form');
+const profileForm = root.querySelector('#nvp-profile-form');
+let profiles = [];
+let activeProfile = null;
+
+const today = () => new Date().toISOString().slice(0, 10);
+const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+}[c]));
+const money = (cents) => (Number(cents || 0) / 100).toLocaleString(undefined, {
+  style: 'currency', currency: 'AUD',
+});
+function message(value, error = false) {
+  feedback.textContent = value;
+  feedback.className = `toast ${error ? 'toast-err' : 'toast-ok'}`;
+}
+async function api(path, options = {}) {
+  const response = await fetch(path, {
+    credentials: 'same-origin',
+    headers: { 'X-Requested-With': 'fetch', ...(options.body ? { 'Content-Type': 'application/json' } : {}) },
+    ...options,
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error?.message || data.error || `Request failed (${response.status})`);
+  return data;
+}
+function activeId() { return Number(profileSelect.value || 0); }
+function renderProfile(profile) {
+  activeProfile = profile;
+  profileSummary.innerHTML = `
+    <div class="stat-card"><span class="stat-label">Employee</span><strong class="stat-value">${esc(profile.employee_name || '—')}</strong></div>
+    <div class="stat-card"><span class="stat-label">Employer</span><strong class="stat-value">${esc(profile.employer_name || '—')}</strong></div>
+    <div class="stat-card"><span class="stat-label">Provider</span><strong class="stat-value">${esc(profile.provider_name || '—')}</strong></div>
+    <div class="stat-card"><span class="stat-label">Pay cycle</span><strong class="stat-value">${esc(profile.pay_frequency || '—')}</strong></div>`;
+  const deeds = profile.deeds || [];
+  deedsBody.innerHTML = deeds.length ? deeds.map((deed) => `
+    <tr><td><strong>${esc(deed.vehicle_label || deed.title || 'Vehicle deed')}</strong><div class="muted">${esc(deed.contract_number || '')}</div></td>
+      <td>${esc(deed.financier_name || '—')}</td><td>${esc(deed.deed_start_date || '—')} → ${esc(deed.deed_end_date || '—')}</td>
+      <td class="num money">${money(deed.residual_value_inc_gst_cents)}</td><td>${esc(deed.status || deed.contract_status || '—')}</td></tr>`).join('')
+    : '<tr><td colspan="5" class="muted">No vehicle deeds are linked to this packaging profile yet.</td></tr>';
+  const schedules = profile.schedules || [];
+  schedulesBody.innerHTML = schedules.length ? schedules.map((s) => `
+    <tr><td>${esc(s.effective_from)} → ${esc(s.effective_to || 'Ongoing')}</td><td>${esc(s.deed_id ? (deeds.find((d) => Number(d.id) === Number(s.deed_id))?.vehicle_label || 'Vehicle deed') : 'Profile-wide')}</td>
+      <td>${esc(s.component_type)}</td><td>${esc(s.tax_type)}</td><td class="num money">${money(s.amount_per_pay_cents)} / ${esc(s.pay_frequency)}</td>
+      <td><button class="btn btn-ghost btn-sm" type="button" data-edit-schedule="${s.id}">Edit</button> <button class="btn btn-ghost btn-sm" type="button" data-delete-schedule="${s.id}">Delete</button></td></tr>`).join('')
+    : '<tr><td colspan="6" class="muted">No deduction schedules recorded.</td></tr>';
+  const transactions = profile.transactions || [];
+  poolBody.innerHTML = transactions.length ? transactions.map((tx) => `
+    <tr><td>${esc(tx.tx_date)}</td><td>${esc(tx.tx_type)}</td><td>${esc(tx.memo || tx.external_ref || '—')}</td>
+      <td class="num money">${money(tx.gross_amount_cents)}</td><td class="num money">${money(tx.running_pool_balance_cents)}</td>
+      <td>${tx.correction_of_transaction_id ? 'Reversal' : '<button class="btn btn-ghost btn-sm" type="button" data-reverse-pool="' + tx.id + '">Reverse</button>'}</td></tr>`).join('')
+    : '<tr><td colspan="6" class="muted">No packaging-pool transactions recorded.</td></tr>';
+  root.querySelectorAll('[data-nvp-deed]').forEach((select) => {
+    select.innerHTML = '<option value="">Profile-wide (not assigned to a vehicle)</option>' +
+      deeds.map((d) => `<option value="${d.id}">${esc(d.vehicle_label || d.title || ('Deed #' + d.id))}</option>`).join('');
+  });
+}
+async function loadProfile(id = activeId()) {
+  if (!id) { activeProfile = null; profileSummary.innerHTML = '<p class="muted">Create or select a packaging profile to begin.</p>'; return; }
+  const data = await api(`/leasing/api/v1/novated-packaging-profiles/${id}`);
+  renderProfile(data.profile);
+}
+async function loadProfiles(selectId = null) {
+  const data = await api('/leasing/api/v1/novated-packaging-profiles');
+  profiles = data.profiles || [];
+  profileSelect.innerHTML = profiles.length
+    ? profiles.map((p) => `<option value="${p.id}">${esc(p.employee_name || 'Unnamed employee')} · ${esc(p.provider_name || 'Provider not set')} (${p.deed_count || 0} vehicles)</option>`).join('')
+    : '<option value="">No packaging profiles</option>';
+  if (selectId) profileSelect.value = String(selectId);
+  await loadProfile();
+}
+profileSelect.addEventListener('change', () => loadProfile().catch((err) => message(err.message, true)));
+const deedForm = root.querySelector('#nvp-deed-form');
+deedForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const profileId = activeId();
+  if (!profileId) return message('Select a packaging profile first.', true);
+  const vehicleLabel = root.querySelector('#nvp-vehicle').value.trim();
+  const financierName = root.querySelector('#nvp-financier').value.trim();
+  const startDate = root.querySelector('#nvp-deed-start').value;
+  const endDate = root.querySelector('#nvp-deed-end').value;
+  const monthlyCents = Math.round(Number(root.querySelector('#nvp-monthly-lease').value || 0) * 100);
+  if (endDate < startDate) return message('The deed end date must be on or after its start date.', true);
+  try {
+    await api(`/leasing/api/v1/novated-packaging-profiles/${profileId}/deeds`, { method: 'POST', body: JSON.stringify({
+      vehicleLabel,
+      contractNumber: root.querySelector('#nvp-contract-ref').value.trim() || `NOV-${Date.now()}`,
+      financierName,
+      legacyContractRef: root.querySelector('#nvp-contract-ref').value.trim(),
+      deedStartDate: startDate,
+      deedEndDate: endDate,
+      fbtBaseCostCents: Math.round(Number(root.querySelector('#nvp-fbt-base').value || 0) * 100),
+      fbtTreatment: root.querySelector('#nvp-fbt-treatment').value,
+      monthlyLeaseNetCents: monthlyCents,
+      residualValueExGstCents: Math.round(Number(root.querySelector('#nvp-residual-ex').value || 0) * 100),
+      residualValueIncGstCents: Math.round(Number(root.querySelector('#nvp-residual-inc').value || 0) * 100),
+    }) });
+    deedForm.reset();
+    root.querySelector('#nvp-deed-start').value = today();
+    message('Vehicle deed created and linked to the packaging profile.');
+    await loadProfile(profileId);
+  } catch (err) { message(err.message, true); }
+});
+root.querySelector('#nvp-deed-start').value = today();
+
+profileForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  try {
+    const data = await api('/leasing/api/v1/novated-packaging-profiles', { method: 'POST', body: JSON.stringify({
+      employeeName: root.querySelector('#nvp-employee').value.trim(),
+      employerName: root.querySelector('#nvp-employer').value.trim(),
+      providerName: root.querySelector('#nvp-provider').value.trim(),
+      accountReference: root.querySelector('#nvp-reference').value.trim(),
+      payFrequency: root.querySelector('#nvp-frequency').value,
+      preTaxAdminFeeCents: Math.round(Number(root.querySelector('#nvp-admin-fee').value || 0) * 100),
+      notes: root.querySelector('#nvp-notes').value.trim(),
+    }) });
+    profileForm.reset();
+    message('Packaging profile created.');
+    await loadProfiles(data.profile.id);
+  } catch (err) { message(err.message, true); }
+});
+scheduleForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const id = activeId();
+  if (!id) return message('Select a packaging profile first.', true);
+  try {
+    const editId = root.querySelector('#nvp-schedule-id').value;
+    await api(`/leasing/api/v1/novated-packaging-profiles/${id}/schedules${editId ? '/' + editId : ''}`, { method: editId ? 'PATCH' : 'POST', body: JSON.stringify({
+      deedId: root.querySelector('#nvp-schedule-deed').value || null,
+      componentType: root.querySelector('#nvp-component').value,
+      taxType: root.querySelector('#nvp-tax-type').value,
+      amountPerPay: Number(root.querySelector('#nvp-amount').value),
+      effectiveFrom: root.querySelector('#nvp-from').value,
+      effectiveTo: root.querySelector('#nvp-to').value || null,
+      payFrequency: activeProfile.pay_frequency,
+    }) });
+    scheduleForm.reset();
+    root.querySelector('#nvp-schedule-id').value = '';
+    root.querySelector('#nvp-schedule-submit').textContent = 'Add deduction';
+    root.querySelector('#nvp-from').value = today();
+    message(editId ? 'Deduction schedule updated (audited).' : 'Deduction schedule added.');
+    await loadProfile(id);
+  } catch (err) { message(err.message, true); }
+});
+poolForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const id = activeId();
+  if (!id) return message('Select a packaging profile first.', true);
+  try {
+    await api(`/leasing/api/v1/novated-packaging-profiles/${id}/pool`, { method: 'POST', body: JSON.stringify({
+      deedId: root.querySelector('#nvp-pool-deed').value || null,
+      txType: root.querySelector('#nvp-pool-type').value,
+      txDate: root.querySelector('#nvp-pool-date').value,
+      grossAmountCents: Math.round(Number(root.querySelector('#nvp-pool-amount').value) * 100),
+      gstAmountCents: Math.round(Number(root.querySelector('#nvp-pool-gst').value || 0) * 100),
+      preTaxAmountCents: Math.round(Number(root.querySelector('#nvp-pool-pre-tax').value || 0) * 100),
+      postTaxAmountCents: Math.round(Number(root.querySelector('#nvp-pool-post-tax').value || 0) * 100),
+      memo: root.querySelector('#nvp-pool-memo').value.trim(),
+      externalRef: root.querySelector('#nvp-pool-ref').value.trim(),
+    }) });
+    poolForm.reset();
+    root.querySelector('#nvp-pool-date').value = today();
+    message('Packaging-pool transaction recorded; accounting dispatch is queued through the Entry.Lease outbox.');
+    await loadProfile(id);
+  } catch (err) { message(err.message, true); }
+});
+schedulesBody.addEventListener('click', async (event) => {
+  const editButton = event.target.closest('[data-edit-schedule]');
+  if (editButton) {
+    const schedule = (activeProfile?.schedules || []).find((item) => Number(item.id) === Number(editButton.dataset.editSchedule));
+    if (!schedule) return;
+    root.querySelector('#nvp-schedule-id').value = String(schedule.id);
+    root.querySelector('#nvp-schedule-deed').value = schedule.deed_id ? String(schedule.deed_id) : '';
+    root.querySelector('#nvp-component').value = schedule.component_type;
+    root.querySelector('#nvp-tax-type').value = schedule.tax_type;
+    root.querySelector('#nvp-amount').value = (Number(schedule.amount_per_pay_cents || 0) / 100).toFixed(2);
+    root.querySelector('#nvp-from').value = schedule.effective_from;
+    root.querySelector('#nvp-to').value = schedule.effective_to || '';
+    root.querySelector('#nvp-schedule-submit').textContent = 'Save changes';
+    root.querySelector('#nvp-amount').focus();
+    return;
+  }
+  const button = event.target.closest('[data-delete-schedule]');
+  if (!button) return;
+  if (!window.confirm('Delete this deduction schedule? The change will be audited.')) return;
+  try {
+    await api(`/leasing/api/v1/novated-packaging-profiles/${activeId()}/schedules/${button.dataset.deleteSchedule}`, { method: 'DELETE' });
+    message('Deduction schedule deleted (audited).');
+    await loadProfile();
+  } catch (err) { message(err.message, true); }
+});
+poolBody.addEventListener('click', async (event) => {
+  const button = event.target.closest('[data-reverse-pool]');
+  if (!button) return;
+  const reason = window.prompt('Reason for reversing this transaction (at least five characters):');
+  if (!reason || reason.trim().length < 5) return;
+  try {
+    await api(`/leasing/api/v1/novated-packaging-profiles/${activeId()}/pool/${button.dataset.reversePool}/reverse`, {
+      method: 'POST', body: JSON.stringify({ reason: reason.trim(), correctionDate: today() }),
+    });
+    message('Pool transaction reversed with an audited correction.');
+    await loadProfile();
+  } catch (err) { message(err.message, true); }
+});
+root.querySelector('#nvp-report-btn').addEventListener('click', async () => {
+  if (!activeId()) return message('Select a packaging profile first.', true);
+  const year = Number(root.querySelector('#nvp-report-year').value);
+  try {
+    const data = await api(`/leasing/api/v1/novated-packaging-profiles/${activeId()}/tax-report?periodType=au_fy&periodYear=${year}`);
+    const report = data.report || data;
+    reportOutput.innerHTML = `<div class="stat-grid">
+      <div class="stat-card"><span class="stat-label">Pre-tax packaged</span><strong class="stat-value money">${money(Math.round(Number(report.totalPreTaxDeductions || 0) * 100))}</strong></div>
+      <div class="stat-card"><span class="stat-label">Income tax &amp; Medicare saved</span><strong class="stat-value money">${money(Math.round(Number(report.incomeTaxAndMedicareSavings || 0) * 100))}</strong></div>
+      <div class="stat-card"><span class="stat-label">GST credits saved</span><strong class="stat-value money">${money(Math.round(Number(report.gstSavings || 0) * 100))}</strong></div>
+      <div class="stat-card"><span class="stat-label">Estimated total savings</span><strong class="stat-value money">${money(Math.round(Number(report.totalEstimatedSavings || 0) * 100))}</strong></div></div>`;
+  } catch (err) { message(err.message, true); }
+});
+root.querySelector('#nvp-reload').addEventListener('click', () => loadProfiles().catch((err) => message(err.message, true)));
+root.querySelector('#nvp-from').value = today();
+root.querySelector('#nvp-pool-date').value = today();
+root.querySelector('#nvp-report-year').value = new Date().getMonth() >= 6 ? new Date().getFullYear() : new Date().getFullYear() - 1;
+loadProfiles().catch((err) => message(err.message, true));

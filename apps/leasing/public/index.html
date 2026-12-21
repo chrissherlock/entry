@@ -24,6 +24,8 @@
           <button type="button" class="seg-btn" role="tab" aria-selected="false" aria-controls="panel-pipeline" data-lsg-tab="pipeline">Critical Dates &amp; Sync</button>
           <button type="button" class="seg-btn" role="tab" aria-selected="false" aria-controls="panel-enterprise" data-lsg-tab="enterprise">Subleases, FX &amp; IBR</button>
         </div>
+
+      <button type="button" class="seg-btn" role="tab" aria-selected="false" aria-controls="panel-novated" data-lsg-tab="novated">Novated Packaging</button>
         <a href="/manual/leasing-introduction.html" class="btn btn-ghost btn-sm" target="_blank" rel="noopener" title="Plain-English guide to commercial &amp; novated leasing" style="white-space:nowrap;">? Guide</a>
       </div>
 
@@ -472,6 +474,77 @@
           </form>
           <div id="lsg-ibr-result" class="hidden" style="margin-top:8px;padding:10px;border:1px solid var(--border);border-radius:10px;"></div>
         </section>
+
+      <!-- Canonical Novated Packaging workbench. Loaded on demand to keep commercial leasing isolated. -->
+      <section id="panel-novated" data-lsg-panel="novated" class="hidden">
+        <div id="novated-workbench">
+          <div id="nvp-feedback" class="toast hidden" role="status" aria-live="polite"></div>
+          <section class="card" style="margin-bottom:18px;">
+            <div class="card-header"><div><h2>Packaging Profiles</h2><p class="muted">One employee packaging account can own multiple vehicle deeds. Shared deductions and pool transactions are recorded once at profile level.</p></div>
+              <div style="display:flex;gap:8px;align-items:center;"><select id="nvp-profile" aria-label="Packaging profile"></select><button id="nvp-reload" class="btn btn-ghost btn-sm" type="button">Refresh</button></div></div>
+            <form id="nvp-profile-form" class="form-row" style="align-items:flex-end;">
+              <div class="field"><label for="nvp-employee">Employee</label><input id="nvp-employee" required /></div>
+              <div class="field"><label for="nvp-employer">Employer</label><input id="nvp-employer" required /></div>
+              <div class="field"><label for="nvp-provider">Packaging provider</label><input id="nvp-provider" required /></div>
+              <div class="field"><label for="nvp-reference">Account reference</label><input id="nvp-reference" /></div>
+              <div class="field"><label for="nvp-frequency">Pay frequency</label><select id="nvp-frequency"><option value="FORTNIGHTLY">Fortnightly</option><option value="WEEKLY">Weekly</option><option value="MONTHLY">Monthly</option></select></div>
+              <div class="field"><label for="nvp-admin-fee">Pre-tax admin fee / pay ($)</label><input id="nvp-admin-fee" type="number" min="0" step="0.01" value="0" /></div>
+              <div class="field field-grow"><label for="nvp-notes">Notes</label><input id="nvp-notes" /></div>
+              <button type="submit" class="btn btn-primary btn-sm">Create profile</button>
+            </form>
+            <div id="nvp-profile-summary" class="stat-grid" style="margin-top:14px;"><p class="muted">Loading packaging profiles…</p></div>
+          </section>
+          <section class="card" style="margin-bottom:18px;"><div class="card-header"><div><h2>Vehicle deeds</h2><p class="muted">Deeds are separate vehicles attached to the selected employee packaging profile.</p></div></div>
+            <div class="table-wrap"><table class="ledger-table"><thead><tr><th>Vehicle</th><th>Financier</th><th>Term</th><th>Residual (inc GST)</th><th>Status</th></tr></thead><tbody id="nvp-deeds"><tr><td colspan="5" class="muted">Loading…</td></tr></tbody></table></div>
+          </section>
+          <section class="card" style="margin-bottom:18px;">
+            <div class="card-header"><div><h2>Add vehicle deed</h2><p class="muted">Create the lease contract and attach its deed to the selected packaging profile. Each vehicle remains a separate deed.</p></div></div>
+            <form id="nvp-deed-form" class="form-row" style="align-items:flex-end;">
+              <div class="field"><label for="nvp-vehicle">Vehicle label</label><input id="nvp-vehicle" required placeholder="Vehicle / registration" /></div>
+              <div class="field"><label for="nvp-financier">Financier</label><input id="nvp-financier" required /></div>
+              <div class="field"><label for="nvp-contract-ref">Contract reference</label><input id="nvp-contract-ref" /></div>
+              <div class="field"><label for="nvp-deed-start">Deed start</label><input id="nvp-deed-start" type="date" required /></div>
+              <div class="field"><label for="nvp-deed-end">Deed end</label><input id="nvp-deed-end" type="date" required /></div>
+              <div class="field"><label for="nvp-fbt-base">FBT base cost ($)</label><input id="nvp-fbt-base" type="number" min="0" step="0.01" value="0" /></div>
+              <div class="field"><label for="nvp-fbt-treatment">FBT treatment</label><select id="nvp-fbt-treatment"><option value="statutory_fraction">Statutory fraction</option><option value="ev_exempt">EV exempt</option><option value="operating_cost">Operating cost</option></select></div>
+              <div class="field"><label for="nvp-monthly-lease">Monthly lease ($)</label><input id="nvp-monthly-lease" type="number" min="0" step="0.01" value="0" /></div>
+              <div class="field"><label for="nvp-residual-ex">Residual ex GST ($)</label><input id="nvp-residual-ex" type="number" min="0" step="0.01" value="0" /></div>
+              <div class="field"><label for="nvp-residual-inc">Residual inc GST ($)</label><input id="nvp-residual-inc" type="number" min="0" step="0.01" value="0" /></div>
+              <button type="submit" class="btn btn-primary btn-sm">Create vehicle deed</button>
+            </form>
+          </section>
+          <section class="card" style="margin-bottom:18px;"><div class="card-header"><div><h2>Deduction schedules</h2><p class="muted">Profile-wide deductions are shared across all vehicles; optionally attribute a schedule to one deed.</p></div></div>
+            <form id="nvp-schedule-form" class="form-row" style="align-items:flex-end;"><input type="hidden" id="nvp-schedule-id" value="" />
+              <div class="field"><label for="nvp-schedule-deed">Vehicle attribution</label><select id="nvp-schedule-deed" data-nvp-deed></select></div>
+              <div class="field"><label for="nvp-component">Component</label><select id="nvp-component"><option value="lease_finance">Lease finance</option><option value="fuel">Fuel / charging</option><option value="maintenance">Maintenance</option><option value="rego_ctp">Rego &amp; CTP</option><option value="tyres">Tyres</option><option value="insurance">Insurance</option><option value="roadside">Roadside</option><option value="admin_fee">Admin fee</option><option value="other">Other</option></select></div>
+              <div class="field"><label for="nvp-tax-type">Tax treatment</label><select id="nvp-tax-type"><option value="pre_tax">Pre-tax</option><option value="post_tax">Post-tax (ECM)</option></select></div>
+              <div class="field"><label for="nvp-amount">Amount / pay ($)</label><input id="nvp-amount" type="number" min="0.01" step="0.01" required /></div>
+              <div class="field"><label for="nvp-from">Effective from</label><input id="nvp-from" type="date" required /></div>
+              <div class="field"><label for="nvp-to">Effective to</label><input id="nvp-to" type="date" /></div>
+              <button id="nvp-schedule-submit" type="submit" class="btn btn-primary btn-sm">Add deduction</button>
+            </form>
+            <div class="table-wrap" style="margin-top:12px;"><table class="ledger-table"><thead><tr><th>Effective period</th><th>Attribution</th><th>Component</th><th>Tax</th><th>Amount</th><th>Action</th></tr></thead><tbody id="nvp-schedules"></tbody></table></div>
+          </section>
+          <section class="card" style="margin-bottom:18px;"><div class="card-header"><div><h2>Packaging pool</h2><p class="muted">Profile-level pool movements. Shared transactions are entered once, not once per vehicle.</p></div></div>
+            <form id="nvp-pool-form" class="form-row" style="align-items:flex-end;">
+              <div class="field"><label for="nvp-pool-deed">Vehicle attribution</label><select id="nvp-pool-deed" data-nvp-deed></select></div>
+              <div class="field"><label for="nvp-pool-type">Transaction type</label><select id="nvp-pool-type"><option value="DEDUCTION_INFLOW">Payroll deduction</option><option value="FINANCE_PAYMENT">Finance payment</option><option value="FUEL">Fuel / charging</option><option value="REGO">Registration / CTP</option><option value="INSURANCE">Insurance</option><option value="SERVICING">Servicing</option><option value="TYRES">Tyres</option><option value="ADMIN_FEE">Administration fee</option><option value="REFUND">Refund</option></select></div>
+              <div class="field"><label for="nvp-pool-date">Date</label><input id="nvp-pool-date" type="date" required /></div>
+              <div class="field"><label for="nvp-pool-amount">Gross ($)</label><input id="nvp-pool-amount" type="number" min="0.01" step="0.01" required /></div>
+              <div class="field"><label for="nvp-pool-gst">GST ($)</label><input id="nvp-pool-gst" type="number" min="0" step="0.01" value="0" /></div>
+              <div class="field"><label for="nvp-pool-pre-tax">Pre-tax ($)</label><input id="nvp-pool-pre-tax" type="number" min="0" step="0.01" value="0" /></div>
+              <div class="field"><label for="nvp-pool-post-tax">Post-tax ($)</label><input id="nvp-pool-post-tax" type="number" min="0" step="0.01" value="0" /></div>
+              <div class="field field-grow"><label for="nvp-pool-memo">Memo</label><input id="nvp-pool-memo" /></div><div class="field"><label for="nvp-pool-ref">Reference</label><input id="nvp-pool-ref" /></div>
+              <button type="submit" class="btn btn-primary btn-sm">Record movement</button>
+            </form>
+            <div class="table-wrap" style="margin-top:12px;"><table class="ledger-table"><thead><tr><th>Date</th><th>Type</th><th>Memo</th><th>Gross</th><th>Running balance</th><th>Correction</th></tr></thead><tbody id="nvp-pool"></tbody></table></div>
+          </section>
+          <section class="card"><div class="card-header"><div><h2>Tax &amp; GST savings</h2><p class="muted">Australian financial-year estimate from the canonical profile schedules and pool records.</p></div></div>
+            <div class="form-row" style="align-items:flex-end;"><div class="field"><label for="nvp-report-year">Financial year starting</label><input id="nvp-report-year" type="number" min="2000" max="2200" /></div><button id="nvp-report-btn" type="button" class="btn btn-primary btn-sm">Calculate report</button></div>
+            <div id="nvp-report-output" style="margin-top:12px;"></div>
+          </section>
+        </div>
+      </section>
       </div>
     </main>
 

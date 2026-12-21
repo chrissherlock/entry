@@ -74,6 +74,7 @@ function isNovatedContract(c) {
 
 // ---------- Sub-Tab Navigation ----------
 const subtabsEl = document.getElementById('lsg-subtabs');
+let novatedWorkbenchLoaded = false;
 function switchSubtab(tabKey) {
   document.querySelectorAll('#lsg-subtabs [data-lsg-tab]').forEach((btn) => {
     const active = btn.dataset.lsgTab === tabKey;
@@ -83,6 +84,10 @@ function switchSubtab(tabKey) {
   document.querySelectorAll('[data-lsg-panel]').forEach((panel) => {
     panel.classList.toggle('hidden', panel.dataset.lsgPanel !== tabKey);
   });
+  if (tabKey === 'novated' && !novatedWorkbenchLoaded) {
+    novatedWorkbenchLoaded = true;
+    import('/leasing/novated-workbench.js').catch((err) => showMsg(`Could not load Novated Packaging: ${err.message}`, true));
+  }
   if (tabKey === 'pipeline') {
     loadCriticalDates();
     loadAssetsSyncQueue();
