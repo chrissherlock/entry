@@ -168,7 +168,6 @@ export async function renderTreasuryWorkbench(root, capPayload) {
           <p class="v2-muted">Physical cash accounts, nested virtual offset allocations, bank-feed matching &amp; reconciliations.</p>
         </div>
         <div class="v2-wb-actions">
-          <a href="/treasury/" class="v2-btn v2-btn--ghost">Open Classic View</a>
           <button type="button" class="v2-btn v2-btn--primary" id="v2-treasury-transfer-btn">+ Preview Transfer</button>
         </div>
       </section>

@@ -317,7 +317,6 @@ export async function renderSatelliteWorkbench(root, capPayload, moduleKey) {
           <p class="v2-muted">${esc(manifest.description)}</p>
         </div>
         <div class="v2-wb-actions">
-          <a href="${esc(classicHref)}" class="v2-btn v2-btn--ghost">Open Classic View</a>
           <button type="button" class="v2-btn v2-btn--primary" id="v2-sat-primary-cta">${esc(spec.ctaLabel)}</button>
         </div>
       </section>
