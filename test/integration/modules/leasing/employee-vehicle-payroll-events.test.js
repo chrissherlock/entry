@@ -35,7 +35,7 @@ test('signed Payroll deduction acknowledgements are immutable, scoped and never 
     'Idempotency-Key': envelope.idempotencyKey,
     'X-Entry-Module-Auth': signModuleDispatchHeader({
       moduleKey: 'entry.pay', moduleGuid: '',
-      idempotencyKey: employeeVehicleEventSignatureKey(envelope),
+      idempotencyKey: employeeVehicleEventSignatureKey(envelope, { entityId: 'entity-1', ledgerId: 1 }),
       secret: 'test-payroll-event-secret',
     }),
     'X-Entity-Id': 'entity-1', 'X-Ledger-Id': '1', 'X-Test-Book': 'corp-book',
