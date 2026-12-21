@@ -28,18 +28,24 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v7
 
-      - name: Cache npm package cache
+      # Cache exact production node_modules (pure JS, zero native addons or
+      # install scripts) keyed strictly on OS, arch, .nvmrc, and package-lock.json
+      # with no restore-keys fallback so any dependency or Node change runs a
+      # fresh `npm ci --omit=dev`. Live dependency security auditing runs in the
+      # parallel `dependency-audit` job on every push and pull request.
+      - name: Cache production node_modules
+        id: node-modules-cache
         uses: actions/cache@v6
         with:
-          path: ~/.npm
-          key: npm-prod-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-v1
-          restore-keys: |
-            npm-prod-${{ runner.os }}-
+          path: node_modules
+          key: node-modules-prod-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'package-lock.json') }}-v1
 
       # The pinned Node version is already in the hosted runner tool cache.
-      # Select it directly and install production runtime dependencies in a
-      # single step (preserving full npm security auditing).
-      - name: Select pinned Node.js and install dependencies
+      # Select it directly, install production dependencies on cache miss, and
+      # assert that Playwright devDependencies remain excluded.
+      - name: Select pinned Node.js and prepare dependencies
+        env:
+          NODE_MODULES_CACHE_HIT: ${{ steps.node-modules-cache.outputs.cache-hit }}
         run: |
           set -euo pipefail
           node_version="$(tr -d '[:space:]' < .nvmrc)"
@@ -51,7 +57,11 @@ jobs:
           fi
           echo "$node_bin" >> "$GITHUB_PATH"
           export PATH="$node_bin:$PATH"
-          npm ci --omit=dev --prefer-offline
+          if [ "$NODE_MODULES_CACHE_HIT" != "true" ] || [ ! -d node_modules/express ]; then
+            npm ci --omit=dev
+          fi
+          test -d node_modules/express
+          test ! -d node_modules/@playwright/test
           "$node_bin/node" --version
 
       # Validate the shared request-tracing fixture repeatedly before the full suite.
@@ -64,9 +74,14 @@ jobs:
             node --test test/request-tracing-auth.test.js
           done
 
+      # Execute package.json's exact `scripts.test` command directly with Node so
+      # warm-cache runs do not boot the npm CLI (~4.5s cold EBS stall on AWS).
       - name: Run complete test suite shard
         id: full-test
-        run: npm test -- --test-shard=${{ matrix.shard }}/3
+        run: |
+          set -euo pipefail
+          test_cmd="$(node -p 'require("./package.json").scripts.test')"
+          eval "$test_cmd --test-shard=${{ matrix.shard }}/3"
 
       # Per-file diagnostics are expensive and repeat the full suite. Run them
       # only after a failed shard, to isolate cross-file or environment issues.
@@ -183,6 +198,30 @@ jobs:
       - name: Run PDF text extraction integration suite
         run: node --test --test-name-pattern='PDF text-layer extraction' test/integration/books/receipt-ocr.test.js
 
+  dependency-audit:
+    name: Dependency security audit
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      # Explicitly audit the complete package-lock.json dependency tree against
+      # the live npm security advisory API on every push and pull request so
+      # warm-cache test jobs never skip dependency vulnerability checks.
+      - name: Select preinstalled pinned Node.js and audit lockfile dependencies
+        run: |
+          set -euo pipefail
+          node_version="$(tr -d '[:space:]' < .nvmrc)"
+          node_version="${node_version#v}"
+          node_bin="$RUNNER_TOOL_CACHE/node/$node_version/x64/bin"
+          if [ ! -x "$node_bin/node" ] || [ ! -x "$node_bin/npm" ]; then
+            echo "::error::Pinned Node.js $node_version is not preinstalled at $node_bin"
+            exit 1
+          fi
+          export PATH="$node_bin:$PATH"
+          "$node_bin/node" --version
+          npm audit --package-lock-only
+
   browser-e2e:
     name: Playwright browser acceptance smoke tests
     runs-on: ubuntu-24.04
@@ -192,26 +231,25 @@ jobs:
         uses: actions/checkout@v7
 
       # Cache Playwright 1.57's pinned chromium-headless-shell (r1200),
-      # ffmpeg (r1011), and npm's verified tarball cache (~/.npm) in a single
-      # archive so CI avoids both CDN/registry downloads and cold-EBS stalls on
-      # the runner's 296 MB desktop Chrome binary. Keyed explicitly on the
-      # pinned browser/ffmpeg revisions and package-lock.json.
-      - name: Cache Playwright headless runtime and npm cache
+      # ffmpeg (r1011), and exact node_modules (pure JS, zero native addons or
+      # install scripts) keyed strictly on OS, arch, pinned browser revisions,
+      # .nvmrc, and package-lock.json with no restore-keys fallback. Live
+      # dependency security auditing runs in the parallel `dependency-audit` job.
+      - name: Cache Playwright runtime and dependencies
         id: playwright-cache
         uses: actions/cache@v6
         with:
           path: |
             ~/.cache/ms-playwright
-            ~/.npm
-          key: playwright-headless-${{ runner.os }}-${{ runner.arch }}-1.57.0-r1200-f1011-${{ hashFiles('package-lock.json') }}-v1
-          restore-keys: |
-            playwright-headless-${{ runner.os }}-${{ runner.arch }}-1.57.0-r1200-f1011-
+            node_modules
+          key: playwright-runtime-and-deps-${{ runner.os }}-${{ runner.arch }}-1.57.0-r1200-f1011-${{ hashFiles('.nvmrc', 'package-lock.json') }}-v1
 
-      # Select preinstalled pinned Node.js, run npm ci --prefer-offline
-      # (preserving full npm security auditing), and overlap either cache-miss
-      # Playwright runtime downloads or a headless-shell shared-library warm-up
-      # with npm ci.
+      # Select preinstalled pinned Node.js, install dependencies and pinned
+      # Playwright runtime on cache miss, and warm chromium-headless-shell's
+      # /usr/lib shared libraries into page cache before launching Playwright.
       - name: Select pinned Node.js and prepare Playwright runtime
+        env:
+          PLAYWRIGHT_CACHE_HIT: ${{ steps.playwright-cache.outputs.cache-hit }}
         run: |
           set -euo pipefail
           node_version="$(tr -d '[:space:]' < .nvmrc)"
@@ -265,8 +303,7 @@ jobs:
             bg_pids+=("$!")
           else
             # Warm chromium-headless-shell's system shared libraries (/usr/lib)
-            # into page cache concurrently while npm ci runs, eliminating the
-            # ~2.8s first-launch stall observed on cold AWS EBS runners.
+            # into page cache, eliminating the ~2.8s first-launch stall on AWS.
             (
               timeout 20 "$shell_bin" --headless --no-sandbox --disable-gpu --dump-dom about:blank >/dev/null 2>&1 || true
             ) &
@@ -307,13 +344,17 @@ jobs:
             bg_pids+=("$!")
           fi
 
-          npm ci --prefer-offline
+          if [ "$PLAYWRIGHT_CACHE_HIT" != "true" ] || [ ! -d node_modules/@playwright/test ]; then
+            npm ci
+          fi
+
           for pid in "${bg_pids[@]}"; do
             wait "$pid"
           done
 
           test -x "$shell_bin"
           test -x "$ffmpeg_bin"
+          test -x node_modules/.bin/playwright
           node -e '
             const fs = require("node:fs");
             const { browsers } = JSON.parse(fs.readFileSync("node_modules/playwright-core/browsers.json", "utf8"));
@@ -333,9 +374,14 @@ jobs:
           echo "FFmpeg executable:"
           ls -lah ~/.cache/ms-playwright/ffmpeg-1011/ || true
 
+      # Execute package.json's exact `scripts["test:e2e"]` command directly
+      # without booting the npm CLI on warm-cache runners.
       - name: Run browser acceptance tests
         timeout-minutes: 4
-        run: npm run test:e2e
+        run: |
+          set -euo pipefail
+          export PATH="$PWD/node_modules/.bin:$PATH"
+          eval "$(node -p 'require("./package.json").scripts["test:e2e"]')"
         env:
           CI: true
 
