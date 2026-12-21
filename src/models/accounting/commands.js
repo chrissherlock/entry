@@ -49,13 +49,6 @@ export const ACCOUNTING_COMMAND_CONTRACTS = Object.freeze({
     allowsArbitraryPostingLines: false,
     requiredFields: ['paymentDate', 'paymentAccountId', 'allocations'],
   },
-  'inventory.event': {
-    commandType: 'inventory.event',
-    description: 'Record an inventory valuation/cost event (purchase, sale, or physical count).',
-    requiredPermission: 'journal.create',
-    allowsArbitraryPostingLines: false,
-    requiredFields: ['eventType', 'itemId'],
-  },
   'journal.post_external': {
     commandType: 'journal.post_external',
     description: 'Submit an explicitly authorised balanced external journal entry.',
@@ -129,14 +122,13 @@ const COMMAND_TO_EVENT_TYPE = Object.freeze({
   'receipt.record': 'payment.received',
   'bill.record': 'bill.posted',
   'bill.pay': 'bill.paid',
-  'inventory.event': 'inventory.valuation.changed',
   'journal.post_external': 'journal.posted',
   'journal.reverse': 'journal.reversed',
 });
 
 export function createAccountingCommands(
   db,
-  { ledger, receivables, payables, inventory, tax, audit, outbox }
+  { ledger, receivables, payables, tax, audit, outbox }
 ) {
   ensureCommandLogTable(db);
 
@@ -282,23 +274,6 @@ export function createAccountingCommands(
         resourceId = Number(created?.id || 0) || null;
         journalEntryId = Number(created?.journalEntryId || created?.journalEntry?.id || 0) || null;
         result = created;
-      } else if (cleanType === 'inventory.event') {
-        const evType = String(payload.eventType || '').trim().toLowerCase();
-        if (evType === 'purchase') {
-          result = inventory.recordInventoryPurchase(payload.itemId, payload, activeLedger.id, actor);
-        } else if (evType === 'sale') {
-          result = inventory.recordInventorySale(payload.itemId, payload, activeLedger.id, actor);
-        } else if (evType === 'count') {
-          result = inventory.recordPhysicalCount(payload.itemId, payload, activeLedger.id, actor);
-        } else {
-          throw new LedgerError(
-            'inventory.event requires payload.eventType to be "purchase", "sale", or "count".',
-            400
-          );
-        }
-        resourceType = 'inventory_item';
-        resourceId = Number(result?.item?.id || payload.itemId || 0) || null;
-        journalEntryId = Number(result?.journalEntry?.id || 0) || null;
       } else if (cleanType === 'journal.post_external') {
         const referenceTag = cleanSource && cleanExtRef ? `${cleanSource}:${cleanExtRef}` : payload.reference || '';
         const created = ledger.createJournalEntry(
