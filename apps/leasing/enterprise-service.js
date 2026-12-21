@@ -627,6 +627,12 @@ export function createLeasingEnterpriseService(db) {
 
   function createNovatedDeed(contractId, input = {}, context = {}) {
     const contract = getContractOrThrow(db, contractId);
+    if (context.entityId && String(contract.entity_id) !== String(context.entityId)) {
+      throw new LedgerError('Lease contract is outside the active entity scope.', 404);
+    }
+    if (context.ledgerId && Number(contract.ledger_id) !== Number(context.ledgerId)) {
+      throw new LedgerError('Lease contract is outside the active ledger scope.', 404);
+    }
     rbac.assertAuthorized({
       userId: context.userId || 'system', bookId: context.bookId || 'default',
       allowedRoles: ['NOVATED_PACKAGING_ADMIN', 'LEASING_ADMIN', 'LEASE_ADMINISTRATOR'],
@@ -785,13 +791,20 @@ export function createLeasingEnterpriseService(db) {
       calculatedBalanceCents: balance, storedBalanceCents: stored, reconciled: balance === stored };
   }
 
-  function revertNovatedDeed(deedId, { reversionDate = new Date().toISOString().slice(0, 10), reason = 'Employment ended' } = {}, { userId = 'system', bookId = 'default' } = {}) {
+  function revertNovatedDeed(deedId, { reversionDate = new Date().toISOString().slice(0, 10), reason = 'Employment ended' } = {}, context = {}) {
     const deed = db.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(Number(deedId));
     if (!deed) throw new LedgerError(`Novated deed #${deedId} not found.`, 404);
+    const profile = assertProfileScope(getPackagingProfileOrThrow(deed.profile_id), context);
     const c = getContractOrThrow(db, deed.contract_id);
+    if (context.entityId && String(c.entity_id) !== String(context.entityId)) {
+      throw new LedgerError('Lease contract is outside the active entity scope.', 404);
+    }
+    if (context.ledgerId && Number(c.ledger_id) !== Number(context.ledgerId)) {
+      throw new LedgerError('Lease contract is outside the active ledger scope.', 404);
+    }
     const authInfo = rbac.assertAuthorized({
-      userId,
-      bookId,
+      userId: context.userId || 'system',
+      bookId: context.bookId || 'default',
       allowedRoles: ['NOVATED_PACKAGING_ADMIN', 'LEASING_ADMIN', 'LEASE_ADMINISTRATOR'],
       contract: c,
       action: 'DEED_REVERT',
