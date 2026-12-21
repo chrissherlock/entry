@@ -567,7 +567,7 @@ function applyLeasingSchema(db) {
         journal_entry_id INTEGER,
         memo TEXT NOT NULL DEFAULT '',
         external_ref TEXT NOT NULL DEFAULT '',
-        correction_of_transaction_id INTEGER REFERENCES packaging_pool_transactions(id) ON DELETE RESTRICT,
+        correction_of_transaction_id INTEGER REFERENCES packaging_pool_transactions_profile_upgrade(id) ON DELETE RESTRICT,
         correction_reason TEXT NOT NULL DEFAULT '',
         corrected_by TEXT NOT NULL DEFAULT '',
         created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
