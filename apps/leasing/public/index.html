@@ -532,7 +532,7 @@
           </section>
           <section class="card" style="margin-bottom:18px;">
             <div class="card-header"><div><h2>Add vehicle deed</h2><p class="muted">Create the lease contract and attach its deed to the selected packaging profile. Each vehicle remains a separate deed.</p></div></div>
-            <form id="nvp-deed-form" class="form-row" style="align-items:flex-end;">
+            <form id="nvp-deed-form" class="form-row" style="align-items:flex-end;"><input type="hidden" id="nvp-ato-bps" /><input type="hidden" id="nvp-residual-estimated" value="0" />
               <div class="field"><label for="nvp-vehicle">Vehicle label</label><input id="nvp-vehicle" required placeholder="Vehicle / registration" /></div>
               <div class="field"><label for="nvp-financier">Financier</label><input id="nvp-financier" required /></div>
               <div class="field"><label for="nvp-contract-ref">Contract reference</label><input id="nvp-contract-ref" /></div>
