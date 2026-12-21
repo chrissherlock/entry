@@ -46,6 +46,9 @@ function ensureNovatedPackagingSchema(db) {
     vehicle_model: "TEXT NOT NULL DEFAULT ''",
     fbt_base_cost_cents: 'INTEGER NOT NULL DEFAULT 0',
     fbt_treatment: "TEXT NOT NULL DEFAULT 'statutory_fraction'",
+    statutory_rate_bps: 'INTEGER NOT NULL DEFAULT 2000',
+    annual_ecm_target_cents: 'INTEGER NOT NULL DEFAULT 0',
+    novated_status: "TEXT NOT NULL DEFAULT 'active'",
     monthly_lease_net_cents: 'INTEGER NOT NULL DEFAULT 0',
     monthly_lease_gst_cents: 'INTEGER NOT NULL DEFAULT 0',
     midterm_as_of_date: 'TEXT',
@@ -176,6 +179,20 @@ function ensureNovatedPackagingSchema(db) {
       ALTER TABLE packaging_pool_transactions__new RENAME TO packaging_pool_transactions;
     `);
   }
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS novated_deed_audit (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      deed_id INTEGER NOT NULL REFERENCES novated_deeds(id) ON DELETE CASCADE,
+      actor_user_id TEXT NOT NULL DEFAULT 'system',
+      action TEXT NOT NULL,
+      before_json TEXT NOT NULL DEFAULT '{}',
+      after_json TEXT NOT NULL DEFAULT '{}',
+      request_id TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_novated_deed_audit_deed ON novated_deed_audit(deed_id, id);
+  `);
 
   db.exec(`
     CREATE INDEX IF NOT EXISTS idx_packaging_schedules_profile ON packaging_deduction_schedules(packaging_profile_id, effective_from);
@@ -504,6 +521,9 @@ function applyLeasingSchema(db) {
       vehicle_model TEXT NOT NULL DEFAULT '',
       fbt_base_cost_cents INTEGER NOT NULL DEFAULT 0,
       fbt_treatment TEXT NOT NULL DEFAULT 'statutory_fraction',
+      statutory_rate_bps INTEGER NOT NULL DEFAULT 2000,
+      annual_ecm_target_cents INTEGER NOT NULL DEFAULT 0,
+      novated_status TEXT NOT NULL DEFAULT 'active' CHECK (novated_status IN ('quoted', 'active', 'terminating', 'written_off', 'closed')),
       monthly_lease_net_cents INTEGER NOT NULL DEFAULT 0,
       monthly_lease_gst_cents INTEGER NOT NULL DEFAULT 0,
       midterm_as_of_date TEXT,
