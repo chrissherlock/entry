@@ -160,6 +160,9 @@ function renderProfile(profile) {
   }
   openingPoolWarning.textContent = migrationWarnings.join(' ');
   openingPoolWarning.hidden = migrationWarnings.length === 0;
+  const reviewWrap = root.querySelector('#nvp-opening-pool-review-wrap');
+  reviewWrap.hidden = profile.opening_pool_migration_status !== 'REVIEW_REQUIRED';
+  root.querySelector('#nvp-confirm-opening-pool-review').checked = false;
   root.querySelector('#nvp-employee').value = profile.employee_name || '';
   root.querySelector('#nvp-employer').value = profile.employer_name || '';
   root.querySelector('#nvp-provider').value = profile.provider_name || '';
@@ -367,6 +370,7 @@ function clearProfileEdit() {
   root.querySelector('#nvp-admin-fee').value = '0';
   root.querySelector('#nvp-opening-pool').value = '0';
   root.querySelector('#nvp-opening-pool-date').value = '';
+  root.querySelector('#nvp-confirm-opening-pool-review').checked = false;
   root.querySelector('#nvp-profile-submit').textContent = 'Create profile';
   root.querySelector('#nvp-profile-cancel').hidden = true;
 }
@@ -388,6 +392,7 @@ profileForm.addEventListener('submit', async (event) => {
         openingPoolAsOfDate: root.querySelector('#nvp-opening-pool-date').value || null,
         poolAssetAccountId: root.querySelector('#nvp-pool-asset-account').value || null,
         openingBalanceEquityAccountId: root.querySelector('#nvp-opening-equity-account').value || null,
+        confirmOpeningPoolMigrationReview: root.querySelector('#nvp-confirm-opening-pool-review').checked,
         notes: root.querySelector('#nvp-notes').value.trim(),
       }) }
     );
