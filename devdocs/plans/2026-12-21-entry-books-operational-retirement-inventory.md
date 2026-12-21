@@ -55,7 +55,7 @@ Therefore `/leases` is still a second operational application and persistence pa
 
 | Specialist application | Current imported service | Current consumers found |
 | --- | --- | --- |
-| Stock | `src/models/operations/inventory.js` — `createInventory` | `apps/stock/app.js`; `src/models/catalog/catalog.js` system-context composition; legacy Books inventory controller; historical Books operational acceptance tests |
+| Stock | `apps/stock/inventory-service.js` — `createInventory` (moved from `src/models/operations/inventory.js` in the service-ownership slice) | `apps/stock/app.js`; `src/models/catalog/catalog.js` system-context composition; `src/models/accounting/commands.js` inventory-event command; legacy Books inventory controller; historical Books operational acceptance tests |
 | Pay | `apps/payroll/payroll-service.js` — `createPayroll`, `parsePayrollCsv` (moved from `src/models/operations/payroll.js` in the first service-ownership slice) | `apps/payroll/app.js`; `src/models/catalog/catalog.js` system-context composition; legacy Books payroll controller; historical Books operational acceptance tests |
 | Loan | `apps/loans/loan-audit-service.js` — `createLoanAudit` (moved from `src/models/finance/loan-audit.js` in the service-ownership slice); pure calculation engine is now `apps/loans/loan-audit-engine.js` | `apps/loans/app.js`; `src/models/catalog/catalog.js` system-context composition; legacy Books loan-audit controller; module unit/integration tests |
 | Legacy novated lease | `src/models/finance/novated-lease.js` — `createNovatedLease` | `apps/leases/app.js`; `src/models/catalog/catalog.js` system-context composition; legacy Books novated-lease controller; novated-lease regression tests |
