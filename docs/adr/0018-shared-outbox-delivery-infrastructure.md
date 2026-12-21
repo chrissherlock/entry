@@ -121,7 +121,7 @@ flowchart TD
 
 ### Operational requirements
 
-Monitoring must distinguish ready events, valid active claims, expired claims, retry-delayed failures, posted events and dead letters. It must expose the source outbox ID, Books event ID and Books journal ID as separate fields, alongside producer, aggregate identity, attempt count, claim age/expiry, last delivery request ID and last error code. It must not expose authentication material. It must not expose authentication material.
+Monitoring must distinguish ready events, valid active claims, expired claims, retry-delayed failures, posted events and dead letters. It must expose the source outbox ID, Books event ID and Books journal ID as separate fields, alongside producer, aggregate identity, attempt count, claim age/expiry, last delivery request ID and last error code. It must not expose authentication material.
 
 Contract tests must cover invalid 2xx acknowledgements, lost responses after Books commit, aggregate ordering, independent aggregate progress, just-in-time leases, stale-worker fencing, crash-after-attempt-start, attempt exhaustion, timeout recovery, jitter bounds, clock injection, reserved-header override attempts, invalid accounting context and atomic domain callbacks.
 
