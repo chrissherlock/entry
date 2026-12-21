@@ -548,6 +548,13 @@ function applyLeasingSchema(db) {
     );
   }
 
+  // Deed-to-profile migration above may have populated the legacy account column
+  // after the first review-status pass. Require explicit re-selection as an asset.
+  db.prepare(
+    "UPDATE novated_packaging_profiles SET pool_account_migration_status = 'REVIEW_REQUIRED' " +
+    "WHERE pool_asset_account_id IS NULL AND pool_liability_account_id IS NOT NULL AND pool_account_migration_status = 'NO_LEGACY_DATA'"
+  ).run();
+
   db.exec(`
     CREATE TABLE IF NOT EXISTS novated_migration_map (
       source_key TEXT NOT NULL,
