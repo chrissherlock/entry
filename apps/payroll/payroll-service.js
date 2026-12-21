@@ -448,8 +448,8 @@ export function createPayroll(db, ledger, { entryDb = db } = {}) {
         throw new LedgerError('Worker ' + workerId + ' payroll rules do not cover the entire pay period.', 409);
       }
       if (worker.paygWithheldCents === undefined || worker.superRateBps === undefined ||
-          worker.payrollTaxRateBps === undefined) {
-        throw new LedgerError('Worker ' + workerId + ' requires explicit PAYG, SG rate and payroll-tax rate inputs; defaults are not inferred.', 400);
+          worker.employerPayrollTaxCents === undefined) {
+        throw new LedgerError('Worker ' + workerId + ' requires explicit PAYG withholding, SG rate and employer payroll-tax amount; defaults are not inferred.', 400);
       }
       const preTaxComponents = Array.isArray(worker.preTaxComponents) ? worker.preTaxComponents : [];
       const postTaxComponents = Array.isArray(worker.postTaxDeductions) ? worker.postTaxDeductions : [];
@@ -510,12 +510,12 @@ export function createPayroll(db, ledger, { entryDb = db } = {}) {
         };
       });
       const superRateBps = cents(worker.superRateBps, 'SG rate in basis points');
-      const payrollTaxRateBps = cents(worker.payrollTaxRateBps, 'Payroll tax rate in basis points');
+      const employerPayrollTaxCents = cents(worker.employerPayrollTaxCents, 'Employer payroll tax');
       const casualLoadingBps = cents(worker.casualLoadingBps ?? 0, 'Casual loading rate');
       const annualLeaveAccrualRateBps = cents(worker.annualLeaveAccrualRateBps ?? 0, 'Annual leave accrual rate');
       const ordinaryHours = Number(worker.ordinaryHours ?? 0);
       if (!Number.isFinite(ordinaryHours) || ordinaryHours < 0) throw new LedgerError('Ordinary hours must be a non-negative number.', 400);
-      if ([superRateBps, payrollTaxRateBps, casualLoadingBps, annualLeaveAccrualRateBps].some((rate) => rate > 10000)) {
+      if ([superRateBps, casualLoadingBps, annualLeaveAccrualRateBps].some((rate) => rate > 10000)) {
         throw new LedgerError('Payroll percentage rates must not exceed 10000 basis points.', 400);
       }
       const paygWithheldCents = cents(worker.paygWithheldCents, 'PAYG withholding');
@@ -535,7 +535,7 @@ export function createPayroll(db, ledger, { entryDb = db } = {}) {
         postTaxDeductions: normalizedPostTax,
         protectedNetFloorCents: cents(worker.protectedNetFloorCents ?? 0, 'Protected net-pay floor'),
         superRateBps,
-        payrollTaxRateBps,
+        employerPayrollTaxCents,
         ordinaryHours,
         annualLeaveAccrualRateBps,
         hourlyRateCents: cents(worker.hourlyRateCents ?? 0, 'Hourly rate'),
