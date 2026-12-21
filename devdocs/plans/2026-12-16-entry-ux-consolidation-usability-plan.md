@@ -20,7 +20,7 @@ This plan defines a unified UX and permission architecture for **Entry** that ke
 2. **Combinatorics & Automated Testing:** Inside a single module, dependencies and SoD conflicts collapse a $2^k$ power set down to roughly **8–30 valid states** (currently **137 saveable per-module states** across the 11 modules in `sod-conflict-matrix.js`, tightening to **~90–100** once `domainRole` prerequisites are enforced). Because the UI is compositional, automated testing verifies the **sum** of valid states per module ($\sum V_i$) rather than the global Cartesian product ($\prod V_i$), backed by minimal invalid witnesses, a pairwise cross-module covering array, and Home/Sidebar presence checks.
 3. **Account-Level Data Scoping (Payroll Confidentiality):** Account visibility stays out of feature RBAC (`permissions.js`) so it does not explode the permission space. Accounts instead carry a small, orthogonal `access_tier` attribute (`general`, `payroll`, `banking`, `executive`). Payroll posts aggregated summary journals via a `Payroll Clearing` account, cross-tier journals render **masked contra lines** so debits and credits stay balanced visually, and statutory whole-entity reports either require full CoA visibility or roll restricted tiers into an anonymized summary line.
 4. **Structural Inference & CI Governance:** Most permission rules are derived automatically from `module:resource:action` grammar entailment, resource foreign-key `references` (auto-inheriting `:lookup`), and `controlRole` tags (`maker`, `checker`, `releaser`, etc.) for algebraic SoD rules. Automated CI guardrails enforce a self-describing permission schema, cycle detection, no-orphan cross-checks between backend routes and UI manifests, least-privilege runtime smoke tests, and a repo-root rule file (`AGENTS.md` / `CONTRIBUTING.md`).
-5. **The Workbench Pattern, Controls-Driven UX & Screen Scope:** Combinatorial counts do **not** multiply the screens you build. Entry separates **Canonical Screens (15 total: 1 Unauthenticated Auth Shell + 14 Authenticated Screens — Home Workbench, 12 Module Workbenches [`Entry.Books` + 11 operational modules], and Settings / IAM)**, **Visual Modes (~3–5 per module)**, and **Valid Combinatorial Test States (~10–30 per module)**. Each Module Workbench is assembled from four predictable slots—**Top Action Bar**, **Status & Queue Strip**, **Domain Tabs** (landing dynamically on the first permitted tab), and an **In-Place Detail Drawer**—using internal controls and `controlRole` metadata to drive clean handoffs, inline verification evidence, and graceful record-level SoD messaging.
+5. **The Workbench Pattern, Controls-Driven UX & Screen Scope:** Combinatorial counts do **not** multiply the screens you build. Entry separates **Canonical Screens (16 total: 1 Unauthenticated Auth Shell + 14 Tenant Authenticated Screens [Home Workbench, 12 Module Workbenches, Tenant Settings / IAM] + 1 Platform Catalog Administration Console)**, **Visual Modes (~3–5 per module)**, and **Valid Combinatorial Test States (~10–30 per module)**. Each Module Workbench is assembled from four predictable slots—**Top Action Bar**, **Status & Queue Strip**, **Domain Tabs** (landing dynamically on the first permitted tab), and an **In-Place Detail Drawer**—using internal controls and `controlRole` metadata to drive clean handoffs, inline verification evidence, and graceful record-level SoD messaging.
 6. **Extensibility, Custom Modules & Sole-Trader SoD:** Specialized third-party utilities and custom vertical modules integrate cleanly without polluting Entry's core schema or UI by combining **Service Principals**, **namespaced DAG extensions (`ext.*`)**, **`external_id`/idempotency keys**, **namespaced `JSONB` metadata**, **outbox-backed webhooks**, **declarative Workbench drawer cards**, and an **entity-level SoD mode** (`strict` vs. `SINGLE_OWNER` / `advisory`) for solo operators.
 
 ---
@@ -52,25 +52,32 @@ Specifically, the friction comes from six concrete issues:
 
 ## 3. Target UX Architecture
 
-### 3.1 Application Shells (Authenticated & Unauthenticated)
+### 3.1 Application Shells (Tenant Authenticated, Unauthenticated & Platform Catalog)
 
-#### Authenticated Shell (Shared Across All 14 Authenticated Screens)
+#### Tenant Authenticated Shell (Shared Across All 14 Tenant Authenticated Screens)
 
 * **Slim Top Context Bar (Max 4 Regions):**
   1. `Entry` brand mark (returns to Home).
-  2. **Active System Context:** Entity/book name, currency, System Switcher (`systems.html`), and a prominent Environment badge (with a full-width amber warning strip in `Testing` / `Development`).
+  2. **Active System Context:** Entity/book name, currency, and a prominent Environment badge (with a full-width amber warning strip in `Testing` / `Development`).
   3. **Workspace View Indicator:** `Personal View` or `Business View` with a clear explanation that it affects presentation only.
   4. **User Menu Popover:** Houses secondary controls (`My Preferences`, `Theme` [Light / Dark], `Timezone`, `Interactive Tutorials`, `User Manual`, `Settings`, `Sign Out`).
-* **Persistent Left Sidebar:** Replaces the card-grid launcher everywhere. Grouped by user work area (`Money / Planning / Accounting` in Personal view; `Finance / Operations / People / Accounting` in Business view), with `Settings` and `Administration` (including **Systems & Environments** [`systems.html`] and **Diagnostics** [`request-traces.html` + Outbox Dead-Letter]) anchored at the bottom.
+* **Persistent Left Sidebar:** Replaces the card-grid launcher everywhere. Grouped by user work area (`Money / Planning / Accounting` in Personal view; `Finance / Operations / People / Accounting` in Business view), with tenant `Settings` and tenant `Diagnostics` (Outbox Dead-Letter & tenant-scoped request traces) anchored at the bottom. Never mounts Platform Catalog Administration inside a tenant sidebar (ADR-0005 / ADR-0021).
 
-#### Unauthenticated / Auth Shell (Sign In, Session Expired, First-Time Setup / Password Reset)
+#### Unauthenticated / Auth Shell (Tenant Sign In, Catalog Admin Sign In / Mandatory Reset, Session Expired, First-Time Setup)
 
-So the logon flow never slips through the cracks as an orphan page, pre-authentication screens use a dedicated **Auth Shell** built on the exact same `packages/shared-ui/` visual tokens, form rules (Section 11.6), and WCAG 2.2 AA standards (Section 11.9):
+So the logon flow never slips through the cracks as an orphan page, pre-authentication screens use a dedicated **Auth Shell** built on the exact same `packages/shared-ui/` visual tokens, form rules (Section 11.6), and WCAG 2.2 AA / Entry AAA standards (Section 11.9):
 
 * **Centered `max-width` Card (`400–440 px`) on the Shared Canvas:** Avoid fluid 12-column grids; center a fixed `max-width` card on the soft cool HSL neutral canvas and only let it shrink when the viewport is narrower than the card.
 * **Stripped Navigation:** Omit the persistent left sidebar and authenticated top-bar chrome completely so the screen has zero distractions—leaving only the `Entry` brand mark, the focused form, and clear recovery actions.
 * **Pre-Auth Environment Awareness:** Render the full-width `Testing` / `Development` amber warning strip on the logon screen itself so nobody accidentally types production credentials into a test instance (or vice versa).
 * **Form, Password-Manager & Error Hygiene:** Use persistent top labels (`<label for>`), `autocomplete="username"` / `autocomplete="current-password"` (or `new-password` on setup/reset), an accessible password visibility toggle, full keyboard/`Enter` submission, preserved username on failed login, and a calm inline error banner (`role="alert"`) instead of raw `401` responses.
+
+#### Platform Catalog Administration Shell (`systems.html` — ADR-0005, ADR-0021, ADR-0022)
+
+Catalog Administration operates on a **separate infrastructure security plane** (`catalog.db`) from tenant ERP sessions (`erp.db`):
+
+* **Distinct Platform Context Bar:** Shares the exact `packages/shared-ui/` tokens and Light/Dark `>= 7:1` contrast standards, but displays an explicit **`Platform Catalog Admin`** badge with **no** tenant entity/currency or Personal-vs-Business switcher so operators never confuse cross-system infrastructure actions with a tenant workspace.
+* **7-Tab Infrastructure Workbench:** Covers ERP Systems & Backup/Restore, Immutable Hash-Chained Catalog Security Audit (`ADR-0022`), Cross-System Database Inventory & One-Time `catinv_...` Read-Only API Credentials (`ADR-0021`), `DEV → TEST → PROD` Pipelines & Signed Releases, Catalog Administrators, Global Defaults, and Platform Diagnostics (`request-traces.html` + Version & Compatibility Matrix).
 
 ### 3.2 What Is a Workbench? (Action-First Workspace Pattern)
 
@@ -115,7 +122,7 @@ Because each Module Workbench is composed dynamically from `GET /api/v1/me/capab
 
 | Layer | Exact Scale in Entry | What It Actually Is | How You Use It |
 | :--- | :--- | :--- | :--- |
-| **Canonical Screens** | **15** *(1 Unauthenticated Auth Shell + Home Workbench + 12 Module Workbenches [`Entry.Books` + 11 operational modules] + Settings / IAM)* | The actual UI views designed and built (plus shared-token utility surfaces: Onboarding Wizard, Tutorials, User Manual). | Your build list—every job (from sign-in to daily ledger work) has one door. |
+| **Canonical Screens** | **16** *(1 Unauthenticated Auth Shell + 14 Tenant Authenticated Screens [Home Workbench, 12 Module Workbenches, Tenant Settings / IAM] + 1 Platform Catalog Administration Console)* | The actual UI views designed and built (plus shared-token utility surfaces: Onboarding Wizard, Tutorials, User Manual). | Your build list—every job (from sign-in to daily ledger work to platform catalog operations) has one door. |
 | **Visual Modes per Screen** | **~3–5 per module** (e.g., *Maker*, *Checker*, *Releaser*, *Read-Only*, *Config*) | Distinct visual shapes the same screen takes when inspected by eye. | What you design for and spot-check in the browser. |
 | **Valid Combinatorial States** | **137 currently saveable** *(~90–100 after `domainRole` prerequisites)* | Every legal subset of permissions inside each module. | What the automated Node/Playwright test suite runs through to verify zero dead tabs, empty bars, or `403`s. |
 
@@ -246,7 +253,8 @@ To ensure all 12 Module Workbenches, Home, and Settings / IAM are designed aroun
 | **Stock / Operations Clerk (`Entry.Stock`)** | Receive stock; issue/consume items; transfer between locations; record inventory adjustments with reason codes. | Stocktakes & cycle counts; record shrinkage/discrepancies; check low-stock alerts. | Inventory asset, COGS, and shrinkage GL mappings on the new-SKU form; company-wide P&L. |
 | **Bookkeeper / GL Accountant (`Entry.Books`)** | Categorize & match bank feeds; post/fix routine journals; clear reconciliation exceptions. | Bank/card reconciliations; BAS/GST & tax workpapers; accruals/prepayments; depreciation runs. | DevOps/deployment pipelines, environment promotion, raw outbox retry & request-trace controls. |
 | **Controller / Approver / Owner (`DUAL_DUTY`)** | Review & approve pending bills, payment batches, payroll runs, and journal drafts with inline control evidence; check cash position & alerts. | Close fiscal periods; review P&L, Balance Sheet, Cash Flow; oversee loans, leases, investments, budgets, and control-account tie-outs. | High-volume data-entry forms (keep approvals, variances, and exceptions front & center). |
-| **System Administrator (`Admin Duty`)** | Manage users, per-module roles, Service Principals, and SoD conflicts; inspect failed accounting deliveries and correlated request traces (`Administration → Diagnostics`); configure module defaults. | Review immutable audit trails; manage multi-system Catalog & DEV/TEST/PROD promotion (`systems.html`), cutover controls, and backups. | Keep admin completely separated from day-to-day operational workbenches. |
+| **Tenant ERP Administrator (`Admin Duty`, `erp.db`)** | Manage tenant users, per-module roles, Service Principals, and SoD conflicts; inspect tenant failed accounting deliveries and tenant-scoped request traces; configure module & posting defaults. | Review tenant audit trails; manage entity UI profile (`Personal` vs. `Business`), governance mode (`SINGLE_OWNER` vs. `DUAL_DUTY`), and cutover controls. | Keep tenant admin separated from day-to-day operational workbenches; never expose Catalog-plane systems, global defaults, or cross-system inventory (ADR-0005 / ADR-0021). |
+| **Catalog Administrator (`Platform / Infrastructure Plane`, `catalog.db`)** | Provision/clone/archive ERP systems & module DBs; inspect cross-system Database Inventory (`ADR-0021`); manage `catinv_...` read-only inventory tokens; inspect Platform Diagnostics & module health. | Execute `DEV → TEST → PROD` signed release promotions & `.zip` backups/restores; search, verify hash-chain integrity, and export NDJSON from Catalog Security Audit (`ADR-0022`); manage Catalog Admins & Global Defaults. | Never expose tenant ledger/financial data inside Catalog Admin; never leak physical DB file paths or raw bearer secrets after one-time reveal. |
 
 ### 4.2 Specialist Module & External Roles
 
@@ -603,7 +611,7 @@ The roadmap weaves the **4-Wave Remediation Plan** from `devdocs/audits/entry_fu
   * [ ] Fix `erp-shell.js` to render `app.displayName` instead of `app.name`.
   * [ ] Add a disposal proceeds input to `apps/assets/` (remove hardcoded `proceedsCents: 0` in `apps/assets/public/assets-app.js`).
   * [ ] Hide raw outbox sync buttons behind `Administration` diagnostics and freeze adding new features to `Entry.Books → Operations`.
-  * [ ] Publish the **15-Screen Canonical UI Map** (1 Unauthenticated Auth Shell + 14 Authenticated Screens: Home Workbench, 12 Module Workbenches including `Entry.Receivables`, and Settings / IAM — plus shared-token utility surfaces) declaring which `apps/*` modules replace legacy `public/` tabs (building on the canonical Novated/Commercial Leasing consolidation in `apps/leasing/` & `apps/leases/`).
+  * [ ] Publish the **16-Screen Canonical UI Map** (1 Unauthenticated Auth Shell + 14 Tenant Authenticated Screens + 1 Platform Catalog Administration Console, plus shared-token utility surfaces) declaring which `apps/*` modules replace legacy `public/` tabs (building on the canonical Novated/Commercial Leasing consolidation in `apps/leasing/` & `apps/leases/`).
 
 ### Wave 2 / Phase 1A: Runtime RBAC, Accounting Invariants & Permission Graph Foundation *(1–2 Weeks)*
 
@@ -641,7 +649,8 @@ The roadmap weaves the **4-Wave Remediation Plan** from `devdocs/audits/entry_fu
 ### Phase 3: Onboarding, Settings & Verification
 
 * [ ] Unify `onboarding.html`, `new-system.html`, and `life-check.html` into one plain-English guided first-run flow aligned with [discovery-onboarding-wizard-ui.md](../../docs/specs/discovery-onboarding-wizard-ui.md) and shared `packages/shared-ui/` tokens.
-* [ ] Split `settings.html` into `My Preferences`, `Organisation` (including Entity-Level SoD Mode), `People & Access` (embedding the Interactive Permission DAG Explorer and Service Principal management), `Accounting Configuration`, and `Administration` (consolidating **Systems & Environments** [`systems.html`] and **Diagnostics** [`request-traces.html` + Outbox Dead-Letter]).
+* [ ] Split tenant `settings.html` into `My Preferences`, `Organisation` (including Entity-Level SoD Mode), `People & Access` (embedding the Interactive Permission DAG Explorer and Service Principal management), `Accounting Configuration`, and `Tenant Diagnostics` (Outbox Dead-Letter & tenant-scoped request traces).
+* [ ] Align the separate **Platform Catalog Administration Console** (`systems.html`, `ADR-0005` / `ADR-0021` / `ADR-0022`) onto the shared `packages/shared-ui/` CSS tokens, distinct `Platform Catalog Admin` header, Review-Before-Commit confirmations for destructive/promotion actions, and WCAG 2.2 AA / Entry AAA checks while keeping it strictly isolated from tenant sessions.
 * [ ] Run real-user "bite your tongue" usability sessions on the 3–4 core golden paths.
 * [ ] Resolve remaining WCAG 2.2 AA / Entry AAA contrast & target-size gaps (ARIA tab panels, unlabeled controls, Posting Rules badge contrast, `aria-live` banners, Light/Dark `>= 7:1` parity) and add browser-level keyboard/zoom accessibility tests (tracked in #154).
 
@@ -656,7 +665,7 @@ The roadmap weaves the **4-Wave Remediation Plan** from `devdocs/audits/entry_fu
 
 ## 11. Wave 4 Design, Interaction & Quality Standards
 
-This section establishes enforceable visual, interaction, usability, and accessibility standards for building Entry's 15 Canonical Screens (Unauthenticated Auth Shell, Home Workbench, 12 Module Workbenches, and Settings / IAM) and shared-token utility surfaces in Wave 4. It pairs five curated UI/UX reference books with two industry-standard evaluation checklists—Jakob Nielsen's 10 Usability Heuristics and the W3C WCAG 2.2 POUR framework (preserving Entry's existing Level AAA contrast and hit-target design targets in [accessibility-audit.md](../../docs/specs/accessibility-audit.md))—so both human contributors and AI coding assistants share one concrete engineering bar.
+This section establishes enforceable visual, interaction, usability, and accessibility standards for building Entry's 16 Canonical Screens (Unauthenticated Auth Shell, 14 Tenant Authenticated Screens [Home Workbench, 12 Module Workbenches, Tenant Settings / IAM], and the Platform Catalog Administration Console) and shared-token utility surfaces in Wave 4. It pairs five curated UI/UX reference books with two industry-standard evaluation checklists—Jakob Nielsen's 10 Usability Heuristics and the W3C WCAG 2.2 POUR framework (preserving Entry's existing Level AAA contrast and hit-target design targets in [accessibility-audit.md](../../docs/specs/accessibility-audit.md))—so both human contributors and AI coding assistants share one concrete engineering bar.
 
 ### 11.1 Reference Stack & Excluded Titles
 
@@ -669,7 +678,7 @@ This section establishes enforceable visual, interaction, usability, and accessi
 | *Don't Make Me Think, Revisited* | Steve Krug | Usability & copy gate: Trunk Test navigation audit, *Clarity trumps consistency*, *Omit needless words*, Reservoir of Goodwill, and 3-user DIY usability testing. |
 | *Designing User Interfaces* (selected chapters) | Michał & Diana Malewicz | Component spec for dense data Tables & Graphs (grayscale-first, alignment, padding, narrow-screen stacking) and Forms (5 field states, widths, radio vs. dropdown thresholds). |
 | *Designing Interfaces*, 2nd Edition (2011; 3rd ed. published 2020) | Jenifer Tidwell | Core interaction & behavior spec for daily-use tools: keyboard-only operation, streamlined repetition, spatial memory, habituation guardrails, safe exploration, reentrance, 80/20 distance reduction, deep-linked URL state, and forgiving input formats. |
-| 10 Usability Heuristics for User Interface Design | Jakob Nielsen (Nielsen Norman Group) | Standard usability inspection checklist for Wave 4 heuristic walkthroughs across all 15 Canonical Screens (including the Auth Shell). |
+| 10 Usability Heuristics for User Interface Design | Jakob Nielsen (Nielsen Norman Group) | Standard usability inspection checklist for Wave 4 heuristic walkthroughs across all 16 Canonical Screens (Auth Shell, 14 Tenant Authenticated Screens, and Platform Catalog Admin Console). |
 | WCAG 2.2 — POUR Principles (Level AA Conformance + Entry AAA Design Targets) | W3C Web Accessibility Initiative | Standard accessibility conformance checklist covering Perceivable, Operable, Understandable, and Robust criteria while preserving Entry's `>= 7:1` Light/Dark contrast and `>= 44×44 px` target-size contracts ([accessibility-audit.md](../../docs/specs/accessibility-audit.md)). |
 
 #### Excluded Titles (Evaluated & Out of Scope)
@@ -773,7 +782,7 @@ The following evaluated books are intentionally excluded from Entry's standards 
 
 *(Source: Don't Make Me Think, Revisited)*
 
-* **Krug's Trunk Test (Required on All 14 Authenticated Screens; Stripped-Nav Subset on Auth Shell):** A user dropped blind onto any authenticated screen must instantly identify:
+* **Krug's Trunk Test (Required on All 14 Tenant Authenticated Screens; Stripped-Nav Subset on Auth Shell; Platform Badge + 7-Tab Subset on Catalog Admin Console):** A user dropped blind onto any authenticated screen must instantly identify:
   1. **Site ID:** Entry brand mark (links back to Home).
   2. **Active Context:** Entity/book name, currency, and Environment badge (plus amber strip outside Production).
   3. **Page Name:** Heading matching the exact sidebar item the user clicked.
@@ -797,7 +806,7 @@ Nielsen's 10 Usability Heuristics (published 1994, maintained by Nielsen Norman 
 | 1 | Visibility of system status | Always show active entity/book, environment (Testing/Development amber strip), loading/saving progress, live queue counts, and plain posting status (`Saved (Draft)`, `Awaiting Approval`, `Approved · Posting Delayed`, `Approved · Posted to Books`, `Failed`). |
 | 2 | Match between system and the real world | Speak everyday financial language (Business View / Personal View), not database or architecture terms. Hide outbox sync buttons, raw GL wiring, and jargon during normal operational entry. |
 | 3 | User control and freedom | Provide Cancel, Back, and Escape Hatches on every Wizard, Modal, and Detail Drawer; preserve unsaved form drafts; use immutable accounting reversals and Request Changes handoffs cleanly. |
-| 4 | Consistency and standards | Enforce the exact four-slot Workbench layout, shared Slim Top Context Bar, fixed sidebar order, unified 5-category status taxonomy, and consistent button/icon vocabulary across all 14 authenticated screens—and shared tokens, form hygiene, and environment warning strip on the Auth Shell. |
+| 4 | Consistency and standards | Enforce the exact four-slot Workbench layout, shared Slim Top Context Bar, fixed sidebar order, unified 5-category status taxonomy, and consistent button/icon vocabulary across all 14 tenant authenticated screens—and shared tokens, form hygiene, and plane-appropriate headers on the Auth Shell and Platform Catalog Admin Console. |
 | 5 | Error prevention | Replace `window.confirm()` with the Review-Before-Commit Dr/Cr preview drawer; apply Good Defaults only where safe (never risking financial fields like disposal proceeds); surface 3-way match and bank-change warnings inline before approval; enforce DAG/SoD constraints structurally so invalid actions never render. |
 | 6 | Recognition rather than recall | Keep entity/period context visible, pin control evidence and rejection notes inside the Detail Drawer, use persistent field labels (not disappearing placeholders), show searchable pickers (instead of memorizing account codes), and preserve deep-linked filters. |
 | 7 | Flexibility and efficiency of use | Support full keyboard navigation (`Tab`/arrows/`Escape`/shortcuts), quick Queue Strip filter pills, In-Place Detail Drawer triage (next/previous items without losing queue position), and streamlined repetitive actions for frequent bookkeepers and approvers. |
@@ -809,7 +818,7 @@ Nielsen's 10 Usability Heuristics (published 1994, maintained by Nielsen Norman 
 
 ### 11.9 Standard Checklist B: WCAG 2.2 POUR Principles (Level AA Conformance + Entry AAA Design Targets)
 
-WCAG 2.2 (W3C Web Content Accessibility Guidelines) organizes accessibility testing around four foundational principles—**Perceivable, Operable, Understandable, and Robust (POUR)**. Entry targets Level AA conformance across all 15 Canonical Screens while **preserving** its existing Level AAA design targets (`>= 7:1` Light & Dark theme contrast, `>= 44×44 px` primary interactive targets, and `prefers-reduced-motion` support per [accessibility-audit.md](../../docs/specs/accessibility-audit.md)):
+WCAG 2.2 (W3C Web Content Accessibility Guidelines) organizes accessibility testing around four foundational principles—**Perceivable, Operable, Understandable, and Robust (POUR)**. Entry targets Level AA conformance across all 16 Canonical Screens while **preserving** its existing Level AAA design targets (`>= 7:1` Light & Dark theme contrast, `>= 44×44 px` primary interactive targets, and `prefers-reduced-motion` support per [accessibility-audit.md](../../docs/specs/accessibility-audit.md)):
 
 | Principle | Core WCAG 2.2 AA / Entry AAA Focus Areas | Concrete Entry Implementation & CI/QA Checks |
 | :--- | :--- | :--- |
