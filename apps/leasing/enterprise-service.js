@@ -897,6 +897,12 @@ export function createLeasingEnterpriseService(db) {
     const deedId = input.deedId !== undefined
       ? (input.deedId === null || input.deedId === '' ? null : Number(input.deedId))
       : (existing ? (existing.deed_id === null ? null : Number(existing.deed_id)) : null);
+    if (deedId !== null) {
+      const attributedDeed = resolveProfileDeed(profile.id, deedId);
+      if (attributedDeed.status !== 'ACTIVE') {
+        throw new LedgerError('Schedules cannot be created or changed for a settled or reverted deed.', 409);
+      }
+    }
     const componentType = String(input.componentType ?? existing?.component_type ?? 'other').toLowerCase();
     if (!VALID_COMPONENT_TYPES.has(componentType)) throw new LedgerError('Invalid packaging schedule component type.', 400);
     const defaultTaxType = input.preTaxAmountCents !== undefined && input.postTaxEcmAmountCents !== undefined
