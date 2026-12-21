@@ -175,7 +175,7 @@ test('signed Payroll deduction acknowledgements are immutable, scoped and never 
       let discardFirstResponse = true;
       const forwardToStandaloneLeasing = async (url, options) => {
         const target = new URL(url);
-        target.pathname = target.pathname.replace(/^\\/leasing(?=\\/)/, '');
+        target.pathname = target.pathname.startsWith('/leasing/') ? target.pathname.slice('/leasing'.length) : target.pathname;
         const response = await globalThis.fetch(target, options);
         if (discardFirstResponse) {
           discardFirstResponse = false;
