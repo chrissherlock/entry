@@ -20,6 +20,7 @@ import { createSchemaTiming } from '../shared/schema-timing.js';
 import { APP_VERSION } from '../shared/compatibility.js';
 import { applyControlAccountMigrationV2 } from './control-accounts.js';
 import { applyPostingRulesMigrationV3 } from '../accounting/posting-rules.js';
+import { ensureAccountAccessTierColumn } from './account-scoping.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_DB_PATH = path.resolve(__dirname, '..', '..', 'data', 'ledger.db');
@@ -2276,6 +2277,7 @@ export function ensureBooksCoreSchema(db, options = {}) {
           owner_module_guid TEXT DEFAULT NULL,
           allow_manual_override INTEGER NOT NULL DEFAULT 1 CHECK (allow_manual_override IN (0, 1)),
           is_system INTEGER NOT NULL DEFAULT 0 CHECK (is_system IN (0, 1)),
+          access_tier TEXT NOT NULL DEFAULT 'general' CHECK (access_tier IN ('general', 'payroll', 'banking', 'executive')),
           created_at TEXT NOT NULL DEFAULT (datetime('now')),
           UNIQUE (ledger_id, code)
         );
@@ -2634,6 +2636,7 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
   }
 
   ensureBooksCoreSchema(db, { ...options, dbPath, attachmentsDir, existingAccountsTable: Boolean(existingAccountsTable) });
+  ensureAccountAccessTierColumn(db);
 
   runMigrations(db, {
     dbName: 'books',
