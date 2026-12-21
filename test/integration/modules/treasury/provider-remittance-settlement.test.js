@@ -94,13 +94,14 @@ test('Treasury provider remittance requires release and matched cleared bank evi
     assert.equal(db.prepare('SELECT status FROM treasury_provider_remittance_outbox').get().status, 'pending');
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM treasury_events_outbox').get().n, 0);
     assert.equal(service.listProviderRemittances({ agreementId: 'agreement-01', ledgerId: 7 }).length, 1);
-    assert.throws(
-      () => service.settleProviderRemittance({
-        allocationId: allocation.id, statementLineId: line.statementLineId, amountCents: 12000,
-        entityId: 'entity-a', ledgerId: 7, settledBy: 'treasury.operator',
-      }),
-      (err) => err instanceof TreasuryError && err.code === 'REMITTANCE_ALLOCATION_OVER_SETTLED'
-    );
+    assert.equal(db.prepare('SELECT status FROM treasury_payments WHERE id = ?').get(payment.id).status, 'SETTLED');
+    const replay = service.settleProviderRemittance({
+      allocationId: allocation.id, statementLineId: line.statementLineId, amountCents: 12000,
+      entityId: 'entity-a', ledgerId: 7, settledBy: 'treasury.operator',
+    });
+    assert.equal(replay.idempotentReplay, true);
+    assert.equal(replay.outboxId, settled.outboxId);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM treasury_provider_remittance_outbox').get().n, 1);
   } finally {
     db.close();
   }
