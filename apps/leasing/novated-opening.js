@@ -19,13 +19,23 @@ export function createNovatedOpeningService(db, {
   getProfileContract,
   assertProfileScope,
 }) {
+  function resolveLatestOutboxEvent(eventId) {
+    if (!eventId) return null;
+    let event = db.prepare('SELECT * FROM outbox_events WHERE id = ?').get(Number(eventId)) || null;
+    const visited = new Set();
+    while (event?.superseded_by_event_id) {
+      if (visited.has(Number(event.id))) {
+        throw new LedgerError('Novated opening outbox correction chain contains a cycle.', 500, 'NOVATED_OPENING_OUTBOX_CHAIN_INVALID');
+      }
+      visited.add(Number(event.id));
+      event = db.prepare('SELECT * FROM outbox_events WHERE id = ?').get(Number(event.superseded_by_event_id)) || null;
+    }
+    return event;
+  }
+
   function readState(profile) {
-    const opening = profile.opening_outbox_event_id
-      ? db.prepare('SELECT * FROM outbox_events WHERE id = ?').get(Number(profile.opening_outbox_event_id))
-      : null;
-    const reversal = profile.opening_reversal_outbox_event_id
-      ? db.prepare('SELECT * FROM outbox_events WHERE id = ?').get(Number(profile.opening_reversal_outbox_event_id))
-      : null;
+    const opening = resolveLatestOutboxEvent(profile.opening_outbox_event_id);
+    const reversal = resolveLatestOutboxEvent(profile.opening_reversal_outbox_event_id);
     let status = 'not_posted';
     if (opening) {
       if (reversal) {
