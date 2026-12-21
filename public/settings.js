@@ -608,28 +608,41 @@ function populateUserRoleSelects() {
     groups.get(cat).push(r);
   }
 
-  const optionsHtml = ROLE_CATEGORY_ORDER.map(({ key, label }) => {
-    const items = groups.get(key) || [];
-    if (!items.length) return '';
-    const opts = items
-      .map(
-        (r) =>
-          `<option value="${escapeHtml(r.key)}">${escapeHtml(r.name)}${r.isSystem ? '' : ' (Custom)'}</option>`
-      )
+  const operationalOptionsHtml =
+    '<option value="admin">None (Admin-Duty Only)</option>' +
+    ROLE_CATEGORY_ORDER.filter(({ key }) => key !== 'administration')
+      .map(({ key, label }) => {
+        const items = (groups.get(key) || []).filter((r) => !ADMIN_ONLY_ROLE_KEYS.has(r.key));
+        if (!items.length) return '';
+        const opts = items
+          .map(
+            (r) =>
+              `<option value="${escapeHtml(r.key)}">${escapeHtml(r.name)}${r.isSystem ? '' : ' (Custom)'}</option>`
+          )
+          .join('');
+        return `<optgroup label="${escapeHtml(label)}">${opts}</optgroup>`;
+      })
       .join('');
-    return `<optgroup label="${escapeHtml(label)}">${opts}</optgroup>`;
-  }).join('');
+
+  const validOperationalKeys = new Set([
+    'admin',
+    ...roles
+      .filter((r) => r.category !== 'administration' && !ADMIN_ONLY_ROLE_KEYS.has(r.key))
+      .map((r) => r.key),
+  ]);
 
   if (els.newUserRole) {
     const prev = els.newUserRole.value || 'bookkeeper';
-    els.newUserRole.innerHTML = optionsHtml;
-    els.newUserRole.value = roles.some((r) => r.key === prev) ? prev : 'bookkeeper';
+    els.newUserRole.innerHTML = operationalOptionsHtml;
+    els.newUserRole.value = validOperationalKeys.has(prev) ? prev : 'bookkeeper';
   }
   if (els.editUserRole) {
     const prev = els.editUserRole.value;
-    els.editUserRole.innerHTML = optionsHtml;
-    if (prev && roles.some((r) => r.key === prev)) {
+    els.editUserRole.innerHTML = operationalOptionsHtml;
+    if (prev && validOperationalKeys.has(prev)) {
       els.editUserRole.value = prev;
+    } else if (prev && ADMIN_ONLY_ROLE_KEYS.has(prev)) {
+      els.editUserRole.value = 'admin';
     }
   }
 

@@ -45,4 +45,6 @@ test('Settings Per-Module Roles UI warns and disables operational controls for A
   assert.match(settingsHtml, /id="blade-roles-goto-profile-btn"/);
   assert.match(settingsClientJs, /const isAdminOnly = targetUser\.hasOperationalDuty === false;/);
   assert.match(settingsClientJs, /blade-roles-admin-only-banner/);
+  assert.match(settingsClientJs, /ROLE_CATEGORY_ORDER\.filter\(\(\{ key \}\) => key !== 'administration'\)/);
+  assert.match(settingsClientJs, /None \(Admin-Duty Only\)/);
 });
