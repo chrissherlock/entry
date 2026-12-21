@@ -105,10 +105,12 @@ Do not apply an arbitrary day count based solely on deed start/end dates if the 
 ### 5.2 Operating cost method
 
 The calculation requires:
-1. operating costs within the statutory definition and holding period;
-2. substantiated business-use/private-use percentage;
-3. eligible recipient payments/contributions;
-4. any applicable adjustments and evidence.
+1. operating costs within the statutory definition and the period the car was held to provide the benefit;
+2. the business/private-use apportionment that the available evidence supports;
+3. eligible recipient payments/contributions made in relation to that benefit and period;
+4. any applicable statutory adjustments and supporting evidence.
+
+A logbook is the normal evidence for a business-use reduction, but absence of a logbook does not invariably make the operating-cost method unavailable. The ATO's employer guide describes use of the operating-cost method without a logbook under FBTAA s 10(2), but no reduction is then available for business journeys: the calculation must treat the operating costs as wholly private. The method/election and any comparison with the statutory formula must still be handled under the applicable rules. Do not silently substitute a guessed business-use percentage.
 
 Conceptually:
 
@@ -142,7 +144,7 @@ Support:
 
 A single stored `business_use_ratio` without journey evidence is not adequate substantiation. The annual FBT assessment must identify which logbook and odometer readings support it.
 
-If the necessary evidence is missing or invalid, do not apply a business-use reduction unsupported by records. Apply the legally required fallback or block the calculation for review; do not fabricate odometer readings.
+If the logbook or annual odometer evidence is missing or invalid, do not apply a business-use reduction unsupported by records. Where the employer elects to use the operating-cost method without a valid logbook, calculate without a business-use reduction (100% private use) if that treatment is available under the current ATO rules; otherwise use the statutory-formula fallback or block for review. A missing annual odometer reading may also prevent reliance on a prior logbook percentage. Never fabricate odometer readings or treat a logbook as valid merely because its five-year date window has not expired.
 
 ### 5.4 Method election and comparison
 
@@ -174,6 +176,8 @@ Record contribution facts with:
 - reversal/correction linkage.
 
 A scheduled or forecast payroll deduction is not a contribution. A pay-period end date is not the same as the pay date. A direct EFT is not automatically a valid ECM contribution merely because it is deposited into the employer's bank account.
+
+Do not hard-code a universal 31 March receipt cutoff without checking the legal basis for the particular recipient payment. ATO Class Ruling CR 2024/59 accepts, for the specific scheme described in that ruling, certain after-tax recipient payments made after 31 March but before the FBT return is lodged where the employee's intention and obligation to make the payments existed when the car benefit was provided. That private ruling is not a blanket safe harbour for all employers or deeds. The assessment must retain the original agreement/intention evidence, actual payment date, return-lodgment date, applicable authority and reviewer approval before including a post-year-end payment.
 
 For the statutory formula method, use the legally relevant recipient contribution amount and timing. For the operating-cost method, apply the method-specific recipient payment rules. Do not assume the GST-exclusive 10/11 amount credited to a packaging pool is the correct amount for FBT valuation; retain the actual GST-inclusive contribution and its substantiation separately.
 
@@ -328,5 +332,7 @@ The implementation must verify the current version and effective date of each so
 - [ATO — Reportable fringe benefits](https://www.ato.gov.au/business/fringe-benefits-tax/fbt-registration%2C-lodgment%2C-payment-and-reporting/reportable-fringe-benefits/): employee-level aggregation, threshold and Type 2 gross-up.
 - [ATO — What's new in FBT](https://www.ato.gov.au/forms-and-instructions/fringe-benefits-tax-return-2026-instructions/whats-new-in-fbt): EV home-charging methodology updates and EV RFBA treatment.
 - [ATO — PCG 2024/2](https://www.ato.gov.au/law/view/document?DocID=COG%2FPCG20242%2FNAT%2FATO%2F00001): EV home-charging practical compliance methodology and effective rates.
+- [ATO — CR 2024/59](https://www.ato.gov.au/law/view/print?DocID=CLR%2FCR202459%2FNAT%2FATO%2F00001): a scheme-specific ruling about certain after-tax recipient contributions made after 31 March and before FBT return lodgment; not a general rule for every novated lease.
+- [ATO — FBT guide for employers, effective salary sacrifice arrangements](https://www.ato.gov.au/law/view/document?DocNum=0210000087&FullDocument=true): where a fringe benefit has not been provided and an amount is cashed out at the end of a salary-sacrifice arrangement period, the amount is salary subject to ordinary PAYG and super guarantee rules.
 
 Source references must be reviewed annually and whenever ATO guidance, legislation, rates or a binding ruling changes. Store the exact source/version used by each finalised assessment.
