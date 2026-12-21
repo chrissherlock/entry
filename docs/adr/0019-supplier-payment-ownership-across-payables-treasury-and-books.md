@@ -46,6 +46,14 @@ The lifecycle states are separate and must not be collapsed:
 
 The existing `PAYABLES_PAYMENT_DISPATCHED` handler currently posts Dr AP / Cr cash/bank. It is not suitable for the proposed two-stage lifecycle. It must not be used for the internal Treasury hand-off or bank acceptance without being replaced by a fixed, validated payment-acceptance contract. The proposed clearing-account role and ownership must be approved before implementing either posting event.
 
+### Initial alpha recommendation: statement-backed, one-stage settlement
+
+The current source audit does not identify an implemented bank/provider acceptance acknowledgement or status-query contract. Therefore the recommended first alpha slice is **one-stage, statement-backed settlement**: keep the supplier obligation open in Payables through batch preparation, approval, and Treasury hand-off; do not post an acceptance journal or use an AP Payment Clearing account; post the supplier-payment journal only after Treasury has matched an imported statement line to the exact payment execution and Payables item. The fixed Books settlement contract would then validate and post the direct AP-to-Treasury-bank-control settlement, with the exact permitted journal shape and account ownership enforced in Books. This is the conservative default until a real rail proves it can reliably distinguish accepted, rejected, and uncertain submissions.
+
+A later two-stage rail may add an accepted/in-transit state and AP Payment Clearing only after its external acceptance and status-query semantics are implemented and approved. That later capability must not be simulated by treating Treasury approval, a local status, or a manually entered provider reference as bank acceptance.
+
+This recommendation removes the need to decide the AP Payment Clearing account for the initial alpha slice; it does **not** waive the need to approve the fixed Books settlement contract, Treasury bank-control ownership validation, initial rail/manual execution boundary, or return/reversal evidence model.
+
 ## 4. Stable identities and delivery
 
 - Payables creates a durable payment-item ID and operation idempotency key once, inside the transaction that persists the item and its invoice allocation. It persists immutable source invoice Books inbox-event and journal references, plus append-only allocation/adjustment links sufficient to derive the remaining payable without reconstructing history.
