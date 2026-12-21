@@ -33,7 +33,11 @@ This is an API reference, not the domain or accounting specification. The canoni
 - `POST /leasing/api/v1/contracts/:id/compliance-docs`, `GET /leasing/api/v1/compliance/expiring?withinDays=30`
 - `POST /leasing/api/v1/contracts/:id/payment-lines`, `GET /leasing/api/v1/collections/aging`
 - `POST /leasing/api/v1/securitization/pools`
-- `POST /leasing/api/v1/contracts/:id/novated-deed`, `POST /leasing/api/v1/novated-deeds/:id/schedules`, `POST /leasing/api/v1/novated-deeds/:id/pool`, `POST /leasing/api/v1/novated-deeds/:id/revert`, `POST /leasing/api/v1/novated-deeds/:id/settle`
+- `POST /leasing/api/v1/contracts/:id/novated-deed` and `POST /leasing/api/v1/novated-packaging-profiles/:id/deeds` — Create/link a vehicle deed to the contract or packaging profile.
+- `PATCH /leasing/api/v1/novated-deeds/:id` — Update an eligible deed.
+- `POST /leasing/api/v1/novated-deeds/:id/reconcile-lifecycle` — Resolve supported legacy lifecycle review cases; this does not synthesize settlement evidence.
+- `POST /leasing/api/v1/novated-deeds/:id/revert` and `POST /leasing/api/v1/novated-deeds/:id/settle` — Record deed reversion or settlement through the current alpha workflow.
+- `POST /leasing/api/v1/novated-deeds/:id/schedules` and `POST /leasing/api/v1/novated-deeds/:id/pool` — Deed-attributed compatibility operations; prefer profile-level schedule and pool routes for profile-owned transactions.
 - `GET/POST /leasing/api/v1/novated-packaging-profiles`, `GET/PATCH /leasing/api/v1/novated-packaging-profiles/:id` — Manage an employee packaging profile. The profile owns the single profile-wide opening packaging-pool amount; vehicle residual-savings opening balances remain deed-specific.
 - `GET/POST /leasing/api/v1/novated-packaging-profiles/:id/schedules`, `PATCH/DELETE /leasing/api/v1/novated-packaging-profiles/:id/schedules/:scheduleId` — Manage profile-level deduction instructions with optional deed attribution.
 - `GET/POST /leasing/api/v1/novated-packaging-profiles/:id/pool`, `POST /leasing/api/v1/novated-packaging-profiles/:id/pool/:transactionId/reverse` — Read and record profile-level pool transactions and reasoned reversals.
