@@ -1197,18 +1197,22 @@ export function createLeasingEnterpriseService(db) {
     if (context.ledgerId && Number(contract.ledger_id) !== Number(context.ledgerId)) {
       throw new LedgerError('Lease contract is outside the active ledger scope.', 404);
     }
-    if (String(contract.arrangement_type || '').toUpperCase() !== 'NOVATED') {
-      db.prepare("UPDATE lease_contracts SET arrangement_type = 'NOVATED' WHERE id = ?").run(contract.id);
-      // Keep the in-memory authorization subject aligned with the persisted
-      // arrangement type. NOVATED_PACKAGING_ADMIN must be able to create the
-      // deed that establishes the NOVATED classification in the first place.
-      contract.arrangement_type = 'NOVATED';
-    }
+    const isNovatedArrangement = String(contract.arrangement_type || '').toUpperCase() === 'NOVATED';
+    // Authorize against the intended arrangement without mutating an
+    // unauthorized contract. The deed-creation operation itself establishes
+    // the NOVATED arrangement type after the role check succeeds.
+    const authorizationContract = isNovatedArrangement
+      ? contract
+      : { ...contract, arrangement_type: 'NOVATED' };
     const auth = rbac.assertAuthorized({
       userId: context.userId || 'system', bookId: context.bookId || 'default',
       allowedRoles: ['NOVATED_PACKAGING_ADMIN', 'LEASING_ADMIN', 'LEASE_ADMINISTRATOR'],
-      contract, action: 'NOVATED_DEED_CREATE',
+      contract: authorizationContract, action: 'NOVATED_DEED_CREATE',
     });
+    if (!isNovatedArrangement) {
+      db.prepare("UPDATE lease_contracts SET arrangement_type = 'NOVATED' WHERE id = ?").run(contract.id);
+      contract.arrangement_type = 'NOVATED';
+    }
     return withTransaction(db, () => {
       let profile;
       if (input.profileId !== undefined && input.profileId !== null) {
