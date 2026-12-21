@@ -48,6 +48,7 @@ test('Books posts one balanced profile-scoped Novated opening event for multiple
       description: 'Novated profile opening balances',
       payload,
       verifiedModuleProducer: true,
+      strictPostingRules: true,
     });
     assert.equal(posted.status, 'posted');
     assert.equal(posted.idempotentReplay, false);
