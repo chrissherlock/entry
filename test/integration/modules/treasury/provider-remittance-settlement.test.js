@@ -82,6 +82,7 @@ test('Treasury provider remittance requires release and matched cleared bank evi
       (err) => err instanceof TreasuryError && err.code === 'SOD_PAYMENT_RELEASE_FORBIDDEN'
     );
     service.releasePayment({ paymentId: payment.id, releasedBy: 'releaser' });
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM treasury_payment_release_events WHERE payment_id = ?').get(payment.id).n, 1);
     const line = importPayment(service, account.id, 'bank-payment-01', -12000);
     const settled = service.settleProviderRemittance({
       allocationId: allocation.id, statementLineId: line.statementLineId, amountCents: 12000,
