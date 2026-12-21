@@ -104,7 +104,7 @@ The current required pull-request CI topology is six independent jobs:
 
 These jobs execute independently; the required CI critical path is the slowest required job, not the sum of their durations. The full-suite/V8 profiling workflow is a separate diagnostic workflow, not an additional required job in the six-job CI set.
 
-`scripts/ci-diagnose-test-files.sh` discovers `*.test.js` recursively beneath `test/`, preserves nested relative paths and runs isolated per-file diagnostics only after a Node shard fails. It is not run across every file on the passing path. The full profiling script separately runs the Node suite (excluding the PDF test already owned by its dedicated CI job) at configurable concurrency, captures V8 CPU profiles, and writes per-file timing, CPU-hotspot and schema-migration summaries.
+`scripts/ci-diagnose-test-files.sh` discovers `*.test.js` recursively beneath `test/`, sorts null-delimited paths, preserves nested relative paths and runs isolated per-file diagnostics only after a Node shard fails. It excludes both the PDF text-layer and local OCR-engine tests, which require separately provisioned tools. It is not run across every file on the passing path. The full profiling script separately runs the Node suite (excluding the PDF test already owned by its dedicated CI job) at configurable concurrency, captures V8 CPU profiles, and writes per-file timing, CPU-hotspot and schema-migration summaries.
 
 Keep the complete Node suite and Playwright acceptance in PR CI. Fix test isolation rather than reducing assertions or silently lowering concurrency when resource collisions appear. Review runtime across each independent job and distinguish job duration from queue delay when measuring the critical path.
 
