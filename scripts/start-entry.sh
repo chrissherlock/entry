@@ -185,6 +185,24 @@ if [[ -n "${ATTACHMENTS_DIR:-}" ]]; then
   mkdir -p "$ATTACHMENTS_DIR"
 fi
 
+# Apply explicit repository runtime mode (.entry-runtime-mode) so launchd/systemd
+# restarts respect `npm run mode:dev` and `npm run mode:production`.
+MODE_FILE="$REPO_DIR/.entry-runtime-mode"
+if [[ -f "$MODE_FILE" ]]; then
+  RUNTIME_MODE="$(tr -d '[:space:]' < "$MODE_FILE")"
+  case "$RUNTIME_MODE" in
+    development)
+      export NODE_ENV=development
+      export ENTRY_RELEASE_CHANNEL=alpha
+      export ENTRY_ALLOW_DESTRUCTIVE_RESET=1
+      ;;
+    production)
+      export NODE_ENV=production
+      export ENTRY_ALLOW_DESTRUCTIVE_RESET=0
+      ;;
+  esac
+fi
+
 cd "$REPO_DIR"
 # Replace shell with Node so systemd/launchd SIGTERM reaches Node directly
 exec "$NODE_BIN" "$REPO_DIR/src/index.js"
