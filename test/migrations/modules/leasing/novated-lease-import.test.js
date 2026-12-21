@@ -307,7 +307,7 @@ test('Books-origin Novated migration rolls back a whole account on child-row fai
 });
 
 
-test('Novated settlement migration preserves positive surplus and negative shortfall direction', () => {
+test('Novated settlement and pool-adjustment migration preserves signed inflow and outflow direction', () => {
   const legacyDb = createDatabase(':memory:', {
     initialAdmin: { username: 'admin.settlement.migration', password: 'AdminPassword123!' },
   });
@@ -325,6 +325,8 @@ test('Novated settlement migration preserves positive surplus and negative short
     insertEvent.run(accountId, deedId, '2026-01-14', 'payroll_deduction', 100, 0, 'Opening pool inflow');
     insertEvent.run(accountId, deedId, '2026-02-01', 'write_off_settlement', 0, 25, 'Settlement surplus');
     insertEvent.run(accountId, deedId, '2026-03-01', 'write_off_settlement', 0, -10, 'Settlement shortfall');
+    insertEvent.run(accountId, deedId, '2026-04-01', 'pool_adjustment', 0, 5, 'Positive pool adjustment');
+    insertEvent.run(accountId, deedId, '2026-05-01', 'pool_adjustment', 0, -2, 'Negative pool adjustment');
 
     const report = migrateLegacyNovatedToLeasing(legacyDb, targetDb, 'books');
     assert.equal(report.complete, true);
@@ -332,13 +334,14 @@ test('Novated settlement migration preserves positive surplus and negative short
       'SELECT tx_type, source_event_type, gross_amount_cents, net_amount_cents, post_tax_amount_cents, running_pool_balance_cents ' +
       'FROM packaging_pool_transactions ORDER BY tx_date, id'
     ).all();
-    assert.deepEqual(transactions.map((row) => row.tx_type), ['DEDUCTION_INFLOW', 'REFUND', 'ADMIN_FEE']);
+    assert.deepEqual(transactions.map((row) => row.tx_type),
+      ['DEDUCTION_INFLOW', 'REFUND', 'ADMIN_FEE', 'REFUND', 'ADMIN_FEE']);
     assert.deepEqual(transactions.map((row) => row.source_event_type),
-      ['payroll_deduction', 'write_off_settlement', 'write_off_settlement']);
-    assert.deepEqual(transactions.map((row) => row.gross_amount_cents), [10000, 2500, 1000]);
-    assert.deepEqual(transactions.map((row) => row.net_amount_cents), [10000, 2500, -1000]);
-    assert.deepEqual(transactions.map((row) => row.post_tax_amount_cents), [0, 2500, -1000]);
-    assert.deepEqual(transactions.map((row) => row.running_pool_balance_cents), [10000, 12500, 11500]);
+      ['payroll_deduction', 'write_off_settlement', 'write_off_settlement', 'pool_adjustment', 'pool_adjustment']);
+    assert.deepEqual(transactions.map((row) => row.gross_amount_cents), [10000, 2500, 1000, 500, 200]);
+    assert.deepEqual(transactions.map((row) => row.net_amount_cents), [10000, 2500, -1000, 500, -200]);
+    assert.deepEqual(transactions.map((row) => row.post_tax_amount_cents), [0, 2500, -1000, 500, -200]);
+    assert.deepEqual(transactions.map((row) => row.running_pool_balance_cents), [10000, 12500, 11500, 12000, 11800]);
   } finally {
     legacyDb.close();
     targetDb.close();
