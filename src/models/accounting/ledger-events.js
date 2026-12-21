@@ -1471,7 +1471,9 @@ export function createLedgerEventsService(db, ledger) {
           lines = settlementData.lines;
         } else if (cleanType === 'PAYABLES_INVOICE_POSTED') {
           const subtotalCents = Number(payload.subtotalCents);
-          const taxAccount = taxCentsForPostingRule(payload, matchedRule, ledger, resolvedLedger.id);
+          const taxAccount = Number(payload.taxCents) > 0
+            ? ledger.listAccounts(resolvedLedger.id).find((account) => Number(account.id) === Number(matchedRule.taxAccountId))
+            : null;
           lines = buildLinesFromPostingRule(matchedRule, subtotalCents, {
             taxAccountType: taxAccount?.type || null,
             taxAccountIsContra: taxAccount?.isContra ?? null,
