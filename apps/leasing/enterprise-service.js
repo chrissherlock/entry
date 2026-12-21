@@ -1674,6 +1674,17 @@ export function createLeasingEnterpriseService(db) {
         transactionResult ? Number(transactionResult.transaction.id) : null,
         transactionResult ? Number(transactionResult.outboxEvent.id) : null, deed.id);
 
+      const terminalContractStatus = settlementStatus === 'written_off' ? 'casualty_settled' : 'expired';
+      const terminalAssetStatus = settlementStatus === 'written_off' ? 'casualty' : 'disposed';
+      const priorAssetStates = db.prepare(
+        'SELECT id, status FROM lease_assets WHERE contract_id = ? ORDER BY id'
+      ).all(contract.id);
+      db.prepare(
+        "UPDATE lease_contracts SET status = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?"
+      ).run(terminalContractStatus, contract.id);
+      db.prepare('UPDATE lease_assets SET status = ? WHERE contract_id = ?')
+        .run(terminalAssetStatus, contract.id);
+
       rbac.recordApprovalLog({
         aggregateType: 'novated_deed',
         aggregateId: deed.id,
@@ -1682,12 +1693,18 @@ export function createLeasingEnterpriseService(db) {
         actorRole: auth.roleKey,
         decision: 'APPROVED',
         reason: JSON.stringify({ ...requested, netSurplusOrShortfallCents,
+          contractStatus: { from: contract.status, to: terminalContractStatus },
+          assetStatuses: priorAssetStates.map((asset) => ({
+            id: Number(asset.id), from: asset.status, to: terminalAssetStatus,
+          })),
           poolTransactionId: transactionResult?.transaction.id ?? null,
           outboxEventId: transactionResult?.outboxEvent.id ?? null }),
       });
 
       return {
         deed: db.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(deed.id),
+        contract: getContractOrThrow(db, contract.id),
+        assets: db.prepare('SELECT id, status FROM lease_assets WHERE contract_id = ? ORDER BY id').all(contract.id),
         transaction: transactionResult?.transaction || null,
         runningPoolBalanceCents: transactionResult?.runningPoolBalanceCents ?? recomputePackagingPoolBalances(profile.id),
         currentPoolBalanceCents: transactionResult?.currentPoolBalanceCents ?? recomputePackagingPoolBalances(profile.id),

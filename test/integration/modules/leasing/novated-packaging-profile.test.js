@@ -460,6 +460,10 @@ test('Novated deed settlement closes deed schedules, posts one profile-pool adju
     });
     assert.equal(deedRes.status, 201, await deedRes.clone().text());
     const deed = (await deedRes.json()).deed;
+    const assetRes = await request('/api/v1/contracts/' + deed.contract_id + '/assets', 'POST', {
+      description: 'Settlement vehicle', unitCostCents: 5000000, quantity: 1,
+    });
+    assert.equal(assetRes.status, 201, await assetRes.clone().text());
     const scheduleRes = await request('/api/v1/novated-packaging-profiles/' + profile.id + '/schedules', 'POST', {
       deedId: deed.id, componentType: 'lease_finance', taxType: 'pre_tax',
       amountPerPayCents: 52000, effectiveFrom: '2026-01-01',
@@ -501,6 +505,9 @@ test('Novated deed settlement closes deed schedules, posts one profile-pool adju
     assert.equal(settled.transaction.net_amount_cents, -2150000);
     assert.equal(settled.outboxEvent.event_type, 'LEASE_PACKAGING_POOL_DISBURSED');
     assert.equal(settled.deed.settlement_pool_transaction_id, settled.transaction.id);
+    assert.equal(settled.contract.status, 'expired', 'normal closure must expire the canonical lease contract');
+    assert.equal(settled.assets.length, 1);
+    assert.equal(settled.assets[0].status, 'disposed', 'normal closure must dispose the linked vehicle asset');
     const schedules = await (await request('/api/v1/novated-packaging-profiles/' + profile.id + '/schedules')).json();
     const closedSchedule = schedules.schedules.find((row) => row.id === activeSchedule.id);
     const preservedAccountSchedule = schedules.schedules.find((row) => row.id === accountSchedule.id);
@@ -531,6 +538,34 @@ test('Novated deed settlement closes deed schedules, posts one profile-pool adju
       reversionDate: '2027-07-01', reason: 'Already settled',
     });
     assert.equal(revertAfterSettlement.status, 409);
+
+    const writeOffDeedRes = await request('/api/v1/novated-packaging-profiles/' + profile.id + '/deeds', 'POST', {
+      vehicleLabel: 'Written-off vehicle', financierName: 'Fleet Finance',
+      contractNumber: 'NOV-WRITEOFF-001', deedStartDate: '2026-01-01',
+      deedEndDate: '2030-12-31', fbtBaseCostCents: 4200000,
+    });
+    assert.equal(writeOffDeedRes.status, 201, await writeOffDeedRes.clone().text());
+    const writeOffDeed = (await writeOffDeedRes.json()).deed;
+    const writeOffAssetRes = await request('/api/v1/contracts/' + writeOffDeed.contract_id + '/assets', 'POST', {
+      description: 'Written-off vehicle', unitCostCents: 4200000, quantity: 1,
+    });
+    assert.equal(writeOffAssetRes.status, 201, await writeOffAssetRes.clone().text());
+    const writeOffRes = await request('/api/v1/novated-deeds/' + writeOffDeed.id + '/settle', 'POST', {
+      status: 'written_off', terminationDate: '2027-02-15',
+      insurerPayoutCents: 0, contractPayoutCents: 0, poolRefundCents: 0,
+      idempotencyKey: 'settlement-NOV-WRITEOFF-001-v1',
+    });
+    assert.equal(writeOffRes.status, 201, await writeOffRes.clone().text());
+    const writtenOff = await writeOffRes.json();
+    assert.equal(writtenOff.deed.status, 'TERMINATED');
+    assert.equal(writtenOff.deed.settlement_status, 'written_off');
+    assert.equal(writtenOff.contract.status, 'casualty_settled',
+      'write-off must mark the canonical lease contract casualty-settled');
+    assert.equal(writtenOff.assets.length, 1);
+    assert.equal(writtenOff.assets[0].status, 'casualty',
+      'write-off must mark the linked vehicle asset as casualty');
+    assert.equal(writtenOff.transaction, null, 'zero net settlement must not create a pool transaction');
+    assert.equal(writtenOff.outboxEvent, null, 'zero net settlement must not emit a Books event');
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
