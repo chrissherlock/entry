@@ -1649,6 +1649,27 @@
             </form>
           </div>
 
+          <!-- Personal UI Version Preference Card -->
+          <div id="my-ui-version-card" class="card">
+            <div class="card-header" style="align-items:center;gap:12px;flex-wrap:wrap;">
+              <div>
+                <h2>Workspace UI Version</h2>
+                <p class="muted">
+                  Choose which Entry UI generation to use for your account. This preference is personal and does not affect other users on this system.
+                </p>
+              </div>
+              <span id="my-ui-version-badge" class="badge badge-asset">v2.0 &ldquo;Daintree&rdquo;</span>
+            </div>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;" role="group" aria-label="Choose personal UI version">
+              <button type="button" class="btn btn-ghost btn-sm" data-my-ui-version="1.0" aria-pressed="false">
+                v1.0 Kosciuszko (Classic)
+              </button>
+              <button type="button" class="btn btn-primary btn-sm" data-my-ui-version="2.0" aria-pressed="true">
+                v2.0 Daintree (New Workspace)
+              </button>
+            </div>
+          </div>
+
           <!-- Password Card -->
           <div id="my-password-card" class="card">
             <div class="card-header">

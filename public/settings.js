@@ -3155,10 +3155,52 @@ async function bootstrap() {
     const initialTab = hashTab || allowedTabs()[0] || 'my-settings';
     activateSettingsTab(initialTab);
     els.pageView.classList.remove('hidden');
+    loadMyUiVersionPreference();
   } catch (err) {
     showFeedback(err.message, 'err');
   }
 }
+
+async function loadMyUiVersionPreference() {
+  const badge = document.getElementById('my-ui-version-badge');
+  const buttons = document.querySelectorAll('button[data-my-ui-version]');
+  if (!buttons.length) return;
+  try {
+    const prefs = await api('/api/v1/erp/ui-preferences');
+    const activeVer = prefs.uiVersion || '2.0';
+    const activeCodename = prefs.uiCodename || (activeVer === '1.0' ? 'Kosciuszko' : 'Daintree');
+    if (badge) badge.textContent = `v${activeVer} "${activeCodename}"`;
+    buttons.forEach((btn) => {
+      const isMatch = btn.getAttribute('data-my-ui-version') === activeVer;
+      btn.className = `btn ${isMatch ? 'btn-primary' : 'btn-ghost'} btn-sm`;
+      btn.setAttribute('aria-pressed', isMatch ? 'true' : 'false');
+    });
+  } catch {
+    // non-fatal if single-DB mode without shell prefs
+  }
+}
+
+document.querySelectorAll('button[data-my-ui-version]').forEach((btn) => {
+  btn.addEventListener('click', async () => {
+    const nextVersion = btn.getAttribute('data-my-ui-version');
+    if (!nextVersion) return;
+    hideFeedback();
+    try {
+      const updated = await api('/api/v1/erp/ui-preferences', {
+        method: 'PUT',
+        body: JSON.stringify({ uiVersion: nextVersion }),
+      });
+      await loadMyUiVersionPreference();
+      if (updated.uiVersion === '2.0') {
+        window.location.href = '/v2/';
+        return;
+      }
+      showFeedback(`Switched your personal UI preference to v${updated.uiVersion} "${updated.uiCodename}".`, 'ok');
+    } catch (err) {
+      showFeedback(err.message, 'err');
+    }
+  });
+});
 
 initA11y();
 initTheme({

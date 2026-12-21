@@ -4840,4 +4840,22 @@ initTheme({
   },
 });
 
+document.getElementById('books-try-v2-toggle')?.addEventListener('click', async (event) => {
+  event.preventDefault();
+  try {
+    await fetch('/api/v1/erp/ui-preferences', {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'fetch',
+      },
+      credentials: 'same-origin',
+      body: JSON.stringify({ uiVersion: '2.0' }),
+    });
+  } catch {
+    // Navigate to /v2/ even if preference call fails
+  }
+  window.location.href = '/v2/';
+});
+
 bootstrap();

@@ -51,4 +51,7 @@ test('Settings Per-Module Roles UI warns and disables operational controls for A
   assert.match(settingsHtml, /id="users-cmd-view"/);
   assert.match(settingsHtml, /id="users-cmd-roles"/);
   assert.match(settingsClientJs, /data-select-user/);
+  assert.match(settingsHtml, /id="my-ui-version-card"/);
+  const indexHtml = fs.readFileSync(path.join(rootDir, 'public/index.html'), 'utf8');
+  assert.match(indexHtml, /id="books-try-v2-toggle"/);
 });
