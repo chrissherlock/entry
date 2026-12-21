@@ -95,6 +95,12 @@ test('Phase 6.2-6.6: Full End-to-End Control Account Enforcement, Ownership, Rev
       code: '1650',
       name: 'Right-of-Use (ROU) Asset',
     }), 'ROU_ASSET', 'Residual savings must remain distinct from the ROU asset');
+    assert.equal(inferControlAccountRole({
+      ownerModuleKey: 'entry.lease',
+      type: 'liability',
+      code: 'R-SAV-L',
+      name: 'Residual Savings',
+    }), 'GENERAL_CONTROL', 'Residual asset role must reject non-asset accounts');
 
     const accRes = await reqJson(srv.baseUrl, 'GET', '/api/v1/accounts', { headers: adminHeaders });
     assert.equal(accRes.status, 200);
