@@ -62,3 +62,27 @@ test('UX Stage 3.3: Parallel /v2/ shell mounts cleanly with Try New Workspace to
   assert.match(shellRouter, /router\.use\('\/v2'/);
   assert.match(legacyShell, /id="erp-try-v2-toggle"/);
 });
+
+test('New ERP System wizard exposes all 11 operational modules alongside mandatory Entry.Books', () => {
+  const newSysHtml = fs.readFileSync(path.join(ROOT, 'public', 'new-system.html'), 'utf8');
+  const expectedOperational = [
+    'treasury',
+    'payables',
+    'receivables',
+    'leases',
+    'loans',
+    'stock',
+    'payroll',
+    'tax',
+    'assets',
+    'projects',
+    'investments',
+  ];
+  for (const modKey of expectedOperational) {
+    assert.match(
+      newSysHtml,
+      new RegExp(`name="wizModKey"\\s+value="${modKey}"`),
+      `public/new-system.html is missing wizModKey checkbox for "${modKey}"`
+    );
+  }
+});
