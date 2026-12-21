@@ -1,0 +1,93 @@
+# ADR-0019: Supplier Payment Ownership Across Payables, Treasury and Books
+
+- **Status:** Proposed — implementation must not begin until the accounting and control-account decisions below are reviewed.
+- **Date:** 2026-12-22
+- **Tracks:** [#229](https://github.com/chrissherlock/entry/issues/229), [#132](https://github.com/chrissherlock/entry/issues/132)
+- **Related:** [ADR-0006](0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0008](0008-cross-module-domain-ownership-matrix.md), [ADR-0010](0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0018](0018-shared-outbox-delivery-infrastructure.md)
+
+## 1. Context and source audit
+
+The current source has three disconnected pieces:
+
+- Payables owns supplier invoices and a batch header in `payables_payment_batches`. The batch has a caller-supplied total and maker/checker fields, but there is no immutable payment-item/allocation table linking it to posted supplier invoices. The current service creates and approves the header only.
+- Treasury owns `treasury_payments` with its own beneficiary, amount and approval state. It has no durable source Payables payment-item identity, external provider instruction reference, or implemented bank transmission/acceptance lifecycle.
+- Books has a `PAYABLES_PAYMENT_DISPATCHED` fallback handler that debits AP and credits a cash/bank asset. No current Payables producer emits it. That handler does not represent a two-stage in-transit payment lifecycle and must not be wired to an internal Payables-to-Treasury hand-off.
+
+A handler is not evidence of a producer. A batch header is not a payment instruction. A Treasury payment approval is not proof of bank acceptance or settlement.
+
+## 2. Ownership decision proposed
+
+| Capability / record | Authoritative owner | Notes |
+|---|---|---|
+| Supplier, invoice, invoice open balance, payment batch, payment item and invoice allocation | `entry.books.ap` (Payables) | One payment item identifies one payable settlement instruction. Payables owns maker/checker and supplier remittance allocation. |
+| External payment instruction, rail/provider reference, bank acceptance/rejection/uncertain state, bank statement provenance and match | `entry.treasury` | Treasury executes and evidences the bank movement. It stores the source Payables payment-item identity as an immutable external reference, not as a second payable. |
+| Account roles, posting policy, journals, periods, control-account balances and GL reconciliation | `entry.books` | Books alone constructs and posts journals. |
+| Provider remittance acknowledgement to Leasing | Treasury operational event after Books confirms bank settlement | It references the Payables payment-item identity and the Books event/journal returned for settlement. It is not a second accounting event. |
+
+The Treasury payment record is retained as an execution/evidence record, not promoted to the authoritative supplier payment or invoice allocation. A Treasury payment must reference exactly one Payables payment item in the initial vertical slice. If a bank rail later supports one bank instruction for several supplier items, an explicit immutable allocation model is required; it must not be inferred from a batch total or free-text remittance.
+
+## 3. Proposed lifecycle and accounting points
+
+The lifecycle states are separate and must not be collapsed:
+
+1. **Prepared (Payables):** a payment batch contains immutable payment items. Each item references a posted, unreversed supplier invoice and a positive allocation not exceeding its currently unpaid balance. The batch total is derived from its items; callers cannot set it independently.
+2. **Approved (Payables):** maker/checker approval is persisted. The preparer cannot approve. Approval authorizes release, but is not bank dispatch, acceptance, settlement or a journal.
+3. **Handed to Treasury (Payables → Treasury):** Payables sends an immutable, signed, idempotent instruction. Treasury creates/returns its execution identity and acknowledges durable receipt. This is an operational hand-off only; no journal is posted at this point.
+4. **Submitted / accepted / rejected / uncertain (Treasury):** Treasury records the external provider/bank submission and immutable external reference. A timeout after submission is **uncertain**, not rejected and not safe to resubmit with a new identity. Bank acceptance is not bank settlement.
+5. **Accepted for payment (Treasury → Payables → Books):** only after authenticated bank/provider acceptance, Treasury returns an acceptance fact tied to the Payables payment item. Payables records the state and emits a Payables-owned, immutable Books event. The proposed posting is **Dr Accounts Payable / Cr AP Payment Clearing**. This moves the supplier obligation into an in-transit clearing liability; it does not claim cash has left the bank. The clearing account must be an explicitly configured Books control account with a formally agreed owner and role. No account is inferred by name or code.
+6. **Settled (Treasury → Books):** only after an imported statement line (or authenticated bank-feed item) with immutable provenance is explicitly matched to the exact Treasury execution and Payables payment item. Treasury emits a dedicated `TREASURY_PAYMENT_SETTLED` event. Books validates the accepted payment event/journal, item identity, amount, currency, entity/ledger, Treasury bank-account ownership and AP payment-clearing account ownership, then posts **Dr AP Payment Clearing / Cr Treasury Bank Control**. This requires a narrow fixed cross-module settlement contract; it must not weaken general `SUBLEDGER_API` ownership checks. Treasury records the Books event and journal IDs only after acknowledgement.
+7. **Rejected before acceptance:** no AP or clearing journal. The item remains payable and is returned to a Payables exception state.
+8. **Returned after acceptance/settlement:** append a linked compensating event/journal that restores the AP obligation and reverses the corresponding clearing/bank effects as supported by the bank evidence. Never mutate the original payment, event or journal.
+9. **Reconciled:** Treasury owns the bank evidence/match; Payables owns invoice-to-payment allocation and remaining supplier balance; Books owns GL journals, control-account balances and final GL reconciliation. These are distinct reconciliation views.
+
+### Important accounting gate
+
+The existing `PAYABLES_PAYMENT_DISPATCHED` handler currently posts Dr AP / Cr cash/bank. It is not suitable for the proposed two-stage lifecycle. It must not be used for the internal Treasury hand-off or bank acceptance without being replaced by a fixed, validated payment-acceptance contract. The proposed clearing-account role and ownership must be approved before implementing either posting event.
+
+## 4. Stable identities and delivery
+
+- Payables creates a durable payment-item ID and operation idempotency key once, inside the transaction that persists the item and its invoice allocation.
+- The Payables-to-Treasury command carries the Payables item ID, entity, ledger, currency, amount, supplier/remittance reference, effective date and immutable payload digest. Treasury persists the same source identity under a unique constraint scoped by trusted tenant/entity/ledger and producer identity.
+- Treasury creates one durable execution ID and provider/bank idempotency reference. Retries reuse both; a timeout never creates a second payment.
+- Books events use stable identities derived from the payment item and lifecycle transition, not from delivery attempts. Acceptance, settlement and each correction/reversal are distinct linked operations.
+- Treasury's settlement event includes the exact Payables item ID, Treasury execution ID, source acceptance event/journal IDs, matched statement import/line IDs, external bank reference, amount and currency. Raw statement rows remain in Treasury.
+- Leasing's `PROVIDER_REMITTANCE_ACKNOWLEDGED` is emitted only after the settlement Books event/journal is acknowledged. It carries the same Payables item identity plus the existing agreement/profile/deed/component identity and Books event/journal IDs. It creates no journal and does not alter a packaging-pool balance.
+
+## 5. Initial implementation slice
+
+The first production-capable vertical slice should deliberately support:
+
+- one posted supplier invoice → one Payables payment item → one Treasury execution → one imported/matched statement line;
+- exact full settlement amount in the ledger functional currency;
+- one payment item per Treasury execution and one statement line per execution;
+- required maker/checker and server-side permission checks;
+- deterministic caller idempotency, transactional outboxes, authenticated producer identity and safe timeout/retry;
+- acceptance and settlement journals using explicitly configured, validated Books control-account roles;
+- rejection before acceptance and a linked return/reversal after acceptance;
+- Payables, Treasury and Books reconciliation references and end-to-end tests.
+
+Multi-invoice/netted bank batches, partial payments, partial settlement, fees, FX, split/combined statement lines, payment returns with fees, and multi-beneficiary provider files are excluded from the first slice. They require explicit allocation and accounting contracts before implementation; do not approximate them with a batch total.
+
+## 6. Decisions required before implementation
+
+1. Confirm whether the intermediate AP Payment Clearing control account is owned by `entry.books.ap` and whether Books will expose a narrowly scoped Treasury settlement channel to clear that account against a Treasury-owned bank control account.
+2. Confirm the exact external event that constitutes bank/provider acceptance and is sufficient to transfer the supplier liability from AP to AP Payment Clearing. If no reliable acceptance acknowledgement exists for a rail, keep AP open until statement-backed settlement and use a separately approved one-stage posting model for that rail.
+3. Confirm the supported initial payment rail and its idempotent external submission/status-query semantics. Do not claim a live banking connector until one exists.
+4. Confirm how returned payments after settlement restore the supplier payable and how bank fees/short payments are represented.
+5. Confirm the initial one-item/one-statement-line scope before adding multi-invoice netting or partial allocation.
+
+## 7. Non-goals and safeguards
+
+- No direct writes across Payables, Treasury or Books databases.
+- No use of `TREASURY_TRANSFER_SETTLED` for supplier payments.
+- No arbitrary caller-supplied GL account IDs, fallback account-name guessing, generic operational event, or posting-rule override for these fixed contracts.
+- No journal on batch preparation, approval, or internal hand-off.
+- No assertion that `RELEASED`, `ACCEPTED`, or a manually entered reference proves bank settlement.
+- No reconstruction of missing historical payments or migration of user database records.
+- No coupling to the new UI shell; implementation remains on the existing UI until the separate UI-v2 migration is ready.
+
+## 8. Consequences
+
+This proposal keeps one authoritative owner for each record family and transition. Payables remains the supplier subledger, Treasury remains the bank execution/evidence system, and Books remains the sole accounting authority. It also gives Leasing a stable supplier payment identity and the exact Books evidence it needs without inventing a parallel Treasury/Leasing payment journal.
+
+The proposal intentionally does not close #229 or #132. Implementation and acceptance require the decisions in §6 and the matching producer/consumer conformance evidence under #129.
