@@ -876,10 +876,32 @@ export function createLeasingEnterpriseService(db) {
       const assignments = Object.keys(values).map((column) => column + ' = ?').join(', ');
       db.prepare('UPDATE novated_deeds SET ' + assignments + ' WHERE id = ?')
         .run(...Object.keys(values).map((column) => values[column]), deed.id);
+
+      // The deed is the Novated-specific detail record, but its linked lease contract
+      // remains the canonical contract used by the rest of Entry.Lease. Keep the
+      // shared contract projection in sync in this same transaction.
+      const contractFieldMap = {
+        vehicle_label: 'title',
+        financier_name: 'counterparty_name',
+        legacy_contract_ref: 'contract_number',
+        deed_start_date: 'primary_start_date',
+        deed_end_date: 'maturity_date',
+        monthly_lease_net_cents: 'periodic_payment_cents',
+        fbt_base_cost_cents: 'principal_cents',
+      };
+      const contractChanges = Object.entries(contractFieldMap)
+        .filter(([deedColumn]) => Object.hasOwn(changes, deedColumn))
+        .map(([deedColumn, contractColumn]) => [contractColumn, values[deedColumn]]);
+      if (contractChanges.length) {
+        const contractAssignments = contractChanges.map(([column]) => column + ' = ?').join(', ');
+        db.prepare('UPDATE lease_contracts SET ' + contractAssignments +
+          ", updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?")
+          .run(...contractChanges.map(([, value]) => value), contract.id);
+      }
       rbac.recordApprovalLog({
         aggregateType: 'novated_deed', aggregateId: deed.id, action: 'NOVATED_DEED_UPDATE',
         actorUserId: context.userId || 'system', actorRole: auth.roleKey, decision: 'RECORDED',
-        reason: JSON.stringify({ profileId: profile.id, contractId: contract.id, changes }),
+        reason: JSON.stringify({ profileId: profile.id, contractId: contract.id, changes, contractChanges }),
       });
       return { deed: db.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(deed.id), changes };
     });
