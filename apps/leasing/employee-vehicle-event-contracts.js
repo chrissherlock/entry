@@ -134,9 +134,16 @@ export function validateEmployeeVehicleEvent(envelope) {
     payload.payrollJournalEntryId = requirePositiveInteger(payload.payrollJournalEntryId, 'payrollJournalEntryId');
   }
   if (eventType === 'PROVIDER_REMITTANCE_ACKNOWLEDGED') {
+    payload.paymentId = requirePositiveInteger(payload.paymentId, 'paymentId');
+    if (payload.allocationId !== undefined && payload.allocationId !== null) {
+      payload.allocationId = requirePositiveInteger(payload.allocationId, 'allocationId');
+    }
     for (const field of ['booksLedgerEventId', 'journalEntryId']) {
       payload[field] = requirePositiveInteger(payload[field], field);
     }
+    if (payload.component !== undefined) payload.component = requireText(payload.component, 'component');
+    if (payload.providerReference !== undefined) payload.providerReference = requireText(payload.providerReference, 'providerReference');
+    if (payload.invoiceReference !== undefined) payload.invoiceReference = requireText(payload.invoiceReference, 'invoiceReference');
   }
   if (eventType === 'PACKAGING_POOL_MOVEMENT_RECORDED') {
     if (!['INFLOW', 'OUTFLOW'].includes(String(payload.direction))) {
