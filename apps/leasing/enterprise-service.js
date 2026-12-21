@@ -861,7 +861,13 @@ export function createLeasingEnterpriseService(db) {
   }
 
   function recordEmployeeVehiclePayrollDeductionEvent(envelope, context = {}) {
-    const event = validateEmployeeVehicleEvent(envelope);
+    let event;
+    try {
+      event = validateEmployeeVehicleEvent(envelope);
+    } catch (error) {
+      if (error instanceof TypeError) throw new LedgerError(error.message, 400, 'INVALID_EMPLOYEE_VEHICLE_EVENT');
+      throw error;
+    }
     if (event.eventType !== 'PAYROLL_DEDUCTION_ACKNOWLEDGED') {
       throw new LedgerError('Only Payroll deduction acknowledgement events are accepted by this inbox.', 400, 'UNSUPPORTED_EMPLOYEE_VEHICLE_EVENT');
     }
