@@ -78,7 +78,7 @@ export function parsePayrollCsv(csvText) {
   return rows;
 }
 
-export function createPayroll(db, ledger, { entryDb = db } = {}) {
+export function createPayroll(db, ledger, { entryDb = db, accountingCommands = null } = {}) {
   function resolveActiveLedger(ledgerId) {
     return ledger.resolveLedger(ledgerId);
   }
@@ -154,6 +154,7 @@ export function createPayroll(db, ledger, { entryDb = db } = {}) {
       superPayableAccountId = null,
       lines = [],
       csvText = '',
+      idempotencyKey = '',
     } = {},
     ledgerId = null,
     actor = null
@@ -304,72 +305,59 @@ export function createPayroll(db, ledger, { entryDb = db } = {}) {
       });
     }
 
-    return runInTransaction(db, () => {
-      const journalEntry = ledger.createJournalEntry(
-        {
-          entryDate: validPayDate,
-          description: cleanDesc,
-          entryType: 'standard',
-          lines: jeLines,
-        },
-        activeLedger.id,
-        actor
-      );
-
-      const runInfo = db
-        .prepare(`
-          INSERT INTO payroll_runs (
-            ledger_id, pay_period_start, pay_period_end, pay_date, description,
-            total_gross_cents, total_employer_tax_cents, total_tax_withheld_cents,
-            total_super_benefit_cents, total_net_pay_cents,
-            cash_account_id, wages_expense_account_id, payroll_tax_expense_account_id,
-            tax_payable_account_id, super_payable_account_id,
-            journal_entry_id, created_by_user_id, created_by_username, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `)
-        .run(
-          activeLedger.id,
-          validStart,
-          validEnd,
-          validPayDate,
-          cleanDesc,
-          totalGrossCents,
-          totalEmployerTaxCents,
-          totalTaxWithheldCents,
-          totalSuperBenefitCents,
-          totalNetPayCents,
-          Number(cashAcc.id),
-          Number(wagesAcc.id),
-          payrollTaxExpAcc ? Number(payrollTaxExpAcc.id) : null,
-          taxPayableAcc ? Number(taxPayableAcc.id) : null,
-          superPayableAcc ? Number(superPayableAcc.id) : null,
-          journalEntry.id,
-          actor?.id ? Number(actor.id) : null,
-          actor?.username || 'system',
-          utcNowIso()
-        );
-
-      const runId = Number(runInfo.lastInsertRowid);
-      const insertLine = db.prepare(`
-        INSERT INTO payroll_lines (
-          run_id, employee_name, gross_cents, employer_tax_cents,
-          tax_withheld_cents, super_benefit_cents, net_pay_cents
-        ) VALUES (?, ?, ?, ?, ?, ?, ?)
-      `);
-      for (const l of normalizedLines) {
-        insertLine.run(
-          runId,
-          l.employeeName,
-          l.grossCents,
-          l.employerTaxCents,
-          l.taxWithheldCents,
-          l.superBenefitCents,
-          l.netPayCents
-        );
+    const operationKey = String(idempotencyKey || crypto.randomUUID()).trim();
+    if (!operationKey || operationKey.length > 100) throw new LedgerError('A stable Idempotency-Key of at most 100 characters is required to post a payroll run.', 400);
+    const postingPayload = {
+      payPeriodStart: validStart, payPeriodEnd: validEnd, payDate: validPayDate, description: cleanDesc,
+      totalGrossCents, totalEmployerTaxCents, totalTaxWithheldCents, totalSuperBenefitCents, totalNetPayCents,
+      cashAccountId: Number(cashAcc.id), wagesExpenseAccountId: Number(wagesAcc.id),
+      payrollTaxExpenseAccountId: payrollTaxExpAcc ? Number(payrollTaxExpAcc.id) : null,
+      taxPayableAccountId: taxPayableAcc ? Number(taxPayableAcc.id) : null,
+      superPayableAccountId: superPayableAcc ? Number(superPayableAcc.id) : null,
+      lines: normalizedLines, journalLines: jeLines,
+    };
+    const payloadHash = crypto.createHash('sha256').update(JSON.stringify(postingPayload)).digest('hex');
+    const payloadJson = JSON.stringify(postingPayload);
+    const operation = runInTransaction(db, () => {
+      const prior = db.prepare('SELECT id, payload_hash AS payloadHash, status, response_json AS responseJson FROM payroll_posting_operations WHERE ledger_id = ? AND idempotency_key = ?').get(activeLedger.id, operationKey);
+      if (prior) {
+        if (prior.payloadHash !== payloadHash) throw new LedgerError('Idempotency-Key was already used for a different payroll run payload.', 409);
+        if (prior.status === 'COMPLETED' && prior.responseJson) return { completed: JSON.parse(prior.responseJson), replay: true, id: Number(prior.id) };
+        return { completed: null, replay: true, id: Number(prior.id) };
       }
-
-      const run = listPayrollRuns(activeLedger.id).find((r) => r.id === runId);
-      return { run, journalEntry };
+      const now = utcNowIso();
+      const info = db.prepare("INSERT INTO payroll_posting_operations (ledger_id, idempotency_key, payload_hash, payload_json, status, created_at, updated_at) VALUES (?, ?, ?, ?, 'PENDING_BOOKS', ?, ?)").run(activeLedger.id, operationKey, payloadHash, payloadJson, now, now);
+      return { completed: null, replay: false, id: Number(info.lastInsertRowid) };
+    });
+    if (operation.completed) return { ...operation.completed, idempotentReplay: true };
+    const commandResult = accountingCommands ? accountingCommands.executeCommand({
+      commandType: 'journal.post_external', sourceSystem: 'entry.payroll', externalReference: 'payroll-run:' + operationKey,
+      payload: { date: validPayDate, description: cleanDesc, reference: 'entry.payroll:payroll-run:' + operationKey, lines: jeLines },
+    }, activeLedger.id, actor) : null;
+    const journalEntry = commandResult ? commandResult.result : ledger.createJournalEntry(
+      { entryDate: validPayDate, description: cleanDesc, entryType: 'standard', lines: jeLines }, activeLedger.id, actor
+    );
+    if (!journalEntry || !journalEntry.id) throw new LedgerError('Books did not return a committed journal entry for the payroll posting operation.', 502);
+    return runInTransaction(db, () => {
+      const runInfo = db.prepare(`INSERT INTO payroll_runs (
+        ledger_id, pay_period_start, pay_period_end, pay_date, description,
+        total_gross_cents, total_employer_tax_cents, total_tax_withheld_cents, total_super_benefit_cents, total_net_pay_cents,
+        cash_account_id, wages_expense_account_id, payroll_tax_expense_account_id, tax_payable_account_id, super_payable_account_id,
+        journal_entry_id, created_by_user_id, created_by_username, created_at, posting_operation_id
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+        activeLedger.id, validStart, validEnd, validPayDate, cleanDesc,
+        totalGrossCents, totalEmployerTaxCents, totalTaxWithheldCents, totalSuperBenefitCents, totalNetPayCents,
+        Number(cashAcc.id), Number(wagesAcc.id), payrollTaxExpAcc ? Number(payrollTaxExpAcc.id) : null,
+        taxPayableAcc ? Number(taxPayableAcc.id) : null, superPayableAcc ? Number(superPayableAcc.id) : null,
+        Number(journalEntry.id), actor && actor.id ? Number(actor.id) : null, actor && actor.username || 'system', utcNowIso(), operation.id
+      );
+      const runId = Number(runInfo.lastInsertRowid);
+      const insertLine = db.prepare('INSERT INTO payroll_lines (run_id, employee_name, gross_cents, employer_tax_cents, tax_withheld_cents, super_benefit_cents, net_pay_cents) VALUES (?, ?, ?, ?, ?, ?, ?)');
+      for (const line of normalizedLines) insertLine.run(runId, line.employeeName, line.grossCents, line.employerTaxCents, line.taxWithheldCents, line.superBenefitCents, line.netPayCents);
+      const run = listPayrollRuns(activeLedger.id).find((item) => item.id === runId);
+      const response = { run, journalEntry };
+      db.prepare("UPDATE payroll_posting_operations SET status = 'COMPLETED', journal_entry_id = ?, payroll_run_id = ?, response_json = ?, updated_at = ? WHERE id = ? AND status = 'PENDING_BOOKS'").run(Number(journalEntry.id), runId, JSON.stringify(response), utcNowIso(), operation.id);
+      return { ...response, idempotentReplay: operation.replay };
     });
   }
 
