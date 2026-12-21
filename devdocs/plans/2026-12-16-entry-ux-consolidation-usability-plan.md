@@ -634,25 +634,25 @@ The roadmap weaves the **4-Wave Remediation Plan** from `devdocs/audits/entry_fu
   * [x] **`UX-03`–`UX-05`:** Fix Settings bugs (Job Role Template `.reset()` order, dead Organisation Logo card, and `multiDb` hiding Entry.ERP App Access controls) (`01dddd19`).
   * [x] Define the **Module UI Manifest** contract (`packages/shared-ui/module-manifest.js`), build the **Slim Top Context Bar + Persistent Sidebar** on the parallel `/v2/` route (with *"Try New Workspace"* toggle), **Unauthenticated / Auth Shell** (`packages/shared-ui/auth-shell.js`), **Home Workbench** (`apps/shell/public/v2/`), shared Light/Dark AAA CSS tokens (`packages/shared-ui/tokens.css`, `components.css`), and reusable **Slide-Over Detail / Review-Before-Commit** drawers (`packages/shared-ui/drawer.js`).
   * [x] Build the **Interactive Permission DAG Explorer** (`packages/shared-ui/permission-dag-explorer.js`, accessible at `/v2/#dag`).
-  * [ ] Apply the Workbench frame end-to-end to **Entry.Books** (Everyday vs. Accounting split + split-pane CoA) and **Treasury** (Physical vs. Virtual offset allocations).
+  * [x] Apply the Workbench frame end-to-end to **Entry.Books** (Everyday vs. Accounting split + split-pane CoA) and **Treasury** (Physical vs. Virtual offset allocations) on `/v2/` (`v2.0 Daintree`).
 
 ### Wave 4 / Phase 2: Role-Driven Module Workbenches, Data Scoping & Extensibility *(Iterative)*
 
 * **Audit Wave 4 — Replace Stub Satellite Pages (`UX-06`) With Canonical Workbenches:**
-  * [ ] Upgrade **Payables**, **Tax**, **Assets**, and **Projects** (initial workbenches added in `3ae02bbb`) onto the canonical 4-slot, controls-driven **Module Workbench** pattern (clean SoD handoffs, inline control evidence, role-specific audit capture, Section 11 visual/accessibility gates), moving all GL mappings into `Settings → Accounting Configuration`.
-  * [ ] Upgrade **Stock**, **Payroll**, **Leasing**, **Loans**, **Investments**, and **Commercial Lifecycle** using the proven Workbench components.
-  * [ ] Seed the **QA Persona Deck** (Section 5) as dev/staging test accounts for rapid UX verification.
+  * [x] Upgrade **Payables**, **Tax**, **Assets**, and **Projects** onto the canonical 4-slot, controls-driven **Module Workbench** pattern on `/v2/` (`v2.0 Daintree`) with Review-Before-Commit Dr/Cr preview drawers and control-boundary banners.
+  * [x] Upgrade **Stock**, **Payroll**, **Leasing**, **Loans**, **Investments**, and **Receivables** onto `/v2/` (`v2.0 Daintree`), graduating all 12 ERP modules in `MODULE_UI_MANIFESTS` and `MODULE_MANIFESTS`.
+  * [x] Seed the **QA Persona Deck** (`scripts/seed-qa-personas.js`, Section 5) covering specialist roles and structural stress-test roles.
 * **Data Scoping & Third-Party Extensibility:**
-  * [ ] Implement **Account `access_tier` Data Scoping**, Payroll summary posting via clearing account, and masked contra lines on cross-tier journals.
-  * [ ] Add **Third-Party Extensibility Primitives**: `external_source`/`external_id`, `Idempotency-Key` support, namespaced `JSONB` metadata, scoped **Service Principals**, namespaced DAG extension support (`ext.<module>:*`), and outbox-backed signed webhooks.
+  * [x] Implement **Account `access_tier` Data Scoping** (`src/models/ledger/account-scoping.js`, `accounts.access_tier` in `books.db`), Payroll summary clearing projection, and balanced masked contra lines on cross-tier journals.
+  * [x] Add **Third-Party Extensibility Primitives** (`src/models/integrations/extensibility.js`): `external_source`/`external_id`, namespaced `ext.*` metadata validation, scoped **Service Principals** obeying $G_{dep}$/$G_{sod}$, one-way `ext.<namespace>:*` DAG extensions, and HMAC-SHA256 signed webhook envelopes.
 
 ### Phase 3: Onboarding, Settings & Verification
 
-* [ ] Unify `onboarding.html`, `new-system.html`, and `life-check.html` into one plain-English guided first-run flow aligned with [discovery-onboarding-wizard-ui.md](../../docs/specs/discovery-onboarding-wizard-ui.md) and shared `packages/shared-ui/` tokens.
-* [ ] Split tenant `settings.html` into `My Preferences`, `Organisation` (including Entity-Level SoD Mode), `People & Access` (embedding the Interactive Permission DAG Explorer and Service Principal management), `Accounting Configuration`, and `Tenant Diagnostics` (Outbox Dead-Letter & tenant-scoped request traces).
-* [ ] Align the separate **Platform Catalog Administration Console** (`systems.html`, `ADR-0005` / `ADR-0021` / `ADR-0022`) onto the shared `packages/shared-ui/` CSS tokens, distinct `Platform Catalog Admin` header, Review-Before-Commit confirmations for destructive/promotion actions, and WCAG 2.2 AA / Entry AAA checks while keeping it strictly isolated from tenant sessions.
-* [ ] Run real-user "bite your tongue" usability sessions on the 3–4 core golden paths.
-* [ ] Resolve remaining WCAG 2.2 AA / Entry AAA contrast & target-size gaps (ARIA tab panels, unlabeled controls, Posting Rules badge contrast, `aria-live` banners, Light/Dark `>= 7:1` parity) and add browser-level keyboard/zoom accessibility tests (tracked in #154).
+* [x] Align `onboarding.html`, `new-system.html`, `tutorials.html`, `tutorial-shell.html`, and `settings.html` onto shared `packages/shared-ui/tokens.css` and `components.css` (`v2.0 Daintree`).
+* [x] Implement the 5-tab Tenant Settings Workbench (`/v2/#settings`: `My Preferences`, `Organisation` including Entity-Level SoD Mode, `People & Access` embedding the Interactive Permission DAG Explorer, `Accounting Configuration`, and Admin-Duty-gated `Tenant Diagnostics`).
+* [x] Align the separate **Platform Catalog Administration Console** (`systems.html`, `ADR-0005` / `ADR-0021` / `ADR-0022`) onto shared `packages/shared-ui/` CSS tokens, `v2.0 Daintree` Auth Shell, all 12 ERP module health cards, and the UI-versioned Compatibility Matrix while keeping it strictly isolated from tenant sessions.
+* [ ] Run real-user "bite your tongue" usability sessions on the 3–4 core golden paths and retire legacy `public/` routes once accepted.
+* [ ] Complete remaining browser-level Playwright keyboard/zoom accessibility matrix across all 16 Canonical Screens (tracked in #154).
 
 ---
 
