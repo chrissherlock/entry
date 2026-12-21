@@ -321,3 +321,10 @@ The Books migration runner records checksum calculation, transaction/savepoint s
 Authentication schema setup records its total duration, while role seeding is broken down into roles-table DDL, statement preparation, and predefined-role upserts. The legacy role-schema compatibility migration is also timed separately within authentication setup. No password material or account/user data is written to timing records.
 
 The instrumentation is diagnostic only: it does not intentionally alter migration ordering, SQL statements, transaction boundaries, password-hashing parameters, or migration coverage. Compare multiple full-suite captures; do not draw conclusions from a single run.
+
+
+## CI diagnostic-boundary follow-up — 2026-12-21
+
+[PR #446](https://github.com/chrissherlock/entry/pull/446) was superseded after the overlapping final architecture/inventory summary was published in [PR #447](https://github.com/chrissherlock/entry/pull/447). The diagnostic script correction and current handbook updates were reapplied on latest `main` in the follow-up branch. The script now excludes both the separately provisioned `PDF text-layer extraction` and `local OCR engine` cases during failure-only per-file diagnostics, matching the normal Node/PDF job boundary.
+
+The follow-up branch's required CI [run #50770204811](https://github.com/chrissherlock/entry/actions/runs/50770204811) passed all six jobs. Its full-suite/V8 profile [run #50770204688](https://github.com/chrissherlock/entry/actions/runs/50770204688) passed **544/544 tests**, zero failures/skips, across **227 files**, at concurrency **8**, with **27.445 seconds** profiling harness wall time. Artifact: [node-unit-test-profile-248](https://github.com/chrissherlock/entry/actions/runs/50770204688/artifacts/17424388173). The 27.445-second measurement is not an end-to-end six-job CI critical-path measurement. The worker-comparison benchmark was skipped by its existing condition.
