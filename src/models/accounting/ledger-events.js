@@ -381,6 +381,118 @@ export function createLedgerEventsService(db, ledger) {
   }
 
 
+  function buildNovatedOpeningBalancePosting({ resolvedLedger, sourceModuleGuid, payload = {} } = {}) {
+    const profileId = Number(payload.profileId);
+    const openingVersion = Number(payload.openingVersion);
+    const openingPoolCents = Number(payload.openingPoolCents ?? 0);
+    if (!Number.isSafeInteger(profileId) || profileId <= 0) {
+      throw new LedgerError('Novated opening event requires a positive profileId.', 400, 'INVALID_NOVATED_OPENING_PROFILE', { nonRetryable: true });
+    }
+    if (!Number.isSafeInteger(openingVersion) || openingVersion <= 0) {
+      throw new LedgerError('Novated opening event requires a positive openingVersion.', 400, 'INVALID_NOVATED_OPENING_VERSION', { nonRetryable: true });
+    }
+    if (!Number.isSafeInteger(openingPoolCents) || openingPoolCents < 0) {
+      throw new LedgerError('openingPoolCents must be a non-negative integer number of cents.', 400, 'INVALID_NOVATED_OPENING_AMOUNT', { nonRetryable: true });
+    }
+    if (!Array.isArray(payload.deeds)) {
+      throw new LedgerError('Novated opening event requires a deeds array.', 400, 'INVALID_NOVATED_OPENING_DEEDS', { nonRetryable: true });
+    }
+
+    const accounts = ledger.listAccounts(resolvedLedger.id);
+    const byId = (id) => accounts.find((account) => Number(account.id) === Number(id));
+    const requireActiveAccount = (accountId, label) => {
+      const account = byId(accountId);
+      if (!account) {
+        throw new LedgerError(`${label} (#${accountId}) does not exist in ledger #${resolvedLedger.id}.`, 400, 'ACCOUNT_NOT_FOUND', {
+          accountId: Number(accountId), nonRetryable: true,
+        });
+      }
+      if (!account.isActive || account.isArchived) {
+        throw new LedgerError(`${label} (#${accountId}) is not active.`, 400, 'ACCOUNT_INACTIVE', {
+          accountId: Number(account.id), nonRetryable: true,
+        });
+      }
+      return account;
+    };
+    const requireNovatedControlAccount = (accountId, label, expectedType, expectedRole) => {
+      const account = requireActiveAccount(accountId, label);
+      if (account.type !== expectedType) {
+        throw new LedgerError(`${label} (#${account.id}) must be a ${expectedType} account; found ${account.type}.`, 400, 'ACCOUNT_TYPE_MISMATCH', {
+          accountId: Number(account.id), actualType: account.type, expectedTypes: [expectedType], nonRetryable: true,
+        });
+      }
+      if (!account.isControlAccount || inferControlAccountRole(account) !== expectedRole) {
+        throw new LedgerError(`${label} (#${account.id}) must be an Entry.Lease ${expectedRole} control account.`, 400, 'NOVATED_CONTROL_ACCOUNT_ROLE_MISMATCH', {
+          accountId: Number(account.id), expectedRole, actualRole: inferControlAccountRole(account), nonRetryable: true,
+        });
+      }
+      verifySubledgerAccountOwnership(account, { moduleKey: 'entry.lease', moduleGuid: sourceModuleGuid || null }, LedgerError);
+      return account;
+    };
+
+    const seenDeedIds = new Set();
+    const lines = [];
+    let residualTotalCents = 0;
+    for (const [index, deed] of payload.deeds.entries()) {
+      const deedId = Number(deed?.deedId);
+      const residualSavingsCents = Number(deed?.residualSavingsCents ?? 0);
+      if (!Number.isSafeInteger(deedId) || deedId <= 0 || seenDeedIds.has(deedId)) {
+        throw new LedgerError('Each Novated opening deed must have a unique positive deedId.', 400, 'INVALID_NOVATED_OPENING_DEED', {
+          deedIndex: index, deedId: deed?.deedId ?? null, nonRetryable: true,
+        });
+      }
+      seenDeedIds.add(deedId);
+      if (!Number.isSafeInteger(residualSavingsCents) || residualSavingsCents < 0) {
+        throw new LedgerError('Residual savings opening balances must be non-negative integer cents.', 400, 'INVALID_NOVATED_OPENING_AMOUNT', {
+          deedId, nonRetryable: true,
+        });
+      }
+      if (residualSavingsCents === 0) continue;
+      const account = requireNovatedControlAccount(
+        deed.residualAssetAccountId,
+        `Residual Savings asset for deed #${deedId}`,
+        'asset',
+        'NOVATED_RESIDUAL_ASSET'
+      );
+      residualTotalCents += residualSavingsCents;
+      if (!Number.isSafeInteger(residualTotalCents)) {
+        throw new LedgerError('Combined residual savings opening balance exceeds the supported integer-cent range.', 400, 'INVALID_NOVATED_OPENING_AMOUNT', { nonRetryable: true });
+      }
+      lines.push({ accountId: Number(account.id), debit: formatCentsToDecimal(residualSavingsCents), credit: '0' });
+    }
+
+    if (residualTotalCents === 0 && openingPoolCents === 0) {
+      throw new LedgerError('Novated opening event contains no non-zero opening balances.', 400, 'EMPTY_NOVATED_OPENING_BALANCE', { nonRetryable: true });
+    }
+
+    if (openingPoolCents > 0) {
+      const poolAccount = requireNovatedControlAccount(
+        payload.poolLiabilityAccountId,
+        'Novated Packaging Pool liability',
+        'liability',
+        'NOVATED_PACKAGING_POOL'
+      );
+      lines.push({ accountId: Number(poolAccount.id), debit: '0', credit: formatCentsToDecimal(openingPoolCents) });
+    }
+
+    const equityDifferenceCents = residualTotalCents - openingPoolCents;
+    if (equityDifferenceCents !== 0) {
+      const equityAccount = requireActiveAccount(payload.openingBalanceEquityAccountId, 'Opening Balance Equity account');
+      if (equityAccount.type !== 'equity' || equityAccount.isControlAccount ||
+          !/opening\s+balances?\s+equity/i.test(`${equityAccount.code} ${equityAccount.name}`)) {
+        throw new LedgerError('Opening Balance Equity must be an active, non-control equity account explicitly named Opening Balance Equity.', 400, 'OPENING_BALANCE_EQUITY_ACCOUNT_REQUIRED', {
+          accountId: Number(equityAccount.id), actualType: equityAccount.type,
+          isControlAccount: Boolean(equityAccount.isControlAccount), nonRetryable: true,
+        });
+      }
+      lines.push(equityDifferenceCents > 0
+        ? { accountId: Number(equityAccount.id), debit: '0', credit: formatCentsToDecimal(equityDifferenceCents) }
+        : { accountId: Number(equityAccount.id), debit: formatCentsToDecimal(-equityDifferenceCents), credit: '0' });
+    }
+
+    return { profileId, openingVersion, lines, residualTotalCents, openingPoolCents };
+  }
+
   function buildTreasuryArReceiptSettlement({ resolvedLedger, sourceModuleGuid, entityId, payload = {} } = {}) {
     const sourceEventId = Number(payload.sourceArReceiptEventId);
     const treasuryTransactionId = Number(payload.treasuryTransactionId || payload.transactionId);
