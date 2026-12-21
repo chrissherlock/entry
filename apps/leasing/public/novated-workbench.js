@@ -14,6 +14,9 @@ const profileForm = root.querySelector('#nvp-profile-form');
 let profiles = [];
 let activeProfile = null;
 let booksAccounts = [];
+let poolAssetAccounts = [];
+let residualAssetAccounts = [];
+let openingEquityAccounts = [];
 
 const today = () => new Date().toISOString().slice(0, 10);
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({
@@ -91,25 +94,29 @@ function leaseControlAccount(account, pattern) {
 function populateAccountSelect(selector, accounts, selectedId, placeholder) {
   const select = root.querySelector(selector);
   if (!select) return;
+  const selectedExists = selectedId && accounts.some((account) => Number(account.id) === Number(selectedId));
   select.innerHTML = '<option value="">' + esc(placeholder) + '</option>' +
     accounts.map((account) => '<option value="' + Number(account.id) + '">' +
-      esc(String(account.code || '') + ' — ' + String(account.name || '')) + '</option>').join('');
+      esc(String(account.code || '') + ' — ' + String(account.name || '')) + '</option>').join('') +
+    (selectedId && !selectedExists
+      ? '<option value="' + Number(selectedId) + '">Current selection #' + Number(selectedId) + ' — not in eligible account list</option>'
+      : '');
   select.value = selectedId ? String(selectedId) : '';
 }
 async function loadBooksAccounts() {
   const data = await api('/api/v1/accounts');
   booksAccounts = flattenAccounts(data.accounts || []).filter((account) =>
     account.isActive !== false && !account.isSystem);
-  const poolAssets = booksAccounts.filter((account) =>
+  poolAssetAccounts = booksAccounts.filter((account) =>
     leaseControlAccount(account, /novated\\s+(packaging|pool|clearing)/i));
-  const residualAssets = booksAccounts.filter((account) =>
+  residualAssetAccounts = booksAccounts.filter((account) =>
     leaseControlAccount(account, /residual\\s+(savings|asset)|novated\\s+residual/i));
-  const openingEquity = booksAccounts.filter((account) =>
+  openingEquityAccounts = booksAccounts.filter((account) =>
     account.type === 'equity' && !account.isControlAccount &&
     /opening\\s+balances?\\s+equity/i.test(String(account.code || '') + ' ' + String(account.name || '')));
-  populateAccountSelect('#nvp-pool-asset-account', poolAssets, null, 'Select Entry.Lease pool asset');
-  populateAccountSelect('#nvp-edit-residual-asset-account', residualAssets, null, 'Select Entry.Lease residual asset');
-  populateAccountSelect('#nvp-opening-equity-account', openingEquity, null, 'Select Opening Balance Equity');
+  populateAccountSelect('#nvp-pool-asset-account', poolAssetAccounts, null, 'Select Entry.Lease pool asset');
+  populateAccountSelect('#nvp-edit-residual-asset-account', residualAssetAccounts, null, 'Select Entry.Lease residual asset');
+  populateAccountSelect('#nvp-opening-equity-account', openingEquityAccounts, null, 'Select Opening Balance Equity');
 }
 
 function renderProfile(profile) {
@@ -137,8 +144,8 @@ function renderProfile(profile) {
   root.querySelector('#nvp-admin-fee').value = (Number(profile.pre_tax_admin_fee_cents || 0) / 100).toFixed(2);
   root.querySelector('#nvp-opening-pool').value = (Number(profile.opening_packaging_pool_cents || 0) / 100).toFixed(2);
   root.querySelector('#nvp-opening-pool-date').value = profile.opening_pool_as_of_date || '';
-  root.querySelector('#nvp-pool-asset-account').value = profile.pool_asset_account_id ? String(profile.pool_asset_account_id) : '';
-  root.querySelector('#nvp-opening-equity-account').value = profile.opening_balance_equity_account_id ? String(profile.opening_balance_equity_account_id) : '';
+  populateAccountSelect('#nvp-pool-asset-account', poolAssetAccounts, profile.pool_asset_account_id, 'Select Entry.Lease pool asset');
+  populateAccountSelect('#nvp-opening-equity-account', openingEquityAccounts, profile.opening_balance_equity_account_id, 'Select Opening Balance Equity');
   root.querySelector('#nvp-notes').value = profile.notes || '';
   root.querySelector('#nvp-profile-edit-id').value = String(profile.id);
   root.querySelector('#nvp-profile-submit').textContent = 'Save profile changes';
@@ -244,7 +251,7 @@ function editDeed(deed) {
   root.querySelector('#nvp-edit-residual-estimated').value = String(deed.residual_is_estimated || 0);
   root.querySelector('#nvp-edit-midterm-date').value = deed.midterm_as_of_date || '';
   centsInput('#nvp-edit-opening-residual', deed.opening_residual_savings_cents);
-  root.querySelector('#nvp-edit-residual-asset-account').value = deed.residual_asset_account_id ? String(deed.residual_asset_account_id) : '';
+  populateAccountSelect('#nvp-edit-residual-asset-account', residualAssetAccounts, deed.residual_asset_account_id, 'Select Entry.Lease residual asset');
   centsInput('#nvp-edit-payout-quote', deed.latest_payout_quote_cents);
   root.querySelector('#nvp-edit-payout-date').value = deed.latest_payout_quote_date || '';
   centsInput('#nvp-edit-settlement-contract', deed.settlement_contract_payout_cents);
