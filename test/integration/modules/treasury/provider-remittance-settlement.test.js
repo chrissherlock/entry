@@ -99,6 +99,8 @@ test('Treasury provider remittance requires release and matched cleared bank evi
     assert.equal(settled.eventType, 'PROVIDER_REMITTANCE_ACKNOWLEDGED');
     assert.equal(settled.remittedAmountCents, 12000);
     assert.equal(settled.outstandingAllocationCents, 0);
+    assert.equal(settled.bankLineOutstandingCents, 0);
+    assert.equal(db.prepare('SELECT status FROM treasury_statement_lines WHERE id = ?').get(line.statementLineId).status, 'SETTLED');
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM treasury_provider_remittance_outbox').get().n, 1);
     assert.equal(db.prepare('SELECT status FROM treasury_provider_remittance_outbox').get().status, 'pending');
     assert.throws(() => db.prepare('UPDATE treasury_provider_remittance_outbox SET payload_json = ? WHERE id = ?').run('{}', settled.outboxId), /provider remittance outbox event identity is immutable/);
@@ -139,6 +141,8 @@ test('Treasury provider remittance preserves partial settlements and exact resid
       entityId: 'entity-a', ledgerId: 7, settledBy: 'treasury.operator',
     });
     assert.equal(first.outstandingAllocationCents, 5000);
+    assert.equal(first.bankLineOutstandingCents, 0);
+    assert.equal(db.prepare('SELECT status FROM treasury_statement_lines WHERE id = ?').get(firstLine.statementLineId).status, 'SETTLED');
     const secondLine = importPayment(service, db, account.id, 'bank-part-02', -5000);
     const second = service.settleProviderRemittance({
       allocationId: allocation.id, statementLineId: secondLine.statementLineId, amountCents: 5000,
