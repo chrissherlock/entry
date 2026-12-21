@@ -266,7 +266,8 @@ export function createTreasuryRemittanceService(db, { TreasuryError }) {
       const linePayment = db.prepare('SELECT payment_id AS paymentId FROM treasury_provider_remittance_settlements WHERE statement_line_id = ? LIMIT 1').get(Number(statementLineId));
       if (linePayment && Number(linePayment.paymentId) !== Number(allocation.paymentId)) throw new TreasuryError('One bank statement payment cannot settle allocations belonging to different Treasury payments.', 409, 'REMITTANCE_BANK_LINE_PAYMENT_MISMATCH');
       const bankAmount = Math.abs(Number(line.amountCents));
-      const existingBankLink = db.prepare('SELECT payment_id AS paymentId, transaction_id AS transactionId, amount_cents AS amountCents, currency, entity_id AS entityId, ledger_id AS ledgerId FROM treasury_payment_bank_links WHERE statement_line_id = ?').get(Number(statementLineId));
+      const existingBankLink = db.prepare('SELECT id AS bankLinkId, payment_id AS paymentId, transaction_id AS transactionId, amount_cents AS amountCents, currency, entity_id AS entityId, ledger_id AS ledgerId FROM treasury_payment_bank_links WHERE statement_line_id = ?').get(Number(statementLineId));
+      let bankLinkId = existingBankLink ? Number(existingBankLink.bankLinkId) : null;
       if (existingBankLink) {
         if (Number(existingBankLink.paymentId) !== Number(allocation.paymentId) ||
             Number(existingBankLink.transactionId) !== Number(line.transactionId) ||
@@ -280,11 +281,12 @@ export function createTreasuryRemittanceService(db, { TreasuryError }) {
         if (priorTransactionLink) throw new TreasuryError('Treasury transaction is already linked to a different payment.', 409, 'REMITTANCE_TRANSACTION_ALREADY_LINKED');
         const linkedTotal = Number(db.prepare('SELECT COALESCE(SUM(amount_cents),0) AS total FROM treasury_payment_bank_links WHERE payment_id = ?').get(Number(allocation.paymentId)).total);
         if (linkedTotal + bankAmount > Number(allocation.paymentAmountCents)) throw new TreasuryError('Bank-evidenced payment links exceed the approved Treasury payment amount.', 409, 'PAYMENT_BANK_LINK_OVER_ALLOCATED');
-        db.prepare(`
+        const bankLink = db.prepare(`
           INSERT INTO treasury_payment_bank_links
             (payment_id, statement_line_id, transaction_id, amount_cents, currency, entity_id, ledger_id, linked_by, linked_at)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         `).run(Number(allocation.paymentId), Number(statementLineId), Number(line.transactionId), bankAmount, line.currency, entity, ledger, actor, utcNowIso());
+        bankLinkId = Number(bankLink.lastInsertRowid);
       }
       const allocationSettled = Number(db.prepare('SELECT COALESCE(SUM(amount_cents),0) AS total FROM treasury_provider_remittance_settlements WHERE allocation_id = ?').get(Number(allocationId)).total);
       const lineSettled = Number(db.prepare('SELECT COALESCE(SUM(amount_cents),0) AS total FROM treasury_provider_remittance_settlements WHERE statement_line_id = ?').get(Number(statementLineId)).total);
@@ -304,7 +306,7 @@ export function createTreasuryRemittanceService(db, { TreasuryError }) {
         invoiceReference: allocation.invoiceReference,
         evidence: {
           statementImportId: Number(line.statementImportId), statementFileSha256: line.statementFileSha256,
-          statementLineId: Number(statementLineId), treasuryTransactionId: Number(line.transactionId),
+          paymentBankLinkId: bankLinkId, statementLineId: Number(statementLineId), treasuryTransactionId: Number(line.transactionId),
           bankAccountId: Number(line.accountId), valueDate: line.valueDate,
         },
       };
