@@ -530,6 +530,11 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
       const employeeRef = String(line.employee_ref || '').trim();
       for (const deduction of novatedDeductionRows.all(line.id)) {
         const appliedCents = Number(deduction.appliedCents);
+        const requestedCents = Number(deduction.requestedCents);
+        const shortfallCents = Number(deduction.shortfallCents);
+        if (!Number.isSafeInteger(requestedCents) || requestedCents < 0 || !Number.isSafeInteger(shortfallCents) || shortfallCents < 0 || requestedCents !== appliedCents + shortfallCents) {
+          throw new LedgerError('Novated deduction requested, applied and shortfall amounts do not reconcile.', 422);
+        }
         if (!Number.isSafeInteger(appliedCents) || appliedCents < 0) {
           throw new LedgerError('Novated deduction applied amount is not a valid integer-cent value.', 422);
         }
@@ -1123,6 +1128,7 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
       postedPayrollRunId: postedLink ? Number(postedLink.payrollRunId) : null,
       lines: lines.map((line) => ({
         ...line,
+        employeeRef: line.employee_ref || '',
         calculation: JSON.parse(line.calculation_json),
         journalSynthesis: JSON.parse(line.journal_synthesis_json),
         deductions: deductions.all(line.id),
