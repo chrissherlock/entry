@@ -230,6 +230,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/integration/modules/stock/multi-location-warehouse-workflow.test.js`
 - `test/integration/modules/stock/warehouse-landed-cost.test.js`
 - `test/integration/modules/stock/stock-valuation-vectors.test.js` — independent value/quantity landed-cost allocation, partial transfer, symmetric write-off rounding and value conservation vectors added in Wave 0.5. Current warehouse balances do not provide FIFO/weighted-average cost layers or lower-of-cost-and-NRV write-down calculations.
+- `test/integration/modules/tax/employee-vehicle-tax-assessments.test.js` — invoice-component GST evidence, full/partial novation recipient tests, immutable FBT snapshots, exempt EV RFBA input and independent approval.
 - `test/integration/modules/tax/tax-redraw-workpaper.test.js`
 
 ### Assets, Projects and Investments (12)

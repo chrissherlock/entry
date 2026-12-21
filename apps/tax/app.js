@@ -100,6 +100,76 @@ export function createTaxApp({
     }
   });
 
+  router.post('/api/v1/employee-vehicle/gst-component-assessments', authMw, (req, res) => {
+    try {
+      const out = getContext(req).service.createEmployeeVehicleGstComponentAssessment({
+        ...(req.body ?? {}),
+        idempotencyKey: req.headers['idempotency-key'] || req.body?.idempotencyKey,
+        assessorUserId: req.user?.username || req.user?.id || '',
+      });
+      res.status(out.replayed ? 200 : 201).json(out);
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.get('/api/v1/employee-vehicle/gst-component-assessments/:id', authMw, (req, res) => {
+    try {
+      const assessment = getContext(req).service.getEmployeeVehicleGstComponentAssessment(req.params.id);
+      if (!assessment) return res.status(404).json({ error: 'GST component assessment not found.', code: 'GST_ASSESSMENT_NOT_FOUND' });
+      res.json({ assessment });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/employee-vehicle/gst-component-assessments/:id/decision', authMw, (req, res) => {
+    try {
+      const assessment = getContext(req).service.decideEmployeeVehicleGstComponentAssessment(req.params.id, {
+        ...(req.body ?? {}),
+        approverUserId: req.user?.username || req.user?.id || '',
+      });
+      res.status(201).json({ assessment });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/employee-vehicle/fbt-assessments', authMw, (req, res) => {
+    try {
+      const out = getContext(req).service.createEmployeeVehicleFbtAssessment({
+        ...(req.body ?? {}),
+        idempotencyKey: req.headers['idempotency-key'] || req.body?.idempotencyKey,
+        assessorUserId: req.user?.username || req.user?.id || '',
+      });
+      res.status(out.replayed ? 200 : 201).json(out);
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.get('/api/v1/employee-vehicle/fbt-assessments/:id', authMw, (req, res) => {
+    try {
+      const assessment = getContext(req).service.getEmployeeVehicleFbtAssessment(req.params.id);
+      if (!assessment) return res.status(404).json({ error: 'FBT assessment not found.', code: 'FBT_ASSESSMENT_NOT_FOUND' });
+      res.json({ assessment });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/employee-vehicle/fbt-assessments/:id/decision', authMw, (req, res) => {
+    try {
+      const assessment = getContext(req).service.decideEmployeeVehicleFbtAssessment(req.params.id, {
+        ...(req.body ?? {}),
+        approverUserId: req.user?.username || req.user?.id || '',
+      });
+      res.status(201).json({ assessment });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
   router.get('/api/v1/periods/:id/workpaper', authMw, (req, res) => {
     try {
       const workpaper = getContext(req).service.getPeriodWorkpaper(req.params.id);
