@@ -80,7 +80,7 @@ test('Layer 2 Slice 2: Treasury outbox dispatches posted events and dead-letters
       const body = JSON.parse(opts.body);
       assert.equal(body.sourceSystem, 'entry.treasury');
       if (callIdx === 1) {
-        return { ok: true, status: 201, json: async () => ({ journalEntryId: 777 }) };
+        return { ok: true, status: 201, json: async () => ({ eventId: 7770, journalEntryId: 777 }) };
       }
       return {
         ok: false,
@@ -155,7 +155,7 @@ test('Treasury outbox atomically claims an event so concurrent dispatchers canno
       calls += 1;
       entered.resolve();
       await release.promise;
-      return { ok: true, status: 201, json: async () => ({ journalEntryId: 901 }) };
+      return { ok: true, status: 201, json: async () => ({ eventId: 9010, journalEntryId: 901 }) };
     };
 
     firstPromise = dispatchTreasuryOutbox(db, {
