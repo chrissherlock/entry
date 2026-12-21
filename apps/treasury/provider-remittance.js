@@ -22,6 +22,8 @@ export function ensureTreasuryRemittanceSchema(db) {
     CREATE TABLE IF NOT EXISTS treasury_payment_allocations (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       payment_id INTEGER NOT NULL REFERENCES treasury_payments(id) ON DELETE RESTRICT,
+      entity_id TEXT NOT NULL,
+      ledger_id INTEGER NOT NULL CHECK (ledger_id > 0),
       agreement_id TEXT NOT NULL,
       profile_id TEXT NOT NULL,
       deed_id TEXT NOT NULL,
@@ -77,6 +79,10 @@ export function ensureTreasuryRemittanceSchema(db) {
       ON treasury_provider_remittance_settlements(allocation_id, settled_at);
   `);
 
+  const allocationColumns = new Set(db.prepare('PRAGMA table_info(treasury_payment_allocations)').all().map((column) => column.name));
+  if (!allocationColumns.has('entity_id')) db.exec("ALTER TABLE treasury_payment_allocations ADD COLUMN entity_id TEXT NOT NULL DEFAULT 'default';");
+  if (!allocationColumns.has('ledger_id')) db.exec('ALTER TABLE treasury_payment_allocations ADD COLUMN ledger_id INTEGER NOT NULL DEFAULT 1;');
+
   db.exec(`
     CREATE TRIGGER IF NOT EXISTS trg_treasury_payment_release_events_no_update
       BEFORE UPDATE ON treasury_payment_release_events
@@ -106,7 +112,7 @@ export function ensureTreasuryRemittanceSchema(db) {
 export function createTreasuryRemittanceService(db, { TreasuryError }) {
   function allocatePayment({
     paymentId, agreementId, profileId, deedId, component, amountCents,
-    currency, providerReference = '', invoiceReference, createdBy,
+    currency, providerReference = '', invoiceReference, entityId, ledgerId, createdBy,
   } = {}) {
     const cleanAmount = Number(amountCents);
     const actor = String(createdBy || '').trim();
@@ -117,7 +123,10 @@ export function createTreasuryRemittanceService(db, { TreasuryError }) {
     const invoice = String(invoiceReference || '').trim();
     if (!Number.isSafeInteger(Number(profileId)) || Number(profileId) <= 0 || !Number.isSafeInteger(Number(deedId)) || Number(deedId) <= 0) throw new TreasuryError('Profile and deed identifiers must be positive integer IDs.', 422, 'REMITTANCE_PROFILE_DEED_ID_INVALID');
     if (!Number.isSafeInteger(cleanAmount) || cleanAmount <= 0) throw new TreasuryError('Allocation amount must be a positive integer number of cents.', 400, 'REMITTANCE_ALLOCATION_AMOUNT_INVALID');
+    const entity = String(entityId || '').trim();
+    const ledger = Number(ledgerId);
     if (!actor || !agreement || !profile || !deed || !cleanComponent || !invoice) throw new TreasuryError('Agreement, profile, deed, component, invoice reference and actor are required.', 422, 'REMITTANCE_ALLOCATION_IDENTITY_REQUIRED');
+    if (!entity || !Number.isSafeInteger(ledger) || ledger <= 0) throw new TreasuryError('Allocation requires an authenticated entity and positive ledger scope.', 403, 'REMITTANCE_ALLOCATION_CONTEXT_REQUIRED');
     return withTransaction(db, () => {
       const payment = db.prepare('SELECT id, status, amount_cents AS amountCents, currency, beneficiary_ref AS beneficiaryRef FROM treasury_payments WHERE id = ?').get(Number(paymentId));
       if (!payment) throw new TreasuryError('Treasury payment not found.', 404, 'PAYMENT_NOT_FOUND');
@@ -133,10 +142,10 @@ export function createTreasuryRemittanceService(db, { TreasuryError }) {
       if (alreadyAllocated + cleanAmount > Number(payment.amountCents)) throw new TreasuryError('Allocations cannot exceed the Treasury payment amount.', 409, 'PAYMENT_OVER_ALLOCATED');
       const info = db.prepare(`
         INSERT INTO treasury_payment_allocations
-          (payment_id, agreement_id, profile_id, deed_id, component, amount_cents, currency, provider_reference, invoice_reference, created_by)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(Number(paymentId), agreement, profile, deed, cleanComponent, cleanAmount, cleanCurrency, cleanProvider, invoice, actor);
-      return db.prepare('SELECT id, payment_id AS paymentId, agreement_id AS agreementId, profile_id AS profileId, deed_id AS deedId, component, amount_cents AS amountCents, currency, provider_reference AS providerReference, invoice_reference AS invoiceReference, created_by AS createdBy, created_at AS createdAt FROM treasury_payment_allocations WHERE id = ?').get(Number(info.lastInsertRowid));
+          (payment_id, entity_id, ledger_id, agreement_id, profile_id, deed_id, component, amount_cents, currency, provider_reference, invoice_reference, created_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(Number(paymentId), entity, ledger, agreement, profile, deed, cleanComponent, cleanAmount, cleanCurrency, cleanProvider, invoice, actor);
+      return db.prepare('SELECT id, payment_id AS paymentId, entity_id AS entityId, ledger_id AS ledgerId, agreement_id AS agreementId, profile_id AS profileId, deed_id AS deedId, component, amount_cents AS amountCents, currency, provider_reference AS providerReference, invoice_reference AS invoiceReference, created_by AS createdBy, created_at AS createdAt FROM treasury_payment_allocations WHERE id = ?').get(Number(info.lastInsertRowid));
     });
   }
 
@@ -172,12 +181,14 @@ export function createTreasuryRemittanceService(db, { TreasuryError }) {
         SELECT a.id, a.payment_id AS paymentId, a.agreement_id AS agreementId, a.profile_id AS profileId,
           a.deed_id AS deedId, a.component, a.amount_cents AS allocatedCents, a.currency,
           a.provider_reference AS providerReference, a.invoice_reference AS invoiceReference,
+          a.entity_id AS allocationEntityId, a.ledger_id AS allocationLedgerId,
           p.status AS paymentStatus, p.beneficiary_ref AS beneficiaryRef, p.book_id AS bookId,
           p.currency AS paymentCurrency, p.source_account_id AS sourceAccountId
         FROM treasury_payment_allocations a JOIN treasury_payments p ON p.id = a.payment_id
         WHERE a.id = ?
       `).get(Number(allocationId));
       if (!allocation) throw new TreasuryError('Payment allocation not found.', 404, 'REMITTANCE_ALLOCATION_NOT_FOUND');
+      if (String(allocation.allocationEntityId) !== entity || Number(allocation.allocationLedgerId) !== ledger) throw new TreasuryError('Settlement entity and ledger must match the allocation scope.', 403, 'REMITTANCE_ALLOCATION_SCOPE_MISMATCH');
       const priorSettlement = db.prepare(`
         SELECT s.id AS settlementId, s.amount_cents AS amountCents, s.ledger_id AS ledgerId,
           s.entity_id AS entityId, s.outbox_id AS outboxId, o.idempotency_key AS idempotencyKey, o.status AS status
@@ -295,10 +306,11 @@ export function createTreasuryRemittanceService(db, { TreasuryError }) {
   function listProviderRemittances({ agreementId = null, paymentId = null, ledgerId = null } = {}) {
     const clauses = ['1 = 1']; const params = [];
     if (agreementId) { clauses.push('a.agreement_id = ?'); params.push(String(agreementId)); }
-    if (paymentId) { clauses.push('s.payment_id = ?'); params.push(Number(paymentId)); }
     if (ledgerId) { clauses.push('s.ledger_id = ?'); params.push(Number(ledgerId)); }
+    if (paymentId) { clauses.push('s.payment_id = ?'); params.push(Number(paymentId)); }
     return db.prepare(`
       SELECT s.id AS settlementId, s.payment_id AS paymentId, s.allocation_id AS allocationId,
+        a.entity_id AS allocationEntityId, a.ledger_id AS allocationLedgerId,
         a.agreement_id AS agreementId, a.profile_id AS profileId, a.deed_id AS deedId,
         a.component, s.amount_cents AS remittedAmountCents, s.currency,
         a.invoice_reference AS invoiceReference, s.statement_line_id AS statementLineId,
