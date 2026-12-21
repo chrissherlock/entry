@@ -4,7 +4,7 @@ import {
   computeOnboardingReadinessHeuristic,
   evaluateCutoverReadiness,
   buildProvisionalReconciliationAdjustment,
-} from '../src/models/accounting/cutover-controls.js';
+} from '../../../src/models/accounting/cutover-controls.js';
 
 test('#58: 100% onboarding readiness heuristic CANNOT override an unverified or provisional bank balance', () => {
   const heuristic = computeOnboardingReadinessHeuristic({

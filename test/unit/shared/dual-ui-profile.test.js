@@ -6,8 +6,8 @@ import {
   resolveUiLabel,
   buildTerminologyMap,
   buildShellNavigationModel,
-} from '../packages/shared-ui/dual-ui-profile.js';
-import { DEFAULT_ERP_APPS } from '../apps/shell/index.js';
+} from '../../../packages/shared-ui/dual-ui-profile.js';
+import { DEFAULT_ERP_APPS } from '../../../apps/shell/index.js';
 
 test('Layer 1 Slice 1: Terminology adapts for SIMPLIFIED_PERSONAL and restores accounting terms when showAccountingDetails=true', () => {
   assert.equal(

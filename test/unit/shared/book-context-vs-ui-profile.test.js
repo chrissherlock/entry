@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   migrateLegacyBookProfile,
   evaluateWorkflowAccess,
-} from '../src/models/shared/book-context-policy.js';
+} from '../../../src/models/shared/book-context-policy.js';
 
 test('#60: Legacy PERSONAL and BUSINESS profiles migrate cleanly into separated bookContext and uiPreferences', () => {
   const personal = migrateLegacyBookProfile('PERSONAL');
