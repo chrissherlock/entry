@@ -404,7 +404,7 @@ export function createTaxService(db) {
       ? requireTaxInteger(input.carLimitGstCapCents, 'carLimitGstCapCents', { max: invoiceGstCents })
       : null;
     const effectiveDate = requireTaxText(input.effectiveDate, 'effectiveDate');
-    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(effectiveDate) || Number.isNaN(Date.parse(effectiveDate + 'T00:00:00Z'))) {
+    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(effectiveDate) || Number.isNaN(Date.parse(effectiveDate + 'T00:00:00Z')) || new Date(effectiveDate + 'T00:00:00Z').toISOString().slice(0, 10) !== effectiveDate) {
       throw new TaxError('effectiveDate must be YYYY-MM-DD.', 400, 'INVALID_EMPLOYEE_VEHICLE_TAX_INPUT');
     }
     if (effectiveDate < period.startDate || effectiveDate > period.endDate) {
@@ -537,12 +537,21 @@ export function createTaxService(db) {
     const grossUpType = input.grossUpType === undefined || input.grossUpType === null ? null : requireTaxText(input.grossUpType, 'grossUpType').toUpperCase();
     if (grossUpType !== null && !['TYPE_1', 'TYPE_2', 'NOT_APPLICABLE'].includes(grossUpType)) throw new TaxError('Unsupported gross-up type.', 400, 'INVALID_FBT_GROSS_UP');
     const grossUpRateScaled = input.grossUpRateScaled === undefined || input.grossUpRateScaled === null ? null : requireTaxInteger(input.grossUpRateScaled, 'grossUpRateScaled');
-    if (taxTreatment === 'TAXABLE' && (fbtRateBps === null || !grossUpType || grossUpType === 'NOT_APPLICABLE' || grossUpRateScaled === null)) {
+    if (taxTreatment === 'TAXABLE' && (fbtRateBps === null || fbtRateBps <= 0 || !grossUpType || grossUpType === 'NOT_APPLICABLE' || grossUpRateScaled === null || grossUpRateScaled <= 0)) {
       throw new TaxError('Taxable FBT requires explicit effective-dated FBT and gross-up rates.', 400, 'FBT_RULE_EVIDENCE_REQUIRED');
     }
     const heldFrom = input.heldFrom ? requireTaxText(input.heldFrom, 'heldFrom') : null;
     const heldTo = input.heldTo ? requireTaxText(input.heldTo, 'heldTo') : null;
+    for (const [date, field] of [[heldFrom, 'heldFrom'], [heldTo, 'heldTo']]) {
+      if (date && (!/^\\d{4}-\\d{2}-\\d{2}$/.test(date) || Number.isNaN(Date.parse(date + 'T00:00:00Z')) || new Date(date + 'T00:00:00Z').toISOString().slice(0, 10) !== date)) {
+        throw new TaxError(field + ' must be a valid YYYY-MM-DD date.', 400, 'INVALID_FBT_DATES');
+      }
+    }
     if (heldFrom && heldTo && heldFrom > heldTo) throw new TaxError('heldFrom must not be after heldTo.', 400, 'INVALID_FBT_DATES');
+    if ((heldFrom && (heldFrom < period.startDate || heldFrom > period.endDate)) ||
+        (heldTo && (heldTo < period.startDate || heldTo > period.endDate))) {
+      throw new TaxError('FBT holding dates must fall inside the FBT year.', 409, 'FBT_PERIOD_MISMATCH');
+    }
     const evidenceJson = requireTaxEvidence(input.evidence, 'FBT evidence');
     const calculationInputsJson = requireTaxEvidence(input.calculationInputs, 'FBT calculationInputs');
     const calculationOutputsJson = requireTaxEvidence(input.calculationOutputs, 'FBT calculationOutputs');
