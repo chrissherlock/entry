@@ -28,6 +28,14 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v7
 
+      - name: Cache npm package cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.npm
+          key: npm-prod-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-v1
+          restore-keys: |
+            npm-prod-${{ runner.os }}-
+
       # The pinned Node version is already in the hosted runner tool cache.
       # Select it directly and install production runtime dependencies in a
       # single step (preserving full npm security auditing).
@@ -44,7 +52,7 @@ jobs:
           echo "$node_bin" >> "$GITHUB_PATH"
           export PATH="$node_bin:$PATH"
           t0="$(date +%s%3N)"
-          npm ci --omit=dev
+          npm ci --omit=dev --prefer-offline
           t1="$(date +%s%3N)"
           "$node_bin/node" --version
           echo "[ci-timing] npm_ci=$((t1 - t0))ms"
@@ -186,20 +194,26 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v7
 
-      # Cache Playwright 1.57's pinned chromium-headless-shell (r1200) and
-      # ffmpeg (r1011) so CI avoids both CDN downloads and cold-EBS stalls on
+      # Cache Playwright 1.57's pinned chromium-headless-shell (r1200),
+      # ffmpeg (r1011), and npm's verified tarball cache (~/.npm) in a single
+      # archive so CI avoids both CDN/registry downloads and cold-EBS stalls on
       # the runner's 296 MB desktop Chrome binary. Keyed explicitly on the
-      # pinned browser and ffmpeg revisions.
-      - name: Cache Playwright headless runtime
+      # pinned browser/ffmpeg revisions and package-lock.json.
+      - name: Cache Playwright headless runtime and npm cache
         id: playwright-cache
         uses: actions/cache@v6
         with:
-          path: ~/.cache/ms-playwright
-          key: playwright-headless-${{ runner.os }}-${{ runner.arch }}-1.57.0-r1200-f1011-v1
+          path: |
+            ~/.cache/ms-playwright
+            ~/.npm
+          key: playwright-headless-${{ runner.os }}-${{ runner.arch }}-1.57.0-r1200-f1011-${{ hashFiles('package-lock.json') }}-v1
+          restore-keys: |
+            playwright-headless-${{ runner.os }}-${{ runner.arch }}-1.57.0-r1200-f1011-
 
-      # Select preinstalled pinned Node.js, run npm ci (preserving npm security
-      # audit), and on cache miss download + verify Playwright's pinned
-      # chromium-headless-shell (r1200) and ffmpeg (r1011) in parallel with npm ci.
+      # Select preinstalled pinned Node.js, run npm ci --prefer-offline
+      # (preserving full npm security auditing), and overlap either cache-miss
+      # Playwright runtime downloads or a headless-shell shared-library warm-up
+      # with npm ci.
       - name: Select pinned Node.js and prepare Playwright runtime
         env:
           PLAYWRIGHT_CACHE_HIT: ${{ steps.playwright-cache.outputs.cache-hit }}
@@ -220,7 +234,7 @@ jobs:
           ffmpeg_dir="$HOME/.cache/ms-playwright/ffmpeg-1011"
           ffmpeg_bin="$ffmpeg_dir/ffmpeg-linux"
 
-          download_pids=()
+          bg_pids=()
           if [ ! -f "$shell_dir/INSTALLATION_COMPLETE" ] || [ ! -x "$shell_bin" ]; then
             (
               archive="$(mktemp --suffix=.zip)"
@@ -251,8 +265,17 @@ jobs:
           PY
               chmod 755 "$shell_bin"
               touch "$shell_dir/INSTALLATION_COMPLETE"
+              timeout 20 "$shell_bin" --headless --no-sandbox --disable-gpu --dump-dom about:blank >/dev/null 2>&1 || true
             ) &
-            download_pids+=("$!")
+            bg_pids+=("$!")
+          else
+            # Warm chromium-headless-shell's system shared libraries (/usr/lib)
+            # into page cache concurrently while npm ci runs, eliminating the
+            # ~2.8s first-launch stall observed on cold AWS EBS runners.
+            (
+              timeout 20 "$shell_bin" --headless --no-sandbox --disable-gpu --dump-dom about:blank >/dev/null 2>&1 || true
+            ) &
+            bg_pids+=("$!")
           fi
 
           if [ ! -f "$ffmpeg_dir/INSTALLATION_COMPLETE" ] || [ ! -x "$ffmpeg_bin" ]; then
@@ -286,13 +309,13 @@ jobs:
               chmod 755 "$ffmpeg_bin"
               touch "$ffmpeg_dir/INSTALLATION_COMPLETE"
             ) &
-            download_pids+=("$!")
+            bg_pids+=("$!")
           fi
 
           t0="$(date +%s%3N)"
-          npm ci
+          npm ci --prefer-offline
           t1="$(date +%s%3N)"
-          for pid in "${download_pids[@]}"; do
+          for pid in "${bg_pids[@]}"; do
             wait "$pid"
           done
           t2="$(date +%s%3N)"
@@ -309,7 +332,7 @@ jobs:
           '
           "$node_bin/node" --version
           "$ffmpeg_bin" -version | head -n 1
-          echo "[ci-timing] npm_ci=$((t1 - t0))ms download_wait=$((t2 - t1))ms cache_hit=${PLAYWRIGHT_CACHE_HIT:-false}"
+          echo "[ci-timing] npm_ci=$((t1 - t0))ms bg_wait=$((t2 - t1))ms cache_hit=${PLAYWRIGHT_CACHE_HIT:-false}"
 
       - name: Inspect Playwright browser cache
         if: failure()
