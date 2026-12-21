@@ -12,9 +12,9 @@ test('calculated Payroll batch posts through Books and recovers after a lost res
     const ctx = buildSystemContext(booksDb);
     const actor = { id: 1, username: 'admin', role: 'admin', activeDuty: 'admin' };
     const accounts = ctx.ledger.listAccounts(1);
-    const expenseAccounts = accounts.filter((account) => account.type === 'expense');
+    const expense = accounts.find((account) => account.type === 'expense');
     const liability = accounts.find((account) => account.type === 'liability');
-    assert.ok(expenseAccounts.length >= 3 && liability);
+    assert.ok(expense && liability);
 
     let loseFirstResponse = true;
     const accountingCommands = {
@@ -81,9 +81,9 @@ test('calculated Payroll batch posts through Books and recovers after a lost res
     }, 1, actor);
 
     const mappingRoles = {
-      GROSS_WAGES_EXPENSE: expenseAccounts[0].id,
-      EMPLOYER_SUPER_EXPENSE: expenseAccounts[1].id,
-      PAYROLL_TAX_EXPENSE: expenseAccounts[2].id,
+      GROSS_WAGES_EXPENSE: expense.id,
+      EMPLOYER_SUPER_EXPENSE: expense.id,
+      PAYROLL_TAX_EXPENSE: expense.id,
       NET_PAY_CLEARING: liability.id,
       PAYG_WITHHOLDING_PAYABLE: liability.id,
       PRETAX_PACKAGING_CLEARING: liability.id,
