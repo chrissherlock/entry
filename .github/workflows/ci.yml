@@ -154,18 +154,36 @@ jobs:
           "$node_bin/node" --version
 
       # Overlap npm ci (preserving npm security audit), Playwright video-encoder
-      # provisioning, and sequential OS page-cache pre-warm of the preinstalled
-      # Google Chrome binary so cold ephemeral runner VMs avoid multi-second
-      # random page-fault stalls during initial browser launch.
+      # provisioning, and an initial headless Chrome warm-up so cold ephemeral
+      # runner VMs load Chrome's real ELF binary (/opt/google/chrome/chrome),
+      # shared libraries, and font/OS caches while npm ci waits on registry I/O.
       - name: Install dependencies and prepare Playwright runtime
         run: |
           set -euo pipefail
           chrome_path="$(command -v google-chrome)"
-          chrome_bin="$(readlink -f "$chrome_path")"
-          chrome_dir="$(dirname "$chrome_bin")"
-          test -x "$chrome_bin"
+          chrome_wrapper="$(readlink -f "$chrome_path")"
+          chrome_dir="$(dirname "$chrome_wrapper")"
+          chrome_exec="$chrome_dir/chrome"
+          if [ ! -x "$chrome_exec" ]; then
+            chrome_exec="$chrome_wrapper"
+          fi
+          ls -lh "$chrome_wrapper" "$chrome_exec"
 
-          ( cat "$chrome_bin" "$chrome_dir"/*.pak "$chrome_dir"/*.bin >/dev/null 2>&1 || true ) &
+          (
+            warm_start="$(date +%s%3N)"
+            warm_profile="$(mktemp -d)"
+            trap 'rm -rf "$warm_profile"' EXIT
+            "$chrome_exec" \
+              --headless \
+              --no-sandbox \
+              --disable-gpu \
+              --no-first-run \
+              --no-default-browser-check \
+              --user-data-dir="$warm_profile" \
+              --dump-dom about:blank >/dev/null 2>&1 || true
+            warm_end="$(date +%s%3N)"
+            echo "[ci-timing] chrome warm-up elapsedMs=$((warm_end - warm_start)) bin=$chrome_exec"
+          ) &
           warm_pid=$!
 
           # Playwright 1.57's installer downloads this archive successfully but
@@ -206,9 +224,14 @@ jobs:
           ) &
           ffmpeg_pid=$!
 
+          npm_start="$(date +%s%3N)"
           npm ci
+          npm_end="$(date +%s%3N)"
+          echo "[ci-timing] npm ci elapsedMs=$((npm_end - npm_start))"
           wait "$ffmpeg_pid"
           wait "$warm_pid"
+          step_end="$(date +%s%3N)"
+          echo "[ci-timing] post-npm wait elapsedMs=$((step_end - npm_end))"
 
           ffmpeg="$HOME/.cache/ms-playwright/ffmpeg-1011/ffmpeg-linux"
           test -x "$ffmpeg"
@@ -227,6 +250,7 @@ jobs:
         run: npm run test:e2e
         env:
           CI: true
+          DEBUG: pw:browser
 
       - name: Upload Playwright diagnostics
         if: always()
