@@ -25,6 +25,7 @@ import {
   inferDefaultAccountTaxonomy,
   OPENING_EQUITY_CODE,
   resolveInitialAdminFromEnv,
+  runInTransaction,
   utcNowIso,
   verifySetupTokenHash,
   writeFirstRunSetupTokenFile,
@@ -432,177 +433,183 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   catalogDb.exec('PRAGMA busy_timeout = 5000;');
   catalogDb.exec('PRAGMA journal_mode = WAL;');
 
-  catalogDb.exec(`
-    CREATE TABLE IF NOT EXISTS catalog_users (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      username TEXT NOT NULL UNIQUE COLLATE NOCASE,
-      display_name TEXT NOT NULL DEFAULT '',
-      password_hash TEXT NOT NULL,
-      is_disabled INTEGER NOT NULL DEFAULT 0 CHECK (is_disabled IN (0, 1)),
-      has_default_password INTEGER NOT NULL DEFAULT 0 CHECK (has_default_password IN (0, 1)),
-      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-    );
+  function ensureSystemErpRegistration(sysRow) {
+    if (!sysRow || !sysRow.id) return;
+    runInTransaction(catalogDb, () => {
+      let erpGuid = String(sysRow.erp_guid || sysRow.erpGuid || '').trim();
+      let erpDbFilename = String(sysRow.erp_db_filename || sysRow.erpDbFilename || '').trim();
+      if (!erpGuid) {
+        erpGuid = crypto.randomUUID();
+        erpDbFilename = `erps/${erpGuid}/erp.db`;
+        catalogDb
+          .prepare('UPDATE systems SET erp_guid = ?, erp_db_filename = ? WHERE id = ?')
+          .run(erpGuid, erpDbFilename, sysRow.id);
+      } else if (!erpDbFilename) {
+        erpDbFilename = `erps/${erpGuid}/erp.db`;
+        catalogDb
+          .prepare('UPDATE systems SET erp_db_filename = ? WHERE id = ?')
+          .run(erpDbFilename, sysRow.id);
+      }
 
-    CREATE TABLE IF NOT EXISTS catalog_sessions (
-      token_hash TEXT PRIMARY KEY,
-      user_id INTEGER NOT NULL REFERENCES catalog_users(id) ON DELETE CASCADE,
-      expires_at TEXT NOT NULL,
-      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-    );
+      let enabledSet;
+      try {
+        const parsed = JSON.parse(sysRow.enabled_modules_json || sysRow.enabledModulesJson || '["leases","loans","stock","payroll"]');
+        enabledSet = new Set(Array.isArray(parsed) ? parsed : ['leases', 'loans', 'stock', 'payroll']);
+      } catch {
+        enabledSet = new Set(['leases', 'loans', 'stock', 'payroll']);
+      }
 
-    CREATE TABLE IF NOT EXISTS catalog_settings (
-      id INTEGER PRIMARY KEY CHECK (id = 1),
-      country TEXT NOT NULL DEFAULT 'AU',
-      timezone TEXT NOT NULL DEFAULT 'Australia/Sydney',
-      locale TEXT NOT NULL DEFAULT 'en-AU',
-      date_format TEXT NOT NULL DEFAULT 'DMY',
-      time_format TEXT NOT NULL DEFAULT '24h',
-      default_currency TEXT NOT NULL DEFAULT 'AUD',
-      first_run_setup_token_hash TEXT NOT NULL DEFAULT '',
-      updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-    );
-
-    CREATE TABLE IF NOT EXISTS systems (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      slug TEXT NOT NULL UNIQUE COLLATE NOCASE,
-      name TEXT NOT NULL UNIQUE COLLATE NOCASE,
-      db_filename TEXT NOT NULL UNIQUE,
-      attachments_dirname TEXT NOT NULL,
-      currency TEXT NOT NULL DEFAULT 'AUD',
-      accounting_method TEXT NOT NULL DEFAULT 'accrual' CHECK (accounting_method IN ('accrual', 'cash')),
-      fiscal_year_start TEXT NOT NULL DEFAULT '',
-      fiscal_year_end TEXT NOT NULL DEFAULT '',
-      description TEXT NOT NULL DEFAULT '',
-      is_archived INTEGER NOT NULL DEFAULT 0 CHECK (is_archived IN (0, 1)),
-      is_tutorial INTEGER NOT NULL DEFAULT 0 CHECK (is_tutorial IN (0, 1)),
-      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-    );
-
-
-    CREATE TABLE IF NOT EXISTS catalog_read_tokens (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      name TEXT NOT NULL,
-      token_hash TEXT NOT NULL UNIQUE,
-      scope TEXT NOT NULL CHECK (scope = 'catalog.systems.read'),
-      expires_at TEXT NOT NULL,
-      revoked_at TEXT,
-      last_used_at TEXT,
-      created_by_user_id INTEGER REFERENCES catalog_users(id) ON DELETE SET NULL,
-      created_by_username TEXT NOT NULL,
-      created_at TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS system_pipelines (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      name TEXT NOT NULL UNIQUE COLLATE NOCASE,
-      description TEXT NOT NULL DEFAULT '',
-      created_by TEXT NOT NULL DEFAULT 'admin',
-      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-    );
-
-    CREATE TABLE IF NOT EXISTS change_packages (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      pipeline_id INTEGER REFERENCES system_pipelines(id) ON DELETE SET NULL,
-      version TEXT NOT NULL,
-      title TEXT NOT NULL,
-      notes TEXT NOT NULL DEFAULT '',
-      source_system_id INTEGER REFERENCES systems(id) ON DELETE SET NULL,
-      source_system_name TEXT NOT NULL DEFAULT '',
-      include_opening_balances INTEGER NOT NULL DEFAULT 0 CHECK (include_opening_balances IN (0, 1)),
-      payload_json TEXT NOT NULL,
-      sha256_checksum TEXT NOT NULL,
-      signature_hmac TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'applied_test', 'verified_test', 'applied_prod')),
-      test_applied_at TEXT,
-      test_applied_by TEXT,
-      test_verified_at TEXT,
-      test_verified_by TEXT,
-      prod_applied_at TEXT,
-      prod_applied_by TEXT,
-      created_by TEXT NOT NULL DEFAULT 'admin',
-      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-    );
-
-    CREATE TABLE IF NOT EXISTS promotion_history (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      package_id INTEGER NOT NULL REFERENCES change_packages(id) ON DELETE CASCADE,
-      pipeline_id INTEGER REFERENCES system_pipelines(id) ON DELETE SET NULL,
-      target_system_id INTEGER REFERENCES systems(id) ON DELETE SET NULL,
-      target_system_name TEXT NOT NULL DEFAULT '',
-      target_environment TEXT NOT NULL DEFAULT 'test',
-      backup_path TEXT NOT NULL DEFAULT '',
-      diff_summary_json TEXT NOT NULL DEFAULT '{}',
-      actor_username TEXT NOT NULL DEFAULT 'admin',
-      applied_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-    );
-  `);
-
-  // Additive migrations for existing catalog databases
-  const sysCols = new Set(
-    catalogDb.prepare('PRAGMA table_info(systems)').all().map((c) => c.name)
-  );
-  if (!sysCols.has('environment')) {
-    catalogDb.exec(
-      "ALTER TABLE systems ADD COLUMN environment TEXT NOT NULL DEFAULT 'prod'"
-    );
-  }
-  if (!sysCols.has('pipeline_id')) {
-    catalogDb.exec('ALTER TABLE systems ADD COLUMN pipeline_id INTEGER DEFAULT NULL');
+      const existingMods = new Set(
+        catalogDb
+          .prepare('SELECT module_type AS moduleType FROM erp_modules WHERE erp_guid = ?')
+          .all(erpGuid)
+          .map((r) => r.moduleType)
+      );
+      const nowTs = utcNowIso();
+      const insertMod = catalogDb.prepare(
+        `INSERT INTO erp_modules (module_guid, erp_guid, module_type, display_name, status, db_filename, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      );
+      for (const modType of ERP_MODULE_TYPES) {
+        if (existingMods.has(modType)) continue;
+        const modGuid = crypto.randomUUID();
+        const status = modType === 'books' || enabledSet.has(modType) ? 'active' : 'disabled';
+        const appFolder = modType === 'leases' ? 'leasing' : modType;
+        const slugPart = String(sysRow.slug || 'default').trim();
+        const modDbFile =
+          modType === 'books'
+            ? String(sysRow.db_filename || sysRow.dbFilename || '')
+            : `apps/${appFolder}/${slugPart}.db`;
+        insertMod.run(
+          modGuid,
+          erpGuid,
+          modType,
+          ERP_MODULE_LABELS[modType] || modType,
+          status,
+          modDbFile,
+          nowTs,
+          nowTs
+        );
+      }
+    });
   }
 
-  const catSetCols = new Set(
-    catalogDb.prepare('PRAGMA table_info(catalog_settings)').all().map((c) => c.name)
-  );
-  if (!catSetCols.has('default_system_id')) {
-    catalogDb.exec('ALTER TABLE catalog_settings ADD COLUMN default_system_id INTEGER DEFAULT NULL');
-  }
-  if (!catSetCols.has('package_signing_secret')) {
-    catalogDb.exec("ALTER TABLE catalog_settings ADD COLUMN package_signing_secret TEXT NOT NULL DEFAULT ''");
-  }
-  if (!catSetCols.has('debug_logging')) {
-    catalogDb.exec('ALTER TABLE catalog_settings ADD COLUMN debug_logging INTEGER NOT NULL DEFAULT 0 CHECK (debug_logging IN (0, 1))');
-  }
-  if (!catSetCols.has('disable_tutorial_account_lockout')) {
-    catalogDb.exec('ALTER TABLE catalog_settings ADD COLUMN disable_tutorial_account_lockout INTEGER NOT NULL DEFAULT 0 CHECK (disable_tutorial_account_lockout IN (0, 1))');
-  }
-  const sysColsForModules = new Set(
-    catalogDb.prepare('PRAGMA table_info(systems)').all().map((c) => c.name)
-  );
-  if (!sysColsForModules.has('enabled_modules_json')) {
-    catalogDb.exec(`ALTER TABLE systems ADD COLUMN enabled_modules_json TEXT NOT NULL DEFAULT '["leases","loans","stock","payroll"]'`);
-  }
-  if (!sysColsForModules.has('erp_guid')) {
-    catalogDb.exec(`ALTER TABLE systems ADD COLUMN erp_guid TEXT NOT NULL DEFAULT ''`);
-  }
-  if (!sysColsForModules.has('erp_db_filename')) {
-    catalogDb.exec(`ALTER TABLE systems ADD COLUMN erp_db_filename TEXT NOT NULL DEFAULT ''`);
-  }
-  if (!sysColsForModules.has('erp_migrated')) {
-    catalogDb.exec('ALTER TABLE systems ADD COLUMN erp_migrated INTEGER NOT NULL DEFAULT 0 CHECK (erp_migrated IN (0, 1))');
-  }
-
-  catalogDb.exec(`
-    CREATE TABLE IF NOT EXISTS erp_modules (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      module_guid TEXT NOT NULL UNIQUE,
-      erp_guid TEXT NOT NULL,
-      module_type TEXT NOT NULL CHECK (module_type IN ('books', 'leases', 'loans', 'stock', 'payroll', 'treasury', 'payables', 'receivables', 'tax', 'assets', 'projects', 'investments')),
-      display_name TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'disabled')),
-      db_filename TEXT NOT NULL DEFAULT '',
-      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
-      updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-    );
-    CREATE INDEX IF NOT EXISTS idx_erp_modules_erp_guid ON erp_modules(erp_guid);
-  `);
-
-  // Lossless upgrade for existing catalog.db files whose erp_modules CHECK constraint predates Layer 2-4 modules
-  const erpModTableSql =
-    catalogDb.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'erp_modules'").get()?.sql || '';
-  if (erpModTableSql && !erpModTableSql.includes("'receivables'")) {
+  runInTransaction(catalogDb, () => {
     catalogDb.exec(`
-      BEGIN IMMEDIATE;
-      CREATE TABLE erp_modules_new (
+      CREATE TABLE IF NOT EXISTS catalog_users (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        display_name TEXT NOT NULL DEFAULT '',
+        password_hash TEXT NOT NULL,
+        is_disabled INTEGER NOT NULL DEFAULT 0 CHECK (is_disabled IN (0, 1)),
+        has_default_password INTEGER NOT NULL DEFAULT 0 CHECK (has_default_password IN (0, 1)),
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+      );
+
+      CREATE TABLE IF NOT EXISTS catalog_sessions (
+        token_hash TEXT PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES catalog_users(id) ON DELETE CASCADE,
+        expires_at TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+      );
+
+      CREATE TABLE IF NOT EXISTS catalog_settings (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        country TEXT NOT NULL DEFAULT 'AU',
+        timezone TEXT NOT NULL DEFAULT 'Australia/Sydney',
+        locale TEXT NOT NULL DEFAULT 'en-AU',
+        date_format TEXT NOT NULL DEFAULT 'DMY',
+        time_format TEXT NOT NULL DEFAULT '24h',
+        default_currency TEXT NOT NULL DEFAULT 'AUD',
+        first_run_setup_token_hash TEXT NOT NULL DEFAULT '',
+        default_system_id INTEGER DEFAULT NULL,
+        package_signing_secret TEXT NOT NULL DEFAULT '',
+        debug_logging INTEGER NOT NULL DEFAULT 0 CHECK (debug_logging IN (0, 1)),
+        disable_tutorial_account_lockout INTEGER NOT NULL DEFAULT 0 CHECK (disable_tutorial_account_lockout IN (0, 1)),
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+      );
+
+      CREATE TABLE IF NOT EXISTS systems (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        slug TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        db_filename TEXT NOT NULL UNIQUE,
+        attachments_dirname TEXT NOT NULL,
+        currency TEXT NOT NULL DEFAULT 'AUD',
+        accounting_method TEXT NOT NULL DEFAULT 'accrual' CHECK (accounting_method IN ('accrual', 'cash')),
+        fiscal_year_start TEXT NOT NULL DEFAULT '',
+        fiscal_year_end TEXT NOT NULL DEFAULT '',
+        description TEXT NOT NULL DEFAULT '',
+        is_archived INTEGER NOT NULL DEFAULT 0 CHECK (is_archived IN (0, 1)),
+        is_tutorial INTEGER NOT NULL DEFAULT 0 CHECK (is_tutorial IN (0, 1)),
+        environment TEXT NOT NULL DEFAULT 'prod',
+        pipeline_id INTEGER DEFAULT NULL,
+        enabled_modules_json TEXT NOT NULL DEFAULT '["leases","loans","stock","payroll"]',
+        erp_guid TEXT NOT NULL DEFAULT '',
+        erp_db_filename TEXT NOT NULL DEFAULT '',
+        erp_migrated INTEGER NOT NULL DEFAULT 0 CHECK (erp_migrated IN (0, 1)),
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+      );
+
+
+      CREATE TABLE IF NOT EXISTS catalog_read_tokens (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        token_hash TEXT NOT NULL UNIQUE,
+        scope TEXT NOT NULL CHECK (scope = 'catalog.systems.read'),
+        expires_at TEXT NOT NULL,
+        revoked_at TEXT,
+        last_used_at TEXT,
+        created_by_user_id INTEGER REFERENCES catalog_users(id) ON DELETE SET NULL,
+        created_by_username TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS system_pipelines (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        description TEXT NOT NULL DEFAULT '',
+        created_by TEXT NOT NULL DEFAULT 'admin',
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+      );
+
+      CREATE TABLE IF NOT EXISTS change_packages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        pipeline_id INTEGER REFERENCES system_pipelines(id) ON DELETE SET NULL,
+        version TEXT NOT NULL,
+        title TEXT NOT NULL,
+        notes TEXT NOT NULL DEFAULT '',
+        source_system_id INTEGER REFERENCES systems(id) ON DELETE SET NULL,
+        source_system_name TEXT NOT NULL DEFAULT '',
+        include_opening_balances INTEGER NOT NULL DEFAULT 0 CHECK (include_opening_balances IN (0, 1)),
+        payload_json TEXT NOT NULL,
+        sha256_checksum TEXT NOT NULL,
+        signature_hmac TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'applied_test', 'verified_test', 'applied_prod')),
+        test_applied_at TEXT,
+        test_applied_by TEXT,
+        test_verified_at TEXT,
+        test_verified_by TEXT,
+        prod_applied_at TEXT,
+        prod_applied_by TEXT,
+        created_by TEXT NOT NULL DEFAULT 'admin',
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+      );
+
+      CREATE TABLE IF NOT EXISTS promotion_history (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        package_id INTEGER NOT NULL REFERENCES change_packages(id) ON DELETE CASCADE,
+        pipeline_id INTEGER REFERENCES system_pipelines(id) ON DELETE SET NULL,
+        target_system_id INTEGER REFERENCES systems(id) ON DELETE SET NULL,
+        target_system_name TEXT NOT NULL DEFAULT '',
+        target_environment TEXT NOT NULL DEFAULT 'test',
+        backup_path TEXT NOT NULL DEFAULT '',
+        diff_summary_json TEXT NOT NULL DEFAULT '{}',
+        actor_username TEXT NOT NULL DEFAULT 'admin',
+        applied_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+      );
+
+      CREATE TABLE IF NOT EXISTS erp_modules (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         module_guid TEXT NOT NULL UNIQUE,
         erp_guid TEXT NOT NULL,
@@ -613,99 +620,100 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
         updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
       );
-      INSERT INTO erp_modules_new (id, module_guid, erp_guid, module_type, display_name, status, db_filename, created_at, updated_at)
-      SELECT id, module_guid, erp_guid, module_type, display_name, status, db_filename, created_at, updated_at FROM erp_modules;
-      DROP TABLE erp_modules;
-      ALTER TABLE erp_modules_new RENAME TO erp_modules;
       CREATE INDEX IF NOT EXISTS idx_erp_modules_erp_guid ON erp_modules(erp_guid);
-      COMMIT;
     `);
-  }
 
-  function ensureSystemErpRegistration(sysRow) {
-    if (!sysRow || !sysRow.id) return;
-    let erpGuid = String(sysRow.erp_guid || sysRow.erpGuid || '').trim();
-    let erpDbFilename = String(sysRow.erp_db_filename || sysRow.erpDbFilename || '').trim();
-    if (!erpGuid) {
-      erpGuid = crypto.randomUUID();
-      erpDbFilename = `erps/${erpGuid}/erp.db`;
-      catalogDb
-        .prepare('UPDATE systems SET erp_guid = ?, erp_db_filename = ? WHERE id = ?')
-        .run(erpGuid, erpDbFilename, sysRow.id);
-    } else if (!erpDbFilename) {
-      erpDbFilename = `erps/${erpGuid}/erp.db`;
-      catalogDb
-        .prepare('UPDATE systems SET erp_db_filename = ? WHERE id = ?')
-        .run(erpDbFilename, sysRow.id);
-    }
-
-    let enabledSet;
-    try {
-      const parsed = JSON.parse(sysRow.enabled_modules_json || sysRow.enabledModulesJson || '["leases","loans","stock","payroll"]');
-      enabledSet = new Set(Array.isArray(parsed) ? parsed : ['leases', 'loans', 'stock', 'payroll']);
-    } catch {
-      enabledSet = new Set(['leases', 'loans', 'stock', 'payroll']);
-    }
-
-    const existingMods = new Set(
-      catalogDb
-        .prepare('SELECT module_type AS moduleType FROM erp_modules WHERE erp_guid = ?')
-        .all(erpGuid)
-        .map((r) => r.moduleType)
+    // Additive migrations for existing catalog databases
+    const sysCols = new Set(
+      catalogDb.prepare('PRAGMA table_info(systems)').all().map((c) => c.name)
     );
-    const nowTs = utcNowIso();
-    const insertMod = catalogDb.prepare(
-      `INSERT INTO erp_modules (module_guid, erp_guid, module_type, display_name, status, db_filename, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-    );
-    for (const modType of ERP_MODULE_TYPES) {
-      if (existingMods.has(modType)) continue;
-      const modGuid = crypto.randomUUID();
-      const status = modType === 'books' || enabledSet.has(modType) ? 'active' : 'disabled';
-      const appFolder = modType === 'leases' ? 'leasing' : modType;
-      const slugPart = String(sysRow.slug || 'default').trim();
-      const modDbFile =
-        modType === 'books'
-          ? String(sysRow.db_filename || sysRow.dbFilename || '')
-          : `apps/${appFolder}/${slugPart}.db`;
-      insertMod.run(
-        modGuid,
-        erpGuid,
-        modType,
-        ERP_MODULE_LABELS[modType] || modType,
-        status,
-        modDbFile,
-        nowTs,
-        nowTs
+    if (!sysCols.has('environment')) {
+      catalogDb.exec(
+        "ALTER TABLE systems ADD COLUMN environment TEXT NOT NULL DEFAULT 'prod'"
       );
     }
-  }
+    if (!sysCols.has('pipeline_id')) {
+      catalogDb.exec('ALTER TABLE systems ADD COLUMN pipeline_id INTEGER DEFAULT NULL');
+    }
+    if (!sysCols.has('enabled_modules_json')) {
+      catalogDb.exec(`ALTER TABLE systems ADD COLUMN enabled_modules_json TEXT NOT NULL DEFAULT '["leases","loans","stock","payroll"]'`);
+    }
+    if (!sysCols.has('erp_guid')) {
+      catalogDb.exec(`ALTER TABLE systems ADD COLUMN erp_guid TEXT NOT NULL DEFAULT ''`);
+    }
+    if (!sysCols.has('erp_db_filename')) {
+      catalogDb.exec(`ALTER TABLE systems ADD COLUMN erp_db_filename TEXT NOT NULL DEFAULT ''`);
+    }
+    if (!sysCols.has('erp_migrated')) {
+      catalogDb.exec('ALTER TABLE systems ADD COLUMN erp_migrated INTEGER NOT NULL DEFAULT 0 CHECK (erp_migrated IN (0, 1))');
+    }
 
-  // Backfill erp_guid + erp_modules for any existing systems on startup
-  for (const row of catalogDb
-    .prepare('SELECT id, slug, erp_guid, erp_db_filename, db_filename, enabled_modules_json FROM systems')
-    .all()) {
-    ensureSystemErpRegistration(row);
-  }
+    const catSetCols = new Set(
+      catalogDb.prepare('PRAGMA table_info(catalog_settings)').all().map((c) => c.name)
+    );
+    if (!catSetCols.has('default_system_id')) {
+      catalogDb.exec('ALTER TABLE catalog_settings ADD COLUMN default_system_id INTEGER DEFAULT NULL');
+    }
+    if (!catSetCols.has('package_signing_secret')) {
+      catalogDb.exec("ALTER TABLE catalog_settings ADD COLUMN package_signing_secret TEXT NOT NULL DEFAULT ''");
+    }
+    if (!catSetCols.has('debug_logging')) {
+      catalogDb.exec('ALTER TABLE catalog_settings ADD COLUMN debug_logging INTEGER NOT NULL DEFAULT 0 CHECK (debug_logging IN (0, 1))');
+    }
+    if (!catSetCols.has('disable_tutorial_account_lockout')) {
+      catalogDb.exec('ALTER TABLE catalog_settings ADD COLUMN disable_tutorial_account_lockout INTEGER NOT NULL DEFAULT 0 CHECK (disable_tutorial_account_lockout IN (0, 1))');
+    }
 
-  // Ensure default catalog settings row exists
-  catalogDb
-    .prepare(
-      `INSERT OR IGNORE INTO catalog_settings (id, country, timezone, locale, date_format, time_format, default_currency, updated_at)
-       VALUES (1, 'AU', 'Australia/Sydney', 'en-AU', 'DMY', '24h', 'AUD', ?)`
-    )
-    .run(utcNowIso());
+    // Lossless upgrade for existing catalog.db files whose erp_modules CHECK constraint predates Layer 2-4 modules
+    const erpModTableSql =
+      catalogDb.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'erp_modules'").get()?.sql || '';
+    if (erpModTableSql && !erpModTableSql.includes("'receivables'")) {
+      catalogDb.exec(`
+        CREATE TABLE erp_modules_new (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          module_guid TEXT NOT NULL UNIQUE,
+          erp_guid TEXT NOT NULL,
+          module_type TEXT NOT NULL CHECK (module_type IN ('books', 'leases', 'loans', 'stock', 'payroll', 'treasury', 'payables', 'receivables', 'tax', 'assets', 'projects', 'investments')),
+          display_name TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'disabled')),
+          db_filename TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+          updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+        );
+        INSERT INTO erp_modules_new (id, module_guid, erp_guid, module_type, display_name, status, db_filename, created_at, updated_at)
+        SELECT id, module_guid, erp_guid, module_type, display_name, status, db_filename, created_at, updated_at FROM erp_modules;
+        DROP TABLE erp_modules;
+        ALTER TABLE erp_modules_new RENAME TO erp_modules;
+        CREATE INDEX IF NOT EXISTS idx_erp_modules_erp_guid ON erp_modules(erp_guid);
+      `);
+    }
 
-  // Ensure persistent catalog HMAC signing secret exists for signed Change Packages
-  const existingSecret = catalogDb
-    .prepare('SELECT package_signing_secret AS secret FROM catalog_settings WHERE id = 1')
-    .get()?.secret;
-  if (!existingSecret) {
-    const newSecret = crypto.randomBytes(32).toString('hex');
+    // Backfill erp_guid + erp_modules for any existing systems on startup
+    for (const row of catalogDb
+      .prepare('SELECT id, slug, erp_guid, erp_db_filename, db_filename, enabled_modules_json FROM systems')
+      .all()) {
+      ensureSystemErpRegistration(row);
+    }
+
+    // Ensure default catalog settings row exists
     catalogDb
-      .prepare('UPDATE catalog_settings SET package_signing_secret = ? WHERE id = 1')
-      .run(newSecret);
-  }
+      .prepare(
+        `INSERT OR IGNORE INTO catalog_settings (id, country, timezone, locale, date_format, time_format, default_currency, updated_at)
+         VALUES (1, 'AU', 'Australia/Sydney', 'en-AU', 'DMY', '24h', 'AUD', ?)`
+      )
+      .run(utcNowIso());
+
+    // Ensure persistent catalog HMAC signing secret exists for signed Change Packages
+    const existingSecret = catalogDb
+      .prepare('SELECT package_signing_secret AS secret FROM catalog_settings WHERE id = 1')
+      .get()?.secret;
+    if (!existingSecret) {
+      const newSecret = crypto.randomBytes(32).toString('hex');
+      catalogDb
+        .prepare('UPDATE catalog_settings SET package_signing_secret = ? WHERE id = 1')
+        .run(newSecret);
+    }
+  });
 
   const backupsDir = path.join(resolvedDataDir, 'backups');
   fs.mkdirSync(backupsDir, { recursive: true });

@@ -67,6 +67,23 @@ export function createCatalogAuditEvents(db) {
       BEGIN SELECT RAISE(ABORT, 'catalog audit events are append-only'); END;
   `);
 
+  const selectHeadHashStmt = db.prepare(
+    'SELECT event_hash AS hash FROM catalog_audit_events ORDER BY id DESC LIMIT 1'
+  );
+  const insertEventStmt = db.prepare(`
+    INSERT INTO catalog_audit_events
+      (event_version, actor_id, actor, auth_method, action, target_type, target_id,
+       outcome, reason_code, request_id, source_ip, user_agent, details_json,
+       occurred_at, previous_hash, event_hash)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  const selectAllEventsStmt = db.prepare(`
+    SELECT id, event_version, actor_id, actor, auth_method, action, target_type,
+      target_id, outcome, reason_code, request_id, source_ip, user_agent,
+      details_json, occurred_at, previous_hash, event_hash
+    FROM catalog_audit_events ORDER BY id ASC
+  `);
+
   function record(event = {}, options = undefined) {
     const context = contextStore.getStore() || {};
     const details = sanitise(event.details || {});
@@ -78,9 +95,9 @@ export function createCatalogAuditEvents(db) {
       finally { onTiming(name, Number((performance.now() - started).toFixed(3))); }
     };
     const write = () => {
-      const previousHash = timed('auditChainHeadLookupMs', () => String(db.prepare(
-        'SELECT event_hash AS hash FROM catalog_audit_events ORDER BY id DESC LIMIT 1'
-      ).get()?.hash || '0'.repeat(64)));
+      const previousHash = timed('auditChainHeadLookupMs', () => String(
+        selectHeadHashStmt.get()?.hash || '0'.repeat(64)
+      ));
       const occurredAt = String(event.occurredAt || new Date().toISOString());
       const payload = {
         eventVersion: 1,
@@ -101,13 +118,7 @@ export function createCatalogAuditEvents(db) {
       };
       const eventHash = timed('auditPayloadAndHashMs', () =>
         crypto.createHash('sha256').update(previousHash + stableJson(payload)).digest('hex'));
-      const result = timed('auditEventInsertMs', () => db.prepare(`
-        INSERT INTO catalog_audit_events
-          (event_version, actor_id, actor, auth_method, action, target_type, target_id,
-           outcome, reason_code, request_id, source_ip, user_agent, details_json,
-           occurred_at, previous_hash, event_hash)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(
+      const result = timed('auditEventInsertMs', () => insertEventStmt.run(
         payload.eventVersion, payload.actorId, payload.actor, payload.authMethod,
         payload.action, payload.targetType, payload.targetId, payload.outcome,
         payload.reasonCode, payload.requestId, payload.sourceIp, payload.userAgent,
@@ -164,12 +175,7 @@ export function createCatalogAuditEvents(db) {
   }
 
   function verify() {
-    const rows = db.prepare(`
-      SELECT id, event_version, actor_id, actor, auth_method, action, target_type,
-        target_id, outcome, reason_code, request_id, source_ip, user_agent,
-        details_json, occurred_at, previous_hash, event_hash
-      FROM catalog_audit_events ORDER BY id ASC
-    `).all();
+    const rows = selectAllEventsStmt.all();
     let previousHash = '0'.repeat(64);
     for (const row of rows) {
       let details;

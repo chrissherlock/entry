@@ -1010,8 +1010,7 @@ function ensureAttachmentsTable(db, attachmentsDir) {
         `)
         .all();
 
-      db.exec('BEGIN IMMEDIATE;');
-      try {
+      runInTransaction(db, () => {
         db.exec(`
           CREATE TABLE entry_attachments_disk (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1064,11 +1063,7 @@ function ensureAttachmentsTable(db, attachmentsDir) {
           CREATE INDEX IF NOT EXISTS idx_entry_attachments_ledger ON entry_attachments(ledger_id);
           CREATE INDEX IF NOT EXISTS idx_entry_attachments_key ON entry_attachments(storage_key);
         `);
-        db.exec('COMMIT;');
-      } catch (err) {
-        db.exec('ROLLBACK;');
-        throw err;
-      }
+      });
       return;
     }
   }
@@ -1097,42 +1092,44 @@ function ensureAttachmentsTable(db, attachmentsDir) {
 function ensureRolesTable(db) {
   const timing = createSchemaTiming('ensureRolesTable', { dbName: 'books' });
   try {
-  timing.measure('rolesTableDdlMs', () => db.exec(`
-    CREATE TABLE IF NOT EXISTS roles (
-      key TEXT PRIMARY KEY COLLATE NOCASE,
-      name TEXT NOT NULL,
-      description TEXT NOT NULL DEFAULT '',
-      is_system INTEGER NOT NULL DEFAULT 0 CHECK (is_system IN (0, 1)),
-      permissions_json TEXT NOT NULL DEFAULT '[]',
-      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
-      updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-    );
-  `));
+    runInTransaction(db, () => {
+      timing.measure('rolesTableDdlMs', () => db.exec(`
+        CREATE TABLE IF NOT EXISTS roles (
+          key TEXT PRIMARY KEY COLLATE NOCASE,
+          name TEXT NOT NULL,
+          description TEXT NOT NULL DEFAULT '',
+          is_system INTEGER NOT NULL DEFAULT 0 CHECK (is_system IN (0, 1)),
+          permissions_json TEXT NOT NULL DEFAULT '[]',
+          created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+          updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+        );
+      `));
 
-  const now = utcNowIso();
-  const upsertSystemRole = timing.measure('roleUpsertPrepareMs', () => db.prepare(`
-    INSERT INTO roles (key, name, description, is_system, permissions_json, created_at, updated_at)
-    VALUES (?, ?, ?, 1, ?, ?, ?)
-    ON CONFLICT(key) DO UPDATE SET
-      name = excluded.name,
-      description = excluded.description,
-      is_system = 1,
-      permissions_json = excluded.permissions_json,
-      updated_at = excluded.updated_at
-  `));
+      const now = utcNowIso();
+      const upsertSystemRole = timing.measure('roleUpsertPrepareMs', () => db.prepare(`
+        INSERT INTO roles (key, name, description, is_system, permissions_json, created_at, updated_at)
+        VALUES (?, ?, ?, 1, ?, ?, ?)
+        ON CONFLICT(key) DO UPDATE SET
+          name = excluded.name,
+          description = excluded.description,
+          is_system = 1,
+          permissions_json = excluded.permissions_json,
+          updated_at = excluded.updated_at
+      `));
 
-  timing.measure('roleUpsertsMs', () => {
-  for (const role of PREDEFINED_ROLES) {
-    upsertSystemRole.run(
-      role.key,
-      role.name,
-      role.description,
-      JSON.stringify(role.permissions),
-      now,
-      now
-    );
-  }
-  });
+      timing.measure('roleUpsertsMs', () => {
+        for (const role of PREDEFINED_ROLES) {
+          upsertSystemRole.run(
+            role.key,
+            role.name,
+            role.description,
+            JSON.stringify(role.permissions),
+            now,
+            now
+          );
+        }
+      });
+    });
   } finally {
     timing.emit();
   }
@@ -1161,6 +1158,7 @@ function ensureUsersRoleSchema(db) {
       CREATE TABLE users_rbac (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        email TEXT NOT NULL DEFAULT '',
         title TEXT NOT NULL DEFAULT '',
         given_name TEXT NOT NULL DEFAULT '',
         middle_names TEXT NOT NULL DEFAULT '',
@@ -1174,6 +1172,8 @@ function ensureUsersRoleSchema(db) {
         role TEXT NOT NULL DEFAULT '${DEFAULT_USER_ROLE}' REFERENCES roles(key) ON DELETE RESTRICT,
         is_disabled INTEGER NOT NULL DEFAULT 0 CHECK (is_disabled IN (0, 1)),
         has_default_password INTEGER NOT NULL DEFAULT 0 CHECK (has_default_password IN (0, 1)),
+        must_change_password INTEGER NOT NULL DEFAULT 0 CHECK (must_change_password IN (0, 1)),
+        pending_admin_confirmation INTEGER NOT NULL DEFAULT 0 CHECK (pending_admin_confirmation IN (0, 1)),
         use_system_regional INTEGER NOT NULL DEFAULT 1 CHECK (use_system_regional IN (0, 1)),
         country TEXT NOT NULL DEFAULT 'INTL',
         timezone TEXT NOT NULL DEFAULT 'UTC',
@@ -1181,21 +1181,28 @@ function ensureUsersRoleSchema(db) {
         date_format TEXT NOT NULL DEFAULT 'YMD',
         time_format TEXT NOT NULL DEFAULT '24h',
         default_currency TEXT NOT NULL DEFAULT 'AUD',
+        theme TEXT NOT NULL DEFAULT 'light' CHECK (theme IN ('light', 'dark', 'auto')),
+        admin_role TEXT REFERENCES roles(key) ON DELETE RESTRICT,
+        admin_password_hash TEXT,
         created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
       );
 
       INSERT INTO users_rbac (
-        id, username, title, given_name, middle_names, family_name, suffix,
+        id, username, email, title, given_name, middle_names, family_name, suffix,
         is_mononym, name_order, full_name, display_name, password_hash,
-        role, is_disabled, has_default_password, use_system_regional,
-        country, timezone, locale, date_format, time_format, default_currency, created_at
+        role, is_disabled, has_default_password, must_change_password,
+        pending_admin_confirmation, use_system_regional,
+        country, timezone, locale, date_format, time_format, default_currency,
+        theme, admin_role, admin_password_hash, created_at
       )
       SELECT
-        id, username, title, given_name, middle_names, family_name, suffix,
+        id, username, email, title, given_name, middle_names, family_name, suffix,
         is_mononym, name_order, full_name, display_name, password_hash,
         CASE WHEN role = 'user' THEN '${DEFAULT_USER_ROLE}' ELSE role END,
-        is_disabled, has_default_password, use_system_regional,
-        country, timezone, locale, date_format, time_format, default_currency, created_at
+        is_disabled, has_default_password, must_change_password,
+        pending_admin_confirmation, use_system_regional,
+        country, timezone, locale, date_format, time_format, default_currency,
+        theme, admin_role, admin_password_hash, created_at
       FROM users;
 
       DROP TABLE users;
@@ -1214,459 +1221,497 @@ function ensureUsersRoleSchema(db) {
   }
 }
 
-function ensureAuthTables(db, options = {}) {
-  const timing = createSchemaTiming('ensureAuthTables', { dbName: 'books' });
+function upgradeLegacyUsersThemeConstraint(db) {
+  const usersMeta = db
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'")
+    .get();
+  if (
+    !usersMeta?.sql ||
+    !/CHECK\s*\(\s*theme\s+IN\s*\(\s*'light'\s*,\s*'dark'\s*\)\s*\)/i.test(usersMeta.sql)
+  ) {
+    return;
+  }
+  db.exec('PRAGMA foreign_keys = OFF;');
+  db.exec('BEGIN IMMEDIATE;');
   try {
-  timing.measure('roleSetupMs', () => ensureRolesTable(db));
-
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS users (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      username TEXT NOT NULL UNIQUE COLLATE NOCASE,
-      email TEXT NOT NULL DEFAULT '',
-      title TEXT NOT NULL DEFAULT '',
-      given_name TEXT NOT NULL DEFAULT '',
-      middle_names TEXT NOT NULL DEFAULT '',
-      family_name TEXT NOT NULL DEFAULT '',
-      suffix TEXT NOT NULL DEFAULT '',
-      is_mononym INTEGER NOT NULL DEFAULT 0 CHECK (is_mononym IN (0, 1)),
-      name_order TEXT NOT NULL DEFAULT 'given_first' CHECK (name_order IN ('given_first', 'family_first')),
-      full_name TEXT NOT NULL DEFAULT '',
-      display_name TEXT NOT NULL DEFAULT '',
-      password_hash TEXT NOT NULL,
-      role TEXT NOT NULL DEFAULT '${DEFAULT_USER_ROLE}' REFERENCES roles(key) ON DELETE RESTRICT,
-      is_disabled INTEGER NOT NULL DEFAULT 0 CHECK (is_disabled IN (0, 1)),
-      has_default_password INTEGER NOT NULL DEFAULT 0 CHECK (has_default_password IN (0, 1)),
-      must_change_password INTEGER NOT NULL DEFAULT 0 CHECK (must_change_password IN (0, 1)),
-      pending_admin_confirmation INTEGER NOT NULL DEFAULT 0 CHECK (pending_admin_confirmation IN (0, 1)),
-      use_system_regional INTEGER NOT NULL DEFAULT 1 CHECK (use_system_regional IN (0, 1)),
-      country TEXT NOT NULL DEFAULT 'INTL',
-      timezone TEXT NOT NULL DEFAULT 'UTC',
-      locale TEXT NOT NULL DEFAULT 'en-US',
-      date_format TEXT NOT NULL DEFAULT 'YMD',
-      time_format TEXT NOT NULL DEFAULT '24h',
-      default_currency TEXT NOT NULL DEFAULT 'AUD',
-      theme TEXT NOT NULL DEFAULT 'light' CHECK (theme IN ('light', 'dark', 'auto')),
-      admin_role TEXT REFERENCES roles(key) ON DELETE RESTRICT,
-      admin_password_hash TEXT,
-      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-    );
-
-    CREATE TABLE IF NOT EXISTS system_settings (
-      id INTEGER PRIMARY KEY CHECK (id = 1),
-      country TEXT NOT NULL DEFAULT 'INTL',
-      timezone TEXT NOT NULL DEFAULT 'UTC',
-      locale TEXT NOT NULL DEFAULT 'en-US',
-      date_format TEXT NOT NULL DEFAULT 'YMD',
-      time_format TEXT NOT NULL DEFAULT '24h',
-      default_currency TEXT NOT NULL DEFAULT 'AUD',
-      logo_data_url TEXT NOT NULL DEFAULT '',
-      min_password_length INTEGER NOT NULL DEFAULT 8,
-      reject_common_passwords INTEGER NOT NULL DEFAULT 1,
-      login_max_attempts INTEGER NOT NULL DEFAULT 5,
-      login_lockout_minutes INTEGER NOT NULL DEFAULT 15,
-      disable_login_lockout INTEGER NOT NULL DEFAULT 0,
-      updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-    );
-
-    CREATE TABLE IF NOT EXISTS sessions (
-      token_hash TEXT PRIMARY KEY,
-      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      active_duty TEXT NOT NULL DEFAULT 'operator' CHECK (active_duty IN ('operator', 'admin')),
-      expires_at TEXT NOT NULL,
-      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-    );
-
-    CREATE TABLE IF NOT EXISTS audit_logs (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      actor_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
-      actor_username TEXT NOT NULL,
-      actor_duty TEXT NOT NULL DEFAULT 'operator',
-      actor_role TEXT NOT NULL DEFAULT '',
-      actor_timezone TEXT NOT NULL DEFAULT 'UTC',
-      actor_tz_name TEXT NOT NULL DEFAULT '',
-      action TEXT NOT NULL,
-      target_type TEXT NOT NULL,
-      target_id TEXT NOT NULL DEFAULT '',
-      target_label TEXT NOT NULL DEFAULT '',
-      details_json TEXT NOT NULL DEFAULT '{}',
-      created_at_local TEXT NOT NULL DEFAULT '',
-      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-    );
-
-    CREATE TABLE IF NOT EXISTS api_tokens (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      name TEXT NOT NULL,
-      token_prefix TEXT NOT NULL,
-      token_hash TEXT NOT NULL UNIQUE,
-      permissions_json TEXT NOT NULL,
-      allowed_ledger_ids_json TEXT,
-      created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
-      created_by_username TEXT NOT NULL,
-      expires_at TEXT,
-      last_used_at TEXT,
-      revoked_at TEXT,
-      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-    );
-    CREATE INDEX IF NOT EXISTS idx_api_tokens_hash ON api_tokens(token_hash);
-
-    CREATE TABLE IF NOT EXISTS idempotency_keys (
-      idempotency_key TEXT NOT NULL,
-      scope_actor TEXT NOT NULL,
-      method TEXT NOT NULL,
-      path TEXT NOT NULL,
-      request_hash TEXT NOT NULL,
-      status_code INTEGER NOT NULL,
-      response_json TEXT NOT NULL,
-      created_at TEXT NOT NULL,
-      expires_at TEXT NOT NULL,
-      PRIMARY KEY (scope_actor, method, path, idempotency_key)
-    );
-    CREATE INDEX IF NOT EXISTS idx_idempotency_keys_expires ON idempotency_keys(expires_at);
-
-
-
-    CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
-    CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
-    CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs(created_at DESC, id DESC);
-    CREATE INDEX IF NOT EXISTS idx_audit_logs_target ON audit_logs(target_type);
-  `);
-
-  // Migrate existing users table if role / is_disabled / timezone columns were added later
-  const userCols = db.prepare('PRAGMA table_info(users)').all();
-  const colNames = new Set(userCols.map((c) => c.name));
-
-  if (!colNames.has('email')) {
-    db.exec("ALTER TABLE users ADD COLUMN email TEXT NOT NULL DEFAULT '';");
-  }
-  if (!colNames.has('title')) {
-    db.exec("ALTER TABLE users ADD COLUMN title TEXT NOT NULL DEFAULT '';");
-  }
-  if (!colNames.has('full_name')) {
-    db.exec("ALTER TABLE users ADD COLUMN full_name TEXT NOT NULL DEFAULT '';");
-    db.exec("UPDATE users SET full_name = display_name WHERE full_name = '' AND display_name != '';");
-  }
-  if (!colNames.has('given_name')) {
-    db.exec("ALTER TABLE users ADD COLUMN given_name TEXT NOT NULL DEFAULT '';");
-    db.exec("ALTER TABLE users ADD COLUMN middle_names TEXT NOT NULL DEFAULT '';");
-    db.exec("ALTER TABLE users ADD COLUMN family_name TEXT NOT NULL DEFAULT '';");
-    db.exec("ALTER TABLE users ADD COLUMN suffix TEXT NOT NULL DEFAULT '';");
-    db.exec(
-      'ALTER TABLE users ADD COLUMN is_mononym INTEGER NOT NULL DEFAULT 0 CHECK (is_mononym IN (0, 1));'
-    );
-    db.exec(
-      "ALTER TABLE users ADD COLUMN name_order TEXT NOT NULL DEFAULT 'given_first' CHECK (name_order IN ('given_first', 'family_first'));"
-    );
-
-    // Migrate any existing full_name values into structured fields
-    const existingUsers = db
-      .prepare('SELECT id, full_name AS fullName, display_name AS displayName FROM users')
-      .all();
-    const updateMigrated = db.prepare(
-      'UPDATE users SET given_name = ?, middle_names = ?, family_name = ?, is_mononym = ? WHERE id = ?'
-    );
-    for (const u of existingUsers) {
-      const raw = String(u.fullName || u.displayName || '').trim();
-      if (!raw) continue;
-      const parts = raw.split(/\s+/);
-      if (parts.length === 1) {
-        updateMigrated.run(parts[0], '', '', 1, u.id);
-      } else if (parts.length === 2) {
-        updateMigrated.run(parts[0], '', parts[1], 0, u.id);
-      } else {
-        updateMigrated.run(parts[0], parts.slice(1, -1).join(' '), parts[parts.length - 1], 0, u.id);
-      }
+    const upgradedSql = usersMeta.sql
+      .replace(
+        /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:"?users"?)/i,
+        'CREATE TABLE users_theme_upgrade'
+      )
+      .replace(
+        /CHECK\s*\(\s*theme\s+IN\s*\(\s*'light'\s*,\s*'dark'\s*\)\s*\)/i,
+        "CHECK (theme IN ('light', 'dark', 'auto'))"
+      );
+    const allCols = db
+      .prepare('PRAGMA table_info(users)')
+      .all()
+      .map((c) => `"${c.name}"`)
+      .join(', ');
+    db.exec(upgradedSql);
+    db.exec(`INSERT INTO users_theme_upgrade (${allCols}) SELECT ${allCols} FROM users;`);
+    db.exec('DROP TABLE users;');
+    db.exec('ALTER TABLE users_theme_upgrade RENAME TO users;');
+    const fkViolations = db.prepare('PRAGMA foreign_key_check;').all();
+    if (fkViolations.length > 0) {
+      throw new Error(`Foreign key check failed after migration: ${JSON.stringify(fkViolations[0])}`);
     }
+    db.exec('COMMIT;');
+  } catch (err) {
+    db.exec('ROLLBACK;');
+    throw err;
+  } finally {
+    db.exec('PRAGMA foreign_keys = ON;');
   }
-  if (!colNames.has('role')) {
-    db.exec(`ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT '${DEFAULT_USER_ROLE}';`);
-  }
-  if (!colNames.has('is_disabled')) {
-    db.exec('ALTER TABLE users ADD COLUMN is_disabled INTEGER NOT NULL DEFAULT 0 CHECK (is_disabled IN (0, 1));');
-  }
-  if (!colNames.has('timezone')) {
-    db.exec("ALTER TABLE users ADD COLUMN timezone TEXT NOT NULL DEFAULT 'UTC';");
-  }
-  if (!colNames.has('country')) {
-    db.exec("ALTER TABLE users ADD COLUMN country TEXT NOT NULL DEFAULT 'INTL';");
-  }
-  if (!colNames.has('theme')) {
-    db.exec("ALTER TABLE users ADD COLUMN theme TEXT NOT NULL DEFAULT 'light' CHECK (theme IN ('light', 'dark', 'auto'));");
-  } else {
-    const usersMeta = db
-      .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'")
-      .get();
-    if (
-      usersMeta?.sql &&
-      /CHECK\s*\(\s*theme\s+IN\s*\(\s*'light'\s*,\s*'dark'\s*\)\s*\)/i.test(usersMeta.sql)
-    ) {
-      db.exec('PRAGMA foreign_keys = OFF;');
-      db.exec('BEGIN IMMEDIATE;');
-      try {
-        const upgradedSql = usersMeta.sql
-          .replace(
-            /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:"?users"?)/i,
-            'CREATE TABLE users_theme_upgrade'
-          )
-          .replace(
-            /CHECK\s*\(\s*theme\s+IN\s*\(\s*'light'\s*,\s*'dark'\s*\)\s*\)/i,
-            "CHECK (theme IN ('light', 'dark', 'auto'))"
-          );
-        const allCols = db
-          .prepare('PRAGMA table_info(users)')
-          .all()
-          .map((c) => `"${c.name}"`)
-          .join(', ');
-        db.exec(upgradedSql);
-        db.exec(`INSERT INTO users_theme_upgrade (${allCols}) SELECT ${allCols} FROM users;`);
-        db.exec('DROP TABLE users;');
-        db.exec('ALTER TABLE users_theme_upgrade RENAME TO users;');
-        const fkViolations = db.prepare('PRAGMA foreign_key_check;').all();
-        if (fkViolations.length > 0) {
-          throw new Error(`Foreign key check failed after migration: ${JSON.stringify(fkViolations[0])}`);
-        }
-        db.exec('COMMIT;');
-      } catch (err) {
-        db.exec('ROLLBACK;');
-        throw err;
-      } finally {
-        db.exec('PRAGMA foreign_keys = ON;');
-      }
-    }
-  }
-  if (!colNames.has('locale')) {
-    db.exec("ALTER TABLE users ADD COLUMN locale TEXT NOT NULL DEFAULT 'en-US';");
-  }
-  if (!colNames.has('date_format')) {
-    db.exec("ALTER TABLE users ADD COLUMN date_format TEXT NOT NULL DEFAULT 'YMD';");
-  }
-  if (!colNames.has('time_format')) {
-    db.exec("ALTER TABLE users ADD COLUMN time_format TEXT NOT NULL DEFAULT '24h';");
-  }
-  if (!colNames.has('default_currency')) {
-    db.exec("ALTER TABLE users ADD COLUMN default_currency TEXT NOT NULL DEFAULT 'AUD';");
-  }
-  if (!colNames.has('use_system_regional')) {
-    db.exec(
-      'ALTER TABLE users ADD COLUMN use_system_regional INTEGER NOT NULL DEFAULT 1 CHECK (use_system_regional IN (0, 1));'
-    );
-    // Preserve custom settings for any existing user who already customized their region
-    db.exec(
-      "UPDATE users SET use_system_regional = 0 WHERE country != 'INTL' OR timezone != 'UTC';"
-    );
-  }
-  if (!colNames.has('has_default_password')) {
-    db.exec(
-      'ALTER TABLE users ADD COLUMN has_default_password INTEGER NOT NULL DEFAULT 0 CHECK (has_default_password IN (0, 1));'
-    );
-    // One-time check on migration: flag default admin if password is still the default 'admin'
-    const existingAdmin = db
-      .prepare('SELECT id, password_hash AS passwordHash FROM users WHERE username = ?')
-      .get(DEFAULT_ADMIN_USERNAME);
-    if (existingAdmin && verifyPassword(DEFAULT_ADMIN_PASSWORD, existingAdmin.passwordHash)) {
-      db.prepare('UPDATE users SET has_default_password = 1 WHERE id = ?').run(existingAdmin.id);
-    }
-  }
-  if (!colNames.has('admin_role')) {
-    db.exec('ALTER TABLE users ADD COLUMN admin_role TEXT REFERENCES roles(key) ON DELETE RESTRICT;');
-  }
-  if (!colNames.has('admin_password_hash')) {
-    db.exec('ALTER TABLE users ADD COLUMN admin_password_hash TEXT;');
-  }
-  if (!colNames.has('must_change_password')) {
-    db.exec(
-      'ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0 CHECK (must_change_password IN (0, 1));'
-    );
-  }
-  if (!colNames.has('pending_admin_confirmation')) {
-    db.exec(
-      'ALTER TABLE users ADD COLUMN pending_admin_confirmation INTEGER NOT NULL DEFAULT 0 CHECK (pending_admin_confirmation IN (0, 1));'
-    );
-  }
+}
 
-  const sessionCols = db.prepare('PRAGMA table_info(sessions)').all();
-  const sessionColNames = new Set(sessionCols.map((c) => c.name));
-  if (!sessionColNames.has('active_duty')) {
-    db.exec(
-      "ALTER TABLE sessions ADD COLUMN active_duty TEXT NOT NULL DEFAULT 'operator' CHECK (active_duty IN ('operator', 'admin'));"
-    );
-  }
-
-  const sysSettingsCols = db.prepare('PRAGMA table_info(system_settings)').all();
-  const sysSettingsColNames = new Set(sysSettingsCols.map((c) => c.name));
-  if (!sysSettingsColNames.has('logo_data_url')) {
-    db.exec("ALTER TABLE system_settings ADD COLUMN logo_data_url TEXT NOT NULL DEFAULT '';");
-  }
-  if (!sysSettingsColNames.has('min_password_length')) {
-    db.exec('ALTER TABLE system_settings ADD COLUMN min_password_length INTEGER NOT NULL DEFAULT 8;');
-  }
-  if (!sysSettingsColNames.has('reject_common_passwords')) {
-    db.exec('ALTER TABLE system_settings ADD COLUMN reject_common_passwords INTEGER NOT NULL DEFAULT 1;');
-  }
-  if (!sysSettingsColNames.has('login_max_attempts')) {
-    db.exec('ALTER TABLE system_settings ADD COLUMN login_max_attempts INTEGER NOT NULL DEFAULT 5;');
-  }
-  if (!sysSettingsColNames.has('login_lockout_minutes')) {
-    db.exec('ALTER TABLE system_settings ADD COLUMN login_lockout_minutes INTEGER NOT NULL DEFAULT 15;');
-  }
-  if (!sysSettingsColNames.has('disable_login_lockout')) {
-    db.exec('ALTER TABLE system_settings ADD COLUMN disable_login_lockout INTEGER NOT NULL DEFAULT 0;');
-  }
-
-  // Migrate legacy 2-role CHECK constraint on users.role to full RBAC roles foreign key
-  timing.measure('legacyRoleSchemaMigrationMs', () => ensureUsersRoleSchema(db));
-
-  // Per-user ledger access control
-  const userColsAfterRole = db.prepare('PRAGMA table_info(users)').all();
-  const userColNamesAfterRole = new Set(userColsAfterRole.map((c) => c.name));
-  if (!userColNamesAfterRole.has('all_systems_access')) {
-    db.exec(
-      'ALTER TABLE users ADD COLUMN all_systems_access INTEGER NOT NULL DEFAULT 1 CHECK (all_systems_access IN (0, 1));'
-    );
-  }
-  if (!userColNamesAfterRole.has('all_apps_access')) {
-    db.exec(
-      'ALTER TABLE users ADD COLUMN all_apps_access INTEGER NOT NULL DEFAULT 1 CHECK (all_apps_access IN (0, 1));'
-    );
-  }
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS user_ledger_access (
-      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
-      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
-      PRIMARY KEY (user_id, ledger_id)
-    );
-    CREATE INDEX IF NOT EXISTS idx_user_ledger_access_ledger ON user_ledger_access(ledger_id);
-
-    CREATE TABLE IF NOT EXISTS user_app_access (
-      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      app_key TEXT NOT NULL,
-      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
-      PRIMARY KEY (user_id, app_key)
-    );
-    CREATE INDEX IF NOT EXISTS idx_user_app_access_key ON user_app_access(app_key);
-  `);
-
-  // Migrate existing audit_logs table if actor duty / role / timezone / local timestamp columns were added later
-  const auditCols = db.prepare('PRAGMA table_info(audit_logs)').all();
-  const auditColNames = new Set(auditCols.map((c) => c.name));
-  if (!auditColNames.has('actor_duty')) {
-    db.exec("ALTER TABLE audit_logs ADD COLUMN actor_duty TEXT NOT NULL DEFAULT 'operator';");
-  }
-  if (!auditColNames.has('actor_role')) {
-    db.exec("ALTER TABLE audit_logs ADD COLUMN actor_role TEXT NOT NULL DEFAULT '';");
-  }
-  if (!auditColNames.has('actor_timezone')) {
-    db.exec("ALTER TABLE audit_logs ADD COLUMN actor_timezone TEXT NOT NULL DEFAULT 'UTC';");
-  }
-  if (!auditColNames.has('actor_tz_name')) {
-    db.exec("ALTER TABLE audit_logs ADD COLUMN actor_tz_name TEXT NOT NULL DEFAULT '';");
-  }
-  if (!auditColNames.has('created_at_local')) {
-    db.exec("ALTER TABLE audit_logs ADD COLUMN created_at_local TEXT NOT NULL DEFAULT '';");
-  }
-
-  // Ensure singleton system_settings row exists (initializing from first admin's region on migration if customized)
-  const sysSettingsColNameSet = new Set(
-    db.prepare('PRAGMA table_info(system_settings)').all().map((c) => c.name)
+function hasLegacyUsersTableRebuild(db) {
+  const usersMeta = db
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'")
+    .get();
+  if (!usersMeta?.sql) return false;
+  return (
+    /CHECK\s*\(\s*theme\s+IN\s*\(\s*'light'\s*,\s*'dark'\s*\)\s*\)/i.test(usersMeta.sql) ||
+    /CHECK\s*\(\s*role\s+IN\s*\(\s*'admin'\s*,\s*'user'\s*\)\s*\)/i.test(usersMeta.sql)
   );
-  if (!sysSettingsColNameSet.has('first_run_setup_token_hash')) {
-    db.exec("ALTER TABLE system_settings ADD COLUMN first_run_setup_token_hash TEXT NOT NULL DEFAULT '';");
-  }
+}
 
-  // Seed initial administrator on empty database ONLY from explicit initialAdmin/env or test opt-in;
-  // never seed predictable admin/admin on fresh installations.
-  const userCount = Number(db.prepare('SELECT COUNT(*) AS count FROM users').get().count);
-  let seededInitialAdmin = false;
-  if (userCount === 0) {
-    const initialAdmin = resolveInitialAdminFromEnv(options);
-    if (initialAdmin) {
-      if (initialAdmin.password.length < 10 || initialAdmin.password.toLowerCase() === 'admin') {
-        throw new Error(
-          'Initial administrator password must be at least 10 characters and cannot be "admin".'
+export function ensureAuthTables(db, options = {}) {
+  const timing = createSchemaTiming('ensureAuthTables', { dbName: 'books' });
+  let pendingSetupToken = null;
+  try {
+    // Legacy SQLite table rebuilds toggle PRAGMA foreign_keys = OFF, which SQLite
+    // only honors outside an active transaction. Run those rebuilds before opening
+    // the batched schema transaction when upgrading a legacy users table.
+    const needsLegacyUsersRebuild = !db.isTransaction && hasLegacyUsersTableRebuild(db);
+    const runAuthSetup = () => {
+      timing.measure('roleSetupMs', () => ensureRolesTable(db));
+
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS users (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+          email TEXT NOT NULL DEFAULT '',
+          title TEXT NOT NULL DEFAULT '',
+          given_name TEXT NOT NULL DEFAULT '',
+          middle_names TEXT NOT NULL DEFAULT '',
+          family_name TEXT NOT NULL DEFAULT '',
+          suffix TEXT NOT NULL DEFAULT '',
+          is_mononym INTEGER NOT NULL DEFAULT 0 CHECK (is_mononym IN (0, 1)),
+          name_order TEXT NOT NULL DEFAULT 'given_first' CHECK (name_order IN ('given_first', 'family_first')),
+          full_name TEXT NOT NULL DEFAULT '',
+          display_name TEXT NOT NULL DEFAULT '',
+          password_hash TEXT NOT NULL,
+          role TEXT NOT NULL DEFAULT '${DEFAULT_USER_ROLE}' REFERENCES roles(key) ON DELETE RESTRICT,
+          all_systems_access INTEGER NOT NULL DEFAULT 1 CHECK (all_systems_access IN (0, 1)),
+          all_apps_access INTEGER NOT NULL DEFAULT 1 CHECK (all_apps_access IN (0, 1)),
+          is_disabled INTEGER NOT NULL DEFAULT 0 CHECK (is_disabled IN (0, 1)),
+          has_default_password INTEGER NOT NULL DEFAULT 0 CHECK (has_default_password IN (0, 1)),
+          must_change_password INTEGER NOT NULL DEFAULT 0 CHECK (must_change_password IN (0, 1)),
+          pending_admin_confirmation INTEGER NOT NULL DEFAULT 0 CHECK (pending_admin_confirmation IN (0, 1)),
+          use_system_regional INTEGER NOT NULL DEFAULT 1 CHECK (use_system_regional IN (0, 1)),
+          country TEXT NOT NULL DEFAULT 'INTL',
+          timezone TEXT NOT NULL DEFAULT 'UTC',
+          locale TEXT NOT NULL DEFAULT 'en-US',
+          date_format TEXT NOT NULL DEFAULT 'YMD',
+          time_format TEXT NOT NULL DEFAULT '24h',
+          default_currency TEXT NOT NULL DEFAULT 'AUD',
+          theme TEXT NOT NULL DEFAULT 'light' CHECK (theme IN ('light', 'dark', 'auto')),
+          admin_role TEXT REFERENCES roles(key) ON DELETE RESTRICT,
+          admin_password_hash TEXT,
+          created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+        );
+
+        CREATE TABLE IF NOT EXISTS system_settings (
+          id INTEGER PRIMARY KEY CHECK (id = 1),
+          country TEXT NOT NULL DEFAULT 'INTL',
+          timezone TEXT NOT NULL DEFAULT 'UTC',
+          locale TEXT NOT NULL DEFAULT 'en-US',
+          date_format TEXT NOT NULL DEFAULT 'YMD',
+          time_format TEXT NOT NULL DEFAULT '24h',
+          default_currency TEXT NOT NULL DEFAULT 'AUD',
+          logo_data_url TEXT NOT NULL DEFAULT '',
+          min_password_length INTEGER NOT NULL DEFAULT 8,
+          reject_common_passwords INTEGER NOT NULL DEFAULT 1,
+          login_max_attempts INTEGER NOT NULL DEFAULT 5,
+          login_lockout_minutes INTEGER NOT NULL DEFAULT 15,
+          disable_login_lockout INTEGER NOT NULL DEFAULT 0,
+          first_run_setup_token_hash TEXT NOT NULL DEFAULT '',
+          updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+        );
+
+        CREATE TABLE IF NOT EXISTS sessions (
+          token_hash TEXT PRIMARY KEY,
+          user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          active_duty TEXT NOT NULL DEFAULT 'operator' CHECK (active_duty IN ('operator', 'admin')),
+          expires_at TEXT NOT NULL,
+          created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+        );
+
+        CREATE TABLE IF NOT EXISTS audit_logs (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          actor_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+          actor_username TEXT NOT NULL,
+          actor_duty TEXT NOT NULL DEFAULT 'operator',
+          actor_role TEXT NOT NULL DEFAULT '',
+          actor_timezone TEXT NOT NULL DEFAULT 'UTC',
+          actor_tz_name TEXT NOT NULL DEFAULT '',
+          action TEXT NOT NULL,
+          target_type TEXT NOT NULL,
+          target_id TEXT NOT NULL DEFAULT '',
+          target_label TEXT NOT NULL DEFAULT '',
+          details_json TEXT NOT NULL DEFAULT '{}',
+          created_at_local TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+        );
+
+        CREATE TABLE IF NOT EXISTS api_tokens (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          name TEXT NOT NULL,
+          token_prefix TEXT NOT NULL,
+          token_hash TEXT NOT NULL UNIQUE,
+          permissions_json TEXT NOT NULL,
+          allowed_ledger_ids_json TEXT,
+          created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+          created_by_username TEXT NOT NULL,
+          expires_at TEXT,
+          last_used_at TEXT,
+          revoked_at TEXT,
+          created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+        );
+        CREATE INDEX IF NOT EXISTS idx_api_tokens_hash ON api_tokens(token_hash);
+
+        CREATE TABLE IF NOT EXISTS idempotency_keys (
+          idempotency_key TEXT NOT NULL,
+          scope_actor TEXT NOT NULL,
+          method TEXT NOT NULL,
+          path TEXT NOT NULL,
+          request_hash TEXT NOT NULL,
+          status_code INTEGER NOT NULL,
+          response_json TEXT NOT NULL,
+          created_at TEXT NOT NULL,
+          expires_at TEXT NOT NULL,
+          PRIMARY KEY (scope_actor, method, path, idempotency_key)
+        );
+        CREATE INDEX IF NOT EXISTS idx_idempotency_keys_expires ON idempotency_keys(expires_at);
+
+        CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+        CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
+        CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs(created_at DESC, id DESC);
+        CREATE INDEX IF NOT EXISTS idx_audit_logs_target ON audit_logs(target_type);
+      `);
+
+      // Migrate existing users table if role / is_disabled / timezone columns were added later
+      const userCols = db.prepare('PRAGMA table_info(users)').all();
+      const colNames = new Set(userCols.map((c) => c.name));
+
+      if (!colNames.has('email')) {
+        db.exec("ALTER TABLE users ADD COLUMN email TEXT NOT NULL DEFAULT '';");
+      }
+      if (!colNames.has('title')) {
+        db.exec("ALTER TABLE users ADD COLUMN title TEXT NOT NULL DEFAULT '';");
+      }
+      if (!colNames.has('full_name')) {
+        db.exec("ALTER TABLE users ADD COLUMN full_name TEXT NOT NULL DEFAULT '';");
+        db.exec("UPDATE users SET full_name = display_name WHERE full_name = '' AND display_name != '';");
+      }
+      if (!colNames.has('given_name')) {
+        db.exec("ALTER TABLE users ADD COLUMN given_name TEXT NOT NULL DEFAULT '';");
+        db.exec("ALTER TABLE users ADD COLUMN middle_names TEXT NOT NULL DEFAULT '';");
+        db.exec("ALTER TABLE users ADD COLUMN family_name TEXT NOT NULL DEFAULT '';");
+        db.exec("ALTER TABLE users ADD COLUMN suffix TEXT NOT NULL DEFAULT '';");
+        db.exec(
+          'ALTER TABLE users ADD COLUMN is_mononym INTEGER NOT NULL DEFAULT 0 CHECK (is_mononym IN (0, 1));'
+        );
+        db.exec(
+          "ALTER TABLE users ADD COLUMN name_order TEXT NOT NULL DEFAULT 'given_first' CHECK (name_order IN ('given_first', 'family_first'));"
+        );
+
+        // Migrate any existing full_name values into structured fields
+        const existingUsers = db
+          .prepare('SELECT id, full_name AS fullName, display_name AS displayName FROM users')
+          .all();
+        const updateMigrated = db.prepare(
+          'UPDATE users SET given_name = ?, middle_names = ?, family_name = ?, is_mononym = ? WHERE id = ?'
+        );
+        for (const u of existingUsers) {
+          const raw = String(u.fullName || u.displayName || '').trim();
+          if (!raw) continue;
+          const parts = raw.split(/\s+/);
+          if (parts.length === 1) {
+            updateMigrated.run(parts[0], '', '', 1, u.id);
+          } else if (parts.length === 2) {
+            updateMigrated.run(parts[0], '', parts[1], 0, u.id);
+          } else {
+            updateMigrated.run(parts[0], parts.slice(1, -1).join(' '), parts[parts.length - 1], 0, u.id);
+          }
+        }
+      }
+      if (!colNames.has('role')) {
+        db.exec(`ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT '${DEFAULT_USER_ROLE}';`);
+      }
+      if (!colNames.has('is_disabled')) {
+        db.exec('ALTER TABLE users ADD COLUMN is_disabled INTEGER NOT NULL DEFAULT 0 CHECK (is_disabled IN (0, 1));');
+      }
+      if (!colNames.has('timezone')) {
+        db.exec("ALTER TABLE users ADD COLUMN timezone TEXT NOT NULL DEFAULT 'UTC';");
+      }
+      if (!colNames.has('country')) {
+        db.exec("ALTER TABLE users ADD COLUMN country TEXT NOT NULL DEFAULT 'INTL';");
+      }
+      if (!colNames.has('theme')) {
+        db.exec("ALTER TABLE users ADD COLUMN theme TEXT NOT NULL DEFAULT 'light' CHECK (theme IN ('light', 'dark', 'auto'));");
+      } else if (!db.isTransaction) {
+        upgradeLegacyUsersThemeConstraint(db);
+      }
+      if (!colNames.has('locale')) {
+        db.exec("ALTER TABLE users ADD COLUMN locale TEXT NOT NULL DEFAULT 'en-US';");
+      }
+      if (!colNames.has('date_format')) {
+        db.exec("ALTER TABLE users ADD COLUMN date_format TEXT NOT NULL DEFAULT 'YMD';");
+      }
+      if (!colNames.has('time_format')) {
+        db.exec("ALTER TABLE users ADD COLUMN time_format TEXT NOT NULL DEFAULT '24h';");
+      }
+      if (!colNames.has('default_currency')) {
+        db.exec("ALTER TABLE users ADD COLUMN default_currency TEXT NOT NULL DEFAULT 'AUD';");
+      }
+      if (!colNames.has('use_system_regional')) {
+        db.exec(
+          'ALTER TABLE users ADD COLUMN use_system_regional INTEGER NOT NULL DEFAULT 1 CHECK (use_system_regional IN (0, 1));'
+        );
+        // Preserve custom settings for any existing user who already customized their region
+        db.exec(
+          "UPDATE users SET use_system_regional = 0 WHERE country != 'INTL' OR timezone != 'UTC';"
         );
       }
-      const fullName = [initialAdmin.givenName, initialAdmin.familyName].filter(Boolean).join(' ') || initialAdmin.displayName;
-      db.prepare(
-        "INSERT INTO users (username, email, title, given_name, middle_names, family_name, suffix, is_mononym, name_order, full_name, display_name, password_hash, role, all_systems_access, is_disabled, has_default_password, must_change_password, use_system_regional, timezone, created_at) VALUES (?, ?, '', ?, '', ?, '', ?, 'given_first', ?, ?, ?, 'admin', 1, 0, 0, ?, 1, ?, ?)"
-      ).run(
-        initialAdmin.username,
-        initialAdmin.email || '',
-        initialAdmin.givenName,
-        initialAdmin.familyName,
-        initialAdmin.familyName ? 0 : 1,
-        fullName,
-        initialAdmin.displayName || fullName,
-        hashPassword(initialAdmin.password),
-        initialAdmin.mustChangePassword ? 1 : 0,
-        DEFAULT_TIMEZONE,
-        utcNowIso()
-      );
-      seededInitialAdmin = true;
-    } else if (options.seedDefaultAdmin === true) {
-      db.prepare(
-        "INSERT INTO users (username, title, given_name, middle_names, family_name, suffix, is_mononym, name_order, full_name, display_name, password_hash, role, is_disabled, has_default_password, use_system_regional, timezone, created_at) VALUES (?, '', 'Administrator', '', '', '', 1, 'given_first', 'Administrator', 'Administrator', ?, 'admin', 0, 1, 1, ?, ?)"
-      ).run(
-        DEFAULT_ADMIN_USERNAME,
-        hashPassword(DEFAULT_ADMIN_PASSWORD),
-        DEFAULT_TIMEZONE,
-        utcNowIso()
-      );
-      seededInitialAdmin = true;
-    }
-  } else {
-    const adminCount = Number(
-      db.prepare("SELECT COUNT(*) AS count FROM users WHERE role = 'admin' OR admin_role = 'admin'").get().count
-    );
-    if (adminCount === 0) {
-      db.exec(
-        "UPDATE users SET role = 'admin' WHERE id = (SELECT id FROM users ORDER BY id ASC LIMIT 1);"
-      );
-    }
-  }
+      if (!colNames.has('has_default_password')) {
+        db.exec(
+          'ALTER TABLE users ADD COLUMN has_default_password INTEGER NOT NULL DEFAULT 0 CHECK (has_default_password IN (0, 1));'
+        );
+        // One-time check on migration: flag default admin if password is still the default 'admin'
+        const existingAdmin = db
+          .prepare('SELECT id, password_hash AS passwordHash FROM users WHERE username = ?')
+          .get(DEFAULT_ADMIN_USERNAME);
+        if (existingAdmin && verifyPassword(DEFAULT_ADMIN_PASSWORD, existingAdmin.passwordHash)) {
+          db.prepare('UPDATE users SET has_default_password = 1 WHERE id = ?').run(existingAdmin.id);
+        }
+      }
+      if (!colNames.has('admin_role')) {
+        db.exec('ALTER TABLE users ADD COLUMN admin_role TEXT REFERENCES roles(key) ON DELETE RESTRICT;');
+      }
+      if (!colNames.has('admin_password_hash')) {
+        db.exec('ALTER TABLE users ADD COLUMN admin_password_hash TEXT;');
+      }
+      if (!colNames.has('must_change_password')) {
+        db.exec(
+          'ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0 CHECK (must_change_password IN (0, 1));'
+        );
+      }
+      if (!colNames.has('pending_admin_confirmation')) {
+        db.exec(
+          'ALTER TABLE users ADD COLUMN pending_admin_confirmation INTEGER NOT NULL DEFAULT 0 CHECK (pending_admin_confirmation IN (0, 1));'
+        );
+      }
 
-  const sysRow = db.prepare('SELECT id, first_run_setup_token_hash AS setupTokenHash FROM system_settings WHERE id = 1').get();
-  if (!sysRow) {
-    const firstAdmin = db
-      .prepare(
-        "SELECT country, timezone, locale, date_format AS dateFormat, time_format AS timeFormat, default_currency AS defaultCurrency FROM users WHERE role = 'admin' OR admin_role = 'admin' ORDER BY id ASC LIMIT 1"
-      )
-      .get();
-    db.prepare(`
-      INSERT INTO system_settings (id, country, timezone, locale, date_format, time_format, default_currency, first_run_setup_token_hash, updated_at)
-      VALUES (1, ?, ?, ?, ?, ?, ?, '', ?)
-    `).run(
-      firstAdmin?.country || 'INTL',
-      firstAdmin?.timezone || DEFAULT_TIMEZONE,
-      firstAdmin?.locale || 'en-US',
-      firstAdmin?.dateFormat || 'YMD',
-      firstAdmin?.timeFormat || '24h',
-      firstAdmin?.defaultCurrency || 'AUD',
-      utcNowIso()
-    );
-  }
+      const sessionCols = db.prepare('PRAGMA table_info(sessions)').all();
+      const sessionColNames = new Set(sessionCols.map((c) => c.name));
+      if (!sessionColNames.has('active_duty')) {
+        db.exec(
+          "ALTER TABLE sessions ADD COLUMN active_duty TEXT NOT NULL DEFAULT 'operator' CHECK (active_duty IN ('operator', 'admin'));"
+        );
+      }
 
-  // If no users exist after initialization, provision a high-entropy one-time setup token hash.
-  const finalUserCount = Number(db.prepare('SELECT COUNT(*) AS count FROM users').get().count);
-  if (finalUserCount === 0 && !seededInitialAdmin) {
-    const currentHash = db
-      .prepare('SELECT first_run_setup_token_hash AS hash FROM system_settings WHERE id = 1')
-      .get()?.hash;
-    if (!currentHash) {
-      const rawToken =
-        String(options.setupToken || process.env.ENTRY_SETUP_TOKEN || '').trim() || generateSetupToken();
-      db.prepare('UPDATE system_settings SET first_run_setup_token_hash = ?, updated_at = ? WHERE id = 1').run(
-        hashSetupToken(rawToken),
-        utcNowIso()
-      );
-      db._initialSetupToken = rawToken;
-      if (options.dbPath && options.dbPath !== ':memory:' && options.writeSetupTokenFile !== false) {
-        db._setupTokenFilePath = writeFirstRunSetupTokenFile(path.dirname(path.resolve(options.dbPath)), rawToken);
+      const sysSettingsCols = db.prepare('PRAGMA table_info(system_settings)').all();
+      const sysSettingsColNames = new Set(sysSettingsCols.map((c) => c.name));
+      if (!sysSettingsColNames.has('logo_data_url')) {
+        db.exec("ALTER TABLE system_settings ADD COLUMN logo_data_url TEXT NOT NULL DEFAULT '';");
+      }
+      if (!sysSettingsColNames.has('min_password_length')) {
+        db.exec('ALTER TABLE system_settings ADD COLUMN min_password_length INTEGER NOT NULL DEFAULT 8;');
+      }
+      if (!sysSettingsColNames.has('reject_common_passwords')) {
+        db.exec('ALTER TABLE system_settings ADD COLUMN reject_common_passwords INTEGER NOT NULL DEFAULT 1;');
+      }
+      if (!sysSettingsColNames.has('login_max_attempts')) {
+        db.exec('ALTER TABLE system_settings ADD COLUMN login_max_attempts INTEGER NOT NULL DEFAULT 5;');
+      }
+      if (!sysSettingsColNames.has('login_lockout_minutes')) {
+        db.exec('ALTER TABLE system_settings ADD COLUMN login_lockout_minutes INTEGER NOT NULL DEFAULT 15;');
+      }
+      if (!sysSettingsColNames.has('disable_login_lockout')) {
+        db.exec('ALTER TABLE system_settings ADD COLUMN disable_login_lockout INTEGER NOT NULL DEFAULT 0;');
+      }
+      if (!sysSettingsColNames.has('first_run_setup_token_hash')) {
+        db.exec("ALTER TABLE system_settings ADD COLUMN first_run_setup_token_hash TEXT NOT NULL DEFAULT '';");
+      }
+
+      // Migrate legacy 2-role CHECK constraint on users.role to full RBAC roles foreign key
+      timing.measure('legacyRoleSchemaMigrationMs', () => ensureUsersRoleSchema(db));
+
+      // Per-user ledger access control
+      const userColsAfterRole = db.prepare('PRAGMA table_info(users)').all();
+      const userColNamesAfterRole = new Set(userColsAfterRole.map((c) => c.name));
+      if (!userColNamesAfterRole.has('all_systems_access')) {
+        db.exec(
+          'ALTER TABLE users ADD COLUMN all_systems_access INTEGER NOT NULL DEFAULT 1 CHECK (all_systems_access IN (0, 1));'
+        );
+      }
+      if (!userColNamesAfterRole.has('all_apps_access')) {
+        db.exec(
+          'ALTER TABLE users ADD COLUMN all_apps_access INTEGER NOT NULL DEFAULT 1 CHECK (all_apps_access IN (0, 1));'
+        );
+      }
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS user_ledger_access (
+          user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
+          created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+          PRIMARY KEY (user_id, ledger_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_user_ledger_access_ledger ON user_ledger_access(ledger_id);
+
+        CREATE TABLE IF NOT EXISTS user_app_access (
+          user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          app_key TEXT NOT NULL,
+          created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+          PRIMARY KEY (user_id, app_key)
+        );
+        CREATE INDEX IF NOT EXISTS idx_user_app_access_key ON user_app_access(app_key);
+      `);
+
+      // Migrate existing audit_logs table if actor duty / role / timezone / local timestamp columns were added later
+      const auditCols = db.prepare('PRAGMA table_info(audit_logs)').all();
+      const auditColNames = new Set(auditCols.map((c) => c.name));
+      if (!auditColNames.has('actor_duty')) {
+        db.exec("ALTER TABLE audit_logs ADD COLUMN actor_duty TEXT NOT NULL DEFAULT 'operator';");
+      }
+      if (!auditColNames.has('actor_role')) {
+        db.exec("ALTER TABLE audit_logs ADD COLUMN actor_role TEXT NOT NULL DEFAULT '';");
+      }
+      if (!auditColNames.has('actor_timezone')) {
+        db.exec("ALTER TABLE audit_logs ADD COLUMN actor_timezone TEXT NOT NULL DEFAULT 'UTC';");
+      }
+      if (!auditColNames.has('actor_tz_name')) {
+        db.exec("ALTER TABLE audit_logs ADD COLUMN actor_tz_name TEXT NOT NULL DEFAULT '';");
+      }
+      if (!auditColNames.has('created_at_local')) {
+        db.exec("ALTER TABLE audit_logs ADD COLUMN created_at_local TEXT NOT NULL DEFAULT '';");
+      }
+
+      // Seed initial administrator on empty database ONLY from explicit initialAdmin/env or test opt-in;
+      // never seed predictable admin/admin on fresh installations.
+      const userCount = Number(db.prepare('SELECT COUNT(*) AS count FROM users').get().count);
+      let seededInitialAdmin = false;
+      if (userCount === 0) {
+        const initialAdmin = resolveInitialAdminFromEnv(options);
+        if (initialAdmin) {
+          if (initialAdmin.password.length < 10 || initialAdmin.password.toLowerCase() === 'admin') {
+            throw new Error(
+              'Initial administrator password must be at least 10 characters and cannot be "admin".'
+            );
+          }
+          const fullName = [initialAdmin.givenName, initialAdmin.familyName].filter(Boolean).join(' ') || initialAdmin.displayName;
+          db.prepare(
+            "INSERT INTO users (username, email, title, given_name, middle_names, family_name, suffix, is_mononym, name_order, full_name, display_name, password_hash, role, all_systems_access, is_disabled, has_default_password, must_change_password, use_system_regional, timezone, created_at) VALUES (?, ?, '', ?, '', ?, '', ?, 'given_first', ?, ?, ?, 'admin', 1, 0, 0, ?, 1, ?, ?)"
+          ).run(
+            initialAdmin.username,
+            initialAdmin.email || '',
+            initialAdmin.givenName,
+            initialAdmin.familyName,
+            initialAdmin.familyName ? 0 : 1,
+            fullName,
+            initialAdmin.displayName || fullName,
+            hashPassword(initialAdmin.password),
+            initialAdmin.mustChangePassword ? 1 : 0,
+            DEFAULT_TIMEZONE,
+            utcNowIso()
+          );
+          seededInitialAdmin = true;
+        } else if (options.seedDefaultAdmin === true) {
+          db.prepare(
+            "INSERT INTO users (username, title, given_name, middle_names, family_name, suffix, is_mononym, name_order, full_name, display_name, password_hash, role, is_disabled, has_default_password, use_system_regional, timezone, created_at) VALUES (?, '', 'Administrator', '', '', '', 1, 'given_first', 'Administrator', 'Administrator', ?, 'admin', 0, 1, 1, ?, ?)"
+          ).run(
+            DEFAULT_ADMIN_USERNAME,
+            hashPassword(DEFAULT_ADMIN_PASSWORD),
+            DEFAULT_TIMEZONE,
+            utcNowIso()
+          );
+          seededInitialAdmin = true;
+        }
+      } else {
+        const adminCount = Number(
+          db.prepare("SELECT COUNT(*) AS count FROM users WHERE role = 'admin' OR admin_role = 'admin'").get().count
+        );
+        if (adminCount === 0) {
+          db.exec(
+            "UPDATE users SET role = 'admin' WHERE id = (SELECT id FROM users ORDER BY id ASC LIMIT 1);"
+          );
+        }
+      }
+
+      const sysRow = db.prepare('SELECT id, first_run_setup_token_hash AS setupTokenHash FROM system_settings WHERE id = 1').get();
+      if (!sysRow) {
+        const firstAdmin = db
+          .prepare(
+            "SELECT country, timezone, locale, date_format AS dateFormat, time_format AS timeFormat, default_currency AS defaultCurrency FROM users WHERE role = 'admin' OR admin_role = 'admin' ORDER BY id ASC LIMIT 1"
+          )
+          .get();
+        db.prepare(`
+          INSERT INTO system_settings (id, country, timezone, locale, date_format, time_format, default_currency, first_run_setup_token_hash, updated_at)
+          VALUES (1, ?, ?, ?, ?, ?, ?, '', ?)
+        `).run(
+          firstAdmin?.country || 'INTL',
+          firstAdmin?.timezone || DEFAULT_TIMEZONE,
+          firstAdmin?.locale || 'en-US',
+          firstAdmin?.dateFormat || 'YMD',
+          firstAdmin?.timeFormat || '24h',
+          firstAdmin?.defaultCurrency || 'AUD',
+          utcNowIso()
+        );
+      }
+
+      // If no users exist after initialization, provision a high-entropy one-time setup token hash.
+      const finalUserCount = Number(db.prepare('SELECT COUNT(*) AS count FROM users').get().count);
+      if (finalUserCount === 0 && !seededInitialAdmin) {
+        const currentHash = db
+          .prepare('SELECT first_run_setup_token_hash AS hash FROM system_settings WHERE id = 1')
+          .get()?.hash;
+        if (!currentHash) {
+          const rawToken =
+            String(options.setupToken || process.env.ENTRY_SETUP_TOKEN || '').trim() || generateSetupToken();
+          db.prepare('UPDATE system_settings SET first_run_setup_token_hash = ?, updated_at = ? WHERE id = 1').run(
+            hashSetupToken(rawToken),
+            utcNowIso()
+          );
+          pendingSetupToken = rawToken;
+        }
+      } else {
+        db.prepare("UPDATE system_settings SET first_run_setup_token_hash = '' WHERE id = 1").run();
+      }
+    };
+
+    if (needsLegacyUsersRebuild) {
+      runAuthSetup();
+    } else {
+      runInTransaction(db, runAuthSetup);
+    }
+
+    if (pendingSetupToken) {
+      db._initialSetupToken = pendingSetupToken;
+      if (
+        !options._deferSetupTokenWrite &&
+        options.dbPath &&
+        options.dbPath !== ':memory:' &&
+        options.writeSetupTokenFile !== false
+      ) {
+        db._setupTokenFilePath = writeFirstRunSetupTokenFile(
+          path.dirname(path.resolve(options.dbPath)),
+          pendingSetupToken
+        );
       }
     }
-  } else {
-    db.prepare("UPDATE system_settings SET first_run_setup_token_hash = '' WHERE id = 1").run();
-  }
+    return pendingSetupToken;
   } finally {
     timing.emit();
   }
@@ -2150,6 +2195,380 @@ export function ensureEnterpriseModuleSchemas(db) {
   });
 }
 
+function hasLegacyJournalEntriesRebuild(db) {
+  const tableRow = db
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'journal_entries'")
+    .get();
+  if (!tableRow?.sql) return false;
+  const colNames = new Set(db.prepare('PRAGMA table_info(journal_entries)').all().map((c) => c.name));
+  const hasReversal =
+    tableRow.sql.includes("'reversal'") &&
+    tableRow.sql.includes("'closing'") &&
+    colNames.has('reverses_entry_id') &&
+    colNames.has('voided_by_entry_id') &&
+    colNames.has('void_reason');
+  const hasPhase5 =
+    tableRow.sql.includes("'adjusting'") &&
+    colNames.has('adjusting_category') &&
+    colNames.has('auto_reverse') &&
+    colNames.has('reverse_date') &&
+    colNames.has('auto_reversed_by_entry_id');
+  return !hasReversal || !hasPhase5;
+}
+
+export function ensureBooksCoreSchema(db, options = {}) {
+  const {
+    dbPath = ':memory:',
+    attachmentsDir = db.attachmentsDir || DEFAULT_ATTACHMENTS_DIR,
+    existingAccountsTable = Boolean(
+      db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'accounts'").get()
+    ),
+  } = options;
+
+  // Legacy pre-v6 tables that require table rebuilds toggle PRAGMA foreign_keys = OFF,
+  // which SQLite only honors outside an active transaction. Run those legacy rebuilds
+  // before entering the batched schema transaction so fresh and modern databases pay
+  // only a single atomic commit while legacy upgrades preserve FK-safe rebuild semantics.
+  if (existingAccountsTable && !db.isTransaction) {
+    if (hasLegacyUsersTableRebuild(db)) {
+      ensureAuthTables(db, { ...options, dbPath, _deferSetupTokenWrite: true });
+    }
+    if (hasLegacyJournalEntriesRebuild(db)) {
+      ensureJournalEntryUserColumns(db);
+      ensureJournalEntryReversalSchema(db);
+      ensurePhase5JournalAndRecurringSchema(db);
+    }
+  }
+
+  let pendingSetupToken = null;
+  runInTransaction(db, () => {
+    if (!existingAccountsTable) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS ledgers (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+          currency TEXT NOT NULL DEFAULT 'AUD',
+          fiscal_year_start_month INTEGER NOT NULL DEFAULT 7 CHECK (fiscal_year_start_month BETWEEN 1 AND 12),
+          fiscal_year_start TEXT NOT NULL DEFAULT '',
+          fiscal_year_end TEXT NOT NULL DEFAULT '',
+          accounting_method TEXT NOT NULL DEFAULT 'accrual' CHECK (accounting_method IN ('accrual', 'cash')),
+          description TEXT NOT NULL DEFAULT '',
+          lock_through_date TEXT NOT NULL DEFAULT '',
+          is_archived INTEGER NOT NULL DEFAULT 0 CHECK (is_archived IN (0, 1)),
+          created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+        );
+
+        CREATE TABLE IF NOT EXISTS accounts (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
+          code TEXT NOT NULL,
+          name TEXT NOT NULL,
+          type TEXT NOT NULL CHECK (type IN ('asset', 'liability', 'equity', 'income', 'expense')),
+          parent_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
+          subtype TEXT NOT NULL DEFAULT '',
+          is_contra INTEGER NOT NULL DEFAULT 0 CHECK (is_contra IN (0, 1)),
+          normal_balance TEXT NOT NULL DEFAULT '' CHECK (normal_balance IN ('', 'debit', 'credit')),
+          cash_flow_bucket TEXT NOT NULL DEFAULT '' CHECK (cash_flow_bucket IN ('', 'cash', 'operating', 'investing', 'financing', 'none')),
+          is_non_cash INTEGER NOT NULL DEFAULT 0 CHECK (is_non_cash IN (0, 1)),
+          is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+          is_control_account INTEGER NOT NULL DEFAULT 0 CHECK (is_control_account IN (0, 1)),
+          owner_module_key TEXT DEFAULT NULL,
+          owner_module_guid TEXT DEFAULT NULL,
+          allow_manual_override INTEGER NOT NULL DEFAULT 1 CHECK (allow_manual_override IN (0, 1)),
+          is_system INTEGER NOT NULL DEFAULT 0 CHECK (is_system IN (0, 1)),
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          UNIQUE (ledger_id, code)
+        );
+
+        CREATE TABLE IF NOT EXISTS journal_entries (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
+          entry_date TEXT NOT NULL,
+          description TEXT NOT NULL,
+          entry_type TEXT NOT NULL DEFAULT 'standard' CHECK (entry_type IN ('opening', 'standard', 'adjusting', 'reversal', 'closing')),
+          adjusting_category TEXT NOT NULL DEFAULT '',
+          auto_reverse INTEGER NOT NULL DEFAULT 0 CHECK (auto_reverse IN (0, 1)),
+          reverse_date TEXT NOT NULL DEFAULT '',
+          auto_reversed_by_entry_id INTEGER REFERENCES journal_entries(id) ON DELETE SET NULL,
+          merchant TEXT NOT NULL DEFAULT '',
+          receipt_number TEXT NOT NULL DEFAULT '',
+          reverses_entry_id INTEGER REFERENCES journal_entries(id) ON DELETE SET NULL,
+          voided_by_entry_id INTEGER REFERENCES journal_entries(id) ON DELETE SET NULL,
+          void_reason TEXT NOT NULL DEFAULT '',
+          source_channel TEXT NOT NULL DEFAULT 'MANUAL_UI',
+          source_module_key TEXT DEFAULT NULL,
+          source_module_guid TEXT DEFAULT NULL,
+          override_category TEXT DEFAULT NULL,
+          override_reason TEXT DEFAULT NULL,
+          override_authorized_by TEXT DEFAULT NULL,
+          override_authorized_at TEXT DEFAULT NULL,
+          created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+          created_by_username TEXT NOT NULL DEFAULT '',
+          created_by_timezone TEXT NOT NULL DEFAULT 'UTC',
+          created_by_tz_name TEXT NOT NULL DEFAULT '',
+          created_at_local TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+        );
+
+        CREATE TABLE IF NOT EXISTS journal_lines (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          entry_id INTEGER NOT NULL REFERENCES journal_entries(id) ON DELETE CASCADE,
+          account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+          debit_cents INTEGER NOT NULL DEFAULT 0 CHECK (debit_cents >= 0),
+          credit_cents INTEGER NOT NULL DEFAULT 0 CHECK (credit_cents >= 0),
+          memo TEXT NOT NULL DEFAULT '',
+          department_id INTEGER REFERENCES departments(id) ON DELETE SET NULL,
+          is_reconciled INTEGER NOT NULL DEFAULT 0 CHECK (is_reconciled IN (0, 1)),
+          reconciliation_id INTEGER REFERENCES bank_reconciliations(id) ON DELETE SET NULL,
+          tx_currency TEXT DEFAULT NULL,
+          tx_amount_cents INTEGER DEFAULT NULL,
+          fx_rate REAL DEFAULT NULL,
+          fx_rate_date TEXT DEFAULT NULL,
+          fx_rate_source TEXT DEFAULT NULL,
+          fx_rounding_cents INTEGER DEFAULT NULL,
+          tax_code_id INTEGER REFERENCES tax_codes(id) ON DELETE SET NULL,
+          merchant_name TEXT DEFAULT NULL,
+          merchant_category TEXT DEFAULT NULL,
+          receipt_ref TEXT DEFAULT NULL,
+          is_tax_deductible INTEGER DEFAULT NULL CHECK (is_tax_deductible IN (0, 1)),
+          gift_receipt_ref TEXT DEFAULT NULL,
+          gift_notes TEXT DEFAULT NULL,
+          tax_rate_bps INTEGER NOT NULL DEFAULT 0,
+          tax_code_version_id INTEGER,
+          tax_applies_to TEXT,
+          tax_is_recoverable INTEGER,
+          tax_report_category TEXT,
+          net_amount_cents INTEGER NOT NULL DEFAULT 0,
+          tax_amount_cents INTEGER NOT NULL DEFAULT 0,
+          CHECK (
+            (debit_cents > 0 AND credit_cents = 0) OR
+            (credit_cents > 0 AND debit_cents = 0)
+          )
+        );
+
+        CREATE TABLE IF NOT EXISTS posting_rules (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          ledger_id INTEGER NOT NULL,
+          module_key TEXT NOT NULL,
+          event_type TEXT NOT NULL,
+          role_scope TEXT NOT NULL DEFAULT '*',
+          tax_treatment TEXT NOT NULL DEFAULT 'NONE',
+          debit_account_id INTEGER NOT NULL REFERENCES accounts(id),
+          credit_account_id INTEGER NOT NULL REFERENCES accounts(id),
+          tax_account_id INTEGER DEFAULT NULL REFERENCES accounts(id),
+          tax_rate_bps INTEGER NOT NULL DEFAULT 0 CHECK (tax_rate_bps >= 0 AND tax_rate_bps <= 10000),
+          description_template TEXT NOT NULL DEFAULT '',
+          is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+          priority INTEGER NOT NULL DEFAULT 100,
+          created_by TEXT DEFAULT NULL,
+          updated_by TEXT DEFAULT NULL,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          UNIQUE(ledger_id, module_key, event_type, role_scope, tax_treatment)
+        );
+        CREATE INDEX IF NOT EXISTS idx_posting_rules_lookup
+          ON posting_rules(ledger_id, is_active, event_type, module_key);
+
+        CREATE INDEX IF NOT EXISTS idx_accounts_control
+          ON accounts(ledger_id, is_control_account, owner_module_key);
+        CREATE INDEX IF NOT EXISTS idx_journal_entries_source
+          ON journal_entries(ledger_id, source_channel, source_module_key);
+        CREATE INDEX IF NOT EXISTS idx_journal_entries_override
+          ON journal_entries(ledger_id, override_category);
+
+        CREATE TRIGGER IF NOT EXISTS trg_accounts_control_owner_insert
+        BEFORE INSERT ON accounts
+        WHEN NEW.is_control_account = 1 AND (NEW.owner_module_key IS NULL OR TRIM(NEW.owner_module_key) = '')
+        BEGIN
+          SELECT RAISE(ABORT, 'Control accounts must specify a non-empty owner_module_key.');
+        END;
+        CREATE TRIGGER IF NOT EXISTS trg_accounts_control_owner_update
+        BEFORE UPDATE ON accounts
+        WHEN NEW.is_control_account = 1 AND (NEW.owner_module_key IS NULL OR TRIM(NEW.owner_module_key) = '')
+        BEGIN
+          SELECT RAISE(ABORT, 'Control accounts must specify a non-empty owner_module_key.');
+        END;
+        CREATE TRIGGER IF NOT EXISTS trg_journal_entries_immutable_core
+        BEFORE UPDATE ON journal_entries
+        WHEN OLD.entry_date != NEW.entry_date
+          OR OLD.description != NEW.description
+          OR OLD.entry_type != NEW.entry_type
+          OR OLD.ledger_id != NEW.ledger_id
+        BEGIN
+          SELECT RAISE(ABORT, 'Posted journal entry core fields (date, description, type, ledger) are immutable.');
+        END;
+        CREATE TRIGGER IF NOT EXISTS trg_journal_lines_immutable_core
+        BEFORE UPDATE ON journal_lines
+        WHEN OLD.entry_id != NEW.entry_id
+          OR OLD.account_id != NEW.account_id
+          OR OLD.debit_cents != NEW.debit_cents
+          OR OLD.credit_cents != NEW.credit_cents
+        BEGIN
+          SELECT RAISE(ABORT, 'Posted journal lines (entry, account, debit, credit) are immutable.');
+        END;
+      `);
+      createIndexes(db);
+    }
+
+    pendingSetupToken = ensureAuthTables(db, { ...options, dbPath, _deferSetupTokenWrite: true });
+    ensureAccountHierarchyColumn(db);
+    ensureAccountTaxonomyColumns(db);
+    ensureDepartmentsSchema(db);
+    ensureReconciliationSchema(db);
+    ensureBudgetsSchema(db);
+    ensureLedgerMetadataColumns(db);
+    ensureJournalEntryUserColumns(db);
+    ensureJournalEntryReversalSchema(db);
+    ensureFiscalCloseTable(db);
+    ensureReceiptItemsTable(db);
+    ensurePhase5JournalAndRecurringSchema(db);
+    ensurePhase6FiscalPeriodsSchema(db);
+    ensureEnterpriseModuleSchemas(db);
+    ensureAttachmentsTable(db, attachmentsDir);
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS tax_settings (
+        ledger_id INTEGER PRIMARY KEY REFERENCES ledgers(id) ON DELETE CASCADE,
+        is_tax_registered INTEGER NOT NULL DEFAULT 0 CHECK (is_tax_registered IN (0, 1)),
+        jurisdiction TEXT NOT NULL DEFAULT 'AU',
+        tax_label TEXT NOT NULL DEFAULT 'GST',
+        reporting_basis TEXT NOT NULL DEFAULT 'accrual' CHECK (reporting_basis IN ('accrual', 'cash')),
+        reporting_frequency TEXT NOT NULL DEFAULT 'quarterly' CHECK (reporting_frequency IN ('monthly', 'quarterly', 'annual')),
+        tax_id_number TEXT NOT NULL DEFAULT '',
+        default_price_mode TEXT NOT NULL DEFAULT 'inclusive' CHECK (default_price_mode IN ('inclusive', 'exclusive')),
+        collected_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
+        paid_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+      );
+
+      CREATE TABLE IF NOT EXISTS tax_codes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
+        code TEXT NOT NULL COLLATE NOCASE,
+        name TEXT NOT NULL,
+        rate_bps INTEGER NOT NULL DEFAULT 0 CHECK (rate_bps >= 0 AND rate_bps <= 10000),
+        applies_to TEXT NOT NULL DEFAULT 'both' CHECK (applies_to IN ('both', 'sales', 'purchases')),
+        is_recoverable INTEGER NOT NULL DEFAULT 1 CHECK (is_recoverable IN (0, 1)),
+        report_category TEXT NOT NULL DEFAULT 'standard',
+        is_default_sales INTEGER NOT NULL DEFAULT 0 CHECK (is_default_sales IN (0, 1)),
+        is_default_purchases INTEGER NOT NULL DEFAULT 0 CHECK (is_default_purchases IN (0, 1)),
+        is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+        UNIQUE (ledger_id, code)
+      );
+      CREATE INDEX IF NOT EXISTS idx_tax_codes_ledger ON tax_codes(ledger_id, is_active);
+
+      CREATE TABLE IF NOT EXISTS tax_code_versions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
+        tax_code_id INTEGER NOT NULL REFERENCES tax_codes(id) ON DELETE CASCADE,
+        effective_from TEXT NOT NULL,
+        rate_bps INTEGER NOT NULL CHECK (rate_bps >= 0 AND rate_bps <= 10000),
+        applies_to TEXT NOT NULL CHECK (applies_to IN ('both', 'sales', 'purchases')),
+        is_recoverable INTEGER NOT NULL CHECK (is_recoverable IN (0, 1)),
+        report_category TEXT NOT NULL,
+        is_active INTEGER NOT NULL CHECK (is_active IN (0, 1)),
+        provenance TEXT NOT NULL DEFAULT 'configured',
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+        UNIQUE (tax_code_id, effective_from, provenance)
+      );
+      CREATE INDEX IF NOT EXISTS idx_tax_code_versions_effective
+        ON tax_code_versions(ledger_id, tax_code_id, effective_from DESC);
+      CREATE TRIGGER IF NOT EXISTS tax_code_versions_no_update
+        BEFORE UPDATE ON tax_code_versions BEGIN
+          SELECT RAISE(ABORT, 'Tax-code versions are immutable; append a new effective-dated version.');
+        END;
+      CREATE TRIGGER IF NOT EXISTS tax_code_versions_no_delete
+        BEFORE DELETE ON tax_code_versions
+        WHEN EXISTS (SELECT 1 FROM ledgers WHERE id = OLD.ledger_id)
+          AND EXISTS (SELECT 1 FROM tax_codes WHERE id = OLD.tax_code_id)
+        BEGIN
+          SELECT RAISE(ABORT, 'Tax-code versions are immutable and cannot be deleted.');
+        END;
+    `);
+    const jlTaxCols = new Set(db.prepare('PRAGMA table_info(journal_lines)').all().map((c) => c.name));
+    if (!jlTaxCols.has('tax_code_id')) {
+      db.exec('ALTER TABLE journal_lines ADD COLUMN tax_code_id INTEGER REFERENCES tax_codes(id) ON DELETE SET NULL;');
+    }
+    if (!jlTaxCols.has('merchant_name')) {
+      db.exec('ALTER TABLE journal_lines ADD COLUMN merchant_name TEXT DEFAULT NULL;');
+    }
+    if (!jlTaxCols.has('merchant_category')) {
+      db.exec('ALTER TABLE journal_lines ADD COLUMN merchant_category TEXT DEFAULT NULL;');
+    }
+    if (!jlTaxCols.has('receipt_ref')) {
+      db.exec('ALTER TABLE journal_lines ADD COLUMN receipt_ref TEXT DEFAULT NULL;');
+    }
+    if (!jlTaxCols.has('is_tax_deductible')) {
+      db.exec('ALTER TABLE journal_lines ADD COLUMN is_tax_deductible INTEGER DEFAULT NULL CHECK (is_tax_deductible IN (0, 1));');
+    }
+    if (!jlTaxCols.has('gift_receipt_ref')) {
+      db.exec('ALTER TABLE journal_lines ADD COLUMN gift_receipt_ref TEXT DEFAULT NULL;');
+    }
+    if (!jlTaxCols.has('gift_notes')) {
+      db.exec('ALTER TABLE journal_lines ADD COLUMN gift_notes TEXT DEFAULT NULL;');
+    }
+    if (!jlTaxCols.has('tax_rate_bps')) {
+      db.exec('ALTER TABLE journal_lines ADD COLUMN tax_rate_bps INTEGER NOT NULL DEFAULT 0;');
+    }
+    if (!jlTaxCols.has('tax_code_version_id')) {
+      db.exec('ALTER TABLE journal_lines ADD COLUMN tax_code_version_id INTEGER;');
+    }
+    if (!jlTaxCols.has('tax_applies_to')) {
+      db.exec('ALTER TABLE journal_lines ADD COLUMN tax_applies_to TEXT;');
+    }
+    if (!jlTaxCols.has('tax_is_recoverable')) {
+      db.exec('ALTER TABLE journal_lines ADD COLUMN tax_is_recoverable INTEGER;');
+    }
+    if (!jlTaxCols.has('tax_report_category')) {
+      db.exec('ALTER TABLE journal_lines ADD COLUMN tax_report_category TEXT;');
+    }
+    if (!jlTaxCols.has('net_amount_cents')) {
+      db.exec('ALTER TABLE journal_lines ADD COLUMN net_amount_cents INTEGER NOT NULL DEFAULT 0;');
+    }
+    if (!jlTaxCols.has('tax_amount_cents')) {
+      db.exec('ALTER TABLE journal_lines ADD COLUMN tax_amount_cents INTEGER NOT NULL DEFAULT 0;');
+    }
+    db.exec(`
+      CREATE INDEX IF NOT EXISTS idx_journal_lines_tax_code ON journal_lines(tax_code_id);
+      CREATE TABLE IF NOT EXISTS tutorial_progress (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        tutorial_key TEXT NOT NULL DEFAULT 'mazo_resells_y1',
+        ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
+        current_step_index INTEGER NOT NULL DEFAULT 0,
+        completed_steps_json TEXT NOT NULL DEFAULT '[]',
+        step_entries_json TEXT NOT NULL DEFAULT '{}',
+        passed_quizzes_json TEXT NOT NULL DEFAULT '[]',
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+        UNIQUE (user_id, tutorial_key)
+      );
+      CREATE INDEX IF NOT EXISTS idx_tutorial_progress_user ON tutorial_progress(user_id, tutorial_key);
+    `);
+
+    const ledgerCount = db.prepare('SELECT COUNT(*) AS count FROM ledgers').get();
+    if (Number(ledgerCount.count) === 0) {
+      const info = db.prepare('INSERT INTO ledgers (name) VALUES (?)').run(DEFAULT_LEDGER_NAME);
+      seedDefaultAccounts(db, Number(info.lastInsertRowid));
+    }
+
+    ensureFxSchema(db);
+    ensureLoanAuditSchema(db);
+    ensureNovatedLeaseSchema(db);
+  });
+
+  if (
+    pendingSetupToken &&
+    dbPath &&
+    dbPath !== ':memory:' &&
+    options.writeSetupTokenFile !== false
+  ) {
+    db._setupTokenFilePath = writeFirstRunSetupTokenFile(
+      path.dirname(path.resolve(dbPath)),
+      pendingSetupToken
+    );
+  }
+}
+
 export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
   let attachmentsDir;
   let autoTempAttachmentsDir = null;
@@ -2212,315 +2631,10 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
       error.code = 'BOOKS_LEGACY_SINGLE_LEDGER_UNSUPPORTED';
       throw error;
     }
-  } else {
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS ledgers (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        name TEXT NOT NULL UNIQUE COLLATE NOCASE,
-        currency TEXT NOT NULL DEFAULT 'AUD',
-        fiscal_year_start_month INTEGER NOT NULL DEFAULT 7 CHECK (fiscal_year_start_month BETWEEN 1 AND 12),
-        fiscal_year_start TEXT NOT NULL DEFAULT '',
-        fiscal_year_end TEXT NOT NULL DEFAULT '',
-        accounting_method TEXT NOT NULL DEFAULT 'accrual' CHECK (accounting_method IN ('accrual', 'cash')),
-        description TEXT NOT NULL DEFAULT '',
-        lock_through_date TEXT NOT NULL DEFAULT '',
-        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-      );
-
-      CREATE TABLE IF NOT EXISTS accounts (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
-        code TEXT NOT NULL,
-        name TEXT NOT NULL,
-        type TEXT NOT NULL CHECK (type IN ('asset', 'liability', 'equity', 'income', 'expense')),
-        parent_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
-        is_control_account INTEGER NOT NULL DEFAULT 0 CHECK (is_control_account IN (0, 1)),
-        owner_module_key TEXT DEFAULT NULL,
-        owner_module_guid TEXT DEFAULT NULL,
-        allow_manual_override INTEGER NOT NULL DEFAULT 1 CHECK (allow_manual_override IN (0, 1)),
-        is_system INTEGER NOT NULL DEFAULT 0 CHECK (is_system IN (0, 1)),
-        created_at TEXT NOT NULL DEFAULT (datetime('now')),
-        UNIQUE (ledger_id, code)
-      );
-
-      CREATE TABLE IF NOT EXISTS journal_entries (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
-        entry_date TEXT NOT NULL,
-        description TEXT NOT NULL,
-        entry_type TEXT NOT NULL DEFAULT 'standard' CHECK (entry_type IN ('opening', 'standard', 'adjusting', 'reversal', 'closing')),
-        adjusting_category TEXT NOT NULL DEFAULT '',
-        auto_reverse INTEGER NOT NULL DEFAULT 0 CHECK (auto_reverse IN (0, 1)),
-        reverse_date TEXT NOT NULL DEFAULT '',
-        auto_reversed_by_entry_id INTEGER REFERENCES journal_entries(id) ON DELETE SET NULL,
-        merchant TEXT NOT NULL DEFAULT '',
-        receipt_number TEXT NOT NULL DEFAULT '',
-        reverses_entry_id INTEGER REFERENCES journal_entries(id) ON DELETE SET NULL,
-        voided_by_entry_id INTEGER REFERENCES journal_entries(id) ON DELETE SET NULL,
-        void_reason TEXT NOT NULL DEFAULT '',
-        source_channel TEXT NOT NULL DEFAULT 'MANUAL_UI',
-        source_module_key TEXT DEFAULT NULL,
-        source_module_guid TEXT DEFAULT NULL,
-        override_category TEXT DEFAULT NULL,
-        override_reason TEXT DEFAULT NULL,
-        override_authorized_by TEXT DEFAULT NULL,
-        override_authorized_at TEXT DEFAULT NULL,
-        created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
-        created_by_username TEXT NOT NULL DEFAULT '',
-        created_by_timezone TEXT NOT NULL DEFAULT 'UTC',
-        created_by_tz_name TEXT NOT NULL DEFAULT '',
-        created_at_local TEXT NOT NULL DEFAULT '',
-        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-      );
-
-      CREATE TABLE IF NOT EXISTS journal_lines (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        entry_id INTEGER NOT NULL REFERENCES journal_entries(id) ON DELETE CASCADE,
-        account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
-        debit_cents INTEGER NOT NULL DEFAULT 0 CHECK (debit_cents >= 0),
-        credit_cents INTEGER NOT NULL DEFAULT 0 CHECK (credit_cents >= 0),
-        memo TEXT NOT NULL DEFAULT '',
-        tx_currency TEXT DEFAULT NULL,
-        tx_amount_cents INTEGER DEFAULT NULL,
-        fx_rate REAL DEFAULT NULL,
-        fx_rate_date TEXT DEFAULT NULL,
-        fx_rate_source TEXT DEFAULT NULL,
-        fx_rounding_cents INTEGER DEFAULT NULL,
-        tax_code_id INTEGER REFERENCES tax_codes(id) ON DELETE SET NULL,
-        merchant_name TEXT DEFAULT NULL,
-        merchant_category TEXT DEFAULT NULL,
-        receipt_ref TEXT DEFAULT NULL,
-        is_tax_deductible INTEGER DEFAULT NULL CHECK (is_tax_deductible IN (0, 1)),
-        gift_receipt_ref TEXT DEFAULT NULL,
-        gift_notes TEXT DEFAULT NULL,
-        tax_rate_bps INTEGER NOT NULL DEFAULT 0,
-        tax_code_version_id INTEGER,
-        tax_applies_to TEXT,
-        tax_is_recoverable INTEGER,
-        tax_report_category TEXT,
-        net_amount_cents INTEGER NOT NULL DEFAULT 0,
-        tax_amount_cents INTEGER NOT NULL DEFAULT 0,
-        CHECK (
-          (debit_cents > 0 AND credit_cents = 0) OR
-          (credit_cents > 0 AND debit_cents = 0)
-        )
-      );
-
-      CREATE TABLE IF NOT EXISTS posting_rules (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        ledger_id INTEGER NOT NULL,
-        module_key TEXT NOT NULL,
-        event_type TEXT NOT NULL,
-        role_scope TEXT NOT NULL DEFAULT '*',
-        tax_treatment TEXT NOT NULL DEFAULT 'NONE',
-        debit_account_id INTEGER NOT NULL REFERENCES accounts(id),
-        credit_account_id INTEGER NOT NULL REFERENCES accounts(id),
-        tax_account_id INTEGER DEFAULT NULL REFERENCES accounts(id),
-        tax_rate_bps INTEGER NOT NULL DEFAULT 0 CHECK (tax_rate_bps >= 0 AND tax_rate_bps <= 10000),
-        description_template TEXT NOT NULL DEFAULT '',
-        is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
-        priority INTEGER NOT NULL DEFAULT 100,
-        created_by TEXT DEFAULT NULL,
-        updated_by TEXT DEFAULT NULL,
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL,
-        UNIQUE(ledger_id, module_key, event_type, role_scope, tax_treatment)
-      );
-      CREATE INDEX IF NOT EXISTS idx_posting_rules_lookup
-        ON posting_rules(ledger_id, is_active, event_type, module_key);
-
-      CREATE INDEX IF NOT EXISTS idx_accounts_control
-        ON accounts(ledger_id, is_control_account, owner_module_key);
-      CREATE INDEX IF NOT EXISTS idx_journal_entries_source
-        ON journal_entries(ledger_id, source_channel, source_module_key);
-      CREATE INDEX IF NOT EXISTS idx_journal_entries_override
-        ON journal_entries(ledger_id, override_category);
-
-      CREATE TRIGGER IF NOT EXISTS trg_accounts_control_owner_insert
-      BEFORE INSERT ON accounts
-      WHEN NEW.is_control_account = 1 AND (NEW.owner_module_key IS NULL OR TRIM(NEW.owner_module_key) = '')
-      BEGIN
-        SELECT RAISE(ABORT, 'Control accounts must specify a non-empty owner_module_key.');
-      END;
-      CREATE TRIGGER IF NOT EXISTS trg_accounts_control_owner_update
-      BEFORE UPDATE ON accounts
-      WHEN NEW.is_control_account = 1 AND (NEW.owner_module_key IS NULL OR TRIM(NEW.owner_module_key) = '')
-      BEGIN
-        SELECT RAISE(ABORT, 'Control accounts must specify a non-empty owner_module_key.');
-      END;
-      CREATE TRIGGER IF NOT EXISTS trg_journal_entries_immutable_core
-      BEFORE UPDATE ON journal_entries
-      WHEN OLD.entry_date != NEW.entry_date
-        OR OLD.description != NEW.description
-        OR OLD.entry_type != NEW.entry_type
-        OR OLD.ledger_id != NEW.ledger_id
-      BEGIN
-        SELECT RAISE(ABORT, 'Posted journal entry core fields (date, description, type, ledger) are immutable.');
-      END;
-      CREATE TRIGGER IF NOT EXISTS trg_journal_lines_immutable_core
-      BEFORE UPDATE ON journal_lines
-      WHEN OLD.entry_id != NEW.entry_id
-        OR OLD.account_id != NEW.account_id
-        OR OLD.debit_cents != NEW.debit_cents
-        OR OLD.credit_cents != NEW.credit_cents
-      BEGIN
-        SELECT RAISE(ABORT, 'Posted journal lines (entry, account, debit, credit) are immutable.');
-      END;
-    `);
-    createIndexes(db);
   }
 
-  ensureAuthTables(db, { ...options, dbPath });
-  ensureAccountHierarchyColumn(db);
-  ensureAccountTaxonomyColumns(db);
-  ensureDepartmentsSchema(db);
-  ensureReconciliationSchema(db);
-  ensureBudgetsSchema(db);
-  ensureLedgerMetadataColumns(db);
-  ensureJournalEntryUserColumns(db);
-  ensureJournalEntryReversalSchema(db);
-  ensureFiscalCloseTable(db);
-  ensureReceiptItemsTable(db);
-  ensurePhase5JournalAndRecurringSchema(db);
-  ensurePhase6FiscalPeriodsSchema(db);
-  ensureEnterpriseModuleSchemas(db);
-  ensureAttachmentsTable(db, attachmentsDir);
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS tax_settings (
-      ledger_id INTEGER PRIMARY KEY REFERENCES ledgers(id) ON DELETE CASCADE,
-      is_tax_registered INTEGER NOT NULL DEFAULT 0 CHECK (is_tax_registered IN (0, 1)),
-      jurisdiction TEXT NOT NULL DEFAULT 'AU',
-      tax_label TEXT NOT NULL DEFAULT 'GST',
-      reporting_basis TEXT NOT NULL DEFAULT 'accrual' CHECK (reporting_basis IN ('accrual', 'cash')),
-      reporting_frequency TEXT NOT NULL DEFAULT 'quarterly' CHECK (reporting_frequency IN ('monthly', 'quarterly', 'annual')),
-      tax_id_number TEXT NOT NULL DEFAULT '',
-      default_price_mode TEXT NOT NULL DEFAULT 'inclusive' CHECK (default_price_mode IN ('inclusive', 'exclusive')),
-      collected_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
-      paid_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
-      updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-    );
+  ensureBooksCoreSchema(db, { ...options, dbPath, attachmentsDir, existingAccountsTable: Boolean(existingAccountsTable) });
 
-    CREATE TABLE IF NOT EXISTS tax_codes (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
-      code TEXT NOT NULL COLLATE NOCASE,
-      name TEXT NOT NULL,
-      rate_bps INTEGER NOT NULL DEFAULT 0 CHECK (rate_bps >= 0 AND rate_bps <= 10000),
-      applies_to TEXT NOT NULL DEFAULT 'both' CHECK (applies_to IN ('both', 'sales', 'purchases')),
-      is_recoverable INTEGER NOT NULL DEFAULT 1 CHECK (is_recoverable IN (0, 1)),
-      report_category TEXT NOT NULL DEFAULT 'standard',
-      is_default_sales INTEGER NOT NULL DEFAULT 0 CHECK (is_default_sales IN (0, 1)),
-      is_default_purchases INTEGER NOT NULL DEFAULT 0 CHECK (is_default_purchases IN (0, 1)),
-      is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
-      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
-      UNIQUE (ledger_id, code)
-    );
-    CREATE INDEX IF NOT EXISTS idx_tax_codes_ledger ON tax_codes(ledger_id, is_active);
-
-    CREATE TABLE IF NOT EXISTS tax_code_versions (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
-      tax_code_id INTEGER NOT NULL REFERENCES tax_codes(id) ON DELETE CASCADE,
-      effective_from TEXT NOT NULL,
-      rate_bps INTEGER NOT NULL CHECK (rate_bps >= 0 AND rate_bps <= 10000),
-      applies_to TEXT NOT NULL CHECK (applies_to IN ('both', 'sales', 'purchases')),
-      is_recoverable INTEGER NOT NULL CHECK (is_recoverable IN (0, 1)),
-      report_category TEXT NOT NULL,
-      is_active INTEGER NOT NULL CHECK (is_active IN (0, 1)),
-      provenance TEXT NOT NULL DEFAULT 'configured',
-      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
-      UNIQUE (tax_code_id, effective_from, provenance)
-    );
-    CREATE INDEX IF NOT EXISTS idx_tax_code_versions_effective
-      ON tax_code_versions(ledger_id, tax_code_id, effective_from DESC);
-    CREATE TRIGGER IF NOT EXISTS tax_code_versions_no_update
-      BEFORE UPDATE ON tax_code_versions BEGIN
-        SELECT RAISE(ABORT, 'Tax-code versions are immutable; append a new effective-dated version.');
-      END;
-    CREATE TRIGGER IF NOT EXISTS tax_code_versions_no_delete
-      BEFORE DELETE ON tax_code_versions
-      WHEN EXISTS (SELECT 1 FROM ledgers WHERE id = OLD.ledger_id)
-        AND EXISTS (SELECT 1 FROM tax_codes WHERE id = OLD.tax_code_id)
-      BEGIN
-        SELECT RAISE(ABORT, 'Tax-code versions are immutable and cannot be deleted.');
-      END;
-  `);
-  const jlTaxCols = new Set(db.prepare('PRAGMA table_info(journal_lines)').all().map((c) => c.name));
-  if (!jlTaxCols.has('tax_code_id')) {
-    db.exec('ALTER TABLE journal_lines ADD COLUMN tax_code_id INTEGER REFERENCES tax_codes(id) ON DELETE SET NULL;');
-  }
-  if (!jlTaxCols.has('merchant_name')) {
-    db.exec('ALTER TABLE journal_lines ADD COLUMN merchant_name TEXT DEFAULT NULL;');
-  }
-  if (!jlTaxCols.has('merchant_category')) {
-    db.exec('ALTER TABLE journal_lines ADD COLUMN merchant_category TEXT DEFAULT NULL;');
-  }
-  if (!jlTaxCols.has('receipt_ref')) {
-    db.exec('ALTER TABLE journal_lines ADD COLUMN receipt_ref TEXT DEFAULT NULL;');
-  }
-  if (!jlTaxCols.has('is_tax_deductible')) {
-    db.exec('ALTER TABLE journal_lines ADD COLUMN is_tax_deductible INTEGER DEFAULT NULL CHECK (is_tax_deductible IN (0, 1));');
-  }
-  if (!jlTaxCols.has('gift_receipt_ref')) {
-    db.exec('ALTER TABLE journal_lines ADD COLUMN gift_receipt_ref TEXT DEFAULT NULL;');
-  }
-  if (!jlTaxCols.has('gift_notes')) {
-    db.exec('ALTER TABLE journal_lines ADD COLUMN gift_notes TEXT DEFAULT NULL;');
-  }
-  if (!jlTaxCols.has('tax_rate_bps')) {
-    db.exec('ALTER TABLE journal_lines ADD COLUMN tax_rate_bps INTEGER NOT NULL DEFAULT 0;');
-  }
-  if (!jlTaxCols.has('tax_code_version_id')) {
-    db.exec('ALTER TABLE journal_lines ADD COLUMN tax_code_version_id INTEGER;');
-  }
-  if (!jlTaxCols.has('tax_applies_to')) {
-    db.exec('ALTER TABLE journal_lines ADD COLUMN tax_applies_to TEXT;');
-  }
-  if (!jlTaxCols.has('tax_is_recoverable')) {
-    db.exec('ALTER TABLE journal_lines ADD COLUMN tax_is_recoverable INTEGER;');
-  }
-  if (!jlTaxCols.has('tax_report_category')) {
-    db.exec('ALTER TABLE journal_lines ADD COLUMN tax_report_category TEXT;');
-  }
-  if (!jlTaxCols.has('net_amount_cents')) {
-    db.exec('ALTER TABLE journal_lines ADD COLUMN net_amount_cents INTEGER NOT NULL DEFAULT 0;');
-  }
-  if (!jlTaxCols.has('tax_amount_cents')) {
-    db.exec('ALTER TABLE journal_lines ADD COLUMN tax_amount_cents INTEGER NOT NULL DEFAULT 0;');
-  }
-  db.exec('CREATE INDEX IF NOT EXISTS idx_journal_lines_tax_code ON journal_lines(tax_code_id);');
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS tutorial_progress (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      tutorial_key TEXT NOT NULL DEFAULT 'mazo_resells_y1',
-      ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
-      current_step_index INTEGER NOT NULL DEFAULT 0,
-      completed_steps_json TEXT NOT NULL DEFAULT '[]',
-      step_entries_json TEXT NOT NULL DEFAULT '{}',
-      passed_quizzes_json TEXT NOT NULL DEFAULT '[]',
-      updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
-      UNIQUE (user_id, tutorial_key)
-    );
-    CREATE INDEX IF NOT EXISTS idx_tutorial_progress_user ON tutorial_progress(user_id, tutorial_key);
-  `);
-
-  const ledgerCount = db.prepare('SELECT COUNT(*) AS count FROM ledgers').get();
-  if (Number(ledgerCount.count) === 0) {
-    db.exec('BEGIN IMMEDIATE;');
-    try {
-      const info = db.prepare('INSERT INTO ledgers (name) VALUES (?)').run(DEFAULT_LEDGER_NAME);
-      seedDefaultAccounts(db, Number(info.lastInsertRowid));
-      db.exec('COMMIT;');
-    } catch (err) {
-      db.exec('ROLLBACK;');
-      throw err;
-    }
-  }
-
-  ensureFxSchema(db);
-  ensureLoanAuditSchema(db);
-  ensureNovatedLeaseSchema(db);
   runMigrations(db, {
     dbName: 'books',
     dbPath,
