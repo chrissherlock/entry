@@ -302,7 +302,7 @@ async function dispatchSharedOutboxInContext(
   const filterLedger = hasLedgerId && Number.isSafeInteger(requestedLedgerId) && requestedLedgerId > 0;
   // Recover attempts exhausted by a worker crash before selecting new work.
   const candidateNow = new Date(nowProvider()).toISOString();
-  activePersistence.recoverExhausted({ now: candidateNow, maxAttempts: attemptLimit });
+  const recoveredDeadLetters = Number(activePersistence.recoverExhausted({ now: candidateNow, maxAttempts: attemptLimit }) || 0);
   // Snapshot candidate rows only; persistence adapter acquires each lease just before sending.
   const candidates = activePersistence.listCandidates({
     now: candidateNow,
@@ -481,13 +481,15 @@ async function dispatchSharedOutboxInContext(
   }
 
   const posted = results.filter((r) => r.status === 'posted').length;
-  recordCurrentTraceEvent('outbox.dispatch.completed', { sourceSystem, adapter: adapterName, tableName, processed: results.length, posted, failed: results.filter((r) => r.status === 'failed').length, deadLettered: results.filter((r) => r.status === 'dead_letter').length });
+  const deadLettered = results.filter((r) => r.status === 'dead_letter').length + recoveredDeadLetters;
+  recordCurrentTraceEvent('outbox.dispatch.completed', { sourceSystem, adapter: adapterName, tableName, processed: results.length, posted, failed: results.filter((r) => r.status === 'failed').length, deadLettered, recoveredDeadLetters });
   return {
     processed: results.length,
     posted,
     postedCount: posted,
     failed: results.filter((r) => r.status === 'failed').length,
-    deadLettered: results.filter((r) => r.status === 'dead_letter').length,
+    deadLettered,
+    recoveredDeadLetters,
     results,
   };
 }
