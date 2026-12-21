@@ -43,6 +43,16 @@ function renderProfile(profile) {
     <div class="stat-card"><span class="stat-label">Employer</span><strong class="stat-value">${esc(profile.employer_name || '—')}</strong></div>
     <div class="stat-card"><span class="stat-label">Provider</span><strong class="stat-value">${esc(profile.provider_name || '—')}</strong></div>
     <div class="stat-card"><span class="stat-label">Pay cycle</span><strong class="stat-value">${esc(profile.pay_frequency || '—')}</strong></div>`;
+  root.querySelector('#nvp-employee').value = profile.employee_name || '';
+  root.querySelector('#nvp-employer').value = profile.employer_name || '';
+  root.querySelector('#nvp-provider').value = profile.provider_name || '';
+  root.querySelector('#nvp-reference').value = profile.account_reference || '';
+  root.querySelector('#nvp-frequency').value = profile.pay_frequency || 'FORTNIGHTLY';
+  root.querySelector('#nvp-admin-fee').value = (Number(profile.pre_tax_admin_fee_cents || 0) / 100).toFixed(2);
+  root.querySelector('#nvp-notes').value = profile.notes || '';
+  root.querySelector('#nvp-profile-edit-id').value = String(profile.id);
+  root.querySelector('#nvp-profile-submit').textContent = 'Save profile changes';
+  root.querySelector('#nvp-profile-cancel').hidden = false;
   const deeds = profile.deeds || [];
   deedsBody.innerHTML = deeds.length ? deeds.map((deed) => `
     <tr><td><strong>${esc(deed.vehicle_label || deed.title || 'Vehicle deed')}</strong><div class="muted">${esc(deed.contract_number || '')}</div></td>
@@ -225,23 +235,36 @@ root.querySelector('#nvp-ato-estimate').addEventListener('click', async () => {
   } catch (err) { message(err.message, true); }
 });
 
+function clearProfileEdit() {
+  profileForm.reset();
+  root.querySelector('#nvp-profile-edit-id').value = '';
+  root.querySelector('#nvp-admin-fee').value = '0';
+  root.querySelector('#nvp-profile-submit').textContent = 'Create profile';
+  root.querySelector('#nvp-profile-cancel').hidden = true;
+}
+root.querySelector('#nvp-profile-cancel').addEventListener('click', clearProfileEdit);
 profileForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   try {
-    const data = await api('/leasing/api/v1/novated-packaging-profiles', { method: 'POST', body: JSON.stringify({
-      employeeName: root.querySelector('#nvp-employee').value.trim(),
-      employerName: root.querySelector('#nvp-employer').value.trim(),
-      providerName: root.querySelector('#nvp-provider').value.trim(),
-      accountReference: root.querySelector('#nvp-reference').value.trim(),
-      payFrequency: root.querySelector('#nvp-frequency').value,
-      preTaxAdminFeeCents: Math.round(Number(root.querySelector('#nvp-admin-fee').value || 0) * 100),
-      notes: root.querySelector('#nvp-notes').value.trim(),
-    }) });
-    profileForm.reset();
-    message('Packaging profile created.');
+    const editId = Number(root.querySelector('#nvp-profile-edit-id').value || 0);
+    const data = await api(
+      editId ? `/leasing/api/v1/novated-packaging-profiles/${editId}` : '/leasing/api/v1/novated-packaging-profiles',
+      { method: editId ? 'PATCH' : 'POST', body: JSON.stringify({
+        employeeName: root.querySelector('#nvp-employee').value.trim(),
+        employerName: root.querySelector('#nvp-employer').value.trim(),
+        providerName: root.querySelector('#nvp-provider').value.trim(),
+        accountReference: root.querySelector('#nvp-reference').value.trim(),
+        payFrequency: root.querySelector('#nvp-frequency').value,
+        preTaxAdminFeeCents: Math.round(Number(root.querySelector('#nvp-admin-fee').value || 0) * 100),
+        notes: root.querySelector('#nvp-notes').value.trim(),
+      }) }
+    );
+    message(editId ? 'Packaging profile updated and audit-recorded.' : 'Packaging profile created.');
+    clearProfileEdit();
     await loadProfiles(data.profile.id);
   } catch (err) { message(err.message, true); }
 });
+
 scheduleForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   const id = activeId();
