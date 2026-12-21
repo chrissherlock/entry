@@ -58,26 +58,7 @@ test('Compatibility Matrix, Catalog Diagnostics API, and Backup Restore Version 
     assert.equal(diagBody.compatibility.uiCodename, 'Daintree');
     assert.ok(Array.isArray(diagBody.compatibility.uiReleases) && diagBody.compatibility.uiReleases.length >= 2);
     assert.ok(diagBody.compatibility.checks.length >= 6);
-    assert.equal(
-      diagBody.compatibility.checks.find((c) => c.moduleType === 'erp')?.uiCodename,
-      'Daintree'
-    );
-    assert.equal(
-      diagBody.compatibility.checks.find((c) => c.moduleType === 'books')?.uiCodename,
-      'Daintree'
-    );
-    assert.equal(
-      diagBody.compatibility.checks.find((c) => c.moduleType === 'treasury')?.uiCodename,
-      'Daintree'
-    );
-    assert.equal(
-      diagBody.compatibility.checks.find((c) => c.moduleType === 'leases')?.uiCodename,
-      'Daintree'
-    );
-    assert.equal(
-      diagBody.compatibility.checks.find((c) => c.moduleType === 'core')?.uiVersion,
-      null
-    );
+    assert.equal('uiVersion' in diagBody.compatibility.checks[0], false);
 
     // Build a backup .zip stamped with a future books schemaVersion = 99 and verify restore rejects it
     const dbBytes = fs.readFileSync(path.join(tmpDir, 'systems', sys.dbFilename));

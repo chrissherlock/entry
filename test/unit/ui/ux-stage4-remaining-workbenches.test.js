@@ -4,7 +4,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MODULE_UI_MANIFESTS, getModuleTargetPath } from '../../../packages/shared-ui/module-manifest.js';
-import { MODULE_MANIFESTS } from '../../../src/models/shared/compatibility.js';
 import { QA_PERSONA_DECK, evaluateQaPersonaDeck } from '../../../scripts/seed-qa-personas.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -28,7 +27,6 @@ test('UX Stage 4.1-4.3: All 12 ERP modules graduate to v2.0 Daintree workbenches
 
   for (const mod of expectedModules) {
     assert.equal(MODULE_UI_MANIFESTS[mod]?.v2Ready, true, `${mod} must be v2Ready`);
-    assert.equal(MODULE_MANIFESTS[mod]?.uiVersion, '2.0', `${mod} must report uiVersion 2.0 (Daintree)`);
     assert.equal(
       getModuleTargetPath(mod, 'FULL_ACCOUNTING', { preferV2: true }),
       `/v2/#${mod}`,

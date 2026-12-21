@@ -4,14 +4,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getModuleTargetPath, MODULE_UI_MANIFESTS } from '../../../packages/shared-ui/module-manifest.js';
-import { MODULE_MANIFESTS } from '../../../src/models/shared/compatibility.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '../../..');
 
 test('UX Stage 3.4: Entry.Books and Entry.Treasury graduate to v2.0 Daintree workbenches with CSP-safe modules', () => {
-  assert.equal(MODULE_MANIFESTS.books.uiVersion, '2.0');
-  assert.equal(MODULE_MANIFESTS.treasury.uiVersion, '2.0');
   assert.equal(MODULE_UI_MANIFESTS.books.v2Ready, true);
   assert.equal(MODULE_UI_MANIFESTS.treasury.v2Ready, true);
   assert.equal(getModuleTargetPath('books', 'FULL_ACCOUNTING', { preferV2: true }), '/v2/#books');

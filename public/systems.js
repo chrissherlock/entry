@@ -2333,11 +2333,11 @@ async function loadCatalogDiagnostics(reqId = '') {
     const compatTbody = document.getElementById('cat-compat-tbody');
     if (data.compatibility && compatTbody) {
       if (compatBadge) {
-        const uiSummary = data.compatibility.uiVersion
-          ? ` · UI v${data.compatibility.uiVersion}${data.compatibility.uiCodename ? ` "${data.compatibility.uiCodename}"` : ''}`
+        const supportedUi = Array.isArray(data.compatibility.uiReleases) && data.compatibility.uiReleases.length
+          ? ` · UI: ${data.compatibility.uiReleases.map((r) => `v${r.version} "${r.codename}"`).join(', ')}`
           : '';
         compatBadge.textContent = data.compatibility.compatible
-          ? `All Compatible (App v${data.compatibility.appVersion}${uiSummary})`
+          ? `All Compatible (App v${data.compatibility.appVersion}${supportedUi})`
           : 'Compatibility Issue Detected';
         compatBadge.className = `badge ${data.compatibility.compatible ? 'badge-income' : 'badge-expense'}`;
       }
@@ -2345,19 +2345,11 @@ async function loadCatalogDiagnostics(reqId = '') {
         Object.entries(obj || {})
           .map(([k, v]) => `${k}@${v}`)
           .join(', ') || '—';
-      const fmtUiVersion = (c) => {
-        if (!c.uiVersion) return '<span class="muted">Headless</span>';
-        const codenameBadge = c.uiCodename
-          ? ` <span class="badge">${escapeHtml(c.uiCodename)}</span>`
-          : '';
-        return `<span class="code">v${escapeHtml(c.uiVersion)}</span>${codenameBadge}`;
-      };
       compatTbody.innerHTML = (data.compatibility.checks || [])
         .map(
           (c) => `<tr>
             <td><strong>${escapeHtml(c.displayName)}</strong></td>
             <td class="code">v${escapeHtml(c.moduleVersion)}</td>
-            <td>${fmtUiVersion(c)}</td>
             <td class="code">v${escapeHtml(c.dbSchemaVersion)} (min v${escapeHtml(c.minSupportedDbSchemaVersion)})</td>
             <td class="code" style="font-size:12px;">${escapeHtml(fmtMap(c.provides))}</td>
             <td class="code" style="font-size:12px;">${escapeHtml(fmtMap(c.requires))}</td>

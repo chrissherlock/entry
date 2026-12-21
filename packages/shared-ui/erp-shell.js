@@ -228,6 +228,25 @@ export async function mountErpNav({
 
   initTheme({ timezone: user?.timezone });
 
+  const tryV2Toggle = host.querySelector('#erp-try-v2-toggle');
+  tryV2Toggle?.addEventListener('click', async (event) => {
+    event.preventDefault();
+    try {
+      await fetch('/api/v1/erp/ui-preferences', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'fetch',
+        },
+        credentials: 'same-origin',
+        body: JSON.stringify({ uiVersion: '2.0' }),
+      });
+    } catch {
+      // Fall through to navigation even if preference persistence fails
+    }
+    window.location.href = '/v2/';
+  });
+
   const lensToggleBtn = host.querySelector('#erp-ui-lens-toggle');
   lensToggleBtn?.addEventListener('click', async () => {
     const targetProfile = lensToggleBtn.getAttribute('data-next-profile') || 'FULL_ACCOUNTING';

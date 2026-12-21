@@ -48,6 +48,14 @@ export async function renderSettingsWorkbench(root, capPayload) {
     let tabBody = '';
     if (activeTab === 'preferences') {
       const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+      const activeUiVersion = capPayload.uiVersion || '2.0';
+      const activeUiCodename = capPayload.uiCodename || 'Daintree';
+      const releases = Array.isArray(capPayload.supportedUiReleases) && capPayload.supportedUiReleases.length
+        ? capPayload.supportedUiReleases
+        : [
+            { version: '1.0', codename: 'Kosciuszko', description: 'Classic multi-page Entry.ERP workspace' },
+            { version: '2.0', codename: 'Daintree', description: 'Consolidated 16-screen Role-First Workbench' },
+          ];
       tabBody = `<div class="v2-stack">
         <div class="v2-card-header">
           <div>
@@ -55,6 +63,19 @@ export async function renderSettingsWorkbench(root, capPayload) {
             <p class="v2-muted">Active theme: <strong>${isDark ? 'Dark (AAA 7:1)' : 'Light (AAA 7:1)'}</strong> · UI Profile: <strong>${esc(capPayload.uiProfile || 'FULL_ACCOUNTING')}</strong></p>
           </div>
           <button type="button" class="v2-btn v2-btn--secondary" id="v2-settings-theme-btn">Switch to ${isDark ? 'Light' : 'Dark'} Theme</button>
+        </div>
+        <div class="v2-card-header">
+          <div>
+            <h3>Personal UI Version Preference</h3>
+            <p class="v2-muted">Active for your account only: <strong>v${esc(activeUiVersion)} "${esc(activeUiCodename)}"</strong>. Switching does not affect other users on this system.</p>
+          </div>
+          <div class="v2-wb-actions" role="group" aria-label="Choose personal UI version">
+            ${releases
+              .map(
+                (rel) => `<button type="button" class="v2-btn ${rel.version === activeUiVersion ? 'v2-btn--primary' : 'v2-btn--secondary'}" data-ui-version-pick="${esc(rel.version)}" aria-pressed="${rel.version === activeUiVersion ? 'true' : 'false'}">v${esc(rel.version)} ${esc(rel.codename)}</button>`
+              )
+              .join('')}
+          </div>
         </div>
         <div class="entry-control-evidence">
           <strong>Signed in as:</strong> ${esc(capPayload.user?.displayName || capPayload.user?.username || 'User')} · Active Duty: <strong>${esc(capPayload.activeDuty || 'operational')}</strong>
@@ -139,6 +160,36 @@ export async function renderSettingsWorkbench(root, capPayload) {
           });
         }
         render();
+      });
+    });
+
+    root.querySelectorAll('[data-ui-version-pick]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const nextVersion = btn.getAttribute('data-ui-version-pick');
+        if (!nextVersion) return;
+        btn.disabled = true;
+        try {
+          const res = await fetch('/api/v1/erp/ui-preferences', {
+            method: 'PUT',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Requested-With': 'fetch',
+            },
+            credentials: 'same-origin',
+            body: JSON.stringify({ uiVersion: nextVersion }),
+          });
+          if (res.ok) {
+            const updated = await res.json();
+            capPayload.uiVersion = updated.uiVersion;
+            capPayload.uiCodename = updated.uiCodename;
+            if (updated.uiVersion === '1.0') {
+              window.location.assign('/erp');
+              return;
+            }
+          }
+        } finally {
+          render();
+        }
       });
     });
 

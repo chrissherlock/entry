@@ -50,25 +50,34 @@ describe('System UI Preferences & Entity Conversion — erp.db Unit Tests', () =
     assert.equal(updatedDefault.uiProfile, 'SIMPLIFIED_PERSONAL');
     assert.equal(updatedDefault.showAccountingDetails, false);
 
-    // User 1 inherits system default
+    // User 1 inherits system default + platform default UI release (v2.0 Daintree)
     const user1Eff = erpStore.getEffectiveUiPreferences(1);
     assert.equal(user1Eff.uiProfile, 'SIMPLIFIED_PERSONAL');
     assert.equal(user1Eff.showAccountingDetails, false);
+    assert.equal(user1Eff.uiVersion, '2.0');
+    assert.equal(user1Eff.uiCodename, 'Daintree');
     assert.equal(user1Eff.source, 'system_default');
 
-    // User 2 (Accountant) overrides to FULL_ACCOUNTING without changing system default
-    const user2Eff = erpStore.setUserUiPreferences(2, { uiProfile: 'FULL_ACCOUNTING' });
+    // User 2 (Accountant) overrides to FULL_ACCOUNTING + v1.0 Kosciuszko without affecting User 1
+    const user2Eff = erpStore.setUserUiPreferences(2, { uiProfile: 'FULL_ACCOUNTING', uiVersion: '1.0' });
     assert.equal(user2Eff.uiProfile, 'FULL_ACCOUNTING');
     assert.equal(user2Eff.showAccountingDetails, true);
+    assert.equal(user2Eff.uiVersion, '1.0');
+    assert.equal(user2Eff.uiCodename, 'Kosciuszko');
     assert.equal(user2Eff.source, 'user_override');
     assert.equal(user2Eff.systemDefault.uiProfile, 'SIMPLIFIED_PERSONAL');
 
-    // User 1 is still on SIMPLIFIED_PERSONAL
-    assert.equal(erpStore.getEffectiveUiPreferences(1).uiProfile, 'SIMPLIFIED_PERSONAL');
+    // User 1 is still on SIMPLIFIED_PERSONAL and v2.0 Daintree
+    const user1After = erpStore.getEffectiveUiPreferences(1);
+    assert.equal(user1After.uiProfile, 'SIMPLIFIED_PERSONAL');
+    assert.equal(user1After.uiVersion, '2.0');
+    assert.equal(user1After.uiCodename, 'Daintree');
 
-    // Resetting User 2 falls back to system_default
+    // Resetting User 2 falls back to system_default + v2.0 Daintree
     const user2Reset = erpStore.setUserUiPreferences(2, { resetToSystemDefault: true });
     assert.equal(user2Reset.uiProfile, 'SIMPLIFIED_PERSONAL');
+    assert.equal(user2Reset.uiVersion, '2.0');
+    assert.equal(user2Reset.uiCodename, 'Daintree');
     assert.equal(user2Reset.source, 'system_default');
 
     // Verify audit log recorded system default change
@@ -89,6 +98,10 @@ describe('System UI Preferences & Entity Conversion — erp.db Unit Tests', () =
     assert.throws(
       () => erpStore.setUserUiPreferences(1, { uiProfile: 'BAD' }),
       (err) => err.status === 400 && err.code === 'INVALID_UI_PROFILE'
+    );
+    assert.throws(
+      () => erpStore.setUserUiPreferences(1, { uiVersion: '99.0' }),
+      (err) => err.status === 400 && err.code === 'INVALID_UI_VERSION'
     );
   });
 

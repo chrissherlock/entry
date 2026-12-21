@@ -15,6 +15,11 @@ import {
 } from '../../packages/shared-ui/dual-ui-profile.js';
 import { UI_PROFILES } from '../../src/models/shared/book-context-policy.js';
 import { CANONICAL_MODULE_REGISTRY } from '../../src/models/shared/module-registry.js';
+import {
+  CURRENT_UI_RELEASE,
+  UI_RELEASES,
+  resolveUiRelease,
+} from '../../src/models/shared/compatibility.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SHELL_PUBLIC_DIR = path.resolve(__dirname, 'public');
@@ -96,10 +101,14 @@ export function createErpShellRouter({
     const erpCtx = typeof resolveErpContext === 'function' ? resolveErpContext(req, user) : null;
     const prefs = getUiPrefs(req, user, erpCtx);
     const nav = buildShellNavigationModel({ apps: [], uiPreferences: prefs });
+    const uiRel = resolveUiRelease(prefs.uiVersion) || CURRENT_UI_RELEASE;
     const templateKey = prefs.uiProfile === 'SIMPLIFIED_PERSONAL' ? 'PERSONAL' : 'BUSINESS';
     res.json({
       uiProfile: nav.uiProfile,
       showAccountingDetails: nav.showAccountingDetails,
+      uiVersion: uiRel.version,
+      uiCodename: uiRel.codename,
+      supportedUiReleases: Object.values(UI_RELEASES),
       shellMode: nav.shellMode,
       source: prefs.source || 'system_default',
       systemDefault: prefs.systemDefault || { uiProfile: nav.uiProfile, showAccountingDetails: nav.showAccountingDetails },
@@ -123,6 +132,7 @@ export function createErpShellRouter({
         savedPrefs = saveUiPreferences(req, user, erpCtx, {
           uiProfile: body.uiProfile,
           showAccountingDetails: body.showAccountingDetails,
+          uiVersion: body.uiVersion,
           resetToSystemDefault,
         });
       } catch (err) {
@@ -146,13 +156,27 @@ export function createErpShellRouter({
             code: 'INVALID_UI_PROFILE',
           });
         }
+        let nextUiVersion = current.uiVersion || CURRENT_UI_RELEASE.version;
+        if (body.uiVersion !== undefined) {
+          const trimmedVer = String(body.uiVersion).trim();
+          if (!UI_RELEASES[trimmedVer]) {
+            return res.status(400).json({
+              error: `Invalid uiVersion "${body.uiVersion}". Supported UI releases: ${Object.keys(UI_RELEASES).join(', ')}.`,
+              code: 'INVALID_UI_VERSION',
+            });
+          }
+          nextUiVersion = UI_RELEASES[trimmedVer].version;
+        }
         const nextShowDetails =
           body.showAccountingDetails !== undefined
             ? Boolean(body.showAccountingDetails)
-            : nextProfile === 'FULL_ACCOUNTING';
+            : body.uiProfile !== undefined
+              ? nextProfile === 'FULL_ACCOUNTING'
+              : current.showAccountingDetails;
         const nextPrefs = {
           uiProfile: nextProfile,
           showAccountingDetails: nextShowDetails,
+          uiVersion: nextUiVersion,
         };
         uiPrefsByKey.set(prefKeyFor(req, user, erpCtx), nextPrefs);
         savedPrefs = {
@@ -164,10 +188,14 @@ export function createErpShellRouter({
     }
 
     const nav = buildShellNavigationModel({ apps: [], uiPreferences: savedPrefs });
+    const uiRel = resolveUiRelease(savedPrefs.uiVersion) || CURRENT_UI_RELEASE;
     const templateKey = savedPrefs.uiProfile === 'SIMPLIFIED_PERSONAL' ? 'PERSONAL' : 'BUSINESS';
     return res.json({
       uiProfile: nav.uiProfile,
       showAccountingDetails: nav.showAccountingDetails,
+      uiVersion: uiRel.version,
+      uiCodename: uiRel.codename,
+      supportedUiReleases: Object.values(UI_RELEASES),
       shellMode: nav.shellMode,
       source: savedPrefs.source || 'user_override',
       systemDefault: savedPrefs.systemDefault || { uiProfile: nav.uiProfile, showAccountingDetails: nav.showAccountingDetails },

@@ -59,23 +59,18 @@ test('#63: Compatibility matrix, OpenAPI v1.json, books-v1.md, and live books.db
   assert.match(matrixDoc, new RegExp(`\`v${booksDbVer}\``));
   assert.ok(SUPPORTED_LEDGER_EVENT_VERSIONS.includes(1));
 
-  // 5. UI/UX release registry & per-module uiVersion declarations
+  // 5. Platform UI/UX release registry (Australian Landmarks series; active UI is per-user)
   assert.equal(UI_RELEASES['1.0'].codename, 'Kosciuszko');
   assert.equal(UI_RELEASES['2.0'].codename, 'Daintree');
   assert.equal(CURRENT_UI_RELEASE.version, '2.0');
   assert.equal(CURRENT_UI_RELEASE.codename, 'Daintree');
   assert.equal(matrixEval.uiVersion, '2.0');
   assert.equal(matrixEval.uiCodename, 'Daintree');
+  assert.ok(Array.isArray(matrixEval.uiReleases) && matrixEval.uiReleases.length >= 2);
   assert.equal(resolveUiRelease(null), null);
   assert.equal(resolveUiRelease('2.1')?.codename, 'Daintree');
   for (const check of matrixEval.checks) {
-    assert.ok('uiVersion' in check, `Compatibility check for ${check.moduleType} must declare uiVersion`);
-    if (check.uiVersion !== null) {
-      assert.ok(
-        check.uiCodename,
-        `Module ${check.moduleType} declares uiVersion=${check.uiVersion} without a registered UI codename`
-      );
-    }
+    assert.equal('uiVersion' in check, false, `Compatibility row for ${check.moduleType} should not track per-module uiVersion`);
   }
   assert.match(matrixDoc, /Kosciuszko/);
   assert.match(matrixDoc, /Daintree/);

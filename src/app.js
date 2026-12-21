@@ -24,7 +24,12 @@ import {
   mapLegacyGlobalRoleToModuleGrants,
 } from './models/erp/sod-conflict-matrix.js';
 import { resolveActorCapabilities } from './models/auth/permission-graph.js';
-import { DIAGNOSTIC_MODULES } from './models/shared/compatibility.js';
+import {
+  CURRENT_UI_RELEASE,
+  DIAGNOSTIC_MODULES,
+  UI_RELEASES,
+  resolveUiRelease,
+} from './models/shared/compatibility.js';
 import { createErpShellRouter } from '../apps/shell/index.js';
 import { createLeaseApp } from '../apps/leases/app.js';
 import { createTreasuryApp } from '../apps/treasury/app.js';
@@ -1106,20 +1111,26 @@ export function createApp(dbOrCatalog, options = {}) {
     const activeDuty = req.user.activeDuty || 'operator';
     const entityContext = erpStore ? erpStore.getEntityContext() : null;
     const governanceMode = entityContext?.governanceMode || 'DUAL_DUTY_MAKER_CHECKER';
-    const uiDefault = erpStore ? erpStore.getSystemDefaultUiPreferences() : null;
-    const uiProfile = req.user.uiProfile || uiDefault?.uiProfile || 'FULL_ACCOUNTING';
+    const effectiveUiPrefs = erpStore ? erpStore.getEffectiveUiPreferences(req.user.id) : null;
+    const uiProfile = req.user.uiProfile || effectiveUiPrefs?.uiProfile || 'FULL_ACCOUNTING';
+    const uiRel = resolveUiRelease(effectiveUiPrefs?.uiVersion) || CURRENT_UI_RELEASE;
     const accessTiers = Array.isArray(req.user.accessTiers) && req.user.accessTiers.length > 0
       ? req.user.accessTiers
       : ['general'];
 
-    return resolveActorCapabilities({
-      moduleGrants,
-      isErpAdmin,
-      activeDuty,
-      governanceMode,
-      uiProfile,
-      accessTiers,
-    });
+    return {
+      ...resolveActorCapabilities({
+        moduleGrants,
+        isErpAdmin,
+        activeDuty,
+        governanceMode,
+        uiProfile,
+        accessTiers,
+      }),
+      uiVersion: uiRel.version,
+      uiCodename: uiRel.codename,
+      supportedUiReleases: Object.values(UI_RELEASES),
+    };
   };
 
   app.get('/api/v1/me/capabilities', requireAuth, (req, res) => {

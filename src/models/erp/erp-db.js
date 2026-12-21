@@ -13,6 +13,11 @@ import { DatabaseSync } from 'node:sqlite';
 import { utcNowIso } from '../ledger/db.js';
 import { LedgerError } from '../ledger/ledger.js';
 import {
+  CURRENT_UI_RELEASE,
+  UI_RELEASES,
+  resolveUiRelease,
+} from '../shared/compatibility.js';
+import {
   ENTITY_TYPES,
   BOOK_PURPOSES,
   GOVERNANCE_MODES,
@@ -164,6 +169,7 @@ export function openErpDatabase(erpDbPath) {
       user_id INTEGER PRIMARY KEY,
       ui_profile TEXT NOT NULL CHECK (ui_profile IN ('SIMPLIFIED_PERSONAL', 'FULL_ACCOUNTING')),
       show_accounting_details INTEGER NOT NULL DEFAULT 0 CHECK (show_accounting_details IN (0, 1)),
+      ui_version TEXT NOT NULL DEFAULT '2.0',
       updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
 
@@ -184,6 +190,12 @@ export function openErpDatabase(erpDbPath) {
   const grantCols = new Set(db.prepare('PRAGMA table_info(user_module_grants)').all().map((c) => c.name));
   if (!grantCols.has('domain_role')) {
     db.exec("ALTER TABLE user_module_grants ADD COLUMN domain_role TEXT NOT NULL DEFAULT '';");
+  }
+
+  // Backward-compatible per-user ui_version column on user_ui_preferences
+  const uiPrefCols = new Set(db.prepare('PRAGMA table_info(user_ui_preferences)').all().map((c) => c.name));
+  if (!uiPrefCols.has('ui_version')) {
+    db.exec(`ALTER TABLE user_ui_preferences ADD COLUMN ui_version TEXT NOT NULL DEFAULT '${CURRENT_UI_RELEASE.version}';`);
   }
 
   // Backward-compatible ALTER TABLE additions to erp_settings for existing erp.db files
@@ -857,12 +869,17 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
     const uid = Number(userId);
     if (Number.isInteger(uid) && uid > 0) {
       const override = erpDb
-        .prepare('SELECT ui_profile AS uiProfile, show_accounting_details AS showDetails FROM user_ui_preferences WHERE user_id = ?')
+        .prepare(
+          'SELECT ui_profile AS uiProfile, show_accounting_details AS showDetails, ui_version AS uiVersion FROM user_ui_preferences WHERE user_id = ?'
+        )
         .get(uid);
       if (override) {
+        const uiRel = resolveUiRelease(override.uiVersion) || CURRENT_UI_RELEASE;
         return {
           uiProfile: override.uiProfile,
           showAccountingDetails: Boolean(override.showDetails),
+          uiVersion: uiRel.version,
+          uiCodename: uiRel.codename,
           source: 'user_override',
           systemDefault,
         };
@@ -870,12 +887,17 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
     }
     return {
       ...systemDefault,
+      uiVersion: CURRENT_UI_RELEASE.version,
+      uiCodename: CURRENT_UI_RELEASE.codename,
       source: 'system_default',
       systemDefault,
     };
   }
 
-  function setUserUiPreferences(userId, { uiProfile, showAccountingDetails, resetToSystemDefault = false } = {}) {
+  function setUserUiPreferences(
+    userId,
+    { uiProfile, showAccountingDetails, uiVersion, resetToSystemDefault = false } = {}
+  ) {
     const uid = Number(userId);
     if (!Number.isInteger(uid) || uid <= 0) {
       const err = new Error('Valid userId is required.');
@@ -895,20 +917,36 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
       err.code = 'INVALID_UI_PROFILE';
       throw err;
     }
+    let nextUiVersion = cur.uiVersion || CURRENT_UI_RELEASE.version;
+    if (uiVersion !== undefined) {
+      const trimmedVer = String(uiVersion).trim();
+      if (!UI_RELEASES[trimmedVer]) {
+        const err = new Error(
+          `Invalid uiVersion "${uiVersion}". Supported UI releases: ${Object.keys(UI_RELEASES).join(', ')}.`
+        );
+        err.status = 400;
+        err.code = 'INVALID_UI_VERSION';
+        throw err;
+      }
+      nextUiVersion = UI_RELEASES[trimmedVer].version;
+    }
     const nextShow =
       showAccountingDetails !== undefined
         ? Boolean(showAccountingDetails)
-        : nextProfile === 'FULL_ACCOUNTING';
+        : uiProfile !== undefined
+          ? nextProfile === 'FULL_ACCOUNTING'
+          : cur.showAccountingDetails;
     erpDb
       .prepare(
-        `INSERT INTO user_ui_preferences (user_id, ui_profile, show_accounting_details, updated_at)
-         VALUES (?, ?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+        `INSERT INTO user_ui_preferences (user_id, ui_profile, show_accounting_details, ui_version, updated_at)
+         VALUES (?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
          ON CONFLICT(user_id) DO UPDATE SET
            ui_profile = excluded.ui_profile,
            show_accounting_details = excluded.show_accounting_details,
+           ui_version = excluded.ui_version,
            updated_at = excluded.updated_at`
       )
-      .run(uid, nextProfile, nextShow ? 1 : 0);
+      .run(uid, nextProfile, nextShow ? 1 : 0, nextUiVersion);
     return getEffectiveUiPreferences(uid);
   }
 

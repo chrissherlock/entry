@@ -76,6 +76,24 @@ function initUserMenu() {
     }
   });
 
+  document.getElementById('v2-classic-toggle')?.addEventListener('click', async (event) => {
+    event.preventDefault();
+    try {
+      await fetch('/api/v1/erp/ui-preferences', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'fetch',
+        },
+        credentials: 'same-origin',
+        body: JSON.stringify({ uiVersion: '1.0' }),
+      });
+    } catch {
+      // Fall through to navigation
+    }
+    window.location.assign('/erp');
+  });
+
   document.getElementById('v2-signout-btn')?.addEventListener('click', async () => {
     try {
       await fetch('/api/v1/auth/logout', {

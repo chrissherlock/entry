@@ -112,23 +112,49 @@ describe('System UI Preferences & Entity Conversion — HTTP Integration Tests',
       const setDefaultBody = await setDefaultRes.json();
       assert.equal(setDefaultBody.systemDefaultUiPreferences.uiProfile, 'SIMPLIFIED_PERSONAL');
 
-      // 5. Accountant inherits system default initially, then overrides personally to FULL_ACCOUNTING
+      // 5. Accountant inherits system default initially, then overrides personally to FULL_ACCOUNTING + v1.0 Kosciuszko
       const acctPrefsInitial = await (
         await fetch(`${base}/api/v1/erp/ui-preferences`, { headers: { Cookie: acctCookie } })
       ).json();
       assert.equal(acctPrefsInitial.uiProfile, 'SIMPLIFIED_PERSONAL');
+      assert.equal(acctPrefsInitial.uiVersion, '2.0');
+      assert.equal(acctPrefsInitial.uiCodename, 'Daintree');
       assert.equal(acctPrefsInitial.source, 'system_default');
 
       const acctOverrideRes = await fetch(`${base}/api/v1/erp/ui-preferences`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch', Cookie: acctCookie },
-        body: JSON.stringify({ uiProfile: 'FULL_ACCOUNTING', showAccountingDetails: true }),
+        body: JSON.stringify({ uiProfile: 'FULL_ACCOUNTING', showAccountingDetails: true, uiVersion: '1.0' }),
       });
       assert.equal(acctOverrideRes.status, 200);
       const acctOverrideBody = await acctOverrideRes.json();
       assert.equal(acctOverrideBody.uiProfile, 'FULL_ACCOUNTING');
+      assert.equal(acctOverrideBody.uiVersion, '1.0');
+      assert.equal(acctOverrideBody.uiCodename, 'Kosciuszko');
       assert.equal(acctOverrideBody.source, 'user_override');
       assert.equal(acctOverrideBody.systemDefault.uiProfile, 'SIMPLIFIED_PERSONAL');
+
+      // /api/v1/me/capabilities reflects each user's independent uiVersion & uiCodename
+      const acctCaps = await (
+        await fetch(`${base}/api/v1/me/capabilities`, { headers: { Cookie: acctCookie } })
+      ).json();
+      assert.equal(acctCaps.uiVersion, '1.0');
+      assert.equal(acctCaps.uiCodename, 'Kosciuszko');
+
+      const adminCaps = await (
+        await fetch(`${base}/api/v1/me/capabilities`, { headers: { Cookie: adminCookie } })
+      ).json();
+      assert.equal(adminCaps.uiVersion, '2.0');
+      assert.equal(adminCaps.uiCodename, 'Daintree');
+
+      // Invalid uiVersion is rejected with 400 INVALID_UI_VERSION
+      const badUiVerRes = await fetch(`${base}/api/v1/erp/ui-preferences`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch', Cookie: acctCookie },
+        body: JSON.stringify({ uiVersion: '9.9' }),
+      });
+      assert.equal(badUiVerRes.status, 400);
+      assert.equal((await badUiVerRes.json()).code, 'INVALID_UI_VERSION');
 
       // Owner still sees SIMPLIFIED_PERSONAL via /api/v1/erp/apps
       const ownerApps = await (
