@@ -418,6 +418,8 @@ export function createTreasuryApp({
       }
       const result = await dispatchTreasuryProviderRemittanceOutbox(ctx.treasuryDb, {
         leasingBaseUrl,
+        entityId: eventContext.entityId,
+        ledgerId: eventContext.ledgerId,
         limit: req.body?.limit || 25,
       });
       res.json({ ...result, entityId: eventContext.entityId, ledgerId: eventContext.ledgerId });
