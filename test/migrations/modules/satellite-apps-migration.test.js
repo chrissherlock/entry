@@ -6,6 +6,7 @@ import path from 'node:path';
 import { createCatalog } from '../../../src/models/catalog/catalog.js';
 import { createApp } from '../../../src/app.js';
 import { createPayroll } from '../../../apps/payroll/payroll-service.js';
+import { createLoanAudit } from '../../../apps/loans/loan-audit-service.js';
 
 test('Entry.ERP Satellite Apps (Entry.Loan, Entry.Stock, Entry.Pay): isolated SQLite DBs, lossless migration, and Entry financial authority', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-erp-satellites-'));
@@ -50,12 +51,13 @@ test('Entry.ERP Satellite Apps (Entry.Loan, Entry.Stock, Entry.Pay): isolated SQ
   const taxPayableAcc = ctx.ledger.createAccount({ code: '2210', name: 'PAYG Tax Payable', type: 'liability' }, ledger.id);
 
   // 1. Seed legacy operational rows inside Entry's SQLite DB BEFORE first open of satellite apps
-  const legacyFacility = ctx.loanAudit.createFacility(ledger.id, {
+  const legacyLoanAuditService = createLoanAudit(ctx.db, ctx.ledger);
+  const legacyFacility = legacyLoanAuditService.createFacility(ledger.id, {
     name: 'Legacy Home Loan',
     loanAccountId: liabAcc.id,
     interestExpenseAccountId: expAcc.id,
   });
-  ctx.loanAudit.addRatePeriod(ledger.id, legacyFacility.id, {
+  legacyLoanAuditService.addRatePeriod(ledger.id, legacyFacility.id, {
     effectiveDate: '2026-01-01',
     annualRatePct: 6.15,
     rateType: 'variable',
@@ -115,6 +117,10 @@ test('Entry.ERP Satellite Apps (Entry.Loan, Entry.Stock, Entry.Pay): isolated SQ
     // The former Books payroll endpoint is retired; payroll operations are owned by Entry.Pay.
     const legacyBooksPayroll = await fetch(`${base}/api/v1/payroll/runs`, { headers: { Cookie: cookie } });
     assert.equal(legacyBooksPayroll.status, 404);
+
+    // The former Books Loan Audit endpoint is retired; Loan operations live in Entry.Loan.
+    const legacyBooksLoanAudit = await fetch(`${base}/api/v1/loan-audit/facilities`, { headers: { Cookie: cookie } });
+    assert.equal(legacyBooksLoanAudit.status, 404);
 
     // --- Entry.Loan (/loans) ---
     const loanHtml = await fetch(`${base}/loans/`);

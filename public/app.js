@@ -16,7 +16,6 @@ import { initPayablesUI } from '/payables.js';
 import { initReceivablesUI } from '/receivables.js';
 import { initEnterpriseUI } from '/enterprise.js';
 import { calculateClientTaxBreakdown, initTaxUI } from '/tax.js';
-import { initLoanAuditUI } from '/loan-audit.js';
 import { initNovatedLeaseUI } from '/novated-lease.js';
 import { applyTheme, initTheme } from '/theme.js';
 import { initA11y, renderEnvironmentBanner, runTutorialDemoPlayback } from '/a11y.js';
@@ -3965,14 +3964,6 @@ const taxUI = initTaxUI({
   },
 });
 
-const loanAuditUI = initLoanAuditUI({
-  getState: () => state,
-  api,
-  ledgerUrl,
-  hasPerm,
-  showToast,
-  escapeHtml,
-});
 
 const novatedLeaseUI = initNovatedLeaseUI({
   getState: () => state,
@@ -4040,7 +4031,6 @@ async function activateOperationsSubtab(name) {
   document.getElementById('assets-dialog')?.classList.toggle('hidden', normalized !== 'assets');
   document.getElementById('enterprise-dialog')?.classList.toggle('hidden', !isEnterpriseView);
   document.getElementById('tax-dialog')?.classList.toggle('hidden', normalized !== 'tax');
-  document.getElementById('loan-audit-dialog')?.classList.toggle('hidden', normalized !== 'loan-audit');
   document.getElementById('novated-leases-dialog')?.classList.toggle('hidden', normalized !== 'novated-leases');
 
   if (normalized === 'periods') {
@@ -4061,8 +4051,6 @@ async function activateOperationsSubtab(name) {
     if (innerTabBtn) innerTabBtn.click();
   } else if (normalized === 'tax') {
     taxUI.openDialog();
-  } else if (normalized === 'loan-audit') {
-    await loanAuditUI.openDialog();
   } else if (normalized === 'novated-leases') {
     await novatedLeaseUI.openDialog();
   }
