@@ -155,8 +155,7 @@ export function createTreasuryRemittanceService(db, { TreasuryError }) {
       const cleanCurrency = String(currency || payment.currency).trim().toUpperCase();
       if (cleanCurrency !== String(payment.currency).toUpperCase()) throw new TreasuryError('Allocation currency must match the payment currency.', 422, 'REMITTANCE_CURRENCY_MISMATCH');
       const cleanProvider = String(providerReference || '').trim();
-      if (!String(payment.beneficiaryRef || '').trim() || !cleanProvider) throw new TreasuryError('A stable provider reference matching the payment beneficiary is required for a remittance allocation.', 422, 'REMITTANCE_PROVIDER_REFERENCE_REQUIRED');
-      if (cleanProvider !== payment.beneficiaryRef) throw new TreasuryError('Provider reference does not match the payment beneficiary reference.', 422, 'REMITTANCE_PROVIDER_MISMATCH');
+      if (!cleanProvider) throw new TreasuryError('A stable provider reference is required for a remittance allocation.', 422, 'REMITTANCE_PROVIDER_REFERENCE_REQUIRED');
       const alreadyAllocated = Number(db.prepare('SELECT COALESCE(SUM(amount_cents),0) AS total FROM treasury_payment_allocations WHERE payment_id = ?').get(Number(paymentId)).total);
       if (alreadyAllocated + cleanAmount > Number(payment.amountCents)) throw new TreasuryError('Allocations cannot exceed the Treasury payment amount.', 409, 'PAYMENT_OVER_ALLOCATED');
       const info = db.prepare(`
@@ -233,7 +232,7 @@ export function createTreasuryRemittanceService(db, { TreasuryError }) {
       }
       if (allocation.paymentStatus !== 'RELEASED') throw new TreasuryError('Only a released payment can be acknowledged as remitted.', 409, 'PAYMENT_NOT_RELEASED');
       const line = db.prepare(`
-        SELECT sl.id, sl.account_id AS accountId, sl.external_ref AS externalRef, sl.amount_cents AS amountCents,
+        SELECT sl.id, sl.account_id AS accountId, sl.external_ref AS externalRef, sl.counterparty_name AS counterpartyName, sl.amount_cents AS amountCents,
           sl.posted_date AS postedDate, sl.value_date AS valueDate, sl.currency, sl.transaction_id AS transactionId,
           sl.status, t.txn_type AS txnType, t.amount_cents AS transactionAmountCents,
           t.external_ref AS transactionExternalRef, t.posted_date AS transactionPostedDate,
@@ -262,7 +261,6 @@ export function createTreasuryRemittanceService(db, { TreasuryError }) {
           String(allocation.paymentCurrency).toUpperCase() !== String(line.currency).toUpperCase()) {
         throw new TreasuryError('Bank statement, payment and allocation currencies must match.', 422, 'REMITTANCE_CURRENCY_MISMATCH');
       }
-      if (allocation.providerReference && allocation.providerReference !== allocation.beneficiaryRef) throw new TreasuryError('Allocation provider reference does not match the payment beneficiary.', 422, 'REMITTANCE_PROVIDER_MISMATCH');
       const linePayment = db.prepare('SELECT payment_id AS paymentId FROM treasury_provider_remittance_settlements WHERE statement_line_id = ? LIMIT 1').get(Number(statementLineId));
       if (linePayment && Number(linePayment.paymentId) !== Number(allocation.paymentId)) throw new TreasuryError('One bank statement payment cannot settle allocations belonging to different Treasury payments.', 409, 'REMITTANCE_BANK_LINE_PAYMENT_MISMATCH');
       const bankAmount = Math.abs(Number(line.amountCents));
@@ -302,12 +300,12 @@ export function createTreasuryRemittanceService(db, { TreasuryError }) {
         agreementId: allocation.agreementId, profileId: Number(allocation.profileId), deedId: Number(allocation.deedId),
         component: allocation.component, amountCents: amount, currency: allocation.currency,
         effectiveDate: line.valueDate, sourceReference: line.externalRef,
-        providerReference: allocation.providerReference || allocation.beneficiaryRef,
+        providerReference: allocation.providerReference,
         invoiceReference: allocation.invoiceReference,
         evidence: {
           statementImportId: Number(line.statementImportId), statementFileSha256: line.statementFileSha256,
           paymentBankLinkId: bankLinkId, statementLineId: Number(statementLineId), treasuryTransactionId: Number(line.transactionId),
-          bankAccountId: Number(line.accountId), valueDate: line.valueDate,
+          bankAccountId: Number(line.accountId), bankCounterpartyName: line.counterpartyName, valueDate: line.valueDate,
         },
       };
       const envelope = {
