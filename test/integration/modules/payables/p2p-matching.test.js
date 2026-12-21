@@ -102,7 +102,8 @@ test('Payables persists both Books acknowledgement identities on invoice posting
       }),
     });
 
-    assert.equal(results[0].status, 'posted');
+    assert.equal(results.posted, 1);
+    assert.equal(results.results[0].status, 'posted');
     const invoice = db.prepare(
       'SELECT posting_status, books_event_id, journal_entry_id FROM payables_invoices WHERE id = ?'
     ).get(captured.invoice.id);
