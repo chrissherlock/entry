@@ -600,6 +600,7 @@ export function createLeasingEnterpriseService(db) {
     for (const [field, id] of [['poolAssetAccountId', poolAccountId], ['openingBalanceEquityAccountId', equityAccountId]]) {
       if (id !== null && (!Number.isSafeInteger(id) || id <= 0)) throw new LedgerError(field + ' must be a positive account ID.', 400);
     }
+    const poolAccountMigrationStatus = poolAccountId === null ? 'NO_LEGACY_DATA' : 'REVIEWED';
     const info = db.prepare(
       'INSERT INTO novated_packaging_profiles ' +
       '(entity_id, ledger_id, employee_name, employer_name, provider_name, account_reference, pay_frequency, pre_tax_admin_fee_cents, ' +
@@ -607,7 +608,7 @@ export function createLeasingEnterpriseService(db) {
       'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
     ).run(entityId, ledgerId, String(input.employeeName || ''), String(input.employerName || ''),
       String(input.providerName || ''), String(input.accountReference || ''), frequency, fee,
-      openingPoolCents, openingPoolDate, poolAccountId, equityAccountId, 'NO_LEGACY_DATA', String(input.notes || ''));
+      openingPoolCents, openingPoolDate, poolAccountId, equityAccountId, poolAccountMigrationStatus, String(input.notes || ''));
     return getPackagingProfile(Number(info.lastInsertRowid));
   }
 
