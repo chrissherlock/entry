@@ -380,7 +380,9 @@ export function createTreasuryApp({
   router.post('/api/v1/payments/:id/allocations', authMw, (req, res) => {
     try {
       const ctx = getTreasuryContext(req);
+      const eventContext = getTreasuryEventContext(req);
       const allocation = ctx.service.allocatePayment({
+        ...eventContext,
         paymentId: req.params.id,
         agreementId: req.body?.agreementId,
         profileId: req.body?.profileId,
