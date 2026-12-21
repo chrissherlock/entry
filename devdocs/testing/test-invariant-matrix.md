@@ -3,7 +3,7 @@
 For the worked formulas, rounding conventions and current capability boundaries behind the specialist calculation evidence, see the [Specialist Calculation Reference](specialist-calculation-reference.md).
 
 **Status:** Initial working matrix for issue #243  
-**Baseline:** 138 Node test files on 20 December 2026; current `main` (21 December 2026) has 227 Node test files, all mapped to invariant/purpose rows.  
+**Baseline:** 138 Node test files on 20 December 2026; current `main` (22 December 2026) has 256 Node test files, with the new paths mapped in the live-tree addendum below.  
 **Purpose:** Map important system invariants to the test(s) that currently demonstrate them, the enforcement boundary, and remaining verification work.
 
 This is a living map, not a coverage percentage report. A listed test name is evidence that a scenario is asserted; it does not by itself prove that every relevant branch or failure mode is covered. Rows marked **verify** require a direct source-to-test trace before the matrix is treated as complete.
