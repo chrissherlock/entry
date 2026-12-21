@@ -33,7 +33,10 @@ function mapPoolTxType(value, grossCents = 0) {
   if (type === 'payroll_deduction') return 'DEDUCTION_INFLOW';
   if (type === 'financier_payment') return 'FINANCE_PAYMENT';
   if (type === 'employee_reimbursement') return 'REFUND';
-  if (type === 'write_off_settlement') return 'ADMIN_FEE';
+  // Legacy termination settlements store a signed net surplus/shortfall in
+  // post_tax_amount. Preserve its direction in the canonical profile pool:
+  // surplus is an inflow; shortfall is an outflow.
+  if (type === 'write_off_settlement') return Number(grossCents) >= 0 ? 'REFUND' : 'ADMIN_FEE';
   if (type === 'pool_adjustment') return Number(grossCents) >= 0 ? 'REFUND' : 'ADMIN_FEE';
   return 'SERVICING';
 }
@@ -296,16 +299,19 @@ function migrateEventRows(sourceDb, targetDb, sourceKey, accountId, legacyLeaseI
     const attributedDeedId = row.novated_lease_id === null || row.novated_lease_id === undefined ? null : deedId;
     const preTax = cents(row.pre_tax_amount || 0);
     const postTax = cents(row.post_tax_amount || 0);
-    const gross = preTax + postTax;
+    const signedAmount = preTax + postTax;
+    const isSettlement = String(row.event_type || '').toLowerCase() === 'write_off_settlement';
+    const gross = isSettlement ? Math.abs(signedAmount) : signedAmount;
     const gst = cents(row.gst_credit_amount || 0);
-    const txType = mapPoolTxType(row.event_type, gross);
+    const txType = mapPoolTxType(row.event_type, signedAmount);
+    const net = isSettlement ? signedAmount - gst : gross - gst;
     const txInfo = targetDb.prepare(
       'INSERT INTO packaging_pool_transactions (profile_id, deed_id, tx_date, tx_type, source_event_type, gross_amount_cents, ' +
       'gst_amount_cents, net_amount_cents, pre_tax_amount_cents, post_tax_amount_cents, journal_entry_id, memo, external_ref) ' +
       'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
     ).run(
       profileId, attributedDeedId, String(row.event_date), txType, String(row.event_type || ''),
-      gross, gst, gross - gst, preTax, postTax, row.journal_entry_id ?? null,
+      gross, gst, net, preTax, postTax, row.journal_entry_id ?? null,
       String(row.memo || ''), 'LEGACY-' + sourceKey + '-' + row.id
     );
     const targetId = Number(txInfo.lastInsertRowid);
