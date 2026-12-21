@@ -213,6 +213,8 @@ export function ensureTreasurySchema(db) {
       payment_id INTEGER NOT NULL REFERENCES treasury_payments(id) ON DELETE RESTRICT,
       statement_line_id INTEGER NOT NULL UNIQUE REFERENCES treasury_statement_lines(id) ON DELETE RESTRICT,
       transaction_id INTEGER NOT NULL UNIQUE REFERENCES treasury_transactions(id) ON DELETE RESTRICT,
+      books_ledger_event_id INTEGER NOT NULL CHECK (books_ledger_event_id > 0),
+      journal_entry_id INTEGER NOT NULL CHECK (journal_entry_id > 0),
       amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
       reason TEXT NOT NULL,
       reversed_by TEXT NOT NULL,
