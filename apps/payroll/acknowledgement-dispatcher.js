@@ -85,6 +85,8 @@ export function createPayrollAcknowledgementDeliveryAdapter({ leasingBaseUrl } =
   return {
     name: 'payroll-to-leasing-acknowledgement',
     requiresAccountingContext: true,
+    clearLastErrorValue: null,
+    maxErrorLength: 1000,
     async deliver({ event, rawPayloadJson, fetchImpl, requestId, idempotencyKey, signal }) {
       let envelope;
       try { envelope = JSON.parse(rawPayloadJson); }
@@ -100,10 +102,18 @@ export function createPayrollAcknowledgementDeliveryAdapter({ leasingBaseUrl } =
         error.code = 'PAYROLL_ACKNOWLEDGEMENT_IDENTITY_MISMATCH';
         throw error;
       }
-      const signatureKey = employeeVehicleEventSignatureKey(envelope, {
-        entityId: event.entity_id,
-        ledgerId: Number(event.ledger_id),
-      });
+      let signatureKey;
+      try {
+        signatureKey = employeeVehicleEventSignatureKey(envelope, {
+          entityId: event.entity_id,
+          ledgerId: Number(event.ledger_id),
+        });
+      } catch (cause) {
+        const error = new Error('Unable to authenticate the persisted Payroll acknowledgement envelope.', { cause });
+        error.nonRetryable = true;
+        error.code = 'PAYROLL_ACKNOWLEDGEMENT_SIGNATURE_INVALID';
+        throw error;
+      }
       const response = await fetchImpl(endpoint, {
         method: 'POST',
         headers: {
