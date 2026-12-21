@@ -1,6 +1,11 @@
 # Entry.Books operational retirement — verified repository inventory
 
-> **Status:** Inventory complete; implementation not yet started.
+<!-- lifecycle-metadata -->
+> **Status:** `In Progress`
+> **Owner:** entry.books
+> **Updated:** 2026-12-21
+> **Roadmap Stage:** Wave 1 (Entry.Books Operational Retirement)
+> **Linked Issues:** #159
 > **Tracking:** [#159 — Retire extracted operational domains from Entry.Books](https://github.com/chrissherlock/entry/issues/159)
 > **Repository baseline:** `main` at `fe4e0970ead7f74a0023002c546ab4c892ef7b0b` (2026-12-21)
 > **Purpose:** Record the actual current ownership, runtime wiring, persistence and migration paths before removing legacy Books operational capabilities.
