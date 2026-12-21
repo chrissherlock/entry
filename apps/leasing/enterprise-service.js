@@ -661,7 +661,7 @@ export function createLeasingEnterpriseService(db) {
     const poolAccountId = rawPoolAccountId === null || rawPoolAccountId === '' ? null : Number(rawPoolAccountId);
     const rawEquityAccountId = updates.openingBalanceEquityAccountId === undefined ? profile.opening_balance_equity_account_id : updates.openingBalanceEquityAccountId;
     const equityAccountId = rawEquityAccountId === null || rawEquityAccountId === '' ? null : Number(rawEquityAccountId);
-    for (const [field, id] of [['poolLiabilityAccountId', poolAccountId], ['openingBalanceEquityAccountId', equityAccountId]]) {
+    for (const [field, id] of [['poolAssetAccountId', poolAccountId], ['openingBalanceEquityAccountId', equityAccountId]]) {
       if (id !== null && (!Number.isSafeInteger(id) || id <= 0)) throw new LedgerError(field + ' must be a positive account ID.', 400);
     }
     const before = {
