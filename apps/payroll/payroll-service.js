@@ -411,7 +411,7 @@ export function createPayroll(db, ledger, { entryDb = db } = {}) {
       if (prior.payload_hash !== payloadHash) {
         throw new LedgerError('Idempotency-Key was already used for a different payroll calculation payload.', 409);
       }
-      return getPayrollCalculationBatch(Number(prior.id), activeLedger.id, actor);
+      return { ...getPayrollCalculationBatch(Number(prior.id), activeLedger.id, actor), idempotentReplay: true };
     }
 
     const allowedPreTaxTypes = new Set(['NOVATED_PRE_TAX', 'SALARY_SACRIFICED_SUPER', 'OTHER_PRE_TAX']);
@@ -577,7 +577,7 @@ export function createPayroll(db, ledger, { entryDb = db } = {}) {
         if (priorInTransaction.payload_hash !== payloadHash) {
           throw new LedgerError('Idempotency-Key was already used for a different payroll calculation payload.', 409);
         }
-        return getPayrollCalculationBatch(Number(priorInTransaction.id), activeLedger.id, actor);
+        return { ...getPayrollCalculationBatch(Number(priorInTransaction.id), activeLedger.id, actor), idempotentReplay: true };
       }
       const info = db.prepare(
         'INSERT INTO payroll_calculation_batches (ledger_id, pay_period_start, pay_period_end, pay_date, description, ' +
@@ -630,7 +630,7 @@ export function createPayroll(db, ledger, { entryDb = db } = {}) {
           );
         }
       }
-      return getPayrollCalculationBatch(batchId, activeLedger.id, actor);
+      return { ...getPayrollCalculationBatch(batchId, activeLedger.id, actor), idempotentReplay: false };
     });
   }
 
