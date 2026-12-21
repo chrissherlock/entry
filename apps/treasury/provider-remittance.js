@@ -254,7 +254,7 @@ export function createTreasuryRemittanceService(db, { TreasuryError }) {
       const idempotencyKey = 'treasury-provider-remittance:v1:' + entity + ':' + ledger + ':' + Number(allocationId) + ':' + Number(statementLineId) + ':' + amount;
       const eventId = 'treasury-provider-remittance:' + Number(allocationId) + ':' + Number(statementLineId) + ':' + amount;
       const payload = {
-        paymentId: Number(allocation.paymentId),
+        paymentId: Number(allocation.paymentId), allocationId: Number(allocationId),
         booksLedgerEventId: Number(line.booksLedgerEventId),
         journalEntryId: Number(line.journalEntryId),
         agreementId: allocation.agreementId, profileId: Number(allocation.profileId), deedId: Number(allocation.deedId),
