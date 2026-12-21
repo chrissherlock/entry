@@ -31,16 +31,17 @@ function invokeGuard(guard, { method = 'GET', path = '/inventory' } = {}) {
   return { headers, statusCode, body, nextCalled };
 }
 
-test('#159: All 2 remaining legacy operational prefixes emit RFC 8594 Deprecation, Sunset, and X-Canonical-Module headers', () => {
+test('#159: Remaining legacy operational prefixes identify their canonical module without a sunset window', () => {
   assert.equal(LEGACY_OPERATIONAL_ROUTES.length, 2);
   const guard = createLegacyOperationalGuard({ blockWrites: false });
 
   for (const r of LEGACY_OPERATIONAL_ROUTES) {
     const res = invokeGuard(guard, { method: 'GET', path: r.legacyPrefix });
     assert.equal(res.nextCalled, true);
-    assert.equal(res.headers['deprecation'], 'true');
-    assert.ok(res.headers['sunset']);
+    assert.equal(res.headers['deprecation'], undefined);
+    assert.equal(res.headers['sunset'], undefined);
     assert.equal(res.headers['x-canonical-module'], r.canonicalModuleId);
+    assert.equal(res.headers['link'], `<${r.canonicalApiBase}>; rel=\"successor-version\"`);
   }
 
   // Non-legacy Books routes (e.g., /ledger-events) are untouched
