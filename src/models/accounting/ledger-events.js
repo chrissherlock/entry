@@ -149,6 +149,7 @@ export const SUPPORTED_LEDGER_EVENT_TYPES = Object.freeze([
   'LEASE_NOVATED_DEDUCTION_POSTED',
   'LEASE_PACKAGING_POOL_DISBURSED',
   'LEASE_NOVATION_REVERTED',
+  'LEASE_NOVATED_OPENING_RECORDED',
   'TREASURY_OPENING_RECORDED',
   'TREASURY_TRANSFER_SETTLED',
   'TREASURY_AR_RECEIPT_SETTLED',
@@ -432,6 +433,45 @@ export function createLedgerEventsService(db, ledger) {
   }
 
   function buildPostingLinesForEvent(ledgerId, eventType, payload = {}) {
+    if (eventType === 'LEASE_NOVATED_OPENING_RECORDED') {
+      const residualCents = Number(payload.openingResidualSavingsCents ?? 0);
+      const poolCents = Number(payload.openingPackagingPoolCents ?? 0);
+      if (!Number.isSafeInteger(residualCents) || residualCents < 0 ||
+          !Number.isSafeInteger(poolCents) || poolCents < 0 ||
+          residualCents + poolCents <= 0 ||
+          !Number.isSafeInteger(residualCents + poolCents)) {
+        throw new LedgerError('Novated opening balances must be non-negative integer cents with a positive combined balance.', 400, 'INVALID_NOVATED_OPENING_BALANCES', { nonRetryable: true });
+      }
+      const lines = [];
+      const requireLeaseControlAsset = (accountId, label, amountCents) => {
+        if (amountCents === 0) return;
+        const account = resolveAccountByIdOrFallback(ledgerId, accountId, ['asset'], null, label);
+        if (!account.isControlAccount || account.ownerModuleKey !== 'entry.lease') {
+          throw new LedgerError(`${label} must be an Entry.Lease-owned asset control account.`, 422, 'NOVATED_OPENING_CONTROL_ACCOUNT_REQUIRED', {
+            accountId: Number(account.id), ownerModuleKey: account.ownerModuleKey || null, nonRetryable: true,
+          });
+        }
+        lines.push({ accountId: account.id, debit: formatCentsToDecimal(amountCents), credit: '0' });
+      };
+      requireLeaseControlAsset(payload.residualSavingsAccountId, 'Residual savings account', residualCents);
+      requireLeaseControlAsset(payload.packagingPoolAccountId, 'Packaging pool account', poolCents);
+      if (residualCents > 0 && poolCents > 0 &&
+          Number(payload.residualSavingsAccountId) === Number(payload.packagingPoolAccountId)) {
+        throw new LedgerError('Residual savings and packaging pool balances must use distinct control accounts.', 400, 'NOVATED_OPENING_ACCOUNTS_MUST_DIFFER', { nonRetryable: true });
+      }
+      const equity = resolveAccountByIdOrFallback(
+        ledgerId, payload.openingBalanceEquityAccountId, ['equity'], null, 'Opening Balance Equity Account'
+      );
+      if (equity.isControlAccount) {
+        throw new LedgerError('Opening Balance Equity must be a non-control equity account.', 422, 'NOVATED_OPENING_EQUITY_ACCOUNT_INVALID', { accountId: Number(equity.id), nonRetryable: true });
+      }
+      lines.push({
+        accountId: equity.id,
+        debit: '0',
+        credit: formatCentsToDecimal(residualCents + poolCents),
+      });
+      return lines;
+    }
     const amountCents = parsePositiveCents(
       payload.amountCents !== undefined ? payload.amountCents : payload.amount,
       'Event amount'
