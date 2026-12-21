@@ -416,3 +416,15 @@ The one-off migration of legacy Books and `apps/leases` Novated data is a **data
 - Existing alpha installations have no historical production dataset. Compatibility handling for legacy-origin rows is not a mandate to reconstruct settlement history or manufacture evidence. Any future real-data migration must be assessed against the source documents and records actually available at that time.
 
 **Implementation gap to close:** the current legacy importer writes a technical `lease_contracts.role = 'LESSEE'` and `accounting_standard = 'AASB16_IFRS16'` for each imported Novated deed. Those values must not be treated as an approved employer accounting assessment. The canonical model must make the distinction explicit before any such record can enter an employer-lessee accounting workflow. See [#402](https://github.com/chrissherlock/entry/issues/402) and [#512](https://github.com/chrissherlock/entry/issues/512).
+
+## 15. Transitional UI constraint — retain the existing interface
+
+Until the separate UI-v2 foundations and migration are ready, all Leasing and Novated implementation work must continue on the **existing UI architecture**.
+
+- Do not introduce the proposed v2 shell, Workbench layout, navigation model, component system or visual patterns into Leasing as part of this domain/specification or migration work.
+- Necessary interim interface changes must use the existing UI conventions and remain compatible with the current application shell.
+- Keep domain rules, validation, permissions, APIs, persistence and event contracts independent of presentation so that a later UI-v2 migration can consume them without rewriting business logic.
+- Treat this as an explicit transitional constraint, not an endorsement of the existing UI as the long-term architecture. Do not build new presentation abstractions solely to anticipate v2.
+- The temporary UI constraint does not relax accessibility, security, permission enforcement, auditability or workflow correctness.
+
+This constraint applies to the Leasing specification implementation, canonical Novated migration, related workbench/service parity and follow-on issue work until the project explicitly authorises the UI-v2 migration.
