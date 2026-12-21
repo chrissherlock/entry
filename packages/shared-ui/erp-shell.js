@@ -197,7 +197,8 @@ export async function mountErpNav({
             }
             ${
               isAuth
-                ? `<button type="button" class="btn btn-ghost btn-sm" id="erp-ui-lens-toggle" data-next-profile="${escapeHtml(nextUiProfile)}" title="${escapeHtml(uiLensTitle)}">${escapeHtml(uiLensLabel)}</button>`
+                ? `<button type="button" class="btn btn-ghost btn-sm" id="erp-ui-lens-toggle" data-next-profile="${escapeHtml(nextUiProfile)}" title="${escapeHtml(uiLensTitle)}">${escapeHtml(uiLensLabel)}</button>
+                   <a href="/v2/" class="btn btn-ghost btn-sm" id="erp-try-v2-toggle" title="Open the new permission-composed Workbench shell">Try New Workspace</a>`
                 : ''
             }
             ${

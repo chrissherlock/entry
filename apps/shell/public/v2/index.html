@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Entry Workspace (v2) — Home Workbench</title>
+    <link rel="stylesheet" href="/erp-shared/tokens.css" />
+    <link rel="stylesheet" href="/erp-shared/components.css" />
+    <link rel="stylesheet" href="/v2/v2-shell.css" />
+  </head>
+  <body>
+    <a href="#v2-main-content" class="v2-skip-link">Skip to main content</a>
+    <div id="v2-env-strip" class="entry-env-strip" role="status" aria-live="polite" hidden></div>
+
+    <div class="v2-layout">
+      <!-- Slim Top Context Bar (Max 4 Regions) -->
+      <header class="v2-topbar" role="banner">
+        <div class="v2-topbar-region">
+          <a href="/v2/" class="v2-brand" id="v2-brand-home">
+            <img src="/erp-shared/entry-logo.svg" alt="" class="entry-brand-logo" width="28" height="28" />
+            <span>Entry</span>
+          </a>
+        </div>
+
+        <div class="v2-topbar-region" id="v2-system-context">
+          <span id="v2-system-name" class="v2-context-name">Loading workspace…</span>
+          <span id="v2-env-badge" class="entry-status-pill entry-status-pill--posted">PROD</span>
+        </div>
+
+        <div class="v2-topbar-region">
+          <span id="v2-view-indicator" class="entry-status-pill entry-status-pill--draft" title="Presentation view only — does not change permissions or posted accounting truth">Business View</span>
+          <a href="/erp" class="v2-btn v2-btn--ghost" id="v2-classic-toggle">Classic Workspace</a>
+        </div>
+
+        <div class="v2-topbar-region v2-user-menu-wrap">
+          <button type="button" class="v2-btn v2-btn--secondary" id="v2-user-menu-btn" aria-haspopup="menu" aria-expanded="false">
+            <span id="v2-user-label">Account</span> ▾
+          </button>
+          <div id="v2-user-menu" class="v2-popover" role="menu" hidden>
+            <button type="button" role="menuitem" id="v2-theme-toggle">Toggle Light / Dark Theme</button>
+            <a href="/settings.html" role="menuitem">Settings &amp; Preferences</a>
+            <a href="/tutorials" role="menuitem">Interactive Tutorials</a>
+            <a href="/manual/08-entry-erp-suite-and-apps.html" role="menuitem">User Manual</a>
+            <button type="button" role="menuitem" id="v2-signout-btn">Sign Out</button>
+          </div>
+        </div>
+      </header>
+
+      <div class="v2-body">
+        <!-- Fixed-Width Persistent Left Sidebar -->
+        <aside class="v2-sidebar" aria-label="Primary Workspace Navigation">
+          <nav id="v2-sidebar-nav" class="v2-sidebar-nav"></nav>
+          <div class="v2-sidebar-footer">
+            <a href="#dag" class="v2-nav-link" data-v2-view="dag" id="v2-nav-dag">Permission DAG</a>
+            <a href="/settings.html" class="v2-nav-link" id="v2-nav-settings">Settings &amp; IAM</a>
+          </div>
+        </aside>
+
+        <!-- Fluid Main Workbench Pane -->
+        <main id="v2-main-content" class="v2-main" tabindex="-1">
+          <div id="v2-status-live" class="v2-sr-only" role="status" aria-live="polite"></div>
+          <div id="v2-content-root" class="v2-content">
+            <p class="v2-muted">Loading your permission-composed workbench…</p>
+          </div>
+        </main>
+      </div>
+    </div>
+
+    <script type="module" src="/v2/v2-shell.js"></script>
+  </body>
+</html>
