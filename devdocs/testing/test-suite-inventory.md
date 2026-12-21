@@ -2,7 +2,7 @@
 
 > **Status:** Current file-level inventory and evidence register for the implemented hybrid test-suite layout. The 228-file snapshot recorded on 21 December was subsequently extended. The 14 additional Node test files in the 22 December live-tree reconciliation are mapped below to their production enforcement points; the four browser/support files remain separately classified. Zero provisional source-symbol mappings remain.  
 > **Baseline:** 138 Node.js test files before the first hybrid-layout relocation batch (20 December 2026).  
-> **Current snapshot:** 228 Node.js test files under `test/` and 4 Playwright browser/support files under `tests/browser/` (21 December 2026).  
+> **Current snapshot:** 256 Node.js test files under `test/` and 4 Playwright browser/support files under `tests/browser/` (22 December 2026).  
 > **Tracking:** [#250 — Implement and complete the hybrid test-suite reorganisation](https://github.com/chrissherlock/entry/issues/250), originating from [#243 — Review and consolidate the Entry test-suite architecture](https://github.com/chrissherlock/entry/issues/243).
 
 ## 1. Scope and baseline
