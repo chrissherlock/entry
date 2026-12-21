@@ -489,8 +489,23 @@ async function boot() {
     const dutyBadge = document.getElementById('v2-duty-badge');
     if (dutyBadge) {
       const isCurrentlyAdmin = String(capPayload.activeDuty || '').toLowerCase() === 'admin';
-      dutyBadge.textContent = isCurrentlyAdmin ? 'Admin Duty' : 'Operator';
+      const canSwitchToAdmin = !isCurrentlyAdmin && Boolean(capPayload.user?.hasAdminDuty);
+      const canSwitchToOperator = isCurrentlyAdmin && Boolean(capPayload.user?.hasOperationalDuty);
+      const canSwitch = canSwitchToAdmin || canSwitchToOperator;
+      dutyBadge.textContent = (isCurrentlyAdmin ? 'Admin Duty' : 'Operator') + (canSwitch ? ' ⇄' : '');
       dutyBadge.className = `entry-status-pill ${isCurrentlyAdmin ? 'entry-status-pill--awaiting' : 'entry-status-pill--draft'}`;
+      dutyBadge.disabled = !canSwitch;
+      dutyBadge.style.border = 'none';
+      dutyBadge.style.cursor = canSwitch ? 'pointer' : 'default';
+      if (canSwitch) {
+        const targetDuty = canSwitchToAdmin ? 'admin' : 'operator';
+        dutyBadge.title = canSwitchToAdmin
+          ? 'Click to switch to Admin Duty'
+          : 'Click to switch to Operational Duty';
+        dutyBadge.addEventListener('click', () => openDutySwitchDrawer(capPayload, targetDuty));
+      } else {
+        dutyBadge.title = 'Active sign-in duty';
+      }
     }
 
     const viewBadge = document.getElementById('v2-view-indicator');
@@ -500,27 +515,6 @@ async function boot() {
     const userLabel = document.getElementById('v2-user-label');
     if (userLabel) {
       userLabel.textContent = capPayload.user?.displayName || capPayload.user?.username || 'Account';
-    }
-
-    const switchDutyBtn = document.getElementById('v2-switch-duty-btn');
-    if (switchDutyBtn) {
-      const isCurrentlyAdmin = String(capPayload.activeDuty || '').toLowerCase() === 'admin';
-      const canSwitchToAdmin = !isCurrentlyAdmin && Boolean(capPayload.user?.hasAdminDuty);
-      const canSwitchToOperator = isCurrentlyAdmin && Boolean(capPayload.user?.hasOperationalDuty);
-      if (canSwitchToAdmin || canSwitchToOperator) {
-        const targetDuty = canSwitchToAdmin ? 'admin' : 'operator';
-        switchDutyBtn.textContent = canSwitchToAdmin
-          ? 'Switch to Admin Duty…'
-          : 'Switch to Operational Duty…';
-        switchDutyBtn.hidden = false;
-        switchDutyBtn.addEventListener('click', () => {
-          const menu = document.getElementById('v2-user-menu');
-          const btn = document.getElementById('v2-user-menu-btn');
-          if (menu) menu.hidden = true;
-          if (btn) btn.setAttribute('aria-expanded', 'false');
-          openDutySwitchDrawer(capPayload, targetDuty);
-        });
-      }
     }
 
     const renderRoute = () => {
