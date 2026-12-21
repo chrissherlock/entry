@@ -213,6 +213,16 @@ async function dispatchLeasingOutboxInContext(
         throw err;
       }
 
+      if (
+        !body || typeof body !== 'object'
+        || !Number.isSafeInteger(Number(body.eventId)) || Number(body.eventId) <= 0
+        || !Number.isSafeInteger(Number(body.journalEntryId)) || Number(body.journalEntryId) <= 0
+      ) {
+        const ackError = new Error('Books returned a successful HTTP status without valid positive eventId and journalEntryId values.');
+        ackError.code = 'INVALID_BOOKS_ACKNOWLEDGEMENT';
+        throw ackError;
+      }
+
       const postedAt = utcNowIso();
       withTransaction(db, () => {
         db.prepare(`
@@ -222,21 +232,21 @@ async function dispatchLeasingOutboxInContext(
               http_status = ?, rejection_code = NULL, rejection_details_json = NULL,
               leased_by = NULL, leased_at = NULL, lease_expires_at = NULL
           WHERE id = ?
-        `).run(Number(body.journalEntryId || 0), Number(body.eventId || 0) || null, requestId, postedAt, Number(res.status || 200), evt.id);
+        `).run(Number(body.journalEntryId), Number(body.eventId), requestId, postedAt, Number(res.status || 200), evt.id);
       });
 
       results.push({
         outboxEventId: Number(evt.id),
         eventType: evt.eventType,
         status: 'posted',
-        journalEntryId: Number(body.journalEntryId || 0),
-        ledgerEventId: Number(body.eventId || 0) || null,
+        journalEntryId: Number(body.journalEntryId),
+        ledgerEventId: Number(body.eventId),
         idempotentReplay: Boolean(body.idempotentReplay),
         replayCount: Number(evt.replayCount || 0),
         httpStatus: Number(res.status || 200),
         requestId,
       });
-      recordCurrentTraceEvent('outbox.event.dispatch.completed', { outboxEventId: Number(evt.id), eventType: evt.eventType, journalEntryId: Number(body.journalEntryId || 0), ledgerEventId: Number(body.eventId || 0) || null, outcome: 'posted', deliveryRequestId: requestId });
+      recordCurrentTraceEvent('outbox.event.dispatch.completed', { outboxEventId: Number(evt.id), eventType: evt.eventType, journalEntryId: Number(body.journalEntryId), ledgerEventId: Number(body.eventId), outcome: 'posted', deliveryRequestId: requestId });
       
     } catch (err) {
       setSpanOutcome('error', { code: err?.code || 'OUTBOX_DELIVERY_FAILED' });

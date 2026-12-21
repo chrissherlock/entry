@@ -44,6 +44,10 @@ test('Layer 2 Slice 4: Loan outbox dispatches LOAN_INTEREST_ACCRUED, dead-letter
     assert.equal(res.processed, 2);
     assert.equal(res.postedCount, 1);
     assert.equal(res.deadLetterCount, 1);
+    const postedAck = db.prepare("SELECT ledger_event_id, journal_entry_id FROM loan_events_outbox WHERE status = 'posted'").get();
+    assert.equal(postedAck.ledger_event_id, 5010);
+    assert.equal(postedAck.journal_entry_id, 501);
+    assert.equal(res.results.find((item) => item.status === 'posted').eventId, 5010);
 
     const ctrl = getLoanControlBalances(db, { asOfDate: '2026-11-30' });
     assert.equal(ctrl.moduleKey, 'entry.loan');
@@ -94,6 +98,41 @@ test('Loan outbox traces detached dispatch, dead-letters malformed payloads and 
     assert.equal(deadLetter.requestId, null);
     assert.equal(typeof deadLetter.deliveryRequestId, 'string');
     assert.ok(trace.events.some((event) => event.event === 'outbox.event.retry_scheduled' || event.event === 'outbox.event.dead_lettered'));
+  } finally {
+    db.close();
+  }
+});
+
+
+test('Loan outbox rejects a successful Books response without its event ID', async () => {
+  const db = openLoanDatabase(':memory:');
+  try {
+    enqueueLoanOutboxEvent(db, {
+      eventType: 'LOAN_ACK_CONTRACT_TEST',
+      facilityId: 9,
+      entityId: 'entity-1',
+      ledgerId: 7,
+      effectiveDate: '2026-12-21',
+      payload: {},
+      idempotencyKey: 'loan_missing_books_event_id',
+    });
+    const result = await dispatchLoanOutbox(db, {
+      erpBooksBaseUrl: 'http://books.local',
+      fetchImpl: async () => ({
+        ok: true,
+        status: 201,
+        json: async () => ({ journalEntryId: 501 }),
+      }),
+    });
+    assert.equal(result.postedCount, 0);
+    assert.equal(result.failedCount, 1);
+    const row = db.prepare(`
+      SELECT status, ledger_event_id, journal_entry_id
+      FROM loan_events_outbox WHERE idempotency_key = 'loan_missing_books_event_id'
+    `).get();
+    assert.equal(row.status, 'failed');
+    assert.equal(row.ledger_event_id, null);
+    assert.equal(row.journal_entry_id, null);
   } finally {
     db.close();
   }

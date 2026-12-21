@@ -146,3 +146,8 @@ stateDiagram-v2
 ```
 
 A worker crash after request transmission is an **unknown outcome**, not proof of failure at Books. Recovery is automatic through lease expiry and same-key retry. Operators must investigate dead letters and must never edit the original payload or substitute a new idempotency key to bypass an accounting rejection.
+
+
+## Books acknowledgement identifiers (Issue #491)
+
+For every successful `POST /api/v1/ledger-events`, the producer acknowledgement is the pair `(eventId, journalEntryId)`. `eventId` identifies the authoritative Books inbox record; `journalEntryId` identifies the journal produced by that event. Neither is the source module's outbox row ID. Both values must be positive safe integers before a source event can be marked posted. A 2xx response without either ID is an unknown outcome and must be retried with the same idempotency key, not acknowledged as success. Persist the pair atomically with the source-side acknowledgement and expose both in audit/recovery diagnostics. A linked reversal must retain the original Books event ID where the Books contract requires a reference to the original event.

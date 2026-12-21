@@ -286,7 +286,7 @@ export function createLeasingRouter({
       if (orig.reversedByOutboxId) {
         return res.status(409).json({ error: `Event #${orig.id} has already been reversed.` });
       }
-      if (orig.status !== 'posted' || !orig.journalEntryId) {
+      if (orig.status !== 'posted' || !orig.journalEntryId || !orig.ledgerEventId) {
         return res.status(400).json({ error: 'Only posted events synced to Entry.Books can be reversed.' });
       }
       const contract = ctx.service.getContract(req.params.id);
@@ -303,6 +303,7 @@ export function createLeasingRouter({
         description: `Reversal of JE #${orig.journalEntryId}: ${orig.description || orig.eventType} (${reason})`,
         extraPayload: {
           reversesOutboxId: orig.id,
+          reversesLedgerEventId: orig.ledgerEventId,
           reversesJournalEntryId: orig.journalEntryId,
           reason,
         },
@@ -331,6 +332,7 @@ export function createLeasingRouter({
       res.status(201).json({
         reversedOutboxId: orig.id,
         reversalOutboxId: revResult.outboxEventId,
+        ledgerEventId: revDispatch.ledgerEventId,
         journalEntryId: revDispatch.journalEntryId,
         dispatch,
       });

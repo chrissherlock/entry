@@ -289,7 +289,7 @@ export function createLeasingService(db) {
                event_type AS eventType, effective_date AS effectiveDate,
                external_ref AS externalRef, description, payload_json AS payloadJson,
                status, attempts, last_error AS lastError,
-               journal_entry_id AS journalEntryId, request_id AS requestId,
+               journal_entry_id AS journalEntryId, ledger_event_id AS ledgerEventId, request_id AS requestId,
                reversed_by_outbox_id AS reversedByOutboxId,
                posted_at AS postedAt, created_at AS createdAt
         FROM outbox_events
@@ -304,6 +304,7 @@ export function createLeasingService(db) {
         ...r,
         id: Number(r.id),
         journalEntryId: r.journalEntryId ? Number(r.journalEntryId) : null,
+        ledgerEventId: r.ledgerEventId ? Number(r.ledgerEventId) : null,
         reversedByOutboxId: r.reversedByOutboxId ? Number(r.reversedByOutboxId) : null,
         amountCents: Number(payload.amountCents || 0),
         payload,
