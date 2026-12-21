@@ -133,6 +133,28 @@ test('#18: canonical accounting commands enforce business boundaries, reject arb
       (err) => err.status === 409
     );
 
+    // 5a. An exact retry returns the original posting result without a second journal.
+    // Object key order does not change the request fingerprint.
+    const replayed = ctx.accountingCommands.executeCommand(
+      {
+        commandType: 'journal.post_external',
+        sourceSystem: 'shopify-pos',
+        externalReference: 'ORD-1001',
+        payload: {
+          lines: [
+            { credit: '0.00', debit: '150.00', accountId: cash.id },
+            { credit: '150.00', debit: '0.00', accountId: revenue.id },
+          ],
+          description: 'Daily POS settlement',
+          date: '2026-07-15',
+        },
+      },
+      1,
+      admin
+    );
+    assert.deepEqual(replayed, posted);
+    assert.equal(ctx.ledger.listJournalEntries(1).length, 1);
+
     // 6. Locked fiscal period rejects posting and rolls back completely
     ctx.ledger.setPeriodLock(1, { lockThroughDate: '2026-06-30' }, admin);
     const countBeforeLock = ctx.ledger.listJournalEntries(1).length;
