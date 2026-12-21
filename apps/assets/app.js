@@ -3,6 +3,7 @@
  */
 
 import path from 'node:path';
+import { mapOutboxRecoveryRows } from '../../packages/shared-outbox/recovery.js';
 import { fileURLToPath } from 'node:url';
 import { openAssetsDatabase } from './db.js';
 import { createAssetsService, AssetsError } from './service.js';
@@ -140,22 +141,7 @@ export function createAssetsApp({ express, dataDir, inMemory = false, resolveSys
         WHERE ledger_id = ? AND (? = '' OR status = ?)
         ORDER BY id DESC LIMIT ?
       `).all(ledgerId, status, status, limit);
-      const events = rows.map((row) => ({
-        sourceOutboxId: Number(row.id),
-        idempotencyKey: row.idempotency_key,
-        eventType: row.event_type,
-        entityId: row.entity_id,
-        ledgerId: Number(row.ledger_id),
-        effectiveDate: row.effective_date,
-        status: row.status,
-        attempts: Number(row.attempts || 0),
-        lastError: row.last_error || '',
-        ledgerEventId: row.ledger_event_id == null ? null : Number(row.ledger_event_id),
-        journalEntryId: row.journal_entry_id == null ? null : Number(row.journal_entry_id),
-        requestId: row.request_id || null,
-        postedAt: row.posted_at || null,
-        createdAt: row.created_at,
-      }));
+      const events = mapOutboxRecoveryRows(rows);;
       res.json({ events });
     } catch (err) {
       handleError(res, req, err);
