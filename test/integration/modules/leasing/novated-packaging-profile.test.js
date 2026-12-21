@@ -518,7 +518,7 @@ test('Novated deed settlement preserves external facts without synthesizing a po
       'no Books event may be emitted for a reconciliation-only settlement net');
     assert.equal(settled.deed.settlement_pool_transaction_id, null);
     assert.equal(settled.deed.settlement_outbox_event_id, null);
-    assert.equal(settled.netSurplusOrShortfallCents, -2150000,
+    assert.equal(settled.settlementReconciliationDifferenceCents, -2150000,
       'the calculated difference remains available as a reconciliation figure');
     assert.equal(settled.runningPoolBalanceCents, 100000);
     assert.equal(settled.currentPoolBalanceCents, 100000,
@@ -554,7 +554,7 @@ test('Novated deed settlement preserves external facts without synthesizing a po
     assert.deepEqual(replay.assets, settled.assets);
     assert.equal(replay.runningPoolBalanceCents, settled.runningPoolBalanceCents);
     assert.equal(replay.currentPoolBalanceCents, settled.currentPoolBalanceCents);
-    assert.equal(replay.netSurplusOrShortfallCents, settled.netSurplusOrShortfallCents);
+    assert.equal(replay.settlementReconciliationDifferenceCents, settled.settlementReconciliationDifferenceCents);
     const profileAfterReplay = await (await request('/api/v1/novated-packaging-profiles/' + profile.id)).json();
     assert.equal(profileAfterReplay.profile.transactions.length, 1,
       'replaying settlement must not create a second profile-pool transaction');
