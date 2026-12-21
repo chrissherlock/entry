@@ -238,3 +238,29 @@ test('shared Payroll adapter dead-letters permanent receiver rejection and malfo
     assert.match(row.last_error, /Invalid event/);
   } finally { db.close(); }
 });
+
+
+test('shared Payroll persistence recovers an exhausted attempt after worker death', async () => {
+  const db = openPayrollDatabase(':memory:');
+  try {
+    createOutboxRow(db);
+    db.prepare(`
+      UPDATE payroll_acknowledgement_outbox
+      SET status = 'failed', attempts = 8, lease_token = NULL, lease_expires_at = NULL
+    `).run();
+    let calls = 0;
+    const result = await dispatchPayrollAcknowledgementOutboxShared(db, {
+      leasingBaseUrl: 'http://127.0.0.1:3000',
+      now: Date.parse('2026-12-16T00:00:00.000Z'),
+      fetchImpl: async () => { calls += 1; throw new Error('must not dispatch exhausted event'); },
+    });
+    assert.equal(calls, 0);
+    assert.equal(result.recoveredDeadLetters, 1);
+    assert.equal(result.deadLettered, 1);
+    const row = db.prepare('SELECT status, attempts, lease_token, lease_expires_at FROM payroll_acknowledgement_outbox').get();
+    assert.equal(row.status, 'dead_letter');
+    assert.equal(row.attempts, 8);
+    assert.equal(row.lease_token, null);
+    assert.equal(row.lease_expires_at, null);
+  } finally { db.close(); }
+});
