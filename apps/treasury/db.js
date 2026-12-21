@@ -9,6 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { ensureTreasuryRemittanceSchema } from './provider-remittance.js';
 
 export function ensureTreasurySchema(db) {
   db.exec(`
@@ -293,6 +294,7 @@ export function ensureTreasurySchema(db) {
       BEFORE DELETE ON treasury_statement_matches
       BEGIN SELECT RAISE(ABORT, 'statement match decisions are append-only'); END;
   `);
+  ensureTreasuryRemittanceSchema(db);
 }
 
 export function openTreasuryDatabase(dbPath = ':memory:') {
