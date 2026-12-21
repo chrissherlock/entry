@@ -215,14 +215,41 @@ async function dispatchLeasingOutboxInContext(
 
       const postedAt = utcNowIso();
       withTransaction(db, () => {
+        const journalEntryId = Number(body.journalEntryId || 0);
+        const booksEventId = Number(body.eventId || 0) || null;
         db.prepare(`
           UPDATE outbox_events
-          SET status = 'posted', journal_entry_id = ?, request_id = ?,
+          SET status = 'posted', journal_entry_id = ?, books_event_id = ?, request_id = ?,
               posted_at = ?, last_error = '', attempts = attempts + 1,
               http_status = ?, rejection_code = NULL, rejection_details_json = NULL,
               leased_by = NULL, leased_at = NULL, lease_expires_at = NULL
           WHERE id = ?
-        `).run(Number(body.journalEntryId || 0), requestId, postedAt, Number(res.status || 200), evt.id);
+        `).run(journalEntryId, booksEventId, requestId, postedAt, Number(res.status || 200), evt.id);
+
+        if (evt.eventType === 'LEASE_NOVATED_OPENING_RECORDED') {
+          const profileId = Number(payload.profileId);
+          const openingVersion = Number(payload.openingVersion);
+          const updated = db.prepare(
+            "UPDATE novated_packaging_profiles SET opening_balance_status = 'POSTED', opening_balance_books_event_id = ?, " +
+            "opening_journal_entry_id = ? WHERE id = ? AND opening_balance_version = ? AND opening_balance_outbox_event_id = ? AND opening_balance_status = 'PENDING'"
+          ).run(booksEventId, journalEntryId, profileId, openingVersion, Number(evt.id));
+          if (Number(updated.changes) !== 1) {
+            throw new OutboxLifecycleError('Books posted the Novated opening event but the profile lifecycle state no longer matches its outbox event.', 409, 'NOVATED_OPENING_PROFILE_STATE_MISMATCH');
+          }
+          db.prepare(
+            'UPDATE novated_deeds SET opening_journal_entry_id = ? WHERE profile_id = ? AND opening_residual_savings_cents > 0'
+          ).run(journalEntryId, profileId);
+        } else if (evt.eventType === 'LEASE_NOVATED_OPENING_REVERSED') {
+          const profileId = Number(payload.profileId);
+          const openingVersion = Number(payload.openingVersion);
+          const updated = db.prepare(
+            "UPDATE novated_packaging_profiles SET opening_balance_status = 'REVERSED', opening_reversal_books_event_id = ?, " +
+            "opening_reversal_journal_entry_id = ? WHERE id = ? AND opening_balance_version = ? AND opening_reversal_outbox_event_id = ? AND opening_balance_status = 'REVERSAL_PENDING'"
+          ).run(booksEventId, journalEntryId, profileId, openingVersion, Number(evt.id));
+          if (Number(updated.changes) !== 1) {
+            throw new OutboxLifecycleError('Books reversed the Novated opening event but the profile lifecycle state no longer matches its reversal outbox event.', 409, 'NOVATED_OPENING_PROFILE_STATE_MISMATCH');
+          }
+        }
       });
 
       results.push({
@@ -230,6 +257,7 @@ async function dispatchLeasingOutboxInContext(
         eventType: evt.eventType,
         status: 'posted',
         journalEntryId: Number(body.journalEntryId || 0),
+        booksEventId: Number(body.eventId || 0) || null,
         idempotentReplay: Boolean(body.idempotentReplay),
         replayCount: Number(evt.replayCount || 0),
         httpStatus: Number(res.status || 200),
