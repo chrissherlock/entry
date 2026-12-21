@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 
-const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const resetScript = path.join(repoRoot, 'scripts/reset-alpha-development.js');
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'entry-reset-test-'));
 const envFor = (dataDir, overrides = {}) => ({

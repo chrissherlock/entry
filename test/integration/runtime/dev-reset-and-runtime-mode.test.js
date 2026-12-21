@@ -5,9 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { renderHelp } from '../scripts/help.js';
+import { renderHelp } from '../../../scripts/help.js';
 
-const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'entry-mode-test-'));
 function fixture(t) {
   const root = tmp(); t.after(() => fs.rmSync(root, { recursive: true, force: true }));
