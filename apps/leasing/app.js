@@ -555,8 +555,8 @@ export function createLeasingRouter({
   });
 
   const novatedScope = (req) => ({
-    entityId: String(req.context?.activeEntityId || req.headers['x-entity-id'] || req.query.entityId || 'default'),
-    ledgerId: Number(req.context?.activeLedgerId || req.headers['x-ledger-id'] || req.query.ledgerId || 1),
+    entityId: String(req.context?.activeEntityId || req.headers['x-entity-id'] || 'default'),
+    ledgerId: Number(req.context?.activeLedgerId || req.headers['x-ledger-id'] || 1),
   });
 
   router.get('/api/v1/novated-packaging-profiles', (req, res) => {
