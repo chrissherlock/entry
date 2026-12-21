@@ -369,9 +369,10 @@ test('signed Payroll deduction acknowledgements are immutable, scoped and never 
           fetchImpl: forwardToLeasing,
         });
         assert.equal(remittanceReplay.posted, 1);
-        const outboxRow = treasuryDb.prepare('SELECT status, leasing_event_id, response_json FROM treasury_remittance_outbox').get();
+        const outboxRow = treasuryDb.prepare('SELECT status, source_event_id, leasing_event_id, response_json FROM treasury_remittance_outbox WHERE event_type = \'PROVIDER_REMITTANCE_ACKNOWLEDGED\'').get();
         assert.equal(outboxRow.status, 'posted');
         assert.ok(outboxRow.leasing_event_id);
+        assert.equal(outboxRow.source_event_id, settlement.allocations[0].eventId);
         assert.equal(JSON.parse(outboxRow.response_json).replayed, true);
         const allocationRow = treasuryDb.prepare('SELECT status, leasing_event_id FROM treasury_payment_allocations').get();
         assert.equal(allocationRow.status, 'ACKNOWLEDGED');
