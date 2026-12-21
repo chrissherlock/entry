@@ -896,7 +896,7 @@ export function createLeasingEnterpriseService(db) {
     }
 
     // Novated packaging pool is an account/profile aggregate, not a deed balance.
-    const profileClauses = ['p.entity_id = p.entity_id'];
+    const profileClauses = ['1=1'];
     const profileParams = [cleanDate];
     if (entityId) { profileClauses.push('p.entity_id = ?'); profileParams.push(String(entityId)); }
     if (ledgerId !== null && ledgerId !== undefined && ledgerId !== '') {
@@ -906,7 +906,7 @@ export function createLeasingEnterpriseService(db) {
       'SELECT p.id, COALESCE((' +
       'SELECT t.running_pool_balance_cents FROM packaging_pool_transactions t ' +
       'WHERE t.profile_id = p.id AND t.tx_date <= ? ORDER BY t.tx_date DESC, t.id DESC LIMIT 1' +
-      '), 0) AS bal FROM novated_packaging_profiles p WHERE ' + profileClauses.slice(1).join(' AND ')
+      '), 0) AS bal FROM novated_packaging_profiles p WHERE ' + profileClauses.join(' AND ')
     ).all(...profileParams);
     let novatedPoolCents = 0;
     for (const profile of profileRows) novatedPoolCents += Number(profile.bal || 0);
