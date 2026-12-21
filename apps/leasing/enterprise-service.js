@@ -995,8 +995,8 @@ export function createLeasingEnterpriseService(db) {
     if (effectiveDate < String(predecessor.effective_from) || effectiveDate < String(predecessorAssessment.effective_from)) {
       throw new LedgerError('A successor transition cannot take effect before the predecessor agreement and its approved assessment.', 409);
     }
-    if (effectiveDate < String(successor.effective_from)) {
-      throw new LedgerError('A successor transition cannot take effect before the successor agreement.', 409);
+    if (effectiveDate !== String(successor.effective_from)) {
+      throw new LedgerError('The successor agreement effective date must equal the approved transition date to prevent overlap or a coverage gap.', 409);
     }
     const transitionType = String(input.transitionType || '').toUpperCase();
     const transitionTypes = [
