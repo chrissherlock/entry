@@ -469,6 +469,50 @@ function applyLeasingSchema(db) {
       BEFORE DELETE ON employee_vehicle_provider_remittance_events
       BEGIN SELECT RAISE(ABORT, 'Provider remittance acknowledgements cannot be deleted.'); END;
 
+    CREATE TABLE IF NOT EXISTS employee_vehicle_provider_remittance_reversals (
+      event_id TEXT PRIMARY KEY,
+      idempotency_key TEXT NOT NULL UNIQUE,
+      reversal_id TEXT NOT NULL UNIQUE,
+      original_event_id TEXT NOT NULL REFERENCES employee_vehicle_provider_remittance_events(event_id) ON DELETE RESTRICT,
+      original_allocation_id TEXT NOT NULL,
+      payload_hash TEXT NOT NULL,
+      schema_version INTEGER NOT NULL CHECK (schema_version = 1),
+      source_module TEXT NOT NULL CHECK (source_module = 'entry.treasury'),
+      entity_id TEXT NOT NULL,
+      ledger_id INTEGER NOT NULL CHECK (ledger_id > 0),
+      payment_id INTEGER NOT NULL CHECK (payment_id > 0),
+      books_ledger_event_id INTEGER NOT NULL CHECK (books_ledger_event_id > 0),
+      journal_entry_id INTEGER NOT NULL CHECK (journal_entry_id > 0),
+      agreement_id TEXT NOT NULL REFERENCES employee_vehicle_agreements(agreement_id) ON DELETE RESTRICT,
+      profile_id INTEGER NOT NULL REFERENCES novated_packaging_profiles(id) ON DELETE RESTRICT,
+      deed_id INTEGER NOT NULL,
+      component_type TEXT NOT NULL CHECK (component_type IN ('LEASE_PAYMENT', 'RUNNING_COST', 'ADMIN_FEE', 'RESIDUAL_PAYOUT', 'INSURANCE', 'OTHER')),
+      amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+      currency TEXT NOT NULL CHECK (length(currency) = 3),
+      effective_date TEXT NOT NULL,
+      provider_name TEXT NOT NULL,
+      provider_reference TEXT NOT NULL,
+      invoice_reference TEXT NOT NULL,
+      source_reference TEXT NOT NULL,
+      bank_statement_import_id INTEGER NOT NULL CHECK (bank_statement_import_id > 0),
+      bank_statement_line_id INTEGER NOT NULL CHECK (bank_statement_line_id > 0),
+      treasury_transaction_id INTEGER NOT NULL CHECK (treasury_transaction_id > 0),
+      bank_evidence_digest TEXT NOT NULL CHECK (length(bank_evidence_digest) = 64),
+      reason TEXT NOT NULL,
+      evidence_json TEXT NOT NULL,
+      payload_json TEXT NOT NULL,
+      received_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      FOREIGN KEY (deed_id, profile_id) REFERENCES novated_deeds(id, profile_id) ON DELETE RESTRICT
+    );
+    CREATE INDEX IF NOT EXISTS idx_employee_vehicle_remittance_reversals_original
+      ON employee_vehicle_provider_remittance_reversals(original_allocation_id, effective_date, event_id);
+    CREATE TRIGGER IF NOT EXISTS trg_employee_vehicle_remittance_reversal_immutable_update
+      BEFORE UPDATE ON employee_vehicle_provider_remittance_reversals
+      BEGIN SELECT RAISE(ABORT, 'Provider remittance reversals are immutable.'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_employee_vehicle_remittance_reversal_immutable_delete
+      BEFORE DELETE ON employee_vehicle_provider_remittance_reversals
+      BEGIN SELECT RAISE(ABORT, 'Provider remittance reversals cannot be deleted.'); END;
+
     CREATE TABLE IF NOT EXISTS employee_vehicle_accounting_assessments (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       agreement_id TEXT NOT NULL REFERENCES employee_vehicle_agreements(agreement_id) ON DELETE RESTRICT,
