@@ -531,6 +531,18 @@ export function createLeasingEnterpriseService(db) {
     ).get(Number(profileId)) || null;
   }
 
+  function assertProfileScope(profile, context = {}) {
+    if (context.entityId !== undefined && context.entityId !== null &&
+        String(profile.entity_id) !== String(context.entityId)) {
+      throw new LedgerError('Packaging profile is outside the active entity scope.', 404);
+    }
+    if (context.ledgerId !== undefined && context.ledgerId !== null && context.ledgerId !== '' &&
+        Number(profile.ledger_id) !== Number(context.ledgerId)) {
+      throw new LedgerError('Packaging profile is outside the active ledger scope.', 404);
+    }
+    return profile;
+  }
+
   function assertProfileAuthorized(profile, context, action, contract = null) {
     return rbac.assertAuthorized({
       userId: context.userId || 'system',
@@ -542,8 +554,14 @@ export function createLeasingEnterpriseService(db) {
   }
 
   function createPackagingProfile(input = {}, context = {}) {
-    const entityId = String(input.entityId || 'default');
-    const ledgerId = Number(input.ledgerId || 1);
+    const entityId = String(input.entityId || context.entityId || 'default');
+    const ledgerId = Number(input.ledgerId || context.ledgerId || 1);
+    if (context.entityId && entityId !== String(context.entityId)) {
+      throw new LedgerError('Packaging profile must belong to the active entity.', 403);
+    }
+    if (context.ledgerId && ledgerId !== Number(context.ledgerId)) {
+      throw new LedgerError('Packaging profile must belong to the active ledger.', 403);
+    }
     assertProfileAuthorized({ entity_id: entityId, ledger_id: ledgerId }, context, 'NOVATED_PROFILE_CREATE');
     const frequency = String(input.payFrequency || 'FORTNIGHTLY').toUpperCase();
     if (!['WEEKLY', 'FORTNIGHTLY', 'MONTHLY'].includes(frequency)) {
@@ -574,8 +592,8 @@ export function createLeasingEnterpriseService(db) {
     ).all(...params);
   }
 
-  function getPackagingProfile(profileId) {
-    const profile = getPackagingProfileOrThrow(profileId);
+  function getPackagingProfile(profileId, context = {}) {
+    const profile = assertProfileScope(getPackagingProfileOrThrow(profileId), context);
     return {
       ...profile,
       deeds: db.prepare(
@@ -589,7 +607,7 @@ export function createLeasingEnterpriseService(db) {
   }
 
   function updatePackagingProfile(profileId, updates = {}, context = {}) {
-    const profile = getPackagingProfileOrThrow(profileId);
+    const profile = assertProfileScope(getPackagingProfileOrThrow(profileId), context);
     assertProfileAuthorized(profile, context, 'NOVATED_PROFILE_UPDATE', getProfileContract(profile.id));
     const frequency = String(updates.payFrequency ?? profile.pay_frequency).toUpperCase();
     if (!['WEEKLY', 'FORTNIGHTLY', 'MONTHLY'].includes(frequency)) {
@@ -652,7 +670,7 @@ export function createLeasingEnterpriseService(db) {
   }
 
   function createPackagingSchedule(profileId, input = {}, context = {}) {
-    const profile = getPackagingProfileOrThrow(profileId);
+    const profile = assertProfileScope(getPackagingProfileOrThrow(profileId), context);
     const deed = resolveProfileDeed(profile.id, input.deedId);
     const contract = deed ? getContractOrThrow(db, deed.contract_id) : getProfileContract(profile.id);
     assertProfileAuthorized(profile, context, 'NOVATED_SCHEDULE_ADD', contract);
@@ -680,8 +698,8 @@ export function createLeasingEnterpriseService(db) {
     return createPackagingSchedule(deed.profile_id, { ...input, deedId: deed.id }, context);
   }
 
-  function listPackagingSchedules(profileId, { asOfDate = null } = {}) {
-    getPackagingProfileOrThrow(profileId);
+  function listPackagingSchedules(profileId, { asOfDate = null, entityId = null, ledgerId = null } = {}) {
+    assertProfileScope(getPackagingProfileOrThrow(profileId), { entityId, ledgerId });
     const clauses = ['profile_id = ?'];
     const params = [Number(profileId)];
     if (asOfDate) { clauses.push('effective_from <= ?'); params.push(String(asOfDate).slice(0, 10)); clauses.push('(effective_to IS NULL OR effective_to >= ?)'); params.push(String(asOfDate).slice(0, 10)); }
@@ -703,7 +721,7 @@ export function createLeasingEnterpriseService(db) {
   }
 
   function createPackagingPoolTransaction(profileId, input = {}, context = {}) {
-    const profile = getPackagingProfileOrThrow(profileId);
+    const profile = assertProfileScope(getPackagingProfileOrThrow(profileId), context);
     const deed = resolveProfileDeed(profile.id, input.deedId);
     const contract = deed ? getContractOrThrow(db, deed.contract_id) : getProfileContract(profile.id);
     assertProfileAuthorized(profile, context, 'NOVATED_POOL_POST', contract);
@@ -748,16 +766,16 @@ export function createLeasingEnterpriseService(db) {
     return createPackagingPoolTransaction(deed.profile_id, { ...input, deedId: deed.id }, context);
   }
 
-  function listPackagingPoolTransactions(profileId, { asOfDate = null } = {}) {
-    getPackagingProfileOrThrow(profileId);
+  function listPackagingPoolTransactions(profileId, { asOfDate = null, entityId = null, ledgerId = null } = {}) {
+    assertProfileScope(getPackagingProfileOrThrow(profileId), { entityId, ledgerId });
     return db.prepare(
       'SELECT * FROM packaging_pool_transactions WHERE profile_id = ?' +
       (asOfDate ? ' AND tx_date <= ?' : '') + ' ORDER BY tx_date, id'
     ).all(...(asOfDate ? [Number(profileId), String(asOfDate).slice(0, 10)] : [Number(profileId)]));
   }
 
-  function reconcilePackagingPool(profileId, { asOfDate = null } = {}) {
-    const rows = listPackagingPoolTransactions(profileId, { asOfDate });
+  function reconcilePackagingPool(profileId, { asOfDate = null, entityId = null, ledgerId = null } = {}) {
+    const rows = listPackagingPoolTransactions(profileId, { asOfDate, entityId, ledgerId });
     let balance = 0;
     for (const row of rows) {
       balance += ((row.tx_type === 'DEDUCTION_INFLOW' || row.tx_type === 'REFUND') ? 1 : -1) * Number(row.gross_amount_cents || 0);
