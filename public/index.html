@@ -2263,7 +2263,7 @@
           </div>
         </div>
       </section>
-      <!-- TAB 7: Operations (Periods, Fixed Assets, Controls/Inventory/Payroll) -->
+      <!-- TAB 7: Operations (Periods, Fixed Assets, Books Controls) -->
       <section id="panel-operations" class="panel hidden" role="tabpanel">
         <div class="card">
           <div class="card-header ops-header-stack">
@@ -2721,7 +2721,7 @@
           <div id="enterprise-dialog" class="inline-subpanel hidden">
       <div class="modal-head">
         <div>
-          <h2 id="enterprise-dialog-title">Enterprise Controls, Inventory &amp; Payroll</h2>
+          <h2 id="enterprise-dialog-title">Enterprise Controls &amp; Inventory</h2>
           <p class="muted">
             Configure per-ledger 4-Eyes Approval Controls (<code>created_by != approved_by</code>),
             Manage 4-Eyes transaction approval thresholds and review pending journal entries before posting.
@@ -2755,10 +2755,6 @@
               <label class="checkbox-label" style="display: inline-flex; align-items: center; gap: 6px; font-size: 13px;">
                 <input id="ent-enable-inventory" type="checkbox" />
                 <span>Inventory / COGS</span>
-              </label>
-              <label class="checkbox-label" style="display: inline-flex; align-items: center; gap: 6px; font-size: 13px;">
-                <input id="ent-enable-payroll" type="checkbox" />
-                <span>Payroll Register</span>
               </label>
               <button type="submit" class="btn btn-secondary btn-sm" id="ent-save-controls-btn">
                 Save Controls
@@ -2853,80 +2849,6 @@
         </div>
       </div>
 
-      <!-- Tab 3: Payroll Register & CSV Import -->
-      <div id="ent-panel-payroll" class="hidden">
-        <div class="period-section" style="padding-top: 0;">
-          <h3>Payroll Run History</h3>
-          <div class="table-wrap" style="margin-top: 8px;">
-            <table class="ledger-table">
-              <thead>
-                <tr>
-                  <th>Pay Date</th>
-                  <th>Period</th>
-                  <th>Employees</th>
-                  <th class="num">Gross</th>
-                  <th class="num">Net Cash</th>
-                  <th class="num">Tax / Super</th>
-                  <th>Entry</th>
-                </tr>
-              </thead>
-              <tbody id="ent-payroll-tbody">
-                <tr><td colspan="7" class="empty-state">No payroll runs posted yet.</td></tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <div class="period-section" style="border-bottom: none; padding-bottom: 0; margin-bottom: 0;">
-          <h3>+ Record or Import Payroll Run (CSV)</h3>
-          <form id="ent-payroll-form" style="margin-top: 10px;" novalidate>
-            <div class="form-row">
-              <div class="field">
-                <label for="ent-pr-start">Period Start</label>
-                <input id="ent-pr-start" type="date" required />
-              </div>
-              <div class="field">
-                <label for="ent-pr-end">Period End</label>
-                <input id="ent-pr-end" type="date" required />
-              </div>
-              <div class="field">
-                <label for="ent-pr-paydate">Pay Date</label>
-                <input id="ent-pr-paydate" type="date" required />
-              </div>
-              <div class="field field-grow">
-                <label for="ent-pr-desc">Description</label>
-                <input id="ent-pr-desc" type="text" maxlength="200" placeholder="Fortnightly Payroll" />
-              </div>
-            </div>
-            <div class="form-row" style="margin-top: 8px;">
-              <div class="field field-grow">
-                <label for="ent-pr-cash">Cash / Bank Account</label>
-                <select id="ent-pr-cash" required></select>
-              </div>
-              <div class="field field-grow">
-                <label for="ent-pr-wages">Wages Expense Account</label>
-                <select id="ent-pr-wages" required></select>
-              </div>
-              <div class="field field-grow">
-                <label for="ent-pr-tax-liab">Tax / Super Payable (Liability)</label>
-                <select id="ent-pr-tax-liab"></select>
-              </div>
-            </div>
-            <div class="field" style="margin-top: 8px;">
-              <label for="ent-pr-csv">Payroll CSV (<code>Employee, Gross, Employer Tax, Tax Withheld, Super/Benefits</code>)</label>
-              <textarea
-                id="ent-pr-csv"
-                rows="3"
-                placeholder="Employee, Gross, Employer Tax, Tax Withheld, Super&#10;Jane Doe, 4000.00, 200.00, 800.00, 440.00"
-                style="width: 100%; font-family: ui-monospace, monospace; font-size: 12px; padding: 8px;"
-              ></textarea>
-            </div>
-            <div style="margin-top: 10px; display: flex; justify-content: flex-end;">
-              <button type="submit" class="btn btn-primary" id="ent-pr-submit-btn">+ Post Payroll Run</button>
-            </div>
-          </form>
-        </div>
-      </div>
     </div>
 
     <div id="tax-dialog" class="inline-subpanel hidden">
