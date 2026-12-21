@@ -697,16 +697,38 @@ function applyLeasingSchema(db) {
         FOREIGN KEY (deed_id, profile_id) REFERENCES novated_deeds(id, profile_id) ON DELETE CASCADE
       );
     `);
+    const sourceEventTypeExpr = txCols.has('source_event_type')
+      ? "COALESCE(NULLIF(t.source_event_type, ''), CASE t.tx_type " +
+        "WHEN 'DEDUCTION_INFLOW' THEN 'payroll_deduction' " +
+        "WHEN 'FINANCE_PAYMENT' THEN 'financier_payment' " +
+        "WHEN 'REFUND' THEN 'employee_reimbursement' ELSE 'running_cost_disbursement' END)"
+      : "CASE t.tx_type WHEN 'DEDUCTION_INFLOW' THEN 'payroll_deduction' " +
+        "WHEN 'FINANCE_PAYMENT' THEN 'financier_payment' " +
+        "WHEN 'REFUND' THEN 'employee_reimbursement' ELSE 'running_cost_disbursement' END";
+    const preTaxExpr = txCols.has('pre_tax_amount_cents') ? 'COALESCE(t.pre_tax_amount_cents, 0)' : '0';
+    const postTaxExpr = txCols.has('post_tax_amount_cents') ? 'COALESCE(t.post_tax_amount_cents, 0)' : '0';
+    const journalEntryExpr = txCols.has('journal_entry_id') ? 't.journal_entry_id' : 'NULL';
+    const memoExpr = txCols.has('memo') ? "COALESCE(t.memo, '')" : (txCols.has('external_ref') ? "COALESCE(t.external_ref, '')" : "''");
+    const externalRefExpr = txCols.has('external_ref') ? "COALESCE(t.external_ref, '')" : "''";
+    const correctionOfExpr = txCols.has('correction_of_transaction_id') ? 't.correction_of_transaction_id' : 'NULL';
+    const correctionReasonExpr = txCols.has('correction_reason') ? "COALESCE(t.correction_reason, '')" : "''";
+    const correctedByExpr = txCols.has('corrected_by') ? "COALESCE(t.corrected_by, '')" : "''";
+    const createdAtExpr = txCols.has('created_at') ? 't.created_at' : "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')";
     db.exec(`
       INSERT INTO packaging_pool_transactions_profile_upgrade
         (id, profile_id, deed_id, tx_date, tx_type, source_event_type,
          gross_amount_cents, gst_amount_cents, net_amount_cents,
-         running_pool_balance_cents, external_ref, memo, created_at)
-      SELECT t.id, d.profile_id, t.deed_id, t.tx_date, t.tx_type, t.tx_type,
+         pre_tax_amount_cents, post_tax_amount_cents, running_pool_balance_cents,
+         journal_entry_id, memo, external_ref, correction_of_transaction_id,
+         correction_reason, corrected_by, created_at)
+      SELECT t.id, d.profile_id, t.deed_id, t.tx_date, t.tx_type, ${sourceEventTypeExpr},
              t.gross_amount_cents, t.gst_amount_cents, t.net_amount_cents,
-             t.running_pool_balance_cents, t.external_ref, t.external_ref, t.created_at
+             ${preTaxExpr}, ${postTaxExpr}, t.running_pool_balance_cents,
+             ${journalEntryExpr}, ${memoExpr}, ${externalRefExpr}, ${correctionOfExpr},
+             ${correctionReasonExpr}, ${correctedByExpr}, ${createdAtExpr}
         FROM packaging_pool_transactions t
-        JOIN novated_deeds d ON d.id = t.deed_id;
+        JOIN novated_deeds d ON d.id = t.deed_id
+       ORDER BY t.id;
       DROP TABLE packaging_pool_transactions;
       ALTER TABLE packaging_pool_transactions_profile_upgrade RENAME TO packaging_pool_transactions;
     `);
