@@ -383,7 +383,7 @@ async function dispatchSharedOutboxInContext(
         throw err;
       }
 
-      const acknowledgement = activeAdapter.validateAcknowledgement(body);
+      const acknowledgement = activeAdapter.validateAcknowledgement(body, evt);
       if (!acknowledgement || typeof acknowledgement !== 'object' || Array.isArray(acknowledgement)) throw new Error('Outbox adapter must return a normalized acknowledgement object.');
       const postedAt = utcNowIso();
       const setParts = ["status = 'posted'"];
