@@ -451,8 +451,21 @@ export function createPayroll(db, ledger, { entryDb = db } = {}) {
           worker.employerPayrollTaxCents === undefined) {
         throw new LedgerError('Worker ' + workerId + ' requires explicit PAYG withholding, SG rate and employer payroll-tax amount; defaults are not inferred.', 400);
       }
-      const preTaxComponents = Array.isArray(worker.preTaxComponents) ? worker.preTaxComponents : [];
-      const postTaxComponents = Array.isArray(worker.postTaxDeductions) ? worker.postTaxDeductions : [];
+      const explicitWorkerInputs = [
+        'ordinaryEarningsCents', 'overtimeEarningsCents', 'allowancesCents', 'casualLoadingBps',
+        'paygWithheldCents', 'helpWithholdingCents', 'superRateBps', 'employerPayrollTaxCents',
+        'protectedNetFloorCents', 'ordinaryHours', 'annualLeaveAccrualRateBps', 'hourlyRateCents',
+      ];
+      for (const field of explicitWorkerInputs) {
+        if (worker[field] === undefined || worker[field] === null) {
+          throw new LedgerError('Worker ' + workerId + ' must explicitly supply ' + field + '; zero must be stated when not applicable.', 400);
+        }
+      }
+      if (!Array.isArray(worker.preTaxComponents) || !Array.isArray(worker.postTaxDeductions)) {
+        throw new LedgerError('Worker ' + workerId + ' must explicitly supply preTaxComponents and postTaxDeductions arrays, even when empty.', 400);
+      }
+      const preTaxComponents = worker.preTaxComponents;
+      const postTaxComponents = worker.postTaxDeductions;
       const sourceReferences = new Set();
       let preTaxDeductionsCents = 0;
       const normalizedPreTax = preTaxComponents.map((component, componentIndex) => {
@@ -511,21 +524,21 @@ export function createPayroll(db, ledger, { entryDb = db } = {}) {
       });
       const superRateBps = cents(worker.superRateBps, 'SG rate in basis points');
       const employerPayrollTaxCents = cents(worker.employerPayrollTaxCents, 'Employer payroll tax');
-      const casualLoadingBps = cents(worker.casualLoadingBps ?? 0, 'Casual loading rate');
-      const annualLeaveAccrualRateBps = cents(worker.annualLeaveAccrualRateBps ?? 0, 'Annual leave accrual rate');
-      const ordinaryHours = Number(worker.ordinaryHours ?? 0);
+      const casualLoadingBps = cents(worker.casualLoadingBps, 'Casual loading rate');
+      const annualLeaveAccrualRateBps = cents(worker.annualLeaveAccrualRateBps, 'Annual leave accrual rate');
+      const ordinaryHours = Number(worker.ordinaryHours);
       if (!Number.isFinite(ordinaryHours) || ordinaryHours < 0) throw new LedgerError('Ordinary hours must be a non-negative number.', 400);
       if ([superRateBps, casualLoadingBps, annualLeaveAccrualRateBps].some((rate) => rate > 10000)) {
         throw new LedgerError('Payroll percentage rates must not exceed 10000 basis points.', 400);
       }
       const paygWithheldCents = cents(worker.paygWithheldCents, 'PAYG withholding');
-      const helpWithholdingCents = cents(worker.helpWithholdingCents ?? 0, 'HELP withholding');
+      const helpWithholdingCents = cents(worker.helpWithholdingCents, 'HELP withholding');
       const calculation = calculateEmployeePayLine({
         workerId,
         workerName: String(worker.workerName || '').trim().slice(0, 120),
-        ordinaryEarningsCents: cents(worker.ordinaryEarningsCents ?? 0, 'Ordinary earnings'),
-        overtimeEarningsCents: cents(worker.overtimeEarningsCents ?? 0, 'Overtime earnings'),
-        allowancesCents: cents(worker.allowancesCents ?? 0, 'Allowances'),
+        ordinaryEarningsCents: cents(worker.ordinaryEarningsCents, 'Ordinary earnings'),
+        overtimeEarningsCents: cents(worker.overtimeEarningsCents, 'Overtime earnings'),
+        allowancesCents: cents(worker.allowancesCents, 'Allowances'),
         casualLoadingBps,
         oteEarningsCents: worker.oteEarningsCents === undefined || worker.oteEarningsCents === null
           ? null : cents(worker.oteEarningsCents, 'OTE basis'),
@@ -533,12 +546,12 @@ export function createPayroll(db, ledger, { entryDb = db } = {}) {
         paygWithheldCents,
         helpWithholdingCents,
         postTaxDeductions: normalizedPostTax,
-        protectedNetFloorCents: cents(worker.protectedNetFloorCents ?? 0, 'Protected net-pay floor'),
+        protectedNetFloorCents: cents(worker.protectedNetFloorCents, 'Protected net-pay floor'),
         superRateBps,
         employerPayrollTaxCents,
         ordinaryHours,
         annualLeaveAccrualRateBps,
-        hourlyRateCents: cents(worker.hourlyRateCents ?? 0, 'Hourly rate'),
+        hourlyRateCents: cents(worker.hourlyRateCents, 'Hourly rate'),
       });
       if (!calculation.journalSynthesis.balanced) {
         throw new LedgerError('Worker ' + workerId + ' gross-to-net journal synthesis is not balanced.', 422);
