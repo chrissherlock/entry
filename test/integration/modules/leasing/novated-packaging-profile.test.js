@@ -324,7 +324,7 @@ test('Novated deed update preserves mid-term, payout and settlement data before 
     const update = await request('/api/v1/novated-deeds/' + deed.id, 'PATCH', {
       latestPayoutQuoteCents: 2450000, latestPayoutQuoteDate: '2027-02-01',
       midtermAsOfDate: '2027-01-31', openingResidualSavingsCents: 175000,
-      openingPackagingPoolCents: 225000, atoMinimumResidualBps: 4688,
+      atoMinimumResidualBps: 4688,
       residualIsEstimated: false, atoMinimumResidualExGstCents: 3047200,
       atoMinimumResidualIncGstCents: 3351920, settlementNotes: 'Quote and onboarding evidence recorded',
       settlementContractPayoutCents: 2400000, settlementInsurerPayoutCents: 0, settlementPoolRefundCents: 25000,
@@ -333,7 +333,15 @@ test('Novated deed update preserves mid-term, payout and settlement data before 
     const updated = (await update.json()).deed;
     assert.equal(updated.latest_payout_quote_cents, 2450000);
     assert.equal(updated.midterm_as_of_date, '2027-01-31');
-    assert.equal(updated.opening_packaging_pool_cents, 225000);
+    assert.equal(updated.opening_packaging_pool_cents, 0, 'opening packaging pool is no longer deed-owned');
+    const poolUpdate = await request('/api/v1/novated-packaging-profiles/' + profile.id, 'PATCH', {
+      openingPackagingPoolCents: 225000, openingPoolAsOfDate: '2027-01-31',
+      poolLiabilityAccountId: 1310, openingBalanceEquityAccountId: 3990,
+    });
+    assert.equal(poolUpdate.status, 200, await poolUpdate.clone().text());
+    const updatedProfile = (await poolUpdate.json()).profile;
+    assert.equal(updatedProfile.opening_packaging_pool_cents, 225000);
+    assert.equal(updatedProfile.opening_pool_as_of_date, '2027-01-31');
     assert.equal(updated.ato_minimum_residual_bps, 4688);
     assert.equal(updated.ato_minimum_residual_ex_gst_cents, 3047200);
     assert.equal(updated.ato_minimum_residual_inc_gst_cents, 3351920);
