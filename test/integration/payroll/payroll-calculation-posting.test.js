@@ -4,6 +4,7 @@ import { createDatabase } from '../../../src/models/ledger/db.js';
 import { buildSystemContext } from '../../../src/models/catalog/catalog.js';
 import { openPayrollDatabase } from '../../../apps/payroll/db.js';
 import { createPayroll } from '../../../apps/payroll/payroll-service.js';
+import { validateEmployeeVehicleEvent } from '../../../apps/leasing/employee-vehicle-event-contracts.js';
 
 test('calculated Payroll batch posts through Books and recovers after a lost response', () => {
   const booksDb = createDatabase(':memory:', { seedDefaultAdmin: true });
@@ -158,6 +159,7 @@ test('calculated Payroll batch posts through Books and recovers after a lost res
     const ackRows = payrollDb.prepare('SELECT * FROM payroll_acknowledgement_outbox ORDER BY id').all();
     assert.equal(ackRows.length, 2, 'only the applied pre-tax and partial ECM deductions are acknowledged');
     const ackEnvelopes = ackRows.map((row) => JSON.parse(row.payload_json));
+    for (const envelope of ackEnvelopes) assert.doesNotThrow(() => validateEmployeeVehicleEvent(envelope));
     const preTaxAck = ackEnvelopes.find((event) => event.payload.componentType === 'NOVATED_PRE_TAX');
     const ecmAck = ackEnvelopes.find((event) => event.payload.componentType === 'NOVATED_ECM');
     assert.equal(preTaxAck.payload.amountCents, 10000);
