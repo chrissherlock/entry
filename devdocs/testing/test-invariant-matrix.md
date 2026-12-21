@@ -3,7 +3,7 @@
 For the worked formulas, rounding conventions and current capability boundaries behind the specialist calculation evidence, see the [Specialist Calculation Reference](specialist-calculation-reference.md).
 
 **Status:** Initial working matrix for issue #243  
-**Baseline:** `main` at the test-suite inventory review; 138 Node test files  
+**Baseline:** 138 Node test files on 20 December 2026; current `main` (21 December 2026) has 227 Node test files, all mapped to invariant/purpose rows.  
 **Purpose:** Map important system invariants to the test(s) that currently demonstrate them, the enforcement boundary, and remaining verification work.
 
 This is a living map, not a coverage percentage report. A listed test name is evidence that a scenario is asserted; it does not by itself prove that every relevant branch or failure mode is covered. Rows marked **verify** require a direct source-to-test trace before the matrix is treated as complete.
@@ -167,7 +167,7 @@ This is a living map, not a coverage percentage report. A listed test name is ev
 
 ## 7. Known gaps and next verification
 
-1. Complete the content-level review of all 138 Node test files, including assertion semantics and actual imports—not only filenames/test titles.
+1. Continue assertion-level content review across the 227 mapped Node test files, including assertion semantics and actual imports—not only filenames/test titles. The file/path/layer/domain/invariant mapping is complete; this is a separate depth-of-evidence review.
 2. For each matrix row, identify the exact production function/router/constraint that enforces the invariant and verify the test would fail if that enforcement were removed.
 3. Add links from rows to the relevant issue/acceptance criteria, especially #129 (cross-module contracts), #135 (business transitions), #140 (module acceptance), and #154 (browser accessibility).
 4. Add the missing test-layer labels (unit, service integration, HTTP, browser, source/architecture) to the inventory.
