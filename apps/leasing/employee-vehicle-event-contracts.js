@@ -29,9 +29,9 @@ export const EMPLOYEE_VEHICLE_EVENT_CONTRACTS = Object.freeze({
     postingOwner: 'entry.treasury',
     createsBooksJournal: false,
     required: Object.freeze([
-      'paymentId', 'booksLedgerEventId', 'journalEntryId', 'agreementId',
-      'profileId', 'amountCents', 'currency', 'effectiveDate',
-      'sourceReference', 'evidence',
+      'paymentId', 'allocationId', 'booksLedgerEventId', 'journalEntryId', 'agreementId',
+      'profileId', 'deedId', 'component', 'amountCents', 'currency', 'effectiveDate',
+      'sourceReference', 'providerReference', 'invoiceReference', 'evidence',
     ]),
   }),
   PACKAGING_POOL_MOVEMENT_RECORDED: Object.freeze({
