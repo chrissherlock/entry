@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { openTreasuryDatabase } from '../../../../apps/treasury/db.js';
 import { dispatchTreasuryProviderRemittanceOutbox } from '../../../../apps/treasury/provider-remittance-dispatcher.js';
-import { verifyModuleDispatchHeader } from '../../../../packages/shared-config/trusted-url.js';
+import { verifyModuleDispatchHeader } from '../../../../packages/shared-config/index.js';
 import { employeeVehicleEventSignatureKey } from '../../../../packages/shared-config/employee-vehicle-event-signature.js';
 
 function createOutboxEvent(db) {
