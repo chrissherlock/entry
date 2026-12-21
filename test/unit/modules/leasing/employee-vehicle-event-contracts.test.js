@@ -18,6 +18,7 @@ const base = {
     payrollJournalEntryId: 41,
     agreementId: 'EMP-VEH-001',
     profileId: 7,
+    deedId: 11,
     employeeRef: 'EMP-001',
     componentType: 'NOVATED_PRE_TAX',
     amountCents: 55000,
@@ -51,6 +52,8 @@ test('employee-vehicle event contract rejects an untrusted producer and unsuppor
 });
 
 test('employee-vehicle event contract rejects non-positive, fractional and unsupported deduction amounts/types', () => {
+  const { deedId: _deedId, ...payloadWithoutDeed } = base.payload;
+  assert.throws(() => validateEmployeeVehicleEvent({ ...base, payload: payloadWithoutDeed }), /deedId is required/);
   assert.throws(() => validateEmployeeVehicleEvent({ ...base, payload: { ...base.payload, amountCents: 0 } }), /positive integer/);
   assert.throws(() => validateEmployeeVehicleEvent({ ...base, payload: { ...base.payload, amountCents: 1.5 } }), /positive integer/);
   assert.throws(() => validateEmployeeVehicleEvent({ ...base, payload: { ...base.payload, componentType: 'GENERIC_DEDUCTION' } }), /componentType/);
