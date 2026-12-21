@@ -951,6 +951,121 @@ export function createLeasingEnterpriseService(db) {
     };
   }
 
+  function recordEmployeeVehicleProviderRemittanceEvent(envelope, context = {}) {
+    let event;
+    try {
+      event = validateEmployeeVehicleEvent(envelope);
+    } catch (error) {
+      if (error instanceof TypeError) throw new LedgerError(error.message, 400, 'INVALID_EMPLOYEE_VEHICLE_EVENT');
+      throw error;
+    }
+    if (event.eventType !== 'PROVIDER_REMITTANCE_ACKNOWLEDGED') {
+      throw new LedgerError('Only Treasury provider remittance acknowledgement events are accepted by this inbox.', 400, 'UNSUPPORTED_EMPLOYEE_VEHICLE_EVENT');
+    }
+    const entityId = String(context.entityId || '').trim();
+    const ledgerId = Number(context.ledgerId);
+    if (!entityId || !Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
+      throw new LedgerError('Authenticated entity and ledger scope are required for Treasury remittance acknowledgements.', 400, 'EVENT_SCOPE_REQUIRED');
+    }
+
+    const agreement = getEmployeeVehicleAgreementOrThrow(event.payload.agreementId);
+    const profile = assertProfileScope(getPackagingProfileOrThrow(event.payload.profileId), { entityId, ledgerId });
+    if (Number(agreement.profile_id) !== Number(profile.id)) {
+      throw new LedgerError('Provider remittance profile does not match the employee-vehicle agreement.', 409, 'EMPLOYEE_VEHICLE_PROFILE_MISMATCH');
+    }
+    const deed = db.prepare('SELECT * FROM novated_deeds WHERE id = ? AND profile_id = ?')
+      .get(Number(agreement.deed_id), Number(profile.id));
+    if (!deed || Number(event.payload.deedId) !== Number(deed.id)) {
+      throw new LedgerError('Provider remittance deed attribution does not match the agreement.', 409, 'EMPLOYEE_VEHICLE_DEED_MISMATCH');
+    }
+    if (event.payload.effectiveDate < String(agreement.effective_from) ||
+        (agreement.effective_to && event.payload.effectiveDate > String(agreement.effective_to))) {
+      throw new LedgerError('Provider remittance effective date falls outside the employee-vehicle agreement term.', 409, 'EMPLOYEE_VEHICLE_AGREEMENT_DATE_MISMATCH');
+    }
+    const expectedProvider = String(deed.financier_name || profile.provider_name || '').trim();
+    const actualProvider = String(event.payload.providerName || '').trim();
+    if (!expectedProvider || expectedProvider.toLocaleLowerCase() !== actualProvider.toLocaleLowerCase()) {
+      throw new LedgerError('Provider remittance beneficiary does not match the agreement financier/provider.', 409, 'EMPLOYEE_VEHICLE_PROVIDER_MISMATCH', {
+        agreementId: agreement.agreement_id,
+      });
+    }
+
+    const canonicalize = (value) => {
+      if (Array.isArray(value)) return value.map(canonicalize);
+      if (value && typeof value === 'object') {
+        return Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonicalize(value[key])]));
+      }
+      return value;
+    };
+    const payloadHash = crypto.createHash('sha256').update(JSON.stringify(canonicalize(event))).digest('hex');
+
+    return withTransaction(db, () => {
+      const prior = db.prepare(
+        'SELECT event_id, payload_hash FROM employee_vehicle_provider_remittance_events WHERE idempotency_key = ?'
+      ).get(event.idempotencyKey);
+      if (prior) {
+        if (prior.payload_hash !== payloadHash) {
+          throw new LedgerError('Provider remittance idempotency key was reused with a different payload.', 409, 'IDEMPOTENCY_CONFLICT');
+        }
+        return {
+          replayed: true,
+          event: db.prepare('SELECT * FROM employee_vehicle_provider_remittance_events WHERE event_id = ?').get(prior.event_id),
+        };
+      }
+      const eventIdPrior = db.prepare(
+        'SELECT event_id FROM employee_vehicle_provider_remittance_events WHERE event_id = ?'
+      ).get(event.eventId);
+      if (eventIdPrior) {
+        throw new LedgerError('Provider remittance event ID already exists under another idempotency key.', 409, 'EVENT_ID_CONFLICT');
+      }
+      const allocationPrior = db.prepare(
+        'SELECT event_id FROM employee_vehicle_provider_remittance_events WHERE allocation_id = ?'
+      ).get(event.payload.allocationId);
+      if (allocationPrior) {
+        throw new LedgerError('This Treasury allocation has already been acknowledged.', 409, 'PROVIDER_REMITTANCE_ALLOCATION_ALREADY_ACKNOWLEDGED');
+      }
+      try {
+        db.prepare(`
+          INSERT INTO employee_vehicle_provider_remittance_events (
+            event_id, idempotency_key, allocation_id, payload_hash, schema_version, source_module,
+            entity_id, ledger_id, payment_id, books_ledger_event_id, journal_entry_id,
+            agreement_id, profile_id, deed_id, component_type, amount_cents, currency,
+            effective_date, provider_name, provider_reference, invoice_reference, source_reference,
+            bank_statement_import_id, bank_statement_line_id, treasury_transaction_id,
+            bank_evidence_digest, evidence_json, payload_json
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(
+          event.eventId, event.idempotencyKey, event.payload.allocationId, payloadHash,
+          event.schemaVersion, event.producerModule, entityId, ledgerId,
+          event.payload.paymentId, event.payload.booksLedgerEventId, event.payload.journalEntryId,
+          agreement.agreement_id, profile.id, deed.id, event.payload.componentType,
+          event.payload.amountCents, event.payload.currency, event.payload.effectiveDate,
+          event.payload.providerName, event.payload.providerReference, event.payload.invoiceReference,
+          event.payload.sourceReference, event.payload.bankStatementImportId,
+          event.payload.bankStatementLineId, event.payload.treasuryTransactionId,
+          event.payload.bankEvidenceDigest, JSON.stringify(event.payload.evidence), JSON.stringify(event)
+        );
+      } catch (error) {
+        if (/UNIQUE constraint/.test(String(error.message))) {
+          throw new LedgerError('This Treasury allocation or acknowledgement already exists.', 409, 'PROVIDER_REMITTANCE_EXISTS');
+        }
+        throw error;
+      }
+      return {
+        replayed: false,
+        event: db.prepare('SELECT * FROM employee_vehicle_provider_remittance_events WHERE event_id = ?').get(event.eventId),
+      };
+    });
+  }
+
+  function listEmployeeVehicleProviderRemittanceEvents(agreementId, context = {}) {
+    const agreement = getEmployeeVehicleAgreementOrThrow(agreementId);
+    assertProfileScope(getPackagingProfileOrThrow(agreement.profile_id), context);
+    return db.prepare(
+      'SELECT * FROM employee_vehicle_provider_remittance_events WHERE agreement_id = ? ORDER BY effective_date, event_id'
+    ).all(String(agreementId));
+  }
+
   function listEmployeeVehiclePayrollDeductionEvents(agreementId, context = {}) {
     const agreement = getEmployeeVehicleAgreementOrThrow(agreementId);
     assertProfileScope(getPackagingProfileOrThrow(agreement.profile_id), context);
@@ -3331,6 +3446,8 @@ export function createLeasingEnterpriseService(db) {
     getEmployeeVehicleAgreementForDeed,
     recordEmployeeVehiclePayrollDeductionEvent,
     listEmployeeVehiclePayrollDeductionEvents,
+    recordEmployeeVehicleProviderRemittanceEvent,
+    listEmployeeVehicleProviderRemittanceEvents,
     createEmployeeVehicleAccountingAssessment,
     decideEmployeeVehicleAccountingAssessment,
     createEmployeeVehicleAgreementSuccession,
