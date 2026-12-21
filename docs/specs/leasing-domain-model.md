@@ -367,7 +367,8 @@ This specification defines intended domain boundaries. It does not certify curre
 
 Use:
 - [Entry.Lease module specification](modules/entry-lease.md) for module/API ownership and capability map;
-- [Leasing accounting profiles](leasing-accounting-profiles.md) for supported accounting scope and deferred profiles;\n- [Australian Employee-Vehicle Tax, FBT and RFBA](australian-employee-vehicle-fbt-rfba.md) for the separate tax calculation and reporting domain;
+- [Leasing accounting profiles](leasing-accounting-profiles.md) for supported accounting scope and deferred profiles;
+- [Australian Employee-Vehicle Tax, FBT and RFBA](australian-employee-vehicle-fbt-rfba.md) for the separate tax calculation and reporting domain;
 - [Accounting Posting Rules Register](accounting-posting-rules-register.md) for source-verified event producer/Books handler status;
 - [ADR-0010](../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md) for outbox delivery semantics;
 - [#230](https://github.com/chrissherlock/entry/issues/230) for event-specific Lease-to-Books accounting contracts;
