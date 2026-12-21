@@ -1,6 +1,6 @@
 # Entry test-suite inventory and evidence register
 
-> **Status:** Current file-level inventory and evidence register for the implemented hybrid test-suite layout. All 228 Node test entries now have concrete production source-symbol/enforcement mappings traced against imports and exercised assertions; the four browser/support files are separately classified. Zero provisional source-symbol mappings remain.  
+> **Status:** Current file-level inventory and evidence register for the implemented hybrid test-suite layout. The 228-file snapshot recorded on 21 December was subsequently extended. The 14 additional Node test files in the 22 December live-tree reconciliation are mapped below to their production enforcement points; the four browser/support files remain separately classified. Zero provisional source-symbol mappings remain.  
 > **Baseline:** 138 Node.js test files before the first hybrid-layout relocation batch (20 December 2026).  
 > **Current snapshot:** 228 Node.js test files under `test/` and 4 Playwright browser/support files under `tests/browser/` (21 December 2026).  
 > **Tracking:** [#250 — Implement and complete the hybrid test-suite reorganisation](https://github.com/chrissherlock/entry/issues/250), originating from [#243 — Review and consolidate the Entry test-suite architecture](https://github.com/chrissherlock/entry/issues/243).
@@ -10,7 +10,7 @@
 The [Specialist Calculation Reference](specialist-calculation-reference.md) documents the current specialist calculation contracts and worked examples. This inventory remains the evidence/navigation index, not the calculation specification.
 
 
-The initial 20 December baseline contained **138 Node.js test files**. Current `main` (21 December 2026) contains **228 Node.js test files recursively under `test/`** and **4 Playwright browser files** under `tests/browser/`; there are now **zero root-level `test/*.test.js` files**. These are file counts, not individual test-case counts.
+The initial 20 December baseline contained **138 Node.js test files**. Current `main` (22 December 2026) contains **256 Node.js test files recursively under `test/`** and **4 Playwright browser files** under `tests/browser/`; there are now **zero root-level `test/*.test.js` files**. These are file counts, not individual test-case counts.
 
 The current pull-request CI has six independent required jobs: three Node.js test shards, PDF receipt text extraction, Playwright browser acceptance and dependency security audit. Each Node shard runs the package's `scripts.test` command with its own `--test-shard=N/3` partition and concurrency 8. The PDF text-layer test is excluded from the Node shards and run once in its dedicated Poppler-enabled job. Per-file diagnostics run only after a Node shard fails; they are not a second full pass on successful CI. The diagnostic script recursively discovers nested paths with null-delimited sorting and excludes both the PDF text-layer and local OCR-engine tests. The separate full-suite/V8 profiling workflow excludes the PDF test for the same reason and captures CPU profiles and per-file timing summaries.
 
@@ -60,7 +60,7 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `test/integration/books/ledger-event-idempotency-tracing.test.js`
 - `test/integration/books/control-account-schema.test.js` — Books SQLite control-account schema migration/backfill and integrity constraints.
 - `test/integration/books/ledger-immutability-control-guards.test.js`
-- `ledger.test.js`
+- 
 - `test/integration/books/period-lock-reversal-commands.test.js`
 - `test/integration/books/posting-rule-presets-database.test.js`
 - `test/integration/cross-module/receivables-books-reconciliation-tenant.test.js`
@@ -144,9 +144,9 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 ### Core, catalog and module architecture (23)
 
 - `test/integration/core/user-theme-preferences.test.js`
-- `test/integration/catalog/catalog-lifecycle-deployment.test.js`
+- 
 - `test/integration/catalog/catalog-lifecycle-isolation-migration.test.js` — composed Catalog database-per-system lifecycle, backup/archive/delete and legacy single-ledger migration acceptance; retained at the Catalog integration boundary because it verifies the complete lifecycle, not only the migrator.
-- `test/integration/catalog/database-inventory.test.js`
+- 
 - `test/integration/catalog/http-inventory-and-audit.test.js`
 - `test/integration/catalog/posting-rule-presets-provisioning.test.js`
 - `test/integration/core/core-audit.test.js`
@@ -428,7 +428,7 @@ A second pass inspected the complete test titles and assertion structure in the 
 | `test/migrations/modules/receivables/receivables-legacy-migration.test.js` | 4 tests / 87 assertion calls; dry-run/idempotent legacy migration, destination-ledger scope, deriving balances from posted movements and rehearsal/rollback. | Receivables migration boundary; kept separate from the module service, HTTP and Catalog tenant-lifecycle suites. |
 | `test/integration/catalog/receivables-tenant-lifecycle.test.js` | 1 test / 33 assertion calls; tenant isolation, module enable/disable, deletion/recreation and per-tenant outboxes. | Tenant lifecycle; keep separate. |
 
-**Potential overlap requiring careful treatment:** `ledger.test.js` still contains a broad historical Phase 9 workflow for customer invoices, payments, credit memos, AR aging and GL reconciliation. Those business concepts overlap with the modern Receivables tests, but the legacy scenario is wired through the older ledger-integrated Receivables model while the newer suites exercise `apps/receivables` and its tenant-aware service/API lifecycle. This is not demonstrated duplicate execution of the same implementation. It is a migration/compatibility question: establish whether the legacy path is still supported and intentionally tested before retiring or relocating that scenario. Do not simply delete Phase 9 because the newer module has similarly named tests.
+**Potential overlap requiring careful treatment:**  still contains a broad historical Phase 9 workflow for customer invoices, payments, credit memos, AR aging and GL reconciliation. Those business concepts overlap with the modern Receivables tests, but the legacy scenario is wired through the older ledger-integrated Receivables model while the newer suites exercise `apps/receivables` and its tenant-aware service/API lifecycle. This is not demonstrated duplicate execution of the same implementation. It is a migration/compatibility question: establish whether the legacy path is still supported and intentionally tested before retiring or relocating that scenario. Do not simply delete Phase 9 because the newer module has similarly named tests.
 
 ### 8.2 Accounting and posting rules: layered coverage, with one oversized historical suite
 
@@ -438,11 +438,11 @@ A second pass inspected the complete test titles and assertion structure in the 
 | `test/unit/books/accounting-integrity-primitives.test.js` + `test/integration/books/ledger-integrity.test.js` | 2 pure tests / 10 assertion calls plus 1 disk-backed integration test / 8 assertion calls; balanced integer-cent lines, immutable mutation rules, and detection of injected ledger corruption. | Pure integrity primitives separated from persisted-ledger verification. |
 | `test/unit/modules/loans/loan-interest-audit-engine.test.js`; `test/unit/books/posting-rule-tax-split.test.js`; `test/unit/modules/payroll/payroll-gross-to-net.test.js`; `test/integration/cross-module/investments-posting.test.js`; `test/integration/books/ledger-immutability-triggers.test.js` | 5 extracted regression cases / 18 assertion calls; 11 pure calculation assertions and 7 database/cross-module integration assertions. | Original mixed collection retired after each case was rehomed by execution boundary and domain owner. |
 | `test/integration/books/accounting-correctness-suite.test.js` | 4 tests / 19 assertion calls; fixture provenance, AU GST inclusive/exclusive posting-rule splits, partial settlement/reversal/period-lock behavior, and 50-case GST integer-cent conservation using independently derived expected values. | Books database/service release-gate coverage; does not claim to prove the full Leasing measurement engine or broad posting-rule property coverage. |
-| `test/migrations/books/posting-rules-v2-v3-forward-migration.test.js`; `test/integration/cross-module/posting-rules-engine.test.js` | 2 tests / 164 assertion calls; v2→v3 migration and backup (5 assertions), plus CRUD/RBAC, control-account ownership, specificity, tax split, preview and real ledger-event posting/rejection (159 assertions). | Migration proof is separate from the API and Treasury→Books integration boundary. |
+| ; `test/integration/cross-module/posting-rules-engine.test.js` | 2 tests / 164 assertion calls; v2→v3 migration and backup (5 assertions), plus CRUD/RBAC, control-account ownership, specificity, tax split, preview and real ledger-event posting/rejection (159 assertions). | Migration proof is separate from the API and Treasury→Books integration boundary. |
 | `test/integration/books/posting-rule-presets-database.test.js`; `test/integration/catalog/posting-rule-presets-provisioning.test.js` | 3 tests / 17 assertion calls; persistent Books preset seeding/idempotency and Catalog system/module provisioning plus authenticated HTTP seeding. | Direct database/service behavior is separated from tenant provisioning and HTTP acceptance. |
 | `test/integration/books/ledger-immutability-control-guards.test.js` | 1 test / 9 assertion calls; opening-balance reversal and control-account guards. | Focused Books database integration regression for a distinct ledger operation. |
 
-The large `ledger.test.js` is a significant architectural outlier: approximately 249 KB, 1,167 assertion calls and 50-plus top-level tests. It spans foundational ledger behavior, authentication and settings, reporting, OCR/files, bank reconciliation, budgeting, fixed assets, AP/AR, inventory, payroll, tutorials, multi-database catalog and deployment controls. It also contains the historical Phase 8/9/10 end-to-end scenarios. This is a strong candidate for **incremental extraction by domain and test layer**, not wholesale consolidation or deletion. Its broad coverage is valuable, but its size makes ownership, failure localization and targeted execution harder.
+The large  is a significant architectural outlier: approximately 249 KB, 1,167 assertion calls and 50-plus top-level tests. It spans foundational ledger behavior, authentication and settings, reporting, OCR/files, bank reconciliation, budgeting, fixed assets, AP/AR, inventory, payroll, tutorials, multi-database catalog and deployment controls. It also contains the historical Phase 8/9/10 end-to-end scenarios. This is a strong candidate for **incremental extraction by domain and test layer**, not wholesale consolidation or deletion. Its broad coverage is valuable, but its size makes ownership, failure localization and targeted execution harder.
 
 ### 8.3 Outbox: distinguish dispatch mechanics from business replay and webhook guarantees
 
@@ -486,8 +486,8 @@ Consequences:
 ## 9. Confirmed next actions
 
 1. The file/path/layer/domain/purpose register now covers all 228 Node test files. Continue assertion-level content review separately; do not infer that every production enforcement branch has been exhaustively proven from path mapping alone.
-2. Treat the historical Phase 8/9/10 scenarios in `ledger.test.js` as migration/legacy-path questions, not proven duplicates. Trace their imports and supported status before changing them.
-3. Design a staged extraction plan for `ledger.test.js`, beginning with clear domain boundaries and preserving all existing assertions.
+2. Treat the historical Phase 8/9/10 scenarios in  as migration/legacy-path questions, not proven duplicates. Trace their imports and supported status before changing them.
+3. Design a staged extraction plan for , beginning with clear domain boundaries and preserving all existing assertions.
 4. Add runtime reporting to `ci-diagnose-test-files.sh` and retain useful failure evidence; measure before modifying repeated CI execution.
 5. Build the invariant-to-test matrix before proposing any deletion or merge. In particular, keep the separate Receivables tenant, migration, Books tie-out and HTTP proofs visible.
 
@@ -674,7 +674,7 @@ FX is similarly layered: `test/integration/books/fx-service.test.js`; `test/inte
 | Candidate | Evidence | Decision |
 |---|---|---|
 | Novated Lease migration setup | Two suites call the same migrator, but one reads the legacy `apps/leases` database and the other reads the legacy Books database with the same old novated schema installed by `ensureNovatedLeaseSchema`. | **Keep both tests.** They prove two supported migration origins, not duplicate fixtures. |
-| `ledger.test.js` | Very large cross-domain legacy suite. | **Plan staged extraction**, not deletion. First map test bodies to current module ownership and legacy support status. |
+|  | Very large cross-domain legacy suite. | **Plan staged extraction**, not deletion. First map test bodies to current module ownership and legacy support status. |
 | BAS snapshot behavior | Similar lodged-snapshot immutability/adjustment concepts but different legacy/new tax engines. | **Do not merge yet.** Resolve engine ownership/migration first. |
 | Core onboarding/cutover | Same lifecycle but Core service, Books control and full HTTP journey boundaries. | **Keep separate.** Cross-link in invariant matrix. |
 | Layer 1–4 integration | Broad end-to-end business journeys plus module-local suites. | **Keep separate.** Use to identify cross-module transition gaps (#135). |
@@ -801,7 +801,7 @@ The per-file diagnostic script and CI workflow now include a proposed measuremen
 The existing focused outbox/Receivables runs, per-file isolation stage and full `npm test` run are unchanged. No execution group has been removed. We will use several successful CI runs to establish per-file runtime distributions and then decide whether the focused duplicate executions provide enough early diagnostic value to justify their cost.
 
 
-## 19. Staged extraction plan for `ledger.test.js`
+## 19. Staged extraction plan for 
 
 After nine extractions (Slices F, G, H, I, A, B, C, D and E, PRs #266, #268, #270, #271, #272, #273, #275, #277 and #278), the monolithic root `test/ledger.test.js` has been retired. All **56 original test titles and 1,167 assertion call sites** remain preserved across focused suites. Forty-six tests and 874 assertions now live in focused Core, Catalog, Books, shared-unit, accessibility and migration suites; the ten Phase 1–10 operational workflows (290 assertions) remain intact in `test/legacy/books/phase1-10-operational-workflows.test.js`. The three shared HTTP-cookie assertions live once in `test/helpers/http.js`; identical UTC date-offset helpers are centralized in `test/helpers/dates.js`.
 
@@ -809,13 +809,13 @@ The extraction should preserve test bodies and assertions verbatim initially. Th
 
 | Slice | Current test range | Proposed destination | Reason / guardrail |
 |---|---|---|---|
-| A. Ledger core and database lifecycle | Pre-extraction tests 1–9 | `test/unit/books/amount-parsing.test.js`; `test/integration/books/ledger-core-lifecycle.test.js`; `test/integration/books/ledger-http-api.test.js`; `test/migrations/books/legacy-single-ledger-v1-upgrade.test.js` | **Extracted in PR #272.** Money parsing, opening balances, account lifecycle, journal balance/void, multi-system isolation, HTTP acceptance and v1 migration are separated by layer. |
+| A. Ledger core and database lifecycle | Pre-extraction tests 1–9 | `test/unit/books/amount-parsing.test.js`; `test/integration/books/ledger-core-lifecycle.test.js`; `test/integration/books/ledger-http-api.test.js`; `test/migrations/books/legacy-single-ledger-v1-rejection.test.js` | **Extracted in PR #272.** Money parsing, opening balances, account lifecycle, journal balance/void, multi-system isolation, HTTP acceptance and v1 migration are separated by layer. |
 | B. Authentication, users and preferences | Pre-extraction tests 10–20 | `test/integration/books/legacy-auth-user-api.test.js`; `test/integration/books/legacy-user-settings-and-time-context.test.js`; `test/integration/books/legacy-accounting-context-and-permissions.test.js` | **Extracted in PR #273.** Keep HTTP auth/admin management separate from persisted user/time preferences and accounting transaction/permission behavior. |
 | C. Periods, legacy RBAC and account register | Pre-extraction tests 1–5 remaining after Slices A/B | `test/integration/books/legacy-period-lock-and-year-end-close.test.js`; `test/integration/books/legacy-role-management-and-sod.test.js`; `test/integration/books/legacy-account-register-and-expense.test.js` | **Extracted in PR #275.** Keeps period close, legacy role/SoD, account register, itemized expenses and hierarchical subaccounts in Books service integration suites; distinct from current ERP module RBAC. |
 | D. Receipt attachments and OCR | Pre-extraction tests 6–8 remaining after Slices A–C | `test/integration/books/receipt-attachments.test.js`; `test/integration/books/receipt-ocr.test.js` | **Extracted in PR #277.** Separates binary attachment persistence/authorization from receipt parser and local PDF OCR integration. Preserve the real-PDF fixture and CI system OCR dependencies. |
 | E. Legacy operational phases | Pre-extraction Phase 1–10 cases | `test/legacy/books/phase1-10-operational-workflows.test.js` | **Extracted intact in PR #278.** Preserves ten workflows and 290 assertion call sites. Wave 6 assertion-level review of Phases 7–10 found partial—not equivalent—canonical coverage: legacy Books prepaids/deferred amortization, AP multi-bill payments/AP Aging-to-GL, customer statements, and Books-backed FIFO/weighted-average COGS plus payroll CSV import remain distinct. Keep intact until #159 maps each source-data and financial boundary and canonical parity is proven. |
 | F. User system access and tutorial flows | Lines 4995–5221 in the pre-extraction baseline; tests 39–40 | `test/integration/core/system-access-permissions.test.js` and `test/integration/core/tutorial-curriculum.test.js` | **Extracted in PR #266.** Keep legacy Books user/system selection distinct from tutorial curriculum. |
-| G. Catalog migration, backup, restore and deployment | Pre-extraction tests 41, 43, 49, 52–55 | `test/integration/catalog/catalog-lifecycle-deployment.test.js` | **Extracted in PR #268.** Database-per-system migration, Catalog admin, backup/restore, tutorial reset, environments, signed change packages and provisioning pipeline. Preserve rollback, archive and real-system safety checks. |
+| G. Catalog migration, backup, restore and deployment | Pre-extraction tests 41, 43, 49, 52–55 |  | **Extracted in PR #268.** Database-per-system migration, Catalog admin, backup/restore, tutorial reset, environments, signed change packages and provisioning pipeline. Preserve rollback, archive and real-system safety checks. |
 | H. Books jurisdictional tax engine | Test 42 in the pre-extraction baseline | `test/integration/books/tax-engine-jurisdictions.test.js` | **Extracted in PR #270.** Covers Australian GST/BAS, UK VAT, US sales tax, custom codes and settlement. `src/models/finance/tax.js` remains wired by Catalog; this is active Books integration coverage, distinct from the satellite `apps/tax` service. |
 | I. Tutorial DSL, theme, accessibility and dual-duty auth | Pre-extraction tests 44–48, 50–51 and 56 | `test/unit/shared/tutorial-dsl-and-discovery.test.js`; `test/integration/core/user-theme-preferences.test.js`; `test/architecture/accessibility/wcag-aaa-contract.test.js`; `test/integration/books/legacy-dual-duty-auth-and-sod.test.js` | **Extracted in PR #271.** Keep parser/discovery unit tests, Core user preferences, source-level WCAG checks and legacy Books dual-duty authorization separate by layer and owner. |
 
@@ -850,7 +850,7 @@ The first completed run with the timing instrumentation is [CI run 50562238770](
 | Median | 486.5 ms |
 | Mean | 1,218.6 ms |
 | 95th percentile | 3,408 ms |
-| Slowest file | `ledger.test.js` — 27,250 ms |
+| Slowest file |  — 27,250 ms |
 
 The next slowest files were `test/integration/catalog/request-tracing-auth.test.js` (8,975 ms), `test/integration/modules/receivables/receivables-http.test.js` (5,635 ms), `test/integration/catalog/receivables-tenant-lifecycle.test.js` (4,910 ms) and `catalog-database-inventory.test.js` (4,527 ms).
 
@@ -1194,3 +1194,30 @@ The subsequent CI-diagnostic boundary correction is recorded in [CI run #5077020
 | `test/integration/api/workbench-capabilities.test.js` | HTTP/API integration | UI-shaped capabilities & summary endpoints | Unauthenticated 401 denial, authenticated `Cache-Control: no-store`, deterministic capability closure and permission-filtered Home Workbench summary | `src/app.js` (`GET /api/v1/me/capabilities`, `GET /api/v1/workbench/summary`), `src/models/auth/permission-graph.js` | End-to-end Express HTTP verification. |
 | `test/unit/ui/ux-stage3-tokens-and-auth-shell.test.js` | Unit / static UI & contrast contract | Shared Light/Dark AAA design tokens & Unauthenticated Auth Shell | Mathematical `>= 7:1` AAA contrast verification across all 16 Light & Dark surface/env-strip/status-pill pairs, zero `#000000`, zero `em` font-size, `400–440 px` Auth Shell card, `>= 44 px` password toggle, pre-auth non-PROD amber strip, and HTML wiring | `packages/shared-ui/tokens.css`, `packages/shared-ui/components.css`, `packages/shared-ui/auth-shell.js`, `public/index.html`, `public/systems.html` | Enforces Entry UX Architecture Spec Sections 2.2 & 4.1 without regressing `accessibility-audit.md` AAA targets. |
 | `test/unit/ui/ux-stage3-v2-shell-and-drawers.test.js` | Unit / static UI contract | Parallel `/v2/` Tenant Shell, Module Manifest, Drawers & DAG Explorer | 12-module UI manifest Personal/Business labels & paths, HTML-escaped balanced Dr/Cr journal preview, `/v2/` route & *"Try New Workspace"* toggle, zero `#000000`/`em` font-size, and strict Tenant vs. Catalog plane isolation | `packages/shared-ui/module-manifest.js`, `packages/shared-ui/drawer.js`, `packages/shared-ui/permission-dag-explorer.js`, `apps/shell/public/v2/*`, `apps/shell/index.js`, `packages/shared-ui/erp-shell.js` | Verifies Stage 3.3 Strangler Fig `/v2/` shell and reusable drawer contracts. |
+
+
+## 5. Live-tree reconciliation — 22 December 2026
+
+The 21 December Wave 7 register was a point-in-time snapshot, not a permanent inventory. Reconciliation against the recursive main tree on 22 December found **256 Node.js .test.js files** and **4 Playwright browser/support files**. The 14 Node files added since the prior inventory snapshot are listed below with their production boundaries. The obsolete path references removed during this reconciliation were superseded or removed from the live tree; historical implementation notes remain historical and do not count as current suite entries.
+
+### Additional database, Books and Payroll integration evidence
+
+- test/integration/accounting/account-access-tier-scoping.test.js — Books SQLite schema plus VALID_ACCESS_TIERS, setAccountAccessTier, filterAccountsByAccessTier, projectScopedJournalEntry and projectScopedTrialBalance; verifies account-tier filtering and balanced cross-tier payroll clearing projections.
+- test/integration/books/novated-opening-balance-events.test.js — Books ledger and createLedgerEventsService; verifies one balanced, profile-scoped opening event across multiple vehicle deeds and rejects invalid opening accounts before journal creation.
+- test/integration/payroll/payroll-accounting-mappings.test.js — apps/payroll/payroll-service.js, Payroll DB and Catalog system context; validates account-role mappings, effective dates and immutability.
+- test/integration/payroll/payroll-acknowledgement-dispatch.test.js — dispatchPayrollAcknowledgementOutbox, Payroll DB, shared trusted-URL dispatch verification and employee-vehicle signing key; verifies signed scoped delivery, response-loss replay, lease reclaim/fencing and permanent-failure dead-lettering.
+- test/integration/payroll/payroll-calculation-posting.test.js — Payroll service/DB, Books posting context and Leasing employee-vehicle event contract; verifies attribution is required before posting and calculation-batch posting recovers after a lost Books response.
+- test/integration/payroll/payroll-posting-recovery.test.js — Payroll service/DB and Books posting context; verifies recovery of a persisted posting intent after Books commits but the response is lost.
+- test/integration/payroll/payroll-schema-migration.test.js — ensurePayrollAppSchema; verifies forward migration of an existing posting-operations table to include calculation-batch posting identity.
+
+### Additional auth, integration, shared-platform and UI unit evidence
+
+- test/unit/auth/access-diagnostics.test.js — diagnoseTenantAccess; verifies governance mismatch detection, role-split recommendations, workspace assignment warnings and module-scoped diagnostics.
+- test/unit/auth/dev-password-policy.test.js — validatePasswordPolicy, isDevelopmentWeakPasswordMode, getEffectiveMinPasswordLength and createAuth; verifies weak-password relaxation is development-only and first-run setup-token enforcement remains enabled outside development.
+- test/unit/integrations/extensibility-primitives.test.js — validateExternalMetadata, createServicePrincipalSpec, registerExtensionCapability and signed-webhook envelope helpers; verifies namespace, dependency/SoD, service-principal and HMAC boundaries.
+- test/unit/shared/shared-outbox-recovery.test.js — mapOutboxRecoveryRows; verifies source, Books event and journal identifiers remain distinct, including pre-acknowledgement null states.
+- test/unit/ui/ux-stage3-4-books-treasury-v2.test.js — MODULE_UI_MANIFESTS and getModuleTargetPath; source-level Books/Treasury workbench manifest and CSP-safe module checks.
+- test/unit/ui/ux-stage4-remaining-workbenches.test.js — shared module UI manifests/target paths and QA persona deck evaluation; source-level module workbench coverage.
+- test/unit/ui/ux-stage5-settings-and-alignment.test.js — shared UI tokens, Catalog/onboarding settings surfaces and per-module roles UI; source-level settings/alignment and Admin-Duty guard coverage.
+
+The current live-tree comparison found no unlisted Node test files after these 14 additions. The file count is not a test-case count and does not itself assert that every production branch is covered.
