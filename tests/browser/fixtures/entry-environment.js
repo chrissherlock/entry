@@ -175,7 +175,7 @@ export async function provisionEntryEnvironment({ baseURL, dataDir }) {
       name: 'Playwright Acceptance ERP',
       currency: 'AUD',
       accountingMethod: 'accrual',
-      enabledModules: ['receivables'],
+      enabledModules: ['receivables', 'leasing'],
       initialAdmin: {
         username: systemAdmin.username,
         password: systemAdmin.password,
