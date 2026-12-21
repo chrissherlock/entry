@@ -2,7 +2,7 @@
 
 > **Status:** Current file-level inventory and evidence register for the implemented hybrid test-suite layout. The 228-file snapshot recorded on 21 December was subsequently extended. The 14 additional Node test files in the 22 December live-tree reconciliation are mapped below to their production enforcement points; the four browser/support files remain separately classified. Zero provisional source-symbol mappings remain.  
 > **Baseline:** 138 Node.js test files before the first hybrid-layout relocation batch (20 December 2026).  
-> **Current snapshot:** 254 Node.js test files under `test/` and 4 Playwright browser/support files under `tests/browser/` (22 December 2026).  
+> **Current snapshot:** 255 Node.js test files under `test/` and 4 Playwright browser/support files under `tests/browser/` (22 December 2026).  
 > **Tracking:** [#250 — Implement and complete the hybrid test-suite reorganisation](https://github.com/chrissherlock/entry/issues/250), originating from [#243 — Review and consolidate the Entry test-suite architecture](https://github.com/chrissherlock/entry/issues/243).
 
 ## 1. Scope and baseline
@@ -10,7 +10,7 @@
 The [Specialist Calculation Reference](specialist-calculation-reference.md) documents the current specialist calculation contracts and worked examples. This inventory remains the evidence/navigation index, not the calculation specification.
 
 
-The initial 20 December baseline contained **138 Node.js test files**. Current `main` (22 December 2026) contains **254 Node.js test files recursively under `test/`** and **4 Playwright browser files** under `tests/browser/`; there are now **zero root-level `test/*.test.js` files**. These are file counts, not individual test-case counts.
+The initial 20 December baseline contained **138 Node.js test files**. Current `main` (22 December 2026) contains **255 Node.js test files recursively under `test/`** and **4 Playwright browser files** under `tests/browser/`; there are now **zero root-level `test/*.test.js` files**. These are file counts, not individual test-case counts.
 
 The current pull-request CI has six independent required jobs: three Node.js test shards, PDF receipt text extraction, Playwright browser acceptance and dependency security audit. Each Node shard runs the package's `scripts.test` command with its own `--test-shard=N/3` partition and concurrency 8. The PDF text-layer test is excluded from the Node shards and run once in its dedicated Poppler-enabled job. Per-file diagnostics run only after a Node shard fails; they are not a second full pass on successful CI. The diagnostic script recursively discovers nested paths with null-delimited sorting and excludes both the PDF text-layer and local OCR-engine tests. The separate full-suite/V8 profiling workflow excludes the PDF test for the same reason and captures CPU profiles and per-file timing summaries.
 
@@ -307,12 +307,13 @@ The reviewed mixed satellite root suites now have pure Payables normalization/AP
 
 - `test/migrations/catalog/catalog-audit-legacy-migration.test.js` — migrates the alpha Catalog audit table into the structured append-only stream and verifies legacy-table retirement and chain integrity. The broader database-per-system migration remains part of the composed `test/integration/catalog/catalog-lifecycle-isolation-migration.test.js` acceptance workflow.
 
-### Module migrations (4)
+### Module migrations (5)
 
 - `test/migrations/modules/receivables/receivables-legacy-migration.test.js` — Books legacy AR to Receivables import, including dry run, per-ledger scoping, balance derivation, lifecycle preservation, backup/rollback and idempotence.
 - `test/migrations/modules/satellite-apps-migration.test.js` — composed Loan/Stock/Payroll extraction and Books financial-authority acceptance.
 - `test/migrations/modules/leasing/canonical-lease-consolidation.test.js` — old Lease-app database origin.
 - `test/migrations/modules/leasing/novated-lease-import.test.js` — original Books database origin; keep distinct from the old Lease-app source.
+- `test/migrations/modules/leasing/novated-migration-cli.test.js` — file-backed dry-run, explicit offline apply, consistent source/target backups, source immutability and canonical reconciliation for the one-off local migration utility.
 
 ### Backup and recovery (1)
 
@@ -1190,7 +1191,7 @@ The subsequent CI-diagnostic boundary correction is recorded in [CI run #5077020
 
 ## 5. Live-tree reconciliation — 22 December 2026
 
-The 21 December Wave 7 register was a point-in-time snapshot, not a permanent inventory. Reconciliation against the recursive main tree on 22 December found **254 Node.js .test.js files** and **4 Playwright browser/support files**. The 14 Node files added since the prior inventory snapshot are listed below with their production boundaries. The obsolete path references removed during this reconciliation were superseded or removed from the live tree; historical implementation notes remain historical and do not count as current suite entries.
+The 21 December Wave 7 register was a point-in-time snapshot, not a permanent inventory. Reconciliation against the recursive main tree on 22 December found **255 Node.js .test.js files** and **4 Playwright browser/support files**. The 14 Node files added since the prior inventory snapshot are listed below with their production boundaries. The obsolete path references removed during this reconciliation were superseded or removed from the live tree; historical implementation notes remain historical and do not count as current suite entries.
 
 ### Additional database, Books and Payroll integration evidence
 

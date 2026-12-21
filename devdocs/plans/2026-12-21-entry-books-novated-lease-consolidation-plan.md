@@ -50,20 +50,38 @@ This is not permission to delete the Personal novated-lease feature. The old UI 
 | Deed reversion/termination and settlement details | `novated_deeds`, contract status and outbox | Preserve reversion date, settlement amounts/notes, approvals and emitted accounting events. |
 | Vehicle and schedule audit trail | Entry.Lease audit/event history | Ensure canonical updates remain auditable; do not rely on the old Books PATCH audit log. |
 
-## Migration defects to resolve before deleting legacy data
+## Migration implementation status and one-off local operator workflow
 
-The current `migrateLegacyNovatedToLeasing()` implementation is a useful starting point but is not yet a lossless retirement migration:
+The importer has since been hardened under #402. It now uses source-aware migration keys for the separate Books and old apps/leases origins, maps each source row to a verified canonical row or explicit unresolved record, processes each packaging account transactionally, and migrates account-level schedules and pool events once at profile level rather than once per vehicle. It preserves detailed schedule components, opening/settlement fields and signed pool-event direction. Both source origins have injected-failure rollback/retry coverage, and the canonical backup/restore tests cover the Leasing database. Imported employee-vehicle agreements remain unassessed; migration does not invent an accounting conclusion. Non-active legacy lifecycle states remain explicitly review-required rather than being promoted or settled.
 
-1. It uses `NOV-MIG-<legacy-id>` as a contract number across multiple possible source databases. IDs can collide between the old `apps/leases` database and Books.
-2. It skips a whole lease if that contract number already exists. A prior partial migration can therefore be mistaken for a complete migration.
-3. It does not wrap each lease and its child rows in one target transaction; a failure can leave a contract/deed without all schedules or pool transactions.
-4. It does not preserve several existing fields, including residual-estimate provenance, mid-term as-of date, opening residual savings, opening packaging-pool balance, opening journal reference, latest payout quote/date, residual/pool account IDs and settlement details.
-5. It duplicates account-level schedules and account-level ledger events for every vehicle because it selects rows with `novated_lease_id IS NULL` once per legacy lease. This can multiply shared deductions and pool balances when one packaging account has multiple vehicles. The canonical model must preserve profile-level schedules/events once, with optional deed attribution.
-6. It collapses schedule component types into one pre-tax/post-tax row per effective window. Preserve component detail unless an explicit accounting/reporting decision approves the simplification.
-7. It maps several distinct legacy ledger event types to generic `SERVICING` transactions and loses the pre-tax/post-tax split and some journal linkage.
-8. It must detect and reconcile duplicate source records across the two legacy databases rather than silently treating matching integer IDs as the same record.
+Automatic migration at application startup remains disabled. The importer is invoked only through the offline operator utility:
 
-The replacement must be source-aware, transactional, idempotent after partial failure, and produce a migration report with source/target row counts and reconciliation results. PR #500 now verifies every source row against a canonical mapping or explicit unresolved classification, rejects dangling/wrong-table mappings, and reports per-table reconciliation plus a `complete` flag. The next migration safety tranche must prove account-transaction rollback and retry under injected failure, then coordinate backup/restore safeguards with #159. Keep the existing migration mechanism; this is a one-off local-data upgrade, not a reason to build a multi-release compatibility framework.
+```sh
+# Preview only; this is the default and does not change the persistent target.
+node scripts/migrate-novated-to-canonical.mjs \
+  --source-db <legacy-books-or-apps-leases.db> \
+  --target-db <canonical-leasing.db> \
+  --source-key books
+
+# Apply only with Entry stopped and an explicit backup destination.
+node scripts/migrate-novated-to-canonical.mjs \
+  --source-db <legacy-books-or-apps-leases.db> \
+  --target-db <canonical-leasing.db> \
+  --source-key books \
+  --apply --confirm-offline --backup-dir <backup-directory>
+```
+
+Run separately for each source origin, using source-key books for the original Books database and source-key apps-leases for the former dedicated Lease database. The source and target paths must be different.
+
+The utility's safety contract is:
+
+- Dry-run is the default. It migrates into a temporary copy of the existing target (or a temporary fresh canonical database) and removes that preview copy afterward.
+- Apply requires both --apply and --confirm-offline; Entry must be stopped and neither database may be open in another process.
+- Before opening the target for mutation, the utility creates consistent SQLite VACUUM INTO snapshots of the source and, when it already exists, the target. Both backups must succeed first.
+- The source is opened read-only and is never modified or deleted. No legacy Books table or apps/leases database is dropped.
+- An incomplete migration exits non-zero and reports unresolved rows/lifecycle reviews. Account transactions already committed remain in the canonical target; the source-aware migration map makes a reviewed retry idempotent. Do not retire a route, database or table until the report is complete and row/accounting reconciliation has been reviewed.
+
+This is tooling and synthetic file-backed verification only. No user-local personal/tutorial database has been inspected or migrated by this PR; local paths and backup contents must be reviewed on the machine where those databases live.
 
 ## Delivery sequence
 
