@@ -746,3 +746,63 @@ test('Treasury supports multiple partial provider remittances against the same a
     db?.close();
   }
 });
+
+
+test('Treasury dead-letter replay preserves exact operational event identity and records an immutable replay audit', () => {
+  let db = null;
+  try {
+    db = openTreasuryDatabase(':memory:');
+    const service = createTreasuryService(db);
+    const envelope = {
+      eventType: 'PROVIDER_REMITTANCE_ACKNOWLEDGED',
+      schemaVersion: 1,
+      producerModule: 'entry.treasury',
+      entityId: 'entity-a',
+      ledgerId: 7,
+      eventId: 'treasury-remittance-replay-001',
+      idempotencyKey: 'entry.treasury:provider-remittance:allocation-replay-001',
+      payload: { allocationId: 'allocation-replay-001' },
+    };
+    const inserted = db.prepare(`
+      INSERT INTO treasury_remittance_outbox (
+        idempotency_key, source_event_id, event_type, aggregate_id, entity_id, ledger_id,
+        effective_date, external_ref, description, payload_json, status, attempts, last_error
+      ) VALUES (?, ?, 'PROVIDER_REMITTANCE_ACKNOWLEDGED', 1, 'entity-a', 7,
+        '2026-12-18', 'INV-REPLAY-001', 'Replay test', ?, 'dead_letter', 8, 'permanent rejection')
+    `).run(envelope.idempotencyKey, envelope.eventId, JSON.stringify(envelope));
+    const outboxEventId = Number(inserted.lastInsertRowid);
+    assert.throws(
+      () => service.replayTreasuryRemittanceOutboxEvent({
+        outboxEventId, replayedBy: 'operator', reason: 'Retry rejected event',
+        entityId: 'other-entity', ledgerId: 7,
+      }),
+      (err) => err instanceof TreasuryError && err.code === 'REMITTANCE_OUTBOX_EVENT_NOT_FOUND'
+    );
+    const replay = service.replayTreasuryRemittanceOutboxEvent({
+      outboxEventId,
+      replayedBy: 'operator',
+      reason: 'Provider reference has been corrected.',
+      entityId: 'entity-a',
+      ledgerId: 7,
+    });
+    assert.equal(replay.status, 'pending');
+    assert.equal(replay.replayCount, 1);
+    const row = db.prepare('SELECT status, attempts, replay_count, source_event_id, idempotency_key, payload_json FROM treasury_remittance_outbox WHERE id = ?').get(outboxEventId);
+    assert.equal(row.status, 'pending');
+    assert.equal(row.attempts, 0);
+    assert.equal(row.replay_count, 1);
+    assert.equal(row.source_event_id, envelope.eventId);
+    assert.equal(row.idempotency_key, envelope.idempotencyKey);
+    assert.equal(JSON.parse(row.payload_json).eventId, envelope.eventId);
+    const audit = db.prepare('SELECT * FROM treasury_remittance_outbox_replays WHERE outbox_event_id = ?').get(outboxEventId);
+    assert.equal(audit.source_event_id, envelope.eventId);
+    assert.equal(audit.previous_attempts, 8);
+    assert.equal(audit.reason, 'Provider reference has been corrected.');
+    assert.throws(
+      () => db.prepare('UPDATE treasury_remittance_outbox_replays SET reason = ? WHERE id = ?').run('rewrite', audit.id),
+      /immutable/
+    );
+  } finally {
+    db?.close();
+  }
+});
