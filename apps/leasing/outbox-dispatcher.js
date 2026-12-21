@@ -296,7 +296,7 @@ export function replayRejectedOutboxEvent(
       UPDATE outbox_events
       SET status = 'replayed', attempts = 0, next_retry_at = NULL,
           replay_count = ?, replayed_at = ?, replayed_by = ?,
-          leased_by = NULL, leased_at = NULL, lease_expires_at = NULL
+          leased_by = NULL, leased_at = NULL, lease_expires_at = NULL, lease_token = NULL
       WHERE id = ?
     `).run(nextReplayCount, nowIso, String(actorId || 'system'), id);
   });
@@ -424,7 +424,7 @@ export function createCorrectedOutboxEvent(
       UPDATE outbox_events
       SET status = 'corrected', superseded_by_event_id = ?,
           correction_reason = ?, corrected_by = ?, corrected_at = ?,
-          next_retry_at = NULL, leased_by = NULL, leased_at = NULL, lease_expires_at = NULL
+          next_retry_at = NULL, leased_by = NULL, leased_at = NULL, lease_expires_at = NULL, lease_token = NULL
       WHERE id = ?
     `).run(createdId, cleanReason, String(actorId || 'system'), nowIso, id);
 
