@@ -437,6 +437,9 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
     ).get(batchId, activeLedger.id);
     if (!batch) throw new LedgerError('Payroll calculation batch not found.', 404);
     if (batch.status !== 'CALCULATED') throw new LedgerError('Only a completed immutable calculation batch can be posted.', 409);
+    const hasCalculationLinkSchema = Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'payroll_run_calculation_links'").get()) &&
+      Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'payroll_run_calculation_line_links'").get());
+    if (!hasCalculationLinkSchema) throw new LedgerError('Payroll calculation posting schema is not available in this legacy database; use the isolated Entry.Pay database.', 503);
 
     const calculationLines = db.prepare(
       'SELECT * FROM payroll_calculation_lines WHERE batch_id = ? ORDER BY id'
@@ -1005,7 +1008,10 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
     if (!batch) throw new LedgerError('Payroll calculation batch not found.', 404);
     const lines = db.prepare('SELECT * FROM payroll_calculation_lines WHERE batch_id = ? ORDER BY id').all(batch.id);
     const deductions = db.prepare('SELECT * FROM payroll_calculation_deductions WHERE payroll_line_id = ? ORDER BY id');
-    const postedLink = db.prepare('SELECT payroll_run_id AS payrollRunId FROM payroll_run_calculation_links WHERE calculation_batch_id = ?').get(batch.id);
+    const hasRunCalculationLinks = Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'payroll_run_calculation_links'").get());
+    const postedLink = hasRunCalculationLinks
+      ? db.prepare('SELECT payroll_run_id AS payrollRunId FROM payroll_run_calculation_links WHERE calculation_batch_id = ?').get(batch.id)
+      : null;
     return {
       ...batch,
       postedPayrollRunId: postedLink ? Number(postedLink.payrollRunId) : null,
