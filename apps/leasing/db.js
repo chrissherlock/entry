@@ -116,6 +116,7 @@ function applyLeasingSchema(db) {
       next_retry_at TEXT,
       last_error TEXT NOT NULL DEFAULT '',
       journal_entry_id INTEGER,
+      books_event_id INTEGER,
       request_id TEXT NOT NULL DEFAULT '',
       posted_at TEXT,
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
@@ -276,7 +277,7 @@ function applyLeasingSchema(db) {
         'WRITE_OFF_APPROVE', 'OUTBOX_DISPATCH', 'AUDIT_REVIEW', 'DEED_REVERT',
          'NOVATED_DEED_CREATE', 'NOVATED_DEED_UPDATE', 'NOVATED_PROFILE_UPDATE',
          'NOVATED_SCHEDULE_CREATE', 'NOVATED_SCHEDULE_UPDATE', 'NOVATED_SCHEDULE_DELETE',
-         'NOVATED_POOL_REVERSE'
+         'NOVATED_POOL_REVERSE', 'NOVATED_OPENING_POST', 'NOVATED_OPENING_REVERSE'
       )),
       actor_user_id TEXT NOT NULL,
       actor_role TEXT NOT NULL,
@@ -313,6 +314,13 @@ function applyLeasingSchema(db) {
       pool_liability_account_id INTEGER,
       opening_balance_equity_account_id INTEGER,
       opening_journal_entry_id INTEGER,
+      opening_balance_version INTEGER NOT NULL DEFAULT 0,
+      opening_balance_status TEXT NOT NULL DEFAULT 'NOT_POSTED',
+      opening_balance_outbox_event_id INTEGER,
+      opening_balance_books_event_id INTEGER,
+      opening_reversal_outbox_event_id INTEGER,
+      opening_reversal_books_event_id INTEGER,
+      opening_reversal_journal_entry_id INTEGER,
       opening_pool_migration_status TEXT NOT NULL DEFAULT 'NO_LEGACY_DATA',
       notes TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
@@ -410,7 +418,7 @@ function applyLeasingSchema(db) {
   const approvalLogSql = String(db.prepare(
     "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'lease_approval_logs'"
   ).get()?.sql || '');
-  if (!approvalLogSql.includes('NOVATED_PROFILE_UPDATE')) {
+  if (!approvalLogSql.includes('NOVATED_OPENING_POST') || !approvalLogSql.includes('NOVATED_OPENING_REVERSE')) {
     db.exec(`
       CREATE TABLE lease_approval_logs_profile_upgrade (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -419,9 +427,9 @@ function applyLeasingSchema(db) {
         action TEXT NOT NULL CHECK (action IN (
           'CREDIT_APPROVE', 'CLASSIFICATION_APPROVE', 'FUNDING_RELEASE',
           'WRITE_OFF_APPROVE', 'OUTBOX_DISPATCH', 'AUDIT_REVIEW', 'DEED_REVERT',
-          'NOVATED_DEED_CREATE', 'NOVATED_DEED_UPDATE',
+          'NOVATED_DEED_CREATE', 'NOVATED_DEED_UPDATE', 'NOVATED_PROFILE_UPDATE',
           'NOVATED_SCHEDULE_CREATE', 'NOVATED_SCHEDULE_UPDATE', 'NOVATED_SCHEDULE_DELETE',
-          'NOVATED_POOL_REVERSE'
+          'NOVATED_POOL_REVERSE', 'NOVATED_OPENING_POST', 'NOVATED_OPENING_REVERSE'
         )),
         actor_user_id TEXT NOT NULL,
         actor_role TEXT NOT NULL,
@@ -454,6 +462,13 @@ function applyLeasingSchema(db) {
     ['pool_liability_account_id', 'INTEGER DEFAULT NULL'],
     ['opening_balance_equity_account_id', 'INTEGER DEFAULT NULL'],
     ['opening_journal_entry_id', 'INTEGER DEFAULT NULL'],
+    ['opening_balance_version', 'INTEGER NOT NULL DEFAULT 0'],
+    ['opening_balance_status', "TEXT NOT NULL DEFAULT 'NOT_POSTED'"],
+    ['opening_balance_outbox_event_id', 'INTEGER DEFAULT NULL'],
+    ['opening_balance_books_event_id', 'INTEGER DEFAULT NULL'],
+    ['opening_reversal_outbox_event_id', 'INTEGER DEFAULT NULL'],
+    ['opening_reversal_books_event_id', 'INTEGER DEFAULT NULL'],
+    ['opening_reversal_journal_entry_id', 'INTEGER DEFAULT NULL'],
     ['opening_pool_migration_status', "TEXT NOT NULL DEFAULT 'NOT_REVIEWED'"],
   ];
   for (const [column, definition] of profileAdditions) {
@@ -807,6 +822,7 @@ function applyLeasingSchema(db) {
     ['replay_count', 'INTEGER NOT NULL DEFAULT 0'],
     ['replayed_at', 'TEXT DEFAULT NULL'],
     ['replayed_by', 'TEXT DEFAULT NULL'],
+    ['books_event_id', 'INTEGER DEFAULT NULL'],
   ];
   for (const [col, def] of outboxMigrations) {
     if (!obCols.has(col)) {
