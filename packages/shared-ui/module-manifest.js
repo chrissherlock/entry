@@ -32,6 +32,7 @@ export const MODULE_UI_MANIFESTS = Object.freeze({
     description: 'Supplier bills, 3-way matching, approvals & payment batch release.',
     legacyPath: '/payables/',
     v2Path: '/v2/#payables',
+    v2Ready: true,
   }),
   receivables: Object.freeze({
     key: 'receivables',
@@ -40,6 +41,7 @@ export const MODULE_UI_MANIFESTS = Object.freeze({
     description: 'Customer invoices, credit notes, cash settlements & collections.',
     legacyPath: '/receivables/',
     v2Path: '/v2/#receivables',
+    v2Ready: true,
   }),
   stock: Object.freeze({
     key: 'stock',
@@ -48,6 +50,7 @@ export const MODULE_UI_MANIFESTS = Object.freeze({
     description: 'Items, lots, locations, stock movements & perpetual COGS.',
     legacyPath: '/stock/',
     v2Path: '/v2/#stock',
+    v2Ready: true,
   }),
   payroll: Object.freeze({
     key: 'payroll',
@@ -56,6 +59,7 @@ export const MODULE_UI_MANIFESTS = Object.freeze({
     description: 'Employees, pay runs, payslips & aggregated Payroll Clearing postings.',
     legacyPath: '/payroll/',
     v2Path: '/v2/#payroll',
+    v2Ready: true,
   }),
   assets: Object.freeze({
     key: 'assets',
@@ -64,6 +68,7 @@ export const MODULE_UI_MANIFESTS = Object.freeze({
     description: 'Fixed asset register, depreciation schedules & explicit-proceeds disposals.',
     legacyPath: '/assets/',
     v2Path: '/v2/#assets',
+    v2Ready: true,
   }),
   leases: Object.freeze({
     key: 'leases',
@@ -73,6 +78,7 @@ export const MODULE_UI_MANIFESTS = Object.freeze({
     legacyPath: '/leasing/',
     personalLegacyPath: '/leases/',
     v2Path: '/v2/#leases',
+    v2Ready: true,
   }),
   loans: Object.freeze({
     key: 'loans',
@@ -81,6 +87,7 @@ export const MODULE_UI_MANIFESTS = Object.freeze({
     description: 'Loan facilities, daily offset interest audit & repayment schedules.',
     legacyPath: '/loans/',
     v2Path: '/v2/#loans',
+    v2Ready: true,
   }),
   tax: Object.freeze({
     key: 'tax',
@@ -89,6 +96,7 @@ export const MODULE_UI_MANIFESTS = Object.freeze({
     description: 'BAS/GST snapshots, cash-basis adjustments & tax workpapers.',
     legacyPath: '/tax/',
     v2Path: '/v2/#tax',
+    v2Ready: true,
   }),
   projects: Object.freeze({
     key: 'projects',
@@ -97,6 +105,7 @@ export const MODULE_UI_MANIFESTS = Object.freeze({
     description: 'Project budgets, WIP, time & materials & milestone billing.',
     legacyPath: '/projects/',
     v2Path: '/v2/#projects',
+    v2Ready: true,
   }),
   investments: Object.freeze({
     key: 'investments',
@@ -105,6 +114,7 @@ export const MODULE_UI_MANIFESTS = Object.freeze({
     description: 'Securities, buy/sell trades, 8dp tax lots & realised capital gains.',
     legacyPath: '/investments/',
     v2Path: '/v2/#investments',
+    v2Ready: true,
   }),
 });
 

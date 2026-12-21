@@ -72,7 +72,7 @@ test('Compatibility Matrix, Catalog Diagnostics API, and Backup Restore Version 
     );
     assert.equal(
       diagBody.compatibility.checks.find((c) => c.moduleType === 'leases')?.uiCodename,
-      'Kosciuszko'
+      'Daintree'
     );
     assert.equal(
       diagBody.compatibility.checks.find((c) => c.moduleType === 'core')?.uiVersion,
