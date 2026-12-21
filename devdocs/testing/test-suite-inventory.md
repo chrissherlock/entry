@@ -316,9 +316,11 @@ The reviewed mixed satellite root suites now have pure Payables normalization/AP
 
 - `test/integration/catalog/system-cleanup.test.js`
 
-### Runtime lifecycle (1)
+### Runtime lifecycle (3)
 
 - `test/integration/runtime/graceful-shutdown.test.js`
+- `test/integration/runtime/alpha-development-reset.test.js` — spawned CLI/SQLite tests for explicit alpha development mode, destructive opt-in, production-stage safeguards, approved data directories and symlink refusal.
+- `test/integration/runtime/dev-reset-and-runtime-mode.test.js` — spawned CLI tests for persisted runtime mode, fail-safe status/launch behavior and refusing development reset in production.
 
 ### Browser tests (4)
 
