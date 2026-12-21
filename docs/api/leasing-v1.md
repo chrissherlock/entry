@@ -36,6 +36,11 @@ This is an API reference, not the domain or accounting specification. The canoni
 - `POST /leasing/api/v1/securitization/pools`
 - `POST /leasing/api/v1/contracts/:id/novated-deed` and `POST /leasing/api/v1/novated-packaging-profiles/:id/deeds` — Create/link a vehicle deed to the contract or packaging profile.
 - `PATCH /leasing/api/v1/novated-deeds/:id` — Update an eligible deed.
+- `GET /leasing/api/v1/novated-deeds/:id/employee-vehicle-agreement` — Read the legal/commercial employee-vehicle agreement and immutable assessment history.
+- `POST /leasing/api/v1/employee-vehicle-agreements/:agreementId/accounting-assessments` — Record a versioned evidence-backed assessment; it is not active until independently approved.
+- `POST /leasing/api/v1/employee-vehicle-accounting-assessments/:id/decision` — Record the independent immutable approval/rejection decision. The assessor cannot approve their own assessment.
+
+Employee-vehicle agreements begin unassessed. A Novated deed or technical `LESSEE` contract role does not imply employer-lessee accounting. Imported legacy Novated records are migrated without an AASB 16 classification.
 - `POST /leasing/api/v1/novated-deeds/:id/reconcile-lifecycle` — Resolve supported legacy lifecycle review cases; this does not synthesize settlement evidence.
 - `POST /leasing/api/v1/novated-deeds/:id/revert` and `POST /leasing/api/v1/novated-deeds/:id/settle` — Record deed reversion or settlement through the current alpha workflow.
 - `POST /leasing/api/v1/novated-deeds/:id/schedules` and `POST /leasing/api/v1/novated-deeds/:id/pool` — Deed-attributed compatibility operations; prefer profile-level schedule and pool routes for profile-owned transactions.
