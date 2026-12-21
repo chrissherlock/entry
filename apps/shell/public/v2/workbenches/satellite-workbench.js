@@ -12,6 +12,7 @@
  */
 
 import { openDrawer } from '/erp-shared/drawer.js';
+import { openNewCustomerDrawer, openRaiseInvoiceDrawer } from './receivables-drawers.js';
 import {
   MODULE_UI_MANIFESTS,
   getExtensionDrawerCards,
@@ -89,7 +90,8 @@ export const SATELLITE_WORKBENCH_SPECS = Object.freeze({
     ],
   },
   receivables: {
-    ctaLabel: '+ Preview Customer Invoice',
+    ctaLabel: '+ Raise Invoice',
+    secondaryCtaLabel: '+ New Customer',
     primaryEndpoints: ['/receivables/api/v1/invoices', '/receivables/api/v1/customers'],
     listKeys: ['invoices', 'items'],
     secondaryKeys: ['customers'],
@@ -268,6 +270,7 @@ export async function renderSatelliteWorkbench(root, capPayload, moduleKey) {
       .slice(0, 40)
       .map((item, idx) => {
         const name =
+          item.legalName ||
           item.name ||
           item.title ||
           item.invoiceNumber ||
@@ -278,15 +281,17 @@ export async function renderSatelliteWorkbench(root, capPayload, moduleKey) {
           item.label ||
           `Record #${item.id ?? idx + 1}`;
         const subtitle =
-          item.supplierName ||
           item.customerName ||
+          item.supplierName ||
           item.counterparty ||
           item.lender ||
           item.category ||
           item.period ||
+          item.issueDate ||
           item.date ||
           item.startDate ||
           '';
+        const refValue = item.invoiceNumber || item.customerCode || item.reference || item.code || item.id || '—';
         const amt =
           item.totalCents ??
           item.amountCents ??
@@ -298,7 +303,7 @@ export async function renderSatelliteWorkbench(root, capPayload, moduleKey) {
           null;
         return `<tr class="v2-clickable-row" data-sat-idx="${idx}" tabindex="0">
           <td><strong>${esc(name)}</strong>${subtitle ? `<br/><span class="v2-muted">${esc(subtitle)}</span>` : ''}</td>
-          <td class="v2-mono">${esc(item.reference || item.code || item.id || '—')}</td>
+          <td class="v2-mono">${esc(refValue)}</td>
           <td>${pillForStatus(item.status || 'active')}</td>
           <td class="v2-num">${amt !== null ? esc(fmtMoney(amt, item.currency || currency)) : '—'}</td>
         </tr>`;
@@ -320,6 +325,11 @@ export async function renderSatelliteWorkbench(root, capPayload, moduleKey) {
         </div>
         <div class="v2-wb-actions">
           <button type="button" class="v2-btn v2-btn--primary" id="v2-sat-primary-cta">${esc(spec.ctaLabel)}</button>
+          ${
+            spec.secondaryCtaLabel
+              ? `<button type="button" class="v2-btn v2-btn--secondary" id="v2-sat-secondary-cta">${esc(spec.secondaryCtaLabel)}</button>`
+              : ''
+          }
         </div>
       </section>
       <section class="v2-metrics-strip" aria-label="${esc(title)} Headline Metrics">
@@ -393,7 +403,28 @@ export async function renderSatelliteWorkbench(root, capPayload, moduleKey) {
       row.addEventListener('click', openItem);
     });
 
+    document.getElementById('v2-sat-secondary-cta')?.addEventListener('click', () => {
+      if (moduleKey === 'receivables') {
+        openNewCustomerDrawer({
+          onCreated: () => renderSatelliteWorkbench(root, capPayload, moduleKey),
+        });
+      }
+    });
+
     document.getElementById('v2-sat-primary-cta')?.addEventListener('click', () => {
+      if (moduleKey === 'receivables') {
+        openRaiseInvoiceDrawer({
+          customers: secondaryList,
+          existingInvoicesCount: primaryList.length,
+          currency,
+          onCreated: () => renderSatelliteWorkbench(root, capPayload, moduleKey),
+          onRequestNewCustomer: () =>
+            openNewCustomerDrawer({
+              onCreated: () => renderSatelliteWorkbench(root, capPayload, moduleKey),
+            }),
+        });
+        return;
+      }
       openDrawer({
         title: `Review Before Commit — ${title}`,
         subtitle: `${title} → Entry.Books Outbox Posting Preview`,
