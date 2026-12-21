@@ -62,7 +62,7 @@ export function ensurePayrollAppSchema(db) {
       calculation_version TEXT NOT NULL,
       idempotency_key TEXT NOT NULL,
       payload_hash TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'CALCULATED' CHECK (status IN ('CALCULATED', 'SUPERSEDED')),
+      status TEXT NOT NULL DEFAULT 'CALCULATED' CHECK (status = 'CALCULATED'),
       total_gross_cents INTEGER NOT NULL CHECK (total_gross_cents >= 0),
       total_ote_cents INTEGER NOT NULL CHECK (total_ote_cents >= 0),
       total_pre_tax_deductions_cents INTEGER NOT NULL CHECK (total_pre_tax_deductions_cents >= 0),
