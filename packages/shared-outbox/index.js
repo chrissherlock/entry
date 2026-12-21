@@ -153,6 +153,15 @@ export function createSqliteOutboxPersistenceAdapter({
       hasAggregateId = columns.has('aggregate_id');
       return new Set(columns);
     },
+    recoverExhausted({ now, maxAttempts }) {
+      const assignments = ["status = 'dead_letter'", `${leaseTokenColumn} = NULL`, `${leaseExpiresAtColumn} = NULL`];
+      if (columns.has('next_retry_at')) assignments.push('next_retry_at = NULL');
+      if (columns.has('last_error')) assignments.push("last_error = COALESCE(NULLIF(last_error, ''), 'Maximum delivery attempts exhausted.')");
+      const result = db.prepare(`UPDATE ${tableName} SET ${assignments.join(', ')} WHERE status IN ('pending', 'failed') AND attempts >= ? AND (${leaseTokenColumn} IS NULL OR ${leaseExpiresAtColumn} IS NULL OR ${leaseExpiresAtColumn} <= ?)`).run(
+        Math.max(1, Number(maxAttempts) || 5), now
+      );
+      return Number(result.changes || 0);
+    },
     listCandidates({ now, limit, ledgerId = null }) {
       const requestedLedgerId = ledgerId === null || ledgerId === undefined ? null : Number(ledgerId);
       const filterLedger = hasLedgerId && Number.isSafeInteger(requestedLedgerId) && requestedLedgerId > 0;
@@ -260,7 +269,7 @@ async function dispatchSharedOutboxInContext(
     db, tableName, leaseTokenColumn: claimTokenColumn, leaseExpiresAtColumn: claimExpiryColumn,
     includeBooksColumns: Boolean(activeAdapter.addsBooksColumns),
   });
-  for (const method of ['initialize', 'listCandidates', 'claim', 'updateClaimed']) {
+  for (const method of ['initialize', 'recoverExhausted', 'listCandidates', 'claim', 'updateClaimed']) {
     if (typeof activePersistence[method] !== 'function') throw new Error(`persistenceAdapter must provide ${method}().`);
   }
   const cols = activePersistence.initialize();
@@ -291,9 +300,12 @@ async function dispatchSharedOutboxInContext(
   if (retryPolicy?.isPermanentFailure !== undefined && typeof retryPolicy.isPermanentFailure !== 'function') throw new Error('retryPolicy.isPermanentFailure must be a function.');
   const requestedLedgerId = ledgerId === null || ledgerId === undefined ? null : Number(ledgerId);
   const filterLedger = hasLedgerId && Number.isSafeInteger(requestedLedgerId) && requestedLedgerId > 0;
+  // Recover attempts exhausted by a worker crash before selecting new work.
+  const candidateNow = new Date(nowProvider()).toISOString();
+  activePersistence.recoverExhausted({ now: candidateNow, maxAttempts: attemptLimit });
   // Snapshot candidate rows only; persistence adapter acquires each lease just before sending.
   const candidates = activePersistence.listCandidates({
-    now: new Date(nowProvider()).toISOString(),
+    now: candidateNow,
     limit: maxRows,
     ledgerId: filterLedger ? requestedLedgerId : null,
   });
