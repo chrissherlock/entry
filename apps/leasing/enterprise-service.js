@@ -973,6 +973,16 @@ export function createLeasingEnterpriseService(db) {
         Number(successorProfile.ledger_id) !== Number(predecessorProfile.ledger_id)) {
       throw new LedgerError('Predecessor and successor agreements must belong to the same entity and ledger.', 409);
     }
+    const predecessorDeed = db.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(predecessor.deed_id);
+    const successorDeed = db.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(successor.deed_id);
+    if (!predecessorDeed || !successorDeed || predecessorDeed.status !== 'ACTIVE' || successorDeed.status !== 'ACTIVE') {
+      throw new LedgerError('Only active predecessor and successor deeds can participate in an agreement transition.', 409);
+    }
+    if (Number(predecessor.profile_id) !== Number(successor.profile_id) &&
+        (!String(predecessorDeed.employee_ref || '').trim() ||
+         String(predecessorDeed.employee_ref) !== String(successorDeed.employee_ref))) {
+      throw new LedgerError('Cross-profile successor deeds require the same explicit employee reference.', 409);
+    }
     const proposedBy = String(context.userId || '').trim();
     if (!proposedBy) throw new LedgerError('An authenticated proposer is required.', 403);
     assertProfileAuthorized(predecessorProfile, context, 'EMPLOYEE_VEHICLE_SUCCESSION_PROPOSE');
@@ -984,6 +994,9 @@ export function createLeasingEnterpriseService(db) {
     if (!effectiveDate) throw new LedgerError('effectiveDate must be a valid YYYY-MM-DD date.', 400);
     if (effectiveDate < String(predecessor.effective_from) || effectiveDate < String(predecessorAssessment.effective_from)) {
       throw new LedgerError('A successor transition cannot take effect before the predecessor agreement and its approved assessment.', 409);
+    }
+    if (effectiveDate < String(successor.effective_from)) {
+      throw new LedgerError('A successor transition cannot take effect before the successor agreement.', 409);
     }
     const transitionType = String(input.transitionType || '').toUpperCase();
     const transitionTypes = [
