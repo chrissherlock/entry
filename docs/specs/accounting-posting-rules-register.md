@@ -91,7 +91,7 @@ This section describes the built-in accounting handlers in `src/models/accountin
 
 The following are documentation or implementation mismatches found during this audit:
 
-1. **Payroll:** `entry-pay.md` describes three payroll outbox events. Current code creates a Books journal directly in `src/models/operations/payroll.js`, then stores the journal ID in the payroll run. The documentation must describe that direct workflow and its complete multi-line journal, not imply a trusted outbox dispatcher.
+1. **Payroll:** `entry-pay.md` describes three payroll outbox events. Current code creates a Books journal directly in `apps/payroll/payroll-service.js`, then stores the journal ID in the payroll run. The documentation must describe that direct workflow and its complete multi-line journal, not imply a trusted outbox dispatcher.
 2. **Tax:** `entry-tax.md` lists `tax.bas_settlement` as an outbox posting. No tax outbox producer/dispatcher was found. Entry.Tax currently reads Books balances and prepares workpapers/review packs; Books remains the owner of GST/BAS accounting.
 3. **Stock:** `entry-stock.md` lists `stock.received`, `stock.dispatched` and `stock.shrinkage`. The verified `stock_outbox` events are consumables events with `STOCK_CONSUMABLE_*` names. Do not conflate those with perpetual inventory purchase/sale/count routes.
 4. **Assets:** `asset.acquired` and `asset.depreciation_run` in the module spec do not match current producer names (`ASSET_CAPITALIZED`, `ASSET_DEPRECIATION_POSTED`). Disposal is emitted, but Books' current `ASSET_DISPOSED` fallback is not a complete multi-line disposal journal.
@@ -127,7 +127,7 @@ Key implementation references:
 - Trusted producer identity and dispatcher inventory: [trusted-module-posting-authority.md](trusted-module-posting-authority.md).
 - Shared outbox delivery: `packages/shared-outbox/index.js`.
 - Producer implementations: `apps/assets/service.js`, `apps/investments/service.js`, `apps/leasing/outbox-dispatcher.js`, `apps/loans/outbox-dispatcher.js`, `apps/payables/service.js`, `apps/projects/service.js`, `apps/receivables/service.js`, `apps/stock/consumables.js`, `apps/treasury/service.js`.
-- Payroll direct journal workflow: `src/models/operations/payroll.js`.
+- Payroll direct journal workflow: `apps/payroll/payroll-service.js`.
 - Module boundaries: [ERP module ownership matrix](erp-module-ownership-matrix.md).
 
 Any change to a producer, Books event handler, posting-rule account role, tax treatment, control-account rule, reversal/replay behaviour or reconciliation calculation must update this register, the affected module spec, and the corresponding tests in the same PR.
