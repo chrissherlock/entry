@@ -82,7 +82,7 @@ A linked reversal that requires the original Books event must reference the Book
 
 ## 5. Event-specific accounting contract
 
-Issue #230 owns the Lease-to-Books lifecycle posting contract. For every supported event it must specify:
+Issue #230 owns employer-lessee and head-lease/sublease accounting event contracts. Issue #512 owns employee-vehicle payroll/remittance, tax/clearing, packaging-pool and external-settlement event contracts. Each applicable contract must specify:
 - producer call site and event schema/version;
 - aggregate/idempotency scope and ordering;
 - effective date and accounting-period semantics;
@@ -165,7 +165,7 @@ The alpha application has no historical production dataset. Do not build histori
 - [Accounting Posting Rules Register](../specs/accounting-posting-rules-register.md)
 - [ADR-0010 — Transactional Outbox](../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md)
 - [ADR-0011 — Canonical Lease Module](../adr/0011-canonical-lease-module-consolidation.md)
-- [#230 — Lease-to-Books posting contracts](https://github.com/chrissherlock/entry/issues/230)
+- [#230 — Employer-lessee/head-lease Lease-to-Books posting contracts](https://github.com/chrissherlock/entry/issues/230)
 - [#402 — Novated packaging profiles](https://github.com/chrissherlock/entry/issues/402)
 - [#508 — Alpha Novated closure/write-off](https://github.com/chrissherlock/entry/issues/508)
-- [#512 — Employee-vehicle classification](https://github.com/chrissherlock/entry/issues/512)
+- [#512 — Employee-vehicle agreement, evidence-backed classification and conduit payroll/remittance/tax/clearing/settlement event contracts](https://github.com/chrissherlock/entry/issues/512)
