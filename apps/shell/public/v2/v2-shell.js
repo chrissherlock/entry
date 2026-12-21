@@ -19,6 +19,7 @@ import { initTheme } from '/theme.js';
 import { renderBooksWorkbench } from './workbenches/books-workbench.js';
 import { openRecordTransactionDrawer } from './workbenches/record-transaction-drawer.js';
 import { renderTreasuryWorkbench } from './workbenches/treasury-workbench.js';
+import { renderPayablesWorkbench } from './workbenches/payables-workbench.js';
 import {
   SATELLITE_WORKBENCH_SPECS,
   renderSatelliteWorkbench,
@@ -617,6 +618,8 @@ async function boot() {
         renderBooksWorkbench(root, capPayload);
       } else if (activeView === 'treasury') {
         renderTreasuryWorkbench(root, capPayload);
+      } else if (activeView === 'payables') {
+        renderPayablesWorkbench(root, capPayload);
       } else if (SATELLITE_WORKBENCH_SPECS[activeView]) {
         renderSatelliteWorkbench(root, capPayload, activeView);
       } else {

@@ -124,6 +124,49 @@ export function createPayablesApp({
     }
   });
 
+  router.get('/api/v1/purchase-orders', authMw, (req, res) => {
+    try {
+      const purchaseOrders = getContext(req).payablesDb
+        .prepare(`
+          SELECT po.id, po.supplier_id AS supplierId, s.legal_name AS supplierName,
+                 po.po_number AS poNumber, po.order_type AS orderType,
+                 po.order_date AS orderDate, po.currency,
+                 po.subtotal_cents AS subtotalCents, po.tax_cents AS taxCents,
+                 po.total_cents AS totalCents, po.status, po.created_at AS createdAt
+          FROM payables_purchase_orders po
+          LEFT JOIN payables_suppliers s ON s.id = po.supplier_id
+          ORDER BY po.id DESC
+          LIMIT 100
+        `)
+        .all();
+      res.json({ purchaseOrders });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.get('/api/v1/receipts', authMw, (req, res) => {
+    try {
+      const receipts = getContext(req).payablesDb
+        .prepare(`
+          SELECT r.id, r.purchase_order_id AS purchaseOrderId, po.po_number AS poNumber,
+                 r.supplier_id AS supplierId, s.legal_name AS supplierName,
+                 r.receipt_number AS receiptNumber, r.receipt_type AS receiptType,
+                 r.received_cents AS receivedCents, r.received_by AS receivedBy,
+                 r.inspection_status AS inspectionStatus, r.received_at AS receivedAt
+          FROM payables_receipts r
+          LEFT JOIN payables_purchase_orders po ON po.id = r.purchase_order_id
+          LEFT JOIN payables_suppliers s ON s.id = r.supplier_id
+          ORDER BY r.id DESC
+          LIMIT 100
+        `)
+        .all();
+      res.json({ receipts });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
   router.get('/api/v1/reconciliation/control-balances', authMw, (req, res) => {
     try {
       const asOfDate = String(req.query.asOf || new Date().toISOString().slice(0, 10)).slice(0, 10);
