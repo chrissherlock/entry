@@ -83,7 +83,7 @@ export function createNovatedOpeningService(db, {
     if (!Number.isSafeInteger(openingPoolCents) || openingPoolCents < 0) {
       throw new LedgerError('Profile opening packaging pool must be a non-negative integer number of cents.', 400);
     }
-    const poolAccountId = positiveAccountId(profile.pool_liability_account_id, 'poolLiabilityAccountId', openingPoolCents > 0);
+    const poolAccountId = positiveAccountId(profile.pool_asset_account_id, 'poolAssetAccountId', openingPoolCents > 0);
     const equityAccountId = positiveAccountId(profile.opening_balance_equity_account_id, 'openingBalanceEquityAccountId', true);
     const deedPayload = deeds.map((deed) => {
       const residualSavingsCents = Number(deed.opening_residual_savings_cents || 0);
@@ -132,7 +132,7 @@ export function createNovatedOpeningService(db, {
       profileId: Number(profile.id),
       openingVersion,
       openingPoolCents,
-      poolLiabilityAccountId: poolAccountId,
+      poolAssetAccountId: poolAccountId,
       openingBalanceEquityAccountId: equityAccountId,
       deeds: deedPayload.map(({ deedId, residualSavingsCents, residualAssetAccountId }) => ({
         deedId, residualSavingsCents, residualAssetAccountId,
