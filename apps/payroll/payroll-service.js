@@ -15,6 +15,11 @@ import {
 } from '../../src/models/ledger/accounting-helpers.js';
 import { actorHasPermission } from '../../src/models/auth/permissions.js';
 import { calculateEmployeePayLine } from './gross-to-net.js';
+import {
+  listPayrollAccountRoleMappingHistory,
+  resolvePayrollAccountRoleMappings,
+  savePayrollAccountRoleMappings,
+} from './accounting-configuration.js';
 
 function splitCsvRow(line) {
   const fields = [];
@@ -691,6 +696,21 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
         deductions: deductions.all(line.id),
       })),
     };
+  }
+
+  function listPayrollAccountMappings(ledgerId = null) {
+    const activeLedger = resolveActiveLedger(ledgerId);
+    return listPayrollAccountRoleMappingHistory(db, activeLedger.id);
+  }
+
+  function savePayrollAccountMappings(payload, ledgerId = null, actor = null) {
+    const activeLedger = resolveActiveLedger(ledgerId);
+    return savePayrollAccountRoleMappings(db, entryDb, activeLedger, payload, actor);
+  }
+
+  function resolvePayrollAccountMappings(roles, effectiveDate, ledgerId = null) {
+    const activeLedger = resolveActiveLedger(ledgerId);
+    return resolvePayrollAccountRoleMappings(db, entryDb, activeLedger, effectiveDate, roles);
   }
 
   return {
