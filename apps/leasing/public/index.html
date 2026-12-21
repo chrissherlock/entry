@@ -548,6 +548,13 @@
               <div class="field field-grow"><label for="nvp-reversion-reason">Reversion reason</label><input id="nvp-reversion-reason" value="Employment ended" /></div>
               <button id="nvp-revert-deed" type="button" class="btn btn-ghost btn-sm">Record deed reversion</button>
             </div>
+            <div class="form-row" style="align-items:flex-end;margin-top:12px;">
+              <div class="field"><label for="nvp-settlement-status">Settlement status</label><select id="nvp-settlement-status"><option value="closed">Closed</option><option value="written_off">Written off</option></select></div>
+              <div class="field"><label for="nvp-settlement-date">Termination date</label><input id="nvp-settlement-date" type="date" /></div>
+              <div class="field field-grow"><label for="nvp-settlement-idempotency-key">Settlement request key</label><input id="nvp-settlement-idempotency-key" readonly /></div>
+              <button id="nvp-settle-deed" type="button" class="btn btn-primary btn-sm">Record settlement</button>
+            </div>
+            <p class="muted">Settlement closes this deed's open deduction schedules and records the net pool surplus or shortfall once. It is distinct from deed reversion.</p>
           </section>
           <section class="card" style="margin-bottom:18px;">
             <div class="card-header"><div><h2>Add vehicle deed</h2><p class="muted">Create the lease contract and attach its deed to the selected packaging profile. Each vehicle remains a separate deed.</p></div></div>
