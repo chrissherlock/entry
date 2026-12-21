@@ -408,8 +408,8 @@ export function createPayroll(db, ledger, { entryDb = db } = {}) {
       ledgerId: activeLedger.id, validStart, validEnd, validPayDate, description, calculationVersion, workers,
     })).digest('hex');
     const prior = db.prepare(
-      'SELECT id, payload_hash FROM payroll_calculation_batches WHERE idempotency_key = ?'
-    ).get(idem);
+      'SELECT id, payload_hash FROM payroll_calculation_batches WHERE ledger_id = ? AND idempotency_key = ?'
+    ).get(activeLedger.id, idem);
     if (prior) {
       if (prior.payload_hash !== payloadHash) {
         throw new LedgerError('Idempotency-Key was already used for a different payroll calculation payload.', 409);
@@ -583,8 +583,8 @@ export function createPayroll(db, ledger, { entryDb = db } = {}) {
 
     return runInTransaction(db, () => {
       const priorInTransaction = db.prepare(
-        'SELECT id, payload_hash FROM payroll_calculation_batches WHERE idempotency_key = ?'
-      ).get(idem);
+        'SELECT id, payload_hash FROM payroll_calculation_batches WHERE ledger_id = ? AND idempotency_key = ?'
+      ).get(activeLedger.id, idem);
       if (priorInTransaction) {
         if (priorInTransaction.payload_hash !== payloadHash) {
           throw new LedgerError('Idempotency-Key was already used for a different payroll calculation payload.', 409);
