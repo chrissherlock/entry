@@ -313,7 +313,7 @@ function applyLeasingSchema(db) {
       pool_liability_account_id INTEGER,
       opening_balance_equity_account_id INTEGER,
       opening_journal_entry_id INTEGER,
-      opening_pool_migration_status TEXT NOT NULL DEFAULT 'NOT_REVIEWED',
+      opening_pool_migration_status TEXT NOT NULL DEFAULT 'NO_LEGACY_DATA',
       notes TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
       updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
