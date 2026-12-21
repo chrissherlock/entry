@@ -93,6 +93,15 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
       throw new LedgerError('Permission "payroll.manage" is required to view payroll runs.', 403);
     }
     const activeLedger = resolveActiveLedger(ledgerId);
+    const hasRunCalculationLinks = Boolean(db.prepare(
+      "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'payroll_run_calculation_links'"
+    ).get());
+    const hasLineCalculationLinks = Boolean(db.prepare(
+      "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'payroll_run_calculation_line_links'"
+    ).get());
+    const calculationBatchSelect = hasRunCalculationLinks
+      ? '(SELECT calculation_batch_id FROM payroll_run_calculation_links WHERE payroll_run_id = payroll_runs.id)'
+      : 'NULL';
     const rows = db
       .prepare(`
         SELECT
@@ -104,20 +113,26 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
           total_net_pay_cents AS totalNetPayCents,
           journal_entry_id AS journalEntryId, created_by_username AS createdByUsername,
           created_at AS createdAt,
-          (SELECT calculation_batch_id FROM payroll_run_calculation_links WHERE payroll_run_id = payroll_runs.id) AS calculationBatchId
+          ${calculationBatchSelect} AS calculationBatchId
         FROM payroll_runs
         WHERE ledger_id = ?
         ORDER BY pay_date DESC, id DESC
       `)
       .all(activeLedger.id);
 
+    const calculationLineSelect = hasLineCalculationLinks
+      ? 'calc_link.calculation_line_id'
+      : 'NULL';
+    const calculationLineJoin = hasLineCalculationLinks
+      ? 'LEFT JOIN payroll_run_calculation_line_links calc_link ON calc_link.payroll_line_id = payroll_lines.id'
+      : '';
     const lineStmt = db.prepare(`
       SELECT payroll_lines.id, employee_name AS employeeName, gross_cents AS grossCents,
-             calc_link.calculation_line_id AS calculationLineId,
+             ${calculationLineSelect} AS calculationLineId,
              employer_tax_cents AS employerTaxCents, tax_withheld_cents AS taxWithheldCents,
              super_benefit_cents AS superBenefitCents, net_pay_cents AS netPayCents
       FROM payroll_lines
-      LEFT JOIN payroll_run_calculation_line_links calc_link ON calc_link.payroll_line_id = payroll_lines.id
+      ${calculationLineJoin}
       WHERE run_id = ?
       ORDER BY payroll_lines.id ASC
     `);
