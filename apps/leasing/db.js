@@ -366,6 +366,71 @@ function applyLeasingSchema(db) {
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
 
+
+    CREATE TABLE IF NOT EXISTS employee_vehicle_agreements (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      agreement_id TEXT NOT NULL UNIQUE,
+      profile_id INTEGER NOT NULL REFERENCES novated_packaging_profiles(id) ON DELETE RESTRICT,
+      deed_id INTEGER NOT NULL UNIQUE REFERENCES novated_deeds(id) ON DELETE RESTRICT,
+      legal_wrapper_type TEXT NOT NULL CHECK (legal_wrapper_type IN (
+        'NOVATED_DEED', 'FULL_NOVATION', 'SPLIT_FULL_NOVATION',
+        'PARTIAL_NOVATION', 'REIMBURSEMENT', 'HEAD_LEASE_SUBLEASE', 'OTHER'
+      )),
+      jurisdiction TEXT NOT NULL DEFAULT 'AU',
+      effective_from TEXT NOT NULL,
+      effective_to TEXT,
+      commercial_terms_json TEXT NOT NULL DEFAULT '{}',
+      created_by TEXT NOT NULL DEFAULT 'system',
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      FOREIGN KEY (deed_id, profile_id) REFERENCES novated_deeds(id, profile_id) ON DELETE RESTRICT
+    );
+    CREATE TABLE IF NOT EXISTS employee_vehicle_accounting_assessments (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      agreement_id TEXT NOT NULL REFERENCES employee_vehicle_agreements(agreement_id) ON DELETE RESTRICT,
+      version INTEGER NOT NULL CHECK (version > 0),
+      classification TEXT NOT NULL CHECK (classification IN ('CONDUIT_PAYROLL_ONLY', 'EMPLOYER_LESSEE', 'HEAD_LEASE_AND_SUBLEASE')),
+      framework TEXT NOT NULL,
+      jurisdiction TEXT NOT NULL,
+      directs_use_party TEXT NOT NULL,
+      economic_benefits_party TEXT NOT NULL,
+      residual_risk_bearer TEXT NOT NULL,
+      termination_risk_bearer TEXT NOT NULL,
+      exit_obligations TEXT NOT NULL,
+      rationale TEXT NOT NULL,
+      evidence_json TEXT NOT NULL,
+      assessor_user_id TEXT NOT NULL,
+      effective_from TEXT NOT NULL,
+      supersedes_assessment_id INTEGER REFERENCES employee_vehicle_accounting_assessments(id) ON DELETE RESTRICT,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      UNIQUE (agreement_id, version)
+    );
+    CREATE TABLE IF NOT EXISTS employee_vehicle_assessment_approvals (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      assessment_id INTEGER NOT NULL UNIQUE REFERENCES employee_vehicle_accounting_assessments(id) ON DELETE RESTRICT,
+      approver_user_id TEXT NOT NULL,
+      decision TEXT NOT NULL CHECK (decision IN ('APPROVED', 'REJECTED')),
+      rationale TEXT NOT NULL,
+      decided_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_employee_vehicle_assessments_agreement
+      ON employee_vehicle_accounting_assessments(agreement_id, version DESC);
+    CREATE TRIGGER IF NOT EXISTS trg_employee_vehicle_assessment_approval_independent
+      BEFORE INSERT ON employee_vehicle_assessment_approvals
+      WHEN NEW.approver_user_id = (SELECT assessor_user_id FROM employee_vehicle_accounting_assessments WHERE id = NEW.assessment_id)
+      BEGIN SELECT RAISE(ABORT, 'Accounting assessment requires an independent approver.'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_employee_vehicle_assessment_immutable_update
+      BEFORE UPDATE ON employee_vehicle_accounting_assessments
+      BEGIN SELECT RAISE(ABORT, 'Accounting assessments are immutable; create a successor assessment.'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_employee_vehicle_assessment_immutable_delete
+      BEFORE DELETE ON employee_vehicle_accounting_assessments
+      BEGIN SELECT RAISE(ABORT, 'Accounting assessments are immutable and cannot be deleted.'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_employee_vehicle_assessment_approval_immutable_update
+      BEFORE UPDATE ON employee_vehicle_assessment_approvals
+      BEGIN SELECT RAISE(ABORT, 'Assessment decisions are immutable; create a successor assessment.'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_employee_vehicle_assessment_approval_immutable_delete
+      BEFORE DELETE ON employee_vehicle_assessment_approvals
+      BEGIN SELECT RAISE(ABORT, 'Assessment decisions are immutable and cannot be deleted.'); END;
+
     CREATE TABLE IF NOT EXISTS packaging_deduction_schedules (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       profile_id INTEGER NOT NULL REFERENCES novated_packaging_profiles(id) ON DELETE CASCADE,
