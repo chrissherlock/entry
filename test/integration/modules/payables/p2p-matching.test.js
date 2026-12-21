@@ -9,6 +9,15 @@ test('Layer 3 Slice 1: 3-way PO+Receipt matching, duplicate invoice blocking, an
   const svc = createPayablesService(db);
   try {
     const sup = svc.createSupplier({ bookId: 'b1', legalName: 'The Pacific Packaging Pty Ltd', discountBps: 200, discountDays: 10, netDays: 30 });
+    // Tax amounts must never be silently classified from their numeric value.
+    assert.throws(
+      () => svc.captureAndMatchInvoice({
+        bookId: 'b1', supplierId: sup.id, invoiceNumber: 'INV-TAX-TREATMENT-MISSING',
+        subtotalCents: 10000, taxCents: 1000, emitOutboxOnMatch: false,
+      }),
+      (err) => err instanceof PayablesError && err.code === 'INVOICE_TAX_TREATMENT_MISMATCH'
+    );
+
     // Duplicate normalized supplier name blocked
     assert.throws(
       () => svc.createSupplier({ bookId: 'b1', legalName: 'Pacific Packaging Limited' }),
