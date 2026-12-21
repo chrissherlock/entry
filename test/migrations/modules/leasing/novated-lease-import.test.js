@@ -160,6 +160,35 @@ test('Novated migration preserves one multi-vehicle packaging profile and import
       'SELECT opening_packaging_pool_cents FROM novated_deeds WHERE profile_id = ? ORDER BY id'
     ).all(profiles[0].id);
     assert.deepEqual(preservedLegacyRows.map((row) => row.opening_packaging_pool_cents), [125000, 125000]);
+
+    // A single legacy source value is safe to migrate to the profile exactly once.
+    const singleAccount = legacyDb.prepare(
+      "INSERT INTO packaging_accounts (ledger_id, employee_name, employer_name, provider_name, pay_frequency) VALUES (1, 'Single employee', 'Acme', 'FleetCo', 'fortnightly')"
+    ).run();
+    const singleLease = legacyDb.prepare(
+      "INSERT INTO novated_leases (packaging_account_id, vehicle_label, financier_name, status, lease_start_date, lease_end_date, fbt_base_cost, fbt_treatment, residual_value_inc_gst) VALUES (?, 'Single vehicle', 'Fleet Finance', 'active', '2026-01-01', '2030-12-31', 50000, 'ev_exempt', 18000)"
+    ).run(Number(singleAccount.lastInsertRowid));
+    const singleMigration = migrateLegacyNovatedToLeasing(legacyDb, targetDb, 'books');
+    assert.equal(singleMigration.migratedProfiles, 1);
+    const singleDeed = targetDb.prepare(
+      "SELECT d.id FROM novated_deeds d JOIN novated_packaging_profiles p ON p.id = d.profile_id WHERE p.employee_name = 'Single employee'"
+    ).get();
+    const singleProfile = targetDb.prepare(
+      "SELECT id FROM novated_packaging_profiles WHERE employee_name = 'Single employee'"
+    ).get();
+    assert.ok(singleDeed && singleProfile);
+    targetDb.prepare(
+      'UPDATE novated_deeds SET opening_packaging_pool_cents = 84000, pool_liability_account_id = 1310, midterm_as_of_date = ? WHERE id = ?'
+    ).run('2026-02-01', singleDeed.id);
+    targetDb.close();
+    targetDb = openLeasingDatabase(targetDbPath);
+    const migratedSingleProfile = targetDb.prepare(
+      'SELECT * FROM novated_packaging_profiles WHERE id = ?'
+    ).get(singleProfile.id);
+    assert.equal(migratedSingleProfile.opening_pool_migration_status, 'MIGRATED');
+    assert.equal(migratedSingleProfile.opening_packaging_pool_cents, 84000);
+    assert.equal(migratedSingleProfile.opening_pool_as_of_date, '2026-02-01');
+    assert.equal(migratedSingleProfile.pool_liability_account_id, 1310);
   } finally {
     legacyDb.close();
     targetDb?.close();
