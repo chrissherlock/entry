@@ -143,7 +143,7 @@ Books-owned accounting records and references must remain valid. In particular, 
 - `test/migrations/modules/satellite-apps-migration.test.js` — satellite app migration coverage; inspect individual cases before changing the three source migrations.
 - `test/migrations/modules/leasing/novated-lease-import.test.js` — Books-origin novated migration.
 - `test/migrations/modules/leasing/canonical-lease-consolidation.test.js` — old `apps/leases` database-origin migration.
-- `test/legacy-operational-retirement.test.js` — deprecation/write-freeze guard behaviour.
+- `test/legacy-operational-retirement.test.js` — temporary write guard and canonical-successor headers for the remaining Books routes.
 - `test/legacy-operational-retirement-stage4.test.js` — legacy archive/drop helper; currently insufficient for actual Loan/Lease schema.
 - `test/legacy-retirement-readiness.test.js` — parity/readiness helper; currently uses stale Loan/Lease table names.
 - `test/legacy/books/phase1-10-operational-workflows.test.js` and the focused legacy Books domain tests — preserve behaviour coverage while ownership is moved.
