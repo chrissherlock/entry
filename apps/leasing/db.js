@@ -508,6 +508,10 @@ function applyLeasingSchema(db) {
     ['settlement_contract_payout_cents', 'INTEGER DEFAULT NULL'],
     ['settlement_pool_refund_cents', 'INTEGER DEFAULT NULL'],
     ['settlement_notes', "TEXT NOT NULL DEFAULT ''"],
+    ['settlement_status', 'TEXT DEFAULT NULL'],
+    ['settlement_idempotency_key', 'TEXT DEFAULT NULL'],
+    ['settlement_pool_transaction_id', 'INTEGER DEFAULT NULL'],
+    ['settlement_outbox_event_id', 'INTEGER DEFAULT NULL'],
   ];
   for (const [column, definition] of deedAdditions) {
     if (!deedCols.has(column)) db.exec('ALTER TABLE novated_deeds ADD COLUMN ' + column + ' ' + definition + ';');
