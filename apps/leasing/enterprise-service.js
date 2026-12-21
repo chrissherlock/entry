@@ -855,7 +855,6 @@ export function createLeasingEnterpriseService(db) {
     const deed = db.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(Number(deedId));
     if (!deed) throw new LedgerError('Novated deed #' + deedId + ' not found.', 404);
     const profile = assertProfileScope(getPackagingProfileOrThrow(deed.profile_id), context);
-    if (deed.lifecycle_reconciliation_status === 'REVIEW_REQUIRED') throw new LedgerError('Legacy Novated lifecycle state must be reconciled before editing this deed.', 409);
     if (deed.status !== 'ACTIVE') throw new LedgerError('A settled or reverted deed cannot be edited.', 409);
     const contract = getContractOrThrow(db, deed.contract_id);
     const auth = rbac.assertAuthorized({
@@ -863,6 +862,9 @@ export function createLeasingEnterpriseService(db) {
       allowedRoles: ['NOVATED_PACKAGING_ADMIN', 'LEASING_ADMIN', 'LEASE_ADMINISTRATOR'],
       contract, action: 'NOVATED_DEED_UPDATE',
     });
+    if (deed.lifecycle_reconciliation_status === 'REVIEW_REQUIRED') {
+      throw new LedgerError('Legacy Novated lifecycle state must be reconciled before editing this deed.', 409);
+    }
     const values = resolveNovatedDeedValues(updates, deed);
     const changes = {};
     for (const [column, after] of Object.entries(values)) {
@@ -1389,6 +1391,13 @@ export function createLeasingEnterpriseService(db) {
     if (context.ledgerId && Number(contract.ledger_id) !== Number(context.ledgerId)) {
       throw new LedgerError('Lease contract is outside the active ledger scope.', 404);
     }
+    const auth = rbac.assertAuthorized({
+      userId: context.userId || 'system',
+      bookId: context.bookId || 'default',
+      allowedRoles: ['NOVATED_PACKAGING_ADMIN', 'LEASING_ADMIN', 'LEASE_ADMINISTRATOR'],
+      contract,
+      action: 'NOVATED_DEED_LIFECYCLE_RECONCILE',
+    });
     if (deed.lifecycle_reconciliation_status !== 'REVIEW_REQUIRED') {
       throw new LedgerError('This deed has no unresolved legacy lifecycle state.', 409);
     }
@@ -1403,13 +1412,6 @@ export function createLeasingEnterpriseService(db) {
     if (!reason || reason.length > 2000) {
       throw new LedgerError('A reconciliation reason between 1 and 2000 characters is required.', 400);
     }
-    const auth = rbac.assertAuthorized({
-      userId: context.userId || 'system',
-      bookId: context.bookId || 'default',
-      allowedRoles: ['NOVATED_PACKAGING_ADMIN', 'LEASING_ADMIN', 'LEASE_ADMINISTRATOR'],
-      contract,
-      action: 'NOVATED_DEED_LIFECYCLE_RECONCILE',
-    });
     return withTransaction(db, () => {
       db.prepare(
         "UPDATE lease_contracts SET status = 'active', updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?"
@@ -1442,7 +1444,6 @@ export function createLeasingEnterpriseService(db) {
   function revertNovatedDeed(deedId, { reversionDate = new Date().toISOString().slice(0, 10), reason = 'Employment ended' } = {}, context = {}) {
     const deed = db.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(Number(deedId));
     if (!deed) throw new LedgerError(`Novated deed #${deedId} not found.`, 404);
-    if (deed.lifecycle_reconciliation_status === 'REVIEW_REQUIRED') throw new LedgerError('Legacy Novated lifecycle state must be reconciled before reversion.', 409);
     if (deed.status !== 'ACTIVE') throw new LedgerError('Only an active Novated deed can be reverted.', 409);
     assertProfileScope(getPackagingProfileOrThrow(deed.profile_id), context);
     const c = getContractOrThrow(db, deed.contract_id);
@@ -1459,6 +1460,9 @@ export function createLeasingEnterpriseService(db) {
       contract: c,
       action: 'DEED_REVERT',
     });
+    if (deed.lifecycle_reconciliation_status === 'REVIEW_REQUIRED') {
+      throw new LedgerError('Legacy Novated lifecycle state must be reconciled before reversion.', 409);
+    }
 
     return withTransaction(db, () => {
       db.prepare(
@@ -1513,9 +1517,6 @@ export function createLeasingEnterpriseService(db) {
         Number(contract.ledger_id) !== Number(profile.ledger_id)) {
       throw new LedgerError('Novated deed and packaging profile ownership do not match.', 409);
     }
-    if (deed.lifecycle_reconciliation_status === 'REVIEW_REQUIRED') {
-      throw new LedgerError('Legacy Novated lifecycle state must be reconciled before settlement.', 409);
-    }
     const auth = rbac.assertAuthorized({
       userId: context.userId || 'system',
       bookId: context.bookId || 'default',
@@ -1523,6 +1524,9 @@ export function createLeasingEnterpriseService(db) {
       contract,
       action: 'NOVATED_DEED_SETTLE',
     });
+    if (deed.lifecycle_reconciliation_status === 'REVIEW_REQUIRED') {
+      throw new LedgerError('Legacy Novated lifecycle state must be reconciled before settlement.', 409);
+    }
 
     const settlementStatus = String(input.status || '').trim().toLowerCase();
     if (!['closed', 'written_off'].includes(settlementStatus)) {
