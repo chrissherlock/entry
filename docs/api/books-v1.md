@@ -46,8 +46,8 @@ Common authorization & control-account codes: `ADMIN_DUTY_REQUIRED`, `ERP_ADMIN_
 
 ## 3. Authentication, First-Run Setup & Identity Context
 
-- `GET /api/v1/auth/setup-status` — Check whether first-run setup is required.
-- `POST /api/v1/auth/setup` — Complete initial setup using the one-time setup token.
+- `GET /api/v1/auth/setup-status` — Check whether first-run setup is required (`{ setupRequired, setupTokenRequired, mode }`). `setupTokenRequired` is `true` in production/test and `false` strictly when `NODE_ENV=development`.
+- `POST /api/v1/auth/setup` — Complete initial named administrator setup using the one-time setup token from `<dataDir>/.first-run-setup-token` (default `src/data/.first-run-setup-token`, `0600` permissions; only the SHA-256 hash is stored in SQLite, and the file is deleted upon completion; token check is bypassed strictly when `NODE_ENV=development`).
 - `GET /api/v1/auth/systems` — List active ERP systems for sign-in (with environment tier & default indicator).
 - `GET /api/v1/auth/systems/:slug/logo` — Retrieve a system's organisation logo.
 - `POST /api/v1/auth/login` — Sign in (`{ username, password, duty: "operator"|"admin", systemSlug }` or `{ mode: "catalog", username, password }`).

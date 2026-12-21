@@ -40,6 +40,14 @@ curl -fsSL https://raw.githubusercontent.com/chrissherlock/entry/main/scripts/in
 
 Then open **`http://localhost:3000`** in your browser (or **`http://localhost:3000/tutorials`** to jump straight into an interactive tutorial).
 
+### First-Run Setup & One-Time Setup Token
+
+On a fresh installation (or after a full database reset), Entry never seeds default `admin/admin` credentials:
+
+- **Production / default mode:** Entry generates a random **One-Time Setup Token**, stores only its SHA-256 hash in the database, and writes the raw token to `<dataDir>/.first-run-setup-token` (by default `src/data/.first-run-setup-token`, owner-only `0600` permissions). Open `http://localhost:3000`, read the token via `cat src/data/.first-run-setup-token`, and submit the **First-Run Administrator Setup** form to create your named administrator account. The token file is automatically deleted once setup completes.
+- **Automated / headless bootstrap:** Set `ENTRY_SETUP_TOKEN` or `ENTRY_INITIAL_ADMIN_*` environment variables before first startup.
+- **Local development mode (`npm run mode:dev` / `NODE_ENV=development`):** Strictly when running in `development` mode, Entry skips the setup-token prompt and relaxes password length/complexity checks so you can reset and spin up local sandboxes quickly. Production and test modes always enforce the full setup token and password policy.
+
 For manual installation, LAN configuration, custom data directories, service management, and backups, see **[INSTALL.md](INSTALL.md)**.
 
 ---
