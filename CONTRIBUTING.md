@@ -150,7 +150,7 @@ Every account belongs to one of five **account types**, and each type has a **no
 | Monthly period open/soft-close/close & checklists | `src/models/ledger/periods.js` | `assertDateNotLocked()` in `ledger.js` |
 | AP (vendors, POs, bills, payments) or AR (invoices, credit memos) | `src/models/operations/payables.js` or `receivables.js` | `src/models/ledger/accounting-helpers.js` |
 | Fixed assets, depreciation, or prepaid/deferred schedules | `src/models/operations/assets.js` | `src/models/ledger/accounting-helpers.js` |
-| Inventory costing (Weighted-Avg / FIFO) or Payroll runs | `src/models/operations/inventory.js` or `payroll.js` | `approvals.js` (module toggles) |
+| Inventory costing (Weighted-Avg / FIFO) or Payroll runs | `apps/stock/inventory-service.js` or `apps/payroll/payroll-service.js` | `approvals.js` (module toggles) |
 | 4-eyes approval workflows & SoD conflict warnings | `src/models/operations/approvals.js` | `src/models/auth/permissions.js` |
 | Users, roles, sessions, API tokens, or audit logs | `src/models/auth/` | `src/middleware/auth-lockout.js` |
 | Receipt OCR engines or item categorization heuristics | `src/models/ocr/ocr.js` or `receipt-parser.js` | `getCategorizationHistory()` in `ledger.js` |

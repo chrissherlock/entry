@@ -9,7 +9,7 @@
 
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createInventory } from '../../src/models/operations/inventory.js';
+import { createInventory } from './inventory-service.js';
 import { openStockDatabase } from './db.js';
 import { createConsumablesService } from './consumables.js';
 import { createWarehouseEngine, WarehouseError } from './warehouse-engine.js';
