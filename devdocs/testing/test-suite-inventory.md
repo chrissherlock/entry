@@ -11,14 +11,15 @@ The [Specialist Calculation Reference](specialist-calculation-reference.md) docu
 
 The initial 20 December baseline contained **138 Node.js test files**. Current `main` (21 December 2026) contains **227 Node.js test files recursively under `test/`** and **4 Playwright browser files** under `tests/browser/`; there are now **zero root-level `test/*.test.js` files**. These are file counts, not individual test-case counts.
 
-The CI workflow currently:
-1. runs `test/integration/shared/shared-outbox-and-stock-dispatch.test.js` in isolation;
-2. runs `test/integration/modules/receivables/receivables-module.test.js` in isolation;
-3. runs every Node test file independently through `scripts/ci-diagnose-test-files.sh` (up to four concurrent files, 90-second per-file timeout);
-4. runs the complete Node suite with `npm test`;
-5. runs the Playwright browser acceptance suite in a separate job.
+The current required CI topology has six jobs:
+1. three parallel Node.js shards, each running the exact `package.json` `scripts.test` command with `--test-shard=1/3`, `2/3` or `3/3` and eight-way test concurrency;
+2. one PDF receipt text-layer integration job, which runs only the named `PDF text-layer extraction` case from `receipt-ocr.test.js` after installing Poppler;
+3. one Playwright browser acceptance job;
+4. one dependency security audit job.
 
-The focused outbox and Receivables files are therefore executed again during the individual-file diagnostic stage and again in the complete suite. This is intentional diagnostic redundancy in the current workflow, but its runtime and value should be measured before changing it.
+The live tree contains 227 Node `test/**/*.test.js` files. The three Node shards partition test files; the PDF text-layer case is excluded by exact test-name pattern and runs once in its separate job. The remaining tests in `receipt-ocr.test.js` stay in the Node suite. Playwright's four browser files are outside Node test discovery.
+
+`scripts/ci-diagnose-test-files.sh` is not a normal successful-run stage. It runs only after a Node shard fails, recursively discovers nested Node test files using null-delimited sorted paths, and runs each file in a separate process (up to four concurrent, 90-second timeout). It excludes both the separately provisioned PDF text-layer test and the local OCR-engine test. There are no unconditional focused outbox or Receivables jobs; those suites run once in the normal Node shards.
 
 ## 2. Provisional file inventory
 
