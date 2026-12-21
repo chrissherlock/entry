@@ -12,7 +12,7 @@ rm -rf "$output_dir"
 mkdir -p "$output_dir"
 events_file="$output_dir/events.jsonl"
 start_ns="$(date +%s%N)"
-node --test --test-skip-pattern='local OCR engine' --test-concurrency="$concurrency" \
+node --test --test-skip-pattern='PDF text-layer extraction|Tesseract OCR' --test-concurrency="$concurrency" \
   --test-reporter=./scripts/node-test-profile-reporter.js >"$events_file"
 test_status=$?
 end_ns="$(date +%s%N)"

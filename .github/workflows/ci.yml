@@ -198,6 +198,104 @@ jobs:
       - name: Run PDF text extraction integration suite
         run: node --test --test-name-pattern='PDF text-layer extraction' test/integration/books/receipt-ocr.test.js
 
+  receipt-ocr-tesseract:
+    name: Tesseract receipt OCR integration
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Select preinstalled pinned Node.js
+        run: |
+          set -euo pipefail
+          node_version="$(tr -d '[:space:]' < .nvmrc)"
+          node_version="${node_version#v}"
+          node_bin="$RUNNER_TOOL_CACHE/node/$node_version/x64/bin"
+          if [ ! -x "$node_bin/node" ]; then
+            echo "::error::Pinned Node.js $node_version is not preinstalled at $node_bin"
+            exit 1
+          fi
+          echo "$node_bin" >> "$GITHUB_PATH"
+          echo "RUNNER_IMAGE_VERSION=${ImageVersion:-ubuntu-24.04}" >> "$GITHUB_ENV"
+          "$node_bin/node" --version
+
+      # Cache the official Ubuntu Tesseract + Poppler .deb archives keyed by the
+      # exact hosted runner image version so repeated runs skip apt-get update
+      # while still installing official packages through dpkg and invalidating
+      # cleanly whenever GitHub rolls a new ubuntu-24.04 image.
+      - name: Cache official Tesseract and Poppler Debian packages
+        id: tesseract-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/entry-ocr-tesseract-debs
+          key: ocr-tesseract-debs-${{ runner.os }}-${{ runner.arch }}-${{ env.RUNNER_IMAGE_VERSION }}-v1
+
+      - name: Install Tesseract OCR and Poppler utilities
+        env:
+          TESSERACT_CACHE_HIT: ${{ steps.tesseract-cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          cache_dir="$HOME/.cache/entry-ocr-tesseract-debs"
+          installed_from_cache=0
+
+          if [ "$TESSERACT_CACHE_HIT" = "true" ] && compgen -G "$cache_dir/*.deb" >/dev/null; then
+            if sudo DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 dpkg --force-unsafe-io --no-triggers -i "$cache_dir"/*.deb; then
+              installed_from_cache=1
+            else
+              echo "::warning::Cached Tesseract/Poppler .deb install failed; falling back to apt-get"
+              rm -rf "$cache_dir"
+            fi
+          fi
+
+          if [ "$installed_from_cache" -eq 0 ]; then
+            tmp_sources="$(mktemp -d)"
+            trap 'rm -rf "$tmp_sources"' EXIT
+            if [ -f /etc/apt/sources.list.d/ubuntu.sources ]; then
+              sed -E 's/^Components:.*/Components: main universe/; s/[[:space:]]+noble-backports//g' \
+                /etc/apt/sources.list.d/ubuntu.sources > "$tmp_sources/ubuntu.sources"
+              apt_source_opts=(
+                -o Dir::Etc::sourcelist=/dev/null
+                -o Dir::Etc::sourceparts="$tmp_sources"
+              )
+            else
+              apt_source_opts=()
+            fi
+
+            rm -rf "$cache_dir"
+            mkdir -p "$cache_dir/partial"
+
+            sudo DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get update \
+              "${apt_source_opts[@]}" \
+              -o APT::Get::List-Cleanup=0 \
+              -o Acquire::Languages=none
+            if [ "$TESSERACT_CACHE_HIT" = "true" ]; then
+              sudo DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get install \
+                --yes --no-install-recommends --fix-broken \
+                "${apt_source_opts[@]}" \
+                -o Dpkg::Options::=--force-unsafe-io \
+                poppler-utils tesseract-ocr tesseract-ocr-eng
+            else
+              sudo DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get install \
+                --yes --no-install-recommends --download-only \
+                "${apt_source_opts[@]}" \
+                -o Dir::Cache::archives="$cache_dir" \
+                poppler-utils tesseract-ocr tesseract-ocr-eng
+              sudo rm -rf "$cache_dir/partial" "$cache_dir/lock"
+              sudo chown -R "$(id -u):$(id -g)" "$cache_dir"
+              chmod 644 "$cache_dir"/*.deb
+
+              sudo DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 dpkg --force-unsafe-io --no-triggers -i "$cache_dir"/*.deb
+            fi
+          fi
+
+          tesseract --version | head -n 1
+          pdftoppm -v
+
+      # Exercises real raster PNG and scanned-PDF (pdftoppm -> tesseract) OCR
+      # end-to-end using only Node.js built-ins across its dependency graph.
+      - name: Run Tesseract OCR integration suite
+        run: node --test --test-name-pattern='Tesseract OCR' test/integration/books/receipt-ocr.test.js
+
   dependency-audit:
     name: Dependency security audit
     runs-on: ubuntu-24.04

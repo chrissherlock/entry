@@ -1,10 +1,89 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { createDatabase } from '../../../src/models/ledger/db.js';
 import { createLedger } from '../../../src/models/ledger/ledger.js';
 import { createAuth } from '../../../src/models/auth/auth.js';
 import { extractTextFromReceiptBuffer, reconstructVisualRows } from '../../../src/models/ocr/ocr.js';
 import { parseReceiptOcr } from '../../../src/models/ocr/receipt-parser.js';
+
+function buildSyntheticColesReceiptPdf() {
+  const receiptLines = [
+    'COLES SUPERMARKETS',
+    'Receipt #: CL-5510',
+    'Date: 29/11/2026',
+    'Hass Avocados 2pk        6.00',
+    'A2 Full Cream Milk 2L    5.20',
+    'TOTAL                   11.20',
+  ];
+  let contentStream = 'BT\n/F1 12 Tf\n';
+  receiptLines.forEach((line, idx) => {
+    const y = 740 - idx * 20;
+    const escaped = line.replace(/([()\\])/g, '\\$1');
+    contentStream += `1 0 0 1 50 ${y} Tm (${escaped}) Tj\n`;
+  });
+  contentStream += 'ET\n';
+
+  const objects = [
+    '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
+    '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n',
+    '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n',
+    '4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n',
+    `5 0 obj\n<< /Length ${Buffer.byteLength(contentStream, 'utf8')} >>\nstream\n${contentStream}endstream\nendobj\n`,
+  ];
+
+  let pdf = '%PDF-1.4\n';
+  const offsets = [0];
+  for (const obj of objects) {
+    offsets.push(Buffer.byteLength(pdf, 'utf8'));
+    pdf += obj;
+  }
+  const xrefPos = Buffer.byteLength(pdf, 'utf8');
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (let i = 1; i <= objects.length; i += 1) {
+    pdf += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
+  }
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefPos}\n%%EOF\n`;
+  return Buffer.from(pdf, 'utf8');
+}
+
+function renderPdfToPngBuffer(pdfBuffer) {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-ocr-png-'));
+  try {
+    const pdfPath = path.join(tmpDir, 'receipt.pdf');
+    const outPrefix = path.join(tmpDir, 'page');
+    fs.writeFileSync(pdfPath, pdfBuffer);
+    execFileSync('pdftoppm', ['-png', '-r', '250', '-singlefile', pdfPath, outPrefix], {
+      timeout: 20000,
+    });
+    return fs.readFileSync(`${outPrefix}.png`);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+function createGroceryTestLedger(t) {
+  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
+  t.after(() => db.close());
+  const ledger = createLedger(db);
+  const groceries = ledger.createAccount({ code: '5100', name: 'Groceries', type: 'expense' });
+  const fruitVeg = ledger.createAccount({
+    code: '5101',
+    name: 'Fruit & Veg',
+    type: 'expense',
+    parentAccountId: groceries.id,
+  });
+  const dairy = ledger.createAccount({
+    code: '5102',
+    name: 'Dairy',
+    type: 'expense',
+    parentAccountId: groceries.id,
+  });
+  return { ledger, fruitVeg, dairy };
+}
 
 test('receipt OCR parser extracts merchant, date, receipt number, itemized goods, and categorizes into sub-accounts and history', (t) => {
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });
@@ -178,68 +257,78 @@ test('receipt OCR parser extracts merchant, date, receipt number, itemized goods
 });
 
 test('PDF text-layer extraction reads a real PDF receipt and parses items accurately', async (t) => {
-  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
-  t.after(() => db.close());
-  const ledger = createLedger(db);
-  const groceries = ledger.createAccount({ code: '5100', name: 'Groceries', type: 'expense' });
-  const fruitVeg = ledger.createAccount({
-    code: '5101',
-    name: 'Fruit & Veg',
-    type: 'expense',
-    parentAccountId: groceries.id,
-  });
-  const dairy = ledger.createAccount({
-    code: '5102',
-    name: 'Dairy',
-    type: 'expense',
-    parentAccountId: groceries.id,
-  });
-
-  // Build a real, valid minimal PDF receipt with Helvetica text stream
-  const receiptLines = [
-    'COLES SUPERMARKETS',
-    'Receipt #: CL-5510',
-    'Date: 29/11/2026',
-    'Hass Avocados 2pk        6.00',
-    'A2 Full Cream Milk 2L    5.20',
-    'TOTAL                   11.20',
-  ];
-  let contentStream = 'BT\n/F1 12 Tf\n';
-  receiptLines.forEach((line, idx) => {
-    const y = 740 - idx * 20;
-    const escaped = line.replace(/([()\\])/g, '\\$1');
-    contentStream += `1 0 0 1 50 ${y} Tm (${escaped}) Tj\n`;
-  });
-  contentStream += 'ET\n';
-
-  const objects = [
-    '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
-    '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n',
-    '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n',
-    '4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n',
-    `5 0 obj\n<< /Length ${Buffer.byteLength(contentStream, 'utf8')} >>\nstream\n${contentStream}endstream\nendobj\n`,
-  ];
-
-  let pdf = '%PDF-1.4\n';
-  const offsets = [0];
-  for (const obj of objects) {
-    offsets.push(Buffer.byteLength(pdf, 'utf8'));
-    pdf += obj;
-  }
-  const xrefPos = Buffer.byteLength(pdf, 'utf8');
-  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
-  for (let i = 1; i <= objects.length; i += 1) {
-    pdf += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
-  }
-  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefPos}\n%%EOF\n`;
-
-  const pdfBuffer = Buffer.from(pdf, 'utf8');
+  const { ledger, fruitVeg, dairy } = createGroceryTestLedger(t);
+  const pdfBuffer = buildSyntheticColesReceiptPdf();
   const ocr = await extractTextFromReceiptBuffer({
     buffer: pdfBuffer,
     mimeType: 'application/pdf',
     engine: 'pdftotext',
   });
   assert.equal(ocr.engine, 'pdftotext');
+  assert.match(ocr.rawText, /COLES SUPERMARKETS/i);
+
+  const parsed = parseReceiptOcr({
+    rawText: ocr.rawText,
+    rows: ocr.rows,
+    accounts: ledger.listAccounts(),
+    dateFormat: 'DMY',
+  });
+
+  assert.equal(parsed.merchant, 'Coles');
+  assert.equal(parsed.receiptDate, '2026-11-29');
+  assert.equal(parsed.receiptNumber, 'CL-5510');
+  assert.equal(parsed.items.length, 2);
+  assert.equal(parsed.items[0].suggestedAccountId, fruitVeg.id);
+  assert.equal(parsed.items[1].suggestedAccountId, dairy.id);
+  assert.equal(parsed.totalMatches, true);
+  assert.equal(parsed.detectedTotalCents, 1120);
+});
+
+test('Tesseract OCR extracts a raster PNG receipt image and parses items accurately', async (t) => {
+  const { ledger, fruitVeg, dairy } = createGroceryTestLedger(t);
+  const pngBuffer = renderPdfToPngBuffer(buildSyntheticColesReceiptPdf());
+
+  const ocr = await extractTextFromReceiptBuffer({
+    buffer: pngBuffer,
+    mimeType: 'image/png',
+    engine: 'tesseract',
+  });
+  assert.equal(ocr.engine, 'tesseract');
+  assert.equal(ocr.engineLabel, 'Tesseract OCR');
+  assert.equal(ocr.pages, 1);
+  assert.ok(ocr.averageConfidence > 0.7, `Expected averageConfidence > 0.7, got ${ocr.averageConfidence}`);
+  assert.match(ocr.rawText, /COLES SUPERMARKETS/i);
+
+  const parsed = parseReceiptOcr({
+    rawText: ocr.rawText,
+    rows: ocr.rows,
+    accounts: ledger.listAccounts(),
+    dateFormat: 'DMY',
+  });
+
+  assert.equal(parsed.merchant, 'Coles');
+  assert.equal(parsed.receiptDate, '2026-11-29');
+  assert.equal(parsed.receiptNumber, 'CL-5510');
+  assert.equal(parsed.items.length, 2);
+  assert.equal(parsed.items[0].suggestedAccountId, fruitVeg.id);
+  assert.equal(parsed.items[1].suggestedAccountId, dairy.id);
+  assert.equal(parsed.totalMatches, true);
+  assert.equal(parsed.detectedTotalCents, 1120);
+});
+
+test('Tesseract OCR rasterizes a PDF via pdftoppm and parses items accurately', async (t) => {
+  const { ledger, fruitVeg, dairy } = createGroceryTestLedger(t);
+  const pdfBuffer = buildSyntheticColesReceiptPdf();
+
+  const ocr = await extractTextFromReceiptBuffer({
+    buffer: pdfBuffer,
+    mimeType: 'application/pdf',
+    engine: 'tesseract',
+  });
+  assert.equal(ocr.engine, 'tesseract');
+  assert.equal(ocr.engineLabel, 'Tesseract OCR');
+  assert.equal(ocr.pages, 1);
+  assert.ok(ocr.averageConfidence > 0.7, `Expected averageConfidence > 0.7, got ${ocr.averageConfidence}`);
   assert.match(ocr.rawText, /COLES SUPERMARKETS/i);
 
   const parsed = parseReceiptOcr({
