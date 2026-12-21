@@ -19,6 +19,8 @@ export async function dispatchTreasuryProviderRemittanceOutbox(
   db,
   {
     leasingBaseUrl,
+    entityId,
+    ledgerId,
     fetchImpl = globalThis.fetch,
     leaseTtlSeconds = 60,
     limit = 25,
@@ -29,6 +31,9 @@ export async function dispatchTreasuryProviderRemittanceOutbox(
 ) {
   if (typeof fetchImpl !== 'function') throw new TypeError('A fetch implementation is required.');
   const origin = assertTrustedServiceUrl(leasingBaseUrl, { allowLoopback: true });
+  const cleanEntityId = String(entityId || '').trim();
+  const cleanLedgerId = Number(ledgerId);
+  if (!cleanEntityId || !Number.isSafeInteger(cleanLedgerId) || cleanLedgerId <= 0) throw new TypeError('Authenticated entity and positive ledger scope are required for Treasury remittance dispatch.');
   const nowIso = new Date(now).toISOString();
   const leaseExpiry = new Date(now + Math.max(5, Number(leaseTtlSeconds) || 60) * 1000).toISOString();
   const batchSize = Math.min(100, Math.max(1, Number(limit) || 25));
@@ -47,11 +52,11 @@ export async function dispatchTreasuryProviderRemittanceOutbox(
              entity_id AS entityId, ledger_id AS ledgerId, payload_json AS payloadJson,
              attempts
       FROM treasury_provider_remittance_outbox
-      WHERE status IN ('pending', 'failed') AND attempts < ?
+      WHERE status IN ('pending', 'failed') AND entity_id = ? AND ledger_id = ? AND attempts < ?
         AND (next_retry_at IS NULL OR next_retry_at <= ?)
         AND (claim_token IS NULL OR claim_expires_at IS NULL OR claim_expires_at <= ?)
       ORDER BY id ASC LIMIT ?
-    `).all(attemptsLimit, nowIso, nowIso, batchSize);
+    `).all(cleanEntityId, cleanLedgerId, attemptsLimit, nowIso, nowIso, batchSize);
     const claim = db.prepare(`
       UPDATE treasury_provider_remittance_outbox
       SET claim_token = ?, claim_expires_at = ?, attempts = attempts + 1
