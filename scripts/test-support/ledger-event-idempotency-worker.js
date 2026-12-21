@@ -1,7 +1,7 @@
 import { parentPort, workerData } from 'node:worker_threads';
-import { createDatabase } from '../../../../src/models/ledger/db.js';
-import { createLedger } from '../../../../src/models/ledger/ledger.js';
-import { createLedgerEventsService } from '../../../../src/models/accounting/ledger-events.js';
+import { createDatabase } from '../../src/models/ledger/db.js';
+import { createLedger } from '../../src/models/ledger/ledger.js';
+import { createLedgerEventsService } from '../../src/models/accounting/ledger-events.js';
 
 const db = createDatabase(workerData.dbPath);
 try {

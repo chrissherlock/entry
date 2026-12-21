@@ -132,7 +132,7 @@ function runConcurrentLedgerEventAttempts({ dbPath, idempotencyKey, amounts }) {
   const gate = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
   const outcomes = new Array(amounts.length);
   const workers = amounts.map((amountCents) => new Worker(
-    new URL('./helpers/ledger-event-idempotency-worker.js', import.meta.url),
+    new URL('../../../scripts/test-support/ledger-event-idempotency-worker.js', import.meta.url),
     { workerData: { dbPath, idempotencyKey, amountCents, gate: gate.buffer } }
   ));
 
