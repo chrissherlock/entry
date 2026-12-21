@@ -12,9 +12,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createDatabase } from '../src/models/ledger/db.js';
-import { createLedger } from '../src/models/ledger/ledger.js';
-import { createPostingRulesService } from '../src/models/accounting/posting-rules.js';
+import { createDatabase } from '../../../src/models/ledger/db.js';
+import { createLedger } from '../../../src/models/ledger/ledger.js';
+import { createPostingRulesService } from '../../../src/models/accounting/posting-rules.js';
 
 const FIXTURE_REGISTRY = Object.freeze([
   {

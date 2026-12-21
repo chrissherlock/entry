@@ -1,15 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createDatabase } from '../src/models/ledger/db.js';
-import { createLedger } from '../src/models/ledger/ledger.js';
-import { createDimensions } from '../src/models/accounting/dimensions.js';
+import { createDatabase } from '../../../src/models/ledger/db.js';
+import { createLedger } from '../../../src/models/ledger/ledger.js';
+import { createDimensions } from '../../../src/models/accounting/dimensions.js';
 import {
   getDimensionalStatement,
   getDirectMethodCashFlow,
   upsertBudgetScenarioLine,
   listBudgetScenarios,
   compareBudgetScenarios,
-} from '../src/models/ledger/reporting-extensions.js';
+} from '../../../src/models/ledger/reporting-extensions.js';
 
 test('Dimensional P&L & Balance Sheet filter accurately by projectId and locationId', () => {
   const db = createDatabase(':memory:');

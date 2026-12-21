@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createDatabase } from '../src/models/ledger/db.js';
-import { buildSystemContext } from '../src/models/catalog/catalog.js';
+import { createDatabase } from '../../../src/models/ledger/db.js';
+import { buildSystemContext } from '../../../src/models/catalog/catalog.js';
 
 test('#14 GAAP Reporting Spec: fixture-based statements match independently calculated totals across opening balances, accruals, reversals, period boundaries, and year-end close', () => {
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });

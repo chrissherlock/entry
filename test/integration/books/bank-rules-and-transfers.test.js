@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createDatabase } from '../src/models/ledger/db.js';
-import { createLedger } from '../src/models/ledger/ledger.js';
+import { createDatabase } from '../../../src/models/ledger/db.js';
+import { createLedger } from '../../../src/models/ledger/ledger.js';
 import {
   listBankRules,
   createBankRule,
@@ -9,7 +9,7 @@ import {
   deleteBankRule,
   matchBankRule,
   categorizeStatementLines,
-} from '../src/models/ledger/bank-rules.js';
+} from '../../../src/models/ledger/bank-rules.js';
 
 test('Bank Categorization Rules: CRUD, priority ordering, regex/starts_with/amount bounds, and invalid regex rejection', () => {
   const db = createDatabase(':memory:');

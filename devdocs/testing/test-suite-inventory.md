@@ -48,7 +48,7 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `test/integration/books/tax-engine-jurisdictions.test.js` — Wave 0.5 adds exact inclusive/exclusive half-cent and small-amount GST rounding boundaries.
 - `test/integration/books/tax-presets-vectors.test.js`
 - `test/integration/books/accounting-commands-service.test.js`; `test/integration/books/accounting-commands-http.test.js`
-- `accounting-correctness-suite.test.js`
+- `test/integration/books/accounting-correctness-suite.test.js`
 - `test/unit/books/accounting-integrity-primitives.test.js`
 - `test/integration/books/ledger-integrity.test.js`
 - `test/unit/books/posting-rule-tax-split.test.js`
@@ -57,11 +57,11 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `test/integration/books/ledger-event-idempotency-replay.test.js`
 - `test/integration/books/command-vs-event-boundary.test.js`
 - `test/integration/books/books-period-lock-code.test.js`
-- `books-reporting-extensions.test.js`
+- `test/integration/books/books-reporting-extensions.test.js`
 - `test/integration/books/commercial-rbac-http.test.js`; `test/legacy/books/commercial-lifecycle-accounting.test.js`
 - `test/integration/cross-module/control-account-enforcement.test.js`
-- `gaap-reporting-spec.test.js`
-- `journal-line-transaction-currency.test.js`
+- `test/integration/books/gaap-reporting-spec.test.js`
+- `test/integration/books/journal-line-transaction-currency.test.js`
 - `test/integration/books/ledger-event-idempotency-tracing.test.js`
 - `test/integration/books/ledger-immutability-control-guards.test.js`
 - `ledger.test.js`
@@ -78,10 +78,10 @@ The remaining Books-focused root suites were reviewed by execution boundary befo
 Other reviewed Books candidates remain at their existing boundaries:
 
 - `test/integration/books/accounting-commands-service.test.js`; `test/integration/books/accounting-commands-http.test.js`, `test/integration/books/fx-service.test.js`; `test/integration/books/fx-http-api.test.js`, `test/integration/books/commercial-rbac-http.test.js`; `test/legacy/books/commercial-lifecycle-accounting.test.js`, `test/integration/books/ledger-event-idempotency-tracing.test.js` and `test/integration/cross-module/control-account-enforcement.test.js` exercise database-backed services, HTTP routes, authorization, transactions, schema or module interactions; do not move them to unit suites.
-- `books-reporting-extensions.test.js`, `bank-rules-and-transfers.test.js`, `gaap-reporting-spec.test.js` and the Books half of `accounting-correctness-suite.test.js` exercise persisted ledger/reporting/posting-rule state and remain database/service integration tests.
-- `journal-line-transaction-currency.test.js` verifies persisted schema/API provenance and remains database integration.
+- `test/integration/books/books-reporting-extensions.test.js`, `test/integration/books/bank-rules-and-transfers.test.js`, `test/integration/books/gaap-reporting-spec.test.js` and `test/integration/books/accounting-correctness-suite.test.js` exercise persisted ledger/reporting/posting-rule state and remain Books database/service integration tests. The accounting-correctness file contains four Books fixture/GST/reversal/period-lock/cent-conservation tests; it does not contain a lease-measurement test.
+- `test/integration/books/journal-line-transaction-currency.test.js` verifies persisted schema/API provenance and remains database integration.
 - `test/integration/cross-module/tieout-and-investments-accounting.test.js` now sits with cross-module integration: it combines Books control-account tie-out with Investments→Books ledger-event posting.
-- The pure AASB 16 lease measurement case in `accounting-correctness-suite.test.js` belongs to Leasing, not Books Core; classify it during the satellite-module pass. The pure ledger-event request-context/tracing cases belong to shared controller/middleware infrastructure and are deferred to the shared-platform pass.
+- The earlier note that an AASB 16 lease-measurement case remained inside `accounting-correctness-suite.test.js` is stale: the current four-test file contains only Books fixture provenance, GST posting-rule, reversal/period-lock and integer-cent conservation scenarios. Pure Leasing measurement remains owned by the Leasing module tests. The pure ledger-event request-context/tracing cases belong to shared controller/middleware infrastructure and are deferred to the shared-platform pass.
 
 Together with PRs #258 and #371, this completes the current Books Core pure-test classification: pure Books calculations are in `test/unit/books/`; SQLite-backed seeding and all service/persistence/HTTP workflows remain in integration suites. This is a placement correction, not a claim of runtime improvement. The relocated test still performs the same in-memory SQLite schema work and assertions; no test coverage has been removed.
 
@@ -196,7 +196,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 
 ### Treasury and banking (6)
 
-- `bank-rules-and-transfers.test.js`
+- `test/integration/books/bank-rules-and-transfers.test.js`
 - `test/integration/modules/treasury/treasury-app-context.test.js`
 - `test/integration/modules/treasury/treasury-outbox-forecast.test.js`
 - `test/integration/modules/treasury/treasury-balances.test.js`
@@ -417,7 +417,7 @@ A second pass inspected the complete test titles and assertion structure in the 
 | `test/integration/books/accounting-commands-service.test.js`; `test/integration/books/accounting-commands-http.test.js` | 2 tests / 22 assertion calls; command validation, arbitrary-line rejection, tax/period/permission rejection, atomicity, HTTP contracts and idempotent replay. | Command boundary and HTTP contract. |
 | `test/unit/books/accounting-integrity-primitives.test.js` + `test/integration/books/ledger-integrity.test.js` | 2 pure tests / 10 assertion calls plus 1 disk-backed integration test / 8 assertion calls; balanced integer-cent lines, immutable mutation rules, and detection of injected ledger corruption. | Pure integrity primitives separated from persisted-ledger verification. |
 | `test/unit/modules/loans/loan-interest-audit-engine.test.js`; `test/unit/books/posting-rule-tax-split.test.js`; `test/unit/modules/payroll/payroll-gross-to-net.test.js`; `test/integration/cross-module/investments-posting.test.js`; `test/integration/books/ledger-immutability-triggers.test.js` | 5 extracted regression cases / 18 assertion calls; 11 pure calculation assertions and 7 database/cross-module integration assertions. | Original mixed collection retired after each case was rehomed by execution boundary and domain owner. |
-| `accounting-correctness-suite.test.js` | Accounting scenario/vector suite. Wave 0.5 audit strengthened the AASB 16 annuity PV and first-period schedule with independent exact-cent expected values; corrected the 50-case GST property vector so it genuinely includes 1, 9,999 and 1,234,567 cents, and checks independently derived GST/net/gross allocations using integer arithmetic. | Reviewed for independent calculation oracles, rounding and conservation on the covered scenarios; does not establish full lease-engine precision across all rates/terms or broad posting-rule property coverage. |
+| `test/integration/books/accounting-correctness-suite.test.js` | 4 tests / 19 assertion calls; fixture provenance, AU GST inclusive/exclusive posting-rule splits, partial settlement/reversal/period-lock behavior, and 50-case GST integer-cent conservation using independently derived expected values. | Books database/service release-gate coverage; does not claim to prove the full Leasing measurement engine or broad posting-rule property coverage. |
 | `test/migrations/books/posting-rules-v2-v3-forward-migration.test.js`; `test/integration/cross-module/posting-rules-engine.test.js` | 2 tests / 164 assertion calls; v2→v3 migration and backup (5 assertions), plus CRUD/RBAC, control-account ownership, specificity, tax split, preview and real ledger-event posting/rejection (159 assertions). | Migration proof is separate from the API and Treasury→Books integration boundary. |
 | `test/integration/books/posting-rule-presets-database.test.js`; `test/integration/catalog/posting-rule-presets-provisioning.test.js` | 3 tests / 17 assertion calls; persistent Books preset seeding/idempotency and Catalog system/module provisioning plus authenticated HTTP seeding. | Direct database/service behavior is separated from tenant provisioning and HTTP acceptance. |
 | `test/integration/books/ledger-immutability-control-guards.test.js` | 1 test / 9 assertion calls; opening-balance reversal and control-account guards. | Focused Books database integration regression for a distinct ledger operation. |
@@ -631,7 +631,7 @@ The tax/BAS tests share concepts but use different engines and persistence model
 
 The BAS tests share the same underlying `cash-gst-engine.js` primitives, but exercise different layers: the focused test validates pure calculation/allocation and snapshot primitives, while the ledger-backed test validates the Books worksheet/persistence adapter and durable adjustment records. This is a real assertion-overlap candidate at the snapshot/hash/adjustment primitive level, but the wrapper test must retain proof of persisted ledger-facing behavior. Compare exact assertions before deciding whether any primitive-level assertion can be removed; do not merge the suites wholesale.
 
-FX is similarly layered: `test/integration/books/fx-service.test.js`; `test/integration/books/fx-http-api.test.js` covers money parsing, BigInt rounding, rate service and HTTP/RBAC; `fx-revaluation-and-consolidation.test.js` covers realized/unrealized FX and multi-entity eliminations; `journal-line-transaction-currency.test.js` covers persisted transaction-currency provenance. These are complementary layers.
+FX is similarly layered: `test/integration/books/fx-service.test.js`; `test/integration/books/fx-http-api.test.js` covers money parsing, BigInt rounding, rate service and HTTP/RBAC; `fx-revaluation-and-consolidation.test.js` covers realized/unrealized FX and multi-entity eliminations; `test/integration/books/journal-line-transaction-currency.test.js` covers persisted transaction-currency provenance. These are complementary layers.
 
 ### 12.6 Other reviewed boundaries
 
@@ -712,8 +712,11 @@ The Books reconciliation CSV path already uses `packages/shared-csv/index.js` (`
 
 ### 16.3 Reporting and shared dimensions
 
-- `gaap-reporting-spec.test.js` uses independently calculated fixture totals to verify trial balance, income statement and reporting across accruals, reversals and period boundaries.
-- `books-reporting-extensions.test.js` covers dimensional P&L/balance-sheet filtering, direct cash-flow reconciliation and multi-scenario budgets.
+- `test/integration/books/gaap-reporting-spec.test.js` uses independently calculated fixture totals to verify trial balance, income statement and reporting across accruals, reversals, period boundaries and year-end close.
+- `test/integration/books/books-reporting-extensions.test.js` covers dimensional P&L/balance-sheet filtering, direct cash-flow reconciliation and multi-scenario budgets.
+- `test/integration/books/bank-rules-and-transfers.test.js` covers persisted bank categorization rule CRUD/priority/regex/amount bounds and equal-and-opposite transfer pairing precedence.
+- `test/integration/books/accounting-correctness-suite.test.js` records standard/jurisdiction/policy-version/reviewer fixtures and verifies GST inclusive/exclusive treatment, reversal/partial-settlement/period-lock controls and integer-cent conservation.
+- `test/integration/books/journal-line-transaction-currency.test.js` verifies the Books schema version and persisted transaction-currency/FX provenance alongside functional-currency journal balances.
 - `test/integration/books/shared-dimensions.test.js` exercises project/location/external references through the HTTP API, dimensional reporting and historical interpretability after archival.
 - `test/integration/books/expense-business-metadata.test.js` covers optional merchant/business normalization, suggestions and aggregation.
 
