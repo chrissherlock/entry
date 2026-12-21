@@ -464,6 +464,23 @@ export function createTreasuryApp({
     }
   });
 
+  router.post('/api/v1/remittance-allocations/:allocationId/reverse', authMw, (req, res) => {
+    try {
+      const ctx = getTreasuryContext(req);
+      const eventContext = getTreasuryEventContext(req);
+      const reversal = ctx.service.reverseProviderRemittance({
+        allocationId: req.params.allocationId,
+        statementLineId: req.body?.statementLineId,
+        amountCents: req.body?.amountCents,
+        reason: req.body?.reason,
+        reversedBy: req.user?.username || 'operator',
+        ...eventContext,
+      });
+      res.status(reversal.idempotentReplay ? 200 : 201).json({ reversal });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
   router.post('/api/v1/forecast', authMw, (req, res) => {
     try {
       const ctx = getTreasuryContext(req);
