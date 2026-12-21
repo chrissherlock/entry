@@ -605,13 +605,17 @@ These are cross-module acceptance paths. They should not replace module-local te
 
 The separate `test/integration/books/integration-identities-http.test.js` covers service-token identities, scopes, revocation, expiry and audit attribution. `test/integration/books/integration-observability.test.js` covers cross-service correlation, external-reference reconciliation and operational metrics. These are platform integration contracts, not duplicates of the four business-domain journeys.
 
-### 12.4 Legacy operational retirement: same lifecycle, different stage guarantees
+### 12.4 Legacy operational-retirement tests: historical coverage, not current safety authority
 
-- `legacy-operational-retirement.test.js` tests RFC 8594 deprecation headers and write-freeze behavior for legacy route prefixes.
-- `legacy-operational-retirement-stage4.test.js` tests SHA-256 archive export, drop preconditions, dry-run, transactional table removal and the final `disableRoutes` 410 guard.
-- `legacy-retirement-readiness.test.js` tests the parity inspector's readiness decision with empty and non-empty legacy tables.
+Three root-level tests still exercise the superseded four-stage retirement implementation:
 
-The Stage 4 test invokes the same guard factory but configures the final route-disable mode and expects the final retirement response; the earlier test covers deprecation and write-freeze modes. This is not an exact duplicate. Keep the stages separate because they represent separate operational safety gates.
+- `test/legacy-operational-retirement.test.js` covers the temporary legacy route guard's successor headers and write-freeze mode.
+- `test/legacy-operational-retirement-stage4.test.js` covers the old archive helper, its SHA-256 envelope, drop preconditions, dry-run/table removal and final route-disable mode.
+- `test/legacy-retirement-readiness.test.js` covers the old parity inspector's readiness calculation against its configured legacy-table list.
+
+These tests are **not three current retirement safety gates**. Issue [#159](https://github.com/chrissherlock/entry/issues/159) supersedes the staged public sunset/write-freeze/parity-window design. The old Stage 4 helper and readiness result are explicitly non-authoritative: their Loan/Lease table inventory is stale and must not authorise destructive schema work. Keep the existing tests intact for now because the corresponding legacy code remains in the repository, but classify them as temporary historical/legacy implementation coverage pending the #159 replacement. Do not move or rename them as if the old staged process were still approved. When #159 removes the obsolete guard/parity/drop machinery, retire these tests with that code and replace them with tests for the actual one-off local-database migration: verified pre-migration backup, accurate current table inventory, row migration/classification, reconciliation, fresh provisioning, rollback/recovery and safe schema upgrade.
+
+This classification correction does not claim those replacement migration guarantees are implemented or tested.
 
 ### 12.5 Tax, BAS and FX: conceptual overlap versus implementation overlap
 
@@ -643,14 +647,23 @@ FX is similarly layered: `test/integration/books/fx-service.test.js`; `test/inte
 | BAS snapshot behavior | Similar lodged-snapshot immutability/adjustment concepts but different legacy/new tax engines. | **Do not merge yet.** Resolve engine ownership/migration first. |
 | Core onboarding/cutover | Same lifecycle but Core service, Books control and full HTTP journey boundaries. | **Keep separate.** Cross-link in invariant matrix. |
 | Layer 1–4 integration | Broad end-to-end business journeys plus module-local suites. | **Keep separate.** Use to identify cross-module transition gaps (#135). |
-| Legacy retirement | Deprecation, write-freeze, archive/drop, final route retirement and readiness checks. | **Keep separate.** Different irreversible lifecycle gates. |
+| Legacy retirement | Three root-level tests exercise the superseded deprecation/write-freeze/archive/drop/parity implementation; the Stage 4/readiness table inventory is stale and non-authoritative. | **Do not treat as current safety gates or move as approved retirement workflow.** Retain only while the old code remains; retire alongside it under #159 and replace with tests for verified local-database migration, backup, reconciliation and recovery. |
 | RBAC and tracing clusters | Similar terms but different enforcement/storage/client layers. | **Keep separate.** Improve naming and invariant mapping. |
 
 No test or assertion has been removed, moved or weakened in this review.
 
 ## 14. Remaining review work
 
-This is still not a complete assertion-level audit of all 138 Node files. The next pass should cover the remaining domain and platform suites, then validate every row of the invariant matrix against the actual source enforcement point. Only after that should we implement the small novated migration fixture consolidation and begin staged `ledger.test.js` extraction.
+The legacy/compatibility pass must be coordinated with active retirement work rather than treating every historical test as a permanent compatibility promise:
+
+- Keep the two novated migration suites distinct: one imports from the legacy Books database; the other imports from the old `apps/leases` database. Both use the same migrator but prove different source-database origins. The profile-level replacement migration in #159 must preserve and test both supported local origins until each is explicitly retired.
+- Keep the Phase 1–10 legacy Books acceptance suite intact while mapping each workflow to its canonical module and proving the corresponding data/financial boundary. Similar terminology is not evidence that the newer module fully replaces the legacy workflow.
+- Keep legacy Commercial service accounting distinct from its Books HTTP authorization test. Determine whether a canonical Commercial owner exists before considering the service test for retirement.
+- Treat the old operational-retirement guard, parity inspector and Stage 4 table-drop tests as temporary historical coverage only. Their staged process is superseded by #159 and their table inventory is not safe as a migration authority.
+- Treat the canonical Leasing compatibility HTTP suite as temporary compatibility coverage for the old `/leases` surface. Retain it until #159 verifies Personal-profile parity in `apps/leasing` and removes the old app/adapter; do not claim that the adapter is a second canonical module.
+- Reconcile every legacy suite's classification against its current production enforcement point and #159 disposition before moving files. Preserve test bodies/assertions unless a separate implementation change replaces them with equivalent or stronger evidence.
+
+The current review has corrected the operational-retirement classification but has not yet completed the full assertion-level legacy/module-compatibility audit. The remaining Wave 5 work includes the actual placement batch, any justified replacement-test implementation, inventory/matrix verification and complete CI/profiling evidence.
 
 
 ## 15. Invariant matrix
