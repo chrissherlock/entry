@@ -329,6 +329,14 @@ export function createTaxService(db) {
     return JSON.stringify(value);
   }
 
+  function requireTaxSourceReferences(evidence, field) {
+    const refs = evidence?.sourceReferences;
+    if (!Array.isArray(refs) || refs.length === 0 ||
+        refs.some((ref) => typeof ref !== 'string' || !ref.trim())) {
+      throw new TaxError(field + ' must include one or more exact sourceReferences.', 400, 'TAX_RULE_SOURCE_REQUIRED');
+    }
+  }
+
   function assertTaxPeriodWritable(taxPeriodId, bookId, expectedTypes) {
     const period = getTaxPeriod(taxPeriodId);
     if (!period || String(period.bookId) !== String(bookId)) {
@@ -417,6 +425,7 @@ export function createTaxService(db) {
         (!taxableSupplyToEmployer || recipientPartyType !== 'EMPLOYER')) {
       throw new TaxError('Full and split-full novation GST credits require the employer to be evidenced as the supply recipient.', 422, 'GST_RECIPIENT_MISMATCH');
     }
+    requireTaxSourceReferences(input.evidence, 'GST component evidence');
     const evidenceJson = requireTaxEvidence(input.evidence, 'GST component evidence');
     const rationale = requireTaxText(input.rationale, 'rationale', 2000);
     const ruleVersion = requireTaxText(input.ruleVersion, 'ruleVersion');
@@ -567,6 +576,7 @@ export function createTaxService(db) {
         (heldTo && (heldTo < period.startDate || heldTo > period.endDate))) {
       throw new TaxError('FBT holding dates must fall inside the FBT year.', 409, 'FBT_PERIOD_MISMATCH');
     }
+    requireTaxSourceReferences(input.evidence, 'FBT evidence');
     const evidenceJson = requireTaxEvidence(input.evidence, 'FBT evidence');
     const calculationInputsJson = requireTaxEvidence(input.calculationInputs, 'FBT calculationInputs');
     const calculationOutputsJson = requireTaxEvidence(input.calculationOutputs, 'FBT calculationOutputs');
