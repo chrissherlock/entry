@@ -24,6 +24,7 @@ import {
   mapLegacyGlobalRoleToModuleGrants,
 } from './models/erp/sod-conflict-matrix.js';
 import { resolveActorCapabilities } from './models/auth/permission-graph.js';
+import { diagnoseTenantAccess } from './models/auth/access-diagnostics.js';
 import {
   CURRENT_UI_RELEASE,
   DIAGNOSTIC_MODULES,
@@ -1522,6 +1523,29 @@ export function createApp(dbOrCatalog, options = {}) {
       // ignore if user row update has constraints
     }
     return res.json({ erpGuid: req.system?.erpGuid || '', grants, sodEvaluation: grants.sodEvaluation });
+  });
+
+  app.get('/api/v1/erp/access-diagnostics', requireAuth, requireErpAdminDuty, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const erpStore = req.ctx?.erpStore || null;
+    const entityContext = erpStore ? erpStore.getEntityContext() : null;
+    const governanceMode = entityContext?.governanceMode || 'DUAL_DUTY_MAKER_CHECKER';
+    const isPersonalBook =
+      entityContext?.bookPurpose === 'HOUSEHOLD' ||
+      entityContext?.entityType === 'INDIVIDUAL_PERSONAL';
+    const users = typeof auth.listUsers === 'function' ? auth.listUsers() : [];
+    const report = diagnoseTenantAccess({
+      users,
+      getUserGrants: erpStore ? (userId) => erpStore.getUserGrants(userId) : null,
+      governanceMode,
+      bookType: isPersonalBook ? 'PERSONAL' : 'BUSINESS',
+      supportsPerUserGrants: Boolean(erpStore),
+    });
+    res.json({
+      erpGuid: req.system?.erpGuid || '',
+      ...report,
+      requestId: req.requestId || '',
+    });
   });
 
   app.get('/api/v1/erp/audit-logs', requireAuth, requireErpAdminDuty, (req, res) => {

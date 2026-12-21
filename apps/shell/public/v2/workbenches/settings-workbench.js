@@ -13,6 +13,7 @@
  */
 
 import { renderPermissionDagExplorer } from '/erp-shared/permission-dag-explorer.js';
+import { renderSodFixerWizard } from '/erp-shared/sod-fixer-wizard.js';
 
 function esc(value) {
   return String(value ?? '')
@@ -129,10 +130,11 @@ export async function renderSettingsWorkbench(root, capPayload, initialTab = nul
       </div>`;
     } else if (activeTab === 'people') {
       tabBody = `<div class="v2-stack">
+        <div id="v2-settings-sod-wizard-mount"></div>
+        <div id="v2-settings-dag-mount"></div>
         <div class="entry-control-evidence">
           <strong>Scoped Service Principals &amp; Users:</strong> All human accounts and third-party integrations obey the same permission and Segregation of Duties rules. Service Principals can never hold ERP Admin Duty.
         </div>
-        <div id="v2-settings-dag-mount"></div>
         <div><a href="/settings.html#users" class="v2-btn v2-btn--secondary">Manage Users &amp; Grants →</a></div>
       </div>`;
     } else if (activeTab === 'accounting') {
@@ -311,6 +313,17 @@ export async function renderSettingsWorkbench(root, capPayload, initialTab = nul
     });
 
     if (activeTab === 'people') {
+      const wizardMount = document.getElementById('v2-settings-sod-wizard-mount');
+      if (wizardMount) {
+        renderSodFixerWizard(wizardMount, {
+          onChanged: async () => {
+            const freshCaps = await fetchJson('/api/v1/me/capabilities');
+            if (freshCaps) Object.assign(capPayload, freshCaps);
+            const dagEl = document.getElementById('v2-settings-dag-mount');
+            if (dagEl) renderPermissionDagExplorer(dagEl, capPayload);
+          },
+        });
+      }
       const dagMount = document.getElementById('v2-settings-dag-mount');
       if (dagMount) {
         renderPermissionDagExplorer(dagMount, capPayload);
