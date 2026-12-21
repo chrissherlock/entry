@@ -71,8 +71,6 @@ export function createTreasuryApp({
       entry = { slug, treasuryDb, service, dbPath };
       dbCache.set(slug, entry);
     }
-    const eventContext = getTreasuryEventContext(req);
-    ensureProviderRemittanceWorker(entry, resolveLeasingDeliveryBaseUrl(req), eventContext);
     return entry;
   }
 
@@ -432,6 +430,7 @@ export function createTreasuryApp({
       const ctx = getTreasuryContext(req);
       const eventContext = getTreasuryEventContext(req);
       const leasingBaseUrl = resolveLeasingDeliveryBaseUrl(req);
+      ensureProviderRemittanceWorker(ctx, leasingBaseUrl, eventContext);
       if (!leasingBaseUrl) {
         throw new TreasuryError('Configure ENTRY_LEASING_BASE_URL or expose the local ERP listener before dispatching remittance acknowledgements.', 503, 'LEASING_DELIVERY_URL_REQUIRED');
       }
@@ -451,6 +450,7 @@ export function createTreasuryApp({
     try {
       const ctx = getTreasuryContext(req);
       const eventContext = getTreasuryEventContext(req);
+      ensureProviderRemittanceWorker(ctx, resolveLeasingDeliveryBaseUrl(req), eventContext);
       const settlement = ctx.service.settleProviderRemittance({
         allocationId: req.body?.allocationId,
         statementLineId: req.body?.statementLineId,
