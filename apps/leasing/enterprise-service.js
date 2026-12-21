@@ -631,8 +631,12 @@ export function createLeasingEnterpriseService(db) {
     return {
       ...profile,
       deeds: db.prepare(
-        'SELECT d.*, c.contract_number, c.title, c.status AS contract_status ' +
+        'SELECT d.*, c.contract_number, c.title, c.status AS contract_status, ' +
+        'o.status AS settlement_outbox_status, ' +
+        'o.ledger_event_id AS settlement_ledger_event_id, ' +
+        'o.journal_entry_id AS settlement_journal_entry_id ' +
         'FROM novated_deeds d JOIN lease_contracts c ON c.id = d.contract_id ' +
+        'LEFT JOIN outbox_events o ON o.id = d.settlement_outbox_event_id ' +
         'WHERE d.profile_id = ? ORDER BY d.id'
       ).all(profile.id),
       schedules: listPackagingSchedules(profile.id),
