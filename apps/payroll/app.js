@@ -15,6 +15,7 @@ import { openPayrollDatabase } from './db.js';
 import { calculateEmployeePayLine, validatePayRunTransition, PayrollEngineError } from './gross-to-net.js';
 import { migratePayrollFromEntryDb } from './migrate.js';
 import { mountStandardModuleEndpoints } from '../../packages/shared-config/index.js';
+import { actorHasPermission } from '../../src/models/auth/permissions.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, 'public');
@@ -38,6 +39,23 @@ export function createPayrollApp({
   const checkAppAccess = requireAppAccess
     ? requireAppAccess('payroll', 'Entry.Pay')
     : (_req, _res, next) => next();
+
+  const requireAccountingConfiguration = (req, res, next) => {
+    const user = req.user;
+    const allowed = user && (
+      user.activeDuty === 'admin' ||
+      user.role === 'admin' ||
+      user.role === 'owner' ||
+      actorHasPermission(user, 'settings.system')
+    );
+    if (!allowed) {
+      return res.status(403).json({
+        error: 'Administrator or Owner privileges are required to modify Payroll accounting configuration.',
+        code: 'PAYROLL_ACCOUNTING_CONFIG_FORBIDDEN',
+      });
+    }
+    return next();
+  };
 
   function getPayrollContext(req) {
     const slug = String(resolveSystemSlug?.(req) || 'default').trim().toLowerCase();
@@ -75,6 +93,35 @@ export function createPayrollApp({
     allowedKeys: ['defaultPayCycle', 'defaultSuperRatePct', 'defaultCurrency', 'erpBooksBaseUrl'],
     requireAuth,
     requirePermission,
+  });
+
+  // Payroll account-role configuration is backend-only in this interim release.
+  // The existing Payroll UI remains unchanged; accounting mappings are not operator inputs.
+  router.get('/api/v1/accounting-mappings', requireAuth, checkAppAccess, requirePermission('payroll.manage'), (req, res) => {
+    const ctx = getPayrollContext(req);
+    const active = ctx.ledger.resolveLedger(getLedgerId(req));
+    res.json({
+      ledgerId: active.id,
+      mappings: ctx.service.listPayrollAccountMappings(active.id),
+    });
+  });
+
+  router.put('/api/v1/accounting-mappings', requireAuth, checkAppAccess, requireAccountingConfiguration, (req, res) => {
+    const ctx = getPayrollContext(req);
+    const active = ctx.ledger.resolveLedger(getLedgerId(req));
+    const mappings = ctx.service.savePayrollAccountMappings(req.body ?? {}, active.id, req.user);
+    resolveAudit?.(req)?.record?.({
+      actor: req.user,
+      action: 'payroll.accounting_mappings_update',
+      targetType: 'ledger',
+      targetId: active.id,
+      targetLabel: 'Payroll accounting role mappings',
+      details: {
+        effectiveFrom: req.body?.effectiveFrom || null,
+        mappings: req.body?.mappings || {},
+      },
+    });
+    res.json({ ledgerId: active.id, mappings });
   });
 
   router.get('/api/v1/status', (req, res) => {
