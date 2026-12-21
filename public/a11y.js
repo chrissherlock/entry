@@ -238,7 +238,8 @@ function positionSpotlightOnTarget(el, { scroll = false, glide = true } = {}) {
       rect.top >= 64 &&
       rect.bottom <= (window.innerHeight || document.documentElement.clientHeight) - 32;
     if (!inView) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+      el.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'center' });
     }
   }
 

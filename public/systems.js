@@ -148,10 +148,14 @@ function formatBytes(bytes) {
   return `${(n / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+function preferredScrollBehavior() {
+  return window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ? 'auto' : 'smooth';
+}
+
 function showFeedback(message, type = 'ok') {
   els.feedback.textContent = message;
   els.feedback.className = `toast toast-${type}`;
-  els.feedback.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  els.feedback.scrollIntoView({ behavior: preferredScrollBehavior(), block: 'nearest' });
   clearTimeout(feedbackTimer);
   feedbackTimer = setTimeout(() => {
     els.feedback.classList.add('hidden');
