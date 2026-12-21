@@ -156,7 +156,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/architecture/domain-ownership/domain-ownership-boundaries.test.js`
 - `legacy-retirement-readiness.test.js`
 - `test/integration/cross-module/module-architecture.test.js`
-- `module-lifecycle-governance.test.js`
+- `test/architecture/module-registry/module-lifecycle-governance.test.js`
 - `test/architecture/module-registry/module-registry.test.js`
 - `test/integration/runtime/readiness-api.test.js`
 - `test/unit/shared/runtime-config-health.test.js`; `test/integration/runtime/runtime-lifecycle.test.js`; `test/integration/runtime/readiness-http.test.js`
@@ -346,7 +346,7 @@ Reviewed `test/integration/cross-module/layer2-treasury-loan-lease-integration.t
 Reviewed `test/integration/books/accounting-commands-service.test.js`; `test/integration/books/accounting-commands-http.test.js`, `accounting-integrity.test.js`, the rehomed loan/posting-rule/payroll unit regressions, `test/integration/cross-module/investments-posting.test.js`, `test/integration/books/ledger-immutability-triggers.test.js`, `test/integration/shared/shared-outbox-and-stock-dispatch.test.js`, `test/integration/modules/leasing/outbox-recovery.test.js` and `test/integration/books/outbox-webhooks.test.js`. These suites cover related but different boundaries: command validation/atomicity, ledger integrity and immutability, exact calculation regressions, shared dispatch/retry/acknowledgement, rejection/replay and transactional webhook delivery. Compare individual invariants and fixtures rather than treating common vocabulary as duplication.
 
 ### Lifecycle and architecture tests
-`module-lifecycle-governance.test.js` deliberately inspects registry/spec/runtime source relationships and the generated shell catalogue. Source-level checks are appropriate for repository architecture invariants when they fail on meaningful drift. They should not be replaced wholesale with HTTP tests, but should avoid depending on incidental formatting or exact source fragments.
+`test/architecture/module-registry/module-lifecycle-governance.test.js` deliberately inspects registry/spec/runtime source relationships and the generated shell catalogue. Source-level checks are appropriate for repository architecture invariants when they fail on meaningful drift. They should not be replaced wholesale with HTTP tests, but should avoid depending on incidental formatting or exact source fragments.
 
 ## 4. Preliminary consolidation risks and opportunities
 
@@ -691,6 +691,7 @@ The matrix is explicitly provisional. Rows distinguish reviewed test evidence fr
 | `test/integration/runtime/readiness-http.test.js` | 1 test / 14 assertion calls; mounted `/readyz` behavior with raw DB and Catalog plus security headers. | Runtime HTTP/API integration. |
 | `test/contracts/api/openapi-spec.test.js`; `test/integration/books/openapi-contract-workflow.test.js` | 2 tests / 53 assertions; selected OpenAPI 3.1 document/schema/security/route checks (10; not a full OpenAPI validator) and live spec parity, public/protected endpoint behavior, authenticated command outcome, idempotent replay/mismatch, durable command log, exact trial-balance lines/totals and independent ledger-summary balance (43). | Static API contract proof is separate from HTTP/API integration. The live workflow now verifies the documented command contract through persistence and reporting; full OpenAPI schema validation remains a separate gap. |
 | `test/architecture/module-registry/module-registry.test.js` | 3 / 23; canonical aliases, rejection of unknown/ambiguous IDs and third-party integration identities. | Registry identity contract. |
+| `test/architecture/module-registry/module-lifecycle-governance.test.js` | 6 tests / 44 assertion call sites; specification-to-registry one-to-one mapping, runtime mounts, availability/completeness/verification dimensions, generated ERP shell catalogue and Payables hybrid ownership metadata. | Source-level module lifecycle and registry governance; does not replace live HTTP or route authorization integration tests. |
 | `test/integration/cross-module/module-architecture.test.js` | 1 / 9; external module registration, sample POS posting and preservation of history on disable. | Extension lifecycle integration. |
 | `test/architecture/domain-ownership/domain-ownership-boundaries.test.js` | 5 / 42; canonical owner, read/write authority and Books/satellite placement criteria. | Architecture/source-level contract. |
 | `test/architecture/docs-governance/docs-lifecycle-governance.test.js` | 3 / 14; authoritative roadmap links and plan metadata/supersession validity. | Repository documentation governance, not product runtime. |

@@ -2,11 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { CANONICAL_MODULE_REGISTRY } from '../src/models/shared/module-registry.js';
-import { DEFAULT_ERP_APPS } from '../apps/shell/index.js';
-import { ERP_MODULE_OWNERSHIP_MATRIX } from '../src/models/shared/domain-ownership.js';
+import { CANONICAL_MODULE_REGISTRY } from '../../../src/models/shared/module-registry.js';
+import { DEFAULT_ERP_APPS } from '../../../apps/shell/index.js';
+import { ERP_MODULE_OWNERSHIP_MATRIX } from '../../../src/models/shared/domain-ownership.js';
 
-const ROOT = path.resolve(import.meta.dirname, '..');
+const ROOT = path.resolve(import.meta.dirname, '../../..');
 const APP_SOURCE = fs.readFileSync(path.join(ROOT, 'src/app.js'), 'utf8');
 const SPEC_ROOT = path.join(ROOT, 'docs/specs/modules');
 const REGISTRY = Object.values(CANONICAL_MODULE_REGISTRY);
