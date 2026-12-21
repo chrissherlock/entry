@@ -525,3 +525,35 @@ test('shared outbox accepts module retry policy and persists destination respons
     db.close();
   }
 });
+
+
+test('a broken module retry policy dead-letters safely and releases its claim', async () => {
+  const db = openStockDatabase(':memory:');
+  try {
+    db.exec(`CREATE TABLE operational_outbox (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, idempotency_key TEXT NOT NULL,
+      event_type TEXT NOT NULL, payload_json TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0,
+      next_retry_at TEXT, lease_token TEXT, lease_expires_at TEXT
+    )`);
+    db.prepare(`INSERT INTO operational_outbox (idempotency_key, event_type, payload_json)
+      VALUES ('ops_bad_policy_1', 'OPERATIONAL_ACK', '{}')`).run();
+    const result = await dispatchSharedOutbox(db, {
+      tableName: 'operational_outbox',
+      sourceSystem: 'entry.pay',
+      deliveryAdapter: {
+        name: 'operational-ack',
+        async deliver() { return { ok: false, status: 503, body: { message: 'temporary outage' } }; },
+        validateAcknowledgement() { throw new Error('not reached'); },
+      },
+      retryPolicy: { nextRetryAt() { throw new Error('policy unavailable'); } },
+    });
+    assert.equal(result.deadLettered, 1);
+    const row = db.prepare('SELECT status, lease_token, lease_expires_at FROM operational_outbox').get();
+    assert.equal(row.status, 'dead_letter');
+    assert.equal(row.lease_token, null);
+    assert.equal(row.lease_expires_at, null);
+  } finally {
+    db.close();
+  }
+});
