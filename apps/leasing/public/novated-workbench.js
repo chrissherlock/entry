@@ -47,7 +47,7 @@ function renderProfile(profile) {
   deedsBody.innerHTML = deeds.length ? deeds.map((deed) => `
     <tr><td><strong>${esc(deed.vehicle_label || deed.title || 'Vehicle deed')}</strong><div class="muted">${esc(deed.contract_number || '')}</div></td>
       <td>${esc(deed.financier_name || '—')}</td><td>${esc(deed.deed_start_date || '—')} → ${esc(deed.deed_end_date || '—')}</td>
-      <td class="num money">${money(deed.residual_value_inc_gst_cents)}</td><td>${esc(deed.status || deed.contract_status || '—')}</td></tr>`).join('')
+      <td class="num money">${money(deed.residual_value_inc_gst_cents)}</td><td>${esc(deed.status || deed.contract_status || '—')}</td><td><button class="btn btn-ghost btn-sm" type="button" data-edit-deed="${deed.id}">Manage</button></td></tr>`).join('')
     : '<tr><td colspan="5" class="muted">No vehicle deeds are linked to this packaging profile yet.</td></tr>';
   const schedules = profile.schedules || [];
   schedulesBody.innerHTML = schedules.length ? schedules.map((s) => `
