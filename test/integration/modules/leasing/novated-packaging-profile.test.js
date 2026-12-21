@@ -327,3 +327,59 @@ test('Novated deed update preserves mid-term, payout and settlement data before 
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test('Novated packaging profile updates persist all account fields and record an auditable before/after diff', async () => {
+  const app = createStandaloneLeasingApp({
+    inMemory: true,
+    resolveSystemSlug: () => 'profile-update-audit-test',
+    requireAuth: (req, _res, next) => {
+      req.user = { id: 1, username: 'profile.admin', role: 'admin', activeDuty: 'admin' };
+      next();
+    },
+  });
+  const server = app.listen(0);
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const request = (path, method = 'GET', body = undefined) => fetch(base + path, {
+    method, headers: { 'Content-Type': 'application/json', 'X-Test-User': 'profile.admin' },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  try {
+    const created = await request('/api/v1/novated-packaging-profiles', 'POST', {
+      employeeName: 'Taylor Employee', employerName: 'Example Employer',
+      providerName: 'Example Provider', accountReference: 'PKG-100',
+      payFrequency: 'FORTNIGHTLY', preTaxAdminFeeCents: 1500, notes: 'Initial profile',
+    });
+    assert.equal(created.status, 201);
+    const profile = (await created.json()).profile;
+    const updatedResponse = await request('/api/v1/novated-packaging-profiles/' + profile.id, 'PATCH', {
+      employeeName: 'Taylor Employee Updated', employerName: 'Example Employer Pty Ltd',
+      providerName: 'Provider Two', accountReference: 'PKG-200',
+      payFrequency: 'MONTHLY', preTaxAdminFeeCents: 2250, notes: 'Updated account terms',
+    });
+    assert.equal(updatedResponse.status, 200, await updatedResponse.clone().text());
+    const updated = (await updatedResponse.json()).profile;
+    assert.equal(updated.employee_name, 'Taylor Employee Updated');
+    assert.equal(updated.employer_name, 'Example Employer Pty Ltd');
+    assert.equal(updated.provider_name, 'Provider Two');
+    assert.equal(updated.account_reference, 'PKG-200');
+    assert.equal(updated.pay_frequency, 'MONTHLY');
+    assert.equal(updated.pre_tax_admin_fee_cents, 2250);
+    assert.equal(updated.notes, 'Updated account terms');
+
+    const approvals = await request('/api/v1/approvals?limit=100');
+    const logs = (await approvals.json()).logs;
+    const entry = logs.find((row) =>
+      row.aggregate_type === 'novated_packaging_profile' &&
+      row.aggregate_id === String(profile.id) &&
+      row.action === 'NOVATED_PROFILE_UPDATE'
+    );
+    assert.ok(entry, 'profile update must be audit-recorded');
+    const details = JSON.parse(entry.reason);
+    assert.deepEqual(details.changes.employeeName, {
+      from: 'Taylor Employee', to: 'Taylor Employee Updated',
+    });
+    assert.deepEqual(details.changes.preTaxAdminFeeCents, { from: 1500, to: 2250 });
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
