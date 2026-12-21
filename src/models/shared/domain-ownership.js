@@ -173,7 +173,7 @@ export const ERP_MODULE_OWNERSHIP_MATRIX = Object.freeze({
     operationalOwner: 'entry.stock',
     accountingOwner: 'entry.books',
     controlAccountRelation: 'Inventory Asset control account owned by entry.stock (FIFO / Weighted-Average cost lots)',
-    commandsAndEvents: Object.freeze(['inventory.event', 'stock.purchased', 'stock.dispatched', 'stock.counted']),
+    commandsAndEvents: Object.freeze(['stock.purchased', 'stock.dispatched', 'stock.counted']),
     reconciliation: Object.freeze({
       owner: 'entry.stock',
       cadence: 'monthly_close',
