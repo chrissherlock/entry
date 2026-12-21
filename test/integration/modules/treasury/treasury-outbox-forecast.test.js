@@ -80,7 +80,7 @@ test('Layer 2 Slice 2: Treasury outbox dispatches posted events and dead-letters
       const body = JSON.parse(opts.body);
       assert.equal(body.sourceSystem, 'entry.treasury');
       if (callIdx === 1) {
-        return { ok: true, status: 201, json: async () => ({ journalEntryId: 777 }) };
+        return { ok: true, status: 201, json: async () => ({ eventId: 7770, journalEntryId: 777 }) };
       }
       return {
         ok: false,
@@ -155,7 +155,7 @@ test('Treasury outbox atomically claims an event so concurrent dispatchers canno
       calls += 1;
       entered.resolve();
       await release.promise;
-      return { ok: true, status: 201, json: async () => ({ journalEntryId: 901 }) };
+      return { ok: true, status: 201, json: async () => ({ eventId: 9010, journalEntryId: 901 }) };
     };
 
     firstPromise = dispatchTreasuryOutbox(db, {
@@ -168,7 +168,7 @@ test('Treasury outbox atomically claims an event so concurrent dispatchers canno
       erpBooksBaseUrl: 'http://books.local',
       fetchImpl: async () => {
         calls += 1;
-        return { ok: true, status: 201, json: async () => ({ journalEntryId: 902 }) };
+        return { ok: true, status: 201, json: async () => ({ eventId: 9020, journalEntryId: 902 }) };
       },
     });
     assert.equal(second.processed, 0);
@@ -212,7 +212,7 @@ test('Treasury outbox stale failure cannot overwrite a newer successful acknowle
     db.prepare("UPDATE treasury_events_outbox SET claim_expires_at = '2000-01-01T00:00:00.000Z'").run();
     const second = await dispatchTreasuryOutbox(db, {
       erpBooksBaseUrl: 'http://books.local',
-      fetchImpl: async () => ({ ok: true, status: 201, json: async () => ({ journalEntryId: 903 }) }),
+      fetchImpl: async () => ({ ok: true, status: 201, json: async () => ({ eventId: 9030, journalEntryId: 903 }) }),
     });
     assert.equal(second.postedCount, 1);
 

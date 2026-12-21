@@ -49,6 +49,11 @@ function ensureLeaseColumns(db, tableName, leaseTokenColumn, leaseExpiresAtColum
       if (!columns.has(name)) throw new Error(`Unable to add ${name} to ${tableName}.`);
     }
   }
+  if (!columns.has('ledger_event_id')) {
+    db.exec(`ALTER TABLE ${tableName} ADD COLUMN ledger_event_id INTEGER`);
+    columns = getTableColumns(db, tableName);
+    if (!columns.has('ledger_event_id')) throw new Error(`Unable to add ledger_event_id to ${tableName}.`);
+  }
   if (!columns.has('attempts')) {
     db.exec(`ALTER TABLE ${tableName} ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0`);
     columns = getTableColumns(db, tableName);
@@ -102,6 +107,7 @@ async function dispatchSharedOutboxInContext(
   const hasDescription = cols.has('description');
   const hasRequestId = cols.has('request_id');
   const hasJournalEntryId = cols.has('journal_entry_id');
+  const hasLedgerEventId = cols.has('ledger_event_id');
   const hasPostedAt = cols.has('posted_at');
   const hasLastError = cols.has('last_error');
   const hasAttempts = cols.has('attempts');
@@ -234,8 +240,12 @@ async function dispatchSharedOutboxInContext(
         throw err;
       }
 
-      if (!body || typeof body !== 'object' || !Number.isSafeInteger(Number(body.journalEntryId)) || Number(body.journalEntryId) <= 0) {
-        const ackError = new Error('Books returned a successful HTTP status without a valid positive journalEntryId.');
+      if (
+        !body || typeof body !== 'object'
+        || !Number.isSafeInteger(Number(body.eventId)) || Number(body.eventId) <= 0
+        || !Number.isSafeInteger(Number(body.journalEntryId)) || Number(body.journalEntryId) <= 0
+      ) {
+        const ackError = new Error('Books returned a successful HTTP status without valid positive eventId and journalEntryId values.');
         ackError.code = 'INVALID_BOOKS_ACKNOWLEDGEMENT';
         throw ackError;
       }
@@ -245,6 +255,7 @@ async function dispatchSharedOutboxInContext(
         const params = [];
         if (hasRequestId) { setParts.push('request_id = ?'); params.push(requestId); }
         if (hasJournalEntryId) { setParts.push('journal_entry_id = ?'); params.push(Number(body.journalEntryId)); }
+        if (hasLedgerEventId) { setParts.push('ledger_event_id = ?'); params.push(Number(body.eventId)); }
         if (hasPostedAt) { setParts.push('posted_at = ?'); params.push(postedAt); }
         if (hasNextRetry) { setParts.push('next_retry_at = NULL'); }
         if (hasLastError) { setParts.push("last_error = ''"); }
@@ -259,10 +270,12 @@ async function dispatchSharedOutboxInContext(
         outboxEventId: Number(evt.id),
         eventType: evt.event_type,
         status: 'posted',
+        eventId: Number(body.eventId),
         journalEntryId: Number(body.journalEntryId),
+        idempotentReplay: Boolean(body.idempotentReplay),
         requestId,
       });
-      recordCurrentTraceEvent('outbox.event.dispatch.completed', { outboxEventId: Number(evt.id), eventType: evt.event_type, journalEntryId: Number(body.journalEntryId || 0), outcome: 'posted', deliveryRequestId: requestId });
+      recordCurrentTraceEvent('outbox.event.dispatch.completed', { outboxEventId: Number(evt.id), eventType: evt.event_type, eventId: Number(body.eventId || 0), journalEntryId: Number(body.journalEntryId || 0), idempotentReplay: Boolean(body.idempotentReplay), outcome: 'posted', deliveryRequestId: requestId });
       
     } catch (err) {
       setSpanOutcome('error', { code: err?.code || 'OUTBOX_DELIVERY_FAILED' });

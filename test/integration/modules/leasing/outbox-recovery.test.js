@@ -55,6 +55,7 @@ test('#65: Timeout-after-commit and duplicate delivery replay safely with zero d
         ok: true,
         status: 200,
         json: async () => ({
+          eventId: committedJournals.get(key) + 100000,
           journalEntryId: committedJournals.get(key),
           idempotentReplay: true,
         }),
@@ -124,7 +125,7 @@ test('#65: Permanent rejection (missing posting rule), rule fix, and controlled 
       return {
         ok: true,
         status: 201,
-        json: async () => ({ journalEntryId: 777 }),
+        json: async () => ({ eventId: 7770, journalEntryId: 777 }),
       };
     };
 
@@ -252,7 +253,7 @@ test('#65: Expired worker leases are reclaimed cleanly by a subsequent worker', 
       fetchImpl: async () => ({
         ok: true,
         status: 201,
-        json: async () => ({ journalEntryId: 901 }),
+        json: async () => ({ eventId: 9010, journalEntryId: 901 }),
       }),
     });
     assert.equal(r.posted, 1);
@@ -316,7 +317,7 @@ test('Leasing outbox retries mint a fresh per-attempt X-Request-Id while preserv
       return {
         ok: true,
         status: 201,
-        json: async () => ({ journalEntryId: 999 }),
+        json: async () => ({ eventId: 10999, journalEntryId: 999 }),
       };
     };
 
