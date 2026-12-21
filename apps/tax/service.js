@@ -404,7 +404,7 @@ export function createTaxService(db) {
       ? requireTaxInteger(input.carLimitGstCapCents, 'carLimitGstCapCents', { max: invoiceGstCents })
       : null;
     const effectiveDate = requireTaxText(input.effectiveDate, 'effectiveDate');
-    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(effectiveDate) || Number.isNaN(Date.parse(effectiveDate + 'T00:00:00Z')) || new Date(effectiveDate + 'T00:00:00Z').toISOString().slice(0, 10) !== effectiveDate) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(effectiveDate) || Number.isNaN(Date.parse(effectiveDate + 'T00:00:00Z')) || new Date(effectiveDate + 'T00:00:00Z').toISOString().slice(0, 10) !== effectiveDate) {
       throw new TaxError('effectiveDate must be YYYY-MM-DD.', 400, 'INVALID_EMPLOYEE_VEHICLE_TAX_INPUT');
     }
     if (effectiveDate < period.startDate || effectiveDate > period.endDate) {
@@ -516,7 +516,7 @@ export function createTaxService(db) {
       if (prior.payload_hash !== payloadHash) throw new TaxError('Idempotency-Key was reused with a different FBT assessment.', 409, 'IDEMPOTENCY_CONFLICT');
       return { replayed: true, assessment: getEmployeeVehicleFbtAssessment(prior.assessment_id) };
     }
-    if (!/^\\d{4}-\\d{2}$/.test(String(input.fbtYear || ''))) throw new TaxError('fbtYear must use YYYY-YY format.', 400, 'INVALID_FBT_YEAR');
+    if (!/^\d{4}-\d{2}$/.test(String(input.fbtYear || ''))) throw new TaxError('fbtYear must use YYYY-YY format.', 400, 'INVALID_FBT_YEAR');
     const fbtYear = String(input.fbtYear);
     const expectedYear = Number(fbtYear.slice(0, 4));
     if (period.startDate !== expectedYear + '-04-01' || period.endDate !== (expectedYear + 1) + '-03-31') {
@@ -558,7 +558,7 @@ export function createTaxService(db) {
     const heldFrom = input.heldFrom ? requireTaxText(input.heldFrom, 'heldFrom') : null;
     const heldTo = input.heldTo ? requireTaxText(input.heldTo, 'heldTo') : null;
     for (const [date, field] of [[heldFrom, 'heldFrom'], [heldTo, 'heldTo']]) {
-      if (date && (!/^\\d{4}-\\d{2}-\\d{2}$/.test(date) || Number.isNaN(Date.parse(date + 'T00:00:00Z')) || new Date(date + 'T00:00:00Z').toISOString().slice(0, 10) !== date)) {
+      if (date && (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date + 'T00:00:00Z')) || new Date(date + 'T00:00:00Z').toISOString().slice(0, 10) !== date)) {
         throw new TaxError(field + ' must be a valid YYYY-MM-DD date.', 400, 'INVALID_FBT_DATES');
       }
     }
@@ -585,15 +585,15 @@ export function createTaxService(db) {
         held_from, held_to, gross_taxable_value_cents, taxable_value_cents, employee_contribution_cents,
         pre_tax_sacrifice_cents, post_tax_recipient_contribution_cents, fbt_rate_bps, gross_up_type,
         gross_up_rate_scaled, fbt_payable_cents, rfba_taxable_value_cents, calculation_version,
-        rule_version, calculation_inputs_json, calculation_outputs_json, evidence_json, rationale, assessor_user_id
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        rule_version, calculation_inputs_json, calculation_outputs_json, evidence_json, rationale, assessor_user_id, payload_hash
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       assessmentId, idempotencyKey, bookId, period.taxPeriodId, agreementId, profileId, deedId,
       employeePartyId, fbtYear, assessmentVersion, benefitCategory, taxTreatment, valuationMethod,
       heldFrom, heldTo, grossTaxableValueCents, taxableValueCents, employeeContributionCents,
       preTaxSacrificeCents, postTaxRecipientContributionCents, fbtRateBps, grossUpType,
       grossUpRateScaled, fbtPayableCents, rfbaTaxableValueCents, calculationVersion,
-      ruleVersion, calculationInputsJson, calculationOutputsJson, evidenceJson, rationale, assessorUserId
+      ruleVersion, calculationInputsJson, calculationOutputsJson, evidenceJson, rationale, assessorUserId, payloadHash
     );
     return { replayed: false, assessment: getEmployeeVehicleFbtAssessment(assessmentId) };
   }
