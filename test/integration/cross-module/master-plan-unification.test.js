@@ -297,10 +297,29 @@ test('Master Plan Verification: Shared Identity, Nested Tx Safety, Per-System Co
       body: JSON.stringify({ erpBooksBaseUrl: erpBooksBase }),
     });
     assert.equal(dispatchRes.status, 200);
-    const dispatchBody = await dispatchRes.json();
-    assert.equal(dispatchBody.processed, 2);
-    assert.equal(dispatchBody.posted, 2);
-    assert.equal(dispatchBody.failed, 0);
+    const firstDispatchBody = await dispatchRes.json();
+    assert.equal(firstDispatchBody.processed, 1, 'the first contract event is dispatched before its successor');
+    assert.equal(firstDispatchBody.posted, 1);
+    assert.equal(firstDispatchBody.failed, 0);
+
+    // The per-contract ordering rule deliberately exposes the next event only
+    // after its predecessor has been acknowledged in the prior dispatch.
+    const secondDispatchRes = await fetch(`${leasingBase}/api/v1/outbox/dispatch`, {
+      method: 'POST',
+      headers: { ...lsgHeaders, Cookie: cookie },
+      body: JSON.stringify({ erpBooksBaseUrl: erpBooksBase }),
+    });
+    assert.equal(secondDispatchRes.status, 200);
+    const secondDispatchBody = await secondDispatchRes.json();
+    assert.equal(secondDispatchBody.processed, 1);
+    assert.equal(secondDispatchBody.posted, 1);
+    assert.equal(secondDispatchBody.failed, 0);
+    const dispatchBody = {
+      ...secondDispatchBody,
+      processed: firstDispatchBody.processed + secondDispatchBody.processed,
+      posted: firstDispatchBody.posted + secondDispatchBody.posted,
+      results: [...firstDispatchBody.results, ...secondDispatchBody.results],
+    };
     const jeId1 = dispatchBody.results[0].journalEntryId;
     assert.ok(jeId1 > 0);
 
