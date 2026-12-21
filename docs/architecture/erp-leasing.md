@@ -117,7 +117,11 @@ The packaging pool is a profile-level operational subledger. Each movement prese
 
 ### 6.3 GST, FBT and RFBA
 
-Tax calculations are independent of lease accounting classification. GST credit entitlement is transaction/component-specific. FBT actual taxable value, exempt-benefit notional taxable value, employer FBT and employee RFBA are distinct. RFBA is a reporting output, not a GL posting. Rules and evidence are maintained in the [Australian Employee-Vehicle Tax, FBT and RFBA Specification](../specs/australian-employee-vehicle-fbt-rfba.md).
+Tax calculations are independent of lease accounting classification. GST credit entitlement is transaction/component-specific. FBT actual taxable value, exempt-benefit notional taxable value, employer FBT and employee RFBA are distinct. RFBA is a reporting output, not a GL posting.
+
+Leasing supplies assessed car-benefit facts and provenance; it cannot calculate an employee's final RFBA in isolation because the employee-level threshold and gross-up aggregate all relevant reportable benefits across the employer. The designated employer-level FBT/RFBA aggregation service and the owner of the STP submission/correction workflow must be assigned explicitly across Entry.Tax and Entry.Pay before implementation. Books separately owns the employer's FBT GL accrual and liability posting contract.
+
+Rules and evidence are maintained in the [Australian Employee-Vehicle Tax, FBT and RFBA Specification](../specs/australian-employee-vehicle-fbt-rfba.md).
 
 ## 7. Reconciliation
 
