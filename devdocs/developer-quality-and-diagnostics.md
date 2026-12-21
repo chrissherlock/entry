@@ -39,7 +39,7 @@ For every significant investigation, record:
 
 ## 2. Existing quality and diagnostic capabilities
 
-The following reflects the current package scripts, CI workflow and documentation inspected on 2026-12-20. Re-check the implementation before relying on a command or endpoint; the current source and workflow are authoritative.
+The following reflects the current package scripts, CI workflow and documentation inspected on 2026-12-21. Re-check the implementation before relying on a command or endpoint; the current source and workflow are authoritative.
 
 ### 2.1 Automated tests and CI
 
@@ -52,6 +52,8 @@ The following reflects the current package scripts, CI workflow and documentatio
 | Per-file isolation diagnostics | `scripts/ci-diagnose-test-files.sh`. | Discovers `*.test.js` recursively beneath `test/` and runs each file in a separate Node process (up to four in parallel), with a 90-second per-file timeout. It excludes the separately executed real-PDF OCR system test, records per-file elapsed milliseconds and a TSV summary, prints the longest-running files, and retains logs when any isolated test fails. |
 | Documentation lifecycle governance | `test/docs-lifecycle-governance.test.js`. | Checks planning-document status metadata, ownership/update fields, supersession links and relative Markdown document links; reports violations across all checked files in one failure. |
 | Full CI test job | `.github/workflows/ci.yml`. | Runs focused outbox and Receivables suites, then the full `npm test` suite. Per-file diagnostics run only after a full-suite failure. Uploads the isolated diagnostic summary and retained logs as the `isolated-test-diagnostics` artifact (14-day retention). The separate required `receipt-ocr` job installs Poppler/Tesseract and runs the real-PDF OCR integration test. |
+| Full-suite timing and V8 profiling | `.github/workflows/profile-node-tests.yml`; `npm run test:profile:full`. | Runs automatically on PRs that change tests, profiling scripts, workflows, package manifests or runtime/test configuration (and supports manual dispatch). Runs the full Node suite at eight-way test concurrency, excluding only the real-PDF OCR test because that has its own required CI job. Captures per-process V8 CPU profiles, test event summaries, schema-migration timings, graphs and hotspot reports under `.artifacts/unit-test-profile/`; uploads a 14-day `node-unit-test-profile-*` artifact. Diagnostic evidence, not a replacement for required CI or a speedup claim. |
+| Dependency vulnerability audit | `.github/workflows/ci.yml`, `dependency-audit` job. | Runs `npm audit --package-lock-only` against the live npm advisory API on every push and pull request, in parallel with Node, PDF and Playwright jobs. This is a separate CI job so warm dependency caches do not bypass vulnerability checks. |
 | Browser acceptance | Playwright 1.57.0; `npm run test:e2e`. | Browser-level workflow and UI regressions. |
 | Browser failure evidence | Playwright trace, screenshot and video retained on failure; CI uploads `test-results/`, `playwright-report/` and `.artifacts/playwright/`. | Inspect action sequence, DOM state, network activity, screenshots and video. |
 
@@ -68,6 +70,9 @@ npm run check:compatibility
 # Full test suite
 npm test
 
+# Full-suite timing, V8 CPU profiles and schema-migration timing report
+npm run test:profile:full
+
 # Browser acceptance
 npm run test:e2e
 
@@ -77,7 +82,7 @@ npm run test:e2e:ui
 
 Use the Node version pinned by `.nvmrc` and install dependencies with `npm ci` when reproducing CI. Do not assume a failure is a product defect until runtime version, dependencies, environment variables, fixtures, database setup and test isolation have been checked.
 
-**Known boundary:** the isolation script enumerates top-level `test/*.test.js` files. It does not independently execute nested test files under other directories. Playwright runs as a separate CI job, in a pinned Playwright container.
+**Known boundary:** `scripts/ci-diagnose-test-files.sh` recursively discovers every `*.test.js` beneath `test/`, including unit, integration, migration, legacy and architecture suites, and runs each file in its own process. It does not execute the real-PDF OCR test (separate required job) or Playwright specs (separate browser job).
 
 **Per-file runtime evidence:** the isolation script writes `summary.tsv` under `$RUNNER_TEMP/entry-test-diagnostics` in GitHub Actions. Each row records status, exit code, elapsed milliseconds and test-file path. The summary is printed with the longest-running files first. When all isolated files pass, individual logs are removed but the summary remains; when any file fails or times out, logs are retained alongside the summary and uploaded by CI. The artifact is named `isolated-test-diagnostics` and retained for 14 days. This gives us a runtime baseline without changing the full-suite or focused-test semantics.
 
@@ -241,9 +246,9 @@ Choose tools based on the failure mode. The table deliberately distinguishes ins
 
 At the inspected revision:
 
-- **Installed and exercised by CI:** Node test runner, Playwright, focused test commands, isolated per-file diagnostics, full Node test suite, browser acceptance, trace/screenshot/video artifact upload.
+- **Installed and exercised by CI:** Node test runner, Playwright, focused test commands, recursive isolated per-file diagnostics, full Node test suite, full-suite timing/V8 CPU profiling, schema-migration timing reports, live npm dependency vulnerability audit, browser acceptance, trace/screenshot/video artifact upload.
 - **Implemented application diagnostics:** request tracing, structured HTTP/request correlation, browser diagnostic context, in-app diagnostics and operational troubleshooting documentation.
-- **Not evidenced in the inspected package scripts or CI workflow:** ESLint/Prettier, TypeScript compiler checks, coverage thresholds, mutation testing, property-based testing framework, dedicated SAST/DAST, automated secret scanning, explicit dependency vulnerability audit step, load-test suite.
+- **Not evidenced in the inspected package scripts or CI workflow:** ESLint/Prettier, TypeScript compiler checks, coverage thresholds, mutation testing, property-based testing framework, dedicated SAST/DAST, automated secret scanning, load-test suite.
 - **Not assessed here:** GitHub organisation-level security settings, repository rules, external scanners or manually run tools. Absence from this workflow is not proof that the organisation has not enabled them elsewhere.
 
 Do not describe a candidate tool as available until its dependency, configuration and execution path have been verified.
