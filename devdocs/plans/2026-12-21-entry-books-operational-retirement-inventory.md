@@ -32,10 +32,9 @@ The extraction is incomplete while specialist modules still depend on operationa
 
 | Books API surface | Controller | Runtime registration | Specialist owner |
 | --- | --- | --- | --- |
-| `/api/v1/inventory*` | `src/controllers/inventory.js` | `createInventoryRouter(deps)` | Stock |
 | `/api/v1/novated-leases*` | `src/controllers/novated-lease.js` | `createNovatedLeaseRouter(deps)` | Lease |
 
-The temporary guard in `src/middleware/legacy-operational-deprecation.js` identifies the canonical module and can block writes using `ENTRY_BLOCK_LEGACY_OPERATIONAL_WRITES=1`; it no longer emits `Deprecation` or `Sunset` headers because #159 does not use a prolonged public deprecation window. The Books Payroll and Loan Audit APIs have been removed; the remaining routes are Inventory and Novated Lease. The old Loan controller exposed `/loan-audit/*` while the guard manifest incorrectly used `/loan-audits`; that mismatch is now historical because the controller and route have been deleted. The separate `ENTRY_DISABLE_LEGACY_OPERATIONAL_ROUTES` switch prevents the remaining two routers from being mounted. These controls are transitional, not the final architecture.
+The temporary guard in `src/middleware/legacy-operational-deprecation.js` identifies the canonical module and can block writes using `ENTRY_BLOCK_LEGACY_OPERATIONAL_WRITES=1`; it no longer emits `Deprecation` or `Sunset` headers because #159 does not use a prolonged public deprecation window. The Books Payroll and Loan Audit APIs have been removed; the only remaining route is Novated Lease. The old Loan controller exposed `/loan-audit/*` while the guard manifest incorrectly used `/loan-audits`; that mismatch is now historical because the controller and route have been deleted. The separate `ENTRY_DISABLE_LEGACY_OPERATIONAL_ROUTES` switch prevents the remaining Novated Lease router from being mounted. These controls are transitional, not the final architecture.
 
 ### 2.2 The old `/leases` application is still a live application, not merely a redirect
 
@@ -53,18 +52,18 @@ Therefore `/leases` is still a second operational application and persistence pa
 
 | Specialist application | Current imported service | Current consumers found |
 | --- | --- | --- |
-| Stock | `apps/stock/inventory-service.js` — `createInventory` (moved from `src/models/operations/inventory.js` in the service-ownership slice) | `apps/stock/app.js`; `src/models/catalog/catalog.js` system-context composition; `src/models/accounting/commands.js` inventory-event command; legacy Books inventory controller; historical Books operational acceptance tests |
+| Stock | `apps/stock/inventory-service.js` — `createInventory` | `apps/stock/app.js`; direct legacy-source seeding in `test/migrations/modules/satellite-apps-migration.test.js`; preserved Phase 1–10 acceptance test. Books route/context composition removed. |
 | Pay | `apps/payroll/payroll-service.js` — `createPayroll`, `parsePayrollCsv` (moved from `src/models/operations/payroll.js`) | `apps/payroll/app.js`; direct legacy-source seeding in `test/migrations/modules/satellite-apps-migration.test.js`; preserved Phase 1–10 acceptance test |
 | Loan | `apps/loans/loan-audit-service.js` — `createLoanAudit`; pure calculation engine is `apps/loans/loan-audit-engine.js` | `apps/loans/app.js`; direct legacy-source seeding in `test/migrations/modules/satellite-apps-migration.test.js`; module unit/integration tests. Books route/context composition removed. |
 | Legacy novated lease | `src/models/finance/novated-lease.js` — `createNovatedLease` | `apps/leases/app.js`; `src/models/catalog/catalog.js` system-context composition; legacy Books novated-lease controller; novated-lease regression tests |
 
-Stock, Payroll and Loan now own their operational service implementations under `apps/stock`, `apps/payroll` and `apps/loans`. The Books Payroll and Loan Audit routes and Books-context service construction have been removed; their services are used by their specialist apps and by the migration test only to seed legacy source data. `src/models/catalog/catalog.js` now constructs only Stock and legacy Novated Lease services for the remaining Books entry points. The former Books `inventory.event` accounting command has now been removed from the command contract and outbox catalogue. The legacy Books Inventory HTTP route still invokes the module-owned Stock service against Books-owned tables; that route and its Books-context composition must be removed before the old tables can be retired. The moved services retain explicit dependencies on shared Books ledger/validation/account metadata and permission primitives; keep those as narrow collaborators rather than moving Books financial authority into the specialist modules.
+Stock, Payroll and Loan now own their operational service implementations under `apps/stock`, `apps/payroll` and `apps/loans`. The Books Payroll and Loan Audit routes and Books-context service construction have been removed; their services are used by their specialist apps and by the migration test only to seed legacy source data. `src/models/catalog/catalog.js` now constructs only the legacy Novated Lease service for the remaining Books entry point. The former Books `inventory.event` accounting command and the legacy Books Inventory HTTP route have both been removed. Stock is no longer constructed in the Books context; its operational service and API live under `apps/stock`, which uses Books only as the financial posting authority. The moved services retain explicit dependencies on shared Books ledger/validation/account metadata and permission primitives; keep those as narrow collaborators rather than moving Books financial authority into the specialist modules.
 
 The canonical `apps/leasing` service is already implemented inside that module; the old `createNovatedLease` service belongs to the duplicate legacy path and its Books router.
 
 The coupling is not limited to the HTTP controllers. `src/models/catalog/catalog.js` now constructs only Inventory and legacy Novated Lease services inside `buildSystemContext()` for the remaining Books routes/command boundary; Payroll and Loan Audit have been removed from the Books context along with their legacy routes. Consequently, setting `ENTRY_DISABLE_LEGACY_OPERATIONAL_ROUTES=1` hides the remaining legacy HTTP routers but does **not** stop Books from constructing Inventory and legacy Novated Lease. The final removal must also remove those imports, constructions and returned context properties after all callers have been relocated.
 
-The command-boundary coupling has now been resolved: `createAccountingCommands()` no longer receives the Inventory service, the `inventory.event` command contract/handler has been removed, and Books no longer advertises `inventory.valuation.changed` as an outbound event. Entry.Stock's own API remains the operational entry point and uses the Books ledger collaborator for financial effects. The remaining dependency is the legacy Books Inventory HTTP route, which still constructs the module-owned service against Books-owned tables; remove that route and its context composition before schema retirement.
+The command-boundary coupling and legacy Books Inventory route have both been removed: `createAccountingCommands()` no longer receives the Inventory service, the `inventory.event` command contract/handler and `inventory.valuation.changed` Books event are gone, and `src/models/catalog/catalog.js` no longer constructs Stock. Entry.Stock is the sole operational entry point and uses the Books ledger collaborator for financial effects.
 
 ## 3. Actual Books database schema — correction to the old retirement manifest
 
@@ -143,7 +142,7 @@ Books-owned accounting records and references must remain valid. In particular, 
 - `test/migrations/modules/satellite-apps-migration.test.js` — satellite app migration coverage; inspect individual cases before changing the three source migrations.
 - `test/migrations/modules/leasing/novated-lease-import.test.js` — Books-origin novated migration.
 - `test/migrations/modules/leasing/canonical-lease-consolidation.test.js` — old `apps/leases` database-origin migration.
-- `test/legacy-operational-retirement.test.js` — temporary write guard and canonical-successor headers for the remaining Books routes.
+- `test/legacy-operational-retirement.test.js` — temporary write guard and canonical-successor header for the remaining Books Novated Lease route.
 - `test/legacy-operational-retirement-stage4.test.js` — legacy archive/drop helper; currently insufficient for actual Loan/Lease schema.
 - `test/legacy-retirement-readiness.test.js` — parity/readiness helper; currently uses stale Loan/Lease table names.
 - `test/legacy/books/phase1-10-operational-workflows.test.js` and the focused legacy Books domain tests — preserve behaviour coverage while ownership is moved.
@@ -162,7 +161,7 @@ Keep unit/service tests with their domain owner, database migrations under `test
 
 1. **Ownership and service extraction:** move Stock, Pay and Loan service implementations out of Books-owned source paths, retaining narrow Books accounting collaborators and preserving all tests. Identify whether any shared primitives genuinely belong in a shared package.
 2. **Canonical Lease completion:** verify the full Personal-profile novated workflow in `apps/leasing`; port missing workflows and regression tests; verify both legacy data origins; then remove the full `apps/leases` application and its duplicate DB wiring.
-3. **Books API retirement:** remove the remaining legacy Books Inventory and Novated Lease routers/controllers, their mounts, and the remaining operational UI that is genuinely still part of Books. Remove deprecation/write-freeze switches and guard after no legacy routes remain.
+3. **Books API retirement:** remove the remaining legacy Books Novated Lease router/controller, its mount, and the remaining operational UI that is genuinely still part of Books. Remove deprecation/write-freeze switches and guard after no legacy routes remain.
 4. **Migration hardening and local DB upgrade:** replace the incorrect Stage 3/4 table manifest with a verified one-off backup/migration/verification path, then remove old Books schema creation and retire the 13 operational tables from existing local databases.
 5. **Documentation and residue audit:** reconcile ADR-0008/0011, API docs, architecture, tutorials, the old retirement plan, and test inventory/matrix; search the repository for all retired symbols, routes, tables and imports.
 
@@ -172,7 +171,7 @@ Each slice should be a separate PR linked to #159. No slice should remove data o
 
 1. The existing Stage 4 script is unsafe to rely on: its Loan and novated-lease table names do not match the real schema, and its tests do not catch that mismatch.
 2. The old `/leases` application is still mounted as a full app despite ADR-0011 describing it as a compatibility adapter.
-3. Stock, Pay and Loan service implementations now live in their canonical module directories; the Books Payroll and Loan Audit routes and context construction have been removed. The Books `inventory.event` command is also removed; Stock remains temporarily composed in Books only for its legacy Inventory HTTP route.
+3. Stock, Pay and Loan service implementations now live in their canonical module directories; the Books Payroll, Loan Audit and Inventory routes and context construction have been removed. Only the legacy Novated Lease route remains.
 4. Existing migrations do not yet provide strong enough row-by-row reconciliation evidence to authorise destructive removal.
 5. Fresh Books database initialisation still creates all 13 operational tables, so route removal alone would not complete retirement.
 
