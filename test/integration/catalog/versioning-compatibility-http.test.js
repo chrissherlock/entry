@@ -64,6 +64,14 @@ test('Compatibility Matrix, Catalog Diagnostics API, and Backup Restore Version 
     );
     assert.equal(
       diagBody.compatibility.checks.find((c) => c.moduleType === 'books')?.uiCodename,
+      'Daintree'
+    );
+    assert.equal(
+      diagBody.compatibility.checks.find((c) => c.moduleType === 'treasury')?.uiCodename,
+      'Daintree'
+    );
+    assert.equal(
+      diagBody.compatibility.checks.find((c) => c.moduleType === 'leases')?.uiCodename,
       'Kosciuszko'
     );
     assert.equal(

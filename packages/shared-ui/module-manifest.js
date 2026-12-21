@@ -14,6 +14,7 @@ export const MODULE_UI_MANIFESTS = Object.freeze({
     description: 'Core general ledger, everyday transactions, banking, reports & period close.',
     legacyPath: '/',
     v2Path: '/v2/#books',
+    v2Ready: true,
   }),
   treasury: Object.freeze({
     key: 'treasury',
@@ -22,6 +23,7 @@ export const MODULE_UI_MANIFESTS = Object.freeze({
     description: 'Bank feeds, physical vs. virtual offset allocations, transfers & cash forecast.',
     legacyPath: '/treasury/',
     v2Path: '/v2/#treasury',
+    v2Ready: true,
   }),
   payables: Object.freeze({
     key: 'payables',
@@ -128,9 +130,12 @@ export function getModuleDisplayLabel(moduleKey, uiProfile = 'FULL_ACCOUNTING') 
   return uiProfile === 'SIMPLIFIED_PERSONAL' ? manifest.personalLabel : manifest.businessLabel;
 }
 
-export function getModuleTargetPath(moduleKey, uiProfile = 'FULL_ACCOUNTING') {
+export function getModuleTargetPath(moduleKey, uiProfile = 'FULL_ACCOUNTING', { preferV2 = false } = {}) {
   const manifest = MODULE_UI_MANIFESTS[moduleKey];
   if (!manifest) return '/erp';
+  if (preferV2 && manifest.v2Ready && manifest.v2Path) {
+    return manifest.v2Path;
+  }
   if (uiProfile === 'SIMPLIFIED_PERSONAL' && manifest.personalLegacyPath) {
     return manifest.personalLegacyPath;
   }

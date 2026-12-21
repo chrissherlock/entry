@@ -1,0 +1,356 @@
+/**
+ * Entry.Books /v2/ Canonical 4-Slot Workbench (v2.0 "Daintree")
+ * (`apps/shell/public/v2/workbenches/books-workbench.js`)
+ *
+ * Implements:
+ * - Slot 1: Header, v2.0 Daintree badge, primary CTA, Classic fallback link
+ * - Slot 2: 4-cell KPI strip (Assets, Liabilities, Equity, Journal Entries)
+ * - Slot 3: Everyday Transactions vs. Split-Pane Chart of Accounts vs. Accounting Operations
+ * - Slot 4: Slide-Over Detail & Review-Before-Commit Drawer (via /erp-shared/drawer.js)
+ */
+
+import { openDrawer } from '/erp-shared/drawer.js';
+import { getExtensionDrawerCards } from '/erp-shared/module-manifest.js';
+
+function esc(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function fmtMoney(cents, currency = 'AUD') {
+  const amount = Number(cents || 0) / 100;
+  try {
+    return new Intl.NumberFormat('en-AU', { style: 'currency', currency }).format(amount);
+  } catch {
+    return `$${amount.toFixed(2)}`;
+  }
+}
+
+async function fetchJson(url) {
+  const res = await fetch(url, { credentials: 'same-origin' });
+  if (res.status === 401) {
+    window.location.assign('/?reason=session_expired');
+    return null;
+  }
+  if (!res.ok) return null;
+  return res.json();
+}
+
+export async function renderBooksWorkbench(root, capPayload) {
+  const currency = capPayload.system?.currency || 'AUD';
+  const isPersonal = capPayload.uiProfile === 'SIMPLIFIED_PERSONAL';
+  const title = isPersonal ? 'Everyday Ledger' : 'Entry.Books';
+
+  root.innerHTML = `<section class="v2-card"><p class="v2-muted">Loading ${esc(title)}&hellip;</p></section>`;
+
+  const [accountsData, entriesData, tbData, periodsData] = await Promise.all([
+    fetchJson('/api/v1/accounts'),
+    fetchJson('/api/v1/journal-entries?limit=50'),
+    isPersonal ? Promise.resolve(null) : fetchJson('/api/v1/reports/trial-balance'),
+    isPersonal ? Promise.resolve(null) : fetchJson('/api/v1/periods'),
+  ]);
+
+  const accounts = Array.isArray(accountsData?.accounts)
+    ? accountsData.accounts
+    : Array.isArray(accountsData)
+      ? accountsData
+      : [];
+  const entries = Array.isArray(entriesData?.entries)
+    ? entriesData.entries
+    : Array.isArray(entriesData?.journalEntries)
+      ? entriesData.journalEntries
+      : Array.isArray(entriesData)
+        ? entriesData
+        : [];
+  const periods = Array.isArray(periodsData?.periods) ? periodsData.periods : [];
+
+  const sumByType = (type) =>
+    accounts
+      .filter((a) => String(a.type || '').toLowerCase() === type)
+      .reduce((acc, a) => acc + Number(a.balanceCents ?? a.balance_cents ?? 0), 0);
+
+  const totalAssets = sumByType('asset');
+  const totalLiabilities = sumByType('liability');
+  const netWorth = totalAssets - totalLiabilities;
+
+  let activeTab = 'transactions';
+  let selectedAccountId = accounts[0]?.id || null;
+  let searchQuery = '';
+
+  const render = () => {
+    const filteredEntries = entries.filter((e) => {
+      if (!searchQuery) return true;
+      const q = searchQuery.toLowerCase();
+      return (
+        String(e.description || e.memo || '').toLowerCase().includes(q) ||
+        String(e.reference || e.id || '').toLowerCase().includes(q)
+      );
+    });
+
+    const tabs = [
+      { id: 'transactions', label: 'Everyday Transactions' },
+      { id: 'coa', label: isPersonal ? 'Categories & Accounts' : 'Chart of Accounts' },
+      ...(!isPersonal ? [{ id: 'operations', label: 'Accounting Operations' }] : []),
+    ];
+
+    let tabBody = '';
+    if (activeTab === 'transactions') {
+      const rows = filteredEntries.length
+        ? filteredEntries
+            .slice(0, 40)
+            .map((e) => {
+              const amountCents = Number(e.totalDebitCents ?? e.amountCents ?? 0);
+              const status = String(e.status || 'posted').toLowerCase();
+              const pillClass =
+                status === 'draft'
+                  ? 'entry-status-pill--draft'
+                  : status === 'void' || status === 'reversed'
+                    ? 'entry-status-pill--failed'
+                    : 'entry-status-pill--posted';
+              const pillLabel =
+                status === 'draft'
+                  ? 'Saved (Draft)'
+                  : status === 'void' || status === 'reversed'
+                    ? 'Reversed'
+                    : 'Approved · Posted to Books';
+              return `<tr class="v2-clickable-row" data-books-entry-id="${esc(e.id)}" tabindex="0">
+                <td class="v2-mono">${esc(e.date || e.entryDate || '—')}</td>
+                <td><strong>${esc(e.description || e.memo || 'Journal Entry')}</strong>${e.reference ? `<br/><span class="v2-muted v2-mono">${esc(e.reference)}</span>` : ''}</td>
+                <td><span class="entry-status-pill ${pillClass}">${esc(pillLabel)}</span></td>
+                <td class="v2-num">${esc(fmtMoney(amountCents, currency))}</td>
+              </tr>`;
+            })
+            .join('')
+        : `<tr><td colspan="4" class="v2-muted">No journal entries recorded yet.</td></tr>`;
+
+      tabBody = `<div class="v2-toolbar">
+        <label class="v2-sr-only" for="v2-books-search">Search transactions</label>
+        <input id="v2-books-search" class="v2-input" type="search" placeholder="Filter by description or reference…" value="${esc(searchQuery)}" />
+      </div>
+      <div class="v2-table-wrap">
+        <table class="v2-table">
+          <thead><tr><th scope="col">Date</th><th scope="col">Description</th><th scope="col">Status</th><th scope="col" class="v2-num">Amount</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>`;
+    } else if (activeTab === 'coa') {
+      const types = ['asset', 'liability', 'equity', 'income', 'expense'];
+      const selectedAcc = accounts.find((a) => String(a.id) === String(selectedAccountId)) || accounts[0] || null;
+      const treeHtml = types
+        .map((type) => {
+          const group = accounts.filter((a) => String(a.type || '').toLowerCase() === type);
+          if (!group.length) return '';
+          return `<div class="v2-coa-group">
+            <h3 class="v2-coa-group-title">${esc(type.toUpperCase())} (${group.length})</h3>
+            ${group
+              .map((a) => {
+                const isSel = selectedAcc && String(a.id) === String(selectedAcc.id);
+                return `<button type="button" class="v2-coa-item ${isSel ? 'is-selected' : ''}" data-coa-account-id="${esc(a.id)}">
+                  <span><span class="v2-mono">${esc(a.code || '')}</span> ${esc(a.name)}</span>
+                  <span class="v2-num">${esc(fmtMoney(a.balanceCents ?? a.balance_cents ?? 0, currency))}</span>
+                </button>`;
+              })
+              .join('')}
+          </div>`;
+        })
+        .join('');
+
+      const detailHtml = selectedAcc
+        ? `<div class="v2-card v2-coa-detail">
+            <div class="v2-card-header">
+              <div>
+                <h3>${esc(selectedAcc.code ? `${selectedAcc.code} · ` : '')}${esc(selectedAcc.name)}</h3>
+                <p class="v2-muted">Type: ${esc(selectedAcc.type)} · Access Tier: <strong>${esc(selectedAcc.accessTier || selectedAcc.access_tier || 'general')}</strong></p>
+              </div>
+              <div class="v2-metric-value">${esc(fmtMoney(selectedAcc.balanceCents ?? selectedAcc.balance_cents ?? 0, currency))}</div>
+            </div>
+            <div id="v2-coa-ledger-lines" class="v2-muted">Loading recent account movements&hellip;</div>
+          </div>`
+        : `<div class="v2-card"><p class="v2-muted">Select an account to inspect its balance and movements.</p></div>`;
+
+      tabBody = `<div class="v2-split-pane">
+        <div class="v2-coa-tree" role="navigation" aria-label="Chart of Accounts">${treeHtml || '<p class="v2-muted">No accounts configured.</p>'}</div>
+        <div>${detailHtml}</div>
+      </div>`;
+    } else if (activeTab === 'operations') {
+      const tbRows = Array.isArray(tbData?.rows || tbData?.accounts) ? tbData.rows || tbData.accounts : [];
+      const tbTotalDr = tbRows.reduce((s, r) => s + Number(r.debitCents ?? 0), 0);
+      const tbTotalCr = tbRows.reduce((s, r) => s + Number(r.creditCents ?? 0), 0);
+      const balanced = tbTotalDr === tbTotalCr;
+
+      const periodRows = periods.length
+        ? periods
+            .slice(0, 8)
+            .map(
+              (p) => `<tr>
+                <td><strong>${esc(p.name || p.label || `${p.startDate} → ${p.endDate}`)}</strong></td>
+                <td class="v2-mono">${esc(p.startDate || '')} → ${esc(p.endDate || '')}</td>
+                <td><span class="entry-status-pill ${p.status === 'closed' || p.isClosed ? 'entry-status-pill--posted' : 'entry-status-pill--draft'}">${p.status === 'closed' || p.isClosed ? 'Closed' : 'Open'}</span></td>
+              </tr>`
+            )
+            .join('')
+        : `<tr><td colspan="3" class="v2-muted">No accounting periods locked yet.</td></tr>`;
+
+      tabBody = `<div class="v2-stack">
+        <div class="entry-control-evidence ${balanced ? '' : 'entry-control-evidence--danger'}">
+          <strong>Trial Balance Tie-Out:</strong> Debits ${esc(fmtMoney(tbTotalDr, currency))} · Credits ${esc(fmtMoney(tbTotalCr, currency))} — <strong>${balanced ? 'Balanced' : 'Out of Balance'}</strong>
+        </div>
+        <div class="v2-table-wrap">
+          <table class="v2-table">
+            <thead><tr><th scope="col">Accounting Period</th><th scope="col">Date Range</th><th scope="col">Status</th></tr></thead>
+            <tbody>${periodRows}</tbody>
+          </table>
+        </div>
+      </div>`;
+    }
+
+    root.innerHTML = `<section class="v2-wb-header">
+        <div>
+          <div class="v2-wb-title-row">
+            <h1>${esc(title)}</h1>
+            <span class="entry-status-pill entry-status-pill--posted">v2.0 Daintree</span>
+          </div>
+          <p class="v2-muted">Authoritative double-entry ledger, split-pane Chart of Accounts &amp; period close.</p>
+        </div>
+        <div class="v2-wb-actions">
+          <a href="/" class="v2-btn v2-btn--ghost">Open Classic View</a>
+          <button type="button" class="v2-btn v2-btn--primary" id="v2-books-new-entry-btn">+ Preview Journal Entry</button>
+        </div>
+      </section>
+      <section class="v2-metrics-strip" aria-label="Ledger Headline Metrics">
+        <div class="v2-metric-cell"><div class="v2-metric-label">Total Assets</div><div class="v2-metric-value">${esc(fmtMoney(totalAssets, currency))}</div></div>
+        <div class="v2-metric-cell"><div class="v2-metric-label">Total Liabilities</div><div class="v2-metric-value">${esc(fmtMoney(totalLiabilities, currency))}</div></div>
+        <div class="v2-metric-cell"><div class="v2-metric-label">Net Position</div><div class="v2-metric-value">${esc(fmtMoney(netWorth, currency))}</div></div>
+        <div class="v2-metric-cell"><div class="v2-metric-label">Recent Entries</div><div class="v2-metric-value">${esc(entries.length)}</div></div>
+      </section>
+      <section class="v2-card">
+        <div class="v2-segmented-tabs" role="tablist" aria-label="${esc(title)} views">
+          ${tabs
+            .map(
+              (t) => `<button type="button" role="tab" class="v2-seg-tab" aria-selected="${activeTab === t.id ? 'true' : 'false'}" data-books-tab="${esc(t.id)}">${esc(t.label)}</button>`
+            )
+            .join('')}
+        </div>
+        <div class="v2-tab-panel">${tabBody}</div>
+      </section>`;
+
+    // Bind tab switches
+    root.querySelectorAll('[data-books-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        activeTab = btn.getAttribute('data-books-tab');
+        render();
+      });
+    });
+
+    // Bind search input
+    const searchInput = document.getElementById('v2-books-search');
+    if (searchInput) {
+      searchInput.addEventListener('input', (e) => {
+        searchQuery = e.target.value;
+        render();
+        const next = document.getElementById('v2-books-search');
+        if (next) {
+          next.focus();
+          next.setSelectionRange(searchQuery.length, searchQuery.length);
+        }
+      });
+    }
+
+    // Bind CoA account selection + lazy load ledger lines
+    root.querySelectorAll('[data-coa-account-id]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        selectedAccountId = btn.getAttribute('data-coa-account-id');
+        render();
+      });
+    });
+
+    if (activeTab === 'coa' && selectedAccountId) {
+      const ledgerBox = document.getElementById('v2-coa-ledger-lines');
+      if (ledgerBox) {
+        fetchJson(`/api/v1/accounts/${encodeURIComponent(selectedAccountId)}/ledger`).then((ledger) => {
+          const lines = Array.isArray(ledger?.lines) ? ledger.lines : Array.isArray(ledger?.entries) ? ledger.entries : [];
+          if (!lines.length) {
+            ledgerBox.innerHTML = '<p class="v2-muted">No posted movements for this account yet.</p>';
+            return;
+          }
+          ledgerBox.innerHTML = `<div class="v2-table-wrap"><table class="v2-table">
+            <thead><tr><th>Date</th><th>Description</th><th class="v2-num">Debit</th><th class="v2-num">Credit</th></tr></thead>
+            <tbody>${lines
+              .slice(0, 15)
+              .map(
+                (l) => `<tr>
+                  <td class="v2-mono">${esc(l.date || l.entryDate || '')}</td>
+                  <td>${esc(l.description || l.memo || '')}</td>
+                  <td class="v2-num">${l.debitCents ? esc(fmtMoney(l.debitCents, currency)) : '—'}</td>
+                  <td class="v2-num">${l.creditCents ? esc(fmtMoney(l.creditCents, currency)) : '—'}</td>
+                </tr>`
+              )
+              .join('')}</tbody>
+          </table></div>`;
+        });
+      }
+    }
+
+    // Bind row detail drawer
+    root.querySelectorAll('[data-books-entry-id]').forEach((row) => {
+      const openEntry = () => {
+        const id = row.getAttribute('data-books-entry-id');
+        const entry = entries.find((e) => String(e.id) === String(id));
+        if (!entry) return;
+        const lines = Array.isArray(entry.lines) ? entry.lines : [];
+        const extCards = getExtensionDrawerCards('books');
+        openDrawer({
+          title: entry.description || entry.memo || `Journal #${entry.id}`,
+          subtitle: `${entry.date || entry.entryDate || ''} · Ref: ${entry.reference || entry.id}`,
+          controlEvidence: [
+            { severity: 'info', text: `Ledger Entry Status: ${entry.status || 'posted'}` },
+            ...extCards.map((c) => ({ severity: 'info', text: `${c.namespace}: ${c.title}` })),
+          ],
+          journalLines: lines.map((l) => ({
+            accountName: l.accountName || l.account_name || `Account #${l.accountId || l.account_id}`,
+            debitCents: Number(l.debitCents ?? l.debit_cents ?? 0),
+            creditCents: Number(l.creditCents ?? l.credit_cents ?? 0),
+          })),
+          currency,
+          reversibility: 'Posted Entry.Books entries are immutable; corrections require a reversing journal.',
+          confirmLabel: 'Done',
+        });
+      };
+      row.addEventListener('click', openEntry);
+      row.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          openEntry();
+        }
+      });
+    });
+
+    // Bind Review-Before-Commit preview CTA
+    document.getElementById('v2-books-new-entry-btn')?.addEventListener('click', () => {
+      openDrawer({
+        title: 'Review Before Commit — Manual Journal',
+        subtitle: 'Entry.Books Double-Entry Posting Preview',
+        controlEvidence: [
+          { severity: 'info', text: 'Integer-cent balance check: Debits must equal Credits before commit.' },
+          { severity: 'warning', text: 'Reversibility: Immutable once posted to Entry.Books.' },
+        ],
+        journalLines: [
+          { accountName: accounts[0]?.name || 'Operating Expense', debitCents: 10000, creditCents: 0 },
+          { accountName: accounts[1]?.name || 'Cash at Bank', debitCents: 0, creditCents: 10000 },
+        ],
+        currency,
+        reversibility: 'Creates an immutable double-entry journal in books.db.',
+        confirmLabel: 'Open Full Entry Form',
+        onConfirm: () => {
+          window.location.assign('/#journal');
+        },
+      });
+    });
+  };
+
+  render();
+}

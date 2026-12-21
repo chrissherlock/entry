@@ -14,6 +14,8 @@ import {
 import { openDrawer } from '/erp-shared/drawer.js';
 import { renderPermissionDagExplorer } from '/erp-shared/permission-dag-explorer.js';
 import { updatePreAuthEnvStrip } from '/erp-shared/auth-shell.js';
+import { renderBooksWorkbench } from './workbenches/books-workbench.js';
+import { renderTreasuryWorkbench } from './workbenches/treasury-workbench.js';
 
 function esc(value) {
   return String(value ?? '')
@@ -100,8 +102,9 @@ function renderSidebar(capPayload, activeView = 'home') {
         ${group.modules
           .map((modKey) => {
             const label = getModuleDisplayLabel(modKey, uiProfile);
-            const href = getModuleTargetPath(modKey, uiProfile);
-            return `<a href="${esc(href)}" class="v2-nav-link" data-v2-module="${esc(modKey)}">${esc(label)}</a>`;
+            const href = getModuleTargetPath(modKey, uiProfile, { preferV2: true });
+            const isCurrent = activeView === modKey;
+            return `<a href="${esc(href)}" class="v2-nav-link" data-v2-module="${esc(modKey)}" ${isCurrent ? 'aria-current="page"' : ''}>${esc(label)}</a>`;
           })
           .join('')}
       </div>`
@@ -159,7 +162,7 @@ function renderHomeWorkbench(root, capPayload, summaryPayload) {
     .map((ws) => {
       const label = getModuleDisplayLabel(ws.module, uiProfile);
       const desc = MODULE_UI_MANIFESTS[ws.module]?.description || '';
-      const href = getModuleTargetPath(ws.module, uiProfile);
+      const href = getModuleTargetPath(ws.module, uiProfile, { preferV2: true });
       const pillClass = ws.actionCount > 0 ? 'entry-status-pill--posted' : 'entry-status-pill--draft';
       return `<tr>
         <td><strong>${esc(label)}</strong><br/><span class="v2-muted">${esc(desc)}</span></td>
@@ -246,15 +249,20 @@ async function boot() {
     }
 
     const renderRoute = () => {
-      const isDag = window.location.hash === '#dag';
-      renderSidebar(capPayload, isDag ? 'dag' : 'home');
+      const hash = String(window.location.hash || '').replace(/^#/, '').toLowerCase();
+      const activeView = hash || 'home';
+      renderSidebar(capPayload, activeView);
       const dagLink = document.getElementById('v2-nav-dag');
       if (dagLink) {
-        if (isDag) dagLink.setAttribute('aria-current', 'page');
+        if (activeView === 'dag') dagLink.setAttribute('aria-current', 'page');
         else dagLink.removeAttribute('aria-current');
       }
-      if (isDag) {
+      if (activeView === 'dag') {
         renderPermissionDagExplorer(root, capPayload);
+      } else if (activeView === 'books') {
+        renderBooksWorkbench(root, capPayload);
+      } else if (activeView === 'treasury') {
+        renderTreasuryWorkbench(root, capPayload);
       } else {
         renderHomeWorkbench(root, capPayload, summaryPayload);
       }
