@@ -85,16 +85,29 @@ test('provider remittance acknowledgement retains Treasury Books event and journ
     eventId: 'treasury-remittance-001',
     idempotencyKey: 'treasury-remittance-001',
     payload: {
-      paymentId: 'PAYMENT-001', booksLedgerEventId: 82, journalEntryId: 93,
-      agreementId: 'EMP-VEH-001', profileId: 7, amountCents: 420000,
+      paymentId: 1, allocationId: 'ALLOCATION-001',
+      booksLedgerEventId: 82, journalEntryId: 93,
+      agreementId: 'EMP-VEH-001', profileId: 7, deedId: 11,
+      componentType: 'LEASE_PAYMENT', amountCents: 420000,
       currency: 'AUD', effectiveDate: '2026-12-16',
-      sourceReference: 'BANK-TRANSFER-001', evidence: { bankStatementLine: 'BANK-LINE-001' },
+      providerName: 'Vehicle Financier', providerReference: 'FIN-001',
+      invoiceReference: 'INV-001', sourceReference: 'BANK-TRANSFER-001',
+      bankStatementImportId: 2, bankStatementLineId: 3, treasuryTransactionId: 4,
+      bankEvidenceDigest: 'a'.repeat(64),
+      evidence: { bankStatementLine: 'BANK-LINE-001' },
     },
   });
   assert.equal(event.postingOwner, 'entry.treasury');
   assert.equal(event.payload.booksLedgerEventId, 82);
   assert.equal(event.payload.journalEntryId, 93);
+  assert.equal(event.payload.allocationId, 'ALLOCATION-001');
+  assert.equal(event.payload.bankEvidenceDigest, 'a'.repeat(64));
   assert.equal(event.createsBooksJournal, false);
+  assert.throws(() => validateEmployeeVehicleEvent({
+    eventType: 'PROVIDER_REMITTANCE_ACKNOWLEDGED', schemaVersion: 1, producerModule: 'entry.treasury',
+    eventId: 'treasury-remittance-bad', idempotencyKey: 'treasury-remittance-bad',
+    payload: { ...event.payload, bankEvidenceDigest: 'not-a-digest' },
+  }), /SHA-256 hex digest/);
 });
 
 test('operational pool movement contract requires an explicit direction and does not imply GL ownership', () => {
