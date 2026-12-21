@@ -1881,6 +1881,7 @@ export function createApp(dbOrCatalog, options = {}) {
     resolveSourceEntryDb: (req) =>
       req.ctx?.db || ctxStore.getStore()?.db || fallbackCtx?.db || (isMultiDb ? null : dbOrCatalog),
     resolveEntryLedger: () => ledger,
+    resolveAccountingCommands: () => accountingCommands,
     resolveEntryTax: () => tax,
     resolveAudit: () => audit,
     requireAuth,
