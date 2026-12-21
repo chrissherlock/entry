@@ -33,10 +33,10 @@ The extraction is incomplete while specialist modules still depend on operationa
 | Books API surface | Controller | Runtime registration | Specialist owner |
 | --- | --- | --- | --- |
 | `/api/v1/inventory*` | `src/controllers/inventory.js` | `createInventoryRouter(deps)` | Stock |
-| `/api/v1/loan-audits*` | `src/controllers/loan-audit.js` | `createLoanAuditRouter(deps)` | Loan |
+| `/api/v1/loan-audit/*` | `src/controllers/loan-audit.js` | `createLoanAuditRouter(deps)` | Loan |
 | `/api/v1/novated-leases*` | `src/controllers/novated-lease.js` | `createNovatedLeaseRouter(deps)` | Lease |
 
-The RFC 8594 guard in `src/middleware/legacy-operational-deprecation.js` wraps these paths and optionally blocks writes using `ENTRY_BLOCK_LEGACY_OPERATIONAL_WRITES=1`. The separate `ENTRY_DISABLE_LEGACY_OPERATIONAL_ROUTES` switch prevents the remaining three routers from being mounted. The Payroll Books API has been removed; the remaining guarded routes are Inventory, Loan Audit and Novated Lease. These controls are transitional, not the final architecture.
+The RFC 8594 guard in `src/middleware/legacy-operational-deprecation.js` optionally blocks writes using `ENTRY_BLOCK_LEGACY_OPERATIONAL_WRITES=1`. The Payroll Books API has been removed; the remaining routes are Inventory, Loan Audit and Novated Lease. **The guard does not actually match the Loan route:** the controller exposes `/loan-audit/*` (singular), while the guard manifest uses `/loan-audits` (plural). The existing guard test only tests the manifest prefix, so it missed this mismatch. The separate `ENTRY_DISABLE_LEGACY_OPERATIONAL_ROUTES` switch prevents the remaining three routers from being mounted. These controls are transitional, not the final architecture.
 
 ### 2.2 The old `/leases` application is still a live application, not merely a redirect
 
