@@ -154,6 +154,7 @@ export function ensureTaxSchema(db) {
       rfba_taxable_value_cents INTEGER NOT NULL CHECK (rfba_taxable_value_cents >= 0),
       calculation_version TEXT NOT NULL,
       rule_version TEXT NOT NULL,
+      payload_hash TEXT NOT NULL,
       calculation_inputs_json TEXT NOT NULL,
       calculation_outputs_json TEXT NOT NULL,
       evidence_json TEXT NOT NULL,
