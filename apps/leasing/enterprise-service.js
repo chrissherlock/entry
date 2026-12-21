@@ -657,7 +657,7 @@ export function createLeasingEnterpriseService(db) {
     for (const key of centsFields) {
       const column = key.replace(/[A-Z]/g, (m) => '_' + m.toLowerCase());
       const raw = input[key] === undefined ? (existing[column] ?? (key === 'latestPayoutQuoteCents' ? null : 0)) : input[key];
-      if (raw === null && key === 'latestPayoutQuoteCents') { values[column] = null; continue; }
+      if (raw === null && ['latestPayoutQuoteCents', 'atoMinimumResidualExGstCents', 'atoMinimumResidualIncGstCents'].includes(key)) { values[column] = null; continue; }
       const amount = Number(raw ?? 0);
       if (!Number.isSafeInteger(amount) || amount < 0) throw new LedgerError(key + ' must be a non-negative integer number of cents.', 400);
       values[column] = amount;
