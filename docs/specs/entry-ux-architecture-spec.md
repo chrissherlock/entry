@@ -3,14 +3,15 @@
 - **Status:** Draft (Normative Target Architecture)
 - **Date:** 2026-12-22
 - **Related Plan:** [Entry UX Consolidation & Usability Plan](../../devdocs/plans/2026-12-16-entry-ux-consolidation-usability-plan.md)
-- **Extends:** [ADR-0004: Single-Origin Entry.ERP Shell](../adr/0004-entry-erp-shell-and-app-extraction.md), [ADR-0009: Separate Entity/Book Context from UI Profile](../adr/0009-entity-book-type-vs-ui-profile.md), [ADR-0012: Per-Module RBAC & Cross-Module SoD](../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md)
+- **Extends:** [ADR-0004: Single-Origin Entry.ERP Shell](../adr/0004-entry-erp-shell-and-app-extraction.md), [ADR-0009: Separate Entity/Book Context from UI Profile](../adr/0009-entity-book-type-vs-ui-profile.md), [ADR-0012: Per-Module RBAC & Cross-Module SoD](../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md), [ADR-0014: Correlated Request Tracing](../adr/0014-correlated-request-tracing-and-execution-diagnostics.md), [ADR-0021: Catalog Database Inventory & Read API](../adr/0021-catalog-database-inventory-and-read-api.md)
+- **Companion Specs:** [accessibility-audit.md](accessibility-audit.md), [csp-policy.md](csp-policy.md), [discovery-onboarding-wizard-ui.md](discovery-onboarding-wizard-ui.md), [operations-ux-ia.md](operations-ux-ia.md) (legacy interim Operations tab until retired), [system-ui-and-entity-conversion.md](system-ui-and-entity-conversion.md)
 - **Hierarchy Level:** Level 4 — Cross-Cutting UI & Interaction Specification ([devdocs/README.md](../../devdocs/README.md))
 
 ---
 
 ## 1. Purpose & Core Principles
 
-This specification defines the normative UI architecture, permission-composition contracts, visual/interaction standards, and release gates for Entry's **14 Canonical Screens**: **1 Unauthenticated Auth Shell** (Sign In, Session Expired, First-Time Setup / Password Reset) and **13 Authenticated Screens** (Home Workbench, 11 Module Workbenches, and Settings / IAM).
+This specification defines the normative UI architecture, permission-composition contracts, visual/interaction standards, and release gates for Entry's **15 Canonical Screens**: **1 Unauthenticated Auth Shell** (Sign In, Session Expired, First-Time Setup / Password Reset) and **14 Authenticated Screens** (Home Workbench, **12 Module Workbenches** — `Entry.Books` plus all 11 operational modules — and Settings / IAM), together with Entry's shared-token platform utility surfaces.
 
 ### 1.1 "Even Over" Tie-Breaker Principles
 When design trade-offs collide, resolve them in this strict order:
@@ -24,22 +25,32 @@ When design trade-offs collide, resolve them in this strict order:
 - **Permission-composed, not persona-hardcoded:** Navigation, action bars, tabs, and queue strips derive solely from server-resolved capabilities (`GET /api/v1/me/capabilities`), never hardcoded role names in frontend code.
 - **No unwired chrome:** Never render tabs, uploaders, or actions whose backend contract is unimplemented.
 - **Progressive disclosure over permanent simplification:** `Personal View` (`SIMPLIFIED_PERSONAL`) and `Business View` (`FULL_ACCOUNTING`) change terminology and default depth only, never permissions or posted accounting truth (ADR-0009).
+- **Strict CSP & XSS hygiene:** All shell, workbench, auth, and utility views must comply with [csp-policy.md](csp-policy.md) — external ES modules only (`type="module"`), zero inline event handlers (`onclick`, `onchange`), zero unsafe `innerHTML` with unescaped user/ledger data, and explicit HTML escaping.
+- **No accessibility regression:** Every new or migrated screen must meet WCAG 2.2 Level AA baseline conformance **while preserving** Entry's existing Level AAA design targets (`>= 7:1` Light and Dark theme contrast, `>= 44×44 px` primary interactive hit targets, skip links, and `prefers-reduced-motion` support) documented in [accessibility-audit.md](accessibility-audit.md).
 
 ---
 
-## 2. Canonical 14-Screen Architecture & Application Shells
+## 2. Canonical 15-Screen Architecture, Application Shells & Platform Surfaces
+
+### 2.0 Canonical Screen & Platform Surface Inventory
+| Category | Canonical Screens / Surfaces | Primary Route / Mount |
+| :--- | :--- | :--- |
+| **Unauthenticated (1)** | **Auth Shell** (Sign In, Session Expired, First-Time Setup / Password Reset) | `/` (pre-auth), `/login` |
+| **Authenticated Core (2)** | **Home Workbench**; **Settings / IAM & Administration** (Preferences, Organisation, People & Access, Accounting Configuration, Systems & Environments, Diagnostics) | `/erp`, `/settings.html`, `/systems.html`, `/request-traces.html` |
+| **Module Workbenches (12)** | **1.** `Entry.Books` (Core GL, Everyday Transactions, Banking, Reports, Period Close) · **2.** `Entry.Treasury` · **3.** `Entry.Payables` · **4.** `Entry.Receivables` · **5.** `Entry.Stock` · **6.** `Entry.Pay` (Payroll) · **7.** `Entry.Assets` · **8.** `Entry.Lease` (Commercial `/leasing/` & Personal Novated `/leases/`) · **9.** `Entry.Loan` · **10.** `Entry.Tax` · **11.** `Entry.Projects` · **12.** `Entry.Investments` | `/` (`Entry.Books`), `/treasury/`, `/payables/`, `/receivables/`, `/stock/`, `/payroll/`, `/assets/`, `/leasing/` & `/leases/`, `/loans/`, `/tax/`, `/projects/`, `/investments/` |
+| **Platform Utility & Learning Surfaces** | **Discovery & Onboarding Wizard** (`onboarding.html`, `life-check.html`, `new-system.html` — see [discovery-onboarding-wizard-ui.md](discovery-onboarding-wizard-ui.md)); **Interactive Tutorials & User Manual** (`tutorials.html`, `tutorial-shell.html`, `/manual/`) | Mounted on the exact same `packages/shared-ui/` CSS tokens, Light/Dark contrast contract, and accessibility standards so no utility view drifts into an orphan style. |
 
 ### 2.1 Authenticated Application Shell
-Every authenticated canonical screen (Home Workbench, 11 Module Workbenches, and Settings / IAM) mounts the same shared shell from `packages/shared-ui/`:
+Every authenticated canonical screen (Home Workbench, 12 Module Workbenches, and Settings / IAM) mounts the same shared shell from `packages/shared-ui/`:
 
 1. **Slim Top Context Bar (max 4 regions):**
    - `Entry` brand mark (navigates to Home Workbench).
-   - **Active System Context:** Entity/book name, functional currency, and Environment badge (with a full-width amber warning strip outside Production).
+   - **Active System Context:** Entity/book name, functional currency, System Switcher link (`systems.html`), and Environment badge (with a full-width amber warning strip outside Production).
    - **Workspace View Indicator:** `Personal View` or `Business View` (clarifying presentation-only scope).
-   - **User Menu Popover:** Secondary controls (`My Preferences`, `Theme`, `Timezone`, `User Manual`, `Settings`, `Sign Out`).
+   - **User Menu Popover:** Secondary controls (`My Preferences`, `Theme` [Light / Dark], `Timezone`, `Interactive Tutorials`, `User Manual`, `Settings`, `Sign Out`).
 2. **Persistent Left Sidebar (fixed pixel width):**
    - Replaces the flat card-grid launcher everywhere.
-   - Grouped by work area (`Money / Planning / Accounting` in Personal view; `Finance / Operations / People / Accounting` in Business view), with `Settings` and `Administration` anchored at the bottom.
+   - Grouped by work area (`Money / Planning / Accounting` in Personal view; `Finance / Operations / People / Accounting` in Business view), with `Settings` and `Administration` (including **Systems & Environments** [`systems.html`] and **Diagnostics** [`request-traces.html` + Outbox Dead-Letter]) anchored at the bottom.
    - Sidebar order is fixed for spatial memory — never dynamically reordered by usage frequency.
 
 ### 2.2 Unauthenticated / Auth Shell (Sign In, Session Expired, First-Time Setup / Password Reset)
@@ -73,12 +84,12 @@ Every Module Workbench is assembled from four predictable, self-collapsing slots
 | **4. In-Place Detail / Review-Before-Commit Drawer** | Slide-over panel for record inspection, editing, inline control evidence, and consequential previews. | Replaces `window.confirm()` on consequential actions with affected records, totals, reversibility, and the exact **Resulting Entry.Books Journal (Dr / Cr)**. |
 
 ### 2.4 Unified 5-Category Business Status Taxonomy
-Operational workbenches must not expose raw outbox plumbing (`Sync Outbox to Entry.Books`) to everyday operators. All operational posting states map to five consistent semantic pills (rendered as dark saturated text on light tinted backgrounds with ≥ 4.5:1 contrast plus an icon/label):
+Operational workbenches must not expose raw outbox plumbing (`Sync Outbox to Entry.Books`) to everyday operators. All operational posting states map to five consistent semantic pills (rendered with flipped contrast — dark saturated text on light tinted backgrounds in Light theme and crisp high-contrast tint pairs in Dark theme — meeting Entry's `>= 7:1` AAA contrast target and never below `4.5:1`, always paired with an icon/label):
 1. `Saved (Draft)`
 2. `Awaiting Approval`
 3. `Approved · Posting Delayed`
 4. `Approved · Posted to Books`
-5. `Failed` (technical retry/dead-letter inspection lives strictly under `Administration`).
+5. `Failed` (technical retry, dead-letter inspection, and correlated request tracing [`request-traces.html`] live strictly under `Administration → Diagnostics`).
 
 ---
 
@@ -90,10 +101,15 @@ Operational workbenches must not expose raw outbox plumbing (`Sync Outbox to Ent
   - **Undirected SoD Conflict Graph ($G_{sod}$):** Mutual-exclusion constraints derived from `controlRole` tags (`maker`, `checker`, `releaser`, `custodian`, `observer`) and explicit toxic-pair rules.
 - A role is valid if and only if its permission set is **downward-closed in $G_{dep}$** and an **independent set in $G_{sod}$** after transitive closure (under `governanceMode = 'DUAL_DUTY_MAKER_CHECKER'`).
 - **Lookup vs. Management Read:** `*:lookup` grants dropdown/reference resolution (`GET /api/v1/.../lookup`) without exposing full management tabs or sensitive fields (e.g., supplier bank details).
-- **Controls-Driven UX:**
-  - Makers see handoff verbs (`Submit for Approval`) rather than disabled `Approve` buttons.
-  - Checkers/Releasers see inline control evidence pinned at the top of the Detail Drawer (3-way match, delegated limit, recent bank-detail changes) with left accent borders.
-  - Record-level ("soft") SoD replaces `Approve` on self-authored records with a calm inline explanation and a one-click `Request Review` action.
+- **Controls-Driven UX & Governance Mode Contract:**
+  - **Under `governanceMode = 'DUAL_DUTY_MAKER_CHECKER'` (multi-user business entities):**
+    - Makers see handoff verbs (`Submit for Approval`) rather than disabled `Approve` buttons.
+    - Checkers/Releasers see inline control evidence pinned at the top of the Detail Drawer (3-way match, delegated limit, recent bank-detail changes) with left accent borders.
+    - Record-level ("soft") SoD replaces `Approve` on self-authored records with a calm inline explanation and a one-click `Request Review` action.
+  - **Under `governanceMode = 'SINGLE_OWNER'` (Personal Finances, Sole Traders & Micro-Businesses):**
+    - Overlapping Maker/Checker/Releaser capabilities are permitted without hard UI blocks; SoD notices render as calm, non-blocking `INFORMATIONAL` badges in Settings/IAM rather than blocking daily workbenches.
+    - The solo owner sees direct single-step save/post actions (still protected by the Review-Before-Commit preview drawer on consequential accounting actions) without forced self-review loops, while self-approved actions remain durably logged in the audit trail for external accountants or tax agents.
+    - Service Principals in multi-user entities remain strictly bound by $G_{sod}$ regardless of UI profile.
 
 ### 3.2 UI-Shaped Read Endpoints
 | Endpoint | Auth | Contract |
@@ -117,10 +133,10 @@ Account visibility stays outside feature RBAC (`permissions.js`) to avoid combin
 - **Layout:** Fixed-width left sidebar + fluid Workbench main pane; `max-width`-constrained forms (`320–500 px`), drawers, and dialogs; two-column Settings layout (left label/description + constrained right controls).
 - **Spacing scale (non-linear, 16 px base):** `4, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256, 384, 512, 640, 768 px`.
 - **Type scale:** Fixed `px`/`rem` scale (never `em` for font size); two core weights (`400`/`500` normal, `600`/`700` bold/semibold); prose constrained to `45–75` characters per line; tabular numerals right-aligned on currency/numeric columns.
-- **Color scales:** Upfront HSL neutral and semantic scales (`100–900`); no pure `#000000` text; flipped light-tint status badges (≥ 4.5:1 contrast); color never used as the sole indicator of meaning.
+- **Color scales & theme parity (Light & Dark):** Upfront HSL neutral and semantic scales (`100–900`) defined for **both Light and Dark themes**; no pure `#000000` text; flipped status badge contrast preserving Entry's `>= 7:1` AAA contrast target ([accessibility-audit.md](accessibility-audit.md)) across Light and Dark modes; color never used as the sole indicator of meaning.
 
-### 4.2 Interaction Ergonomics & Forms
-- **Keyboard-only & deep-linked state:** Full `Tab`/`Shift-Tab`, arrow, `Escape`, and focus-restoration support across every table, tab strip, modal, and drawer; active entity, tab, filters, sort order, and open drawer ID encoded in the URL.
+### 4.2 Interaction Ergonomics, Motion & Forms
+- **Keyboard-only, motion & deep-linked state:** Full `Tab`/`Shift-Tab`, arrow, `Escape`, and focus-restoration support across every table, tab strip, modal, and drawer; primary interactive hit targets `>= 44×44 px` (AAA design target; never below `24×24 px`); honor `prefers-reduced-motion` across all CSS transitions and programmatic smooth-scrolling; active entity, tab, filters, sort order, and open drawer ID encoded in the URL.
 - **Form safety:** Persistent left-aligned labels above inputs; five explicit field states (Default, Focus, Filled/Read-Only/Disabled, Error, Validated); forgiving input normalization; preserve user input on error; **never pre-fill financially risky defaults** (e.g., fixed-asset disposal proceeds, tax overrides, payment-release bank accounts).
 - **Destructive-action hierarchy:** In-page destructive triggers use secondary/tertiary styling; bold solid red styling is reserved strictly for the final confirmation button inside the Review-Before-Commit drawer/dialog, with `Cancel` as the safe default.
 
@@ -128,10 +144,10 @@ Account visibility stays outside feature RBAC (`permissions.js`) to avoid combin
 
 ## 5. Strangler Fig Migration & Wave 4 Release Gates
 
-Legacy screens in `public/` are replaced incrementally behind parallel routes talking to the same `/api/v1` APIs and retired (redirected and deleted) once their replacement Workbench passes all **five release gates**:
+Legacy screens in `public/` (including the interim `Entry.Books → Operations` tab redesign documented in [operations-ux-ia.md](operations-ux-ia.md)) are replaced incrementally behind parallel routes talking to the same `/api/v1` APIs and retired (redirected and deleted) once their replacement Workbench passes all **five release gates**:
 
 1. **Krug's 7-Point Trunk Test:** Every authenticated Canonical Screen passes Site ID, Active Context, Page Name, Primary Sections, Local Navigation, "You Are Here", and Search checks across Maker, Checker, Releaser, and Read-Only modes; the Unauthenticated Auth Shell intentionally omits persistent sidebar/local navigation under the stripped-navigation rule while passing Site ID, Environment Context, and Page Name clarity.
-2. **Nielsen's 10 Usability Heuristics:** Zero unresolved severity-3 (major) or severity-4 (catastrophe) findings across all 14 Canonical Screens (including Sign In, Session Expired, and First-Time Setup / Password Reset).
-3. **WCAG 2.2 Level AA (POUR):** Zero critical/serious automated accessibility violations (e.g., axe-core in Playwright) across desktop and narrow viewports on all 14 Canonical Screens (including the Auth Shell), plus a manual keyboard-only walkthrough (tab order, password toggle, focus trap/restoration, `Escape`, visible focus rings, `aria-live` status updates).
+2. **Nielsen's 10 Usability Heuristics:** Zero unresolved severity-3 (major) or severity-4 (catastrophe) findings across all 15 Canonical Screens (Auth Shell + 14 Authenticated Screens).
+3. **WCAG 2.2 AA Conformance + Entry AAA Targets (POUR):** Zero critical/serious automated accessibility violations (e.g., axe-core in Playwright) across desktop and narrow viewports on all 15 Canonical Screens and utility surfaces, preserving `>= 7:1` Light & Dark theme contrast, `>= 44×44 px` primary targets, and `prefers-reduced-motion` ([accessibility-audit.md](accessibility-audit.md)), plus a manual keyboard-only walkthrough (tab order, password toggle, focus trap/restoration, `Escape`, visible focus rings, `aria-live` status updates).
 4. **3-User DIY Usability Test:** Task-based 15–30 minute walkthroughs across representative roles (Personal/Household, Operational Clerk, Approver/Controller) with top friction resolved before retirement.
-5. **Visual, Token & Combinatorial Invariant Gate:** Zero off-scale spacing/hex tokens, zero `em` font sizing, zero `#000000` text, zero unwired chrome, and full pass of the combinatorial UI capability fuzz suite (`test/ui-capability-fuzz.test.js`) across all valid per-module permission states.
+5. **Visual, Token, CSP & Combinatorial Invariant Gate:** Zero off-scale spacing/hex tokens, zero `em` font sizing, zero `#000000` text, zero unwired chrome, strict CSP compliance (external ES modules, zero inline handlers), and full pass of the combinatorial UI capability fuzz suite (`test/ui-capability-fuzz.test.js`) across all valid per-module permission states.

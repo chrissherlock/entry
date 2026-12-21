@@ -20,7 +20,7 @@ This plan defines a unified UX and permission architecture for **Entry** that ke
 2. **Combinatorics & Automated Testing:** Inside a single module, dependencies and SoD conflicts collapse a $2^k$ power set down to roughly **8–30 valid states** (currently **137 saveable per-module states** across the 11 modules in `sod-conflict-matrix.js`, tightening to **~90–100** once `domainRole` prerequisites are enforced). Because the UI is compositional, automated testing verifies the **sum** of valid states per module ($\sum V_i$) rather than the global Cartesian product ($\prod V_i$), backed by minimal invalid witnesses, a pairwise cross-module covering array, and Home/Sidebar presence checks.
 3. **Account-Level Data Scoping (Payroll Confidentiality):** Account visibility stays out of feature RBAC (`permissions.js`) so it does not explode the permission space. Accounts instead carry a small, orthogonal `access_tier` attribute (`general`, `payroll`, `banking`, `executive`). Payroll posts aggregated summary journals via a `Payroll Clearing` account, cross-tier journals render **masked contra lines** so debits and credits stay balanced visually, and statutory whole-entity reports either require full CoA visibility or roll restricted tiers into an anonymized summary line.
 4. **Structural Inference & CI Governance:** Most permission rules are derived automatically from `module:resource:action` grammar entailment, resource foreign-key `references` (auto-inheriting `:lookup`), and `controlRole` tags (`maker`, `checker`, `releaser`, etc.) for algebraic SoD rules. Automated CI guardrails enforce a self-describing permission schema, cycle detection, no-orphan cross-checks between backend routes and UI manifests, least-privilege runtime smoke tests, and a repo-root rule file (`AGENTS.md` / `CONTRIBUTING.md`).
-5. **The Workbench Pattern, Controls-Driven UX & Screen Scope:** Combinatorial counts do **not** multiply the screens you build. Entry separates **Canonical Screens (14 total: 1 Unauthenticated Auth Shell + 13 Authenticated Screens — Home Workbench, 11 Module Workbenches, and Settings / IAM)**, **Visual Modes (~3–5 per module)**, and **Valid Combinatorial Test States (~10–30 per module)**. Each Module Workbench is assembled from four predictable slots—**Top Action Bar**, **Status & Queue Strip**, **Domain Tabs** (landing dynamically on the first permitted tab), and an **In-Place Detail Drawer**—using internal controls and `controlRole` metadata to drive clean handoffs, inline verification evidence, and graceful record-level SoD messaging.
+5. **The Workbench Pattern, Controls-Driven UX & Screen Scope:** Combinatorial counts do **not** multiply the screens you build. Entry separates **Canonical Screens (15 total: 1 Unauthenticated Auth Shell + 14 Authenticated Screens — Home Workbench, 12 Module Workbenches [`Entry.Books` + 11 operational modules], and Settings / IAM)**, **Visual Modes (~3–5 per module)**, and **Valid Combinatorial Test States (~10–30 per module)**. Each Module Workbench is assembled from four predictable slots—**Top Action Bar**, **Status & Queue Strip**, **Domain Tabs** (landing dynamically on the first permitted tab), and an **In-Place Detail Drawer**—using internal controls and `controlRole` metadata to drive clean handoffs, inline verification evidence, and graceful record-level SoD messaging.
 6. **Extensibility, Custom Modules & Sole-Trader SoD:** Specialized third-party utilities and custom vertical modules integrate cleanly without polluting Entry's core schema or UI by combining **Service Principals**, **namespaced DAG extensions (`ext.*`)**, **`external_id`/idempotency keys**, **namespaced `JSONB` metadata**, **outbox-backed webhooks**, **declarative Workbench drawer cards**, and an **entity-level SoD mode** (`strict` vs. `SINGLE_OWNER` / `advisory`) for solo operators.
 
 ---
@@ -54,14 +54,14 @@ Specifically, the friction comes from six concrete issues:
 
 ### 3.1 Application Shells (Authenticated & Unauthenticated)
 
-#### Authenticated Shell (Shared Across All 13 Authenticated Screens)
+#### Authenticated Shell (Shared Across All 14 Authenticated Screens)
 
 * **Slim Top Context Bar (Max 4 Regions):**
   1. `Entry` brand mark (returns to Home).
-  2. **Active System Context:** Entity/book name, currency, and a prominent Environment badge (with a full-width amber warning strip in `Testing` / `Development`).
+  2. **Active System Context:** Entity/book name, currency, System Switcher (`systems.html`), and a prominent Environment badge (with a full-width amber warning strip in `Testing` / `Development`).
   3. **Workspace View Indicator:** `Personal View` or `Business View` with a clear explanation that it affects presentation only.
-  4. **User Menu Popover:** Houses secondary controls (`My Preferences`, `Theme`, `Timezone`, `User Manual`, `Settings`, `Sign Out`).
-* **Persistent Left Sidebar:** Replaces the card-grid launcher everywhere. Grouped by user work area (`Money / Planning / Accounting` in Personal view; `Finance / Operations / People / Accounting` in Business view), with `Settings` and `Administration` anchored at the bottom.
+  4. **User Menu Popover:** Houses secondary controls (`My Preferences`, `Theme` [Light / Dark], `Timezone`, `Interactive Tutorials`, `User Manual`, `Settings`, `Sign Out`).
+* **Persistent Left Sidebar:** Replaces the card-grid launcher everywhere. Grouped by user work area (`Money / Planning / Accounting` in Personal view; `Finance / Operations / People / Accounting` in Business view), with `Settings` and `Administration` (including **Systems & Environments** [`systems.html`] and **Diagnostics** [`request-traces.html` + Outbox Dead-Letter]) anchored at the bottom.
 
 #### Unauthenticated / Auth Shell (Sign In, Session Expired, First-Time Setup / Password Reset)
 
@@ -115,7 +115,7 @@ Because each Module Workbench is composed dynamically from `GET /api/v1/me/capab
 
 | Layer | Exact Scale in Entry | What It Actually Is | How You Use It |
 | :--- | :--- | :--- | :--- |
-| **Canonical Screens** | **14** *(1 Unauthenticated Auth Shell + Home Workbench + 11 Module Workbenches + Settings / IAM)* | The actual UI views designed and built. | Your build list—every job (from sign-in to daily ledger work) has one door. |
+| **Canonical Screens** | **15** *(1 Unauthenticated Auth Shell + Home Workbench + 12 Module Workbenches [`Entry.Books` + 11 operational modules] + Settings / IAM)* | The actual UI views designed and built (plus shared-token utility surfaces: Onboarding Wizard, Tutorials, User Manual). | Your build list—every job (from sign-in to daily ledger work) has one door. |
 | **Visual Modes per Screen** | **~3–5 per module** (e.g., *Maker*, *Checker*, *Releaser*, *Read-Only*, *Config*) | Distinct visual shapes the same screen takes when inspected by eye. | What you design for and spot-check in the browser. |
 | **Valid Combinatorial States** | **137 currently saveable** *(~90–100 after `domainRole` prerequisites)* | Every legal subset of permissions inside each module. | What the automated Node/Playwright test suite runs through to verify zero dead tabs, empty bars, or `403`s. |
 
@@ -230,20 +230,34 @@ Most ERPs treat Segregation of Duties and internal controls purely as **negative
 
 ---
 
-## 4. Role-First Workflow Map (Baseline Archetypes)
+## 4. Role-First Workflow Map (Full Domain & Governance Coverage)
 
-To ensure screens are designed around real daily jobs rather than database tables, workflows are separated by **rhythm** (Daily vs. Periodic) and filtered by **what to hide**.
+To ensure all 12 Module Workbenches, Home, and Settings / IAM are designed around real daily jobs rather than database tables, workflows are separated by **rhythm** (Daily vs. Periodic) and filtered by **what to hide**.
+
+### 4.1 Core Operational & Governance Archetypes
 
 | Formal Role | Daily Workflows *(Action Bar + Work Queue)* | Periodic Workflows *(Secondary Tabs / Scheduled)* | What to Hide *(Anti-SAP Filter)* |
 | :--- | :--- | :--- | :--- |
-| **Personal / Household User** | Record expense, income, or transfer; attach receipt; check everyday & offset balances; pay upcoming bills. | Match bank transactions; review home loan interest audit or novated lease savings; check budget & net worth. | Debits/credits, GL account numbers, control accounts, journal batches, outbox status. |
-| **AP Clerk** | Enter supplier bills from email/PDF; match bills to POs/receipts; maintain suppliers; assemble draft payment batches. | Review supplier aging; reconcile supplier statements; chase stuck approvals. | Payment release (SoD), GL expense-account pickers (default by supplier/category), outbox sync. |
-| **AR Clerk** | Create & send customer invoices; record incoming payments; follow up overdue invoices. | Send monthly customer statements; review AR aging; flag doubtful debts. | Control-account wiring, revenue-recognition rules, period locking. |
-| **Payroll Officer** | Maintain employee records; prepare pay run; review gross-to-net & exceptions; issue payslips. | Superannuation & tax filings; payroll summaries; year-end statements. | Picking 5+ GL wage/liability/clearing accounts on every pay run. |
-| **Stock / Operations Clerk** | Receive stock; issue/consume items; transfer between locations; log project time & materials. | Stocktakes & cycle counts; record shrinkage/discrepancies; check low-stock alerts. | Inventory asset, COGS, and shrinkage GL mappings on the new-SKU form. |
-| **Bookkeeper / GL Accountant** | Categorize & match bank feeds; post/fix routine journals; clear reconciliation exceptions. | Bank/card reconciliations; BAS/GST & tax workpapers; accruals/prepayments; depreciation runs. | DevOps/deployment pipelines, environment promotion, raw outbox retry controls. |
-| **Controller / Approver / Owner** | Review & approve pending bills, payment batches, payroll runs, and journal drafts; check cash position & alerts. | Close fiscal periods; review P&L, Balance Sheet, Cash Flow; oversee loans, leases, investments, budgets. | High-volume data-entry forms (keep approvals, variances, and exceptions front & center). |
-| **System Administrator** | Manage users, roles, and SoD conflicts; inspect failed accounting deliveries; configure module defaults. | Review audit trails; manage environments/systems, cutover controls, and backups. | Keep admin completely separated from day-to-day operational workbenches. |
+| **Personal / Household User** | Record expense, income, or transfer; attach receipt (with PDF/OCR extraction); check everyday & offset balances; pay upcoming bills. | Match bank transactions; review home loan interest audit, novated lease savings/deed settlements, and investment holdings; check budget & net worth. | Debits/credits, GL account numbers, control accounts, journal batches, outbox status. |
+| **Sole Trader / Small Business Owner (`SINGLE_OWNER`)** | Enter bills, customer invoices, and receipts directly; match bank feeds; pay suppliers; check cash position & BAS estimate (advisory SoD, single-step save/post). | Reconcile bank/card accounts; prepare BAS/GST; review P&L, Balance Sheet, loans, leases, and fixed assets; export pack for accountant. | Blocking Maker/Checker self-review walls, raw outbox retry plumbing, multi-user enterprise IAM clutter. |
+| **AP Clerk (`Entry.Payables`)** | Enter supplier bills from email/PDF; match bills to POs/receipts; maintain suppliers; assemble draft payment batches. | Review supplier aging; reconcile supplier statements; chase stuck approvals. | Payment release (SoD), GL expense-account pickers (default by supplier/category), outbox sync. |
+| **AR Clerk (`Entry.Receivables`)** | Create & send customer invoices; issue credit notes / source invoice adjustments; record & match cash settlements; follow up overdue invoices. | Send monthly customer statements; review AR aging; flag doubtful debts. | Control-account wiring, revenue-recognition rules, period locking, outbox sync. |
+| **Payroll Officer (`Entry.Pay`)** | Maintain employee records; prepare pay run; review gross-to-net & exceptions; issue payslips. | Superannuation & tax filings; payroll summaries; year-end statements. | Picking 5+ GL wage/liability/clearing accounts on every pay run. |
+| **Stock / Operations Clerk (`Entry.Stock`)** | Receive stock; issue/consume items; transfer between locations; record inventory adjustments with reason codes. | Stocktakes & cycle counts; record shrinkage/discrepancies; check low-stock alerts. | Inventory asset, COGS, and shrinkage GL mappings on the new-SKU form; company-wide P&L. |
+| **Bookkeeper / GL Accountant (`Entry.Books`)** | Categorize & match bank feeds; post/fix routine journals; clear reconciliation exceptions. | Bank/card reconciliations; BAS/GST & tax workpapers; accruals/prepayments; depreciation runs. | DevOps/deployment pipelines, environment promotion, raw outbox retry & request-trace controls. |
+| **Controller / Approver / Owner (`DUAL_DUTY`)** | Review & approve pending bills, payment batches, payroll runs, and journal drafts with inline control evidence; check cash position & alerts. | Close fiscal periods; review P&L, Balance Sheet, Cash Flow; oversee loans, leases, investments, budgets, and control-account tie-outs. | High-volume data-entry forms (keep approvals, variances, and exceptions front & center). |
+| **System Administrator (`Admin Duty`)** | Manage users, per-module roles, Service Principals, and SoD conflicts; inspect failed accounting deliveries and correlated request traces (`Administration → Diagnostics`); configure module defaults. | Review immutable audit trails; manage multi-system Catalog & DEV/TEST/PROD promotion (`systems.html`), cutover controls, and backups. | Keep admin completely separated from day-to-day operational workbenches. |
+
+### 4.2 Specialist Module & External Roles
+
+| Specialist / External Role | Daily / Engagement Workflows *(Action Bar + Work Queue)* | Periodic Workflows *(Secondary Tabs / Scheduled)* | What to Hide *(Anti-SAP Filter)* |
+| :--- | :--- | :--- | :--- |
+| **Treasury / Cash & Debt Manager (`Entry.Treasury`, `Entry.Loan`)** | Ingest & match bank feeds; manage physical vs. virtual offset allocations; execute inter-account transfers; **release** approved payment batches (Releaser SoD role); monitor cash forecast. | FX revaluation; home/commercial loan daily interest & offset audit; redraw/refinance reviews; treasury control tie-outs. | AP bill creation, supplier bank-detail edits (SoD), manual GL journal plumbing, outbox sync. |
+| **Asset & Lease Administrator (`Entry.Assets`, `Entry.Lease`)** | Capitalise fixed assets; onboard commercial (AASB 16) or novated leases; record lease payments, CPI/modifications, asset disposals (explicit proceeds input), and deed settlements. | Run depreciation & amortisation schedules; IBR curve & CPI resets; AASB 16 disclosure schedules & current/non-current reclassifications; novated FBT year-end reconciliation. | Hardcoded `$0` disposal defaults, raw GL RoU/depreciation mappings on daily forms, outbox sync. |
+| **Project / Job Costing Manager (`Entry.Projects`)** | Manage active projects; log & approve time and materials; track WIP and budget burn; trigger milestone billing handoffs. | Project profitability & variance reviews; WIP-to-revenue/COGS closeout; budget re-forecasting. | Company-wide P&L, bank balances, `access_tier: payroll` salaries, GL clearing accounts. |
+| **Investment / Portfolio Manager (`Entry.Investments`)** | Record buy/sell trades (`investment.trade_buy` / `trade_sell`), dividends/distributions, corporate actions, and portfolio cash transfers; monitor live valuation. | Inspect individual tax lots & parcel selection; review CGT realised gain/loss statements; year-end distribution/AMMA statements & rebalancing. | Operational AP/AR/Payroll, raw GL clearing pickers on trade entry, outbox sync. |
+| **External Tax / BAS Agent (`Entry.Tax` + Read-Only `Entry.Books`)** | Review GST/BAS coding exceptions; inspect effective-dated tax-code provenance; drill down from tax lines into posted journals and source receipts/invoices. | Prepare & lock BAS/IAS snapshots; review cash-basis GST adjustments, FBT, and year-end tax workpapers; export statutory schedules. | Operational create/edit/approve buttons (AP/AR/Stock/Payroll), IAM admin, outbox retry controls. |
+| **Internal / External Auditor (Read-Only Observer)** | Inspect posted journals, Maker/Checker/Releaser approval provenance, immutable audit trails, control-account tie-outs, and attached source evidence. | Period-end Trial Balance & financial statement tie-out; SoD compliance & waiver review; export audit evidence packs. | All Top Action Bars, create/edit/approve/release buttons, and disabled greyed-out controls. |
 
 ---
 
@@ -389,14 +403,16 @@ ENTRY USER-PERMISSION GRAPH
  │    ├── Commercial Leases
  │    └── Novated Leases
  │
- ├── Payables (Sibling Root)    ── ─ ─ ─► [System-level posting to Books]
- ├── Payroll (Sibling Root)     ── ─ ─ ─► [System-level summary posting to Books]
- ├── Treasury (Sibling Root)    ── ─ ─ ─► [System-level posting to Books]
- ├── Stock (Sibling Root)       ── ─ ─ ─► [System-level posting to Books]
- ├── Assets (Sibling Root)      ── ─ ─ ─► [System-level posting to Books]
- ├── Projects (Sibling Root)
- ├── Tax / BAS (Sibling Root)
- └── Investments (Sibling Root)
+ ├── Payables (Sibling Root)     ── ─ ─ ─► [System-level posting to Books]
+ ├── Receivables (Sibling Root)  ── ─ ─ ─► [System-level posting to Books]
+ ├── Payroll (Sibling Root)      ── ─ ─ ─► [System-level summary posting to Books]
+ ├── Treasury (Sibling Root)     ── ─ ─ ─► [System-level posting to Books]
+ ├── Loans (Sibling Root)        ── ─ ─ ─► [System-level posting to Books]
+ ├── Stock (Sibling Root)        ── ─ ─ ─► [System-level posting to Books]
+ ├── Assets (Sibling Root)       ── ─ ─ ─► [System-level posting to Books]
+ ├── Projects (Sibling Root)     ── ─ ─ ─► [System-level posting to Books]
+ ├── Tax / BAS (Sibling Root)    ── ─ ─ ─► [System-level posting to Books]
+ └── Investments (Sibling Root)  ── ─ ─ ─► [System-level posting to Books]
 
 Legend:
  ├──  User permission requires parent permission (G_dep)
@@ -444,7 +460,7 @@ As new features and permissions are added over time, compliance must be enforced
    * **No-Orphan Cross-Check:** Cross-checks `permissions.js`, API route middleware, and the Module UI Manifest. Any backend permission lacking a UI slot (unless marked `backendOnly: true`) or any UI button referencing an unregistered permission fails CI.
    * **Auto-Scaling Combinatorial & Fuzz Suite:** Because the valid-state enumerator and UI invariant fuzzer read directly from the registry, adding a new permission automatically puts it under exhaustive per-module and randomized UI testing.
    * **Explicit SoD Acknowledgment:** Any new `write`, `approve`, or `release` permission must either carry a `controlRole` (inheriting algebraic SoD rules) or explicitly declare `sodConflicts: 'none'` so SoD review is always visible in the diff.
-3. **Repo-Level Developer & AI Guardrails (`AGENTS.md` / `CONTRIBUTING.md`):** Maintain a concise *"Adding a New Permission"* rule at the repository root pointing to `devdocs/plans/entry-ux-consolidation-plan.md` and the CI validation command, ensuring both human contributors and AI coding assistants follow the schema and get immediate, actionable test feedback if anything is missed.
+3. **Repo-Level Developer & AI Guardrails (`AGENTS.md` / `CONTRIBUTING.md`):** Maintain a concise *"Adding a New Permission"* rule at the repository root pointing to `devdocs/plans/2026-12-16-entry-ux-consolidation-usability-plan.md` and the CI validation command, ensuring both human contributors and AI coding assistants follow the schema and get immediate, actionable test feedback if anything is missed.
 
 ### 6.8 Structural Permission Inference (Baking Dependencies Into the Model)
 
@@ -587,7 +603,7 @@ The roadmap weaves the **4-Wave Remediation Plan** from `devdocs/audits/entry_fu
   * [ ] Fix `erp-shell.js` to render `app.displayName` instead of `app.name`.
   * [ ] Add a disposal proceeds input to `apps/assets/` (remove hardcoded `proceedsCents: 0` in `apps/assets/public/assets-app.js`).
   * [ ] Hide raw outbox sync buttons behind `Administration` diagnostics and freeze adding new features to `Entry.Books → Operations`.
-  * [ ] Publish the **14-Screen Canonical UI Map** (1 Unauthenticated Auth Shell + 13 Authenticated Screens) declaring which `apps/*` modules replace legacy `public/` tabs (building on the canonical Novated/Commercial Leasing consolidation in `apps/leasing/`).
+  * [ ] Publish the **15-Screen Canonical UI Map** (1 Unauthenticated Auth Shell + 14 Authenticated Screens: Home Workbench, 12 Module Workbenches including `Entry.Receivables`, and Settings / IAM — plus shared-token utility surfaces) declaring which `apps/*` modules replace legacy `public/` tabs (building on the canonical Novated/Commercial Leasing consolidation in `apps/leasing/` & `apps/leases/`).
 
 ### Wave 2 / Phase 1A: Runtime RBAC, Accounting Invariants & Permission Graph Foundation *(1–2 Weeks)*
 
@@ -624,10 +640,10 @@ The roadmap weaves the **4-Wave Remediation Plan** from `devdocs/audits/entry_fu
 
 ### Phase 3: Onboarding, Settings & Verification
 
-* [ ] Unify `onboarding.html`, `new-system.html`, and `life-check.html` into one plain-English guided first-run flow.
-* [ ] Split `settings.html` into `My Preferences`, `Organisation` (including Entity-Level SoD Mode), `People & Access` (embedding the Interactive Permission DAG Explorer and Service Principal management), and `Accounting Configuration`.
+* [ ] Unify `onboarding.html`, `new-system.html`, and `life-check.html` into one plain-English guided first-run flow aligned with [discovery-onboarding-wizard-ui.md](../../docs/specs/discovery-onboarding-wizard-ui.md) and shared `packages/shared-ui/` tokens.
+* [ ] Split `settings.html` into `My Preferences`, `Organisation` (including Entity-Level SoD Mode), `People & Access` (embedding the Interactive Permission DAG Explorer and Service Principal management), `Accounting Configuration`, and `Administration` (consolidating **Systems & Environments** [`systems.html`] and **Diagnostics** [`request-traces.html` + Outbox Dead-Letter]).
 * [ ] Run real-user "bite your tongue" usability sessions on the 3–4 core golden paths.
-* [ ] Resolve remaining WCAG 2.2 AA gaps (ARIA tab panels, unlabeled controls, Posting Rules badge contrast, `aria-live` banners) and add browser-level keyboard/zoom accessibility tests (tracked in #154).
+* [ ] Resolve remaining WCAG 2.2 AA / Entry AAA contrast & target-size gaps (ARIA tab panels, unlabeled controls, Posting Rules badge contrast, `aria-live` banners, Light/Dark `>= 7:1` parity) and add browser-level keyboard/zoom accessibility tests (tracked in #154).
 
 ---
 
@@ -640,7 +656,7 @@ The roadmap weaves the **4-Wave Remediation Plan** from `devdocs/audits/entry_fu
 
 ## 11. Wave 4 Design, Interaction & Quality Standards
 
-This section establishes enforceable visual, interaction, usability, and accessibility standards for building Entry's 14 Canonical Screens (Unauthenticated Auth Shell, Home Workbench, 11 Module Workbenches, and Settings / IAM) in Wave 4. It pairs five curated UI/UX reference books with two industry-standard evaluation checklists—Jakob Nielsen's 10 Usability Heuristics and the W3C WCAG 2.2 POUR framework—so both human contributors and AI coding assistants share one concrete engineering bar.
+This section establishes enforceable visual, interaction, usability, and accessibility standards for building Entry's 15 Canonical Screens (Unauthenticated Auth Shell, Home Workbench, 12 Module Workbenches, and Settings / IAM) and shared-token utility surfaces in Wave 4. It pairs five curated UI/UX reference books with two industry-standard evaluation checklists—Jakob Nielsen's 10 Usability Heuristics and the W3C WCAG 2.2 POUR framework (preserving Entry's existing Level AAA contrast and hit-target design targets in [accessibility-audit.md](../../docs/specs/accessibility-audit.md))—so both human contributors and AI coding assistants share one concrete engineering bar.
 
 ### 11.1 Reference Stack & Excluded Titles
 
@@ -653,8 +669,8 @@ This section establishes enforceable visual, interaction, usability, and accessi
 | *Don't Make Me Think, Revisited* | Steve Krug | Usability & copy gate: Trunk Test navigation audit, *Clarity trumps consistency*, *Omit needless words*, Reservoir of Goodwill, and 3-user DIY usability testing. |
 | *Designing User Interfaces* (selected chapters) | Michał & Diana Malewicz | Component spec for dense data Tables & Graphs (grayscale-first, alignment, padding, narrow-screen stacking) and Forms (5 field states, widths, radio vs. dropdown thresholds). |
 | *Designing Interfaces*, 2nd Edition (2011; 3rd ed. published 2020) | Jenifer Tidwell | Core interaction & behavior spec for daily-use tools: keyboard-only operation, streamlined repetition, spatial memory, habituation guardrails, safe exploration, reentrance, 80/20 distance reduction, deep-linked URL state, and forgiving input formats. |
-| 10 Usability Heuristics for User Interface Design | Jakob Nielsen (Nielsen Norman Group) | Standard usability inspection checklist for Wave 4 heuristic walkthroughs across all 14 Canonical Screens (including the Auth Shell). |
-| WCAG 2.2 — POUR Principles (Level AA Target) | W3C Web Accessibility Initiative | Standard accessibility conformance checklist covering Perceivable, Operable, Understandable, and Robust criteria. |
+| 10 Usability Heuristics for User Interface Design | Jakob Nielsen (Nielsen Norman Group) | Standard usability inspection checklist for Wave 4 heuristic walkthroughs across all 15 Canonical Screens (including the Auth Shell). |
+| WCAG 2.2 — POUR Principles (Level AA Conformance + Entry AAA Design Targets) | W3C Web Accessibility Initiative | Standard accessibility conformance checklist covering Perceivable, Operable, Understandable, and Robust criteria while preserving Entry's `>= 7:1` Light/Dark contrast and `>= 44×44 px` target-size contracts ([accessibility-audit.md](../../docs/specs/accessibility-audit.md)). |
 
 #### Excluded Titles (Evaluated & Out of Scope)
 
@@ -697,8 +713,8 @@ The following evaluated books are intentionally excluded from Entry's standards 
 
 #### Color, Depth & Status Badges
 
-* **Upfront HSL Shade Scales (100–900) — No Pure Black:** Define 8–10 cool blue-tinted neutral greys (replacing `#000000` with a dark tinted neutral) and 5–10 shades per primary and semantic color upfront in HSL rather than generating ad-hoc shades via `lighten()`/`darken()`. Increase saturation near lightness extremes so tints and shades stay crisp. Rotate warning yellow hues ~20–30° toward orange as they darken so warning states remain warm and legible instead of muddy brown.
-* **Flip Contrast on Status Badges & Banners:** For Entry's 5-category status taxonomy (`Saved (Draft)`, `Awaiting Approval`, `Approved · Posting Delayed`, `Approved · Posted to Books`, `Failed`), use dark saturated text on a light tinted background rather than white text on heavy dark pills—achieving ≥ 4.5:1 contrast without visually overpowering dense tables. On dark/colored panels, never place grey or low-opacity white secondary text; hand-pick a lighter shade sharing the panel's hue.
+* **Upfront HSL Shade Scales (100–900) — Light & Dark Themes, No Pure Black:** Define 8–10 cool blue-tinted neutral greys (replacing `#000000` with a dark tinted neutral) and 5–10 shades per primary and semantic color upfront in HSL for **both Light and Dark themes** rather than generating ad-hoc shades via `lighten()`/`darken()`. Increase saturation near lightness extremes so tints and shades stay crisp. Rotate warning yellow hues ~20–30° toward orange as they darken so warning states remain warm and legible instead of muddy brown.
+* **Flip Contrast on Status Badges & Banners (Preserve `>= 7:1` AAA Target):** For Entry's 5-category status taxonomy (`Saved (Draft)`, `Awaiting Approval`, `Approved · Posting Delayed`, `Approved · Posted to Books`, `Failed`), use dark saturated text on a light tinted background in Light theme (and crisp high-contrast tint pairs in Dark theme)—preserving Entry's `>= 7:1` Level AAA contrast design target (and never below `4.5:1`) without visually overpowering dense tables. On dark/colored panels, never place grey or low-opacity white secondary text; hand-pick a lighter shade sharing the panel's hue.
 * **Depth & De-Emphasized Chrome:** Reduce heavy borders by separating regions with subtle background-tint shifts, generous spacing, or a two-part elevation shadow scale (soft direct shadow + tight ambient shadow, fading the ambient shadow at higher elevations). Soften solid icons (whose greater pixel density competes with adjacent text) using lower contrast so icons sit calmly beside labels.
 * **Inline Control Evidence Accent Borders:** Render Detail Drawer internal-control alerts (3-way match status, delegated limit checks, bank-detail-change warnings, soft-SoD notices) with crisp colored left accent borders rather than full warning boxes.
 * **Don't Rely on Color Alone:** Always pair semantic colors (positive/negative figures, status pills, validation alerts) with icons and explicit text labels for color-vision accessibility.
@@ -712,7 +728,7 @@ The following evaluated books are intentionally excluded from Entry's standards 
 * **Keyboard-Only & Streamlined Repetition:** Every Workbench table, form, journal line grid, and Detail Drawer must be fully operable via `Tab`/`Shift-Tab`, arrow keys, `Escape`, and standard shortcuts without forcing frequent operators to bounce between keyboard and mouse. Design high-volume repetitive tasks (approvals, bank coding, reconciliation, line matching) to minimize clicks per repetition.
 * **Spatial Memory & Habituation Guardrails:** Keep sidebar navigation items, Top Action Bar buttons, and drawer/dialog footer actions in consistent, fixed positions—never dynamically reorder them based on usage frequency, because daily staff locate controls by position. Avoid confirmation modals on routine, reversible actions so users do not develop a reflex to dismiss real warnings without reading them.
 * **Safe Exploration, Reentrance & Prospective Memory:** Guarantee predictable Back navigation, Cancel buttons, and clear Escape Hatches out of Wizards and Modal Panels. Preserve in-progress draft inputs when a user switches tasks or closes a drawer mid-entry so interrupted work can be resumed safely.
-* **Keep Distances Short (80/20 Rule):** Structure the 13 Workbenches so roughly 80% of daily actions finish in zero or one navigation jump using Two-Panel Selectors (list + In-Place Detail Drawer) or List Inlays rather than multi-page hops or nested modals.
+* **Keep Distances Short (80/20 Rule):** Structure the 14 Authenticated Screens (Home, 12 Module Workbenches, Settings / IAM) so roughly 80% of daily actions finish in zero or one navigation jump using Two-Panel Selectors (list + In-Place Detail Drawer) or List Inlays rather than multi-page hops or nested modals.
 * **Deep-Linked State:** Encode active filters, sort order, entity/book context, active tab, and open record/drawer ID in the URL so bookkeepers, controllers, and external auditors can bookmark, reload, or share exact ledger views.
 * **Progressive Disclosure, Staged Disclosure & Progressive Reduction:**
   * Use **Progressive Disclosure** for Personal vs. Business/Full Accounting views (revealing GL/Dr-Cr/control metadata on demand).
@@ -757,7 +773,7 @@ The following evaluated books are intentionally excluded from Entry's standards 
 
 *(Source: Don't Make Me Think, Revisited)*
 
-* **Krug's Trunk Test (Required on All 13 Authenticated Screens; Stripped-Nav Subset on Auth Shell):** A user dropped blind onto any authenticated screen must instantly identify:
+* **Krug's Trunk Test (Required on All 14 Authenticated Screens; Stripped-Nav Subset on Auth Shell):** A user dropped blind onto any authenticated screen must instantly identify:
   1. **Site ID:** Entry brand mark (links back to Home).
   2. **Active Context:** Entity/book name, currency, and Environment badge (plus amber strip outside Production).
   3. **Page Name:** Heading matching the exact sidebar item the user clicked.
@@ -781,7 +797,7 @@ Nielsen's 10 Usability Heuristics (published 1994, maintained by Nielsen Norman 
 | 1 | Visibility of system status | Always show active entity/book, environment (Testing/Development amber strip), loading/saving progress, live queue counts, and plain posting status (`Saved (Draft)`, `Awaiting Approval`, `Approved · Posting Delayed`, `Approved · Posted to Books`, `Failed`). |
 | 2 | Match between system and the real world | Speak everyday financial language (Business View / Personal View), not database or architecture terms. Hide outbox sync buttons, raw GL wiring, and jargon during normal operational entry. |
 | 3 | User control and freedom | Provide Cancel, Back, and Escape Hatches on every Wizard, Modal, and Detail Drawer; preserve unsaved form drafts; use immutable accounting reversals and Request Changes handoffs cleanly. |
-| 4 | Consistency and standards | Enforce the exact four-slot Workbench layout, shared Slim Top Context Bar, fixed sidebar order, unified 5-category status taxonomy, and consistent button/icon vocabulary across all 13 authenticated screens—and shared tokens, form hygiene, and environment warning strip on the Auth Shell. |
+| 4 | Consistency and standards | Enforce the exact four-slot Workbench layout, shared Slim Top Context Bar, fixed sidebar order, unified 5-category status taxonomy, and consistent button/icon vocabulary across all 14 authenticated screens—and shared tokens, form hygiene, and environment warning strip on the Auth Shell. |
 | 5 | Error prevention | Replace `window.confirm()` with the Review-Before-Commit Dr/Cr preview drawer; apply Good Defaults only where safe (never risking financial fields like disposal proceeds); surface 3-way match and bank-change warnings inline before approval; enforce DAG/SoD constraints structurally so invalid actions never render. |
 | 6 | Recognition rather than recall | Keep entity/period context visible, pin control evidence and rejection notes inside the Detail Drawer, use persistent field labels (not disappearing placeholders), show searchable pickers (instead of memorizing account codes), and preserve deep-linked filters. |
 | 7 | Flexibility and efficiency of use | Support full keyboard navigation (`Tab`/arrows/`Escape`/shortcuts), quick Queue Strip filter pills, In-Place Detail Drawer triage (next/previous items without losing queue position), and streamlined repetitive actions for frequent bookkeepers and approvers. |
@@ -791,16 +807,16 @@ Nielsen's 10 Usability Heuristics (published 1994, maintained by Nielsen Norman 
 
 ---
 
-### 11.9 Standard Checklist B: WCAG 2.2 POUR Principles (Level AA Target)
+### 11.9 Standard Checklist B: WCAG 2.2 POUR Principles (Level AA Conformance + Entry AAA Design Targets)
 
-WCAG 2.2 (W3C Web Content Accessibility Guidelines) organizes accessibility testing around four foundational principles—**Perceivable, Operable, Understandable, and Robust (POUR)**. Targeting Level AA ensures Entry remains usable with keyboards, screen readers, zoom/low-vision settings, and color-vision deficiencies across office and remote contexts:
+WCAG 2.2 (W3C Web Content Accessibility Guidelines) organizes accessibility testing around four foundational principles—**Perceivable, Operable, Understandable, and Robust (POUR)**. Entry targets Level AA conformance across all 15 Canonical Screens while **preserving** its existing Level AAA design targets (`>= 7:1` Light & Dark theme contrast, `>= 44×44 px` primary interactive targets, and `prefers-reduced-motion` support per [accessibility-audit.md](../../docs/specs/accessibility-audit.md)):
 
-| Principle | Core WCAG 2.2 AA Focus Areas | Concrete Entry Implementation & CI/QA Checks |
+| Principle | Core WCAG 2.2 AA / Entry AAA Focus Areas | Concrete Entry Implementation & CI/QA Checks |
 | :--- | :--- | :--- |
-| P — Perceivable | Text alternatives (1.1.1); semantic structure & reading order (1.3.1); color not sole cue (1.4.1); contrast ≥ 4.5:1 normal text, ≥ 3:1 large text & UI components/borders (1.4.3, 1.4.11); resize/reflow without horizontal page overflow (1.4.4, 1.4.10). | Provide `alt`/`aria-label` text on icon-only controls and charts; use proper semantic table headers (`<th scope>`); pair status badge colors and P&L variance colors with icons + text; verify flipped light-tint badge contrast; never disable pinch-to-zoom; stack narrow-screen rows gracefully (allowing local scroll only inside dense 2D financial grids). |
-| O — Operable | Full keyboard access & zero keyboard traps (2.1.1, 2.1.2); skip-to-content / landmark navigation (2.4.1); descriptive page titles (2.4.2); logical focus order & visible unobscured focus indicator (2.4.3, 2.4.7, 2.4.11); pointer target sizes ≥ 24×24 CSS px minimum, 44×44 px preferred for touch (2.5.8). | Drive every sidebar link, Domain Tab, Queue Strip filter, table row, Review-Before-Commit drawer, and confirmation modal by keyboard alone; trap focus inside open modal dialogs, close on `Escape`, and restore focus to the triggering row/button on close; keep focus rings high-contrast and never hidden behind sticky bars; ensure no essential actions rely exclusively on hover. |
-| U — Understandable | Page language attribute (3.1.1); predictable navigation & no surprise context shifts on input (3.2.1–3.2.4); clear error identification in text (3.3.1); persistent visible labels (3.3.2); actionable error suggestions (3.3.3); financial/data error prevention via review, reversal, or confirmation (3.3.4). | Set HTML `lang` attribute accurately; keep sidebar/tab order consistent across all 13 authenticated screens; never auto-submit or navigate solely on focus/dropdown change without clear affordance; associate every input via explicit `<label for="id">`; list validation errors clearly in text alongside exact recovery guidance; require Review-Before-Commit previews before posting journals, releasing payment batches, running payroll, disposing assets, or closing periods. |
-| R — Robust | Valid semantic HTML and accurate Name, Role, Value exposure (4.1.2); programmatically determinable status messages (4.1.3). | Use native `<button>`/`<a>`/`<nav>`/`<main>`/`<aside>`/`<table>` elements before custom ARIA; expose dynamic state on custom components (`role="tablist"`/`aria-selected` on Domain Tabs, `role="dialog"`/`aria-modal` on Detail Drawers, `aria-expanded` on collapsible sections); announce live updates (saved confirmation, posting delayed/posted transitions, validation error summaries, updated queue counts) via `aria-live` regions so screen readers speak changes without stealing focus. |
+| P — Perceivable | Text alternatives (1.1.1); semantic structure & reading order (1.3.1); color not sole cue (1.4.1); contrast `>= 7:1` Light & Dark AAA design target (`>= 4.5:1` AA floor, `>= 3:1` UI components/borders — 1.4.3, 1.4.6, 1.4.11); resize/reflow without horizontal page overflow (1.4.4, 1.4.10). | Provide `alt`/`aria-label` text on icon-only controls and charts; use proper semantic table headers (`<th scope>`); pair status badge colors and P&L variance colors with icons + text; verify flipped badge contrast in **both Light and Dark themes**; never disable pinch-to-zoom; stack narrow-screen rows gracefully (allowing local scroll only inside dense 2D financial grids). |
+| O — Operable | Full keyboard access & zero keyboard traps (2.1.1, 2.1.2); skip-to-content / landmark navigation (2.4.1); descriptive page titles (2.4.2); logical focus order & visible unobscured focus indicator (2.4.3, 2.4.7, 2.4.11); primary interactive target sizes `>= 44×44 px` AAA target (`>= 24×24 px` AA floor — 2.5.5, 2.5.8); reduced motion (`prefers-reduced-motion`). | Drive every sidebar link, Domain Tab, Queue Strip filter, table row, Review-Before-Commit drawer, auth password toggle, and confirmation modal by keyboard alone; trap focus inside open modal dialogs, close on `Escape`, and restore focus to the triggering row/button on close; keep focus rings high-contrast and never hidden behind sticky bars; honor `prefers-reduced-motion` for transitions and smooth scrolling; ensure no essential actions rely exclusively on hover. |
+| U — Understandable | Page language attribute (3.1.1); predictable navigation & no surprise context shifts on input (3.2.1–3.2.4); clear error identification in text (3.3.1); persistent visible labels (3.3.2); actionable error suggestions (3.3.3); financial/data error prevention via review, reversal, or confirmation (3.3.4). | Set HTML `lang` attribute accurately; keep sidebar/tab order consistent across all 14 authenticated screens; never auto-submit or navigate solely on focus/dropdown change without clear affordance; associate every input via explicit `<label for="id">`; list validation errors clearly in text alongside exact recovery guidance; require Review-Before-Commit previews before posting journals, releasing payment batches, running payroll, disposing assets, or closing periods. |
+| R — Robust | Valid semantic HTML and accurate Name, Role, Value exposure (4.1.2); programmatically determinable status messages (4.1.3). | Use native `<button>`/`<a>`/`<nav>`/`<main>`/`<aside>`/`<table>` elements before custom ARIA; expose dynamic state on custom components (`role="tablist"`/`aria-selected` on Domain Tabs, `role="dialog"`/`aria-modal` on Detail Drawers, `aria-expanded` on collapsible sections, `aria-pressed` on password visibility toggles); announce live updates (saved confirmation, posting delayed/posted transitions, auth & validation error summaries, updated queue counts) via `aria-live` regions so screen readers speak changes without stealing focus. |
 
 ---
 
