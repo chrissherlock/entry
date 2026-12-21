@@ -1141,6 +1141,8 @@ export function createApp(dbOrCatalog, options = {}) {
         id: req.user.id,
         username: req.user.username,
         displayName: req.user.formattedName || req.user.displayName || req.user.username,
+        hasAdminDuty: Boolean(req.user.hasAdminDuty),
+        hasOperationalDuty: req.user.hasOperationalDuty !== false,
       },
       system: {
         slug: req.system?.slug || 'default',

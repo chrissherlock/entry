@@ -258,6 +258,131 @@ function renderHomeWorkbench(root, capPayload, summaryPayload) {
   });
 }
 
+function openDutySwitchDrawer(capPayload, targetDuty) {
+  const isTargetAdmin = targetDuty === 'admin';
+  const title = isTargetAdmin ? 'Switch to Admin Duty' : 'Switch to Operational Duty';
+  const pwLabel = isTargetAdmin ? 'Admin Duty Password' : 'Operational Duty Password';
+  const subtitle = isTargetAdmin
+    ? 'Re-authenticate with your separate Admin Duty password to manage users, settings, and diagnostics.'
+    : 'Re-authenticate with your Operational password to return to day-to-day bookkeeping.';
+
+  const existing = document.getElementById('v2-duty-drawer-backdrop');
+  if (existing) existing.remove();
+
+  const prevFocused = document.activeElement;
+  const backdrop = document.createElement('div');
+  backdrop.id = 'v2-duty-drawer-backdrop';
+  backdrop.className = 'v2-drawer-backdrop';
+  backdrop.setAttribute('role', 'dialog');
+  backdrop.setAttribute('aria-modal', 'true');
+  backdrop.setAttribute('aria-labelledby', 'v2-duty-drawer-title');
+
+  const close = () => {
+    backdrop.remove();
+    document.removeEventListener('keydown', onKeyDown);
+    if (prevFocused && typeof prevFocused.focus === 'function') prevFocused.focus();
+  };
+  const onKeyDown = (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      close();
+    }
+  };
+  document.addEventListener('keydown', onKeyDown);
+
+  backdrop.innerHTML = `<div class="v2-drawer" style="max-width:440px;">
+    <div class="v2-drawer-header">
+      <div>
+        <h2 id="v2-duty-drawer-title" style="margin:0;font-size:var(--text-lg);">${esc(title)}</h2>
+        <p class="v2-muted" style="margin:2px 0 0;">${esc(capPayload.system?.name || 'Entry.Books')} · ${esc(capPayload.user?.username || '')}</p>
+      </div>
+      <button type="button" class="v2-btn v2-btn--ghost" id="v2-duty-close-btn">Close</button>
+    </div>
+    <form id="v2-duty-form" class="v2-drawer-body" novalidate>
+      <p class="v2-muted" style="margin:0;">${esc(subtitle)}</p>
+      <div id="v2-duty-error" class="entry-control-evidence entry-control-evidence--danger" role="alert" hidden></div>
+      <div class="v2-field">
+        <label for="v2-duty-password">${esc(pwLabel)}</label>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <input id="v2-duty-password" class="v2-input" type="password" autocomplete="current-password" required />
+          <button type="button" class="v2-btn v2-btn--secondary" id="v2-duty-pw-toggle" aria-pressed="false">Show</button>
+        </div>
+      </div>
+      <div class="v2-drawer-footer" style="padding:16px 0 0;margin-top:auto;">
+        <button type="button" class="v2-btn v2-btn--ghost" id="v2-duty-cancel-btn">Cancel</button>
+        <button type="submit" class="v2-btn v2-btn--primary" id="v2-duty-submit-btn">${esc(title)}</button>
+      </div>
+    </form>
+  </div>`;
+
+  backdrop.addEventListener('click', (e) => {
+    if (e.target === backdrop) close();
+  });
+  backdrop.querySelector('#v2-duty-close-btn')?.addEventListener('click', close);
+  backdrop.querySelector('#v2-duty-cancel-btn')?.addEventListener('click', close);
+
+  const pwInput = backdrop.querySelector('#v2-duty-password');
+  const pwToggle = backdrop.querySelector('#v2-duty-pw-toggle');
+  pwToggle?.addEventListener('click', () => {
+    const nextVisible = pwInput.type === 'password';
+    pwInput.type = nextVisible ? 'text' : 'password';
+    pwToggle.textContent = nextVisible ? 'Hide' : 'Show';
+    pwToggle.setAttribute('aria-pressed', nextVisible ? 'true' : 'false');
+  });
+
+  backdrop.querySelector('#v2-duty-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errEl = backdrop.querySelector('#v2-duty-error');
+    const submitBtn = backdrop.querySelector('#v2-duty-submit-btn');
+    if (errEl) errEl.hidden = true;
+    const password = pwInput?.value || '';
+    if (!password) {
+      if (errEl) {
+        errEl.textContent = `Please enter your ${pwLabel.toLowerCase()}.`;
+        errEl.hidden = false;
+      }
+      return;
+    }
+    if (submitBtn) submitBtn.disabled = true;
+    try {
+      const res = await fetch('/api/v1/auth/login', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'fetch',
+        },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          username: capPayload.user?.username,
+          password,
+          duty: targetDuty,
+          systemSlug: capPayload.system?.slug,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (errEl) {
+          errEl.textContent = data.error || 'Authentication failed. Check your password and try again.';
+          errEl.hidden = false;
+        }
+        if (submitBtn) submitBtn.disabled = false;
+        return;
+      }
+      close();
+      window.location.reload();
+    } catch (err) {
+      if (errEl) {
+        errEl.textContent = err.message || 'Network error while switching duty.';
+        errEl.hidden = false;
+      }
+      if (submitBtn) submitBtn.disabled = false;
+    }
+  });
+
+  document.body.appendChild(backdrop);
+  pwInput?.focus();
+}
+
 function initSidebarResizer() {
   const sidebar = document.getElementById('v2-sidebar');
   const resizer = document.getElementById('v2-sidebar-resizer');
@@ -368,6 +493,27 @@ async function boot() {
     const userLabel = document.getElementById('v2-user-label');
     if (userLabel) {
       userLabel.textContent = capPayload.user?.displayName || capPayload.user?.username || 'Account';
+    }
+
+    const switchDutyBtn = document.getElementById('v2-switch-duty-btn');
+    if (switchDutyBtn) {
+      const isCurrentlyAdmin = String(capPayload.activeDuty || '').toLowerCase() === 'admin';
+      const canSwitchToAdmin = !isCurrentlyAdmin && Boolean(capPayload.user?.hasAdminDuty);
+      const canSwitchToOperator = isCurrentlyAdmin && Boolean(capPayload.user?.hasOperationalDuty);
+      if (canSwitchToAdmin || canSwitchToOperator) {
+        const targetDuty = canSwitchToAdmin ? 'admin' : 'operator';
+        switchDutyBtn.textContent = canSwitchToAdmin
+          ? 'Switch to Admin Duty…'
+          : 'Switch to Operational Duty…';
+        switchDutyBtn.hidden = false;
+        switchDutyBtn.addEventListener('click', () => {
+          const menu = document.getElementById('v2-user-menu');
+          const btn = document.getElementById('v2-user-menu-btn');
+          if (menu) menu.hidden = true;
+          if (btn) btn.setAttribute('aria-expanded', 'false');
+          openDutySwitchDrawer(capPayload, targetDuty);
+        });
+      }
     }
 
     const renderRoute = () => {
