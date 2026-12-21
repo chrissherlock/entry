@@ -166,13 +166,13 @@ export function createLeasingRouter({
     if (!idempotencyKey || envelope.idempotencyKey !== idempotencyKey) {
       return res.status(400).json({ error: 'Idempotency-Key must match the signed event envelope.', code: 'IDEMPOTENCY_KEY_REQUIRED' });
     }
+    if (!entityId || !Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
+      return res.status(400).json({ error: 'X-Entity-Id and a positive X-Ledger-Id are required.', code: 'EVENT_SCOPE_REQUIRED' });
+    }
     if (!verifyModuleDispatchHeader(req.headers['x-entry-module-auth'], {
       moduleKey: 'entry.pay', moduleGuid: '', idempotencyKey: employeeVehicleEventSignatureKey(envelope, { entityId, ledgerId }),
     })) {
       return res.status(403).json({ error: 'A valid first-party Entry.Pay signature is required.', code: 'UNTRUSTED_EVENT_PRODUCER' });
-    }
-    if (!entityId || !Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
-      return res.status(400).json({ error: 'X-Entity-Id and a positive X-Ledger-Id are required.', code: 'EVENT_SCOPE_REQUIRED' });
     }
     try {
       const ctx = getLeasingContext(req);
