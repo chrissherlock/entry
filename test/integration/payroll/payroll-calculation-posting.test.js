@@ -6,6 +6,76 @@ import { openPayrollDatabase } from '../../../apps/payroll/db.js';
 import { createPayroll } from '../../../apps/payroll/payroll-service.js';
 import { validateEmployeeVehicleEvent } from '../../../apps/leasing/employee-vehicle-event-contracts.js';
 
+test('applied Novated deductions without employee/deed attribution are blocked before Books posting', () => {
+  const booksDb = createDatabase(':memory:', { seedDefaultAdmin: true });
+  const payrollDb = openPayrollDatabase(':memory:');
+  try {
+    const ctx = buildSystemContext(booksDb);
+    const actor = { id: 1, username: 'admin', role: 'admin', activeDuty: 'admin' };
+    const payroll = createPayroll(payrollDb, ctx.ledger, {
+      entryDb: booksDb,
+      accountingCommands: ctx.accountingCommands,
+    });
+    const batch = payroll.createPayrollCalculationBatch({
+      idempotencyKey: 'calc-batch-missing-ack-identity',
+      payPeriodStart: '2026-12-01',
+      payPeriodEnd: '2026-12-14',
+      payDate: '2026-12-15',
+      currency: 'AUD',
+      workers: [{
+        workerId: 'worker-missing-identity',
+        workerName: 'Missing Identity Worker',
+        ordinaryEarningsCents: 5000,
+        overtimeEarningsCents: 0,
+        allowancesCents: 0,
+        casualLoadingBps: 0,
+        paygWithheldCents: 0,
+        helpWithholdingCents: 0,
+        superRateBps: 0,
+        employerPayrollTaxCents: 0,
+        protectedNetFloorCents: 0,
+        ordinaryHours: 1,
+        annualLeaveAccrualRateBps: 0,
+        hourlyRateCents: 0,
+        preTaxComponents: [],
+        postTaxDeductions: [{
+          componentType: 'NOVATED_ECM',
+          amountCents: 1000,
+          priorityRank: 1,
+          agreementId: 'novated-agreement-missing-identity',
+          effectiveDate: '2026-12-10',
+          sourceReference: 'novated-ecm-missing-identity',
+          evidence: { source: 'leasing', evidenceId: 'missing-identity' },
+        }],
+        oteRuleCode: 'TEST_OTE',
+        oteRuleVersion: '1',
+        superRuleCode: 'TEST_SUPER',
+        superRuleVersion: '1',
+        paygRuleCode: 'TEST_PAYG',
+        paygRuleVersion: '1',
+        payrollTaxRuleCode: 'TEST_PAYROLL_TAX',
+        payrollTaxRuleVersion: '1',
+        ruleEffectiveFrom: '2026-01-01',
+        ruleEvidence: { policy: 'test-fixture', version: '1' },
+      }],
+    }, 1, actor);
+    const beforeJournals = ctx.ledger.listJournalEntries(1).length;
+    assert.throws(
+      () => payroll.createPayrollRunFromCalculationBatch({
+        calculationBatchId: batch.id,
+        idempotencyKey: 'post-batch-missing-ack-identity',
+      }, 1, actor),
+      (error) => error.status === 422
+    );
+    assert.equal(ctx.ledger.listJournalEntries(1).length, beforeJournals);
+    assert.equal(payrollDb.prepare('SELECT COUNT(*) AS count FROM payroll_posting_operations WHERE calculation_batch_id = ?').get(batch.id).count, 0);
+    assert.equal(payrollDb.prepare('SELECT COUNT(*) AS count FROM payroll_acknowledgement_outbox').get().count, 0);
+  } finally {
+    payrollDb.close();
+    booksDb.close();
+  }
+});
+
 test('calculated Payroll batch posts through Books and recovers after a lost response', () => {
   const booksDb = createDatabase(':memory:', { seedDefaultAdmin: true });
   const payrollDb = openPayrollDatabase(':memory:');
