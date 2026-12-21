@@ -183,6 +183,7 @@ export function ensureTreasurySchema(db) {
     CREATE TABLE IF NOT EXISTS treasury_remittance_outbox (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       idempotency_key TEXT NOT NULL UNIQUE,
+      source_event_id TEXT NOT NULL UNIQUE,
       event_type TEXT NOT NULL CHECK (event_type IN ('PROVIDER_REMITTANCE_ACKNOWLEDGED', 'PROVIDER_REMITTANCE_REVERSED')),
       aggregate_id INTEGER NOT NULL,
       entity_id TEXT NOT NULL,
@@ -353,6 +354,9 @@ export function ensureTreasurySchema(db) {
     CREATE INDEX IF NOT EXISTS idx_treasury_outbox_status ON treasury_events_outbox(status, next_retry_at);
   `);
 
+  const remittanceOutboxColumns = new Set(db.prepare('PRAGMA table_info(treasury_remittance_outbox)').all().map((column) => column.name));
+  if (!remittanceOutboxColumns.has('source_event_id')) db.exec('ALTER TABLE treasury_remittance_outbox ADD COLUMN source_event_id TEXT;');
+  if (!remittanceOutboxColumns.has('leasing_event_id')) db.exec('ALTER TABLE treasury_remittance_outbox ADD COLUMN leasing_event_id TEXT;');
   const paymentColumns = new Set(db.prepare('PRAGMA table_info(treasury_payments)').all().map((column) => column.name));
   for (const [column, definition] of [
     ['entity_id', "TEXT NOT NULL DEFAULT 'default'"],
