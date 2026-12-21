@@ -102,3 +102,21 @@ This is tooling and synthetic file-backed verification only. No user-local perso
 - Books remains the sole financial authority. Lease operations use the supported Books posting/outbox boundary; no direct writes to Books tables from Entry.Lease.
 - The old `apps/leases` app, Books Novated route/UI/service and duplicate operational tables are removed after verification.
 - Fresh provisioning, the one-off local upgrade, `npm test`, `npm run test:accounting`, `npm run check:compatibility`, browser tests and full Node profiling pass.
+
+
+## Alpha local-data disposition update — 2026-12-22
+
+The project owner has confirmed that their current local Entry database contains **no Novated Lease records**. For that database, there is no Novated data migration, reconciliation or import to perform. Do not run the migration CLI against it and do not manufacture a migration exercise.
+
+This is a statement about the owner's current local database, not a claim that every developer, tutorial or test database is empty. Keep the source-aware offline migration utility available for any other real local database that is later identified and inspected; do not execute it without an actual source database and an explicit data disposition.
+
+The absence of records does **not** waive canonical workflow parity. The current canonical Personal-profile Novated workbench still has remaining lifecycle/service and accounting-contract dependencies tracked by #402, #508 and #512. In particular, do not remove the legacy `apps/leases` UI or Books Novated compatibility surface until the canonical existing-UI workflow is verified end-to-end and the relevant Books posting contracts are valid. Continue using the existing Leasing UI conventions; do not introduce UI-v2 patterns.
+
+Revised path for the owner's empty local database:
+1. Skip all Novated data import/apply steps for that database.
+2. Finish and verify canonical Personal-profile workflow parity on the existing UI.
+3. Remove the duplicate `apps/leases` app/mount and Books Novated route/UI/service once callers and canonical replacements are proven.
+4. Remove the unused migration-only runtime path and obsolete duplicate schema through forward-only schema cleanup, retaining migration tests/tooling only where they still serve other known local databases or regression coverage.
+5. Verify fresh provisioning, test suites, compatibility checks and a repository-wide legacy-reference audit.
+
+No database was inspected or modified as part of this update.
