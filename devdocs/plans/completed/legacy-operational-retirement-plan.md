@@ -1,8 +1,10 @@
 # Legacy Operational Endpoints & Tables Retirement Plan (`Entry.Books`)
 
 <!-- lifecycle-metadata -->
-> **Status:** `Superseded — do not execute`
-> **Superseded by:** [#159 — Retire extracted operational domains from Entry.Books](https://github.com/chrissherlock/entry/issues/159)
+> **Status:** `Superseded`
+> **Owner:** entry.books
+> **Updated:** 2026-12-21
+> **Superseded By:** [Entry.Books operational retirement inventory](../2026-12-21-entry-books-operational-retirement-inventory.md)
 > **Historical plan date:** 2026-12-15
 
 > This document is retained as historical design context only. Its four-stage sunset/write-freeze/Stage 4 procedure and table inventory are not authoritative. The current, source-verified inventory is [Entry.Books operational retirement — verified repository inventory](../2026-12-21-entry-books-operational-retirement-inventory.md). In particular, the old Loan and novated-lease table names do not match the current Books schema; **do not run the old Stage 4 CLI or use its readiness result to authorise table removal**.
