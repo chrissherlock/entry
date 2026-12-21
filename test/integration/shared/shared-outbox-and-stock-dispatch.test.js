@@ -557,3 +557,39 @@ test('a broken module retry policy dead-letters safely and releases its claim', 
     db.close();
   }
 });
+
+
+test('shared dispatcher delegates schema, candidate, claim and fenced writes to persistence adapter', async () => {
+  const db = openStockDatabase(':memory:');
+  try {
+    db.prepare(`INSERT INTO stock_outbox (idempotency_key, event_type, aggregate_id, effective_date, payload_json)
+      VALUES ('persistence_contract_1', 'STOCK_TEST', 995, '2026-12-22', '{}')`).run();
+    const sqlite = createSqliteOutboxPersistenceAdapter({
+      db, tableName: 'stock_outbox', includeBooksColumns: true,
+    });
+    const calls = [];
+    const persistence = {
+      initialize() { calls.push('initialize'); return sqlite.initialize(); },
+      listCandidates(args) { calls.push('listCandidates'); return sqlite.listCandidates(args); },
+      claim(args) { calls.push('claim'); return sqlite.claim(args); },
+      updateClaimed(args) { calls.push('updateClaimed'); return sqlite.updateClaimed(args); },
+    };
+    const result = await dispatchSharedOutbox(db, {
+      tableName: 'stock_outbox',
+      sourceSystem: 'entry.stock',
+      erpBooksBaseUrl: 'http://books.local',
+      traceContext: { ledgerId: '1' },
+      persistenceAdapter: persistence,
+      fetchImpl: async () => ({ ok: true, status: 201, json: async () => ({ eventId: 9950, journalEntryId: 995 }) }),
+    });
+    assert.equal(result.posted, 1);
+    assert.deepEqual(calls, ['initialize', 'listCandidates', 'claim', 'updateClaimed']);
+    const row = db.prepare("SELECT status, ledger_event_id, journal_entry_id, lease_token FROM stock_outbox WHERE idempotency_key = 'persistence_contract_1'").get();
+    assert.equal(row.status, 'posted');
+    assert.equal(row.ledger_event_id, 9950);
+    assert.equal(row.journal_entry_id, 995);
+    assert.equal(row.lease_token, null);
+  } finally {
+    db.close();
+  }
+});
