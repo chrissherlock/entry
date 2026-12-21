@@ -146,7 +146,7 @@ All endpoints enforce entity/ledger ownership and capabilities at the service bo
 
 ## 8. Accounting event contract requirements
 
-For each supported event, #230 must define a versioned producer-to-Books contract covering:
+For employer-lessee and head-lease/sublease accounting events, #230 defines the versioned producer-to-Books contract. For employee-vehicle conduit payroll/remittance, tax/clearing, packaging-pool and external-settlement events, #512 owns the corresponding contract. Each applicable contract must cover:
 - producer and event type/version;
 - aggregate and idempotency scope;
 - immutable payload schema and calculation provenance;
@@ -180,4 +180,4 @@ If a legal structure, accounting classification, tax treatment, evidence or even
 - [#230](https://github.com/chrissherlock/entry/issues/230) — Lease-to-Books lifecycle posting contracts.
 - [#402](https://github.com/chrissherlock/entry/issues/402) — canonical Novated packaging profile and service parity.
 - [#508](https://github.com/chrissherlock/entry/issues/508) — current alpha Novated closure/write-off lifecycle.
-- [#512](https://github.com/chrissherlock/entry/issues/512) — employee-vehicle agreement and accounting classification.
+- [#512](https://github.com/chrissherlock/entry/issues/512) — employee-vehicle agreement, evidence-backed accounting classification, and conduit payroll/remittance, tax/clearing, packaging-pool and external-settlement event contracts.
