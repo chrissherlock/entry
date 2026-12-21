@@ -1,13 +1,11 @@
 /**
- * Legacy Operational Endpoint Deprecation & Write-Retirement Guard (Issue #64).
+ * Temporary write guard for the remaining legacy Books Inventory and Novated Lease routes (#159).
  *
- * Marks legacy operational subledger routes still mounted inside Entry.Books
- * with RFC 8594 `Deprecation` / `Sunset` / `X-Canonical-Module` headers and
- * optionally blocks new writes (`410 LEGACY_OPERATIONAL_WRITE_RETIRED`) once
- * an installation has cut over to the extracted Tier 3 specialist modules.
+ * Entry is alpha with no external business-record consumers, so these routes do not
+ * carry a long public deprecation/sunset window. The guard identifies the canonical
+ * module and can block writes while the final direct-removal and local-data migration
+ * work is completed.
  */
-
-export const LEGACY_OPERATIONAL_SUNSET_HTTP_DATE = 'Wed, 30 Jun 2027 00:00:00 GMT';
 
 export const LEGACY_OPERATIONAL_ROUTES = Object.freeze([
   Object.freeze({
@@ -19,12 +17,12 @@ export const LEGACY_OPERATIONAL_ROUTES = Object.freeze([
   Object.freeze({
     legacyPrefix: '/novated-leases',
     canonicalModuleId: 'entry.lease',
-    canonicalApiBase: '/leases/api/v1',
+    canonicalApiBase: '/leasing/api/v1',
     legacyTables: Object.freeze([
-      'novated_packaging_accounts',
-      'novated_lease_vehicles',
-      'novated_deduction_schedules',
-      'novated_packaging_transactions',
+      'packaging_accounts',
+      'novated_leases',
+      'lease_deduction_schedules',
+      'lease_ledger_events',
     ]),
   }),
 ]);
@@ -51,8 +49,6 @@ export function createLegacyOperationalGuard({
     const matched = matchLegacyOperationalRoute(req.path);
     if (!matched) return next();
 
-    res.setHeader('Deprecation', 'true');
-    res.setHeader('Sunset', LEGACY_OPERATIONAL_SUNSET_HTTP_DATE);
     res.setHeader('X-Canonical-Module', matched.canonicalModuleId);
     res.setHeader('Link', `<${matched.canonicalApiBase}>; rel="successor-version"`);
 
