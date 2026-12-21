@@ -1,4 +1,8 @@
-# `erp.leasing` — REST API & Ledger Events Reference (`/leasing/api/v1/*`, `leases-api 1.1` / `control-reconciliation 1.1`)
+# `entry.lease` — REST API & Ledger Events Reference (`/leasing/api/v1/*`, `leases-api 1.1` / `control-reconciliation 1.1`)
+
+This is an API reference, not the domain or accounting specification. The canonical module and domain contracts are in [Entry.Lease Module Specification](../specs/modules/entry-lease.md) and [Leasing Domain Model](../specs/leasing-domain-model.md). The route inventory must be kept aligned with `apps/leasing/app.js` and the published OpenAPI contract.
+
+**Important event boundary:** event names listed below identify known Books event contracts/handlers. They do not prove that a Leasing producer currently emits each event or that the accounting treatment is complete. Producer/handler status and known gaps are maintained in the [Accounting Posting Rules Register](../specs/accounting-posting-rules-register.md). Do not treat a generic Books handler as a complete lifecycle journal specification.
 
 ## Core Contract, Outbox & Reconciliation Endpoints
 - `GET /leasing/health` — Readiness & service metadata
@@ -30,9 +34,13 @@
 - `POST /leasing/api/v1/contracts/:id/payment-lines`, `GET /leasing/api/v1/collections/aging`
 - `POST /leasing/api/v1/securitization/pools`
 - `POST /leasing/api/v1/contracts/:id/novated-deed`, `POST /leasing/api/v1/novated-deeds/:id/schedules`, `POST /leasing/api/v1/novated-deeds/:id/pool`, `POST /leasing/api/v1/novated-deeds/:id/revert`, `POST /leasing/api/v1/novated-deeds/:id/settle`
-- `GET/POST/PATCH /leasing/api/v1/novated-packaging-profiles/:id` — Manage one employee packaging profile, including the single profile-wide opening packaging-pool amount, as-of date, Books pool asset account ID and Opening Balance Equity account ID. Vehicle residual-savings opening balances remain deed-specific.
-- `GET/POST /leasing/api/v1/novated-packaging-profiles/:id/opening-balance` — Inspect and enqueue the single profile-scoped Books opening journal.\n- `POST /leasing/api/v1/novated-packaging-profiles/:id/opening-balance/reverse` — Enqueue a reasoned reversal linked to the original Books event acknowledgement; both a five-character reason and an explicit `reversalDate` are required.
-- `GET /leases/api/v1/ato-residual-estimate?fbtBaseCost=...&termYears=...` — Computes ATO 1–5 year minimum residual percentages (`65.63%`–`28.13%`) in exact integer cents (Ex-GST and Inc-GST).
+- `GET/POST /leasing/api/v1/novated-packaging-profiles`, `GET/PATCH /leasing/api/v1/novated-packaging-profiles/:id` — Manage an employee packaging profile. The profile owns the single profile-wide opening packaging-pool amount; vehicle residual-savings opening balances remain deed-specific.
+- `GET/POST /leasing/api/v1/novated-packaging-profiles/:id/schedules`, `PATCH/DELETE /leasing/api/v1/novated-packaging-profiles/:id/schedules/:scheduleId` — Manage profile-level deduction instructions with optional deed attribution.
+- `GET/POST /leasing/api/v1/novated-packaging-profiles/:id/pool`, `POST /leasing/api/v1/novated-packaging-profiles/:id/pool/:transactionId/reverse` — Read and record profile-level pool transactions and reasoned reversals.
+- `GET /leasing/api/v1/novated-packaging-profiles/:id/tax-report` and `GET /leasing/api/v1/novated-packaging-profiles/:id/reconcile` — Read current profile tax-report and reconciliation projections; these are not a substitute for employer-wide FBT/RFBA assessment.
+- `GET/POST /leasing/api/v1/novated-packaging-profiles/:id/opening-balance` — Inspect and enqueue the single profile-scoped Books opening journal.
+- `POST /leasing/api/v1/novated-packaging-profiles/:id/opening-balance/reverse` — Enqueue a reasoned reversal linked to the original Books event acknowledgement; both a five-character reason and an explicit `reversalDate` are required.
+- `GET /leasing/api/v1/ato-residual-estimate?fbtBaseCost=...&termYears=...` — Computes the configured ATO residual estimate in exact integer cents (ex-GST and inc-GST).
 
 ## Tier 1 & Tier 2 AASB 16 Remediation Endpoints (Surfaced in 6-Tab `/leasing/` UI)
 - **AASB 16.24 Initial RoU Conditions:** `GET/POST /leasing/api/v1/contracts/:id/initial-conditions` (`INITIAL_DIRECT_COST`, `PREPAID_RENT`, `LEASE_INCENTIVE`, `RESTORATION_PROVISION`).
@@ -54,7 +62,9 @@
   - `POST /leasing/api/v1/tools/bulk-import` (bulk legacy lease portfolio onboarding)
   - `GET/POST /leasing/api/v1/contracts/:id/documents` (immutable SHA-256 contract document vault)
 
-## Authoritative `erp.books` Ledger Event Types (`POST /api/v1/ledger-events`)
+## Known Lease Event Names (`POST /api/v1/ledger-events`)
+
+The list below is a catalogue of event names referenced by the Lease/Books integration. See the posting register for whether each has a verified Leasing producer, a Books handler only, or an incomplete/generic posting path.
 `LEASE_COMMENCED`, `LEASE_RENT_BILLED`, `LEASE_PERIOD_ACCRUAL`, `LEASE_PAYMENT_SETTLED`, `LEASE_MODIFIED_OR_REMEASURED`, `LEASE_CASUALTY_OR_TERMINATED`, `LEASE_RESIDUAL_DISPOSED`, `LEASE_CREDIT_ADJUSTMENT`, `LEASE_NOVATED_DEDUCTION_POSTED`, `LEASE_NOVATED_OPENING_RECORDED`, `LEASE_NOVATED_OPENING_REVERSED`, `LEASE_PACKAGING_POOL_DISBURSED`, `LEASE_NOVATION_REVERTED`.
 
 
