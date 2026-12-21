@@ -105,6 +105,8 @@ test('Treasury provider remittance requires release and matched cleared bank evi
     assert.equal(eventEnvelope.eventType, 'PROVIDER_REMITTANCE_ACKNOWLEDGED');
     assert.equal(eventEnvelope.producerModule, 'entry.treasury');
     assert.equal(eventEnvelope.payload.allocationId, allocation.id);
+    assert.equal(eventEnvelope.payload.evidence.paymentBankLinkId, 1);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM treasury_payment_bank_links').get().n, 1);
     assert.equal(eventEnvelope.payload.booksLedgerEventId, 9001);
     assert.equal(eventEnvelope.payload.journalEntryId, 9101);
     assert.equal(eventEnvelope.payload.profileId, 17);
@@ -175,6 +177,7 @@ test('Treasury rejects bank evidence with currency or amount mismatch and preven
       (err) => err instanceof TreasuryError && err.code === 'REMITTANCE_BANK_LINE_OVER_ALLOCATED'
     );
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM treasury_provider_remittance_settlements').get().n, 0);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM treasury_payment_bank_links').get().n, 0);
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM treasury_provider_remittance_outbox').get().n, 0);
   } finally {
     db.close();
