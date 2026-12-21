@@ -36,13 +36,14 @@ export function enqueueLoanOutboxEvent(
   const info = db
     .prepare(`
       INSERT INTO loan_events_outbox (
-        idempotency_key, event_type, facility_id, entity_id, ledger_id,
+        idempotency_key, event_type, facility_id, aggregate_id, entity_id, ledger_id,
         effective_date, external_ref, description, payload_json, status
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
     `)
     .run(
       idem,
       String(eventType),
+      Number(facilityId || 0),
       Number(facilityId || 0),
       String(entityId || 'default'),
       Number(ledgerId || 1),
