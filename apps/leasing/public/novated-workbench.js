@@ -61,7 +61,8 @@ function renderOpeningBalance(state = { status: 'not_posted' }) {
     reversal_dead_letter: 'Books rejected the reversal. Resolve or replay/correct the reversal outbox event before proceeding.',
     reversed: 'The opening journal has been reversed in Books. You may now correct the opening values and post a new version.',
   };
-  statusNode.textContent = messages[status] || 'Opening-balance state: ' + status;
+  const versionLabel = Number(state.openingVersion || 0) > 0 ? 'Opening version ' + Number(state.openingVersion) + '. ' : '';
+  statusNode.textContent = versionLabel + (messages[status] || 'Opening-balance state: ' + status);
   const ids = [
     ['Leasing opening outbox ID', state.openingOutboxEventId],
     ['Books opening event ID', state.openingLedgerEventId],
