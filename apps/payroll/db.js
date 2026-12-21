@@ -231,6 +231,9 @@ export function ensurePayrollAppSchema(db) {
   db.exec(`CREATE TRIGGER IF NOT EXISTS trg_payroll_posting_operation_intent_immutable
     BEFORE UPDATE OF ledger_id, idempotency_key, payload_hash, payload_json, calculation_batch_id ON payroll_posting_operations
     BEGIN SELECT RAISE(ABORT, 'Payroll posting operation intent is immutable.'); END;`);
+  db.exec(`CREATE TRIGGER IF NOT EXISTS trg_payroll_posting_operation_no_delete
+    BEFORE DELETE ON payroll_posting_operations
+    BEGIN SELECT RAISE(ABORT, 'Payroll posting operation history cannot be deleted.'); END;`);
   const runCols = new Set(db.prepare('PRAGMA table_info(payroll_runs)').all().map((c) => c.name));
   if (!runCols.has('posting_operation_id')) {
     db.exec('ALTER TABLE payroll_runs ADD COLUMN posting_operation_id INTEGER;');
