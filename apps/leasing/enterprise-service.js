@@ -942,6 +942,184 @@ export function createLeasingEnterpriseService(db) {
     ).all(...(asOfDate ? [Number(profileId), String(asOfDate).slice(0, 10)] : [Number(profileId)]));
   }
 
+
+  function reversePackagingPoolTransaction(profileId, transactionId, input = {}, context = {}) {
+    const profile = assertProfileScope(getPackagingProfileOrThrow(profileId), context);
+    const original = db.prepare(
+      'SELECT * FROM packaging_pool_transactions WHERE id = ? AND profile_id = ?'
+    ).get(Number(transactionId), profile.id);
+    if (!original) throw new LedgerError('Packaging pool transaction #' + transactionId + ' not found.', 404);
+    if (original.correction_of_transaction_id !== null) {
+      throw new LedgerError('A correction reversal cannot itself be reversed; post a new compensating event.', 409);
+    }
+    const priorCorrection = db.prepare(
+      'SELECT id FROM packaging_pool_transactions WHERE correction_of_transaction_id = ?'
+    ).get(original.id);
+    if (priorCorrection) throw new LedgerError('This pool transaction has already been reversed.', 409);
+    const reason = String(input.reason || '').trim();
+    if (reason.length < 5) throw new LedgerError('A correction reason of at least five characters is required.', 400);
+    const correctionDate = normalizeIsoDate(input.correctionDate || new Date().toISOString().slice(0, 10));
+    if (!correctionDate) throw new LedgerError('correctionDate must be a valid YYYY-MM-DD date.', 400);
+    const deed = resolveProfileDeed(profile.id, original.deed_id);
+    const contract = deed ? getContractOrThrow(db, deed.contract_id) : getProfileContract(profile.id);
+    const auth = assertProfileAuthorized(profile, context, 'NOVATED_POOL_REVERSE', contract);
+    const wasInflow = original.tx_type === 'DEDUCTION_INFLOW' || original.tx_type === 'REFUND';
+    const reversalType = wasInflow ? 'ADMIN_FEE' : 'REFUND';
+    const sourceEventType = original.source_event_type || (
+      original.tx_type === 'DEDUCTION_INFLOW' ? 'payroll_deduction' :
+      original.tx_type === 'FINANCE_PAYMENT' ? 'financier_payment' :
+      original.tx_type === 'REFUND' ? 'employee_reimbursement' : 'running_cost_disbursement'
+    );
+    return withTransaction(db, () => {
+      const info = db.prepare(
+        'INSERT INTO packaging_pool_transactions (profile_id, deed_id, tx_date, tx_type, source_event_type, ' +
+        'gross_amount_cents, gst_amount_cents, net_amount_cents, pre_tax_amount_cents, post_tax_amount_cents, ' +
+        'journal_entry_id, memo, external_ref, correction_of_transaction_id, correction_reason, corrected_by) ' +
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+      ).run(
+        profile.id, original.deed_id, correctionDate, reversalType, sourceEventType,
+        Number(original.gross_amount_cents), -Number(original.gst_amount_cents),
+        -Number(original.net_amount_cents), -Number(original.pre_tax_amount_cents),
+        -Number(original.post_tax_amount_cents), original.journal_entry_id,
+        'Correction reversal for transaction #' + original.id + ': ' + reason,
+        'REVERSAL-' + original.id, original.id, reason, String(context.userId || 'system')
+      );
+      const reversalId = Number(info.lastInsertRowid);
+      const currentBalance = recomputePackagingPoolBalances(profile.id);
+      const reversal = db.prepare('SELECT * FROM packaging_pool_transactions WHERE id = ?').get(reversalId);
+      const reversalInflow = reversalType === 'REFUND';
+      const outboxEvent = enqueueOutbox(db, {
+        contractId: deed ? deed.contract_id : null,
+        entityId: profile.entity_id,
+        ledgerId: profile.ledger_id,
+        effectiveDate: correctionDate,
+        eventType: reversalInflow ? 'LEASE_NOVATED_DEDUCTION_POSTED' : 'LEASE_PACKAGING_POOL_DISBURSED',
+        externalRef: reversal.external_ref,
+        description: 'Correction reversal for novated packaging transaction #' + original.id,
+        payload: {
+          profileId: profile.id,
+          deedId: reversal.deed_id,
+          correctionOfTransactionId: original.id,
+          correctionReason: reason,
+          txType: reversalType,
+          grossAmountCents: reversal.gross_amount_cents,
+          gstAmountCents: reversal.gst_amount_cents,
+          netAmountCents: reversal.net_amount_cents,
+          runningPoolBalanceCents: reversal.running_pool_balance_cents,
+          currentPoolBalanceCents: currentBalance,
+        },
+      });
+      rbac.recordApprovalLog({
+        aggregateType: 'novated_packaging_pool_transaction',
+        aggregateId: original.id,
+        action: 'REVERSE',
+        actorUserId: context.userId || 'system',
+        actorRole: auth.roleKey,
+        decision: 'RECORDED',
+        reason: JSON.stringify({ profileId: profile.id, reversalId, correctionReason: reason }),
+      });
+      return { original, reversal, runningPoolBalanceCents: reversal.running_pool_balance_cents,
+        currentPoolBalanceCents: currentBalance, outboxEvent };
+    });
+  }
+
+  function getTaxSavingsReport(profileId, query = {}, context = {}) {
+    const profile = assertProfileScope(getPackagingProfileOrThrow(profileId), context);
+    const window = resolvePeriodWindow({
+      periodType: query.periodType || 'au_fy',
+      year: query.year ?? query.periodYear ?? null,
+      startDate: query.startDate || '',
+      endDate: query.endDate || '',
+    });
+    const deeds = db.prepare(
+      'SELECT * FROM novated_deeds WHERE profile_id = ? ORDER BY id'
+    ).all(profile.id);
+    const schedules = db.prepare(
+      'SELECT * FROM packaging_deduction_schedules WHERE profile_id = ? ORDER BY effective_from, id'
+    ).all(profile.id).map((row) => ({
+      novatedLeaseId: row.deed_id === null ? null : Number(row.deed_id),
+      componentType: row.component_type,
+      taxType: row.tax_type,
+      amountPerPay: Number(row.amount_per_pay_cents || 0) / 100,
+      effectiveFrom: row.effective_from,
+      effectiveTo: row.effective_to,
+    }));
+    if (Number(profile.pre_tax_admin_fee_cents || 0) > 0) {
+      schedules.push({
+        novatedLeaseId: null,
+        componentType: 'admin_fee',
+        taxType: 'pre_tax',
+        amountPerPay: Number(profile.pre_tax_admin_fee_cents) / 100,
+        effectiveFrom: String(profile.created_at || window.startDate).slice(0, 10),
+        effectiveTo: null,
+      });
+    }
+    const eventRows = db.prepare(
+      'SELECT * FROM packaging_pool_transactions WHERE profile_id = ? ORDER BY tx_date, id'
+    ).all(profile.id);
+    const events = eventRows.map((row) => {
+      let eventType = row.source_event_type;
+      if (!eventType) {
+        if (row.tx_type === 'DEDUCTION_INFLOW') eventType = 'payroll_deduction';
+        else if (row.tx_type === 'FINANCE_PAYMENT') eventType = 'financier_payment';
+        else if (row.tx_type === 'REFUND') eventType = 'employee_reimbursement';
+        else eventType = 'running_cost_disbursement';
+      }
+      return {
+        eventType,
+        eventDate: row.tx_date,
+        preTaxAmount: Number(row.pre_tax_amount_cents || 0) / 100,
+        postTaxAmount: Number(row.post_tax_amount_cents || 0) / 100,
+        gstCreditAmount: Number(row.gst_amount_cents || 0) / 100,
+      };
+    });
+    const leases = deeds.map((deed) => ({
+      novatedLeaseId: Number(deed.id),
+      vehicleLabel: deed.vehicle_label,
+      status: deed.status === 'ACTIVE' ? 'active' : 'closed',
+      leaseStartDate: deed.deed_start_date,
+      leaseEndDate: deed.deed_end_date,
+      terminationDate: deed.termination_date || deed.reversion_date,
+      fbtTreatment: deed.fbt_treatment,
+      monthlyLeaseGst: Number(deed.monthly_lease_gst_cents || 0) / 100,
+      settlementContractPayout: Number(deed.settlement_contract_payout_cents || 0) / 100,
+      settlementInsurerPayout: Number(deed.settlement_insurer_payout_cents || 0) / 100,
+      settlementPoolRefund: Number(deed.settlement_pool_refund_cents || 0) / 100,
+    }));
+    const grossAnnualIncome = query.grossAnnualIncome === undefined || query.grossAnnualIncome === ''
+      ? 110000 : Number(query.grossAnnualIncome);
+    if (!Number.isFinite(grossAnnualIncome) || grossAnnualIncome < 0) {
+      throw new LedgerError('grossAnnualIncome must be a non-negative number.', 400);
+    }
+    const marginalRateOverride = query.marginalRateOverride === undefined || query.marginalRateOverride === ''
+      ? null : Number(query.marginalRateOverride);
+    if (marginalRateOverride !== null && (!Number.isFinite(marginalRateOverride) || marginalRateOverride < 0 || marginalRateOverride > 1)) {
+      throw new LedgerError('marginalRateOverride must be between 0 and 1.', 400);
+    }
+    const report = calculateLeaseTaxAndGstSavings({
+      events,
+      leases,
+      schedules,
+      payFrequency: String(profile.pay_frequency || 'FORTNIGHTLY').toLowerCase(),
+      periodStart: window.startDate,
+      periodEnd: window.endDate,
+      grossAnnualIncome,
+      includeMedicareLevy: query.includeMedicareLevy !== false && query.includeMedicareLevy !== 'false' && query.includeMedicareLevy !== '0',
+      marginalRateOverride,
+    });
+    return {
+      period: window,
+      profile: {
+        id: profile.id,
+        employeeName: profile.employee_name,
+        employerName: profile.employer_name,
+        providerName: profile.provider_name,
+        payFrequency: profile.pay_frequency,
+      },
+      report,
+    };
+  }
+
   function reconcilePackagingPool(profileId, { asOfDate = null, entityId = null, ledgerId = null } = {}) {
     const rows = listPackagingPoolTransactions(profileId, { asOfDate, entityId, ledgerId });
     let balance = 0;
@@ -2166,7 +2344,9 @@ export function createLeasingEnterpriseService(db) {
     addPackagingSchedule,
     createPackagingPoolTransaction,
     listPackagingPoolTransactions,
+    reversePackagingPoolTransaction,
     reconcilePackagingPool,
+    getTaxSavingsReport,
     postPackagingPoolTransaction,
     revertNovatedDeed,
     getControlBalances,
