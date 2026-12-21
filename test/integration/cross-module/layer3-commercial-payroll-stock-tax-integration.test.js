@@ -180,6 +180,12 @@ test('Layer 3 Integration: Payables P2P -> Entry.Books, Payroll 7-Step, Stock Co
         payrollTaxRuleCode: 'NOT_APPLICABLE',
         payrollTaxRuleVersion: '1',
         ruleEffectiveFrom: '2026-07-01',
+        ruleEvidence: {
+          otePolicy: 'OTE-POLICY-2026',
+          superInstrument: 'SG-RULE-2026-07',
+          paygWithholdingTable: 'ATO-WITHHOLDING-2026-07',
+          payrollTaxTreatment: 'NOT-APPLICABLE',
+        },
       }],
     };
     const calcBatch = await reqJson(base, 'POST', '/payroll/api/v1/calculations', {
