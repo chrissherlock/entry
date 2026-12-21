@@ -18,8 +18,8 @@ test('Books posts one balanced profile-scoped Novated opening event for multiple
       code: 'NVR-02', name: 'Residual Savings Vehicle Two', type: 'asset',
       isControlAccount: true, ownerModuleKey: 'entry.lease',
     }, 1);
-    const poolLiability = ledger.createAccount({
-      code: 'NVP-LIAB', name: 'Novated Packaging Pool Liability', type: 'liability',
+    const poolAsset = ledger.createAccount({
+      code: 'NVP-ASSET', name: 'Novated Packaging Pool', type: 'asset',
       isControlAccount: true, ownerModuleKey: 'entry.lease',
     }, 1);
     const openingEquity = ledger.createAccount({
@@ -30,7 +30,7 @@ test('Books posts one balanced profile-scoped Novated opening event for multiple
       profileId: 700,
       openingVersion: 1,
       openingPoolCents: 300000,
-      poolLiabilityAccountId: poolLiability.id,
+      poolAssetAccountId: poolAsset.id,
       openingBalanceEquityAccountId: openingEquity.id,
       deeds: [
         { deedId: 701, residualSavingsCents: 250000, residualAssetAccountId: residualOne.id },
@@ -57,10 +57,13 @@ test('Books posts one balanced profile-scoped Novated opening event for multiple
       'SELECT account_id AS accountId, debit_cents AS debitCents, credit_cents AS creditCents FROM journal_lines WHERE entry_id = ? ORDER BY id'
     ).all(posted.journalEntryId);
     assert.equal(lines.length, 4);
-    assert.equal(lines.reduce((sum, line) => sum + Number(line.debitCents), 0), 350000);
-    assert.equal(lines.reduce((sum, line) => sum + Number(line.creditCents), 0), 350000);
+    assert.equal(lines.reduce((sum, line) => sum + Number(line.debitCents), 0), 650000);
+    assert.equal(lines.reduce((sum, line) => sum + Number(line.creditCents), 0), 650000);
     assert.deepEqual(lines.map((line) => Number(line.accountId)), [
-      residualOne.id, residualTwo.id, poolLiability.id, openingEquity.id,
+      residualOne.id, residualTwo.id, poolAsset.id, openingEquity.id,
+    ]);
+    assert.deepEqual(lines.map((line) => [Number(line.debitCents), Number(line.creditCents)]), [
+      [250000, 0], [100000, 0], [300000, 0], [0, 650000],
     ]);
 
     const record = db.prepare(
@@ -119,13 +122,13 @@ test('Books posts one balanced profile-scoped Novated opening event for multiple
       'SELECT account_id AS accountId, debit_cents AS debitCents, credit_cents AS creditCents FROM journal_lines WHERE entry_id = ? ORDER BY id'
     ).all(reversal.journalEntryId);
     assert.equal(reversalLines.length, 4);
-    assert.equal(reversalLines.reduce((sum, line) => sum + Number(line.debitCents), 0), 350000);
-    assert.equal(reversalLines.reduce((sum, line) => sum + Number(line.creditCents), 0), 350000);
+    assert.equal(reversalLines.reduce((sum, line) => sum + Number(line.debitCents), 0), 650000);
+    assert.equal(reversalLines.reduce((sum, line) => sum + Number(line.creditCents), 0), 650000);
     assert.deepEqual(reversalLines.map((line) => Number(line.accountId)), [
-      residualOne.id, residualTwo.id, poolLiability.id, openingEquity.id,
+      residualOne.id, residualTwo.id, poolAsset.id, openingEquity.id,
     ]);
     assert.deepEqual(reversalLines.map((line) => [Number(line.debitCents), Number(line.creditCents)]), [
-      [0, 250000], [0, 100000], [300000, 0], [50000, 0],
+      [0, 250000], [0, 100000], [0, 300000], [650000, 0],
     ]);
     const reversedRecord = db.prepare(
       'SELECT reversed_by_event_id AS reversedByEventId, reversal_journal_entry_id AS reversalJournalEntryId, reversal_reason AS reversalReason FROM novated_opening_balance_postings WHERE profile_id = ? AND opening_version = ?'
@@ -202,6 +205,28 @@ test('Books rejects wrong-type and wrong-role Novated opening accounts without c
     assert.throws(() => event('novated-wrong-type', liability.id),
       (err) => err.status === 400 && err.code === 'ACCOUNT_TYPE_MISMATCH');
     assert.throws(() => event('novated-wrong-role', ordinaryAsset.id),
+      (err) => err.status === 400 && err.code === 'NOVATED_CONTROL_ACCOUNT_ROLE_MISMATCH');
+
+    const poolEvent = (idempotencyKey, poolAssetAccountId) => events.processLedgerEvent({
+      idempotencyKey,
+      eventType: 'LEASE_NOVATED_OPENING_RECORDED',
+      sourceSystem: 'entry.lease',
+      entityId: 'default',
+      ledgerId: 1,
+      effectiveDate: '2026-01-01',
+      payload: {
+        profileId: 702,
+        openingVersion: 1,
+        openingPoolCents: 10000,
+        poolAssetAccountId,
+        openingBalanceEquityAccountId: openingEquity.id,
+        deeds: [],
+      },
+      verifiedModuleProducer: true,
+    });
+    assert.throws(() => poolEvent('novated-pool-liability-rejected', liability.id),
+      (err) => err.status === 400 && err.code === 'ACCOUNT_TYPE_MISMATCH');
+    assert.throws(() => poolEvent('novated-pool-wrong-role-rejected', ordinaryAsset.id),
       (err) => err.status === 400 && err.code === 'NOVATED_CONTROL_ACCOUNT_ROLE_MISMATCH');
     assert.equal(Number(db.prepare('SELECT COUNT(*) AS count FROM journal_entries').get().count), journalCount);
   } finally {

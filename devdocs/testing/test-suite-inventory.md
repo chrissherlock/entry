@@ -186,7 +186,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/unit/shared/canonical-leasing-registration.test.js`; `test/legacy/module-compatibility/canonical-leasing-compatibility-http.test.js`; `test/migrations/modules/leasing/canonical-lease-consolidation.test.js`
 - `test/integration/cross-module/commercial-leasing-workflow.test.js`
 - `test/integration/cross-module/entry-erp-leases-extraction.test.js`
-- `test/integration/modules/leasing/entry-leasing-module-http.test.js`; `test/integration/modules/leasing/novated-packaging-profile.test.js`; `test/migrations/modules/leasing/novated-lease-import.test.js`
+- `test/integration/modules/leasing/entry-leasing-module-http.test.js`; `test/integration/modules/leasing/novated-packaging-profile.test.js`; `test/integration/modules/leasing/novated-opening-producer.test.js`; `test/migrations/modules/leasing/novated-lease-import.test.js`; `test/migrations/modules/leasing/novated-pool-account-review.test.js`
 - `test/integration/modules/leasing/leasing-remediation-phase6-kestrel.test.js`
 - `test/integration/modules/leasing/leasing-remediation-tier1.test.js`
 - `test/integration/modules/leasing/leasing-remediation-tier2.test.js` — exact finance-sublease net-investment/gain and AASB 121 lease FX remeasurement amounts added in Wave 0.5.
@@ -548,7 +548,9 @@ The reviewed Lease/novated-lease tests cover different concerns:
 - `test/unit/modules/leasing/novated-lease-engine.test.js` (4 / 31): Entry.Lease-owned novated calculations, schedules, tax, GST/pool reconciliation and confirmation parsing.
 - `test/legacy/books/novated-lease-service.test.js` (1 / 10): SQLite packaging account, linked residual/pool balances, settlement and tax report.
 - `test/integration/books/novated-lease-http.test.js` (1 / 11): vehicle PATCH before/after diffs and diff-based audit log.
-- `test/integration/cross-module/novated-midterm-onboarding.test.js` (2 / 15): mid-term onboarding residual calculations and Books opening-balance/reversal behavior.
+- `test/integration/cross-module/novated-midterm-onboarding.test.js` (2 / 15): legacy mid-term onboarding residual calculations and Books opening-balance/reversal behavior.
+- `test/integration/modules/leasing/novated-opening-producer.test.js`: canonical Leasing HTTP producer emits one profile-scoped opening event, preserves the distinct Books event/journal acknowledgement contract, prevents duplicate versions and locks source amounts/account selections pending Books resolution.
+- `test/migrations/modules/leasing/novated-pool-account-review.test.js`: legacy `pool_liability_account_id` selections are retained as evidence, never silently promoted to the canonical asset account, and are flagged for explicit review.
 - `test/unit/shared/canonical-leasing-registration.test.js` (1 / 5): canonical Entry.Lease registration points to `/leasing`.
 - `test/legacy/module-compatibility/canonical-leasing-compatibility-http.test.js` (1 / 16): Catalog provisioning, diagnostics and `/leases` deprecation compatibility adapter.
 - `test/legacy/module-compatibility/legacy-novated-schedule-http.test.js` (1 / 21): old `apps/leases` schedule UI/API; non-zero amount validation and audited create/edit/delete diffs.

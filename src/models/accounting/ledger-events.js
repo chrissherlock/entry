@@ -473,15 +473,15 @@ export function createLedgerEventsService(db, ledger) {
 
     if (openingPoolCents > 0) {
       const poolAccount = requireNovatedControlAccount(
-        payload.poolLiabilityAccountId,
-        'Novated Packaging Pool liability',
-        'liability',
+        payload.poolAssetAccountId,
+        'Novated Packaging Pool asset',
+        'asset',
         'NOVATED_PACKAGING_POOL'
       );
-      lines.push({ accountId: Number(poolAccount.id), debit: '0', credit: formatCentsToDecimal(openingPoolCents) });
+      lines.push({ accountId: Number(poolAccount.id), debit: formatCentsToDecimal(openingPoolCents), credit: '0' });
     }
 
-    const equityDifferenceCents = residualTotalCents - openingPoolCents;
+    const equityDifferenceCents = residualTotalCents + openingPoolCents;
     if (equityDifferenceCents !== 0) {
       const equityAccount = requireActiveAccount(payload.openingBalanceEquityAccountId, 'Opening Balance Equity account');
       if (equityAccount.type !== 'equity' || equityAccount.isControlAccount ||
