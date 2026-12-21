@@ -817,7 +817,7 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
       payDate,
       description = '',
       calculationVersion = 'ENTRY_PAY_GROSS_TO_NET_V1',
-      currency = 'AUD',
+      currency = null,
       workers = [],
     } = {},
     ledgerId = null,
@@ -974,7 +974,7 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
         return {
           code: String(component?.code || componentType).trim(),
           componentType,
-          agreementId: component?.agreementId ? String(component.agreementId).trim() : null,
+          agreementId,
           profileId,
           deedId,
           amountCents,
