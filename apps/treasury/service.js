@@ -867,9 +867,9 @@ export function createTreasuryService(db) {
       if (cleanProviderName.toLocaleLowerCase() !== String(payment.beneficiary_name).trim().toLocaleLowerCase()) {
         throw new TreasuryError('Allocation provider must match the payment beneficiary.', 409, 'PAYMENT_PROVIDER_MISMATCH');
       }
-      if (String(payment.beneficiary_ref || '').trim() &&
+      if (!String(payment.beneficiary_ref || '').trim() ||
           cleanProviderReference.toLocaleLowerCase() !== String(payment.beneficiary_ref).trim().toLocaleLowerCase()) {
-        throw new TreasuryError('Allocation provider reference must match the payment beneficiary reference.', 409, 'PAYMENT_PROVIDER_REFERENCE_MISMATCH');
+        throw new TreasuryError('A payment beneficiary reference is required and must match the allocation provider reference.', 409, 'PAYMENT_PROVIDER_REFERENCE_MISMATCH');
       }
       const duplicate = db.prepare('SELECT * FROM treasury_payment_allocations WHERE allocation_id = ?').get(cleanAllocationId);
       if (duplicate) {
