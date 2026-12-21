@@ -723,5 +723,8 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
     createPayrollRun,
     createPayrollCalculationBatch,
     getPayrollCalculationBatch,
+    listPayrollAccountMappings,
+    savePayrollAccountMappings,
+    resolvePayrollAccountMappings,
   };
 }
