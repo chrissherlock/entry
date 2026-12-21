@@ -43,7 +43,7 @@ export function renderPermissionDagExplorer(container, capPayload) {
       ? 'Personal (Single Owner)'
       : 'Business (Maker / Checker)';
   const viewLabel =
-    capPayload.uiProfile === 'SIMPLIFIED_PERSONAL' ? 'Personal View' : 'Business View';
+    capPayload.uiProfile === 'SIMPLIFIED_PERSONAL' ? 'Simplified View' : 'Full Accounting';
 
   const moduleEntries = Object.entries(modules);
   const visibleCount = moduleEntries.filter(([k]) => workbenches[k]?.visible).length;

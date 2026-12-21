@@ -219,9 +219,9 @@ export async function renderSatelliteWorkbench(root, capPayload, moduleKey) {
   }
 
   const currency = capPayload.system?.currency || 'AUD';
-  const uiProfile = capPayload.uiProfile || 'FULL_ACCOUNTING';
-  const isPersonal = uiProfile === 'SIMPLIFIED_PERSONAL';
-  const title = getModuleDisplayLabel(moduleKey, uiProfile);
+  const isPersonal = capPayload.bookType === 'PERSONAL';
+  const bookProfile = isPersonal ? 'SIMPLIFIED_PERSONAL' : 'FULL_ACCOUNTING';
+  const title = getModuleDisplayLabel(moduleKey, bookProfile);
   const classicHref = isPersonal && manifest.personalLegacyPath ? manifest.personalLegacyPath : manifest.legacyPath;
 
   root.innerHTML = `<section class="v2-card"><p class="v2-muted">Loading ${esc(title)}&hellip;</p></section>`;
@@ -316,7 +316,7 @@ export async function renderSatelliteWorkbench(root, capPayload, moduleKey) {
             <h1>${esc(title)}</h1>
             <span class="entry-status-pill entry-status-pill--posted">v2.0 Daintree</span>
           </div>
-          <p class="v2-muted">${esc(getModuleDescription(moduleKey, uiProfile))}</p>
+          <p class="v2-muted">${esc(getModuleDescription(moduleKey, bookProfile))}</p>
         </div>
         <div class="v2-wb-actions">
           <button type="button" class="v2-btn v2-btn--primary" id="v2-sat-primary-cta">${esc(spec.ctaLabel)}</button>

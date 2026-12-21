@@ -1118,6 +1118,10 @@ export function createApp(dbOrCatalog, options = {}) {
       ? req.user.accessTiers
       : ['general'];
 
+    const isPersonalBook =
+      entityContext?.bookPurpose === 'HOUSEHOLD' ||
+      entityContext?.entityType === 'INDIVIDUAL_PERSONAL';
+
     return {
       ...resolveActorCapabilities({
         moduleGrants,
@@ -1127,6 +1131,7 @@ export function createApp(dbOrCatalog, options = {}) {
         uiProfile,
         accessTiers,
       }),
+      bookType: isPersonalBook ? 'PERSONAL' : 'BUSINESS',
       uiVersion: uiRel.version,
       uiCodename: uiRel.codename,
       supportedUiReleases: Object.values(UI_RELEASES),

@@ -51,16 +51,17 @@ async function fetchJson(url) {
 
 export async function renderBooksWorkbench(root, capPayload) {
   const currency = capPayload.system?.currency || 'AUD';
-  const isPersonal = capPayload.uiProfile === 'SIMPLIFIED_PERSONAL';
-  const title = isPersonal ? 'Everyday Ledger' : 'Entry.Books';
+  const isPersonalBook = capPayload.bookType === 'PERSONAL';
+  const isSimplifiedView = capPayload.uiProfile === 'SIMPLIFIED_PERSONAL';
+  const title = isPersonalBook ? 'Everyday Ledger' : 'Entry.Books';
 
   root.innerHTML = `<section class="v2-card"><p class="v2-muted">Loading ${esc(title)}&hellip;</p></section>`;
 
   const [accountsRes, entriesRes, tbData, periodsData] = await Promise.all([
     fetchJsonWithStatus('/api/v1/accounts'),
     fetchJsonWithStatus('/api/v1/journal-entries?limit=50'),
-    isPersonal ? Promise.resolve(null) : fetchJson('/api/v1/reports/trial-balance'),
-    isPersonal ? Promise.resolve(null) : fetchJson('/api/v1/periods'),
+    isSimplifiedView ? Promise.resolve(null) : fetchJson('/api/v1/reports/trial-balance'),
+    isSimplifiedView ? Promise.resolve(null) : fetchJson('/api/v1/periods'),
   ]);
 
   const accountsForbidden = accountsRes.status === 403 || entriesRes.status === 403;
@@ -106,8 +107,8 @@ export async function renderBooksWorkbench(root, capPayload) {
 
     const tabs = [
       { id: 'transactions', label: 'Everyday Transactions' },
-      { id: 'coa', label: isPersonal ? 'Categories & Accounts' : 'Chart of Accounts' },
-      ...(!isPersonal ? [{ id: 'operations', label: 'Accounting Operations' }] : []),
+      { id: 'coa', label: isSimplifiedView ? 'Categories & Accounts' : 'Chart of Accounts' },
+      ...(!isSimplifiedView ? [{ id: 'operations', label: 'Accounting Operations' }] : []),
     ];
 
     const adminDutyBannerHtml = accountsForbidden

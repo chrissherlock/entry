@@ -144,7 +144,7 @@ function renderSidebar(capPayload, activeView = 'home') {
   const nav = document.getElementById('v2-sidebar-nav');
   if (!nav) return;
 
-  const uiProfile = capPayload.uiProfile || 'FULL_ACCOUNTING';
+  const bookProfile = capPayload.bookType === 'PERSONAL' ? 'SIMPLIFIED_PERSONAL' : 'FULL_ACCOUNTING';
   const groups = capPayload.ui?.sidebarGroups || [];
 
   const homeHtml = `<div class="v2-sidebar-group">
@@ -157,8 +157,8 @@ function renderSidebar(capPayload, activeView = 'home') {
         <p class="v2-sidebar-group-title">${esc(group.label)}</p>
         ${group.modules
           .map((modKey) => {
-            const label = getModuleDisplayLabel(modKey, uiProfile);
-            const href = getModuleTargetPath(modKey, uiProfile, { preferV2: true });
+            const label = getModuleDisplayLabel(modKey, bookProfile);
+            const href = getModuleTargetPath(modKey, bookProfile, { preferV2: true });
             const isCurrent = activeView === modKey;
             return `<a href="${esc(href)}" class="v2-nav-link" data-v2-module="${esc(modKey)}" ${isCurrent ? 'aria-current="page"' : ''}>${navIcon(modKey)}<span>${esc(label)}</span></a>`;
           })
@@ -179,7 +179,7 @@ function renderHomeWorkbench(root, capPayload, summaryPayload) {
     return;
   }
 
-  const uiProfile = capPayload.uiProfile || 'FULL_ACCOUNTING';
+  const bookProfile = capPayload.bookType === 'PERSONAL' ? 'SIMPLIFIED_PERSONAL' : 'FULL_ACCOUNTING';
   const metricsHtml = (summaryPayload.headlineMetrics || []).length
     ? `<section class="v2-metrics-strip" aria-label="Headline Metrics">
         ${summaryPayload.headlineMetrics
@@ -216,9 +216,9 @@ function renderHomeWorkbench(root, capPayload, summaryPayload) {
 
   const workspaceRows = (summaryPayload.workspaces || [])
     .map((ws) => {
-      const label = getModuleDisplayLabel(ws.module, uiProfile);
-      const desc = getModuleDescription(ws.module, uiProfile);
-      const href = getModuleTargetPath(ws.module, uiProfile, { preferV2: true });
+      const label = getModuleDisplayLabel(ws.module, bookProfile);
+      const desc = getModuleDescription(ws.module, bookProfile);
+      const href = getModuleTargetPath(ws.module, bookProfile, { preferV2: true });
       const pillClass = ws.actionCount > 0 ? 'entry-status-pill--posted' : 'entry-status-pill--draft';
       const accessLabel = ACCESS_MODE_LABELS[ws.handoffMode] || 'Full Access';
       return `<tr>
@@ -528,14 +528,14 @@ async function boot() {
 
     const viewBadge = document.getElementById('v2-view-indicator');
     if (viewBadge) {
-      const isPersonal = capPayload.uiProfile === 'SIMPLIFIED_PERSONAL';
-      const nextProfile = isPersonal ? 'FULL_ACCOUNTING' : 'SIMPLIFIED_PERSONAL';
-      viewBadge.textContent = isPersonal ? 'Personal View ⇄' : 'Business View ⇄';
+      const isSimplified = capPayload.uiProfile === 'SIMPLIFIED_PERSONAL';
+      const nextProfile = isSimplified ? 'FULL_ACCOUNTING' : 'SIMPLIFIED_PERSONAL';
+      viewBadge.textContent = isSimplified ? 'Simplified View ⇄' : 'Full Accounting ⇄';
       viewBadge.style.border = 'none';
       viewBadge.style.cursor = 'pointer';
-      viewBadge.title = isPersonal
-        ? 'Currently in Personal View — click to switch to Business View (Full ERP)'
-        : 'Currently in Business View (Full ERP) — click to switch to Personal View';
+      viewBadge.title = isSimplified
+        ? 'Currently in Simplified View — click to switch to Full Accounting detail'
+        : 'Currently in Full Accounting view — click to switch to Simplified View';
       viewBadge.addEventListener('click', async () => {
         viewBadge.disabled = true;
         try {

@@ -96,6 +96,7 @@ export async function renderSettingsWorkbench(root, capPayload) {
         }
         <div class="v2-metrics-strip">
           <div class="v2-metric-cell"><div class="v2-metric-label">System Name</div><div class="v2-metric-value" style="font-size:var(--text-lg);">${esc(capPayload.system?.name || 'Entry.Books')}</div></div>
+          <div class="v2-metric-cell"><div class="v2-metric-label">Book Type</div><div class="v2-metric-value" style="font-size:var(--text-lg);">${capPayload.bookType === 'PERSONAL' ? 'Personal / Household' : 'Business'}</div></div>
           <div class="v2-metric-cell"><div class="v2-metric-label">Currency</div><div class="v2-metric-value" style="font-size:var(--text-lg);">${esc(capPayload.system?.currency || 'AUD')}</div></div>
           <div class="v2-metric-cell"><div class="v2-metric-label">Governance Mode</div><div class="v2-metric-value" style="font-size:var(--text-sm);">${esc(govLabel)}</div></div>
         </div>
