@@ -45,7 +45,7 @@ export async function dispatchPayrollAcknowledgementOutbox(
       UPDATE payroll_acknowledgement_outbox
       SET status = 'dead_letter', lease_token = NULL, lease_expires_at = NULL,
           last_error = COALESCE(last_error, 'Maximum delivery attempts exhausted.')
-      WHERE status = 'failed' AND attempts >= ?
+      WHERE status IN ('pending', 'failed') AND attempts >= ?
         AND (lease_token IS NULL OR lease_expires_at IS NULL OR lease_expires_at <= ?)
     `).run(attemptsLimit, nowIso);
 
@@ -83,6 +83,7 @@ export async function dispatchPayrollAcknowledgementOutbox(
     let responseStatus = null;
     let responseBody = null;
     let deliveryError = null;
+    let networkAttempted = false;
     try {
       const envelope = JSON.parse(row.payloadJson);
       if (envelope.eventId !== row.eventId || envelope.idempotencyKey !== row.idempotencyKey) {
@@ -92,6 +93,7 @@ export async function dispatchPayrollAcknowledgementOutbox(
         entityId: row.entityId,
         ledgerId: Number(row.ledgerId),
       });
+      networkAttempted = true;
       const response = await fetchImpl(endpoint, {
         method: 'POST',
         headers: {
@@ -114,6 +116,8 @@ export async function dispatchPayrollAcknowledgementOutbox(
       if (!response.ok) {
         const detail = responseBody?.error || responseBody?.message || `Leasing returned HTTP ${responseStatus}.`;
         deliveryError = new Error(String(detail).slice(0, 1000));
+      } else if (String(responseBody?.event?.event_id || responseBody?.event?.eventId || '') !== row.eventId) {
+        deliveryError = new Error('Leasing response did not confirm the expected Payroll acknowledgement event ID.');
       }
     } catch (error) {
       deliveryError = error instanceof Error ? error : new Error(String(error));
@@ -131,8 +135,8 @@ export async function dispatchPayrollAcknowledgementOutbox(
       continue;
     }
 
-    const permanent = responseStatus !== null && responseStatus >= 400 && responseStatus < 500 &&
-      responseStatus !== 408 && responseStatus !== 429;
+    const permanent = !networkAttempted || (responseStatus !== null && responseStatus >= 400 && responseStatus < 500 &&
+      responseStatus !== 408 && responseStatus !== 429);
     const exhausted = row.attempts >= attemptsLimit;
     const nextStatus = permanent || exhausted ? 'dead_letter' : 'failed';
     const nextRetryAt = nextStatus === 'failed'
