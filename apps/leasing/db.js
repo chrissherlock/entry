@@ -333,6 +333,7 @@ function applyLeasingSchema(db) {
       reversion_date TEXT,
       vehicle_label TEXT NOT NULL DEFAULT '',
       financier_name TEXT NOT NULL DEFAULT '',
+      financier_reference TEXT NOT NULL DEFAULT '',
       legacy_contract_ref TEXT NOT NULL DEFAULT '',
       termination_date TEXT,
       fbt_base_cost_cents INTEGER NOT NULL DEFAULT 0,
@@ -655,6 +656,8 @@ function applyLeasingSchema(db) {
     db.exec('ALTER TABLE novated_deeds ADD COLUMN profile_id INTEGER REFERENCES novated_packaging_profiles(id) ON DELETE RESTRICT;');
   }
 
+  const currentDeedCols = new Set(db.prepare('PRAGMA table_info(novated_deeds)').all().map((c) => c.name));
+  if (!currentDeedCols.has('financier_reference')) db.exec("ALTER TABLE novated_deeds ADD COLUMN financier_reference TEXT NOT NULL DEFAULT '';");
   const profileCols = new Set(db.prepare('PRAGMA table_info(novated_packaging_profiles)').all().map((c) => c.name));
   const profileAdditions = [
     ['opening_packaging_pool_cents', 'INTEGER NOT NULL DEFAULT 0'],
