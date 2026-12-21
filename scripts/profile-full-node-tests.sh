@@ -14,7 +14,7 @@ profile_options="--require=$repo_root/scripts/profile-process-map.cjs --cpu-prof
 ENTRY_SCHEMA_MIGRATION_TIMINGS=1 \
 ENTRY_SCHEMA_MIGRATION_TIMING_FILE="$output_dir/schema-migration-timings.jsonl" \
 ENTRY_TEST_PROFILE_PROCESS_MAP="$process_map" NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }$profile_options" \
-  node --test --test-skip-pattern='local OCR engine' --test-concurrency="$concurrency" \
+  node --test --test-skip-pattern='PDF text-layer extraction' --test-concurrency="$concurrency" \
   --test-reporter=./scripts/node-test-profile-reporter.js >"$events_file"
 test_status=$?
 end_ns="$(date +%s%N)"
