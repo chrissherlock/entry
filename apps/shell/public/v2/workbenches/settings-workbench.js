@@ -88,8 +88,8 @@ export async function renderSettingsWorkbench(root, capPayload, initialTab = nul
         const isSelected = pal.id === editingPaletteId;
         const isDual = pal.modes.includes('light') && pal.modes.includes('dark');
         const [cBg, cCard, cAccent] = paletteEditMode === 'dark' ? pal.darkSwatches : pal.lightSwatches;
-        return `<div style="display:flex;flex-direction:column;gap:8px;padding:14px;border-radius:10px;border:2px solid ${isSelected ? 'var(--ux-accent)' : 'var(--ux-border)'};background:var(--ux-surface);color:var(--ux-text-primary);">
-          <button type="button" data-palette-pick="${esc(pal.id)}" aria-pressed="${isSelected ? 'true' : 'false'}" style="display:flex;flex-direction:column;align-items:flex-start;gap:8px;border:none;background:transparent;color:inherit;cursor:pointer;text-align:left;padding:0;width:100%;">
+        return `<div data-palette-pick="${esc(pal.id)}" style="display:flex;flex-direction:column;gap:8px;padding:14px;border-radius:10px;border:2px solid ${isSelected ? 'var(--ux-accent)' : 'var(--ux-border)'};background:var(--ux-surface);color:var(--ux-text-primary);cursor:pointer;">
+          <button type="button" aria-pressed="${isSelected ? 'true' : 'false'}" style="display:flex;flex-direction:column;align-items:flex-start;gap:8px;border:none;background:transparent;color:inherit;cursor:pointer;text-align:left;padding:0;width:100%;flex:1;">
             <div style="display:flex;align-items:center;gap:6px;width:100%;justify-content:space-between;">
               <span style="display:inline-flex;gap:5px;align-items:center;">
                 <span style="width:20px;height:20px;border-radius:50%;background:${esc(cBg)};border:1px solid var(--ux-border-strong);display:inline-block;"></span>
@@ -332,7 +332,8 @@ export async function renderSettingsWorkbench(root, capPayload, initialTab = nul
     });
 
     root.querySelectorAll('[data-palette-both]').forEach((btn) => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
         const nextPalette = btn.getAttribute('data-palette-both');
         if (!nextPalette) return;
         setPaletteForMode(paletteEditMode, nextPalette, { applyToBoth: true });
