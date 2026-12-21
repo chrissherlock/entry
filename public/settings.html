@@ -566,12 +566,36 @@
                 <div>
                   <h2>Users Directory</h2>
                   <p class="muted">
-                    Select any user to view their profile, edit credentials, or configure per-module ERP roles &amp; SoD conflicts.
+                    Tick a user below, then use the command bar to view their profile, edit credentials, or configure per-module ERP roles &amp; SoD conflicts.
                   </p>
                 </div>
+              </div>
+
+              <div
+                id="users-command-bar"
+                role="toolbar"
+                aria-label="User actions"
+                style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:8px 12px;margin-bottom:12px;border:1px solid var(--ux-border, var(--border));border-radius:8px;background:var(--ux-surface-subtle, var(--surface-2, #f8fafc));"
+              >
                 <button type="button" class="btn btn-primary btn-sm" id="users-new-btn">
                   + New User
                 </button>
+                <span aria-hidden="true" style="width:1px;height:20px;background:var(--ux-border, var(--border));margin:0 4px;"></span>
+                <button type="button" class="btn btn-ghost btn-sm" id="users-cmd-view" disabled>
+                  View
+                </button>
+                <button type="button" class="btn btn-ghost btn-sm" id="users-cmd-edit" disabled>
+                  Edit
+                </button>
+                <button type="button" class="btn btn-ghost btn-sm" id="users-cmd-roles" disabled>
+                  Roles &amp; SoD
+                </button>
+                <button type="button" class="btn btn-ghost btn-sm" id="users-cmd-toggle-status" disabled>
+                  Disable
+                </button>
+                <span id="users-selection-status" class="muted" style="margin-left:auto;font-size:12.5px;">
+                  Select a user to view or manage
+                </span>
               </div>
 
               <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px;">
@@ -594,13 +618,13 @@
                 <table class="ledger-table">
                   <thead>
                     <tr>
+                      <th style="width:36px;text-align:center;" aria-label="Select user"></th>
                       <th>User</th>
                       <th>Role &amp; Duties</th>
                       <th>Systems</th>
                       <th>Timezone</th>
                       <th>Status</th>
                       <th>Created</th>
-                      <th class="num">Actions</th>
                     </tr>
                   </thead>
                   <tbody id="users-tbody"></tbody>

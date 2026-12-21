@@ -47,4 +47,8 @@ test('Settings Per-Module Roles UI warns and disables operational controls for A
   assert.match(settingsClientJs, /blade-roles-admin-only-banner/);
   assert.match(settingsClientJs, /ROLE_CATEGORY_ORDER\.filter\(\(\{ key \}\) => key !== 'administration'\)/);
   assert.match(settingsClientJs, /None \(Admin-Duty Only\)/);
+  assert.match(settingsHtml, /id="users-command-bar"/);
+  assert.match(settingsHtml, /id="users-cmd-view"/);
+  assert.match(settingsHtml, /id="users-cmd-roles"/);
+  assert.match(settingsClientJs, /data-select-user/);
 });

@@ -803,6 +803,56 @@ function renderUserSystemsCell(u) {
   return `<div class="perm-pills" title="${escapeHtml(names.join(', '))}">${pills}${extraPill}</div>${appPart}`;
 }
 
+let selectedDirectoryUserId = null;
+
+function syncUsersCommandBar() {
+  const viewBtn = document.getElementById('users-cmd-view');
+  const editBtn = document.getElementById('users-cmd-edit');
+  const rolesBtn = document.getElementById('users-cmd-roles');
+  const toggleBtn = document.getElementById('users-cmd-toggle-status');
+  const statusEl = document.getElementById('users-selection-status');
+
+  const selected = users.find((u) => u.id === selectedDirectoryUserId) || null;
+  if (!selected) {
+    selectedDirectoryUserId = null;
+  }
+
+  const hasSelection = Boolean(selected);
+  if (viewBtn) viewBtn.disabled = !hasSelection;
+  if (editBtn) editBtn.disabled = !hasSelection;
+  if (rolesBtn) rolesBtn.disabled = !hasSelection;
+
+  if (toggleBtn) {
+    if (!selected) {
+      toggleBtn.disabled = true;
+      toggleBtn.textContent = 'Disable';
+      toggleBtn.className = 'btn btn-ghost btn-sm';
+      toggleBtn.removeAttribute('title');
+    } else if (selected.isDisabled) {
+      toggleBtn.disabled = false;
+      toggleBtn.textContent = selected.pendingAdminConfirmation ? 'Confirm & Enable' : 'Enable';
+      toggleBtn.className = `btn ${selected.pendingAdminConfirmation ? 'btn-primary' : 'btn-ghost'} btn-sm`;
+      toggleBtn.removeAttribute('title');
+    } else {
+      const isSelf = selected.id === currentUser?.id;
+      toggleBtn.disabled = isSelf;
+      toggleBtn.textContent = 'Disable';
+      toggleBtn.className = 'btn-danger-sm';
+      if (isSelf) {
+        toggleBtn.setAttribute('title', 'You cannot disable your own account');
+      } else {
+        toggleBtn.removeAttribute('title');
+      }
+    }
+  }
+
+  if (statusEl) {
+    statusEl.textContent = selected
+      ? `Selected: ${selected.formattedName || selected.displayName || selected.username}`
+      : 'Select a user to view or manage';
+  }
+}
+
 function renderUsersTable() {
   if (!hasPerm('users.manage')) return;
   const selfId = currentUser?.id;
@@ -819,6 +869,10 @@ function renderUsersTable() {
     return true;
   });
 
+  if (selectedDirectoryUserId !== null && !filtered.some((u) => u.id === selectedDirectoryUserId)) {
+    selectedDirectoryUserId = null;
+  }
+
   const countBadge = document.getElementById('users-count-badge');
   if (countBadge) {
     countBadge.textContent = `${filtered.length} ${filtered.length === 1 ? 'user' : 'users'}`;
@@ -826,12 +880,14 @@ function renderUsersTable() {
 
   if (!filtered.length) {
     els.usersTbody.innerHTML = '<tr><td colspan="7" class="empty-state">No users match your search or filter.</td></tr>';
+    syncUsersCommandBar();
     return;
   }
 
   els.usersTbody.innerHTML = filtered
     .map((u) => {
       const isSelf = u.id === selfId;
+      const isSelected = u.id === selectedDirectoryUserId;
       const selfTag = isSelf ? ' <span class="badge badge-system">You</span>' : '';
       const opRoleKey = u.operationalRole || u.role;
       const roleLabel = u.operationalRoleName || u.roleName || opRoleKey;
@@ -841,7 +897,7 @@ function renderUsersTable() {
         roleBadge = `<span class="badge badge-equity" title="Admin Duty role">Admin: ${escapeHtml(adminLabel)}</span>`;
       } else if (u.adminRole) {
         roleBadge =
-          `<span class="badge badge-${roleBadgeClass(opRoleKey)}" title="Operational Duty role">Operator: ${escapeHtml(roleLabel)}</span> ` +
+          `<span class="badge badge-${roleBadgeClass(opRoleKey)}" title="Operational Duty role">Operator: ${escapeHtml(roleLabel)}</span>` +
           `<span class="badge badge-equity" title="Separate Admin Duty role">Admin: ${escapeHtml(adminLabel)}</span>`;
       } else {
         roleBadge = `<span class="badge badge-${roleBadgeClass(opRoleKey)}">${escapeHtml(roleLabel)}</span>`;
@@ -855,35 +911,34 @@ function renderUsersTable() {
       const tzLabel = u.useSystemRegional
         ? `${escapeHtml(u.timezone || 'UTC')} <span class="muted">(system)</span>`
         : escapeHtml(u.timezone || 'UTC');
-      const toggleBtn = u.isDisabled
-        ? `<button type="button" class="btn ${u.pendingAdminConfirmation ? 'btn-primary' : 'btn-ghost'} btn-sm" data-toggle-user="${u.id}" data-next-disabled="false">${u.pendingAdminConfirmation ? 'Confirm &amp; Enable' : 'Enable'}</button>`
-        : `<button type="button" class="btn-danger-sm" data-toggle-user="${u.id}" data-next-disabled="true" ${isSelf ? 'disabled title="You cannot disable your own account"' : ''}>Disable</button>`;
 
       return `
-        <tr class="${u.isDisabled ? 'row-disabled' : ''}" data-user-row="${u.id}" style="cursor:pointer;">
+        <tr class="${u.isDisabled ? 'row-disabled' : ''}${isSelected ? ' row-selected' : ''}" data-user-row="${u.id}" aria-selected="${isSelected ? 'true' : 'false'}" style="cursor:pointer;${isSelected ? 'background:var(--ux-surface-subtle, #eef2ff);' : ''}">
+          <td style="text-align:center;">
+            <input
+              type="checkbox"
+              data-select-user="${u.id}"
+              ${isSelected ? 'checked' : ''}
+              aria-label="Select ${escapeHtml(u.displayName || u.username)}"
+            />
+          </td>
           <td>
             <div class="user-cell-name">${escapeHtml(u.displayName)}${selfTag}</div>
             <div class="user-cell-username">${escapeHtml(u.username)}${u.email ? ` · ${escapeHtml(u.email)}` : ''}</div>
           </td>
-          <td>${roleBadge}</td>
+          <td><div style="display:flex;flex-wrap:wrap;gap:6px;">${roleBadge}</div></td>
           <td>${systemsCell}</td>
           <td class="code">${tzLabel}</td>
           <td>${statusBadge}</td>
           <td class="code" title="UTC: ${escapeHtml(u.createdAt)}">
             ${escapeHtml(formatDateTimeInZone(u.createdAt, currentUser))}
           </td>
-          <td class="num">
-            <div class="row-actions">
-              <button type="button" class="btn btn-ghost btn-sm" data-view-user="${u.id}">View</button>
-              <button type="button" class="btn btn-ghost btn-sm" data-edit-user="${u.id}">Edit</button>
-              <button type="button" class="btn btn-ghost btn-sm" data-erp-grants="${u.id}" title="Configure ERP Admin &amp; per-module Operational/Admin grants">Roles &amp; SoD</button>
-              ${toggleBtn}
-            </div>
-          </td>
         </tr>
       `;
     })
     .join('');
+
+  syncUsersCommandBar();
 }
 
 /* ---------------- Roles & Permissions (RBAC) ---------------- */
@@ -2303,63 +2358,69 @@ document.getElementById('view-user-edit-btn')?.addEventListener('click', () => {
   if (target) openUserDetailBlade(target, 'edit');
 });
 
-els.usersTbody.addEventListener('click', async (e) => {
-  const viewBtn = e.target.closest('button[data-view-user]');
-  if (viewBtn) {
-    const id = Number(viewBtn.dataset.viewUser);
-    const target = users.find((u) => u.id === id);
-    if (target) openUserDetailBlade(target, 'overview');
-    return;
-  }
+document.getElementById('users-cmd-view')?.addEventListener('click', () => {
+  const target = users.find((u) => u.id === selectedDirectoryUserId);
+  if (target) openUserDetailBlade(target, 'overview');
+});
 
-  const grantsBtn = e.target.closest('button[data-erp-grants]');
-  if (grantsBtn) {
-    const id = Number(grantsBtn.dataset.erpGrants);
-    const target = users.find((u) => u.id === id);
-    if (target) openUserDetailBlade(target, 'roles');
-    return;
-  }
+document.getElementById('users-cmd-edit')?.addEventListener('click', () => {
+  const target = users.find((u) => u.id === selectedDirectoryUserId);
+  if (target) openUserDetailBlade(target, 'edit');
+});
 
-  const editBtn = e.target.closest('button[data-edit-user]');
-  if (editBtn) {
-    const id = Number(editBtn.dataset.editUser);
-    const target = users.find((u) => u.id === id);
-    if (target) openUserDetailBlade(target, 'edit');
-    return;
-  }
+document.getElementById('users-cmd-roles')?.addEventListener('click', () => {
+  const target = users.find((u) => u.id === selectedDirectoryUserId);
+  if (target) openUserDetailBlade(target, 'roles');
+});
 
-  const toggleBtn = e.target.closest('button[data-toggle-user]');
-  if (toggleBtn) {
-    hideFeedback();
-    const id = Number(toggleBtn.dataset.toggleUser);
-    const nextDisabled = toggleBtn.dataset.nextDisabled === 'true';
-    try {
-      const data = await api(`/api/v1/users/${id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ isDisabled: nextDisabled }),
-      });
-      users = data.users;
-      if (data.auditLogs) auditLogs = data.auditLogs;
-      renderUsersTable();
-      renderAuditTrail();
-      showFeedback(
-        nextDisabled
-          ? `Disabled "${data.user.displayName}" and revoked active sessions.`
-          : `Re-enabled "${data.user.displayName}".`,
-        'ok'
-      );
-    } catch (err) {
-      showFeedback(err.message, 'err');
-    }
+document.getElementById('users-cmd-toggle-status')?.addEventListener('click', async () => {
+  const target = users.find((u) => u.id === selectedDirectoryUserId);
+  if (!target) return;
+  hideFeedback();
+  const nextDisabled = !target.isDisabled;
+  try {
+    const data = await api(`/api/v1/users/${target.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ isDisabled: nextDisabled }),
+    });
+    users = data.users;
+    if (data.auditLogs) auditLogs = data.auditLogs;
+    renderUsersTable();
+    renderAuditTrail();
+    showFeedback(
+      nextDisabled
+        ? `Disabled "${data.user.displayName}" and revoked active sessions.`
+        : `Re-enabled "${data.user.displayName}".`,
+      'ok'
+    );
+  } catch (err) {
+    showFeedback(err.message, 'err');
+  }
+});
+
+els.usersTbody.addEventListener('click', (e) => {
+  const chk = e.target.closest('input[data-select-user]');
+  if (chk) {
+    const id = Number(chk.dataset.selectUser);
+    selectedDirectoryUserId = chk.checked ? id : null;
+    renderUsersTable();
     return;
   }
 
   const row = e.target.closest('tr[data-user-row]');
   if (row) {
     const id = Number(row.dataset.userRow);
-    const target = users.find((u) => u.id === id);
-    if (target) openUserDetailBlade(target, 'overview');
+    selectedDirectoryUserId = selectedDirectoryUserId === id ? null : id;
+    renderUsersTable();
   }
+});
+
+els.usersTbody.addEventListener('dblclick', (e) => {
+  const row = e.target.closest('tr[data-user-row]');
+  if (!row) return;
+  const id = Number(row.dataset.userRow);
+  const target = users.find((u) => u.id === id);
+  if (target) openUserDetailBlade(target, 'overview');
 });
 
 const ADMIN_ONLY_ROLE_KEYS = new Set(['admin', 'it_admin', 'security_admin', 'compliance_officer']);
