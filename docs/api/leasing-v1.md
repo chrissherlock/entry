@@ -27,6 +27,7 @@
 - `POST /leasing/api/v1/contracts/:id/payment-lines`, `GET /leasing/api/v1/collections/aging`
 - `POST /leasing/api/v1/securitization/pools`
 - `POST /leasing/api/v1/contracts/:id/novated-deed`, `POST /leasing/api/v1/novated-deeds/:id/schedules`, `POST /leasing/api/v1/novated-deeds/:id/pool`, `POST /leasing/api/v1/novated-deeds/:id/revert`
+- `GET/POST/PATCH /leasing/api/v1/novated-packaging-profiles/:id` — Manage one employee packaging profile, including the single profile-wide opening packaging-pool amount and as-of date. Vehicle residual-savings opening balances remain deed-specific.
 - `GET /leases/api/v1/ato-residual-estimate?fbtBaseCost=...&termYears=...` — Computes ATO 1–5 year minimum residual percentages (`65.63%`–`28.13%`) in exact integer cents (Ex-GST and Inc-GST).
 
 ## Tier 1 & Tier 2 AASB 16 Remediation Endpoints (Surfaced in 6-Tab `/leasing/` UI)
@@ -51,3 +52,8 @@
 
 ## Authoritative `erp.books` Ledger Event Types (`POST /api/v1/ledger-events`)
 `LEASE_COMMENCED`, `LEASE_RENT_BILLED`, `LEASE_PERIOD_ACCRUAL`, `LEASE_PAYMENT_SETTLED`, `LEASE_MODIFIED_OR_REMEASURED`, `LEASE_CASUALTY_OR_TERMINATED`, `LEASE_RESIDUAL_DISPOSED`, `LEASE_CREDIT_ADJUSTMENT`, `LEASE_NOVATED_DEDUCTION_POSTED`, `LEASE_PACKAGING_POOL_DISBURSED`, `LEASE_NOVATION_REVERTED`.
+
+
+### Novated opening-balance ownership
+
+The opening packaging-pool balance belongs to the packaging profile and is stored once, regardless of how many vehicle deeds are linked to it. Do not submit it through `PATCH /novated-deeds/:id`. Residual-savings opening balances remain deed-specific. Legacy deed-level pool values that are ambiguous across multiple deeds are preserved and flagged for review rather than summed.
