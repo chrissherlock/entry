@@ -682,6 +682,13 @@ export function createLeasingEnterpriseService(db) {
       openingBalanceEquityAccountId: equityAccountId,
       notes: String(updates.notes ?? profile.notes),
     };
+    const openingFields = ['openingPackagingPoolCents', 'openingPoolAsOfDate', 'poolLiabilityAccountId', 'openingBalanceEquityAccountId'];
+    const openingChanged = openingFields.some((key) => before[key] !== after[key]);
+    if (openingChanged && ['PENDING', 'POSTED', 'REVERSAL_PENDING'].includes(String(profile.opening_balance_status || 'NOT_POSTED'))) {
+      throw new LedgerError('Posted or pending Novated opening balances must be reversed before their source amounts or accounts can be changed.', 409, 'NOVATED_OPENING_REVERSAL_REQUIRED', {
+        profileId: Number(profile.id), status: profile.opening_balance_status, nonRetryable: true,
+      });
+    }
     const changes = {};
     for (const key of Object.keys(after)) {
       if (before[key] !== after[key]) changes[key] = { from: before[key], to: after[key] };
@@ -847,6 +854,14 @@ export function createLeasingEnterpriseService(db) {
       contract, action: 'NOVATED_DEED_UPDATE',
     });
     const values = resolveNovatedDeedValues(updates, deed);
+    const openingChanged =
+      Number(values.opening_residual_savings_cents || 0) !== Number(deed.opening_residual_savings_cents || 0) ||
+      (values.residual_asset_account_id ?? null) !== (deed.residual_asset_account_id ?? null);
+    if (openingChanged && ['PENDING', 'POSTED', 'REVERSAL_PENDING'].includes(String(profile.opening_balance_status || 'NOT_POSTED'))) {
+      throw new LedgerError('Posted or pending Novated opening balances must be reversed before deed residual savings or its GL account can be changed.', 409, 'NOVATED_OPENING_REVERSAL_REQUIRED', {
+        profileId: Number(profile.id), deedId: Number(deed.id), status: profile.opening_balance_status, nonRetryable: true,
+      });
+    }
     const changes = {};
     for (const [column, after] of Object.entries(values)) {
       const before = deed[column] ?? null;
