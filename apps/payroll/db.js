@@ -27,6 +27,7 @@ export function ensurePayrollAppSchema(db) {
       status TEXT NOT NULL DEFAULT 'PENDING_BOOKS' CHECK (status IN ('PENDING_BOOKS', 'COMPLETED')),
       journal_entry_id INTEGER,
       payroll_run_id INTEGER,
+      calculation_batch_id INTEGER,
       response_json TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
@@ -158,6 +159,40 @@ export function ensurePayrollAppSchema(db) {
       )
     );
 
+    CREATE TABLE IF NOT EXISTS payroll_run_calculation_links (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      payroll_run_id INTEGER NOT NULL REFERENCES payroll_runs(id) ON DELETE RESTRICT,
+      calculation_batch_id INTEGER NOT NULL REFERENCES payroll_calculation_batches(id) ON DELETE RESTRICT,
+      linked_at TEXT NOT NULL,
+      UNIQUE (payroll_run_id),
+      UNIQUE (calculation_batch_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS payroll_run_calculation_line_links (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      run_calculation_link_id INTEGER NOT NULL REFERENCES payroll_run_calculation_links(id) ON DELETE RESTRICT,
+      payroll_line_id INTEGER NOT NULL REFERENCES payroll_lines(id) ON DELETE RESTRICT,
+      calculation_line_id INTEGER NOT NULL REFERENCES payroll_calculation_lines(id) ON DELETE RESTRICT,
+      UNIQUE (payroll_line_id),
+      UNIQUE (calculation_line_id)
+    );
+
+    CREATE TRIGGER IF NOT EXISTS trg_payroll_run_calculation_links_immutable_update
+      BEFORE UPDATE ON payroll_run_calculation_links
+      BEGIN SELECT RAISE(ABORT, 'Payroll run/calculation links are immutable.'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_payroll_run_calculation_links_immutable_delete
+      BEFORE DELETE ON payroll_run_calculation_links
+      BEGIN SELECT RAISE(ABORT, 'Payroll run/calculation links cannot be deleted.'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_payroll_run_calculation_line_links_immutable_update
+      BEFORE UPDATE ON payroll_run_calculation_line_links
+      BEGIN SELECT RAISE(ABORT, 'Payroll run/calculation line links are immutable.'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_payroll_run_calculation_line_links_immutable_delete
+      BEFORE DELETE ON payroll_run_calculation_line_links
+      BEGIN SELECT RAISE(ABORT, 'Payroll run/calculation line links cannot be deleted.'); END;
+
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_payroll_posting_operations_calculation_batch
+      ON payroll_posting_operations(calculation_batch_id) WHERE calculation_batch_id IS NOT NULL;
+
     CREATE UNIQUE INDEX IF NOT EXISTS idx_payroll_calculation_batches_idempotency
       ON payroll_calculation_batches(ledger_id, idempotency_key);
     CREATE INDEX IF NOT EXISTS idx_payroll_calculation_batches_ledger
@@ -191,6 +226,11 @@ export function ensurePayrollAppSchema(db) {
     CREATE INDEX IF NOT EXISTS idx_payroll_posting_operations_pending
       ON payroll_posting_operations(status, updated_at);
   `);
+  const operationCols = new Set(db.prepare('PRAGMA table_info(payroll_posting_operations)').all().map((c) => c.name));
+  if (!operationCols.has('calculation_batch_id')) {
+    db.exec('ALTER TABLE payroll_posting_operations ADD COLUMN calculation_batch_id INTEGER;');
+  }
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_payroll_posting_operations_calculation_batch ON payroll_posting_operations(calculation_batch_id) WHERE calculation_batch_id IS NOT NULL;');
   const runCols = new Set(db.prepare('PRAGMA table_info(payroll_runs)').all().map((c) => c.name));
   if (!runCols.has('posting_operation_id')) {
     db.exec('ALTER TABLE payroll_runs ADD COLUMN posting_operation_id INTEGER;');
