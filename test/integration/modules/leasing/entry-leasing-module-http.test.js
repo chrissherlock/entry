@@ -272,13 +272,15 @@ test('Entry Leasing Module: AASB 16 vs ASC 842, CPI Reset, Pricing/Tax Guardrail
     assert.equal(disb.runningPoolBalanceCents, 18000);
     assert.equal(disb.outboxEvent.event_type, 'LEASE_PACKAGING_POOL_DISBURSED');
 
+    const contractRoleBeforeReversion = (await (await fetch(`${base}/api/v1/contracts/${deed.contract_id}`)).json()).contract.role;
     const rev = await (await post(`/api/v1/novated-deeds/${deed.id}/revert`, {
       reversionDate: '2026-09-30',
       reason: 'Employee departed',
     })).json();
     assert.equal(rev.deed.status, 'REVERTED');
-    assert.equal(rev.contract.role, 'LESSEE');
-    assert.equal(rev.outboxEvent.event_type, 'LEASE_NOVATION_REVERTED');
+    assert.equal(rev.contract.role, contractRoleBeforeReversion);
+    assert.equal(rev.outboxEvent, null);
+    assert.equal(rev.booksPostingDeferred, true);
 
     // 4. Compliance 30-day expiry suspense, Delinquency 90+ non-accrual, and Securitization pool
     await post(`/api/v1/contracts/${contract.id}/compliance-docs`, {
