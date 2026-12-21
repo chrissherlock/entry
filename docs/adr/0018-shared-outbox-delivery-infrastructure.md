@@ -145,3 +145,19 @@ A successful ledger-event delivery must return **both** positive safe-integer id
 These identifiers are distinct from the source module's outbox row ID. A 2xx response missing either identifier is an unknown/invalid acknowledgement: the source event remains retryable, no domain `onPosted` callback runs, and neither identifier is persisted. Retries retain the same idempotency key and must receive the original Books event and journal identifiers.
 
 The shared dispatcher and every standalone adapter must implement the same contract. Each producer schema must add `ledger_event_id` additively without discarding existing journal references; the acknowledgement transaction stores it alongside `journal_entry_id`. Dispatcher results, traces, recovery APIs and audit views expose the source outbox ID, `ledgerEventId` and `journalEntryId` separately. Reversals and corrections that refer to an original Books posting must use the Books event ID where required by the Books contract, never the source outbox ID or journal ID as a substitute. See [Trusted First-Party Module-Posting Authority](../specs/trusted-module-posting-authority.md) for the producer/adoption inventory.
+### Persistence adapter boundary (Payroll adoption gate)
+
+The delivery adapter boundary above is necessary but not sufficient to migrate every existing producer. A module's persistence adapter must preserve the source schema's durable state contract; the common lifecycle must not assume that every outbox is a Books-style ledger-event table.
+
+Before a producer is migrated, its persistence adapter contract must explicitly cover:
+
+- **Eligibility and claiming:** candidate selection, retry eligibility, lease expiry, and an atomic claim that records one attempt before network I/O.
+- **Fencing:** every completion, failure, dead-letter, and lease release must compare the exact claim token. A stale worker must not overwrite a newer claim.
+- **Durable completion evidence:** persist the destination response evidence and request correlation ID where the source contract requires them, in the same transaction as the fenced state transition.
+- **Retry semantics:** policy must be injectable per adapter, including attempt ceiling, backoff function, clock source, and classification of permanent versus transient outcomes. A shared default must not silently shorten or lengthen an established module retry window.
+- **Immutable request identity:** the adapter must be able to deliver the exact persisted envelope bytes when the module contract requires byte-for-byte preservation; parsing for validation must not cause re-serialization of the transmitted body.
+- **Domain transaction boundary:** the source status transition, acknowledgement evidence, and module-owned projection callback must commit atomically where they share a database.
+
+Payroll acknowledgement delivery is the first adoption gate. Its existing contract is not interchangeable with Books journal delivery: it sends the persisted payload_json unchanged to a trusted Leasing endpoint, derives a signature key from the immutable envelope plus entity/ledger context, validates the returned Payroll event identity, persists response_json and request_id, and uses an eight-attempt default with a 30-second exponential retry base capped at one hour. A non-network local identity/signature failure is terminal; HTTP 408 and 429 remain retryable while other 4xx responses are terminal.
+
+Accordingly, the current deliveryAdapter seam is a transport/acknowledgement extraction only. Payroll must not be migrated until the persistence adapter can express these behaviours and tests prove parity for crash recovery, timeout-after-receiver-commit replay, stale lease fencing, response evidence, and attempt exhaustion. Leasing and Loan adoption require the same schema/state inventory rather than a mechanical wrapper around their existing dispatchers.
