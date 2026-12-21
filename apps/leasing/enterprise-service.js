@@ -851,6 +851,11 @@ export function createLeasingEnterpriseService(db) {
         'FROM employee_vehicle_accounting_assessments x LEFT JOIN employee_vehicle_assessment_approvals ap ON ap.assessment_id = x.id ' +
         'WHERE x.agreement_id = ? ORDER BY x.version'
       ).all(row.agreement_id),
+      successions: db.prepare(
+        'SELECT s.*, d.approver_user_id, d.decision, d.rationale AS decision_rationale, d.decided_at ' +
+        'FROM employee_vehicle_agreement_successions s LEFT JOIN employee_vehicle_agreement_succession_decisions d ON d.succession_id = s.id ' +
+        'WHERE s.predecessor_agreement_id = ? OR s.successor_agreement_id = ? ORDER BY s.id'
+      ).all(row.agreement_id, row.agreement_id),
     };
   }
 
@@ -925,6 +930,163 @@ export function createLeasingEnterpriseService(db) {
       'SELECT x.*, ap.approver_user_id, ap.decision, ap.rationale AS approval_rationale, ap.decided_at ' +
       'FROM employee_vehicle_accounting_assessments x JOIN employee_vehicle_assessment_approvals ap ON ap.assessment_id = x.id WHERE x.id = ?'
     ).get(assessment.id);
+  }
+
+  function getLatestApprovedEmployeeVehicleAssessment(agreementId) {
+    return db.prepare(
+      'SELECT x.*, ap.approver_user_id, ap.decision, ap.rationale AS approval_rationale ' +
+      'FROM employee_vehicle_accounting_assessments x ' +
+      'JOIN employee_vehicle_assessment_approvals ap ON ap.assessment_id = x.id ' +
+      'WHERE x.agreement_id = ? AND x.version = (' +
+      'SELECT MAX(x2.version) FROM employee_vehicle_accounting_assessments x2 WHERE x2.agreement_id = x.agreement_id' +
+      ')'
+    ).get(String(agreementId)) || null;
+  }
+
+  function getEmployeeVehicleAgreementSuccessionOrThrow(successionId) {
+    const succession = db.prepare(
+      'SELECT s.*, d.approver_user_id, d.decision, d.rationale AS decision_rationale, d.decided_at ' +
+      'FROM employee_vehicle_agreement_successions s ' +
+      'LEFT JOIN employee_vehicle_agreement_succession_decisions d ON d.succession_id = s.id WHERE s.id = ?'
+    ).get(Number(successionId));
+    if (!succession) throw new LedgerError('Employee-vehicle agreement succession not found.', 404);
+    return succession;
+  }
+
+  function createEmployeeVehicleAgreementSuccession(predecessorAgreementId, input = {}, context = {}) {
+    return withTransaction(db, () => {
+    const predecessor = getEmployeeVehicleAgreementOrThrow(predecessorAgreementId);
+    const predecessorProfile = assertProfileScope(getPackagingProfileOrThrow(predecessor.profile_id), context);
+    const successorDeedId = Number(input.successorDeedId);
+    if (!Number.isSafeInteger(successorDeedId) || successorDeedId <= 0) {
+      throw new LedgerError('successorDeedId must identify the successor vehicle deed.', 400);
+    }
+    const successor = db.prepare(
+      'SELECT a.* FROM employee_vehicle_agreements a JOIN novated_deeds d ON d.id = a.deed_id WHERE d.id = ?'
+    ).get(successorDeedId);
+    if (!successor) throw new LedgerError('Successor deed must already have a canonical employee-vehicle agreement.', 404);
+    if (successor.agreement_id === predecessor.agreement_id) {
+      throw new LedgerError('An agreement cannot succeed itself.', 409);
+    }
+    const successorProfile = assertProfileScope(getPackagingProfileOrThrow(successor.profile_id), context);
+    if (String(successorProfile.entity_id) !== String(predecessorProfile.entity_id) ||
+        Number(successorProfile.ledger_id) !== Number(predecessorProfile.ledger_id)) {
+      throw new LedgerError('Predecessor and successor agreements must belong to the same entity and ledger.', 409);
+    }
+    const predecessorDeed = db.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(predecessor.deed_id);
+    const successorDeed = db.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(successor.deed_id);
+    if (!predecessorDeed || !successorDeed || predecessorDeed.status !== 'ACTIVE' || successorDeed.status !== 'ACTIVE') {
+      throw new LedgerError('Only active predecessor and successor deeds can participate in an agreement transition.', 409);
+    }
+    if (Number(predecessor.profile_id) !== Number(successor.profile_id) &&
+        (!String(predecessorDeed.employee_ref || '').trim() ||
+         String(predecessorDeed.employee_ref) !== String(successorDeed.employee_ref))) {
+      throw new LedgerError('Cross-profile successor deeds require the same explicit employee reference.', 409);
+    }
+    const proposedBy = String(context.userId || '').trim();
+    if (!proposedBy) throw new LedgerError('An authenticated proposer is required.', 403);
+    assertProfileAuthorized(predecessorProfile, context, 'EMPLOYEE_VEHICLE_SUCCESSION_PROPOSE');
+    const predecessorAssessment = getLatestApprovedEmployeeVehicleAssessment(predecessor.agreement_id);
+    if (!predecessorAssessment || predecessorAssessment.decision !== 'APPROVED') {
+      throw new LedgerError('The predecessor agreement must have a current independently approved accounting assessment.', 409);
+    }
+    const effectiveDate = normalizeIsoDate(input.effectiveDate);
+    if (!effectiveDate) throw new LedgerError('effectiveDate must be a valid YYYY-MM-DD date.', 400);
+    if (effectiveDate < String(predecessor.effective_from) || effectiveDate < String(predecessorAssessment.effective_from)) {
+      throw new LedgerError('A successor transition cannot take effect before the predecessor agreement and its approved assessment.', 409);
+    }
+    if (effectiveDate !== String(successor.effective_from)) {
+      throw new LedgerError('The successor agreement effective date must equal the approved transition date to prevent overlap or a coverage gap.', 409);
+    }
+    const transitionType = String(input.transitionType || '').toUpperCase();
+    const transitionTypes = [
+      'LEGAL_WRAPPER_CHANGE', 'ACCOUNTING_RECLASSIFICATION', 'CONTRACTUAL_VARIATION',
+      'EMPLOYER_CHANGE', 'TERMINATION', 'OTHER',
+    ];
+    if (!transitionTypes.includes(transitionType)) throw new LedgerError('Unsupported agreement transition type.', 400);
+    const accountingConsequence = String(input.accountingConsequence || '').toUpperCase();
+    const consequences = ['COMMENCEMENT', 'MODIFICATION', 'TERMINATION', 'CONTINUATION', 'NO_GL_ENTRY'];
+    if (!consequences.includes(accountingConsequence)) throw new LedgerError('An explicit supported accounting consequence is required.', 400);
+    const rationale = String(input.rationale || '').trim();
+    const evidence = input.evidence;
+    if (rationale.length < 10) throw new LedgerError('A transition rationale of at least ten characters is required.', 400);
+    if (!evidence || typeof evidence !== 'object' || Array.isArray(evidence) || !Object.keys(evidence).length) {
+      throw new LedgerError('Successor transition requires non-empty supporting evidence.', 400);
+    }
+    const prior = db.prepare(
+      'SELECT s.id, d.decision FROM employee_vehicle_agreement_successions s ' +
+      'LEFT JOIN employee_vehicle_agreement_succession_decisions d ON d.succession_id = s.id ' +
+      'WHERE s.predecessor_agreement_id = ? ORDER BY s.id DESC LIMIT 1'
+    ).get(predecessor.agreement_id);
+    const existingSuccessorLink = db.prepare(
+      'SELECT id FROM employee_vehicle_agreement_successions WHERE successor_agreement_id = ?'
+    ).get(successor.agreement_id);
+    if (existingSuccessorLink) {
+      throw new LedgerError('The proposed successor agreement already participates in a predecessor transition.', 409);
+    }
+    if (prior && (!prior.decision || prior.decision === 'APPROVED')) {
+      throw new LedgerError('The predecessor already has a pending or approved successor transition.', 409);
+    }
+    const transitionId = 'EVS-' + crypto.randomUUID();
+    const info = db.prepare(
+      'INSERT INTO employee_vehicle_agreement_successions (transition_id, predecessor_agreement_id, successor_agreement_id, ' +
+      'transition_type, accounting_consequence, effective_date, rationale, evidence_json, proposed_by) ' +
+      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    ).run(
+      transitionId, predecessor.agreement_id, successor.agreement_id, transitionType,
+      accountingConsequence, effectiveDate, rationale, JSON.stringify(evidence), proposedBy
+    );
+    return getEmployeeVehicleAgreementSuccessionOrThrow(Number(info.lastInsertRowid));
+    });
+  }
+
+  function decideEmployeeVehicleAgreementSuccession(successionId, input = {}, context = {}) {
+    return withTransaction(db, () => {
+    const succession = getEmployeeVehicleAgreementSuccessionOrThrow(successionId);
+    if (succession.decision) throw new LedgerError('This successor transition already has an immutable decision.', 409);
+    const predecessor = getEmployeeVehicleAgreementOrThrow(succession.predecessor_agreement_id);
+    const successor = getEmployeeVehicleAgreementOrThrow(succession.successor_agreement_id);
+    const predecessorProfile = assertProfileScope(getPackagingProfileOrThrow(predecessor.profile_id), context);
+    const successorProfile = getPackagingProfileOrThrow(successor.profile_id);
+    if (String(successorProfile.entity_id) !== String(predecessorProfile.entity_id) ||
+        Number(successorProfile.ledger_id) !== Number(predecessorProfile.ledger_id)) {
+      throw new LedgerError('Predecessor and successor agreements must remain in the same entity and ledger.', 409);
+    }
+    assertProfileAuthorized(predecessorProfile, context, 'EMPLOYEE_VEHICLE_SUCCESSION_APPROVE');
+    const approver = String(context.userId || '').trim();
+    if (!approver) throw new LedgerError('An authenticated independent approver is required.', 403);
+    if (approver === succession.proposed_by) throw new LedgerError('The proposer cannot approve their own successor transition.', 403);
+    const decision = String(input.decision || '').toUpperCase();
+    if (!['APPROVED', 'REJECTED'].includes(decision)) throw new LedgerError('Decision must be APPROVED or REJECTED.', 400);
+    const rationale = String(input.rationale || '').trim();
+    if (rationale.length < 10) throw new LedgerError('Decision rationale of at least ten characters is required.', 400);
+    if (decision === 'APPROVED') {
+      const successorAssessment = getLatestApprovedEmployeeVehicleAssessment(successor.agreement_id);
+      if (!successorAssessment || successorAssessment.decision !== 'APPROVED') {
+        throw new LedgerError('The successor agreement requires its own current independently approved accounting assessment before transition approval.', 409);
+      }
+      if (String(successorAssessment.effective_from) > String(succession.effective_date)) {
+        throw new LedgerError('The successor accounting assessment cannot take effect after the successor agreement transition.', 409);
+      }
+      const predecessorAssessment = getLatestApprovedEmployeeVehicleAssessment(predecessor.agreement_id);
+      if (!predecessorAssessment || predecessorAssessment.decision !== 'APPROVED') {
+        throw new LedgerError('The predecessor agreement no longer has a current approved assessment.', 409);
+      }
+      const approvedPrior = db.prepare(
+        "SELECT 1 FROM employee_vehicle_agreement_successions s JOIN employee_vehicle_agreement_succession_decisions d ON d.succession_id = s.id WHERE s.predecessor_agreement_id = ? AND d.decision = 'APPROVED' LIMIT 1"
+      ).get(predecessor.agreement_id);
+      if (approvedPrior) throw new LedgerError('The predecessor already has an approved successor transition.', 409);
+    }
+    try {
+      db.prepare(
+        'INSERT INTO employee_vehicle_agreement_succession_decisions (succession_id, approver_user_id, decision, rationale) VALUES (?, ?, ?, ?)'
+      ).run(succession.id, approver, decision, rationale);
+    } catch (error) {
+      if (/UNIQUE constraint/.test(String(error.message))) throw new LedgerError('This successor transition already has an immutable decision.', 409);
+      throw error;
+    }
+    return getEmployeeVehicleAgreementSuccessionOrThrow(succession.id);
+    });
   }
 
   function createNovatedDeed(contractId, input = {}, context = {}) {
@@ -3091,6 +3253,8 @@ export function createLeasingEnterpriseService(db) {
     getEmployeeVehicleAgreementForDeed,
     createEmployeeVehicleAccountingAssessment,
     decideEmployeeVehicleAccountingAssessment,
+    createEmployeeVehicleAgreementSuccession,
+    decideEmployeeVehicleAgreementSuccession,
     reconcileNovatedDeedLifecycle,
     createPackagingSchedule,
     listPackagingSchedules,

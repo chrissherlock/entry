@@ -418,6 +418,54 @@ function applyLeasingSchema(db) {
     CREATE TRIGGER IF NOT EXISTS trg_employee_vehicle_agreement_immutable_delete
       BEFORE DELETE ON employee_vehicle_agreements
       BEGIN SELECT RAISE(ABORT, 'Employee-vehicle agreements cannot be deleted.'); END;
+    CREATE TABLE IF NOT EXISTS employee_vehicle_agreement_successions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      transition_id TEXT NOT NULL UNIQUE,
+      predecessor_agreement_id TEXT NOT NULL REFERENCES employee_vehicle_agreements(agreement_id) ON DELETE RESTRICT,
+      successor_agreement_id TEXT NOT NULL UNIQUE REFERENCES employee_vehicle_agreements(agreement_id) ON DELETE RESTRICT,
+      transition_type TEXT NOT NULL CHECK (transition_type IN (
+        'LEGAL_WRAPPER_CHANGE', 'ACCOUNTING_RECLASSIFICATION', 'CONTRACTUAL_VARIATION',
+        'EMPLOYER_CHANGE', 'TERMINATION', 'OTHER'
+      )),
+      accounting_consequence TEXT NOT NULL CHECK (accounting_consequence IN (
+        'COMMENCEMENT', 'MODIFICATION', 'TERMINATION', 'CONTINUATION', 'NO_GL_ENTRY'
+      )),
+      effective_date TEXT NOT NULL,
+      rationale TEXT NOT NULL,
+      evidence_json TEXT NOT NULL,
+      proposed_by TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      CHECK (predecessor_agreement_id <> successor_agreement_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_employee_vehicle_successions_predecessor
+      ON employee_vehicle_agreement_successions(predecessor_agreement_id, effective_date);
+    CREATE TABLE IF NOT EXISTS employee_vehicle_agreement_succession_decisions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      succession_id INTEGER NOT NULL UNIQUE REFERENCES employee_vehicle_agreement_successions(id) ON DELETE RESTRICT,
+      approver_user_id TEXT NOT NULL,
+      decision TEXT NOT NULL CHECK (decision IN ('APPROVED', 'REJECTED')),
+      rationale TEXT NOT NULL,
+      decided_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+    CREATE TRIGGER IF NOT EXISTS trg_employee_vehicle_succession_independent_approval
+      BEFORE INSERT ON employee_vehicle_agreement_succession_decisions
+      WHEN NEW.approver_user_id = (
+        SELECT proposed_by FROM employee_vehicle_agreement_successions WHERE id = NEW.succession_id
+      )
+      BEGIN SELECT RAISE(ABORT, 'Agreement successor requires an independent approver.'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_employee_vehicle_succession_immutable_update
+      BEFORE UPDATE ON employee_vehicle_agreement_successions
+      BEGIN SELECT RAISE(ABORT, 'Agreement succession records are immutable.'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_employee_vehicle_succession_immutable_delete
+      BEFORE DELETE ON employee_vehicle_agreement_successions
+      BEGIN SELECT RAISE(ABORT, 'Agreement succession records cannot be deleted.'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_employee_vehicle_succession_decision_immutable_update
+      BEFORE UPDATE ON employee_vehicle_agreement_succession_decisions
+      BEGIN SELECT RAISE(ABORT, 'Agreement succession decisions are immutable.'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_employee_vehicle_succession_decision_immutable_delete
+      BEFORE DELETE ON employee_vehicle_agreement_succession_decisions
+      BEGIN SELECT RAISE(ABORT, 'Agreement succession decisions cannot be deleted.'); END;
+
     CREATE INDEX IF NOT EXISTS idx_employee_vehicle_assessments_agreement
       ON employee_vehicle_accounting_assessments(agreement_id, version DESC);
     CREATE TRIGGER IF NOT EXISTS trg_employee_vehicle_assessment_approval_independent

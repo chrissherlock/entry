@@ -723,6 +723,22 @@ export function createLeasingRouter({
     res.status(201).json({ assessment });
   });
 
+  router.post('/api/v1/employee-vehicle-agreements/:agreementId/successions', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const succession = ctx.enterprise.createEmployeeVehicleAgreementSuccession(
+      req.params.agreementId, req.body ?? {}, { ...actorCtx(req), ...novatedScope(req) }
+    );
+    res.status(201).json({ succession });
+  });
+
+  router.post('/api/v1/employee-vehicle-agreement-successions/:id/decision', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const succession = ctx.enterprise.decideEmployeeVehicleAgreementSuccession(
+      req.params.id, req.body ?? {}, { ...actorCtx(req), ...novatedScope(req) }
+    );
+    res.status(201).json({ succession });
+  });
+
   router.post('/api/v1/employee-vehicle-accounting-assessments/:id/decision', (req, res) => {
     const ctx = getLeasingContext(req);
     const assessment = ctx.enterprise.decideEmployeeVehicleAccountingAssessment(
