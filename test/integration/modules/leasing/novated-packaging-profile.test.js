@@ -1,5 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { openLeasingDatabase } from '../../../../apps/leasing/db.js';
 import { createStandaloneLeasingApp } from '../../../../apps/leasing/app.js';
 
 test('Novated packaging profile aggregates two deeds, account-level schedules and one shared pool', async () => {
@@ -529,5 +533,113 @@ test('Novated deed settlement closes deed schedules, posts one profile-pool adju
     assert.equal(revertAfterSettlement.status, 409);
   } finally {
     await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+
+test('unresolved legacy Novated lifecycle blocks edit, settlement and reversion until audited active reconciliation', async () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-novated-lifecycle-review-'));
+  const dbPath = path.join(tempDir, 'leasing.db');
+  const app = createStandaloneLeasingApp({
+    dbPath,
+    resolveSystemSlug: () => 'lifecycle-review-test',
+    requireAuth: (req, _res, next) => {
+      req.user = { id: 1, username: 'profile.admin', role: 'admin', activeDuty: 'admin' };
+      next();
+    },
+  });
+  const server = app.listen(0);
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const request = (url, method = 'GET', body = undefined) => fetch(base + url, {
+    method,
+    headers: { 'Content-Type': 'application/json', 'X-Test-User': 'profile.admin' },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  try {
+    const profileResponse = await request('/api/v1/novated-packaging-profiles', 'POST', {
+      employeeName: 'Legacy employee', employerName: 'Acme', providerName: 'FleetCo',
+    });
+    const profile = (await profileResponse.json()).profile;
+    const deedResponse = await request('/api/v1/novated-packaging-profiles/' + profile.id + '/deeds', 'POST', {
+      vehicleLabel: 'Legacy quoted vehicle', financierName: 'Fleet Finance',
+      contractNumber: 'NOV-LEGACY-QUOTE', deedStartDate: '2026-01-01', deedEndDate: '2030-12-31',
+      fbtBaseCostCents: 5000000,
+    });
+    assert.equal(deedResponse.status, 201, await deedResponse.clone().text());
+    const deed = (await deedResponse.json()).deed;
+
+    const db = openLeasingDatabase(dbPath);
+    try {
+      db.prepare(
+        "UPDATE novated_deeds SET legacy_lifecycle_status = 'quoted', lifecycle_reconciliation_status = 'REVIEW_REQUIRED' WHERE id = ?"
+      ).run(deed.id);
+      db.prepare("UPDATE lease_contracts SET status = 'draft' WHERE id = ?").run(deed.contract_id);
+      db.prepare(
+        "INSERT INTO lease_assets (contract_id, description, unit_cost_cents, quantity, status) VALUES (?, 'Legacy quoted vehicle', 5000000, 1, 'disposed')"
+      ).run(deed.contract_id);
+    } finally {
+      db.close();
+    }
+
+    const edit = await request('/api/v1/novated-deeds/' + deed.id, 'PATCH', { vehicleLabel: 'Premature edit' });
+    assert.equal(edit.status, 409);
+    const settle = await request('/api/v1/novated-deeds/' + deed.id + '/settle', 'POST', {
+      status: 'closed', terminationDate: '2027-01-01', idempotencyKey: 'must-not-settle',
+    });
+    assert.equal(settle.status, 409);
+    const revert = await request('/api/v1/novated-deeds/' + deed.id + '/revert', 'POST', {
+      reversionDate: '2027-01-01', reason: 'must not revert',
+    });
+    assert.equal(revert.status, 409);
+
+    const unresolved = await request('/api/v1/novated-deeds/' + deed.id + '/reconcile-lifecycle', 'POST', {
+      resolution: 'confirm_active', reason: 'Reviewed the legacy quote and confirmed the deed was accepted and active.',
+    });
+    assert.equal(unresolved.status, 200, await unresolved.clone().text());
+    const reconciled = await unresolved.json();
+    assert.equal(reconciled.deed.lifecycle_reconciliation_status, 'RECONCILED');
+    assert.equal(reconciled.deed.legacy_lifecycle_status, 'quoted');
+    assert.equal(reconciled.contract.status, 'active');
+    assert.ok(reconciled.deed.lifecycle_reconciled_at);
+    const reconciledDb = openLeasingDatabase(dbPath);
+    try {
+      const asset = reconciledDb.prepare('SELECT status FROM lease_assets WHERE contract_id = ?').get(deed.contract_id);
+      assert.equal(asset.status, 'active', 'confirming the deed active must also reactivate its vehicle asset');
+    } finally {
+      reconciledDb.close();
+    }
+
+    const terminalResponse = await request('/api/v1/novated-packaging-profiles/' + profile.id + '/deeds', 'POST', {
+      vehicleLabel: 'Legacy closed vehicle', financierName: 'Fleet Finance',
+      contractNumber: 'NOV-LEGACY-CLOSED', deedStartDate: '2026-01-01', deedEndDate: '2030-12-31',
+      fbtBaseCostCents: 5000000,
+    });
+    assert.equal(terminalResponse.status, 201);
+    const terminalDeed = (await terminalResponse.json()).deed;
+    const terminalDb = openLeasingDatabase(dbPath);
+    try {
+      terminalDb.prepare(
+        "UPDATE novated_deeds SET legacy_lifecycle_status = 'closed', lifecycle_reconciliation_status = 'REVIEW_REQUIRED' WHERE id = ?"
+      ).run(terminalDeed.id);
+      terminalDb.prepare("UPDATE lease_contracts SET status = 'expired' WHERE id = ?").run(terminalDeed.contract_id);
+    } finally {
+      terminalDb.close();
+    }
+    const unsafeTerminalResolution = await request('/api/v1/novated-deeds/' + terminalDeed.id + '/reconcile-lifecycle', 'POST', {
+      resolution: 'confirm_active', reason: 'This closed deed must not be revived without settlement evidence.',
+    });
+    assert.equal(unsafeTerminalResolution.status, 409,
+      'closed legacy deeds must not be reconciled as active without settlement-evidence review');
+
+    const approvals = await (await request('/api/v1/approvals?limit=100')).json();
+    assert.ok(approvals.logs.some((row) =>
+      row.aggregate_type === 'novated_deed' &&
+      row.aggregate_id === String(deed.id) &&
+      row.action === 'NOVATED_DEED_LIFECYCLE_RECONCILE'
+    ), 'lifecycle reconciliation must have durable approval evidence');
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    app.closeAll?.();
+    fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });

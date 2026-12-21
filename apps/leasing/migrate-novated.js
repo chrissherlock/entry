@@ -6,19 +6,24 @@
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 
-function mapStatus(value) {
-  const status = String(value || 'active').toLowerCase();
-  if (status === 'quoted') return 'draft';
-  if (status === 'written_off') return 'casualty_settled';
-  if (status === 'terminating') return 'terminated_early';
-  if (status === 'closed') return 'expired';
-  return 'active';
+function normalizeLegacyLifecycleStatus(value) {
+  return String(value || 'active').trim().toLowerCase();
 }
 
-function mapDeedStatus(value) {
-  const status = String(value || 'active').toLowerCase();
-  if (status === 'closed' || status === 'written_off' || status === 'terminating') return 'TERMINATED';
-  return 'ACTIVE';
+function mapContractStatus(value) {
+  const status = normalizeLegacyLifecycleStatus(value);
+  if (status === 'quoted') return 'draft';
+  if (status === 'written_off') return 'casualty_settled';
+  if (status === 'closed') return 'expired';
+  // "terminating" is a pending workflow in the legacy application, not proof
+  // that the deed has completed settlement or reversion.
+  if (status === 'terminating' || status === 'active') return 'active';
+  // Unknown legacy values must not become an active contract by default.
+  return 'draft';
+}
+
+function lifecycleReconciliationStatus(value) {
+  return normalizeLegacyLifecycleStatus(value) === 'active' ? 'NOT_REQUIRED' : 'REVIEW_REQUIRED';
 }
 
 function mapFbtMethod(value) {
@@ -169,9 +174,26 @@ function ensureProfile(sourceDb, targetDb, sourceKey, account, counts) {
 function ensureDeed(sourceDb, targetDb, sourceKey, legacyLease, account, profileId, counts, unresolved) {
   const mapped = getMapping(targetDb, sourceKey, 'novated_leases', legacyLease.id);
   if (mapped) {
-    const deed = targetDb.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(Number(mapped.target_row_id));
+    let deed = targetDb.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(Number(mapped.target_row_id));
     if (!deed) throw new Error('Migration map points to a missing canonical deed.');
     assertMappedTargetExists(targetDb, mapped, 'novated_deeds');
+    // Upgrade rows created by an earlier importer version. A migration-map hit
+    // must not leave the old lossy TERMINATED mapping in place or default the
+    // new review fields to NOT_REQUIRED.
+    if (!String(deed.legacy_lifecycle_status || '').trim()) {
+      const legacyStatus = normalizeLegacyLifecycleStatus(legacyLease.status);
+      const contractStatus = mapContractStatus(legacyLease.status);
+      targetDb.prepare(
+        "UPDATE novated_deeds SET legacy_lifecycle_status = ?, lifecycle_reconciliation_status = ?, status = 'ACTIVE' WHERE id = ?"
+      ).run(legacyStatus, lifecycleReconciliationStatus(legacyLease.status), deed.id);
+      targetDb.prepare(
+        "UPDATE lease_contracts SET status = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?"
+      ).run(contractStatus, deed.contract_id);
+      targetDb.prepare(
+        "UPDATE lease_assets SET status = ? WHERE contract_id = ?"
+      ).run(contractStatus === 'active' ? 'active' : 'disposed', deed.contract_id);
+      deed = targetDb.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(deed.id);
+    }
     counts.skippedAlreadyMigrated++;
     return deed;
   }
@@ -189,7 +211,7 @@ function ensureDeed(sourceDb, targetDb, sourceKey, legacyLease, account, profile
     return null;
   }
 
-  const status = mapStatus(legacyLease.status);
+  const status = mapContractStatus(legacyLease.status);
   const contractInfo = targetDb.prepare(
     'INSERT INTO lease_contracts (entity_id, ledger_id, role, lease_type, is_master_lease, contract_number, title, ' +
     'counterparty_name, status, currency, primary_start_date, maturity_date, structure_type, arrangement_type, accounting_standard, book_mode) ' +
@@ -218,8 +240,9 @@ function ensureDeed(sourceDb, targetDb, sourceKey, legacyLease, account, profile
     'residual_value_inc_gst_cents, residual_value_ex_gst_cents, residual_is_estimated, ato_minimum_residual_bps, midterm_as_of_date, ' +
     'opening_residual_savings_cents, opening_packaging_pool_cents, opening_journal_entry_id, latest_payout_quote_cents, ' +
     'latest_payout_quote_date, residual_asset_account_id, pool_liability_account_id, settlement_insurer_payout_cents, ' +
-    'settlement_contract_payout_cents, settlement_pool_refund_cents, settlement_notes, status) ' +
-    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    'settlement_contract_payout_cents, settlement_pool_refund_cents, settlement_notes, legacy_lifecycle_status, ' +
+    'lifecycle_reconciliation_status, status) ' +
+    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
   ).run(
     contractId, profileId, String(account.employer_name || ''), String(account.provider_name || ''),
     String(account.employee_name || ''), legacyLease.lease_start_date || new Date().toISOString().slice(0, 10),
@@ -239,7 +262,8 @@ function ensureDeed(sourceDb, targetDb, sourceKey, legacyLease, account, profile
     legacyLease.settlement_insurer_payout === null || legacyLease.settlement_insurer_payout === undefined ? null : cents(legacyLease.settlement_insurer_payout),
     legacyLease.settlement_contract_payout === null || legacyLease.settlement_contract_payout === undefined ? null : cents(legacyLease.settlement_contract_payout),
     legacyLease.settlement_pool_refund === null || legacyLease.settlement_pool_refund === undefined ? null : cents(legacyLease.settlement_pool_refund),
-    String(legacyLease.settlement_notes || ''), mapDeedStatus(legacyLease.status)
+    String(legacyLease.settlement_notes || ''), normalizeLegacyLifecycleStatus(legacyLease.status),
+    lifecycleReconciliationStatus(legacyLease.status), 'ACTIVE'
   );
   const deedId = Number(deedInfo.lastInsertRowid);
   addMapping(targetDb, sourceKey, 'novated_leases', legacyLease.id, 'novated_deeds', deedId);
@@ -330,6 +354,7 @@ export function migrateLegacyNovatedToLeasing(sourceDb, targetLeasingDb, sourceK
     migratedDeeds: 0,
     migratedSchedules: 0,
     migratedTransactions: 0,
+    lifecycleReviewRequired: 0,
     skippedAlreadyMigrated: 0,
     unresolved: [],
     source: {},
@@ -395,6 +420,11 @@ export function migrateLegacyNovatedToLeasing(sourceDb, targetLeasingDb, sourceK
     }
   }
 
+  counts.lifecycleReviewRequired = Number(targetLeasingDb.prepare(
+    "SELECT COUNT(*) AS c FROM novated_deeds WHERE lifecycle_reconciliation_status = 'REVIEW_REQUIRED' " +
+    "AND contract_id IN (SELECT target_row_id FROM novated_migration_map WHERE source_key = ? AND source_table = 'novated_leases')"
+  ).get(origin).c);
+
   // Recompute the profile-wide running balance in stable business-date/row order.
   const profileIds = targetLeasingDb.prepare(
     'SELECT target_row_id FROM novated_migration_map WHERE source_key = ? AND source_table = ? ORDER BY source_row_id'
@@ -422,7 +452,7 @@ export function migrateLegacyNovatedToLeasing(sourceDb, targetLeasingDb, sourceK
     schedules: Number(targetLeasingDb.prepare('SELECT COUNT(*) AS c FROM packaging_deduction_schedules').get().c),
     transactions: Number(targetLeasingDb.prepare('SELECT COUNT(*) AS c FROM packaging_pool_transactions').get().c),
   };
-  counts.complete = counts.unresolved.length === 0 &&
+  counts.complete = counts.unresolved.length === 0 && counts.lifecycleReviewRequired === 0 &&
     Object.values(counts.reconciliation).every((row) => row.unaccountedRows === 0);
   return counts;
 }
@@ -430,7 +460,7 @@ export function migrateLegacyNovatedToLeasing(sourceDb, targetLeasingDb, sourceK
 export function migrateLegacyNovatedFileIfExists(sourceDbPath, targetLeasingDb, sourceKey) {
   if (!sourceDbPath || sourceDbPath === ':memory:' || !fs.existsSync(sourceDbPath)) {
     return { sourceKey: safeSourceKey(sourceKey), migratedProfiles: 0, migratedContracts: 0, migratedDeeds: 0,
-      migratedSchedules: 0, migratedTransactions: 0, skippedAlreadyMigrated: 0, unresolved: [], source: {}, target: {} };
+      migratedSchedules: 0, migratedTransactions: 0, lifecycleReviewRequired: 0, skippedAlreadyMigrated: 0, unresolved: [], source: {}, target: {} };
   }
   const src = new DatabaseSync(sourceDbPath, { readOnly: true });
   try {
