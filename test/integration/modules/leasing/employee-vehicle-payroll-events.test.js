@@ -61,7 +61,7 @@ test('signed Payroll deduction acknowledgements are immutable, scoped and never 
     const { profile } = await profileResponse.json();
 
     const deedResponse = await post(`/api/v1/novated-packaging-profiles/${profile.id}/deeds`, {
-      vehicleLabel: 'Vehicle 1', financierName: 'Vehicle Financier', legacyContractRef: 'VEH-001',
+      vehicleLabel: 'Vehicle 1', financierName: 'Vehicle Financier', financierReference: 'FIN-VEH-001', legacyContractRef: 'VEH-001',
       employeeRef: 'EMP-001', employerEntityId: 'Example Employer Pty Ltd',
       packagingProviderEntityId: 'Packaging Provider Pty Ltd',
       deedStartDate: '2026-01-01', deedEndDate: '2028-12-31',
