@@ -536,8 +536,8 @@ The reviewed Lease/novated-lease tests cover different concerns:
 - `test/integration/books/novated-lease-http.test.js` (1 / 11): vehicle PATCH before/after diffs and diff-based audit log.
 - `test/integration/cross-module/novated-midterm-onboarding.test.js` (2 / 15): mid-term onboarding residual calculations and Books opening-balance/reversal behavior.
 - `test/unit/shared/canonical-leasing-registration.test.js` (1 / 5): canonical Entry.Lease registration points to `/leasing`.
-- `test/legacy/module-compatibility/canonical-leasing-compatibility-http.test.js`
-- `test/legacy/module-compatibility/legacy-novated-schedule-http.test.js` (1 / 16): Catalog provisioning, diagnostics and `/leases` deprecation compatibility adapter.
+- `test/legacy/module-compatibility/canonical-leasing-compatibility-http.test.js` (1 / 16): Catalog provisioning, diagnostics and `/leases` deprecation compatibility adapter.
+- `test/legacy/module-compatibility/legacy-novated-schedule-http.test.js` (1 / 21): old `apps/leases` schedule UI/API; non-zero amount validation and audited create/edit/delete diffs.
 - `test/migrations/modules/leasing/canonical-lease-consolidation.test.js` (1 / 5): lossless idempotent migration from the old Lease app database.
 
 ### 11.2 Shared novated migrator, distinct legacy database origins
