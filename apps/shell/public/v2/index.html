@@ -33,12 +33,18 @@
         </div>
 
         <div class="v2-topbar-region v2-user-menu-wrap">
+          <button
+            type="button"
+            class="v2-icon-btn"
+            data-theme-toggle
+            aria-label="Switch Theme"
+            title="Switch Theme"
+          ></button>
           <button type="button" class="v2-btn v2-btn--secondary" id="v2-user-menu-btn" aria-haspopup="menu" aria-expanded="false">
             <span id="v2-user-label">Account</span> ▾
           </button>
           <div id="v2-user-menu" class="v2-popover" role="menu" hidden>
-            <button type="button" role="menuitem" id="v2-theme-toggle">Toggle Light / Dark Theme</button>
-            <a href="/settings.html" role="menuitem">Settings &amp; Preferences</a>
+            <a href="#settings" role="menuitem">Settings &amp; Preferences</a>
             <a href="/tutorials" role="menuitem">Interactive Tutorials</a>
             <a href="/manual/08-entry-erp-suite-and-apps.html" role="menuitem">User Manual</a>
             <button type="button" role="menuitem" id="v2-signout-btn">Sign Out</button>

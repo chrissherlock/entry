@@ -13,6 +13,7 @@ import {
 } from '/erp-shared/module-manifest.js';
 import { renderPermissionDagExplorer } from '/erp-shared/permission-dag-explorer.js';
 import { updatePreAuthEnvStrip } from '/erp-shared/auth-shell.js';
+import { initTheme } from '/theme.js';
 import { renderBooksWorkbench } from './workbenches/books-workbench.js';
 import { renderTreasuryWorkbench } from './workbenches/treasury-workbench.js';
 import {
@@ -40,20 +41,23 @@ async function fetchJson(url) {
   return res.json();
 }
 
-function initTheme() {
-  const saved = localStorage.getItem('entry_theme');
-  if (saved === 'dark') {
-    document.documentElement.setAttribute('data-theme', 'dark');
-  }
-  document.getElementById('v2-theme-toggle')?.addEventListener('click', () => {
-    const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
-    if (isDark) {
-      document.documentElement.removeAttribute('data-theme');
-      localStorage.setItem('entry_theme', 'light');
-    } else {
-      document.documentElement.setAttribute('data-theme', 'dark');
-      localStorage.setItem('entry_theme', 'dark');
-    }
+function bootTheme() {
+  initTheme({
+    onToggle: async (nextTheme) => {
+      try {
+        await fetch('/api/v1/auth/me/profile', {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'fetch',
+          },
+          credentials: 'same-origin',
+          body: JSON.stringify({ theme: nextTheme }),
+        });
+      } catch {
+        // Theme is already persisted in localStorage via /theme.js
+      }
+    },
   });
 }
 
@@ -242,7 +246,7 @@ function renderHomeWorkbench(root, capPayload, summaryPayload) {
 }
 
 async function boot() {
-  initTheme();
+  bootTheme();
   initUserMenu();
 
   const root = document.getElementById('v2-content-root');

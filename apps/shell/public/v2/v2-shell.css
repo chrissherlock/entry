@@ -221,6 +221,35 @@ body {
   white-space: nowrap;
 }
 
+.v2-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--target-min);
+  height: var(--target-min);
+  padding: 0;
+  border: 1px solid var(--ux-border);
+  border-radius: 8px;
+  background: var(--ux-surface-subtle);
+  color: var(--ux-text-primary);
+  cursor: pointer;
+}
+
+.v2-icon-btn:hover {
+  background: hsla(217, 91%, 60%, 0.08);
+  border-color: var(--ux-border-strong);
+}
+
+.v2-icon-btn:focus-visible {
+  outline: 3px solid var(--ux-focus-ring);
+  outline-offset: 2px;
+}
+
+.v2-icon-btn svg {
+  width: 18px;
+  height: 18px;
+}
+
 .v2-action-cell {
   width: 1%;
   white-space: nowrap;
