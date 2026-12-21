@@ -4,7 +4,7 @@
 - **Date:** 2026-12-19
 - **Originating implementation:** [PR #196](https://github.com/chrissherlock/entry/pull/196) (merged; introduced Treasury's adoption of the shared dispatcher).
 - **Reliability implementation:** [PR #205](https://github.com/chrissherlock/entry/pull/205) (merged 2026-12-19 as [`d8fdd6e`](https://github.com/chrissherlock/entry/commit/d8fdd6e2f50a5e31a8f867c8f817ad900610f6d6); implements the reliability and trust-boundary requirements below).
-- **Tracked issues:** [#198](https://github.com/chrissherlock/entry/issues/198) acknowledgement validation; [#199](https://github.com/chrissherlock/entry/issues/199) per-aggregate ordering; [#200](https://github.com/chrissherlock/entry/issues/200) just-in-time claims and lease safety; [#201](https://github.com/chrissherlock/entry/issues/201) durable attempt accounting; [#202](https://github.com/chrissherlock/entry/issues/202) status/lease lifecycle semantics; [#203](https://github.com/chrissherlock/entry/issues/203) timeout, clock and jitter policy; [#204](https://github.com/chrissherlock/entry/issues/204) trusted headers and accounting context (closed).
+- **Tracked issues:** [#491](https://github.com/chrissherlock/entry/issues/491) canonical Books acknowledgement identity and cross-module recovery; [#198](https://github.com/chrissherlock/entry/issues/198) acknowledgement validation; [#199](https://github.com/chrissherlock/entry/issues/199) per-aggregate ordering; [#200](https://github.com/chrissherlock/entry/issues/200) just-in-time claims and lease safety; [#201](https://github.com/chrissherlock/entry/issues/201) durable attempt accounting; [#202](https://github.com/chrissherlock/entry/issues/202) status/lease lifecycle semantics; [#203](https://github.com/chrissherlock/entry/issues/203) timeout, clock and jitter policy; [#204](https://github.com/chrissherlock/entry/issues/204) trusted headers and accounting context (closed).
 - **Related ADRs:** [ADR-0010](0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0014](0014-correlated-request-tracing-and-execution-diagnostics.md), [ADR-0016](0016-receivables-cash-settlement-across-treasury-and-books.md).
 
 ## Context
@@ -64,7 +64,14 @@ The current implementation processes candidates sequentially within one invocati
 
 ### 3. Acknowledgement validation
 
-For ledger events that produce a journal, HTTP 2xx is not sufficient. The response must parse as an object and include a positive safe-integer `journalEntryId`. Invalid or absent acknowledgement data is retryable as an unknown outcome; the event remains unposted and its original idempotency key is retained. The domain `onPosted` callback runs only after response validation and in the same local transaction as the fenced acknowledgement.
+For every journal-producing `POST /api/v1/ledger-events`, HTTP 2xx is not sufficient. The response must parse as an object and contain both positive safe-integer identifiers:
+
+- `eventId`: the authoritative Books `ledger_events_inbox` record ID;
+- `journalEntryId`: the Books journal entry ID.
+
+The source module's outbox row ID is independent and must never be conflated with either Books ID. Invalid JSON, a missing, non-positive, non-integer or unsafe value for either field is an invalid/unknown acknowledgement. The event remains unposted, neither Books ID is persisted, and the original idempotency key and payload are retained for retry.
+
+The fenced local acknowledgement transaction persists `eventId` to `ledger_event_id` and `journalEntryId` to `journal_entry_id`, clears the claim and runs the domain `onPosted` callback atomically. A callback failure rolls back the acknowledgement and both identifiers. A timeout-after-commit retry must receive the same pair from Books and persist that pair exactly once.
 
 ### 4. Attempts, timeout and retry policy
 
@@ -101,7 +108,7 @@ flowchart TD
     D --> E[Validate immutable payload<br/>and trusted entity/ledger context]
     E --> F[POST to Books with stable key<br/>bounded timeout]
     F --> G{HTTP response}
-    G -- 2xx --> H{Valid positive journalEntryId?}
+    G -- 2xx --> H{Valid positive eventId AND journalEntryId?}
     H -- Yes --> I[Fenced local transaction<br/>posted + domain callback]
     H -- No --> J[Retry as unknown outcome]
     G -- transient --> J
@@ -114,12 +121,12 @@ flowchart TD
 
 ### Operational requirements
 
-Monitoring must distinguish ready events, valid active claims, expired claims, retry-delayed failures, posted events and dead letters. It must expose event ID, producer, aggregate identity, attempt count, claim age/expiry, last delivery request ID, last error code and Books journal ID where present. It must not expose authentication material.
+Monitoring must distinguish ready events, valid active claims, expired claims, retry-delayed failures, posted events and dead letters. It must expose the source outbox ID, Books event ID and Books journal ID as separate fields, alongside producer, aggregate identity, attempt count, claim age/expiry, last delivery request ID and last error code. It must not expose authentication material.
 
 Contract tests must cover invalid 2xx acknowledgements, lost responses after Books commit, aggregate ordering, independent aggregate progress, just-in-time leases, stale-worker fencing, crash-after-attempt-start, attempt exhaustion, timeout recovery, jitter bounds, clock injection, reserved-header override attempts, invalid accounting context and atomic domain callbacks.
 
 
-### Books acknowledgement identity (Issue #491)
+### Books acknowledgement identity and persistence (Issue #491)
 
 A successful ledger-event delivery must return **both** positive safe-integer identifiers:
 
@@ -128,4 +135,4 @@ A successful ledger-event delivery must return **both** positive safe-integer id
 
 These identifiers are distinct from the source module's outbox row ID. A 2xx response missing either identifier is an unknown/invalid acknowledgement: the source event remains retryable, no domain `onPosted` callback runs, and neither identifier is persisted. Retries retain the same idempotency key and must receive the original Books event and journal identifiers.
 
-The shared dispatcher adds `ledger_event_id` to adopting outbox tables through an additive migration, persists it with `journal_entry_id` in the same claim-token-fenced acknowledgement transaction, and exposes both IDs in result and trace data. Module-specific dispatchers must implement the same contract or be migrated to the shared engine. Reversals and corrections that refer to an original Books posting must use the Books event ID, never the source outbox ID or journal ID as a substitute.
+The shared dispatcher and every standalone adapter must implement the same contract. Each producer schema must add `ledger_event_id` additively without discarding existing journal references; the acknowledgement transaction stores it alongside `journal_entry_id`. Dispatcher results, traces, recovery APIs and audit views expose the source outbox ID, `ledgerEventId` and `journalEntryId` separately. Reversals and corrections that refer to an original Books posting must use the Books event ID where required by the Books contract, never the source outbox ID or journal ID as a substitute. See [Trusted First-Party Module-Posting Authority](../specs/trusted-module-posting-authority.md) for the producer/adoption inventory.

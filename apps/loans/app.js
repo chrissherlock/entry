@@ -237,6 +237,21 @@ export function createLoanApp({
     res.status(201).json({ outboxEvent: evt });
   });
 
+  router.get('/api/v1/outbox', requireAuth, (req, res) => {
+    const ledgerId = typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : NaN;
+    if (!Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
+      return res.status(403).json({ error: 'An authorized ledger context is required for Loan outbox recovery.', code: 'LOAN_OUTBOX_LEDGER_CONTEXT_REQUIRED' });
+    }
+    const status = String(req.query.status || '').trim();
+    const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 50));
+    const rows = getLoanContext(req).loanDb.prepare(`
+      SELECT * FROM loan_events_outbox
+      WHERE ledger_id = ? AND (? = '' OR status = ?)
+      ORDER BY id DESC LIMIT ?
+    `).all(ledgerId, status, status, limit);
+    res.json({ events: mapOutboxRecoveryRows(rows) });
+  });
+
   router.post('/api/v1/outbox/dispatch', requireAuth, async (req, res) => {
     try {
       const ctx = getLoanContext(req);

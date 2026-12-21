@@ -3,6 +3,7 @@
  */
 
 import path from 'node:path';
+import { mapOutboxRecoveryRows } from '../../packages/shared-outbox/recovery.js';
 import { fileURLToPath } from 'node:url';
 import { openAssetsDatabase } from './db.js';
 import { createAssetsService, AssetsError } from './service.js';
@@ -125,6 +126,27 @@ export function createAssetsApp({ express, dataDir, inMemory = false, resolveSys
     }
   });
 
+
+  router.get('/api/v1/outbox', authMw, (req, res) => {
+    try {
+      const ledgerId = typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : NaN;
+      if (!Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
+        return res.status(403).json({ error: 'An authorized ledger context is required for Assets outbox recovery.', code: 'ASSETS_OUTBOX_LEDGER_CONTEXT_REQUIRED' });
+      }
+      const status = String(req.query.status || '').trim();
+      const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 50));
+      const db = getContext(req).assetsDb;
+      const rows = db.prepare(`
+        SELECT * FROM asset_events_outbox
+        WHERE ledger_id = ? AND (? = '' OR status = ?)
+        ORDER BY id DESC LIMIT ?
+      `).all(ledgerId, status, status, limit);
+      const events = mapOutboxRecoveryRows(rows);
+      res.json({ events });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
   router.post('/api/v1/outbox/dispatch', authMw, async (req, res) => {
     try {
       const baseUrl = resolveTrustedErpBooksBaseUrl(req);
