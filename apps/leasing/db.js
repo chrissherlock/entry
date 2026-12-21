@@ -321,6 +321,21 @@ function applyLeasingSchema(db) {
       deed_end_date TEXT,
       reversion_date TEXT,
       residual_value_inc_gst_cents INTEGER NOT NULL DEFAULT 0,
+      residual_value_ex_gst_cents INTEGER NOT NULL DEFAULT 0,
+      residual_is_estimated INTEGER NOT NULL DEFAULT 0 CHECK (residual_is_estimated IN (0, 1)),
+      ato_minimum_residual_bps INTEGER,
+      midterm_as_of_date TEXT,
+      opening_residual_savings_cents INTEGER NOT NULL DEFAULT 0,
+      opening_packaging_pool_cents INTEGER NOT NULL DEFAULT 0,
+      opening_journal_entry_id INTEGER,
+      latest_payout_quote_cents INTEGER,
+      latest_payout_quote_date TEXT,
+      residual_asset_account_id INTEGER,
+      pool_liability_account_id INTEGER,
+      settlement_insurer_payout_cents INTEGER,
+      settlement_contract_payout_cents INTEGER,
+      settlement_pool_refund_cents INTEGER,
+      settlement_notes TEXT NOT NULL DEFAULT '',
       status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'REVERTED', 'TERMINATED')),
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
@@ -372,6 +387,42 @@ function applyLeasingSchema(db) {
   if (!deedCols.has('profile_id')) {
     db.exec('ALTER TABLE novated_deeds ADD COLUMN profile_id INTEGER REFERENCES novated_packaging_profiles(id) ON DELETE RESTRICT;');
   }
+
+  const deedAdditions = [
+    ['residual_value_ex_gst_cents', 'INTEGER NOT NULL DEFAULT 0'],
+    ['residual_is_estimated', 'INTEGER NOT NULL DEFAULT 0'],
+    ['ato_minimum_residual_bps', 'INTEGER DEFAULT NULL'],
+    ['midterm_as_of_date', 'TEXT DEFAULT NULL'],
+    ['opening_residual_savings_cents', 'INTEGER NOT NULL DEFAULT 0'],
+    ['opening_packaging_pool_cents', 'INTEGER NOT NULL DEFAULT 0'],
+    ['opening_journal_entry_id', 'INTEGER DEFAULT NULL'],
+    ['latest_payout_quote_cents', 'INTEGER DEFAULT NULL'],
+    ['latest_payout_quote_date', 'TEXT DEFAULT NULL'],
+    ['residual_asset_account_id', 'INTEGER DEFAULT NULL'],
+    ['pool_liability_account_id', 'INTEGER DEFAULT NULL'],
+    ['settlement_insurer_payout_cents', 'INTEGER DEFAULT NULL'],
+    ['settlement_contract_payout_cents', 'INTEGER DEFAULT NULL'],
+    ['settlement_pool_refund_cents', 'INTEGER DEFAULT NULL'],
+    ['settlement_notes', "TEXT NOT NULL DEFAULT ''"],
+  ];
+  for (const [column, definition] of deedAdditions) {
+    if (!deedCols.has(column)) db.exec('ALTER TABLE novated_deeds ADD COLUMN ' + column + ' ' + definition + ';');
+  }
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS novated_migration_map (
+      source_key TEXT NOT NULL,
+      source_table TEXT NOT NULL,
+      source_row_id INTEGER NOT NULL,
+      target_table TEXT NOT NULL,
+      target_row_id INTEGER NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      PRIMARY KEY (source_key, source_table, source_row_id),
+      UNIQUE (source_key, target_table, target_row_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_novated_migration_target
+      ON novated_migration_map(target_table, target_row_id);
+  `);
 
   // Existing canonical databases did not retain the legacy account aggregate. The safe
   // compatibility baseline is one profile per existing deed; never guess multi-deed groups.
