@@ -1409,6 +1409,16 @@ export function createLeasingEnterpriseService(db) {
     if (!deed) throw new LedgerError('Novated deed #' + deedId + ' not found.', 404);
     const profile = assertProfileScope(getPackagingProfileOrThrow(deed.profile_id), context);
     const contract = getContractOrThrow(db, deed.contract_id);
+    if (context.entityId && String(contract.entity_id) !== String(context.entityId)) {
+      throw new LedgerError('Lease contract is outside the active entity scope.', 404);
+    }
+    if (context.ledgerId && Number(contract.ledger_id) !== Number(context.ledgerId)) {
+      throw new LedgerError('Lease contract is outside the active ledger scope.', 404);
+    }
+    if (String(contract.entity_id) !== String(profile.entity_id) ||
+        Number(contract.ledger_id) !== Number(profile.ledger_id)) {
+      throw new LedgerError('Novated deed and packaging profile ownership do not match.', 409);
+    }
     const auth = rbac.assertAuthorized({
       userId: context.userId || 'system',
       bookId: context.bookId || 'default',
@@ -1423,6 +1433,9 @@ export function createLeasingEnterpriseService(db) {
     }
     const terminationDate = normalizeIsoDate(input.terminationDate);
     if (!terminationDate) throw new LedgerError('Valid terminationDate (YYYY-MM-DD) is required.', 400);
+    if (terminationDate < String(deed.deed_start_date).slice(0, 10)) {
+      throw new LedgerError('terminationDate cannot precede the deed start date.', 400);
+    }
     const idempotencyKey = String(input.idempotencyKey || '').trim();
     if (!idempotencyKey || idempotencyKey.length > 200) {
       throw new LedgerError('A settlement idempotencyKey between 1 and 200 characters is required.', 400);
@@ -1490,10 +1503,10 @@ export function createLeasingEnterpriseService(db) {
         'WHERE profile_id = ? AND deed_id = ? AND (effective_to IS NULL OR effective_to = ? OR effective_to > ?)'
       ).run(terminationDate, profile.id, deed.id, '', terminationDate);
 
-      const transactionResult = createPackagingPoolTransaction(profile.id, {
+      const transactionResult = netSurplusOrShortfallCents === 0 ? null : createPackagingPoolTransaction(profile.id, {
         deedId: deed.id,
         txDate: terminationDate,
-        txType: netSurplusOrShortfallCents >= 0 ? 'REFUND' : 'ADMIN_FEE',
+        txType: netSurplusOrShortfallCents > 0 ? 'REFUND' : 'ADMIN_FEE',
         sourceEventType: 'write_off_settlement',
         grossAmountCents: Math.abs(netSurplusOrShortfallCents),
         netAmountCents: netSurplusOrShortfallCents,
@@ -1506,7 +1519,8 @@ export function createLeasingEnterpriseService(db) {
 
       db.prepare(
         'UPDATE novated_deeds SET settlement_pool_transaction_id = ?, settlement_outbox_event_id = ? WHERE id = ?'
-      ).run(Number(transactionResult.transaction.id), Number(transactionResult.outboxEvent.id), deed.id);
+      ).run(transactionResult ? Number(transactionResult.transaction.id) : null,
+        transactionResult ? Number(transactionResult.outboxEvent.id) : null, deed.id);
 
       rbac.recordApprovalLog({
         aggregateType: 'novated_deed',
@@ -1521,10 +1535,10 @@ export function createLeasingEnterpriseService(db) {
 
       return {
         deed: db.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(deed.id),
-        transaction: transactionResult.transaction,
-        runningPoolBalanceCents: transactionResult.runningPoolBalanceCents,
-        currentPoolBalanceCents: transactionResult.currentPoolBalanceCents,
-        outboxEvent: transactionResult.outboxEvent,
+        transaction: transactionResult?.transaction || null,
+        runningPoolBalanceCents: transactionResult?.runningPoolBalanceCents ?? recomputePackagingPoolBalances(profile.id),
+        currentPoolBalanceCents: transactionResult?.currentPoolBalanceCents ?? recomputePackagingPoolBalances(profile.id),
+        outboxEvent: transactionResult?.outboxEvent || null,
         netSurplusOrShortfallCents,
         idempotentReplay: false,
       };
