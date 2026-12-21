@@ -174,9 +174,26 @@ function ensureProfile(sourceDb, targetDb, sourceKey, account, counts) {
 function ensureDeed(sourceDb, targetDb, sourceKey, legacyLease, account, profileId, counts, unresolved) {
   const mapped = getMapping(targetDb, sourceKey, 'novated_leases', legacyLease.id);
   if (mapped) {
-    const deed = targetDb.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(Number(mapped.target_row_id));
+    let deed = targetDb.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(Number(mapped.target_row_id));
     if (!deed) throw new Error('Migration map points to a missing canonical deed.');
     assertMappedTargetExists(targetDb, mapped, 'novated_deeds');
+    // Upgrade rows created by an earlier importer version. A migration-map hit
+    // must not leave the old lossy TERMINATED mapping in place or default the
+    // new review fields to NOT_REQUIRED.
+    if (!String(deed.legacy_lifecycle_status || '').trim()) {
+      const legacyStatus = normalizeLegacyLifecycleStatus(legacyLease.status);
+      const contractStatus = mapContractStatus(legacyLease.status);
+      targetDb.prepare(
+        "UPDATE novated_deeds SET legacy_lifecycle_status = ?, lifecycle_reconciliation_status = ?, status = 'ACTIVE' WHERE id = ?"
+      ).run(legacyStatus, lifecycleReconciliationStatus(legacyLease.status), deed.id);
+      targetDb.prepare(
+        "UPDATE lease_contracts SET status = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?"
+      ).run(contractStatus, deed.contract_id);
+      targetDb.prepare(
+        "UPDATE lease_assets SET status = ? WHERE contract_id = ?"
+      ).run(contractStatus === 'active' ? 'active' : 'disposed', deed.contract_id);
+      deed = targetDb.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(deed.id);
+    }
     counts.skippedAlreadyMigrated++;
     return deed;
   }
