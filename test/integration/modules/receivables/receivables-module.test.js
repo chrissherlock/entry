@@ -18,6 +18,17 @@ function waitForTestSignal(signal, label, timeoutMs = 5000) {
   ]).finally(() => clearTimeout(timeout));
 }
 
+test('Receivables outbox schema exposes a durable Books ledger event acknowledgement ID', () => {
+  const db = openReceivablesDatabase(':memory:');
+  try {
+    const columns = new Set(db.prepare('PRAGMA table_info(ar_events_outbox)').all().map((column) => column.name));
+    assert.ok(columns.has('ledger_event_id'));
+    assert.ok(columns.has('journal_entry_id'));
+  } finally {
+    db.close();
+  }
+});
+
 function creditAllocations(db, invoiceId, amountCents) {
   const source = db.prepare(
     'SELECT id FROM ar_invoice_lines WHERE invoice_id = ? ORDER BY line_number, id LIMIT 1'
