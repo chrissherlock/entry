@@ -425,6 +425,17 @@ test('signed Payroll deduction acknowledgements are immutable, scoped and never 
           ledgerId: 1,
         });
         assert.equal(reversal.remainingUnreversedCents, 7500);
+        const reversalReplayRequest = treasury.reverseProviderRemittance({
+          allocationId: 'treasury-allocation-integration-001',
+          statementLineId: returnLine.statementLineId,
+          amountCents: 5000,
+          reason: 'Financier returned a partial remittance.',
+          reversedBy: 'treasury.bank.reconciler',
+          entityId: 'entity-1',
+          ledgerId: 1,
+        });
+        assert.equal(reversalReplayRequest.idempotentReplay, true);
+        assert.equal(treasuryDb.prepare('SELECT COUNT(*) AS n FROM treasury_payment_reversals').get().n, 1);
         const reversalDelivery = await dispatchTreasuryRemittanceOutbox(treasuryDb, {
           leasingBaseUrl: base,
           nowProvider: () => new Date('2026-12-20T12:00:00.000Z'),
@@ -458,6 +469,18 @@ test('signed Payroll deduction acknowledgements are immutable, scoped and never 
           ].join('\\n'),
         });
         const finalReturnLine = treasury.listStatementLines({ importId: finalReturnImport.importId })[0];
+        assert.throws(
+          () => treasury.reverseProviderRemittance({
+            allocationId: 'treasury-allocation-integration-001',
+            statementLineId: finalReturnLine.statementLineId,
+            amountCents: 8000,
+            reason: 'Attempted over-reversal.',
+            reversedBy: 'treasury.bank.reconciler',
+            entityId: 'entity-1',
+            ledgerId: 1,
+          }),
+          (err) => err.code === 'REMITTANCE_REVERSAL_OVER_ALLOCATED'
+        );
         treasuryDb.prepare(`
           UPDATE treasury_transactions
           SET reconciliation_status = 'POSTED', books_ledger_event_id = 1703, journal_entry_id = 1803
