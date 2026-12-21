@@ -24,7 +24,7 @@ test('GST component assessment requires recipient, taxable-supply, invoice and c
       invoiceGrossCents: 110000, invoiceGstCents: 10000,
       carLimitApplies: false, assessmentOutcome: 'ELIGIBLE', assessedItcCents: 10000,
       effectiveDate: '2026-11-15', ruleVersion: 'AU_GST_NOVATED_2026_1',
-      evidence: { taxInvoice: 'DOC-001', novationDeed: 'DOC-002', businessPurpose: 'DOC-003' },
+      evidence: { taxInvoice: 'DOC-001', novationDeed: 'DOC-002', businessPurpose: 'DOC-003', sourceReferences: ['ATO_GST_NOVATED_LEASES_2026'] },
       rationale: 'Employer recipient and taxable supply supported by invoice and novation evidence.',
       assessorUserId: 'tax.assessor',
     };
@@ -86,7 +86,7 @@ test('FBT assessment keeps taxable value, FBT payable and RFBA contribution sepa
       rfbaTaxableValueCents: 50000, calculationVersion: 'ENTRY_FBT_EVIDENCE_V1',
       ruleVersion: 'ATO_FBT_2026_27', calculationInputs: { exemptionAssessment: 'EV-ELIGIBILITY-001' },
       calculationOutputs: { notionalTaxableValueCents: 50000, fbtPayableCents: 0 },
-      evidence: { vehicleEligibility: 'DOC-EV-001', availability: 'DOC-AVAIL-001' },
+      evidence: { vehicleEligibility: 'DOC-EV-001', availability: 'DOC-AVAIL-001', sourceReferences: ['ATO_FBT_CAR_BENEFITS_2026', 'ATO_EV_EXEMPTION_2026'] },
       rationale: 'Exemption is assessed separately from notional taxable value for RFBA reporting.',
       assessorUserId: 'tax.assessor',
     };
