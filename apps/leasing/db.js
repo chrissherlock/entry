@@ -424,6 +424,10 @@ function applyLeasingSchema(db) {
       ON novated_migration_map(target_table, target_row_id);
   `);
 
+  // The composite child foreign keys are checked as soon as existing deeds are updated.
+  // Install the referenced unique parent key before assigning profile IDs.
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_novated_deeds_id_profile ON novated_deeds(id, profile_id);');
+
   // Existing canonical databases did not retain the legacy account aggregate. The safe
   // compatibility baseline is one profile per existing deed; never guess multi-deed groups.
   const unprofiledDeeds = db.prepare(
