@@ -360,6 +360,25 @@ test('Novated deed update preserves mid-term, payout and settlement data before 
     assert.equal(updated.ato_minimum_residual_inc_gst_cents, 3351920);
     assert.equal(updated.residual_value_ex_gst_cents, 3047200, 'ATO estimate must not overwrite the contractual residual');
     assert.equal(updated.residual_is_estimated, 0);
+    const reversionScheduleRes = await request('/api/v1/novated-packaging-profiles/' + profile.id + '/schedules', 'POST', {
+      deedId: deed.id, componentType: 'lease_finance', taxType: 'pre_tax',
+      amountPerPayCents: 52000, effectiveFrom: '2026-07-01',
+    });
+    assert.equal(reversionScheduleRes.status, 201);
+    const reversionSchedule = (await reversionScheduleRes.json()).schedule;
+    const reversionAccountScheduleRes = await request('/api/v1/novated-packaging-profiles/' + profile.id + '/schedules', 'POST', {
+      deedId: null, componentType: 'admin_fee', taxType: 'pre_tax',
+      amountPerPayCents: 1500, effectiveFrom: '2026-07-01',
+    });
+    assert.equal(reversionAccountScheduleRes.status, 201);
+    const reversionAccountSchedule = (await reversionAccountScheduleRes.json()).schedule;
+    const futureReversionScheduleRes = await request('/api/v1/novated-packaging-profiles/' + profile.id + '/schedules', 'POST', {
+      deedId: deed.id, componentType: 'insurance', taxType: 'pre_tax',
+      amountPerPayCents: 900, effectiveFrom: '2028-01-01',
+    });
+    assert.equal(futureReversionScheduleRes.status, 201);
+    const futureReversionSchedule = (await futureReversionScheduleRes.json()).schedule;
+    const contractBeforeReversion = (await (await request('/api/v1/contracts/' + deed.contract_id)).json()).contract;
     const reverted = await request('/api/v1/novated-deeds/' + deed.id + '/revert', 'POST', {
       reversionDate: '2027-03-01', reason: 'Employee employment ended',
     });
@@ -367,8 +386,22 @@ test('Novated deed update preserves mid-term, payout and settlement data before 
     const result = await reverted.json();
     assert.equal(result.deed.status, 'REVERTED');
     assert.equal(result.deed.reversion_date, '2027-03-01');
-    assert.equal(result.contract.role, 'LESSEE');
-    assert.ok(result.outboxEvent?.id);
+    assert.equal(result.contract.role, contractBeforeReversion.role,
+      'reversion must not infer or assign a successor accounting lessee role');
+    assert.equal(result.outboxEvent, null,
+      'reversion must not emit an uncontracted financial Books event');
+    assert.equal(result.booksPostingDeferred, true);
+    const reversionSchedules = (await (await request('/api/v1/novated-packaging-profiles/' + profile.id + '/schedules')).json()).schedules;
+    assert.equal(reversionSchedules.find((row) => row.id === reversionSchedule.id).effective_to, '2027-03-01');
+    assert.equal(reversionSchedules.find((row) => row.id === reversionAccountSchedule.id).effective_to, null,
+      'profile-level schedules must survive deed reversion');
+    assert.equal(reversionSchedules.some((row) => row.id === futureReversionSchedule.id), false,
+      'future deed schedules must be cancelled on reversion');
+    const reversionApprovals = (await (await request('/api/v1/approvals?limit=100')).json()).logs;
+    assert.ok(reversionApprovals.some((row) =>
+      row.aggregate_type === 'novated_deed' && row.aggregate_id === String(deed.id) &&
+      row.action === 'DEED_REVERT' && JSON.parse(row.reason).booksPosting === 'DEFERRED_PENDING_EVENT_CONTRACT'
+    ), 'reversion audit must state that Books posting is deferred pending a defined event contract');
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
