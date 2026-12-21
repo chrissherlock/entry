@@ -7,11 +7,12 @@
 
 ## 1. Context and source audit
 
-The current source has three disconnected pieces:
+The current source has four disconnected or incomplete pieces:
 
 - Payables owns supplier invoices and a batch header in `payables_payment_batches`. The batch has a caller-supplied total and maker/checker fields, but there is no immutable payment-item/allocation table linking it to posted supplier invoices. The current service creates and approves the header only.
 - Treasury owns `treasury_payments` with its own beneficiary, amount and approval state. It has no durable source Payables payment-item identity, external provider instruction reference, or implemented bank transmission/acceptance lifecycle.
-- Books has a `PAYABLES_PAYMENT_DISPATCHED` fallback handler that debits AP and credits a cash/bank asset. No current Payables producer emits it. That handler does not represent a two-stage in-transit payment lifecycle and must not be wired to an internal Payables-to-Treasury hand-off.
+- Books has a `PAYABLES_PAYMENT_DISPATCHED` fallback handler that debits AP and credits a cash/bank asset. No current Payables producer emits it. That handler does not represent statement-backed settlement evidence and must not be wired to an internal Payables-to-Treasury hand-off.
+- The existing `PAYABLES_INVOICE_POSTED` path builds a generic expense/asset-to-liability journal using caller/rule-selected or fallback accounts. It does not establish the same fixed, Books-validated AP control-account ownership and source-journal contract that ADR-0016 establishes for AR receipts. Persisting invoice event/journal IDs (now delivered by PR #561) is necessary provenance, but not sufficient proof that the source journal credits a valid AP-owned control account. A fixed Payables invoice-posting contract and validation of the original AP journal are prerequisites to safe settlement.
 
 Existing status labels such as `RELEASED` or `SETTLED` are not, by themselves, proof of external bank acceptance or statement-backed settlement. A handler is not evidence of a producer. A batch header is not a payment instruction. A Treasury approval is not proof of bank acceptance or settlement. The current Treasury payment schema also does not establish a live banking connector.
 
@@ -53,6 +54,8 @@ The current source audit does not identify an implemented bank/provider acceptan
 A later two-stage rail may add an accepted/in-transit state and AP Payment Clearing only after its external acceptance and status-query semantics are implemented and approved. That later capability must not be simulated by treating Treasury approval, a local status, or a manually entered provider reference as bank acceptance.
 
 This recommendation removes the need to decide the AP Payment Clearing account for the initial alpha slice; it does **not** waive the need to approve the fixed Books settlement contract, Treasury bank-control ownership validation, initial rail/manual execution boundary, or return/reversal evidence model.
+
+It also does not make existing invoice journals eligible for settlement automatically. Before the payment-item/settlement path is enabled, Books must enforce a fixed Payables invoice-posting contract (including a validated AP-owned control liability account and the required expense/tax treatment) and the settlement validator must confirm that the referenced source invoice journal satisfies that contract. The generic `PAYABLES_INVOICE_POSTED` fallback is not an acceptable substitute.
 
 ## 4. Stable identities and delivery
 
