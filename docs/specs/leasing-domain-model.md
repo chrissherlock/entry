@@ -434,7 +434,7 @@ This constraint applies to the Leasing specification implementation, canonical N
 
 The canonical Leasing schema now stores the legal/commercial employee-vehicle agreement separately from its accounting assessment history. Agreements begin without an accounting classification. Assessment versions capture the framework, jurisdiction, control/economic-benefit/residual-risk/termination-risk/exit-obligation facts, rationale, evidence references, assessor and effective date. A separate immutable decision record enforces independent approval; assessment and decision rows cannot be updated or deleted. A changed conclusion is recorded as a new version, not an in-place edit.
 
-The current API exposes agreement detail and assessment creation/decision endpoints. This is the first persistence and approval tranche, not completion of the full #512 workflow: successor-agreement lifecycle, accounting consequence processing, employer-lessee/#230 routing, and the payroll/tax/Books event contracts remain separate implementation work.
+The current API exposes agreement detail and assessment creation/decision endpoints. This is the first persistence and approval tranche, not completion of the full #512 workflow: accounting consequence processing, employer-lessee/#230 routing, and the payroll/tax/Books event contracts remain separate implementation work. The approved successor-agreement transition is implemented in the follow-on #527 slice.
 
 The Novated importer now creates an unassessed agreement for each imported deed. Its technical LESSEE role and accounting-framework metadata are not an assessment conclusion and do not establish that the employer is the accounting lessee.
 
