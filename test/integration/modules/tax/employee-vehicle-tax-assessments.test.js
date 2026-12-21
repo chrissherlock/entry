@@ -49,10 +49,41 @@ test('GST component assessment requires recipient, taxable-supply, invoice and c
       rationale: 'Independent review of invoice recipient and supporting evidence.',
     });
     assert.equal(approved.decision, 'APPROVED');
+    assert.throws(
+      () => db.prepare('DELETE FROM employee_vehicle_gst_assessment_decisions WHERE assessment_id = ?').run(created.assessment.assessment_id),
+      /GST assessment decisions cannot be deleted/
+    );
     const gstWorkpaper = service.getPeriodWorkpaper('BAS-2026-Q2');
     assert.equal(gstWorkpaper.employeeVehicleGstAssessments.length, 1);
     assert.match(gstWorkpaper.employeeVehicleGstAssessments[0].evidence_json, /taxInvoice/);
     assert.equal(gstWorkpaper.employeeVehicleGstAssessments[0].rule_version, 'AU_GST_NOVATED_2026_1');
+
+    const reimbursement = service.createEmployeeVehicleGstComponentAssessment({
+      ...input,
+      idempotencyKey: 'gst-reimbursement-on-behalf-001',
+      invoiceId: 'INV-REIMB-001',
+      invoiceComponentId: 'INV-REIMB-001-LINE-01',
+      arrangementType: 'REIMBURSEMENT',
+      recipientPartyType: 'EMPLOYEE',
+      taxableSupplyToEmployer: false,
+      purchaseOnBehalfOfEmployer: true,
+      taxInvoiceRecipient: 'Employee acting as purchasing agent',
+      taxInvoiceReference: 'TAX-INVOICE-REIMB-001',
+      evidence: {
+        taxInvoice: 'DOC-REIMB-001',
+        employerPurchaseAuthority: 'DOC-AUTH-001',
+        reimbursementRecord: 'DOC-CLAIM-001',
+        sourceReferences: ['ATO_GST_REIMBURSEMENT_ON_BEHALF_OF_EMPLOYER_2026'],
+      },
+      rationale: 'Employee purchased as documented agent for the registered employer; reimbursement is evidenced.',
+    });
+    assert.equal(reimbursement.assessment.assessed_itc_cents, 10000);
+
+    assert.throws(
+      () => db.prepare('UPDATE employee_vehicle_gst_component_assessments SET assessed_itc_cents = 1 WHERE assessment_id = ?')
+        .run(created.assessment.assessment_id),
+      /GST component assessments are immutable/
+    );
 
     assert.throws(
       () => service.createEmployeeVehicleGstComponentAssessment({
@@ -108,6 +139,10 @@ test('FBT assessment keeps taxable value, FBT payable and RFBA contribution sepa
       rationale: 'Independent review of the exemption and RFBA source evidence.',
     });
     assert.equal(approved.decision, 'APPROVED');
+    assert.throws(
+      () => db.prepare('UPDATE employee_vehicle_fbt_assessments SET fbt_payable_cents = 1 WHERE assessment_id = ?').run(created.assessment.assessment_id),
+      /FBT assessments are immutable/
+    );
     const workpaper = service.getPeriodWorkpaper('FBT-2026-27');
     assert.equal(workpaper.employeeVehicleFbtAssessments.length, 1);
     assert.equal(workpaper.employeeVehicleFbtAssessments[0].rfba_taxable_value_cents, 50000);
