@@ -16,7 +16,6 @@ import {
   calculateLeaseTaxAndGstSavings,
   normalizeIsoDate,
   resolvePeriodWindow,
-  round2,
   VALID_COMPONENT_TYPES,
   VALID_TAX_TYPES,
 } from './novated-lease-engine.js';
