@@ -568,12 +568,13 @@ test('shared dispatcher delegates schema, candidate, claim and fenced writes to 
       db, tableName: 'stock_outbox', includeBooksColumns: true,
     });
     const calls = [];
+    let committedMetadata = null;
     const persistence = {
       initialize() { calls.push('initialize'); return sqlite.initialize(); },
       recoverExhausted(args) { calls.push('recoverExhausted'); return sqlite.recoverExhausted(args); },
       listCandidates(args) { calls.push('listCandidates'); return sqlite.listCandidates(args); },
       claim(args) { calls.push('claim'); return sqlite.claim(args); },
-      updateClaimed(args) { calls.push('updateClaimed'); return sqlite.updateClaimed(args); },
+      updateClaimed(args) { calls.push('updateClaimed'); committedMetadata = args.metadata; return sqlite.updateClaimed(args); },
     };
     const result = await dispatchSharedOutbox(db, {
       tableName: 'stock_outbox',
@@ -584,6 +585,11 @@ test('shared dispatcher delegates schema, candidate, claim and fenced writes to 
       fetchImpl: async () => ({ ok: true, status: 201, json: async () => ({ eventId: 9950, journalEntryId: 995 }) }),
     });
     assert.equal(result.posted, 1);
+    assert.deepEqual(committedMetadata, {
+      kind: 'posted', responseBody: { eventId: 9950, journalEntryId: 995 },
+      acknowledgement: { eventId: 9950, journalEntryId: 995, idempotentReplay: false },
+      httpStatus: 201, requestId: result.results[0].requestId,
+    });
     assert.deepEqual(calls, ['initialize', 'recoverExhausted', 'listCandidates', 'claim', 'updateClaimed']);
     const row = db.prepare("SELECT status, ledger_event_id, journal_entry_id, lease_token FROM stock_outbox WHERE idempotency_key = 'persistence_contract_1'").get();
     assert.equal(row.status, 'posted');
