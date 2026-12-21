@@ -187,7 +187,9 @@ function renderProfile(profile) {
         ? '<strong>Review required</strong><div class="muted">Legacy status: ' + esc(deed.legacy_lifecycle_status || 'unknown') + '</div>'
         : esc(deed.status || deed.contract_status || '—')}</td>
       <td>${deed.lifecycle_reconciliation_status === 'REVIEW_REQUIRED'
-        ? '<span class="muted">Lifecycle reconciliation required</span>'
+        ? (['quoted', 'terminating'].includes(String(deed.legacy_lifecycle_status || '').toLowerCase())
+          ? '<button class="btn btn-ghost btn-sm" type="button" data-confirm-active-deed="' + deed.id + '">Review / confirm active</button>'
+          : '<span class="muted">Settlement evidence review required</span>')
         : '<button class="btn btn-ghost btn-sm" type="button" data-edit-deed="' + deed.id + '">Manage</button>'}</td></tr>`).join('')
     : '<tr><td colspan="5" class="muted">No vehicle deeds are linked to this packaging profile yet.</td></tr>';
   const schedules = profile.schedules || [];
@@ -318,7 +320,25 @@ function editDeed(deed) {
   root.querySelector('#nvp-reversion-reason').value = 'Employment ended';
   root.querySelector('#nvp-deed-management').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
-deedsBody.addEventListener('click', (event) => {
+deedsBody.addEventListener('click', async (event) => {
+  const reconcileButton = event.target.closest('[data-confirm-active-deed]');
+  if (reconcileButton) {
+    const deedId = Number(reconcileButton.dataset.confirmActiveDeed);
+    const deed = (activeProfile?.deeds || []).find((item) => Number(item.id) === deedId);
+    if (!deed) return;
+    const reason = window.prompt('Confirm this legacy ' + deed.legacy_lifecycle_status +
+      ' deed is now active. Enter the evidence/reason for this reconciliation:');
+    if (!reason || !reason.trim()) return;
+    try {
+      await api('/leasing/api/v1/novated-deeds/' + deedId + '/reconcile-lifecycle', {
+        method: 'POST',
+        body: JSON.stringify({ resolution: 'confirm_active', reason: reason.trim() }),
+      });
+      message('Legacy lifecycle reviewed and reconciled as active.');
+      await loadProfile();
+    } catch (err) { message(err.message, true); }
+    return;
+  }
   const button = event.target.closest('[data-edit-deed]');
   if (!button) return;
   const deed = (activeProfile?.deeds || []).find((item) => Number(item.id) === Number(button.dataset.editDeed));
