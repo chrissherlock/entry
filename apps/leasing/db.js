@@ -993,6 +993,7 @@ function applyLeasingSchema(db) {
     ['reversed_by_outbox_id', 'INTEGER DEFAULT NULL'],
     ['leased_by', 'TEXT DEFAULT NULL'],
     ['leased_at', 'TEXT DEFAULT NULL'],
+    ['lease_token', 'TEXT DEFAULT NULL'],
     ['lease_expires_at', 'TEXT DEFAULT NULL'],
     ['http_status', 'INTEGER DEFAULT NULL'],
     ['rejection_code', 'TEXT DEFAULT NULL'],
