@@ -347,3 +347,39 @@ test('Novated settlement and pool-adjustment migration preserves signed inflow a
     targetDb.close();
   }
 });
+
+
+test('Novated migration preserves all legacy lifecycle labels and quarantines unresolved states', () => {
+  const legacyDb = createDatabase(':memory:', {
+    initialAdmin: { username: 'admin.lifecycle.migration', password: 'AdminPassword123!' },
+  });
+  const targetDb = openLeasingDatabase(':memory:');
+  try {
+    const accountId = Number(legacyDb.prepare(
+      "INSERT INTO packaging_accounts (ledger_id, employee_name, employer_name, provider_name, pay_frequency) VALUES (1, 'Lifecycle employee', 'Acme', 'FleetCo', 'fortnightly')"
+    ).run().lastInsertRowid);
+    const insertLease = legacyDb.prepare(
+      'INSERT INTO novated_leases (packaging_account_id, vehicle_label, financier_name, status, lease_start_date, lease_end_date, fbt_base_cost) VALUES (?, ?, ?, ?, ?, ?, ?)'
+    );
+    const legacyStatuses = ['quoted', 'active', 'terminating', 'written_off', 'closed'];
+    for (const status of legacyStatuses) {
+      insertLease.run(accountId, 'Vehicle ' + status, 'Fleet Finance', status, '2026-01-01', '2030-12-31', 50000);
+    }
+
+    const report = migrateLegacyNovatedToLeasing(legacyDb, targetDb, 'apps-leases');
+    assert.equal(report.complete, true);
+    const rows = targetDb.prepare(
+      'SELECT d.legacy_lifecycle_status, d.lifecycle_reconciliation_status, d.status AS deed_status, c.status AS contract_status ' +
+      'FROM novated_deeds d JOIN lease_contracts c ON c.id = d.contract_id ORDER BY d.id'
+    ).all();
+    assert.deepEqual(rows.map((row) => row.legacy_lifecycle_status), legacyStatuses);
+    assert.deepEqual(rows.map((row) => row.lifecycle_reconciliation_status),
+      ['REVIEW_REQUIRED', 'NOT_REQUIRED', 'REVIEW_REQUIRED', 'REVIEW_REQUIRED', 'REVIEW_REQUIRED']);
+    assert.deepEqual(rows.map((row) => row.deed_status), ['ACTIVE', 'ACTIVE', 'ACTIVE', 'ACTIVE', 'ACTIVE']);
+    assert.deepEqual(rows.map((row) => row.contract_status),
+      ['draft', 'active', 'active', 'casualty_settled', 'expired']);
+  } finally {
+    legacyDb.close();
+    targetDb.close();
+  }
+});
