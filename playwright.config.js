@@ -37,6 +37,9 @@ export default defineConfig({
     browserName: 'chromium',
     // Use the Google Chrome binary preinstalled on GitHub's ubuntu-24.04 runner.
     channel: 'chrome',
+    contextOptions: {
+      reducedMotion: 'reduce',
+    },
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     video: 'retain-on-failure',

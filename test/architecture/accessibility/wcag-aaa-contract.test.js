@@ -87,4 +87,14 @@ test('Static accessibility design-token and markup contracts: configured 7:1 con
 
   const tutHtml = fs.readFileSync(path.join(process.cwd(), 'public', 'tutorial-shell.html'), 'utf8');
   assert.match(tutHtml, /id="split-resizer"[\s\S]*role="separator"[\s\S]*tabindex="0"/);
+
+  // JavaScript programmatic smooth scrolling must honour prefers-reduced-motion: reduce.
+  for (const scriptFile of ['systems.js', 'a11y.js']) {
+    const js = fs.readFileSync(path.join(process.cwd(), 'public', scriptFile), 'utf8');
+    assert.match(
+      js,
+      /prefers-reduced-motion:\s*reduce/,
+      `public/${scriptFile} must check prefers-reduced-motion before smooth scrolling`
+    );
+  }
 });
