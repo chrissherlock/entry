@@ -183,6 +183,7 @@ test('shared lifecycle Payroll adapter preserves signed immutable delivery and r
     assert.equal(row.status, 'posted');
     assert.equal(row.attempts, 1);
     assert.ok(row.posted_at);
+    assert.equal(row.last_error, null, 'shared path preserves Payroll null-clearing semantics');
     assert.match(row.request_id, /^req_pay_/);
     assert.deepEqual(JSON.parse(row.response_json), { replayed: false, event: { event_id: envelope.eventId } });
     assert.equal(row.lease_token, null);
