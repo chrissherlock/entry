@@ -431,7 +431,7 @@ test('Novated packaging profile updates persist all account fields and record an
 });
 
 
-test('Novated deed settlement closes deed schedules, posts one profile-pool adjustment and replays idempotently', async () => {
+test('Novated deed settlement preserves external facts without synthesizing a pool movement and replays idempotently', async () => {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-novated-settlement-replay-'));
   const dbPath = path.join(tempDir, 'leasing.db');
   const app = createStandaloneLeasingApp({
@@ -502,11 +502,17 @@ test('Novated deed settlement closes deed schedules, posts one profile-pool adju
     assert.equal(settled.deed.settlement_status, 'closed');
     assert.equal(settled.deed.settlement_contract_payout_cents, 2400000);
     assert.equal(settled.deed.settlement_pool_refund_cents, 250000);
-    assert.equal(settled.transaction.tx_type, 'ADMIN_FEE');
-    assert.equal(settled.transaction.gross_amount_cents, 2150000);
-    assert.equal(settled.transaction.net_amount_cents, -2150000);
-    assert.equal(settled.outboxEvent.event_type, 'LEASE_PACKAGING_POOL_DISBURSED');
-    assert.equal(settled.deed.settlement_pool_transaction_id, settled.transaction.id);
+    assert.equal(settled.transaction, null,
+      'external settlement arithmetic must not be represented as a profile-pool cash movement');
+    assert.equal(settled.outboxEvent, null,
+      'no Books event may be emitted for a reconciliation-only settlement net');
+    assert.equal(settled.deed.settlement_pool_transaction_id, null);
+    assert.equal(settled.deed.settlement_outbox_event_id, null);
+    assert.equal(settled.netSurplusOrShortfallCents, -2150000,
+      'the calculated difference remains available as a reconciliation figure');
+    assert.equal(settled.runningPoolBalanceCents, 0);
+    assert.equal(settled.currentPoolBalanceCents, 0,
+      'settlement facts must not alter the profile pool balance');
     assert.equal(settled.contract.status, 'expired', 'normal closure must expire the canonical lease contract');
     assert.equal(settled.assets.length, 1);
     assert.equal(settled.assets[0].status, 'disposed', 'normal closure must dispose the linked vehicle asset');
@@ -540,15 +546,9 @@ test('Novated deed settlement closes deed schedules, posts one profile-pool adju
     const replay = await replayRes.json();
     assert.equal(replay.idempotentReplay, true);
     assert.equal(replay.transaction.id, settled.transaction.id);
-    assert.equal(replay.outboxEvent.id, settled.outboxEvent.id,
-      'lost-response replay must return the original source outbox event identity');
-    assert.equal(replay.outboxEvent.status, 'posted',
-      'replay must return the persisted posted state after Books acknowledgement');
-    assert.equal(replay.outboxEvent.ledger_event_id, 91001,
-      'replay must return the exact acknowledged Books ledger-event identity');
-    assert.equal(replay.outboxEvent.journal_entry_id, 92002,
-      'replay must return the exact acknowledged Books journal-entry identity');
-    assert.equal(replay.deed.settlement_outbox_event_id, settled.deed.settlement_outbox_event_id);
+    assert.equal(replay.outboxEvent, null,
+      'replay must not invent a Books event for a reconciliation-only settlement');
+    assert.equal(replay.deed.settlement_outbox_event_id, null);
     assert.equal(replay.contract.id, settled.contract.id);
     assert.equal(replay.contract.status, settled.contract.status);
     assert.deepEqual(replay.assets, settled.assets);
@@ -558,9 +558,10 @@ test('Novated deed settlement closes deed schedules, posts one profile-pool adju
     const profileAfterReplay = await (await request('/api/v1/novated-packaging-profiles/' + profile.id)).json();
     assert.equal(profileAfterReplay.profile.transactions.length, 1);
     const projectedDeed = profileAfterReplay.profile.deeds.find((row) => Number(row.id) === Number(deed.id));
-    assert.equal(projectedDeed.settlement_outbox_status, 'posted');
-    assert.equal(projectedDeed.settlement_ledger_event_id, 91001);
-    assert.equal(projectedDeed.settlement_journal_entry_id, 92002);
+    assert.equal(projectedDeed.settlement_outbox_status, null);
+    assert.equal(projectedDeed.settlement_ledger_event_id, null);
+    assert.equal(projectedDeed.settlement_journal_entry_id, null);
+    assert.equal(projectedDeed.settlement_outbox_event_id, null);
 
     const conflictingReplay = await request('/api/v1/novated-deeds/' + deed.id + '/settle', 'POST', {
       ...settlement, contractPayoutCents: 2300000,
