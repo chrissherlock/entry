@@ -34,12 +34,29 @@ export function createTreasuryApp({
 } = {}) {
   const router = express.Router();
   const dbCache = new Map();
+  const providerRemittanceWorkerTimers = new Map();
 
   function resolveLeasingDeliveryBaseUrl(req) {
     const configured = String(process.env.ENTRY_LEASING_BASE_URL || '').trim();
     if (configured) return configured;
     const localPort = req.socket?.localPort || req.connection?.localPort || null;
     return localPort ? `http://127.0.0.1:${localPort}` : '';
+  }
+
+  function ensureProviderRemittanceWorker(ctx, leasingBaseUrl, eventContext) {
+    if (!leasingBaseUrl) return;
+    const entityId = String(eventContext?.entityId || '').trim();
+    const ledgerId = Number(eventContext?.ledgerId);
+    if (!entityId || !Number.isSafeInteger(ledgerId) || ledgerId <= 0) return;
+    const key = `${ctx.slug}:${entityId}:${ledgerId}`;
+    if (providerRemittanceWorkerTimers.has(key)) return;
+    const timer = setInterval(() => {
+      void dispatchTreasuryProviderRemittanceOutbox(ctx.treasuryDb, {
+        leasingBaseUrl, entityId, ledgerId,
+      }).catch(() => {});
+    }, 30000);
+    timer.unref?.();
+    providerRemittanceWorkerTimers.set(key, timer);
   }
 
   function getTreasuryContext(req) {
@@ -51,9 +68,11 @@ export function createTreasuryApp({
         : path.join(path.resolve(dataDir || 'data'), 'apps', 'treasury', `${slug}.db`);
       const treasuryDb = openTreasuryDatabase(dbPath);
       const service = createTreasuryService(treasuryDb);
-      entry = { treasuryDb, service, dbPath };
+      entry = { slug, treasuryDb, service, dbPath };
       dbCache.set(slug, entry);
     }
+    const eventContext = getTreasuryEventContext(req);
+    ensureProviderRemittanceWorker(entry, resolveLeasingDeliveryBaseUrl(req), eventContext);
     return entry;
   }
 
