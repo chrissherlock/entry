@@ -31,8 +31,8 @@ function invokeGuard(guard, { method = 'GET', path = '/inventory' } = {}) {
   return { headers, statusCode, body, nextCalled };
 }
 
-test('#159: All 3 remaining legacy operational prefixes emit RFC 8594 Deprecation, Sunset, and X-Canonical-Module headers', () => {
-  assert.equal(LEGACY_OPERATIONAL_ROUTES.length, 3);
+test('#159: All 2 remaining legacy operational prefixes emit RFC 8594 Deprecation, Sunset, and X-Canonical-Module headers', () => {
+  assert.equal(LEGACY_OPERATIONAL_ROUTES.length, 2);
   const guard = createLegacyOperationalGuard({ blockWrites: false });
 
   for (const r of LEGACY_OPERATIONAL_ROUTES) {
