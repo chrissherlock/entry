@@ -63,6 +63,61 @@ function ensureLeaseColumns(db, tableName, leaseTokenColumn, leaseExpiresAtColum
 }
 
 /**
+ * Explicit adapter for the trusted Books ledger-event API.
+ * Books acknowledgement identifiers are validated here, not by the lifecycle.
+ */
+export function createBooksOutboxAdapter({ erpBooksBaseUrl, permanentRejectionCodes = [] } = {}) {
+  if (!erpBooksBaseUrl) throw new Error('erpBooksBaseUrl is required for the Books outbox adapter.');
+  const endpoint = `${String(erpBooksBaseUrl).replace(/\\/+$/, '')}/api/v1/ledger-events`;
+  return {
+    name: 'books-ledger-events',
+    requiresAccountingContext: true,
+    addsBooksColumns: true,
+    async deliver(context) {
+      const { fetchImpl, authHeaders, idempotencyKey, requestId, traceContext, sourceSystem, moduleGuid, entityId, ledgerId, event, payload, signal } = context;
+      const response = await fetchImpl(endpoint, {
+        method: 'POST',
+        headers: {
+          ...authHeaders,
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'fetch',
+          'Idempotency-Key': idempotencyKey,
+          'X-Request-Id': requestId,
+          ...(traceContext?.traceId ? { 'X-Trace-Id': traceContext.traceId } : {}),
+          'X-Entity-Id': entityId,
+          'X-Ledger-Id': String(ledgerId),
+          'X-Entry-Module-Auth': signModuleDispatchHeader({ moduleKey: sourceSystem, moduleGuid: moduleGuid || '', idempotencyKey }),
+          ...(moduleGuid ? { 'X-Module-Guid': String(moduleGuid) } : {}),
+        },
+        signal,
+        body: JSON.stringify({
+          eventType: event.event_type, sourceSystem,
+          ...(moduleGuid ? { sourceModuleGuid: moduleGuid } : {}),
+          entityId, ledgerId, effectiveDate: event.effective_date,
+          externalRef: context.externalRef, description: context.description, payload,
+        }),
+      });
+      let body;
+      try { body = await response.json(); } catch { body = null; }
+      return { ok: response.ok, status: response.status, body };
+    },
+    validateAcknowledgement(body) {
+      if (!body || typeof body !== 'object'
+        || !Number.isSafeInteger(Number(body.eventId)) || Number(body.eventId) <= 0
+        || !Number.isSafeInteger(Number(body.journalEntryId)) || Number(body.journalEntryId) <= 0) {
+        const error = new Error('Books returned a successful HTTP status without valid positive eventId and journalEntryId values.');
+        error.code = 'INVALID_BOOKS_ACKNOWLEDGEMENT';
+        throw error;
+      }
+      return { eventId: Number(body.eventId), journalEntryId: Number(body.journalEntryId), idempotentReplay: Boolean(body.idempotentReplay) };
+    },
+    isPermanentRejection(status, code, details) {
+      return isPermanentRejection(status, code, details, permanentRejectionCodes);
+    },
+  };
+}
+
+/**
  * Dispatch pending/retryable rows through a destination adapter while keeping
  * claims, leases, fencing, ordering, attempts, retry/backoff and dead-lettering
  * in this shared lifecycle. With no deliveryAdapter, the backwards-compatible
