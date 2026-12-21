@@ -345,6 +345,34 @@ profileForm.addEventListener('submit', async (event) => {
   } catch (err) { message(err.message, true); }
 });
 
+root.querySelector('#nvp-post-opening').addEventListener('click', async () => {
+  const id = activeId();
+  if (!id) return message('Select a packaging profile first.', true);
+  if (!window.confirm('Post the profile-wide packaging pool and all deed-specific residual savings opening balances to Books?')) return;
+  try {
+    await api(`/leasing/api/v1/novated-packaging-profiles/${id}/opening-balance/post`, {
+      method: 'POST', body: JSON.stringify({}),
+    });
+    message('Novated opening balance posting queued for Books.');
+    await loadProfile(id);
+  } catch (err) { message(err.message, true); }
+});
+
+root.querySelector('#nvp-reverse-opening').addEventListener('click', async () => {
+  const id = activeId();
+  if (!id) return message('Select a packaging profile first.', true);
+  const reason = window.prompt('Reason for reversing the posted Novated opening balance:', '');
+  if (reason === null) return;
+  if (reason.trim().length < 5) return message('Enter a reversal reason of at least five characters.', true);
+  try {
+    await api(`/leasing/api/v1/novated-packaging-profiles/${id}/opening-balance/reverse`, {
+      method: 'POST', body: JSON.stringify({ reason: reason.trim() }),
+    });
+    message('Novated opening reversal queued for Books.');
+    await loadProfile(id);
+  } catch (err) { message(err.message, true); }
+});
+
 scheduleForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   const id = activeId();
