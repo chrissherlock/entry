@@ -102,3 +102,40 @@ test('Loan outbox traces detached dispatch, dead-letters malformed payloads and 
     db.close();
   }
 });
+
+
+test('Loan outbox rejects a successful Books response without its event ID', async () => {
+  const db = openLoanDatabase(':memory:');
+  try {
+    enqueueLoanOutboxEvent(db, {
+      eventType: 'LOAN_ACK_CONTRACT_TEST',
+      facilityId: 9,
+      entityId: 'entity-1',
+      ledgerId: 7,
+      effectiveDate: '2026-12-21',
+      payload: {},
+      idempotencyKey: 'loan_missing_books_event_id',
+    });
+    let callbacksOrProjections = 0;
+    const result = await dispatchLoanOutbox(db, {
+      erpBooksBaseUrl: 'http://books.local',
+      fetchImpl: async () => ({
+        ok: true,
+        status: 201,
+        json: async () => ({ journalEntryId: 501 }),
+      }),
+    });
+    assert.equal(result.postedCount, 0);
+    assert.equal(result.failedCount, 1);
+    const row = db.prepare(`
+      SELECT status, ledger_event_id, journal_entry_id
+      FROM loan_events_outbox WHERE idempotency_key = 'loan_missing_books_event_id'
+    `).get();
+    assert.equal(row.status, 'failed');
+    assert.equal(row.ledger_event_id, null);
+    assert.equal(row.journal_entry_id, null);
+    assert.equal(callbacksOrProjections, 0);
+  } finally {
+    db.close();
+  }
+});
