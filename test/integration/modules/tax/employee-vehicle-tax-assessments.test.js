@@ -16,7 +16,7 @@ test('GST component assessment requires recipient, taxable-supply, invoice and c
       agreementId: 'EV-AG-001', profileId: 7, deedId: 11,
       invoiceId: 'INV-001', invoiceComponentId: 'INV-001-LINE-01',
       arrangementType: 'FULL_NOVATION', componentType: 'LEASE_RENTAL',
-      supplierGstRegistered: true, recipientPartyType: 'EMPLOYER', recipientGstRegistered: true,
+      supplierGstRegistered: true, recipientPartyType: 'EMPLOYER', claimantGstRegistered: true,
       supplyTaxStatus: 'TAXABLE', taxInvoiceStatus: 'HELD',
       taxInvoiceRecipient: 'Example Employer Pty Ltd', taxInvoiceReference: 'TAX-INVOICE-001',
       taxableSupplyToEmployer: true, purchaseOnBehalfOfEmployer: false,
