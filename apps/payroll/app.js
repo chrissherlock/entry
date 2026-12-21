@@ -37,6 +37,23 @@ export function createPayrollApp({
 } = {}) {
   const router = express.Router();
   const dbCache = new Map();
+  const acknowledgementWorkerTimers = new Map();
+
+  function resolveLeasingDeliveryBaseUrl(req) {
+    const configured = String(process.env.ENTRY_LEASING_BASE_URL || '').trim();
+    if (configured) return configured;
+    const localPort = req.socket?.localPort || req.connection?.localPort || null;
+    return localPort ? `http://127.0.0.1:${localPort}` : '';
+  }
+
+  function ensureAcknowledgementWorker(ctx, leasingBaseUrl) {
+    if (!leasingBaseUrl || acknowledgementWorkerTimers.has(ctx.slug)) return;
+    const timer = setInterval(() => {
+      void dispatchPayrollAcknowledgementOutbox(ctx.payrollDb, { leasingBaseUrl }).catch(() => {});
+    }, 30000);
+    timer.unref?.();
+    acknowledgementWorkerTimers.set(ctx.slug, timer);
+  }
   const checkAppAccess = requireAppAccess
     ? requireAppAccess('payroll', 'Entry.Pay')
     : (_req, _res, next) => next();
@@ -190,10 +207,9 @@ export function createPayrollApp({
     }, active.id, req.user);
     // Best-effort immediate delivery. The durable outbox remains authoritative;
     // the dispatch endpoint and expired-lease recovery handle retries.
-    const configuredLeasingBaseUrl = String(process.env.ENTRY_LEASING_BASE_URL || '').trim();
-    const localPort = req.socket?.localPort || req.connection?.localPort || null;
-    const leasingBaseUrl = configuredLeasingBaseUrl || (localPort ? `http://127.0.0.1:${localPort}` : '');
+    const leasingBaseUrl = resolveLeasingDeliveryBaseUrl(req);
     if (leasingBaseUrl) {
+      ensureAcknowledgementWorker(ctx, leasingBaseUrl);
       void dispatchPayrollAcknowledgementOutbox(ctx.payrollDb, { leasingBaseUrl }).catch(() => {});
     }
     resolveAudit?.(req)?.record?.({
@@ -213,12 +229,11 @@ export function createPayrollApp({
   router.post('/api/v1/acknowledgement-outbox/dispatch', requireAuth, requirePermission('payroll.manage'), async (req, res) => {
     try {
       const ctx = getPayrollContext(req);
-      const configuredBaseUrl = String(process.env.ENTRY_LEASING_BASE_URL || '').trim();
-      const localPort = req.socket?.localPort || req.connection?.localPort || null;
-      const leasingBaseUrl = configuredBaseUrl || (localPort ? `http://127.0.0.1:${localPort}` : '');
+      const leasingBaseUrl = resolveLeasingDeliveryBaseUrl(req);
       if (!leasingBaseUrl) {
         return res.status(503).json({ error: 'No trusted local Leasing endpoint is available for Payroll acknowledgement delivery.' });
       }
+      ensureAcknowledgementWorker(ctx, leasingBaseUrl);
       const result = await dispatchPayrollAcknowledgementOutbox(ctx.payrollDb, {
         leasingBaseUrl,
         limit: req.body?.limit,
