@@ -68,7 +68,7 @@ function ensureLeaseColumns(db, tableName, leaseTokenColumn, leaseExpiresAtColum
  */
 export function createBooksOutboxAdapter({ erpBooksBaseUrl, permanentRejectionCodes = [] } = {}) {
   if (!erpBooksBaseUrl) throw new Error('erpBooksBaseUrl is required for the Books outbox adapter.');
-  const endpoint = `${String(erpBooksBaseUrl).replace(/\\/+$/, '')}/api/v1/ledger-events`;
+  const endpoint = `${String(erpBooksBaseUrl).replace(/\/+$/, '')}/api/v1/ledger-events`;
   return {
     name: 'books-ledger-events',
     requiresAccountingContext: true,
