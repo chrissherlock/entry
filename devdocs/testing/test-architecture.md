@@ -1,6 +1,6 @@
 # Entry test-suite architecture
 
-**Status: APPROVED — implementation in progress**  
+**Status: APPROVED — hybrid layout implementation complete; final evidence limits recorded below**  
 **Approved:** 20 December 2026  
 **Tracking:** [#243 — Review and consolidate the Entry test-suite architecture](https://github.com/chrissherlock/entry/issues/243)
 
@@ -95,13 +95,18 @@ This is a hybrid layout: the top-level directories communicate test responsibili
 
 ## 5. CI and diagnostics
 
-- `npm test` runs the Node suite with up to eight test files concurrently. The real-PDF OCR system test is excluded by its exact test-name pattern and runs as a separate required `receipt-ocr` job, because Poppler/Tesseract installation is expensive and only that test needs those system tools.
-- Playwright remains a separate browser acceptance job.
-- `scripts/ci-diagnose-test-files.sh` discovers `*.test.js` recursively beneath `test/` and runs each file in its own process with an explicit timeout and per-file result.
-- Diagnostic log/result paths preserve each test's relative path to avoid collisions between equal basenames in different domain directories.
-- The complete Node suite and the real-PDF OCR system integration test are separate required jobs. The diagnostic pass skips the separately owned OCR test and runs only when the main Node suite fails, so successful CI does not pay for a duplicate full execution. Isolated execution is diagnostic evidence, not a replacement for the full suite.
-- Keep focused early-feedback jobs only while their runtime and diagnostic value justify the additional execution.
-- Review CI timing across the Node, OCR-system and Playwright jobs. If cross-test resource collisions appear, fix test isolation rather than reducing assertions or silently lowering concurrency.
+The current required pull-request CI topology is six independent jobs:
+
+- Three Node.js test-suite shards, using the exact `scripts.test` command from `package.json` with Node's `--test-shard=1/3`, `2/3` and `3/3` partitioning. The command uses `--test-concurrency=8` and excludes the exact PDF text-layer test by name.
+- One PDF receipt text-extraction integration job, which runs that excluded test once with the required Poppler tooling.
+- One Playwright browser acceptance job.
+- One live dependency security-audit job.
+
+These jobs execute independently; the required CI critical path is the slowest required job, not the sum of their durations. The full-suite/V8 profiling workflow is a separate diagnostic workflow, not an additional required job in the six-job CI set.
+
+`scripts/ci-diagnose-test-files.sh` discovers `*.test.js` recursively beneath `test/`, preserves nested relative paths and runs isolated per-file diagnostics only after a Node shard fails. It is not run across every file on the passing path. The full profiling script separately runs the Node suite (excluding the PDF test already owned by its dedicated CI job) at configurable concurrency, captures V8 CPU profiles, and writes per-file timing, CPU-hotspot and schema-migration summaries.
+
+Keep the complete Node suite and Playwright acceptance in PR CI. Fix test isolation rather than reducing assertions or silently lowering concurrency when resource collisions appear. Review runtime across each independent job and distinguish job duration from queue delay when measuring the critical path.
 
 ## 6. First implementation batch
 
