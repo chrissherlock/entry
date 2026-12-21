@@ -1383,7 +1383,7 @@ export function createLeasingEnterpriseService(db) {
   function reconcileNovatedDeedLifecycle(deedId, input = {}, context = {}) {
     const deed = db.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(Number(deedId));
     if (!deed) throw new LedgerError('Novated deed #' + deedId + ' not found.', 404);
-    const profile = assertProfileScope(getPackagingProfileOrThrow(deed.profile_id), context);
+    assertProfileScope(getPackagingProfileOrThrow(deed.profile_id), context);
     const contract = getContractOrThrow(db, deed.contract_id);
     if (context.entityId && String(contract.entity_id) !== String(context.entityId)) {
       throw new LedgerError('Lease contract is outside the active entity scope.', 404);
