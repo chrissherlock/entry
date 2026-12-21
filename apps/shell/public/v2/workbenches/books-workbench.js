@@ -237,7 +237,6 @@ export async function renderBooksWorkbench(root, capPayload) {
           <p class="v2-muted">Authoritative double-entry ledger, split-pane Chart of Accounts &amp; period close.</p>
         </div>
         <div class="v2-wb-actions">
-          <a href="/" class="v2-btn v2-btn--ghost">Open Classic View</a>
           <button type="button" class="v2-btn v2-btn--primary" id="v2-books-new-entry-btn">+ Record Transaction</button>
         </div>
       </section>
