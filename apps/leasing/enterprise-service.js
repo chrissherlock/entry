@@ -1197,10 +1197,19 @@ export function createLeasingEnterpriseService(db) {
     if (context.ledgerId && Number(contract.ledger_id) !== Number(context.ledgerId)) {
       throw new LedgerError('Lease contract is outside the active ledger scope.', 404);
     }
+    // The route creates the underlying contract with lease_type='novated',
+    // while arrangement_type is still at its schema default until the deed
+    // exists. Evaluate the Novated role against that explicit lease type;
+    // otherwise NOVATED_PACKAGING_ADMIN is incorrectly rejected as a
+    // non-Novated commercial-lease grant before this function can classify it.
+    if (String(contract.lease_type || '').toLowerCase() !== 'novated') {
+      throw new LedgerError('A Novated deed can only be created for a contract whose lease type is novated.', 409, 'NOVATED_LEASE_TYPE_REQUIRED');
+    }
     const auth = rbac.assertAuthorized({
       userId: context.userId || 'system', bookId: context.bookId || 'default',
       allowedRoles: ['NOVATED_PACKAGING_ADMIN', 'LEASING_ADMIN', 'LEASE_ADMINISTRATOR'],
-      contract, action: 'NOVATED_DEED_CREATE',
+      contract: { ...contract, arrangement_type: 'NOVATED' },
+      action: 'NOVATED_DEED_CREATE',
     });
     if (String(contract.arrangement_type || '').toUpperCase() !== 'NOVATED') {
       db.prepare("UPDATE lease_contracts SET arrangement_type = 'NOVATED' WHERE id = ?").run(contract.id);
