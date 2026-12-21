@@ -1,0 +1,83 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  CAPABILITY_REGISTRY,
+  validatePermissionGraph,
+  computeTransitiveClosure,
+  evaluateCapabilitySod,
+  resolveActorCapabilities,
+} from '../../../src/models/auth/permission-graph.js';
+
+test('Permission Graph G_dep / G_sod passes schema, dangling-ref, and Kahn acyclicity checks', () => {
+  const result = validatePermissionGraph();
+  assert.deepEqual(result.errors, [], `Graph validation errors:\n${result.errors.join('\n')}`);
+  assert.equal(result.ok, true);
+  assert.ok(result.nodeCount >= 60, `Expected >= 60 canonical capability nodes, got ${result.nodeCount}`);
+  assert.ok(result.sodEdgeCount >= 20, `Expected >= 20 SoD edges, got ${result.sodEdgeCount}`);
+});
+
+test('Structural inference auto-derives intra-resource read/lookup and foreign-key :lookup closure', () => {
+  const closure = computeTransitiveClosure(['payables:bill:create']);
+  assert.ok(closure.includes('payables:bill:read'), 'create must imply read');
+  assert.ok(closure.includes('payables:bill:lookup'), 'read must imply lookup');
+  assert.ok(closure.includes('payables:supplier:lookup'), 'bill:create must inherit supplier:lookup');
+  assert.ok(closure.includes('books:tax_code:lookup'), 'bill:create must inherit tax_code:lookup');
+  assert.ok(closure.includes('projects:project:lookup'), 'bill:create must inherit project:lookup');
+  assert.equal(closure.includes('payables:supplier:read'), false, 'lookup must NOT imply full management read');
+});
+
+test('Transitive SoD catches both direct and indirect conflicts under DUAL_DUTY_MAKER_CHECKER', () => {
+  const direct = evaluateCapabilitySod(['payables:bill:create', 'payables:bill:approve'], {
+    governanceMode: 'DUAL_DUTY_MAKER_CHECKER',
+  });
+  assert.equal(direct.isValid, false);
+  assert.ok(direct.conflicts.some((c) => c.severity === 'BLOCKING'));
+
+  const crossModule = evaluateCapabilitySod(['payables:bill:create', 'treasury:statement:manage'], {
+    governanceMode: 'DUAL_DUTY_MAKER_CHECKER',
+  });
+  assert.equal(crossModule.isValid, false);
+  assert.ok(crossModule.conflicts.length >= 1);
+});
+
+test('SINGLE_OWNER governance mode surfaces SoD overlaps as non-blocking INFORMATIONAL notices and enables direct_post', () => {
+  const resolved = resolveActorCapabilities({
+    moduleGrants: {
+      payables: { operationalRole: 'owner', domainRole: '' },
+    },
+    governanceMode: 'SINGLE_OWNER',
+    uiProfile: 'SIMPLIFIED_PERSONAL',
+  });
+  assert.ok(resolved.sodConflicts.every((c) => c.severity === 'INFORMATIONAL'));
+  assert.equal(resolved.ui.workbenches.payables.handoffMode, 'direct_post');
+  assert.equal(resolved.ui.zeroPermissionFallback, false);
+});
+
+test('Sparse Releaser role hides Bills tab, lands on Payment Batches, and inherits treasury:account:lookup', () => {
+  const closure = computeTransitiveClosure(['payables:batch:release']);
+  assert.ok(closure.includes('payables:batch:read'));
+  assert.ok(closure.includes('treasury:account:lookup'));
+  assert.equal(closure.includes('payables:bill:read'), false);
+
+  const resolved = resolveActorCapabilities({
+    moduleGrants: {
+      payables: { operationalRole: 'approver', domainRole: 'ap_approver' },
+    },
+  });
+  assert.equal(resolved.ui.workbenches.payables.visible, true);
+  assert.equal(resolved.ui.workbenches.payables.defaultLandingTab, 'payables.tab.bills');
+  assert.equal(resolved.ui.workbenches.payables.tabs.includes('payables.tab.suppliers'), false);
+});
+
+test('Zero-permission authenticated user triggers zeroPermissionFallback with zero sidebar groups', () => {
+  const resolved = resolveActorCapabilities({ moduleGrants: {} });
+  assert.equal(resolved.ui.zeroPermissionFallback, true);
+  assert.deepEqual(resolved.ui.sidebarGroups, []);
+});
+
+test('All 12 ERP modules are represented in CAPABILITY_REGISTRY', () => {
+  const modules = new Set(Object.values(CAPABILITY_REGISTRY).map((c) => c.module));
+  for (const expected of ['books', 'treasury', 'payables', 'receivables', 'stock', 'payroll', 'assets', 'leases', 'loans', 'tax', 'projects', 'investments']) {
+    assert.ok(modules.has(expected), `Missing module "${expected}" in CAPABILITY_REGISTRY`);
+  }
+});

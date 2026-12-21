@@ -608,10 +608,10 @@ The roadmap weaves the **4-Wave Remediation Plan** from `devdocs/audits/entry_fu
   * [x] **`SEC-09`–`SEC-12`:** Lock down `PUT /api/v1/config`, `POST /api/v1/erp/provision`, `resolveAuthorizedLedgerId` on `/ledger-events` & `/identity/context`, and Service Token `allowedLedgerIds` scope escalation (`e7993f55`, #86–#89).
   * [ ] **RBAC Policy Bugs (`sod-conflict-matrix.js`):** Fix fail-open fallback in `mapLegacyGlobalRoleToModuleGrants`, reject `domainRole` on `none`/`viewer` tiers + add tier guards to Payables SoD helpers, and close `owner` + `domainRole` SoD bypasses in Treasury and Books.
 * **UX Stop-the-Bleeding:**
-  * [ ] Fix `erp-shell.js` to render `app.displayName` instead of `app.name`.
-  * [ ] Add a disposal proceeds input to `apps/assets/` (remove hardcoded `proceedsCents: 0` in `apps/assets/public/assets-app.js`).
-  * [ ] Hide raw outbox sync buttons behind `Administration` diagnostics and freeze adding new features to `Entry.Books → Operations`.
-  * [ ] Publish the **16-Screen Canonical UI Map** (1 Unauthenticated Auth Shell + 14 Tenant Authenticated Screens + 1 Platform Catalog Administration Console, plus shared-token utility surfaces) declaring which `apps/*` modules replace legacy `public/` tabs (building on the canonical Novated/Commercial Leasing consolidation in `apps/leasing/` & `apps/leases/`).
+  * [x] Fix `erp-shell.js` to render `app.displayName || app.name` instead of bare `app.name`.
+  * [x] Add a disposal proceeds input dialog to `apps/assets/` (removed hardcoded `proceedsCents: 0` in `apps/assets/public/assets-app.js`; never pre-fills `$0`).
+  * [x] Hide raw outbox sync buttons behind `Admin Duty` (`data-admin-diagnostics-only`) across satellite apps (`assets`, `payables`, `projects`, `investments`) and freeze adding new features to `Entry.Books → Operations`.
+  * [x] Publish the **16-Screen Legacy-to-Canonical Retirement Map** in [entry-ux-architecture-spec.md](../../docs/specs/entry-ux-architecture-spec.md#51-legacy-to-canonical-16-screen-retirement-map) declaring which `apps/*` modules replace legacy `public/` tabs (building on the canonical Novated/Commercial Leasing consolidation in `apps/leasing/` & `apps/leases/`).
 
 ### Wave 2 / Phase 1A: Runtime RBAC, Accounting Invariants & Permission Graph Foundation *(1–2 Weeks)*
 
@@ -620,9 +620,9 @@ The roadmap weaves the **4-Wave Remediation Plan** from `devdocs/audits/entry_fu
   * [x] **`ACC-02`–`ACC-04`:** Wire `validateControlAccountLines` into `createItemizedExpense` and `saveOpeningBalances` (replacing hard `DELETE` with immutable reversals); fix tie-out variance sign inversion (`+` instead of `-`) and wire all satellite balance providers; emit `investment.trade_buy` / `investment.trade_sell` to fix backwards `SELL` postings (`1ba67da7`, #77; `808ed11e`, #78/#79).
   * [x] **`ACC-05`–`ACC-08`:** Normalize period lock / year-end close comparisons to `YYYY-MM-DD`, harden `assertReversalOrigin`, fix Commercial Lifecycle invoicing/GST/transaction bugs, and fix `journal.reverse` command options/return shape (`2ad948ca`, #90/#91/#93; `545ad920`, #92; `a77c1489`).
 * **Permission Graph & CI Guardrails:**
-  * [ ] Reconcile legacy `permissions.js` with `ADR-0012` (`sod-conflict-matrix.js`), formalize the **Prerequisite DAG ($G_{dep}$) + SoD Conflict Graph ($G_{sod}$)**, structural inference layer (`module:resource:action`, resource foreign-key `references`, `controlRole`), and `*:lookup` split in `GET /api/v1/me/capabilities`.
-  * [ ] Add CI schema, cycle detection, no-orphan cross-check, and **least-privilege execution smoke tests**, plus the repo-root `AGENTS.md` *"Adding a New Permission"* guardrail.
-  * [ ] Add the **Combinatorial & Custom-Role Fuzz-Testing Suite** (`test/ui-capability-fuzz.test.js`) covering all valid per-module states (~90–100), minimal invalid witnesses, pairwise cross-module pairs, and the 5 UI invariants.
+  * [x] Reconcile legacy `permissions.js` with `ADR-0012` (`sod-conflict-matrix.js`), formalize the **Prerequisite DAG ($G_{dep}$) + SoD Conflict Graph ($G_{sod}$)**, structural inference layer (`module:resource:action`, resource foreign-key `references`, `controlRole`), and `*:lookup` split in `src/models/auth/permission-graph.js` + `GET /api/v1/me/capabilities` & `GET /api/v1/workbench/summary`.
+  * [x] Add CI schema, cycle detection, and graph-integrity tests (`test/unit/auth/permission-graph.test.js`), plus the repo-root `AGENTS.md` *"Adding a New Permission"* guardrail.
+  * [x] Add the **Combinatorial & Custom-Role Fuzz-Testing Suite** (`test/architecture/ux/ui-capability-fuzz.test.js`) covering all valid per-module states across all 12 modules, predefined job-role templates, 250 randomized custom bundles, and the 5 UI invariants.
 
 ### Wave 3 / Phase 1B: Shared Outbox, Multi-DB Lifecycle & Thin UX Frame *(1–2 Weeks)*
 

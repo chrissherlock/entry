@@ -40,7 +40,7 @@ async function refresh() {
       ? rows
           .map(
             (a) =>
-              `<tr><td><code>${esc(a.assetCode)}</code></td><td><strong>${esc(a.name)}</strong></td><td>${esc(a.depreciationMethod)}</td><td>${esc(fmt(a.costCents))}</td><td>${esc(fmt(a.accumulatedDepreciationCents))}</td><td>${esc(fmt(a.netBookValueCents))}</td><td>${esc(a.status)}</td><td>${a.status === 'ACTIVE' ? `<button type="button" class="btn btn-sm" data-dep="${esc(a.id)}">Depreciate</button> <button type="button" class="btn btn-sm" data-dispose="${esc(a.id)}">Dispose</button>` : '—'}</td></tr>`
+              `<tr><td><code>${esc(a.assetCode)}</code></td><td><strong>${esc(a.name)}</strong></td><td>${esc(a.depreciationMethod)}</td><td>${esc(fmt(a.costCents))}</td><td>${esc(fmt(a.accumulatedDepreciationCents))}</td><td>${esc(fmt(a.netBookValueCents))}</td><td>${esc(a.status)}</td><td>${a.status === 'ACTIVE' ? `<button type="button" class="btn btn-sm" data-dep="${esc(a.id)}">Depreciate</button> <button type="button" class="btn btn-sm" data-dispose="${esc(a.id)}" data-asset-name="${esc(a.name)}" data-asset-nbv="${esc(fmt(a.netBookValueCents))}">Dispose</button>` : '—'}</td></tr>`
           )
           .join('')
       : '<tr><td colspan="8">No fixed assets capitalized yet.</td></tr>';
@@ -82,12 +82,62 @@ document.getElementById('fa-tbody')?.addEventListener('click', async (e) => {
   }
   const dispBtn = e.target.closest('[data-dispose]');
   if (dispBtn) {
-    try {
-      const out = await api('POST', `/api/v1/assets/${dispBtn.dataset.dispose}/dispose`, { proceedsCents: 0 });
-      showMsg(`Asset disposed. Gain/Loss: ${fmt(out.gainLossCents)}.`);
-      await refresh();
-    } catch (err) {
-      showMsg(err.message);
+    const dialog = document.getElementById('fa-dispose-dialog');
+    const idInput = document.getElementById('fa-dispose-asset-id');
+    const proceedsInput = document.getElementById('fa-dispose-proceeds');
+    const summaryEl = document.getElementById('fa-dispose-summary');
+    const errorEl = document.getElementById('fa-dispose-error');
+    if (dialog && idInput && proceedsInput) {
+      idInput.value = dispBtn.dataset.dispose || '';
+      proceedsInput.value = '';
+      if (errorEl) {
+        errorEl.textContent = '';
+        errorEl.style.display = 'none';
+      }
+      if (summaryEl) {
+        summaryEl.textContent = `Recording disposal for ${dispBtn.dataset.assetName || 'asset'} (Current NBV: ${dispBtn.dataset.assetNbv || '$0.00'}). Enter the actual sale proceeds — leave blank is not permitted; enter 0.00 only for a zero-proceeds write-off.`;
+      }
+      if (typeof dialog.showModal === 'function') {
+        dialog.showModal();
+      } else {
+        dialog.setAttribute('open', 'open');
+      }
+      proceedsInput.focus();
+    }
+  }
+});
+
+document.getElementById('fa-dispose-cancel')?.addEventListener('click', () => {
+  const dialog = document.getElementById('fa-dispose-dialog');
+  if (dialog && typeof dialog.close === 'function') dialog.close();
+  else dialog?.removeAttribute('open');
+});
+
+document.getElementById('fa-dispose-form')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const dialog = document.getElementById('fa-dispose-dialog');
+  const assetId = document.getElementById('fa-dispose-asset-id')?.value;
+  const rawProceeds = String(document.getElementById('fa-dispose-proceeds')?.value ?? '').trim();
+  const errorEl = document.getElementById('fa-dispose-error');
+  const parsed = rawProceeds === '' ? NaN : Number(rawProceeds);
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    if (errorEl) {
+      errorEl.textContent = 'Enter a valid non-negative disposal proceeds amount (use 0.00 for a scrap/write-off).';
+      errorEl.style.display = 'block';
+    }
+    return;
+  }
+  const proceedsCents = Math.round(parsed * 100);
+  try {
+    const out = await api('POST', `/api/v1/assets/${encodeURIComponent(assetId)}/dispose`, { proceedsCents });
+    if (dialog && typeof dialog.close === 'function') dialog.close();
+    else dialog?.removeAttribute('open');
+    showMsg(`Asset disposed (Proceeds: ${fmt(proceedsCents)}). Gain/Loss: ${fmt(out.gainLossCents)}.`);
+    await refresh();
+  } catch (err) {
+    if (errorEl) {
+      errorEl.textContent = err.message;
+      errorEl.style.display = 'block';
     }
   }
 });

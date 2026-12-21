@@ -162,9 +162,21 @@ Account visibility stays outside feature RBAC (`permissions.js`) to avoid combin
 
 ---
 
-## 5. Strangler Fig Migration & Wave 4 Release Gates
+## 5. Strangler Fig Migration, Legacy Retirement Map & Wave 4 Release Gates
 
-Legacy screens in `public/` (including the interim `Entry.Books → Operations` tab redesign documented in [operations-ux-ia.md](operations-ux-ia.md)) are replaced incrementally behind parallel routes talking to the same `/api/v1` APIs and retired (redirected and deleted) once their replacement Workbench passes all **five release gates**:
+Legacy screens in `public/` (including the interim `Entry.Books → Operations` tab redesign documented in [operations-ux-ia.md](operations-ux-ia.md)) are replaced incrementally behind a parallel `/v2/` route with a **"Try New Workspace"** toggle talking to the same `/api/v1` APIs, and retired (redirected and deleted) once their replacement Workbench passes all **five release gates**:
+
+### 5.1 Legacy-to-Canonical 16-Screen Retirement Map
+| Legacy Surface (`public/` / interim) | Canonical Replacement Screen | Retirement Action (After Passing All 5 Gates) |
+| :--- | :--- | :--- |
+| Pre-auth sign-in / setup panel in `public/index.html` & Catalog reset in `public/systems.html` | **#1 Unauthenticated Auth Shell** (`packages/shared-ui/auth-shell.js`) | Replace inline auth markup with shared Auth Shell component |
+| Flat card-grid launcher in `apps/shell/public/portal.html` (`/erp`) | **#2 Home Workbench** (`/v2/` → `/erp`) | Promote Home Workbench to `/erp` and remove card-grid launcher |
+| `public/index.html` Core GL, Everyday Transactions, Banking, Reports, Period Close | **#3 `Entry.Books` Workbench** (`/v2/books/` → `/`) | Promote `/v2/books/` to `/` and remove legacy monolithic tab markup |
+| `Entry.Books → Operations` legacy tabs (`#open-assets-btn`, `#open-enterprise-btn`, `#open-tax-btn`, `#open-loan-audit-btn`, `#open-novated-leases-btn`, legacy AP/AR tabs) | **#4–#14 Operational Module Workbenches** (`apps/treasury/`, `apps/payables/`, `apps/receivables/`, `apps/stock/`, `apps/payroll/`, `apps/assets/`, `apps/leasing/` & `apps/leases/`, `apps/loans/`, `apps/tax/`, `apps/projects/`, `apps/investments/`) | Freeze new features in `Entry.Books → Operations`; redirect and delete legacy tabs; mark `operations-ux-ia.md` Superseded |
+| `public/settings.html` monolithic settings screen | **#15 Tenant Settings / IAM & Tenant Diagnostics** (`My Preferences`, `Organisation`, `People & Access`, `Accounting Configuration`, `Tenant Diagnostics`) | Split into 5 structured panels with embedded Permission DAG Explorer |
+| `public/systems.html` (Catalog Admin Console) | **#16 Platform Catalog Administration Console** (`systems.html`, `catalog.db`) | Align onto shared `packages/shared-ui/` tokens & Review-Before-Commit confirmations while preserving strict ADR-0005/0021/0022 plane isolation |
+
+### 5.2 Five Mandatory Wave 4 Release Gates
 
 1. **Krug's 7-Point Trunk Test:** Every tenant authenticated Canonical Screen passes Site ID, Active Context, Page Name, Primary Sections, Local Navigation, "You Are Here", and Search checks across Maker, Checker, Releaser, and Read-Only modes; the Unauthenticated Auth Shell passes the stripped-navigation subset (Site ID, Environment Context, Page Name); and the Platform Catalog Administration Console passes with an explicit `Platform Catalog Admin` context badge and 7-tab local navigation.
 2. **Nielsen's 10 Usability Heuristics:** Zero unresolved severity-3 (major) or severity-4 (catastrophe) findings across all 16 Canonical Screens (Auth Shell + 14 Tenant Authenticated Screens + Platform Catalog Administration Console).

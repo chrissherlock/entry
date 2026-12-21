@@ -274,6 +274,12 @@ export async function mountErpNav({
     }
   });
 
+  // Gate raw diagnostic/outbox controls strictly to Admin Duty sessions.
+  const diagnosticOnlyNodes = document.querySelectorAll('[data-admin-diagnostics-only]');
+  for (const node of diagnosticOnlyNodes) {
+    node.hidden = !isAdminDuty;
+  }
+
   // Smart non-blocking Discovery & New-Module Calibration banner (skip on /onboarding itself)
   if (isAuth && window.location.pathname !== '/onboarding') {
     try {
@@ -395,13 +401,14 @@ async function initPortal() {
               : isLive
                 ? 'Active'
                 : 'Coming Soon';
-        const actionLabel = isAdminDuty && app.isModuleAdmin ? `Configure ${app.name} →` : `Open ${app.name} →`;
+        const appLabel = app.displayName || app.name;
+        const actionLabel = isAdminDuty && app.isModuleAdmin ? `Configure ${appLabel} →` : `Open ${appLabel} →`;
         return `<article class="stat-card erp-app-card" role="listitem" style="--app-accent: ${vis.accent}; display:flex; flex-direction:column; justify-content:space-between; gap:14px; ${!isAllowed ? 'opacity:0.62;' : ''}">
           <div>
             <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">
               <div style="display:flex;align-items:center;gap:10px;">
                 <span class="erp-app-icon">${vis.icon}</span>
-                <strong style="font-size:16px;">${escapeHtml(app.name)}</strong>
+                <strong style="font-size:16px;">${escapeHtml(appLabel)}</strong>
               </div>
               <span class="badge ${badgeClass}" style="white-space:nowrap;">${escapeHtml(statusLabel)}</span>
             </div>

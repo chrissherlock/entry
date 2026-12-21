@@ -56,3 +56,8 @@ Never let a satellite write Books tables or maintain an authoritative GL balance
 
 ## GitHub Issue Workflow
 - Follow `.agent/skills/github-issue-triage/SKILL.md` for all GitHub issue triage, wave scheduling, batched execution, and label cleanup tasks.
+
+## Adding a New Permission
+- Register every new capability in `src/models/auth/permission-graph.js` using canonical `module:resource:action` grammar with required `kind`, `controlRole`, `uiSlots` (or `backendOnly: true`), and explicit cross-resource `RESOURCES` references for automatic `:lookup` inheritance.
+- Never hardcode role names in frontend code; derive UI slots from `GET /api/v1/me/capabilities` per `docs/specs/entry-ux-architecture-spec.md` and `devdocs/plans/2026-12-16-entry-ux-consolidation-usability-plan.md`.
+- Validate every permission change with `node --test test/unit/auth/permission-graph.test.js test/architecture/ux/ui-capability-fuzz.test.js`.

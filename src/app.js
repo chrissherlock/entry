@@ -21,7 +21,9 @@ import {
   MODULE_ROLE_CATALOG,
   JOB_ROLE_TEMPLATES,
   SOD_CONFLICT_RULES,
+  mapLegacyGlobalRoleToModuleGrants,
 } from './models/erp/sod-conflict-matrix.js';
+import { resolveActorCapabilities } from './models/auth/permission-graph.js';
 import { createErpShellRouter } from '../apps/shell/index.js';
 import { createLeaseApp } from '../apps/leases/app.js';
 import { createTreasuryApp } from '../apps/treasury/app.js';
@@ -1090,6 +1092,105 @@ export function createApp(dbOrCatalog, options = {}) {
     };
     const contextToken = sharedIdentity.issueContextToken(context);
     res.json({ context, contextToken, requestId: req.requestId || '' });
+  });
+
+  // UI-Shaped Read Endpoints (Stage 2 UX Foundations — Entry UX Architecture Spec Section 3.2)
+  const resolveRequestCapabilities = (req) => {
+    const erpStore = req.ctx?.erpStore || null;
+    const grants = erpStore ? erpStore.getUserGrants(req.user.id) : null;
+    const moduleGrants = grants ? grants.modules : mapLegacyGlobalRoleToModuleGrants(req.user.role || 'viewer');
+    const isErpAdmin = grants
+      ? Boolean(grants.isErpAdmin)
+      : Boolean(req.user.hasAdminDuty || req.user.role === 'admin');
+    const activeDuty = req.user.activeDuty || 'operator';
+    const entityContext = erpStore ? erpStore.getEntityContext() : null;
+    const governanceMode = entityContext?.governanceMode || 'DUAL_DUTY_MAKER_CHECKER';
+    const uiDefault = erpStore ? erpStore.getSystemDefaultUiPreferences() : null;
+    const uiProfile = req.user.uiProfile || uiDefault?.uiProfile || 'FULL_ACCOUNTING';
+    const accessTiers = Array.isArray(req.user.accessTiers) && req.user.accessTiers.length > 0
+      ? req.user.accessTiers
+      : ['general'];
+
+    return resolveActorCapabilities({
+      moduleGrants,
+      isErpAdmin,
+      activeDuty,
+      governanceMode,
+      uiProfile,
+      accessTiers,
+    });
+  };
+
+  app.get('/api/v1/me/capabilities', requireAuth, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const resolved = resolveRequestCapabilities(req);
+    res.json({
+      user: {
+        id: req.user.id,
+        username: req.user.username,
+        displayName: req.user.formattedName || req.user.displayName || req.user.username,
+      },
+      system: {
+        slug: req.system?.slug || 'default',
+        name: req.system?.name || 'Entry.Books',
+        currency: req.system?.currency || 'AUD',
+        environment: req.system?.environment || 'prod',
+      },
+      ...resolved,
+      requestId: req.requestId || '',
+    });
+  });
+
+  app.get('/api/v1/workbench/summary', requireAuth, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const resolved = resolveRequestCapabilities(req);
+    const capSet = new Set(resolved.capabilities);
+    const headlineMetrics = [];
+    const needsAttention = [];
+
+    if (capSet.has('books:journal:read')) {
+      try {
+        const journalRow = req.ctx.db.prepare('SELECT COUNT(*) AS count FROM journal_entries').get();
+        const journalCount = Number(journalRow?.count || 0);
+        const accountsRow = req.ctx.db.prepare('SELECT COUNT(*) AS count FROM accounts WHERE is_active = 1').get();
+        const activeAccounts = Number(accountsRow?.count || 0);
+        headlineMetrics.push(
+          { id: 'books.active_accounts', label: 'Active Accounts', value: activeAccounts, module: 'books' },
+          { id: 'books.posted_journals', label: 'Posted Journals', value: journalCount, module: 'books' }
+        );
+        if (journalCount === 0) {
+          needsAttention.push({
+            id: 'books.onboarding',
+            module: 'books',
+            severity: 'info',
+            title: 'Start Discovery & Opening Balances',
+            actionHref: '/onboarding',
+          });
+        }
+      } catch {
+        // non-fatal ledger metric probe
+      }
+    }
+
+    const workspaces = Object.entries(resolved.ui.workbenches)
+      .filter(([, wb]) => wb.visible)
+      .map(([moduleKey, wb]) => ({
+        module: moduleKey,
+        label: resolved.modules[moduleKey]?.label || moduleKey,
+        defaultLandingTab: wb.defaultLandingTab,
+        handoffMode: wb.handoffMode,
+        actionCount: wb.actions.length,
+      }));
+
+    res.json({
+      governanceMode: resolved.governanceMode,
+      uiProfile: resolved.uiProfile,
+      zeroPermissionFallback: resolved.ui.zeroPermissionFallback,
+      headlineMetrics: headlineMetrics.slice(0, 4),
+      needsAttention,
+      workspaces,
+      requestId: req.requestId || '',
+    });
   });
 
   app.post('/api/v1/identity/context', requireAuth, (req, res) => {
