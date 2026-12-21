@@ -175,3 +175,21 @@ Every trusted module dispatcher that posts to `POST /api/v1/ledger-events` must 
 Both must be positive safe integers. A successful HTTP status without either value is an invalid/unknown acknowledgement and must not transition the producer event to `posted`. The source module's outbox row ID is a separate identity. Persist the Books event ID in `ledger_event_id` and the journal ID in `journal_entry_id`; expose both in recovery and audit diagnostics. Retries must retain the original idempotency key so Books returns the original pair after a lost response.
 
 This applies to the shared dispatcher and standalone adapters alike. Current standalone adapters are Leasing (`apps/leasing/outbox-dispatcher.js`) and Loan (`apps/loans/outbox-dispatcher.js`); their acknowledgement contract is being aligned with the shared engine. The canonical contract and adoption inventory must be updated whenever another first-party producer is added.
+
+
+### Recovery API inventory
+
+The following first-party module outbox APIs expose the three identities separately: source outbox row ID, Books ledger-event ID, and Books journal-entry ID.
+
+| Module | Recovery endpoint | Notes |
+|---|---|---|
+| Leasing | `GET /api/v1/outbox`, `GET /api/v1/outbox/recovery` | Contract event history and recovery reconciliation include `ledgerEventId` and `journalEntryId`. |
+| Loan | `GET /api/v1/outbox` | Filters by authorized ledger and optional status. |
+| Receivables | `GET /api/v1/outbox` | Filters by ledger; additive schema migration provides `ledger_event_id`. |
+| Treasury | `GET /api/v1/outbox` | Filters by authorized ledger and optional status. |
+| Payables | `GET /api/v1/outbox` | Filters by authorized ledger and optional status. |
+| Assets | `GET /api/v1/outbox` | Filters by authorized ledger and optional status. |
+| Projects | `GET /api/v1/outbox` | Filters by authorized ledger and optional status. |
+| Stock | `GET /api/v1/outbox` | Uses the canonical recovery projection; stock database is isolated per tenant and its outbox does not currently store a row-level ledger ID. |
+
+All endpoints use the same response field names: `sourceOutboxId`, `ledgerEventId`, and `journalEntryId`. Before Books acknowledges an event, both Books identifiers are `null`; they are not fabricated from the source outbox ID.
