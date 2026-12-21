@@ -125,6 +125,8 @@ function applyLeasingSchema(db) {
       ON lease_contracts(entity_id, ledger_id, status);
     CREATE INDEX IF NOT EXISTS idx_leasing_outbox_status
       ON outbox_events(status, next_retry_at, id);
+    CREATE INDEX IF NOT EXISTS idx_leasing_outbox_aggregate_order
+      ON outbox_events(contract_id, id, status);
 
     CREATE TABLE IF NOT EXISTS lease_parties (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
