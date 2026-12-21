@@ -185,6 +185,7 @@ export function createPayrollApp({
     const result = ctx.service.createPayrollRunFromCalculationBatch({
       calculationBatchId: req.params.id,
       idempotencyKey,
+      entityId: req.context?.activeEntityId || req.headers['x-entity-id'] || 'default',
     }, active.id, req.user);
     resolveAudit?.(req)?.record?.({
       actor: req.user,
