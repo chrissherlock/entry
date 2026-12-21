@@ -133,3 +133,49 @@ test('operational pool movement contract requires an explicit direction and does
     payload: { ...event.payload, direction: 'MAYBE' },
   }), /direction must be INFLOW or OUTFLOW/);
 });
+
+test('provider remittance reversal requires its original allocation and independent bank evidence', () => {
+  const event = validateEmployeeVehicleEvent({
+    eventType: 'PROVIDER_REMITTANCE_REVERSED',
+    schemaVersion: 1,
+    producerModule: 'entry.treasury',
+    eventId: 'treasury-remittance-reversal-001',
+    idempotencyKey: 'treasury-remittance-reversal-001',
+    payload: {
+      reversalId: 'reversal-001',
+      originalEventId: 'treasury-remittance-001',
+      originalAllocationId: 'ALLOCATION-001',
+      paymentId: 1,
+      booksLedgerEventId: 82,
+      journalEntryId: 93,
+      agreementId: 'EMP-VEH-001',
+      profileId: 7,
+      deedId: 11,
+      componentType: 'LEASE_PAYMENT',
+      amountCents: 12000,
+      currency: 'AUD',
+      effectiveDate: '2026-12-20',
+      providerName: 'Vehicle Financier',
+      providerReference: 'FIN-001',
+      invoiceReference: 'INV-001',
+      sourceReference: 'BANK-RETURN-001',
+      bankStatementImportId: 12,
+      bankStatementLineId: 13,
+      treasuryTransactionId: 14,
+      bankEvidenceDigest: 'c'.repeat(64),
+      reason: 'Financier returned funds.',
+      evidence: { bankStatementLine: 'BANK-RETURN-001' },
+    },
+  });
+  assert.equal(event.postingOwner, 'entry.treasury');
+  assert.equal(event.payload.originalAllocationId, 'ALLOCATION-001');
+  assert.equal(event.payload.amountCents, 12000);
+  assert.equal(event.createsBooksJournal, false);
+  assert.throws(() => validateEmployeeVehicleEvent({
+    eventType: 'PROVIDER_REMITTANCE_REVERSED',
+    schemaVersion: 1, producerModule: 'entry.treasury',
+    eventId: 'treasury-remittance-reversal-bad',
+    idempotencyKey: 'treasury-remittance-reversal-bad',
+    payload: { ...event.payload, reason: 'no', bankEvidenceDigest: 'invalid' },
+  }), /at most 200 characters|SHA-256 hex digest/);
+});
