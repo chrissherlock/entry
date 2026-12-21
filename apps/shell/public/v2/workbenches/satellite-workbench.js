@@ -13,7 +13,7 @@
 
 import { openDrawer } from '/erp-shared/drawer.js';
 import { renderNewCustomerView, renderRaiseInvoiceView } from './receivables-drawers.js';
-import { renderNewSupplierView, renderEnterBillView } from './payables-views.js';
+import { renderNewSupplierView, renderEnterBillView, renderNewPaymentBatchView } from './payables-views.js';
 import {
   MODULE_UI_MANIFESTS,
   getExtensionDrawerCards,
@@ -76,6 +76,7 @@ export const SATELLITE_WORKBENCH_SPECS = Object.freeze({
   payables: {
     ctaLabel: '+ Enter Supplier Bill',
     secondaryCtaLabel: '+ New Supplier',
+    tertiaryCtaLabel: '+ New Payment Batch',
     primaryEndpoints: ['/payables/api/v1/invoices', '/payables/api/v1/suppliers', '/payables/api/v1/payment-batches'],
     listKeys: ['invoices', 'bills', 'items'],
     secondaryKeys: ['suppliers'],
@@ -332,6 +333,11 @@ export async function renderSatelliteWorkbench(root, capPayload, moduleKey) {
               ? `<button type="button" class="v2-btn v2-btn--secondary" id="v2-sat-secondary-cta">${esc(spec.secondaryCtaLabel)}</button>`
               : ''
           }
+          ${
+            spec.tertiaryCtaLabel
+              ? `<button type="button" class="v2-btn v2-btn--secondary" id="v2-sat-tertiary-cta">${esc(spec.tertiaryCtaLabel)}</button>`
+              : ''
+          }
         </div>
       </section>
       <section class="v2-metrics-strip" aria-label="${esc(title)} Headline Metrics">
@@ -403,6 +409,16 @@ export async function renderSatelliteWorkbench(root, capPayload, moduleKey) {
         });
       };
       row.addEventListener('click', openItem);
+    });
+
+    document.getElementById('v2-sat-tertiary-cta')?.addEventListener('click', () => {
+      if (moduleKey === 'payables') {
+        renderNewPaymentBatchView(root, {
+          currency,
+          onBack: () => renderSatelliteWorkbench(root, capPayload, moduleKey),
+          onCreated: () => renderSatelliteWorkbench(root, capPayload, moduleKey),
+        });
+      }
     });
 
     document.getElementById('v2-sat-secondary-cta')?.addEventListener('click', () => {

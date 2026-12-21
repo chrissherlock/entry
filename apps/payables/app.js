@@ -68,7 +68,15 @@ export function createPayablesApp({
 
   router.get('/api/v1/suppliers', authMw, (req, res) => {
     try {
-      const suppliers = getContext(req).payablesDb.prepare('SELECT * FROM suppliers ORDER BY id DESC').all();
+      const suppliers = getContext(req).payablesDb
+        .prepare(`
+          SELECT id, supplier_code AS supplierCode, legal_name AS legalName,
+                 tax_id_ref AS taxIdRef, default_currency AS defaultCurrency,
+                 net_days AS netDays, status, created_at AS createdAt
+          FROM payables_suppliers
+          ORDER BY id DESC
+        `)
+        .all();
       res.json({ suppliers });
     } catch (err) {
       handleError(res, req, err);
@@ -77,7 +85,20 @@ export function createPayablesApp({
 
   router.get('/api/v1/invoices', authMw, (req, res) => {
     try {
-      const invoices = getContext(req).payablesDb.prepare('SELECT * FROM supplier_invoices ORDER BY id DESC LIMIT 100').all();
+      const invoices = getContext(req).payablesDb
+        .prepare(`
+          SELECT i.id, i.supplier_id AS supplierId, s.legal_name AS supplierName,
+                 i.invoice_number_raw AS invoiceNumber, i.invoice_date AS invoiceDate,
+                 i.due_date AS dueDate, i.currency, i.subtotal_cents AS subtotalCents,
+                 i.tax_cents AS taxCents, i.total_cents AS totalCents,
+                 i.match_status AS matchStatus, i.approval_status AS status,
+                 i.posting_status AS postingStatus, i.created_at AS createdAt
+          FROM payables_invoices i
+          LEFT JOIN payables_suppliers s ON s.id = i.supplier_id
+          ORDER BY i.id DESC
+          LIMIT 100
+        `)
+        .all();
       res.json({ invoices });
     } catch (err) {
       handleError(res, req, err);
@@ -86,7 +107,17 @@ export function createPayablesApp({
 
   router.get('/api/v1/payment-batches', authMw, (req, res) => {
     try {
-      const batches = getContext(req).payablesDb.prepare('SELECT * FROM payment_batches ORDER BY id DESC LIMIT 50').all();
+      const batches = getContext(req).payablesDb
+        .prepare(`
+          SELECT id, batch_number AS batchNumber, payment_date AS paymentDate,
+                 payment_rail AS paymentRail, total_cents AS totalCents,
+                 status, prepared_by AS preparedBy, approved_by AS approvedBy,
+                 created_at AS createdAt
+          FROM payables_payment_batches
+          ORDER BY id DESC
+          LIMIT 50
+        `)
+        .all();
       res.json({ batches });
     } catch (err) {
       handleError(res, req, err);
@@ -98,7 +129,7 @@ export function createPayablesApp({
       const asOfDate = String(req.query.asOf || new Date().toISOString().slice(0, 10)).slice(0, 10);
       const { payablesDb } = getContext(req);
       const openRow = payablesDb
-        .prepare("SELECT COALESCE(SUM(total_cents), 0) AS bal, COUNT(*) AS cnt FROM supplier_invoices WHERE status != 'PAID' AND invoice_date <= ?")
+        .prepare("SELECT COALESCE(SUM(total_cents), 0) AS bal, COUNT(*) AS cnt FROM payables_invoices WHERE posting_status != 'REVERSED' AND invoice_date <= ?")
         .get(asOfDate);
       const pendRow = payablesDb
         .prepare("SELECT COUNT(*) AS cnt FROM payables_events_outbox WHERE status IN ('pending', 'failed') AND effective_date <= ?")

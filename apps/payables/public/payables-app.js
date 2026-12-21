@@ -43,21 +43,23 @@ async function refresh() {
       ? sups
           .map(
             (s) =>
-              `<tr><td>${esc(s.id)}</td><td><strong>${esc(s.name)}</strong></td><td>${esc(s.tax_id || '—')}</td><td>${esc(s.payment_terms_days ?? 30)} days</td></tr>`
+              `<tr><td>${esc(s.supplierCode || s.id)}</td><td><strong>${esc(s.legalName || s.name)}</strong></td><td>${esc(s.taxIdRef || s.tax_id || '—')}</td><td>${esc(s.netDays ?? s.payment_terms_days ?? 30)} days</td></tr>`
           )
           .join('')
-      : '<tr><td colspan="4">No suppliers yet.</td></tr>';
+      : '<tr><td colspan="4">No results.</td></tr>';
 
     const batches = batchRes.batches || [];
     document.getElementById('ap-batches-tbody').innerHTML = batches.length
       ? batches
           .map(
             (b) =>
-              `<tr><td><strong>${esc(b.batch_number)}</strong></td><td>${esc(b.payment_date)}</td><td>${esc(fmt(b.total_cents))}</td><td>${esc(b.status)}</td><td>${esc(b.prepared_by)}</td><td>${b.status === 'PENDING_APPROVAL' ? `<button type="button" class="btn btn-sm" data-approve-batch="${esc(b.id)}">Approve</button>` : '—'}</td></tr>`
+              `<tr><td><strong>${esc(b.batchNumber || b.batch_number)}</strong></td><td>${esc(b.paymentDate || b.payment_date)}</td><td>${esc(fmt(b.totalCents ?? b.total_cents))}</td><td>${esc(b.status)}</td><td>${esc(b.preparedBy || b.prepared_by)}</td><td>${b.status === 'PENDING_APPROVAL' ? `<button type="button" class="btn btn-sm" data-approve-batch="${esc(b.id)}">Approve</button>` : '—'}</td></tr>`
           )
           .join('')
-      : '<tr><td colspan="6">No payment batches yet.</td></tr>';
+      : '<tr><td colspan="6">No results.</td></tr>';
   } catch (err) {
+    document.getElementById('ap-suppliers-tbody').innerHTML = '<tr><td colspan="4">No results.</td></tr>';
+    document.getElementById('ap-batches-tbody').innerHTML = '<tr><td colspan="6">No results.</td></tr>';
     showMsg(err.message);
   }
 }
@@ -67,9 +69,9 @@ document.getElementById('ap-supplier-form')?.addEventListener('submit', async (e
   const fd = new FormData(e.target);
   try {
     await api('POST', '/api/v1/suppliers', {
-      name: fd.get('name'),
-      taxId: fd.get('taxId') || '',
-      paymentTermsDays: Number(fd.get('paymentTermsDays') || 30),
+      legalName: String(fd.get('name') || '').trim(),
+      taxIdRef: String(fd.get('taxId') || '').trim(),
+      netDays: Number(fd.get('paymentTermsDays') || 30),
     });
     e.target.reset();
     showMsg('Supplier created.');
