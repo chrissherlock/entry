@@ -638,6 +638,7 @@ export function createLeasingEnterpriseService(db) {
       'fbtBaseCostCents', 'annualEcmTargetCents', 'monthlyLeaseNetCents',
       'monthlyLeaseGstCents', 'residualValueIncGstCents', 'residualValueExGstCents',
       'latestPayoutQuoteCents', 'openingResidualSavingsCents', 'openingPackagingPoolCents',
+      'atoMinimumResidualExGstCents', 'atoMinimumResidualIncGstCents',
       'settlementInsurerPayoutCents', 'settlementContractPayoutCents', 'settlementPoolRefundCents',
     ];
     const values = {};
