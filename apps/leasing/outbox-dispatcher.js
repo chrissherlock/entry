@@ -217,12 +217,12 @@ async function dispatchLeasingOutboxInContext(
       withTransaction(db, () => {
         db.prepare(`
           UPDATE outbox_events
-          SET status = 'posted', journal_entry_id = ?, request_id = ?,
+          SET status = 'posted', journal_entry_id = ?, ledger_event_id = ?, request_id = ?,
               posted_at = ?, last_error = '', attempts = attempts + 1,
               http_status = ?, rejection_code = NULL, rejection_details_json = NULL,
               leased_by = NULL, leased_at = NULL, lease_expires_at = NULL
           WHERE id = ?
-        `).run(Number(body.journalEntryId || 0), requestId, postedAt, Number(res.status || 200), evt.id);
+        `).run(Number(body.journalEntryId || 0), Number(body.eventId || 0) || null, requestId, postedAt, Number(res.status || 200), evt.id);
       });
 
       results.push({
@@ -230,12 +230,13 @@ async function dispatchLeasingOutboxInContext(
         eventType: evt.eventType,
         status: 'posted',
         journalEntryId: Number(body.journalEntryId || 0),
+        ledgerEventId: Number(body.eventId || 0) || null,
         idempotentReplay: Boolean(body.idempotentReplay),
         replayCount: Number(evt.replayCount || 0),
         httpStatus: Number(res.status || 200),
         requestId,
       });
-      recordCurrentTraceEvent('outbox.event.dispatch.completed', { outboxEventId: Number(evt.id), eventType: evt.eventType, journalEntryId: Number(body.journalEntryId || 0), outcome: 'posted', deliveryRequestId: requestId });
+      recordCurrentTraceEvent('outbox.event.dispatch.completed', { outboxEventId: Number(evt.id), eventType: evt.eventType, journalEntryId: Number(body.journalEntryId || 0), ledgerEventId: Number(body.eventId || 0) || null, outcome: 'posted', deliveryRequestId: requestId });
       
     } catch (err) {
       setSpanOutcome('error', { code: err?.code || 'OUTBOX_DELIVERY_FAILED' });
