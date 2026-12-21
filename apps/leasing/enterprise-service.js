@@ -1588,11 +1588,36 @@ export function createLeasingEnterpriseService(db) {
           JSON.stringify(existing) !== JSON.stringify(requested)) {
         throw new LedgerError('This deed already has a different recorded settlement.', 409);
       }
+      const transaction = deed.settlement_pool_transaction_id
+        ? db.prepare('SELECT * FROM packaging_pool_transactions WHERE id = ?').get(deed.settlement_pool_transaction_id)
+        : null;
+      const outboxEvent = deed.settlement_outbox_event_id
+        ? db.prepare('SELECT * FROM outbox_events WHERE id = ?').get(deed.settlement_outbox_event_id)
+        : null;
+      if (deed.settlement_outbox_event_id && !outboxEvent) {
+        throw new LedgerError(
+          'The recorded Novated settlement references a missing source outbox event; refusing to report a complete replay.',
+          500,
+          'NOVATED_SETTLEMENT_OUTBOX_REFERENCE_MISSING'
+        );
+      }
+      const currentPoolBalance = Number(db.prepare(
+        'SELECT COALESCE(SUM(CASE WHEN tx_type IN (\'DEDUCTION_INFLOW\', \'REFUND\') ' +
+        'THEN gross_amount_cents ELSE -gross_amount_cents END), 0) AS balance ' +
+        'FROM packaging_pool_transactions WHERE profile_id = ?'
+      ).get(profile.id).balance || 0);
       return {
         deed,
-        transaction: deed.settlement_pool_transaction_id
-          ? db.prepare('SELECT * FROM packaging_pool_transactions WHERE id = ?').get(deed.settlement_pool_transaction_id)
-          : null,
+        contract,
+        assets: db.prepare('SELECT id, status FROM lease_assets WHERE contract_id = ? ORDER BY id').all(contract.id),
+        transaction,
+        runningPoolBalanceCents: transaction ? Number(transaction.running_pool_balance_cents || 0) : currentPoolBalance,
+        currentPoolBalanceCents: currentPoolBalance,
+        outboxEvent,
+        netSurplusOrShortfallCents:
+          Number(deed.settlement_insurer_payout_cents || 0) +
+          Number(deed.settlement_pool_refund_cents || 0) -
+          Number(deed.settlement_contract_payout_cents || 0),
         idempotentReplay: true,
       };
     }

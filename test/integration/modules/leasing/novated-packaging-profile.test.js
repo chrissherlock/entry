@@ -432,8 +432,10 @@ test('Novated packaging profile updates persist all account fields and record an
 
 
 test('Novated deed settlement closes deed schedules, posts one profile-pool adjustment and replays idempotently', async () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-novated-settlement-replay-'));
+  const dbPath = path.join(tempDir, 'leasing.db');
   const app = createStandaloneLeasingApp({
-    inMemory: true,
+    dbPath,
     resolveSystemSlug: () => 'deed-settlement-test',
     requireAuth: (req, _res, next) => {
       req.user = { id: 1, username: 'profile.admin', role: 'admin', activeDuty: 'admin' };
@@ -522,13 +524,43 @@ test('Novated deed settlement closes deed schedules, posts one profile-pool adju
       row.action === 'NOVATED_SCHEDULE_DELETE'
     ), 'future schedule cancellation must have durable audit evidence');
 
+    // Simulate Books having committed and Leasing having persisted its acknowledgement
+    // after the original response was lost but before the client retries.
+    const acknowledgementDb = openLeasingDatabase(dbPath);
+    try {
+      acknowledgementDb.prepare(
+        "UPDATE outbox_events SET status = 'posted', ledger_event_id = ?, journal_entry_id = ?, posted_at = ? WHERE id = ?"
+      ).run(91001, 92002, '2026-12-22T00:00:00.000Z', settled.outboxEvent.id);
+    } finally {
+      acknowledgementDb.close();
+    }
+
     const replayRes = await request('/api/v1/novated-deeds/' + deed.id + '/settle', 'POST', settlement);
     assert.equal(replayRes.status, 201, await replayRes.clone().text());
     const replay = await replayRes.json();
     assert.equal(replay.idempotentReplay, true);
     assert.equal(replay.transaction.id, settled.transaction.id);
+    assert.equal(replay.outboxEvent.id, settled.outboxEvent.id,
+      'lost-response replay must return the original source outbox event identity');
+    assert.equal(replay.outboxEvent.status, 'posted',
+      'replay must return the persisted posted state after Books acknowledgement');
+    assert.equal(replay.outboxEvent.ledger_event_id, 91001,
+      'replay must return the exact acknowledged Books ledger-event identity');
+    assert.equal(replay.outboxEvent.journal_entry_id, 92002,
+      'replay must return the exact acknowledged Books journal-entry identity');
+    assert.equal(replay.deed.settlement_outbox_event_id, settled.deed.settlement_outbox_event_id);
+    assert.equal(replay.contract.id, settled.contract.id);
+    assert.equal(replay.contract.status, settled.contract.status);
+    assert.deepEqual(replay.assets, settled.assets);
+    assert.equal(replay.runningPoolBalanceCents, settled.runningPoolBalanceCents);
+    assert.equal(replay.currentPoolBalanceCents, settled.currentPoolBalanceCents);
+    assert.equal(replay.netSurplusOrShortfallCents, settled.netSurplusOrShortfallCents);
     const profileAfterReplay = await (await request('/api/v1/novated-packaging-profiles/' + profile.id)).json();
     assert.equal(profileAfterReplay.profile.transactions.length, 1);
+    const projectedDeed = profileAfterReplay.profile.deeds.find((row) => Number(row.id) === Number(deed.id));
+    assert.equal(projectedDeed.settlement_outbox_status, 'posted');
+    assert.equal(projectedDeed.settlement_ledger_event_id, 91001);
+    assert.equal(projectedDeed.settlement_journal_entry_id, 92002);
 
     const conflictingReplay = await request('/api/v1/novated-deeds/' + deed.id + '/settle', 'POST', {
       ...settlement, contractPayoutCents: 2300000,
@@ -570,13 +602,13 @@ test('Novated deed settlement closes deed schedules, posts one profile-pool adju
     const refreshedProfile = await (await request('/api/v1/novated-packaging-profiles/' + profile.id)).json();
     const projectedClosedDeed = refreshedProfile.profile.deeds.find((row) => Number(row.id) === Number(deed.id));
     assert.equal(projectedClosedDeed.settlement_outbox_event_id, settled.outboxEvent.id);
-    assert.equal(projectedClosedDeed.settlement_outbox_status, 'pending');
-    assert.equal(projectedClosedDeed.settlement_ledger_event_id, null,
-      'Books event identity must remain null until Books acknowledges the outbox event');
-    assert.equal(projectedClosedDeed.settlement_journal_entry_id, null,
-      'Books journal identity must remain null until Books acknowledges the outbox event');
+    assert.equal(projectedClosedDeed.settlement_outbox_status, 'posted');
+    assert.equal(projectedClosedDeed.settlement_ledger_event_id, 91001);
+    assert.equal(projectedClosedDeed.settlement_journal_entry_id, 92002);
   } finally {
     await new Promise((resolve) => server.close(resolve));
+    app.closeAll?.();
+    fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });
 
