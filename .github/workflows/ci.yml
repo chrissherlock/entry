@@ -29,9 +29,8 @@ jobs:
         uses: actions/checkout@v7
 
       # The pinned Node version is already in the hosted runner tool cache.
-      # Select it directly, stream the Node binary into page cache to avoid
-      # cold-volume random page-fault stalls, and install production runtime
-      # dependencies in a single step (preserving full npm security auditing).
+      # Select it directly and install production runtime dependencies in a
+      # single step (preserving full npm security auditing).
       - name: Select pinned Node.js and install dependencies
         run: |
           set -euo pipefail
@@ -45,12 +44,10 @@ jobs:
           echo "$node_bin" >> "$GITHUB_PATH"
           export PATH="$node_bin:$PATH"
           t0="$(date +%s%3N)"
-          cat "$node_bin/node" >/dev/null 2>&1 || true
-          t1="$(date +%s%3N)"
           npm ci --omit=dev
-          t2="$(date +%s%3N)"
+          t1="$(date +%s%3N)"
           "$node_bin/node" --version
-          echo "[ci-timing] node_read=$((t1 - t0))ms npm_ci=$((t2 - t1))ms"
+          echo "[ci-timing] npm_ci=$((t1 - t0))ms"
 
       # Validate the shared request-tracing fixture repeatedly before the full suite.
       # Keep this targeted regression check on one shard so matrix expansion does not multiply it.
@@ -190,9 +187,9 @@ jobs:
         uses: actions/checkout@v7
 
       # Select preinstalled pinned Node.js and overlap npm ci (preserving npm
-      # security audit), Playwright video-encoder provisioning, and a sequential
-      # page-cache read + headless Chrome warm-up so cold ephemeral runner VMs
-      # avoid multi-second random page-fault stalls during browser launch.
+      # security audit), Playwright video-encoder provisioning, and a lean
+      # headless Chrome warm-up so cold ephemeral runner VMs load only the pages
+      # Chrome actually executes while npm ci waits on registry I/O.
       - name: Select pinned Node.js and prepare Playwright runtime
         run: |
           set -euo pipefail
@@ -217,20 +214,28 @@ jobs:
 
           (
             t0="$(date +%s%3N)"
-            cat "$chrome_exec" "$chrome_dir"/*.so* "$chrome_dir"/*.pak "$chrome_dir"/*.bin >/dev/null 2>&1 || true
-            t1="$(date +%s%3N)"
             warm_profile="$(mktemp -d)"
             trap 'rm -rf "$warm_profile"' EXIT
             timeout 20 "$chrome_exec" \
               --headless \
               --no-sandbox \
               --disable-gpu \
+              --disable-dev-shm-usage \
+              --disable-background-networking \
+              --disable-component-update \
+              --disable-extensions \
+              --disable-default-apps \
+              --disable-sync \
+              --disable-breakpad \
+              --metrics-recording-only \
+              --password-store=basic \
+              --use-mock-keychain \
               --no-first-run \
               --no-default-browser-check \
               --user-data-dir="$warm_profile" \
               --dump-dom about:blank >/dev/null 2>&1 || true
-            t2="$(date +%s%3N)"
-            echo "[ci-timing] chrome seq_read=$((t1 - t0))ms launch=$((t2 - t1))ms total=$((t2 - t0))ms"
+            t1="$(date +%s%3N)"
+            echo "[ci-timing] chrome_warmup=$((t1 - t0))ms"
           ) &
           warm_pid=$!
 
@@ -273,7 +278,6 @@ jobs:
           ffmpeg_pid=$!
 
           n0="$(date +%s%3N)"
-          cat "$node_bin/node" >/dev/null 2>&1 || true
           npm ci
           n1="$(date +%s%3N)"
           wait "$ffmpeg_pid"
