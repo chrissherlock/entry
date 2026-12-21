@@ -139,15 +139,23 @@ function ensureDeed(sourceDb, targetDb, sourceKey, legacyLease, account, profile
 
   const deedInfo = targetDb.prepare(
     'INSERT INTO novated_deeds (contract_id, profile_id, employer_entity_id, packaging_provider_entity_id, employee_ref, ' +
-    'deed_start_date, deed_end_date, residual_value_inc_gst_cents, residual_value_ex_gst_cents, residual_is_estimated, ' +
-    'ato_minimum_residual_bps, midterm_as_of_date, opening_residual_savings_cents, opening_packaging_pool_cents, ' +
-    'opening_journal_entry_id, latest_payout_quote_cents, latest_payout_quote_date, residual_asset_account_id, ' +
-    'pool_liability_account_id, settlement_insurer_payout_cents, settlement_contract_payout_cents, ' +
-    "settlement_pool_refund_cents, settlement_notes, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    'deed_start_date, deed_end_date, vehicle_label, financier_name, legacy_contract_ref, termination_date, ' +
+    'fbt_base_cost_cents, fbt_treatment, statutory_rate_bps, annual_ecm_target_cents, monthly_lease_net_cents, monthly_lease_gst_cents, ' +
+    'residual_value_inc_gst_cents, residual_value_ex_gst_cents, residual_is_estimated, ato_minimum_residual_bps, midterm_as_of_date, ' +
+    'opening_residual_savings_cents, opening_packaging_pool_cents, opening_journal_entry_id, latest_payout_quote_cents, ' +
+    'latest_payout_quote_date, residual_asset_account_id, pool_liability_account_id, settlement_insurer_payout_cents, ' +
+    'settlement_contract_payout_cents, settlement_pool_refund_cents, settlement_notes, status) ' +
+    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
   ).run(
     contractId, profileId, String(account.employer_name || ''), String(account.provider_name || ''),
     String(account.employee_name || ''), legacyLease.lease_start_date || new Date().toISOString().slice(0, 10),
-    legacyLease.lease_end_date || null, cents(legacyLease.residual_value_inc_gst || 0),
+    legacyLease.lease_end_date || null, String(legacyLease.vehicle_label || ''),
+    String(legacyLease.financier_name || ''), String(legacyLease.contract_ref || ''),
+    legacyLease.termination_date || null, cents(legacyLease.fbt_base_cost || 0),
+    String(legacyLease.fbt_treatment || 'statutory_fraction'),
+    Math.round(Number(legacyLease.statutory_rate || 0) * 10000),
+    cents(legacyLease.annual_ecm_target || 0), cents(legacyLease.monthly_lease_net || 0),
+    cents(legacyLease.monthly_lease_gst || 0), cents(legacyLease.residual_value_inc_gst || 0),
     cents(legacyLease.residual_value_ex_gst || 0), Number(legacyLease.residual_is_estimated || 0),
     legacyLease.ato_minimum_residual_bps ?? null, legacyLease.midterm_as_of_date || null,
     Number(legacyLease.opening_residual_savings_cents || 0), Number(legacyLease.opening_packaging_pool_cents || 0),
@@ -187,7 +195,8 @@ function migrateScheduleRows(sourceDb, targetDb, sourceKey, accountId, legacyLea
       String(row.effective_from), row.effective_to || null,
       String((targetDb.prepare('SELECT pay_frequency FROM novated_packaging_profiles WHERE id = ?').get(profileId) || {}).pay_frequency || 'FORTNIGHTLY'),
       taxType === 'post_tax' ? 0 : amount, taxType === 'post_tax' ? amount : 0,
-      mapFbtMethod((sourceDb.prepare('SELECT fbt_treatment FROM novated_leases WHERE id = ?').get(Number(legacyLeaseId)) || {}).fbt_treatment),
+      attributedDeedId === null ? 'ECM_STATUTORY' :
+        mapFbtMethod((sourceDb.prepare('SELECT fbt_treatment FROM novated_leases WHERE id = ?').get(Number(legacyLeaseId)) || {}).fbt_treatment),
       1
     );
     const target = targetDb.prepare('SELECT last_insert_rowid() AS id').get();
