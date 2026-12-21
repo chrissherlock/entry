@@ -13,9 +13,9 @@ test('Novated packaging profile aggregates two deeds, account-level schedules an
   });
   const server = app.listen(0);
   const base = 'http://127.0.0.1:' + server.address().port;
-  const request = (path, method = 'GET', body = undefined) => fetch(base + path, {
+  const request = (path, method = 'GET', body = undefined, scopeHeaders = {}) => fetch(base + path, {
     method,
-    headers: { 'Content-Type': 'application/json', 'X-Test-User': 'profile.admin' },
+    headers: { 'Content-Type': 'application/json', 'X-Test-User': 'profile.admin', ...scopeHeaders },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   try {
@@ -96,6 +96,17 @@ test('Novated packaging profile aggregates two deeds, account-level schedules an
       amountPerPayCents: 100, effectiveFrom: '2026-01-01',
     });
     assert.equal(crossProfile.status, 409);
+
+    const otherScopeHeaders = { 'X-Entity-Id': 'other-entity', 'X-Ledger-Id': '2' };
+    const scopedProfileResponse = await request('/api/v1/novated-packaging-profiles', 'POST', {
+      entityId: 'other-entity', ledgerId: 2, employeeName: 'Scoped employee',
+    }, otherScopeHeaders);
+    assert.equal(scopedProfileResponse.status, 201);
+    const scopedProfile = (await scopedProfileResponse.json()).profile;
+    const hiddenFromDefaultScope = await request('/api/v1/novated-packaging-profiles/' + scopedProfile.id);
+    assert.equal(hiddenFromDefaultScope.status, 404);
+    const visibleInOwningScope = await request('/api/v1/novated-packaging-profiles/' + scopedProfile.id, 'GET', undefined, otherScopeHeaders);
+    assert.equal(visibleInOwningScope.status, 200);
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
