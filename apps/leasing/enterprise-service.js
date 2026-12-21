@@ -684,27 +684,180 @@ export function createLeasingEnterpriseService(db) {
     return deed;
   }
 
+
+  function resolvePackagingScheduleValues(profile, input = {}, existing = null) {
+    const deedId = input.deedId !== undefined
+      ? (input.deedId === null || input.deedId === '' ? null : Number(input.deedId))
+      : (existing ? (existing.deed_id === null ? null : Number(existing.deed_id)) : null);
+    const componentType = String(input.componentType ?? existing?.component_type ?? 'other').toLowerCase();
+    if (!VALID_COMPONENT_TYPES.has(componentType)) throw new LedgerError('Invalid packaging schedule component type.', 400);
+    const taxType = String(input.taxType ?? existing?.tax_type ?? 'pre_tax').toLowerCase();
+    if (!VALID_TAX_TYPES.has(taxType) && taxType !== 'mixed') {
+      throw new LedgerError('taxType must be pre_tax or post_tax.', 400);
+    }
+    const rawAmount = input.amountPerPayCents !== undefined
+      ? Number(input.amountPerPayCents)
+      : input.amountPerPay !== undefined
+        ? Math.round(Number(input.amountPerPay) * 100)
+        : existing
+          ? Number(existing.amount_per_pay_cents)
+          : Number(input.preTaxAmountCents || 0) + Number(input.postTaxEcmAmountCents || 0);
+    if (!Number.isSafeInteger(rawAmount) || rawAmount <= 0) {
+      throw new LedgerError('Amount per pay must be a positive integer number of cents.', 400);
+    }
+    const effectiveFrom = normalizeIsoDate(input.effectiveFrom ?? existing?.effective_from ?? '');
+    if (!effectiveFrom) throw new LedgerError('effectiveFrom (YYYY-MM-DD) is required.', 400);
+    const rawTo = input.effectiveTo !== undefined ? input.effectiveTo : (existing?.effective_to || null);
+    const effectiveTo = rawTo ? normalizeIsoDate(rawTo) : null;
+    if (rawTo && !effectiveTo) throw new LedgerError('effectiveTo must be a valid YYYY-MM-DD date.', 400);
+    if (effectiveTo && effectiveTo < effectiveFrom) {
+      throw new LedgerError('effectiveTo must be on or after effectiveFrom.', 400);
+    }
+    const payFrequency = String(input.payFrequency ?? existing?.pay_frequency ?? profile.pay_frequency).toUpperCase();
+    if (!['WEEKLY', 'FORTNIGHTLY', 'MONTHLY'].includes(payFrequency)) {
+      throw new LedgerError('Invalid schedule pay frequency.', 400);
+    }
+    let preTax = input.preTaxAmountCents !== undefined
+      ? Number(input.preTaxAmountCents)
+      : (taxType === 'post_tax' ? 0 : rawAmount);
+    let postTax = input.postTaxEcmAmountCents !== undefined
+      ? Number(input.postTaxEcmAmountCents)
+      : (taxType === 'post_tax' ? rawAmount : 0);
+    if (taxType === 'mixed' && input.preTaxAmountCents === undefined && input.postTaxEcmAmountCents === undefined) {
+      preTax = Number(existing?.pre_tax_amount_cents || 0);
+      postTax = Number(existing?.post_tax_ecm_amount_cents || 0);
+    }
+    if (![preTax, postTax].every((value) => Number.isSafeInteger(value) && value >= 0)) {
+      throw new LedgerError('Schedule tax amounts must be non-negative integer cents.', 400);
+    }
+    const fbtMethod = String(input.fbtMethod ?? existing?.fbt_method ?? 'ECM_STATUTORY').toUpperCase();
+    if (!['ECM_STATUTORY', 'EV_FBT_EXEMPT', 'OPERATING_COST'].includes(fbtMethod)) {
+      throw new LedgerError('Invalid FBT method.', 400);
+    }
+    const gstCreditEligible = input.gstCreditEligible === undefined
+      ? Number(existing?.gst_credit_eligible ?? 1)
+      : (input.gstCreditEligible === false ? 0 : 1);
+    return { deedId, componentType, taxType, amountPerPayCents: rawAmount, effectiveFrom, effectiveTo,
+      payFrequency, preTaxAmountCents: preTax, postTaxEcmAmountCents: postTax, fbtMethod, gstCreditEligible };
+  }
+
   function createPackagingSchedule(profileId, input = {}, context = {}) {
     const profile = assertProfileScope(getPackagingProfileOrThrow(profileId), context);
-    const deed = resolveProfileDeed(profile.id, input.deedId);
+    const values = resolvePackagingScheduleValues(profile, input);
+    const deed = resolveProfileDeed(profile.id, values.deedId);
     const contract = deed ? getContractOrThrow(db, deed.contract_id) : getProfileContract(profile.id);
-    assertProfileAuthorized(profile, context, 'NOVATED_SCHEDULE_ADD', contract);
-    const frequency = String(input.payFrequency || profile.pay_frequency).toUpperCase();
-    if (!['WEEKLY', 'FORTNIGHTLY', 'MONTHLY'].includes(frequency)) throw new LedgerError('Invalid schedule frequency.', 400);
-    const taxType = String(input.taxType || 'mixed').toLowerCase();
-    if (!['pre_tax', 'post_tax', 'mixed'].includes(taxType)) throw new LedgerError('Invalid schedule tax type.', 400);
-    const preTax = Math.max(0, Math.round(Number(input.preTaxAmountCents || 0)));
-    const postTax = Math.max(0, Math.round(Number(input.postTaxEcmAmountCents || 0)));
-    const amount = input.amountPerPayCents === undefined ? preTax + postTax : Math.max(0, Math.round(Number(input.amountPerPayCents)));
-    const info = db.prepare(
-      'INSERT INTO packaging_deduction_schedules (profile_id, deed_id, component_type, tax_type, amount_per_pay_cents, ' +
-      'effective_from, effective_to, pay_frequency, pre_tax_amount_cents, post_tax_ecm_amount_cents, fbt_method, gst_credit_eligible) ' +
-      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-    ).run(profile.id, deed ? deed.id : null, String(input.componentType || 'other'), taxType, amount,
-      String(input.effectiveFrom || (deed && deed.deed_start_date) || new Date().toISOString().slice(0, 10)),
-      input.effectiveTo || null, frequency, preTax, postTax, String(input.fbtMethod || 'ECM_STATUTORY').toUpperCase(),
-      input.gstCreditEligible === false ? 0 : 1);
-    return db.prepare('SELECT * FROM packaging_deduction_schedules WHERE id = ?').get(Number(info.lastInsertRowid));
+    const auth = assertProfileAuthorized(profile, context, 'NOVATED_SCHEDULE_ADD', contract);
+    return withTransaction(db, () => {
+      const info = db.prepare(
+        'INSERT INTO packaging_deduction_schedules (profile_id, deed_id, component_type, tax_type, amount_per_pay_cents, ' +
+        'effective_from, effective_to, pay_frequency, pre_tax_amount_cents, post_tax_ecm_amount_cents, fbt_method, gst_credit_eligible) ' +
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+      ).run(profile.id, deed ? deed.id : null, values.componentType, values.taxType, values.amountPerPayCents,
+        values.effectiveFrom, values.effectiveTo, values.payFrequency, values.preTaxAmountCents,
+        values.postTaxEcmAmountCents, values.fbtMethod, values.gstCreditEligible);
+      const scheduleId = Number(info.lastInsertRowid);
+      rbac.recordApprovalLog({
+        aggregateType: 'novated_packaging_schedule',
+        aggregateId: scheduleId,
+        action: 'CREATE',
+        actorUserId: context.userId || 'system',
+        actorRole: auth.roleKey,
+        decision: 'RECORDED',
+        reason: JSON.stringify({ profileId: profile.id, deedId: deed ? deed.id : null, after: values }),
+      });
+      return db.prepare('SELECT * FROM packaging_deduction_schedules WHERE id = ?').get(scheduleId);
+    });
+  }
+
+  function updatePackagingSchedule(profileId, scheduleId, updates = {}, context = {}) {
+    const profile = assertProfileScope(getPackagingProfileOrThrow(profileId), context);
+    const existing = db.prepare(
+      'SELECT * FROM packaging_deduction_schedules WHERE id = ? AND profile_id = ?'
+    ).get(Number(scheduleId), profile.id);
+    if (!existing) throw new LedgerError('Packaging schedule #' + scheduleId + ' not found.', 404);
+    const values = resolvePackagingScheduleValues(profile, updates, existing);
+    const deed = resolveProfileDeed(profile.id, values.deedId);
+    const contract = deed ? getContractOrThrow(db, deed.contract_id) : getProfileContract(profile.id);
+    const auth = assertProfileAuthorized(profile, context, 'NOVATED_SCHEDULE_UPDATE', contract);
+    const before = {
+      deedId: existing.deed_id === null ? null : Number(existing.deed_id),
+      componentType: existing.component_type,
+      taxType: existing.tax_type,
+      amountPerPayCents: Number(existing.amount_per_pay_cents),
+      effectiveFrom: existing.effective_from,
+      effectiveTo: existing.effective_to,
+      payFrequency: existing.pay_frequency,
+      preTaxAmountCents: Number(existing.pre_tax_amount_cents),
+      postTaxEcmAmountCents: Number(existing.post_tax_ecm_amount_cents),
+      fbtMethod: existing.fbt_method,
+      gstCreditEligible: Number(existing.gst_credit_eligible),
+    };
+    const after = values;
+    const changes = {};
+    for (const key of Object.keys(after)) {
+      if (before[key] !== after[key]) changes[key] = { from: before[key], to: after[key] };
+    }
+    if (!Object.keys(changes).length) {
+      return { schedule: existing, before, after, changes };
+    }
+    return withTransaction(db, () => {
+      db.prepare(
+        'UPDATE packaging_deduction_schedules SET deed_id = ?, component_type = ?, tax_type = ?, amount_per_pay_cents = ?, ' +
+        'effective_from = ?, effective_to = ?, pay_frequency = ?, pre_tax_amount_cents = ?, post_tax_ecm_amount_cents = ?, ' +
+        'fbt_method = ?, gst_credit_eligible = ? WHERE id = ? AND profile_id = ?'
+      ).run(deed ? deed.id : null, values.componentType, values.taxType, values.amountPerPayCents,
+        values.effectiveFrom, values.effectiveTo, values.payFrequency, values.preTaxAmountCents,
+        values.postTaxEcmAmountCents, values.fbtMethod, values.gstCreditEligible, Number(scheduleId), profile.id);
+      rbac.recordApprovalLog({
+        aggregateType: 'novated_packaging_schedule',
+        aggregateId: Number(scheduleId),
+        action: 'UPDATE',
+        actorUserId: context.userId || 'system',
+        actorRole: auth.roleKey,
+        decision: 'RECORDED',
+        reason: JSON.stringify({ profileId: profile.id, before, after, changes }),
+      });
+      return { schedule: db.prepare('SELECT * FROM packaging_deduction_schedules WHERE id = ?').get(Number(scheduleId)),
+        before, after, changes };
+    });
+  }
+
+  function deletePackagingSchedule(profileId, scheduleId, context = {}) {
+    const profile = assertProfileScope(getPackagingProfileOrThrow(profileId), context);
+    const existing = db.prepare(
+      'SELECT * FROM packaging_deduction_schedules WHERE id = ? AND profile_id = ?'
+    ).get(Number(scheduleId), profile.id);
+    if (!existing) throw new LedgerError('Packaging schedule #' + scheduleId + ' not found.', 404);
+    const deed = resolveProfileDeed(profile.id, existing.deed_id);
+    const contract = deed ? getContractOrThrow(db, deed.contract_id) : getProfileContract(profile.id);
+    const auth = assertProfileAuthorized(profile, context, 'NOVATED_SCHEDULE_DELETE', contract);
+    return withTransaction(db, () => {
+      db.prepare('DELETE FROM packaging_deduction_schedules WHERE id = ? AND profile_id = ?')
+        .run(Number(scheduleId), profile.id);
+      const before = {
+        deedId: existing.deed_id === null ? null : Number(existing.deed_id),
+        componentType: existing.component_type,
+        taxType: existing.tax_type,
+        amountPerPayCents: Number(existing.amount_per_pay_cents),
+        effectiveFrom: existing.effective_from,
+        effectiveTo: existing.effective_to,
+        payFrequency: existing.pay_frequency,
+        preTaxAmountCents: Number(existing.pre_tax_amount_cents),
+        postTaxEcmAmountCents: Number(existing.post_tax_ecm_amount_cents),
+        fbtMethod: existing.fbt_method,
+        gstCreditEligible: Number(existing.gst_credit_eligible),
+      };
+      rbac.recordApprovalLog({
+        aggregateType: 'novated_packaging_schedule',
+        aggregateId: Number(scheduleId),
+        action: 'DELETE',
+        actorUserId: context.userId || 'system',
+        actorRole: auth.roleKey,
+        decision: 'RECORDED',
+        reason: JSON.stringify({ profileId: profile.id, before }),
+      });
+      return { deletedId: Number(scheduleId), deletedItem: before };
+    });
   }
 
   function addPackagingSchedule(deedId, input = {}, context = {}) {
