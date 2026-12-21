@@ -437,3 +437,8 @@ The canonical Leasing schema now stores the legal/commercial employee-vehicle ag
 The current API exposes agreement detail and assessment creation/decision endpoints. This is the first persistence and approval tranche, not completion of the full #512 workflow: successor-agreement lifecycle, accounting consequence processing, employer-lessee/#230 routing, and the payroll/tax/Books event contracts remain separate implementation work.
 
 The Novated importer now creates an unassessed agreement for each imported deed. Its technical LESSEE role and accounting-framework metadata are not an assessment conclusion and do not establish that the employer is the accounting lessee.
+
+
+## Implementation note — approved successor agreements
+
+Employee-vehicle agreement transitions are stored as immutable predecessor/successor links with an explicit transition type, effective date, rationale, evidence and accounting consequence. A separate immutable decision requires an independent approver. Approval is blocked until the successor agreement has its own current independently approved accounting assessment. The predecessor and successor records and their assessment histories remain intact; this workflow records the approved transition but does not itself create a journal or mutate a Lease contract. Employer-lessee and head-lease/sublease posting consequences remain subject to #230 and the separately defined Books event contracts.
