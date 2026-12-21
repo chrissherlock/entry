@@ -394,7 +394,10 @@ async function dispatchSharedOutboxInContext(
       if (hasLedgerEventId && acknowledgement.eventId !== undefined) { setParts.push('ledger_event_id = ?'); params.push(Number(acknowledgement.eventId)); }
       if (hasPostedAt) { setParts.push('posted_at = ?'); params.push(postedAt); }
       if (hasNextRetry) setParts.push('next_retry_at = NULL');
-      if (hasLastError) setParts.push("last_error = ''");
+      if (hasLastError) {
+        setParts.push('last_error = ?');
+        params.push(Object.prototype.hasOwnProperty.call(activeAdapter, 'clearLastErrorValue') ? activeAdapter.clearLastErrorValue : '');
+      }
       setParts.push(`${claimTokenColumn} = NULL`, `${claimExpiryColumn} = NULL`);
       const acknowledged = activePersistence.updateClaimed({
         id: evt.id, leaseToken: evt._leaseToken, assignments: setParts, values: params,
@@ -449,7 +452,7 @@ async function dispatchSharedOutboxInContext(
       const updateStatus = (status) => {
         const setParts = ['status = ?'];
         const params = [status];
-        if (hasLastError) { setParts.push('last_error = ?'); params.push(String(err?.message || err).slice(0, 500)); }
+        if (hasLastError) { setParts.push('last_error = ?'); params.push(String(err?.message || err).slice(0, Math.max(1, Number(activeAdapter.maxErrorLength) || 500))); }
         if (hasNextRetry) { setParts.push('next_retry_at = ?'); params.push(nextRetryAt); }
         if (hasRequestId) { setParts.push('request_id = ?'); params.push(requestId); }
         if (hasResponseJson) { setParts.push('response_json = ?'); params.push(responseBody === null ? null : JSON.stringify(responseBody)); }
