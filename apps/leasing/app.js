@@ -613,25 +613,25 @@ export function createLeasingRouter({
 
   router.post('/api/v1/contracts/:id/novated-deed', (req, res) => {
     const ctx = getLeasingContext(req);
-    const deed = ctx.enterprise.createNovatedDeed(req.params.id, req.body ?? {}, actorCtx(req));
+    const deed = ctx.enterprise.createNovatedDeed(req.params.id, req.body ?? {}, { ...actorCtx(req), ...novatedScope(req) });
     res.status(201).json({ deed });
   });
 
   router.post('/api/v1/novated-deeds/:id/schedules', (req, res) => {
     const ctx = getLeasingContext(req);
-    const schedule = ctx.enterprise.addPackagingSchedule(req.params.id, req.body ?? {}, actorCtx(req));
+    const schedule = ctx.enterprise.addPackagingSchedule(req.params.id, req.body ?? {}, { ...actorCtx(req), ...novatedScope(req) });
     res.status(201).json({ schedule });
   });
 
   router.post('/api/v1/novated-deeds/:id/pool', (req, res) => {
     const ctx = getLeasingContext(req);
-    const result = ctx.enterprise.postPackagingPoolTransaction(req.params.id, req.body ?? {}, actorCtx(req));
+    const result = ctx.enterprise.postPackagingPoolTransaction(req.params.id, req.body ?? {}, { ...actorCtx(req), ...novatedScope(req) });
     res.status(201).json(result);
   });
 
   router.post('/api/v1/novated-deeds/:id/revert', (req, res) => {
     const ctx = getLeasingContext(req);
-    const result = ctx.enterprise.revertNovatedDeed(req.params.id, req.body ?? {}, actorCtx(req));
+    const result = ctx.enterprise.revertNovatedDeed(req.params.id, req.body ?? {}, { ...actorCtx(req), ...novatedScope(req) });
     res.json(result);
   });
 
