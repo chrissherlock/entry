@@ -22,7 +22,7 @@
 ## 3. REST API Surface (`/treasury/api/v1/*`)
 - **Health & Accounts:** `GET /health`, `GET/POST /api/v1/accounts`, `POST /api/v1/transactions`, `GET /api/v1/accounts/:id/daily-balances`.
 - **Cash Management:** `POST /api/v1/buckets`, `POST /api/v1/payments`, `POST /api/v1/payments/:id/allocations`, `POST /api/v1/payments/:id/approve`, `POST /api/v1/payments/:id/release`, `POST /api/v1/payments/:id/settle-bank-evidence`, `POST /api/v1/remittance-allocations/:allocationId/reverse`, `POST /api/v1/forecast`.
-- **Outbox & Reconciliation:** `POST /api/v1/outbox/dispatch` (Books cash posting), `GET/POST /api/v1/remittance-outbox` (signed operational Leasing delivery), `GET /api/v1/reconciliation/control-balances?asOf=YYYY-MM-DD`.
+- **Outbox & Reconciliation:** `POST /api/v1/outbox/dispatch` (Books cash posting), `GET/POST /api/v1/remittance-outbox`, `POST /api/v1/remittance-outbox/:id/replay` (signed operational Leasing delivery and audited dead-letter replay), `GET /api/v1/reconciliation/control-balances?asOf=YYYY-MM-DD`.
 
 ---
 
