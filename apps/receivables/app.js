@@ -637,6 +637,7 @@ export function createReceivablesApp({
         SELECT id, idempotency_key AS idempotencyKey, event_type AS eventType,
                aggregate_id AS aggregateId, status, attempts, last_error AS lastError,
                next_retry_at AS nextRetryAt, journal_entry_id AS journalEntryId,
+               ledger_event_id AS ledgerEventId,
                created_at AS createdAt
         FROM ar_events_outbox WHERE ledger_id = ? ORDER BY id DESC LIMIT 100
       `).all(ledgerIdFor(req));
