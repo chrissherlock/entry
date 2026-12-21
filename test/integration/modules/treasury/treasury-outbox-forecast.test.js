@@ -97,9 +97,11 @@ test('Layer 2 Slice 2: Treasury outbox dispatches posted events and dead-letters
     assert.equal(res.postedCount, 1);
     assert.equal(res.deadLetterCount, 1);
 
-    const txPosted = db.prepare('SELECT reconciliation_status AS s, journal_entry_id AS je FROM treasury_transactions WHERE txn_type = ?').get('FEE');
+    const txPosted = db.prepare('SELECT reconciliation_status AS s, journal_entry_id AS je, books_ledger_event_id AS booksEventId FROM treasury_transactions WHERE txn_type = ?').get('FEE');
     assert.equal(txPosted.s, 'POSTED');
     assert.equal(txPosted.je, 777);
+    assert.equal(txPosted.booksEventId, 7770);
+    assert.notEqual(txPosted.booksEventId, txPosted.je, 'Books inbox event and journal-entry IDs remain distinct');
   } finally {
     db.close();
   }

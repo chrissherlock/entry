@@ -762,11 +762,27 @@ export function createTreasuryService(db) {
     requestedValueDate = utcNowIso().slice(0, 10),
     initiatedBy,
     governanceMode = 'MULTI_USER_SOD',
+    entityId = 'default',
+    ledgerId = 1,
   } = {}) {
     const acct = getAccount(sourceAccountId);
     if (!acct) throw new TreasuryError(`Source account #${sourceAccountId} not found.`, 404, 'ACCOUNT_NOT_FOUND');
-    const amt = Math.round(Number(amountCents || 0));
-    if (amt <= 0) throw new TreasuryError('Payment amountCents must be positive.', 400, 'INVALID_AMOUNT');
+    if (String(acct.bookId) !== String(bookId)) throw new TreasuryError('Source Treasury account is outside the requested book.', 403, 'PAYMENT_ACCOUNT_SCOPE_MISMATCH');
+    const amt = Number(amountCents);
+    if (!Number.isSafeInteger(amt) || amt <= 0) throw new TreasuryError('Payment amountCents must be a positive integer number of cents.', 400, 'INVALID_AMOUNT');
+    if (!String(beneficiaryName || '').trim()) throw new TreasuryError('Payment beneficiary name is required.', 400, 'PAYMENT_BENEFICIARY_REQUIRED');
+    const cleanCurrency = String(currency || 'AUD').trim().toUpperCase();
+    const cleanRail = String(rail || 'NPP').trim().toUpperCase();
+    const cleanValueDate = String(requestedValueDate || '').slice(0, 10);
+    const valueDate = new Date(cleanValueDate + 'T00:00:00Z');
+    if (!['NPP', 'RTGS', 'ACH_BACS', 'SWIFT', 'DIRECT_DEBIT', 'CHEQUE'].includes(cleanRail)) throw new TreasuryError('Unsupported payment rail.', 400, 'INVALID_PAYMENT_RAIL');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanValueDate) || Number.isNaN(valueDate.getTime()) || valueDate.toISOString().slice(0, 10) !== cleanValueDate) {
+      throw new TreasuryError('requestedValueDate must be a valid YYYY-MM-DD date.', 400, 'INVALID_VALUE_DATE');
+    }
+    if (!/^[A-Z]{3}$/.test(cleanCurrency) || cleanCurrency !== String(acct.currency || '').toUpperCase()) throw new TreasuryError('Payment currency must match the source Treasury account currency.', 422, 'PAYMENT_CURRENCY_MISMATCH');
+    const cleanEntityId = String(entityId || '').trim();
+    const cleanLedgerId = Number(ledgerId);
+    if (!cleanEntityId || !Number.isSafeInteger(cleanLedgerId) || cleanLedgerId <= 0) throw new TreasuryError('A valid entity and ledger scope are required for a payment.', 400, 'PAYMENT_SCOPE_REQUIRED');
     const selfAttested = governanceMode === 'SOLE_TRADER' || governanceMode === 'PERSONAL_BOOK' ? 1 : 0;
     const status = selfAttested ? 'APPROVED' : 'PENDING_APPROVAL';
     const info = db
@@ -774,41 +790,127 @@ export function createTreasuryService(db) {
         INSERT INTO treasury_payments (
           book_id, source_account_id, beneficiary_name, beneficiary_ref, rail,
           amount_cents, currency, requested_value_date, status, initiated_by,
-          approved_by, self_attested
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          approved_by, self_attested, entity_id, ledger_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `)
       .run(
         String(bookId),
         Number(sourceAccountId),
         String(beneficiaryName || '').trim(),
         String(beneficiaryRef || ''),
-        String(rail || 'NPP').toUpperCase(),
+        cleanRail,
         amt,
-        String(currency || 'AUD').toUpperCase(),
-        String(requestedValueDate).slice(0, 10),
+        cleanCurrency,
+        cleanValueDate,
         status,
         String(initiatedBy || 'operator'),
         selfAttested ? String(initiatedBy || 'operator') : null,
-        selfAttested
+        selfAttested,
+        cleanEntityId,
+        cleanLedgerId
       );
     return db
       .prepare(`
         SELECT id, book_id AS bookId, source_account_id AS sourceAccountId,
-               beneficiary_name AS beneficiaryName, rail, amount_cents AS amountCents,
-               currency, requested_value_date AS requestedValueDate, status,
+               beneficiary_name AS beneficiaryName, beneficiary_ref AS beneficiaryRef,
+               rail, amount_cents AS amountCents, currency,
+               requested_value_date AS requestedValueDate, status,
                initiated_by AS initiatedBy, approved_by AS approvedBy,
-               self_attested AS selfAttested
+               self_attested AS selfAttested, entity_id AS entityId, ledger_id AS ledgerId
         FROM treasury_payments WHERE id = ?
       `)
       .get(Number(info.lastInsertRowid));
   }
 
-  function approvePayment({ paymentId, approverId } = {}) {
+  function allocatePayment({
+    paymentId, allocationId, entityId, ledgerId, agreementId, profileId, deedId,
+    componentType, amountCents, currency, providerName, providerReference,
+    invoiceReference, effectiveDate, sourceReference, evidence, createdBy,
+  } = {}) {
+    const cleanAllocationId = String(allocationId || '').trim();
+    const cleanAgreementId = String(agreementId || '').trim();
+    const cleanProviderName = String(providerName || '').trim();
+    const cleanProviderReference = String(providerReference || '').trim();
+    const cleanInvoiceReference = String(invoiceReference || '').trim();
+    const cleanSourceReference = String(sourceReference || '').trim();
+    const cleanActor = String(createdBy || '').trim();
+    const amount = Number(amountCents);
+    const cleanCurrency = String(currency || '').trim().toUpperCase();
+    const cleanComponent = String(componentType || '').trim().toUpperCase();
+    const cleanDate = String(effectiveDate || '').trim();
+    const cleanEntity = String(entityId || '').trim();
+    const cleanLedger = Number(ledgerId);
+    if (!cleanAllocationId || cleanAllocationId.length > 200 || !cleanAgreementId || !cleanProviderName ||
+        !cleanProviderReference || !cleanInvoiceReference || !cleanSourceReference || !cleanActor) {
+      throw new TreasuryError('Allocation identity, agreement, provider, invoice, source reference and actor are required.', 400, 'PAYMENT_ALLOCATION_FIELDS_REQUIRED');
+    }
+    if (!Number.isSafeInteger(amount) || amount <= 0) throw new TreasuryError('Allocation amount must be positive integer cents.', 400, 'INVALID_AMOUNT');
+    if (!Number.isSafeInteger(Number(paymentId)) || Number(paymentId) <= 0 || !Number.isSafeInteger(Number(profileId)) || Number(profileId) <= 0 || !Number.isSafeInteger(Number(deedId)) || Number(deedId) <= 0) throw new TreasuryError('Payment, profile and deed identifiers must be positive integers.', 400, 'PAYMENT_ALLOCATION_ID_INVALID');
+    if (!/^[A-Z]{3}$/.test(cleanCurrency)) throw new TreasuryError('Allocation currency must be a three-letter ISO code.', 400, 'INVALID_CURRENCY');
+    if (!['LEASE_PAYMENT', 'RUNNING_COST', 'ADMIN_FEE', 'RESIDUAL_PAYOUT', 'INSURANCE', 'OTHER'].includes(cleanComponent)) {
+      throw new TreasuryError('Unsupported provider remittance component type.', 400, 'INVALID_REMITTANCE_COMPONENT');
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate) || Number.isNaN(Date.parse(cleanDate + 'T00:00:00Z'))) {
+      throw new TreasuryError('Allocation effectiveDate must be a valid YYYY-MM-DD date.', 400, 'INVALID_EFFECTIVE_DATE');
+    }
+    if (!evidence || typeof evidence !== 'object' || Array.isArray(evidence) || Object.keys(evidence).length === 0) {
+      throw new TreasuryError('Allocation evidence must be a non-empty structured object.', 400, 'PAYMENT_ALLOCATION_EVIDENCE_REQUIRED');
+    }
+    if (!cleanEntity || !Number.isSafeInteger(cleanLedger) || cleanLedger <= 0) throw new TreasuryError('A valid entity and ledger scope are required.', 400, 'PAYMENT_SCOPE_REQUIRED');
+
+    return withTransaction(db, () => {
+      const payment = db.prepare('SELECT * FROM treasury_payments WHERE id = ?').get(Number(paymentId));
+      if (!payment) throw new TreasuryError('Treasury payment not found.', 404, 'PAYMENT_NOT_FOUND');
+      if (!['DRAFT', 'PENDING_APPROVAL'].includes(payment.status) && !(payment.status === 'APPROVED' && Number(payment.self_attested || 0) === 1)) throw new TreasuryError('Allocations can only be added before independent payment approval or for an explicitly self-attested payment.', 409, 'PAYMENT_ALLOCATION_LOCKED');
+      if (String(payment.entity_id) !== cleanEntity || Number(payment.ledger_id) !== cleanLedger) {
+        throw new TreasuryError('Payment allocation is outside the active entity or ledger.', 403, 'PAYMENT_SCOPE_MISMATCH');
+      }
+      if (cleanCurrency !== String(payment.currency).toUpperCase()) throw new TreasuryError('Allocation currency must match payment currency.', 422, 'PAYMENT_CURRENCY_MISMATCH');
+      if (cleanProviderName.toLocaleLowerCase() !== String(payment.beneficiary_name).trim().toLocaleLowerCase()) {
+        throw new TreasuryError('Allocation provider must match the payment beneficiary.', 409, 'PAYMENT_PROVIDER_MISMATCH');
+      }
+      if (!String(payment.beneficiary_ref || '').trim() ||
+          cleanProviderReference.toLocaleLowerCase() !== String(payment.beneficiary_ref).trim().toLocaleLowerCase()) {
+        throw new TreasuryError('A payment beneficiary reference is required and must match the allocation provider reference.', 409, 'PAYMENT_PROVIDER_REFERENCE_MISMATCH');
+      }
+      const duplicate = db.prepare('SELECT * FROM treasury_payment_allocations WHERE allocation_id = ?').get(cleanAllocationId);
+      if (duplicate) {
+        const same = Number(duplicate.payment_id) === Number(paymentId) &&
+          String(duplicate.agreement_id) === cleanAgreementId &&
+          Number(duplicate.amount_cents) === amount &&
+          String(duplicate.invoice_reference) === cleanInvoiceReference;
+        if (!same) throw new TreasuryError('Allocation ID was reused with different payment data.', 409, 'PAYMENT_ALLOCATION_IDEMPOTENCY_CONFLICT');
+        return { ...duplicate, idempotentReplay: true };
+      }
+      const current = Number(db.prepare("SELECT COALESCE(SUM(amount_cents),0) AS total FROM treasury_payment_allocations WHERE payment_id = ? AND status <> 'REVERSED'").get(Number(paymentId)).total);
+      if (current + amount > Number(payment.amount_cents)) {
+        throw new TreasuryError('Payment allocations cannot exceed the approved payment amount.', 422, 'PAYMENT_OVER_ALLOCATED', {
+          paymentAmountCents: Number(payment.amount_cents), allocatedAmountCents: current, requestedAmountCents: amount,
+        });
+      }
+      const info = db.prepare(`
+        INSERT INTO treasury_payment_allocations (
+          allocation_id, payment_id, entity_id, ledger_id, agreement_id, profile_id, deed_id,
+          component_type, amount_cents, currency, provider_name, provider_reference,
+          invoice_reference, effective_date, source_reference, evidence_json, created_by
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        cleanAllocationId, Number(paymentId), cleanEntity, cleanLedger, cleanAgreementId,
+        Number(profileId), Number(deedId), cleanComponent, amount, cleanCurrency,
+        cleanProviderName, cleanProviderReference, cleanInvoiceReference, cleanDate,
+        cleanSourceReference, JSON.stringify(evidence), cleanActor
+      );
+      return db.prepare('SELECT * FROM treasury_payment_allocations WHERE id = ?').get(Number(info.lastInsertRowid));
+    });
+  }
+
+  function approvePayment({ paymentId, approverId, entityId = null, ledgerId = null } = {}) {
     return withTransaction(db, () => {
       const p = db
-        .prepare('SELECT id, status, initiated_by AS initiatedBy FROM treasury_payments WHERE id = ?')
+        .prepare('SELECT id, status, initiated_by AS initiatedBy, entity_id AS entityId, ledger_id AS ledgerId FROM treasury_payments WHERE id = ?')
         .get(Number(paymentId));
       if (!p) throw new TreasuryError(`Payment #${paymentId} not found.`, 404, 'PAYMENT_NOT_FOUND');
+      if (entityId !== null && String(p.entityId) !== String(entityId) || ledgerId !== null && Number(p.ledgerId) !== Number(ledgerId)) throw new TreasuryError('Payment is outside the active entity or ledger.', 403, 'PAYMENT_SCOPE_MISMATCH');
       if (p.status !== 'PENDING_APPROVAL') {
         throw new TreasuryError(`Payment #${paymentId} is not pending approval (status: ${p.status}).`, 409, 'INVALID_PAYMENT_STATE');
       }
@@ -832,6 +934,485 @@ export function createTreasuryService(db) {
           FROM treasury_payments WHERE id = ?
         `)
         .get(Number(paymentId));
+    });
+  }
+
+  function releasePayment({ paymentId, releasedBy, releaseReference, entityId, ledgerId } = {}) {
+    const actor = String(releasedBy || '').trim();
+    const reference = String(releaseReference || '').trim();
+    const entity = String(entityId || '').trim();
+    const ledger = Number(ledgerId);
+    if (!actor || !reference || reference.length > 160) throw new TreasuryError('Authenticated release actor and external payment reference are required.', 400, 'PAYMENT_RELEASE_EVIDENCE_REQUIRED');
+    if (!entity || !Number.isSafeInteger(ledger) || ledger <= 0) throw new TreasuryError('A valid entity and ledger scope are required.', 400, 'PAYMENT_SCOPE_REQUIRED');
+    return withTransaction(db, () => {
+      const payment = db.prepare('SELECT * FROM treasury_payments WHERE id = ?').get(Number(paymentId));
+      if (!payment) throw new TreasuryError('Treasury payment not found.', 404, 'PAYMENT_NOT_FOUND');
+      if (payment.status !== 'APPROVED') throw new TreasuryError('Only an approved payment can be released.', 409, 'INVALID_PAYMENT_STATE');
+      if (String(payment.entity_id) !== entity || Number(payment.ledger_id) !== ledger) throw new TreasuryError('Payment is outside the active entity or ledger.', 403, 'PAYMENT_SCOPE_MISMATCH');
+      if (Number(payment.self_attested || 0) !== 1 && [payment.initiated_by, payment.approved_by].some((name) => String(name || '').trim().toLocaleLowerCase() === actor.toLocaleLowerCase())) {
+        throw new TreasuryError('Segregation of Duties violation: a maker or approver cannot release the payment.', 403, 'SOD_PAYMENT_RELEASE_FORBIDDEN');
+      }
+      const allocations = db.prepare("SELECT COUNT(*) AS count, COALESCE(SUM(amount_cents),0) AS total FROM treasury_payment_allocations WHERE payment_id = ? AND status = 'ALLOCATED'").get(Number(paymentId));
+      if (Number(allocations.count) < 1 || Number(allocations.total) !== Number(payment.amount_cents)) {
+        throw new TreasuryError('Payment cannot be released until its component allocations exactly equal the payment amount.', 409, 'PAYMENT_ALLOCATION_TOTAL_MISMATCH', {
+          paymentAmountCents: Number(payment.amount_cents), allocatedAmountCents: Number(allocations.total),
+        });
+      }
+      db.prepare("UPDATE treasury_payments SET status = 'RELEASED', release_reference = ?, released_by = ?, released_at = ?, updated_at = ? WHERE id = ? AND status = 'APPROVED'")
+        .run(reference, actor, utcNowIso(), utcNowIso(), Number(paymentId));
+      return db.prepare('SELECT * FROM treasury_payments WHERE id = ?').get(Number(paymentId));
+    });
+  }
+
+  function settleProviderRemittance({ paymentId, statementLineId, settledBy, entityId, ledgerId } = {}) {
+    const actor = String(settledBy || '').trim();
+    const entity = String(entityId || '').trim();
+    const ledger = Number(ledgerId);
+    if (!actor) throw new TreasuryError('Settlement actor is required.', 400, 'PAYMENT_SETTLEMENT_ACTOR_REQUIRED');
+    if (!entity || !Number.isSafeInteger(ledger) || ledger <= 0) throw new TreasuryError('A valid entity and ledger scope are required.', 400, 'PAYMENT_SCOPE_REQUIRED');
+    return withTransaction(db, () => {
+      const payment = db.prepare('SELECT * FROM treasury_payments WHERE id = ?').get(Number(paymentId));
+      if (!payment) throw new TreasuryError('Treasury payment not found.', 404, 'PAYMENT_NOT_FOUND');
+      if (payment.status === 'SETTLED') {
+        const existing = db.prepare('SELECT * FROM treasury_payment_settlements WHERE payment_id = ?').get(Number(paymentId));
+        if (existing && Number(existing.statement_line_id) === Number(statementLineId)) return { payment, settlement: existing, idempotentReplay: true };
+        throw new TreasuryError('Payment is already settled against different bank evidence.', 409, 'PAYMENT_ALREADY_SETTLED');
+      }
+      if (payment.status !== 'RELEASED') throw new TreasuryError('Only a released payment can be settled from bank evidence.', 409, 'PAYMENT_NOT_RELEASED');
+      if (String(payment.entity_id) !== entity || Number(payment.ledger_id) !== ledger) throw new TreasuryError('Payment is outside the active entity or ledger.', 403, 'PAYMENT_SCOPE_MISMATCH');
+
+      const row = db.prepare(`
+        SELECT l.id AS statementLineId, l.import_id AS importId, l.account_id AS accountId,
+               l.external_ref AS externalRef, l.txn_type AS txnType, l.amount_cents AS amountCents,
+               l.value_date AS valueDate, l.currency, l.counterparty_name AS counterpartyName,
+               l.parsed_record_sha256 AS parsedRecordSha256, l.raw_record_json AS rawRecordJson,
+               l.transaction_id AS transactionId, l.status AS lineStatus,
+               i.file_sha256 AS importFileSha256,
+               t.external_ref AS transactionExternalRef, t.txn_type AS transactionType,
+               t.amount_cents AS transactionAmountCents, t.clearing_status AS clearingStatus,
+               t.reconciliation_status AS reconciliationStatus, t.journal_entry_id AS journalEntryId,
+               t.books_ledger_event_id AS booksLedgerEventId, t.account_id AS transactionAccountId
+        FROM treasury_statement_lines l
+        JOIN treasury_statement_imports i ON i.id = l.import_id
+        JOIN treasury_transactions t ON t.id = l.transaction_id
+        WHERE l.id = ?
+      `).get(Number(statementLineId));
+      if (!row) throw new TreasuryError('A matched bank statement line and Treasury transaction are required.', 409, 'PAYMENT_BANK_EVIDENCE_NOT_MATCHED');
+      if (row.lineStatus !== 'MATCHED' || Number(row.transactionId) <= 0) throw new TreasuryError('Statement line must be matched and not previously settled.', 409, 'PAYMENT_BANK_EVIDENCE_NOT_MATCHED');
+      if (Number(row.accountId) !== Number(payment.source_account_id) || Number(row.transactionAccountId) !== Number(payment.source_account_id)) {
+        throw new TreasuryError('Bank statement evidence belongs to a different source account.', 409, 'PAYMENT_BANK_ACCOUNT_MISMATCH');
+      }
+      if (String(row.txnType).toUpperCase() !== 'PAYMENT' || String(row.transactionType).toUpperCase() !== 'PAYMENT' ||
+          Number(row.amountCents) !== -Number(payment.amount_cents) ||
+          Number(row.transactionAmountCents) !== -Number(payment.amount_cents) ||
+          String(row.currency).toUpperCase() !== String(payment.currency).toUpperCase()) {
+        throw new TreasuryError('Bank statement amount, sign, type or currency does not exactly match the released payment.', 409, 'PAYMENT_BANK_AMOUNT_MISMATCH');
+      }
+      if (!payment.release_reference || String(row.externalRef) !== String(payment.release_reference) ||
+          String(row.transactionExternalRef) !== String(payment.release_reference)) {
+        throw new TreasuryError('Bank statement reference does not match the released payment reference.', 409, 'PAYMENT_BANK_REFERENCE_MISMATCH');
+      }
+      if (String(row.clearingStatus).toUpperCase() !== 'CLEARED' || String(row.reconciliationStatus).toUpperCase() !== 'POSTED' ||
+          !Number.isSafeInteger(Number(row.booksLedgerEventId)) || Number(row.booksLedgerEventId) <= 0 ||
+          !Number.isSafeInteger(Number(row.journalEntryId)) || Number(row.journalEntryId) <= 0) {
+        throw new TreasuryError('The matched bank transaction must be cleared and its separate Books event and journal acknowledgements must be persisted before remittance acknowledgement.', 409, 'PAYMENT_BOOKS_EVIDENCE_PENDING');
+      }
+      if (!String(row.counterpartyName || '').trim() ||
+          String(row.counterpartyName).trim().toLocaleLowerCase() !== String(payment.beneficiary_name).trim().toLocaleLowerCase()) {
+        throw new TreasuryError('Bank statement counterparty is missing or does not match the payment beneficiary.', 409, 'PAYMENT_BENEFICIARY_MISMATCH');
+      }
+      const allocations = db.prepare("SELECT * FROM treasury_payment_allocations WHERE payment_id = ? AND status = 'ALLOCATED' ORDER BY id").all(Number(paymentId));
+      const allocationTotal = allocations.reduce((sum, allocation) => sum + Number(allocation.amount_cents), 0);
+      if (!allocations.length || allocationTotal !== Number(payment.amount_cents)) {
+        throw new TreasuryError('Released payment allocations no longer reconcile to the exact payment amount.', 409, 'PAYMENT_ALLOCATION_TOTAL_MISMATCH');
+      }
+      for (const allocation of allocations) {
+        if (String(allocation.entity_id) !== entity || Number(allocation.ledger_id) !== ledger ||
+            String(allocation.currency).toUpperCase() !== String(payment.currency).toUpperCase() ||
+            String(allocation.provider_name).trim().toLocaleLowerCase() !== String(payment.beneficiary_name).trim().toLocaleLowerCase()) {
+          throw new TreasuryError('A payment allocation has an inconsistent entity, ledger, currency or provider.', 409, 'PAYMENT_ALLOCATION_SCOPE_MISMATCH');
+        }
+      }
+
+      const evidence = {
+        statementImportId: Number(row.importId),
+        statementLineId: Number(row.statementLineId),
+        transactionId: Number(row.transactionId),
+        importFileSha256: String(row.importFileSha256),
+        parsedRecordSha256: String(row.parsedRecordSha256),
+        rawRecord: JSON.parse(row.rawRecordJson || '{}'),
+        externalReference: String(row.externalRef),
+        amountCents: Number(row.amountCents),
+        currency: String(row.currency),
+        valueDate: String(row.valueDate),
+        booksLedgerEventId: Number(row.booksLedgerEventId),
+        journalEntryId: Number(row.journalEntryId),
+      };
+      const evidenceDigest = crypto.createHash('sha256').update(JSON.stringify({
+        paymentId: Number(payment.id),
+        paymentReference: String(payment.release_reference),
+        evidence,
+        allocations: allocations.map((allocation) => ({
+          allocationId: allocation.allocation_id,
+          agreementId: allocation.agreement_id,
+          profileId: Number(allocation.profile_id),
+          deedId: Number(allocation.deed_id),
+          componentType: allocation.component_type,
+          amountCents: Number(allocation.amount_cents),
+          currency: allocation.currency,
+          providerName: allocation.provider_name,
+          providerReference: allocation.provider_reference,
+          invoiceReference: allocation.invoice_reference,
+          effectiveDate: allocation.effective_date,
+          sourceReference: allocation.source_reference,
+          allocationEvidence: JSON.parse(allocation.evidence_json || '{}'),
+        })),
+      })).digest('hex');
+      const settledAt = utcNowIso();
+      const settlementInfo = db.prepare(`
+        INSERT INTO treasury_payment_settlements (
+          payment_id, statement_line_id, transaction_id, books_ledger_event_id,
+          journal_entry_id, bank_evidence_digest, settled_by, settled_at, evidence_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        Number(paymentId), Number(statementLineId), Number(row.transactionId),
+        Number(row.booksLedgerEventId), Number(row.journalEntryId), evidenceDigest,
+        actor, settledAt, JSON.stringify(evidence)
+      );
+      db.prepare("UPDATE treasury_payments SET status = 'SETTLED', settled_at = ?, updated_at = ? WHERE id = ? AND status = 'RELEASED'")
+        .run(settledAt, settledAt, Number(paymentId));
+      const lineUpdate = db.prepare("UPDATE treasury_statement_lines SET status = 'SETTLED' WHERE id = ? AND status = 'MATCHED' AND transaction_id = ?")
+        .run(Number(statementLineId), Number(row.transactionId));
+      if (Number(lineUpdate.changes || 0) !== 1) throw new TreasuryError('Statement line changed during payment settlement.', 409, 'PAYMENT_BANK_EVIDENCE_CONFLICT');
+
+      const emitted = [];
+      for (const allocation of allocations) {
+        const eventId = 'treasury-remittance-' + crypto.randomUUID();
+        const idempotencyKey = 'entry.treasury:provider-remittance:' + allocation.allocation_id;
+        const payload = {
+          paymentId: Number(payment.id),
+          allocationId: allocation.allocation_id,
+          booksLedgerEventId: Number(row.booksLedgerEventId),
+          journalEntryId: Number(row.journalEntryId),
+          agreementId: allocation.agreement_id,
+          profileId: Number(allocation.profile_id),
+          deedId: Number(allocation.deed_id),
+          componentType: allocation.component_type,
+          amountCents: Number(allocation.amount_cents),
+          currency: String(allocation.currency),
+          effectiveDate: String(row.valueDate),
+          invoiceEffectiveDate: String(allocation.effective_date),
+          providerName: allocation.provider_name,
+          providerReference: allocation.provider_reference,
+          invoiceReference: allocation.invoice_reference,
+          sourceReference: allocation.source_reference,
+          bankStatementImportId: Number(row.importId),
+          bankStatementLineId: Number(row.statementLineId),
+          treasuryTransactionId: Number(row.transactionId),
+          bankEvidenceDigest: evidenceDigest,
+          evidence: {
+            statementImportId: evidence.statementImportId,
+            statementLineId: evidence.statementLineId,
+            transactionId: evidence.transactionId,
+            importFileSha256: evidence.importFileSha256,
+            parsedRecordSha256: evidence.parsedRecordSha256,
+            externalReference: evidence.externalReference,
+            amountCents: evidence.amountCents,
+            currency: evidence.currency,
+            valueDate: evidence.valueDate,
+            booksLedgerEventId: evidence.booksLedgerEventId,
+            journalEntryId: evidence.journalEntryId,
+            allocationEvidence: JSON.parse(allocation.evidence_json || '{}'),
+            releaseReference: String(payment.release_reference),
+          },
+        };
+        const outbox = db.prepare(`
+          INSERT INTO treasury_remittance_outbox (
+            idempotency_key, source_event_id, event_type, aggregate_id, entity_id, ledger_id,
+            effective_date, external_ref, description, payload_json, status
+          ) VALUES (?, ?, 'PROVIDER_REMITTANCE_ACKNOWLEDGED', ?, ?, ?, ?, ?, ?, ?, 'pending')
+        `).run(
+          idempotencyKey, eventId, Number(allocation.id), entity, ledger,
+          String(row.valueDate), String(allocation.source_reference),
+          'Provider remittance for ' + allocation.agreement_id + ' / ' + allocation.component_type,
+          JSON.stringify({ eventType: 'PROVIDER_REMITTANCE_ACKNOWLEDGED', schemaVersion: 1,
+            producerModule: 'entry.treasury', entityId: entity, ledgerId: ledger, eventId, idempotencyKey, payload })
+        );
+        const outboxId = Number(outbox.lastInsertRowid);
+        db.prepare("UPDATE treasury_payment_allocations SET status = 'SETTLED', outbox_event_id = ? WHERE id = ? AND status = 'ALLOCATED'")
+          .run(outboxId, Number(allocation.id));
+        emitted.push({ allocationId: allocation.allocation_id, outboxEventId: outboxId, eventId, idempotencyKey });
+      }
+      return {
+        paymentId: Number(payment.id),
+        settlementId: Number(settlementInfo.lastInsertRowid),
+        statementLineId: Number(row.statementLineId),
+        transactionId: Number(row.transactionId),
+        bankEvidenceDigest: evidenceDigest,
+        allocations: emitted,
+        idempotentReplay: false,
+      };
+    });
+  }
+
+  function reverseProviderRemittance({
+    allocationId, statementLineId, amountCents, reason, reversedBy, entityId, ledgerId,
+  } = {}) {
+    const actor = String(reversedBy || '').trim();
+    const cleanReason = String(reason || '').trim();
+    const amount = Number(amountCents);
+    const entity = String(entityId || '').trim();
+    const ledger = Number(ledgerId);
+    if (!actor || cleanReason.length < 5) throw new TreasuryError('A reversal actor and reason of at least five characters are required.', 400, 'REMITTANCE_REVERSAL_REASON_REQUIRED');
+    if (!Number.isSafeInteger(amount) || amount <= 0) throw new TreasuryError('Reversal amount must be positive integer cents.', 400, 'INVALID_AMOUNT');
+    if (!entity || !Number.isSafeInteger(ledger) || ledger <= 0) throw new TreasuryError('A valid entity and ledger scope are required.', 400, 'PAYMENT_SCOPE_REQUIRED');
+    return withTransaction(db, () => {
+      const allocation = db.prepare('SELECT * FROM treasury_payment_allocations WHERE allocation_id = ?').get(String(allocationId || ''));
+      if (!allocation) throw new TreasuryError('Provider remittance allocation not found.', 404, 'REMITTANCE_ALLOCATION_NOT_FOUND');
+      if (String(allocation.entity_id) !== entity || Number(allocation.ledger_id) !== ledger) {
+        throw new TreasuryError('Provider remittance allocation is outside the active entity or ledger.', 403, 'PAYMENT_SCOPE_MISMATCH');
+      }
+      const priorReversal = db.prepare('SELECT * FROM treasury_payment_reversals WHERE statement_line_id = ?').get(Number(statementLineId));
+      if (priorReversal) {
+        if (Number(priorReversal.allocation_id) !== Number(allocation.id) ||
+            Number(priorReversal.amount_cents) !== amount || String(priorReversal.reason) !== cleanReason) {
+          throw new TreasuryError('Bank reversal evidence was already applied to a different allocation or amount.', 409, 'REMITTANCE_REVERSAL_EVIDENCE_CONFLICT');
+        }
+        return {
+          reversalId: priorReversal.reversal_id,
+          originalAllocationId: allocation.allocation_id,
+          originalEventId: allocation.leasing_event_id,
+          amountCents: Number(priorReversal.amount_cents),
+          bankEvidenceDigest: priorReversal.bank_evidence_digest,
+          outboxEventId: Number(priorReversal.outbox_event_id),
+          idempotentReplay: true,
+        };
+      }
+      if (allocation.status !== 'ACKNOWLEDGED' || !allocation.leasing_event_id) {
+        throw new TreasuryError('Only a provider remittance acknowledged by Leasing and not fully reversed can be reversed.', 409, 'REMITTANCE_NOT_ACKNOWLEDGED');
+      }
+      const payment = db.prepare('SELECT * FROM treasury_payments WHERE id = ?').get(Number(allocation.payment_id));
+      if (!payment || String(payment.entity_id) !== entity || Number(payment.ledger_id) !== ledger) {
+        throw new TreasuryError('Original Treasury payment is outside the active entity or ledger.', 403, 'PAYMENT_SCOPE_MISMATCH');
+      }
+      if (payment.status !== 'SETTLED') throw new TreasuryError('Only a settled Treasury payment can have a provider remittance reversed.', 409, 'PAYMENT_NOT_SETTLED');
+      const alreadyReversed = Number(db.prepare(
+        'SELECT COALESCE(SUM(amount_cents),0) AS total FROM treasury_payment_reversals WHERE allocation_id = ?'
+      ).get(Number(allocation.id)).total);
+      const remaining = Number(allocation.amount_cents) - alreadyReversed;
+      if (amount > remaining) {
+        throw new TreasuryError('Reversal exceeds the un-reversed acknowledged allocation amount.', 409, 'REMITTANCE_REVERSAL_OVER_ALLOCATED', {
+          allocationAmountCents: Number(allocation.amount_cents), alreadyReversedCents: alreadyReversed, requestedReversalCents: amount,
+        });
+      }
+      const row = db.prepare(`
+        SELECT l.id AS statementLineId, l.import_id AS importId, l.account_id AS accountId,
+               l.external_ref AS externalRef, l.txn_type AS txnType, l.amount_cents AS amountCents,
+               l.value_date AS valueDate, l.currency, l.counterparty_name AS counterpartyName,
+               l.parsed_record_sha256 AS parsedRecordSha256, l.raw_record_json AS rawRecordJson,
+               l.transaction_id AS transactionId, l.status AS lineStatus,
+               i.file_sha256 AS importFileSha256,
+               t.external_ref AS transactionExternalRef, t.txn_type AS transactionType,
+               t.amount_cents AS transactionAmountCents, t.clearing_status AS clearingStatus,
+               t.reconciliation_status AS reconciliationStatus, t.journal_entry_id AS journalEntryId,
+               t.books_ledger_event_id AS booksLedgerEventId, t.account_id AS transactionAccountId
+        FROM treasury_statement_lines l
+        JOIN treasury_statement_imports i ON i.id = l.import_id
+        JOIN treasury_transactions t ON t.id = l.transaction_id
+        WHERE l.id = ?
+      `).get(Number(statementLineId));
+      if (!row || row.lineStatus !== 'MATCHED' || Number(row.transactionId) <= 0) {
+        throw new TreasuryError('A matched bank reversal statement line and Treasury transaction are required.', 409, 'REMITTANCE_REVERSAL_BANK_EVIDENCE_NOT_MATCHED');
+      }
+      if (Number(row.accountId) !== Number(payment.source_account_id) ||
+          Number(row.transactionAccountId) !== Number(payment.source_account_id)) {
+        throw new TreasuryError('Bank reversal evidence belongs to a different source account.', 409, 'PAYMENT_BANK_ACCOUNT_MISMATCH');
+      }
+      if (String(row.txnType).toUpperCase() !== 'RECEIPT' || String(row.transactionType).toUpperCase() !== 'RECEIPT' ||
+          Number(row.amountCents) !== amount || Number(row.transactionAmountCents) !== amount ||
+          String(row.currency).toUpperCase() !== String(allocation.currency).toUpperCase()) {
+        throw new TreasuryError('Bank reversal amount, sign, type or currency does not match the reversal request.', 409, 'REMITTANCE_REVERSAL_BANK_AMOUNT_MISMATCH');
+      }
+      if (String(row.clearingStatus).toUpperCase() !== 'CLEARED' || String(row.reconciliationStatus).toUpperCase() !== 'POSTED' ||
+          !Number.isSafeInteger(Number(row.booksLedgerEventId)) || Number(row.booksLedgerEventId) <= 0 ||
+          !Number.isSafeInteger(Number(row.journalEntryId)) || Number(row.journalEntryId) <= 0) {
+        throw new TreasuryError('The bank reversal transaction must be cleared and its Books event and journal acknowledgement persisted.', 409, 'REMITTANCE_REVERSAL_BOOKS_EVIDENCE_PENDING');
+      }
+      if (String(row.counterpartyName || '').trim().toLocaleLowerCase() !== String(allocation.provider_name).trim().toLocaleLowerCase()) {
+        throw new TreasuryError('Bank reversal counterparty does not match the original provider.', 409, 'PAYMENT_BENEFICIARY_MISMATCH');
+      }
+      const evidence = {
+        statementImportId: Number(row.importId),
+        statementLineId: Number(row.statementLineId),
+        transactionId: Number(row.transactionId),
+        importFileSha256: String(row.importFileSha256),
+        parsedRecordSha256: String(row.parsedRecordSha256),
+        rawRecord: JSON.parse(row.rawRecordJson || '{}'),
+        externalReference: String(row.externalRef),
+        amountCents: Number(row.amountCents),
+        currency: String(row.currency),
+        valueDate: String(row.valueDate),
+        booksLedgerEventId: Number(row.booksLedgerEventId),
+        journalEntryId: Number(row.journalEntryId),
+      };
+      const reversalId = 'treasury-reversal-' + crypto.randomUUID();
+      const originalSettlement = db.prepare('SELECT bank_evidence_digest FROM treasury_payment_settlements WHERE payment_id = ?').get(Number(payment.id));
+      const originalBankEvidenceDigest = String(originalSettlement?.bank_evidence_digest || '');
+      const evidenceDigest = crypto.createHash('sha256').update(JSON.stringify({
+        originalBankEvidenceDigest,
+        originalAllocationId: allocation.allocation_id,
+        originalEventId: allocation.leasing_event_id,
+        paymentId: Number(payment.id),
+        agreementId: allocation.agreement_id,
+        componentType: allocation.component_type,
+        providerName: allocation.provider_name,
+        providerReference: allocation.provider_reference,
+        invoiceReference: allocation.invoice_reference,
+        reversalId,
+        amountCents: amount,
+        currency: allocation.currency,
+        reason: cleanReason,
+        evidence,
+      })).digest('hex');
+      const eventId = 'treasury-remittance-reversal-' + crypto.randomUUID();
+      const idempotencyKey = 'entry.treasury:provider-remittance-reversal:' + reversalId;
+      const payload = {
+        reversalId,
+        originalEventId: allocation.leasing_event_id,
+        originalAllocationId: allocation.allocation_id,
+        paymentId: Number(payment.id),
+        booksLedgerEventId: Number(row.booksLedgerEventId),
+        journalEntryId: Number(row.journalEntryId),
+        agreementId: allocation.agreement_id,
+        profileId: Number(allocation.profile_id),
+        deedId: Number(allocation.deed_id),
+        componentType: allocation.component_type,
+        amountCents: amount,
+        currency: allocation.currency,
+        effectiveDate: String(row.valueDate),
+        providerName: allocation.provider_name,
+        providerReference: allocation.provider_reference,
+        invoiceReference: allocation.invoice_reference,
+        sourceReference: String(row.externalRef),
+        bankStatementImportId: Number(row.importId),
+        bankStatementLineId: Number(row.statementLineId),
+        treasuryTransactionId: Number(row.transactionId),
+        bankEvidenceDigest: evidenceDigest,
+        reason: cleanReason,
+        evidence: {
+          statementImportId: evidence.statementImportId,
+          statementLineId: evidence.statementLineId,
+          transactionId: evidence.transactionId,
+          importFileSha256: evidence.importFileSha256,
+          parsedRecordSha256: evidence.parsedRecordSha256,
+          externalReference: evidence.externalReference,
+          amountCents: evidence.amountCents,
+          currency: evidence.currency,
+          valueDate: evidence.valueDate,
+          booksLedgerEventId: evidence.booksLedgerEventId,
+          journalEntryId: evidence.journalEntryId,
+          originalBankEvidenceDigest,
+        },
+      };
+      const envelope = {
+        eventType: 'PROVIDER_REMITTANCE_REVERSED',
+        schemaVersion: 1,
+        producerModule: 'entry.treasury',
+        entityId: entity,
+        ledgerId: ledger,
+        eventId,
+        idempotencyKey,
+        payload,
+      };
+      const outbox = db.prepare(`
+        INSERT INTO treasury_remittance_outbox (
+          idempotency_key, source_event_id, event_type, aggregate_id, entity_id, ledger_id,
+          effective_date, external_ref, description, payload_json, status
+        ) VALUES (?, ?, 'PROVIDER_REMITTANCE_REVERSED', ?, ?, ?, ?, ?, ?, ?, 'pending')
+      `).run(
+        idempotencyKey, eventId, Number(allocation.id), entity, ledger, String(row.valueDate),
+        String(row.externalRef), 'Provider remittance reversal: ' + cleanReason, JSON.stringify(envelope)
+      );
+      const outboxId = Number(outbox.lastInsertRowid);
+      db.prepare(`
+        INSERT INTO treasury_payment_reversals (
+          reversal_id, allocation_id, payment_id, statement_line_id, transaction_id,
+          books_ledger_event_id, journal_entry_id, amount_cents, reason, reversed_by,
+          bank_evidence_digest, evidence_json, outbox_event_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        reversalId, Number(allocation.id), Number(payment.id), Number(row.statementLineId),
+        Number(row.transactionId), Number(row.booksLedgerEventId), Number(row.journalEntryId),
+        amount, cleanReason, actor, evidenceDigest, JSON.stringify(evidence), outboxId
+      );
+      db.prepare("UPDATE treasury_statement_lines SET status = 'SETTLED' WHERE id = ? AND status = 'MATCHED' AND transaction_id = ?")
+        .run(Number(statementLineId), Number(row.transactionId));
+      return {
+        reversalId,
+        originalAllocationId: allocation.allocation_id,
+        originalEventId: allocation.leasing_event_id,
+        amountCents: amount,
+        bankEvidenceDigest: evidenceDigest,
+        outboxEventId: outboxId,
+        eventId,
+        idempotencyKey,
+        remainingUnreversedCents: remaining - amount,
+        idempotentReplay: false,
+      };
+    });
+  }
+
+  function replayTreasuryRemittanceOutboxEvent({
+    outboxEventId, replayedBy, reason, entityId, ledgerId,
+  } = {}) {
+    const actor = String(replayedBy || '').trim();
+    const cleanReason = String(reason || '').trim();
+    const entity = String(entityId || '').trim();
+    const ledger = Number(ledgerId);
+    if (!actor || cleanReason.length < 5) throw new TreasuryError('Replay actor and reason of at least five characters are required.', 400, 'REMITTANCE_REPLAY_REASON_REQUIRED');
+    if (!entity || !Number.isSafeInteger(ledger) || ledger <= 0) throw new TreasuryError('A valid entity and ledger scope are required.', 400, 'PAYMENT_SCOPE_REQUIRED');
+    return withTransaction(db, () => {
+      const row = db.prepare('SELECT * FROM treasury_remittance_outbox WHERE id = ?').get(Number(outboxEventId));
+      if (!row || String(row.entity_id) !== entity || Number(row.ledger_id) !== ledger) {
+        throw new TreasuryError('Treasury remittance outbox event not found in the active entity/ledger.', 404, 'REMITTANCE_OUTBOX_EVENT_NOT_FOUND');
+      }
+      if (row.status !== 'dead_letter') {
+        throw new TreasuryError('Only a dead-lettered remittance event can be manually replayed.', 409, 'REMITTANCE_OUTBOX_NOT_DEAD_LETTERED');
+      }
+      let envelope;
+      try { envelope = JSON.parse(row.payload_json || '{}'); }
+      catch { throw new TreasuryError('Dead-lettered remittance envelope is malformed and cannot be replayed.', 409, 'REMITTANCE_OUTBOX_ENVELOPE_INVALID'); }
+      if (!row.source_event_id || envelope.eventId !== row.source_event_id ||
+          envelope.idempotencyKey !== row.idempotency_key ||
+          String(envelope.entityId || '') !== entity || Number(envelope.ledgerId) !== ledger) {
+        throw new TreasuryError('Dead-lettered remittance identity or scope evidence is inconsistent.', 409, 'REMITTANCE_OUTBOX_IDENTITY_INVALID');
+      }
+      const replayedAt = utcNowIso();
+      db.prepare(`
+        INSERT INTO treasury_remittance_outbox_replays (
+          outbox_event_id, source_event_id, idempotency_key, previous_attempts,
+          replayed_by, reason, replayed_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        Number(row.id), row.source_event_id, row.idempotency_key, Number(row.attempts || 0),
+        actor, cleanReason, replayedAt
+      );
+      db.prepare(`
+        UPDATE treasury_remittance_outbox
+        SET status = 'pending', attempts = 0, next_retry_at = NULL, last_error = '',
+            request_id = '', response_json = NULL, leasing_event_id = NULL,
+            posted_at = NULL, lease_token = NULL, lease_expires_at = NULL,
+            replay_count = replay_count + 1
+        WHERE id = ? AND status = 'dead_letter'
+      `).run(Number(row.id));
+      return {
+        outboxEventId: Number(row.id),
+        sourceEventId: row.source_event_id,
+        idempotencyKey: row.idempotency_key,
+        replayCount: Number(row.replay_count || 0) + 1,
+        previousAttempts: Number(row.attempts || 0),
+        status: 'pending',
+      };
     });
   }
 
@@ -992,7 +1573,12 @@ export function createTreasuryService(db) {
     getDailyClearedBalanceFeed,
     createVirtualBucket,
     initiatePayment,
+    allocatePayment,
     approvePayment,
+    releasePayment,
+    settleProviderRemittance,
+    reverseProviderRemittance,
+    replayTreasuryRemittanceOutboxEvent,
     enqueueOutboxEvent,
     computeCashForecast,
     getControlBalances,
