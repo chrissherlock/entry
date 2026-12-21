@@ -126,3 +126,21 @@ No database was inspected or modified as part of this update.
 PR #555 removes the final Personal-profile redirect from canonical `/leasing` to legacy `/leases/`. Personal and full-accounting profiles now remain in the canonical Leasing application, where the existing Novated Packaging tab lazy-loads the canonical profile workbench. A regression test guards the absence of the redirect and the presence of the canonical tab, mount and lazy-loaded module.
 
 This is a routing/parity step only. The old `/leases` mount, app, database and model are not removed in this tranche. Retirement remains gated on validating the complete Personal-profile workflow and auditing every remaining caller and schema dependency. No database was accessed or modified.
+
+
+### 2026-12-22 — Treasury provider remittance acknowledgement foundation
+
+Draft PR #557 adds the separate Treasury-to-Leasing provider-remittance path, aligned with the existing schema-v1 `PROVIDER_REMITTANCE_ACKNOWLEDGED` contract rather than creating a parallel event name.
+
+The operational evidence chain is explicit:
+
+1. A Treasury payment is approved, then separately released. Multi-user release is distinct from both initiator and approver.
+2. The payment is allocated in integer cents to an agreement, profile, deed and component, with stable provider and invoice references and an explicit entity/ledger scope.
+3. A matched, cleared negative bank statement line is explicitly linked to the released Treasury payment and its transaction. The immutable link prevents one bank line/transaction from being attached to another payment. Partial bank remittances and component allocations retain exact residuals.
+4. The provider acknowledgement is emitted only when the bank transaction also has an already-posted Books ledger event and journal-entry identity. The acknowledgement carries those existing IDs; it does not create another journal.
+5. Leasing verifies the signed Treasury producer, event schema, entity/ledger, agreement/profile/deed attribution and effective date, then records an immutable event. It does not change the packaging pool or Books.
+6. Treasury dispatch uses its own scoped leased outbox, retry/dead-letter handling and exact Leasing event-ID acknowledgement. It does not reuse the Treasury-to-Books journal dispatcher.
+
+**Accounting gate:** PR #557 currently requires an existing posted `TREASURY_TRANSFER_SETTLED` Books event for the linked transaction. Issue #132 must confirm that this is the correct Books accounting contract for external provider payments or define the required payment-specific contract and account roles. Until that is established, the remittance path fails closed; it must not infer an offset account or create a generic balancing journal.
+
+PR #557 is draft pending the full CI and Node profiling results and confirmation of the #132 accounting boundary. Tests use in-memory databases only. No local or other existing database was accessed or modified.
