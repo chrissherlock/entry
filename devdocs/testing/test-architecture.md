@@ -95,14 +95,15 @@ This is a hybrid layout: the top-level directories communicate test responsibili
 
 ## 5. CI and diagnostics
 
-The current required pull-request CI topology is seven independent jobs:
+The current required pull-request CI topology is eight independent jobs:
 
-- Four Node.js test-suite shards, using the exact `scripts.test` command from `package.json` with Node's native `--test-shard=1/4`, `2/4`, `3/4` and `4/4` partitioning. The command uses `--test-concurrency=8`, runs without Playwright devDependencies installed, and excludes the exact PDF text-layer test by name.
-- One PDF receipt text-extraction integration job, which runs that excluded test once with cached official Ubuntu Poppler packages (`libpoppler134`, `poppler-utils`) keyed by runner image version.
+- Four Node.js test-suite shards, using the exact `scripts.test` command from `package.json` with Node's native `--test-shard=1/4`, `2/4`, `3/4` and `4/4` partitioning. The command uses `--test-concurrency=8`, runs without Playwright devDependencies installed, and excludes the named `PDF text-layer extraction` and `Tesseract OCR` system-tool cases.
+- One PDF receipt text-extraction integration job (`pdf-text`), which runs the `PDF text-layer extraction` test with cached official Ubuntu Poppler packages (`libpoppler134`, `poppler-utils`) keyed by runner image version.
+- One Tesseract receipt OCR integration job (`receipt-ocr-tesseract`), which runs the real raster PNG and scanned-PDF (`pdftoppm` -> `tesseract`) `Tesseract OCR` tests with cached official Ubuntu Tesseract and Poppler packages (`poppler-utils`, `tesseract-ocr`, `tesseract-ocr-eng`) keyed by runner image version.
 - One Playwright browser acceptance job (`workers: 2`, `fullyParallel: false`), running pinned `chromium-headless-shell` (r1200) and `ffmpeg` (r1011) in CI with `Upload Playwright diagnostics` retained under `if: always()`.
 - One live dependency security-audit job (`dependency-audit`), running `npm audit --package-lock-only` against the live npm security advisory API so warm `node_modules` caches never bypass vulnerability checks.
 
-These jobs execute independently; the required CI critical path is the slowest required job, not the sum of their durations. The full-suite/V8 profiling workflow is a separate diagnostic workflow, not an additional required job in the seven-job CI set.
+These jobs execute independently; the required CI critical path is the slowest required job, not the sum of their durations. The full-suite/V8 profiling workflow is a separate diagnostic workflow, not an additional required job in the eight-job CI set.
 
 `scripts/ci-diagnose-test-files.sh` discovers `*.test.js` recursively beneath `test/`, sorts null-delimited paths, preserves nested relative paths and runs isolated per-file diagnostics only after a Node shard fails. It excludes both the PDF text-layer and local OCR-engine tests, which require separately provisioned tools. It is not run across every file on the passing path. The full profiling script separately runs the Node suite (excluding the PDF test already owned by its dedicated CI job) at configurable concurrency, captures V8 CPU profiles, and writes per-file timing, CPU-hotspot and schema-migration summaries.
 
