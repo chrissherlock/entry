@@ -121,7 +121,7 @@ export const MODULE_CONTROL_ACCOUNT_PATTERNS = Object.freeze({
     {
       role: 'NOVATED_PACKAGING_POOL',
       match: /novated\s+(packaging|pool|clearing)/i,
-      types: ['asset', 'liability'],
+      types: ['asset'],
       defaultAccount: {
         code: '1260',
         name: 'Novated Packaging Pool',
