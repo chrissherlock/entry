@@ -32,11 +32,11 @@ This is not permission to delete the Personal novated-lease feature. The old UI 
 
 | Existing behaviour | Canonical destination | Work still required |
 | --- | --- | --- |
-| Packaging account identity: employee, employer, provider, pay frequency, admin fee and notes | Novated deed plus contract metadata (or a small canonical packaging-profile table if grouping remains necessary) | Decide whether employee/provider grouping is represented by contract/deed metadata or a parent packaging profile. Do not recreate a second lease database. |
+| Packaging account identity: employee, employer, provider, pay frequency, admin fee and notes | Canonical `novated_packaging_profiles` table linked to one or more Novated deeds | Preserve the existing account grouping as a single canonical packaging profile; one profile may own multiple vehicle deeds. Do not flatten the account into duplicated per-vehicle records. |
 | Vehicle and finance details: vehicle label, financier, contract reference, dates, FBT base cost/treatment, monthly lease amounts | `lease_contracts`, `lease_assets`, `novated_deeds` | Add the missing canonical metadata fields and ensure contract/asset details are visible/editable. |
 | Residual value, ATO minimum residual estimate and estimated-vs-contractual distinction | `novated_deeds` plus `apps/leasing/ato-residual.js` | Persist estimate provenance separately from the contractual residual. Never let an estimate silently overwrite contract terms. |
-| Effective-dated pre-tax and post-tax deduction schedules | `packaging_deduction_schedules` | Add read/update/delete endpoints and preserve enough detail for the tax report; decide whether component-level detail remains necessary. |
-| Packaging pool inflows, finance payments, running costs, reimbursements, write-off settlements and adjustments | `packaging_pool_transactions` | Preserve event type, date, memo/reference, pre/post-tax split and GST-credit data where applicable; do not collapse materially different events into generic servicing rows. |
+| Effective-dated pre-tax and post-tax deduction schedules | `packaging_deduction_schedules` linked to a profile and optionally a deed | Add read/update/delete endpoints and preserve component-level detail. Profile-level schedules must not be duplicated once per vehicle. |
+| Packaging pool inflows, finance payments, running costs, reimbursements, write-off settlements and adjustments | `packaging_pool_transactions` linked to a profile and optionally a deed | Preserve event type, date, memo/reference, pre/post-tax split and GST-credit data where applicable. The pool balance is profile-level; a shared account-level event must be recorded once, not duplicated per vehicle. |
 | Mid-term onboarding and opening balances | `novated_deeds`, pool transactions and a controlled Books posting event | Preserve as-of date, opening residual savings, opening pool balance and the corresponding accounting evidence. Do not write directly to Books tables from Entry.Lease. |
 | Latest payout quote and quote date | `novated_deeds` | Add canonical fields and UI. |
 | Tax/GST savings report by financial year | Entry.Lease reporting service using canonical deed, schedules and transactions | Port the existing tested calculation engine and expose a canonical report endpoint. |
@@ -51,16 +51,17 @@ The current `migrateLegacyNovatedToLeasing()` implementation is a useful startin
 2. It skips a whole lease if that contract number already exists. A prior partial migration can therefore be mistaken for a complete migration.
 3. It does not wrap each lease and its child rows in one target transaction; a failure can leave a contract/deed without all schedules or pool transactions.
 4. It does not preserve several existing fields, including residual-estimate provenance, mid-term as-of date, opening residual savings, opening packaging-pool balance, opening journal reference, latest payout quote/date, residual/pool account IDs and settlement details.
-5. It collapses schedule component types into one pre-tax/post-tax row per effective window. That may be an intentional canonical simplification, but the information loss must be explicitly accepted or the schema must preserve the component detail.
-6. It maps several distinct legacy ledger event types to generic `SERVICING` transactions and loses the pre-tax/post-tax split and some journal linkage.
-7. It must detect and reconcile duplicate source records across the two legacy databases rather than silently treating matching integer IDs as the same record.
+5. It duplicates account-level schedules and account-level ledger events for every vehicle because it selects rows with `novated_lease_id IS NULL` once per legacy lease. This can multiply shared deductions and pool balances when one packaging account has multiple vehicles. The canonical model must preserve profile-level schedules/events once, with optional deed attribution.
+6. It collapses schedule component types into one pre-tax/post-tax row per effective window. Preserve component detail unless an explicit accounting/reporting decision approves the simplification.
+7. It maps several distinct legacy ledger event types to generic `SERVICING` transactions and loses the pre-tax/post-tax split and some journal linkage.
+8. It must detect and reconcile duplicate source records across the two legacy databases rather than silently treating matching integer IDs as the same record.
 
 The replacement must be source-aware, transactional, idempotent after partial failure, and produce a migration report with source/target row counts and reconciliation results. Keep the existing migration mechanism; this is a one-off local-data upgrade, not a reason to build a multi-release compatibility framework.
 
 ## Delivery sequence
 
 1. **Calculation ownership:** move the pure Novated engine and ATO residual estimator into `apps/leasing`; relocate unit tests to `test/unit/modules/leasing`. (PR #401.)
-2. **Canonical service/API parity:** extend the canonical schema and service for the required metadata, schedule lifecycle, pool transaction detail, ATO estimates, tax reports and mid-term opening balances. Add module-level unit and integration tests.
+2. **Canonical service/API parity:** add a canonical packaging-profile entity linked to one or more deeds; make schedules and pool transactions profile-level with optional deed attribution; extend deed metadata and schedule/transaction detail; add list/update/delete, ATO estimate, tax report and mid-term opening-balance APIs. Add module-level unit and integration tests.
 3. **Canonical UI parity:** add a Novated Packaging workbench/tab to `apps/leasing/public`; show Novated contracts instead of filtering them out; remove the Personal-profile redirect to `/leases`. Preserve the existing workflows while using canonical APIs.
 4. **Migration hardening:** make the old `apps/leases` and Books imports source-aware, transactional, idempotent and complete. Test empty, populated, duplicate and partially migrated source databases, plus fresh canonical provisioning.
 5. **Legacy surface removal:** remove the `apps/leases` app/mount/UI/database initialisation, Books `/api/v1/novated-leases` route/controller/UI/context service, and obsolete legacy model/schema after canonical parity and migration are verified.
