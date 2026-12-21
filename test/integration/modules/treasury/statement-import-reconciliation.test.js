@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { openTreasuryDatabase } from '../../../../apps/treasury/db.js';
 import { createTreasuryService, TreasuryError } from '../../../../apps/treasury/service.js';
 import { parseTreasuryStatementCsv, TreasuryStatementCsvError } from '../../../../apps/treasury/statement-csv.js';
+import { createTreasuryRemittancePersistenceAdapter } from '../../../../apps/treasury/remittance-outbox-dispatcher.js';
 
 function csv(rows) {
   return [
@@ -802,6 +803,96 @@ test('Treasury dead-letter replay preserves exact operational event identity and
       () => db.prepare('UPDATE treasury_remittance_outbox_replays SET reason = ? WHERE id = ?').run('rewrite', audit.id),
       /immutable/
     );
+  } finally {
+    db?.close();
+  }
+});
+
+
+test('Treasury allocation becomes REVERSED only after every partial reversal is acknowledged by Leasing', () => {
+  let db = null;
+  try {
+    db = openTreasuryDatabase(':memory:');
+    const service = createTreasuryService(db);
+    const account = service.createAccount({ bookId: 'book-reversal', name: 'Operating Bank', currency: 'AUD' });
+    const paymentId = Number(db.prepare(`
+      INSERT INTO treasury_payments (
+        book_id, source_account_id, beneficiary_name, amount_cents, currency,
+        requested_value_date, status, initiated_by, entity_id, ledger_id
+      ) VALUES ('book-reversal', ?, 'Vehicle Financier', 10000, 'AUD',
+        '2026-12-18', 'SETTLED', 'maker', 'entity-a', 7)
+    `).run(account.id).lastInsertRowid);
+    const allocationId = Number(db.prepare(`
+      INSERT INTO treasury_payment_allocations (
+        allocation_id, payment_id, entity_id, ledger_id, agreement_id, profile_id, deed_id,
+        component_type, amount_cents, currency, provider_name, provider_reference,
+        invoice_reference, effective_date, source_reference, evidence_json, status,
+        leasing_event_id, created_by
+      ) VALUES ('allocation-reversal-partial', ?, 'entity-a', 7, 'agreement-a', 1, 1,
+        'LEASE_PAYMENT', 10000, 'AUD', 'Vehicle Financier', 'FIN-001',
+        'INV-001', '2026-12-18', 'bank-payment-001', '{}', 'ACKNOWLEDGED',
+        'leasing-original-event', 'operator')
+    `).run(paymentId).lastInsertRowid);
+
+    const importId = Number(db.prepare(`
+      INSERT INTO treasury_statement_imports (
+        account_id, file_name, file_sha256, file_content, imported_by, row_count
+      ) VALUES (?, 'reversals.csv', ?, '', 'operator', 2)
+    `).run(account.id, 'a'.repeat(64)).lastInsertRowid);
+
+    const adapter = createTreasuryRemittancePersistenceAdapter(db);
+    const outboxIds = [];
+    for (let i = 0; i < 2; i++) {
+      const transactionId = Number(db.prepare(`
+        INSERT INTO treasury_transactions (
+          account_id, external_ref, txn_type, amount_cents, posted_date, value_date,
+          clearing_status, counterparty_name, reconciliation_status, journal_entry_id,
+          books_ledger_event_id
+        ) VALUES (?, ?, 'RECEIPT', 5000, '2026-12-19', '2026-12-19',
+          'CLEARED', 'Vehicle Financier', 'POSTED', ?, ?)
+      `).run(account.id, 'REV-TXN-' + i, 900 + i, 800 + i).lastInsertRowid);
+      const statementLineId = Number(db.prepare(`
+        INSERT INTO treasury_statement_lines (
+          import_id, account_id, line_number, external_ref, txn_type, amount_cents,
+          posted_date, value_date, currency, counterparty_name, parsed_record_sha256,
+          transaction_id, status
+        ) VALUES (?, ?, ?, ?, 'RECEIPT', 5000, '2026-12-19', '2026-12-19',
+          'AUD', 'Vehicle Financier', ?, ?, 'MATCHED')
+      `).run(importId, account.id, i + 1, 'REV-LINE-' + i, String(i + 1).repeat(64), transactionId).lastInsertRowid);
+      const outboxId = Number(db.prepare(`
+        INSERT INTO treasury_remittance_outbox (
+          idempotency_key, source_event_id, event_type, aggregate_id, entity_id, ledger_id,
+          effective_date, external_ref, description, payload_json, status, lease_token,
+          lease_expires_at
+        ) VALUES (?, ?, 'PROVIDER_REMITTANCE_REVERSED', ?, 'entity-a', 7,
+          '2026-12-19', ?, 'Partial reversal', '{}', 'pending', ?, '2026-12-20T00:00:00Z')
+      `).run('reversal-idem-' + i, 'reversal-event-' + i, allocationId,
+        'REV-' + i, 'lease-token-' + i).lastInsertRowid);
+      db.prepare(`
+        INSERT INTO treasury_payment_reversals (
+          reversal_id, allocation_id, payment_id, statement_line_id, transaction_id,
+          books_ledger_event_id, journal_entry_id, amount_cents, reason, reversed_by,
+          bank_evidence_digest, evidence_json, outbox_event_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, 5000, 'Provider refund', 'operator', ?, '{}', ?)
+      `).run('reversal-' + i, allocationId, paymentId, statementLineId, transactionId,
+        800 + i, 900 + i, String(i + 2).repeat(64), outboxId);
+      outboxIds.push(outboxId);
+    }
+
+    const postedAssignments = ["status = 'posted'", 'lease_token = NULL', 'lease_expires_at = NULL'];
+    const first = adapter.updateClaimed({
+      id: outboxIds[0], leaseToken: 'lease-token-0', assignments: postedAssignments,
+      metadata: { kind: 'posted', acknowledgement: { eventId: 'leasing-reversal-0' } },
+    });
+    assert.equal(first, 1);
+    assert.equal(db.prepare('SELECT status FROM treasury_payment_allocations WHERE id = ?').get(allocationId).status, 'ACKNOWLEDGED');
+
+    const second = adapter.updateClaimed({
+      id: outboxIds[1], leaseToken: 'lease-token-1', assignments: postedAssignments,
+      metadata: { kind: 'posted', acknowledgement: { eventId: 'leasing-reversal-1' } },
+    });
+    assert.equal(second, 1);
+    assert.equal(db.prepare('SELECT status FROM treasury_payment_allocations WHERE id = ?').get(allocationId).status, 'REVERSED');
   } finally {
     db?.close();
   }
