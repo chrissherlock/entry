@@ -388,13 +388,13 @@ export function createTaxService(db) {
     if (!allowedArrangements.includes(arrangementType)) throw new TaxError('Unsupported employee-vehicle arrangement type for GST assessment.', 400, 'INVALID_GST_ARRANGEMENT');
     const componentType = requireTaxText(input.componentType, 'componentType').toUpperCase();
     const supplierGstRegistered = input.supplierGstRegistered;
-    const recipientGstRegistered = input.recipientGstRegistered;
+    const claimantGstRegistered = input.claimantGstRegistered;
     const taxableSupplyToEmployer = input.taxableSupplyToEmployer;
     const purchaseOnBehalfOfEmployer = input.purchaseOnBehalfOfEmployer;
     const carLimitApplies = input.carLimitApplies;
     for (const [value, field] of [
       [supplierGstRegistered, 'supplierGstRegistered'],
-      [recipientGstRegistered, 'recipientGstRegistered'],
+      [claimantGstRegistered, 'claimantGstRegistered'],
       [taxableSupplyToEmployer, 'taxableSupplyToEmployer'],
       [purchaseOnBehalfOfEmployer, 'purchaseOnBehalfOfEmployer'],
       [carLimitApplies, 'carLimitApplies'],
@@ -451,7 +451,7 @@ export function createTaxService(db) {
     if (taxInvoiceStatus === 'WAIVER_APPLIES' && recipientPartyType !== 'EMPLOYER') {
       throw new TaxError('A Novated vehicle tax-invoice waiver assessment must identify the employer as recipient.', 422, 'GST_TAX_INVOICE_RECIPIENT_REQUIRED');
     }
-    const canSupportCredit = supplierGstRegistered && recipientGstRegistered &&
+    const canSupportCredit = supplierGstRegistered && claimantGstRegistered &&
       ['TAXABLE', 'MIXED'].includes(supplyTaxStatus) &&
       ['HELD', 'WAIVER_APPLIES'].includes(taxInvoiceStatus) &&
       (recipientPartyType === 'EMPLOYER' || purchaseOnBehalfOfEmployer) &&
@@ -477,7 +477,7 @@ export function createTaxService(db) {
       INSERT INTO employee_vehicle_gst_component_assessments (
         assessment_id, idempotency_key, book_id, tax_period_id, agreement_id, profile_id, deed_id,
         invoice_id, invoice_component_id, arrangement_type, component_type, supplier_gst_registered,
-        recipient_party_type, recipient_gst_registered, supply_tax_status, tax_invoice_status,
+        recipient_party_type, claimant_gst_registered, supply_tax_status, tax_invoice_status,
         tax_invoice_recipient, tax_invoice_reference, taxable_supply_to_employer,
         purchase_on_behalf_of_employer, creditable_purpose_bps, input_taxed_activity_bps,
         invoice_gross_cents, invoice_gst_cents, car_limit_applies, car_limit_gst_cap_cents,
@@ -487,7 +487,7 @@ export function createTaxService(db) {
     `).run(
       assessmentId, idempotencyKey, bookId, period.taxPeriodId, agreementId, profileId, deedId,
       invoiceId, invoiceComponentId, arrangementType, componentType, supplierGstRegistered ? 1 : 0,
-      recipientPartyType, recipientGstRegistered ? 1 : 0, supplyTaxStatus, taxInvoiceStatus,
+      recipientPartyType, claimantGstRegistered ? 1 : 0, supplyTaxStatus, taxInvoiceStatus,
       String(input.taxInvoiceRecipient || ''), String(input.taxInvoiceReference || ''),
       taxableSupplyToEmployer ? 1 : 0, purchaseOnBehalfOfEmployer ? 1 : 0,
       creditablePurposeBps, inputTaxedActivityBps, invoiceGrossCents, invoiceGstCents,
