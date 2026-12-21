@@ -540,15 +540,49 @@ test('Novated deed settlement preserves external facts without synthesizing a po
       row.action === 'NOVATED_SCHEDULE_DELETE'
     ), 'future schedule cancellation must have durable audit evidence');
 
+    // Compatibility guard: a previously persisted settlement may already reference
+    // a Books outbox event. New settlements above create no such event, but replay
+    // must still recover distinct acknowledgement identities if that reference exists.
+    const acknowledgementDb = openLeasingDatabase(dbPath);
+    let compatibilityOutboxId;
+    try {
+      const outboxInfo = acknowledgementDb.prepare(
+        'INSERT INTO outbox_events (idempotency_key, contract_id, event_type, entity_id, ledger_id, ' +
+        'effective_date, external_ref, description, payload_json, status, ledger_event_id, journal_entry_id, posted_at) ' +
+        "VALUES (?, ?, 'LEASE_PACKAGING_POOL_DISBURSED', 'default', 1, ?, ?, ?, ?, 'posted', ?, ?, ?)"
+      ).run(
+        'novated-settlement-compatibility-' + deed.id,
+        deed.contract_id,
+        settlement.terminationDate,
+        'NOVATED-SETTLEMENT-' + deed.id,
+        'Compatibility settlement acknowledgement fixture',
+        JSON.stringify({ deedId: deed.id, compatibilityFixture: true }),
+        91001,
+        92002,
+        '2026-12-22T00:00:00.000Z'
+      );
+      compatibilityOutboxId = Number(outboxInfo.lastInsertRowid);
+      acknowledgementDb.prepare(
+        'UPDATE novated_deeds SET settlement_outbox_event_id = ? WHERE id = ?'
+      ).run(compatibilityOutboxId, deed.id);
+    } finally {
+      acknowledgementDb.close();
+    }
+
     const replayRes = await request('/api/v1/novated-deeds/' + deed.id + '/settle', 'POST', settlement);
     assert.equal(replayRes.status, 201, await replayRes.clone().text());
     const replay = await replayRes.json();
     assert.equal(replay.idempotentReplay, true);
     assert.equal(replay.transaction, null,
       'replay must return no synthetic pool transaction');
-    assert.equal(replay.outboxEvent, null,
-      'replay must not invent a Books event for a reconciliation-only settlement');
-    assert.equal(replay.deed.settlement_outbox_event_id, null);
+    assert.equal(replay.outboxEvent.id, compatibilityOutboxId,
+      'replay must recover an already-linked source outbox identity');
+    assert.equal(replay.outboxEvent.status, 'posted');
+    assert.equal(replay.outboxEvent.ledger_event_id, 91001,
+      'replay must preserve the Books ledger-event identity separately');
+    assert.equal(replay.outboxEvent.journal_entry_id, 92002,
+      'replay must preserve the Books journal identity separately');
+    assert.equal(replay.deed.settlement_outbox_event_id, compatibilityOutboxId);
     assert.equal(replay.contract.id, settled.contract.id);
     assert.equal(replay.contract.status, settled.contract.status);
     assert.deepEqual(replay.assets, settled.assets);
@@ -561,10 +595,10 @@ test('Novated deed settlement preserves external facts without synthesizing a po
     assert.equal(profileAfterReplay.profile.transactions[0].id, priorPoolMovement.id,
       'the existing independently recorded pool movement must remain unchanged');
     const projectedDeed = profileAfterReplay.profile.deeds.find((row) => Number(row.id) === Number(deed.id));
-    assert.equal(projectedDeed.settlement_outbox_status, null);
-    assert.equal(projectedDeed.settlement_ledger_event_id, null);
-    assert.equal(projectedDeed.settlement_journal_entry_id, null);
-    assert.equal(projectedDeed.settlement_outbox_event_id, null);
+    assert.equal(projectedDeed.settlement_outbox_status, 'posted');
+    assert.equal(projectedDeed.settlement_ledger_event_id, 91001);
+    assert.equal(projectedDeed.settlement_journal_entry_id, 92002);
+    assert.equal(projectedDeed.settlement_outbox_event_id, compatibilityOutboxId);
 
     const conflictingReplay = await request('/api/v1/novated-deeds/' + deed.id + '/settle', 'POST', {
       ...settlement, contractPayoutCents: 2300000,
