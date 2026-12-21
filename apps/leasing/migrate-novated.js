@@ -145,7 +145,7 @@ function ensureDeed(sourceDb, targetDb, sourceKey, legacyLease, account, profile
     'opening_residual_savings_cents, opening_packaging_pool_cents, opening_journal_entry_id, latest_payout_quote_cents, ' +
     'latest_payout_quote_date, residual_asset_account_id, pool_liability_account_id, settlement_insurer_payout_cents, ' +
     'settlement_contract_payout_cents, settlement_pool_refund_cents, settlement_notes, status) ' +
-    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
   ).run(
     contractId, profileId, String(account.employer_name || ''), String(account.provider_name || ''),
     String(account.employee_name || ''), legacyLease.lease_start_date || new Date().toISOString().slice(0, 10),
