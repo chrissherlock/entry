@@ -1008,9 +1008,9 @@ export function createTreasuryService(db) {
           !Number.isSafeInteger(Number(row.journalEntryId)) || Number(row.journalEntryId) <= 0) {
         throw new TreasuryError('The matched bank transaction must be cleared and its separate Books event and journal acknowledgements must be persisted before remittance acknowledgement.', 409, 'PAYMENT_BOOKS_EVIDENCE_PENDING');
       }
-      if (String(row.counterpartyName || '').trim() &&
+      if (!String(row.counterpartyName || '').trim() ||
           String(row.counterpartyName).trim().toLocaleLowerCase() !== String(payment.beneficiary_name).trim().toLocaleLowerCase()) {
-        throw new TreasuryError('Bank statement counterparty does not match the payment beneficiary.', 409, 'PAYMENT_BENEFICIARY_MISMATCH');
+        throw new TreasuryError('Bank statement counterparty is missing or does not match the payment beneficiary.', 409, 'PAYMENT_BENEFICIARY_MISMATCH');
       }
       const allocations = db.prepare("SELECT * FROM treasury_payment_allocations WHERE payment_id = ? AND status = 'ALLOCATED' ORDER BY id").all(Number(paymentId));
       const allocationTotal = allocations.reduce((sum, allocation) => sum + Number(allocation.amount_cents), 0);
