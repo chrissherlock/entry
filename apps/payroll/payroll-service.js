@@ -917,6 +917,8 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
         }
         const sourceReference = String(component?.sourceReference || '').trim();
         if (!sourceReference || sourceReference.length > 200) throw new LedgerError('Pre-tax component sourceReference must contain 1 to 200 characters.', 400);
+        const agreementId = component?.agreementId ? String(component.agreementId).trim() : null;
+        if (agreementId && agreementId.length > 200) throw new LedgerError('Pre-tax component agreementId must not exceed 200 characters.', 400);
         if (sourceReferences.has(sourceReference)) throw new LedgerError('Deduction source references must be unique within a worker pay line.', 409);
         sourceReferences.add(sourceReference);
         if (['NOVATED_PRE_TAX', 'SALARY_SACRIFICED_SUPER'].includes(componentType) && !String(component?.agreementId || '').trim() && componentType === 'NOVATED_PRE_TAX') {
@@ -933,7 +935,7 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
           componentCode: String(component?.code || componentType).trim(),
           componentType,
           amountCents,
-          agreementId: component?.agreementId ? String(component.agreementId).trim().slice(0, 200) : null,
+          agreementId,
           profileId,
           deedId,
           effectiveDate,
@@ -951,6 +953,8 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
         }
         const sourceReference = String(component?.sourceReference || '').trim();
         if (!sourceReference || sourceReference.length > 200) throw new LedgerError('Post-tax component sourceReference must contain 1 to 200 characters.', 400);
+        const agreementId = component?.agreementId ? String(component.agreementId).trim() : null;
+        if (agreementId && agreementId.length > 200) throw new LedgerError('Post-tax component agreementId must not exceed 200 characters.', 400);
         if (sourceReferences.has(sourceReference)) throw new LedgerError('Deduction source references must be unique within a worker pay line.', 409);
         sourceReferences.add(sourceReference);
         if (componentType === 'NOVATED_ECM' && !String(component?.agreementId || '').trim()) {
