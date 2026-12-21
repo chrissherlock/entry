@@ -548,7 +548,7 @@ export function createTreasuryApp({
       const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 50));
       const rows = ctx.treasuryDb.prepare(`
         SELECT id, idempotency_key, source_event_id, event_type, aggregate_id, effective_date, status,
-               attempts, next_retry_at, last_error, leasing_event_id, posted_at, created_at
+               attempts, replay_count, next_retry_at, last_error, leasing_event_id, posted_at, created_at
         FROM treasury_remittance_outbox
         WHERE entity_id = ? AND ledger_id = ? AND (? = '' OR status = ?)
         ORDER BY id DESC LIMIT ?
@@ -577,6 +577,21 @@ export function createTreasuryApp({
     }
   });
 
+  router.post('/api/v1/remittance-outbox/:id/replay', authMw, (req, res) => {
+    try {
+      const ctx = getTreasuryContext(req);
+      const eventContext = getTreasuryEventContext(req);
+      const replay = ctx.service.replayTreasuryRemittanceOutboxEvent({
+        outboxEventId: req.params.id,
+        replayedBy: req.user?.username || 'operator',
+        reason: req.body?.reason,
+        ...eventContext,
+      });
+      res.status(202).json({ replay });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
   router.get('/api/v1/reconciliation/control-balances', authMw, (req, res) => {
     try {
       const ctx = getTreasuryContext(req);
