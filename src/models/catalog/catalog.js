@@ -55,7 +55,6 @@ import { createAssets } from '../operations/assets.js';
 import { createPayables } from '../operations/payables.js';
 import { createReceivables } from '../operations/receivables.js';
 import { createApprovals } from '../operations/approvals.js';
-import { createInventory } from '../../../apps/stock/inventory-service.js';
 import { createTaxEngine } from '../finance/tax.js';
 import { createFx } from '../finance/fx.js';
 import { createNovatedLease } from '../finance/novated-lease.js';
@@ -358,7 +357,6 @@ export function buildSystemContext(db, { taxOptions = {} } = {}) {
   const payables = createPayables(db, ledger);
   const receivables = createReceivables(db, ledger, payables);
   const approvals = createApprovals(db, ledger, payables, receivables);
-  const inventory = createInventory(db, ledger);
   const tax = createTaxEngine(db, ledger, taxOptions);
   const fx = createFx(db, ledger);
   const novatedLease = createNovatedLease(db, ledger);
@@ -390,7 +388,6 @@ export function buildSystemContext(db, { taxOptions = {} } = {}) {
     payables,
     receivables,
     approvals,
-    inventory,
     tax,
     fx,
     novatedLease,
