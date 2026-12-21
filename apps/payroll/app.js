@@ -124,7 +124,7 @@ export function createPayrollApp({
       ...(req.body ?? {}),
       idempotencyKey: req.body?.idempotencyKey || req.headers['idempotency-key'],
     }, active.id, req.user);
-    res.status(201).json({ calculation: result });
+    res.status(result.idempotentReplay ? 200 : 201).json({ calculation: result });
   });
 
   router.get('/api/v1/calculations/:id', requireAuth, requirePermission('payroll.manage'), (req, res) => {
