@@ -20,7 +20,7 @@ Every test suite is classified on two independent axes.
 | Contract | OpenAPI, event schemas, manifests and compatibility guarantees. |
 | Browser/end-to-end | Rendered user workflows and real browser interaction. |
 | Architecture/governance | Module boundaries, ownership, registration and repository governance. |
-| Migration/legacy | Upgrade, backup/restore, compatibility, deprecation, write-freeze and retirement proof. |
+| Migration/legacy | Upgrade, backup/restore, migration-origin, compatibility and legacy-behaviour evidence, including retirement only where the current retirement decision still authorises that mechanism. Historical tests for superseded retirement designs must be marked as such and must not be presented as current safety proof. |
 
 ### Domain ownership
 
