@@ -21,6 +21,7 @@ import {
 } from './novated-lease-engine.js';
 
 import { createLeasingRbac } from './rbac.js';
+import { createNovatedOpeningService } from './novated-opening.js';
 import {
   applyCpiRentReset,
   calculateLeaseVsBorrowToBuy,
@@ -82,6 +83,13 @@ function enqueueOutbox(db, {
 
 export function createLeasingEnterpriseService(db) {
   const rbac = createLeasingRbac(db);
+  const novatedOpening = createNovatedOpeningService(db, {
+    rbac,
+    enqueueOutbox: (targetDb, event) => enqueueOutbox(targetDb, event),
+    getPackagingProfileOrThrow: (profileId) => getPackagingProfileOrThrow(profileId),
+    getProfileContract: (profileId) => getProfileContract(profileId),
+    assertProfileScope: (profile, context) => assertProfileScope(profile, context),
+  });
 
   function updateContractMetadata(contractId, updates = {}, { userId = 'system', bookId = 'default' } = {}) {
     const c = getContractOrThrow(db, contractId);
@@ -686,6 +694,9 @@ export function createLeasingEnterpriseService(db) {
     for (const key of Object.keys(after)) {
       if (before[key] !== after[key]) changes[key] = { from: before[key], to: after[key] };
     }
+    if (['openingPackagingPoolCents', 'openingPoolAsOfDate', 'poolLiabilityAccountId', 'openingBalanceEquityAccountId'].some((key) => Object.hasOwn(changes, key))) {
+      novatedOpening.assertProfileOpeningFieldsMutable(profile);
+    }
     if (!Object.keys(changes).length) return getPackagingProfile(profile.id);
     return withTransaction(db, () => {
       db.prepare(
@@ -851,6 +862,9 @@ export function createLeasingEnterpriseService(db) {
     for (const [column, after] of Object.entries(values)) {
       const before = deed[column] ?? null;
       if (before !== after) changes[column] = { from: before, to: after };
+    }
+    if (['opening_residual_savings_cents', 'residual_asset_account_id', 'midterm_as_of_date'].some((key) => Object.hasOwn(changes, key))) {
+      novatedOpening.assertProfileOpeningFieldsMutable(profile);
     }
     if (!Object.keys(changes).length) return { deed, changes };
     return withTransaction(db, () => {
@@ -2551,6 +2565,9 @@ export function createLeasingEnterpriseService(db) {
     reversePackagingPoolTransaction,
     reconcilePackagingPool,
     getTaxSavingsReport,
+    postNovatedOpeningBalance: novatedOpening.postNovatedOpeningBalance,
+    reverseNovatedOpeningBalance: novatedOpening.reverseNovatedOpeningBalance,
+    getNovatedOpeningBalanceState: novatedOpening.getNovatedOpeningBalanceState,
     postPackagingPoolTransaction,
     revertNovatedDeed,
     getControlBalances,
