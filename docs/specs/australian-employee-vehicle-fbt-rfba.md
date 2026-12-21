@@ -347,3 +347,22 @@ The implementation must verify the current version and effective date of each so
 - [ATO — FBT guide for employers, effective salary sacrifice arrangements](https://www.ato.gov.au/law/view/document?DocNum=0210000087&FullDocument=true): where a fringe benefit has not been provided and an amount is cashed out at the end of a salary-sacrifice arrangement period, the amount is salary subject to ordinary PAYG and super guarantee rules.
 
 Source references must be reviewed annually and whenever ATO guidance, legislation, rates or a binding ruling changes. Store the exact source/version used by each finalised assessment.
+
+
+## 14. Implementation status — evidence snapshot tranche
+
+Entry.Tax now has an initial persistence/API tranche for employee-vehicle GST component assessments and per-agreement FBT assessment snapshots. The schema and service keep the tax facts separate from the legal wrapper and accounting classification:
+
+- GST assessments are per invoice component and capture arrangement form, supplier/employer claimant GST registration, recipient identity, taxable-supply status, tax-invoice or waiver evidence, creditable-purpose and input-taxed-activity percentages, gross/GST amounts, any applicable car-limit cap, an explicit assessed ITC outcome/amount, source evidence and rule version.
+- A positive ITC cannot be recorded when the supplier or recipient is not GST registered, the supply is not taxable/mixed, the tax-invoice evidence is missing/disputed, the employer is not the recipient (unless a documented purchase-on-behalf-of-employer case applies), creditable purpose is zero, or a partial novation lacks a taxable supply to the employer.
+- FBT snapshots separately retain gross taxable value, taxable value, employee contribution, pre-tax sacrifice, post-tax recipient contribution, FBT payable and the pre-gross-up taxable-value input for later employee RFBA aggregation. Exempt EV cases can have zero FBT payable and a non-zero RFBA input.
+- Assessment rows are immutable and idempotent. A separate immutable decision requires an independent approver. Periods that are lodged or locked reject new assessments.
+
+This tranche records an assessor-supplied calculation result and its inputs/outputs; it does **not** yet implement the statutory-formula/operating-cost calculation engine, automated GST entitlement computation, employer-level RFBA aggregation, STP submission/correction, or Books FBT posting. Those must be delivered as separate reviewed contracts rather than inferred from a Novated label or payroll deduction.
+
+Current ATO source references to maintain with effective dates include:
+- [GST and vehicles purchased under novated leases](https://www.ato.gov.au/businesses-and-organisations/gst-excise-and-indirect-taxes/gst/in-detail/your-industry/motor-vehicle-and-transport/gst-and-vehicles-purchased-under-novated-leases) — full/split-full novation, partial novation, recipient and tax-invoice differences, and reimbursement cases.
+- [Taxable value of a car fringe benefit](https://www.ato.gov.au/businesses-and-organisations/hiring-and-paying-your-workers/fringe-benefits-tax/types-of-fringe-benefits/fbt-on-cars-other-vehicles-parking-and-tolls/cars-and-fbt/taxable-value-of-a-car-fringe-benefit) — statutory formula and operating-cost methods.
+- [FBT rates and thresholds](https://www.ato.gov.au/tax-rates-and-codes/fringe-benefits-tax-rates-and-thresholds) — effective-dated FBT and gross-up rates and RFBA threshold.
+- [Salary sacrificing](https://www.ato.gov.au/Business/Fringe-benefits-tax/Salary-sacrificing/) — effective arrangement and benefit treatment.
+
