@@ -49,6 +49,10 @@ test('GST component assessment requires recipient, taxable-supply, invoice and c
       rationale: 'Independent review of invoice recipient and supporting evidence.',
     });
     assert.equal(approved.decision, 'APPROVED');
+    const gstWorkpaper = service.getPeriodWorkpaper('BAS-2026-Q2');
+    assert.equal(gstWorkpaper.employeeVehicleGstAssessments.length, 1);
+    assert.match(gstWorkpaper.employeeVehicleGstAssessments[0].evidence_json, /taxInvoice/);
+    assert.equal(gstWorkpaper.employeeVehicleGstAssessments[0].rule_version, 'AU_GST_NOVATED_2026_1');
 
     assert.throws(
       () => service.createEmployeeVehicleGstComponentAssessment({
@@ -106,7 +110,9 @@ test('FBT assessment keeps taxable value, FBT payable and RFBA contribution sepa
     assert.equal(approved.decision, 'APPROVED');
     const workpaper = service.getPeriodWorkpaper('FBT-2026-27');
     assert.equal(workpaper.employeeVehicleFbtAssessments.length, 1);
-    assert.equal(workpaper.employeeVehicleFbtAssessments[0].rfbaTaxableValueCents, 50000);
+    assert.equal(workpaper.employeeVehicleFbtAssessments[0].rfba_taxable_value_cents, 50000);
+    assert.match(workpaper.employeeVehicleFbtAssessments[0].calculation_inputs_json, /exemptionAssessment/);
+    assert.equal(workpaper.employeeVehicleFbtAssessments[0].rule_version, 'ATO_FBT_2026_27');
   } finally {
     db.close();
   }
