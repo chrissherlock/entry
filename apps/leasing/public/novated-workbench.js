@@ -183,6 +183,7 @@ async function loadProfile(id = activeId()) {
   renderOpeningBalance({ status: 'loading' });
   const data = await api(`/leasing/api/v1/novated-packaging-profiles/${id}`);
   renderProfile(data.profile);
+  renderOpeningBalance({ status: 'loading' });
   const opening = await api(`/leasing/api/v1/novated-packaging-profiles/${id}/opening-balance`);
   renderOpeningBalance(opening.openingBalance);
 }
