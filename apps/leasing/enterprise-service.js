@@ -616,21 +616,54 @@ export function createLeasingEnterpriseService(db) {
 
   function updatePackagingProfile(profileId, updates = {}, context = {}) {
     const profile = assertProfileScope(getPackagingProfileOrThrow(profileId), context);
-    assertProfileAuthorized(profile, context, 'NOVATED_PROFILE_UPDATE', getProfileContract(profile.id));
+    const auth = assertProfileAuthorized(profile, context, 'NOVATED_PROFILE_UPDATE', getProfileContract(profile.id));
     const frequency = String(updates.payFrequency ?? profile.pay_frequency).toUpperCase();
     if (!['WEEKLY', 'FORTNIGHTLY', 'MONTHLY'].includes(frequency)) {
       throw new LedgerError('Invalid packaging pay frequency.', 400);
     }
     const fee = Number(updates.preTaxAdminFeeCents ?? profile.pre_tax_admin_fee_cents);
     if (!Number.isSafeInteger(fee) || fee < 0) throw new LedgerError('Invalid pre-tax administration fee.', 400);
-    db.prepare(
-      'UPDATE novated_packaging_profiles SET employee_name = ?, employer_name = ?, provider_name = ?, ' +
-      'account_reference = ?, pay_frequency = ?, pre_tax_admin_fee_cents = ?, notes = ?, ' +
-      "updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?"
-    ).run(String(updates.employeeName ?? profile.employee_name), String(updates.employerName ?? profile.employer_name),
-      String(updates.providerName ?? profile.provider_name), String(updates.accountReference ?? profile.account_reference),
-      frequency, fee, String(updates.notes ?? profile.notes), profile.id);
-    return getPackagingProfile(profile.id);
+    const before = {
+      employeeName: profile.employee_name,
+      employerName: profile.employer_name,
+      providerName: profile.provider_name,
+      accountReference: profile.account_reference,
+      payFrequency: profile.pay_frequency,
+      preTaxAdminFeeCents: Number(profile.pre_tax_admin_fee_cents || 0),
+      notes: profile.notes,
+    };
+    const after = {
+      employeeName: String(updates.employeeName ?? profile.employee_name),
+      employerName: String(updates.employerName ?? profile.employer_name),
+      providerName: String(updates.providerName ?? profile.provider_name),
+      accountReference: String(updates.accountReference ?? profile.account_reference),
+      payFrequency: frequency,
+      preTaxAdminFeeCents: fee,
+      notes: String(updates.notes ?? profile.notes),
+    };
+    const changes = {};
+    for (const key of Object.keys(after)) {
+      if (before[key] !== after[key]) changes[key] = { from: before[key], to: after[key] };
+    }
+    if (!Object.keys(changes).length) return getPackagingProfile(profile.id);
+    return withTransaction(db, () => {
+      db.prepare(
+        'UPDATE novated_packaging_profiles SET employee_name = ?, employer_name = ?, provider_name = ?, ' +
+        'account_reference = ?, pay_frequency = ?, pre_tax_admin_fee_cents = ?, notes = ?, ' +
+        "updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?"
+      ).run(after.employeeName, after.employerName, after.providerName, after.accountReference,
+        after.payFrequency, after.preTaxAdminFeeCents, after.notes, profile.id);
+      rbac.recordApprovalLog({
+        aggregateType: 'novated_packaging_profile',
+        aggregateId: profile.id,
+        action: 'NOVATED_PROFILE_UPDATE',
+        actorUserId: context.userId || 'system',
+        actorRole: auth.roleKey,
+        decision: 'RECORDED',
+        reason: JSON.stringify({ before, after, changes }),
+      });
+      return getPackagingProfile(profile.id);
+    });
   }
 
   function resolveNovatedDeedValues(input = {}, existing = {}) {
