@@ -73,3 +73,47 @@ test('conduit settlement contract accepts external facts but never authorizes a 
   assert.equal(event.postingOwner, 'none_for_conduit');
   assert.equal(event.createsBooksJournal, false);
 });
+
+test('provider remittance acknowledgement retains Treasury Books event and journal identities', () => {
+  const event = validateEmployeeVehicleEvent({
+    eventType: 'PROVIDER_REMITTANCE_ACKNOWLEDGED',
+    schemaVersion: 1,
+    producerModule: 'entry.treasury',
+    eventId: 'treasury-remittance-001',
+    idempotencyKey: 'treasury-remittance-001',
+    payload: {
+      paymentId: 'PAYMENT-001', booksLedgerEventId: 82, journalEntryId: 93,
+      agreementId: 'EMP-VEH-001', profileId: 7, amountCents: 420000,
+      currency: 'AUD', effectiveDate: '2026-12-16',
+      sourceReference: 'BANK-TRANSFER-001', evidence: { bankStatementLine: 'BANK-LINE-001' },
+    },
+  });
+  assert.equal(event.postingOwner, 'entry.treasury');
+  assert.equal(event.payload.booksLedgerEventId, 82);
+  assert.equal(event.payload.journalEntryId, 93);
+  assert.equal(event.createsBooksJournal, false);
+});
+
+test('operational pool movement contract requires an explicit direction and does not imply GL ownership', () => {
+  const event = validateEmployeeVehicleEvent({
+    eventType: 'PACKAGING_POOL_MOVEMENT_RECORDED',
+    schemaVersion: 1,
+    producerModule: 'entry.lease',
+    eventId: 'pool-movement-001',
+    idempotencyKey: 'pool-movement-001',
+    payload: {
+      profileId: 7, deedId: 11, movementType: 'FINANCE_PAYMENT', direction: 'OUTFLOW',
+      amountCents: 85000, currency: 'AUD', effectiveDate: '2026-12-16',
+      sourceReference: 'FINANCIER-INVOICE-001', evidence: { invoice: 'INVOICE-001', payment: 'PAYMENT-001' },
+    },
+  });
+  assert.equal(event.postingOwner, 'not_implied_by_operational_pool');
+  assert.equal(event.payload.direction, 'OUTFLOW');
+  assert.equal(event.createsBooksJournal, false);
+  assert.throws(() => validateEmployeeVehicleEvent({
+    eventType: 'PACKAGING_POOL_MOVEMENT_RECORDED',
+    schemaVersion: 1, producerModule: 'entry.lease', eventId: 'bad-pool',
+    idempotencyKey: 'bad-pool',
+    payload: { ...event.payload, direction: 'MAYBE' },
+  }), /direction must be INFLOW or OUTFLOW/);
+});
