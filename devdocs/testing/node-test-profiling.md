@@ -36,7 +36,7 @@ The slowest-test ranking excludes parent tests that contain nested subtests so p
 
 ## CI profiling run
 
-The dedicated Node.js test profiling workflow runs automatically for the perf/unit-test-profiling pull-request branch, or can be started manually with the GitHub Actions Run workflow control after the workflow is available on the default branch.
+The dedicated Node.js test profiling workflow runs automatically for pull requests targeting `main` when they change tests (`test/**`), test/profiling tooling (`scripts/**`), GitHub Actions workflows, package manifests, Node/npm runtime configuration or Playwright configuration. It is no longer gated by branch-name prefixes. It can also be started manually with the GitHub Actions Run workflow control.
 
 It uploads the raw event log and generated summaries as a 14-day artifact. The profiling workflow is separate from required CI and does not change its runtime.
 
@@ -50,7 +50,7 @@ The current focused capture profiles the five slowest candidates identified in t
 
 Open a raw profile in Chrome DevTools (Performance panel, Load profile) or another compatible viewer. CPU profiles show sampled JavaScript/native CPU activity; they do not explain sleeps, network waits or other off-CPU time. Keep the timing report alongside them when interpreting results.
 
-The dedicated profiling workflow uploads these CPU profiles with the timing report. This extra capture runs only in the opt-in profiling workflow, never in normal required CI.
+The dedicated profiling workflow uploads these CPU profiles with the timing report. The capture runs in its separate workflow for every matching test/infrastructure PR; it does not add profiling overhead to the normal required CI jobs.
 
 ## How to use the first report
 
@@ -107,7 +107,7 @@ Run the complete suite with timing events and V8 CPU sampling enabled for the te
 
     npm run test:profile:full
 
-This remains opt-in. It uses the same test discovery, local-OCR skip pattern and eight-worker concurrency as the normal test command. It does not alter npm test or required CI.
+This runs automatically for matching test/infrastructure pull requests and remains manually dispatchable. It uses the same test discovery, local-OCR skip pattern and eight-worker concurrency as the normal test command. It does not alter `npm test` or add profiling overhead to the required functional CI jobs.
 
 The full capture writes events.jsonl, summary.json and summary.md; raw cpu/*.cpuprofile files; graphs/file-duration-chart.svg; graphs/slow-test-duration-chart.svg; graphs/aggregate-flamegraph.svg; graphs/cpu-timeline.svg; and graphs/profile-index.json.
 
