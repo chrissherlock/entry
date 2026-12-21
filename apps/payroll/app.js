@@ -14,6 +14,7 @@ import { createPayroll, parsePayrollCsv } from './payroll-service.js';
 import { openPayrollDatabase } from './db.js';
 import { calculateEmployeePayLine, validatePayRunTransition, PayrollEngineError } from './gross-to-net.js';
 import { migratePayrollFromEntryDb } from './migrate.js';
+import { dispatchPayrollAcknowledgementOutbox } from './acknowledgement-dispatcher.js';
 import { mountStandardModuleEndpoints } from '../../packages/shared-config/index.js';
 import { actorHasPermission } from '../../src/models/auth/permissions.js';
 
@@ -36,6 +37,23 @@ export function createPayrollApp({
 } = {}) {
   const router = express.Router();
   const dbCache = new Map();
+  const acknowledgementWorkerTimers = new Map();
+
+  function resolveLeasingDeliveryBaseUrl(req) {
+    const configured = String(process.env.ENTRY_LEASING_BASE_URL || '').trim();
+    if (configured) return configured;
+    const localPort = req.socket?.localPort || req.connection?.localPort || null;
+    return localPort ? `http://127.0.0.1:${localPort}` : '';
+  }
+
+  function ensureAcknowledgementWorker(ctx, leasingBaseUrl) {
+    if (!leasingBaseUrl || acknowledgementWorkerTimers.has(ctx.slug)) return;
+    const timer = setInterval(() => {
+      void dispatchPayrollAcknowledgementOutbox(ctx.payrollDb, { leasingBaseUrl }).catch(() => {});
+    }, 30000);
+    timer.unref?.();
+    acknowledgementWorkerTimers.set(ctx.slug, timer);
+  }
   const checkAppAccess = requireAppAccess
     ? requireAppAccess('payroll', 'Entry.Pay')
     : (_req, _res, next) => next();
@@ -187,6 +205,13 @@ export function createPayrollApp({
       idempotencyKey,
       entityId: req.context?.activeEntityId || 'default',
     }, active.id, req.user);
+    // Best-effort immediate delivery. The durable outbox remains authoritative;
+    // the dispatch endpoint and expired-lease recovery handle retries.
+    const leasingBaseUrl = resolveLeasingDeliveryBaseUrl(req);
+    if (leasingBaseUrl) {
+      ensureAcknowledgementWorker(ctx, leasingBaseUrl);
+      void dispatchPayrollAcknowledgementOutbox(ctx.payrollDb, { leasingBaseUrl }).catch(() => {});
+    }
     resolveAudit?.(req)?.record?.({
       actor: req.user,
       action: 'payroll.calculation_batch_post',
@@ -196,6 +221,30 @@ export function createPayrollApp({
       details: { runId: result.run?.id, journalEntryId: result.journalEntry?.id },
     });
     res.status(result.idempotentReplay ? 200 : 201).json(result);
+  });
+
+  // Retry delivery of durable Payroll acknowledgement facts to Leasing.
+  // The destination is server-configured or derived from the local listener port;
+  // Host and forwarded-host headers are deliberately not trusted.
+  router.post('/api/v1/acknowledgement-outbox/dispatch', requireAuth, requirePermission('payroll.manage'), async (req, res) => {
+    try {
+      const ctx = getPayrollContext(req);
+      const leasingBaseUrl = resolveLeasingDeliveryBaseUrl(req);
+      if (!leasingBaseUrl) {
+        return res.status(503).json({ error: 'No trusted local Leasing endpoint is available for Payroll acknowledgement delivery.' });
+      }
+      ensureAcknowledgementWorker(ctx, leasingBaseUrl);
+      const result = await dispatchPayrollAcknowledgementOutbox(ctx.payrollDb, {
+        leasingBaseUrl,
+        limit: req.body?.limit,
+      });
+      return res.json(result);
+    } catch (error) {
+      return res.status(Number(error?.status || 502)).json({
+        error: error?.message || 'Unable to dispatch Payroll acknowledgement outbox.',
+        code: error?.code || 'PAYROLL_ACKNOWLEDGEMENT_DISPATCH_FAILED',
+      });
+    }
   });
 
   router.get('/api/v1/calculations/:id', requireAuth, requirePermission('payroll.manage'), (req, res) => {
