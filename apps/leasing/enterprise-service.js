@@ -895,30 +895,21 @@ export function createLeasingEnterpriseService(db) {
       }
     }
 
-    // Novated packaging pool net balance as of cleanDate
-    const poolRows = db
-      .prepare(
-        `SELECT t.deed_id, t.running_pool_balance_cents AS bal
-         FROM packaging_pool_transactions t
-         JOIN novated_deeds d ON d.id = t.deed_id
-         JOIN lease_contracts c ON c.id = d.contract_id
-         WHERE t.tx_date <= ?
-           ${entityId ? 'AND c.entity_id = ?' : ''}
-           ${ledgerId !== null && ledgerId !== undefined && ledgerId !== '' ? 'AND c.ledger_id = ?' : ''}
-         ORDER BY t.deed_id ASC, t.tx_date DESC, t.id DESC`
-      )
-      .all(
-        cleanDate,
-        ...(entityId ? [String(entityId)] : []),
-        ...(ledgerId !== null && ledgerId !== undefined && ledgerId !== '' ? [Number(ledgerId)] : [])
-      );
-    const seenDeeds = new Set();
-    let novatedPoolCents = 0;
-    for (const pr of poolRows) {
-      if (seenDeeds.has(pr.deed_id)) continue;
-      seenDeeds.add(pr.deed_id);
-      novatedPoolCents += Number(pr.bal || 0);
+    // Novated packaging pool is an account/profile aggregate, not a deed balance.
+    const profileClauses = ['p.entity_id = p.entity_id'];
+    const profileParams = [cleanDate];
+    if (entityId) { profileClauses.push('p.entity_id = ?'); profileParams.push(String(entityId)); }
+    if (ledgerId !== null && ledgerId !== undefined && ledgerId !== '') {
+      profileClauses.push('p.ledger_id = ?'); profileParams.push(Number(ledgerId));
     }
+    const profileRows = db.prepare(
+      'SELECT p.id, COALESCE((' +
+      'SELECT t.running_pool_balance_cents FROM packaging_pool_transactions t ' +
+      'WHERE t.profile_id = p.id AND t.tx_date <= ? ORDER BY t.tx_date DESC, t.id DESC LIMIT 1' +
+      '), 0) AS bal FROM novated_packaging_profiles p WHERE ' + profileClauses.slice(1).join(' AND ')
+    ).all(...profileParams);
+    let novatedPoolCents = 0;
+    for (const profile of profileRows) novatedPoolCents += Number(profile.bal || 0);
 
     // Pending outbox events as of cleanDate
     const outboxClauses = ["status IN ('pending', 'failed')", 'effective_date <= ?'];
