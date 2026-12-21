@@ -20,6 +20,7 @@ import {
   SATELLITE_WORKBENCH_SPECS,
   renderSatelliteWorkbench,
 } from './workbenches/satellite-workbench.js';
+import { renderSettingsWorkbench } from './workbenches/settings-workbench.js';
 
 function esc(value) {
   return String(value ?? '')
@@ -263,6 +264,8 @@ async function boot() {
       }
       if (activeView === 'dag') {
         renderPermissionDagExplorer(root, capPayload);
+      } else if (activeView === 'settings') {
+        renderSettingsWorkbench(root, capPayload);
       } else if (activeView === 'books') {
         renderBooksWorkbench(root, capPayload);
       } else if (activeView === 'treasury') {
