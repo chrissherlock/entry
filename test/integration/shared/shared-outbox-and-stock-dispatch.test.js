@@ -433,3 +433,46 @@ test('Books adapter owns the strict two-identifier acknowledgement contract', ()
   assert.equal(adapter.isPermanentRejection(422, null, null), true);
   assert.equal(adapter.isPermanentRejection(503, null, null), false);
 });
+
+test('Books adapter trims its configured base URL and owns the signed ledger-event request', async () => {
+  const adapter = createBooksOutboxAdapter({ erpBooksBaseUrl: 'http://books.test///' });
+  let capturedUrl;
+  let capturedOptions;
+  const response = await adapter.deliver({
+    fetchImpl: async (url, options) => {
+      capturedUrl = url;
+      capturedOptions = options;
+      return { ok: true, status: 201, json: async () => ({ eventId: 31, journalEntryId: 41 }) };
+    },
+    authHeaders: {},
+    idempotencyKey: 'books-adapter-request-1',
+    requestId: 'req_books_adapter_1',
+    traceContext: { traceId: 'trace-books-adapter' },
+    sourceSystem: 'entry.stock',
+    moduleGuid: '11111111-1111-4111-8111-111111111111',
+    entityId: 'default',
+    ledgerId: 1,
+    event: { event_type: 'STOCK_TEST', effective_date: '2026-12-22' },
+    payload: { quantity: 2 },
+    signal: new AbortController().signal,
+  });
+  assert.equal(capturedUrl, 'http://books.test/api/v1/ledger-events');
+  assert.equal(capturedOptions.method, 'POST');
+  assert.equal(capturedOptions.headers['Idempotency-Key'], 'books-adapter-request-1');
+  assert.equal(capturedOptions.headers['X-Trace-Id'], 'trace-books-adapter');
+  assert.ok(capturedOptions.headers['X-Entry-Module-Auth'].startsWith('v1.'));
+  assert.deepEqual(JSON.parse(capturedOptions.body), {
+    eventType: 'STOCK_TEST',
+    sourceSystem: 'entry.stock',
+    sourceModuleGuid: '11111111-1111-4111-8111-111111111111',
+    entityId: 'default',
+    ledgerId: 1,
+    effectiveDate: '2026-12-22',
+    externalRef: undefined,
+    description: undefined,
+    payload: { quantity: 2 },
+  });
+  assert.equal(response.ok, true);
+  assert.equal(response.status, 201);
+  assert.deepEqual(response.body, { eventId: 31, journalEntryId: 41 });
+});
