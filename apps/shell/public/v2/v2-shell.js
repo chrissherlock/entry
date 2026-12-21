@@ -486,9 +486,16 @@ async function boot() {
     }
     updatePreAuthEnvStrip(document.getElementById('v2-env-strip'), env, capPayload.system?.name || '');
 
+    const isCurrentlyAdmin = String(capPayload.activeDuty || '').toLowerCase() === 'admin';
+    const dagFooterLink = document.getElementById('v2-nav-dag');
+    if (dagFooterLink) dagFooterLink.hidden = !isCurrentlyAdmin;
+    const settingsFooterLink = document.getElementById('v2-nav-settings');
+    if (settingsFooterLink) {
+      settingsFooterLink.textContent = isCurrentlyAdmin ? 'Settings & IAM' : 'My Preferences';
+    }
+
     const dutyBadge = document.getElementById('v2-duty-badge');
     if (dutyBadge) {
-      const isCurrentlyAdmin = String(capPayload.activeDuty || '').toLowerCase() === 'admin';
       const canSwitchToAdmin = !isCurrentlyAdmin && Boolean(capPayload.user?.hasAdminDuty);
       const canSwitchToOperator = isCurrentlyAdmin && Boolean(capPayload.user?.hasOperationalDuty);
       const canSwitch = canSwitchToAdmin || canSwitchToOperator;

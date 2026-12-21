@@ -30,15 +30,17 @@ async function fetchJson(url) {
 }
 
 export async function renderSettingsWorkbench(root, capPayload) {
-  const isAdmin =
-    capPayload.isErpAdmin === true ||
-    String(capPayload.activeDuty || '').toLowerCase() === 'admin';
+  const isAdminDuty = String(capPayload.activeDuty || '').toLowerCase() === 'admin';
   const tabs = [
     { id: 'preferences', label: 'My Preferences' },
-    { id: 'organisation', label: 'Organisation' },
-    { id: 'people', label: 'People & Access' },
-    { id: 'accounting', label: 'Accounting Configuration' },
-    ...(isAdmin ? [{ id: 'diagnostics', label: 'Tenant Diagnostics' }] : []),
+    ...(isAdminDuty
+      ? [
+          { id: 'organisation', label: 'Organisation' },
+          { id: 'people', label: 'People & Access' },
+          { id: 'accounting', label: 'Accounting Configuration' },
+          { id: 'diagnostics', label: 'Tenant Diagnostics' },
+        ]
+      : []),
   ];
 
   let activeTab = 'preferences';
@@ -116,9 +118,6 @@ export async function renderSettingsWorkbench(root, capPayload) {
             .join('')}</div>`
         : '<p class="v2-muted">Loading tenant module diagnostics&hellip;</p>';
       tabBody = `<div class="v2-stack">
-        <div class="entry-control-evidence">
-          <strong>Tenant Diagnostics (Admin Duty Only):</strong> Scoped strictly to this ERP tenant. Platform Catalog Administration remains isolated on <code>/systems</code>.
-        </div>
         ${modCards}
         <div class="v2-wb-actions">
           <a href="/request-traces.html" class="v2-btn v2-btn--secondary">Open Tenant Request Traces →</a>
@@ -130,23 +129,27 @@ export async function renderSettingsWorkbench(root, capPayload) {
     root.innerHTML = `<section class="v2-wb-header">
         <div>
           <div class="v2-wb-title-row">
-            <h1>Settings &amp; Access</h1>
-            <span class="entry-status-pill entry-status-pill--posted">v2.0 Daintree</span>
+            <h1>${isAdminDuty ? 'Settings &amp; Access' : 'My Preferences'}</h1>
           </div>
-          <p class="v2-muted">Personal preferences, organisation governance, interactive Permission DAG, accounting configuration &amp; tenant diagnostics.</p>
-        </div>
-        <div class="v2-wb-actions">
-          <a href="/settings.html" class="v2-btn v2-btn--ghost">Open Classic Settings</a>
+          <p class="v2-muted">${
+            isAdminDuty
+              ? 'Personal preferences, organisation governance, people &amp; access, accounting configuration &amp; diagnostics.'
+              : 'Manage your personal appearance, workspace view, and UI version preferences.'
+          }</p>
         </div>
       </section>
       <section class="v2-card">
-        <div class="v2-segmented-tabs" role="tablist" aria-label="Tenant Settings Sections">
-          ${tabs
-            .map(
-              (t) => `<button type="button" role="tab" class="v2-seg-tab" aria-selected="${activeTab === t.id ? 'true' : 'false'}" data-settings-tab="${esc(t.id)}">${esc(t.label)}</button>`
-            )
-            .join('')}
-        </div>
+        ${
+          tabs.length > 1
+            ? `<div class="v2-segmented-tabs" role="tablist" aria-label="Tenant Settings Sections">
+                ${tabs
+                  .map(
+                    (t) => `<button type="button" role="tab" class="v2-seg-tab" aria-selected="${activeTab === t.id ? 'true' : 'false'}" data-settings-tab="${esc(t.id)}">${esc(t.label)}</button>`
+                  )
+                  .join('')}
+              </div>`
+            : ''
+        }
         <div class="v2-tab-panel">${tabBody}</div>
       </section>`;
 
