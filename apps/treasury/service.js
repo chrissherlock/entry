@@ -769,6 +769,7 @@ export function createTreasuryService(db) {
     if (!acct) throw new TreasuryError(`Source account #${sourceAccountId} not found.`, 404, 'ACCOUNT_NOT_FOUND');
     const amt = Math.round(Number(amountCents || 0));
     if (!Number.isSafeInteger(amt) || amt <= 0) throw new TreasuryError('Payment amountCents must be a positive integer number of cents.', 400, 'INVALID_AMOUNT');
+    if (!String(beneficiaryName || '').trim()) throw new TreasuryError('Payment beneficiary name is required.', 400, 'PAYMENT_BENEFICIARY_REQUIRED');
     const cleanCurrency = String(currency || 'AUD').trim().toUpperCase();
     if (!/^[A-Z]{3}$/.test(cleanCurrency) || cleanCurrency !== String(acct.currency || '').toUpperCase()) throw new TreasuryError('Payment currency must match the source Treasury account currency.', 422, 'PAYMENT_CURRENCY_MISMATCH');
     const cleanEntityId = String(entityId || '').trim();
@@ -851,7 +852,7 @@ export function createTreasuryService(db) {
     return withTransaction(db, () => {
       const payment = db.prepare('SELECT * FROM treasury_payments WHERE id = ?').get(Number(paymentId));
       if (!payment) throw new TreasuryError('Treasury payment not found.', 404, 'PAYMENT_NOT_FOUND');
-      if (!['DRAFT', 'PENDING_APPROVAL'].includes(payment.status)) throw new TreasuryError('Allocations can only be added before payment approval.', 409, 'PAYMENT_ALLOCATION_LOCKED');
+      if (!['DRAFT', 'PENDING_APPROVAL'].includes(payment.status) && !(payment.status === 'APPROVED' && Number(payment.self_attested || 0) === 1)) throw new TreasuryError('Allocations can only be added before independent payment approval or for an explicitly self-attested payment.', 409, 'PAYMENT_ALLOCATION_LOCKED');
       if (String(payment.entity_id) !== cleanEntity || Number(payment.ledger_id) !== cleanLedger) {
         throw new TreasuryError('Payment allocation is outside the active entity or ledger.', 403, 'PAYMENT_SCOPE_MISMATCH');
       }
