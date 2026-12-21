@@ -172,7 +172,8 @@ If a legal structure, accounting classification, tax treatment, evidence or even
 ## 11. Related normative documents
 
 - [Leasing Domain Model and Accounting Boundaries](../leasing-domain-model.md) — domain concepts, classification and lifecycle invariants.
-- [Leasing Accounting Profiles](../leasing-accounting-profiles.md) — supported accounting scope and deferred capabilities.\n- [Australian Employee-Vehicle Tax, FBT and RFBA](../australian-employee-vehicle-fbt-rfba.md) — FBT, RFBA, operating-cost/logbook and ECM forecast requirements.
+- [Leasing Accounting Profiles](../leasing-accounting-profiles.md) — supported accounting scope and deferred capabilities.
+- [Australian Employee-Vehicle Tax, FBT and RFBA](../australian-employee-vehicle-fbt-rfba.md) — FBT, RFBA, operating-cost/logbook and ECM forecast requirements.
 - [Accounting Posting Rules Register](../accounting-posting-rules-register.md) — source-verified producers and Books handlers.
 - [ADR-0011](../../adr/0011-canonical-lease-module-consolidation.md) — canonical module and compatibility path.
 - [ADR-0010](../../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md) — outbox delivery contract.
