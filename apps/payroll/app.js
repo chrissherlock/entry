@@ -10,7 +10,7 @@
 
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createPayroll, parsePayrollCsv } from '../../src/models/operations/payroll.js';
+import { createPayroll, parsePayrollCsv } from './payroll-service.js';
 import { openPayrollDatabase } from './db.js';
 import { calculateEmployeePayLine, validatePayRunTransition, PayrollEngineError } from './gross-to-net.js';
 import { migratePayrollFromEntryDb } from './migrate.js';
