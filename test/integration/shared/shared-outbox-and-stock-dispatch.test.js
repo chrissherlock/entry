@@ -264,10 +264,11 @@ test('shared outbox rejects malformed successful Books acknowledgements without 
     });
     assert.equal(result.failed, 1);
     assert.equal(callbacks, 0);
-    const row = db.prepare("SELECT status, attempts, journal_entry_id FROM stock_outbox WHERE idempotency_key = 'ack_invalid_1'").get();
+    const row = db.prepare("SELECT status, attempts, journal_entry_id, ledger_event_id FROM stock_outbox WHERE idempotency_key = 'ack_invalid_1'").get();
     assert.equal(row.status, 'failed');
     assert.equal(row.attempts, 1, 'attempt is counted when delivery starts');
     assert.equal(row.journal_entry_id, null);
+    assert.equal(row.ledger_event_id, null, 'invalid Books event ID must never be persisted');
   } finally { db.close(); }
 });
 
