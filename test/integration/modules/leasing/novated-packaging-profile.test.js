@@ -199,3 +199,54 @@ test('Novated packaging profile aggregates two deeds, account-level schedules an
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+
+test('Novated workbench creates a contract and deed atomically within one packaging profile', async () => {
+  const app = createStandaloneLeasingApp({
+    inMemory: true,
+    resolveSystemSlug: () => 'profile-deed-atomic-test',
+    requireAuth: (req, _res, next) => {
+      req.user = { id: 1, username: 'profile.admin', role: 'admin', activeDuty: 'admin' };
+      next();
+    },
+  });
+  const server = app.listen(0);
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const request = (path, method = 'GET', body = undefined) => fetch(base + path, {
+    method,
+    headers: { 'Content-Type': 'application/json', 'X-Test-User': 'profile.admin' },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  try {
+    const profileResponse = await request('/api/v1/novated-packaging-profiles', 'POST', {
+      employeeName: 'Jamie Employee', employerName: 'Acme', providerName: 'FleetCo',
+      payFrequency: 'FORTNIGHTLY',
+    });
+    assert.equal(profileResponse.status, 201);
+    const profile = (await profileResponse.json()).profile;
+
+    const created = await request('/api/v1/novated-packaging-profiles/' + profile.id + '/deeds', 'POST', {
+      vehicleLabel: '2026 Example EV', financierName: 'Example Finance',
+      contractNumber: 'NOV-ATOMIC-001', deedStartDate: '2026-07-01', deedEndDate: '2029-06-30',
+      fbtBaseCostCents: 6500000, monthlyLeaseNetCents: 125000,
+      residualValueExGstCents: 1500000, residualValueIncGstCents: 1650000,
+    });
+    assert.equal(created.status, 201, await created.clone().text());
+    const createdBody = await created.json();
+    assert.equal(createdBody.deed.profile_id, profile.id);
+    assert.equal(createdBody.deed.vehicle_label, '2026 Example EV');
+    assert.equal(createdBody.contract.leaseType, 'novated');
+
+    const before = await request('/api/v1/contracts');
+    const beforeCount = (await before.json()).contracts.length;
+    const rejected = await request('/api/v1/novated-packaging-profiles/' + profile.id + '/deeds', 'POST', {
+      vehicleLabel: 'Invalid date vehicle', financierName: 'Example Finance',
+      contractNumber: 'NOV-ATOMIC-INVALID', deedStartDate: 'not-a-date', deedEndDate: '2029-06-30',
+    });
+    assert.equal(rejected.status, 400);
+    const after = await request('/api/v1/contracts');
+    assert.equal((await after.json()).contracts.length, beforeCount, 'failed deed creation must roll back its lease contract');
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
