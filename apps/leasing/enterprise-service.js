@@ -853,8 +853,16 @@ export function createLeasingEnterpriseService(db) {
       throw new LedgerError('The assessment assessor must be the authenticated actor.', 403);
     }
     const latest = db.prepare(
-      'SELECT id, version FROM employee_vehicle_accounting_assessments WHERE agreement_id = ? ORDER BY version DESC LIMIT 1'
+      'SELECT x.id, x.version, ap.decision FROM employee_vehicle_accounting_assessments x ' +
+      'LEFT JOIN employee_vehicle_assessment_approvals ap ON ap.assessment_id = x.id ' +
+      'WHERE x.agreement_id = ? ORDER BY x.version DESC LIMIT 1'
     ).get(agreement.agreement_id);
+    if (latest && !latest.decision) {
+      throw new LedgerError('The prior accounting assessment is awaiting an independent decision.', 409);
+    }
+    if (latest?.decision === 'APPROVED') {
+      throw new LedgerError('An approved active agreement classification cannot be changed in place; create an approved successor agreement.', 409);
+    }
     const version = Number(latest?.version || 0) + 1;
     const info = db.prepare(
       'INSERT INTO employee_vehicle_accounting_assessments (agreement_id, version, classification, framework, jurisdiction, ' +
