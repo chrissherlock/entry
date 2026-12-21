@@ -36,7 +36,7 @@ The extraction is incomplete while specialist modules still depend on operationa
 | `/api/v1/loan-audits*` | `src/controllers/loan-audit.js` | `createLoanAuditRouter(deps)` | Loan |
 | `/api/v1/novated-leases*` | `src/controllers/novated-lease.js` | `createNovatedLeaseRouter(deps)` | Lease |
 
-The RFC 8594 guard in `src/middleware/legacy-operational-deprecation.js` wraps these paths and optionally blocks writes using `ENTRY_BLOCK_LEGACY_OPERATIONAL_WRITES=1`. The separate `ENTRY_DISABLE_LEGACY_OPERATIONAL_ROUTES` switch prevents the four routers from being mounted. These are transitional controls, not the final architecture.
+The RFC 8594 guard in `src/middleware/legacy-operational-deprecation.js` wraps these paths and optionally blocks writes using `ENTRY_BLOCK_LEGACY_OPERATIONAL_WRITES=1`. The separate `ENTRY_DISABLE_LEGACY_OPERATIONAL_ROUTES` switch prevents the four routers from being mounted. The Payroll Books API has been removed; the remaining guarded routes are Inventory, Loan Audit and Novated Lease. These controls are transitional, not the final architecture.
 
 ### 2.2 The old `/leases` application is still a live application, not merely a redirect
 
@@ -50,7 +50,7 @@ There is an important mismatch between ADR-0011's intended compatibility descrip
 
 Therefore `/leases` is still a second operational application and persistence path despite the ADR's canonical-module decision. Removing it requires confirming that all required Personal-profile novated-lease workflows are available in the canonical app and that its old database migration has been verified.
 
-### 2.3 Shared operational services still live under Books source paths
+### 2.3 Service ownership and remaining Books-context composition
 
 | Specialist application | Current imported service | Current consumers found |
 | --- | --- | --- |
