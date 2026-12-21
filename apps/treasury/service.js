@@ -1059,7 +1059,13 @@ export function createTreasuryService(db) {
           deedId: Number(allocation.deed_id),
           componentType: allocation.component_type,
           amountCents: Number(allocation.amount_cents),
+          currency: allocation.currency,
+          providerName: allocation.provider_name,
+          providerReference: allocation.provider_reference,
           invoiceReference: allocation.invoice_reference,
+          effectiveDate: allocation.effective_date,
+          sourceReference: allocation.source_reference,
+          allocationEvidence: JSON.parse(allocation.evidence_json || '{}'),
         })),
       })).digest('hex');
       const settledAt = utcNowIso();
