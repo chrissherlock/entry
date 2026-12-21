@@ -1505,11 +1505,6 @@ export function createLeasingEnterpriseService(db) {
     const auth = assertProfileAuthorized(profile, context, 'NOVATED_POOL_REVERSE', contract);
     const wasInflow = original.tx_type === 'DEDUCTION_INFLOW' || original.tx_type === 'REFUND';
     const reversalType = wasInflow ? 'ADMIN_FEE' : 'REFUND';
-    const sourceEventType = original.source_event_type || (
-      original.tx_type === 'DEDUCTION_INFLOW' ? 'payroll_deduction' :
-      original.tx_type === 'FINANCE_PAYMENT' ? 'financier_payment' :
-      original.tx_type === 'REFUND' ? 'employee_reimbursement' : 'running_cost_disbursement'
-    );
     return withTransaction(db, () => {
       const info = db.prepare(
         'INSERT INTO packaging_pool_transactions (profile_id, deed_id, tx_date, tx_type, source_event_type, ' +
