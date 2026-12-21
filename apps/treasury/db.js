@@ -161,7 +161,18 @@ export function ensureTreasurySchema(db) {
     CREATE TRIGGER IF NOT EXISTS trg_treasury_payment_allocation_locked_update
       BEFORE UPDATE ON treasury_payment_allocations
       WHEN (SELECT status FROM treasury_payments WHERE id = OLD.payment_id) IN ('RELEASED', 'SETTLED')
-      BEGIN SELECT RAISE(ABORT, 'Payment allocations are immutable after release.'); END;
+       AND (
+         NEW.allocation_id IS NOT OLD.allocation_id OR NEW.payment_id IS NOT OLD.payment_id OR
+         NEW.entity_id IS NOT OLD.entity_id OR NEW.ledger_id IS NOT OLD.ledger_id OR
+         NEW.agreement_id IS NOT OLD.agreement_id OR NEW.profile_id IS NOT OLD.profile_id OR
+         NEW.deed_id IS NOT OLD.deed_id OR NEW.component_type IS NOT OLD.component_type OR
+         NEW.amount_cents IS NOT OLD.amount_cents OR NEW.currency IS NOT OLD.currency OR
+         NEW.provider_name IS NOT OLD.provider_name OR NEW.provider_reference IS NOT OLD.provider_reference OR
+         NEW.invoice_reference IS NOT OLD.invoice_reference OR NEW.effective_date IS NOT OLD.effective_date OR
+         NEW.source_reference IS NOT OLD.source_reference OR NEW.evidence_json IS NOT OLD.evidence_json OR
+         NEW.created_by IS NOT OLD.created_by OR NEW.created_at IS NOT OLD.created_at
+       )
+      BEGIN SELECT RAISE(ABORT, 'Payment allocation identity and evidence are immutable after release.'); END;
     CREATE TRIGGER IF NOT EXISTS trg_treasury_payment_allocation_locked_delete
       BEFORE DELETE ON treasury_payment_allocations
       WHEN (SELECT status FROM treasury_payments WHERE id = OLD.payment_id) IN ('RELEASED', 'SETTLED')
@@ -314,6 +325,7 @@ export function ensureTreasurySchema(db) {
     CREATE INDEX IF NOT EXISTS idx_treasury_outbox_status ON treasury_events_outbox(status, next_retry_at);
   `);
 
+  db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_treasury_payment_release_reference ON treasury_payments(entity_id, ledger_id, release_reference) WHERE release_reference <> '';");
   const paymentColumns = new Set(db.prepare('PRAGMA table_info(treasury_payments)').all().map((column) => column.name));
   for (const [column, definition] of [
     ['entity_id', "TEXT NOT NULL DEFAULT 'default'"],
