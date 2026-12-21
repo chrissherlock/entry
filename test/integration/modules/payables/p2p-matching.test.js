@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { openPayablesDatabase } from '../../../../apps/payables/db.js';
+import { DatabaseSync } from 'node:sqlite';
+import { ensurePayablesSchema, openPayablesDatabase } from '../../../../apps/payables/db.js';
 import { createPayablesService, PayablesError } from '../../../../apps/payables/service.js';
 
 test('Layer 3 Slice 1: 3-way PO+Receipt matching, duplicate invoice blocking, and SoD payment batch approvals', () => {
@@ -64,6 +65,92 @@ test('Layer 3 Slice 1: 3-way PO+Receipt matching, duplicate invoice blocking, an
     );
     const approved = svc.approvePaymentBatch({ batchId: batch.id, approverId: 'controller.sam' });
     assert.equal(approved.status, 'APPROVED');
+  } finally {
+    db.close();
+  }
+});
+
+
+test('Payables persists both Books acknowledgement identities on invoice posting', async () => {
+  const db = openPayablesDatabase(':memory:');
+  const svc = createPayablesService(db);
+  try {
+    const supplier = svc.createSupplier({ bookId: 'b1', legalName: 'Acknowledgement Test Supplier' });
+    const po = svc.createPurchaseOrder({
+      bookId: 'b1',
+      supplierId: supplier.id,
+      poNumber: 'PO-ACK-1',
+      subtotalCents: 25000,
+      taxCents: 2500,
+    });
+    const captured = svc.captureAndMatchInvoice({
+      bookId: 'b1',
+      supplierId: supplier.id,
+      purchaseOrderId: po.id,
+      invoiceNumber: 'INV-ACK-1',
+      subtotalCents: 25000,
+      taxCents: 2500,
+    });
+
+    const results = await svc.dispatchPayablesOutbox({
+      erpBooksBaseUrl: 'https://books.example.test',
+      moduleGuid: 'payables-test-module',
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ eventId: 81001, journalEntryId: 91001 }),
+      }),
+    });
+
+    assert.equal(results[0].status, 'posted');
+    const invoice = db.prepare(
+      'SELECT posting_status, books_event_id, journal_entry_id FROM payables_invoices WHERE id = ?'
+    ).get(captured.invoice.id);
+    assert.equal(invoice.posting_status, 'POSTED');
+    assert.equal(invoice.books_event_id, 81001);
+    assert.equal(invoice.journal_entry_id, 91001);
+
+    const outbox = db.prepare(
+      'SELECT status, ledger_event_id, journal_entry_id FROM payables_events_outbox WHERE id = ?'
+    ).get(captured.outboxEvent.outboxEventId);
+    assert.equal(outbox.status, 'posted');
+    assert.equal(outbox.ledger_event_id, 81001);
+    assert.equal(outbox.journal_entry_id, 91001);
+  } finally {
+    db.close();
+  }
+});
+
+test('Payables schema upgrade adds Books provenance columns without rewriting existing rows', () => {
+  const db = new DatabaseSync(':memory:');
+  try {
+    db.exec(`
+      CREATE TABLE payables_invoices (
+        id INTEGER PRIMARY KEY,
+        journal_entry_id INTEGER
+      );
+      CREATE TABLE payables_events_outbox (
+        id INTEGER PRIMARY KEY,
+        journal_entry_id INTEGER
+      );
+      INSERT INTO payables_invoices (id, journal_entry_id) VALUES (1, 77);
+      INSERT INTO payables_events_outbox (id, journal_entry_id) VALUES (1, 77);
+    `);
+
+    ensurePayablesSchema(db);
+
+    const invoiceColumns = new Set(db.prepare('PRAGMA table_info(payables_invoices)').all().map((column) => column.name));
+    const outboxColumns = new Set(db.prepare('PRAGMA table_info(payables_events_outbox)').all().map((column) => column.name));
+    assert.ok(invoiceColumns.has('books_event_id'));
+    assert.ok(outboxColumns.has('ledger_event_id'));
+    assert.deepEqual(
+      db.prepare('SELECT id, journal_entry_id, books_event_id FROM payables_invoices').get(),
+      { id: 1, journal_entry_id: 77, books_event_id: null }
+    );
+    assert.deepEqual(
+      db.prepare('SELECT id, journal_entry_id, ledger_event_id FROM payables_events_outbox').get(),
+      { id: 1, journal_entry_id: 77, ledger_event_id: null }
+    );
   } finally {
     db.close();
   }
