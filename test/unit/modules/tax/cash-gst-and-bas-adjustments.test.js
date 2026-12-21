@@ -89,7 +89,10 @@ test('#57: Pure lodged-BAS helper determinism, freezing and adjustment input val
 
   // The pure factory produces a deterministic hash for the same canonical payload and freezes its result.
   assert.equal(snapshot.snapshotHash, repeatedSnapshot.snapshotHash);
+  assert.equal(snapshot.immutable, true);
   assert.equal(Object.isFrozen(snapshot), true);
+  assert.equal(snapshot.label1aGstCollectedCents, 10000);
+  assert.equal(snapshot.snapshotHash.length, 64);
   assert.throws(() => { snapshot.label1aGstCollectedCents = 99999; }, TypeError);
 
   assert.throws(
@@ -101,21 +104,36 @@ test('#57: Pure lodged-BAS helper determinism, freezing and adjustment input val
     /reason of at least 10 characters/i
   );
 
-  const adj = recordPostLodgementAdjustment({
+  const adjustmentInput = {
     lodgedSnapshot: snapshot,
     sourceTransactionId: 'JE-412',
     adjustmentPeriodStart: '2026-10-01',
     adjustmentPeriodEnd: '2026-12-31',
-    delta1aCents: -1000.4,
-    delta1bCents: 500.6,
     reason: 'Late-discovered Q1 customer credit note and missing supplier tax invoice',
     actorId: 'accountant_sam',
     recordedAt: '2026-10-02T00:00:00.000Z',
+  };
+  // Preserve the negative post-lodgement adjustment regression: a credit-note
+  // correction reduces net GST payable without mutating the lodged snapshot.
+  const adj = recordPostLodgementAdjustment({
+    ...adjustmentInput,
+    delta1aCents: -1000,
+    delta1bCents: 500,
   });
-  // Pure adjustment input normalisation rounds each delta to whole cents and freezes the result.
-  assert.equal(adj.delta1aCents, -1000);
-  assert.equal(adj.delta1bCents, 501);
+  assert.equal(adj.originalSnapshotHash, snapshot.snapshotHash);
+  assert.equal(adj.mutatesLodgedSnapshot, false);
+  assert.equal(adj.netDeltaPayableCents, -1500);
   assert.equal(Object.isFrozen(adj), true);
+
+  // Pure adjustment input normalisation rounds each delta to whole cents.
+  const roundedAdj = recordPostLodgementAdjustment({
+    ...adjustmentInput,
+    sourceTransactionId: 'JE-413',
+    delta1aCents: -1000.4,
+    delta1bCents: 500.6,
+  });
+  assert.equal(roundedAdj.delta1aCents, -1000);
+  assert.equal(roundedAdj.delta1bCents, 501);
 });
 
 
