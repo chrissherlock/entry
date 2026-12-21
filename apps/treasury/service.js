@@ -835,6 +835,7 @@ export function createTreasuryService(db) {
       throw new TreasuryError('Allocation identity, agreement, provider, invoice, source reference and actor are required.', 400, 'PAYMENT_ALLOCATION_FIELDS_REQUIRED');
     }
     if (!Number.isSafeInteger(amount) || amount <= 0) throw new TreasuryError('Allocation amount must be positive integer cents.', 400, 'INVALID_AMOUNT');
+    if (!Number.isSafeInteger(Number(paymentId)) || Number(paymentId) <= 0 || !Number.isSafeInteger(Number(profileId)) || Number(profileId) <= 0 || !Number.isSafeInteger(Number(deedId)) || Number(deedId) <= 0) throw new TreasuryError('Payment, profile and deed identifiers must be positive integers.', 400, 'PAYMENT_ALLOCATION_ID_INVALID');
     if (!/^[A-Z]{3}$/.test(cleanCurrency)) throw new TreasuryError('Allocation currency must be a three-letter ISO code.', 400, 'INVALID_CURRENCY');
     if (!['LEASE_PAYMENT', 'RUNNING_COST', 'ADMIN_FEE', 'RESIDUAL_PAYOUT', 'INSURANCE', 'OTHER'].includes(cleanComponent)) {
       throw new TreasuryError('Unsupported provider remittance component type.', 400, 'INVALID_REMITTANCE_COMPONENT');
