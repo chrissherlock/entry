@@ -40,6 +40,7 @@ function unit(values = {}) {
     'Environment=ENTRY_LOG_MANAGER=systemd',
     'Environment=ENTRY_LOG_SCOPE=system',
     'Environment=ENTRY_LOG_UNIT=entry.service',
+    'CacheDirectory=entry',
     'Environment=ENTRY_CONFIG_DATA_DIR=' + data,
     'Environment=DATA_DIR=' + data,
     'ExecStart=/usr/bin/env bash /opt/entry/scripts/start-entry.sh',
