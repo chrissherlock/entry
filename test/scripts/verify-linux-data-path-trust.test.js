@@ -65,6 +65,21 @@ test('rejects default ACLs that make newly created entries writable by everyone'
   assert.throws(() => verifyLinuxDataPathTrust({ target: f.target, serviceUser: 'service', serviceGroup: 'entry-test', runner: f.runner }), /Default ACL grants write access to everyone/);
 });
 
+test('fails closed when ACL output is empty or missing required base entries', (t) => {
+  const f = fixture(t, { acl: '# no ACL data returned\n' });
+  assert.throws(() => verifyLinuxDataPathTrust({ target: f.target, serviceUser: 'service', serviceGroup: 'entry-test', runner: f.runner }), /Incomplete ACL output/);
+});
+
+test('fails closed when ACL output contains malformed or duplicate entries', (t) => {
+  const f = fixture(t, { acl: 'user::rwx\ngroup::---\nother::---\nuser:abc:rwx\n' });
+  assert.throws(() => verifyLinuxDataPathTrust({ target: f.target, serviceUser: 'service', serviceGroup: 'entry-test', runner: f.runner }), /Non-numeric ACL identity/);
+});
+
+test('rejects default group ACL write grants shared with an untrusted account', (t) => {
+  const f = fixture(t, { acl: 'user::rwx\ngroup::---\nother::---\ndefault:user::rwx\ndefault:group::rwx\ndefault:other::---\n' });
+  assert.throws(() => verifyLinuxDataPathTrust({ target: f.target, serviceUser: 'service', serviceGroup: 'entry-test', runner: f.runner }), /shared with untrusted account outsider/);
+});
+
 test('fails closed when getfacl is unavailable', (t) => {
   const f = fixture(t);
   const runner = (command, args, options) => command === 'getfacl'
