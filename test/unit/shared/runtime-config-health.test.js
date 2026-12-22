@@ -32,9 +32,41 @@ test('validateRuntimeConfig warns on unrestricted proxy trust and permits develo
   });
   assert.equal(devAllowed.ok, true);
   assert.equal(devAllowed.config.port, 0);
+  assert.equal(devAllowed.config.host, null);
   assert.equal(devAllowed.warnings.length, 1);
   assert.equal(Object.hasOwn(devAllowed.config, 'minPasswordLength'), false);
 
+});
+
+test('runtime listener configuration validates port and host and preserves ephemeral port semantics', () => {
+  const defaults = validateRuntimeConfig({});
+  assert.equal(defaults.ok, true);
+  assert.equal(defaults.config.port, 3000);
+  assert.equal(defaults.config.host, null);
+
+  for (const [value, expected] of [['0', 0], ['1', 1], ['65535', 65535]]) {
+    const result = validateRuntimeConfig({ PORT: value });
+    assert.equal(result.ok, true, `PORT=${value} should be accepted`);
+    assert.equal(result.config.port, expected);
+  }
+
+  for (const value of ['', ' ', '-1', '+1', '1.5', '3000x', '65536', 'NaN']) {
+    const result = validateRuntimeConfig({ PORT: value });
+    assert.equal(result.ok, false, `PORT=${JSON.stringify(value)} should be rejected`);
+    assert.ok(result.errors.some((error) => error.includes('PORT')));
+  }
+
+  for (const host of ['localhost', '127.0.0.1', '::1', '0.0.0.0', 'entry.internal.example']) {
+    const result = validateRuntimeConfig({ HOST: host });
+    assert.equal(result.ok, true, `HOST=${host} should be accepted: ${result.errors.join('; ')}`);
+    assert.equal(result.config.host, host);
+  }
+
+  for (const host of ['', 'bad host', 'https://localhost', 'localhost:3000', 'bad_name']) {
+    const result = validateRuntimeConfig({ HOST: host });
+    assert.equal(result.ok, false, `HOST=${JSON.stringify(host)} should be rejected`);
+    assert.ok(result.errors.some((error) => error.includes('HOST')));
+  }
 });
 
 test('runtime proxy trust accepts only explicit Express-safe forms and returns normalized values', () => {
