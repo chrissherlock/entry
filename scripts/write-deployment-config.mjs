@@ -244,8 +244,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
 
   try {
     const config = writeDeploymentConfig(options);
-    process.stdout.write('Deployment configuration validated and written: ' + (options.filePath ?? '/etc/entry/entry.json') + '\n');
-    process.stdout.write('Effective data directory: ' + config.storage.dataDirectory + '\n');
+    process.stdout.write(JSON.stringify(config) + '\n');
   } catch (error) {
     process.stderr.write('Error: ' + error.message + '\n');
     process.exit(1);
