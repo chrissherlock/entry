@@ -174,7 +174,7 @@ if [[ "$SYSTEM_WIDE" == "true" ]]; then
     "$NODE_BIN" -e '
       const path = require("node:path");
       const value = process.argv[1];
-      if (!value || !value.trim() || /[\\r\\n\\0]/.test(value)) {
+      if (!value || !value.trim() || /[\r\n\0]/.test(value)) {
         console.error("Invalid --data-dir: expected a non-empty path without control characters");
         process.exit(1);
       }
