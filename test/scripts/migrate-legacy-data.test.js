@@ -338,3 +338,46 @@ test('integrates the real verified copy engine and transactional config switch',
     'activate:' + f.destinationDirectory,
   ]);
 });
+
+test('does not change config or unit when service inactivity cannot be reverified for rollback', async (t) => {
+  const f = fixture(t);
+  const { deps, calls } = dependencies(f, {
+    dependencies: {
+      createController() {
+        let stopCalls = 0;
+        return {
+          inspectCurrentUnit() { calls.push('inspect-unit'); return { exists: true, bytes: Buffer.from('old'), stat: { mode: 0o644, uid: 0, gid: 0 } }; },
+          stopAndVerifyInactive() {
+            stopCalls += 1;
+            calls.push('stop-' + stopCalls);
+            if (stopCalls === 2) throw new Error('still active');
+          },
+          installGeneratedUnit() { calls.push('install-unit'); return { backup: { path: '/unit.bak' }, previous: { exists: true } }; },
+          async activateAndWaitReady() { calls.push('activate-new'); throw new Error('readiness failed'); },
+          async restorePreviousUnit() { calls.push('restore-unit'); },
+          restoreInspectedUnit() { calls.push('restore-inspected-unit'); },
+        };
+      },
+    },
+  });
+  await assert.rejects(migrateLegacyData({
+    configFile: f.configFile,
+    destinationDirectory: f.destinationDirectory,
+    apply: true,
+    confirmation: 'MOVE-ENTRY-DATA',
+    requireRootOwner: false,
+    dependencies: deps,
+  }), /configuration and unit were left untouched/);
+  assert.equal(JSON.parse(fs.readFileSync(f.configFile, 'utf8')).storage.dataDirectory, f.destinationDirectory);
+  assert.equal(calls.includes('restore-config'), false);
+  assert.equal(calls.includes('restore-unit'), false);
+  assert.deepEqual(calls, [
+    'inspect-unit',
+    'stop-1',
+    'copy',
+    'switch-config',
+    'install-unit',
+    'activate-new',
+    'stop-2',
+  ]);
+});

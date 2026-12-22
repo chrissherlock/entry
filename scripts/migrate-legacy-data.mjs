@@ -192,6 +192,24 @@ export async function migrateLegacyData({
     });
   } catch (migrationError) {
     const recovery = [];
+    let rollbackSafe = serviceStopped;
+    if (serviceStopped) {
+      try {
+        controller.stopAndVerifyInactive();
+      } catch (error) {
+        rollbackSafe = false;
+        recovery.push('service stop verification before rollback: ' + error.message);
+      }
+    }
+    if (!rollbackSafe) {
+      const reason = serviceStopped
+        ? 'Could not verify that the service is inactive before rollback; configuration and unit were left untouched and the service may still be active.'
+        : 'The initial service stop was not verified; migration aborted before copying and made no configuration or unit changes. Check systemctl status.';
+      throw new Error('Legacy data migration failed: ' + migrationError.message + '. ' + reason
+        + ' The legacy source remains retained at ' + plan.sourceDirectory
+        + ' and the destination, if created, is retained at ' + plan.destinationDirectory + '.'
+        + (recovery.length ? ' Recovery detail: ' + recovery.join('; ') : ''));
+    }
     let configRestored = false;
     let unitRestored = !unitInstallAttempted;
     let serviceRecovered = false;
@@ -260,7 +278,12 @@ export async function migrateLegacyData({
         // A failed rollback restart means the old unit may already be restored,
         // but the service is intentionally left stopped.
         if (/Previous unit was restored, but rollback service recovery failed/.test(error.message)) {
-          unitRestored = true;
+          try {
+            controller.stopAndVerifyInactive();
+            unitRestored = true;
+          } catch (stopError) {
+            recovery.push('rollback service stop verification: ' + stopError.message);
+          }
         }
         recovery.push('systemd unit/service recovery: ' + error.message);
       }
@@ -271,6 +294,11 @@ export async function migrateLegacyData({
         await controller.activateAndWaitReady({ config: plan.config });
         serviceRecovered = true;
       } catch (error) {
+        try {
+          controller.stopAndVerifyInactive();
+        } catch (stopError) {
+          recovery.push('old service stop verification: ' + stopError.message);
+        }
         recovery.push('old service restart/readiness: ' + error.message);
       }
     }
