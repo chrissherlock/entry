@@ -29,7 +29,7 @@ export function parseTraceConfig(env = process.env, errors = []) {
       continue;
     }
     const text = String(raw).trim();
-    const value = /^\\d+$/.test(text) ? Number(text) : Number.NaN;
+    const value = /^\d+$/.test(text) ? Number(text) : Number.NaN;
     if (!Number.isSafeInteger(value) || value < 1 || value > setting.max) {
       errors.push(
         `${setting.env} must be a whole number between 1 and ${setting.max}; zero is not valid (got "${raw}").`
