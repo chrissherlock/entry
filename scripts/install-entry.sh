@@ -193,15 +193,27 @@ if [[ "$SYSTEM_WIDE" == "true" && "$FRESH_SYSTEM_INSTALL" == "true" ]]; then
   "$INSTALL_DIR/scripts/secure-system-install-tree.sh" "$INSTALL_DIR" "$SVC_GROUP"
 fi
 
-# 6. Create or update .env without discarding operator-managed settings.
+# Resolve the system-wide data directory before writing configuration or
+# provisioning persistent storage. The helper mirrors src/index.js precedence
+# and uses the repository root as the base for relative paths.
 ENV_FILE="$INSTALL_DIR/.env"
+if [[ "$SYSTEM_WIDE" == "true" ]]; then
+  RESOLVE_ARGS=(--install-dir "$INSTALL_DIR" --env-file "$ENV_FILE")
+  if [[ "$DATA_DIR_SET" == "true" ]]; then
+    RESOLVE_ARGS+=(--data-dir "$DATA_DIR")
+  fi
+  DATA_DIR="$("$NODE_BIN" "$INSTALL_DIR/scripts/resolve-data-dir.mjs" "${RESOLVE_ARGS[@]}")"
+  echo "    Effective data directory: $DATA_DIR"
+fi
+
+# 6. Create or update .env without discarding operator-managed settings.
 ENV_ARGS=(--file "$ENV_FILE")
 if [[ ! -f "$ENV_FILE" ]]; then
   ENV_ARGS+=(--default "NODE_ENV=production" --default "PORT=3000" --default "HOST=127.0.0.1" --default "NODE_BIN=$NODE_BIN")
 fi
 if [[ "$PORT_SET" == "true" ]]; then ENV_ARGS+=(--set "PORT=$PORT"); fi
 if [[ "$HOST_SET" == "true" ]]; then ENV_ARGS+=(--set "HOST=$HOST"); fi
-if [[ "$DATA_DIR_SET" == "true" ]]; then ENV_ARGS+=(--set "DATA_DIR=$DATA_DIR"); fi
+if [[ "$DATA_DIR_SET" == "true" || "$SYSTEM_WIDE" == "true" ]]; then ENV_ARGS+=(--set "DATA_DIR=$DATA_DIR"); fi
 echo "==> Updating $ENV_FILE..."
 "$NODE_BIN" "$INSTALL_DIR/scripts/update-env-file.mjs" "${ENV_ARGS[@]}"
 
