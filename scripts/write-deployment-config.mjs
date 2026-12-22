@@ -46,6 +46,12 @@ export function writeDeploymentConfig({
     } else if (Object.hasOwn(legacy, 'DB_PATH')) {
       dataDirectory = path.dirname(resolveLegacyPath(legacy.DB_PATH, installRoot));
     }
+    if (overrides.storage?.dataDirectory !== undefined && (Object.hasOwn(legacy, 'DATA_DIR') || Object.hasOwn(legacy, 'DB_PATH'))) {
+      const requested = resolveLegacyPath(overrides.storage.dataDirectory, installRoot);
+      if (requested !== dataDirectory) {
+        throw new Error('Changing an existing legacy data directory requires the explicit verified migration workflow');
+      }
+    }
     current = createDefaultDeploymentConfig({
       installRoot,
       serviceUser,
