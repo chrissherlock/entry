@@ -1214,6 +1214,22 @@ test('Books enforces the fixed Payables invoice posting rule and independently v
     });
     assert.equal(login.status, 200);
     const headers = { Cookie: login.headers.get('set-cookie').split(';')[0] };
+    const createOwner = await reqJson(server.baseUrl, 'POST', '/api/v1/users', {
+      headers,
+      body: {
+        username: 'payables_operator',
+        displayName: 'Payables Operator',
+        password: 'PayablesOperator123!',
+        role: 'owner',
+        allLedgersAccess: true,
+      },
+    });
+    assert.equal(createOwner.status, 201, JSON.stringify(createOwner.data));
+    const operatorLogin = await reqJson(server.baseUrl, 'POST', '/api/v1/auth/login', {
+      body: { username: 'payables_operator', password: 'PayablesOperator123!', systemSlug: sys.slug, duty: 'operator' },
+    });
+    assert.equal(operatorLogin.status, 200);
+    const operatorHeaders = { Cookie: operatorLogin.headers.get('set-cookie').split(';')[0] };
 
     const expenseRes = await reqJson(server.baseUrl, 'POST', '/api/v1/accounts', {
       headers,
@@ -1259,7 +1275,7 @@ test('Books enforces the fixed Payables invoice posting rule and independently v
     const idempotencyKey = 'ap-invoice-contract-valid-1';
     const signature = signModuleDispatchHeader({ moduleKey: 'entry.books.ap', idempotencyKey });
     const eventHeaders = {
-      ...headers,
+      ...operatorHeaders,
       'Idempotency-Key': idempotencyKey,
       'X-Entry-Module-Auth': signature,
     };
@@ -1281,7 +1297,7 @@ test('Books enforces the fixed Payables invoice posting rule and independently v
       },
     });
     assert.equal(posted.status, 201, JSON.stringify(posted.data));
-    const journalRes = await reqJson(server.baseUrl, 'GET', '/api/v1/journal-entries', { headers });
+    const journalRes = await reqJson(server.baseUrl, 'GET', '/api/v1/journal-entries', { headers: operatorHeaders });
     assert.equal(journalRes.status, 200);
     const journal = journalRes.data.journalEntries.find((entry) => entry.id === posted.data.journalEntryId);
     assert.ok(journal);
@@ -1292,7 +1308,7 @@ test('Books enforces the fixed Payables invoice posting rule and independently v
     const badKey = 'ap-invoice-contract-bad-tax-1';
     const bad = await reqJson(server.baseUrl, 'POST', '/api/v1/ledger-events', {
       headers: {
-        ...headers,
+        ...operatorHeaders,
         'Idempotency-Key': badKey,
         'X-Entry-Module-Auth': signModuleDispatchHeader({ moduleKey: 'entry.books.ap', idempotencyKey: badKey }),
       },
@@ -1313,7 +1329,7 @@ test('Books enforces the fixed Payables invoice posting rule and independently v
     });
     assert.equal(bad.status, 422);
     assert.equal(bad.data.code, 'PAYABLES_TAX_AMOUNT_MISMATCH');
-    const journalsAfterRejectedEvent = await reqJson(server.baseUrl, 'GET', '/api/v1/journal-entries', { headers });
+    const journalsAfterRejectedEvent = await reqJson(server.baseUrl, 'GET', '/api/v1/journal-entries', { headers: operatorHeaders });
     assert.equal(journalsAfterRejectedEvent.status, 200);
     assert.equal(journalsAfterRejectedEvent.data.journalEntries.length, 1, 'Rejected supplier tax must not create a second journal');
   } finally {
