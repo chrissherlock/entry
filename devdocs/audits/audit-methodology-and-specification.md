@@ -225,6 +225,29 @@ Review each concern across all affected modules and layers, not only in the shar
 | Observability | Can operators correlate and diagnose failures without exposing sensitive data or mistaking traces for authoritative records? |
 | Documentation and governance | Do docs match code, have owners and lifecycle metadata, and describe actual operational responsibility? |
 
+
+### 4.4 Audit dimensions
+
+Security is an important audit dimension, but it is not the definition or boundary of an audit. Unless the audit charter explicitly limits the work to a security review, assess the selected system or module across all applicable dimensions below. A finding may span more than one dimension; record its primary impact and relevant secondary dimensions rather than forcing it into a single category.
+
+| Dimension | Questions to answer |
+|---|---|
+| Security | Are trust boundaries, authentication, authorisation, tenant isolation, tamper resistance and abuse controls effective? |
+| Completeness | Are all material operations and state transitions represented, including failures, denials, rollbacks, lifecycle events and asynchronous outcomes? |
+| Integrity | Are records and relationships internally consistent, tampering detectable, ordering/identity sound, and corruption/recovery semantics explicit? |
+| Accuracy | Do records faithfully describe who did what, when, to which target, with what outcome and reason? |
+| Consistency | Do transactions, retries, migrations, imports, exports, backups, restores and clones preserve the intended semantics? |
+| Privacy | Are personal, tenant, financial and credential data minimised, correctly scoped, retained and disclosed only where justified? |
+| Availability and resilience | Can failures, outages, resource exhaustion, crashes or partial completion silently lose evidence or prevent safe operation? |
+| Performance and scalability | Are query, verification, migration, streaming and retention costs bounded and appropriate as data grows? |
+| Usability | Can intended users find, interpret, filter, export and act on information without misleading presentation or workflow traps? |
+| Accessibility | Are interfaces semantically structured, keyboard operable, perceivable and compatible with assistive technology? |
+| Operations and compliance | Are retention, archival, monitoring, backup, restoration, incident response and operator responsibilities defined and workable? |
+| Maintainability | Are schemas, contracts, implementation, tests and documentation understandable, extensible and consistently maintained? |
+
+For a focused subsystem audit, apply these dimensions to the subsystem's actual responsibilities and boundaries. Mark dimensions **reviewed**, **not applicable with reason**, **not reviewed**, or **blocked** in the coverage record. Do not treat “no issue found” as proof of exhaustive coverage. A security-only audit may legitimately narrow its scope, but its title, charter and conclusions must say so.
+
+
 ### 4.4 Tooling, build and operations
 
 Include developer and operator tools in the audit scope:
