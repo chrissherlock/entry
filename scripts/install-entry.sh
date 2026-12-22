@@ -158,6 +158,14 @@ if [[ "$SYSTEM_WIDE" == "true" && ( -e "$DEPLOYMENT_CONFIG" || -L "$DEPLOYMENT_C
   if [[ "$DATA_DIR_SET" != "true" ]]; then
     DATA_DIR="$(printf '%s' "$CONFIG_JSON" | "$NODE_BIN" -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).storage.dataDirectory))')"
   fi
+  if [[ "$DATA_DIR_SET" == "true" ]]; then
+    CONFIG_DATA_DIR="$(printf '%s' "$CONFIG_JSON" | "$NODE_BIN" -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).storage.dataDirectory))')"
+    REQUESTED_DATA_DIR="$("$NODE_BIN" -e 'const path=require("node:path"); process.stdout.write(path.resolve(process.argv[1], process.argv[2]))' "$INSTALL_DIR" "$DATA_DIR")"
+    if [[ "$REQUESTED_DATA_DIR" != "$CONFIG_DATA_DIR" ]]; then
+      echo "Error: changing the configured data directory requires the explicit verified migration workflow; refusing update." >&2
+      exit 1
+    fi
+  fi
   ENV_FILE="$(printf '%s' "$CONFIG_JSON" | "$NODE_BIN" -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).storage.environmentFile))')"
   if [[ "$HOST_SET" != "true" ]]; then
     HOST="$(printf '%s' "$CONFIG_JSON" | "$NODE_BIN" -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).runtime.host))')"
