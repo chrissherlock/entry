@@ -59,7 +59,7 @@ render_template() {
   local svc_group="$4"
   local app_exec="$5"
   if [[ -z "$app_exec" ]]; then app_exec="$REPO_DIR/scripts/start-entry.sh"; fi
-  local data_dir="$6"
+  local data_dir="${6:-}"
   local encoded_data_dir
   encoded_data_dir="$(escape_systemd_value "$data_dir")"
   sed \
