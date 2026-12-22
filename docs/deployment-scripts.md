@@ -416,7 +416,7 @@ node --test test/scripts/switch-deployment-storage.test.js
 ### Module API and testing
 
 - `createSystemdMigrationController(options)` creates a controller with injectable command runner, renderer, unit writer/restorer, readiness probe, clock, and sleep function.
-- `inspectCurrentUnit()` captures the protected unit bytes and metadata before the migration begins; `restoreInspectedUnit(snapshot)` restores that snapshot and reloads systemd.
+- `inspectCurrentUnit()` captures the protected unit bytes and metadata before the migration begins; `restoreInspectedUnit(snapshot, { expectedCurrentSha256 })` restores it only when the current file is unchanged or matches a known migration-generated digest, then reloads systemd.
 - `stopAndVerifyInactive()` stops the unit and verifies the inactive state.
 - `installGeneratedUnit({ config, expectedPrevious })` installs and reloads without activation; it refuses if the unit changed since preflight, and passing `activate: true` is rejected.
 - `activateAndWaitReady({ config })` is the only normal activation method.
