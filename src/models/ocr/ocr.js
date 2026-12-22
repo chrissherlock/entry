@@ -5,6 +5,7 @@
  */
 
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -14,7 +15,53 @@ import { promisify } from 'node:util';
 const execFileAsync = promisify(execFile);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const VISION_SOURCE_PATH = path.resolve(__dirname, 'ocr-vision.swift');
-const DEFAULT_CACHE_DIR = path.resolve(__dirname, '..', '..', 'data', '.cache');
+/**
+ * Resolve the compiled-helper cache outside the application/release tree.
+ * macOS uses ~/Library/Caches; Linux honours XDG_CACHE_HOME; Windows uses
+ * LOCALAPPDATA. The cache is disposable and never contains accounting data.
+ */
+export function resolveVisionCacheDir({
+  platform = process.platform,
+  home = os.homedir(),
+  env = process.env,
+} = {}) {
+  if (platform === 'darwin') {
+    return path.join(home, 'Library', 'Caches', 'Entry', 'ocr');
+  }
+  if (platform === 'win32') {
+    const localAppData = env.LOCALAPPDATA;
+    return path.join(
+      path.isAbsolute(localAppData || '') ? localAppData : path.join(home, 'AppData', 'Local'),
+      'Entry',
+      'Cache',
+      'ocr'
+    );
+  }
+  const xdgCacheHome = env.XDG_CACHE_HOME;
+  const cacheRoot = path.isAbsolute(xdgCacheHome || '')
+    ? xdgCacheHome
+    : path.join(home, '.cache');
+  return path.join(cacheRoot, 'entry', 'ocr');
+}
+
+/**
+ * Source digest + platform/architecture prevents incompatible helper reuse
+ * across source revisions, architectures and operating systems.
+ */
+export function createVisionCacheKey({
+  source,
+  platform = process.platform,
+  arch = process.arch,
+} = {}) {
+  return createHash('sha256')
+    .update(source)
+    .update('\\0')
+    .update(platform)
+    .update('\\0')
+    .update(arch)
+    .digest('hex')
+    .slice(0, 24);
+}
 
 let visionCompilePromise = null;
 let visionDisabledReason = null;
@@ -197,19 +244,16 @@ async function ensureVisionBinary() {
     throw new Error(visionDisabledReason);
   }
 
-  let cacheDir = DEFAULT_CACHE_DIR;
-  try {
-    fs.mkdirSync(cacheDir, { recursive: true });
-  } catch {
-    cacheDir = path.join(os.tmpdir(), 'entry-ocr-cache');
-    fs.mkdirSync(cacheDir, { recursive: true });
-  }
-  const binaryPath = path.join(cacheDir, 'vision-ocr');
+  const source = fs.readFileSync(VISION_SOURCE_PATH);
+  const cacheDir = resolveVisionCacheDir();
+  fs.mkdirSync(cacheDir, { recursive: true, mode: 0o700 });
+  const cacheKey = createVisionCacheKey({ source });
+  const binaryName = `vision-${cacheKey}`;
+  const binaryPath = path.join(cacheDir, binaryName);
 
-  const srcStat = fs.statSync(VISION_SOURCE_PATH);
   if (fs.existsSync(binaryPath)) {
     const binStat = fs.statSync(binaryPath);
-    if (binStat.mtimeMs >= srcStat.mtimeMs && binStat.size > 0) {
+    if (binStat.isFile() && binStat.size > 0) {
       return binaryPath;
     }
   }
@@ -370,9 +414,12 @@ export async function extractTextFromReceiptBuffer({
   const normalizedEngine = String(engine || 'auto').trim().toLowerCase();
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-ocr-'));
   const filePath = path.join(tmpDir, `receipt${extensionForMime(mimeType)}`);
-  fs.writeFileSync(filePath, buffer);
 
   try {
+    // Include the initial write in the cleanup scope: write failures must not
+    // leave a request-scoped temporary directory behind.
+    fs.writeFileSync(filePath, buffer);
+
     // 1. Digital PDFs: prefer exact text layer via pdftotext before image OCR
     if (
       mimeType === 'application/pdf' &&
