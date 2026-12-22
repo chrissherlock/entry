@@ -44,8 +44,7 @@ fi
 
 ACTION="${1:-}"
 if [[ "$OS_NAME" == "Darwin" && -f "$PLIST" && ( "$ACTION" == "start" || "$ACTION" == "restart" || "$ACTION" == "status" ) ]]; then
-  PLIST_ENV_FILE="$(/usr/libexec/PlistBuddy -c 'Print :EnvironmentVariables:ENTRY_ENV_FILE' "$PLIST" 2>/dev/null || true)"
-  if [[ -n "$PLIST_ENV_FILE" ]]; then
+  if PLIST_ENV_FILE="$(/usr/libexec/PlistBuddy -c 'Print :EnvironmentVariables:ENTRY_ENV_FILE' "$PLIST" 2>/dev/null)"; then
     ENTRY_ENV_FILE="$PLIST_ENV_FILE"
     export ENTRY_ENV_FILE
   fi
