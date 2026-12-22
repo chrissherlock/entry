@@ -240,7 +240,7 @@ Apply a registered migration:
 sudo node scripts/migrate-deployment-config.mjs --file /etc/entry/entry.json --apply
 ```
 
-For a system-wide apply, the helper requires root, a root-owned protected config and a protected containing directory. It writes an exclusive `entry.json.vN.bak` backup, verifies the backup's SHA-256 digest, validates the complete migrated object, then uses a same-directory temporary file, fsync and atomic rename. A pre-existing backup is never overwritten. If the replacement fails after commit, the helper attempts an atomic restore from the original bytes; if automatic rollback also fails, the diagnostic identifies the backup to restore manually. Keep backups under the same administrative protection as the live config.
+For a system-wide apply, the helper requires root, a root-owned protected config and a protected containing directory. It writes an exclusive `entry.json.vN.bak` backup, verifies the backup's SHA-256 digest, validates the complete migrated object, then uses a same-directory temporary file, fsync and atomic rename. A pre-existing backup is never overwritten. If the replacement fails after commit, the helper attempts an atomic restore from the original bytes; if automatic rollback also fails, the diagnostic identifies the backup to restore manually. Keep backups under the same administrative protection as the live config. The CLI's `--allow-unprivileged` switch exists for isolated developer/test fixtures only; it disables the root-owner requirement and must not be used for a production system-wide configuration.
 
 The installer supports the explicit opt-in:
 
