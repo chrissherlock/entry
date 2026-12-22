@@ -324,7 +324,7 @@ test('integrates the real verified copy engine and transactional config switch',
   assert.equal(result.verified, true);
   assert.equal(migratedConfig.storage.dataDirectory, f.destinationDirectory);
   assert.ok(migratedEnvironment.includes("DATA_DIR='" + f.destinationDirectory + "'"));
-  assert.ok(migratedEnvironment.includes("DB_PATH='" + path.join(f.destinationDirectory, 'catalog.sqlite') + "'"));
+  assert.doesNotMatch(migratedEnvironment, /^DB_PATH=/m);
   assert.equal(fs.readFileSync(path.join(f.destinationDirectory, 'catalog.sqlite'), 'utf8'), 'sqlite-data');
   assert.equal(fs.readFileSync(path.join(f.destinationDirectory, 'attachments', 'receipt.pdf'), 'utf8'), 'receipt');
   assert.equal(fs.existsSync(path.join(f.sourceDirectory, 'catalog.sqlite')), true);
