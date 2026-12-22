@@ -16,6 +16,7 @@ export function decodeEnvValue(source, key = 'value') {
     throw new Error('Invalid environment value for ' + key + ': expected a single-quoted value');
   }
   index += 1;
+  let segmentClosed = false;
 
   while (index < source.length) {
     if (source[index] !== "'") {
@@ -25,14 +26,19 @@ export function decodeEnvValue(source, key = 'value') {
     }
 
     index += 1;
+    segmentClosed = true;
     if (index === source.length) break;
     if (source[index] !== '\\' || source[index + 1] !== "'" || source[index + 2] !== "'") {
       throw new Error('Invalid environment value for ' + key + ': unexpected text after quoted value');
     }
     value += "'";
     index += 3;
+    segmentClosed = false;
   }
 
+  if (!segmentClosed) {
+    throw new Error('Invalid environment value for ' + key + ': unterminated quote');
+  }
   if (!value.trim()) {
     throw new Error('Invalid environment value for ' + key + ': value must not be empty');
   }
