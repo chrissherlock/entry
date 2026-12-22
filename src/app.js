@@ -1131,6 +1131,7 @@ export function createApp(dbOrCatalog, options = {}) {
         governanceMode,
         uiProfile,
         accessTiers,
+        activeWaivers: grants?.activeWaivers || [],
       }),
       bookType: isPersonalBook ? 'PERSONAL' : 'BUSINESS',
       uiVersion: uiRel.version,
