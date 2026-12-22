@@ -22,19 +22,18 @@ test('Phase 12: validateRuntimeConfig accepts safe defaults and rejects unsafe p
   assert.ok(badProd.warnings.some((w) => /ENTRY_TRUST_PROXY/i.test(w)));
 });
 
-test('validateRuntimeConfig enforces password length bounds, wildcard proxy warning, and dev overrides', () => {
+test('validateRuntimeConfig warns on wildcard proxy trust and permits development security overrides', () => {
   const devAllowed = validateRuntimeConfig({
     NODE_ENV: 'development',
     PORT: '0',
-    ENTRY_MIN_PASSWORD_LENGTH: '12',
     ENTRY_DISABLE_RATE_LIMIT: '1',
     ENTRY_DISABLE_AUTH_LOCKOUT: '1',
     ENTRY_TRUST_PROXY: '*',
   });
   assert.equal(devAllowed.ok, true);
   assert.equal(devAllowed.config.port, 0);
-  assert.equal(devAllowed.config.minPasswordLength, 12);
   assert.equal(devAllowed.warnings.length, 1);
+  assert.equal(Object.hasOwn(devAllowed.config, 'minPasswordLength'), false);
 
 });
 
