@@ -46,7 +46,7 @@ test('rejects a path component owned by an untrusted UID even when its mode is p
     realpathSync: fs.realpathSync,
     lstatSync: (target) => {
       const stat = fs.lstatSync(target);
-      return target === f.target ? { ...stat, uid: 2002 } : stat;
+      if (target !== f.target) return stat;\n      const changed = Object.create(stat);\n      Object.defineProperty(changed, 'uid', { value: 2002 });\n      return changed;
     },
   };
   assert.throws(() => verifyLinuxDataPathTrust({ target: f.target, serviceUser: 'service', serviceGroup: 'entry-test', runner: f.runner, fsApi }), /owned by an untrusted UID/);
