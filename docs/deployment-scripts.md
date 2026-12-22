@@ -117,7 +117,7 @@ node scripts/resolve-data-dir.mjs \
 
 The `--data-dir` argument is optional. On success the helper writes only the resolved absolute path followed by a newline to standard output. Diagnostics go to standard error and failures return a nonzero exit status.
 
-The installer writes the resolved path back as `DATA_DIR` for system-wide installations, so the application receives the same absolute directory selected for provisioning. It passes that exact path to `install-service.sh --system --data-dir`; the service installer independently resolves `.env` when invoked directly without an override. The systemd unit receives the same path in `Environment=DATA_DIR=...` and `ReadWritePaths=...`. Spaces and other systemd-sensitive characters are encoded as systemd C-style escapes before template substitution. An explicit `--data-dir` is also validated before Git or npm can modify the installation.
+The installer writes the resolved path back as `DATA_DIR` for system-wide installations, so the application receives the same absolute directory selected for provisioning. It passes that exact path to `install-service.sh --system --data-dir`; the service installer independently resolves `.env` when invoked directly without an override. The systemd unit receives the same path in `Environment=DATA_DIR=...` and `ReadWritePaths=...`. Spaces, quotes, backslashes, and systemd percent specifiers are encoded before template substitution. The same rendered placeholder is used for both directives, preventing drift between application configuration and sandbox permissions. An explicit `--data-dir` is also validated before Git or npm can modify the installation.
 
 Run the focused tests with:
 
@@ -143,7 +143,7 @@ The installer distinguishes a newly cloned tree from an existing checkout:
 2. **Existing checkout:** before Git or npm can modify it, the installer checks that the tree is root-owned, has no group/other-writable entries, contains no symlinks, and contains no unsupported special filesystem entries. It refuses an unsafe tree rather than trying to repair it.
 3. **Configuration:** the system-wide `.env` file is assigned to root and the service group with mode `0640`, allowing the service to read configuration without making it writable.
 4. **Service scripts:** shell scripts are made executable by the owner and service group. Other-user permissions are not broadened.
-5. **Service registration:** the installer invokes `install-service.sh --system --data-dir "$DATA_DIR"` so systemd receives the exact resolved data directory in both its application environment and `ReadWritePaths` sandbox. The service installer resolves the same configuration itself when run directly without an override.
+5. **Service registration:** the installer invokes `install-service.sh --system --data-dir "$DATA_DIR"` so systemd receives the exact resolved data directory in both its application environment and `ReadWritePaths` sandbox. The service installer resolves the same configuration itself when run directly without an override. `install-service.sh --system --dry-run --data-dir "/var/lib/Entry Data"` prints the fully rendered unit without installing it.
 
 ## Release-tree permission contract
 
