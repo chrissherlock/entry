@@ -27,8 +27,8 @@ const DATA_DIR = process.env.DATA_DIR
   ? path.resolve(process.env.DATA_DIR)
   : DEFAULT_DATA_DIR;
 
-const catalog = await openOrMigrateCatalog(DATA_DIR);
-const app = createApp(catalog);
+const catalog = await openOrMigrateCatalog(DATA_DIR, { traceConfig: runtimeCheck.config.tracing });
+const app = createApp(catalog, { traceConfig: runtimeCheck.config.tracing });
 
 const onListen = () => {
   const displayHost = HOST && HOST !== '0.0.0.0' && HOST !== '::' ? HOST : 'localhost';
