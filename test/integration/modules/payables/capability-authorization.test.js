@@ -119,3 +119,24 @@ test('Payables batch drafting requires the explicit draft capability', () => {
   assert.equal(apApprover.statusCode, 403);
   assert.equal(apApprover.body.code, 'PAYABLES_CAPABILITY_FORBIDDEN');
 });
+
+test('Payables bill creation requires its explicit capability', () => {
+  const middleware = createPayablesCapabilityMiddleware('payables:bill:create');
+
+  const operator = invoke(middleware, {
+    modules: { payables: { operationalRole: 'operator', domainRole: '' } },
+  });
+  assert.equal(operator.nextCalled, true);
+
+  const apClerk = invoke(middleware, {
+    modules: { payables: { operationalRole: 'operator', domainRole: 'ap_clerk' } },
+  });
+  assert.equal(apClerk.nextCalled, true);
+
+  const apApprover = invoke(middleware, {
+    modules: { payables: { operationalRole: 'approver', domainRole: 'ap_approver' } },
+  });
+  assert.equal(apApprover.nextCalled, false);
+  assert.equal(apApprover.statusCode, 403);
+  assert.equal(apApprover.body.code, 'PAYABLES_CAPABILITY_FORBIDDEN');
+});

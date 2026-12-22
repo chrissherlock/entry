@@ -258,7 +258,7 @@ export function createPayablesApp({
     }
   });
 
-  router.post('/api/v1/invoices', authMw, (req, res) => {
+  router.post('/api/v1/invoices', authMw, requirePayablesCapability('payables:bill:create'), (req, res) => {
     try {
       const ledgerId = typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : NaN;
       if (!Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
