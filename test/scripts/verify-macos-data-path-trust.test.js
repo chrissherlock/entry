@@ -105,6 +105,19 @@ test('rejects other-writable targets', () => {
   }), /writable by everyone/);
 });
 
+test('rejects group-writable targets even when the group name is known', () => {
+  assert.throws(() => verify({
+    overrides: { [root]: { uid, gid: 20, mode: 0o040770 } },
+    groupNames: { 20: 'staff' },
+  }), /group-writable by a potentially shared group/);
+});
+
+test('rejects other-writable ancestors', () => {
+  assert.throws(() => verify({
+    overrides: { '/Users/chris': { uid, gid: 20, mode: 0o040707 } },
+  }), /writable by everyone/);
+});
+
 test('rejects components owned by another untrusted UID', () => {
   assert.throws(() => verify({
     overrides: { '/Users/chris': { uid: 502, gid: 20, mode: 0o040700 } },
