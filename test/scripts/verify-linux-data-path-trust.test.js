@@ -1,0 +1,58 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { verifyLinuxDataPathTrust } from '../../scripts/verify-linux-data-path-trust.mjs';
+
+function fixture(t, { acl = 'user::rwx\\ngroup::---\\nother::---\\n', outsiderGroups = '' } = {}) {
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-path-trust-'));
+  const target = path.join(parent, 'data');
+  fs.mkdirSync(target, { mode: 0o700 });
+  const uid = typeof process.getuid === 'function' ? process.getuid() : 1000;
+  const gid = typeof process.getgid === 'function' ? process.getgid() : 1000;
+  const runner = (command, args) => {
+    if (command === 'id' && args[0] === '-u') return { status: 0, stdout: String(uid) };
+    if (command === 'getent' && args[0] === 'group') return { status: 0, stdout: 'entry-test:x:' + gid + ':service' };
+    if (command === 'getent' && args[0] === 'passwd') return { status: 0, stdout: 'root:x:0:0:root:/root:/bin/sh\\nservice:x:' + uid + ':' + gid + ':service:/home/service:/bin/sh\\noutsider:x:2001:2001:outsider:/home/outsider:/bin/sh' };
+    if (command === 'id' && args[0] === '-G') return { status: 0, stdout: args[1] === 'outsider' ? outsiderGroups : String(gid) };
+    if (command === 'getfacl') return { status: 0, stdout: acl };
+    return { status: 1, stderr: 'unexpected command' };
+  };
+  t.after(() => fs.rmSync(parent, { recursive: true, force: true }));
+  return { target, uid, gid, runner };
+}
+
+test('accepts a private path when ACL inspection succeeds and the service group is not shared', (t) => {
+  const f = fixture(t);
+  const result = verifyLinuxDataPathTrust({ target: f.target, serviceUser: 'service', serviceGroup: 'entry-test', runner: f.runner });
+  assert.equal(result.serviceUid, f.uid);
+  assert.equal(result.serviceGid, f.gid);
+});
+
+test('rejects a group-writable component when another account shares its GID', (t) => {
+  const f = fixture(t, { outsiderGroups: String(fallbackGid()) });
+  fs.chmodSync(f.target, 0o770);
+  assert.throws(() => verifyLinuxDataPathTrust({ target: f.target, serviceUser: 'service', serviceGroup: 'entry-test', runner: f.runner }), /shared with untrusted account outsider/);
+});
+
+test('rejects named ACL entries that grant write to an untrusted UID', (t) => {
+  const f = fixture(t, { acl: 'user::rwx\\nuser:2002:rwx\\ngroup::---\\nmask::rwx\\nother::---\\n' });
+  assert.throws(() => verifyLinuxDataPathTrust({ target: f.target, serviceUser: 'service', serviceGroup: 'entry-test', runner: f.runner }), /untrusted user/);
+});
+
+test('fails closed when getfacl is unavailable', (t) => {
+  const f = fixture(t);
+  const runner = (command, args, options) => command === 'getfacl'
+    ? { status: 127, error: new Error('not found') } : f.runner(command, args, options);
+  assert.throws(() => verifyLinuxDataPathTrust({ target: f.target, serviceUser: 'service', serviceGroup: 'entry-test', runner }), /ACL inspection is required/);
+});
+
+test('does not claim Linux policy verification on another platform', (t) => {
+  const f = fixture(t);
+  assert.throws(() => verifyLinuxDataPathTrust({ target: f.target, serviceUser: 'service', serviceGroup: 'entry-test', runner: f.runner, platform: 'darwin' }), /only available on Linux/);
+});
+
+function fallbackGid() {
+  return typeof process.getgid === 'function' ? process.getgid() : 1000;
+}
