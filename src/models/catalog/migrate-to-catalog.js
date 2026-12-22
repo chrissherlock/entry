@@ -41,6 +41,28 @@ export async function openOrMigrateCatalog(dataDir = DEFAULT_DATA_DIR) {
     return databasePath;
   };
   const catalogDbPath = catalogDatabasePath('catalog.db', 'Catalog database path');
+  const migrationStateRelativePath = '.legacy-catalog-migration.json';
+  const migrationStatePath = catalogPath(migrationStateRelativePath, 'Legacy Catalog migration state path');
+  if (filesystemEntryExists(migrationStatePath)) {
+    let migrationState;
+    try {
+      migrationState = JSON.parse(fs.readFileSync(migrationStatePath, 'utf8'));
+    } catch {
+      throw new Error('Legacy Catalog migration state is unreadable; refusing normal Catalog startup.');
+    }
+    if (
+      migrationState?.version !== 1 ||
+      migrationState?.status !== 'completed' ||
+      typeof migrationState.migrationId !== 'string' ||
+      !migrationState.migrationId
+    ) {
+      throw new Error('Legacy Catalog migration is incomplete or invalid; recovery is required before startup.');
+    }
+    if (!fs.existsSync(catalogDbPath)) {
+      throw new Error('Legacy Catalog migration is marked completed but catalog.db is missing.');
+    }
+    return createCatalog(resolvedDataDir);
+  }
   if (fs.existsSync(catalogDbPath)) {
     return createCatalog(resolvedDataDir);
   }
@@ -57,9 +79,23 @@ export async function openOrMigrateCatalog(dataDir = DEFAULT_DATA_DIR) {
     throw new Error('Legacy database backup destination already exists; refusing migration.');
   }
 
+  // Claim this migration attempt durably before creating any working artifacts
+  // or publishing the legacy backup. An existing marker is never overwritten.
+  const migrationId = crypto.randomUUID();
+  const migrationStartedAt = new Date().toISOString();
+  const migrationStateFd = fs.openSync(migrationStatePath, 'wx', 0o600);
+  try {
+    fs.writeFileSync(
+      migrationStateFd,
+      JSON.stringify({ version: 1, status: 'in_progress', migrationId, startedAt: migrationStartedAt }) + '\\n'
+    );
+    fs.fsyncSync(migrationStateFd);
+  } finally {
+    fs.closeSync(migrationStateFd);
+  }
+
   // Take a SQLite-consistent online snapshot before createDatabase() can change
   // journal mode or apply schema migrations to the legacy source.
-  const migrationId = crypto.randomUUID();
   const snapshotRelativePath = `.${migrationId}.legacy-snapshot.db`;
   const workingDbRelativePath = `.${migrationId}.migration-work.db`;
   const workingAttachmentsRelativePath = `.${migrationId}.migration-work-attachments`;
@@ -302,5 +338,34 @@ export async function openOrMigrateCatalog(dataDir = DEFAULT_DATA_DIR) {
   }
   fs.rmSync(snapshotPath, { force: true });
   fs.rmSync(workingAttachmentsDir, { recursive: true, force: true });
+
+  // Atomically publish completion only after tenant registration and owned
+  // working-artifact cleanup have succeeded. A crash before rename leaves the
+  // durable in_progress marker, so restart fails closed.
+  const completedStateRelativePath = `.${migrationId}.migration-state.tmp`;
+  const completedStatePath = catalogPath(completedStateRelativePath, 'Legacy Catalog migration completion state path');
+  const completedStateFd = fs.openSync(completedStatePath, 'wx', 0o600);
+  try {
+    fs.writeFileSync(
+      completedStateFd,
+      JSON.stringify({
+        version: 1,
+        status: 'completed',
+        migrationId,
+        startedAt: migrationStartedAt,
+        completedAt: new Date().toISOString(),
+      }) + '\\n'
+    );
+    fs.fsyncSync(completedStateFd);
+  } finally {
+    fs.closeSync(completedStateFd);
+  }
+  fs.renameSync(completedStatePath, migrationStatePath);
+  const dataDirFd = fs.openSync(resolvedDataDir, 'r');
+  try {
+    fs.fsyncSync(dataDirFd);
+  } finally {
+    fs.closeSync(dataDirFd);
+  }
   return catalog;
 }
