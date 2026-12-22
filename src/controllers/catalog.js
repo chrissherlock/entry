@@ -624,14 +624,12 @@ export function createCatalogRouter(deps) {
     }
     const isCatAdmin = req.sessionMode === 'catalog' && Boolean(req.catalogUser);
     const activeSys = req.system || req.activeSystem || null;
+    // Only the persisted tutorial marker may grant self-service authority.
+    // Legacy names/slugs remain migration hints, never an authorization boundary.
     const isTutUser =
       req.sessionMode === 'system' &&
       Boolean(req.user) &&
-      Boolean(
-        activeSys?.isTutorial ||
-          activeSys?.slug === 'tutorial-mazo-resells' ||
-          /mazo\s*resells/i.test(String(activeSys?.name || ''))
-      );
+      activeSys?.isTutorial === true;
     if (!isCatAdmin && !isTutUser) {
       throw new LedgerError(
         'Sign in as Catalog Administrator or inside the Tutorial database to reset the tutorial system.',
