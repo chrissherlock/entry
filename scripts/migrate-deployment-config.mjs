@@ -155,6 +155,7 @@ export function migrateDeploymentConfig({
   currentVersion = DEPLOYMENT_CONFIG_VERSION,
   migrations = DEPLOYMENT_CONFIG_MIGRATIONS,
   validateConfig = validateDeploymentConfig,
+  syncDirectoryFn = fsyncDirectory,
 } = {}) {
   if (apply && requireRootOwner && typeof process.getuid === 'function' && process.getuid() !== 0) {
     throw new Error('Applying a system-wide deployment config migration requires root privileges');
