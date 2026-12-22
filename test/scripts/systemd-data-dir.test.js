@@ -38,7 +38,7 @@ function runSystemDryRun(configPath, args = []) {
     env: {
       ...process.env,
       ENTRY_DEPLOYMENT_CONFIG: configPath,
-      SUDO_USER: os.userInfo().username,
+      SUDO_USER: 'root',
     },
   });
 }
@@ -75,6 +75,8 @@ test('system-wide dry-run renders validated config values and identical data pat
   assert.ok(result.stdout.includes('Environment=ENTRY_CONFIG_HOST=127.0.0.2'));
   assert.ok(result.stdout.includes('Environment=ENTRY_CONFIG_PORT=3456'));
   assert.ok(result.stdout.includes('Environment=ENTRY_CONFIG_NODE_ENV=development'));
+  assert.ok(result.stdout.includes('User=' + os.userInfo().username));
+  assert.ok(result.stdout.includes('Group=' + spawnSync('id', ['-gn'], { encoding: 'utf8' }).stdout.trim()));
   assert.doesNotMatch(result.stdout, /__[A-Z_]+__/);
 });
 
@@ -131,6 +133,21 @@ test('system-wide dry-run rejects malformed deployment config before rendering a
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /invalid or unsafe deployment configuration/);
   assert.doesNotMatch(result.stdout, /\\[Service\\]/);
+});
+
+test('service installer preflights runtime environment access before activation', () => {
+  const source = fs.readFileSync(serviceScript, 'utf8');
+  const accessCheck = source.indexOf('runuser -u "$SVC_USER" -- test -r "$SYSTEMD_ENV_FILE"');
+  const daemonReload = source.indexOf('systemctl daemon-reload');
+  assert.ok(accessCheck >= 0 && accessCheck < daemonReload);
+  assert.match(source, /configured runtime environment file is missing or is not a regular file/);
+  assert.match(source, /configured service user cannot read runtime environment file/);
+});
+
+test('installer no longer substitutes the invoking sudo user for persisted service identity', () => {
+  assert.doesNotMatch(installerScript, /can only activate the sudo user's primary service identity/);
+  assert.match(installerScript, /CONFIG_SERVICE_USER/);
+  assert.match(installerScript, /CONFIG_SERVICE_GROUP/);
 });
 
 test('user service dry-run remains independent of system-wide deployment config', { skip: process.platform !== 'linux' }, () => {
