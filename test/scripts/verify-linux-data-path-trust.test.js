@@ -100,6 +100,28 @@ test('fails closed when getfacl is unavailable', (t) => {
   assert.throws(() => verifyLinuxDataPathTrust({ target: f.target, serviceUser: 'service', serviceGroup: 'entry-test', runner }), /ACL inspection is required/);
 });
 
+test('fails closed when group membership output is malformed', (t) => {
+  const f = fixture(t);
+  const runner = (command, args, options) => {
+    if (command === 'id' && args[0] === '-G' && args[1] === 'outsider') {
+      return { status: 0, stdout: 'not-a-numeric-group-id' };
+    }
+    return f.runner(command, args, options);
+  };
+  assert.throws(() => verifyLinuxDataPathTrust({ target: f.target, serviceUser: 'service', serviceGroup: 'entry-test', runner }), /malformed for account outsider/);
+});
+
+test('fails closed when passwd enumeration omits the configured service account', (t) => {
+  const f = fixture(t);
+  const runner = (command, args, options) => {
+    if (command === 'getent' && args[0] === 'passwd') {
+      return { status: 0, stdout: 'root:x:0:0:root:/root:/bin/sh\noutsider:x:2001:2001:outsider:/home/outsider:/bin/sh' };
+    }
+    return f.runner(command, args, options);
+  };
+  assert.throws(() => verifyLinuxDataPathTrust({ target: f.target, serviceUser: 'service', serviceGroup: 'entry-test', runner }), /does not include the configured service user/);
+});
+
 test('does not claim Linux policy verification on another platform', (t) => {
   const f = fixture(t);
   assert.throws(() => verifyLinuxDataPathTrust({ target: f.target, serviceUser: 'service', serviceGroup: 'entry-test', runner: f.runner, platform: 'darwin' }), /only available on Linux/);
