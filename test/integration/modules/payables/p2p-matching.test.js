@@ -24,6 +24,23 @@ test('Layer 3 Slice 1: 3-way PO+Receipt matching, duplicate invoice blocking, an
       (err) => err instanceof PayablesError && err.code === 'DUPLICATE_SUPPLIER'
     );
 
+    // The database, not only the service pre-check, must reject a duplicate
+    // normalized identity so concurrent writers cannot create duplicate vendors.
+    assert.throws(
+      () => db.prepare(`
+        INSERT INTO payables_suppliers (
+          book_id, supplier_code, legal_name, normalized_name
+        ) VALUES ('b1', 'SUP-DUP-DB', 'Pacific Packaging Limited', 'PACIFIC PACKAGING')
+      `).run(),
+      /DUPLICATE_SUPPLIER_NORMALIZED_NAME/
+    );
+    const secondSupplier = svc.createSupplier({ bookId: 'b1', legalName: 'Second Independent Supplier' });
+    assert.throws(
+      () => db.prepare('UPDATE payables_suppliers SET normalized_name = ? WHERE id = ?')
+        .run('PACIFIC PACKAGING', secondSupplier.id),
+      /DUPLICATE_SUPPLIER_NORMALIZED_NAME/
+    );
+
     const po = svc.createPurchaseOrder({ bookId: 'b1', supplierId: sup.id, poNumber: 'PO-100', subtotalCents: 100000, taxCents: 10000 });
     svc.recordReceipt({ bookId: 'b1', purchaseOrderId: po.id, supplierId: sup.id, receivedCents: 110000, inspectionStatus: 'PASSED' });
 
