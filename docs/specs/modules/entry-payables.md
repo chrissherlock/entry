@@ -195,6 +195,13 @@ sequenceDiagram
 | `payables:batch:read` / `draft` | `read` / `write` | `observer` / `maker` | `payables:bill:lookup` | `payables.tab.batches`, `payables.action.draft_batch` |
 | `payables:batch:release` | `approve` | `releaser` | `payables:batch:read`, `treasury:account:lookup` | `payables.action.release_batch` |
 
+**Implementation status — important boundary:** These entries are declared in `src/models/auth/permission-graph.js` and are used by the capability-composition / v2 workbench model. They must not be read as proof that the legacy Payables REST routes enforce each capability individually. The currently inspected route boundary in `src/app.js` enforces module access, blocks viewer writes, and applies a generic `approver` / `owner` operational-role check to approval-shaped paths; it additionally blocks the `ap_clerk` domain role on Payables approval paths. The Payables route handlers themselves authenticate requests and validate ledger scope, but do not call a per-route `resolveActorCapabilities` / capability assertion for `payables:bill:create`, `payables:bill:approve`, `payables:batch:draft`, or `payables:batch:release`.
+
+Consequently:
+- The capability table is the declared target capability model, not a route-by-route statement of presently enforced API authorization.
+- The existing batch approval route is protected by the generic operational-role and AP Clerk checks plus the service-level preparer/checker identity comparison; it is **not** currently proven to require the specific `payables:batch:release` capability.
+- The current Payables API must not be described as enforcing the full capability DAG or all declared cross-capability SoD edges until route-level capability enforcement and HTTP tests establish that behaviour.
+
 ### 8.2 Actor & Use-Case Interaction Diagram (UML Use-Case)
 
 ```mermaid
