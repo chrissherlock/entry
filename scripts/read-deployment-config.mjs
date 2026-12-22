@@ -76,10 +76,12 @@ export function validateDeploymentConfig(input) {
   const environmentFile = validateAbsolutePath(input.storage.environmentFile, 'storage.environmentFile');
   const backupDirectory = validateAbsolutePath(input.storage.backupDirectory, 'storage.backupDirectory');
 
-  if (typeof input.service.user !== 'string' || !USER_OR_GROUP.test(input.service.user)) {
+  if (typeof input.service.user !== 'string' || input.service.user.length > 32
+      || /\\s/.test(input.service.user) || !USER_OR_GROUP.test(input.service.user)) {
     throw new Error('service.user must be a valid system account name');
   }
-  if (typeof input.service.group !== 'string' || !USER_OR_GROUP.test(input.service.group)) {
+  if (typeof input.service.group !== 'string' || input.service.group.length > 32
+      || /\\s/.test(input.service.group) || !USER_OR_GROUP.test(input.service.group)) {
     throw new Error('service.group must be a valid system group name');
   }
   if (input.service.manager !== 'systemd') {
