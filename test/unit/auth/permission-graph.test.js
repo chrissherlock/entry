@@ -73,6 +73,14 @@ test('Dedicated AP payment releaser sees batches but not supplier or bill tabs',
   assert.equal(resolved.ui.workbenches.payables.tabs.includes('payables.tab.suppliers'), false);
 });
 
+test('Payment batch read includes invoice and supplier visibility for payment review', () => {
+  const closure = computeTransitiveClosure(['payables:batch:read']);
+  assert.ok(closure.includes('payables:bill:read'));
+  assert.ok(closure.includes('payables:supplier:read'));
+  assert.ok(closure.includes('payables:bill:lookup'));
+  assert.ok(closure.includes('payables:supplier:lookup'));
+});
+
 test('AP Bill Approver can approve bills but cannot release payment batches', () => {
   const resolved = resolveActorCapabilities({
     moduleGrants: {
