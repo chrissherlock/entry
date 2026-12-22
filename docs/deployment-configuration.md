@@ -57,7 +57,9 @@ An existing explicit external data path must not be relocated or recursively re-
 
 ## One validated source for generated configuration
 
-The installer now validates an existing deployment config before Git/npm update operations and bootstraps/updates the persistent config before npm lifecycle scripts. It imports legacy `DATA_DIR`, otherwise the parent of `DB_PATH`, and the non-secret runtime values `HOST`, `PORT` and `NODE_ENV` only when bootstrapping. The installer writes the configured runtime environment file separately and preserves existing deployment settings unless the operator explicitly overrides them. It refuses a data-directory change on an existing config unless the dedicated migration workflow has verified and applied that change. Full service-unit and application startup consumption of the validated config remains tracked by #765; until that child is complete, the installer has persisted the config but service generation still has transitional path handling.
+The installer validates an existing deployment config before Git/npm update operations and bootstraps/updates the persistent config before npm lifecycle scripts. It imports legacy `DATA_DIR`, otherwise the parent of `DB_PATH`, and the non-secret runtime values `HOST`, `PORT` and `NODE_ENV` only when bootstrapping. The installer writes the configured runtime environment file separately and preserves existing deployment settings unless the operator explicitly overrides them. It refuses a data-directory change on an existing config unless the dedicated migration workflow has verified and applied that change.
+
+The systemd service generator and runtime launcher now consume the same validated config. Service identity, runtime environment file, data directory, host, port and Node environment are derived from it. The launcher sources the configured runtime environment file for secrets and application-specific settings, then re-applies the deployment-owned values so stale runtime-file entries cannot override deployment policy. The same data directory is used for the application's `DATA_DIR` and systemd `ReadWritePaths`. See the detailed [service generation and runtime launcher documentation](deployment-scripts.md#system-wide-installation-lifecycle).
 
 The validated effective data directory is propagated consistently to:
 
@@ -66,7 +68,7 @@ The validated effective data directory is propagated consistently to:
 - systemd ReadWritePaths;
 - backup and migration tooling.
 
-The generated systemd unit and runtime environment must agree on the same absolute path. Path escaping must be handled for the target format rather than by ad hoc shell interpolation.
+The generated systemd unit and runtime environment must agree on the same absolute path. The service installer validates the configured environment file and checks it is readable by the configured service identity before activation. Systemd path/value escaping handles spaces, quotes, backslashes and percent specifiers. An explicit service-installer `--data-dir` is accepted only when it matches the persisted config; it cannot silently change storage.
 
 ## Configuration lifecycle
 
