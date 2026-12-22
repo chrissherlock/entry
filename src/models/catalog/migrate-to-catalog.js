@@ -12,6 +12,16 @@ import { createDatabase } from '../ledger/db.js';
 import { createCatalog, DEFAULT_DATA_DIR, slugifySystemName } from './catalog.js';
 import { resolveCatalogStoragePath } from '../../security/catalog-paths.js';
 
+function filesystemEntryExists(targetPath) {
+  try {
+    fs.lstatSync(targetPath);
+    return true;
+  } catch (error) {
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return false;
+    throw error;
+  }
+}
+
 /**
  * Opens the Catalog manager for `dataDir`.
  * If `catalog.db` does not exist yet and a legacy single `ledger.db` exists,
@@ -50,15 +60,23 @@ export async function openOrMigrateCatalog(dataDir = DEFAULT_DATA_DIR) {
   // Take a SQLite-consistent online snapshot before createDatabase() can change
   // journal mode or apply schema migrations to the legacy source.
   const migrationId = crypto.randomUUID();
-  const snapshotPath = catalogPath(`.${migrationId}.legacy-snapshot.db`, 'Legacy migration snapshot path');
-  const workingDbPath = catalogDatabasePath(`.${migrationId}.migration-work.db`, 'Legacy migration working database path');
-  const workingAttachmentsDir = catalogPath(`.${migrationId}.migration-work-attachments`, 'Legacy migration working attachments directory');
+  const snapshotRelativePath = `.${migrationId}.legacy-snapshot.db`;
+  const workingDbRelativePath = `.${migrationId}.migration-work.db`;
+  const workingAttachmentsRelativePath = `.${migrationId}.migration-work-attachments`;
+  const snapshotPath = catalogPath(snapshotRelativePath, 'Legacy migration snapshot path');
+  const workingDbPath = catalogDatabasePath(workingDbRelativePath, 'Legacy migration working database path');
+  const workingAttachmentsDir = catalogPath(
+    workingAttachmentsRelativePath,
+    'Legacy migration working attachments directory'
+  );
   const workingArtifacts = [
     snapshotPath,
-    ...['', '-wal', '-shm', '-journal', '.pre-v6.bak'].map((suffix) => workingDbPath + suffix),
+    ...['', '-wal', '-shm', '-journal', '.pre-v6.bak'].map((suffix) =>
+      catalogPath(workingDbRelativePath + suffix, 'Legacy migration working database artifact path')
+    ),
     workingAttachmentsDir,
   ];
-  if (workingArtifacts.some((artifactPath) => fs.existsSync(artifactPath))) {
+  if (workingArtifacts.some(filesystemEntryExists)) {
     throw new Error('Legacy migration working path already exists; refusing to reuse an existing artifact.');
   }
   const sourceDb = new DatabaseSync(legacyDbPath, { readOnly: true });
