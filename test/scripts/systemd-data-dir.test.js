@@ -129,6 +129,7 @@ test('system-wide launcher gives deployment config precedence over runtime file 
   assert.ok(modeFile >= 0, 'release-local runtime mode must not override system-wide config');
   assert.match(source, /refusing to source a symbolic-link runtime environment file/);
   assert.match(source, /readonly ENTRY_SYSTEM_WIDE ENTRY_ENV_FILE ENTRY_CONFIG_DATA_DIR ENTRY_CONFIG_HOST ENTRY_CONFIG_PORT ENTRY_CONFIG_NODE_ENV/);
+  assert.match(source, /export ENTRY_ALLOW_DESTRUCTIVE_RESET=0/);
 });
 
 test('service and launcher shell syntax is valid', () => {
