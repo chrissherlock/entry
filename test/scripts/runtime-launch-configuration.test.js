@@ -140,8 +140,6 @@ test('run-entry delegates to start-entry and loads the same runtime configuratio
     '',
   ].join('\n'));
   fs.chmodSync(nodeStub, 0o755);
-  fs.chmodSync(path.join(f.root, '.env'), 0o600);
-  fs.chmodSync(path.join(f.root, '.env'), 0o600);
   fs.writeFileSync(path.join(f.root, '.env'), [
     `NODE_BIN=${nodeStub}`,
     'HOST=127.0.0.1',
@@ -242,8 +240,8 @@ test('launcher templates leave user-mode host, port and NODE_ENV to the shared c
   const systemdUser = fs.readFileSync(path.join(repoRoot, 'deploy/systemd/entry.service'), 'utf8');
   const systemdSystem = fs.readFileSync(path.join(repoRoot, 'deploy/systemd/entry-system.service'), 'utf8');
   for (const source of [launchd, systemdUser]) {
-    assert.doesNotMatch(source, /(?:NODE_ENV|HOST|PORT)<\\/key>/);
-    assert.doesNotMatch(source, /^Environment=(?:NODE_ENV|HOST|PORT)=/m);
+    assert.equal(/(?:NODE_ENV|HOST|PORT)<\\/key>/.test(source), false);
+    assert.equal(/^Environment=(?:NODE_ENV|HOST|PORT)=/m.test(source), false);
   }
   assert.ok(launchd.includes('<key>ENTRY_ENV_FILE</key>'));
   assert.match(systemdUser, /^Environment=ENTRY_ENV_FILE=__ENV_FILE__$/m);
