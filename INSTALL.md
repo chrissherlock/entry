@@ -47,14 +47,13 @@ sudo ./scripts/install-entry.sh --system
 
 #### Deployment configuration and scripts reference
 
-System-wide installation policy is being consolidated into the versioned configuration file `/etc/entry/entry.json`. It is separate from `.env`: deployment configuration describes installation roots, service identity, storage locations and service/runtime deployment settings; `.env` retains application runtime settings and secrets. See the [Entry Deployment Configuration design](docs/deployment-configuration.md) for the contract and migration approach, and the [Deployment Scripts and System-wide Installation guide](docs/deployment-scripts.md) for script responsibilities and security boundaries. Implementation is tracked by [#762](https://github.com/chrissherlock/entry/issues/762); migration of existing data/configuration is tracked by [#761](https://github.com/chrissherlock/entry/issues/761).
+System-wide installation policy is stored in the versioned configuration file `/etc/entry/entry.json`. It is separate from the runtime environment file (default `/etc/entry/entry.env`): deployment configuration describes installation roots, service identity, storage locations and service/runtime deployment settings; the environment file retains application runtime settings and secrets. The installer validates existing deployment configuration before updating code, and creates or updates it before npm lifecycle scripts. On first configuration it imports legacy `DATA_DIR` (or the parent of `DB_PATH`) and non-secret `HOST`, `PORT` and `NODE_ENV` settings without executing `.env` or copying secrets into deployment JSON. Subsequent runs preserve operator settings unless an explicit supported override is supplied. See the [Entry Deployment Configuration design](docs/deployment-configuration.md) for the contract and migration approach, and the [Deployment Scripts and System-wide Installation guide](docs/deployment-scripts.md) for script responsibilities and security boundaries. Implementation is tracked by [#762](https://github.com/chrissherlock/entry/issues/762); migration of existing data/configuration is tracked by [#761](https://github.com/chrissherlock/entry/issues/761).
 
 #### System-wide install tree safety
 
 For `sudo ./scripts/install-entry.sh --system`, the installer creates the
 default release installation at `/opt/entry` and uses `/var/lib/entry` for
-persistent application data unless `--data-dir`, `DATA_DIR`, or legacy
-`DB_PATH` explicitly selects another location. The release tree remains
+persistent application data unless an existing deployment config or a one-time legacy import of `DATA_DIR`/`DB_PATH` selects another location. New installations write `/etc/entry/entry.json` and `/etc/entry/entry.env` outside the release tree. The release tree remains
 root-owned and read-only to the service account. On an update, it checks the existing
 tree before running Git or npm: every entry must be owned by root, must not be
 group- or other-writable, and must not contain symbolic links or special
