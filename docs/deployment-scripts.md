@@ -19,6 +19,7 @@ System-wide deployment policy is stored in the versioned, root-owned configurati
 | [`resolve-data-dir.mjs`](../scripts/resolve-data-dir.mjs) | Transitional resolver for the current installer path; the system-wide deployment-config integration in #764/#765 will make the validated deployment config authoritative. | Internal helper; writes the resolved absolute path to standard output. |
 | [`read-deployment-config.mjs`](../scripts/read-deployment-config.mjs) | Parses and validates versioned system-wide deployment JSON; rejects unknown keys, unsupported versions, unsafe paths, symlinked config/parent paths and writable config files/directories. | Shared reader for system-wide installer/service/migration tooling; invoked as `node scripts/read-deployment-config.mjs --file /etc/entry/entry.json --require-root-owner`. |
 | [`write-deployment-config.mjs`](../scripts/write-deployment-config.mjs) | Creates or updates `/etc/entry/entry.json` atomically, imports legacy non-secret settings once, preserves existing operator values, and provisions the configured runtime environment file without copying secrets into deployment JSON. | Internal helper called by `install-entry.sh` before npm lifecycle scripts; direct invocation requires root and explicit service identity. |
+| [`migrate-deployment-config.mjs`](../scripts/migrate-deployment-config.mjs) | Plans and explicitly applies sequential deployment-schema migrations; creates and verifies a protected backup before atomic replacement, and never changes persistent storage paths or reads the runtime environment file. | Dry-run with `--dry-run`; apply only with `--apply`. The installer invokes it only when the operator supplies `--system --migrate-config`. |
 
 ## Safe reading of data-directory settings
 
@@ -217,6 +218,42 @@ The installer ordering and configuration-preservation checks are in:
 
 ```bash
 node --test test/scripts/system-install-tree-permissions.test.js
+```
+
+## Migrating deployment configuration schemas
+
+### `migrate-deployment-config.mjs`
+
+This helper is deliberately separate from the normal config reader and writer. It accepts a versioned migration registry, applies only sequential one-version-at-a-time transformations, validates the complete result, and preserves the persistent storage paths (`dataDirectory`, `environmentFile` and `backupDirectory`) across every schema migration. It never reads, copies or edits the runtime environment file; secrets remain outside deployment JSON.
+
+The registry is in `scripts/migrate-deployment-config.mjs`. Version 1 is currently the supported schema and therefore an ordinary v1 invocation is a byte-for-byte no-op. No schema migration steps are registered yet. A future schema release must add and test its explicit migration step before changing the supported current version. Unknown historical versions, missing migration steps and future versions fail closed.
+
+Dry-run (the default is non-mutating; shown explicitly):
+
+```bash
+sudo node scripts/migrate-deployment-config.mjs --file /etc/entry/entry.json --dry-run
+```
+
+Apply a registered migration:
+
+```bash
+sudo node scripts/migrate-deployment-config.mjs --file /etc/entry/entry.json --apply
+```
+
+For a system-wide apply, the helper requires root, a root-owned protected config and a protected containing directory. It writes an exclusive `entry.json.vN.bak` backup, verifies the backup's SHA-256 digest, validates the complete migrated object, then uses a same-directory temporary file, fsync and atomic rename. A pre-existing backup is never overwritten. If the replacement fails after commit, the helper attempts an atomic restore from the original bytes; if automatic rollback also fails, the diagnostic identifies the backup to restore manually. Keep backups under the same administrative protection as the live config.
+
+The installer supports the explicit opt-in:
+
+```bash
+sudo ./scripts/install-entry.sh --system --migrate-config
+```
+
+This runs the migration helper before Git/npm update operations. It does not silently migrate configuration during an ordinary install/update. The option is valid only with `--system` and requires an existing `/etc/entry/entry.json`. The same helper API (`migrateDeploymentConfig` and `planDeploymentConfigMigration`) is available to the future data-migration workflow in #761; config-schema migration remains separate from moving application data.
+
+Focused tests:
+
+```bash
+node --test test/scripts/migrate-deployment-config.test.js
 ```
 
 ## System-wide installation lifecycle
