@@ -33,3 +33,12 @@ test('system-wide dry-run renders an external data path with spaces identically 
   assert.ok(result.stdout.includes('ReadWritePaths=' + escaped));
   assert.doesNotMatch(result.stdout, /__DATA_DIR__/);
 });
+
+test('user service dry-run works without a system-wide data-directory argument', { skip: process.platform !== 'linux' }, () => {
+  const result = spawnSync('bash', [serviceScript, '--dry-run'], {
+    encoding: 'utf8',
+    env: { ...process.env, SUDO_USER: '' },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.doesNotMatch(result.stdout, /__[A-Z_]+__/);
+});
