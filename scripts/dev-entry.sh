@@ -33,7 +33,7 @@ fi
 
 if [[ ! -d "$REPO_DIR/node_modules" ]]; then
   echo "Error: Dependencies not installed in $REPO_DIR/node_modules." >&2
-  echo "Run: npm --prefix "$REPO_DIR" install" >&2
+  echo "Run: npm --prefix \"$REPO_DIR\" install" >&2
   exit 1
 fi
 
