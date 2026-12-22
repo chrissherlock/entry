@@ -76,12 +76,12 @@ export function createCatalogMigrationOpener({
     return createCatalogInstance(resolvedDataDir, catalogOptions);
   }
   if (fs.existsSync(catalogDbPath)) {
-    return createCatalogInstance(resolvedDataDir, catalogOptions);
+    return createCatalog(resolvedDataDir, catalogOptions);
   }
 
   const legacyDbPath = catalogDatabasePath('ledger.db', 'Legacy database path');
   if (!fs.existsSync(legacyDbPath)) {
-    return createCatalogInstance(resolvedDataDir, catalogOptions);
+    return createCatalog(resolvedDataDir, catalogOptions);
   }
   const legacyAttachmentsDir = catalogPath('attachments', 'Legacy attachments directory');
   const systemsDir = catalogPath('systems', 'Catalog systems directory');
