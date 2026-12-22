@@ -15,7 +15,7 @@ function fixture(t, { acl = 'user::rwx\\ngroup::---\\nother::---\\n', outsiderGr
     if (command === 'id' && args[0] === '-u') return { status: 0, stdout: String(uid) };
     if (command === 'getent' && args[0] === 'group') return { status: 0, stdout: 'entry-test:x:' + gid + ':service' };
     if (command === 'getent' && args[0] === 'passwd') return { status: 0, stdout: 'root:x:0:0:root:/root:/bin/sh\\nservice:x:' + uid + ':' + gid + ':service:/home/service:/bin/sh\\noutsider:x:2001:2001:outsider:/home/outsider:/bin/sh' };
-    if (command === 'id' && args[0] === '-G') return { status: 0, stdout: args[1] === 'outsider' ? outsiderGroups : String(gid) };
+    if (command === 'id' && args[0] === '-G') return { status: 0, stdout: args[1] === 'outsider' ? (outsiderGroups || '2001') : String(gid) };
     if (command === 'getfacl') return { status: 0, stdout: acl };
     return { status: 1, stderr: 'unexpected command' };
   };
