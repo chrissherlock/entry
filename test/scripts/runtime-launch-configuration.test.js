@@ -127,6 +127,46 @@ test('run-entry delegates to start-entry and loads the same runtime configuratio
   assert.equal(fs.readFileSync(capture, 'utf8'), `development|127.0.0.1|3700|tesseract|1|${nodeStub}`);
 });
 
+test('entry-ctl delegates to an installed systemd user unit instead of starting a duplicate process', (t) => {
+  const f = fixture(t);
+  fs.copyFileSync(path.join(repoRoot, 'scripts/entry-ctl.sh'), path.join(f.scripts, 'entry-ctl.sh'));
+  const bin = path.join(f.root, 'bin');
+  fs.mkdirSync(bin);
+  const systemctl = path.join(bin, 'systemctl');
+  fs.writeFileSync(systemctl, [
+    '#!/usr/bin/env bash',
+    'case "$*" in',
+    '  "--user show entry.service --property=LoadState --value") echo loaded ;;',
+    '  "--user show-environment") printf "PORT=3900\\nNODE_ENV=production\\n" ;;',
+    '  "--user show entry.service --property=Environment --value") : ;;',
+    '  "--user start entry.service") echo start >> "$SYSTEMCTL_CAPTURE" ;;',
+    '  *) echo "unexpected systemctl call: $*" >&2; exit 2 ;;',
+    'esac',
+    '',
+  ].join('\\n'));
+  fs.chmodSync(systemctl, 0o755);
+  const curl = path.join(bin, 'curl');
+  fs.writeFileSync(curl, '#!/usr/bin/env bash\\nexit 0\\n');
+  fs.chmodSync(curl, 0o755);
+  fs.writeFileSync(path.join(f.root, '.env'), 'PORT=3901\\nNODE_ENV=development');
+  fs.writeFileSync(path.join(f.root, '.entry-runtime-mode'), 'development');
+  const capture = path.join(f.root, 'systemctl-calls');
+
+  const result = spawnSync('bash', [path.join(f.scripts, 'entry-ctl.sh'), 'start'], {
+    cwd: f.root,
+    env: {
+      PATH: `${bin}:${process.env.PATH}`,
+      HOME: f.root,
+      SYSTEMCTL_CAPTURE: capture,
+    },
+    encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(fs.readFileSync(capture, 'utf8').trim(), 'start');
+  assert.match(result.stdout, /http:\/\/localhost:3900/);
+  assert.equal(fs.existsSync(path.join(f.root, '.entry.pid')), false);
+});
+
 test('npm dev launcher uses .env but explicitly selects development watch mode', (t) => {
   const f = fixture(t);
   fs.copyFileSync(path.join(repoRoot, 'scripts/dev-entry.sh'), path.join(f.scripts, 'dev-entry.sh'));
