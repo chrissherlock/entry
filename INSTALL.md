@@ -45,6 +45,26 @@ sudo ./scripts/install-entry.sh --system
 ./scripts/install-entry.sh --no-ocr
 ```
 
+### Re-running the installer with configuration options
+
+When an existing installation is re-run with `--port`, `--host`, `--lan`, or
+`--data-dir`, the installer updates only the corresponding `.env` setting.
+All other operator-managed entries—including secrets, service URLs, security
+settings, OCR options, comments, and settings added by later Entry versions—
+are retained. Repeated occurrences of an overridden key are all updated so
+shell evaluation cannot silently select an older duplicate.
+
+Installer command-line options take precedence for the keys explicitly
+specified on that invocation. Unspecified keys retain their existing `.env`
+values; installer defaults are used only when creating a new `.env` file.
+The installer reports changed key names, never their values.
+
+Environment updates are written through a same-directory temporary file and
+atomic rename. Existing `.env` permissions are retained; a newly created
+configuration file is restricted to the installing user's read/write access
+(mode `0600`). Symlinked or non-regular `.env` paths are rejected rather
+than replaced.
+
 ---
 
 ## Option 2: Manual Installation
