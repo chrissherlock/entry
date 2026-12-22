@@ -173,3 +173,18 @@ test('refuses a tampered rollback backup', (t) => {
   }), /backup digest mismatch/);
   assert.equal(JSON.parse(fs.readFileSync(f.configFile, 'utf8')).storage.dataDirectory, f.destination);
 });
+
+test('refuses a stale preflight digest before changing either configuration file', (t) => {
+  const f = fixture(t);
+  const configBefore = fs.readFileSync(f.configFile);
+  const environmentBefore = fs.readFileSync(f.environmentFile);
+  assert.throws(() => switchDeploymentStorage({
+    configFile: f.configFile,
+    destinationDirectory: f.destination,
+    expectedCurrentConfigSha256: 'stale-config-digest',
+    expectedCurrentEnvironmentSha256: 'stale-environment-digest',
+    requireRootOwner: false,
+  }), /changed after migration preflight/);
+  assert.deepEqual(fs.readFileSync(f.configFile), configBefore);
+  assert.deepEqual(fs.readFileSync(f.environmentFile), environmentBefore);
+});

@@ -226,3 +226,14 @@ test('start command failure is returned without readiness polling', async (t) =>
   await assert.rejects(f.controller.activateAndWaitReady({ config: config() }), /start failed/);
   assert.equal(probes, 0);
 });
+
+test('rollback refuses to overwrite a unit changed by an operator after migration install', (t) => {
+  const f = fixture(t);
+  const snapshot = f.controller.installGeneratedUnit({ config: config() });
+  fs.writeFileSync(f.unitPath, '[Service]\nUser=operator-updated-after-install\n');
+  assert.throws(
+    () => f.controller.restorePreviousUnit({ snapshot }),
+    /changed after migration install/,
+  );
+  assert.equal(fs.readFileSync(f.unitPath, 'utf8'), '[Service]\nUser=operator-updated-after-install\n');
+});
