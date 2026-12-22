@@ -12,6 +12,81 @@ This page describes the operational responsibilities and security boundaries of 
 | [`secure-system-install-tree.sh`](../scripts/secure-system-install-tree.sh) | Applies the release-tree owner/group/mode contract to a newly cloned system-wide installation. | Internal helper called by `install-entry.sh`; do not run against an existing operator-managed checkout. |
 | [`update-env-file.mjs`](../scripts/update-env-file.mjs) | Updates selected `.env` keys while preserving unrelated operator configuration and using an atomic file replacement. | Invoked by `install-entry.sh`; normally not run directly. |\n| [`read-env-file.mjs`](../scripts/read-env-file.mjs) | Reads only `DATA_DIR` and legacy `DB_PATH` from `.env` using a non-executing parser for the installer's quoted-value format. | Internal helper for system-wide path resolution; never sources or evaluates `.env`. |
 
+## Safe reading of data-directory settings
+
+### `read-env-file.mjs`
+
+`scripts/read-env-file.mjs` is a Node.js helper for reading the two environment settings that affect persistent application storage:
+
+- `DATA_DIR`: the configured application data directory.
+- `DB_PATH`: the legacy database-file setting. The caller is responsible for applying the application's documented legacy-path semantics.
+
+It deliberately reads only these keys. Other environment variables, comments, and unrelated lines are ignored.
+
+**It must not be replaced with shell sourcing.** The installer may run with elevated privileges, so evaluating an operator-controlled `.env` file (for example with `source .env`) would allow shell commands and substitutions in that file to execute as the installer user.
+
+### Invocation
+
+The command-line interface takes exactly one positional argument: the path to the environment file.
+
+```bash
+node scripts/read-env-file.mjs /opt/entry/.env
+```
+
+On success it writes one JSON object to standard output. For example:
+
+```json
+{"DATA_DIR":"/var/lib/entry data","DB_PATH":"/var/lib/entry/catalog.db"}
+```
+
+If the file does not exist, the command succeeds and outputs an empty object:
+
+```json
+{}
+```
+
+If no path is supplied, the command prints usage to standard error and exits with status 2. If the file cannot be read or contains an invalid supported assignment, it prints an error to standard error and exits nonzero. The helper does not create the file or modify its contents.
+
+### Accepted assignment format
+
+The reader is intentionally narrow. It accepts the single-quoted assignment format written by [`update-env-file.mjs`](../scripts/update-env-file.mjs), with optional leading whitespace and optional `export`:
+
+```bash
+DATA_DIR='/var/lib/entry data'
+export DB_PATH='/var/lib/entry/catalog.db'
+```
+
+Embedded single quotes use the shell-compatible close/escape/reopen sequence produced by the writer. The parser decodes that representation without invoking a shell. Spaces and shell metacharacters inside the quoted value are returned as literal characters; command substitutions and backticks are never evaluated.
+
+For either supported key, the reader rejects:
+- unquoted values;
+- empty or whitespace-only values;
+- unterminated or malformed quoted values;
+- duplicate assignments (rather than guessing which value should win);
+- carriage returns, line feeds, or NUL characters in a value.
+
+Unrelated lines are ignored, not interpreted. This is not a general-purpose dotenv parser and should not be used as one. If the writer's output format changes, update the reader and its tests together.
+
+### Module API
+
+The module exports three functions for callers and tests:
+
+- `decodeEnvValue(source, key)`: decodes one writer-formatted single-quoted value and includes the key name in validation errors.
+- `parseEnvPathSettings(content)`: parses in-memory text and returns an object containing whichever of `DATA_DIR` and `DB_PATH` are present.
+- `readEnvPathSettings(filePath)`: reads a file and returns the parsed settings; a missing file returns an empty object, while other filesystem errors propagate.
+
+The CLI serializes the result of `readEnvPathSettings` as JSON. Callers should treat returned values as untrusted path input and perform path resolution, absolute-path checks, containment checks, ownership checks, and directory provisioning separately. This reader only performs safe syntactic decoding; it does not establish that a path is valid, safe, writable, or appropriate.
+
+### Tests
+
+Run the focused tests with:
+
+```bash
+node --test test/scripts/read-env-file.test.js
+```
+
+The tests cover writer-format decoding (including embedded quotes and spaces), both supported keys, ignored unrelated settings, malformed and duplicate assignments, non-execution of command substitutions/backticks, and CLI success/error behavior.
+
 ## System-wide installation lifecycle
 
 A system-wide installation is Linux-only and is invoked with root privileges through sudo:
