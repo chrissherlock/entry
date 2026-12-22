@@ -121,7 +121,7 @@ export const CAPABILITY_REGISTRY = Object.freeze({
   'payables:bill:edit': node('payables:bill:edit', { kind: 'write', controlRole: 'maker', uiSlots: ['payables.action.edit_bill'] }),
   'payables:bill:approve': node('payables:bill:approve', { kind: 'approve', controlRole: 'checker', uiSlots: ['payables.action.approve_bill'] }),
   'payables:batch:lookup': node('payables:batch:lookup', { kind: 'lookup', controlRole: 'observer', backendOnly: true }),
-  'payables:batch:read': node('payables:batch:read', { kind: 'read', controlRole: 'observer', requires: ['payables:bill:read', 'payables:supplier:read'], uiSlots: ['payables.tab.batches'] }),
+  'payables:batch:read': node('payables:batch:read', { kind: 'read', controlRole: 'observer', requires: ['payables:bill:lookup', 'payables:supplier:lookup'], uiSlots: ['payables.tab.batches'] }),
   'payables:batch:draft': node('payables:batch:draft', { kind: 'write', controlRole: 'maker', uiSlots: ['payables.action.draft_batch'] }),
   'payables:batch:release': node('payables:batch:release', { kind: 'approve', controlRole: 'releaser', uiSlots: ['payables.action.release_batch'] }),
   'payables:outbox:lookup': node('payables:outbox:lookup', { kind: 'lookup', controlRole: 'observer', backendOnly: true }),
