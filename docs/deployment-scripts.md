@@ -100,7 +100,8 @@ The precedence matches application startup in `src/index.js`:
 1. Explicit installer `--data-dir` option.
 2. Existing `DATA_DIR` in `.env`.
 3. Legacy `DB_PATH` in `.env`; its parent directory is used, matching `path.dirname(path.resolve(DB_PATH))` in the application.
-4. The application default, `<install-root>/src/data`, matching `DEFAULT_DATA_DIR` in `src/models/catalog/catalog.js`.
+4. For `--system` installations, `/var/lib/entry`.
+5. For non-system-wide/developer installations, the application default, `<install-root>/src/data`, matching `DEFAULT_DATA_DIR` in `src/models/catalog/catalog.js`.
 
 Relative values are resolved against the installation/repository root. This is the same working directory established by `scripts/start-entry.sh` before it launches `src/index.js`. Absolute values remain absolute. Paths containing spaces are passed as quoted arguments and are not subject to shell word splitting or glob expansion.
 
@@ -115,7 +116,7 @@ node scripts/resolve-data-dir.mjs \
   --data-dir '/var/lib/entry data'
 ```
 
-The `--data-dir` argument is optional. On success the helper writes only the resolved absolute path followed by a newline to standard output. Diagnostics go to standard error and failures return a nonzero exit status.
+The `--data-dir` and `--system-wide` arguments are optional. `--system-wide` selects `/var/lib/entry` only when neither `--data-dir`, `DATA_DIR`, nor legacy `DB_PATH` is configured. Without `--system-wide`, the existing application default remains `<install-root>/src/data`. On success the helper writes only the resolved absolute path followed by a newline to standard output. Diagnostics go to standard error and failures return a nonzero exit status.
 
 The installer writes the resolved path back as `DATA_DIR` for system-wide installations, so the application receives the same absolute directory selected for provisioning. It passes that exact path to `install-service.sh --system --data-dir`; the service installer independently resolves `.env` when invoked directly without an override. The systemd unit receives the same path in `Environment=DATA_DIR=...` and `ReadWritePaths=...`. Spaces, quotes, backslashes, and systemd percent specifiers are encoded before template substitution. The same rendered placeholder is used for both directives, preventing drift between application configuration and sandbox permissions. An explicit `--data-dir` is also validated before Git or npm can modify the installation. The template renderer's data-directory argument is optional: launchd and per-user systemd rendering do not require a system-wide data path; only the system-wide systemd unit consumes it.
 
@@ -162,6 +163,10 @@ The recursive `chown` and `chmod` in `secure-system-install-tree.sh` are intenti
 An existing checkout may contain operator-managed files, credentials, symlinks, or local modifications. Recursively changing its ownership or modes could destroy intentional permissions or expose sensitive data. The installer therefore validates and refuses an unsafe existing tree; it does not silently run recursive `chown` or `chmod` over it.
 
 If preflight fails, inspect the reported path and decide whether to migrate the checkout or create a separate clean system-wide installation. Do not bypass the check with an indiscriminate recursive permission command.
+
+### Existing system-wide data at the legacy default
+
+Older system-wide installations may have persistent data under `<install-root>/src/data`. When no explicit `DATA_DIR` or legacy `DB_PATH` is configured, the installer checks that location before pulling code or installing dependencies. If it finds any file, symlink, or special filesystem entry, it refuses the upgrade rather than redirecting the service to an empty `/var/lib/entry` and making the old data appear to disappear. Supply an intentional external `--data-dir` only when that is the operator's actual data location; do not use it to bypass the legacy-data warning. The explicit, verified migration workflow is tracked in [issue #761](https://github.com/chrissherlock/entry/issues/761) and must be completed before treating legacy data as migrated. Back up the complete old data directory before any migration. The original data must remain intact until the new installation has been independently verified.
 
 ## Operational guidance
 
