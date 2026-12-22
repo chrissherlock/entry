@@ -52,10 +52,10 @@ function inspectAcl(target, { runner, uid, username, stickyAncestor }) {
   const output = run(runner, 'ls', ['-lde', target]);
   const lines = output.split('\n');
   const header = lines.shift() || '';
-  if (!/^[bcdlps-][rwxStTs-]{9}[+@]*\\s/.test(header)) {
+  if (!/^[bcdlps-][rwxStTs-]{9}[+@]*\s/.test(header)) {
     throw new Error('Unrecognised ls -lde output while inspecting ACLs: ' + target);
   }
-  const aclPresent = /^[bcdlps-][rwxStTs-]{9}[^\\s]*\\+/.test(header);
+  const aclPresent = /^[bcdlps-][rwxStTs-]{9}[^\s]*\+/.test(header);
   const entries = lines.filter(line => line.trim().length > 0);
   if (!aclPresent && entries.length === 0) return;
   if (aclPresent && entries.length === 0) {
