@@ -206,6 +206,46 @@ The return event carries:
 - returned Treasury transaction ID, return statement import ID, return statement file SHA-256, source format/parser version, return statement line ID/number, parsed-record SHA-256, external reference, value date and signed amount;
 - contract version, immutable idempotency key and verified Treasury module identity/GUID.
 
+The version-1 semantic payload is:
+
+```json
+{
+  "contractVersion": 1,
+  "originalSettlement": {
+    "treasuryEventId": "string",
+    "booksSettlementRegisterId": 0,
+    "booksLedgerEventId": 0,
+    "booksJournalEntryId": 0,
+    "payablesPaymentBatchId": 0,
+    "payablesPaymentItemId": 0,
+    "invoiceId": 0,
+    "supplierId": 0,
+    "treasuryPaymentId": 0,
+    "outgoingTreasuryTransactionId": 0,
+    "outgoingStatementImportId": 0,
+    "outgoingStatementLineId": 0
+  },
+  "returnEvidence": {
+    "treasuryReturnTransactionId": 0,
+    "statementImportId": 0,
+    "statementFileSha256": "64-character lowercase SHA-256",
+    "sourceFormat": "CSV",
+    "parserVersion": "string",
+    "statementLineId": 0,
+    "lineNumber": 0,
+    "parsedRecordSha256": "64-character lowercase SHA-256",
+    "signedAmountCents": 0,
+    "currency": "AUD",
+    "externalReference": "string",
+    "valueDate": "YYYY-MM-DD",
+    "matchDecisionId": "string",
+    "matchApprovedBy": "authenticated actor identity"
+  }
+}
+```
+
+The return amount is a positive safe integer in cents in this semantic payload; the source bank statement line must represent a positive credit. The trusted event envelope supplies the signed Treasury producer identity/module GUID, entity, ledger, idempotency key and request identity; body fields cannot override them. Books independently loads the original settlement and verifies every referenced identity against its immutable register.
+
 For this initial contract, the returned statement line must be a positive bank credit whose exact amount and currency equal the original settled amount. It must be linked to the original payment by a reviewed match, not merely by a similar description or reference. The return match must be approved by a different authorised actor from the person who prepared the match; the Books posting is not permitted before that approval. One original settlement may have at most one full return under v1. Partial returns, multiple return lines, net-of-fee returns, FX differences, ambiguous references and returns that cannot be tied unambiguously to the original payment are held for manual investigation and are not posted by this contract.
 
 **Compensating journal:** Books creates one event-specific, immutable compensating journal against the exact accounts and amount used by the original settlement:
