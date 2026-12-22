@@ -136,4 +136,45 @@ test('Database-Per-System Catalog: separate SQLite DBs, isolated users, catalog 
     await cat?.closeAll();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+
+test('legacy Catalog migration snapshots committed WAL content without changing the source database', async () => {
+  const migDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-migrate-wal-test-'));
+  const legacyPath = path.join(migDir, 'ledger.db');
+  let legacyDb = null;
+  let migratedCat = null;
+  let sourceAfterMigration = null;
+  let backupAfterMigration = null;
+  try {
+    // Keep the writer open so committed changes remain visible through a live WAL
+    // while the migration takes its online SQLite backup.
+    legacyDb = createDatabase(legacyPath, { seedDefaultAdmin: true });
+    const legacyAuth = createAuth(legacyDb);
+    const legacyLedger = createLedger(legacyDb);
+    const legacyAdmin = legacyAuth.listUsers()[0];
+    legacyLedger.createLedgerSystem({ name: 'WAL Side Ledger', currency: 'AUD' }, legacyAdmin);
+
+    const walPath = `${legacyPath}-wal`;
+    assert.ok(fs.existsSync(walPath), 'expected the open legacy database to have a WAL file');
+    assert.ok(fs.statSync(walPath).size > 32, 'expected committed WAL frames before migration');
+
+    migratedCat = await openOrMigrateCatalog(migDir);
+    legacyDb.close();
+    legacyDb = null;
+
+    sourceAfterMigration = new DatabaseSync(legacyPath, { readOnly: true });
+    backupAfterMigration = new DatabaseSync(path.join(migDir, 'ledger.db.pre-split.bak'), {
+      readOnly: true,
+    });
+    assert.equal(sourceAfterMigration.prepare('PRAGMA journal_mode').get().journal_mode, 'wal');
+    assert.equal(sourceAfterMigration.prepare('SELECT COUNT(*) AS count FROM ledgers').get().count, 2);
+    assert.equal(backupAfterMigration.prepare('SELECT COUNT(*) AS count FROM ledgers').get().count, 2);
+  } finally {
+    sourceAfterMigration?.close();
+    backupAfterMigration?.close();
+    await migratedCat?.closeAll();
+    legacyDb?.close();
+    fs.rmSync(migDir, { recursive: true, force: true });
+  }
+});
+
 });
