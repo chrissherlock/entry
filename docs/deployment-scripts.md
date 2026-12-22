@@ -636,3 +636,16 @@ The path resolver is `apps/leasing/database-path.js`. It has no filesystem side 
 ```bash
 node --test test/unit/modules/leasing/standalone-database-path.test.js
 ```
+
+
+## Linux system-wide data-path trust preflight
+
+System-wide Linux installation and direct systemd service installation validate the full existing path to the managed `/var/lib/entry` directory or configured external `DATA_DIR` before activating the service. The check is read-only for external paths and fails closed if ownership, write permissions, account membership or ACL information cannot be established.
+
+The Linux preflight requires the distribution's `getfacl` utility (normally supplied by the `acl` package), plus `getent` and `id`. Install the ACL tools before running a system-wide install. Missing tools or incomplete command output cause validation to fail; the installer does not silently fall back to mode-bit-only checks.
+
+The policy trusts root and the configured service/operator UID. Group-writable path components are accepted only when account enumeration shows no other non-root UID in that group, including primary-GID and supplementary membership. Named ACL write grants to other UIDs/groups are rejected. Root-owned sticky shared ancestors such as `/tmp` receive a narrow ancestor-only exception; they are not accepted as the configured data-directory target.
+
+External data directories are never created, chowned, chmodded or have their ACLs changed by Entry. Create and secure an external directory as an operator, then rerun installation. The managed `/var/lib/entry` directory is provisioned by Entry and subsequently checked against the same trust policy.
+
+This is a Linux system-wide policy only. macOS user-mode launchd runs as the installing user's UID and does not use this service-group validator; its separate path policy is not yet covered by macOS CI. The policy protects against different, untrusted UIDs under the inspected directory/ACL model. It does not protect against root, the trusted operator/service UID, or a compromised process running as that UID. The Catalog resolver's check/use race limitation remains separate and is tracked by [#673](https://github.com/chrissherlock/entry/issues/673).
