@@ -87,7 +87,7 @@ export async function openOrMigrateCatalog(dataDir = DEFAULT_DATA_DIR) {
   try {
     fs.writeFileSync(
       migrationStateFd,
-      JSON.stringify({ version: 1, status: 'in_progress', migrationId, startedAt: migrationStartedAt }) + '\\n'
+      JSON.stringify({ version: 1, status: 'in_progress', migrationId, startedAt: migrationStartedAt }) + '\n'
     );
     fs.fsyncSync(migrationStateFd);
   } finally {
@@ -354,7 +354,7 @@ export async function openOrMigrateCatalog(dataDir = DEFAULT_DATA_DIR) {
         migrationId,
         startedAt: migrationStartedAt,
         completedAt: new Date().toISOString(),
-      }) + '\\n'
+      }) + '\n'
     );
     fs.fsyncSync(completedStateFd);
   } finally {
