@@ -56,9 +56,10 @@ export function validateRuntimeConfig(env = process.env) {
       trustProxy = hops;
     }
   } else if (trustProxyRaw) {
-    const entries = trustProxyRaw.split(',').map((entry) => entry.trim()).filter(Boolean);
+    const entries = trustProxyRaw.split(',').map((entry) => entry.trim());
     const validAliases = new Set(['loopback', 'linklocal', 'uniquelocal']);
     const invalidEntries = entries.filter((entry) => {
+      if (!entry) return true;
       if (validAliases.has(entry)) return false;
       const slash = entry.lastIndexOf('/');
       const address = slash === -1 ? entry : entry.slice(0, slash);
