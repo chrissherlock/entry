@@ -38,6 +38,8 @@
     <string>__LOG_DIR__/entry.out.log</string>
     <key>PATH</key>
     <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>ENTRY_ENV_FILE</key>
+    <string>__ENV_FILE__</string>
   </dict>
 
   <key>RunAtLoad</key>
