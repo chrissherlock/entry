@@ -172,7 +172,7 @@ erDiagram
     WAREHOUSES ||--o{ INVENTORY_MOVEMENTS : locates
     STOCK_CONSUMABLE_ITEMS ||--o{ STOCK_BATCHES : tracks_expiry
     STOCK_CONSUMABLE_ITEMS ||--o{ STOCK_CONSUMABLE_MOVEMENTS : consumes
-    INVENTORY_MOVEMENTS ||--o| STOCK_OUTBOX : emits
+    STOCK_CONSUMABLE_MOVEMENTS ||--o| STOCK_OUTBOX : emits
 
     INVENTORY_ITEMS {
         string id PK
@@ -225,11 +225,12 @@ sequenceDiagram
     participant Outbox as stock_outbox
     participant Books as Entry.Books
 
-    Op->>Stock: POST /stock/api/v1/items/:id/sale
-    Stock->>Stock: Verify on-hand qty & calculate FIFO/WAC COGS
-    Stock->>Stock: Record perpetual stock dispatch and calculate COGS
-    Note over Stock,Books: This route is not asserted to emit a Books outbox event by the current source audit
-    Note over Stock,Books: The verified stock_outbox path is limited to consumables events
+    Op->>Stock: POST /stock/api/v1/consumables/:id/consume
+    Stock->>Stock: Validate batch, expiry and available quantity
+    Stock->>Outbox: Persist consumable movement + STOCK_CONSUMABLE_CONSUMED atomically
+    Outbox->>Books: Signed accounting event + Idempotency-Key
+    Books-->>Outbox: Validated Books event and journal acknowledgement
+    Note over Stock,Books: Perpetual-inventory receipt, dispatch and stocktake producer paths are separate and not verified here
 ```
 
 ---
