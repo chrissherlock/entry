@@ -803,35 +803,50 @@ export function createTreasuryService(db) {
       .get(Number(info.lastInsertRowid));
   }
 
-  function approvePayment({ paymentId, approverId } = {}) {
+  function approvePayment({ paymentId, approverId, entityId = null, ledgerId = null } = {}) {
     return withTransaction(db, () => {
-      const p = db
-        .prepare('SELECT id, status, initiated_by AS initiatedBy FROM treasury_payments WHERE id = ?')
-        .get(Number(paymentId));
+      const p = db.prepare(`
+        SELECT p.id, p.status, p.initiated_by AS initiatedBy,
+               h.id AS handoffId, h.entity_id AS entityId, h.ledger_id AS ledgerId
+        FROM treasury_payments p
+        LEFT JOIN treasury_payables_handoffs h ON h.treasury_payment_id = p.id
+        WHERE p.id = ?
+      `).get(Number(paymentId));
       if (!p) throw new TreasuryError(`Payment #${paymentId} not found.`, 404, 'PAYMENT_NOT_FOUND');
       if (p.status !== 'PENDING_APPROVAL') {
         throw new TreasuryError(`Payment #${paymentId} is not pending approval (status: ${p.status}).`, 409, 'INVALID_PAYMENT_STATE');
       }
-      if (String(approverId || '').trim().toLowerCase() === String(p.initiatedBy || '').trim().toLowerCase()) {
+      const approver = String(approverId || '').trim();
+      if (!approver) throw new TreasuryError('A stable Treasury payment approver is required.', 400, 'PAYMENT_APPROVER_REQUIRED');
+      if (approver.toLowerCase() === String(p.initiatedBy || '').trim().toLowerCase()) {
         throw new TreasuryError(
           'Segregation of Duties violation: payment initiator cannot approve their own payment.',
           403,
           'SOD_SELF_APPROVAL_FORBIDDEN'
         );
       }
-      db.prepare("UPDATE treasury_payments SET status = 'APPROVED', approved_by = ?, updated_at = ? WHERE id = ?").run(
-        String(approverId),
-        utcNowIso(),
-        Number(paymentId)
+      if (p.handoffId && ((entityId !== null && String(entityId) !== String(p.entityId)) ||
+          (ledgerId !== null && Number(ledgerId) !== Number(p.ledgerId)))) {
+        throw new TreasuryError('Treasury payment is outside the authorized entity or ledger context.', 403, 'PAYMENT_HANDOFF_SCOPE_MISMATCH');
+      }
+      const changed = db.prepare("UPDATE treasury_payments SET status = 'APPROVED', approved_by = ?, updated_at = ? WHERE id = ? AND status = 'PENDING_APPROVAL'").run(
+        approver, utcNowIso(), Number(paymentId)
       );
-      return db
-        .prepare(`
-          SELECT id, book_id AS bookId, source_account_id AS sourceAccountId,
-                 beneficiary_name AS beneficiaryName, rail, amount_cents AS amountCents,
-                 status, initiated_by AS initiatedBy, approved_by AS approvedBy
-          FROM treasury_payments WHERE id = ?
-        `)
-        .get(Number(paymentId));
+      if (Number(changed.changes || 0) !== 1) {
+        throw new TreasuryError('Treasury payment changed before approval.', 409, 'PAYMENT_STATE_CHANGED');
+      }
+      if (p.handoffId) {
+        db.prepare(`
+          INSERT INTO treasury_payables_payment_events (handoff_id, treasury_payment_id, event_type, actor, payload_json)
+          VALUES (?, ?, 'PAYMENT_APPROVED', ?, ?)
+        `).run(Number(p.handoffId), Number(paymentId), approver, JSON.stringify({ entityId: p.entityId, ledgerId: Number(p.ledgerId) }));
+      }
+      return db.prepare(`
+        SELECT id, book_id AS bookId, source_account_id AS sourceAccountId,
+               beneficiary_name AS beneficiaryName, rail, amount_cents AS amountCents,
+               status, initiated_by AS initiatedBy, approved_by AS approvedBy
+        FROM treasury_payments WHERE id = ?
+      `).get(Number(paymentId));
     });
   }
 
