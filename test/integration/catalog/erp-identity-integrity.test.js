@@ -108,3 +108,32 @@ test('reports missing module identity, missing Books module and path collisions'
     db.close();
   }
 });
+
+test('detects case-insensitive duplicate module GUIDs and module-type identities', () => {
+  const db = makeDb();
+  try {
+    insertSystem(db, 1, A);
+    insertModule(db, 1, M1, A, 'books');
+    insertModule(db, 2, M1.toUpperCase(), A.toUpperCase(), 'BOOKS');
+    const codes = inspectCatalogErpIdentityIntegrity(db).findings.map((finding) => finding.code);
+    assert.ok(codes.includes('MODULE_GUID_DUPLICATE'));
+    assert.ok(codes.includes('MODULE_TYPE_DUPLICATE_FOR_ERP'));
+  } finally {
+    db.close();
+  }
+});
+
+test('reports missing module filenames and unsafe database paths', () => {
+  const db = makeDb();
+  try {
+    insertSystem(db, 1, A, { erpFile: '../outside/erp.db' });
+    db.prepare('UPDATE systems SET db_filename = ? WHERE id = 1').run('/tmp/books.db');
+    insertModule(db, 1, M1, A, 'books', '');
+    const codes = inspectCatalogErpIdentityIntegrity(db).findings.map((finding) => finding.code);
+    assert.ok(codes.includes('MODULE_DATABASE_FILENAME_MISSING'));
+    assert.ok(codes.includes('SYSTEM_DATABASE_PATH_UNSAFE'));
+    assert.ok(codes.includes('ERP_DATABASE_PATH_UNSAFE'));
+  } finally {
+    db.close();
+  }
+});
