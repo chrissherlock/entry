@@ -969,19 +969,29 @@ a {
 }
 
 .v2-ptree-jump {
-  margin-left: 6px;
-  padding: 2px 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  padding: 5px 10px;
   border-radius: 6px;
   border: 1px solid var(--ux-border);
-  background: var(--ux-canvas);
+  background: var(--ux-surface);
   color: var(--ux-link);
   font-size: var(--text-xs);
   font-weight: 600;
   cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.v2-ptree-sublist .v2-ptree-jump {
+  margin-left: 6px;
+  padding: 2px 8px;
 }
 
 .v2-ptree-jump:hover {
   border-color: var(--ux-link);
+  background: var(--ux-canvas);
 }
 
 .v2-ptree-label-col {
