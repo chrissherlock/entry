@@ -16,8 +16,8 @@ REPO_DIR="$(cd -P "$SCRIPT_DIR/.." && pwd)"
 OS_NAME="$(uname -s)"
 
 # Honour an explicitly selected Node runtime for config parsing and service
-# generation. Prepending its directory also keeps npm's /usr/bin/env node
-# shebang paired with the same executable when the installer invokes npm.
+# generation. Prepending its directory keeps child tools and service helpers
+# aligned with the selected executable.
 NODE_BIN="${NODE_BIN:-$(command -v node || true)}"
 if [[ -n "$NODE_BIN" ]]; then
   if [[ ! -x "$NODE_BIN" ]]; then
