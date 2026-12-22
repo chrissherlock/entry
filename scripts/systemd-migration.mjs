@@ -66,9 +66,16 @@ export function createSystemdMigrationController({
       return captureUnit(target, { requireRootOwner });
     },
 
-    restoreInspectedUnit(snapshot) {
+    restoreInspectedUnit(snapshot, { expectedCurrentSha256 = [] } = {}) {
       if (!snapshot || typeof snapshot.exists !== 'boolean') {
         throw new Error('A unit snapshot returned by inspectCurrentUnit is required');
+      }
+      const current = captureUnit(target, { requireRootOwner });
+      if (!sameUnitSnapshot(current, snapshot)) {
+        const currentDigest = current.exists ? sha256(current.bytes) : null;
+        if (!Array.isArray(expectedCurrentSha256) || !expectedCurrentSha256.includes(currentDigest)) {
+          throw new Error('Current systemd unit is not a known migration state; refusing to overwrite operator changes');
+        }
       }
       restoreSnapshot(target, snapshot, { requireRootOwner });
       daemonReload();
@@ -123,13 +130,26 @@ export function createSystemdMigrationController({
           const recoveryError = new Error('Systemd unit installation failed and previous unit recovery was incomplete: '
             + error.message + '; recovery: ' + restoreError.message + '; backup: ' + backup.path);
           recoveryError.previousUnitRestored = false;
+          recoveryError.unitExpectedCurrentSha256 = [
+            sha256(Buffer.from(proposed, 'utf8')),
+            previous.exists ? sha256(previous.bytes) : null,
+          ];
           throw recoveryError;
         }
         const recoveryError = new Error('Systemd unit installation failed; previous unit was restored: ' + error.message);
         recoveryError.previousUnitRestored = true;
         throw recoveryError;
       }
-      const installedSnapshot = captureUnit(target, { requireRootOwner });
+      let installedSnapshot;
+      try {
+        installedSnapshot = captureUnit(target, { requireRootOwner });
+        if (!installedSnapshot.exists || !installedSnapshot.bytes.equals(Buffer.from(proposed, 'utf8'))) {
+          throw new Error('Installed systemd unit differs from the rendered proposal');
+        }
+      } catch (error) {
+        error.unitExpectedCurrentSha256 = [sha256(Buffer.from(proposed, 'utf8'))];
+        throw error;
+      }
       return Object.freeze({ installed: true, unitPath: target, backup, previous, installedSnapshot });
     },
 
