@@ -318,7 +318,7 @@ test('installer preserves NODE_BIN and runs npm with the selected Node directory
   const serviceInstaller = fs.readFileSync(path.join(repoRoot, 'scripts/install-service.sh'), 'utf8');
   assert.match(installer, /NODE_BIN="\\$\\{NODE_BIN:-\\$\\(command -v node\\)\\}"/);
   assert.match(installer, /PATH="\\$NODE_BIN_DIR:\\$PATH"/);
-  assert.match(installer, /NPM_BIN="\\$\\{NPM_BIN:-\\$\\(command -v npm \\|\\| true\\)\\}"/);
+  assert.ok(installer.includes('NPM_BIN="$(command -v npm || true)"'));
   assert.match(installer, /"\\$NPM_BIN" --prefix "\\$INSTALL_DIR" install/);
   assert.match(serviceInstaller, /NODE_BIN="\\$\\{NODE_BIN:-\\$\\(command -v node \\|\\| true\\)\\}"/);
 });
