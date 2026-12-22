@@ -1,0 +1,37 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+import { createCatalog } from '../../../src/models/catalog/catalog.js';
+
+test('Catalog rejects traversal in persisted Books and ERP database paths before outside files are touched', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-catalog-path-fields-'));
+  const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-catalog-path-outside-'));
+  let catalog = null;
+  try {
+    catalog = createCatalog(dataDir, { skipAutoSeed: true });
+    const books = catalog.createSystem({ name: 'Books Path Guard', provisionModulesNow: false });
+    const booksSentinel = path.join(outsideDir, 'books.db');
+    fs.writeFileSync(booksSentinel, 'outside-books-sentinel');
+    catalog.catalogDb
+      .prepare('UPDATE systems SET db_filename = ? WHERE id = ?')
+      .run('../' + path.basename(outsideDir) + '/books.db', books.id);
+    assert.throws(() => catalog.getSystemContext(books.slug), /unsafe path component/i);
+    assert.equal(fs.readFileSync(booksSentinel, 'utf8'), 'outside-books-sentinel');
+
+    const erp = catalog.createSystem({ name: 'ERP Path Guard', provisionModulesNow: false });
+    const erpSentinel = path.join(outsideDir, 'erp.db');
+    fs.writeFileSync(erpSentinel, 'outside-erp-sentinel');
+    catalog.catalogDb
+      .prepare('UPDATE systems SET erp_db_filename = ? WHERE id = ?')
+      .run('../' + path.basename(outsideDir) + '/erp.db', erp.id);
+    assert.throws(() => catalog.getSystemContext(erp.slug), /unsafe path component/i);
+    assert.equal(fs.readFileSync(erpSentinel, 'utf8'), 'outside-erp-sentinel');
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+    fs.rmSync(outsideDir, { recursive: true, force: true });
+  }
+});
