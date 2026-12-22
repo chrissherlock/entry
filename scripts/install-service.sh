@@ -20,27 +20,32 @@ SYSTEM_WIDE="false"
 DRY_RUN="false"
 DATA_DIR_OVERRIDE=""
 
-for arg in "$@"; do
-  case "$arg" in
-    --system) SYSTEM_WIDE="true" ;;
-    --data-dir) DATA_DIR_OVERRIDE="${2:?--data-dir requires a path}"; shift ;;
-    --uninstall) MODE="uninstall" ;;
-    --status) MODE="status" ;;
-    --restart) MODE="restart" ;;
-    --dry-run) DRY_RUN="true" ;;
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --system) SYSTEM_WIDE="true"; shift ;;
+    --data-dir)
+      if [[ $# -lt 2 ]]; then echo "Error: --data-dir requires a path." >&2; exit 2; fi
+      DATA_DIR_OVERRIDE="$2"; shift 2 ;;
+    --uninstall) MODE="uninstall"; shift ;;
+    --status) MODE="status"; shift ;;
+    --restart) MODE="restart"; shift ;;
+    --dry-run) DRY_RUN="true"; shift ;;
     -h|--help)
-      sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,11p' "$0" | sed 's/^# \\{0,1\\}//'
       exit 0
       ;;
-    *)
-      echo "Unknown argument: $arg" >&2
-      exit 2
-      ;;
+    *) echo "Unknown argument: $1" >&2; exit 2 ;;
   esac
 done
 
 escape_sed() {
-  printf '%s' "$1" | sed 's/[&|]/\\&/g'
+  printf '%s' "$1" | sed 's/[\\\\&|]/\\\\&/g'
+}
+
+escape_systemd_value() {
+  # systemd parses C-style escapes after tokenization; encode whitespace and
+  # characters that could otherwise alter the directive's token/value syntax.
+  printf '%s' "$1" | sed -e 's/\\\\/\\\\x5c/g' -e 's/ /\\\\x20/g' -e 's/"/\\\\x22/g'
 }
 
 render_template() {
@@ -49,12 +54,16 @@ render_template() {
   local svc_user="$3"
   local svc_group="$4"
   local app_exec="${5:-$REPO_DIR/scripts/start-entry.sh}"
-  sed \
-    -e "s|__REPO_DIR__|$(escape_sed "$REPO_DIR")|g" \
-    -e "s|__LOG_DIR__|$(escape_sed "$log_dir")|g" \
-    -e "s|__USER__|$(escape_sed "$svc_user")|g" \
-    -e "s|__GROUP__|$(escape_sed "$svc_group")|g" \
-    -e "s|__APP_EXEC__|$(escape_sed "$app_exec")|g" \
+  local data_dir="${6:-}"
+  local encoded_data_dir
+  encoded_data_dir="$(escape_systemd_value "$data_dir")"
+  sed \\
+    -e "s|__REPO_DIR__|$(escape_sed "$REPO_DIR")|g" \\
+    -e "s|__LOG_DIR__|$(escape_sed "$log_dir")|g" \\
+    -e "s|__USER__|$(escape_sed "$svc_user")|g" \\
+    -e "s|__GROUP__|$(escape_sed "$svc_group")|g" \\
+    -e "s|__APP_EXEC__|$(escape_sed "$app_exec")|g" \\
+    -e "s|__DATA_DIR__|$(escape_sed "$encoded_data_dir")|g" \\
     "$tpl"
 }
 
@@ -177,7 +186,7 @@ elif [[ "$OS_NAME" == "Linux" ]]; then
         ;;
       install)
         if [[ "$DRY_RUN" == "true" ]]; then
-          render_template "$UNIT_TPL" "" "$SVC_USER" "$SVC_GROUP"
+          render_template "$UNIT_TPL" "" "$SVC_USER" "$SVC_GROUP" "" "$SYSTEMD_DATA_DIR"
           exit 0
         fi
         chmod +x "$REPO_DIR/scripts/start-entry.sh"
