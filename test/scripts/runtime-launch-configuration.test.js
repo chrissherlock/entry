@@ -115,7 +115,7 @@ test('invalid runtime-mode values and symlinked environment files fail closed', 
   fs.writeFileSync(path.join(f.root, '.entry-runtime-mode'), 'maybe');
   let result = runLoader(f);
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /invalid .entry-runtime-mode/);
+  assert.match(result.stderr, /Invalid \.entry-runtime-mode value/);
 
   fs.writeFileSync(path.join(f.root, 'real.env'), 'PORT=3600');
   fs.symlinkSync(path.join(f.root, 'real.env'), path.join(f.root, 'linked.env'));
@@ -316,7 +316,7 @@ test('all runtime launch scripts pass bash syntax validation', () => {
 test('installer preserves NODE_BIN and runs npm with the selected Node directory first in PATH', () => {
   const installer = fs.readFileSync(path.join(repoRoot, 'scripts/install-entry.sh'), 'utf8');
   const serviceInstaller = fs.readFileSync(path.join(repoRoot, 'scripts/install-service.sh'), 'utf8');
-  assert.match(installer, /NODE_BIN="\\$\\{NODE_BIN:-\\$\\(command -v node\\)\\}"/);
+  assert.match(installer, /bin="\\$\\{NODE_BIN:-\\$\\(command -v node \\|\\| true\\)\\}"/);
   assert.match(installer, /PATH="\\$NODE_BIN_DIR:\\$PATH"/);
   assert.ok(installer.includes('NPM_BIN="$(command -v npm || true)"'));
   assert.match(installer, /"\\$NPM_BIN" --prefix "\\$INSTALL_DIR" install/);
