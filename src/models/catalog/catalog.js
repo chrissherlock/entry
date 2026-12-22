@@ -3203,26 +3203,39 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       fs.copyFileSync(srcDbPath, tgtDbPath);
       let attachmentsCopied = 0;
       if (cleanMode === 'full_unmasked' && srcAttachmentsDir && fs.existsSync(srcAttachmentsDir)) {
-        for (const entry of fs.readdirSync(srcAttachmentsDir)) {
-          const fromPath = catalogStoragePath(
-            `systems/${source.attachmentsDirname}/${entry}`,
-            'Source attachment path'
-          );
-          const toPath = catalogStoragePath(
-            `systems/${attachmentsDirname}/${entry}`,
-            'Cloned attachment path'
-          );
-          const entryStat = fs.lstatSync(fromPath);
-          if (entryStat.isSymbolicLink()) {
-            throw new LedgerError('Source attachments contain a symbolic link.', 409);
+        const copyAttachmentDirectory = (relativeDir = '') => {
+          const sourceDir = relativeDir
+            ? catalogStoragePath(
+                `systems/${source.attachmentsDirname}/${relativeDir}`,
+                'Source attachment directory'
+              )
+            : srcAttachmentsDir;
+          for (const entry of fs.readdirSync(sourceDir, { withFileTypes: true })) {
+            const relativePath = relativeDir ? `${relativeDir}/${entry.name}` : entry.name;
+            const fromPath = catalogStoragePath(
+              `systems/${source.attachmentsDirname}/${relativePath}`,
+              'Source attachment path'
+            );
+            const toPath = catalogStoragePath(
+              `systems/${attachmentsDirname}/${relativePath}`,
+              'Cloned attachment path'
+            );
+            const entryStat = fs.lstatSync(fromPath);
+            if (entryStat.isSymbolicLink()) {
+              throw new LedgerError('Source attachments contain a symbolic link.', 409);
+            }
+            if (entryStat.isDirectory()) {
+              fs.mkdirSync(toPath, { recursive: true });
+              copyAttachmentDirectory(relativePath);
+            } else if (entryStat.isFile()) {
+              fs.copyFileSync(fromPath, toPath);
+              attachmentsCopied += 1;
+            } else {
+              throw new LedgerError('Source attachments contain an unsupported filesystem entry.', 409);
+            }
           }
-          if (entryStat.isDirectory()) continue;
-          if (!entryStat.isFile()) {
-            throw new LedgerError('Source attachments contain an unsupported filesystem entry.', 409);
-          }
-          fs.copyFileSync(fromPath, toPath);
-          attachmentsCopied += 1;
-        }
+        };
+        copyAttachmentDirectory();
       }
       tgtDb = createDatabase(tgtDbPath, { attachmentsDir: tgtAttachmentsDir });
       const cloneDesc =
