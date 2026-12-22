@@ -108,6 +108,7 @@ When reading or writing any posting rule in Entry.ERP, think of money as a conse
 - **Control Account (`is_control_account = 1`):** A special GL account (e.g., *Accounts Payable Control*, *Accounts Receivable Control*) whose balance is owned by a specialist satellite module. Humans cannot casually post arbitrary manual journals into a locked control account without an audited override — otherwise the General Ledger would drift out of sync with the subledger!
 - **Immutable Reversal (Never Hard-Delete):** Once a journal entry is posted, accounting law and audit standards forbid erasing or silently editing it. To fix a mistake, `Entry.Books` creates a **reversing journal entry** (`entry_type = 'reversal'`, `reverses_entry_id = <orig>`) that swaps Debits and Credits, preserving the complete audit trail.
 - **Accrual vs. Cash Basis:** *Accrual* records income/expenses when earned/incurred (e.g., invoice date); *Cash* records them when money actually hits or leaves the bank.
+- **Posting Rule:** A deterministic translation template (`Business Event → Balanced Journal Entry`) stored in `Entry.Books` that maps an operational event (such as *"supplier bill approved"* or *"loan interest accrued"*) to the exact Debit accounts, Credit accounts, and GST/VAT tax split for a tenant's Chart of Accounts.
 
 ### 1.5 Module Scope, Domain Ownership & Boundaries (`ADR-0008`)
 - **In Scope (Module Perimeter):** All core double-entry general ledger accounting, Chart of Accounts management, control-account protection, fiscal period & year-end closing, configurable intent-to-GL posting rules, authoritative satellite event ingestion, effective-dated tax/GST/BAS reporting, 4-eyes journal approvals, financial statements, multi-currency FX translation/revaluation, multi-entity consolidation, and tamper-evident financial audit trails.
@@ -267,7 +268,28 @@ stateDiagram-v2
 
 > **Authoritative Cross-Module Register:** For all 12 modules' producer status and event contracts, see [Cross-Module Accounting Posting Rules Register](../accounting-posting-rules-register.md).
 
-### 5.1 Native `Entry.Books` Posting Rules
+### 5.1 What Are Posting Rules? (Plain-English Primer)
+
+A **Posting Rule** is a deterministic **translation template** (`Business Event → Balanced Double-Entry Journal`) that tells `Entry.Books` *which* accounts to Debit (`Dr`), *which* accounts to Credit (`Cr`), and *how* to split tax (such as GST or VAT) whenever a real-world business event occurs.
+
+#### Why Posting Rules Exist (Decoupling Operations from the Chart of Accounts)
+Operational modules (like `Entry.Payables`, `Entry.Loan`, or `Entry.Stock`) know *what happened in the real world* — for example, *"a \$110.00 office-supplies bill was approved"* or *"the bank accrued \$2,742.18 of mortgage interest"*. They should **not** hardcode chart-of-account numbers like `"debit 5100, credit 2000"`, because:
+1. **Every organisation customises its Chart of Accounts:** Company A might book office supplies to `5100 Office Supplies`, while Company B uses `6240 General Admin`.
+2. **Tax rules vary by registration and jurisdiction:** A GST-registered Australian business splits a \$110.00 bill into \$100.00 Expense + \$10.00 GST Paid (`2110`), whereas a non-GST-registered sole trader or personal household expenses the full \$110.00.
+3. **Single Financial Authority (`ADR-0001`):** Keeping account resolution inside `Entry.Books` guarantees that no satellite can bypass control-account guards, period locks, or `SUM(Dr) === SUM(Cr)` validation.
+
+Instead, a satellite emits a **semantic event** (e.g., `event_type = 'loan.interest_accrued'`, `amount_cents = 274218`), and `Entry.Books` applies the matching **Posting Rule** to derive the exact balanced `journal_lines`.
+
+#### Anatomy of a Posting Rule
+Every configurable rule in `posting_rules` specifies four things:
+- **Trigger (`event_type` + `role_scope`):** Which business event activates this rule (for example, `loan.interest_accrued` or `stock.shrinkage`).
+- **Debit & Credit Account Targets (`debit_account_id`, `credit_account_id`):** Which actual accounts in this tenant's Chart of Accounts receive the Left (`Dr`) and Right (`Cr`) lines.
+- **Tax Treatment (`tax_mode`, `tax_rate_bps`, `tax_account_id`):** Whether the event carries `NONE`, `TAX_INCLUSIVE`, or `TAX_EXCLUSIVE` tax, and which tax account (`2100 GST Collected` or `2110 GST Paid`) receives the computed tax line.
+- **Reversal & Audit Provenance:** How the entry unwinds if voided, plus an immutable link from the resulting `journal_entries` row back to the originating `ledger_events_inbox` event.
+
+> **Configurable Rules vs. Complex Event Handlers:** Straightforward 2-line and 3-line events (such as loan accruals, stock adjustments, or standard expenses) are driven by configurable rows in `posting_rules`. Complex multi-line events (such as mixed GST/GST-free Receivables invoices, exact partial credit-memo tax reversals, or AASB 16 lease derecognition) use dedicated **versioned Books event handlers** that still resolve semantic account roles without hardcoding chart numbers.
+
+### 5.2 Native `Entry.Books` Posting Rules
 
 | Workflow / Event | Debit Account Role(s) | Credit Account Role(s) | GST Variant (`gstRegistered = true`) | Reversal / Void |
 | :--- | :--- | :--- | :--- | :--- |
@@ -279,7 +301,7 @@ stateDiagram-v2
 | **Year-End Close** (`POST /api/v1/fiscal-years/close`) | All Income accounts (zeroed out); Retained Earnings if net loss | All Expense accounts (zeroed out); Retained Earnings if net profit | None (`closing`, tagged `SYSTEM_CLOSE`) | Audited reversing close |
 | **Configurable Posting Rules** (`posting_rules` → `POST /api/v1/ledger-events`) | Resolved `debit_account_id` (plus `tax_account_id` if purchase GST) | Resolved `credit_account_id` (plus `tax_account_id` if sales GST) | `TAX_INCLUSIVE` or `TAX_EXCLUSIVE` via `tax_rate_bps` | Event-specific reversal contract |
 
-### 5.2 Worked Numerical Examples
+### 5.3 Worked Numerical Examples
 
 #### Example A — Business Expense with 10% GST Inclusive (`AUD 110.00` Office Supplies paid from Business Bank)
 - `grossCents = 11000`, `rateBps = 1000` (10%) → `taxCents = round(11000 * 1000 / 11000) = 1000` (`$10.00`), `netCents = 10000` (`$100.00`).
@@ -296,7 +318,7 @@ stateDiagram-v2
 - Reversal Entry `#43` (`entry_type = 'reversal'`, `reverses_entry_id = 42`; Entry `#42` updated with `voided_by_entry_id = 43`):
   - `Dr Bank $250.00` / `Cr Rent Expense $250.00`. Net impact = `$0.00`, full audit trail preserved.
 
-### 5.3 Control Account Tie-Out Formula
+### 5.4 Control Account Tie-Out Formula
 For every module-owned control account (e.g., `ACCOUNTS_PAYABLE`, `ACCOUNTS_RECEIVABLE`, `NOVATED_POOL_LIABILITY`):
 $$\text{GL Control Balance (Books)} - \text{Subledger Open Balance (Satellite)} = 0 \text{ cents}$$
 Verified via `GET /api/v1/reconciliation/control-tie-out` (`ADR-0006`, `#78`, `#79`).
@@ -729,4 +751,5 @@ node --test test/unit/books/*.test.js test/unit/ui/ux-stage3-4-books-treasury-v2
 | `0.3` | `2026-12-21` | Audited cross-module posting rules and documented Books SQLite schema v6. | `#227`, `070ec595` |
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard exemplar (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `75f4eff5`, `b35d4ef9`, `318babf7` |
 | `1.1` | `2026-12-22` | Added Section 1.2 explaining Debits and Credits with Venetian/Pacioli history, algebraic derivation, bank-statement perspective, and Source → Destination mental model. | `51747fc5` |
-| `1.2` | `2026-12-22` | Added Section 1.2 explaining why double-entry accounting is necessary, the failure modes of single-entry bookkeeping, and the concrete benefits it brings to Entry.ERP. | `main` |
+| `1.2` | `2026-12-22` | Added Section 1.2 explaining why double-entry accounting is necessary, the failure modes of single-entry bookkeeping, and the concrete benefits it brings to Entry.ERP. | `d7b4539d` |
+| `1.3` | `2026-12-22` | Added Section 5.1 plain-English primer explaining what Posting Rules are, why they decouple operations from the Chart of Accounts, and configurable rules vs. complex event handlers. | `main` |
