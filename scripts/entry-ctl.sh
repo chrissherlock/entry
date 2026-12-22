@@ -15,6 +15,14 @@ PLIST="$HOME/Library/LaunchAgents/${LABEL}.plist"
 GUI_DOMAIN="gui/$(id -u)"
 SERVICE_TARGET="${GUI_DOMAIN}/${LABEL}"
 
+ACTION="${1:-}"
+if [[ "$ACTION" == "start" || "$ACTION" == "restart" || "$ACTION" == "status" ]]; then
+  # Resolve the same .env/runtime-mode settings used by start-entry.sh before
+  # selecting the health-check port. Explicit caller/service values win.
+  # shellcheck disable=SC1091
+  source "$SCRIPT_DIR/load-entry-environment.sh"
+  entry_load_environment "$REPO_DIR"
+fi
 PORT="${PORT:-3000}"
 HEALTH_URL="http://127.0.0.1:${PORT}/livez"
 PID_FILE="${REPO_DIR}/.entry.pid"
@@ -33,28 +41,18 @@ OUT_LOG="${LOG_DIR}/entry.out.log"
 ERR_LOG="${LOG_DIR}/entry.err.log"
 
 apply_runtime_mode() {
-  local mode="production"
-  local mode_file="${REPO_DIR}/.entry-runtime-mode"
-  if [[ -f "$mode_file" ]]; then
-    mode="$(tr -d '[:space:]' < "$mode_file")"
-  fi
-  case "$mode" in
-    development)
-      export NODE_ENV=development ENTRY_RELEASE_CHANNEL=alpha ENTRY_ALLOW_DESTRUCTIVE_RESET=1
-      ;;
-    production)
-      export NODE_ENV=production ENTRY_ALLOW_DESTRUCTIVE_RESET=0
-      export ENTRY_RELEASE_CHANNEL="${ENTRY_RELEASE_CHANNEL:-alpha}"
-      ;;
-    *)
-      echo "Invalid runtime mode in $mode_file: $mode" >&2
-      return 1
-      ;;
-  esac
+  # The shared loader has already applied inherited values, the env file and
+  # local runtime mode. Publish that effective configuration to launchd so the
+  # job receives the same values as the health-checking parent process.
   if [[ "$(uname -s)" == "Darwin" ]] && command -v launchctl >/dev/null 2>&1; then
-    launchctl setenv NODE_ENV "$NODE_ENV"
-    launchctl setenv ENTRY_RELEASE_CHANNEL "$ENTRY_RELEASE_CHANNEL"
-    launchctl setenv ENTRY_ALLOW_DESTRUCTIVE_RESET "$ENTRY_ALLOW_DESTRUCTIVE_RESET"
+    launchctl setenv NODE_ENV "${NODE_ENV:-production}"
+    launchctl setenv HOST "${HOST:-127.0.0.1}"
+    launchctl setenv PORT "${PORT:-3000}"
+    launchctl setenv ENTRY_RELEASE_CHANNEL "${ENTRY_RELEASE_CHANNEL:-alpha}"
+    launchctl setenv ENTRY_ALLOW_DESTRUCTIVE_RESET "${ENTRY_ALLOW_DESTRUCTIVE_RESET:-0}"
+    if [[ -n "${DATA_DIR:-}" ]]; then launchctl setenv DATA_DIR "$DATA_DIR"; else launchctl unsetenv DATA_DIR 2>/dev/null || true; fi
+    if [[ -n "${NODE_BIN:-}" ]]; then launchctl setenv NODE_BIN "$NODE_BIN"; else launchctl unsetenv NODE_BIN 2>/dev/null || true; fi
+    if [[ -n "${ENTRY_ENV_FILE:-}" ]]; then launchctl setenv ENTRY_ENV_FILE "$ENTRY_ENV_FILE"; else launchctl unsetenv ENTRY_ENV_FILE 2>/dev/null || true; fi
   fi
 }
 
