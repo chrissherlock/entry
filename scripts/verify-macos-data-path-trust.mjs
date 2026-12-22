@@ -150,7 +150,7 @@ export function verifyMacOSDataPathTrust({
     if ((stat.mode & 0o002) !== 0 && !stickyAncestor) {
       throw new Error('DATA_DIR component is writable by everyone: ' + component);
     }
-    if ((stat.mode & 0o020) !== 0) {
+    if ((stat.mode & 0o020) !== 0 && !stickyAncestor) {
       let groupName = groupNameForGid?.(stat.gid);
       if (!groupName) {
         const output = run(runner, 'dscacheutil', ['-q', 'group', '-a', 'gid', String(stat.gid)]);
