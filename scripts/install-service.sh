@@ -235,6 +235,10 @@ elif [[ "$OS_NAME" == "Linux" ]]; then
           exit 1
         fi
       fi
+      if [[ "$SVC_USER" == "root" || "$SVC_GROUP" == "root" ]]; then
+        echo "Error: system-wide Entry must run under a dedicated non-root service identity and group." >&2
+        exit 1
+      fi
       if ! id "$SVC_USER" >/dev/null 2>&1 || ! getent group "$SVC_GROUP" >/dev/null 2>&1; then
         echo "Error: configured service user/group do not exist." >&2
         exit 1
@@ -242,6 +246,37 @@ elif [[ "$OS_NAME" == "Linux" ]]; then
       if [[ "$DRY_RUN" != "true" ]]; then
         if [[ -L "$SYSTEMD_ENV_FILE" || ! -f "$SYSTEMD_ENV_FILE" ]]; then
           echo "Error: configured runtime environment file is missing or is not a regular file: $SYSTEMD_ENV_FILE" >&2
+          exit 1
+        fi
+        if ! "$NODE_BIN" --input-type=module - "$SYSTEMD_ENV_FILE" "$SVC_GROUP" <<'NODE'
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+const file = process.argv[2];
+const groupName = process.argv[3];
+const group = execFileSync('getent', ['group', groupName], { encoding: 'utf8' }).trim().split(':');
+const groupId = Number(group[2]);
+const fileStat = fs.lstatSync(file);
+if (fileStat.isSymbolicLink() || !fileStat.isFile() || fileStat.uid !== 0
+    || fileStat.gid !== groupId || (fileStat.mode & 0o022) !== 0
+    || (fileStat.mode & 0o007) !== 0 || (fileStat.mode & 0o040) === 0) {
+  console.error('Runtime environment file must be a root-owned, service-group-readable, non-writable regular file with no other-user access.');
+  process.exit(1);
+}
+let directory = path.dirname(file);
+while (true) {
+  const stat = fs.lstatSync(directory);
+  if (stat.isSymbolicLink() || !stat.isDirectory() || stat.uid !== 0 || (stat.mode & 0o022) !== 0) {
+    console.error('Runtime environment parent directories must be root-owned real directories and not group/other-writable.');
+    process.exit(1);
+  }
+  const parent = path.dirname(directory);
+  if (parent === directory) break;
+  directory = parent;
+}
+NODE
+        then
+          echo "Error: configured runtime environment file has unsafe ownership or permissions." >&2
           exit 1
         fi
         if command -v runuser >/dev/null 2>&1; then
