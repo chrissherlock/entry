@@ -97,7 +97,7 @@ export function calculateInvoiceLineTotalCents(quantityMilli, unitPriceCents) {
   return Number(rounded);
 }
 
-export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', getTaxCodeVersion = null } = {}) {
+export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', getTaxCodeVersion = null, now = utcNowIso } = {}) {
   function appendOperationalAudit({
     ledgerId, entityId = 'default', actor, action, subjectType, subjectId,
     customerId = null, outboxId = null, requestId = '', traceId = '', reason = '',
@@ -2052,7 +2052,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
       ) VALUES (?, ?, 'AR_WRITE_OFF', ?, ?, ?, ?, ?, ?, ?)`).run(
         `ar-write-off:${ledger}:${Number(row.id)}:v1`, String(row.request_id || '').slice(0, 120),
         Number(row.id), String(row.entity_id || 'default').slice(0, 80), ledger,
-        utcNowIso().slice(0, 10), row.invoiceNumber, `AR write-off ${row.invoiceNumber}`, JSON.stringify(payload));
+        now().slice(0, 10), row.invoiceNumber, `AR write-off ${row.invoiceNumber}`, JSON.stringify(payload));
       return db.prepare('SELECT * FROM ar_write_offs WHERE ledger_id = ? AND id = ?').get(ledger, Number(writeOffId));
     });
   }

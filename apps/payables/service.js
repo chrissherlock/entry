@@ -192,6 +192,7 @@ export function createPayablesService(db) {
     dueDate = utcNowIso().slice(0, 10),
     subtotalCents = 0,
     taxCents = 0,
+    taxTreatment = 'NONE',
     toleranceCents = 100,
     requireThreeWayMatch = false,
     emitOutboxOnMatch = true,
@@ -213,9 +214,22 @@ export function createPayablesService(db) {
       );
     }
 
-    const sub = Math.max(0, Math.round(Number(subtotalCents || 0)));
-    const tax = Math.max(0, Math.round(Number(taxCents || 0)));
+    const sub = Number(subtotalCents);
+    const tax = Number(taxCents);
+    const treatment = String(taxTreatment || 'NONE').trim().toUpperCase();
+    if (!Number.isSafeInteger(sub) || sub <= 0 || !Number.isSafeInteger(tax) || tax < 0) {
+      throw new PayablesError('Supplier invoice subtotal and tax must be valid integer-cent amounts; subtotal must be positive.', 400, 'INVALID_INVOICE_AMOUNTS');
+    }
+    if (!['NONE', 'GST_FREE', 'TAX_EXCLUSIVE'].includes(treatment)) {
+      throw new PayablesError('Supplier invoice taxTreatment must be NONE, GST_FREE or TAX_EXCLUSIVE.', 400, 'INVALID_INVOICE_TAX_TREATMENT');
+    }
+    if ((tax > 0 && treatment !== 'TAX_EXCLUSIVE') || (tax === 0 && treatment === 'TAX_EXCLUSIVE')) {
+      throw new PayablesError('A positive invoice tax amount requires TAX_EXCLUSIVE treatment; a zero-tax invoice must use NONE or GST_FREE.', 422, 'INVOICE_TAX_TREATMENT_MISMATCH');
+    }
     const total = sub + tax;
+    if (!Number.isSafeInteger(total)) {
+      throw new PayablesError('Supplier invoice gross amount exceeds the supported integer-cent range.', 400, 'INVALID_INVOICE_AMOUNTS');
+    }
 
     let matchStatus = 'UNMATCHED';
     let matchVarianceCents = 0;
@@ -251,8 +265,8 @@ export function createPayablesService(db) {
           INSERT INTO payables_invoices (
             book_id, supplier_id, purchase_order_id, invoice_number_raw,
             invoice_number_normalized, invoice_date, due_date,
-            subtotal_cents, tax_cents, total_cents, match_status, approval_status
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            subtotal_cents, tax_cents, tax_treatment, total_cents, match_status, approval_status
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `)
         .run(
           String(bookId),
@@ -264,6 +278,7 @@ export function createPayablesService(db) {
           String(dueDate).slice(0, 10),
           sub,
           tax,
+          treatment,
           total,
           matchStatus,
           approvalStatus
@@ -288,7 +303,7 @@ export function createPayablesService(db) {
             String(invoiceDate).slice(0, 10),
             String(invoiceNumber),
             `Supplier Invoice ${invoiceNumber}`,
-            JSON.stringify({ invoiceId: invId, supplierId: Number(supplierId), amountCents: total })
+            JSON.stringify({ invoiceId: invId, supplierId: Number(supplierId), subtotalCents: sub, taxCents: tax, taxTreatment: treatment, amountCents: total })
           );
         outboxEvent = { outboxEventId: Number(oInfo.lastInsertRowid), idempotencyKey: idem, status: 'pending' };
       }
@@ -298,7 +313,7 @@ export function createPayablesService(db) {
           .prepare(`
             SELECT id, book_id AS bookId, supplier_id AS supplierId, purchase_order_id AS purchaseOrderId,
                    invoice_number_raw AS invoiceNumberRaw, invoice_number_normalized AS invoiceNumberNormalized,
-                   total_cents AS totalCents, match_status AS matchStatus,
+                   total_cents AS totalCents, tax_treatment AS taxTreatment, match_status AS matchStatus,
                    approval_status AS approvalStatus, posting_status AS postingStatus,
                    journal_entry_id AS journalEntryId, books_event_id AS booksEventId
             FROM payables_invoices WHERE id = ?

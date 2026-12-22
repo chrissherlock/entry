@@ -1190,3 +1190,157 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
     }
   }
 });
+
+
+test('Books enforces the fixed Payables invoice posting rule and independently validates input tax', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-payables-books-contract-'));
+  let catalog = null;
+  let server = null;
+  try {
+    catalog = createCatalog(tmpDir, {
+      initialAdmin: { username: 'admin', password: 'AdminPassword123!' },
+      disableTraceStore: true,
+    });
+    const sys = catalog.createSystem({
+      name: 'Payables Posting Contract ERP',
+      enabledModules: ['payables'],
+      initialAdmin: { username: 'admin', password: 'AdminPassword123!' },
+    });
+    const app = createApp(catalog, { dataDir: tmpDir });
+    server = await startHttpServer(app);
+
+    const login = await reqJson(server.baseUrl, 'POST', '/api/v1/auth/login', {
+      body: { username: 'admin', password: 'AdminPassword123!', systemSlug: sys.slug, duty: 'admin' },
+    });
+    assert.equal(login.status, 200);
+    const headers = { Cookie: login.headers.get('set-cookie').split(';')[0] };
+    const createOwner = await reqJson(server.baseUrl, 'POST', '/api/v1/users', {
+      headers,
+      body: {
+        username: 'payables_operator',
+        displayName: 'Payables Operator',
+        password: 'PayablesOperator123!',
+        role: 'owner',
+        allLedgersAccess: true,
+      },
+    });
+    assert.equal(createOwner.status, 201, JSON.stringify(createOwner.data));
+    const operatorLogin = await reqJson(server.baseUrl, 'POST', '/api/v1/auth/login', {
+      body: { username: 'payables_operator', password: 'PayablesOperator123!', systemSlug: sys.slug, duty: 'operator' },
+    });
+    assert.equal(operatorLogin.status, 200);
+    const operatorHeaders = { Cookie: operatorLogin.headers.get('set-cookie').split(';')[0] };
+
+    const expenseRes = await reqJson(server.baseUrl, 'POST', '/api/v1/accounts', {
+      headers,
+      body: { code: 'ZEX001', name: 'Supplier Purchases Expense', type: 'expense' },
+    });
+    assert.equal(expenseRes.status, 201);
+    const expense = expenseRes.data.account;
+
+    const apRes = await reqJson(server.baseUrl, 'POST', '/api/v1/accounts', {
+      headers,
+      body: {
+        code: 'ZAP001',
+        name: 'Accounts Payable Control',
+        type: 'liability',
+        isControlAccount: true,
+        ownerModuleKey: 'entry.books.ap',
+      },
+    });
+    assert.equal(apRes.status, 201, JSON.stringify(apRes.data));
+    const ap = apRes.data.account;
+
+    const inputTaxRes = await reqJson(server.baseUrl, 'POST', '/api/v1/accounts', {
+      headers,
+      body: { code: 'ZTX001', name: 'GST Paid Input Tax Asset', type: 'asset' },
+    });
+    assert.equal(inputTaxRes.status, 201);
+    const inputTax = inputTaxRes.data.account;
+
+    const ruleRes = await reqJson(server.baseUrl, 'POST', '/api/v1/posting-rules', {
+      headers,
+      body: {
+        moduleKey: 'entry.books.ap',
+        eventType: 'PAYABLES_INVOICE_POSTED',
+        taxTreatment: 'TAX_EXCLUSIVE',
+        debitAccountId: expense.id,
+        creditAccountId: ap.id,
+        taxAccountId: inputTax.id,
+        taxRateBps: 1000,
+      },
+    });
+    assert.equal(ruleRes.status, 201, JSON.stringify(ruleRes.data));
+
+    const idempotencyKey = 'ap-invoice-contract-valid-1';
+    const signature = signModuleDispatchHeader({ moduleKey: 'entry.books.ap', idempotencyKey });
+    const eventHeaders = {
+      ...operatorHeaders,
+      'Idempotency-Key': idempotencyKey,
+      'X-Entry-Module-Auth': signature,
+    };
+    const posted = await reqJson(server.baseUrl, 'POST', '/api/v1/ledger-events', {
+      headers: eventHeaders,
+      body: {
+        eventType: 'PAYABLES_INVOICE_POSTED',
+        sourceSystem: 'entry.books.ap',
+        effectiveDate: '2026-12-22',
+        externalRef: 'SUP-INV-1',
+        payload: {
+          invoiceId: 1,
+          supplierId: 1,
+          subtotalCents: 100000,
+          taxCents: 10000,
+          taxTreatment: 'TAX_EXCLUSIVE',
+          amountCents: 110000,
+        },
+      },
+    });
+    assert.equal(posted.status, 201, JSON.stringify(posted.data));
+    const journalRes = await reqJson(server.baseUrl, 'GET', '/api/v1/journal-entries', { headers: operatorHeaders });
+    assert.equal(journalRes.status, 200);
+    const journal = journalRes.data.journalEntries.find((entry) => entry.id === posted.data.journalEntryId);
+    assert.ok(journal);
+    assert.equal(journal.lines.find((line) => line.accountId === expense.id).debitCents, 100000);
+    assert.equal(journal.lines.find((line) => line.accountId === inputTax.id).debitCents, 10000);
+    assert.equal(journal.lines.find((line) => line.accountId === ap.id).creditCents, 110000);
+
+    const badKey = 'ap-invoice-contract-bad-tax-1';
+    const bad = await reqJson(server.baseUrl, 'POST', '/api/v1/ledger-events', {
+      headers: {
+        ...operatorHeaders,
+        'Idempotency-Key': badKey,
+        'X-Entry-Module-Auth': signModuleDispatchHeader({ moduleKey: 'entry.books.ap', idempotencyKey: badKey }),
+      },
+      body: {
+        eventType: 'PAYABLES_INVOICE_POSTED',
+        sourceSystem: 'entry.books.ap',
+        effectiveDate: '2026-12-22',
+        externalRef: 'SUP-INV-BAD-TAX',
+        payload: {
+          invoiceId: 2,
+          supplierId: 1,
+          subtotalCents: 100000,
+          taxCents: 9999,
+          taxTreatment: 'TAX_EXCLUSIVE',
+          amountCents: 109999,
+        },
+      },
+    });
+    assert.equal(bad.status, 422);
+    assert.equal(bad.data.code, 'PAYABLES_TAX_AMOUNT_MISMATCH');
+    const journalsAfterRejectedEvent = await reqJson(server.baseUrl, 'GET', '/api/v1/journal-entries', { headers: operatorHeaders });
+    assert.equal(journalsAfterRejectedEvent.status, 200);
+    assert.equal(journalsAfterRejectedEvent.data.journalEntries.length, 1, 'Rejected supplier tax must not create a second journal');
+  } finally {
+    try {
+      await server?.close();
+    } finally {
+      try {
+        await catalog?.closeAll();
+      } finally {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
+    }
+  }
+});

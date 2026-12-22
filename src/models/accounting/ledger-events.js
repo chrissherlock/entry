@@ -1176,6 +1176,59 @@ export function createLedgerEventsService(db, ledger) {
         });
         recordCurrentTraceEvent('posting_rule.resolved', { matched: Boolean(matchedRule), postingRuleId: matchedRule ? Number(matchedRule.id) : null, ledgerId: Number(resolvedLedger.id), moduleKey: normalizeRuleModuleKey(cleanSource), eventType: normalizeRuleEventType(rawType) || rawType });
 
+        const isPayablesInvoiceEvent = rawType === 'PAYABLES_INVOICE_POSTED';
+        if (isPayablesInvoiceEvent) {
+          if (cleanSource !== 'entry.books.ap' || !verifiedModuleProducer) {
+            throw new LedgerError('PAYABLES_INVOICE_POSTED requires the signed Entry.Payables module producer identity.', 403, 'UNTRUSTED_EVENT_PRODUCER', { nonRetryable: true });
+          }
+          if (!matchedRule) {
+            throw new LedgerError('PAYABLES_INVOICE_POSTED requires an explicit Books posting rule; heuristic account fallback is forbidden.', 422, 'PAYABLES_POSTING_RULE_REQUIRED', { moduleKey: 'entry.books.ap', eventType: rawType, nonRetryable: true });
+          }
+          const subtotalCents = Number(payload.subtotalCents);
+          const taxCents = Number(payload.taxCents);
+          const amountCents = Number(payload.amountCents);
+          const taxTreatment = String(payload.taxTreatment || '').trim().toUpperCase();
+          if (!Number.isSafeInteger(subtotalCents) || subtotalCents <= 0 ||
+              !Number.isSafeInteger(taxCents) || taxCents < 0 ||
+              !Number.isSafeInteger(amountCents) || amountCents <= 0 ||
+              subtotalCents + taxCents !== amountCents) {
+            throw new LedgerError('Payables invoice subtotal, tax and gross amount must be positive/ non-negative integer cents that reconcile exactly.', 422, 'INVALID_PAYABLES_INVOICE_AMOUNTS', { nonRetryable: true });
+          }
+          if (!['NONE', 'GST_FREE', 'TAX_EXCLUSIVE'].includes(taxTreatment) ||
+              taxTreatment !== String(matchedRule.taxTreatment || 'NONE').toUpperCase()) {
+            throw new LedgerError('Payables invoice tax treatment must match its explicit Books posting rule.', 422, 'PAYABLES_TAX_TREATMENT_MISMATCH', { postingRuleId: matchedRule.id, suppliedTaxTreatment: taxTreatment || null, ruleTaxTreatment: matchedRule.taxTreatment, nonRetryable: true });
+          }
+          const accounts = ledger.listAccounts(resolvedLedger.id).filter((account) => account.isActive);
+          const byId = (id) => accounts.find((account) => Number(account.id) === Number(id));
+          const debitAccount = byId(matchedRule.debitAccountId);
+          const apAccount = byId(matchedRule.creditAccountId);
+          if (!debitAccount || !['expense', 'asset'].includes(debitAccount.type) || debitAccount.isContra || debitAccount.isControlAccount) {
+            throw new LedgerError('Payables invoice posting rule debit side must be an active, non-contra expense or non-control asset account.', 422, 'PAYABLES_EXPENSE_ACCOUNT_INVALID', { postingRuleId: matchedRule.id, accountId: Number(matchedRule.debitAccountId), nonRetryable: true });
+          }
+          if (!apAccount || apAccount.type !== 'liability' || apAccount.isContra ||
+              !apAccount.isControlAccount || apAccount.ownerModuleKey !== 'entry.books.ap' ||
+              apAccount.normalSide !== 'credit') {
+            throw new LedgerError('Payables invoice posting rule credit side must be an active, credit-normal liability control account owned by entry.books.ap.', 422, 'PAYABLES_CONTROL_ACCOUNT_REQUIRED', { postingRuleId: matchedRule.id, accountId: Number(matchedRule.creditAccountId), expectedOwnerModuleKey: 'entry.books.ap', nonRetryable: true });
+          }
+          verifySubledgerAccountOwnership(apAccount, { moduleKey: 'entry.books.ap', moduleGuid: sourceModuleGuid || null }, LedgerError);
+
+          if (taxCents > 0) {
+            const rateBps = Number(matchedRule.taxRateBps || 0);
+            const taxAccount = byId(matchedRule.taxAccountId);
+            if (taxTreatment !== 'TAX_EXCLUSIVE' || !Number.isSafeInteger(rateBps) || rateBps <= 0 ||
+                !taxAccount || taxAccount.type !== 'asset' || taxAccount.isContra ||
+                taxAccount.isControlAccount || taxAccount.normalSide !== 'debit') {
+              throw new LedgerError('Taxable Payables invoices require a TAX_EXCLUSIVE rule with a positive rate and an active, debit-normal, non-control input-tax asset account.', 422, 'PAYABLES_INPUT_TAX_ACCOUNT_REQUIRED', { postingRuleId: matchedRule.id, taxAccountId: matchedRule.taxAccountId || null, nonRetryable: true });
+            }
+            const expectedTaxCents = Number((BigInt(subtotalCents) * BigInt(rateBps) * 2n + 10000n) / 20000n);
+            if (expectedTaxCents !== taxCents) {
+              throw new LedgerError('Payables invoice tax amount does not match the Books-configured posting-rule rate.', 422, 'PAYABLES_TAX_AMOUNT_MISMATCH', { postingRuleId: matchedRule.id, expectedTaxCents, suppliedTaxCents: taxCents, nonRetryable: true });
+            }
+          } else if (taxTreatment === 'TAX_EXCLUSIVE' || Number(matchedRule.taxRateBps || 0) !== 0) {
+            throw new LedgerError('A zero-tax Payables invoice requires a zero-rate NONE or GST_FREE posting rule.', 422, 'PAYABLES_ZERO_TAX_RULE_INVALID', { postingRuleId: matchedRule.id, nonRetryable: true });
+          }
+        }
+
         const arControlSideByEvent = {
           AR_INVOICE_POSTED: 'debitAccountId',
           AR_DEBIT_MEMO_POSTED: 'debitAccountId',
@@ -1352,7 +1405,7 @@ export function createLedgerEventsService(db, ledger) {
           'LEASE_NOVATED_OPENING_RECORDED',
           'LEASE_NOVATED_OPENING_REVERSED',
         ].includes(String(rawType || '').toUpperCase());
-        if (!matchedRule && (isReceivablesEvent || !matchedSupported || (strictPostingRules && !hasFixedBooksPostingContract))) {
+        if (!matchedRule && (isReceivablesEvent || isPayablesInvoiceEvent || !matchedSupported || (strictPostingRules && !hasFixedBooksPostingContract))) {
           const err = new LedgerError(
             `No active posting rule configured for (${normalizeRuleModuleKey(cleanSource)}, ${normalizeRuleEventType(rawType) || rawType}). Configure a posting rule in Entry.Books Settings -> Posting Rules.`,
             422,
@@ -1416,6 +1469,16 @@ export function createLedgerEventsService(db, ledger) {
             payload,
           });
           lines = settlementData.lines;
+        } else if (cleanType === 'PAYABLES_INVOICE_POSTED') {
+          const subtotalCents = Number(payload.subtotalCents);
+          const taxAccount = Number(payload.taxCents) > 0
+            ? ledger.listAccounts(resolvedLedger.id).find((account) => Number(account.id) === Number(matchedRule.taxAccountId))
+            : null;
+          lines = buildLinesFromPostingRule(matchedRule, subtotalCents, {
+            taxAccountType: taxAccount?.type || null,
+            taxAccountIsContra: taxAccount?.isContra ?? null,
+            taxAccountNormalBalance: taxAccount?.normalSide || null,
+          });
         } else if (matchedRule) {
           const amountCents = parsePositiveCents(
             payload.amountCents !== undefined ? payload.amountCents : payload.amount,

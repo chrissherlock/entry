@@ -90,7 +90,7 @@ export function createPayablesApp({
           SELECT i.id, i.supplier_id AS supplierId, s.legal_name AS supplierName,
                  i.invoice_number_raw AS invoiceNumber, i.invoice_date AS invoiceDate,
                  i.due_date AS dueDate, i.currency, i.subtotal_cents AS subtotalCents,
-                 i.tax_cents AS taxCents, i.total_cents AS totalCents,
+                 i.tax_cents AS taxCents, i.tax_treatment AS taxTreatment, i.total_cents AS totalCents,
                  i.match_status AS matchStatus, i.approval_status AS status,
                  i.posting_status AS postingStatus, i.created_at AS createdAt
           FROM payables_invoices i

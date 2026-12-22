@@ -55,6 +55,14 @@ test('Layer 3 Integration: Payables P2P -> Entry.Books, Payroll 7-Step, Stock Co
       role: 'owner',
       allSystemsAccess: true,
     });
+    ctx.auth.createUser({
+      username: 'books.admin',
+      givenName: 'Books',
+      familyName: 'Admin',
+      password: 'BooksAdminPassword123!',
+      role: 'admin',
+      allSystemsAccess: true,
+    });
 
     app = createApp(catalog, { erpDataDir: tmpDir });
     server = await startHttpServer(app);
@@ -72,6 +80,39 @@ test('Layer 3 Integration: Payables P2P -> Entry.Books, Payroll 7-Step, Stock Co
     });
     assert.equal(loginRes.status, 200);
     const cookie = loginRes.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+
+    // Configure Books-owned Payables invoice posting rule before the supplier event is dispatched.
+    const booksAdminLogin = await fetch(`${base}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'books.admin', password: 'BooksAdminPassword123!', duty: 'admin', systemSlug: sys.slug }),
+    });
+    assert.equal(booksAdminLogin.status, 200);
+    const booksAdminCookie = booksAdminLogin.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+    const apExpense = await reqJson(base, 'POST', '/api/v1/accounts', {
+      cookie: booksAdminCookie,
+      body: { code: 'ZL3EXP', name: 'Layer 3 Supplier Expense', type: 'expense' },
+    });
+    assert.equal(apExpense.status, 201, JSON.stringify(apExpense.data));
+    const apControl = await reqJson(base, 'POST', '/api/v1/accounts', {
+      cookie: booksAdminCookie,
+      body: { code: 'ZL3AP', name: 'Layer 3 Accounts Payable Control', type: 'liability', isControlAccount: true, ownerModuleKey: 'entry.books.ap' },
+    });
+    assert.equal(apControl.status, 201, JSON.stringify(apControl.data));
+    const inputTax = await reqJson(base, 'POST', '/api/v1/accounts', {
+      cookie: booksAdminCookie,
+      body: { code: 'ZL3GST', name: 'Layer 3 GST Paid Input Tax', type: 'asset' },
+    });
+    assert.equal(inputTax.status, 201, JSON.stringify(inputTax.data));
+    const apRule = await reqJson(base, 'POST', '/api/v1/posting-rules', {
+      cookie: booksAdminCookie,
+      body: {
+        moduleKey: 'entry.books.ap', eventType: 'PAYABLES_INVOICE_POSTED',
+        taxTreatment: 'TAX_EXCLUSIVE', debitAccountId: apExpense.data.account.id,
+        creditAccountId: apControl.data.account.id, taxAccountId: inputTax.data.account.id, taxRateBps: 1000,
+      },
+    });
+    assert.equal(apRule.status, 201, JSON.stringify(apRule.data));
 
     // 1. Entry.Payables: supplier -> PO -> receipt -> 3-way matched invoice -> outbox dispatch into Entry.Books
     const sup = await reqJson(base, 'POST', '/payables/api/v1/suppliers', {
@@ -100,6 +141,7 @@ test('Layer 3 Integration: Payables P2P -> Entry.Books, Payroll 7-Step, Stock Co
         invoiceNumber: 'INV-00991',
         subtotalCents: 50000,
         taxCents: 5000,
+        taxTreatment: 'TAX_EXCLUSIVE',
         requireThreeWayMatch: true,
       },
     });

@@ -69,6 +69,7 @@ export function ensurePayablesSchema(db) {
       currency                  TEXT NOT NULL DEFAULT 'AUD',
       subtotal_cents            INTEGER NOT NULL DEFAULT 0,
       tax_cents                 INTEGER NOT NULL DEFAULT 0,
+      tax_treatment             TEXT NOT NULL DEFAULT 'NONE' CHECK (tax_treatment IN ('NONE', 'GST_FREE', 'TAX_EXCLUSIVE')),
       total_cents               INTEGER NOT NULL DEFAULT 0,
       match_status              TEXT NOT NULL DEFAULT 'UNMATCHED' CHECK (match_status IN ('UNMATCHED', 'MATCHED', 'EXCEPTION_HOLD', 'WAIVED')),
       approval_status           TEXT NOT NULL DEFAULT 'PENDING_APPROVAL' CHECK (approval_status IN ('DRAFT', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED')),
@@ -117,6 +118,13 @@ export function ensurePayablesSchema(db) {
       created_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
   `);
+
+  // Additive invoice-tax classification upgrade. Existing rows retain NONE;
+  // historical tax treatment is never inferred from amounts or reconstructed.
+  const invoiceTaxColumns = new Set(db.prepare('PRAGMA table_info(payables_invoices)').all().map((column) => column.name));
+  if (!invoiceTaxColumns.has('tax_treatment')) {
+    db.exec("ALTER TABLE payables_invoices ADD COLUMN tax_treatment TEXT NOT NULL DEFAULT 'NONE' CHECK (tax_treatment IN ('NONE', 'GST_FREE', 'TAX_EXCLUSIVE'));");
+  }
 
   // Additive provenance upgrades for databases created before Books event IDs
   // were retained on Payables invoices and outbox acknowledgements.
