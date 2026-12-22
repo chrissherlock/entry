@@ -34,7 +34,7 @@ For businesses and corporate borrowers, `Entry.Loan` also models **Debt Modifica
 
 ### 1.2 Where `Entry.Loan` Fits in Entry.ERP
 
-`Entry.Loan` is the **authoritative debt, mortgage, and offset-interest subledger**. It consumes daily cleared offset balances from `Entry.Treasury`, computes daily interest accruals and statement audits, submits supported opening, interest and repayment events to `Entry.Books` via `loan_events_outbox`; other fee and modification accounting paths must not be assumed implemented merely because Books recognises related event types, and supplies deductible vs. non-deductible interest breakdowns to `Entry.Tax`.
+`Entry.Loan` is the **authoritative debt, mortgage, and offset-interest subledger**. It consumes daily cleared offset balances from `Entry.Treasury`, computes daily interest accruals and statement audits, submits supported opening, interest and repayment events to `Entry.Books` via `loan_events_outbox`, and supplies deductible vs. non-deductible interest breakdowns to `Entry.Tax`. Fee and modification accounting paths must not be assumed implemented merely because Books recognises related event types.
 
 ```mermaid
 flowchart LR
@@ -421,3 +421,4 @@ Base path: `/loans/api/v1`.
 | `0.1` | `2026-12-14` | Initial canonical Level 4 module specification for Entry.Loan. | `7f824254` |
 | `0.2` | `2026-12-20` | Audited cross-module posting rules for loan interest accrual and repayments. | `#227`, `6917cc96` |
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
+| `1.1` | `2026-12-22` | Aligned loan posting names with Books handlers and separated verified producer paths from Books-only modification handlers. | `accounting-posting-rules-register.md` |
