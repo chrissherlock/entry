@@ -55,7 +55,7 @@ test('Layer 3 Integration: Payables P2P -> Entry.Books, Payroll 7-Step, Stock Co
       role: 'owner',
       allSystemsAccess: true,
     });
-    ctx.auth.createUser({
+    const booksAdmin = ctx.auth.createUser({
       username: 'books.admin',
       givenName: 'Books',
       familyName: 'Admin',
@@ -63,6 +63,14 @@ test('Layer 3 Integration: Payables P2P -> Entry.Books, Payroll 7-Step, Stock Co
       role: 'admin',
       allSystemsAccess: true,
     });
+    ctx.erpStore.setUserGrants(booksAdmin.id, {
+      isErpAdmin: false,
+      modules: {
+        books: { operationalRole: 'owner' },
+        payables: { operationalRole: 'owner' },
+      },
+      enforceSod: false,
+    }, 'system');
 
     app = createApp(catalog, { erpDataDir: tmpDir });
     server = await startHttpServer(app);
