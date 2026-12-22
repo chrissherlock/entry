@@ -137,6 +137,8 @@ test('Database-Per-System Catalog: separate SQLite DBs, isolated users, catalog 
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 
+});
+
 test('legacy Catalog migration snapshots committed WAL content without changing the source database', async () => {
   const migDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-migrate-wal-test-'));
   const legacyPath = path.join(migDir, 'ledger.db');
@@ -177,4 +179,3 @@ test('legacy Catalog migration snapshots committed WAL content without changing 
   }
 });
 
-});
