@@ -40,6 +40,79 @@ test('Transitive SoD catches both direct and indirect conflicts under DUAL_DUTY_
   assert.ok(crossModule.conflicts.length >= 1);
 });
 
+test('Approved, active SoD waivers downgrade only the capability edges covered by their rule', () => {
+  const nowIso = '2026-12-22T00:00:00.000Z';
+  const waiver = {
+    ruleCode: 'SOD-HIGH-01',
+    mitigatingControl: 'Independent bank statement review by the external accountant.',
+    expiresAt: '2027-12-22T00:00:00.000Z',
+    approvedByUsername: 'controller',
+  };
+  const moduleGrants = {
+    payables: { operationalRole: 'operator', domainRole: '' },
+    treasury: { operationalRole: 'approver', domainRole: '' },
+  };
+  const capabilityKeys = ['payables:bill:create', 'treasury:statement:manage'];
+
+  const withoutWaiver = evaluateCapabilitySod(capabilityKeys, {
+    governanceMode: 'DUAL_DUTY_MAKER_CHECKER',
+    moduleGrants,
+    nowIso,
+  });
+  assert.equal(withoutWaiver.isValid, false);
+  assert.ok(withoutWaiver.conflicts.some((c) => c.severity === 'BLOCKING'));
+
+  const withWaiver = evaluateCapabilitySod(capabilityKeys, {
+    governanceMode: 'DUAL_DUTY_MAKER_CHECKER',
+    moduleGrants,
+    activeWaivers: [waiver],
+    nowIso,
+  });
+  assert.equal(withWaiver.isValid, true);
+  assert.ok(withWaiver.conflicts.some((c) =>
+    c.severity === 'WAIVED' && c.ruleCode === 'SOD-HIGH-01' &&
+    c.waiver?.mitigatingControl === waiver.mitigatingControl
+  ));
+
+  const expired = evaluateCapabilitySod(capabilityKeys, {
+    governanceMode: 'DUAL_DUTY_MAKER_CHECKER',
+    moduleGrants,
+    activeWaivers: [{ ...waiver, expiresAt: '2026-12-21T23:59:59.000Z' }],
+    nowIso,
+  });
+  assert.equal(expired.isValid, false);
+  assert.ok(expired.conflicts.every((c) => c.severity !== 'WAIVED'));
+
+  const revoked = evaluateCapabilitySod(capabilityKeys, {
+    governanceMode: 'DUAL_DUTY_MAKER_CHECKER',
+    moduleGrants,
+    activeWaivers: [{ ...waiver, revokedAt: '2026-12-21T12:00:00.000Z' }],
+    nowIso,
+  });
+  assert.equal(revoked.isValid, false);
+  assert.ok(revoked.conflicts.every((c) => c.severity !== 'WAIVED'));
+});
+
+test('A waiver for one SoD rule does not waive an unrelated capability conflict', () => {
+  const resolved = evaluateCapabilitySod(
+    ['payables:supplier:manage', 'payables:batch:release'],
+    {
+      governanceMode: 'DUAL_DUTY_MAKER_CHECKER',
+      moduleGrants: {
+        payables: { operationalRole: 'approver', domainRole: 'ap_payment_releaser' },
+      },
+      activeWaivers: [{
+        ruleCode: 'SOD-HIGH-01',
+        mitigatingControl: 'Independent bank review.',
+        expiresAt: '2027-12-22T00:00:00.000Z',
+      }],
+      nowIso: '2026-12-22T00:00:00.000Z',
+    }
+  );
+  assert.equal(resolved.isValid, false);
+  assert.ok(resolved.conflicts.some((c) => c.severity === 'BLOCKING'));
+});
+
 test('SINGLE_OWNER governance mode surfaces SoD overlaps as non-blocking INFORMATIONAL notices and enables direct_post', () => {
   const resolved = resolveActorCapabilities({
     moduleGrants: {
