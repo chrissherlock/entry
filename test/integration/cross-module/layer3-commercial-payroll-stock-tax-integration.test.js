@@ -79,7 +79,7 @@ test('Layer 3 Integration: Payables P2P -> Entry.Books, Payroll 7-Step, Stock Co
     });
     ctx.erpStore.setUserGrants(payablesChecker.id, {
       isErpAdmin: false,
-      modules: { payables: { operationalRole: 'owner' } },
+      modules: { payables: { operationalRole: 'approver' } },
       enforceSod: false,
     }, 'system');
 
