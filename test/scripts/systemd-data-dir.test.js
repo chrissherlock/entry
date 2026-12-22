@@ -67,8 +67,8 @@ test('system-wide dry-run renders validated config values and identical data pat
   });
   const result = runSystemDryRun(configPath, ['--data-dir', dataDir]);
   assert.equal(result.status, 0, result.stderr);
-  const escapedData = dataDir.replace(/ /g, '\\x20');
-  const escapedEnv = envFile.replace(/ /g, '\\x20');
+  const escapedData = dataDir.replace(/ /g, '\x20');
+  const escapedEnv = envFile.replace(/ /g, '\x20');
   assert.ok(result.stdout.includes('Environment=ENTRY_CONFIG_DATA_DIR=' + escapedData));
   assert.ok(result.stdout.includes('ReadWritePaths=' + escapedData));
   assert.ok(result.stdout.includes('Environment=ENTRY_ENV_FILE=' + escapedEnv));
@@ -86,7 +86,7 @@ test('systemd path escaping covers quotes, backslashes, spaces and percent speci
   });
   const result = runSystemDryRun(configPath);
   assert.equal(result.status, 0, result.stderr);
-  const escape = (value) => value.replace(/\\/g, '\\\\x5c').replace(/ /g, '\\\\x20').replace(/"/g, '\\\\x22').replace(/%/g, '%%');
+  const escape = (value) => value.replace(/\\/g, '\\x5c').replace(/ /g, '\\x20').replace(/"/g, '\\x22').replace(/%/g, '%%');
   assert.ok(result.stdout.includes('Environment=ENTRY_CONFIG_DATA_DIR=' + escape(dataDir)));
   assert.ok(result.stdout.includes('ReadWritePaths=' + escape(dataDir)));
   assert.ok(result.stdout.includes('Environment=ENTRY_ENV_FILE=' + escape(envFile)));
