@@ -12,8 +12,26 @@ export function validateRuntimeConfig(env = process.env) {
   const errors = [];
   const warnings = [];
 
-  const nodeEnv = String(env.NODE_ENV || 'development').trim().toLowerCase();
+  const nodeEnvProvided = env.NODE_ENV !== undefined;
+  const nodeEnv = String(nodeEnvProvided ? env.NODE_ENV : 'development').trim().toLowerCase();
+  const supportedNodeEnvs = new Set(['development', 'test', 'production']);
+  if (!nodeEnv) {
+    errors.push('NODE_ENV must be one of development, test, or production when explicitly set; omit it to use development.');
+  } else if (!supportedNodeEnvs.has(nodeEnv)) {
+    errors.push(`NODE_ENV must be one of development, test, or production (got "${env.NODE_ENV}").`);
+  }
   const isProd = nodeEnv === 'production';
+
+  const parseBooleanSetting = (name, defaultValue = false) => {
+    if (env[name] === undefined) return defaultValue;
+    const value = String(env[name]).trim().toLowerCase();
+    if (['1', 'true', 'yes', 'on'].includes(value)) return true;
+    if (['0', 'false', 'no', 'off'].includes(value)) return false;
+    errors.push(`${name} must be one of 1/0, true/false, yes/no, or on/off (got "${env[name]}").`);
+    return defaultValue;
+  };
+  const disableRateLimit = parseBooleanSetting('ENTRY_DISABLE_RATE_LIMIT');
+  const disableAuthLockout = parseBooleanSetting('ENTRY_DISABLE_AUTH_LOCKOUT');
 
   const rawPort = env.PORT !== undefined && env.PORT !== '' ? Number(env.PORT) : 3000;
   if (!Number.isInteger(rawPort) || rawPort < 0 || rawPort > 65535) {
@@ -27,11 +45,11 @@ export function validateRuntimeConfig(env = process.env) {
     );
   }
 
-  if (isProd && env.ENTRY_DISABLE_RATE_LIMIT === '1') {
-    errors.push('ENTRY_DISABLE_RATE_LIMIT=1 is not permitted when NODE_ENV=production.');
+  if (isProd && disableRateLimit) {
+    errors.push('ENTRY_DISABLE_RATE_LIMIT cannot enable a rate-limit bypass when NODE_ENV=production.');
   }
-  if (isProd && env.ENTRY_DISABLE_AUTH_LOCKOUT === '1') {
-    errors.push('ENTRY_DISABLE_AUTH_LOCKOUT=1 is not permitted when NODE_ENV=production.');
+  if (isProd && disableAuthLockout) {
+    errors.push('ENTRY_DISABLE_AUTH_LOCKOUT cannot enable an authentication-lockout bypass when NODE_ENV=production.');
   }
 
   const tracing = parseTraceConfig(env, errors);
@@ -42,6 +60,8 @@ export function validateRuntimeConfig(env = process.env) {
     warnings,
     config: {
       nodeEnv,
+      disableRateLimit,
+      disableAuthLockout,
       port: Number.isInteger(rawPort) ? rawPort : 3000,
       trustProxy: trustProxyRaw,
       tracing,
