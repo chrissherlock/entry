@@ -85,7 +85,7 @@ stateDiagram-v2
     [*] --> PendingApproval : Payment initiated
     PendingApproval --> Approved : Independent approver signs off
     PendingApproval --> Rejected : Approver rejects
-    Approved --> Settled : Outgoing payment matched to imported statement line; independent match approval; Books settlement acknowledged
+    Approved --> Settled : Outgoing payment matched to imported statement line and independently approved then Books acknowledges settlement
     Settled --> Reconciled : Included in completed Treasury reconciliation
     Rejected --> [*]
     Reconciled --> [*]
