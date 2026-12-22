@@ -153,6 +153,13 @@ a {
   box-sizing: border-box;
 }
 
+.v2-body--sidebar-collapsed .v2-sidebar,
+.v2-body--sidebar-collapsed .v2-sidebar-resizer,
+.v2-sidebar[hidden],
+.v2-sidebar-resizer[hidden] {
+  display: none;
+}
+
 .v2-sidebar-group {
   margin-bottom: var(--space-16);
   padding-bottom: var(--space-12);

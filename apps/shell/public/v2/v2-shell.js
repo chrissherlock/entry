@@ -490,6 +490,50 @@ function initSidebarResizer() {
       applyWidth(DEFAULT_W, true);
     }
   });
+
+  // Collapsible Sidebar Toggle (Topbar button + Cmd/Ctrl+\ shortcut)
+  const toggleBtn = document.getElementById('v2-sidebar-toggle');
+  const bodyEl = sidebar.closest('.v2-body');
+  const COLLAPSED_KEY = 'entry.v2.sidebarCollapsed';
+  if (toggleBtn && bodyEl) {
+    const setCollapsed = (collapsed, persist = true) => {
+      bodyEl.classList.toggle('v2-body--sidebar-collapsed', collapsed);
+      sidebar.hidden = collapsed;
+      resizer.hidden = collapsed;
+      toggleBtn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+      const label = collapsed ? 'Show navigation sidebar' : 'Hide navigation sidebar';
+      toggleBtn.setAttribute('aria-label', label);
+      toggleBtn.setAttribute('title', `${label} (Ctrl+\\ / ⌘\\)`);
+      if (persist) {
+        try {
+          localStorage.setItem(COLLAPSED_KEY, collapsed ? '1' : '0');
+        } catch {
+          // ignore storage restrictions
+        }
+      }
+    };
+
+    try {
+      if (localStorage.getItem(COLLAPSED_KEY) === '1') {
+        setCollapsed(true, false);
+      }
+    } catch {
+      // ignore
+    }
+
+    toggleBtn.addEventListener('click', () => {
+      const next = !bodyEl.classList.contains('v2-body--sidebar-collapsed');
+      setCollapsed(next, true);
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === '\\') {
+        e.preventDefault();
+        const next = !bodyEl.classList.contains('v2-body--sidebar-collapsed');
+        setCollapsed(next, true);
+      }
+    });
+  }
 }
 
 async function boot() {
