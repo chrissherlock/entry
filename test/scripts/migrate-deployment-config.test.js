@@ -178,6 +178,22 @@ test('symlinked config and group/other-writable config are rejected', (t) => {
   assert.throws(() => migrateDeploymentConfig({ filePath: f.filePath, requireRootOwner: false }), /protected, root-owned/);
 });
 
+test('system-wide mode requires root ownership of the config and containing directory', { skip: process.getuid?.() !== 0 }, (t) => {
+  const f = fixture(t);
+  assert.equal(migrateDeploymentConfig({ filePath: f.filePath, requireRootOwner: true }).changed, false);
+  const directory = path.join(f.directory, 'unsafe');
+  fs.mkdirSync(directory, { mode: 0o777 });
+  const nested = path.join(directory, 'entry.json');
+  fs.writeFileSync(nested, f.bytes, { mode: 0o600 });
+  assert.throws(() => migrateDeploymentConfig({ filePath: nested, requireRootOwner: true }), /protected, root-owned real directory/);
+});
+
+test('protected config parent directory cannot be group or other writable', (t) => {
+  const f = fixture(t);
+  fs.chmodSync(f.directory, 0o777);
+  assert.throws(() => migrateDeploymentConfig({ filePath: f.filePath, requireRootOwner: false }), /protected, root-owned real directory/);
+});
+
 test('CLI defaults to a non-mutating dry-run and requires an explicit apply flag', (t) => {
   const f = fixture(t);
   const script = path.resolve('scripts/migrate-deployment-config.mjs');
