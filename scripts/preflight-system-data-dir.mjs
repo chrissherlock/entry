@@ -47,8 +47,9 @@ function resolveIdentity(serviceUser, serviceGroup) {
 }
 
 /**
- * Resolve and validate the effective system-wide DATA_DIR without creating,
- * changing, or repairing any filesystem path or deployment configuration.
+ * Resolve and validate system-wide DATA_DIR without creating or repairing the
+ * target/ancestor directories or changing their metadata/configuration. Existing
+ * access validators may create and remove a uniquely named temporary probe file.
  */
 export function preflightSystemDataDirectory({
   configFile,
@@ -105,6 +106,12 @@ export function preflightSystemDataDirectory({
       ...(dataDirOverride !== undefined ? { dataDirOverride } : {}),
       systemWide: true,
     });
+  if (!config && dataDirOverride !== undefined && Object.hasOwn(envSettings, 'DATA_DIR')) {
+    const existing = resolveDataDirectory({ installDir: installRoot, envSettings, systemWide: true });
+    if (existing !== dataDirectory) {
+      throw new Error('Changing an existing legacy DATA_DIR requires the explicit verified migration workflow.');
+    }
+  }
   if (config && dataDirOverride !== undefined) {
     const requested = resolveDataDirectory({ installDir: installRoot, dataDirOverride, systemWide: true });
     if (requested !== dataDirectory) {
@@ -167,7 +174,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const options = parseArgs(process.argv.slice(2));
     const result = preflightSystemDataDirectory(options);
     process.stdout.write('Verified system-wide DATA_DIR preflight: ' + result.directory
-      + ' (' + result.serviceUser + ':' + result.serviceGroup + '; no filesystem changes made).\\n');
+      + ' (' + result.serviceUser + ':' + result.serviceGroup + '; no persistent path or metadata changes made).\\n');
   } catch (error) {
     process.stderr.write('Error: ' + error.message + '\\n');
     process.exit(1);
