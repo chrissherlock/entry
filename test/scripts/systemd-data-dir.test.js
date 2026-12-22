@@ -39,6 +39,7 @@ function fixtureServiceTree(t, prefix = 'Entry Install "Root" 50%-') {
   fs.mkdirSync(path.join(installRoot, 'deploy', 'systemd'), { recursive: true });
   fs.copyFileSync(serviceScript, path.join(installRoot, 'scripts', 'install-service.sh'));
   fs.copyFileSync(path.join(root, 'scripts/read-deployment-config.mjs'), path.join(installRoot, 'scripts/read-deployment-config.mjs'));
+  fs.copyFileSync(path.join(root, 'scripts/verify-system-service-access.mjs'), path.join(installRoot, 'scripts/verify-system-service-access.mjs'));
   fs.copyFileSync(path.join(root, 'deploy/systemd/entry-system.service'), path.join(installRoot, 'deploy/systemd/entry-system.service'));
   const group = spawnSync('id', ['-gn'], { encoding: 'utf8' }).stdout.trim();
   const configPath = path.join(installRoot, 'entry.json');

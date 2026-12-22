@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 function absolute(value, label) {
-  if (typeof value !== 'string' || !path.isAbsolute(value) || /[\\r\n\\0]/.test(value)) {
+  if (typeof value !== 'string' || !path.isAbsolute(value) || /[\r\n\0]/.test(value)) {
     throw new Error(label + ' must be a valid absolute path.');
   }
   return path.resolve(value);
