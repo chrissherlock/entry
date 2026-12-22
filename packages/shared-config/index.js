@@ -15,6 +15,7 @@ export {
   assertTrustedServiceUrl,
   resolveTrustedErpBooksBaseUrl,
   resolveTrustedErpTreasuryBaseUrl,
+  resolveTrustedErpPayablesBaseUrl,
   signModuleDispatchHeader,
   verifyModuleDispatchHeader,
 } from './trusted-url.js';
