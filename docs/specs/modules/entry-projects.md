@@ -128,7 +128,8 @@ flowchart TD
     OPEX --> COSTS[Record Time, Material &<br/>Subcontractor Costs]
     CAPEX --> COSTS
     COSTS --> OUT1[Enqueue PROJECT_COST_ALLOCATED<br/>to project_events_outbox]
-    OUT1 --> EVAL{Client Contract<br/>EVM / PoC Run?}
+    OUT1 --> BOOKS[Dispatch PROJECT_COST_ALLOCATED to Entry.Books]
+    BOOKS --> EVAL{Client Contract<br/>EVM / PoC Run?}
     EVAL -->|Yes| POC[Calculate Cumulative PoC &<br/>Incremental Earned Revenue]
     POC --> OUT2[Enqueue project.revenue_recognized]
     EVAL -->|CIP Complete| COMM[Commission CIP Total<br/>into Entry.Assets]
@@ -362,7 +363,7 @@ Base path: `/projects/api/v1`.
 | Test Layer | Suite / File Focus | Key Assertions |
 | :--- | :--- | :--- |
 | **Unit — Job Costing & EVM** | `apps/projects/job-costing.js`, `service.js` | Exact PoC % scaling, 100% cap on overrun, non-retroactive CapEx Gate enforcement. |
-| **Integration — Outbox & Books** | `apps/projects/app.js` | Atomic cost/revenue persistence + outbox enqueue, idempotent replay, Books journal acks. |
+| **Integration — Outbox & Books** | `apps/projects/app.js` | Atomic cost-allocation persistence + outbox enqueue, idempotent replay, Books journal acknowledgements; PoC revenue producer not verified. |
 | **Architecture & SoD** | `test/architecture/module-registry/*`, `permission-graph.js` | `SOD-MED-03`, `SOD-HIGH-03`, and `SOD-CRIT-02` enforcement. |
 
 ---
