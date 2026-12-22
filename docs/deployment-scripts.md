@@ -122,7 +122,7 @@ The installer writes the resolved path back as `DATA_DIR` for system-wide instal
 Run the focused tests with:
 
 ```bash
-node --test test/scripts/resolve-data-dir.test.js
+node --test test/scripts/resolve-data-dir.test.js test/scripts/systemd-data-dir.test.js
 ```
 
 The tests cover all precedence levels, legacy database-file parent semantics, the application default, relative and absolute paths, paths with spaces, rejection of unsafe values, and CLI resolution.
