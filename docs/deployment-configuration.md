@@ -75,7 +75,7 @@ The generated systemd unit and runtime environment must agree on the same absolu
 - First installation creates the deployment config with restrictive ownership and permissions.
 - Re-running an installer reads the existing config and preserves unspecified operator settings.
 - Explicit overrides are validated and applied deliberately; they must not reset unrelated values. An ordinary installer invocation must not change an already-configured data directory; use the explicit verified migration workflow for that operation.
-- Schema upgrades are explicit, versioned and tested.
+- Schema upgrades are explicit, versioned and tested. Use `scripts/migrate-deployment-config.mjs` for dry-run/report and backup-verified atomic application; the current v1 schema is a no-op because no upgrade step is registered yet. The installer only invokes an upgrade when `--system --migrate-config` is explicitly supplied.
 - Configuration writes use a safe atomic replacement strategy and reject symlinked or non-regular config paths.
 - Before changing deployment config, tools validate the complete proposed configuration and report the effective changes without exposing secrets.
 - Backups include the deployment config and runtime environment file, with secrets protected appropriately.
@@ -84,7 +84,7 @@ The generated systemd unit and runtime environment must agree on the same absolu
 
 Migration from the legacy system-wide data location is a separate, explicit operation. It must stop the service, refuse ambiguous or conflicting destinations, copy rather than destructively move data, verify copied content, update deployment and runtime configuration only after verification, regenerate the service unit, and retain the original data for operator rollback. Failure must leave the original source untouched and avoid starting Entry against a partially migrated destination.
 
-See #761 for the implementation and test requirements. Do not treat the migration as complete until that issue's acceptance criteria are met.
+See #761 for the implementation and test requirements. The config-schema migration API (`migrateDeploymentConfig` / `planDeploymentConfigMigration`) is shared with that future workflow, but schema migration does not move application data. Do not treat the data migration as complete until #761's acceptance criteria are met.
 
 ## Script documentation requirement
 
@@ -92,8 +92,10 @@ Every script introduced or changed to read, validate, write, migrate or consume 
 
 ## Related documentation and work
 
-- Deployment Scripts and System-wide Installation (deployment-scripts.md)
+- Deployment Scripts and System-wide Installation (deployment-scripts.md), including the `migrate-deployment-config.mjs` CLI and rollback procedure
 - Installation guide (../INSTALL.md)
 - #760 — Move the system-wide default data directory outside the protected release tree
 - #762 — Introduce a versioned deployment configuration contract
 - #761 — Provide a safe, explicit migration from the legacy system-wide data directory
+
+- #766 — Add explicit versioned deployment configuration upgrade path
