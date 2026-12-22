@@ -12,7 +12,8 @@ const permissionHelperPath = path.join(repoRoot, 'scripts/secure-system-install-
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'entry-system-tree-'));
 
 function findFirst(root, expression) {
-  const result = spawnSync('find', [root, ...expression, '-print', '-quit'], { encoding: 'utf8' });
+  // The temporary fixture root belongs to the CI runner; inspect its contents.
+  const result = spawnSync('find', [root, '-mindepth', '1', ...expression, '-print', '-quit'], { encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
   return result.stdout.trim();
 }
