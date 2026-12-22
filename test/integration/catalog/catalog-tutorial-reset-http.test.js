@@ -6,20 +6,89 @@ import path from 'node:path';
 import { createCatalog } from '../../../src/models/catalog/catalog.js';
 import { createApp } from '../../../src/app.js';
 
-test('#658: tutorial reset HTTP endpoint rejects unauthenticated requests', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-tutorial-reset-http-'));
-  const catalog = createCatalog(dir, { skipEnvInitialAdmin: true });
-  const app = createApp(catalog, { disableRateLimit: true, disableAuthLockout: true });
+function makeTempDir() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'entry-tutorial-reset-http-'));
+}
+
+async function startServer(app) {
   const server = await new Promise((resolve) => {
     const instance = app.listen(0, '127.0.0.1', () => resolve(instance));
   });
+  return { server, baseUrl: `http://127.0.0.1:${server.address().port}` };
+}
+
+async function postJson(baseUrl, route, body, cookie) {
+  return fetch(`${baseUrl}${route}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(cookie ? { Cookie: cookie } : {}),
+    },
+    body: JSON.stringify(body),
+  });
+}
+
+test('#658: tutorial reset HTTP endpoint rejects unauthenticated requests', async () => {
+  const dir = makeTempDir();
+  const catalog = createCatalog(dir, { skipEnvInitialAdmin: true });
+  const app = createApp(catalog, { disableRateLimit: true, disableAuthLockout: true });
+  const { server, baseUrl } = await startServer(app);
   try {
-    const response = await fetch(`http://127.0.0.1:${server.address().port}/api/v1/catalog/tutorial/reset`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ signOut: false }),
-    });
+    const response = await postJson(baseUrl, '/api/v1/catalog/tutorial/reset', { signOut: false });
     assert.equal(response.status, 403);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await catalog.closeAll();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('#658: authenticated tutorial user can reset only the active tutorial system over HTTP', async () => {
+  const dir = makeTempDir();
+  const catalog = createCatalog(dir, { skipEnvInitialAdmin: true });
+  const password = 'TutorialResetPassword#2026!';
+  const own = catalog.createSystem({
+    name: 'Tutorial Own',
+    currency: 'AUD',
+    isTutorial: true,
+    provisionModulesNow: false,
+    initialAdmin: {
+      username: 'tutorial.owner',
+      password,
+      givenName: 'Tutorial',
+      familyName: 'Owner',
+      adminRole: 'admin',
+    },
+  });
+  const other = catalog.createSystem({
+    name: 'Tutorial Other',
+    currency: 'AUD',
+    isTutorial: true,
+    provisionModulesNow: false,
+  });
+  const app = createApp(catalog, { disableRateLimit: true, disableAuthLockout: true });
+  const { server, baseUrl } = await startServer(app);
+  try {
+    const login = await postJson(baseUrl, '/api/v1/auth/login', {
+      systemSlug: own.slug,
+      username: 'tutorial.owner',
+      password,
+    });
+    assert.equal(login.status, 200);
+    const cookie = (login.headers.get('set-cookie') || '').split(';')[0];
+    assert.ok(cookie);
+
+    const reset = await postJson(
+      baseUrl,
+      '/api/v1/catalog/tutorial/reset',
+      { signOut: false },
+      cookie
+    );
+    assert.equal(reset.status, 200);
+    const result = await reset.json();
+    assert.equal(result.deletedCount, 1);
+    assert.equal(catalog.getSystemById(own.id), null);
+    assert.ok(catalog.getSystemById(other.id), 'the other tutorial system must remain');
   } finally {
     await new Promise((resolve) => server.close(resolve));
     await catalog.closeAll();
