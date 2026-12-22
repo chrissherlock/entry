@@ -390,10 +390,23 @@ export function evaluateCapabilitySod(capabilityKeys = [], {
       CAPABILITY_REGISTRY[edge.a]?.module,
       CAPABILITY_REGISTRY[edge.b]?.module,
     ].filter(Boolean));
-    const waivedRule = grantSod.conflicts.find((rule) =>
-      rule.status === 'WAIVED' &&
-      [...edgeModules].every((moduleKey) => rule.involvedModules.includes(moduleKey))
-    );
+    const waivedRule = grantSod.conflicts.find((rule) => {
+      if (rule.status !== 'WAIVED') return false;
+      const involved = new Set(rule.involvedModules);
+      if (rule.ruleCode === 'SOD-HIGH-03') {
+        // Books control override is the anchor; only Books↔subledger edges
+        // are covered, never an unrelated edge between two subledgers.
+        return edgeModules.has('books') &&
+          [...edgeModules].every((moduleKey) => involved.has(moduleKey));
+      }
+      if (rule.ruleCode === 'SOD-MED-02') {
+        // ERP administration is the anchor for this multi-module warning.
+        return edgeModules.has('erp') &&
+          [...edgeModules].every((moduleKey) => involved.has(moduleKey));
+      }
+      return edgeModules.size === involved.size &&
+        [...edgeModules].every((moduleKey) => involved.has(moduleKey));
+    });
     conflicts.push({
       a: edge.a,
       b: edge.b,
