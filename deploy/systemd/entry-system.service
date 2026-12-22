@@ -31,7 +31,8 @@ StandardError=journal
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
-ReadWritePaths=__REPO_DIR__/data
+Environment=DATA_DIR=__DATA_DIR__
+ReadWritePaths=__DATA_DIR__
 
 [Install]
 WantedBy=multi-user.target
