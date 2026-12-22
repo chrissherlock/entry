@@ -210,6 +210,22 @@ test('Payables schema upgrade adds Books provenance columns without rewriting ex
         id INTEGER PRIMARY KEY,
         journal_entry_id INTEGER
       );
+      CREATE TABLE payables_payment_batches (
+        id INTEGER PRIMARY KEY,
+        book_id TEXT NOT NULL DEFAULT 'default',
+        batch_number TEXT NOT NULL,
+        payment_date TEXT NOT NULL,
+        payment_rail TEXT NOT NULL DEFAULT 'ACH_EFT',
+        is_off_cycle_rush INTEGER NOT NULL DEFAULT 0,
+        rush_reason TEXT NOT NULL DEFAULT '',
+        total_cents INTEGER NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'PENDING_APPROVAL',
+        prepared_by TEXT NOT NULL,
+        approved_by TEXT,
+        created_at TEXT NOT NULL DEFAULT ''
+      );
+      INSERT INTO payables_payment_batches (id, book_id, batch_number, payment_date, total_cents, status, prepared_by)
+      VALUES (1, 'b1', 'LEGACY-BATCH', '2026-12-20', 500, 'PENDING_APPROVAL', 'legacy.ap');
       INSERT INTO payables_invoices (id, journal_entry_id) VALUES (1, 77);
       INSERT INTO payables_events_outbox (id, journal_entry_id) VALUES (1, 77);
     `);
@@ -225,6 +241,10 @@ test('Payables schema upgrade adds Books provenance columns without rewriting ex
     const batchColumns = new Set(db.prepare('PRAGMA table_info(payables_payment_batches)').all().map((column) => column.name));
     assert.ok(batchColumns.has('ledger_id'));
     assert.ok(batchColumns.has('currency'));
+    const legacyBatch = db.prepare('SELECT id, total_cents AS totalCents, ledger_id AS ledgerId, currency FROM payables_payment_batches WHERE id = 1').get();
+    assert.equal(legacyBatch.totalCents, 500);
+    assert.equal(legacyBatch.ledgerId, 1);
+    assert.equal(legacyBatch.currency, null);
     assert.ok(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'payables_payment_items'").get());
     assert.ok(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'payables_payment_batch_events'").get());
     const invoice = db.prepare('SELECT id, journal_entry_id, books_event_id FROM payables_invoices').get();
