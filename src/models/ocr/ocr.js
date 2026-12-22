@@ -26,6 +26,10 @@ export function resolveVisionCacheDir({
   env = process.env,
 } = {}) {
   const pathApi = platform === 'win32' ? path.win32 : path.posix;
+  const serviceCacheDirectory = env.CACHE_DIRECTORY;
+  if (pathApi.isAbsolute(serviceCacheDirectory || '')) {
+    return pathApi.join(serviceCacheDirectory, 'ocr');
+  }
   if (platform === 'darwin') {
     return pathApi.join(home, 'Library', 'Caches', 'Entry', 'ocr');
   }
