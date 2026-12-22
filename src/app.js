@@ -965,8 +965,7 @@ export function createApp(dbOrCatalog, options = {}) {
     },
   });
 
-  const rateLimitDisabled =
-    options.disableRateLimit === true || process.env.ENTRY_DISABLE_RATE_LIMIT === '1';
+  const rateLimitDisabled = options.disableRateLimit === true;
 
   const authRateLimiter = createSlidingWindowRateLimiter({
     windowMs: options.rateLimit?.authWindowMs ?? 15 * 60 * 1000,
@@ -992,8 +991,7 @@ export function createApp(dbOrCatalog, options = {}) {
     skip: (req) => rateLimitDisabled || (req.method !== 'GET' && req.method !== 'HEAD'),
   });
 
-  const authLockoutDisabled =
-    options.disableAuthLockout === true || process.env.ENTRY_DISABLE_AUTH_LOCKOUT === '1';
+  const authLockoutDisabled = options.disableAuthLockout === true;
 
   function shouldSkipAuthLockout(req) {
     if (authLockoutDisabled) return true;
@@ -2137,7 +2135,7 @@ export function createApp(dbOrCatalog, options = {}) {
       code: err?.code || (Number.isInteger(err?.status) ? `HTTP_${err.status}` : 'INTERNAL_SERVER_ERROR'),
       statusCode: err?.status || 500,
     }, 'error');
-    const isDev = process.env.NODE_ENV === 'development';
+    const isDev = (options.nodeEnv ?? process.env.NODE_ENV) === 'development';
     const sanitizeMessage = (msg) => (isDev ? String(msg) : stripFilePathsFromText(String(msg)));
 
     if (err instanceof LedgerError) {
