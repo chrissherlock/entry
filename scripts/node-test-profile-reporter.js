@@ -21,13 +21,13 @@ export default async function* testProfileReporter(source) {
         durationMs: details.duration_ms ?? null, passed: details.passed ?? null,
         skipped: data.skip ?? false, todo: data.todo ?? false,
         failure,
-      }) + '\\n';
+      }) + '\n';
     } else if (event.type === 'test:summary') {
       const data = event.data;
       yield JSON.stringify({
         kind: 'summary', file: data.file ?? null,
         durationMs: data.duration_ms, success: data.success, counts: data.counts,
-      }) + '\\n';
+      }) + '\n';
     }
   }
 }
