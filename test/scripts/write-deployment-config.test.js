@@ -25,7 +25,7 @@ test('bootstraps config from legacy DATA_DIR and runtime settings without import
     "PORT='4310'",
     "NODE_ENV='production'",
     "ENTRY_INTERNAL_DISPATCH_SECRET='do-not-copy'",
-  ].join('\\n') + '\\n');
+  ].join('\n') + '\n');
 
   const config = writeDeploymentConfig({
     filePath: f.configFile,
@@ -33,6 +33,7 @@ test('bootstraps config from legacy DATA_DIR and runtime settings without import
     serviceUser: 'entrysvc',
     serviceGroup: 'entry',
     legacyEnvFile: f.envFile,
+    overrides: { storage: { environmentFile: path.join(f.root, 'runtime.env') } },
     requireRootOwner: false,
   });
 
@@ -51,7 +52,7 @@ test('bootstraps config from legacy DATA_DIR and runtime settings without import
 
 test('imports legacy DB_PATH parent only when DATA_DIR is absent', (t) => {
   const f = fixture(t);
-  fs.writeFileSync(f.envFile, "DB_PATH='../shared/catalog.db'\\n");
+  fs.writeFileSync(f.envFile, "DB_PATH='../shared/catalog.db'\n");
   const config = writeDeploymentConfig({
     filePath: f.configFile,
     installRoot: '/opt/entry',
@@ -71,7 +72,7 @@ test('existing deployment config is preserved and only explicit overrides change
     serviceUser: 'entrysvc',
     serviceGroup: 'entry',
     overrides: {
-      storage: { dataDirectory: '/srv/custom-data' },
+      storage: { dataDirectory: '/srv/custom-data', environmentFile: path.join(f.root, 'runtime.env') },
       runtime: { host: '10.0.0.8', port: 4400 },
     },
     requireRootOwner: false,
@@ -132,7 +133,7 @@ test('refuses symlinked config and config-directory paths', (t) => {
 
 test('rejects unsafe legacy values and invalid explicit overrides without changing config', (t) => {
   const f = fixture(t);
-  fs.writeFileSync(f.envFile, "PORT='70000'\\n");
+  fs.writeFileSync(f.envFile, "PORT='70000'\n");
   assert.throws(() => writeDeploymentConfig({
     filePath: f.configFile,
     installRoot: '/opt/entry',
@@ -147,7 +148,7 @@ test('rejects unsafe legacy values and invalid explicit overrides without changi
     filePath: f.configFile,
     serviceUser: 'entrysvc',
     serviceGroup: 'entry',
-    overrides: { storage: { dataDirectory: '/' } },
+    overrides: { storage: { dataDirectory: '/', environmentFile: path.join(f.root, 'runtime.env') } },
     requireRootOwner: false,
   }), /filesystem root/);
   assert.equal(fs.existsSync(f.configFile), false);
@@ -159,6 +160,7 @@ test('writes no temporary file after successful atomic replacement', (t) => {
     filePath: f.configFile,
     serviceUser: 'entrysvc',
     serviceGroup: 'entry',
+    overrides: { storage: { environmentFile: path.join(f.root, 'runtime.env') } },
     requireRootOwner: false,
   });
   assert.deepEqual(fs.readdirSync(f.configDir), ['entry.json']);
