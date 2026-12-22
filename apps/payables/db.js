@@ -300,6 +300,24 @@ export function ensurePayablesSchema(db) {
       SELECT RAISE(ABORT, 'PAYABLES_PAYMENT_BATCH_INVALID_STATE_TRANSITION');
     END;
   `);
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS payables_payment_handoff_receipts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      payment_item_id INTEGER NOT NULL UNIQUE REFERENCES payables_payment_items(id) ON DELETE RESTRICT,
+      batch_id INTEGER NOT NULL REFERENCES payables_payment_batches(id) ON DELETE RESTRICT,
+      treasury_handoff_id INTEGER NOT NULL,
+      idempotency_key TEXT NOT NULL UNIQUE,
+      acknowledged_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+    CREATE TRIGGER IF NOT EXISTS trg_payables_payment_handoff_receipts_no_update
+      BEFORE UPDATE ON payables_payment_handoff_receipts
+      BEGIN SELECT RAISE(ABORT, 'PAYABLES_PAYMENT_HANDOFF_RECEIPT_APPEND_ONLY'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_payables_payment_handoff_receipts_no_delete
+      BEFORE DELETE ON payables_payment_handoff_receipts
+      BEGIN SELECT RAISE(ABORT, 'PAYABLES_PAYMENT_HANDOFF_RECEIPT_APPEND_ONLY'); END;
+  `);
+
 }
 
 export function openPayablesDatabase(dbPath = ':memory:') {
