@@ -3,7 +3,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
-import { fileURLToPath } from 'node:url';
 import { validateDeploymentConfig } from './read-deployment-config.mjs';
 
 const UNIT_NAME = 'entry.service';
@@ -136,19 +135,21 @@ export function createSystemdMigrationController({
     },
   });
 
-  function renderWithSharedInstaller(config, { deploymentConfigPath: configFile }) {
-    const installScript = path.join(config.installation.root, 'scripts', 'install-service.sh');
-    const result = spawnSync('bash', [installScript, '--system', '--dry-run'], {
-      encoding: 'utf8',
-      env: { ...process.env, ENTRY_DEPLOYMENT_CONFIG: configFile },
-      maxBuffer: 1024 * 1024,
-    });
-    if (result.status !== 0) {
-      throw new Error('Shared service installer could not render the systemd unit: '
-        + (result.stderr || result.stdout || 'unknown error').trim());
-    }
-    return result.stdout;
+}
+
+
+function renderWithSharedInstaller(config, { deploymentConfigPath: configFile }) {
+  const installScript = path.join(config.installation.root, 'scripts', 'install-service.sh');
+  const result = spawnSync('bash', [installScript, '--system', '--dry-run'], {
+    encoding: 'utf8',
+    env: { ...process.env, ENTRY_DEPLOYMENT_CONFIG: configFile },
+    maxBuffer: 1024 * 1024,
+  });
+  if (result.status !== 0) {
+    throw new Error('Shared service installer could not render the systemd unit: '
+      + (result.stderr || result.stdout || 'unknown error').trim());
   }
+  return result.stdout;
 }
 
 /** Ensure service stop is verified before any migration copy begins. */
