@@ -3938,10 +3938,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     }
   }
 
-  function snapshotSqliteToBuffer(dbOrPath, label) {
+  function snapshotSqliteToBuffer(dbOrPath) {
     const tmpFile = path.join(
       os.tmpdir(),
-      `entry-backup-${label}-${Date.now()}-${Math.random().toString(36).slice(2)}.db`
+      `entry-backup-${crypto.randomUUID()}.db`
     );
     let tempDb = null;
     try {
@@ -4031,7 +4031,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     }
     const ctx = getSystemContext(sys.slug);
     const { attachmentsDir } = getSystemPaths(sys);
-    const dbBuffer = snapshotSqliteToBuffer(ctx.db, `${sys.slug}-books`);
+    const dbBuffer = snapshotSqliteToBuffer(ctx.db);
     const dateStamp = utcNowIso().slice(0, 10);
     const attachmentEntries = collectDirectoryEntries(attachmentsDir, 'attachments');
 
@@ -4045,7 +4045,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     let erpIncluded = false;
     if (ctx.erpStore?.db) {
       try {
-        const erpBuf = snapshotSqliteToBuffer(ctx.erpStore.db, `${sys.slug}-erp`);
+        const erpBuf = snapshotSqliteToBuffer(ctx.erpStore.db);
         extraZipEntries.push({ name: 'erp/erp.db', data: erpBuf });
         erpIncluded = true;
       } catch {
@@ -4057,7 +4057,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       const appDbPath = catalogDatabasePath(`apps/${appDir}/${sys.slug}.db`, 'Module database path');
       if (!fs.existsSync(appDbPath)) continue;
       try {
-        const appBuf = snapshotSqliteToBuffer(appDbPath, `${sys.slug}-${appDir}`);
+        const appBuf = snapshotSqliteToBuffer(appDbPath);
         extraZipEntries.push({ name: `apps/${appDir}.db`, data: appBuf });
         includedAppDbs.push(appDir);
         const manifestKey = appDir === 'leasing' ? 'leases' : appDir;
