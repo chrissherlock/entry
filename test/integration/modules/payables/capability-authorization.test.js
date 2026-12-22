@@ -72,3 +72,27 @@ test('Payables batch release is denied when the release capability has a blockin
   assert.equal(result.statusCode, 403);
   assert.equal(result.body.code, 'PAYABLES_CAPABILITY_FORBIDDEN');
 });
+
+test('Payables supplier management requires its explicit capability and respects release SoD', () => {
+  const middleware = createPayablesCapabilityMiddleware('payables:supplier:manage');
+
+  const operator = invoke(middleware, {
+    modules: { payables: { operationalRole: 'operator', domainRole: '' } },
+  });
+  assert.equal(operator.nextCalled, true);
+  assert.equal(operator.statusCode, 200);
+
+  const viewer = invoke(middleware, {
+    modules: { payables: { operationalRole: 'viewer', domainRole: '' } },
+  });
+  assert.equal(viewer.nextCalled, false);
+  assert.equal(viewer.statusCode, 403);
+  assert.equal(viewer.body.code, 'PAYABLES_CAPABILITY_FORBIDDEN');
+
+  const ownerWithConflictingRelease = invoke(middleware, {
+    modules: { payables: { operationalRole: 'owner', domainRole: '' } },
+  });
+  assert.equal(ownerWithConflictingRelease.nextCalled, false);
+  assert.equal(ownerWithConflictingRelease.statusCode, 403);
+  assert.equal(ownerWithConflictingRelease.body.code, 'PAYABLES_CAPABILITY_FORBIDDEN');
+});
