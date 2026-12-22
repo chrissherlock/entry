@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { decodeEnvValue, parseEnvPathSettings, readEnvPathSettings } from '../../scripts/read-env-file.mjs';
+import { decodeEnvValue, parseEnvPathSettings, parseEnvSettings, readEnvPathSettings, readEnvSettings } from '../../scripts/read-env-file.mjs';
 
 test('decodes values emitted by update-env-file, including spaces and escaped single quotes', () => {
   assert.equal(decodeEnvValue("' /var/lib/entry data '", 'DATA_DIR'), ' /var/lib/entry data ');
@@ -65,4 +65,29 @@ test('CLI returns JSON and exits nonzero for malformed configuration', (t) => {
   fs.writeFileSync(envFile, 'DATA_DIR=/unsafe\n');
   const bad = spawnSync(process.execPath, [script.pathname, envFile], { encoding: 'utf8' });
   assert.notEqual(bad.status, 0);
+});
+
+test('reads legacy runtime values for deployment config import without exposing unrelated secrets', () => {
+  const result = parseEnvSettings([
+    "NODE_ENV='production'",
+    "HOST='127.0.0.1'",
+    "PORT='4310'",
+    "DATA_DIR='/srv/entry data'",
+    "ENTRY_INTERNAL_DISPATCH_SECRET='must-not-be-imported'",
+  ].join('\\n'));
+  assert.deepEqual(result, {
+    NODE_ENV: 'production',
+    HOST: '127.0.0.1',
+    PORT: '4310',
+    DATA_DIR: '/srv/entry data',
+  });
+  assert.deepEqual(parseEnvPathSettings("HOST='127.0.0.1'\\nDATA_DIR='/srv/data'"), { DATA_DIR: '/srv/data' });
+});
+
+test('readEnvSettings returns the selected legacy settings from disk', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-env-settings-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const file = path.join(root, '.env');
+  fs.writeFileSync(file, "HOST='localhost'\\nPORT='3200'\\n");
+  assert.deepEqual(readEnvSettings(file), { HOST: 'localhost', PORT: '3200' });
 });
