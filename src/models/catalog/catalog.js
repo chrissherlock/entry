@@ -78,6 +78,7 @@ import {
 } from '../erp/erp-db.js';
 import { getSchemaVersion } from '../shared/migrations.js';
 import { createTraceStore } from '../diagnostics/trace-store.js';
+import { resolveTraceConfig } from '../diagnostics/trace-config.js';
 import {
   APP_VERSION,
   ARCHIVE_FORMAT_VERSION,
@@ -430,15 +431,16 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   fs.mkdirSync(systemsDir, { recursive: true });
   fs.mkdirSync(backupsDir, { recursive: true });
   let traceStore = null;
+  const traceConfig = resolveTraceConfig(options.traceConfig);
   // Keep durable diagnostics optional for focused fixtures that do not test persistence.
   if (options.disableTraceStore !== true) {
     try {
       traceStore = createTraceStore({
         dbPath: catalogDatabasePath('traces.db', 'Diagnostics database path'),
-        maxTraces: Number(process.env.ENTRY_TRACE_STORE_MAX_TRACES) || 10_000,
-        retentionDays: Number(process.env.ENTRY_TRACE_RETENTION_DAYS) || 30,
-        maxEventsPerTrace: Number(process.env.ENTRY_TRACE_MAX_EVENTS) || 250,
-        maxQueuedEvents: Number(process.env.ENTRY_TRACE_MAX_QUEUED_EVENTS) || 5_000,
+        maxTraces: traceConfig.storeMaxTraces,
+        retentionDays: traceConfig.retentionDays,
+        maxEventsPerTrace: traceConfig.maxEventsPerTrace,
+        maxQueuedEvents: traceConfig.maxQueuedEvents,
       });
     } catch {
       // Diagnostics storage is optional: failure must never prevent accounting startup.
