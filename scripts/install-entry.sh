@@ -208,7 +208,7 @@ if [[ "$SYSTEM_WIDE" == "true" ]]; then
       echo "Refusing to update an installation whose data-path settings cannot be read safely." >&2
       exit 1
     fi
-    if ! "$NODE_BIN" --input-type=module - "$INSTALL_DIR" <<'NODE'
+    if "$NODE_BIN" --input-type=module - "$INSTALL_DIR" <<'NODE'
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -217,8 +217,8 @@ const envPath = path.join(installDir, '.env');
 let settings = {};
 if (fs.existsSync(envPath)) {
   const helper = pathToFileURL(path.join(installDir, 'scripts', 'read-env-file.mjs')).href;
-  ({ readEnvPathSettings: settingsReader } = await import(helper));
-  settings = settingsReader(envPath);
+  const { readEnvPathSettings } = await import(helper);
+  settings = readEnvPathSettings(envPath);
 }
 if (Object.hasOwn(settings, 'DATA_DIR') || Object.hasOwn(settings, 'DB_PATH')) process.exit(0);
 const legacy = path.join(installDir, 'src', 'data');
