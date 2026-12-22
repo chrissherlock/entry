@@ -14,7 +14,7 @@ The intended authoritative file is:
 
 It is outside the release checkout and is owned by root, with read access for administrators and the installer/service tooling as required. The Entry service account must not be able to modify it. The parent directory must also be protected against replacement by the service account.
 
-The file uses a versioned JSON format. The first schema version is being established in #762. The checked-in example and schema will define the exact accepted keys, types, defaults, validation rules and forward-compatibility policy. Unsupported schema versions, malformed values and unsafe paths must fail closed with actionable diagnostics.
+The file uses version 1 of a strict JSON format. The exact schema is checked in at [deploy/entry-deployment.schema.json](../deploy/entry-deployment.schema.json), with a starting example at [deploy/entry-deployment.example.json](../deploy/entry-deployment.example.json). Unknown keys are rejected so spelling mistakes cannot silently change deployment behaviour; unsupported versions, malformed values and unsafe paths fail closed with actionable diagnostics. The example's service user/group are illustrative and must be populated with the actual service identity selected by the installer/operator.
 
 ## Configuration responsibilities
 
@@ -34,6 +34,16 @@ Secrets and application-specific runtime settings remain in the runtime environm
 
 ## Precedence and compatibility
 
+The version-1 top-level shape is:
+
+- `version`: schema version (`1`).
+- `installation`: `mode`, `root`, and `releaseStrategy` (`in-place` or `versioned`).
+- `service`: `user`, `group`, and `manager` (`systemd`).
+- `storage`: absolute `dataDirectory`, `environmentFile`, and `backupDirectory` paths.
+- `runtime`: `host`, `port`, and `nodeEnvironment` (`production`, `development`, or `test`).
+
+The shared implementation is [scripts/read-deployment-config.mjs](../scripts/read-deployment-config.mjs). It exports `createDefaultDeploymentConfig`, `validateDeploymentConfig`, and `readDeploymentConfig`. The reader rejects final-component symlinks, non-regular files, group/other-writable files and (when requested by a system-wide caller) files not owned by root. It parses JSON without evaluating shell content and returns a normalized frozen object. Run its focused tests with `node --test test/scripts/read-deployment-config.test.js`.
+
 The target precedence is:
 
 1. A validated existing deployment configuration.
@@ -47,7 +57,7 @@ An existing explicit external data path must not be relocated or recursively re-
 
 ## One validated source for generated configuration
 
-The installer, service installer, update/preflight tooling, provisioning and migration commands must use the same configuration reader and validator. They must not each maintain their own independent data-directory defaults.
+The installer, service installer, update/preflight tooling, provisioning and migration commands must use the same configuration reader and validator. They must not each maintain their own independent data-directory defaults. Wiring the installer and service scripts to persist and consume the validated configuration is tracked by #764 and #765; until those integration issues are complete, the reader/schema define the contract but are not yet the operational source of truth.
 
 The validated effective data directory is propagated consistently to:
 
