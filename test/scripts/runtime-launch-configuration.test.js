@@ -22,7 +22,7 @@ function runLoader(f, env = {}) {
   const script = [
     'source "$LOADER"',
     'entry_load_environment "$ROOT"',
-    'printf "%s\\n" "$HOST|$PORT|$NODE_ENV|$OCR_ENGINE|$ENTRY_RELEASE_CHANNEL|$ENTRY_ALLOW_DESTRUCTIVE_RESET|$NODE_BIN|$ENTRY_LOG_MODE"',
+    'printf "%s\n" "$HOST|$PORT|$NODE_ENV|$OCR_ENGINE|$ENTRY_RELEASE_CHANNEL|$ENTRY_ALLOW_DESTRUCTIVE_RESET|$NODE_BIN|$ENTRY_LOG_MODE"',
   ].join('; ');
   return spawnSync('bash', ['-c', script], {
     cwd: f.root,
@@ -43,7 +43,7 @@ test('shared loader merges env-file settings without overriding inherited servic
     'ENTRY_ALLOW_DESTRUCTIVE_RESET=1',
     'ENTRY_LOG_MODE=file',
     'ENTRY_ENV_FILE=/should/not/be/imported',
-  ].join('\\n'));
+  ].join('\n'));
   fs.writeFileSync(path.join(f.root, '.entry-runtime-mode'), 'development');
 
   const result = runLoader(f, { PORT: '3200', OCR_ENGINE: 'vision' });
@@ -53,7 +53,7 @@ test('shared loader merges env-file settings without overriding inherited servic
 
 test('explicit service-manager NODE_ENV takes precedence over local runtime-mode state', (t) => {
   const f = fixture(t);
-  fs.writeFileSync(path.join(f.root, '.env'), 'HOST=127.0.0.1\\nPORT=3300\\nNODE_ENV=development\\nENTRY_RELEASE_CHANNEL=stable');
+  fs.writeFileSync(path.join(f.root, '.env'), 'HOST=127.0.0.1\nPORT=3300\nNODE_ENV=development\nENTRY_RELEASE_CHANNEL=stable');
   fs.writeFileSync(path.join(f.root, '.entry-runtime-mode'), 'development');
 
   const result = runLoader(f, {
@@ -69,7 +69,7 @@ test('custom ENTRY_ENV_FILE is resolved and loaded without changing inherited pr
   const f = fixture(t);
   const custom = path.join(f.root, 'operator', 'entry.env');
   fs.mkdirSync(path.dirname(custom), { recursive: true });
-  fs.writeFileSync(custom, 'PORT=3500\\nOCR_ENGINE=pdftotext');
+  fs.writeFileSync(custom, 'PORT=3500\nOCR_ENGINE=pdftotext');
   fs.writeFileSync(path.join(f.root, '.entry-runtime-mode'), 'production');
 
   const result = runLoader(f, { ENTRY_ENV_FILE: custom });
@@ -106,7 +106,7 @@ test('run-entry delegates to start-entry and loads the same runtime configuratio
     'if [[ "${1:-}" == "-e" ]]; then exit 0; fi',
     'printf "%s|%s|%s|%s|%s|%s" "$NODE_ENV" "$HOST" "$PORT" "$OCR_ENGINE" "$ENTRY_ALLOW_DESTRUCTIVE_RESET" "$NODE_BIN" > "$CAPTURE"',
     '',
-  ].join('\\n'));
+  ].join('\n'));
   fs.chmodSync(nodeStub, 0o755);
   fs.writeFileSync(path.join(f.root, '.env'), [
     `NODE_BIN=${nodeStub}`,
@@ -114,7 +114,7 @@ test('run-entry delegates to start-entry and loads the same runtime configuratio
     'PORT=3700',
     'NODE_ENV=production',
     'OCR_ENGINE=tesseract',
-  ].join('\\n'));
+  ].join('\n'));
   fs.writeFileSync(path.join(f.root, '.entry-runtime-mode'), 'development');
   const capture = path.join(f.root, 'capture');
 
