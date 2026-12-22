@@ -117,7 +117,7 @@ entry_load_environment() {
           fi
           ;;
         *)
-          echo "Error: invalid .entry-runtime-mode value: $mode (expected development or production)." >&2
+          echo "Error: Invalid .entry-runtime-mode value: $mode (expected development or production)." >&2
           return 1
           ;;
       esac
