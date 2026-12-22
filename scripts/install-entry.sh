@@ -464,6 +464,10 @@ fi
 # Bootstrap or update the persistent deployment configuration after clone,
 # but before npm lifecycle scripts, environment changes or service activation.
 ENV_FILE="$INSTALL_DIR/.env"
+if [[ "$SYSTEM_WIDE" != "true" && -n "${ENTRY_ENV_FILE:-}" ]]; then
+  ENV_FILE="$ENTRY_ENV_FILE"
+  if [[ "$ENV_FILE" != /* ]]; then ENV_FILE="$INSTALL_DIR/$ENV_FILE"; fi
+fi
 if [[ "$SYSTEM_WIDE" == "true" ]]; then
   SVC_USER="${CONFIG_SERVICE_USER:-$SUDO_USER}"
   SVC_GROUP="${CONFIG_SERVICE_GROUP:-$(id -gn "$SVC_USER")}"
@@ -495,6 +499,11 @@ if [[ "$SYSTEM_WIDE" == "true" ]]; then
     "$NODE_BIN" "$INSTALL_DIR/scripts/validate-external-data-dir.mjs" \
       --data-dir "$DATA_DIR" --service-user "$SVC_USER" --service-group "$SVC_GROUP"
   fi
+fi
+if [[ "$SYSTEM_WIDE" != "true" ]]; then
+  ENTRY_ENV_FILE="$ENV_FILE"
+  export ENTRY_ENV_FILE
+  mkdir -p "$(dirname "$ENV_FILE")"
 fi
 
 # Resolve NODE_BIN from the effective runtime environment only when the
