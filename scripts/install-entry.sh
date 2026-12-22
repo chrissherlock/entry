@@ -30,6 +30,7 @@ PORT_SET="false"
 HOST_SET="false"
 DATA_DIR_SET="false"
 DIR_SET="false"
+FRESH_SYSTEM_INSTALL="false"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -170,12 +171,29 @@ if [[ -d "$INSTALL_DIR/.git" ]]; then
 else
   echo "==> Cloning Entry into $INSTALL_DIR..."
   mkdir -p "$(dirname "$INSTALL_DIR")"
+  if [[ "$SYSTEM_WIDE" == "true" ]]; then
+    # New release files must not be writable by the service account or other users.
+    # Final ownership and modes are applied after dependency installation below.
+    umask 0027
+    FRESH_SYSTEM_INSTALL="true"
+  fi
   git clone "$REPO_URL" "$INSTALL_DIR"
 fi
 
 # 5. Install npm dependencies
 echo "==> Installing Node dependencies..."
 npm --prefix "$INSTALL_DIR" install
+
+# A fresh system-wide tree is owned by root and shared read/execute-only with
+# the service group. This is deliberately limited to a clone created by this
+# invocation; pre-existing trees are never repaired or recursively rewritten.
+if [[ "$SYSTEM_WIDE" == "true" && "$FRESH_SYSTEM_INSTALL" == "true" ]]; then
+  SVC_USER="$SUDO_USER"
+  SVC_GROUP="$(id -gn "$SVC_USER")"
+  chown -R "root:$SVC_GROUP" "$INSTALL_DIR"
+  chmod -R u=rwX,g=rX,o= "$INSTALL_DIR"
+  find "$INSTALL_DIR" -type d -exec chmod g+s {} +
+fi
 
 # 6. Create or update .env without discarding operator-managed settings.
 ENV_FILE="$INSTALL_DIR/.env"
