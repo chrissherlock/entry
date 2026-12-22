@@ -53,6 +53,11 @@ describe('Security Issue #71 (P0): Module-Level requireAppAccess & Server-Side S
       allSystemsAccess: true,
       allAppsAccess: true,
     });
+    ctx.erpStore.setUserGrants(checker.id, {
+      isErpAdmin: false,
+      modules: { payables: { operationalRole: 'approver' } },
+      enforceSod: false,
+    }, 'system');
     const limited = ctx.auth.createUser({
       username: 'sam.limited',
       givenName: 'Sam',
@@ -243,7 +248,13 @@ describe('Security Issue #71 (P0): Module-Level requireAppAccess & Server-Side S
         headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch', Cookie: makerCookie },
         body: JSON.stringify({ approverId: 'bob.checker' }),
       });
-      assert.equal(spoofBatchApprove.status, 409, 'An empty batch cannot be approved even if the client supplies another approver identity.');
+      assert.equal(spoofBatchApprove.status, 403, 'A maker without batch-release capability cannot approve their own batch, even if the client supplies another approver identity.');
+      const checkerEmptyBatchApprove = await fetch(`${base}/payables/api/v1/payment-batches/${batch.id}/approve`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch', Cookie: checkerCookie },
+        body: JSON.stringify({ approverId: 'spoofed.other.user' }),
+      });
+      assert.equal(checkerEmptyBatchApprove.status, 409, 'An authorised releaser reaches the service, which rejects an empty batch.');
       const batchAfterRejectedApprove = await (await fetch(`${base}/payables/api/v1/payment-batches`, {
         headers: { 'X-Requested-With': 'fetch', Cookie: makerCookie },
       })).json();
