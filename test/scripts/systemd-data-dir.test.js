@@ -102,6 +102,7 @@ test('system-wide launcher gives deployment config precedence over runtime file 
   assert.ok(sourceEnvironment >= 0 && configOverrides > sourceEnvironment);
   assert.ok(modeFile >= 0, 'release-local runtime mode must not override system-wide config');
   assert.match(source, /refusing to source a symbolic-link runtime environment file/);
+  assert.match(source, /readonly ENTRY_SYSTEM_WIDE ENTRY_ENV_FILE ENTRY_CONFIG_DATA_DIR ENTRY_CONFIG_HOST ENTRY_CONFIG_PORT ENTRY_CONFIG_NODE_ENV/);
 });
 
 test('service and launcher shell syntax is valid', () => {
@@ -117,6 +118,15 @@ test('system-wide dry-run uses configured defaults rather than a second service-
   assert.equal(result.status, 0, result.stderr);
   assert.ok(result.stdout.includes('Environment=ENTRY_CONFIG_DATA_DIR=/var/lib/entry'));
   assert.ok(result.stdout.includes('ReadWritePaths=/var/lib/entry'));
+});
+
+test('system-wide dry-run rejects a deployment config for a different install root', { skip: process.platform !== 'linux' }, (t) => {
+  const { configPath } = fixtureConfig(t, {
+    installation: { mode: 'system', root: '/tmp/not-this-entry-checkout', releaseStrategy: 'in-place' },
+  });
+  const result = runSystemDryRun(configPath);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /installation.root does not match this checkout/);
 });
 
 test('system-wide dry-run rejects a data-directory override that differs from persisted config', { skip: process.platform !== 'linux' }, (t) => {
@@ -142,6 +152,8 @@ test('service installer preflights runtime environment access before activation'
   assert.ok(accessCheck >= 0 && accessCheck < daemonReload);
   assert.match(source, /configured runtime environment file is missing or is not a regular file/);
   assert.match(source, /configured service user cannot read runtime environment file/);
+  assert.match(source, /system-wide service installation requires root privileges/);
+  assert.match(source, /--require-root-owner/);
 });
 
 test('installer no longer substitutes the invoking sudo user for persisted service identity', () => {
