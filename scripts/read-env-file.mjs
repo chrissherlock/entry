@@ -2,23 +2,23 @@ import fs from 'node:fs';
 
 /**
  * Decode the single-quoted value format emitted by update-env-file.mjs.
- * The only supported quote escape is the shell sequence '\\''.
- * This parser never evaluates shell syntax.
+ * Embedded single quotes use the exact shell-compatible sequence: '\''.
+ * This parser treats all contents as data and never evaluates shell syntax.
  */
 export function decodeEnvValue(source, key = 'value') {
-  if (typeof source !== 'string' || /[\\r\\n\\0]/.test(source)) {
-    throw new Error(`Invalid environment value for ${key}: control characters are not allowed`);
+  if (typeof source !== 'string' || /[\r\n\0]/.test(source)) {
+    throw new Error('Invalid environment value for ' + key + ': control characters are not allowed');
   }
 
   let index = 0;
   let value = '';
   if (source[index] !== "'") {
-    throw new Error(`Invalid environment value for ${key}: expected a single-quoted value`);
+    throw new Error('Invalid environment value for ' + key + ': expected a single-quoted value');
   }
 
   while (index < source.length) {
     if (source[index] !== "'") {
-      throw new Error(`Invalid environment value for ${key}: malformed quoted value`);
+      throw new Error('Invalid environment value for ' + key + ': malformed quoted value');
     }
     index += 1;
     let closed = false;
@@ -32,21 +32,18 @@ export function decodeEnvValue(source, key = 'value') {
       index += 1;
     }
     if (!closed) {
-      throw new Error(`Invalid environment value for ${key}: unterminated quote`);
+      throw new Error('Invalid environment value for ' + key + ': unterminated quote');
     }
     if (index === source.length) break;
-    if (source.slice(index, index + 3) !== String.raw\`\\'\'\`) {
-      throw new Error(`Invalid environment value for ${key}: unexpected text after quoted value`);
+    if (source[index] !== '\\' || source[index + 1] !== "'" || source[index + 2] !== "'") {
+      throw new Error('Invalid environment value for ' + key + ': unexpected text after quoted value');
     }
     value += "'";
     index += 3;
   }
 
   if (!value.trim()) {
-    throw new Error(`Invalid environment value for ${key}: value must not be empty`);
-  }
-  if (/[\\r\\n\\0]/.test(value)) {
-    throw new Error(`Invalid environment value for ${key}: control characters are not allowed`);
+    throw new Error('Invalid environment value for ' + key + ': value must not be empty');
   }
   return value;
 }
@@ -56,22 +53,20 @@ export function decodeEnvValue(source, key = 'value') {
  * Unrelated .env entries are ignored; no shell is invoked.
  */
 export function parseEnvPathSettings(content) {
-  if (typeof content !== 'string' || content.includes('\\0')) {
+  if (typeof content !== 'string' || content.includes('\0')) {
     throw new Error('Invalid environment file: expected text without NUL bytes');
   }
 
   const settings = {};
-  const wanted = new Set(['DATA_DIR', 'DB_PATH']);
-  const lines = content.split(/\\r?\\n/);
+  const lines = content.split(/\r?\n/);
   for (let lineNumber = 0; lineNumber < lines.length; lineNumber += 1) {
-    const line = lines[lineNumber];
-    const match = line.match(/^\\s*(?:export\\s+)?(DATA_DIR|DB_PATH)\\s*=(.*)$/);
+    const match = lines[lineNumber].match(/^\s*(?:export\s+)?(DATA_DIR|DB_PATH)\s*=(.*)$/);
     if (!match) continue;
-    const [, key, rawValue] = match;
+    const key = match[1];
     if (Object.hasOwn(settings, key)) {
-      throw new Error(`Invalid environment file: duplicate ${key} assignment on line ${lineNumber + 1}`);
+      throw new Error('Invalid environment file: duplicate ' + key + ' assignment on line ' + (lineNumber + 1));
     }
-    settings[key] = decodeEnvValue(rawValue, key);
+    settings[key] = decodeEnvValue(match[2], key);
   }
   return settings;
 }
@@ -88,15 +83,15 @@ export function readEnvPathSettings(filePath) {
 }
 
 if (process.argv[1] && process.argv[1].endsWith('/read-env-file.mjs')) {
-  const [, , filePath] = process.argv;
+  const filePath = process.argv[2];
   if (!filePath) {
-    process.stderr.write('Usage: node read-env-file.mjs <env-file>\\n');
+    process.stderr.write('Usage: node read-env-file.mjs <env-file>\n');
     process.exit(2);
   }
   try {
-    process.stdout.write(`${JSON.stringify(readEnvPathSettings(filePath))}\\n`);
+    process.stdout.write(JSON.stringify(readEnvPathSettings(filePath)) + '\n');
   } catch (error) {
-    process.stderr.write(`Error: ${error.message}\\n`);
+    process.stderr.write('Error: ' + error.message + '\n');
     process.exit(1);
   }
 }
