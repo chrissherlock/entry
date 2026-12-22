@@ -15,7 +15,7 @@ System-wide deployment policy is stored in the versioned, root-owned configurati
 | [`start-entry.sh`](../scripts/start-entry.sh) | Starts Entry in the foreground for the service manager and provides status, stop, and restart operations. | Used by launchd/systemd and for operator troubleshooting. |
 | [`secure-system-install-tree.sh`](../scripts/secure-system-install-tree.sh) | Applies the release-tree owner/group/mode contract to a newly cloned system-wide installation. | Internal helper called by `install-entry.sh`; do not run against an existing operator-managed checkout. |
 | [`update-env-file.mjs`](../scripts/update-env-file.mjs) | Updates selected `.env` keys while preserving unrelated operator configuration and using an atomic file replacement. | Invoked by `install-entry.sh`; normally not run directly. |
-| [`read-env-file.mjs`](../scripts/read-env-file.mjs) | Reads only `DATA_DIR` and legacy `DB_PATH` from `.env` using a non-executing parser for the installer's quoted-value format. | Internal helper for system-wide path resolution; never sources or evaluates `.env`. |
+| [`read-env-file.mjs`](../scripts/read-env-file.mjs) | Reads `DATA_DIR` and legacy `DB_PATH` for path resolution, and exposes a separate one-time import reader for `HOST`, `PORT` and `NODE_ENV`; all values are parsed without executing `.env`. | Internal helper for system-wide path resolution; never sources or evaluates `.env`. |
 | [`resolve-data-dir.mjs`](../scripts/resolve-data-dir.mjs) | Transitional resolver for the current installer path; the system-wide deployment-config integration in #764/#765 will make the validated deployment config authoritative. | Internal helper; writes the resolved absolute path to standard output. |
 | [`read-deployment-config.mjs`](../scripts/read-deployment-config.mjs) | Parses and validates versioned system-wide deployment JSON; rejects unknown keys, unsupported versions, unsafe paths, symlinked config/parent paths and writable config files/directories. | Shared reader for system-wide installer/service/migration tooling; invoked as `node scripts/read-deployment-config.mjs --file /etc/entry/entry.json --require-root-owner`. |
 | [`write-deployment-config.mjs`](../scripts/write-deployment-config.mjs) | Creates or updates `/etc/entry/entry.json` atomically, imports legacy non-secret settings once, preserves existing operator values, and provisions the configured runtime environment file without copying secrets into deployment JSON. | Internal helper called by `install-entry.sh` before npm lifecycle scripts; direct invocation requires root and explicit service identity. |
@@ -205,7 +205,7 @@ sudo node scripts/write-deployment-config.mjs \
 
 The CLI writes the normalized configuration JSON to standard output for safe machine consumption. Diagnostics go to standard error. It exits nonzero on invalid config, unsafe file/directory ownership or permissions, symlinks, invalid legacy settings, or failed atomic writes. It never prints environment values or secrets.
 
-The installer invokes it after clone (for a first install) or after pre-update validation (for an existing installation), and before `npm install`. The configured runtime environment file is then updated atomically with the effective host, port and data directory, and made readable by the service group without granting write access.
+The installer invokes it after clone (for a first install) or after pre-update validation (for an existing installation), and before `npm install`. It rejects attempts to change an existing data directory through an ordinary installer override; such a change requires the explicit verified migration workflow. The configured runtime environment file is then updated atomically with the effective host, port, environment mode, Node binary and data directory, and made readable by the service group without granting write access.
 
 Focused tests:
 
@@ -227,7 +227,7 @@ A system-wide installation is Linux-only and is invoked with root privileges thr
 sudo ./scripts/install-entry.sh --system
 ```
 
-The service runs as the non-root account that invoked sudo. Unless `--dir` is supplied, the release checkout is placed at `/opt/entry`.
+The service initially uses the non-root account that invoked sudo. Unless `--dir` is supplied, the release checkout is placed at `/opt/entry`. The installer loads `/etc/entry/entry.json` first when it exists; its install root and service identity are preserved. Until #765 is complete, the installer safely refuses activation if the configured service identity differs from the sudo user's primary identity.
 
 The installer distinguishes a newly cloned tree from an existing checkout:
 
