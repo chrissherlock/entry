@@ -23,6 +23,7 @@ System-wide deployment policy is stored in the versioned, root-owned configurati
 | [`copy-legacy-data.mjs`](../scripts/copy-legacy-data.mjs) | Inspects, copies and verifies the legacy `<install-root>/src/data` tree without following symlinks or deleting the source. Applies explicit service UID/GID ownership and restrictive modes; refuses destination collisions and special files. | Dry-run/report by default; use `--apply` only after reviewing the manifest. This is the copy engine for #761; it does not stop services or change configuration. |
 | [`switch-deployment-storage.mjs`](../scripts/switch-deployment-storage.mjs) | Validates and transactionally switches deployment JSON and runtime environment storage paths after the copy engine verifies the destination; retains digest-verified backups and exposes rollback for later service-install/readiness failures. | Internal module imported by the explicit legacy data migration orchestrator; not a standalone storage-change command. |
 | [`systemd-migration.mjs`](../scripts/systemd-migration.mjs) | Stops and verifies the system-wide service is inactive, renders the unit through the shared service installer, verifies identity and storage paths, safely replaces/restores the unit, and provides explicit start/readiness and rollback-restart operations. | Internal module for the explicit legacy data migration orchestrator. Unit installation never starts or enables the service; activation and rollback restart are separate explicit calls. |
+| [`migrate-legacy-data.mjs`](../scripts/migrate-legacy-data.mjs) | Operator-facing legacy data migration workflow. Coordinates root/config preflight, verified copy, transactional config switch, systemd replacement, bounded readiness and rollback. | Dry-run/report by default; apply only with `--apply --confirm MOVE-ENTRY-DATA`. The exact legacy source is always `<installation.root>/src/data`; external paths are never inferred or migrated. |
 
 ## Safe reading of data-directory settings
 
@@ -388,7 +389,7 @@ If a replacement or directory fsync fails, already-committed files are restored 
 
 This module has no standalone CLI; it is imported by the operator-facing migration command. Its exported API is:
 
-- switchDeploymentStorage({ configFile, destinationDirectory, requireRootOwner }): validate and switch both configuration files. Its result includes retained backup paths and SHA-256 digests for both old and new files.
+- switchDeploymentStorage({ configFile, destinationDirectory, expectedCurrentConfigSha256, expectedCurrentEnvironmentSha256, requireRootOwner }): validate and switch both configuration files, refusing stale preflight digests when supplied. Its result includes retained backup paths and SHA-256 digests for both old and new files.
 - restoreDeploymentStorage({ configFile, configBackup, environmentBackup, expectedCurrentDataDirectory, expectedCurrentConfigSha256, expectedCurrentEnvironmentSha256, expectedConfigBackupSha256, expectedEnvironmentBackupSha256, requireRootOwner }): restore both original files after a later migration stage fails. It rejects stale state, concurrent operator changes and backup digest mismatches.
 - Optional renameFn and syncDirectoryFn dependencies allow deterministic failure injection in tests.
 
@@ -415,10 +416,70 @@ node --test test/scripts/switch-deployment-storage.test.js
 ### Module API and testing
 
 - `createSystemdMigrationController(options)` creates a controller with injectable command runner, renderer, unit writer/restorer, readiness probe, clock, and sleep function.
+- `inspectCurrentUnit()` captures the protected unit bytes and metadata before the migration begins; `restoreInspectedUnit(snapshot)` restores that snapshot and reloads systemd.
 - `stopAndVerifyInactive()` stops the unit and verifies the inactive state.
-- `installGeneratedUnit({ config })` installs and reloads without activation; passing `activate: true` is rejected.
+- `installGeneratedUnit({ config, expectedPrevious })` installs and reloads without activation; it refuses if the unit changed since preflight, and passing `activate: true` is rejected.
 - `activateAndWaitReady({ config })` is the only normal activation method.
 - `restorePreviousUnit({ snapshot, ... })` restores the captured unit; a rollback restart requires both `restartPreviousService: true` and `configRestored: true`.
 - Focused tests: `node --test test/scripts/systemd-migration.test.js test/scripts/systemd-data-dir.test.js`.
 
 The default command runner uses argument arrays (never shell interpolation). Unit files and backups must be regular, non-symlink files in a protected real directory. Backups are retained for operator inspection/recovery and are not automatically deleted.
+
+
+## Explicit legacy data migration workflow
+
+### `migrate-legacy-data.mjs`
+
+This is the operator-facing coordinator for the previously separate copy, config-switch and systemd lifecycle components. It is the implementation of [issue #768](https://github.com/chrissherlock/entry/issues/768). It is intentionally separate from the ordinary installer/update path: normal installation never silently relocates persistent data.
+
+The command requires a valid system-wide v1 deployment config, root privileges, a non-root configured service identity, a protected runtime environment file, and the exact legacy source `<installation.root>/src/data`. The configured `storage.dataDirectory` must point to that exact path. If the deployment config points to an explicit external directory, the command refuses; it never guesses that an external directory should be moved. The destination defaults to `/var/lib/entry` and may be changed with `--destination`; it must be a new, non-existing directory outside the installation tree with a safe existing parent.
+
+**Dry-run is the default and does not stop the service or modify files:**
+
+```bash
+sudo node scripts/migrate-legacy-data.mjs
+```
+
+The JSON report includes the exact source/destination, configured service identity, deterministic file manifest, file and directory counts, and total bytes. Review the manifest and ensure a separate backup of the complete source exists before applying.
+
+**Apply requires both the explicit apply option and exact confirmation phrase:**
+
+```bash
+sudo node scripts/migrate-legacy-data.mjs --apply --confirm MOVE-ENTRY-DATA
+```
+
+An alternate destination and config file can be supplied explicitly:
+
+```bash
+sudo node scripts/migrate-legacy-data.mjs \
+  --destination /srv/entry-data \
+  --apply --confirm MOVE-ENTRY-DATA
+```
+
+### Apply sequence
+
+1. Revalidate the deployment JSON and runtime environment; require the runtime `DATA_DIR`/legacy `DB_PATH` settings to agree with the authoritative config. Resolve numeric service UID/GID and validate the protected systemd unit path before stopping anything.
+2. Stop `entry.service` and require its systemd `ActiveState` to be exactly `inactive`. If stopping or verification fails, do not copy.
+3. Copy the exact legacy tree using `copy-legacy-data.mjs`'s verified copy engine. It copies regular files as opaque bytes (including SQLite DB/WAL/SHM and attachments), applies service ownership/modes, verifies destination SHA-256 manifests, and confirms the source manifest did not change.
+4. Recheck config/runtime digests so operator changes made during the copy are not overwritten. Atomically switch deployment JSON and runtime environment paths together, retaining digest-verified backups.
+5. Read the committed config and environment again, then render the systemd unit through the shared `install-service.sh --system --dry-run` path. Verify service identity, environment file, `DATA_DIR`, `ENTRY_CONFIG_DATA_DIR` and `ReadWritePaths` all agree. Capture and compare the original unit snapshot before atomic replacement and `systemctl daemon-reload`.
+6. Explicitly start the service and poll its HTTP `/readyz` endpoint for a bounded interval. A start/readiness failure triggers rollback; the old service is restarted only after the original config and unit have been restored, and only if its readiness check succeeds.
+
+### Failure and retention policy
+
+The source tree is never deleted, renamed or modified. The migration never automatically deletes a partially or fully copied destination; it is retained for operator inspection. Deployment JSON and runtime environment backups, plus the previous systemd unit backup, are retained after success. Keep these backups protected and include them in the operator's normal backup/retention process.
+
+On failure, the workflow attempts to restore both config files and the previous unit before attempting to restart the old service. If config/runtime rollback, unit restoration or old-service readiness cannot be verified, the service is left stopped and the error reports the recovery state. If a config, runtime environment or unit changes concurrently after preflight, the migration refuses to overwrite the newer operator-managed state. A failed copy can leave an incomplete destination; inspect it before a manual retry because the copy engine intentionally refuses to overwrite an existing destination.
+
+Expected downtime covers the stop, copy, config/unit switch and readiness probe. It depends on the size of the data tree and storage performance; the dry-run total-byte count provides a basis for estimating the copy window. Take an independent backup and schedule an appropriate maintenance window before applying.
+
+### Focused tests
+
+```bash
+node --test \
+  test/scripts/migrate-legacy-data.test.js \
+  test/scripts/copy-legacy-data.test.js \
+  test/scripts/switch-deployment-storage.test.js \
+  test/scripts/systemd-migration.test.js \
+  test/scripts/systemd-data-dir.test.js
+```
