@@ -118,7 +118,7 @@ than replaced.
    chmod 600 "$HOME/.config/entry/entry.env"
    ENTRY_ENV_FILE="$HOME/.config/entry/entry.env" bash scripts/install-entry.sh
    ```
-   The installer persists this path in the LaunchAgent/systemd service definition. `ENTRY_ENV_FILE` is a launcher/installer setting and must not be placed inside the environment file itself. User-mode environment files are owned by the service user and restricted to mode `0600`; system-wide files are root-owned and group-readable (`0640`).
+   The installer persists this path in the LaunchAgent/systemd service definition. `ENTRY_ENV_FILE` is a launcher/installer setting and must not be placed inside the environment file itself. If an existing repository `.env` is present and the external file does not yet exist, the installer copies it without deleting the original; the external file becomes authoritative. User-mode environment files are owned by the service user and restricted to mode `0600`; system-wide files are root-owned and group-readable (`0640`).
 
    Edit the selected runtime environment file (`.env` by default, or the external path above) as needed:
    - `PORT=3000` — HTTP port
