@@ -206,7 +206,13 @@ test('Payables schema upgrade adds Books provenance columns without rewriting ex
     const outboxColumns = new Set(db.prepare('PRAGMA table_info(payables_events_outbox)').all().map((column) => column.name));
     assert.ok(invoiceColumns.has('books_event_id'));
     assert.ok(invoiceColumns.has('tax_treatment'));
+    assert.ok(invoiceColumns.has('ledger_id'));
     assert.ok(outboxColumns.has('ledger_event_id'));
+    const batchColumns = new Set(db.prepare('PRAGMA table_info(payables_payment_batches)').all().map((column) => column.name));
+    assert.ok(batchColumns.has('ledger_id'));
+    assert.ok(batchColumns.has('currency'));
+    assert.ok(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'payables_payment_items'").get());
+    assert.ok(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'payables_payment_batch_events'").get());
     const invoice = db.prepare('SELECT id, journal_entry_id, books_event_id FROM payables_invoices').get();
     assert.equal(invoice.id, 1);
     assert.equal(invoice.journal_entry_id, 77);
