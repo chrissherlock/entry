@@ -29,10 +29,11 @@ INSTALL_OCR="true"
 PORT_SET="false"
 HOST_SET="false"
 DATA_DIR_SET="false"
+DIR_SET="false"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --dir) INSTALL_DIR="$2"; shift 2 ;;
+    --dir) INSTALL_DIR="$2"; DIR_SET="true"; shift 2 ;;
     --port) PORT="$2"; PORT_SET="true"; shift 2 ;;
     --host) HOST="$2"; HOST_SET="true"; shift 2 ;;
     --lan) HOST="0.0.0.0"; HOST_SET="true"; shift ;;
@@ -53,6 +54,26 @@ while [[ $# -gt 0 ]]; do
 done
 
 OS_NAME="$(uname -s)"
+
+# A system-wide unit runs as the invoking sudo user, never as root. Keep the
+# deployment tree outside root's home and make that choice before cloning.
+if [[ "$SYSTEM_WIDE" == "true" ]]; then
+  if [[ "$OS_NAME" != "Linux" ]]; then
+    echo "Error: --system is supported only on Linux." >&2
+    exit 1
+  fi
+  if [[ "$(id -u)" -ne 0 ]]; then
+    echo "Error: --system must be run with sudo/root." >&2
+    exit 1
+  fi
+  if [[ -z "${SUDO_USER:-}" || "$SUDO_USER" == "root" ]]; then
+    echo "Error: --system requires sudo from a non-root account so the service user is unambiguous." >&2
+    exit 1
+  fi
+  if [[ "$DIR_SET" == "false" ]]; then
+    INSTALL_DIR="/opt/entry"
+  fi
+fi
 
 echo "==> Entry Local Deployment Installer ($OS_NAME)"
 echo "    Install directory : $INSTALL_DIR"
@@ -134,6 +155,15 @@ if [[ "$HOST_SET" == "true" ]]; then ENV_ARGS+=(--set "HOST=$HOST"); fi
 if [[ "$DATA_DIR_SET" == "true" ]]; then ENV_ARGS+=(--set "DATA_DIR=$DATA_DIR"); fi
 echo "==> Updating $ENV_FILE..."
 "$NODE_BIN" "$INSTALL_DIR/scripts/update-env-file.mjs" "${ENV_ARGS[@]}"
+
+if [[ "$SYSTEM_WIDE" == "true" ]]; then
+  SVC_USER="$SUDO_USER"
+  SVC_GROUP="$(id -gn "$SVC_USER")"
+  # The service needs read access to release/configuration files. The updater
+  # creates new .env files as 0600, so grant only the service group read access.
+  chown "root:$SVC_GROUP" "$ENV_FILE"
+  chmod 0640 "$ENV_FILE"
+fi
 
 # 7. Ensure scripts are executable and install/restart background service
 chmod +x "$INSTALL_DIR/scripts/"*.sh
