@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const installerPath = path.join(repoRoot, 'scripts/install-entry.sh');
+const permissionHelperPath = path.join(repoRoot, 'scripts/secure-system-install-tree.sh');
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'entry-system-tree-'));
 
 function findFirst(root, expression) {
@@ -85,4 +86,58 @@ test('installer performs existing-tree checks before Git and npm mutation', () =
   assert.ok(ownerCheck >= 0 && modeCheck > ownerCheck && linkCheck > modeCheck);
   assert.ok(gitPull > linkCheck, 'Git update must happen after the preflight');
   assert.ok(npmInstall > linkCheck, 'npm install must happen after the preflight');
+});
+
+test('fresh system-wide permission helper establishes root-owned service-readable modes', { skip: process.getuid?.() !== 0 }, (t) => {
+  const root = tmp();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const nested = path.join(root, 'scripts');
+  fs.mkdirSync(nested);
+  const regular = path.join(nested, 'runtime.js');
+  const executable = path.join(nested, 'start-entry.sh');
+  fs.writeFileSync(regular, 'runtime');
+  fs.writeFileSync(executable, '#!/bin/sh\\n');
+  fs.chmodSync(root, 0o777);
+  fs.chmodSync(nested, 0o777);
+  fs.chmodSync(regular, 0o666);
+  fs.chmodSync(executable, 0o777);
+
+  const group = spawnSync('id', ['-gn'], { encoding: 'utf8' });
+  assert.equal(group.status, 0, group.stderr);
+  const result = spawnSync('bash', [permissionHelperPath, root, group.stdout.trim()], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+
+  for (const target of [root, nested, regular, executable]) {
+    const stat = fs.statSync(target);
+    assert.equal(stat.uid, 0, `${target} must be root-owned`);
+    assert.equal(stat.gid, process.getgid(), `${target} must use the service group`);
+    assert.equal(stat.mode & 0o022, 0, `${target} must not be group/other writable`);
+    assert.equal(stat.mode & 0o007, 0, `${target} must deny all other access`);
+  }
+  assert.equal(fs.statSync(root).mode & 0o2000, 0o2000, 'install root must retain setgid');
+  assert.equal(fs.statSync(nested).mode & 0o2000, 0o2000, 'nested directory must retain setgid');
+  assert.equal(fs.statSync(regular).mode & 0o040, 0o040, 'service group must read regular files');
+  assert.equal(fs.statSync(executable).mode & 0o050, 0o050, 'service group must read and execute scripts');
+});
+
+test('fresh install permission helper refuses a symlink install root', (t) => {
+  const root = tmp();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const target = path.join(root, 'target');
+  fs.mkdirSync(target);
+  const link = path.join(root, 'install-link');
+  fs.symlinkSync(target, link);
+  const result = spawnSync('bash', [permissionHelperPath, link, 'root'], { encoding: 'utf8' });
+  assert.notEqual(result.status, 0);
+  assert.equal(fs.statSync(target).mode & 0o777, 0o755);
+});
+
+test('installer invokes permission helper only for a clone created in this run', () => {
+  const source = fs.readFileSync(installerPath, 'utf8');
+  const clone = source.indexOf('git clone "$REPO_URL" "$INSTALL_DIR"');
+  const helper = source.indexOf('secure-system-install-tree.sh');
+  const existingTreeCheck = source.indexOf('UNSAFE_OWNER=');
+  assert.ok(existingTreeCheck >= 0 && clone > existingTreeCheck);
+  assert.ok(helper > clone, 'permission helper must run after the clone');
+  assert.match(source.slice(source.indexOf('if [[ "$SYSTEM_WIDE" == "true" && "$FRESH_SYSTEM_INSTALL" == "true" ]]'), helper), /FRESH_SYSTEM_INSTALL/);
 });
