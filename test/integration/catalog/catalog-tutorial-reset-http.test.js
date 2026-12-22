@@ -84,8 +84,9 @@ test('#658: authenticated tutorial user can reset only the active tutorial syste
       { signOut: false },
       cookie
     );
-    assert.equal(reset.status, 200);
-    const result = await reset.json();
+    const resetBody = await reset.text();
+    assert.equal(reset.status, 200, `Reset endpoint response: ${resetBody}`);
+    const result = JSON.parse(resetBody);
     assert.equal(result.deletedCount, 1);
     assert.equal(catalog.getSystemById(own.id), null);
     assert.ok(catalog.getSystemById(other.id), 'the other tutorial system must remain');
