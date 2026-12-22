@@ -204,7 +204,7 @@ EOF
       mkdir -p "$HOME/Library/LaunchAgents" "$LOG_DIR"
       chmod +x "$REPO_DIR/scripts/start-entry.sh"
       build_macos_app_wrapper
-      render_template "$PLIST_TPL" "$LOG_DIR" "$USER" "$(id -gn)" "$APP_EXEC" > "$PLIST_DEST"
+      render_template "$PLIST_TPL" "$LOG_DIR" "$USER" "$(id -gn)" "$APP_EXEC" "" "$USER_ENV_FILE" > "$PLIST_DEST"
       plutil -lint "$PLIST_DEST" >/dev/null
       launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
       launchctl bootstrap "$DOMAIN" "$PLIST_DEST"
@@ -426,7 +426,7 @@ NODE
         fi
         mkdir -p "$UNIT_DIR"
         chmod +x "$REPO_DIR/scripts/start-entry.sh"
-        render_template "$UNIT_TPL" "" "$USER" "$(id -gn)" > "$UNIT_DEST"
+        render_template "$UNIT_TPL" "" "$USER" "$(id -gn)" "" "" "$USER_ENV_FILE" > "$UNIT_DEST"
         systemctl --user daemon-reload
         systemctl --user enable --now entry.service
         echo "Installed and started user systemd unit: $UNIT_DEST"
