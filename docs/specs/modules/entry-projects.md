@@ -32,7 +32,7 @@ A **project** (or **job**) is a time-bounded piece of work with a defined budget
 
 ### 1.2 Where `Entry.Projects` Fits in Entry.ERP
 
-`Entry.Projects` is the **authoritative job-costing, WBS, CapEx-gate, and project-profitability subledger**. It receives direct cost attributions from `Entry.Payables` (contractor bills) and `Entry.Stock` (consumed materials), hands completed capital projects to `Entry.Assets` (CIP commissioning), passes billable milestones to `Entry.Receivables`, and emits cost-allocation and PoC revenue-recognition events via `project_events_outbox` to `Entry.Books`.
+`Entry.Projects` is the **authoritative job-costing, WBS, CapEx-gate, and project-profitability subledger**. It receives direct cost attributions from `Entry.Payables` (contractor bills) and `Entry.Stock` (consumed materials), hands completed capital projects to `Entry.Assets` (CIP commissioning), passes billable milestones to `Entry.Receivables`, and emits the verified `PROJECT_COST_ALLOCATED` event via `project_events_outbox` to `Entry.Books`. Books supports additional project event handlers, but a producer for PoC revenue recognition, WIP recognition or asset commissioning was not verified.
 
 ```mermaid
 flowchart LR
@@ -159,10 +159,10 @@ stateDiagram-v2
 
 | Event Type | Trigger | Debit Account Role | Credit Account Role | Tax Treatment |
 | :--- | :--- | :--- | :--- | :--- |
-| `project.cost_allocated` (OpEx WBS) | Time/material/bill cost posted to OpEx WBS | `projects.direct_cost_expense` (`5700`) | `payables.ap_control` (`2000`) / `stock.inventory_asset` (`1300`) | `NONE` (GST handled on source AP bill) |
-| `project.cost_allocated` (CapEx WBS) | Cost posted to CapEx-gated WBS | `projects.cip_asset` (`1590`) | `payables.ap_control` (`2000`) / `payroll.wages_expense` (`5200`) | `NONE` |
-| `project.revenue_recognized` | Approved PoC / milestone revenue recognition | `receivables.ar_control` (`1200`) or `projects.unbilled_revenue_asset` (`1210`) | `projects.operating_revenue` (`4000`) | `TAX_INCLUSIVE` 10% → `2100` when GST-registered |
-| `project.cip_commissioned` | Completed CIP handed off to `Entry.Assets` | `assets.ppe_cost` (`1500`) | `projects.cip_asset` (`1590`) | `NONE` |
+| `PROJECT_COST_ALLOCATED` (verified producer; OpEx WBS) | Time/material/bill cost posted to OpEx WBS | `projects.direct_cost_expense` (`5700`) | `payables.ap_control` (`2000`) / `stock.inventory_asset` (`1300`) | `NONE` (GST handled on source AP bill) |
+| `PROJECT_COST_ALLOCATED` (verified producer; CapEx WBS) | Cost posted to CapEx-gated WBS | `projects.cip_asset` (`1590`) | `payables.ap_control` (`2000`) / `payroll.wages_expense` (`5200`) | `NONE` |
+| `PROJECT_WIP_RECOGNIZED` (Books handler; producer not verified) | Proposed PoC / milestone revenue recognition | `receivables.ar_control` (`1200`) or `projects.unbilled_revenue_asset` (`1210`) | `projects.operating_revenue` (`4000`) | `TAX_INCLUSIVE` 10% → `2100` when GST-registered |
+| `PROJECT_ASSET_CAPITALIZED` (Books handler; producer not verified) | Completed CIP handed off to `Entry.Assets` | `assets.ppe_cost` (`1500`) | `projects.cip_asset` (`1590`) | `NONE` |
 
 ---
 
@@ -232,10 +232,9 @@ sequenceDiagram
 
     Checker->>Proj: POST /projects/api/v1/projects/:id/evm-poc
     Proj->>Proj: Compute PoC % & incremental earned revenue cents
-    Proj->>Outbox: Persist milestone + enqueue project.revenue_recognized
-    Outbox->>Books: POST /api/v1/ledger-events (Idempotency-Key)
-    Books-->>Outbox: 200 OK { books_event_id, books_journal_entry_id }
-    Proj-->>Checker: 200 OK (EVM Summary + Books Journal ID)
+    Proj->>Proj: Calculate and retain PoC / milestone workpaper
+    Note over Proj,Books: PROJECT_WIP_RECOGNIZED and PROJECT_ASSET_CAPITALIZED have Books handlers, but current producer call sites are not verified
+    Note over Proj: Only PROJECT_COST_ALLOCATED is currently verified as an emitted Books event
 ```
 
 ---
