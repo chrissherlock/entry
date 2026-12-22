@@ -53,6 +53,14 @@ export async function openOrMigrateCatalog(dataDir = DEFAULT_DATA_DIR) {
   const snapshotPath = catalogPath(`.${migrationId}.legacy-snapshot.db`, 'Legacy migration snapshot path');
   const workingDbPath = catalogDatabasePath(`.${migrationId}.migration-work.db`, 'Legacy migration working database path');
   const workingAttachmentsDir = catalogPath(`.${migrationId}.migration-work-attachments`, 'Legacy migration working attachments directory');
+  const workingArtifacts = [
+    snapshotPath,
+    ...['', '-wal', '-shm', '-journal', '.pre-v6.bak'].map((suffix) => workingDbPath + suffix),
+    workingAttachmentsDir,
+  ];
+  if (workingArtifacts.some((artifactPath) => fs.existsSync(artifactPath))) {
+    throw new Error('Legacy migration working path already exists; refusing to reuse an existing artifact.');
+  }
   const sourceDb = new DatabaseSync(legacyDbPath, { readOnly: true });
   try {
     await backup(sourceDb, snapshotPath);
@@ -268,9 +276,13 @@ export async function openOrMigrateCatalog(dataDir = DEFAULT_DATA_DIR) {
   }
 
   catalog.ensureDefaultSystemExists();
-  for (const suffix of ['', '-wal', '-shm', '-journal']) {
+  // createDatabase() may create this private pre-v6 snapshot while upgrading
+  // an older working copy. It is owned by this attempt because all UUID paths
+  // were verified absent before any migration artifacts were created.
+  for (const suffix of ['', '-wal', '-shm', '-journal', '.pre-v6.bak']) {
     fs.rmSync(workingDbPath + suffix, { force: true });
   }
+  fs.rmSync(snapshotPath, { force: true });
   fs.rmSync(workingAttachmentsDir, { recursive: true, force: true });
   return catalog;
 }
