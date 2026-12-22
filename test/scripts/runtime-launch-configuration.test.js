@@ -127,6 +127,39 @@ test('run-entry delegates to start-entry and loads the same runtime configuratio
   assert.equal(fs.readFileSync(capture, 'utf8'), `development|127.0.0.1|3700|tesseract|1|${nodeStub}`);
 });
 
+test('npm dev launcher uses .env but explicitly selects development watch mode', (t) => {
+  const f = fixture(t);
+  fs.copyFileSync(path.join(repoRoot, 'scripts/dev-entry.sh'), path.join(f.scripts, 'dev-entry.sh'));
+  fs.mkdirSync(path.join(f.root, 'node_modules'));
+  fs.mkdirSync(path.join(f.root, 'src'));
+  const bin = path.join(f.root, 'bin');
+  fs.mkdirSync(bin);
+  const nodeStub = path.join(bin, 'node');
+  fs.writeFileSync(nodeStub, [
+    '#!/usr/bin/env bash',
+    'if [[ "${1:-}" == "-e" ]]; then exit 0; fi',
+    'printf "%s|%s|%s|%s|%s|%s" "$NODE_ENV" "$HOST" "$PORT" "$ENTRY_RELEASE_CHANNEL" "$ENTRY_ALLOW_DESTRUCTIVE_RESET" "$*" > "$CAPTURE"',
+    '',
+  ].join('\\n'));
+  fs.chmodSync(nodeStub, 0o755);
+  fs.writeFileSync(path.join(f.root, '.env'), [
+    `NODE_BIN=${nodeStub}`,
+    'HOST=127.0.0.1',
+    'PORT=3800',
+    'NODE_ENV=production',
+  ].join('\\n'));
+  fs.writeFileSync(path.join(f.root, '.entry-runtime-mode'), 'production');
+  const capture = path.join(f.root, 'capture');
+
+  const result = spawnSync('bash', [path.join(f.scripts, 'dev-entry.sh')], {
+    cwd: f.root,
+    env: { PATH: process.env.PATH, HOME: f.root, CAPTURE: capture },
+    encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(fs.readFileSync(capture, 'utf8'), `development|127.0.0.1|3800|alpha|1|--watch ${path.join(f.root, 'src/index.js')}`);
+});
+
 test('launcher templates leave user-mode host, port and NODE_ENV to the shared config contract', () => {
   const launchd = fs.readFileSync(path.join(repoRoot, 'deploy/launchd/com.entry.bookkeeping.plist'), 'utf8');
   const systemdUser = fs.readFileSync(path.join(repoRoot, 'deploy/systemd/entry.service'), 'utf8');
