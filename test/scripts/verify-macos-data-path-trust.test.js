@@ -214,6 +214,25 @@ test('rejects a missing target when its immediate parent is also missing', () =>
   }), /ENOENT|missing/);
 });
 
+test('rejects a missing leaf beneath a shared sticky temporary parent', () => {
+  const target = '/private/tmp/new-data';
+  const f = fixture({
+    overrides: {
+      '/private': { uid: 0, gid: 0, mode: 0o040755 },
+      '/private/tmp': { uid: 0, gid: 0, mode: 0o041777 },
+    },
+  });
+  assert.throws(() => verifyMacOSDataPathTrust({
+    target,
+    allowMissingTarget: true,
+    fsApi: f.fsApi,
+    runner: f.runner,
+    platform: 'darwin',
+    uid,
+    username: 'chris',
+  }), /private, user-owned, non-sticky parent/);
+});
+
 test('rejects a missing target when its parent cannot be written by the current UID', () => {
   const f = fixture();
   const originalAccess = f.fsApi.accessSync;
