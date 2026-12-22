@@ -48,8 +48,10 @@ The generated launchd plist and both systemd unit templates set their logging me
 
 ### Verification
 
-- Focused logger and destination tests: `node --test test/unit/shared/system-logger-redaction.test.js`.
-- The deployment templates are exercised by the repository CI and service-installer tests. Inspect rendered templates with `scripts/install-service.sh --dry-run` on the relevant platform.
+- Focused resolver tests: `node --test test/unit/shared/system-logger-redaction.test.js`.
+- Service-template, launcher and diagnostics-UI contract tests: `node --test test/scripts/service-log-destinations.test.js`.
+- Systemd migration verification: `node --test test/scripts/systemd-migration.test.js`.
+- Inspect rendered templates with `scripts/install-service.sh --dry-run` on the relevant platform.
 - `scripts/entry-ctl.sh logs` uses `journalctl` when an Entry systemd unit is active and otherwise follows the standalone files; on macOS with the LaunchAgent plist present it follows the launchd files.
 
 ## Operator-managed external data-directory validation
