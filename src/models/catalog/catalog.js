@@ -2356,6 +2356,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       fs.rmSync(dbPath, { force: true });
       fs.rmSync(`${dbPath}-wal`, { force: true });
       fs.rmSync(`${dbPath}-shm`, { force: true });
+      fs.rmSync(`${dbPath}-journal`, { force: true });
       fs.rmSync(catalogStoragePath(`systems/${slug}`, 'System directory'), { recursive: true, force: true });
       throw err;
     }
@@ -3437,6 +3438,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       fs.rmSync(tgtDbPath, { force: true });
       fs.rmSync(`${tgtDbPath}-wal`, { force: true });
       fs.rmSync(`${tgtDbPath}-shm`, { force: true });
+      fs.rmSync(`${tgtDbPath}-journal`, { force: true });
       fs.rmSync(catalogStoragePath(`systems/${slug}`, 'System directory'), { recursive: true, force: true });
       throw err;
     }
@@ -3923,6 +3925,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     fs.rmSync(dbPath, { force: true });
     fs.rmSync(`${dbPath}-wal`, { force: true });
     fs.rmSync(`${dbPath}-shm`, { force: true });
+      fs.rmSync(`${dbPath}-journal`, { force: true });
     fs.rmSync(systemDir, { recursive: true, force: true });
 
     if (erpDir) fs.rmSync(erpDir, { recursive: true, force: true });
@@ -3930,6 +3933,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       fs.rmSync(appDbPath, { force: true });
       fs.rmSync(`${appDbPath}-wal`, { force: true });
       fs.rmSync(`${appDbPath}-shm`, { force: true });
+      fs.rmSync(`${appDbPath}-journal`, { force: true });
     }
   }
 
@@ -4289,6 +4293,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       if (bakPath) fs.copyFileSync(dbPath, bakPath);
       fs.rmSync(`${dbPath}-wal`, { force: true });
       fs.rmSync(`${dbPath}-shm`, { force: true });
+      fs.rmSync(`${dbPath}-journal`, { force: true });
       fs.writeFileSync(dbPath, dbBytes);
       writeAttachments(attachmentsDir, restorePlan.attachmentPaths);
       writeErpAndAppDbs(target.slug, restorePlan);
@@ -4409,6 +4414,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       fs.rmSync(dbPath, { force: true });
       fs.rmSync(`${dbPath}-wal`, { force: true });
       fs.rmSync(`${dbPath}-shm`, { force: true });
+      fs.rmSync(`${dbPath}-journal`, { force: true });
       fs.rmSync(catalogStoragePath(`systems/${slug}`, 'System directory'), { recursive: true, force: true });
       throw err;
     }
