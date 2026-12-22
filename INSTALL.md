@@ -113,12 +113,13 @@ than replaced.
    ```
    For an immutable/versioned deployment, keep operator settings outside the release tree by selecting the file before installation:
    ```bash
+   cp deploy/entry.env.example "$HOME/.config/entry/entry.env"
+   chmod 600 "$HOME/.config/entry/entry.env"
    ENTRY_ENV_FILE="$HOME/.config/entry/entry.env" bash scripts/install-entry.sh
    ```
-   The installer persists this path in the LaunchAgent/systemd service definition. User-mode environment files are owned by the service user and restricted to mode `0600`; system-wide files are root-owned and group-readable (`0640`).
+   The installer persists this path in the LaunchAgent/systemd service definition. `ENTRY_ENV_FILE` is a launcher/installer setting and must not be placed inside the environment file itself. User-mode environment files are owned by the service user and restricted to mode `0600`; system-wide files are root-owned and group-readable (`0640`).
 
-   Edit `.env` as needed:
-   - `ENTRY_ENV_FILE=/absolute/path/to/entry.env` — optional alternate runtime environment file (a relative path is resolved from the repository root)
+   Edit the selected runtime environment file (`.env` by default, or the external path above) as needed:
    - `PORT=3000` — HTTP port
    - `HOST=127.0.0.1` — localhost only (or `0.0.0.0` for LAN access)
    - `DATA_DIR=/path/to/entry-data` — optional custom directory for `catalog.db` and `systems/`
