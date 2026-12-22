@@ -30,7 +30,7 @@ The command writes to .artifacts/unit-test-profile/:
 - summary.md — slowest test files and slowest individual leaf tests.
 - summary.json — machine-readable report, Node version, concurrency, test counts and elapsed wall time.
 
-The custom reporter records test name, source file and line, nesting, pass state and duration. It deliberately does not record test stdout/stderr or exception payloads.
+The custom reporter records test name, source file and line, nesting, pass state and duration. For failed tests it also records a bounded exception name, message, code and stack so CI failures can be diagnosed from the artifact. It does not record test stdout/stderr or arbitrary test payloads.
 
 The slowest-test ranking excludes parent tests that contain nested subtests so parent and child durations are not double-counted. File durations are process wall time and include file-level setup/teardown and waiting.
 
