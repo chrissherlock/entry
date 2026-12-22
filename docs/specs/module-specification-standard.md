@@ -1,0 +1,183 @@
+# Entry.ERP Module Specification Standard (`docs/specs/module-specification-standard.md`)
+
+> **Document Level:** Level 2 (Cross-Cutting Normative Standard — Spec on Module Specs)
+> **Status:** Active
+> **Applies To:** All 12 canonical Level 4 Module Specifications under [`docs/specs/modules/`](modules/README.md)
+> **Governing ADRs:** [ADR-0001](../adr/0001-financial-system-of-record-architecture.md), [ADR-0005](../adr/0005-erp-guid-per-erp-identity-db-and-three-tier-sod.md), [ADR-0006](../adr/0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0007](../adr/0007-canonical-module-registry-and-identity.md), [ADR-0008](../adr/0008-cross-module-domain-ownership-matrix.md), [ADR-0009](../adr/0009-entity-book-type-vs-ui-profile.md), [ADR-0010](../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0012](../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md), [ADR-0014](../adr/0014-correlated-request-tracing-and-execution-diagnostics.md)
+> **Companion Standards:** [Entry UX Architecture Spec](entry-ux-architecture-spec.md), [Cross-Module Accounting Posting Rules Register](accounting-posting-rules-register.md), [11-Domain ERP Ownership Matrix](erp-module-ownership-matrix.md), [Accessibility Audit Contract](accessibility-audit.md)
+
+---
+
+## 1. Purpose & Audience
+
+Every module specification in [`docs/specs/modules/`](modules/README.md) serves **three equal audiences**:
+
+1. **Engineers new to the accounting/business domain:** Must explain *why* each accounting concept, legal control, and workflow exists in plain English — assuming zero prior bookkeeping or ERP domain experience.
+2. **Backend & Data Engineers:** Must document the authoritative database schema (every table, column, type, constraint, FK, trigger), business logic, state machines, precision/rounding rules, REST API contracts, outbox/inter-module flows, and error/idempotency semantics.
+3. **Frontend & UX Designers / Implementers:** Must act as a **direct blueprint for UI/UX implementation** — specifying v2.0 "Daintree" screens, tabs, headline metrics, wireframes, field-by-field form contracts, permission-to-UI slot mappings, SoD-driven UI states, and Personal vs. Business / Regular vs. Accountant View adaptations.
+
+---
+
+## 2. Truth Model & Implementation Status Badges
+
+Every module spec **MUST** follow the **As-Built + Clearly Badged Planned / Gap** truth model. Never present a planned or partial feature as if it were live in production code.
+
+Use these four normative badges inline on workflows, endpoints, posting rules, and UI surfaces:
+
+| Badge | Meaning | Verification Requirement |
+| :--- | :--- | :--- |
+| `AS-BUILT` | Implemented in repository code and wired at runtime. | Must cite exact source file path(s) and test coverage. |
+| `PARTIAL` | Backend or subset exists, but UI, outbox producer, or edge workflow is incomplete. | Must state explicitly what works today and what is missing. |
+| `PLANNED` | Approved architectural target not yet implemented in code. | Must never be cited as active runtime behaviour. |
+| `GAP` | Known discrepancy between code, ADR, or accounting register. | Must cross-reference the tracking issue or register entry. |
+
+> **Precedence Rule:** For cross-module posting status, [accounting-posting-rules-register.md](accounting-posting-rules-register.md) is the central audit source of truth. Per-module posting sections must stay reconciled with it and cross-reference it explicitly.
+
+---
+
+## 3. Mandatory Document Header
+
+Every `docs/specs/modules/entry-<module>.md` file **MUST** start with this standardized metadata header:
+
+```markdown
+# Module Specification: `Entry.<Name>` (`entry.<key>`)
+
+> **Document Level:** Level 4 (Canonical Module Specification)
+> **Spec Standard:** [Module Specification Standard](../module-specification-standard.md)
+> **Canonical Module Key:** `<canonical_id>` (aliases: `<aliases>`)
+> **Layer / Category:** `<Core | Layer 2 | Layer 3 | Layer 4>`
+> **Codebase Paths:** Backend `<path>` · v2 UI `<path>` · Legacy UI `<path>`
+> **Database File:** `<data/systems/<slug>.db | data/apps/<mod>/<slug>.db>`
+> **Governing ADRs:** [ADR-XXXX](../../adr/...)
+> **Last Source Audit:** `<YYYY-MM-DD>` against `<git commit or branch>`
+```
+
+---
+
+## 4. Mandatory 15-Section Structure
+
+Every module specification **MUST** contain the following **15 sections in exact order**. If a section genuinely does not apply to a module (e.g., `Entry.Books` is the consumer rather than a satellite outbox producer), keep the heading and state *"Not applicable — `<reason>`"* so the structure remains machine-verifiable across all 12 specs.
+
+### Section 1 — Domain Primer & Plain-English Overview *(For Domain-New Developers)*
+- **What problem this module solves** in real-world bookkeeping/business terms (zero unexplained jargon).
+- **Key domain concepts & glossary** (e.g., *double-entry*, *accrual vs. cash*, *control account*, *3-way match*, *contra account*) explained with short concrete examples.
+- **Domain Ownership & Boundaries:**
+  - **Owns:** Exact operational/financial records and calculations.
+  - **Does Not Own:** Explicit handoff boundaries to other Entry modules (aligned with [ADR-0008](../adr/0008-cross-module-domain-ownership-matrix.md)).
+- **System-of-Record Diagram:** Mermaid `flowchart LR` showing inputs, internal processing, outputs, and upstream/downstream module connections.
+
+### Section 2 — Historical Decisions, Account Decisions & Module Domain Decisions
+- **Historical & Architectural Decisions:** Chronological summary of *why* this module is structured the way it is (linking to governing ADRs, retired legacy tables/paths, and migration history).
+- **Chart of Accounts & Control Account Decisions:** Which GL control accounts, clearing accounts, contra accounts, and `accounts.access_tier` confidentiality tiers (`general`, `payroll`, `banking`, `executive`) this module uses or enforces.
+- **Module-Specific Domain Decisions:** Concrete design choices and trade-offs unique to this module (e.g., immutable void-via-reversal instead of hard delete, effective-dated tax code versioning, integer-cent storage, 8-decimal investment quantities).
+
+### Section 3 — Jurisdictional & Legal Compliance Rules
+- **How the Module Fits Into Legal / Statutory Frameworks:** Accounting standards (e.g., AASB / IFRS, statutory record retention, audit trail immutability, tax reporting obligations).
+- **Per-Jurisdiction Behaviour Matrix:**
+  - **Australia (`AU` — Primary Baseline):** Financial Year (`1 Jul – 30 Jun`), GST (`10%`, `GST_FREE`, `INPUT_TAXED`, `BAS_EXCL`), BAS reporting, STP/FBT/Superannuation where applicable, ATO record-keeping rules.
+  - **Other Jurisdictions (`NZ`, `UK`, `US`, `EU`, Generic):** How tax rates, fiscal year start months, statutory labels, currency formatting, and rounding rules parameterize or extend (badged `AS-BUILT` vs. `PLANNED`).
+
+### Section 4 — Inputs, Outputs, Business Logic & State Machines
+- **Inputs & Outputs Table:** Every external/internal input (user forms, CSV/PDF/OCR imports, inbound events, scheduled jobs) and every output (journals, outbox events, reports, exports, audit records).
+- **Lifecycle State Machines:** Mermaid `stateDiagram-v2` for every core aggregate (e.g., `DRAFT → PENDING_APPROVAL → POSTED → REVERSED`), explicitly documenting:
+  - Allowed transitions and triggering roles/actions.
+  - Forbidden transitions (e.g., editing a posted journal, deleting a settled payment).
+  - Reversibility & correction model (compensating reversal vs. edit).
+- **Numeric Precision, Currency & Rounding Rules:** Exact storage units (`*_cents`, `quantity_milli`, `rate_bps`, 8dp units), rounding mode, multi-currency / FX translation behaviour, and zero-drift invariants (`SUM(debit_cents) === SUM(credit_cents)`).
+- **Period Locking, Concurrency & Cutover / Onboarding Calibration:** How fiscal period locks, opening-balance cutover (`/onboarding`), and SQLite transaction isolation protect data integrity.
+
+### Section 5 — Accounting Processes & Posting Rules
+- **Source-Verified Posting Rules Table:** Inline Dr/Cr journal derivations for every accounting event/command produced or consumed by the module, including:
+  - Event/Command Name & Status Badge (`AS-BUILT` / `PARTIAL` / `PLANNED`)
+  - Triggering Business Process
+  - Debit Account Role(s) & Formula
+  - Credit Account Role(s) & Formula
+  - Tax / GST Variant (`gstRegistered = true` vs. `false`, inclusive vs. exclusive split, rounding remainder handling)
+  - Reversal / Void Behaviour
+- **Worked Numerical Examples:** At least 1–2 concrete worked examples with real dollar/cent amounts showing exact Dr/Cr lines (including GST).
+- **Control Account Tie-Out & Reconciliation Formula:** Exact formula proving subledger balance equals Entry.Books control account balance, plus cross-reference to [accounting-posting-rules-register.md](accounting-posting-rules-register.md).
+
+### Section 6 — Database Schema & Persistence Architecture
+- **Database Topology:** File path pattern, SQLite pragmas (`WAL`, `foreign_keys = ON`), schema `user_version`, forward-only migration & pre-migration backup rules.
+- **Entity-Relationship Diagram:** Mermaid `erDiagram` covering the module's core tables and foreign-key relationships.
+- **Column-Level Schema Tables:** For every table owned by the module:
+  - Table purpose & lifecycle (mutable vs. append-only/immutable)
+  - Full column table: `Column | SQL Type | Nullable / Default | Constraints / FK | Meaning`
+  - Indexes, `UNIQUE` constraints, and immutability/integrity triggers.
+- **Legacy / Retired Tables (if any):** Explicitly flagged so developers do not write new code against retired structures.
+
+### Section 7 — Outbox, Inter-Module Flows & Event Contracts
+- **Outbox Architecture (Satellites) or Event Inbox (Entry.Books):** Table schema, producer identity (`source_system`), HMAC/trusted-producer verification, atomic claiming, retry/backoff, dead-letter handling, and correction/replay flow ([ADR-0010](../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0018](../adr/0018-shared-outbox-delivery-infrastructure.md)).
+- **Inter-Module Sequence Diagrams:** Mermaid `sequenceDiagram` showing end-to-end cross-module flows (e.g., `Payables → Outbox → Books Inbox → Journal`, `Treasury ↔ Books`, `Receivables → Books`).
+- **Event Payload Contracts:** Exact JSON schema / required fields, idempotency key construction, and rejection/replay behaviour.
+
+### Section 8 — Permissions, Permission Sets & Capability Graph
+- **Module Capability Registry:** Table of every `<module>:<resource>:<action>` key in `CAPABILITY_REGISTRY` (`src/models/auth/permission-graph.js`), showing:
+  - `Capability Key | Kind (lookup/read/write/approve/admin) | Control Role (observer/maker/checker/releaser/custodian) | Implicit Prerequisites (G_dep) | Data Scope | UI Slots`
+- **Permission Sets & Transitive Closure (`G_dep`):** Explanation and Mermaid diagram showing how higher-order write/approve capabilities automatically pull in required `:read` and foreign-key `:lookup` dependencies without granting unintended write access.
+- **Module Operational Tiers & Specialist Domain Roles:** How standard tiers (`none`, `viewer`, `operator`, `approver`, `owner`) and specialist domain roles (e.g., `ap_clerk`, `ap_approver`, `journal_approver`) expand into concrete capability sets.
+
+### Section 9 — Segregation of Controls, Roles & Duties (SoD) — And How It Drives UI/UX
+- **Three-Tier Duty Isolation (`ADR-0005`):** How Platform Catalog Admin, Tenant Admin Duty, and Tenant Operational Duty separate access to this module (including Admin Duty having zero operational workbench visibility in `/v2/`).
+- **Governance Modes Behaviour Matrix:** How this module behaves under all three governance modes:
+  - `SINGLE_OWNER` (Solo — direct posting, advisory SoD notices)
+  - `TWO_PARTY_FOUR_EYES` (Co-Owner / Four-Eyes — both partners can initiate & approve, never self-approve; explicit note on 3-way chain limits)
+  - `DUAL_DUTY_MAKER_CHECKER` (Strict Business — static Maker / Checker / Releaser separation enforced)
+- **Intra-Module & Cross-Module SoD Rules (`G_sod`):** Table of every applicable rule (`SOD-CRIT-*`, `SOD-HIGH-*`, `SOD-MED-*`, and pairwise capability conflicts) with plain-English risk explanation.
+- **How SoD Drives the UI/UX:** Exact UI behaviour for every control state — hidden tabs, disabled/omitted CTAs, "Submit for Approval" vs. "Post Directly" handoff mode, masked contra lines for restricted `access_tier` accounts, and self-approval error banners.
+
+### Section 10 — REST API Surface & Functional Mapping
+- **Endpoint Inventory & Functional Mapping Table:** Every endpoint mounted by the module:
+  - `Method & Path | Functional Purpose | Auth & Required Permission/Duty | Idempotency | Request Shape | Response Shape (Status) | Error Codes | Status Badge`
+- **Shared Platform Middleware & Headers:** `X-Requested-With: fetch` CSRF guard, `Idempotency-Key` semantics, `X-Request-Id` / trace correlation (`ADR-0014`), `Cache-Control: no-store` on sensitive endpoints, and rate-limiting rules.
+
+### Section 11 — Common Platform Functionality & Shared Infrastructure
+- How this module integrates with shared Entry infrastructure (so developers reuse instead of reimplementing):
+  - Shared CSV parser (`ADR-0017`), integer-cent money utilities, date/timezone helpers, regional formatting.
+  - Audit trail (`audit_logs`) & correlated request tracing (`ADR-0014`).
+  - Attachments / OCR evidence pipeline (if applicable).
+  - Shared design tokens (`tokens.css`), colour schemes (`palettes.js`), Light/Dark/OS-Auto theming (`theme.js`), and shared drawers/components (`components.css`).
+  - Extensibility hooks (`ext.*` namespaces, Service Principals, webhooks).
+
+### Section 12 — UI/UX Architecture, Wireframes & Role-to-UI Mapping *(Direct UI Implementation Blueprint)*
+- **Canonical Route & Shell Placement:** Exact `/v2/#<module>` route, sidebar group, icon (Personal vs. Business), and legacy route disposition.
+- **Screen Layout & Wireframes:** Clean ASCII/box wireframes and/or Mermaid UI flow diagrams for:
+  - Primary workbench screen (Header + CTAs, **2–3 high-signal headline metrics** on a single row, single-row classic underline tabs with `‹`/`›` overflow arrows, filter toolbar, data table/split-pane).
+  - Full-page inline creation/editing views (preferred over cramped modals for multi-field workflows like invoices, bills, customers, POs) vs. lightweight slide-over drawers (for quick entries & read-only inspection).
+- **Role-to-UI Mapping Matrix:** Table mapping each module tier / specialist role (`Viewer`, `Operator`, `Approver`, `Owner`, `Admin Duty`) to visible tabs, enabled CTAs, landing tab, and empty/zero-permission states.
+- **Personal vs. Business & Regular vs. Accountant View Differences:** Exact label swaps, hidden business-only controls, and presentation simplifications.
+- **Field-by-Field Form Contracts:** For every form/workflow in the module:
+  - `Field Label | Input Type | Required & Validation | Default | API Field Mapping | Precision / Formatting`
+- **Empty, Loading, Error & Accessibility States:**
+  - Empty state copy & primary action (never stuck on `Loading…`).
+  - Inline error banners (never raw stack traces or C-style `!=` / internal keys).
+  - WCAG 2.2 AA + Entry AAA invariants (`>= 7:1` Light & Dark across all colour palettes, `>= 44×44px` hit targets, `font-variant-numeric: tabular-nums`, keyboard navigation, zero inline `onclick=`, strict CSP).
+
+### Section 13 — Failure Modes, Error Catalogue & Operational Diagnostics
+- **Error Code Catalogue:** Table of machine error codes, HTTP statuses, root cause, and user-facing plain-English recovery guidance.
+- **Diagnostics & Troubleshooting:** Health endpoint (`/health`), Tenant Diagnostics module status, request trace lookup, and outbox recovery/replay runbook.
+
+### Section 14 — Test & Verification Matrix
+- **Authoritative Test Suites:** Table listing every unit, integration, architecture, and Playwright E2E test file that verifies this module's invariants, plus exact `node --test` command to run them.
+- **Acceptance Checklist for Changes:** What tests/docs MUST be updated whenever a developer modifies schema, posting rules, permissions, APIs, or UI.
+
+### Section 15 — Known Gaps, Technical Debt & Roadmap Ledger
+- Consolidated table of all `PARTIAL`, `PLANNED`, and `GAP` items referenced earlier in the spec, with priority, dependency, and tracking issue/plan reference.
+
+---
+
+## 5. Conventions for Diagrams & Wireframes
+
+1. **Mermaid Diagrams Only (Supported Types):** Use `flowchart LR/TD`, `sequenceDiagram`, `stateDiagram-v2`, and `erDiagram`. Quote labels containing parentheses or brackets (e.g., `id["Label (Extra)"]`).
+2. **ASCII Wireframes for Screens:** Use crisp monospace box wireframes inside fenced `text` blocks so every developer and designer can immediately read spatial hierarchy, button placement, metric strip count (2–3 max), and tab structure without external tools.
+3. **Plain-English Copy Rule:** All user-facing UI strings documented in specs must be plain English — never raw API paths, DB filenames, internal enum identifiers, or C-style `!=` operators.
+
+---
+
+## 6. CI Governance Contract *(Planned Rollout After Exemplar Lock)*
+
+Once the first exemplar ([`entry-books.md`](modules/entry-books.md)) is reviewed and approved, and all 12 specs are upgraded to this standard, an architecture test in `test/architecture/module-registry/` will enforce:
+- Presence of the standardized metadata header (`Document Level`, `Canonical Module Key`, `Last Source Audit`).
+- Presence of all 15 mandatory top-level section headings (`## 1.` through `## 15.`).
+- Zero broken relative file links inside `docs/specs/modules/*.md`.
+- Every `AS-BUILT` codebase path cited in the header resolves to an existing file or directory in the repository.

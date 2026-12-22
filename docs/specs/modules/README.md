@@ -1,6 +1,6 @@
 # Entry.ERP Canonical Module Specifications (`docs/specs/modules/`)
 
-This directory holds the **12 canonical Level 4 Module Specifications** for every module in the **Entry.ERP** suite (aligned with [ADR-0008](../../adr/0008-cross-module-domain-ownership-matrix.md), [ADR-0012](../../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md), and the [11-Domain ERP Ownership Matrix](../erp-module-ownership-matrix.md)).
+This directory holds the **12 canonical Level 4 Module Specifications** for every module in the **Entry.ERP** suite (aligned with the [Module Specification Standard](../module-specification-standard.md), [ADR-0008](../../adr/0008-cross-module-domain-ownership-matrix.md), [ADR-0012](../../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md), and the [11-Domain ERP Ownership Matrix](../erp-module-ownership-matrix.md)).
 
 The canonical identity, package, runtime availability and module-level completeness metadata are maintained in [`CANONICAL_MODULE_REGISTRY`](../../../src/models/shared/module-registry.js). CI reconciles the 12 specification paths and runtime mounts against that registry. Workflow-level producer and accounting implementation status is maintained in the [accounting posting rules register](../accounting-posting-rules-register.md); the presence of a module route or specification is not evidence that every workflow is complete or verified.
 
