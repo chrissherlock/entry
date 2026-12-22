@@ -77,6 +77,18 @@ test('custom ENTRY_ENV_FILE is resolved and loaded without changing inherited pr
   assert.equal(result.stdout.trim(), '127.0.0.1|3500|production|pdftotext|alpha|0||');
 });
 
+test('missing environment files use defaults and malformed files fail closed', (t) => {
+  const f = fixture(t);
+  let result = runLoader(f);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout.trim(), '127.0.0.1|3000|production||alpha|0||');
+
+  fs.writeFileSync(path.join(f.root, '.env'), "PORT='unterminated");
+  result = runLoader(f);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /failed to load runtime environment file/);
+});
+
 test('invalid runtime-mode values and symlinked environment files fail closed', (t) => {
   const f = fixture(t);
   fs.writeFileSync(path.join(f.root, '.env'), 'PORT=3600');
@@ -211,6 +223,55 @@ test('launcher templates leave user-mode host, port and NODE_ENV to the shared c
   assert.match(systemdSystem, /^Environment=ENTRY_CONFIG_HOST=/m);
   assert.match(systemdSystem, /^Environment=ENTRY_CONFIG_PORT=/m);
   assert.match(systemdSystem, /^Environment=ENTRY_CONFIG_NODE_ENV=/m);
+});
+
+test('entry-ctl delegates to the system-wide systemd unit and reads its configured port', (t) => {
+  const f = fixture(t);
+  fs.copyFileSync(path.join(repoRoot, 'scripts/entry-ctl.sh'), path.join(f.scripts, 'entry-ctl.sh'));
+  const bin = path.join(f.root, 'bin');
+  fs.mkdirSync(bin);
+  const systemctl = path.join(bin, 'systemctl');
+  fs.writeFileSync(systemctl, [
+    '#!/usr/bin/env bash',
+    'case "$*" in',
+    '  "--user show entry.service --property=LoadState --value") echo not-found ;;',
+    '  "show entry.service --property=LoadState --value") echo loaded ;;',
+    '  "show entry.service --property=Environment --value") printf "ENTRY_CONFIG_PORT=4100 ENTRY_CONFIG_HOST=127.0.0.1 ENTRY_CONFIG_NODE_ENV=production\\n" ;;',
+    '  "start entry.service") echo start >> "$SYSTEMCTL_CAPTURE" ;;',
+    '  *) echo "unexpected systemctl call: $*" >&2; exit 2 ;;',
+    'esac',
+    '',
+  ].join('\\n'));
+  fs.chmodSync(systemctl, 0o755);
+  const curl = path.join(bin, 'curl');
+  fs.writeFileSync(curl, '#!/usr/bin/env bash\\nexit 0\\n');
+  fs.chmodSync(curl, 0o755);
+  const capture = path.join(f.root, 'systemctl-calls');
+
+  const result = spawnSync('bash', [path.join(f.scripts, 'entry-ctl.sh'), 'start'], {
+    cwd: f.root,
+    env: { PATH: `${bin}:${process.env.PATH}`, HOME: f.root, SYSTEMCTL_CAPTURE: capture },
+    encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(fs.readFileSync(capture, 'utf8').trim(), 'start');
+  assert.match(result.stdout, /http:\/\/localhost:4100/);
+  assert.equal(fs.existsSync(path.join(f.root, '.entry.pid')), false);
+});
+
+test('all runtime launch scripts pass bash syntax validation', () => {
+  for (const relative of [
+    'scripts/load-entry-environment.sh',
+    'scripts/start-entry.sh',
+    'scripts/run-entry.sh',
+    'scripts/dev-entry.sh',
+    'scripts/entry-ctl.sh',
+    'scripts/install-entry.sh',
+    'scripts/install-service.sh',
+  ]) {
+    const result = spawnSync('bash', ['-n', path.join(repoRoot, relative)], { encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr || relative + ' failed bash -n');
+  }
 });
 
 test('installer preserves NODE_BIN and runs npm with the selected Node directory first in PATH', () => {
