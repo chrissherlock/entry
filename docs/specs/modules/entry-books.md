@@ -24,7 +24,23 @@ Every financial activity in a business or household — paying for groceries, is
 
 **`Entry.Books`** is the **General Ledger (GL)** — the single, authoritative, tamper-evident financial book of record for an Entry system. Every other module in Entry (`Payables`, `Receivables`, `Treasury`, `Pay`, `Lease`, `Loan`, `Assets`, `Stock`, `Projects`, `Investments`, `Tax`) manages specialised day-to-day operations, and then sends its financial consequences into `Entry.Books` as balanced accounting entries.
 
-### 1.2 Understanding Debits and Credits (History & Programmer's Mental Model)
+### 1.2 Why Double-Entry Accounting Exists (Problems Solved & ERP Benefits)
+
+A programmer's first instinct when building financial software is **single-entry bookkeeping** — storing a list of transactions (`-$1,200 laptop`, `+$5,000 invoice paid`) and updating a `balance` column on an account, much like a personal spreadsheet or checkbook. That approach breaks down almost immediately in real business and household finance.
+
+#### Problems Single-Entry Cannot Solve
+1. **No Conservation of Value (Silent Money Creation or Loss):** If a transfer crashes halfway through deducting \$500 from Account A before adding \$500 to Account B, or if a bug updates a balance column directly, \$500 vanishes with no mathematical invariant to prove the ledger is broken.
+2. **Cannot Distinguish Cash Movement from Wealth or Profit:** Spending \$1,200 on electricity makes you \$1,200 poorer (an *Expense*). Spending \$1,200 on a laptop swaps one asset (Cash) for another asset (Equipment) — your net worth did *not* drop by \$1,200. Receiving \$50,000 from a bank loan increases your bank balance, yet it is *not* income — you owe \$50,000 back (a *Liability*). Single-entry conflates all three into "+/- cash".
+3. **No Self-Checking Error Detection:** Omitted records, transposed digits, or one-sided adjustments blend silently into a running total until an external bank statement or tax audit exposes the discrepancy months later.
+4. **Weak Auditability & Fraud Exposure:** Overwriting a mutable balance column erases *why* a number changed and makes it trivial to hide errors or unauthorized adjustments.
+
+#### Benefits Double-Entry Brings to Entry.ERP
+- **Built-In Mathematical Checksum:** Every economic event records both its *source* (`Cr`) and its *destination* (`Dr`). `Entry.Books` enforces `SUM(debit_cents) === SUM(credit_cents)` on every journal entry and across the entire ledger, making silent half-written transfers or unbalanced edits structurally impossible.
+- **All Financial Statements Guaranteed to Agree:** Because every transaction simultaneously classifies its impact across Assets, Liabilities, Equity, Income, and Expenses, the **Trial Balance**, **Balance Sheet**, **Income Statement (P&L)**, and **Cash Flow Statement** are mathematically locked together from one single source of truth.
+- **Cross-Module Integrity via Control & Clearing Accounts:** Across Entry.ERP's 12 modules, double-entry lets satellites track obligations *before* cash moves and reconcile automatically when cash settles. For example, posting a pay run in `Entry.Pay` credits `2200 Payroll Clearing`, and paying employees in `Entry.Treasury` debits `2200` back to **\$0.00** — any non-zero residual immediately flags an unremitted wage, tax, or super obligation.
+- **Complete, Tamper-Evident Traceability:** Paired with Entry's immutable `journal_lines` triggers, reversing-entry corrections (never hard-deleting history), and SHA-256 audit chain, every single cent on a Balance Sheet or BAS return can be traced back to the exact invoice, approval, outbox event, and timestamp that created it.
+
+### 1.3 Understanding Debits and Credits (History & Programmer's Mental Model)
 
 If you have never studied accounting, **Debit (`Dr`)** and **Credit (`Cr`)** are almost certainly the most confusing words in the entire domain — mostly because everyday banking uses them backwards from how your own books work. Here is where they came from and how to reason about them with zero memorisation.
 
@@ -80,7 +96,7 @@ When reading or writing any posting rule in Entry.ERP, think of money as a conse
 - **Credit (`Cr`)** `1000 Cash at Bank (Asset)` — **\$1,200.00** *(Source: paid out of your bank account)*
 - Result: Total Assets are unchanged (`+$1,200 − $1,200 = $0`), `SUM(Dr) === SUM(Cr) === 120000 cents`, and every cent is accounted for.
 
-### 1.3 Plain-English Accounting Glossary (For Developers New to Bookkeeping)
+### 1.4 Plain-English Accounting Glossary (For Developers New to Bookkeeping)
 - **Double-Entry Bookkeeping:** Every financial event moves value *from* somewhere *to* somewhere. Therefore, every journal entry has at least two lines, and the sum of **Debits (`Dr`)** MUST always equal the sum of **Credits (`Cr`)** down to the exact cent.
 - **Chart of Accounts (CoA):** The structured list of buckets (`accounts`) that money is categorised into, grouped into five types:
   - **Assets** (what you own — e.g., Bank Account, Accounts Receivable, Equipment) — *increases with a Debit*.
@@ -93,7 +109,7 @@ When reading or writing any posting rule in Entry.ERP, think of money as a conse
 - **Immutable Reversal (Never Hard-Delete):** Once a journal entry is posted, accounting law and audit standards forbid erasing or silently editing it. To fix a mistake, `Entry.Books` creates a **reversing journal entry** (`entry_type = 'reversal'`, `reverses_entry_id = <orig>`) that swaps Debits and Credits, preserving the complete audit trail.
 - **Accrual vs. Cash Basis:** *Accrual* records income/expenses when earned/incurred (e.g., invoice date); *Cash* records them when money actually hits or leaves the bank.
 
-### 1.4 Module Scope, Domain Ownership & Boundaries (`ADR-0008`)
+### 1.5 Module Scope, Domain Ownership & Boundaries (`ADR-0008`)
 - **In Scope (Module Perimeter):** All core double-entry general ledger accounting, Chart of Accounts management, control-account protection, fiscal period & year-end closing, configurable intent-to-GL posting rules, authoritative satellite event ingestion, effective-dated tax/GST/BAS reporting, 4-eyes journal approvals, financial statements, multi-currency FX translation/revaluation, multi-entity consolidation, and tamper-evident financial audit trails.
 - **Out of Scope (Owned Elsewhere):** Operational subledger lifecycles (supplier 3-way matching, customer credit/collections, bank feed ingestion & virtual buckets, AASB 16 & novated lease servicing, daily offset loan schedules, payroll gross-to-net payslips, FIFO stock lots, fixed-asset depreciation schedules, project time/WIP, investment 8dp tax lots, and cross-tenant Catalog Administration).
 - **Owns:**
@@ -108,7 +124,7 @@ When reading or writing any posting rule in Entry.ERP, think of money as a conse
 - **Does Not Own:**
   - Operational subledger records: bank statement imports/buckets (`Entry.Treasury`), supplier 3-way match (`Entry.Payables`), customer credit holds/collections (`Entry.Receivables`), AASB 16 & novated schedules (`Entry.Lease`), daily offset loan calculations (`Entry.Loan`), gross-to-net payslips (`Entry.Pay`), FIFO stock lots (`Entry.Stock`), fixed asset depreciation schedules (`Entry.Assets`), WBS/time tracking (`Entry.Projects`), 8dp investment tax lots (`Entry.Investments`), or statutory workpapers (`Entry.Tax`).
 
-### 1.5 System-of-Record Architecture Diagram
+### 1.6 System-of-Record Architecture Diagram
 
 ```mermaid
 flowchart LR
@@ -710,4 +726,5 @@ node --test test/unit/books/*.test.js test/unit/ui/ux-stage3-4-books-treasury-v2
 | `0.2` | `2026-12-19` | Added mixed taxable/GST-free Receivables line rules, exact partial-credit tax reversal, and effective-dated tax provenance. | `#174`, `#181`, `#182` |
 | `0.3` | `2026-12-21` | Audited cross-module posting rules and documented Books SQLite schema v6. | `#227`, `070ec595` |
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard exemplar (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `75f4eff5`, `b35d4ef9`, `318babf7` |
-| `1.1` | `2026-12-22` | Added Section 1.2 explaining Debits and Credits with Venetian/Pacioli history, algebraic derivation, bank-statement perspective, and Source → Destination mental model. | `main` |
+| `1.1` | `2026-12-22` | Added Section 1.2 explaining Debits and Credits with Venetian/Pacioli history, algebraic derivation, bank-statement perspective, and Source → Destination mental model. | `51747fc5` |
+| `1.2` | `2026-12-22` | Added Section 1.2 explaining why double-entry accounting is necessary, the failure modes of single-entry bookkeeping, and the concrete benefits it brings to Entry.ERP. | `main` |
