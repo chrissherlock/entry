@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createDatabase } from '../ledger/db.js';
 import { createCatalog, DEFAULT_DATA_DIR, slugifySystemName } from './catalog.js';
+import { resolveCatalogStoragePath } from '../../security/catalog-paths.js';
 
 /**
  * Opens the Catalog manager for `dataDir`.
@@ -17,18 +18,29 @@ import { createCatalog, DEFAULT_DATA_DIR, slugifySystemName } from './catalog.js
  */
 export function openOrMigrateCatalog(dataDir = DEFAULT_DATA_DIR) {
   const resolvedDataDir = path.resolve(dataDir);
-  const catalogDbPath = path.join(resolvedDataDir, 'catalog.db');
-  const legacyDbPath = path.join(resolvedDataDir, 'ledger.db');
-  const legacyAttachmentsDir = path.join(resolvedDataDir, 'attachments');
+  fs.mkdirSync(resolvedDataDir, { recursive: true });
+  const catalogPath = (relativePath, label) =>
+    resolveCatalogStoragePath(resolvedDataDir, relativePath, label);
+  const catalogDatabasePath = (relativePath, label) => {
+    const databasePath = catalogPath(relativePath, label);
+    catalogPath(relativePath + '-wal', label + ' WAL sidecar');
+    catalogPath(relativePath + '-shm', label + ' SHM sidecar');
+    catalogPath(relativePath + '-journal', label + ' journal sidecar');
+    return databasePath;
+  };
+  const catalogDbPath = catalogDatabasePath('catalog.db', 'Catalog database path');
+  const legacyDbPath = catalogDatabasePath('ledger.db', 'Legacy database path');
+  const legacyAttachmentsDir = catalogPath('attachments', 'Legacy attachments directory');
+  const systemsDir = catalogPath('systems', 'Catalog systems directory');
 
   if (fs.existsSync(catalogDbPath) || !fs.existsSync(legacyDbPath)) {
     return createCatalog(resolvedDataDir);
   }
 
-  fs.mkdirSync(path.join(resolvedDataDir, 'systems'), { recursive: true });
+  fs.mkdirSync(systemsDir, { recursive: true });
 
   // 1. Preserve a clean backup of the legacy database
-  const backupPath = path.join(resolvedDataDir, 'ledger.db.pre-split.bak');
+  const backupPath = catalogPath('ledger.db.pre-split.bak', 'Legacy database backup path');
   if (!fs.existsSync(backupPath)) {
     fs.copyFileSync(legacyDbPath, backupPath);
   }
@@ -114,9 +126,9 @@ export function openOrMigrateCatalog(dataDir = DEFAULT_DATA_DIR) {
     usedSlugs.add(slug);
 
     const dbFilename = `${slug}.db`;
-    const attachmentsDirname = path.join(slug, 'attachments');
-    const targetDbPath = path.join(catalog.systemsDir, dbFilename);
-    const targetAttDir = path.join(catalog.systemsDir, attachmentsDirname);
+    const attachmentsDirname = path.posix.join(slug, 'attachments');
+    const targetDbPath = catalogDatabasePath(`systems/${dbFilename}`, 'Migrated Books database path');
+    const targetAttDir = catalogPath(`systems/${attachmentsDirname}`, 'Migrated attachments directory');
     fs.mkdirSync(targetAttDir, { recursive: true });
 
     // Clone legacy DB and prune everything belonging to other ledgers
@@ -133,11 +145,21 @@ export function openOrMigrateCatalog(dataDir = DEFAULT_DATA_DIR) {
         .prepare('SELECT DISTINCT storage_key AS storageKey FROM entry_attachments WHERE ledger_id = ?')
         .all(keepId)
         .map((r) => r.storageKey);
-      for (const key of attKeys) {
-        const src = path.join(legacyAttachmentsDir, key);
-        const dst = path.join(targetAttDir, key);
-        if (fs.existsSync(src) && !fs.existsSync(dst)) {
-          fs.copyFileSync(src, dst);
+      if (fs.existsSync(legacyAttachmentsDir)) {
+        for (const key of attKeys) {
+          const src = resolveCatalogStoragePath(legacyAttachmentsDir, key, 'Legacy attachment source path');
+          const dst = catalogPath(
+            `systems/${attachmentsDirname}/${key}`,
+            'Migrated attachment destination path'
+          );
+          if (fs.existsSync(src) && !fs.existsSync(dst)) {
+            const sourceStat = fs.lstatSync(src);
+            if (sourceStat.isSymbolicLink() || !sourceStat.isFile()) {
+              throw new Error('Legacy attachment is a symbolic link or unsupported filesystem entry.');
+            }
+            fs.mkdirSync(path.dirname(dst), { recursive: true });
+            fs.copyFileSync(src, dst);
+          }
         }
       }
 
