@@ -560,7 +560,15 @@ if [[ "$OS_NAME" == "Darwin" && "$SYSTEM_WIDE" != "true" ]]; then
   if [[ "$DATA_DIR_SET" == "true" ]]; then DATA_DIR_ARGS+=(--data-dir "$DATA_DIR"); fi
   echo "==> Verifying macOS user-mode DATA_DIR trust before runtime configuration changes..."
   DATA_DIR="$("$NODE_BIN" "$INSTALL_DIR/scripts/resolve-data-dir.mjs" "${DATA_DIR_ARGS[@]}")"
-  "$NODE_BIN" "$INSTALL_DIR/scripts/verify-macos-data-path-trust.mjs" --data-dir "$DATA_DIR"
+  VERIFY_DATA_DIR_ARGS=(--data-dir "$DATA_DIR")
+  DEFAULT_DATA_DIR="$("$NODE_BIN" -e 'process.stdout.write(require("node:path").resolve(process.argv[1], "src", "data"))' "$INSTALL_DIR")"
+  # A fresh checkout may not yet have the application-created default leaf.
+  # Only that exact in-repository leaf may be absent; its existing parent chain
+  # must still pass the full trust check and be writable by this user.
+  if [[ "$DATA_DIR" == "$DEFAULT_DATA_DIR" && ! -e "$DATA_DIR" && ! -L "$DATA_DIR" ]]; then
+    VERIFY_DATA_DIR_ARGS+=(--allow-missing-target)
+  fi
+  "$NODE_BIN" "$INSTALL_DIR/scripts/verify-macos-data-path-trust.mjs" "${VERIFY_DATA_DIR_ARGS[@]}"
 fi
 
 if [[ "$SYSTEM_WIDE" != "true" ]]; then
