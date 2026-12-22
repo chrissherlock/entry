@@ -403,3 +403,14 @@ Base path: `/payroll/api/v1`.
 
 - **Non-Goals:** `Entry.Pay` does not perform HR performance reviews, leave-rostering shift optimisation, or direct bank-file transmission (delegated to `Entry.Treasury`).
 - **Extension Points:** Direct ATO STP Phase 2 DSP gateway submission, SuperStream clearing-house API integration, and automated leave-liability accrual journals (`payroll.leave_accrued`).
+
+---
+
+## 16. Document History
+
+| Version | Date | Summary of Changes | Reference |
+| :--- | :--- | :--- | :--- |
+| `0.1` | `2026-12-14` | Initial canonical Level 4 module specification for Entry.Pay. | `812b190c` |
+| `0.2` | `2026-12-20` | Audited cross-module payroll posting rules and clearing accounts. | `#227`, `6917cc96` |
+| `0.3` | `2026-12-22` | Clarified Payroll source-of-truth, evidence-backed calculation snapshots, and Novated deduction acknowledgement contract. | `#529`, `#530`, `#541` |
+| `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |

@@ -54,9 +54,9 @@ Every `docs/specs/modules/entry-<module>.md` file **MUST** start with this stand
 
 ---
 
-## 4. Mandatory 15-Section Structure
+## 4. Mandatory 16-Section Structure
 
-Every module specification **MUST** contain the following **15 sections in exact order**. If a section genuinely does not apply to a module (e.g., `Entry.Books` is the consumer rather than a satellite outbox producer), keep the heading and state *"Not applicable — `<reason>`"* so the structure remains machine-verifiable across all 12 specs.
+Every module specification **MUST** contain the following **16 sections in exact order**. If a section genuinely does not apply to a module (e.g., `Entry.Books` is the consumer rather than a satellite outbox producer), keep the heading and state *"Not applicable — `<reason>`"* so the structure remains machine-verifiable across all 12 specs.
 
 ### Section 1 — Domain Primer, Module Overview, Scope & Where It Fits in Entry.ERP *(For Domain-New Developers)*
 - **Module Overview & Role in the Overall App:** Clear plain-English explanation of what the module is, who uses it (Personal vs. Business personas), which architectural layer it sits in (`Core` / `Layer 2` / `Layer 3` / `Layer 4`), how it fits into the overall Entry.ERP suite alongside `Entry.Books` and sibling modules, and when a tenant enables or relies on it.
@@ -167,6 +167,18 @@ Every module specification **MUST** contain the following **15 sections in exact
 - Explicit **Non-Goals** (capabilities deliberately excluded or owned by another module so implementers do not duplicate them).
 - **Extension Points** (`ext.*` namespaces, webhooks, custom dimensions, jurisdiction packs) designed for future expansion without breaking core invariants.
 
+### Section 16 — Document History
+Every module specification **MUST** end with a chronological `## 16. Document History` Markdown table tracking material revisions to the specification:
+
+```markdown
+## 16. Document History
+
+| Version | Date | Summary of Changes | Reference |
+| :--- | :--- | :--- | :--- |
+| `0.1` | `YYYY-MM-DD` | Initial canonical Level 4 module specification. | `<commit / PR / ADR>` |
+| `1.0` | `YYYY-MM-DD` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table). | `<commit / PR>` |
+```
+
 ---
 
 ## 5. Mandatory Research & Provenance Protocol *(Before Writing or Updating Any Spec)*
@@ -202,9 +214,21 @@ Every module specification **MUST** be grounded in a complete evidence sweep —
 
 ---
 
-## 7. CI Governance Contract *(Planned Rollout After Exemplar Lock)*
+## 7. CI Governance Contract
 
-Once the first exemplar ([`entry-books.md`](modules/entry-books.md)) is reviewed and approved, and all 12 specs are upgraded to this standard, an architecture test in `test/architecture/module-registry/` will enforce:
-- Presence of the standardized metadata header (`Document Level`, `Canonical Module Key`, `Last Source Audit`).
-- Presence of all 15 mandatory top-level section headings (`## 1.` through `## 15.`).
+[`test/architecture/module-registry/module-spec-standard-contract.test.js`](../../test/architecture/module-registry/module-spec-standard-contract.test.js) automatically enforces this standard across all 12 canonical module specifications:
+- Presence of the standardized Markdown metadata table (`Document Level`, `Spec Standard`, `Canonical Module Key`, `Last Source Audit`).
+- Presence of all 16 mandatory top-level section headings (`## 1.` through `## 16.`) in exact ascending order.
+- Presence of the 6-diagram UML-informed Mermaid suite (`flowchart LR`, `flowchart TD`, `stateDiagram-v2`, `erDiagram`, `sequenceDiagram`).
+- Presence of the `## 16. Document History` Markdown table (`| Version | Date | Summary of Changes | Reference |`).
 - Every relative file link inside `docs/specs/modules/*.md` resolves cleanly.
+
+---
+
+## 8. Document History
+
+| Version | Date | Summary of Changes | Reference |
+| :--- | :--- | :--- | :--- |
+| `1.0` | `2026-12-22` | Created canonical Module Specification Standard (15-section blueprint). | `96569273` |
+| `1.1` | `2026-12-22` | Added GitHub issue/PR sweep, all-levels documentation audit, target-state contract philosophy, zero-assumed-domain-knowledge rule, explicit Module Scope, and 6-diagram UML-informed Mermaid suite. | `191d3109`, `d9eaa223`, `d77d4262`, `ea3467d4`, `b35d4ef9` |
+| `1.2` | `2026-12-22` | Standardized document metadata as a Markdown table and added mandatory Section 16 (`Document History`). | `318babf7` |

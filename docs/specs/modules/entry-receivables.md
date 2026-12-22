@@ -258,3 +258,13 @@ Shared outbox dispatcher (`ADR-0018`), durable idempotency key store (`#134`), a
 ## 15. Non-Goals, Boundaries & Future Extension Points
 - **Non-Goals:** Bank statement ingestion & settlement (`Entry.Treasury`), supplier billing (`Entry.Payables`), CRM sales pipelines.
 - **Extension Points:** Multi-currency foreign-currency AR invoicing (`#126`), automated PDF invoice/statement emailing to customer contacts, online payment links (Stripe/PayTo) via webhooks.
+
+---
+
+## 16. Document History
+
+| Version | Date | Summary of Changes | Reference |
+| :--- | :--- | :--- | :--- |
+| `0.1` | `2026-12-18` | Initial canonical Level 4 module specification for Entry.Receivables and Order-to-Cash workflows. | `85411baa`, `#166` |
+| `0.2` | `2026-12-19` | Added line-level mixed taxable/GST-free contract, credit memo composer, partial-credit tax reversal, and effective-dated tax provenance. | `#174`, `#176`, `#181`, `#182` |
+| `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |

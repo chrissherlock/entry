@@ -372,3 +372,13 @@ Base path: `/projects/api/v1`.
 
 - **Non-Goals:** `Entry.Projects` does not replace agile issue trackers (Jira/Linear), Gantt resource-levelling tools, or employee payroll timesheet processing.
 - **Extension Points:** Direct time-and-materials invoice generation in `Entry.Receivables`, automated onerous-contract loss-provision accruals under AASB 137, and multi-currency foreign client contracts.
+
+---
+
+## 16. Document History
+
+| Version | Date | Summary of Changes | Reference |
+| :--- | :--- | :--- | :--- |
+| `0.1` | `2026-12-14` | Initial canonical Level 4 module specification for Entry.Projects. | `59643c78` |
+| `0.2` | `2026-12-20` | Audited project cost allocation and PoC revenue recognition posting rules. | `#227`, `6917cc96` |
+| `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |

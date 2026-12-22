@@ -391,3 +391,14 @@ Base path: `/tax/api/v1`.
 
 - **Non-Goals:** `Entry.Tax` does not mutate historical `Entry.Books` journals, does not calculate employee payroll PAYG (owned by `Entry.Pay`), and does not replace professional advice from a registered tax agent.
 - **Extension Points:** Direct ATO SBR2 / PLS digital lodgement gateway, automated UK HMRC MTD VAT OAuth submission, and employer-level multi-benefit RFBA aggregation service.
+
+---
+
+## 16. Document History
+
+| Version | Date | Summary of Changes | Reference |
+| :--- | :--- | :--- | :--- |
+| `0.1` | `2026-12-14` | Initial canonical Level 4 module specification for Entry.Tax. | `812b190c` |
+| `0.2` | `2026-12-20` | Audited tax accounting boundary and BAS settlement rules. | `#227`, `6917cc96` |
+| `0.3` | `2026-12-22` | Added immutable employee-vehicle GST component and FBT/RFBA evidence assessment contracts. | `#535`, `02da2c34` |
+| `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |

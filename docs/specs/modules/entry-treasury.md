@@ -232,3 +232,13 @@ Shared RFC-4180 CSV parser (`ADR-0017`), shared outbox dispatcher (`ADR-0018`), 
 ## 15. Non-Goals, Boundaries & Future Extension Points
 - **Non-Goals:** General Ledger (`Entry.Books`), customer AR aging (`Entry.Receivables`), supplier 3-way matching (`Entry.Payables`).
 - **Extension Points:** Open Banking / CDR live bank feed connectors via scoped Service Principals, automated bank categorization rules, multi-currency FX hedging accounts.
+
+---
+
+## 16. Document History
+
+| Version | Date | Summary of Changes | Reference |
+| :--- | :--- | :--- | :--- |
+| `0.1` | `2026-12-14` | Initial canonical Level 4 module specification for Entry.Treasury. | `7f824254` |
+| `0.2` | `2026-12-20` | Audited cross-module posting rules and bank reconciliation boundaries. | `#227`, `6917cc96` |
+| `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |

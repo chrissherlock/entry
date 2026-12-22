@@ -411,3 +411,13 @@ Base path: `/loans/api/v1`.
 
 - **Non-Goals:** `Entry.Loan` does not originate bank loans, initiate direct debit pulls, or perform credit-bureau underwriting.
 - **Extension Points:** Automated RBA/central-bank cash-rate feed alerts, syndicated multi-lender participation tranches, and interest-rate swap hedge effectiveness tracking under AASB 9.
+
+---
+
+## 16. Document History
+
+| Version | Date | Summary of Changes | Reference |
+| :--- | :--- | :--- | :--- |
+| `0.1` | `2026-12-14` | Initial canonical Level 4 module specification for Entry.Loan. | `7f824254` |
+| `0.2` | `2026-12-20` | Audited cross-module posting rules for loan interest accrual and repayments. | `#227`, `6917cc96` |
+| `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |

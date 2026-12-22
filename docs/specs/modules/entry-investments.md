@@ -389,3 +389,13 @@ Base path: `/investments/api/v1`.
 
 - **Non-Goals:** `Entry.Investments` does not execute live stock-exchange orders, provide financial advice, or run real-time streaming market-price feeds.
 - **Extension Points:** Configurable parcel-selection strategies beyond FIFO (LIFO, Minimum-Gain, Specific-ID lot picking), automated ASX/NYSE corporate-action feeds, and unrealised mark-to-market revaluation snapshots.
+
+---
+
+## 16. Document History
+
+| Version | Date | Summary of Changes | Reference |
+| :--- | :--- | :--- | :--- |
+| `0.1` | `2026-12-14` | Initial canonical Level 4 module specification for Entry.Investments. | `59643c78` |
+| `0.2` | `2026-12-20` | Audited investment trade, dividend, and realised CGT posting rules. | `#227`, `6917cc96` |
+| `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |

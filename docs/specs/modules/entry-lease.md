@@ -479,3 +479,14 @@ Follows Entry v2 Daintree standards: 3 concise headline KPIs (no clutter cards),
 
 - **Non-Goals:** `Entry.Lease` does not act as a fleet telematics/GPS tracker, does not execute bank EFT/ABA files directly, and does not author ad-hoc general ledger journals outside its versioned event contracts.
 - **Extension Points:** Multi-currency foreign-lease FX remeasurement under AASB 121, automated lessor sublease net-investment schedules, and bulk CPI indexation imports from official statistical feeds.
+
+---
+
+## 16. Document History
+
+| Version | Date | Summary of Changes | Reference |
+| :--- | :--- | :--- | :--- |
+| `0.1` | `2026-12-14` | Initial canonical Level 4 module specification for Entry.Lease. | `7f824254` |
+| `0.2` | `2026-12-20` | Audited cross-module posting rules across commercial and novated leases. | `#227`, `6917cc96` |
+| `0.3` | `2026-12-22` | Consolidated leasing domain/tax companion specs and assigned employee-vehicle event contracts to #512. | `303a4f5e`, `7bba3f07`, `#512` |
+| `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |

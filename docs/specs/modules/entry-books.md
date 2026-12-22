@@ -643,3 +643,14 @@ node --test test/unit/books/*.test.js test/unit/ui/ux-stage3-4-books-treasury-v2
   - **Custom Dimensions (`departments`, `projects`, `locations`):** Extensible tagging on `journal_lines` powering dimensional profitability without schema churn.
   - **Jurisdiction Packs:** New country tax presets and statutory return mappings plug into `tax_settings`, `tax_codes`, and `tax_code_versions`.
   - **Third-Party Integrations (`ext.*` / `int.*`):** Scoped Service Principals, one-way `ext.*` capability registration, and HMAC-SHA256 signed webhooks for external accounting/BI tools.
+
+---
+
+## 16. Document History
+
+| Version | Date | Summary of Changes | Reference |
+| :--- | :--- | :--- | :--- |
+| `0.1` | `2026-12-14` | Initial canonical Level 4 module specification for Entry.Books. | `7f824254` |
+| `0.2` | `2026-12-19` | Added mixed taxable/GST-free Receivables line rules, exact partial-credit tax reversal, and effective-dated tax provenance. | `#174`, `#181`, `#182` |
+| `0.3` | `2026-12-21` | Audited cross-module posting rules and documented Books SQLite schema v6. | `#227`, `070ec595` |
+| `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard exemplar (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `75f4eff5`, `b35d4ef9`, `318babf7` |

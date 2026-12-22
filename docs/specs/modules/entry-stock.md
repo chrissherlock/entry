@@ -373,3 +373,13 @@ Base path: `/stock/api/v1`.
 
 - **Non-Goals:** `Entry.Stock` does not run MRP factory floor scheduling, barcode printer hardware drivers, or third-party carrier shipping label generation.
 - **Extension Points:** Bill-of-Materials (BOM) light assembly kitting, serial-number warranty tracking, and automated supplier reorder PO suggestions to `Entry.Payables`.
+
+---
+
+## 16. Document History
+
+| Version | Date | Summary of Changes | Reference |
+| :--- | :--- | :--- | :--- |
+| `0.1` | `2026-12-14` | Initial canonical Level 4 module specification for Entry.Stock. | `812b190c` |
+| `0.2` | `2026-12-20` | Audited cross-module inventory and COGS posting rules. | `#227`, `6917cc96` |
+| `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |

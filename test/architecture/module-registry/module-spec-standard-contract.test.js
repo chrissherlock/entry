@@ -27,9 +27,11 @@ test('module-specification-standard.md exists as the normative Level 4 meta-spec
   assert.ok(fs.existsSync(SPEC_STANDARD_PATH), 'docs/specs/module-specification-standard.md must exist');
   const content = fs.readFileSync(SPEC_STANDARD_PATH, 'utf8');
   assert.match(content, /Module Specification Standard/i);
+  assert.match(content, /^\| Field \| Value \|\n\| :--- \| :--- \|/m);
+  assert.match(content, /^\| Version \| Date \| Summary of Changes \| Reference \|\n\| :--- \| :--- \| :--- \| :--- \|/m);
 });
 
-test('all 12 canonical module specs conform to the 15-section standard metadata and heading order', () => {
+test('all 12 canonical module specs conform to the 16-section standard metadata, heading order, and Document History', () => {
   assert.equal(SPEC_ENTRIES.length, 12, 'Expected 12 canonical module specs in CANONICAL_MODULE_REGISTRY');
 
   for (const entry of SPEC_ENTRIES) {
@@ -53,7 +55,7 @@ test('all 12 canonical module specs conform to the 15-section standard metadata 
     }
 
     let previousIndex = -1;
-    for (let section = 1; section <= 15; section += 1) {
+    for (let section = 1; section <= 16; section += 1) {
       const headingRegex = new RegExp(`^## ${section}\\.\\s+.+$`, 'm');
       const match = headingRegex.exec(content);
       assert.ok(
@@ -66,6 +68,12 @@ test('all 12 canonical module specs conform to the 15-section standard metadata 
       );
       previousIndex = match.index;
     }
+
+    assert.match(
+      content,
+      /^## 16\.\s+Document History\s*\n\s*\n\| Version \| Date \| Summary of Changes \| Reference \|\n\| :--- \| :--- \| :--- \| :--- \|\n\| `[^`]+` \| `\d{4}-\d{2}-\d{2}` \| .+ \| .+ \|/m,
+      `${entry.moduleSpecPath} must include a populated "## 16. Document History" table`
+    );
   }
 });
 

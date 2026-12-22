@@ -287,3 +287,14 @@ All multi-field creation workflows render as **full-page inline views** with `â†
 ## 15. Non-Goals, Boundaries & Future Extension Points
 - **Non-Goals:** Bank statement reconciliation (`Entry.Treasury`), customer billing (`Entry.Receivables`), perpetual inventory valuation (`Entry.Stock`).
 - **Extension Points:** OCR automated bill capture feeding `POST /payables/api/v1/invoices`, ABA/ISO-20022 bank file export generator, vendor portal self-service onboarding via scoped Service Principals.
+
+---
+
+## 16. Document History
+
+| Version | Date | Summary of Changes | Reference |
+| :--- | :--- | :--- | :--- |
+| `0.1` | `2026-12-14` | Initial canonical Level 4 module specification for Entry.Payables. | `812b190c` |
+| `0.2` | `2026-12-20` | Audited cross-module posting rules and defined Books-native vs. satellite ownership boundary. | `#227`, `#127`, `#241` |
+| `0.3` | `2026-12-22` | Added invoice-backed payment item preparation contract. | `34aae121` |
+| `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
