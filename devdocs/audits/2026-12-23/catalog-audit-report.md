@@ -1,0 +1,310 @@
+# Catalog audit subsystem — initial audit report
+
+**Report date:** 23 December 2026  
+**Repository:** [`chrissherlock/entry`](https://github.com/chrissherlock/entry)  
+**Audit parent:** [#694 — Inventory and define migration of operator state for versioned deployments](https://github.com/chrissherlock/entry/issues/694)  
+**Audited branch:** `fix/672-catalog-path-containment`  
+**Audited commit:** [`7620baea713a822bb18349e020e0b8c3320dd93e`](https://github.com/chrissherlock/entry/commit/7620baea713a822bb18349e020e0b8c3320dd93e)  
+**Related PR:** [#675 — Catalog path containment](https://github.com/chrissherlock/entry/pull/675) — draft PR used as the source branch under review. **It is not a remediation PR for the audit findings below.**  
+**Review status:** In progress; this is the initial checkpoint, not a declaration that the Catalog module is fully audited.
+
+---
+
+## 1. Executive summary
+
+The Catalog audit subsystem has been reviewed in seven batches, covering **112 review areas**. The scope was kept to Catalog audit behaviour and its direct boundaries: event creation and integrity, authentication and session lifecycle, request instrumentation, Catalog-wide versus tenant-local audit data, migration, backup/restore, package workflows, and de-identified cloning.
+
+The review produced or consolidated **24 open issue records (#715–#738)**:
+
+- **14 findings** concern event integrity, validation, querying, export, migration and request-outcome recording (#715–#728).
+- **10 further findings** concern identity, bootstrap, session/authentication coverage, request context, data minimisation and cloning (#729–#738).
+- Two adjacent records are also relevant: [#713](https://github.com/chrissherlock/entry/issues/713), a denied password-change audit event rolled back with its transaction, and [#714](https://github.com/chrissherlock/entry/issues/714), an optional enhancement for automated immutable off-host archival. #714 is not a defect in the documented current operating model and is not a child finding of this Catalog audit.
+
+The review did **not** change application source or tests. No tests were run as part of these audit batches. The findings are therefore recorded for subsequent issue-driven implementation and validation; none should be interpreted as fixed.
+
+### Main themes
+
+1. **Integrity semantics:** the hash chain does not currently cover the database event ID, and verification has memory-scaling and event-version handling gaps.
+2. **Event input and presentation:** invalid outcomes, timestamps, malformed JSON, sparse arrays and legacy payload conversion need stronger handling.
+3. **Coverage at security boundaries:** some authentication, CSRF and rate-limit rejections occur before Catalog request instrumentation.
+4. **Identity and lifecycle:** bootstrap paths, actor identity and opportunistic session cleanup do not consistently produce the required audit evidence.
+5. **Data minimisation:** package promotion and de-identified clones can carry tenant/user information into places where it should not remain.
+6. **Operational resilience:** export backpressure, migration scale and loss of response-finish events need attention.
+7. **Trust boundary:** local hash chaining is tamper-evident, not protection against a sufficiently privileged operator who can rewrite the database and recompute the chain. Operator-managed immutable off-host archival is documented; automatic archival is a separate optional enhancement.
+
+---
+
+## 2. Scope, method and limitations
+
+### 2.1 Scope
+
+The audit focused on the **Catalog audit subsystem**, not a general audit of all Catalog functionality. Related Catalog workflows were inspected where they create, carry, omit or expose audit evidence. In particular, tenant cloning was inspected because the de-identification process copies a tenant database and its credentials/data into a new environment.
+
+Reviewed source and documentation included, as applicable to each batch:
+
+- `src/models/catalog/audit-events.js`
+- `src/models/catalog/catalog.js`
+- `src/models/catalog/deidentify.js`
+- `src/models/catalog/migrate-to-catalog.js`
+- `src/controllers/catalog.js`
+- `src/controllers/auth.js`
+- `src/controllers/tokens.js`
+- relevant authentication, middleware and database setup paths, including `src/app.js` and `src/models/ledger/db.js`
+- Catalog integration tests, including audit, token, cloning, package, pipeline, backup and restore coverage
+- [ADR-0022 — Durable Catalog security audit events](../../docs/adr/0022-durable-catalog-security-audit-events.md)
+- [Catalog audit operations guide](../../docs/operations/catalog-audit-guide.md)
+
+The review used the exact branch and commit identified above. Findings were checked against existing issue records to avoid knowingly creating duplicates. Where a previously filed issue already covered the gap, the batch log references that issue instead of creating another.
+
+### 2.2 Review method
+
+For each review area, the audit considered:
+
+- what event should be recorded and where the event is appended;
+- whether event content is sufficient, stable and appropriately minimised;
+- whether the event append is atomic with the state mutation;
+- whether authentication/authorisation failures are recorded at the boundary where they occur;
+- whether request context and actor identity are retained;
+- whether pagination, export, verification and migration remain bounded and expose corruption honestly;
+- whether tests exercise the relevant success, failure, rollback, concurrency and restart cases;
+- whether ADRs and operational guidance match the implementation.
+
+A finding was logged only where a concrete gap was supported by the inspected implementation. “No new defect confirmed” means no additional finding was established in that review pass; it is not a guarantee that the area is defect-free.
+
+### 2.3 Limitations
+
+- This is a source-and-test review, not a penetration test, production audit or independent cryptographic assessment.
+- No runtime test suite was executed during the audit batches.
+- The audit was performed against the branch snapshot stated above. Subsequent changes may alter the findings.
+- Several issues are hardening, scalability or resilience findings; they do not all imply a demonstrated exploit or current data loss.
+- Cross-database/filesystem atomicity limitations already documented in ADR-0022 were not duplicated as new audit issues unless a distinct audit-evidence defect was found.
+- The Catalog module has **not** been declared fully reviewed. Further batches are expected and will be appended to this report.
+
+---
+
+## 3. Batch-by-batch review register
+
+Every reviewed area is listed below, including areas where no new issue was raised. Issue references point to the detailed register in section 4.
+
+### Batch 1 — eight areas
+
+1. **Event schema and append-only enforcement** — reviewed structured event fields, SQLite append-only triggers and indexes. Ordinary SQL UPDATE/DELETE protections are present. The privileged database-owner limitation is documented.
+2. **Append transaction and mutation atomicity** — reviewed writer participation in enclosing transactions and Catalog mutation wrappers. Bootstrap/first-run exceptions are tracked in [#730](https://github.com/chrissherlock/entry/issues/730).
+3. **Hash-chain identity coverage** — event ID is omitted from the canonical hash payload and verifier reconstruction. Logged [#729](https://github.com/chrissherlock/entry/issues/729).
+4. **Sensitive-data sanitisation and writer input** — reviewed recursive sanitisation and event fields. Existing API-key redaction and outcome validation gaps are [#715](https://github.com/chrissherlock/entry/issues/715) and [#717](https://github.com/chrissherlock/entry/issues/717); no additional current caller leaking a raw API key was established.
+5. **Actor identity and attribution** — most administrator mutation events retain a username but omit the stable Catalog administrator ID. Logged [#731](https://github.com/chrissherlock/entry/issues/731).
+6. **Query, filtering and pagination** — reviewed bounded pages, cursors, filters and ordering. Existing timestamp, malformed-details, query-plan and memory-scaling findings are [#720](https://github.com/chrissherlock/entry/issues/720), [#721](https://github.com/chrissherlock/entry/issues/721), [#724](https://github.com/chrissherlock/entry/issues/724) and [#719](https://github.com/chrissherlock/entry/issues/719).
+7. **Export and request-outcome lifecycle** — reviewed route protection, no-store headers, NDJSON iteration, response completion and disconnect semantics. Existing gaps are [#718](https://github.com/chrissherlock/entry/issues/718) and [#728](https://github.com/chrissherlock/entry/issues/728).
+8. **Legacy conversion and bootstrap coverage** — reviewed legacy conversion and administrator import/seeding. Existing conversion findings are [#723](https://github.com/chrissherlock/entry/issues/723), [#725](https://github.com/chrissherlock/entry/issues/725) and [#727](https://github.com/chrissherlock/entry/issues/727). Bootstrap event coverage and first-run atomicity were logged as [#730](https://github.com/chrissherlock/entry/issues/730).
+
+**New findings:** #729, #730, #731.
+
+### Batch 2 — eight areas
+
+1. **Audit table schema and database constraints** — required fields, outcome CHECK constraint, event-hash uniqueness, indexes and append-only triggers reviewed. Event-ID omission remains #729.
+2. **Append transaction and concurrent writers** — `BEGIN IMMEDIATE`, chain-head lookup, transaction participation and rollback reviewed. No new defect confirmed; appenders are serialised before reading the head.
+3. **Request-context propagation and metadata** — AsyncLocalStorage context, request ID, source IP, user-agent, authentication method and early boundary events reviewed. No new defect confirmed in this pass; related redaction hardening remains #715.
+4. **Audit API authentication and authorisation** — Catalog Admin session protection and inventory bearer-token separation reviewed. No new access-control defect confirmed.
+5. **Catalog Admin session lifecycle** — login, logout, expiry, disablement, password-change invalidation and cleanup reviewed. Expired sessions can be silently purged during a later session creation. Logged [#732](https://github.com/chrissherlock/entry/issues/732).
+6. **Administrator mutation transaction coverage** — create/update/disable/password-change methods and atomic wrapper reviewed. Existing issues #713 and #730 cover identified exceptions; no additional defect confirmed.
+7. **Audit query and response handling** — cursor/limit/filter construction, no-store headers, list error handling and integrity responses reviewed. Existing #718, #720, #721 and #724 cover identified gaps.
+8. **ADR and operational contract** — implementation compared with ADR-0022 and operations guide. The local-chain trust boundary and operator-managed archival model are accurately documented. Automatic archival remains optional enhancement [#714](https://github.com/chrissherlock/entry/issues/714).
+
+**New finding:** #732.
+
+### Batch 3 — 16 areas
+
+1. **Event schema and database constraints** — required fields, outcome constraint, event-hash uniqueness, indexes and append-only triggers. No additional defect beyond #729.
+2. **Append transaction semantics** — enclosing transaction and standalone `BEGIN IMMEDIATE` reviewed. No new defect confirmed.
+3. **Hash payload identity** — event ID omitted from hash payload and verifier. Existing #729.
+4. **Integrity verification** — full history materialised in memory and unknown event versions not rejected. Existing #719 and #722; #729 also affects identity integrity.
+5. **Sensitive-data sanitisation** — API-key naming variants and sparse-array canonicalisation remain #715 and #726. No additional current raw-key leak established.
+6. **Writer input validation** — unsupported outcomes default to success and timestamps are not validated. Existing #717 and #720.
+7. **Search filters and pagination** — timestamp validation, malformed JSON presentation and query-plan scalability remain #720, #721 and #724.
+8. **NDJSON export** — bounded page reads but no response-backpressure handling. Existing #718.
+9. **HTTP request outcome middleware** — client-error reason mapping and close-before-finish handling. Existing #716 and #728.
+10. **Catalog audit endpoint authorisation** — list/export/integrity protected by Catalog Admin session; inventory-only bearer scope cannot access them. No new defect confirmed.
+11. **Catalog Admin authentication and setup request context** — login/logout/setup events are outside the middleware that supplies request ID, source IP and user-agent. Logged [#734](https://github.com/chrissherlock/entry/issues/734).
+12. **Catalog Admin session lifecycle** — successful login/logout and observed expiry events exist; opportunistic purge remains #732.
+13. **Bearer-token authentication failures** — valid-format tenant service token resolving to an existing system but rejected by tenant authentication can return 401 before Catalog request instrumentation. Logged [#733](https://github.com/chrissherlock/entry/issues/733).
+14. **Inventory access auditing** — successful access, denied paths, last-used update and event transaction reviewed. No additional defect confirmed.
+15. **Administrator mutation coverage and atomicity** — existing findings #713, #730 and #731 remain applicable; no additional distinct mutation defect confirmed.
+16. **Legacy audit migration and documentation** — unbounded migration reads and non-object/malformed payload preservation remain #723, #725 and #727. ADR-0022/operations guide accurately describe the trust boundary and operator-managed archival.
+
+**New findings:** #733, #734.
+
+### Batch 4 — 16 areas
+
+1. **CSRF rejection coverage** — global CSRF middleware can return 403 before Catalog router instrumentation, leaving no Catalog audit event. Logged [#735](https://github.com/chrissherlock/entry/issues/735).
+2. **Inventory rate-limit rejection coverage** — inventory bearer rate limiter can return 429 before Catalog authentication/router instrumentation. Included in #735; remediation must avoid audit-write amplification.
+3. **Middleware ordering** — CSRF, inventory rate limiting and multi-database bearer authentication run before generic Catalog request-outcome instrumentation. Existing #733 and #735 cover distinct paths.
+4. **Request-tracing correlation** — request IDs are available before Catalog routing; auth/setup metadata gap remains #734.
+5. **Source-IP and proxy boundary** — reviewed server-observed IP and trusted-proxy handling. No new defect confirmed.
+6. **Catalog Admin login outcomes** — missing credentials, invalid credentials, disabled accounts and success have model-level events. Request metadata gap remains #734.
+7. **Catalog Admin logout outcomes** — session deletion and logout event are transactionally coupled. Request metadata gap remains #734.
+8. **First-run setup outcome** — event append occurs after setup transaction; existing #730 and #734.
+9. **Catalog session cookie resolution** — observed expiry/disablement is logged; opportunistic purge remains #732.
+10. **Invalid Catalog session cookies** — malformed/unresolved credentials fall through as unauthenticated and protected-route denial instrumentation applies. No new defect confirmed.
+11. **Tenant bearer rejection branches** — invalid format, missing/archived system and thrown authentication paths reviewed; specific valid-format rejection gap remains #733.
+12. **Catalog read-token lifecycle** — creation/revocation transactions and hashed credential storage reviewed. No new defect confirmed.
+13. **Read-token expiry behaviour** — expired credentials rejected and access denied; no separate scheduled-expiry event is required by the reviewed contract. No new issue raised.
+14. **Inventory last-used atomicity** — successful read updates last-used metadata and appends inventory event transactionally. No new defect confirmed.
+15. **Audit API self-observation** — list/export/integrity access recorded post-response and visible in subsequent reads/exports. No new defect confirmed.
+16. **ADR and operations-guide alignment** — documentation accurately describes intended coverage, but pre-router CSRF/rate-limit rejections are missing. Existing #735.
+
+**New finding:** #735.
+
+### Batch 5 — 16 areas
+
+1. **Central event construction** — username-based event path omits stable actor IDs. Existing #731.
+2. **Outcome classification** — action-name inference and invalid-outcome coercion reviewed. Existing #717; no separate issue.
+3. **Event action and target naming** — reviewed action/target consistency. No additional concrete defect confirmed.
+4. **Read-token creation** — raw secret returned once, hash stored, event records scope/expiry only. No new defect confirmed.
+5. **Read-token revocation** — transactionally coupled and idempotent. No new defect confirmed.
+6. **Read-token authentication** — format, ID, hash, scope, revocation and expiry checked; tenant-token denial gap remains #733.
+7. **Inventory access evidence** — last-used update and success event share transaction; no new defect confirmed.
+8. **Catalog Admin login event content** — outcomes represented without passwords/session tokens; request metadata gap #734.
+9. **Catalog Admin session creation** — session and login event share transaction; purge gap #732.
+10. **Catalog Admin logout** — session deletion and event share transaction; metadata gap #734.
+11. **First-run setup event boundary** — account state commits before event append; #730 and #734.
+12. **Global settings audit** — mutation/event transaction reviewed. No additional defect confirmed.
+13. **Package creation/import evidence** — event records identity/checksum prefix, not full package payload. No new defect confirmed.
+14. **Package promotion evidence** — raw `diff.sections` copied to Catalog-wide event, including arbitrary configuration before/after values and recurring-template lines. Logged [#736](https://github.com/chrissherlock/entry/issues/736).
+15. **Tenant-local versus Catalog-wide audit boundary** — tenant-local audit may retain detailed configuration evidence; #736 concerns unnecessary duplication into cross-system Catalog audit.
+16. **Backup/restore and cross-resource event semantics** — filesystem/database atomicity limitations already documented in ADR-0022; no additional audit-specific defect confirmed.
+
+**New finding:** #736.
+
+### Batch 6 — 16 areas
+
+1. **Global Catalog settings mutation** — event records validated settings; no signing secret included. No new defect confirmed.
+2. **Default-system changes** — set/clear operations emit distinct events. No new defect confirmed.
+3. **System create/archive/restore/tutorial/environment changes** — corresponding mutation events reviewed. No new defect confirmed.
+4. **System deletion ordering** — registry deletion and event are committed together; filesystem/module cleanup follows outside transaction. Existing documented cross-resource recovery limitation.
+5. **Tutorial factory reset** — per-system events exist, but multi-system workflow is not one atomic operation. Existing lifecycle/recovery contract; no separate audit defect.
+6. **Pipeline creation/deletion** — pipeline and stage association events reviewed. No new defect confirmed.
+7. **Pipeline provisioning from scratch** — completion summary event reviewed; cross-resource limitations remain documented.
+8. **Pipeline provisioning from existing systems** — source/target identifiers and clone mode recorded; no raw tenant records copied. No new defect confirmed.
+9. **Structure-only system cloning** — successful clone event records source/environment/user-migration summary. No new defect confirmed.
+10. **De-identified/full-unmasked cloning event distinction** — modes distinguished and aggregate summary used. No new defect confirmed in event payload itself.
+11. **Backup creation** — event records size, attachment count and database types, not contents or attachment names. No new defect confirmed.
+12. **Restore as a new system** — event records component counts/types and source name, not restored DB contents. No new defect confirmed.
+13. **Restore over existing system** — overwrite mode and component metadata recorded; filesystem/database effects not transactionally atomic with Catalog event, as documented.
+14. **Change-package export/import** — export covered by HTTP outcome instrumentation; import validates package integrity and records identity/checksum prefix. No new defect confirmed.
+15. **Package preview and TEST verification** — preview read-only; verification updates package state and appends event. No new defect confirmed.
+16. **Promotion data minimisation and tenant-local audit** — raw diff sections remain in Catalog-wide event. Existing #736.
+
+**New findings:** none.
+
+### Batch 7 — 32 areas
+
+1. **Catalog database initialization and additive schema changes** — startup tables/columns and ERP module constraints reviewed. No new audit-specific defect confirmed.
+2. **ERP system registration backfill** — missing ERP identifiers/modules repaired transactionally. No new audit-specific defect confirmed.
+3. **Catalog settings reads** — package-signing secret and setup-token hash excluded from returned settings. No new defect confirmed.
+4. **Catalog settings writes** — validated settings mutation and event append reviewed. No new defect confirmed.
+5. **Legacy structured-audit conversion** — ID-ordered conversion is transactionally grouped with old-table removal. Existing #723, #725 and #727 cover scale/payload-preservation issues.
+6. **Central Catalog event wrapper** — defaults and outcome handling reviewed. Existing #731 and #717.
+7. **Audit context API** — async context propagation reviewed; auth/setup metadata gap remains #734.
+8. **Catalog read-token creation** — high-entropy token generation, hash persistence and event transaction reviewed. No new defect confirmed.
+9. **Catalog read-token listing** — raw tokens/hashes not returned. No new defect confirmed.
+10. **Catalog read-token revocation** — revocation/event transaction reviewed; idempotency retained. No new defect confirmed.
+11. **Catalog read-token authentication** — validation/scope/revocation/expiry reviewed; #733 remains.
+12. **Inventory access recording** — last-used/event transaction reviewed; pre-router gaps remain #735.
+13. **Catalog first-run setup state** — setup hash cleared with account creation, but event append remains after commit. Existing #730.
+14. **Default Catalog Administrator seeding** — detailed bootstrap event absent. Existing #730.
+15. **Catalog Admin login** — success/denial events exist; request metadata gap #734.
+16. **Catalog Admin session creation and expiry** — opportunistic expired-session purge not separately recorded. Existing #732.
+17. **Catalog Admin session lookup** — observed expired/revoked/disabled handling reviewed. No new defect confirmed.
+18. **Catalog Admin logout** — session deletion/event transaction reviewed; metadata gap #734.
+19. **Catalog Admin create/update/disable** — mutation events/atomicity reviewed; stable actor ID gap #731.
+20. **Catalog Admin password change** — denied-event rollback issue remains #713; no separate finding.
+21. **Package-signing secret initialisation** — secret excluded from settings API and settings audit details. No new defect confirmed.
+22. **Default-system selection** — set/clear events reviewed. No new defect confirmed.
+23. **System path metadata resolution** — Books, attachments and ERP paths pass through Catalog path validators. No new audit-specific defect confirmed.
+24. **System context cache lifecycle** — LRU contexts closed before eviction; swallowed close errors noted as resource-management concern, not a new audit-event defect.
+25. **System creation/registration** — success and module registration events reviewed. No new audit-specific defect confirmed.
+26. **System module enablement/provisioning** — state changes and provisioning summaries reviewed. No new defect confirmed.
+27. **Pipeline lifecycle/provisioning** — creation/deletion/provisioning events reviewed; cross-resource recovery limitations documented.
+28. **Structure-only cloning** — target DB built from configuration snapshot and clone summary event recorded. No new defect confirmed.
+29. **De-identified cloning — tenant API credentials** — de-identification removes sessions but leaves copied `api_tokens`; a source bearer credential can remain valid against the clone. Logged [#737](https://github.com/chrissherlock/entry/issues/737).
+30. **De-identified cloning — user identity** — personal-name fields are pseudonymised but `users.username` is unchanged; identifying usernames can survive. Logged [#738](https://github.com/chrissherlock/entry/issues/738).
+31. **Full-unmasked clone credential handling** — sessions and API tokens are removed; user selection/password policy and explicit unmasked audit reviewed. No additional defect confirmed.
+32. **Backup, restore and package promotion audit payloads** — backup/restore metadata reviewed; promotion payload issue remains #736.
+
+**New findings:** #737 and #738.
+
+---
+
+## 4. Detailed issue register
+
+All issues below were open when this report was prepared. The issue tracker remains the source of truth for current state and acceptance criteria. The descriptions here summarise why each item was logged and the main remediation expected; follow the linked issue for the complete reproduction, source references and acceptance criteria.
+
+**Fix PR/commit tracking rule:** no fixing PR or implementation commit is currently linked for these findings. The audited branch and [PR #675](https://github.com/chrissherlock/entry/pull/675) are review provenance only, not evidence that these audit findings have been fixed. The PR/commit column is intentionally marked pending and should be updated only when a real remediation exists.
+
+| Issue | Finding and required remediation | Status at report date | Fix PR / commit |
+|---|---|---|---|
+| [#715](https://github.com/chrissherlock/entry/issues/715) | **API-key redaction hardening.** Key-name matching misses common variants such as `apiKey`, `api_key` and `api-key`, including free-form string labels. Harden recursive key/value redaction and add variants/sentinel tests. This was logged as hardening; no current caller passing a raw API key was established in the inspected call sites. | Open | Pending — not yet fixed |
+| [#716](https://github.com/chrissherlock/entry/issues/716) | **HTTP failure reason classification.** Non-authentication HTTP failures at 400+ are assigned a server-error reason, misclassifying client errors such as 400/404/409. Map status classes and specific outcomes accurately; test representative response codes. | Open | Pending — not yet fixed |
+| [#717](https://github.com/chrissherlock/entry/issues/717) | **Invalid audit outcomes fail open.** Unsupported outcome values are silently coerced to `success`. Reject invalid values rather than recording false success; add writer-level tests. Existing call sites inspected used valid values, so no current misclassified caller was demonstrated. | Open | Pending — not yet fixed |
+| [#718](https://github.com/chrissherlock/entry/issues/718) | **NDJSON export ignores response backpressure.** Export pages are bounded, but `res.write()` return values are ignored and the stream never waits for `drain`. Make streaming backpressure-aware and test a slow client/large export. | Open | Pending — not yet fixed |
+| [#719](https://github.com/chrissherlock/entry/issues/719) | **Integrity verification loads the full history into memory.** `verify()` uses an all-rows query, retaining the entire event history/details. Verify incrementally with coherent snapshot semantics and bounded memory; test append concurrency during verification. | Open | Pending — not yet fixed |
+| [#720](https://github.com/chrissherlock/entry/issues/720) | **Timestamp and time-range validation.** Writer accepts arbitrary truthy `occurredAt`; list filters compare `from`/`to` lexically without validating timestamps or reversed ranges. Validate canonical timestamps and ranges; add boundary tests. | Open | Pending — not yet fixed |
+| [#721](https://github.com/chrissherlock/entry/issues/721) | **Malformed details JSON is hidden.** List handling catches parse errors and substitutes `{}`, while integrity verification reports invalid JSON. Surface corruption explicitly in list/export rather than making a damaged record look empty. | Open | Pending — not yet fixed |
+| [#722](https://github.com/chrissherlock/entry/issues/722) | **Unknown event versions are not rejected.** Writer emits v1, but verifier includes arbitrary stored versions in v1 canonical reconstruction without version dispatch/rejection. Reject unsupported versions or implement version-specific verification; test unknown versions. | Open | Pending — not yet fixed |
+| [#723](https://github.com/chrissherlock/entry/issues/723) | **Legacy audit migration is unbounded.** Migration reads all legacy rows/details into memory before conversion. Convert incrementally while preserving atomic migration semantics and add large-table coverage. | Open | Pending — not yet fixed |
+| [#724](https://github.com/chrissherlock/entry/issues/724) | **Audit time-range query scalability.** The occurred-at index does not generally satisfy ordering by ID for variable timestamps; actor substring search is not accelerated by an ordinary B-tree. Measure query plans and add appropriate indexing/query strategy where justified. | Open | Pending — not yet fixed |
+| [#725](https://github.com/chrissherlock/entry/issues/725) | **Non-object legacy details are not preserved.** Migration spreads parsed arrays/strings into an object, changing their original JSON shape/content. Preserve original payload and represent migration metadata without silently coercing the legacy value. | Open | Pending — not yet fixed |
+| [#726](https://github.com/chrissherlock/entry/issues/726) | **Sparse arrays hash inconsistently.** Sanitisation preserves sparse-array holes; persistence via JSON turns holes into null, while canonical `stableJson()` emits empty slots. Normalise sparse arrays before hashing and test immediate verification. | Open | Pending — not yet fixed |
+| [#727](https://github.com/chrissherlock/entry/issues/727) | **Malformed legacy payload bytes are discarded.** Migration replaces invalid JSON with a marker object and then drops the legacy table, losing original bytes useful for forensics. Preserve malformed raw payload in a safe recoverable form while flagging corruption. | Open | Pending — not yet fixed |
+| [#728](https://github.com/chrissherlock/entry/issues/728) | **Premature response termination is not audited.** Middleware listens only for response `finish`; client disconnect/response `close` before finish can leave no outcome event, even after a mutation committed. Record premature termination accurately and test disconnect after commit. | Open | Pending — not yet fixed |
+| [#729](https://github.com/chrissherlock/entry/issues/729) | **Event IDs are outside the hash-chain payload.** IDs drive ordering/pagination but are omitted from the canonical payload and verifier. Include identity in a versioned integrity design; handle compatibility and test ID tampering/reordering. | Open | Pending — not yet fixed |
+| [#730](https://github.com/chrissherlock/entry/issues/730) | **Catalog Admin bootstrap/migration lacks complete audit and atomicity.** Default/bootstrap seeding and legacy admin import do not consistently append detailed bootstrap events. First-run setup commits account/token state before appending its event. Define bootstrap event semantics and make relevant state/event changes atomic; add failure/restart tests. | Open | Pending — not yet fixed |
+| [#731](https://github.com/chrissherlock/entry/issues/731) | **Mutation events omit stable administrator IDs.** Most `recordCatalogEvent(actorUsername, ...)` paths preserve only a username and leave `actor_id` empty. Record stable principal ID separately from the username snapshot; test rename/identity continuity. | Open | Pending — not yet fixed |
+| [#732](https://github.com/chrissherlock/entry/issues/732) | **Expired sessions are silently purged.** `createCatalogSession()` deletes expired sessions before they are necessarily looked up, so the expiry event is lost depending on request order. Record expiry/aggregate cleanup evidence transactionally and test cleanup-before-lookup. | Open | Pending — not yet fixed |
+| [#733](https://github.com/chrissherlock/entry/issues/733) | **Rejected tenant service-token authentication is not always recorded.** A valid-format token identifying an existing tenant but rejected by tenant auth can return 401 before normal Catalog route instrumentation. Record a safe authentication-denial event for the rejected path, including inventory boundary behaviour. | Open | Pending — not yet fixed |
+| [#734](https://github.com/chrissherlock/entry/issues/734) | **Authentication/setup events lack request metadata.** Catalog login/logout/first-run setup events are emitted outside middleware that establishes request ID, source IP and user-agent context. Propagate safe request metadata into these events without recording credentials. | Open | Pending — not yet fixed |
+| [#735](https://github.com/chrissherlock/entry/issues/735) | **Security requests rejected before Catalog router instrumentation are not audited.** Global CSRF rejection and inventory bearer rate-limit rejection can terminate before Catalog request middleware. Add appropriately bounded pre-router security events; avoid rate-limit-triggered audit amplification and preserve trusted proxy/IP semantics. | Open | Pending — not yet fixed |
+| [#736](https://github.com/chrissherlock/entry/issues/736) | **Package promotion copies tenant configuration values into Catalog-wide audit.** Event includes raw `diff.sections`, including arbitrary descriptions, recurring-template line data and memo text. Keep Catalog-wide event metadata-only; retain detailed change evidence in tenant-local audit; add sentinel-string tests for JSON and NDJSON. | Open | Pending — not yet fixed |
+| [#737](https://github.com/chrissherlock/entry/issues/737) | **De-identified clones retain tenant API tokens.** The clone copies the source DB and de-identification removes sessions but does not delete `api_tokens`. A source bearer credential may therefore authenticate against the clone. Revoke/delete copied tokens in the de-identification transaction and test source token valid on source but rejected on clone. | Open | Pending — not yet fixed |
+| [#738](https://github.com/chrissherlock/entry/issues/738) | **De-identified clones retain identifying usernames.** User names are pseudonymised, but `users.username` remains unchanged; email/name-based identifiers can survive. Pseudonymise usernames while preserving uniqueness/FKs and usable clone administration; test usernames and related creator/actor metadata. | Open | Pending — not yet fixed |
+
+### 4.1 Adjacent Catalog audit records
+
+These are relevant to the overall audit work but are not part of the #715–#738 issue sequence:
+
+- [#713 — Persist denied Catalog password-change audit events after transaction rollback](https://github.com/chrissherlock/entry/issues/713). The denied event is appended inside a mutation transaction that then rolls back when the method throws, so the denial evidence is rolled back too. It was referenced during the administrator password-change review. **Open; no fix PR/commit linked.**
+- [#714 — Optional enhancement: automatically archive Catalog audit events to immutable off-host storage](https://github.com/chrissherlock/entry/issues/714). The current documented contract makes immutable off-host archival an operator responsibility. A local hash chain cannot protect against an operator with sufficient DB access who can rewrite the database and recompute the chain. This issue proposes optional automated provider-neutral archival with durable checkpoints/retries and verifiable manifests. It is an enhancement, not a defect against the current documented contract. **Open; no fix PR/commit linked.**
+
+---
+
+## 5. Issue-to-remediation tracking
+
+The issue register above is the discovery record. This section is the implementation record and should be updated as remediation proceeds.
+
+| Issue(s) | Remediation PR | Fix commit(s) | Validation evidence | State |
+|---|---|---|---|---|
+| #715–#738 | Not yet created | Not yet created | Not yet run for remediation | Open |
+| #713 (adjacent) | Not yet created | Not yet created | Not yet run for remediation | Open |
+| #714 (optional enhancement) | Not yet created | Not yet created | Not yet run for remediation | Open |
+
+When a fix is undertaken:
+
+1. Link the issue to the actual fixing PR.
+2. Record the relevant commit SHA(s), especially where a PR has multiple corrective commits.
+3. Record tests and CI runs against the exact fixing commit; link workflow runs.
+4. Record review outcomes, follow-up issues and any accepted limitations.
+5. Update the issue's state only when its acceptance criteria are actually satisfied.
+6. Do not use [PR #675](https://github.com/chrissherlock/entry/pull/675) as a fix reference for these findings unless a specific audit issue is demonstrably implemented in that PR and the corresponding change is verified. At the time of this report, #675 is only the audited draft PR/branch provenance.
+
+---
+
+## 6. Current conclusions and next checkpoint
+
+- The seven completed batches cover 112 review areas.
+- Issues #715–#738 are open and have detailed issue records in GitHub.
+- #713 is an adjacent administrator password-change audit finding; #714 is an optional archival enhancement.
+- No audit finding is marked fixed in this report.
+- No application source or tests were modified during the audit batches, and no tests were run.
+- The Catalog audit is still in progress. The next review batch should append a new dated batch section to this report, preserving earlier entries and extending the issue-to-remediation table where necessary.
+
+**Next update:** append the next batch of reviewed areas and any new findings when the user requests continuation. Do not replace or rewrite the earlier batch history.
