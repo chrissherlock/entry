@@ -86,6 +86,7 @@ export function createCatalogMigrationOpener({ onCheckpoint = () => {} } = {}) {
 
   // Take a SQLite-consistent online snapshot before createDatabase() can change
   // journal mode or apply schema migrations to the legacy source.
+  const migrationId = crypto.randomUUID();
   const snapshotRelativePath = `.${migrationId}.legacy-snapshot.db`;
   const workingDbRelativePath = `.${migrationId}.migration-work.db`;
   const workingAttachmentsRelativePath = `.${migrationId}.migration-work-attachments`;
@@ -107,7 +108,6 @@ export function createCatalogMigrationOpener({ onCheckpoint = () => {} } = {}) {
   }
   // Claim this migration attempt durably before creating any working artifacts
   // or publishing the legacy backup. An existing marker is never overwritten.
-  const migrationId = crypto.randomUUID();
   const migrationStartedAt = new Date().toISOString();
   const migrationStateFd = fs.openSync(migrationStatePath, 'wx', 0o600);
   try {
