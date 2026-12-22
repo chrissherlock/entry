@@ -6,7 +6,7 @@ import path from 'node:path';
 
 import { resolveCatalogStoragePath } from '../../../src/security/catalog-paths.js';
 
-test('resolveCatalogStoragePath accepts safe paths and rejects lexical escapes', () => {
+test('resolveCatalogStoragePath accepts safe paths and rejects lexical and Windows-specific escapes', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-catalog-path-'));
   try {
     fs.mkdirSync(path.join(root, 'systems'));
@@ -15,7 +15,7 @@ test('resolveCatalogStoragePath accepts safe paths and rejects lexical escapes',
       path.join(root, 'systems', 'books.db')
     );
 
-    for (const candidate of [
+    const invalidPaths = [
       '../outside',
       'systems/../../outside',
       '/etc/passwd',
@@ -30,48 +30,12 @@ test('resolveCatalogStoragePath accepts safe paths and rejects lexical escapes',
       'systems/com1.db',
       'systems/LPT³.log',
       'systems/clock' + String.fromCharCode(36),
-    ]) {
-      assert.throws(() => resolveCatalogStoragePath(root, candidate), undefined, candidate);
-    }
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test('resolveCatalogStoragePath rejects existing symlink ancestors and leaves targets untouched', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-catalog-path-'));
-  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-catalog-outside-'));
-  try {
-    fs.writeFileSync(path.join(outside, 'sentinel'), 'untouched');
-    fs.symlinkSync(outside, path.join(root, 'linked'), 'dir');
-
-    assert.throws(() => resolveCatalogStoragePath(root, 'linked/sentinel'), /symbolic link/i);
-    assert.equal(fs.readFileSync(path.join(outside, 'sentinel'), 'utf8'), 'untouched');
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true });
-    fs.rmSync(outside, { recursive: true, force: true });
-  }
-});
-
-test('resolveCatalogStoragePath rejects a symlink at the final path component', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-catalog-path-'));
-  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-catalog-outside-'));
-  try {
-    fs.writeFileSync(path.join(outside, 'sentinel'), 'untouched');
-    fs.symlinkSync(path.join(outside, 'sentinel'), path.join(root, 'books.db'));
-    assert.throws(() => resolveCatalogStoragePath(root, 'books.db'), /symbolic link/i);
-    assert.equal(fs.readFileSync(path.join(outside, 'sentinel'), 'utf8'), 'untouched');
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true });
-    fs.rmSync(outside, { recursive: true, force: true });
-  }
-});
-,
+      'systems/CON .txt',
       'systems/file.',
       'systems/file ',
-      ''
-    ]) {
-      assert.throws(() => resolveCatalogStoragePath(root, candidate), undefined, candidate);
+    ];
+    for (const candidate of invalidPaths) {
+      assert.throws(() => resolveCatalogStoragePath(root, candidate), Error, candidate);
     }
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
@@ -99,6 +63,7 @@ test('resolveCatalogStoragePath rejects a symlink at the final path component', 
   try {
     fs.writeFileSync(path.join(outside, 'sentinel'), 'untouched');
     fs.symlinkSync(path.join(outside, 'sentinel'), path.join(root, 'books.db'));
+
     assert.throws(() => resolveCatalogStoragePath(root, 'books.db'), /symbolic link/i);
     assert.equal(fs.readFileSync(path.join(outside, 'sentinel'), 'utf8'), 'untouched');
   } finally {
