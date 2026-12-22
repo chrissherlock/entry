@@ -207,6 +207,11 @@ EOF
       render_template "$PLIST_TPL" "$LOG_DIR" "$USER" "$(id -gn)" "$APP_EXEC" "" "$USER_ENV_FILE" > "$PLIST_DEST"
       plutil -lint "$PLIST_DEST" >/dev/null
       launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
+      # Clear stale global values from older entry-ctl releases. The plist and
+      # shared environment loader now own the service configuration.
+      for key in NODE_ENV ENTRY_RELEASE_CHANNEL ENTRY_ALLOW_DESTRUCTIVE_RESET HOST PORT DATA_DIR NODE_BIN ENTRY_ENV_FILE; do
+        launchctl unsetenv "$key" 2>/dev/null || true
+      done
       launchctl bootstrap "$DOMAIN" "$PLIST_DEST"
       launchctl kickstart -k "$DOMAIN/$LABEL"
       echo "Installed and started macOS LaunchAgent: $PLIST_DEST (App bundle: $APP_BUNDLE)"
