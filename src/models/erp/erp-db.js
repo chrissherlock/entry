@@ -7,6 +7,7 @@
  * domain database (`books.db`, `leases.db`, `loans.db`, `stock.db`, `payroll.db`).
  */
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -138,6 +139,26 @@ export function openErpDatabase(erpDbPath) {
       details_json TEXT NOT NULL DEFAULT '{}',
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
+
+    CREATE TABLE IF NOT EXISTS erp_audit_delivery_receipts (
+      source_event_id TEXT PRIMARY KEY,
+      payload_hash TEXT NOT NULL CHECK (length(payload_hash) = 64),
+      erp_audit_log_id INTEGER NOT NULL REFERENCES erp_audit_logs(id) ON DELETE RESTRICT,
+      received_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS erp_audit_delivery_quarantine (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      source_event_id TEXT NOT NULL,
+      accepted_payload_hash TEXT NOT NULL,
+      conflicting_payload_hash TEXT NOT NULL,
+      conflicting_payload_json TEXT NOT NULL,
+      reason TEXT NOT NULL,
+      received_at TEXT NOT NULL,
+      UNIQUE (source_event_id, conflicting_payload_hash)
+    );
+    CREATE INDEX IF NOT EXISTS idx_erp_audit_delivery_quarantine_event
+      ON erp_audit_delivery_quarantine(source_event_id, received_at);
   `);
 
   // Lossless upgrade for existing erp.db files whose user_module_grants CHECK constraint predates Layer 2-4 modules
@@ -241,6 +262,117 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
       `INSERT OR IGNORE INTO erp_settings (id, entity_name, updated_at) VALUES (1, ?, ?)`
     )
     .run(systemName || '', now);
+
+  function receiveBooksGovernanceAuditIntent(envelope) {
+    const fail = (message, code = 'INVALID_GOVERNANCE_AUDIT_INTENT', status = 400) => {
+      const error = new Error(message);
+      error.code = code;
+      error.status = status;
+      return error;
+    };
+    if (!envelope || typeof envelope !== 'object' || Array.isArray(envelope)) {
+      throw fail('A governance audit intent object is required.');
+    }
+    const {
+      schemaVersion, eventType, sourceEventId, ledgerId, entityId, target,
+      actor, activeDuty, reason, occurredAt, requestId, correlationId, payloadHash,
+    } = envelope;
+    if (schemaVersion !== 1) throw fail('Unsupported governance audit intent schema version.', 'UNSUPPORTED_AUDIT_INTENT_VERSION', 422);
+    if (eventType !== 'books.control_account.configured') throw fail('Unsupported governance audit event type.');
+    if (typeof sourceEventId !== 'string' || !/^[A-Za-z0-9._:-]{8,128}$/.test(sourceEventId)) {
+      throw fail('A stable sourceEventId is required.');
+    }
+    if (!Number.isSafeInteger(Number(ledgerId)) || Number(ledgerId) <= 0) throw fail('A positive ledgerId is required.');
+    if (typeof entityId !== 'string' || !entityId.trim() || entityId.length > 128) throw fail('A valid entityId is required.');
+    if (!target || typeof target !== 'object' || target.type !== 'account'
+      || !/^[1-9][0-9]*$/.test(String(target.id || ''))) throw fail('A valid account target is required.');
+    if (!actor || typeof actor !== 'object' || !String(actor.username || '').trim()) throw fail('Actor identity is required.');
+    if (actor.id !== null && actor.id !== undefined && (!Number.isSafeInteger(Number(actor.id)) || Number(actor.id) <= 0)) {
+      throw fail('Actor user ID must be a positive safe integer or null.');
+    }
+    if (typeof activeDuty !== 'string' || !activeDuty.trim() || activeDuty.length > 128) throw fail('Active governance duty is required.');
+    if (typeof reason !== 'string' || !reason.trim() || reason.length > 1000) throw fail('A non-empty governance reason is required.');
+    if (typeof occurredAt !== 'string' || !Number.isFinite(Date.parse(occurredAt))) throw fail('A valid occurrence timestamp is required.');
+    if (typeof requestId !== 'string' || !requestId.trim() || requestId.length > 256) throw fail('A requestId is required.');
+    if (typeof correlationId !== 'string' || !correlationId.trim() || correlationId.length > 256) throw fail('A correlationId is required.');
+    if (!envelope.before || typeof envelope.before !== 'object' || Array.isArray(envelope.before)
+      || !envelope.after || typeof envelope.after !== 'object' || Array.isArray(envelope.after)) {
+      throw fail('Complete before and after state objects are required.');
+    }
+    if (typeof payloadHash !== 'string' || !/^[a-f0-9]{64}$/.test(payloadHash)) throw fail('A SHA-256 payloadHash is required.');
+
+    const hashable = { ...envelope };
+    delete hashable.payloadHash;
+    const canonicalize = (value) => {
+      if (Array.isArray(value)) return value.map(canonicalize);
+      if (value && typeof value === 'object') {
+        return Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonicalize(value[key])]));
+      }
+      return value;
+    };
+    const canonicalPayload = JSON.stringify(canonicalize(hashable));
+    const actualHash = crypto.createHash('sha256').update(canonicalPayload).digest('hex');
+    if (actualHash !== payloadHash) throw fail('Governance audit payload hash does not match its canonical content.', 'AUDIT_PAYLOAD_HASH_MISMATCH', 422);
+
+    const receivedAt = utcNowIso();
+    const actorUserId = actor.id === null || actor.id === undefined ? null : Number(actor.id);
+    const actorUsername = String(actor.username).trim();
+    const targetId = String(target.id);
+    const details = {
+      ...hashable,
+      payloadHash,
+      ledgerId: Number(ledgerId),
+      entityId: entityId.trim(),
+      target: { type: 'account', id: targetId },
+      actor: { id: actorUserId, username: actorUsername },
+    };
+    const detailsJson = JSON.stringify(details);
+    let mismatch = false;
+    let result = null;
+
+    erpDb.exec('BEGIN IMMEDIATE;');
+    try {
+      const existing = erpDb.prepare(
+        'SELECT payload_hash AS payloadHash, erp_audit_log_id AS auditId FROM erp_audit_delivery_receipts WHERE source_event_id = ?'
+      ).get(sourceEventId);
+      if (existing) {
+        if (existing.payloadHash === payloadHash) {
+          erpDb.exec('COMMIT;');
+          return { sourceEventId, payloadHash, auditId: Number(existing.auditId), idempotentReplay: true };
+        }
+        erpDb.prepare(
+          `INSERT OR IGNORE INTO erp_audit_delivery_quarantine
+            (source_event_id, accepted_payload_hash, conflicting_payload_hash, conflicting_payload_json, reason, received_at)
+           VALUES (?, ?, ?, ?, ?, ?)`
+        ).run(sourceEventId, existing.payloadHash, payloadHash, JSON.stringify(envelope), 'SOURCE_EVENT_ID_PAYLOAD_COLLISION', receivedAt);
+        erpDb.exec('COMMIT;');
+        mismatch = true;
+      } else {
+        const auditInfo = erpDb.prepare(
+          `INSERT INTO erp_audit_logs
+            (actor_user_id, actor_username, action, target_type, target_id, details_json, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`
+        ).run(actorUserId, actorUsername, eventType, 'account', targetId, detailsJson, occurredAt);
+        const auditId = Number(auditInfo.lastInsertRowid);
+        erpDb.prepare(
+          `INSERT INTO erp_audit_delivery_receipts
+            (source_event_id, payload_hash, erp_audit_log_id, received_at)
+           VALUES (?, ?, ?, ?)`
+        ).run(sourceEventId, payloadHash, auditId, receivedAt);
+        erpDb.exec('COMMIT;');
+        result = { sourceEventId, payloadHash, auditId, idempotentReplay: false };
+      }
+    } catch (error) {
+      if (erpDb.isTransaction) {
+        try { erpDb.exec('ROLLBACK;'); } catch { /* preserve original failure */ }
+      }
+      throw error;
+    }
+    if (mismatch) {
+      throw fail('The source event ID was previously accepted with a different payload. The conflicting delivery was quarantined.', 'ERP_AUDIT_EVENT_ID_COLLISION', 409);
+    }
+    return result;
+  }
 
   function recordErpAudit(actor, action, targetType = '', targetId = '', details = {}) {
     const actorUserId = actor && typeof actor === 'object' ? Number(actor.id || 0) || null : null;
@@ -1195,6 +1327,7 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
     canAccessModule,
     migrateFromBooksDb,
     recordErpAudit,
+    receiveBooksGovernanceAuditIntent,
     listErpAuditLogs,
     close,
   };
