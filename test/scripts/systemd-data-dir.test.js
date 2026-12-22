@@ -67,6 +67,16 @@ function runSystemDryRun(configPath, args = []) {
   });
 }
 
+test('installer exposes explicit config migration before checkout mutation', () => {
+  assert.match(installerScript, /--migrate-config/);
+  assert.match(installerScript, /MIGRATE_CONFIG="false"/);
+  assert.match(installerScript, /CONFIG_MIGRATOR=.*migrate-deployment-config\\.mjs/);
+  assert.match(installerScript, /--apply/);
+  assert.match(installerScript, /only valid with --system/);
+  assert.ok(installerScript.indexOf('migrate-deployment-config.mjs')
+    < installerScript.indexOf('# 4. Clone or update repository'));
+});
+
 test('system-wide installer passes its persisted data directory to service installation', () => {
   assert.match(installerScript, /install-service\.sh" --system --data-dir "\$DATA_DIR"/);
   const serviceSource = fs.readFileSync(serviceScript, 'utf8');
