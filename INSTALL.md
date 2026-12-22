@@ -8,7 +8,7 @@ This guide covers installing, configuring, updating, backing up, and running **E
 
 - **Node.js:** the existing ≥22.5 installer check is known to be too low for all currently used SQLite APIs. Use the repository's pinned **26.13.1** while the formal minimum is being audited; see [Supported Platforms & Component Compatibility](docs/supported-platforms.md).
 
-See [Supported Platforms & Component Compatibility](docs/supported-platforms.md) for the current compatibility inventory, tested environments, and known support gaps. The Node.js minimum shown here is the repository's existing claim and is under review; it is not yet a verified compatibility guarantee.
+See [Supported Platforms & Component Compatibility](docs/supported-platforms.md) for the current compatibility inventory, tested environments, and known support gaps. The installer and startup scripts still enforce the old 22.5 check; correcting that preflight is part of the tracked runtime-contract work.
 - **git**
 - *(Optional, for local offline Receipt OCR)* **Tesseract** and **Poppler**:
   - **macOS:** `brew install tesseract poppler`
