@@ -32,8 +32,8 @@ function fixtureConfig(t, overrides = {}) {
   return { configPath, config };
 }
 
-function fixtureServiceTree(t) {
-  const installRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'Entry Install "Root" \\\\'));
+function fixtureServiceTree(t, prefix = 'Entry Install "Root" 50%-') {
+  const installRoot = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   t.after(() => fs.rmSync(installRoot, { recursive: true, force: true }));
   fs.mkdirSync(path.join(installRoot, 'scripts'), { recursive: true });
   fs.mkdirSync(path.join(installRoot, 'deploy', 'systemd'), { recursive: true });
@@ -159,9 +159,19 @@ test('system-wide dry-run uses configured defaults rather than a second service-
   assert.ok(result.stdout.includes('ReadWritePaths=/var/lib/entry'));
 });
 
+test('system-wide dry-run rejects install roots containing backslashes before invoking Node ESM', { skip: process.platform !== 'linux' }, (t) => {
+  const { configPath, servicePath } = fixtureServiceTree(t, 'Entry\\\\Install-');
+  const result = spawnSync('bash', [servicePath, '--system', '--dry-run'], {
+    encoding: 'utf8',
+    env: { ...process.env, ENTRY_DEPLOYMENT_CONFIG: configPath, SUDO_USER: 'root' },
+  });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /installation root cannot contain backslashes/);
+});
+
 test('system-wide dry-run rejects a deployment config for a different install root', { skip: process.platform !== 'linux' }, (t) => {
   const { configPath } = fixtureConfig(t, {
-    installation: { mode: 'system', root: '/tmp/not-this-entry-checkout', releaseStrategy: 'in-place' },
+    installation: { mode: 'system', root: '/tmp', releaseStrategy: 'in-place' },
   });
   const result = runSystemDryRun(configPath);
   assert.notEqual(result.status, 0);
