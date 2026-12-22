@@ -22,6 +22,7 @@ test('both systemd templates explicitly report journal destinations and scope', 
   const user = read('deploy/systemd/entry.service');
   const system = read('deploy/systemd/entry-system.service');
   for (const template of [user, system]) {
+    assert.match(template, /^CacheDirectory=entry$/m);
     assert.match(template, /^StandardOutput=journal$/m);
     assert.match(template, /^StandardError=journal$/m);
     assert.match(template, /^Environment=ENTRY_LOG_MODE=journald$/m);
