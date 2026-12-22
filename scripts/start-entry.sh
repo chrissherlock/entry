@@ -105,6 +105,9 @@ if [[ "${ENTRY_SYSTEM_WIDE:-}" == "1" ]]; then
   export HOST="$ENTRY_CONFIG_HOST"
   export PORT="$ENTRY_CONFIG_PORT"
   export NODE_ENV="$ENTRY_CONFIG_NODE_ENV"
+  # The development-only reset gate is never enabled for a system service,
+  # even if a copied legacy environment file contains a stale opt-in.
+  export ENTRY_ALLOW_DESTRUCTIVE_RESET=0
 fi
 
 # Allow explicit NODE_BIN override, otherwise resolve from PATH
