@@ -351,8 +351,8 @@ npm --prefix "$INSTALL_DIR" install
 # the service group. This is deliberately limited to a clone created by this
 # invocation; pre-existing trees are never repaired or recursively rewritten.
 if [[ "$SYSTEM_WIDE" == "true" && "$FRESH_SYSTEM_INSTALL" == "true" ]]; then
-  SVC_USER="$SUDO_USER"
-  SVC_GROUP="$(id -gn "$SVC_USER")"
+  SVC_USER="$CONFIG_SERVICE_USER"
+  SVC_GROUP="$CONFIG_SERVICE_GROUP"
   "$INSTALL_DIR/scripts/secure-system-install-tree.sh" "$INSTALL_DIR" "$SVC_GROUP"
 fi
 
@@ -361,8 +361,12 @@ ENV_ARGS=(--file "$ENV_FILE")
 if [[ ! -f "$ENV_FILE" ]]; then
   ENV_ARGS+=(--default "NODE_ENV=production" --default "PORT=3000" --default "HOST=127.0.0.1" --default "NODE_BIN=$NODE_BIN")
 fi
-if [[ "$PORT_SET" == "true" ]]; then ENV_ARGS+=(--set "PORT=$PORT"); fi
-if [[ "$HOST_SET" == "true" ]]; then ENV_ARGS+=(--set "HOST=$HOST"); fi
+if [[ "$SYSTEM_WIDE" == "true" ]]; then
+  ENV_ARGS+=(--set "PORT=$PORT" --set "HOST=$HOST")
+else
+  if [[ "$PORT_SET" == "true" ]]; then ENV_ARGS+=(--set "PORT=$PORT"); fi
+  if [[ "$HOST_SET" == "true" ]]; then ENV_ARGS+=(--set "HOST=$HOST"); fi
+fi
 if [[ "$DATA_DIR_SET" == "true" || "$SYSTEM_WIDE" == "true" ]]; then ENV_ARGS+=(--set "DATA_DIR=$DATA_DIR"); fi
 echo "==> Updating $ENV_FILE..."
 "$NODE_BIN" "$INSTALL_DIR/scripts/update-env-file.mjs" "${ENV_ARGS[@]}"
