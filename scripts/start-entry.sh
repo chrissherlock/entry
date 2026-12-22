@@ -26,8 +26,6 @@ case "$ACTION" in
     exit 2
     ;;
 esac
-SERVER_ARGS=()
-if [[ "$ACTION" == "start" ]]; then SERVER_ARGS=("$@"); fi
 
 # Resolve repository root even when called via symlink or another working directory
 SOURCE="${BASH_SOURCE[0]}"
@@ -252,4 +250,4 @@ fi
 
 cd "$REPO_DIR"
 # Replace shell with Node so systemd/launchd SIGTERM reaches Node directly
-exec "$NODE_BIN" "$REPO_DIR/src/index.js" "${SERVER_ARGS[@]}"
+exec "$NODE_BIN" "$REPO_DIR/src/index.js" "$@"
