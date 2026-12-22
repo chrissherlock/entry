@@ -183,11 +183,21 @@ test('Payables read capabilities expose only the data needed by each specialist 
     modules: { payables: { operationalRole: 'operator', domainRole: 'ap_clerk' } },
   };
 
-  for (const capability of ['payables:supplier:read', 'payables:bill:read', 'payables:batch:read']) {
+  for (const capability of ['payables:bill:read', 'payables:batch:read']) {
     for (const actor of [billApprover, paymentReleaser, apClerk]) {
       const result = invoke(createPayablesCapabilityMiddleware(capability), actor);
       assert.equal(result.nextCalled, true, `expected role to hold ${capability}`);
     }
+  }
+
+  for (const capability of ['payables:supplier:read']) {
+    for (const actor of [billApprover, apClerk]) {
+      const result = invoke(createPayablesCapabilityMiddleware(capability), actor);
+      assert.equal(result.nextCalled, true, `expected role to hold ${capability}`);
+    }
+    const releaserResult = invoke(createPayablesCapabilityMiddleware(capability), paymentReleaser);
+    assert.equal(releaserResult.nextCalled, false);
+    assert.equal(releaserResult.statusCode, 403);
   }
 
   for (const capability of [
