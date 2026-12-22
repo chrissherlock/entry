@@ -43,6 +43,13 @@ if [[ "$OS_NAME" == "Linux" ]] && command -v systemctl >/dev/null 2>&1; then
 fi
 
 ACTION="${1:-}"
+if [[ "$OS_NAME" == "Darwin" && -f "$PLIST" && ( "$ACTION" == "start" || "$ACTION" == "restart" || "$ACTION" == "status" ) ]]; then
+  PLIST_ENV_FILE="$(/usr/libexec/PlistBuddy -c 'Print :EnvironmentVariables:ENTRY_ENV_FILE' "$PLIST" 2>/dev/null || true)"
+  if [[ -n "$PLIST_ENV_FILE" ]]; then
+    ENTRY_ENV_FILE="$PLIST_ENV_FILE"
+    export ENTRY_ENV_FILE
+  fi
+fi
 if [[ "$ACTION" == "start" || "$ACTION" == "restart" || "$ACTION" == "status" ]]; then
   if [[ "$SYSTEMD_MODE" == "system" ]]; then
     SYSTEMD_ENVIRONMENT="$(systemctl show entry.service --property=Environment --value 2>/dev/null || true)"
