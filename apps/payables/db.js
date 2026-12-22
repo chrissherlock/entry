@@ -160,6 +160,71 @@ export function ensurePayablesSchema(db) {
       WHERE id = OLD.batch_id;
     END;
 
+    CREATE TRIGGER IF NOT EXISTS trg_payables_payment_items_identity_immutable
+    BEFORE UPDATE OF batch_id, invoice_id, supplier_id, ledger_id, currency, amount_cents, idempotency_key, created_by
+    ON payables_payment_items
+    BEGIN
+      SELECT RAISE(ABORT, 'PAYABLES_PAYMENT_ITEM_IMMUTABLE');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_payables_payment_items_no_delete
+    BEFORE DELETE ON payables_payment_items
+    BEGIN
+      SELECT RAISE(ABORT, 'PAYABLES_PAYMENT_ITEM_APPEND_ONLY');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_payables_payment_items_status_transition
+    BEFORE UPDATE OF status ON payables_payment_items
+    WHEN NOT (
+      (OLD.status = 'RESERVED' AND NEW.status IN ('VOIDED', 'HANDED_TO_TREASURY')) OR
+      (OLD.status = 'HANDED_TO_TREASURY' AND NEW.status = 'SETTLED')
+    )
+    BEGIN
+      SELECT RAISE(ABORT, 'PAYABLES_PAYMENT_ITEM_INVALID_STATE_TRANSITION');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_payables_payment_batch_events_append_only_update
+    BEFORE UPDATE ON payables_payment_batch_events
+    BEGIN
+      SELECT RAISE(ABORT, 'PAYABLES_PAYMENT_BATCH_EVENT_APPEND_ONLY');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_payables_payment_batch_events_append_only_delete
+    BEFORE DELETE ON payables_payment_batch_events
+    BEGIN
+      SELECT RAISE(ABORT, 'PAYABLES_PAYMENT_BATCH_EVENT_APPEND_ONLY');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_payables_payment_batches_total_derived
+    BEFORE UPDATE OF total_cents ON payables_payment_batches
+    WHEN NEW.total_cents != (
+      SELECT COALESCE(SUM(amount_cents), 0) FROM payables_payment_items
+      WHERE batch_id = OLD.id AND status != 'VOIDED'
+    )
+    BEGIN
+      SELECT RAISE(ABORT, 'PAYABLES_PAYMENT_BATCH_TOTAL_DERIVED');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_payables_payment_batches_identity_immutable
+    BEFORE UPDATE OF book_id, batch_number, payment_date, payment_rail, is_off_cycle_rush,
+                     rush_reason, ledger_id, prepared_by
+    ON payables_payment_batches
+    BEGIN
+      SELECT RAISE(ABORT, 'PAYABLES_PAYMENT_BATCH_IDENTITY_IMMUTABLE');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_payables_payment_batches_status_transition
+    BEFORE UPDATE OF status ON payables_payment_batches
+    WHEN NOT (
+      (OLD.status = 'DRAFT' AND NEW.status IN ('PENDING_APPROVAL', 'VOIDED')) OR
+      (OLD.status = 'PENDING_APPROVAL' AND NEW.status IN ('APPROVED', 'VOIDED')) OR
+      (OLD.status = 'APPROVED' AND NEW.status IN ('HANDED_TO_TREASURY', 'VOIDED')) OR
+      (OLD.status = 'HANDED_TO_TREASURY' AND NEW.status = 'SETTLED')
+    )
+    BEGIN
+      SELECT RAISE(ABORT, 'PAYABLES_PAYMENT_BATCH_INVALID_STATE_TRANSITION');
+    END;
+
     CREATE TABLE IF NOT EXISTS payables_events_outbox (
       id               INTEGER PRIMARY KEY AUTOINCREMENT,
       idempotency_key  TEXT NOT NULL UNIQUE,
