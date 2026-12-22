@@ -33,7 +33,7 @@ Because the same product may be purchased at different prices over time (for exa
 
 ### 1.2 Where `Entry.Stock` Fits in Entry.ERP
 
-`Entry.Stock` is the **authoritative perpetual inventory, warehouse, and consumables subledger**. It supplies goods-receipt confirmation for 3-way matching in `Entry.Payables`, receives stock consumption allocations from `Entry.Projects`, and emits inventory receipt, COGS dispatch, and shrinkage events via `stock_outbox` to `Entry.Books`.
+`Entry.Stock` is the **authoritative perpetual inventory, warehouse, and consumables subledger**. It supplies goods-receipt confirmation for 3-way matching in `Entry.Payables`, receives stock consumption allocations from `Entry.Projects`, and currently uses `stock_outbox` for consumables purchase, consumption and adjustment events. The main perpetual-inventory receipt, sale and stocktake workflows must not be described as using that outbox until their producer paths are verified.
 
 ```mermaid
 flowchart LR
@@ -103,7 +103,7 @@ flowchart LR
 ### 4.1 Core Inputs & Outputs
 
 - **Inputs:** SKU definitions (costing method, base UoM, reorder point), warehouse locations, purchase receipts (quantity, unit cost, landed costs), sales dispatches, inter-warehouse transfers, physical stocktake counts, and consumable batch purchases/drawdowns.
-- **Outputs:** Real-time on-hand quantities and valuations per warehouse, FIFO/WAC COGS calculations, low-stock and expiry alerts, subledger valuation reports, and idempotent `stock.*` outbox events.
+- **Outputs:** Real-time on-hand quantities and valuations per warehouse, FIFO/WAC COGS calculations, low-stock and expiry alerts, subledger valuation reports, and verified `STOCK_CONSUMABLE_*` outbox events for consumables.
 
 ### 4.2 Precision, Rounding & Period Lock
 
@@ -154,10 +154,10 @@ stateDiagram-v2
 
 | Event Type | Trigger | Debit Account Role | Credit Account Role | Tax Treatment |
 | :--- | :--- | :--- | :--- | :--- |
-| `stock.received` | Inventory purchase received into warehouse | `stock.inventory_asset` (`1300`) | `payables.ap_control` (`2000`) | `TAX_INCLUSIVE` / `GST_INPUT` → `2110` when GST-registered |
-| `stock.dispatched` | Resale goods dispatched to customer | `stock.cogs_expense` (`5000`) | `stock.inventory_asset` (`1300`) | `NONE` |
-| `stock.shrinkage` | Approved stocktake write-down / loss | `stock.shrinkage_expense` (`5000`/`5010`) | `stock.inventory_asset` (`1300`) | `NONE` |
-| `stock.consumable_consumed` | Internal consumable batch drawn down | `stock.consumables_expense` (`5120`) | `stock.inventory_asset` (`1300`) | `NONE` |
+| `STOCK_CONSUMABLE_PURCHASED` (verified producer) | Consumables purchase received | `stock.inventory_asset` (`1300`) | `payables.ap_control` (`2000`) | `TAX_INCLUSIVE` / `GST_INPUT` → `2110` when GST-registered |
+| Perpetual stock dispatch (producer not verified in current register) | Resale goods dispatched to customer | `stock.cogs_expense` (`5000`) | `stock.inventory_asset` (`1300`) | `NONE` |
+| Perpetual stocktake shrinkage (producer not verified in current register) | Approved stocktake write-down / loss | `stock.shrinkage_expense` (`5000`/`5010`) | `stock.inventory_asset` (`1300`) | `NONE` |
+| `STOCK_CONSUMABLE_CONSUMED` / `STOCK_CONSUMABLE_ADJUSTED` (verified producers) | Internal consumable batch drawn down or adjusted | `stock.consumables_expense` (`5120`) | `stock.inventory_asset` (`1300`) | `NONE` |
 
 ---
 
@@ -227,10 +227,9 @@ sequenceDiagram
 
     Op->>Stock: POST /stock/api/v1/items/:id/sale
     Stock->>Stock: Verify on-hand qty & calculate FIFO/WAC COGS
-    Stock->>Outbox: Insert movement + stock.dispatched in single TX
-    Outbox->>Books: POST /api/v1/ledger-events (Idempotency-Key)
-    Books-->>Outbox: 200 OK { books_event_id, books_journal_entry_id }
-    Stock-->>Op: 200 OK (Updated On-Hand Qty & COGS Posted)
+    Stock->>Stock: Record perpetual stock dispatch and calculate COGS
+    Note over Stock,Books: This route is not asserted to emit a Books outbox event by the current source audit
+    Note over Stock,Books: The verified stock_outbox path is limited to consumables events
 ```
 
 ---
