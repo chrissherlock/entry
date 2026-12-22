@@ -64,6 +64,7 @@ function fixture(t, options = {}) {
     commandRunner(command, args) {
       calls.push([command, ...args]);
       if (options.commandRunner) return options.commandRunner(command, args, calls);
+      if (args[0] === 'show' && args.includes('MainPID')) return { status: 0, stdout: options.mainPid ?? '0' };
       if (args[0] === 'show') return { status: 0, stdout: options.activeState ?? 'inactive' };
       return { status: 0, stdout: '' };
     },
@@ -87,10 +88,11 @@ test('validates all storage and service identity fields against deployment confi
 
 test('stops the service and verifies ActiveState is inactive before copying', (t) => {
   const f = fixture(t);
-  assert.deepEqual(f.controller.stopAndVerifyInactive(), { stopped: true, activeState: 'inactive' });
+  assert.deepEqual(f.controller.stopAndVerifyInactive(), { stopped: true, activeState: 'inactive', mainPid: 0 });
   assert.deepEqual(f.calls, [
     ['systemctl', 'stop', 'entry.service'],
     ['systemctl', 'show', '--property=ActiveState', '--value', 'entry.service'],
+    ['systemctl', 'show', '--property=MainPID', '--value', 'entry.service'],
   ]);
 });
 
@@ -104,7 +106,7 @@ test('fails closed when stop command fails or service remains active', (t) => {
   assert.equal(failedStop.calls.length, 1);
 
   const stillActive = fixture(t, { activeState: 'active' });
-  assert.throws(() => stillActive.controller.stopAndVerifyInactive(), /did not become inactive/);
+  assert.throws(() => stillActive.controller.stopAndVerifyInactive(), /did not become fully inactive/);
 });
 
 test('installs the rendered unit and reloads systemd without starting or enabling service', (t) => {
@@ -251,4 +253,9 @@ test('inspected-unit recovery accepts only the known installed digest', (t) => {
   );
   f.controller.restoreInspectedUnit(snapshot, { expectedCurrentSha256: [digest] });
   assert.deepEqual(fs.readFileSync(f.unitPath), f.previousBytes);
+});
+
+test('refuses to copy when systemd is inactive but still reports a live main PID', (t) => {
+  const f = fixture(t, { activeState: 'inactive', mainPid: '1234' });
+  assert.throws(() => f.controller.stopAndVerifyInactive(), /MainPID=1234/);
 });
