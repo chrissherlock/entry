@@ -5,7 +5,7 @@ import { MODULE_ROLE_CATALOG, JOB_ROLE_TEMPLATES, mapLegacyGlobalRoleToModuleGra
 
 describe('Per-Module RBAC & Cross-Module SoD Conflict Matrix — Unit Tests (ADR-0012)', () => {
   it('provides clean SoD-compliant Job Role Templates for segregated roles (Controller, Bookkeeper, Treasury Reconciler, External Auditor)', () => {
-    for (const key of ['controller', 'bookkeeper', 'ap_clerk', 'payroll_officer', 'treasury_reconciler', 'external_auditor', 'ar_specialist']) {
+    for (const key of ['controller', 'bookkeeper', 'ap_clerk', 'ap_payment_releaser', 'payroll_officer', 'treasury_reconciler', 'external_auditor', 'ar_specialist']) {
       const tpl = JOB_ROLE_TEMPLATES[key];
       assert.ok(tpl, `Expected template ${key}`);
       const res = evaluateSodConflicts({
