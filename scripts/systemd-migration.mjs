@@ -89,13 +89,27 @@ export function createSystemdMigrationController({
         throw new Error('Unit installation never activates implicitly; call activateAndWaitReady explicitly');
       }
       const config = validateDeploymentConfig(inputConfig);
-      const proposed = renderUnit(config, { deploymentConfigPath: configPath });
-      verifyGeneratedUnit(proposed, config);
+      let proposed;
+      try {
+        proposed = renderUnit(config, { deploymentConfigPath: configPath });
+        verifyGeneratedUnit(proposed, config);
+      } catch (error) {
+        error.unitUnchanged = true;
+        throw error;
+      }
       const previous = captureUnit(target, { requireRootOwner });
       if (expectedPrevious && !sameUnitSnapshot(previous, expectedPrevious)) {
-        throw new Error('Existing systemd unit changed after migration preflight; refusing to overwrite operator changes');
+        const error = new Error('Existing systemd unit changed after migration preflight; refusing to overwrite operator changes');
+        error.unitUnchanged = true;
+        throw error;
       }
-      const backup = persistUnitBackup(target, previous, { requireRootOwner });
+      let backup;
+      try {
+        backup = persistUnitBackup(target, previous, { requireRootOwner });
+      } catch (error) {
+        error.unitUnchanged = true;
+        throw error;
+      }
       try {
         unitWriter(target, Buffer.from(proposed, 'utf8'), previous.exists ? previous.stat : null, { requireRootOwner });
         daemonReload();
