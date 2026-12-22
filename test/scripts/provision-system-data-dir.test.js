@@ -105,5 +105,6 @@ test('direct systemd service installation also provisions the managed default be
   const daemonReload = serviceInstaller.indexOf('systemctl daemon-reload', call);
   const enableNow = serviceInstaller.indexOf('systemctl enable --now entry.service', call);
   assert.ok(call >= 0 && daemonReload > call && enableNow > daemonReload);
-  assert.match(serviceInstaller, /\$MODE" == "install" && "\$DRY_RUN" != "true" && "\$SYSTEMD_DATA_DIR" == "\/var\/lib\/entry"/);
+  assert.match(serviceInstaller, /if \[\[ "\$MODE" == "install" && "\$DRY_RUN" != "true" \]\]; then/);
+  assert.match(serviceInstaller, /if \[\[ "\$SYSTEMD_DATA_DIR" == "\/var\/lib\/entry" \]\]; then/);
 });
