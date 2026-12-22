@@ -12,6 +12,10 @@ import { openOrMigrateCatalog } from './models/catalog/migrate-to-catalog.js';
 import { createApp } from './app.js';
 import { createGracefulShutdown, validateRuntimeConfig } from './runtime.js';
 
+// Enforce owner-only creation for Catalog data, SQLite files and attachments,
+// even when the server is launched directly rather than through start-entry.sh.
+process.umask(0o077);
+
 const runtimeCheck = validateRuntimeConfig(process.env);
 for (const warning of runtimeCheck.warnings) {
   console.warn(`[config warning] ${warning}`);
