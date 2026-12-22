@@ -28,7 +28,7 @@ System-wide deployment policy is stored in the versioned, root-owned configurati
 
 ## System-wide default data-directory provisioning
 
-A fresh system-wide installation uses the deployment config's managed default, `/var/lib/entry`. Before npm installation and before systemd service registration/activation, `install-entry.sh` invokes `provision-system-data-dir.mjs` for that exact path.
+A fresh system-wide installation uses the deployment config's managed default, `/var/lib/entry`. Before npm installation and before systemd service registration/activation, `install-entry.sh` invokes `provision-system-data-dir.mjs` for that exact path. The system-wide `install-service.sh` also invokes it as a final gate for direct service-installer calls, immediately before unit installation; dry-runs do not mutate the filesystem.
 
 The provisioning contract is deliberately narrow:
 

@@ -8,6 +8,7 @@ import { DEFAULT_SYSTEM_DATA_DIRECTORY, provisionSystemDataDirectory } from '../
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const installer = fs.readFileSync(path.join(root, 'scripts/install-entry.sh'), 'utf8');
+const serviceInstaller = fs.readFileSync(path.join(root, 'scripts/install-service.sh'), 'utf8');
 
 function fixture(t) {
   const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-data-provision-'));
@@ -97,4 +98,12 @@ test('installer provisions the managed default before dependency install and ser
   assert.ok(call >= 0 && call < npmInstall && npmInstall < serviceActivation);
   assert.match(installer, /if \[\[ "\$DATA_DIR" == "\/var\/lib\/entry" \]\]; then/);
   assert.match(installer, /--service-user "\$SVC_USER" --service-group "\$SVC_GROUP"/);
+});
+
+test('direct systemd service installation also provisions the managed default before activation', () => {
+  const call = serviceInstaller.indexOf('provision-system-data-dir.mjs');
+  const daemonReload = serviceInstaller.indexOf('systemctl daemon-reload', call);
+  const enableNow = serviceInstaller.indexOf('systemctl enable --now entry.service', call);
+  assert.ok(call >= 0 && daemonReload > call && enableNow > daemonReload);
+  assert.match(serviceInstaller, /\$MODE" == "install" && "\$DRY_RUN" != "true" && "\$SYSTEMD_DATA_DIR" == "\/var\/lib\/entry"/);
 });
