@@ -1,6 +1,6 @@
 # Module Specification: `Entry.Investments` (`entry.investments`)
 
-| Field | Value |
+| Metadata | Details |
 | :--- | :--- |
 | **Document Level** | Level 4 — Canonical Module Specification |
 | **Spec Standard** | [Module Specification Standard](../module-specification-standard.md) |

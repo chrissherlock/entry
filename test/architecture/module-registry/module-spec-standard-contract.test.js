@@ -27,7 +27,7 @@ test('module-specification-standard.md exists as the normative Level 4 meta-spec
   assert.ok(fs.existsSync(SPEC_STANDARD_PATH), 'docs/specs/module-specification-standard.md must exist');
   const content = fs.readFileSync(SPEC_STANDARD_PATH, 'utf8');
   assert.match(content, /Module Specification Standard/i);
-  assert.match(content, /^\| Field \| Value \|\n\| :--- \| :--- \|/m);
+  assert.match(content, /^\| Metadata \| Details \|\n\| :--- \| :--- \|/m);
   assert.match(content, /^\| Version \| Date \| Summary of Changes \| Reference \|\n\| :--- \| :--- \| :--- \| :--- \|/m);
 });
 
@@ -41,7 +41,7 @@ test('all 12 canonical module specs conform to the 16-section standard metadata,
 
     assert.match(
       content,
-      /^\| Field \| Value \|\n\| :--- \| :--- \|/m,
+      /^\| Metadata \| Details \|\n\| :--- \| :--- \|/m,
       `${entry.moduleSpecPath} must begin with the standardized Markdown metadata table`
     );
 

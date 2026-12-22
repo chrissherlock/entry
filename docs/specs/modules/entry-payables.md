@@ -1,6 +1,6 @@
 # Module Specification: `Entry.Payables` (`entry.books.ap`)
 
-| Field | Value |
+| Metadata | Details |
 | :--- | :--- |
 | **Document Level** | Level 4 (Canonical Module Specification) |
 | **Spec Standard** | [Module Specification Standard](../module-specification-standard.md) |

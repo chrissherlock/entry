@@ -1,6 +1,6 @@
 # Entry.ERP Module Specification Standard (`docs/specs/module-specification-standard.md`)
 
-| Field | Value |
+| Metadata | Details |
 | :--- | :--- |
 | **Document Level** | Level 2 (Cross-Cutting Normative Standard — Spec on Module Specs) |
 | **Status** | Active |
@@ -39,7 +39,7 @@ Every `docs/specs/modules/entry-<module>.md` file **MUST** start with this stand
 ```markdown
 # Module Specification: `Entry.<Name>` (`entry.<key>`)
 
-| Field | Value |
+| Metadata | Details |
 | :--- | :--- |
 | **Document Level** | Level 4 — Canonical Module Specification |
 | **Spec Standard** | [Module Specification Standard](../module-specification-standard.md) |
