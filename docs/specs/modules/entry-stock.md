@@ -70,7 +70,7 @@ flowchart LR
 | :--- | :--- | :--- |
 | `#159` | Move Inventory Service cleanly into `apps/stock/` (`Entry.Stock`) | Enforces bounded-context isolation under `ADR-0008`. |
 | `#28` | Add multi-location warehouses, UoM conversions, value-neutral transfers, landed costs, and reorder alerts (`warehouse-engine.js`) | Supports multi-site operations without corrupting inventory valuation during internal moves. |
-| `#80`, `#94`, `#113`, `#205`, `#496` | Wire `stock_outbox` to the shared resilient outbox dispatcher with ordered delivery, idempotency, Books acknowledgements, and recovery APIs | Prevents duplicate COGS/inventory journals and guarantees tie-out with `1300` Inventory Asset. |
+| `#80`, `#94`, `#113`, `#205`, `#496` | Wire the consumables `stock_outbox` producer to the shared resilient outbox dispatcher | Provides idempotent delivery and recovery for verified consumables events; it does not establish an outbox path for all perpetual-inventory movements. |
 | Symmetric Rounding Fix | Round stock value adjustments symmetrically | Prevents directional penny drift across repeated stocktakes and partial weighted-average dispatches. |
 
 ### 2.2 Account & Ledger Decisions
@@ -118,17 +118,17 @@ flowchart TD
     START([Stock Event Initiated]) --> TYPE{Movement Type?}
     TYPE -->|Purchase Receipt| REC[Convert UoM & Capitalise<br/>Unit Cost + Landed Cost]
     REC --> LAYER[Append FIFO Layer /<br/>Recompute Weighted Average]
-    LAYER --> OUT1[Enqueue stock.received<br/>to stock_outbox]
+    LAYER --> OUT1[Enqueue STOCK_CONSUMABLE_PURCHASED<br/>to stock_outbox]
 
     TYPE -->|Sales Dispatch / Consume| CHECK{Sufficient Qty<br/>in Warehouse?}
     CHECK -->|No| FAIL[Fail Closed:<br/>STOCK_INSUFFICIENT_QUANTITY]
     CHECK -->|Yes| COST[Consume FIFO / FEFO Layers<br/>or WAC Unit Cost]
-    COST --> OUT2[Enqueue stock.dispatched<br/>to stock_outbox]
+    COST --> OUT2[Record perpetual dispatch / COGS<br/>(producer path not verified)]
 
     TYPE -->|Physical Stocktake| VAR[Compute Physical vs<br/>System Variance]
     VAR --> APPROVE{Independent Checker<br/>Approves Shrinkage?}
     APPROVE -->|No| HOLD[Hold Count in<br/>PENDING_APPROVAL]
-    APPROVE -->|Yes| OUT3[Enqueue stock.shrinkage<br/>to stock_outbox]
+    APPROVE -->|Yes| OUT3[Record approved stocktake variance<br/>(producer path not verified)]
 
     OUT1 --> BOOKS[Dispatch to Entry.Books &<br/>Record Journal Ack]
     OUT2 --> BOOKS
@@ -382,3 +382,4 @@ Base path: `/stock/api/v1`.
 | `0.1` | `2026-12-14` | Initial canonical Level 4 module specification for Entry.Stock. | `812b190c` |
 | `0.2` | `2026-12-20` | Audited cross-module inventory and COGS posting rules. | `#227`, `6917cc96` |
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
+| `1.1` | `2026-12-22` | Restricted outbox claims to verified consumables events and corrected perpetual inventory event names/status descriptions. | `accounting-posting-rules-register.md` |
