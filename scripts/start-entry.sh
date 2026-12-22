@@ -140,6 +140,9 @@ if [[ -z "$NODE_BIN" || ! -x "$NODE_BIN" ]]; then
   echo "Install Node.js or set NODE_BIN=/path/to/node in $ENV_FILE." >&2
   exit 1
 fi
+NODE_BIN_DIR="$(cd -P "$(dirname "$NODE_BIN")" && pwd)"
+PATH="$NODE_BIN_DIR:$PATH"
+export NODE_BIN PATH
 
 # Verify Node.js supports built-in node:sqlite (>= 22.5)
 if ! "$NODE_BIN" -e "import('node:sqlite').catch(() => process.exit(1))" >/dev/null 2>&1; then
