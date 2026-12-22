@@ -6,6 +6,7 @@ import path from 'node:path';
 import {
   createVisionCacheKey,
   extractTextFromReceiptBuffer,
+  resolveVisionBinaryPath,
   resolveVisionCacheDir,
 } from '../../../src/models/ocr/ocr.js';
 
@@ -35,6 +36,14 @@ test('OCR helper cache identity is stable but changes with source, platform, or 
   assert.notEqual(createVisionCacheKey({ ...base, source: 'print("version two")' }), key);
   assert.notEqual(createVisionCacheKey({ ...base, platform: 'linux' }), key);
   assert.notEqual(createVisionCacheKey({ ...base, arch: 'x64' }), key);
+  assert.equal(
+    resolveVisionBinaryPath({ cacheDir: '/cache/entry/ocr', ...base }),
+    `/cache/entry/ocr/vision-${key}`
+  );
+  assert.notEqual(
+    resolveVisionBinaryPath({ cacheDir: '/cache/entry/ocr', ...base, source: 'new source' }),
+    `/cache/entry/ocr/vision-${key}`
+  );
 });
 
 test('OCR temporary directory is removed when the initial receipt write fails', async () => {
