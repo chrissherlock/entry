@@ -134,6 +134,7 @@ test('run-entry delegates to start-entry and loads the same runtime configuratio
     'NODE_ENV=production',
     'OCR_ENGINE=tesseract',
   ].join('\n'));
+  fs.chmodSync(path.join(f.root, '.env'), 0o600);
   fs.writeFileSync(path.join(f.root, '.entry-runtime-mode'), 'development');
   const capture = path.join(f.root, 'capture');
 
@@ -208,6 +209,7 @@ test('npm dev launcher uses .env but explicitly selects development watch mode',
     'PORT=3800',
     'NODE_ENV=production',
   ].join('\n'));
+  fs.chmodSync(path.join(f.root, '.env'), 0o600);
   fs.writeFileSync(path.join(f.root, '.entry-runtime-mode'), 'production');
   const capture = path.join(f.root, 'capture');
 
