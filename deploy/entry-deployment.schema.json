@@ -14,7 +14,7 @@
       "properties": {
         "mode": { "const": "system" },
         "root": { "$ref": "#/$defs/absolutePath" },
-        "releaseStrategy": { "enum": ["in-place", "versioned"] }
+        "releaseStrategy": { "const": "in-place" }
       }
     },
     "service": {
