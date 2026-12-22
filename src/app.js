@@ -79,6 +79,7 @@ import { extractTextFromReceiptBuffer } from './models/ocr/ocr.js';
 import { parseReceiptOcr } from './models/ocr/receipt-parser.js';
 import { buildSystemContext } from './models/catalog/catalog.js';
 import { buildLivenessMiddleware, buildReadinessMiddleware } from './runtime.js';
+import { resolveTraceConfig } from './models/diagnostics/trace-config.js';
 import {
   getTutorialCurriculumById,
   listAvailableTutorials,
@@ -96,9 +97,10 @@ export function createApp(dbOrCatalog, options = {}) {
   const app = express();
   const systemLogger = createSystemLogger({ service: 'entry' });
   const traceStore = options.traceStore || (dbOrCatalog?.isCatalog ? dbOrCatalog.traceStore : null);
+  const traceConfig = resolveTraceConfig(options.traceConfig);
   const requestTracing = createRequestTracing({
-    maxTraces: Number(process.env.ENTRY_TRACE_MAX_TRACES) || 1000,
-    maxEventsPerTrace: Number(process.env.ENTRY_TRACE_MAX_EVENTS) || 250,
+    maxTraces: traceConfig.maxTraces,
+    maxEventsPerTrace: traceConfig.maxEventsPerTrace,
     store: traceStore,
     onEvent: (event) => {
       try { systemLogger.writeLogRecord(event.level, 'trace.event', event); } catch { /* logging must remain non-blocking for domain work */ }
