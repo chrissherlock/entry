@@ -1,0 +1,87 @@
+# Entry Deployment Configuration
+
+## Status and scope
+
+This document defines the deployment-configuration direction for system-wide Entry installations. The implementation is tracked by [#762 — Introduce a versioned deployment configuration contract](https://github.com/chrissherlock/entry/issues/762), with legacy data migration tracked by [#761](https://github.com/chrissherlock/entry/issues/761).
+
+The deployment configuration is separate from application runtime configuration. It describes how Entry is installed and operated; it is not a replacement for application settings or a place to store secrets.
+
+## Authoritative system-wide configuration
+
+The intended authoritative file is:
+
+    /etc/entry/entry.json
+
+It is outside the release checkout and is owned by root, with read access for administrators and the installer/service tooling as required. The Entry service account must not be able to modify it. The parent directory must also be protected against replacement by the service account.
+
+The file uses a versioned JSON format. The first schema version is being established in #762. The checked-in example and schema will define the exact accepted keys, types, defaults, validation rules and forward-compatibility policy. Unsupported schema versions, malformed values and unsafe paths must fail closed with actionable diagnostics.
+
+## Configuration responsibilities
+
+The deployment configuration will own deployment policy such as:
+
+- installation mode and stable installation/release roots;
+- release strategy;
+- service manager, service user and service group;
+- persistent data directory;
+- runtime environment-file location;
+- backup directory;
+- runtime bind address, port and environment mode.
+
+The persistent-data default for a new system-wide installation is /var/lib/entry. The release checkout remains a separate, protected, root-owned tree. The service account receives write access only to explicitly provisioned persistent state and other narrowly scoped writable paths.
+
+Secrets and application-specific runtime settings remain in the runtime environment file or a dedicated secret-management facility. They must not be copied into deployment JSON.
+
+## Precedence and compatibility
+
+The target precedence is:
+
+1. A validated existing deployment configuration.
+2. Explicit command-line overrides supplied for the current operation; settings intended to persist are written back deliberately and atomically.
+3. A one-time import of existing legacy configuration (DATA_DIR, then legacy DB_PATH) when creating the deployment configuration for an existing installation.
+4. The documented system-wide defaults, including /var/lib/entry.
+
+Existing developer/non-system-wide installations retain their existing application default unless an operator explicitly changes deployment mode or migrates the installation.
+
+An existing explicit external data path must not be relocated or recursively re-owned. A legacy system-wide installation using <install-root>/src/data must not be silently redirected to an empty new directory. The installer must detect that state before updating code or dependencies and require the documented explicit migration.
+
+## One validated source for generated configuration
+
+The installer, service installer, update/preflight tooling, provisioning and migration commands must use the same configuration reader and validator. They must not each maintain their own independent data-directory defaults.
+
+The validated effective data directory is propagated consistently to:
+
+- application runtime DATA_DIR;
+- persistent-directory provisioning and access checks;
+- systemd ReadWritePaths;
+- backup and migration tooling.
+
+The generated systemd unit and runtime environment must agree on the same absolute path. Path escaping must be handled for the target format rather than by ad hoc shell interpolation.
+
+## Configuration lifecycle
+
+- First installation creates the deployment config with restrictive ownership and permissions.
+- Re-running an installer reads the existing config and preserves unspecified operator settings.
+- Explicit overrides are validated and applied deliberately; they must not reset unrelated values.
+- Schema upgrades are explicit, versioned and tested.
+- Configuration writes use a safe atomic replacement strategy and reject symlinked or non-regular config paths.
+- Before changing deployment config, tools validate the complete proposed configuration and report the effective changes without exposing secrets.
+- Backups include the deployment config and runtime environment file, with secrets protected appropriately.
+
+## Existing installation migration
+
+Migration from the legacy system-wide data location is a separate, explicit operation. It must stop the service, refuse ambiguous or conflicting destinations, copy rather than destructively move data, verify copied content, update deployment and runtime configuration only after verification, regenerate the service unit, and retain the original data for operator rollback. Failure must leave the original source untouched and avoid starting Entry against a partially migrated destination.
+
+See #761 for the implementation and test requirements. Do not treat the migration as complete until that issue's acceptance criteria are met.
+
+## Script documentation requirement
+
+Every script introduced or changed to read, validate, write, migrate or consume deployment configuration must have a corresponding entry in Deployment Scripts and System-wide Installation. Its documentation must state its purpose, invocation, inputs/outputs, permissions, failure behaviour, security assumptions and focused tests. Script changes without corresponding documentation are incomplete.
+
+## Related documentation and work
+
+- Deployment Scripts and System-wide Installation (deployment-scripts.md)
+- Installation guide (../INSTALL.md)
+- #760 — Move the system-wide default data directory outside the protected release tree
+- #762 — Introduce a versioned deployment configuration contract
+- #761 — Provide a safe, explicit migration from the legacy system-wide data directory
