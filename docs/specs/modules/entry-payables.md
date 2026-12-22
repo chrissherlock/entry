@@ -98,7 +98,7 @@ stateDiagram-v2
     ExceptionHold --> Matched : Receipt added or variance waived
     PendingApproval --> Matched : 3-Way Match passed
     Matched --> Posted : Books acknowledges event
-    Posted --> Paid : Treasury matches bank evidence; Books acknowledges settlement
+    Posted --> Paid : Treasury matches bank evidence and Books acknowledges settlement
     PendingApproval --> Rejected : Approver rejects
     Paid --> [*]
     Rejected --> [*]
