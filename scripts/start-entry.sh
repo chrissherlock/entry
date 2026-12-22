@@ -63,6 +63,16 @@ if ! command -v node >/dev/null 2>&1 && [[ -d "$HOME/.nvm/versions/node" ]]; the
   fi
 fi
 
+# Capture service-manager-owned logging metadata before loading .env. A local
+# environment file must not make diagnostics claim a different destination from
+# the stdout/stderr routing configured by launchd or systemd.
+SERVICE_LOG_MODE="${ENTRY_LOG_MODE:-}"
+SERVICE_LOG_MANAGER="${ENTRY_LOG_MANAGER:-}"
+SERVICE_LOG_SCOPE="${ENTRY_LOG_SCOPE:-}"
+SERVICE_LOG_UNIT="${ENTRY_LOG_UNIT:-}"
+SERVICE_ERR_LOG="${ENTRY_ERR_LOG:-}"
+SERVICE_OUT_LOG="${ENTRY_OUT_LOG:-}"
+
 # Load the runtime environment file. System-wide systemd passes the path
 # from the validated deployment config; developer installs retain .env default.
 ENV_FILE="${ENTRY_ENV_FILE:-$REPO_DIR/.env}"
@@ -91,6 +101,19 @@ if [[ -f "$ENV_FILE" ]]; then
   source "$ENV_FILE"
   set +a
 fi
+
+# The service manager's actual stdout/stderr routing is authoritative.
+for key in ENTRY_LOG_MODE ENTRY_LOG_MANAGER ENTRY_LOG_SCOPE ENTRY_LOG_UNIT ENTRY_ERR_LOG ENTRY_OUT_LOG; do
+  case "$key" in
+    ENTRY_LOG_MODE) value="$SERVICE_LOG_MODE" ;;
+    ENTRY_LOG_MANAGER) value="$SERVICE_LOG_MANAGER" ;;
+    ENTRY_LOG_SCOPE) value="$SERVICE_LOG_SCOPE" ;;
+    ENTRY_LOG_UNIT) value="$SERVICE_LOG_UNIT" ;;
+    ENTRY_ERR_LOG) value="$SERVICE_ERR_LOG" ;;
+    ENTRY_OUT_LOG) value="$SERVICE_OUT_LOG" ;;
+  esac
+  if [[ -n "$value" ]]; then export "$key=$value"; fi
+done
 
 # For system-wide services, deployment configuration is authoritative over
 # copied/edited runtime environment values for the deployment-owned settings.
