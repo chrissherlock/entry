@@ -195,6 +195,24 @@ export function ensurePayablesSchema(db) {
       SELECT RAISE(ABORT, 'PAYABLES_PAYMENT_BATCH_EVENT_APPEND_ONLY');
     END;
 
+    CREATE TRIGGER IF NOT EXISTS trg_payables_payment_batches_initial_total_zero
+    BEFORE INSERT ON payables_payment_batches
+    WHEN NEW.total_cents != 0
+    BEGIN
+      SELECT RAISE(ABORT, 'PAYABLES_PAYMENT_BATCH_TOTAL_DERIVED');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_payables_payment_batches_currency_set_once
+    BEFORE UPDATE OF currency ON payables_payment_batches
+    WHEN NOT (
+      OLD.currency IS NULL AND NEW.currency IS NOT NULL AND OLD.status = 'DRAFT' AND
+      (SELECT COUNT(*) FROM payables_payment_items
+       WHERE batch_id = OLD.id AND status != 'VOIDED') = 1
+    )
+    BEGIN
+      SELECT RAISE(ABORT, 'PAYABLES_PAYMENT_BATCH_CURRENCY_IMMUTABLE');
+    END;
+
     CREATE TRIGGER IF NOT EXISTS trg_payables_payment_batches_total_derived
     BEFORE UPDATE OF total_cents ON payables_payment_batches
     WHEN NEW.total_cents != (
