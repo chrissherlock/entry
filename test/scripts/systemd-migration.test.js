@@ -230,12 +230,12 @@ test('start command failure is returned without readiness polling', async (t) =>
   assert.equal(probes, 0);
 });
 
-test('rollback refuses to overwrite a unit changed by an operator after migration install', (t) => {
+test('rollback refuses to overwrite a unit changed by an operator after migration install', async (t) => {
   const f = fixture(t);
   const snapshot = f.controller.installGeneratedUnit({ config: config() });
   fs.writeFileSync(f.unitPath, '[Service]\nUser=operator-updated-after-install\n');
-  assert.throws(
-    () => f.controller.restorePreviousUnit({ snapshot }),
+  await assert.rejects(
+    f.controller.restorePreviousUnit({ snapshot }),
     /changed after migration install/,
   );
   assert.equal(fs.readFileSync(f.unitPath, 'utf8'), '[Service]\nUser=operator-updated-after-install\n');
