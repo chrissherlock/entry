@@ -49,7 +49,7 @@ escape_sed() {
 
 escape_systemd_value() {
   # Encode systemd-sensitive path characters as C-style escapes.
-  printf '%s' "$1" | sed -e 's,\\\\,\\\\x5c,g' -e 's, ,\\\\x20,g' -e 's,",\\\\x22,g' -e 's,%,%%,g'
+  printf '%s' "$1" | sed -e 's,[\\],\\x5c,g' -e 's, ,\\x20,g' -e 's,",\\x22,g' -e 's,%,%%,g'
 }
 
 render_template() {
