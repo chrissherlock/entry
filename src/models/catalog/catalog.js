@@ -3968,7 +3968,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       if (!Number.isSafeInteger(activeId) || activeId <= 0) {
         throw new LedgerError('An authenticated active tutorial system is required.', 403);
       }
-      if (systemId !== null && systemId !== undefined && systemId !== '') {
+      if (systemId !== null && systemId !== undefined) {
         const requestedId = Number(systemId);
         if (!Number.isSafeInteger(requestedId) || requestedId !== activeId) {
           throw new LedgerError('Tutorial users may reset only their active tutorial system.', 403);
