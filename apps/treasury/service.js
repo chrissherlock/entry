@@ -939,10 +939,14 @@ export function createTreasuryService(db) {
              p.beneficiary_name AS beneficiaryName, p.beneficiary_ref AS beneficiaryRef,
              p.approved_by AS approvedBy, e.id AS executionId,
              e.external_reference AS executionReference, e.execution_date AS executionDate,
-             e.recorded_by AS executionRecordedBy
+             e.recorded_by AS executionRecordedBy, m.id AS statementMatchId,
+             m.status AS statementMatchStatus, sl.status AS statementLineStatus,
+             sl.journal_entry_id AS booksJournalEntryId
       FROM treasury_payables_handoffs h
       LEFT JOIN treasury_payments p ON p.id = h.treasury_payment_id
       LEFT JOIN treasury_payables_executions e ON e.handoff_id = h.id
+      LEFT JOIN treasury_payables_statement_matches m ON m.handoff_id = h.id
+      LEFT JOIN treasury_statement_lines sl ON sl.id = m.statement_line_id
       WHERE h.entity_id = ? AND h.ledger_id = ? AND (? IS NULL OR h.status = ?)
       ORDER BY h.id DESC LIMIT ?
     `).all(entity, ledger, status ? String(status) : null, status ? String(status) : null, cleanLimit);
@@ -1080,6 +1084,228 @@ export function createTreasuryService(db) {
         VALUES (?, ?, 'MANUAL_EXECUTION_RECORDED', ?, ?)
       `).run(Number(row.handoffId), Number(paymentId), actor, JSON.stringify({ executionId, externalReference: reference, executionDate: String(executionDate), amountCents: Number(row.amountCents), currency: String(row.currency), evidenceType: 'OPERATOR_DECLARATION' }));
       return { executionId, status: 'RECORDED', idempotentReplay: false };
+    });
+  }
+
+  function getPayablesSettlementEvidence(handoffId, statementLineId, entityId, ledgerId) {
+    const handoff = db.prepare(`
+      SELECT h.id AS handoffId, h.entity_id AS entityId, h.ledger_id AS ledgerId,
+             h.payment_item_id AS paymentItemId, h.payment_batch_id AS paymentBatchId,
+             h.invoice_id AS invoiceId, h.source_invoice_event_id AS sourceInvoiceEventId,
+             h.amount_cents AS amountCents, h.currency, h.status AS handoffStatus,
+             h.treasury_payment_id AS treasuryPaymentId,
+             p.status AS paymentStatus, p.source_account_id AS accountId,
+             p.approved_by AS paymentApprovedBy,
+             e.id AS executionId, e.external_reference AS executionReference,
+             e.amount_cents AS executionAmountCents, e.currency AS executionCurrency
+      FROM treasury_payables_handoffs h
+      JOIN treasury_payments p ON p.id = h.treasury_payment_id
+      JOIN treasury_payables_executions e ON e.handoff_id = h.id
+      WHERE h.id = ?
+    `).get(Number(handoffId));
+    if (!handoff) throw new TreasuryError('Approved Payables hand-off and manual execution record are required.', 409, 'AP_SETTLEMENT_EXECUTION_REQUIRED');
+    if (String(handoff.entityId) !== String(entityId) || Number(handoff.ledgerId) !== Number(ledgerId)) {
+      throw new TreasuryError('Payables hand-off is outside the authorized entity or ledger context.', 403, 'PAYMENT_HANDOFF_SCOPE_MISMATCH');
+    }
+    if (handoff.handoffStatus !== 'ACCEPTED' || handoff.paymentStatus !== 'APPROVED') {
+      throw new TreasuryError('Treasury payment must remain approved before statement settlement matching.', 409, 'AP_SETTLEMENT_PAYMENT_NOT_APPROVED');
+    }
+    const line = db.prepare(`
+      SELECT sl.id AS statementLineId, sl.import_id AS statementImportId,
+             i.file_sha256 AS statementFileSha256, sl.account_id AS accountId,
+             sl.external_ref AS externalRef, sl.txn_type AS txnType,
+             sl.amount_cents AS amountCents, sl.posted_date AS postedDate,
+             sl.value_date AS valueDate, sl.currency, sl.transaction_id AS transactionId,
+             sl.status, t.txn_type AS transactionType,
+             t.amount_cents AS transactionAmountCents,
+             t.external_ref AS transactionExternalRef,
+             t.posted_date AS transactionPostedDate, t.value_date AS transactionValueDate,
+             t.clearing_status AS clearingStatus,
+             t.reconciliation_status AS reconciliationStatus
+      FROM treasury_statement_lines sl
+      JOIN treasury_statement_imports i ON i.id = sl.import_id
+      LEFT JOIN treasury_transactions t ON t.id = sl.transaction_id
+      WHERE sl.id = ?
+    `).get(Number(statementLineId));
+    if (!line) throw new TreasuryError('Imported bank statement line not found.', 404, 'STATEMENT_LINE_NOT_FOUND');
+    const account = getAccount(line.accountId);
+    if (!account || String(account.status || 'ACTIVE').toUpperCase() !== 'ACTIVE') {
+      throw new TreasuryError('An active Treasury bank account is required for AP settlement.', 409, 'TREASURY_ACCOUNT_INACTIVE');
+    }
+    if (Number(line.accountId) !== Number(handoff.accountId) || String(account.bookId) !== String(entityId)) {
+      throw new TreasuryError('Statement line must belong to the approved Treasury payment bank account and entity.', 409, 'AP_SETTLEMENT_ACCOUNT_MISMATCH');
+    }
+    const paymentTypes = new Set(['PAYMENT', 'TRANSFER_OUT']);
+    if (line.status !== 'MATCHED' || !Number.isSafeInteger(Number(line.transactionId)) || Number(line.transactionId) <= 0 ||
+        !paymentTypes.has(String(line.txnType)) || !paymentTypes.has(String(line.transactionType)) ||
+        Number(line.amountCents) >= 0 || Math.abs(Number(line.amountCents)) !== Number(handoff.amountCents) ||
+        Number(line.transactionAmountCents) !== Number(line.amountCents) ||
+        line.currency !== handoff.currency || line.currency !== account.currency ||
+        line.externalRef !== handoff.executionReference || line.transactionExternalRef !== line.externalRef ||
+        line.transactionPostedDate !== line.postedDate || line.transactionValueDate !== line.valueDate ||
+        line.clearingStatus !== 'CLEARED' || line.reconciliationStatus !== 'MATCHED') {
+      throw new TreasuryError('Statement line must independently match the approved Payables payment, manual transfer reference, amount, currency, bank account and cleared Treasury transaction.', 409, 'AP_SETTLEMENT_BANK_EVIDENCE_REQUIRED');
+    }
+    if (!account.glAccountId || !Number.isSafeInteger(Number(account.glAccountId)) || Number(account.glAccountId) <= 0) {
+      throw new TreasuryError('Map the Treasury bank account to its Books GL control account before AP settlement.', 422, 'TREASURY_BANK_GL_MAPPING_REQUIRED');
+    }
+    if (!/^[a-f0-9]{64}$/i.test(String(line.statementFileSha256 || ''))) {
+      throw new TreasuryError('Imported statement file SHA-256 provenance is required.', 409, 'AP_SETTLEMENT_STATEMENT_PROVENANCE_REQUIRED');
+    }
+    return { handoff, line, account };
+  }
+
+  function listPayablesSettlementStatementLines({ handoffId, entityId, ledgerId } = {}) {
+    const handoff = db.prepare(`
+      SELECT h.id, h.entity_id AS entityId, h.ledger_id AS ledgerId,
+             h.amount_cents AS amountCents, h.currency,
+             p.source_account_id AS accountId, e.external_reference AS externalReference
+      FROM treasury_payables_handoffs h
+      JOIN treasury_payments p ON p.id = h.treasury_payment_id
+      JOIN treasury_payables_executions e ON e.handoff_id = h.id
+      WHERE h.id = ?
+    `).get(Number(handoffId));
+    if (!handoff) throw new TreasuryError('Approved Payables hand-off and manual execution record are required.', 409, 'AP_SETTLEMENT_EXECUTION_REQUIRED');
+    if (String(handoff.entityId) !== String(entityId) || Number(handoff.ledgerId) !== Number(ledgerId)) {
+      throw new TreasuryError('Payables hand-off is outside the authorized entity or ledger context.', 403, 'PAYMENT_HANDOFF_SCOPE_MISMATCH');
+    }
+    const candidates = db.prepare(`
+      SELECT sl.id AS statementLineId
+      FROM treasury_statement_lines sl
+      JOIN treasury_transactions t ON t.id = sl.transaction_id
+      WHERE sl.account_id = ? AND sl.status = 'MATCHED'
+        AND sl.currency = ? AND sl.amount_cents = ?
+        AND sl.external_ref = ? AND t.clearing_status = 'CLEARED'
+        AND t.reconciliation_status = 'MATCHED'
+      ORDER BY sl.posted_date DESC, sl.id DESC
+    `).all(Number(handoff.accountId), String(handoff.currency), -Number(handoff.amountCents), String(handoff.externalReference));
+    return candidates.map((candidate) => {
+      const evidence = getPayablesSettlementEvidence(handoffId, candidate.statementLineId, entityId, ledgerId);
+      return {
+        statementLineId: Number(evidence.line.statementLineId),
+        statementImportId: Number(evidence.line.statementImportId),
+        postedDate: evidence.line.postedDate,
+        valueDate: evidence.line.valueDate,
+        externalReference: evidence.line.externalRef,
+        amountCents: Number(evidence.line.amountCents),
+        currency: evidence.line.currency,
+        accountId: Number(evidence.line.accountId),
+        transactionId: Number(evidence.line.transactionId),
+      };
+    });
+  }
+
+  function proposePayablesStatementMatch({ handoffId, statementLineId, entityId, ledgerId, matchedBy } = {}) {
+    const actor = String(matchedBy || '').trim();
+    if (!actor) throw new TreasuryError('A stable statement-match actor is required.', 400, 'AP_SETTLEMENT_MATCH_ACTOR_REQUIRED');
+    const evidence = getPayablesSettlementEvidence(handoffId, statementLineId, entityId, ledgerId);
+    return withTransaction(db, () => {
+      const prior = db.prepare('SELECT id, statement_line_id AS statementLineId, status FROM treasury_payables_statement_matches WHERE handoff_id = ?').get(Number(handoffId));
+      if (prior) {
+        if (Number(prior.statementLineId) !== Number(statementLineId)) {
+          throw new TreasuryError('This Payables payment already has a different proposed statement match.', 409, 'AP_SETTLEMENT_MATCH_ALREADY_EXISTS');
+        }
+        return { matchId: Number(prior.id), status: prior.status, idempotentReplay: true };
+      }
+      const paymentItemId = Number(evidence.handoff.paymentItemId);
+      const idempotencyKey = `tr_ap_match_${Number(ledgerId)}_${paymentItemId}_${Number(statementLineId)}_v1`;
+      const info = db.prepare(`
+        INSERT INTO treasury_payables_statement_matches (
+          handoff_id, treasury_payment_id, execution_id, statement_line_id,
+          transaction_id, payment_item_id, entity_id, ledger_id, amount_cents,
+          currency, matched_by, idempotency_key
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(Number(handoffId), Number(evidence.handoff.treasuryPaymentId),
+        Number(evidence.handoff.executionId), Number(statementLineId), Number(evidence.line.transactionId),
+        paymentItemId, String(entityId), Number(ledgerId), Number(evidence.handoff.amountCents),
+        String(evidence.handoff.currency), actor, idempotencyKey);
+      const matchId = Number(info.lastInsertRowid);
+      db.prepare(`
+        INSERT INTO treasury_payables_statement_match_events (match_id, event_type, actor, payload_json)
+        VALUES (?, 'MATCH_PROPOSED', ?, ?)
+      `).run(matchId, actor, JSON.stringify({ statementLineId: Number(statementLineId), transactionId: Number(evidence.line.transactionId), paymentItemId }));
+      return { matchId, status: 'PENDING_APPROVAL', idempotentReplay: false };
+    });
+  }
+
+  function approvePayablesStatementMatch({ matchId, approvedBy, entityId, ledgerId } = {}) {
+    const actor = String(approvedBy || '').trim();
+    if (!actor) throw new TreasuryError('A stable independent statement-match approver is required.', 400, 'AP_SETTLEMENT_MATCH_APPROVER_REQUIRED');
+    return withTransaction(db, () => {
+      const match = db.prepare(`
+        SELECT id, handoff_id AS handoffId, statement_line_id AS statementLineId,
+               matched_by AS matchedBy, status, entity_id AS entityId, ledger_id AS ledgerId,
+               payment_item_id AS paymentItemId
+        FROM treasury_payables_statement_matches WHERE id = ?
+      `).get(Number(matchId));
+      if (!match) throw new TreasuryError('Payables statement match not found.', 404, 'AP_SETTLEMENT_MATCH_NOT_FOUND');
+      if (String(match.entityId) !== String(entityId) || Number(match.ledgerId) !== Number(ledgerId)) {
+        throw new TreasuryError('Statement match is outside the authorized entity or ledger context.', 403, 'PAYMENT_HANDOFF_SCOPE_MISMATCH');
+      }
+      if (match.status === 'APPROVED') {
+        const prior = db.prepare(`
+          SELECT id AS outboxEventId, idempotency_key AS idempotencyKey, status
+          FROM treasury_events_outbox WHERE event_type = 'TREASURY_AP_PAYMENT_SETTLED'
+            AND aggregate_id = ? ORDER BY id DESC LIMIT 1
+        `).get(Number(match.paymentItemId));
+        return { matchId: Number(match.id), status: 'APPROVED', outboxEvent: prior || null, idempotentReplay: true };
+      }
+      if (match.status !== 'PENDING_APPROVAL') {
+        throw new TreasuryError('Only a pending Payables statement match can be approved.', 409, 'AP_SETTLEMENT_MATCH_INVALID_STATE');
+      }
+      if (actor.toLowerCase() === String(match.matchedBy || '').trim().toLowerCase()) {
+        throw new TreasuryError('The statement-match maker cannot approve their own match.', 403, 'SOD_SELF_APPROVAL_FORBIDDEN');
+      }
+      const evidence = getPayablesSettlementEvidence(match.handoffId, match.statementLineId, entityId, ledgerId);
+      if (Number(evidence.handoff.paymentItemId) !== Number(match.paymentItemId)) {
+        throw new TreasuryError('Payables payment identity changed after statement-match preparation.', 409, 'AP_SETTLEMENT_MATCH_IDENTITY_CONFLICT');
+      }
+      const changed = db.prepare(`
+        UPDATE treasury_payables_statement_matches
+        SET status = 'APPROVED', approved_by = ?, approved_at = ?
+        WHERE id = ? AND status = 'PENDING_APPROVAL'
+      `).run(actor, utcNowIso(), Number(matchId));
+      if (Number(changed.changes || 0) !== 1) {
+        throw new TreasuryError('Statement match changed before independent approval.', 409, 'AP_SETTLEMENT_MATCH_STATE_CHANGED');
+      }
+      db.prepare(`
+        INSERT INTO treasury_payables_statement_match_events (match_id, event_type, actor, payload_json)
+        VALUES (?, 'MATCH_APPROVED', ?, ?)
+      `).run(Number(matchId), actor, JSON.stringify({ paymentItemId: Number(match.paymentItemId), statementLineId: Number(match.statementLineId) }));
+
+      const idempotencyKey = `tr_ap_payment_settled_${Number(ledgerId)}_${Number(match.paymentItemId)}_v1`;
+      const outboxEvent = enqueueOutboxEvent({
+        eventType: 'TREASURY_AP_PAYMENT_SETTLED',
+        aggregateId: Number(evidence.line.transactionId),
+        entityId: String(entityId),
+        ledgerId: Number(ledgerId),
+        effectiveDate: evidence.line.valueDate,
+        externalRef: evidence.line.externalRef,
+        description: `Settle Payables supplier payment item #${Number(match.paymentItemId)} from approved bank statement line #${Number(match.statementLineId)}`,
+        idempotencyKey,
+        payload: {
+          payablesPaymentItemId: Number(match.paymentItemId),
+          sourcePayablesInvoiceEventId: Number(evidence.handoff.sourceInvoiceEventId),
+          treasuryTransactionId: Number(evidence.line.transactionId),
+          treasuryAccountId: Number(evidence.line.accountId),
+          statementImportId: Number(evidence.line.statementImportId),
+          statementFileSha256: String(evidence.line.statementFileSha256).toLowerCase(),
+          statementLineId: Number(evidence.line.statementLineId),
+          bankGlAccountId: Number(evidence.account.glAccountId),
+          amountCents: Number(evidence.handoff.amountCents),
+          currency: String(evidence.handoff.currency),
+        },
+      });
+      const lineChanged = db.prepare(`
+        UPDATE treasury_statement_lines
+        SET status = 'SETTLEMENT_PENDING', source_payables_payment_item_id = ?,
+            settlement_outbox_id = ?, settlement_requested_by = ?, settlement_requested_at = ?
+        WHERE id = ? AND status = 'MATCHED' AND source_payables_payment_item_id IS NULL
+      `).run(Number(match.paymentItemId), Number(outboxEvent.outboxEventId), actor, utcNowIso(), Number(match.statementLineId));
+      if (Number(lineChanged.changes || 0) !== 1) {
+        throw new TreasuryError('Statement line changed before settlement could be queued.', 409, 'AP_SETTLEMENT_STATEMENT_LINE_STATE_CHANGED');
+      }
+      return { matchId: Number(matchId), status: 'APPROVED', outboxEvent, idempotentReplay: false };
     });
   }
 
@@ -1245,6 +1471,9 @@ export function createTreasuryService(db) {
     listPayablesPaymentHandoffs,
     preparePayablesPaymentFromHandoff,
     recordPayablesManualExecution,
+    listPayablesSettlementStatementLines,
+    proposePayablesStatementMatch,
+    approvePayablesStatementMatch,
     enqueueOutboxEvent,
     computeCashForecast,
     getControlBalances,

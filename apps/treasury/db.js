@@ -336,6 +336,62 @@ export function ensureTreasurySchema(db) {
   if (!treasuryOutboxColumns.has('claim_expires_at')) db.exec('ALTER TABLE treasury_events_outbox ADD COLUMN claim_expires_at TEXT;');
   db.exec('CREATE INDEX IF NOT EXISTS idx_treasury_outbox_claim ON treasury_events_outbox(status, next_retry_at, claim_expires_at);');
 
+  const apSettlementLineColumns = new Set(db.prepare('PRAGMA table_info(treasury_statement_lines)').all().map((column) => column.name));
+  if (!apSettlementLineColumns.has('source_payables_payment_item_id')) {
+    db.exec('ALTER TABLE treasury_statement_lines ADD COLUMN source_payables_payment_item_id INTEGER;');
+  }
+  db.exec(`
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_treasury_statement_lines_payables_item
+      ON treasury_statement_lines(source_payables_payment_item_id)
+      WHERE source_payables_payment_item_id IS NOT NULL;
+    CREATE TABLE IF NOT EXISTS treasury_payables_statement_matches (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      handoff_id INTEGER NOT NULL UNIQUE REFERENCES treasury_payables_handoffs(id) ON DELETE RESTRICT,
+      treasury_payment_id INTEGER NOT NULL UNIQUE REFERENCES treasury_payments(id) ON DELETE RESTRICT,
+      execution_id INTEGER NOT NULL UNIQUE REFERENCES treasury_payables_executions(id) ON DELETE RESTRICT,
+      statement_line_id INTEGER NOT NULL UNIQUE REFERENCES treasury_statement_lines(id) ON DELETE RESTRICT,
+      transaction_id INTEGER NOT NULL UNIQUE REFERENCES treasury_transactions(id) ON DELETE RESTRICT,
+      payment_item_id INTEGER NOT NULL UNIQUE,
+      entity_id TEXT NOT NULL,
+      ledger_id INTEGER NOT NULL CHECK (ledger_id > 0),
+      amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+      currency TEXT NOT NULL CHECK (length(currency) = 3),
+      matched_by TEXT NOT NULL,
+      approved_by TEXT,
+      status TEXT NOT NULL DEFAULT 'PENDING_APPROVAL' CHECK (status IN ('PENDING_APPROVAL', 'APPROVED', 'REJECTED')),
+      idempotency_key TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      approved_at TEXT
+    );
+    CREATE TABLE IF NOT EXISTS treasury_payables_statement_match_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      match_id INTEGER NOT NULL REFERENCES treasury_payables_statement_matches(id) ON DELETE RESTRICT,
+      event_type TEXT NOT NULL CHECK (event_type IN ('MATCH_PROPOSED', 'MATCH_APPROVED', 'MATCH_REJECTED')),
+      actor TEXT NOT NULL,
+      payload_json TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+    CREATE TRIGGER IF NOT EXISTS trg_treasury_payables_statement_match_identity_immutable
+      BEFORE UPDATE OF handoff_id, treasury_payment_id, execution_id, statement_line_id,
+        transaction_id, payment_item_id, entity_id, ledger_id, amount_cents, currency,
+        matched_by, idempotency_key, created_at
+      ON treasury_payables_statement_matches
+      BEGIN SELECT RAISE(ABORT, 'TREASURY_PAYABLES_STATEMENT_MATCH_IDENTITY_IMMUTABLE'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_treasury_payables_statement_match_status_transition
+      BEFORE UPDATE OF status ON treasury_payables_statement_matches
+      WHEN NOT (
+        (OLD.status = 'PENDING_APPROVAL' AND NEW.status IN ('APPROVED', 'REJECTED')) OR
+        OLD.status = NEW.status
+      )
+      BEGIN SELECT RAISE(ABORT, 'TREASURY_PAYABLES_STATEMENT_MATCH_INVALID_STATE_TRANSITION'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_treasury_payables_statement_match_events_no_update
+      BEFORE UPDATE ON treasury_payables_statement_match_events
+      BEGIN SELECT RAISE(ABORT, 'TREASURY_PAYABLES_STATEMENT_MATCH_EVENT_APPEND_ONLY'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_treasury_payables_statement_match_events_no_delete
+      BEFORE DELETE ON treasury_payables_statement_match_events
+      BEGIN SELECT RAISE(ABORT, 'TREASURY_PAYABLES_STATEMENT_MATCH_EVENT_APPEND_ONLY'); END;
+  `);
+
   const statementLineColumns = new Set(db.prepare('PRAGMA table_info(treasury_statement_lines)').all().map((column) => column.name));
   if (statementLineColumns.has('raw_line_sha256') && !statementLineColumns.has('parsed_record_sha256')) {
     db.exec('ALTER TABLE treasury_statement_lines RENAME COLUMN raw_line_sha256 TO parsed_record_sha256;');

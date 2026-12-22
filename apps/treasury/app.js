@@ -275,6 +275,51 @@ export function createTreasuryApp({
     }
   });
 
+  router.get('/api/v1/payables/payment-handoffs/:id/eligible-statement-lines', authMw, (req, res) => {
+    try {
+      const eventContext = getTreasuryEventContext(req);
+      const ctx = getTreasuryContext(req);
+      const lines = ctx.service.listPayablesSettlementStatementLines({
+        handoffId: req.params.id,
+        ...eventContext,
+      });
+      res.json({ lines });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/payables/payment-handoffs/:id/propose-statement-match', authMw, (req, res) => {
+    try {
+      const eventContext = getTreasuryEventContext(req);
+      const ctx = getTreasuryContext(req);
+      const match = ctx.service.proposePayablesStatementMatch({
+        handoffId: req.params.id,
+        statementLineId: req.body?.statementLineId,
+        matchedBy: getTreasuryActor(req),
+        ...eventContext,
+      });
+      res.status(match.idempotentReplay ? 200 : 201).json({ match });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/payables/statement-matches/:id/approve', authMw, (req, res) => {
+    try {
+      const eventContext = getTreasuryEventContext(req);
+      const ctx = getTreasuryContext(req);
+      const result = ctx.service.approvePayablesStatementMatch({
+        matchId: req.params.id,
+        approvedBy: getTreasuryActor(req),
+        ...eventContext,
+      });
+      res.status(result.idempotentReplay ? 200 : 201).json(result);
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
   router.post('/api/v1/statements/lines/:id/match', authMw, (req, res) => {
     try {
       const ctx = getTreasuryContext(req);
