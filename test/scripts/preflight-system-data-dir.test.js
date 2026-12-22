@@ -147,6 +147,6 @@ test('system installer applies the explicitly requested config migration only af
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
   const installer = fs.readFileSync(path.join(root, 'scripts/install-entry.sh'), 'utf8');
   const preflight = installer.indexOf('preflight-system-data-dir.mjs" "${PREFLIGHT_ARGS[@]}"');
-  const migration = installer.indexOf('migrate-deployment-config.mjs" --file "$DEPLOYMENT_CONFIG" --apply');
+  const migration = installer.indexOf('CONFIG_MIGRATOR="$PREFLIGHT_DIR/scripts/migrate-deployment-config.mjs"');
   assert.ok(preflight >= 0 && migration > preflight);
 });
