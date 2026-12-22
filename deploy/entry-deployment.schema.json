@@ -22,8 +22,8 @@
       "additionalProperties": false,
       "required": ["user", "group", "manager"],
       "properties": {
-        "user": { "type": "string", "minLength": 1, "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*[$]?$" },
-        "group": { "type": "string", "minLength": 1, "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*[$]?$" },
+        "user": { "type": "string", "minLength": 1, "maxLength": 32, "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*[$]?$", "not": { "pattern": "[\\\\s\\\\u0000]" } },
+        "group": { "type": "string", "minLength": 1, "maxLength": 32, "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*[$]?$", "not": { "pattern": "[\\\\s\\\\u0000]" } },
         "manager": { "const": "systemd" }
       }
     },
