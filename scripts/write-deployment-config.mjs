@@ -151,6 +151,7 @@ function ensureRuntimeEnvironmentFile(environmentFile, legacyEnvFile, { requireR
     if ((existing.mode & 0o022) !== 0 || (requireRootOwner && existing.uid !== 0)) {
       throw new Error('Existing runtime environment file has unsafe ownership or permissions');
     }
+    fs.chmodSync(environmentFile, requireRootOwner ? CONFIG_FILE_MODE : 0o600);
     return;
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
