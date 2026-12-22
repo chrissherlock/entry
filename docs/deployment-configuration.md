@@ -37,7 +37,7 @@ Secrets and application-specific runtime settings remain in the runtime environm
 The version-1 top-level shape is:
 
 - `version`: schema version (`1`).
-- `installation`: `mode`, `root`, and `releaseStrategy` (`in-place` or `versioned`).
+- `installation`: `mode`, `root`, and `releaseStrategy` (`in-place` in schema version 1; versioned releases require a later schema/implementation).
 - `service`: `user`, `group`, and `manager` (`systemd`).
 - `storage`: absolute `dataDirectory`, `environmentFile`, and `backupDirectory` paths.
 - `runtime`: `host`, `port`, and `nodeEnvironment` (`production`, `development`, or `test`).
