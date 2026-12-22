@@ -45,6 +45,23 @@ sudo ./scripts/install-entry.sh --system
 ./scripts/install-entry.sh --no-ocr
 ```
 
+#### System-wide install tree safety
+
+For `sudo ./scripts/install-entry.sh --system`, the installer creates the
+default installation at `/opt/entry`. On an update, it checks the existing
+tree before running Git or npm: every entry must be owned by root, must not be
+group- or other-writable, and must not contain symbolic links or special
+filesystem entries. This keeps the service account from being able to replace
+code that systemd executes.
+
+The installer deliberately does **not** recursively change ownership or
+permissions on an existing checkout. If the preflight refuses an existing
+tree, do not work around it by blindly running `chown -R` or `chmod -R`.
+Review local changes and operator files, then prepare a separate root-owned
+system-wide installation or deliberately migrate the checkout. An explicit
+`--dir` path is subject to the same checks; its parent directories must also
+be traversable by the configured service account.
+
 ### Re-running the installer with configuration options
 
 When an existing installation is re-run with `--port`, `--host`, `--lan`, or
