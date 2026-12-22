@@ -55,6 +55,14 @@ test('Layer 3 Integration: Payables P2P -> Entry.Books, Payroll 7-Step, Stock Co
       role: 'owner',
       allSystemsAccess: true,
     });
+    ctx.auth.createUser({
+      username: 'books.admin',
+      givenName: 'Books',
+      familyName: 'Admin',
+      password: 'BooksAdminPassword123!',
+      role: 'admin',
+      allSystemsAccess: true,
+    });
 
     app = createApp(catalog, { erpDataDir: tmpDir });
     server = await startHttpServer(app);
@@ -77,7 +85,7 @@ test('Layer 3 Integration: Payables P2P -> Entry.Books, Payroll 7-Step, Stock Co
     const booksAdminLogin = await fetch(`${base}/api/v1/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: 'sysadmin', password: 'CatalogPassword123!', duty: 'admin', systemSlug: sys.slug }),
+      body: JSON.stringify({ username: 'books.admin', password: 'BooksAdminPassword123!', duty: 'admin', systemSlug: sys.slug }),
     });
     assert.equal(booksAdminLogin.status, 200);
     const booksAdminCookie = booksAdminLogin.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
