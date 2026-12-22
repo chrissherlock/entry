@@ -39,7 +39,7 @@ export function validateSystemInstallPath({
   try {
     const parentStat = lstatSync(parent);
     if (parentStat.isSymbolicLink() || !parentStat.isDirectory()) {
-      throw new Error(`Installation parent is not a real directory: ${parent}`);
+      throw new Error(`Installation path contains a symlink or non-directory component: ${parent}`);
     }
   } catch (error) {
     if (error?.code === 'ENOENT') {
