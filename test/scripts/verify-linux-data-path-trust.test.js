@@ -81,6 +81,39 @@ test('rejects a group-writable component when another account shares its GID', (
   assert.throws(() => verifyLinuxDataPathTrust({ target: f.target, serviceUser: 'service', serviceGroup: 'entry-test', runner: f.runner, fsApi: f.fsApi }), /shared with untrusted account outsider/);
 });
 
+test('rejects a group-writable component when another account has the service GID as its primary group', (t) => {
+  const f = fixture(t);
+  fs.chmodSync(f.target, 0o770);
+  const runner = (command, args, options) => {
+    if (command === 'getent' && args[0] === 'passwd') {
+      return {
+        status: 0,
+        stdout: 'root:x:0:0:root:/root:/bin/sh\\nservice:x:' + f.uid + ':' + f.gid
+          + ':service:/home/service:/bin/sh\\noutsider:x:2001:' + f.gid + ':outsider:/home/outsider:/bin/sh',
+      };
+    }
+    if (command === 'id' && args[0] === '-G' && args[1] === 'outsider') {
+      return { status: 0, stdout: String(f.gid) };
+    }
+    return f.runner(command, args, options);
+  };
+  assert.throws(() => verifyLinuxDataPathTrust({
+    target: f.target, serviceUser: 'service', serviceGroup: 'entry-test', runner, fsApi: f.fsApi,
+  }), /shared with untrusted account outsider/);
+});
+
+test('fails closed when the NSS configuration cannot be read', (t) => {
+  const f = fixture(t);
+  fs.chmodSync(f.target, 0o770);
+  const fsApi = {
+    ...f.fsApi,
+    readFileSync: () => { throw new Error('permission denied'); },
+  };
+  assert.throws(() => verifyLinuxDataPathTrust({
+    target: f.target, serviceUser: 'service', serviceGroup: 'entry-test', runner: f.runner, fsApi,
+  }), /Cannot inspect \/etc\/nsswitch.conf/);
+});
+
 test('fails closed for group-writable paths when NSS passwd/group sources are not files-only', (t) => {
   const f = fixture(t);
   fs.chmodSync(f.target, 0o770);
