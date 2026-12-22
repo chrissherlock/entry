@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
 
+const APPROVED_STICKY_SHARED_ANCESTORS = new Set(['/tmp', '/var/tmp', '/dev/shm']);
+
 /**
  * Fail-closed Linux path trust check. Root and the configured service/operator
  * UID are trusted. The caller must supply an existing canonical absolute path.
@@ -97,16 +99,20 @@ export function verifyLinuxDataPathTrust({
     const otherWrite = (stat.mode & 0o002) !== 0;
     const groupWrite = (stat.mode & 0o020) !== 0;
     const stickyRootAncestor = !isTarget && stat.uid === 0 && (stat.mode & 0o1000) !== 0;
+    const approvedStickyAncestor = stickyRootAncestor && APPROVED_STICKY_SHARED_ANCESTORS.has(component);
 
     if (stat.uid !== 0 && stat.uid !== serviceUid) {
       throw new Error('Data path component is owned by an untrusted UID: ' + component);
     }
+    if (stickyRootAncestor && !approvedStickyAncestor) {
+      throw new Error('Sticky shared ancestor is not an approved system temporary directory: ' + component);
+    }
     if (groupWrite) assertTrustedGroup(stat.gid, component);
-    if (otherWrite && !stickyRootAncestor) {
+    if (otherWrite && !approvedStickyAncestor) {
       throw new Error('Data path component is writable by everyone: ' + component);
     }
-    if (stickyRootAncestor && (stat.mode & 0o010) === 0) {
-      throw new Error('Sticky shared ancestor lacks directory traversal permission: ' + component);
+    if (approvedStickyAncestor && (stat.mode & 0o001) === 0) {
+      throw new Error('Sticky shared ancestor lacks world traversal permission: ' + component);
     }
 
     const acl = runner('getfacl', ['-c', '-p', '-n', '-E', '--', component], { encoding: 'utf8' });
@@ -151,7 +157,7 @@ export function verifyLinuxDataPathTrust({
       const [, kind, qualifier] = /^(user|group|mask|other):(.*)$/.exec(normalized);
       if (!permissions.includes('w')) continue;
       if (kind === 'other') {
-        if (isDefault || !stickyRootAncestor) {
+        if (isDefault || !approvedStickyAncestor) {
           throw new Error((isDefault ? 'Default ACL' : 'Access ACL') + ' grants write access to everyone on ' + component + '.');
         }
       } else if (kind === 'user' && qualifier) {
