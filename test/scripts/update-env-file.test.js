@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { updateEnvFile } from '../../scripts/update-env-file.mjs';
 
 function withTempDir(run) {
@@ -81,5 +83,23 @@ test('adds new keys on a separate line when the existing file has no trailing ne
     fs.writeFileSync(file, 'KEEP=unchanged');
     updateEnvFile(file, { PORT: '3000' });
     assert.equal(fs.readFileSync(file, 'utf8'), "KEEP=unchanged\nPORT='3000'\n");
+  });
+});
+
+test('installer CLI applies defaults and explicit overrides without printing values', () => {
+  withTempDir((directory) => {
+    const file = path.join(directory, '.env');
+    const helper = fileURLToPath(new URL('../../scripts/update-env-file.mjs', import.meta.url));
+    const result = spawnSync(process.execPath, [
+      helper, '--file', file,
+      '--default', 'NODE_ENV=production',
+      '--default', 'PORT=3000',
+      '--set', 'PORT=4100',
+      '--set', 'ENTRY_INTERNAL_DISPATCH_SECRET=must-not-be-printed',
+    ], { encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /Updated environment keys: NODE_ENV, PORT, ENTRY_INTERNAL_DISPATCH_SECRET/);
+    assert.doesNotMatch(result.stdout, /must-not-be-printed/);
+    assert.match(fs.readFileSync(file, 'utf8'), /PORT='4100'/);
   });
 });
