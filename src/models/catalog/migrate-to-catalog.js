@@ -40,7 +40,7 @@ export function createCatalogMigrationOpener({
     throw new TypeError('Catalog migration factory must be a function.');
   }
 
-  return async function openOrMigrateCatalog(dataDir = DEFAULT_DATA_DIR) {
+  return async function openOrMigrateCatalog(dataDir = DEFAULT_DATA_DIR, catalogOptions = {}) {
   const resolvedDataDir = path.resolve(dataDir);
   fs.mkdirSync(resolvedDataDir, { recursive: true });
   const catalogPath = (relativePath, label) =>
@@ -73,15 +73,15 @@ export function createCatalogMigrationOpener({
     if (!fs.existsSync(catalogDbPath)) {
       throw new Error('Legacy Catalog migration is marked completed but catalog.db is missing.');
     }
-    return createCatalogInstance(resolvedDataDir);
+    return createCatalogInstance(resolvedDataDir, catalogOptions);
   }
   if (fs.existsSync(catalogDbPath)) {
-    return createCatalog(resolvedDataDir);
+    return createCatalogInstance(resolvedDataDir, catalogOptions);
   }
 
   const legacyDbPath = catalogDatabasePath('ledger.db', 'Legacy database path');
   if (!fs.existsSync(legacyDbPath)) {
-    return createCatalog(resolvedDataDir);
+    return createCatalogInstance(resolvedDataDir, catalogOptions);
   }
   const legacyAttachmentsDir = catalogPath('attachments', 'Legacy attachments directory');
   const systemsDir = catalogPath('systems', 'Catalog systems directory');
@@ -256,7 +256,7 @@ export function createCatalogMigrationOpener({
 
   // Create catalog.db without auto-seeding default system yet.
   return withAsyncResourceScope(async (resources) => {
-    const catalog = createCatalogInstance(resolvedDataDir, { skipAutoSeed: true });
+    const catalog = createCatalogInstance(resolvedDataDir, { ...catalogOptions, skipAutoSeed: true });
     const catalogOwnership = resources.defer(() => catalog.closeAll());
     onCheckpoint('after-catalog-creation', { migrationId });
 
