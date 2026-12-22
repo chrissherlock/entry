@@ -54,6 +54,7 @@ export function diagnoseTenantAccess({
           activeDuty: 'operator',
           governanceMode,
           uiProfile: 'FULL_ACCOUNTING',
+          activeWaivers: grants?.activeWaivers || [],
         })
       : null;
 
