@@ -1,0 +1,151 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const temp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'entry-launch-config-'));
+
+function fixture(t) {
+  const root = temp();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const scripts = path.join(root, 'scripts');
+  fs.mkdirSync(scripts, { recursive: true });
+  fs.copyFileSync(path.join(repoRoot, 'scripts/load-entry-environment.sh'), path.join(scripts, 'load-entry-environment.sh'));
+  return { root, scripts, loader: path.join(scripts, 'load-entry-environment.sh') };
+}
+
+function runLoader(f, env = {}) {
+  const script = [
+    'source "$LOADER"',
+    'entry_load_environment "$ROOT"',
+    'printf "%s\\n" "$HOST|$PORT|$NODE_ENV|$OCR_ENGINE|$ENTRY_RELEASE_CHANNEL|$ENTRY_ALLOW_DESTRUCTIVE_RESET|$NODE_BIN|$ENTRY_LOG_MODE"',
+  ].join('; ');
+  return spawnSync('bash', ['-c', script], {
+    cwd: f.root,
+    env: { PATH: process.env.PATH, HOME: f.root, ROOT: f.root, LOADER: f.loader, ...env },
+    encoding: 'utf8',
+  });
+}
+
+test('shared loader merges env-file settings without overriding inherited service-manager values', (t) => {
+  const f = fixture(t);
+  fs.writeFileSync(path.join(f.root, '.env'), [
+    'HOST=0.0.0.0',
+    'PORT=3100',
+    'NODE_ENV=production',
+    'OCR_ENGINE=tesseract',
+    'NODE_BIN=/env/node',
+    'ENTRY_RELEASE_CHANNEL=stable',
+    'ENTRY_ALLOW_DESTRUCTIVE_RESET=1',
+    'ENTRY_LOG_MODE=file',
+    'ENTRY_ENV_FILE=/should/not/be/imported',
+  ].join('\\n'));
+  fs.writeFileSync(path.join(f.root, '.entry-runtime-mode'), 'development');
+
+  const result = runLoader(f, { PORT: '3200', OCR_ENGINE: 'vision' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout.trim(), '0.0.0.0|3200|development|vision|alpha|1|/env/node|');
+});
+
+test('explicit service-manager NODE_ENV takes precedence over local runtime-mode state', (t) => {
+  const f = fixture(t);
+  fs.writeFileSync(path.join(f.root, '.env'), 'HOST=127.0.0.1\\nPORT=3300\\nNODE_ENV=development\\nENTRY_RELEASE_CHANNEL=stable');
+  fs.writeFileSync(path.join(f.root, '.entry-runtime-mode'), 'development');
+
+  const result = runLoader(f, {
+    NODE_ENV: 'production',
+    PORT: '3400',
+    NODE_BIN: '/service/node',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout.trim(), '127.0.0.1|3400|production| |stable|0|/service/node|'.replace('| |', '||'));
+});
+
+test('custom ENTRY_ENV_FILE is resolved and loaded without changing inherited precedence', (t) => {
+  const f = fixture(t);
+  const custom = path.join(f.root, 'operator', 'entry.env');
+  fs.mkdirSync(path.dirname(custom), { recursive: true });
+  fs.writeFileSync(custom, 'PORT=3500\\nOCR_ENGINE=pdftotext');
+  fs.writeFileSync(path.join(f.root, '.entry-runtime-mode'), 'production');
+
+  const result = runLoader(f, { ENTRY_ENV_FILE: custom });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout.trim(), '127.0.0.1|3500|production|pdftotext|alpha|0||');
+});
+
+test('invalid runtime-mode values and symlinked environment files fail closed', (t) => {
+  const f = fixture(t);
+  fs.writeFileSync(path.join(f.root, '.env'), 'PORT=3600');
+  fs.writeFileSync(path.join(f.root, '.entry-runtime-mode'), 'maybe');
+  let result = runLoader(f);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /invalid .entry-runtime-mode/);
+
+  fs.writeFileSync(path.join(f.root, 'real.env'), 'PORT=3600');
+  fs.symlinkSync(path.join(f.root, 'real.env'), path.join(f.root, 'linked.env'));
+  result = runLoader(f, { ENTRY_ENV_FILE: path.join(f.root, 'linked.env') });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /symbolic-link runtime environment file/);
+});
+
+test('run-entry delegates to start-entry and loads the same runtime configuration', (t) => {
+  const f = fixture(t);
+  fs.copyFileSync(path.join(repoRoot, 'scripts/start-entry.sh'), path.join(f.scripts, 'start-entry.sh'));
+  fs.copyFileSync(path.join(repoRoot, 'scripts/run-entry.sh'), path.join(f.scripts, 'run-entry.sh'));
+  fs.mkdirSync(path.join(f.root, 'node_modules'));
+  fs.mkdirSync(path.join(f.root, 'src'));
+  const bin = path.join(f.root, 'bin');
+  fs.mkdirSync(bin);
+  const nodeStub = path.join(bin, 'node');
+  fs.writeFileSync(nodeStub, [
+    '#!/usr/bin/env bash',
+    'if [[ "${1:-}" == "-e" ]]; then exit 0; fi',
+    'printf "%s|%s|%s|%s|%s|%s" "$NODE_ENV" "$HOST" "$PORT" "$OCR_ENGINE" "$ENTRY_ALLOW_DESTRUCTIVE_RESET" "$NODE_BIN" > "$CAPTURE"',
+    '',
+  ].join('\\n'));
+  fs.chmodSync(nodeStub, 0o755);
+  fs.writeFileSync(path.join(f.root, '.env'), [
+    `NODE_BIN=${nodeStub}`,
+    'HOST=127.0.0.1',
+    'PORT=3700',
+    'NODE_ENV=production',
+    'OCR_ENGINE=tesseract',
+  ].join('\\n'));
+  fs.writeFileSync(path.join(f.root, '.entry-runtime-mode'), 'development');
+  const capture = path.join(f.root, 'capture');
+
+  const result = spawnSync('bash', [path.join(f.scripts, 'run-entry.sh')], {
+    cwd: f.root,
+    env: { PATH: process.env.PATH, HOME: f.root, CAPTURE: capture },
+    encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(fs.readFileSync(capture, 'utf8'), `development|127.0.0.1|3700|tesseract|1|${nodeStub}`);
+});
+
+test('launcher templates leave user-mode host, port and NODE_ENV to the shared config contract', () => {
+  const launchd = fs.readFileSync(path.join(repoRoot, 'deploy/launchd/com.entry.bookkeeping.plist'), 'utf8');
+  const systemdUser = fs.readFileSync(path.join(repoRoot, 'deploy/systemd/entry.service'), 'utf8');
+  const systemdSystem = fs.readFileSync(path.join(repoRoot, 'deploy/systemd/entry-system.service'), 'utf8');
+  for (const source of [launchd, systemdUser]) {
+    assert.doesNotMatch(source, /(?:NODE_ENV|HOST|PORT)<\\/key>/);
+    assert.doesNotMatch(source, /^Environment=(?:NODE_ENV|HOST|PORT)=/m);
+  }
+  assert.match(systemdSystem, /^Environment=ENTRY_CONFIG_HOST=/m);
+  assert.match(systemdSystem, /^Environment=ENTRY_CONFIG_PORT=/m);
+  assert.match(systemdSystem, /^Environment=ENTRY_CONFIG_NODE_ENV=/m);
+});
+
+test('installer preserves NODE_BIN and runs npm with the selected Node directory first in PATH', () => {
+  const installer = fs.readFileSync(path.join(repoRoot, 'scripts/install-entry.sh'), 'utf8');
+  const serviceInstaller = fs.readFileSync(path.join(repoRoot, 'scripts/install-service.sh'), 'utf8');
+  assert.match(installer, /NODE_BIN="\\$\\{NODE_BIN:-\\$\\(command -v node\\)\\}"/);
+  assert.match(installer, /PATH="\\$NODE_BIN_DIR:\\$PATH"/);
+  assert.match(installer, /NPM_BIN="\\$\\{NPM_BIN:-\\$\\(command -v npm \\|\\| true\\)\\}"/);
+  assert.match(installer, /"\\$NPM_BIN" --prefix "\\$INSTALL_DIR" install/);
+  assert.match(serviceInstaller, /NODE_BIN="\\$\\{NODE_BIN:-\\$\\(command -v node \\|\\| true\\)\\}"/);
+});
