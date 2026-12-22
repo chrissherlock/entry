@@ -6,6 +6,7 @@
  */
 import { createBooksOutboxAdapter } from '../../packages/shared-outbox/index.js';
 import { signModuleDispatchHeader } from '../../packages/shared-config/index.js';
+import { payablesPaymentHandoffSignatureKey } from '../../packages/shared-outbox/payables-handoff-contract.js';
 
 export function createPayablesOutboxAdapter({
   erpBooksBaseUrl,
@@ -43,7 +44,7 @@ export function createPayablesOutboxAdapter({
           ...(traceContext?.traceId ? { 'X-Trace-Id': traceContext.traceId } : {}),
           'X-Entity-Id': entityId,
           'X-Ledger-Id': String(ledgerId),
-          'X-Entry-Module-Auth': signModuleDispatchHeader({ moduleKey: sourceSystem, moduleGuid: moduleGuid || '', idempotencyKey }),
+          'X-Entry-Module-Auth': signModuleDispatchHeader({ moduleKey: sourceSystem, moduleGuid: moduleGuid || '', idempotencyKey: payablesPaymentHandoffSignatureKey(envelope, { entityId, ledgerId }) }),
           ...(moduleGuid ? { 'X-Module-Guid': String(moduleGuid) } : {}),
         },
         signal,
