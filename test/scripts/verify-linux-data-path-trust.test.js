@@ -76,7 +76,7 @@ test('fails closed when ACL output contains malformed or duplicate entries', (t)
 });
 
 test('rejects default group ACL write grants shared with an untrusted account', (t) => {
-  const f = fixture(t, { acl: 'user::rwx\ngroup::---\nother::---\ndefault:user::rwx\ndefault:group::rwx\ndefault:other::---\n' });
+  const f = fixture(t, { outsiderGroups: String(fallbackGid()), acl: 'user::rwx\ngroup::---\nother::---\ndefault:user::rwx\ndefault:group::rwx\ndefault:other::---\n' });
   assert.throws(() => verifyLinuxDataPathTrust({ target: f.target, serviceUser: 'service', serviceGroup: 'entry-test', runner: f.runner }), /shared with untrusted account outsider/);
 });
 
