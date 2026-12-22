@@ -49,16 +49,17 @@ export function decodeEnvValue(source, key = 'value') {
  * Read only the path settings needed by the system-wide installer.
  * Unrelated .env entries are ignored; no shell is invoked.
  */
-export function parseEnvPathSettings(content) {
-  if (typeof content !== 'string' || content.includes('\0')) {
+export function parseEnvSettings(content) {
+  if (typeof content !== 'string' || content.includes('\\0')) {
     throw new Error('Invalid environment file: expected text without NUL bytes');
   }
 
+  const accepted = new Set(['DATA_DIR', 'DB_PATH', 'HOST', 'PORT', 'NODE_ENV']);
   const settings = {};
-  const lines = content.split(/\r?\n/);
+  const lines = content.split(/\\r?\\n/);
   for (let lineNumber = 0; lineNumber < lines.length; lineNumber += 1) {
-    const match = lines[lineNumber].match(/^\s*(?:export\s+)?(DATA_DIR|DB_PATH)\s*=(.*)$/);
-    if (!match) continue;
+    const match = lines[lineNumber].match(/^\\s*(?:export\\s+)?([A-Za-z_][A-Za-z0-9_]*)\\s*=(.*)$/);
+    if (!match || !accepted.has(match[1])) continue;
     const key = match[1];
     if (Object.hasOwn(settings, key)) {
       throw new Error('Invalid environment file: duplicate ' + key + ' assignment on line ' + (lineNumber + 1));
@@ -66,6 +67,22 @@ export function parseEnvPathSettings(content) {
     settings[key] = decodeEnvValue(match[2], key);
   }
   return settings;
+}
+
+export function parseEnvPathSettings(content) {
+  const settings = parseEnvSettings(content);
+  return Object.fromEntries(Object.entries(settings).filter(([key]) => key === 'DATA_DIR' || key === 'DB_PATH'));
+}
+
+export function readEnvSettings(filePath) {
+  let content;
+  try {
+    content = fs.readFileSync(filePath, 'utf8');
+  } catch (error) {
+    if (error.code === 'ENOENT') return {};
+    throw error;
+  }
+  return parseEnvSettings(content);
 }
 
 export function readEnvPathSettings(filePath) {
