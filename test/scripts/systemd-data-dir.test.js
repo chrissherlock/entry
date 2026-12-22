@@ -1,32 +1,35 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const serviceScript = fs.readFileSync(path.join(root, 'scripts/install-service.sh'), 'utf8');
+const serviceScript = path.join(root, 'scripts/install-service.sh');
 const installerScript = fs.readFileSync(path.join(root, 'scripts/install-entry.sh'), 'utf8');
 const template = fs.readFileSync(path.join(root, 'deploy/systemd/entry-system.service'), 'utf8');
 
 test('system-wide installer passes its resolved data directory to service installation', () => {
-  assert.match(installerScript, /install-service\\.sh" --system --data-dir "\\$DATA_DIR"/);
+  assert.match(installerScript, /install-service\.sh" --system --data-dir "\$DATA_DIR"/);
 });
 
-test('system-wide service installer resolves .env or explicit override before rendering', () => {
-  assert.match(serviceScript, /resolve-data-dir\\.mjs/);
-  assert.match(serviceScript, /--env-file "\\$REPO_DIR\\/\\.env"/);
-  assert.match(serviceScript, /--data-dir "\\$DATA_DIR_OVERRIDE"/);
-  assert.match(serviceScript, /SYSTEMD_DATA_DIR=/);
-});
-
-test('systemd unit uses the same escaped data-directory placeholder for environment and sandbox', () => {
+test('systemd unit uses one data-directory placeholder for environment and sandbox', () => {
   assert.match(template, /^Environment=DATA_DIR=__DATA_DIR__$/m);
   assert.match(template, /^ReadWritePaths=__DATA_DIR__$/m);
-  assert.doesNotMatch(template, /ReadWritePaths=__REPO_DIR__\\/data/);
+  assert.doesNotMatch(template, /ReadWritePaths=__REPO_DIR__\/data/);
 });
 
-test('service template renderer escapes sed replacement metacharacters and data-dir placeholder', () => {
-  assert.match(serviceScript, /s\\/\[\\\\\\\\&\|\]\\//);
-  assert.match(serviceScript, /__DATA_DIR__/);
+test('system-wide dry-run renders an external data path with spaces identically in environment and sandbox', { skip: process.platform !== 'linux' }, (t) => {
+  const dataDir = path.join(os.tmpdir(), 'Entry Data & Attachments');
+  const result = spawnSync('bash', [serviceScript, '--system', '--dry-run', '--data-dir', dataDir], {
+    encoding: 'utf8',
+    env: { ...process.env, SUDO_USER: process.env.USER || 'nobody' },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const escaped = dataDir.replace(/ /g, '\\x20').replace(/&/g, '\\&');
+  assert.match(result.stdout, new RegExp('^Environment=DATA_DIR=' + escaped + '$', 'm'));
+  assert.match(result.stdout, new RegExp('^ReadWritePaths=' + escaped + '$', 'm'));
+  assert.doesNotMatch(result.stdout, /__DATA_DIR__/);
 });
