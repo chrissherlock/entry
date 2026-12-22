@@ -835,6 +835,78 @@ export function createTreasuryService(db) {
     });
   }
 
+  /**
+   * Accepts the immutable operational hand-off from Payables. This creates no
+   * bank instruction, Treasury transaction, statement match, or Books journal.
+   */
+  function acceptPayablesPaymentHandoff({ idempotencyKey, entityId, ledgerId, paymentItemId,
+    paymentBatchId, invoiceId, sourceInvoiceEventId, sourceInvoiceJournalEntryId,
+    amountCents, currency, preparedBy, approvedBy } = {}) {
+    const key = String(idempotencyKey || '').trim();
+    const entity = String(entityId || '').trim();
+    const ledger = Number(ledgerId);
+    const itemId = Number(paymentItemId);
+    const batchId = Number(paymentBatchId);
+    const invId = Number(invoiceId);
+    const sourceEventId = Number(sourceInvoiceEventId);
+    const sourceJournalId = Number(sourceInvoiceJournalEntryId);
+    const amount = Number(amountCents);
+    const curr = String(currency || '').trim().toUpperCase();
+    const prepared = String(preparedBy || '').trim();
+    const approved = String(approvedBy || '').trim();
+    if (!entity || !Number.isSafeInteger(ledger) || ledger <= 0 ||
+        ![itemId, batchId, invId, sourceEventId, sourceJournalId].every((value) => Number.isSafeInteger(value) && value > 0) ||
+        !Number.isSafeInteger(amount) || amount <= 0 || !/^[A-Z]{3}$/.test(curr) ||
+        !prepared || !approved || prepared.toLowerCase() === approved.toLowerCase() ||
+        key !== `ap_payment_handoff_${itemId}`) {
+      throw new TreasuryError('Payables payment hand-off envelope is incomplete or invalid.', 422, 'PAYMENT_HANDOFF_INVALID');
+    }
+    const normalized = { idempotencyKey: key, entityId: entity, ledgerId: ledger, paymentItemId: itemId,
+      paymentBatchId: batchId, invoiceId: invId, sourceInvoiceEventId: sourceEventId,
+      sourceInvoiceJournalEntryId: sourceJournalId, amountCents: amount, currency: curr,
+      preparedBy: prepared, approvedBy: approved };
+    const payloadSha256 = crypto.createHash('sha256').update(JSON.stringify(normalized)).digest('hex');
+
+    return withTransaction(db, () => {
+      const prior = db.prepare(`
+        SELECT id, idempotency_key AS idempotencyKey, payload_sha256 AS payloadSha256,
+               status, payment_item_id AS paymentItemId
+        FROM treasury_payables_handoffs WHERE idempotency_key = ?
+      `).get(key);
+      if (prior) {
+        if (prior.payloadSha256 !== payloadSha256 || Number(prior.paymentItemId) !== itemId) {
+          throw new TreasuryError('Payables hand-off idempotency key was reused with different immutable content.', 409, 'PAYMENT_HANDOFF_IDENTITY_CONFLICT');
+        }
+        return { handoffId: Number(prior.id), idempotencyKey: key, status: prior.status, replayed: true };
+      }
+      const duplicateItem = db.prepare(`
+        SELECT id FROM treasury_payables_handoffs
+        WHERE entity_id = ? AND ledger_id = ? AND payment_item_id = ?
+      `).get(entity, ledger, itemId);
+      const duplicateInvoiceEvent = db.prepare(`
+        SELECT id FROM treasury_payables_handoffs
+        WHERE entity_id = ? AND ledger_id = ? AND source_invoice_event_id = ?
+      `).get(entity, ledger, sourceEventId);
+      if (duplicateItem || duplicateInvoiceEvent) {
+        throw new TreasuryError('Payables payment item or source invoice event already has a Treasury hand-off.', 409, 'PAYMENT_HANDOFF_IDENTITY_CONFLICT');
+      }
+      const info = db.prepare(`
+        INSERT INTO treasury_payables_handoffs (
+          idempotency_key, payload_sha256, entity_id, ledger_id, payment_item_id,
+          payment_batch_id, invoice_id, source_invoice_event_id, source_invoice_journal_entry_id,
+          amount_cents, currency, prepared_by, approved_by
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(key, payloadSha256, entity, ledger, itemId, batchId, invId, sourceEventId,
+        sourceJournalId, amount, curr, prepared, approved);
+      const handoffId = Number(info.lastInsertRowid);
+      db.prepare(`
+        INSERT INTO treasury_payables_handoff_events (handoff_id, event_type, actor, payload_json)
+        VALUES (?, 'HANDOFF_RECEIVED', ?, ?)
+      `).run(handoffId, `payables:${approved}`, JSON.stringify({ paymentItemId: itemId, amountCents: amount, currency: curr }));
+      return { handoffId, idempotencyKey: key, status: 'RECEIVED', replayed: false };
+    });
+  }
+
   function enqueueOutboxEvent({
     eventType,
     aggregateId,
@@ -992,6 +1064,7 @@ export function createTreasuryService(db) {
     getDailyClearedBalanceFeed,
     createVirtualBucket,
     initiatePayment,
+    acceptPayablesPaymentHandoff,
     approvePayment,
     enqueueOutboxEvent,
     computeCashForecast,
