@@ -45,7 +45,13 @@ test('#658: tutorial reset HTTP endpoint rejects unauthenticated requests', asyn
 
 test('#658: authenticated tutorial user can reset only the active tutorial system over HTTP', async () => {
   const dir = makeTempDir();
-  const catalog = createCatalog(dir, { skipEnvInitialAdmin: true });
+  const catalog = createCatalog(dir, {
+    skipEnvInitialAdmin: true,
+    initialAdmin: {
+      username: 'catalog.admin',
+      password: 'CatalogSetupPassword#2026!',
+    },
+  });
   const password = 'TutorialResetPassword#2026!';
   const own = catalog.createSystem({
     name: 'Tutorial Own',
