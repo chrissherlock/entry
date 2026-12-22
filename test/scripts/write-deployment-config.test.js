@@ -40,7 +40,8 @@ test('bootstraps config from legacy DATA_DIR and runtime settings without import
   assert.equal(config.installation.root, '/opt/entry');
   assert.equal(config.service.user, 'entrysvc');
   assert.equal(config.storage.dataDirectory, '/srv/Entry Data');
-  assert.equal(config.storage.environmentFile, '/etc/entry/entry.env');
+  assert.equal(config.storage.environmentFile, path.join(f.root, 'runtime.env'));
+  assert.equal(fs.readFileSync(config.storage.environmentFile, 'utf8'), fs.readFileSync(f.envFile, 'utf8'));
   assert.equal(config.runtime.host, '10.0.0.5');
   assert.equal(config.runtime.port, 4310);
   assert.equal(config.runtime.nodeEnvironment, 'production');
