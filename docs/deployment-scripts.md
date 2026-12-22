@@ -30,6 +30,45 @@ System-wide deployment policy is stored in the versioned, root-owned configurati
 | [`migrate-legacy-data.mjs`](../scripts/migrate-legacy-data.mjs) | Operator-facing legacy data migration workflow. Coordinates root/config preflight, verified copy, transactional config switch, systemd replacement, bounded readiness and rollback. | Dry-run/report by default; apply only with `--apply --confirm MOVE-ENTRY-DATA`. The exact legacy source is always `<installation.root>/src/data`; external paths are never inferred or migrated. |
 
 
+## Runtime configuration and launch precedence
+
+All supported server launchers use `scripts/load-entry-environment.sh` through `scripts/start-entry.sh`. `scripts/run-entry.sh` is a compatibility wrapper used by `npm start`; it no longer has a separate environment-loading implementation. The macOS LaunchAgent wrapper and both systemd units also execute `start-entry.sh`. `entry-ctl.sh` uses the same loader to calculate its health-check port and to publish the effective settings to launchd.
+
+### Non-system-wide developer and user installations
+
+For ordinary environment variables, precedence is:
+
+1. Explicit inherited/service-manager environment (including values supplied by the invoking process).
+2. The selected runtime environment file: `ENTRY_ENV_FILE`, or `<repository>/.env` when unset.
+3. Built-in launcher defaults: `HOST=127.0.0.1`, `PORT=3000`, `NODE_ENV=production`.
+
+The environment file is shell-compatible and evaluated in a child Bash process. Only values not already supplied by the parent/service manager are imported into the server process. A relative `ENTRY_ENV_FILE` path is resolved relative to the repository root. The variable selecting the file itself must be supplied by the inherited environment; a file cannot redirect its own loading. Symlinked and non-regular environment-file paths are rejected.
+
+The local `.entry-runtime-mode` file is a deliberate exception for mode-managed settings. If the service manager has not explicitly supplied `NODE_ENV`, the mode file overrides `NODE_ENV` from the environment file and sets the local release/reset flags. If a service manager explicitly supplies `NODE_ENV`, that value wins over the mode file. Production always forces `ENTRY_ALLOW_DESTRUCTIVE_RESET=0`; the environment file cannot enable that flag. A missing mode file defaults to production. An invalid mode file fails startup.
+
+The generated launchd and systemd *user* templates intentionally omit default `HOST`, `PORT` and `NODE_ENV` assignments. This allows `.env` and the local mode switch to work without a generated service default masking them. An operator may still set explicit values in a LaunchAgent plist or systemd drop-in; those inherited values take precedence as described above.
+
+### System-wide systemd installations
+
+The validated `/etc/entry/entry.json` deployment configuration is authoritative for `DATA_DIR`, `HOST`, `PORT` and `NODE_ENV`. The generated unit passes these values to `start-entry.sh`, which reapplies them after loading the protected `ENTRY_ENV_FILE`. The environment file supplies application-specific secrets and tuning values; it cannot override deployment-owned settings, logging metadata or system-wide mode. The local `.entry-runtime-mode` file is ignored, and destructive reset is forced off.
+
+### Node.js and npm selection
+
+`NODE_BIN` precedence is inherited environment, then the runtime environment file, then `node` found on `PATH`. The launcher validates the selected executable and places its directory first in the child `PATH`. The installer honours an inherited `NODE_BIN` and invokes npm with that directory first in `PATH`, so npm's normal `/usr/bin/env node` launcher uses the same Node executable. An explicit `NPM_BIN` may select the npm script, but it does not change the Node executable used by its shebang.
+
+Use `npm start`, `scripts/run-entry.sh`, `scripts/start-entry.sh` or the installed service manager for normal server startup. Direct `node src/index.js` invocation intentionally bypasses shell environment-file loading and is reserved for tests or explicitly configured process supervisors.
+
+### Configuration-loader tests
+
+Run:
+
+```bash
+node --test test/scripts/runtime-launch-configuration.test.js
+node --test test/integration/runtime/dev-reset-and-runtime-mode.test.js
+```
+
+These tests cover inherited-versus-file precedence, runtime-mode exceptions, custom environment-file paths, symlink/invalid-mode rejection, the `npm start` wrapper, service-template defaults and Node/npm pairing.
+ 
 ## Service log destination contract
 
 Application diagnostics use the same logging destination contract as the service definitions and process-control script. The logger writes structured records to stdout/stderr; it does not open `ENTRY_ERR_LOG` or `ENTRY_OUT_LOG` itself. The service manager or standalone launcher owns redirection.
