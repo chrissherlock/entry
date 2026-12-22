@@ -171,3 +171,45 @@ test('Payables AP Clerk can perform procurement, receiving and outbox dispatch, 
     assert.equal(paymentReleaser.statusCode, 403);
   }
 });
+
+test('Payables read capabilities expose only the data needed by each specialist role', () => {
+  const billApprover = {
+    modules: { payables: { operationalRole: 'approver', domainRole: 'ap_approver' } },
+  };
+  const paymentReleaser = {
+    modules: { payables: { operationalRole: 'approver', domainRole: 'ap_payment_releaser' } },
+  };
+  const apClerk = {
+    modules: { payables: { operationalRole: 'operator', domainRole: 'ap_clerk' } },
+  };
+
+  for (const actor of [billApprover, paymentReleaser, apClerk]) {
+    const result = invoke(createPayablesCapabilityMiddleware('payables:batch:read'), actor);
+    assert.equal(result.nextCalled, true, 'each AP specialist can read payment batches');
+  }
+
+  for (const capability of ['payables:bill:read', 'payables:supplier:read']) {
+    for (const actor of [billApprover, apClerk]) {
+      const result = invoke(createPayablesCapabilityMiddleware(capability), actor);
+      assert.equal(result.nextCalled, true, `expected role to hold ${capability}`);
+    }
+    const releaserResult = invoke(createPayablesCapabilityMiddleware(capability), paymentReleaser);
+    assert.equal(releaserResult.nextCalled, false);
+    assert.equal(releaserResult.statusCode, 403);
+  }
+
+  for (const capability of [
+    'payables:purchase_order:read',
+    'payables:receipt:read',
+    'payables:outbox:read',
+  ]) {
+    const clerkResult = invoke(createPayablesCapabilityMiddleware(capability), apClerk);
+    assert.equal(clerkResult.nextCalled, true, `AP Clerk should hold ${capability}`);
+
+    for (const actor of [billApprover, paymentReleaser]) {
+      const result = invoke(createPayablesCapabilityMiddleware(capability), actor);
+      assert.equal(result.nextCalled, false, `approval/release roles must not hold ${capability}`);
+      assert.equal(result.statusCode, 403);
+    }
+  }
+});

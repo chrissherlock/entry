@@ -73,6 +73,14 @@ test('Dedicated AP payment releaser sees batches but not supplier or bill tabs',
   assert.equal(resolved.ui.workbenches.payables.tabs.includes('payables.tab.suppliers'), false);
 });
 
+test('Payment batch read includes invoice and supplier visibility for payment review', () => {
+  const closure = computeTransitiveClosure(['payables:batch:read']);
+  assert.ok(closure.includes('payables:bill:lookup'));
+  assert.ok(closure.includes('payables:supplier:lookup'));
+  assert.equal(closure.includes('payables:bill:read'), false);
+  assert.equal(closure.includes('payables:supplier:read'), false);
+});
+
 test('AP Bill Approver can approve bills but cannot release payment batches', () => {
   const resolved = resolveActorCapabilities({
     moduleGrants: {
@@ -97,6 +105,7 @@ test('AP Clerk capability set covers supplier, PO, receipt, bill, batch preparat
     'payables:batch:draft',
     'payables:outbox:dispatch',
   ]) assert.ok(resolved.capabilities.includes(capability), `AP Clerk missing ${capability}`);
+  assert.ok(resolved.ui.workbenches.payables.tabs.includes('payables.tab.orders'));
   assert.equal(resolved.capabilities.includes('payables:batch:release'), false);
   assert.equal(resolved.capabilities.includes('payables:bill:approve'), false);
 });

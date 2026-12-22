@@ -140,10 +140,21 @@ export const JOB_ROLE_TEMPLATES = Object.freeze({
   ap_clerk: {
     key: 'ap_clerk',
     label: 'Accounts Payable Clerk',
-    description: 'Creates vendors and bills in Entry.Payables only; cannot approve payments or reconcile bank accounts.',
+    description: 'Manages suppliers, purchase orders, receipts, bills, and draft payment batches in Entry.Payables; cannot approve bills, release payments, or reconcile bank accounts.',
     modules: {
       books: { operationalRole: 'viewer', domainRole: '' },
       payables: { operationalRole: 'operator', domainRole: 'ap_clerk' },
+      receivables: { operationalRole: 'viewer', domainRole: '' },
+    },
+  },
+  ap_payment_releaser: {
+    key: 'ap_payment_releaser',
+    label: 'Accounts Payable Payment Releaser',
+    description: 'Reviews and releases approved Payables payment batches; cannot create suppliers, POs, receipts or bills, approve supplier bills, or reconcile bank statements.',
+    modules: {
+      books: { operationalRole: 'viewer', domainRole: '' },
+      payables: { operationalRole: 'approver', domainRole: 'ap_payment_releaser' },
+      treasury: { operationalRole: 'viewer', domainRole: '' },
       receivables: { operationalRole: 'viewer', domainRole: '' },
     },
   },

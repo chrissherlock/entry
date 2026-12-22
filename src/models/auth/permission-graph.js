@@ -110,10 +110,10 @@ export const CAPABILITY_REGISTRY = Object.freeze({
   'payables:supplier:read': node('payables:supplier:read', { kind: 'read', controlRole: 'observer', uiSlots: ['payables.tab.suppliers'] }),
   'payables:supplier:manage': node('payables:supplier:manage', { kind: 'write', controlRole: 'custodian', uiSlots: ['payables.action.manage_supplier'], sodConflicts: ['payables:batch:release'] }),
   'payables:purchase_order:lookup': node('payables:purchase_order:lookup', { kind: 'lookup', controlRole: 'observer', backendOnly: true }),
-  'payables:purchase_order:read': node('payables:purchase_order:read', { kind: 'read', controlRole: 'observer', uiSlots: ['payables.tab.purchase_orders'] }),
+  'payables:purchase_order:read': node('payables:purchase_order:read', { kind: 'read', controlRole: 'observer', uiSlots: ['payables.tab.orders'] }),
   'payables:purchase_order:create': node('payables:purchase_order:create', { kind: 'write', controlRole: 'maker', uiSlots: ['payables.action.new_purchase_order'] }),
   'payables:receipt:lookup': node('payables:receipt:lookup', { kind: 'lookup', controlRole: 'observer', backendOnly: true }),
-  'payables:receipt:read': node('payables:receipt:read', { kind: 'read', controlRole: 'observer', uiSlots: ['payables.tab.receipts'] }),
+  'payables:receipt:read': node('payables:receipt:read', { kind: 'read', controlRole: 'observer', uiSlots: ['payables.tab.orders'] }),
   'payables:receipt:create': node('payables:receipt:create', { kind: 'write', controlRole: 'maker', uiSlots: ['payables.action.record_receipt'] }),
   'payables:bill:lookup': node('payables:bill:lookup', { kind: 'lookup', controlRole: 'observer', backendOnly: true }),
   'payables:bill:read': node('payables:bill:read', { kind: 'read', controlRole: 'observer', uiSlots: ['payables.tab.bills'] }),
@@ -121,7 +121,7 @@ export const CAPABILITY_REGISTRY = Object.freeze({
   'payables:bill:edit': node('payables:bill:edit', { kind: 'write', controlRole: 'maker', uiSlots: ['payables.action.edit_bill'] }),
   'payables:bill:approve': node('payables:bill:approve', { kind: 'approve', controlRole: 'checker', uiSlots: ['payables.action.approve_bill'] }),
   'payables:batch:lookup': node('payables:batch:lookup', { kind: 'lookup', controlRole: 'observer', backendOnly: true }),
-  'payables:batch:read': node('payables:batch:read', { kind: 'read', controlRole: 'observer', uiSlots: ['payables.tab.batches'] }),
+  'payables:batch:read': node('payables:batch:read', { kind: 'read', controlRole: 'observer', requires: ['payables:bill:lookup', 'payables:supplier:lookup'], uiSlots: ['payables.tab.batches'] }),
   'payables:batch:draft': node('payables:batch:draft', { kind: 'write', controlRole: 'maker', uiSlots: ['payables.action.draft_batch'] }),
   'payables:batch:release': node('payables:batch:release', { kind: 'approve', controlRole: 'releaser', uiSlots: ['payables.action.release_batch'] }),
   'payables:outbox:lookup': node('payables:outbox:lookup', { kind: 'lookup', controlRole: 'observer', backendOnly: true }),
@@ -479,7 +479,7 @@ export function mapModuleGrantToCapabilities(moduleKey, grant = {}) {
     return computeTransitiveClosure([...keys]);
   }
   if (moduleKey === 'payables' && domainRole === 'ap_approver') {
-    ['payables:bill:approve', 'payables:batch:read'].forEach((k) => keys.add(k));
+    ['payables:bill:approve', 'payables:supplier:read', 'payables:batch:read'].forEach((k) => keys.add(k));
     return computeTransitiveClosure([...keys]);
   }
   if (moduleKey === 'payables' && domainRole === 'ap_payment_releaser') {

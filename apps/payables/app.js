@@ -70,7 +70,7 @@ export function createPayablesApp({
 
   router.use('/api/v1', authMw, appAccessMw);
 
-  router.get('/api/v1/suppliers', authMw, (req, res) => {
+  router.get('/api/v1/suppliers', authMw, requirePayablesCapability('payables:supplier:read'), (req, res) => {
     try {
       const suppliers = getContext(req).payablesDb
         .prepare(`
@@ -87,7 +87,7 @@ export function createPayablesApp({
     }
   });
 
-  router.get('/api/v1/invoices', authMw, (req, res) => {
+  router.get('/api/v1/invoices', authMw, requirePayablesCapability('payables:bill:read'), (req, res) => {
     try {
       const ledgerId = typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : NaN;
       if (!Number.isSafeInteger(ledgerId) || ledgerId <= 0) return res.status(403).json({ error: 'An authorized ledger context is required for Payables invoices.', code: 'PAYABLES_LEDGER_CONTEXT_REQUIRED' });
@@ -121,7 +121,7 @@ export function createPayablesApp({
     }
   });
 
-  router.get('/api/v1/payment-batches', authMw, (req, res) => {
+  router.get('/api/v1/payment-batches', authMw, requirePayablesCapability('payables:batch:read'), (req, res) => {
     try {
       const ledgerId = typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : NaN;
       if (!Number.isSafeInteger(ledgerId) || ledgerId <= 0) return res.status(403).json({ error: 'An authorized ledger context is required for Payables payment batches.', code: 'PAYABLES_LEDGER_CONTEXT_REQUIRED' });
@@ -145,7 +145,7 @@ export function createPayablesApp({
     }
   });
 
-  router.get('/api/v1/payment-batches/:id/items', authMw, (req, res) => {
+  router.get('/api/v1/payment-batches/:id/items', authMw, requirePayablesCapability('payables:batch:read'), (req, res) => {
     try {
       const ledgerId = typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : NaN;
       if (!Number.isSafeInteger(ledgerId) || ledgerId <= 0) return res.status(403).json({ error: 'An authorized ledger context is required.', code: 'PAYABLES_LEDGER_CONTEXT_REQUIRED' });
@@ -156,7 +156,7 @@ export function createPayablesApp({
     }
   });
 
-  router.get('/api/v1/purchase-orders', authMw, (req, res) => {
+  router.get('/api/v1/purchase-orders', authMw, requirePayablesCapability('payables:purchase_order:read'), (req, res) => {
     try {
       const purchaseOrders = getContext(req).payablesDb
         .prepare(`
@@ -177,7 +177,7 @@ export function createPayablesApp({
     }
   });
 
-  router.get('/api/v1/receipts', authMw, (req, res) => {
+  router.get('/api/v1/receipts', authMw, requirePayablesCapability('payables:receipt:read'), (req, res) => {
     try {
       const receipts = getContext(req).payablesDb
         .prepare(`
@@ -199,7 +199,7 @@ export function createPayablesApp({
     }
   });
 
-  router.get('/api/v1/reconciliation/control-balances', authMw, (req, res) => {
+  router.get('/api/v1/reconciliation/control-balances', authMw, requirePayablesCapability('payables:bill:read'), (req, res) => {
     try {
       const asOfDate = String(req.query.asOf || new Date().toISOString().slice(0, 10)).slice(0, 10);
       const { payablesDb } = getContext(req);
@@ -345,7 +345,7 @@ export function createPayablesApp({
   });
 
 
-  router.get('/api/v1/outbox', authMw, (req, res) => {
+  router.get('/api/v1/outbox', authMw, requirePayablesCapability('payables:outbox:read'), (req, res) => {
     try {
       const ledgerId = typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : NaN;
       if (!Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
