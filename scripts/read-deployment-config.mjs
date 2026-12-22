@@ -87,7 +87,7 @@ export function validateDeploymentConfig(input) {
   }
 
   if (typeof input.runtime.host !== 'string' || !input.runtime.host.trim()
-      || /\s/.test(input.runtime.host)) {
+      || input.runtime.host.length > 255 || /\\s/.test(input.runtime.host)) {
     throw new Error('runtime.host must be a non-empty address without whitespace or control characters');
   }
   if (!Number.isInteger(input.runtime.port) || input.runtime.port < 1 || input.runtime.port > 65535) {
