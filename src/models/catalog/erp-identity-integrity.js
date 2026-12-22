@@ -12,7 +12,7 @@ function clean(value) {
 }
 
 function normalizedPath(value) {
-  return clean(value).replace(/\\/g, '/').replace(/\\/+/g, '/').toLowerCase();
+  return clean(value).replace(/\\/g, '/').replace(/\/+/g, '/').toLowerCase();
 }
 
 function addFinding(findings, code, severity, message, records, details = {}) {
