@@ -113,7 +113,7 @@ test('The grant evaluator reports active waivers for medium-risk rules but never
       modules: {
         projects: { operationalRole: 'operator', domainRole: '' },
         payables: { operationalRole: 'approver', domainRole: 'ap_approver' },
-        books: { operationalRole: 'none', domainRole: '', isModuleAdmin: false },
+        books: { operationalRole: 'approver', domainRole: '', isModuleAdmin: true },
       },
     },
     activeWaivers,
