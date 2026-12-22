@@ -23,6 +23,7 @@ export function createPayablesCapabilityMiddleware(capabilityKey) {
         governanceMode: entityContext?.governanceMode || 'DUAL_DUTY_MAKER_CHECKER',
         uiProfile: entityContext?.uiProfile || 'FULL_ACCOUNTING',
         accessTiers: grants?.accessTiers || ['general'],
+        activeWaivers: grants?.activeWaivers || [],
       });
       const hasCapability = resolved.capabilities.includes(capabilityKey);
       const hasBlockingSodConflict = (resolved.sodConflicts || [])
