@@ -163,7 +163,22 @@ journalctl --user -u <entry-unit> -n 200 --no-pager
 journalctl --user -u <entry-unit> -f
 ```
 
-For a system-wide service, use `sudo systemctl status <entry-unit>` and `sudo journalctl -u <entry-unit>`. The installed unit name is deployment-specific; inspect the service installation output rather than guessing it.
+For a system-wide Entry installation, the unit is `entry.service`:
+
+```bash
+sudo systemctl status entry.service
+sudo journalctl -u entry.service -n 200 --no-pager
+sudo journalctl -u entry.service -f
+```
+
+For a standalone Linux process started by `scripts/entry-ctl.sh`, stdout and stderr are written under `${XDG_STATE_HOME:-$HOME/.local/state}/entry/logs/` (when `XDG_STATE_HOME` is set it must be an absolute path). Use:
+
+```bash
+tail -n 100 "${XDG_STATE_HOME:-$HOME/.local/state}/entry/logs/entry.err.log"
+tail -f "${XDG_STATE_HOME:-$HOME/.local/state}/entry/logs/entry.out.log" "${XDG_STATE_HOME:-$HOME/.local/state}/entry/logs/entry.err.log"
+```
+
+The `entry-ctl.sh logs` command selects the active launchd files, systemd journal, or standalone files automatically.
 
 ### Foreground development logs
 
