@@ -37,6 +37,59 @@ test('validateRuntimeConfig warns on wildcard proxy trust and permits developmen
 
 });
 
+test('runtime proxy trust accepts only explicit Express-safe forms and returns normalized values', () => {
+  const validCases = [
+    ['false', false],
+    ['true', true],
+    ['0', 0],
+    ['1', 1],
+    ['255', 255],
+    ['127.0.0.1', '127.0.0.1'],
+    ['192.168.1.0/24', '192.168.1.0/24'],
+    ['::1', '::1'],
+    ['fd00::/8', 'fd00::/8'],
+    ['loopback', 'loopback'],
+    ['loopback, 10.0.0.0/8', 'loopback,10.0.0.0/8'],
+    ['linklocal,uniquelocal', 'linklocal,uniquelocal'],
+  ];
+
+  for (const [value, expected] of validCases) {
+    const result = validateRuntimeConfig({ NODE_ENV: 'production', ENTRY_TRUST_PROXY: value });
+    assert.equal(result.ok, true, `ENTRY_TRUST_PROXY=${JSON.stringify(value)} should be accepted: ${result.errors.join('; ')}`);
+    assert.equal(result.config.trustProxy, expected);
+  }
+
+  const defaultConfig = validateRuntimeConfig({});
+  assert.equal(defaultConfig.ok, true);
+  assert.equal(defaultConfig.config.trustProxy, false);
+
+  const broadTrust = validateRuntimeConfig({ ENTRY_TRUST_PROXY: 'true' });
+  assert.equal(broadTrust.ok, true);
+  assert.equal(broadTrust.config.trustProxy, true);
+  assert.ok(broadTrust.warnings.some((warning) => /any source/i.test(warning)));
+
+  const invalidValues = [
+    '',
+    '*',
+    'maybe',
+    'localhost',
+    '256.1.1.1',
+    '10.0.0.0/33',
+    '2001:db8::/129',
+    '10.0.0.0/not-a-prefix',
+    '256',
+    '1.5',
+    'loopback,',
+    ',loopback',
+    'loopback,,10.0.0.0/8',
+  ];
+  for (const value of invalidValues) {
+    const result = validateRuntimeConfig({ ENTRY_TRUST_PROXY: value });
+    assert.equal(result.ok, false, `ENTRY_TRUST_PROXY=${JSON.stringify(value)} should be rejected`);
+    assert.ok(result.errors.some((error) => /ENTRY_TRUST_PROXY/.test(error)));
+  }
+});
+
 test('runtime configuration validates trace limits and returns one shared typed configuration', () => {
   const defaults = validateRuntimeConfig({});
   assert.equal(defaults.ok, true);
