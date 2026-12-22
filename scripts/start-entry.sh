@@ -214,17 +214,12 @@ if [[ "$ACTION" == "restart" ]]; then
   echo "Starting Entry on http://localhost:$PORT..."
 fi
 
-# Ensure configured persistent data and attachments directories exist before startup.
+# Prepare the same persistent data root used by src/index.js and DEFAULT_DATA_DIR.
 # System-wide data storage is provisioned separately before service activation.
 if [[ -n "${DATA_DIR:-}" ]]; then
   mkdir -p "$DATA_DIR"
-elif [[ -n "${DB_PATH:-}" && "$DB_PATH" != ":memory:" ]]; then
-  mkdir -p "$(dirname "$DB_PATH")"
 else
-  mkdir -p "$REPO_DIR/data"
-fi
-if [[ -n "${ATTACHMENTS_DIR:-}" ]]; then
-  mkdir -p "$ATTACHMENTS_DIR"
+  mkdir -p "$REPO_DIR/src/data"
 fi
 
 # Apply explicit repository runtime mode (.entry-runtime-mode) so launchd/systemd
