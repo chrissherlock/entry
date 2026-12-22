@@ -634,6 +634,7 @@ export function createLedgerEventsService(db, ledger) {
     }
 
     return {
+      kind: 'AR_RECEIPT_BANK_SETTLEMENT',
       amountCents,
       sourceArReceiptEventId: sourceEventId,
       treasuryTransactionId,
