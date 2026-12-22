@@ -175,3 +175,20 @@ test('writes no temporary file after successful atomic replacement', (t) => {
   });
   assert.deepEqual(fs.readdirSync(f.configDir), ['entry.json']);
 });
+
+test('refuses a symlinked runtime environment destination before committing config', (t) => {
+  const f = fixture(t);
+  const target = path.join(f.root, 'target.env');
+  const link = path.join(f.root, 'runtime.env');
+  fs.writeFileSync(target, "SECRET='keep'\n", { mode: 0o600 });
+  fs.symlinkSync(target, link);
+  assert.throws(() => writeDeploymentConfig({
+    filePath: f.configFile,
+    serviceUser: 'entrysvc',
+    serviceGroup: 'entry',
+    overrides: { storage: { environmentFile: link } },
+    requireRootOwner: false,
+  }), /regular, non-symlink file/);
+  assert.equal(fs.existsSync(f.configFile), false);
+  assert.equal(fs.readFileSync(target, 'utf8'), "SECRET='keep'\n");
+});
