@@ -16,9 +16,9 @@ function fixture(t) {
   const launcher = path.join(root, 'scripts/start-entry.sh');
   const packageJson = path.join(root, 'package.json');
   const environmentFile = path.join(root, 'entry.env');
-  fs.writeFileSync(launcher, '#!/bin/sh\\n', { mode: 0o750 });
-  fs.writeFileSync(packageJson, '{}\\n', { mode: 0o640 });
-  fs.writeFileSync(environmentFile, 'PORT=3000\\n', { mode: 0o640 });
+  fs.writeFileSync(launcher, '#!/bin/sh\n', { mode: 0o750 });
+  fs.writeFileSync(packageJson, '{}\n', { mode: 0o640 });
+  fs.writeFileSync(environmentFile, 'PORT=3000\n', { mode: 0o640 });
   return {
     installRoot: root, launcher, packageJson, dependencies: path.join(root, 'node_modules'),
     environmentFile, dataDirectory: path.join(root, 'data'),
