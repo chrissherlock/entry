@@ -16,6 +16,7 @@ Wants=network-online.target
 Type=simple
 CacheDirectory=entry
 WorkingDirectory=__REPO_DIR__
+Environment=ENTRY_ENV_FILE=__ENV_FILE__
 Environment=ENTRY_LOG_MODE=journald
 Environment=ENTRY_LOG_MANAGER=systemd
 Environment=ENTRY_LOG_SCOPE=user
