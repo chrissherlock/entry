@@ -583,10 +583,12 @@ echo "==> Updating $ENV_FILE..."
 if [[ "$SYSTEM_WIDE" == "true" ]]; then
   SVC_USER="$CONFIG_SERVICE_USER"
   SVC_GROUP="$CONFIG_SERVICE_GROUP"
-  # The service needs read access to release/configuration files. The updater
-  # creates new .env files as 0600, so grant only the service group read access.
+  # The service needs read access to the protected runtime environment file.
   chown "root:$SVC_GROUP" "$ENV_FILE"
   chmod 0640 "$ENV_FILE"
+else
+  # User-mode runtime files may contain secrets and are private to the operator.
+  chmod 0600 "$ENV_FILE"
 fi
 
 # 7. Ensure scripts are executable and install/restart background service
