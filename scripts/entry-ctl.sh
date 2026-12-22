@@ -16,6 +16,14 @@ GUI_DOMAIN="gui/$(id -u)"
 SERVICE_TARGET="${GUI_DOMAIN}/${LABEL}"
 OS_NAME="$(uname -s)"
 
+systemd_user_unit_loaded() {
+  [[ "$(systemctl --user show entry.service --property=LoadState --value 2>/dev/null || true)" == "loaded" ]]
+}
+
+systemd_system_unit_loaded() {
+  [[ "$(systemctl show entry.service --property=LoadState --value 2>/dev/null || true)" == "loaded" ]]
+}
+
 systemd_environment_value() {
   local environment="$1"
   local key="$2"
