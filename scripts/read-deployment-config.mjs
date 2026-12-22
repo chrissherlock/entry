@@ -162,6 +162,16 @@ export function readDeploymentConfig(filePath, { requireRootOwner = false } = {}
   const noFollow = fs.constants.O_NOFOLLOW || 0;
   let fd;
   try {
+    const directoryStat = fs.lstatSync(path.dirname(filePath));
+    if (directoryStat.isSymbolicLink() || !directoryStat.isDirectory()) {
+      throw new Error('Deployment configuration directory must be a real directory');
+    }
+    if ((directoryStat.mode & 0o022) !== 0) {
+      throw new Error('Deployment configuration directory must not be group- or other-writable');
+    }
+    if (requireRootOwner && directoryStat.uid !== 0) {
+      throw new Error('System-wide deployment configuration directory must be owned by root');
+    }
     const pathStat = fs.lstatSync(filePath);
     if (pathStat.isSymbolicLink() || !pathStat.isFile()) {
       throw new Error('Deployment configuration must be a regular, non-symlink file');
