@@ -65,6 +65,7 @@ test('Dedicated AP payment releaser sees batches but not supplier or bill tabs',
     },
   });
   assert.ok(resolved.capabilities.includes('payables:batch:release'));
+  assert.ok(resolved.ui.workbenches.payables.tabs.includes('payables.tab.orders'));
   assert.equal(resolved.capabilities.includes('payables:bill:approve'), false);
   assert.equal(resolved.ui.workbenches.payables.visible, true);
   assert.equal(resolved.ui.workbenches.payables.defaultLandingTab, 'payables.tab.batches');
