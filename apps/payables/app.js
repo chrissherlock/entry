@@ -7,6 +7,7 @@ import { mapOutboxRecoveryRows } from '../../packages/shared-outbox/recovery.js'
 import { fileURLToPath } from 'node:url';
 import { openPayablesDatabase } from './db.js';
 import { createPayablesService, PayablesError } from './service.js';
+import { createPayablesCapabilityMiddleware } from './authorization.js';
 import {
   resolveTrustedErpBooksBaseUrl,
   resolveTrustedErpTreasuryBaseUrl,
@@ -55,6 +56,8 @@ export function createPayablesApp({
     typeof requireAppAccess === 'function'
       ? requireAppAccess('payables', 'Entry.Payables')
       : (_req, _res, next) => next();
+
+  const requirePayablesCapability = createPayablesCapabilityMiddleware;
 
   router.use(express.static(PUBLIC_DIR));
   router.get('/', (_req, res) => {
@@ -328,7 +331,7 @@ export function createPayablesApp({
     }
   });
 
-  router.post('/api/v1/payment-batches/:id/approve', authMw, (req, res) => {
+  router.post('/api/v1/payment-batches/:id/approve', authMw, requirePayablesCapability('payables:batch:release'), (req, res) => {
     try {
       const batch = getContext(req).service.approvePaymentBatch({
         batchId: req.params.id,
