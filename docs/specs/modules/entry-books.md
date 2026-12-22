@@ -35,7 +35,9 @@ Every financial activity in a business or household — paying for groceries, is
 - **Immutable Reversal (Never Hard-Delete):** Once a journal entry is posted, accounting law and audit standards forbid erasing or silently editing it. To fix a mistake, `Entry.Books` creates a **reversing journal entry** (`entry_type = 'reversal'`, `reverses_entry_id = <orig>`) that swaps Debits and Credits, preserving the complete audit trail.
 - **Accrual vs. Cash Basis:** *Accrual* records income/expenses when earned/incurred (e.g., invoice date); *Cash* records them when money actually hits or leaves the bank.
 
-### 1.3 Domain Ownership & Boundaries (`ADR-0008`)
+### 1.3 Module Scope, Domain Ownership & Boundaries (`ADR-0008`)
+- **In Scope (Module Perimeter):** All core double-entry general ledger accounting, Chart of Accounts management, control-account protection, fiscal period & year-end closing, configurable intent-to-GL posting rules, authoritative satellite event ingestion, effective-dated tax/GST/BAS reporting, 4-eyes journal approvals, financial statements, multi-currency FX translation/revaluation, multi-entity consolidation, and tamper-evident financial audit trails.
+- **Out of Scope (Owned Elsewhere):** Operational subledger lifecycles (supplier 3-way matching, customer credit/collections, bank feed ingestion & virtual buckets, AASB 16 & novated lease servicing, daily offset loan schedules, payroll gross-to-net payslips, FIFO stock lots, fixed-asset depreciation schedules, project time/WIP, investment 8dp tax lots, and cross-tenant Catalog Administration).
 - **Owns:**
   - Multi-ledger General Ledger engine (`ledgers`, `accounts`, `journal_entries`, `journal_lines`).
   - Control Account enforcement (`is_control_account`, `owner_module_key`) and subledger tie-out verification.
@@ -125,7 +127,27 @@ flowchart LR
 | **Output** | Financial Statements | Trial Balance, Balance Sheet, Income Statement, Direct/Indirect Cash Flow, Equity, Account Ledger, Dimensional Profitability |
 | **Output** | Statutory & Audit Artefacts | Lodged BAS Snapshot (SHA-256), Tamper-Evident Audit Chain Export, Signed Webhooks |
 
-### 4.2 Lifecycle State Machines
+### 4.2 Process Workflow & Lifecycle State Machines
+
+#### End-to-End Journal Posting Activity Workflow (UML Activity)
+```mermaid
+flowchart TD
+    Start(["Actor Submits Entry\n(UI Form or Satellite Event)"]) --> Auth{"Authenticated &\nOperational Duty?"}
+    Auth -- "No / Admin Duty" --> Reject403["403 Forbidden\n(Three-Tier SoD)"]
+    Auth -- "Yes" --> Period{"entry_date >\nlock_through_date?"}
+    Period -- "No (Closed)" --> Reject423["423 PERIOD_LOCKED\n(nonRetryable: true)"]
+    Period -- "Yes" --> Balance{"SUM(Dr) === SUM(Cr)\n& >= 2 lines?"}
+    Balance -- "No" --> Reject400["400 UNBALANCED_JOURNAL"]
+    Balance -- "Yes" --> Ctrl{"Touches Locked\nControl Account?"}
+    Ctrl -- "Yes, no override" --> RejectCtrl["403 CONTROL_ACCOUNT_LOCKED"]
+    Ctrl -- "No / Trusted Producer /\nAudited Override" --> Gov{"4-Eyes Approval\nRequired?"}
+    Gov -- "Yes (Maker Handoff)" --> Pending["Create approval_requests\n(Status: Pending Approval)"]
+    Pending --> Approve{"Independent Checker\n(created_by != approved_by)"}
+    Approve -- "Approved" --> Commit["Atomic SQLite Transaction:\nINSERT journal_entries + journal_lines\n+ SHA-256 audit_logs"]
+    Approve -- "Rejected" --> Rejected["Marked Rejected\n(No GL Impact)"]
+    Gov -- "No (Single Owner /\nTrusted Event)" --> Commit
+    Commit --> Done(["201 Created\n{ journalEntryId }"])
+```
 
 #### Journal Entry Lifecycle
 ```mermaid
@@ -371,7 +393,43 @@ flowchart LR
     AR --> AL
 ```
 
-### 8.3 Operational Tiers & Specialist Domain Roles (`sod-conflict-matrix.js`)
+### 8.3 Actor & Use-Case Interaction Diagram (UML Use-Case)
+
+```mermaid
+flowchart LR
+    subgraph Actors["Human & System Actors"]
+        Solo["Solo Owner\n(Personal / Single-Owner)"]
+        Maker["Operator / Bookkeeper\n(Maker)"]
+        Checker["Finance Manager\n(Checker / Approver)"]
+        Viewer["External Auditor\n(Viewer)"]
+        Admin["Tenant Admin Duty\n(IAM & Config Only)"]
+        Sat["11 Satellite Modules\n(HMAC Signed Producers)"]
+    end
+
+    subgraph UseCases["Entry.Books Workflows"]
+        UC1["Record Expense / Income /\nTransfer / Manual Journal"]
+        UC2["Approve / Reject / Void\n(Reversing Entry)"]
+        UC3["Close Fiscal Period &\nYear-End Close"]
+        UC4["View Financial Statements &\nScoped Account Ledger"]
+        UC5["Configure Posting Rules &\nManage CoA / Tax Codes"]
+        UC6["Post Trusted Subledger\nLedger Events (Inbox)"]
+    end
+
+    Solo --> UC1
+    Solo --> UC2
+    Solo --> UC4
+    Maker --> UC1
+    Maker --> UC4
+    Checker --> UC2
+    Checker --> UC3
+    Checker --> UC4
+    Viewer --> UC4
+    Admin --> UC5
+    Admin -. "BLOCKED (Three-Tier SoD)" .-> UC1
+    Sat --> UC6
+```
+
+### 8.4 Operational Tiers & Specialist Domain Roles (`sod-conflict-matrix.js`)
 - **Standard Tiers:** `none` → zero access · `viewer` → `:read` only · `operator` → `:read` + `maker` writes (`books:journal:create`) · `approver` → `:read` + `checker` (`books:journal:approve`, `books:journal:void`, `books:period:manage`) · `owner` → all `books:*` capabilities.
 - **Specialist Domain Roles:** `journal_preparer` (Maker), `journal_approver` (4-Eyes Checker), `control_overrider` (Audited Control-Account Override).
 

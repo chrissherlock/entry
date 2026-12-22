@@ -54,8 +54,9 @@ Every `docs/specs/modules/entry-<module>.md` file **MUST** start with this stand
 
 Every module specification **MUST** contain the following **15 sections in exact order**. If a section genuinely does not apply to a module (e.g., `Entry.Books` is the consumer rather than a satellite outbox producer), keep the heading and state *"Not applicable — `<reason>`"* so the structure remains machine-verifiable across all 12 specs.
 
-### Section 1 — Domain Primer, Module Overview & Where It Fits in Entry.ERP *(For Domain-New Developers)*
+### Section 1 — Domain Primer, Module Overview, Scope & Where It Fits in Entry.ERP *(For Domain-New Developers)*
 - **Module Overview & Role in the Overall App:** Clear plain-English explanation of what the module is, who uses it (Personal vs. Business personas), which architectural layer it sits in (`Core` / `Layer 2` / `Layer 3` / `Layer 4`), how it fits into the overall Entry.ERP suite alongside `Entry.Books` and sibling modules, and when a tenant enables or relies on it.
+- **Module Scope (In-Scope vs. Out-of-Scope):** Explicit statement of the functional perimeter of the module — what workflows, entities, calculations, and responsibilities are **In Scope** for a fully featured implementation versus explicitly **Out of Scope** (owned by sibling modules or external systems).
 - **What problem this module solves** in real-world bookkeeping/business terms (zero unexplained jargon).
 - **Key domain concepts & glossary** (e.g., *double-entry*, *accrual vs. cash*, *control account*, *3-way match*, *contra account*) explained with short concrete examples.
 - **Domain Ownership & Boundaries:**
@@ -183,9 +184,15 @@ Every module specification **MUST** be grounded in a complete evidence sweep —
 
 ---
 
-## 6. Conventions for Diagrams & Wireframes
+## 6. Conventions for UML-Informed Diagrams & Wireframes
 
-1. **Mermaid Diagrams Only (Supported Types):** Use `flowchart LR/TD`, `sequenceDiagram`, `stateDiagram-v2`, and `erDiagram`. Quote labels containing parentheses or brackets (e.g., `id["Label (Extra)"]`).
+1. **Mandatory 6-Diagram UML-Informed Suite (Native Mermaid):** Every module specification **MUST** model both structure and behaviour using the following 6 UML-aligned Mermaid diagrams (quoting any node labels containing parentheses or brackets, e.g., `id["Label (Extra)"]`):
+   - **Component / Context Diagram** (`flowchart LR`, §1) — Where the module sits in Entry.ERP, what it owns, and upstream/downstream flows.
+   - **Activity / Process Workflow Diagram** (`flowchart TD`, §4/§5) — Step-by-step business process with decision diamonds, validation gates, SoD handoffs, and exception branches.
+   - **State Machine Diagram** (`stateDiagram-v2`, §4) — Exact lifecycle states and legal/forbidden transitions for each core aggregate.
+   - **Entity-Relationship / Domain Class Diagram** (`erDiagram` or `classDiagram`, §6) — Data entities, cardinalities, and foreign keys.
+   - **Sequence Diagram** (`sequenceDiagram`, §7) — Time-ordered API, Outbox, `Entry.Books` Inbox, and idempotency/rejection message flows.
+   - **Use-Case / Actor Diagram** (`flowchart LR`, §8/§9) — Human and system actors mapped to the workflows they can trigger and the SoD boundaries that block them.
 2. **ASCII Wireframes for Screens:** Use crisp monospace box wireframes inside fenced `text` blocks so every developer and designer can immediately read spatial hierarchy, button placement, metric strip count (2–3 max), and tab structure without external tools.
 3. **Plain-English & Zero-Assumed-Domain-Knowledge Rule:** Every technical/accounting term or acronym must be defined in plain English with a concrete example for programmers unfamiliar with the domain. All user-facing UI strings documented in specs must be plain English — never raw API paths, DB filenames, internal enum identifiers, or C-style `!=` operators.
 
