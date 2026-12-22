@@ -414,3 +414,4 @@ Base path: `/payroll/api/v1`.
 | `0.2` | `2026-12-20` | Audited cross-module payroll posting rules and clearing accounts. | `#227`, `6917cc96` |
 | `0.3` | `2026-12-22` | Clarified Payroll source-of-truth, evidence-backed calculation snapshots, and Novated deduction acknowledgement contract. | `#529`, `#530`, `#541` |
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
+| `1.1` | `2026-12-22` | Clarified direct Books journal posting and distinguished Payroll-to-Lease operational acknowledgements from Books events. | `accounting-posting-rules-register.md`, `#548`, `#549` |
