@@ -130,8 +130,9 @@ flowchart TD
     FULL --> DISP
     DISP -->|Yes| PROCEEDS[Require Explicit Proceeds<br/>& Checker Approval]
     PROCEEDS --> CALC[Compute Gain/Loss =<br/>Proceeds - Net Book Value]
-    CALC --> OUT3[Enqueue ASSET_DISPOSED<br/>Full Derecognition]
-    OUT3 --> DONE([Asset DISPOSED])
+    CALC --> DISP_RECORDED[Record disposal proposal & evidence]
+    DISP_RECORDED --> GAP[Books multi-line derecognition contract required]
+    GAP --> DONE([Operational disposal pending complete posting contract])
 ```
 
 ### 4.4 Fixed Asset Lifecycle State Machine (UML State Machine)
@@ -218,7 +219,7 @@ sequenceDiagram
 
     participant Outbox as asset_events_outbox
 
-    Checker->>Assets: POST /assets/api/v1/assets/:id/depreciation-run
+    Checker->>Assets: Approve periodic depreciation run
     Assets->>Assets: Calculate exact period depreciation and validate open Books period
     Assets->>Outbox: Persist depreciation run + ASSET_DEPRECIATION_POSTED atomically
     Outbox->>Books: Signed accounting event + Idempotency-Key
