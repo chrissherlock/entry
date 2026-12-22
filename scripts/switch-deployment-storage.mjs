@@ -19,6 +19,8 @@ const BACKUP_MODE = 0o600;
 export function switchDeploymentStorage({
   configFile,
   destinationDirectory,
+  expectedCurrentConfigSha256,
+  expectedCurrentEnvironmentSha256,
   requireRootOwner = true,
   renameFn = fs.renameSync,
   syncDirectoryFn = fsyncDirectory,
@@ -33,6 +35,10 @@ export function switchDeploymentStorage({
   const currentConfig = validateDeploymentConfig(parsedConfig);
   const environmentPath = currentConfig.storage.environmentFile;
   const environmentOriginal = readProtectedFile(environmentPath, { requireRootOwner, label: 'Runtime environment file' });
+  if ((expectedCurrentConfigSha256 && sha256(configOriginal.bytes) !== expectedCurrentConfigSha256)
+      || (expectedCurrentEnvironmentSha256 && sha256(environmentOriginal.bytes) !== expectedCurrentEnvironmentSha256)) {
+    throw new Error('Deployment config or runtime environment changed after migration preflight; refusing to overwrite operator changes');
+  }
 
   if (destination === currentConfig.storage.dataDirectory) {
     throw new Error('Destination already matches the configured data directory; refusing an ambiguous repeat migration');
