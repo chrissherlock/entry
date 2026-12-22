@@ -308,7 +308,7 @@ elif [[ "$OS_NAME" == "Linux" ]]; then
         fi
       fi
       if [[ "$SVC_USER" == "root" || "$SVC_GROUP" == "root" ]]; then
-        echo "Error: system-wide Entry must run under a dedicated non-root service identity and group." >&2
+        echo "Error: system-wide Entry must run under the configured non-root service user and group." >&2
         exit 1
       fi
       if ! id "$SVC_USER" >/dev/null 2>&1 || ! getent group "$SVC_GROUP" >/dev/null 2>&1; then
