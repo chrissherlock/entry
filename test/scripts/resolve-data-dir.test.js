@@ -1,0 +1,83 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { resolveDataDirectory } from '../../scripts/resolve-data-dir.mjs';
+
+test('explicit --data-dir overrides DATA_DIR and DB_PATH', () => {
+  const root = path.join(os.tmpdir(), 'entry install');
+  assert.equal(
+    resolveDataDirectory({
+      installDir: root,
+      envSettings: { DATA_DIR: '/configured/data', DB_PATH: '/legacy/catalog.db' },
+      dataDirOverride: 'chosen data',
+    }),
+    path.join(root, 'chosen data'),
+  );
+});
+
+test('existing DATA_DIR takes precedence over legacy DB_PATH', () => {
+  assert.equal(
+    resolveDataDirectory({
+      installDir: '/opt/entry',
+      envSettings: { DATA_DIR: 'operator data', DB_PATH: '/legacy/catalog.db' },
+    }),
+    '/opt/entry/operator data',
+  );
+});
+
+test('legacy DB_PATH resolves to its parent directory', () => {
+  assert.equal(
+    resolveDataDirectory({
+      installDir: '/opt/entry',
+      envSettings: { DB_PATH: '../shared data/catalog.db' },
+    }),
+    '/opt/shared data',
+  );
+});
+
+test('default matches application DEFAULT_DATA_DIR under repository root', () => {
+  assert.equal(
+    resolveDataDirectory({ installDir: '/opt/entry' }),
+    '/opt/entry/src/data',
+  );
+});
+
+test('absolute paths are preserved and relative paths use install directory as base', () => {
+  assert.equal(
+    resolveDataDirectory({ installDir: '/opt/entry', envSettings: { DATA_DIR: '/var/lib/entry data' } }),
+    '/var/lib/entry data',
+  );
+  assert.equal(
+    resolveDataDirectory({ installDir: '/opt/entry', envSettings: { DATA_DIR: 'var/lib/entry data' } }),
+    '/opt/entry/var/lib/entry data',
+  );
+});
+
+test('rejects empty, control-character and filesystem-root path values', () => {
+  for (const envSettings of [
+    { DATA_DIR: '' },
+    { DATA_DIR: '  ' },
+    { DATA_DIR: '/var/lib/entry\nunsafe' },
+    { DATA_DIR: '/' },
+    { DB_PATH: '/' },
+  ]) {
+    assert.throws(() => resolveDataDirectory({ installDir: '/opt/entry', envSettings }));
+  }
+  assert.throws(() => resolveDataDirectory({ installDir: '/opt/entry', dataDirOverride: '' }));
+});
+
+test('CLI reads .env without executing it and emits one absolute path', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-resolve-data-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const envFile = path.join(root, '.env');
+  fs.writeFileSync(envFile, "DATA_DIR='relative data'\n");
+  const script = new URL('../../scripts/resolve-data-dir.mjs', import.meta.url);
+  const result = spawnSync(process.execPath, [
+    script.pathname, '--install-dir', root, '--env-file', envFile,
+  ], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout.trim(), path.join(root, 'relative data'));
+});
