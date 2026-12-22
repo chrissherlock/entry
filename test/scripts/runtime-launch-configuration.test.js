@@ -116,7 +116,7 @@ test('run-entry delegates to start-entry and loads the same runtime configuratio
   fs.writeFileSync(nodeStub, [
     '#!/usr/bin/env bash',
     'if [[ "${1:-}" == "-e" ]]; then exit 0; fi',
-    'printf "%s|%s|%s|%s|%s|%s" "$NODE_ENV" "$HOST" "$PORT" "$OCR_ENGINE" "$ENTRY_ALLOW_DESTRUCTIVE_RESET" "$NODE_BIN" > "$CAPTURE"',
+    'printf "%s|%s|%s|%s|%s|%s|%s" "$NODE_ENV" "$HOST" "$PORT" "$OCR_ENGINE" "$ENTRY_ALLOW_DESTRUCTIVE_RESET" "$NODE_BIN" "$*" > "$CAPTURE"',
     '',
   ].join('\n'));
   fs.chmodSync(nodeStub, 0o755);
@@ -130,13 +130,13 @@ test('run-entry delegates to start-entry and loads the same runtime configuratio
   fs.writeFileSync(path.join(f.root, '.entry-runtime-mode'), 'development');
   const capture = path.join(f.root, 'capture');
 
-  const result = spawnSync('bash', [path.join(f.scripts, 'run-entry.sh')], {
+  const result = spawnSync('bash', [path.join(f.scripts, 'run-entry.sh'), '--inspect'], {
     cwd: f.root,
     env: { PATH: process.env.PATH, HOME: f.root, CAPTURE: capture },
     encoding: 'utf8',
   });
   assert.equal(result.status, 0, result.stderr);
-  assert.equal(fs.readFileSync(capture, 'utf8'), `development|127.0.0.1|3700|tesseract|1|${nodeStub}`);
+  assert.equal(fs.readFileSync(capture, 'utf8'), `development|127.0.0.1|3700|tesseract|1|${nodeStub}|${path.join(f.root, 'src/index.js')} --inspect`);
 });
 
 test('entry-ctl delegates to an installed systemd user unit instead of starting a duplicate process', (t) => {
