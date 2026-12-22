@@ -45,6 +45,10 @@ sudo ./scripts/install-entry.sh --system
 ./scripts/install-entry.sh --no-ocr
 ```
 
+#### Deployment scripts reference
+
+The responsibilities and security boundaries of the installer, service manager, startup helper, environment updater, and fresh-install permission helper are documented in the [Deployment Scripts and System-wide Installation guide](docs/deployment-scripts.md).
+
 #### System-wide install tree safety
 
 For `sudo ./scripts/install-entry.sh --system`, the installer creates the
