@@ -64,6 +64,7 @@ export function validateExternalDataDirectory({ dataDirectory, serviceUser, serv
   }
   const inspection = inspectPath(fsApi, target);
   if (inspection.exists) {
+    verifyPathTrust({ target, serviceUser, serviceGroup, fsApi });
     const ancestors = [root, ...inspection.components.slice(0, -1)];
     const result = verifyAccess({ serviceUser, serviceGroup, target, ancestors, mode: 'read-write' });
     if (!result.ok) throw new Error('Service user ' + serviceUser + ':' + serviceGroup
@@ -72,7 +73,8 @@ export function validateExternalDataDirectory({ dataDirectory, serviceUser, serv
       + '. Grant execute/traverse permission on every parent and read/write/execute permission on the data directory; no ownership changes were made.');
     return Object.freeze({ directory: target, exists: true });
   }
-  verifyPathTrust({ target: inspection.nearestExisting, serviceUser, serviceGroup, fsApi });\n  const parentIndex = inspection.components.indexOf(inspection.nearestExisting);
+  verifyPathTrust({ target: inspection.nearestExisting, serviceUser, serviceGroup, fsApi });
+  const parentIndex = inspection.components.indexOf(inspection.nearestExisting);
   const ancestors = [root, ...inspection.components.slice(0, parentIndex)];
   const result = verifyAccess({ serviceUser, serviceGroup, target: inspection.nearestExisting, ancestors, mode: 'create-child' });
   const access = result.ok ? 'the service identity can create a child there'
