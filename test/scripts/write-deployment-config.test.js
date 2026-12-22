@@ -250,3 +250,20 @@ test('refuses an existing group-writable deployment config directory', (t) => {
   }), /group- or other-writable/);
   assert.equal(fs.existsSync(f.configFile), false);
 });
+
+test('tightens permissions on an existing runtime environment file', (t) => {
+  const f = fixture(t);
+  const environmentFile = path.join(f.root, 'runtime.env');
+  fs.writeFileSync(environmentFile, "SECRET='preserve'\n", { mode: 0o644 });
+  fs.chmodSync(environmentFile, 0o644);
+  const config = writeDeploymentConfig({
+    filePath: f.configFile,
+    serviceUser: 'entrysvc',
+    serviceGroup: 'entry',
+    overrides: { storage: { environmentFile } },
+    requireRootOwner: false,
+  });
+  assert.equal(config.storage.environmentFile, environmentFile);
+  assert.equal(fs.statSync(environmentFile).mode & 0o777, 0o600);
+  assert.equal(fs.readFileSync(environmentFile, 'utf8'), "SECRET='preserve'\n");
+});
