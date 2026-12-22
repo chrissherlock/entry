@@ -207,14 +207,14 @@ function capIncludedInRole(cap, roleId) {
   return false;
 }
 
-function buildRoleAccessMatrixHtml(modules, selectedRole) {
+function buildRoleAccessMatrixHtml(modules, selectedRole, selectedCellKey) {
   const headerCells = ROLE_COLUMNS.map((r) => {
     const isSel = selectedRole === r.id;
-    return `<th scope="col" style="text-align:center;">
-      <button type="button" class="v2-ptree-jump" data-bp-role="${esc(r.id)}" style="${isSel ? 'background:var(--ux-accent);color:#ffffff;border-color:var(--ux-accent);' : ''}" title="Click to highlight every screen ${esc(r.label)} can access in the World Map">
-        ${esc(r.label)}
+    return `<th scope="col" class="v2-matrix-th ${isSel ? 'is-selected' : ''}">
+      <button type="button" class="v2-matrix-col-btn" data-bp-role="${esc(r.id)}" title="Click to highlight every screen ${esc(r.label)} can access in the World Map">
+        <span class="v2-matrix-col-title">${esc(r.label)}</span>
+        <span class="v2-matrix-col-sub">${esc(r.short)}</span>
       </button>
-      <div class="v2-muted" style="font-size:10px;font-weight:400;margin-top:3px;">${esc(r.short)}</div>
     </th>`;
   }).join('');
 
@@ -224,7 +224,9 @@ function buildRoleAccessMatrixHtml(modules, selectedRole) {
         r.capabilities.map((c) => ({ ...c, moduleKey: mod.key }))
       );
       const cells = ROLE_COLUMNS.map((role) => {
-        const isSel = selectedRole === role.id;
+        const cellKey = `${mod.key}|${role.id}`;
+        const isCellSel = selectedCellKey === cellKey;
+        const isColSel = selectedRole === role.id;
         const matched = caps.filter((c) => capIncludedInRole(c, role.id));
         const tabs = new Set(
           matched.flatMap((c) => (c.uiSlots || []).filter((s) => String(s.id).includes('.tab.')).map((s) => s.id))
@@ -233,38 +235,60 @@ function buildRoleAccessMatrixHtml(modules, selectedRole) {
           matched.flatMap((c) => (c.uiSlots || []).filter((s) => String(s.id).includes('.action.')).map((s) => s.id))
         ).size;
 
-        let pill = '<span class="v2-muted" style="font-size:var(--text-xs);">Hidden</span>';
+        let levelClass = 'v2-mcell--none';
+        let levelHead = '—';
+        let levelSub = 'No access';
+
         if (role.id === 'admin' && mod.key !== 'settings') {
-          pill = '<span class="v2-ptree-badge v2-ptree-badge--none" title="Isolated by Three-Tier SoD">Hidden (SoD)</span>';
+          levelClass = 'v2-mcell--sod';
+          levelHead = '— Blocked';
+          levelSub = 'Admin SoD';
+        } else if (role.id === 'admin' && mod.key === 'settings') {
+          levelClass = 'v2-mcell--admin';
+          levelHead = '★ Admin';
+          levelSub = `${tabs} tabs · ${acts} action`;
         } else if (tabs > 0 && acts > 0) {
-          const cls =
-            role.id === 'owner'
-              ? 'v2-ptree-badge--direct'
-              : role.id === 'approver'
-                ? 'v2-ptree-badge--inherited'
-                : 'v2-ptree-badge--direct';
-          pill = `<span class="v2-ptree-badge ${cls}">${esc(tabs)} ${tabs === 1 ? 'tab' : 'tabs'} · ${esc(acts)} ${acts === 1 ? 'btn' : 'btns'}</span>`;
+          if (role.id === 'owner') {
+            levelClass = 'v2-mcell--full';
+            levelHead = '● Full';
+          } else if (role.id === 'approver') {
+            levelClass = 'v2-mcell--approve';
+            levelHead = '◆ Approve';
+          } else {
+            levelClass = 'v2-mcell--create';
+            levelHead = '▲ Create';
+          }
+          levelSub = `${tabs} ${tabs === 1 ? 'tab' : 'tabs'} · ${acts} ${acts === 1 ? 'btn' : 'btns'}`;
         } else if (tabs > 0) {
-          pill = `<span class="v2-ptree-badge">${esc(tabs)} ${tabs === 1 ? 'tab' : 'tabs'} (View)</span>`;
+          levelClass = 'v2-mcell--view';
+          levelHead = '○ View';
+          levelSub = `${tabs} ${tabs === 1 ? 'tab' : 'tabs'}`;
         } else if (acts > 0) {
-          pill = `<span class="v2-ptree-badge v2-ptree-badge--inherited">${esc(acts)} ${acts === 1 ? 'action' : 'actions'}</span>`;
+          levelClass = 'v2-mcell--approve';
+          levelHead = '◆ Action';
+          levelSub = `${acts} ${acts === 1 ? 'action' : 'actions'}`;
         }
 
-        return `<td style="text-align:center;${isSel ? 'background:var(--ux-info-bg, rgba(59,130,246,0.08));' : ''}">${pill}</td>`;
+        return `<td class="v2-matrix-td ${isColSel ? 'is-col-selected' : ''}">
+          <button type="button" class="v2-mcell ${levelClass} ${isCellSel ? 'is-active' : ''}" data-bp-cell="${esc(cellKey)}" aria-pressed="${isCellSel ? 'true' : 'false'}" title="Click to inspect &amp; export ${esc(mod.label)} access for ${esc(role.label)}">
+            <span class="v2-mcell-head">${esc(levelHead)}</span>
+            <span class="v2-mcell-sub">${esc(levelSub)}</span>
+          </button>
+        </td>`;
       }).join('');
 
       return `<tr>
-        <td><strong>${esc(mod.label)}</strong></td>
+        <th scope="row" class="v2-matrix-row-th">${esc(mod.label)}</th>
         ${cells}
       </tr>`;
     })
     .join('');
 
-  return `<div class="v2-table-wrap">
-    <table class="v2-table">
+  return `<div class="v2-matrix-wrap">
+    <table class="v2-matrix-table">
       <thead>
         <tr>
-          <th scope="col">Workspace</th>
+          <th scope="col" class="v2-matrix-corner">Workspace</th>
           ${headerCells}
         </tr>
       </thead>
@@ -462,6 +486,7 @@ export function renderSystemBlueprintOverview(container) {
     selectedCapKey: '',
     selectedSlotId: '',
     selectedRole: '',
+    selectedCellKey: '',
   };
 
   async function load() {
@@ -479,6 +504,160 @@ export function renderSystemBlueprintOverview(container) {
       state.error = err.message || 'Could not load system blueprint.';
     }
     render();
+  }
+
+  function getCellReportContext(modules, capIndex) {
+    if (!state.selectedCellKey) return null;
+    const [modKey, roleId] = state.selectedCellKey.split('|');
+    const mod = modules.find((m) => m.key === modKey);
+    const role = ROLE_COLUMNS.find((r) => r.id === roleId);
+    if (!mod || !role) return null;
+
+    const modCaps = (mod.resources || []).flatMap((r) =>
+      r.capabilities.map((c) => ({ ...c, moduleKey: mod.key, moduleLabel: mod.label, resourceLabel: r.label }))
+    );
+    const granted = modCaps.filter((c) => capIncludedInRole(c, roleId));
+    const tabs = [];
+    const actions = [];
+    const dropdowns = [];
+    const seenT = new Set();
+    const seenA = new Set();
+    const seenD = new Set();
+
+    for (const c of granted) {
+      for (const s of c.uiSlots || []) {
+        const clean = String(s.label || '').replace(/^(Tab|Action):\s*/i, '');
+        if (String(s.id).includes('.tab.') && !seenT.has(clean)) {
+          seenT.add(clean);
+          tabs.push(clean);
+        } else if (String(s.id).includes('.action.') && !seenA.has(clean)) {
+          seenA.add(clean);
+          actions.push({ label: clean, perm: c.label });
+        }
+      }
+      const closure = computeClientClosure(c.key, capIndex);
+      for (const k of closure) {
+        const dep = capIndex.get(k);
+        if (dep && dep.backendOnly && !seenD.has(dep.key)) {
+          seenD.add(dep.key);
+          dropdowns.push(`${dep.label} (${dep.moduleLabel})`);
+        }
+      }
+    }
+
+    return { mod, role, granted, tabs, actions, dropdowns };
+  }
+
+  function buildCellReportHtml(ctx) {
+    const sysName = state.data?.system?.name || 'Entry.ERP';
+    const generatedAt = new Date().toLocaleString();
+    const isAdminBlocked = ctx.role.id === 'admin' && ctx.mod.key !== 'settings';
+
+    const permRows =
+      ctx.granted.length > 0
+        ? ctx.granted
+            .map((c) => {
+              const uiTxt = c.backendOnly
+                ? 'Dropdown lookup only'
+                : (c.uiSlots || []).map((s) => s.label).join(', ') || 'Internal access';
+              return `<tr>
+                <td><strong>${esc(c.resourceLabel)}</strong> &rsaquo; ${esc(c.label)}</td>
+                <td>${esc(c.controlRole)}</td>
+                <td>${esc(uiTxt)}</td>
+              </tr>`;
+            })
+            .join('')
+        : `<tr><td colspan="3" class="muted">${
+            isAdminBlocked
+              ? 'Blocked by Three-Tier Separation of Duties: Admin Duty sessions cannot access operational workspaces.'
+              : 'This role has no permissions in this workspace.'
+          }</td></tr>`;
+
+    return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Entry.ERP Role Access Report — ${esc(ctx.mod.label)} × ${esc(ctx.role.label)}</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 28px; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; background: #ffffff; line-height: 1.45; }
+    h1 { margin: 0 0 4px; font-size: 20px; }
+    h2 { font-size: 15px; margin: 20px 0 8px; }
+    .muted { color: #475569; font-size: 12px; }
+    .header { border-bottom: 2px solid #0f4c3a; padding-bottom: 12px; margin-bottom: 18px; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 18px; }
+    .box { border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px 12px; background: #f8fafc; font-size: 13px; }
+    .box-label { font-size: 11px; font-weight: 700; text-transform: uppercase; color: #475569; margin-bottom: 4px; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; border: 1px solid #cbd5e1; }
+    th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid #e2e8f0; }
+    th { background: #f8fafc; font-weight: 700; }
+    @media print { body { padding: 12px; } }
+  </style>
+</head>
+<body>
+  <header class="header">
+    <div>
+      <h1>Role Access Report: ${esc(ctx.mod.label)} &times; ${esc(ctx.role.label)}</h1>
+      <div class="muted">Workspace: <strong>${esc(sysName)}</strong> &middot; Role: <strong>${esc(ctx.role.label)}</strong> (${esc(ctx.role.short)})</div>
+    </div>
+    <div class="muted">Generated: ${esc(generatedAt)}</div>
+  </header>
+  <div class="grid">
+    <div class="box"><div class="box-label">Screen Tabs Shown</div>${esc(ctx.tabs.join(', ') || 'None (Hidden)')}</div>
+    <div class="box"><div class="box-label">Forms &amp; Buttons Enabled</div>${esc(ctx.actions.map((a) => a.label).join(', ') || 'None')}</div>
+    <div class="box"><div class="box-label">Auto-Included Dropdowns</div>${esc(ctx.dropdowns.join(', ') || 'None')}</div>
+  </div>
+  <h2>Included Permissions (${esc(ctx.granted.length)})</h2>
+  <table>
+    <thead><tr><th>Area &amp; Permission</th><th>Control Role</th><th>UI Surface Unlocked</th></tr></thead>
+    <tbody>${permRows}</tbody>
+  </table>
+</body>
+</html>`;
+  }
+
+  function renderCellInspector(modules, capIndex) {
+    const ctx = getCellReportContext(modules, capIndex);
+    if (!ctx) return '';
+    const isAdminBlocked = ctx.role.id === 'admin' && ctx.mod.key !== 'settings';
+
+    return `<section class="v2-card" style="border-color:var(--ux-accent);" aria-live="polite">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:10px;">
+        <div>
+          <h3 style="margin:0 0 2px;">${esc(ctx.mod.label)} &times; ${esc(ctx.role.label)}</h3>
+          <p class="v2-muted" style="margin:0;font-size:var(--text-xs);">
+            ${
+              isAdminBlocked
+                ? 'Blocked by Three-Tier Separation of Duties: Admin Duty sessions cannot open operational workspaces.'
+                : `${esc(ctx.granted.length)} permissions active · ${esc(ctx.tabs.length)} screen ${ctx.tabs.length === 1 ? 'tab' : 'tabs'} · ${esc(ctx.actions.length)} form/action ${ctx.actions.length === 1 ? 'button' : 'buttons'}`
+            }
+          </p>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="v2-btn v2-btn--secondary" id="v2-bp-cell-export-html">Export Cell HTML</button>
+          <button type="button" class="v2-btn v2-btn--primary" id="v2-bp-cell-export-pdf">Print / Save Cell PDF</button>
+          <button type="button" class="v2-btn v2-btn--ghost" id="v2-bp-cell-clear">Close</button>
+        </div>
+      </div>
+      ${
+        isAdminBlocked
+          ? ''
+          : `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;font-size:var(--text-xs);">
+              <div class="v2-ptree-ux-box">
+                <div class="v2-ptree-ux-title">Screen Tabs Shown</div>
+                <div>${esc(ctx.tabs.join(', ') || 'None (Hidden from sidebar)')}</div>
+              </div>
+              <div class="v2-ptree-ux-box">
+                <div class="v2-ptree-ux-title">Forms &amp; Buttons Enabled</div>
+                <div>${esc(ctx.actions.map((a) => a.label).join(', ') || 'View only (no create/approve buttons)')}</div>
+              </div>
+              <div class="v2-ptree-ux-box">
+                <div class="v2-ptree-ux-title">Auto-Included Dropdown Lookups</div>
+                <div>${esc(ctx.dropdowns.join(', ') || 'None')}</div>
+              </div>
+            </div>`
+      }
+    </section>`;
   }
 
   function renderSlotInspector(capIndex) {
@@ -688,7 +867,7 @@ export function renderSystemBlueprintOverview(container) {
     const generatedAt = new Date().toLocaleString();
     const archSvg = buildArchitectureSvg(mods, '');
     const worldMapSvg = buildPermissionToScreenWorldMapSvg(mods, capIndex, '', '', '', '');
-    const roleMatrixHtml = buildRoleAccessMatrixHtml(mods, '');
+    const roleMatrixHtml = buildRoleAccessMatrixHtml(mods, '', '');
 
     return `<!doctype html>
 <html lang="en">
@@ -704,13 +883,18 @@ export function renderSystemBlueprintOverview(container) {
     .header { border-bottom: 2px solid #0f4c3a; padding-bottom: 14px; margin-bottom: 18px; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
     .svg-card { border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px; background: #f8fafc; margin-bottom: 18px; }
     .svg-card svg { width: 100%; height: auto; display: block; }
-    table { width: 100%; border-collapse: collapse; font-size: 12px; border: 1px solid #cbd5e1; margin-bottom: 18px; }
-    th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid #e2e8f0; vertical-align: middle; }
-    th { background: #f8fafc; font-weight: 700; }
-    .v2-ptree-badge { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; border: 1px solid #cbd5e1; background: #ffffff; }
-    .v2-ptree-badge--direct { background: #dcfce7; border-color: #16a34a; color: #166534; }
-    .v2-ptree-badge--inherited { background: #dbeafe; border-color: #2563eb; color: #1e40af; }
-    .v2-ptree-jump { border: none; background: transparent; font-weight: 700; color: #0f172a; font-size: 12px; padding: 0; }
+    .v2-matrix-table { width: 100%; border-collapse: collapse; font-size: 12px; border: 1px solid #cbd5e1; margin-bottom: 18px; }
+    .v2-matrix-table th, .v2-matrix-table td { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: center; }
+    .v2-matrix-row-th, .v2-matrix-corner { text-align: left !important; background: #f8fafc; font-weight: 700; }
+    .v2-matrix-col-btn, .v2-mcell { border: none; background: transparent; width: 100%; display: flex; flex-direction: column; align-items: center; font: inherit; color: inherit; padding: 2px; }
+    .v2-matrix-col-title, .v2-mcell-head { font-weight: 700; }
+    .v2-matrix-col-sub, .v2-mcell-sub { font-size: 10px; color: #475569; }
+    .v2-mcell--full { background: #dcfce7; }
+    .v2-mcell--create { background: #ecfdf5; }
+    .v2-mcell--approve { background: #dbeafe; }
+    .v2-mcell--view { background: #f1f5f9; }
+    .v2-mcell--admin { background: #f3e8ff; }
+    .v2-mcell--sod { background: #f8fafc; color: #64748b; }
     @media print { body { padding: 12px; } }
   </style>
 </head>
@@ -788,7 +972,7 @@ export function renderSystemBlueprintOverview(container) {
 
     const archSvg = buildArchitectureSvg(mods, state.selectedMod);
     const worldMapSvg = buildPermissionToScreenWorldMapSvg(mods, capIndex, state.selectedCapKey, state.selectedMod, state.selectedSlotId, state.selectedRole);
-    const roleMatrixHtml = buildRoleAccessMatrixHtml(mods, state.selectedRole);
+    const roleMatrixHtml = buildRoleAccessMatrixHtml(mods, state.selectedRole, state.selectedCellKey);
     const selectedRoleObj = ROLE_COLUMNS.find((r) => r.id === state.selectedRole);
 
     container.innerHTML = `<div class="v2-stack">
@@ -811,7 +995,7 @@ export function renderSystemBlueprintOverview(container) {
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:4px 0 8px;">
           <div>
             <h3 style="margin:0;">1. Role Access Matrix (What Each Role Can Access)</h3>
-            <p class="v2-muted" style="margin:2px 0 0;font-size:var(--text-xs);">Click any role header below to highlight every permission, screen tab, and button that role unlocks on the World Map.</p>
+            <p class="v2-muted" style="margin:2px 0 0;font-size:var(--text-xs);">Click any <strong>cell</strong> to inspect &amp; export a focused Role &times; Workspace report, or click a <strong>role column header</strong> to highlight that role on the World Map.</p>
           </div>
           ${
             selectedRoleObj
@@ -822,6 +1006,7 @@ export function renderSystemBlueprintOverview(container) {
         ${roleMatrixHtml}
       </div>
 
+      ${renderCellInspector(mods, capIndex)}
       ${renderPermissionInspector(mods, capIndex)}
       ${renderSlotInspector(capIndex)}
 
@@ -854,6 +1039,43 @@ export function renderSystemBlueprintOverview(container) {
       </div>
     </div>`;
 
+    container.querySelectorAll('[data-bp-cell]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const key = btn.getAttribute('data-bp-cell') || '';
+        state.selectedCellKey = state.selectedCellKey === key ? '' : key;
+        render();
+      });
+    });
+    container.querySelector('#v2-bp-cell-clear')?.addEventListener('click', () => {
+      state.selectedCellKey = '';
+      render();
+    });
+    container.querySelector('#v2-bp-cell-export-html')?.addEventListener('click', () => {
+      const ctx = getCellReportContext(mods, capIndex);
+      if (!ctx) return;
+      const html = buildCellReportHtml(ctx);
+      const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `entry-erp-${ctx.mod.key}-${ctx.role.id}-access.html`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+    container.querySelector('#v2-bp-cell-export-pdf')?.addEventListener('click', () => {
+      const ctx = getCellReportContext(mods, capIndex);
+      if (!ctx) return;
+      const html = buildCellReportHtml(ctx);
+      const win = window.open('', '_blank', 'noopener,noreferrer');
+      if (!win) return;
+      win.document.open();
+      win.document.write(html);
+      win.document.close();
+      win.focus();
+      setTimeout(() => win.print(), 250);
+    });
     container.querySelectorAll('[data-bp-role]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const roleId = btn.getAttribute('data-bp-role') || '';
