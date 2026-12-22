@@ -74,20 +74,20 @@ test('reads legacy runtime values for deployment config import without exposing 
     "PORT='4310'",
     "DATA_DIR='/srv/entry data'",
     "ENTRY_INTERNAL_DISPATCH_SECRET='must-not-be-imported'",
-  ].join('\\n'));
+  ].join('\n'));
   assert.deepEqual(result, {
     NODE_ENV: 'production',
     HOST: '127.0.0.1',
     PORT: '4310',
     DATA_DIR: '/srv/entry data',
   });
-  assert.deepEqual(parseEnvPathSettings("HOST='127.0.0.1'\\nDATA_DIR='/srv/data'"), { DATA_DIR: '/srv/data' });
+  assert.deepEqual(parseEnvPathSettings("HOST='127.0.0.1'\nDATA_DIR='/srv/data'"), { DATA_DIR: '/srv/data' });
 });
 
 test('readEnvSettings returns the selected legacy settings from disk', (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-env-settings-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const file = path.join(root, '.env');
-  fs.writeFileSync(file, "HOST='localhost'\\nPORT='3200'\\n");
+  fs.writeFileSync(file, "HOST='localhost'\nPORT='3200'\n");
   assert.deepEqual(readEnvSettings(file), { HOST: 'localhost', PORT: '3200' });
 });
