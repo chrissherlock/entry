@@ -39,18 +39,20 @@ test('legacy Catalog migration preflights existing tenant destinations before ba
     const legacyDb = createDatabase(legacyDbPath, {
       attachmentsDir: path.join(dataDir, 'attachments'),
     });
+    legacyDb.prepare("INSERT INTO ledgers (name) VALUES ('Later Conflict')").run();
     legacyDb.close();
 
     const systemsDir = path.join(dataDir, 'systems');
     fs.mkdirSync(systemsDir);
-    const conflictingTarget = path.join(systemsDir, 'default.db');
+    const conflictingTarget = path.join(systemsDir, 'later-conflict.db');
     fs.writeFileSync(conflictingTarget, 'pre-existing tenant file');
 
     assert.throws(() => openOrMigrateCatalog(dataDir), /destination already exists/i);
     assert.equal(fs.existsSync(path.join(dataDir, 'catalog.db')), false);
     assert.equal(fs.existsSync(path.join(dataDir, 'ledger.db.pre-split.bak')), false);
+    assert.equal(fs.existsSync(path.join(systemsDir, 'default.db')), false);
     assert.equal(fs.readFileSync(conflictingTarget, 'utf8'), 'pre-existing tenant file');
-    assert.deepEqual(fs.readdirSync(systemsDir), ['default.db']);
+    assert.deepEqual(fs.readdirSync(systemsDir), ['later-conflict.db']);
   } finally {
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
