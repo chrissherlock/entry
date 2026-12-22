@@ -6,6 +6,7 @@ import {
   computeTransitiveClosure,
   evaluateCapabilitySod,
   resolveActorCapabilities,
+  buildPermissionTree,
 } from '../../../src/models/auth/permission-graph.js';
 
 test('Permission Graph G_dep / G_sod passes schema, dangling-ref, and Kahn acyclicity checks', () => {
@@ -103,5 +104,55 @@ test('Admin Duty session enforces Three-Tier SoD: zero operational capabilities 
   assert.equal(
     resolved.capabilities.some((cap) => cap.startsWith('books:') || cap.startsWith('treasury:') || cap.startsWith('payables:')),
     false
+  );
+});
+
+test('buildPermissionTree projects Module -> Resource -> Capability with G_dep inheritance and G_sod jump links', () => {
+  const tree = buildPermissionTree({
+    moduleGrants: {
+      payables: { operationalRole: 'operator', domainRole: '' },
+    },
+    isErpAdmin: false,
+    governanceMode: 'DUAL_DUTY_MAKER_CHECKER',
+  });
+
+  const payablesMod = tree.modules.find((m) => m.key === 'payables');
+  assert.ok(payablesMod, 'Payables module branch must exist');
+  const billRes = payablesMod.resources.find((r) => r.resource === 'bill');
+  assert.ok(billRes, 'Payables bill resource branch must exist');
+  const createBill = billRes.capabilities.find((c) => c.key === 'payables:bill:create');
+  assert.ok(createBill);
+  assert.equal(createBill.grantState, 'direct');
+  assert.ok(createBill.uiSlots.length > 0, 'payables:bill:create should surface unlocked UI slots');
+
+  // Verify cross-module G_dep prerequisite inheritance (books:tax_code:lookup)
+  const taxLookupPrereq = createBill.prerequisites.find((p) => p.key === 'books:tax_code:lookup');
+  assert.ok(taxLookupPrereq, 'payables:bill:create must list books:tax_code:lookup prerequisite');
+  assert.equal(taxLookupPrereq.crossModule, true);
+  assert.equal(taxLookupPrereq.granted, true);
+  assert.ok(taxLookupPrereq.sharedByCount > 1, 'books:tax_code:lookup should report sharedByCount > 1');
+
+  const booksMod = tree.modules.find((m) => m.key === 'books');
+  const taxCodeLookupNode = booksMod.resources
+    .flatMap((r) => r.capabilities)
+    .find((c) => c.key === 'books:tax_code:lookup');
+  assert.equal(taxCodeLookupNode.grantState, 'inherited');
+
+  // Verify G_sod conflict jump links when Maker + Checker coexist under Business mode
+  const conflictTree = buildPermissionTree({
+    moduleGrants: {
+      books: { operationalRole: 'owner', domainRole: '' },
+    },
+    isErpAdmin: false,
+    governanceMode: 'DUAL_DUTY_MAKER_CHECKER',
+  });
+  const booksOwnerMod = conflictTree.modules.find((m) => m.key === 'books');
+  const journalCreate = booksOwnerMod.resources
+    .flatMap((r) => r.capabilities)
+    .find((c) => c.key === 'books:journal:create');
+  assert.ok(journalCreate.conflicts.length > 0, 'Maker + Checker should produce inline SoD conflicts');
+  assert.ok(
+    journalCreate.conflicts.some((c) => c.withKey === 'books:journal:approve' && c.severity === 'BLOCKING'),
+    'Conflict entry should include jump target books:journal:approve'
   );
 });

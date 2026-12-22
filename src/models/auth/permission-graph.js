@@ -447,10 +447,7 @@ export function validatePermissionGraph() {
   };
 }
 
-/**
- * Maps an erp.db per-module grant (`operationalRole` + `domainRole`) to canonical capability keys.
- */
-export function mapModuleGrantToCapabilities(moduleKey, grant = {}) {
+function mapModuleGrantToDirectCapabilities(moduleKey, grant = {}) {
   const tier = String(grant.operationalRole || 'none').toLowerCase();
   const domainRole = String(grant.domainRole || '').toLowerCase();
   if (tier === 'none') return [];
@@ -461,39 +458,39 @@ export function mapModuleGrantToCapabilities(moduleKey, grant = {}) {
   // Domain-role specific least-privilege mappings
   if (moduleKey === 'payables' && domainRole === 'ap_clerk') {
     ['payables:bill:create', 'payables:bill:edit', 'payables:batch:draft', 'payables:supplier:read'].forEach((k) => keys.add(k));
-    return computeTransitiveClosure([...keys]);
+    return [...keys];
   }
   if (moduleKey === 'payables' && domainRole === 'ap_approver') {
     ['payables:bill:approve', 'payables:batch:read'].forEach((k) => keys.add(k));
-    return computeTransitiveClosure([...keys]);
+    return [...keys];
   }
   if (moduleKey === 'treasury' && domainRole === 'cash_handler') {
     ['treasury:account:read', 'treasury:transfer:create', 'treasury:transfer:release'].forEach((k) => keys.add(k));
-    return computeTransitiveClosure([...keys]);
+    return [...keys];
   }
   if (moduleKey === 'treasury' && domainRole === 'bank_reconciler') {
     ['treasury:account:read', 'treasury:statement:manage'].forEach((k) => keys.add(k));
-    return computeTransitiveClosure([...keys]);
+    return [...keys];
   }
   if (moduleKey === 'receivables' && domainRole === 'ar_billing_clerk') {
     ['receivables:invoice:create', 'receivables:customer:read'].forEach((k) => keys.add(k));
-    return computeTransitiveClosure([...keys]);
+    return [...keys];
   }
   if (moduleKey === 'receivables' && domainRole === 'ar_cash_applier') {
     ['receivables:receipt:create', 'receivables:invoice:read'].forEach((k) => keys.add(k));
-    return computeTransitiveClosure([...keys]);
+    return [...keys];
   }
   if (moduleKey === 'receivables' && domainRole === 'ar_approver') {
     ['receivables:invoice:approve', 'receivables:receipt:read', 'receivables:customer:read'].forEach((k) => keys.add(k));
-    return computeTransitiveClosure([...keys]);
+    return [...keys];
   }
   if (moduleKey === 'books' && domainRole === 'journal_preparer') {
     ['books:account:read', 'books:journal:create'].forEach((k) => keys.add(k));
-    return computeTransitiveClosure([...keys]);
+    return [...keys];
   }
   if (moduleKey === 'books' && domainRole === 'journal_approver') {
     ['books:account:read', 'books:journal:approve', 'books:journal:void'].forEach((k) => keys.add(k));
-    return computeTransitiveClosure([...keys]);
+    return [...keys];
   }
 
   // Standard tier fallback mappings
@@ -503,12 +500,19 @@ export function mapModuleGrantToCapabilities(moduleKey, grant = {}) {
       keys.add(cap.key);
     } else if (tier === 'approver' && (cap.kind === 'read' || cap.kind === 'approve' || cap.controlRole === 'checker')) {
       keys.add(cap.key);
-    } else if (tier === 'owner') {
+    } else if (tier === 'owner' && cap.kind !== 'lookup') {
       keys.add(cap.key);
     }
   }
 
-  return computeTransitiveClosure([...keys]);
+  return [...keys];
+}
+
+/**
+ * Maps an erp.db per-module grant (`operationalRole` + `domainRole`) to canonical capability keys.
+ */
+export function mapModuleGrantToCapabilities(moduleKey, grant = {}) {
+  return computeTransitiveClosure(mapModuleGrantToDirectCapabilities(moduleKey, grant));
 }
 
 /**
@@ -641,5 +645,213 @@ export function composeWorkbenchUiState(
     zeroPermissionFallback: !hasAnyWorkspace,
     sidebarGroups,
     workbenches,
+  };
+}
+
+function titleCaseToken(token) {
+  return String(token || '')
+    .split('_')
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ');
+}
+
+function formatCapabilityLabel(cap) {
+  if (!cap) return '';
+  const actionLabels = {
+    lookup: 'Dropdown Lookup',
+    read: 'View',
+    create: 'Create',
+    edit: 'Edit',
+    draft: 'Draft',
+    approve: 'Approve',
+    release: 'Release',
+    void: 'Void / Reverse',
+    manage: 'Manage',
+  };
+  const act = actionLabels[cap.action] || titleCaseToken(cap.action);
+  const res = titleCaseToken(cap.resource);
+  return cap.action === 'lookup' ? `${res} (${act})` : `${act} ${res}`;
+}
+
+function formatUiSlotLabel(slot) {
+  const parts = String(slot || '').split('.');
+  if (parts.length < 3) return slot;
+  const kind = parts[1] === 'tab' ? 'Tab' : parts[1] === 'action' ? 'Action' : titleCaseToken(parts[1]);
+  return `${kind}: ${titleCaseToken(parts.slice(2).join('_'))}`;
+}
+
+/**
+ * Projects the formal G_dep Prerequisite DAG and G_sod Undirected Conflict Graph
+ * into a human-readable Module -> Resource -> Capability tree for the Admin Duty
+ * Effective Access Explorer.
+ */
+export function buildPermissionTree({
+  moduleGrants = {},
+  isErpAdmin = false,
+  governanceMode = 'DUAL_DUTY_MAKER_CHECKER',
+} = {}) {
+  // 1. Collect direct operational grants (before G_dep transitive closure)
+  const directCaps = new Set();
+  for (const modKey of Object.keys(MODULE_ROLE_CATALOG)) {
+    const grant = moduleGrants[modKey] || { operationalRole: 'none', domainRole: '' };
+    for (const c of mapModuleGrantToDirectCapabilities(modKey, grant)) {
+      directCaps.add(c);
+    }
+  }
+  if (isErpAdmin) {
+    directCaps.add('settings:iam:read');
+    directCaps.add('settings:iam:manage');
+  }
+
+  // 2. Compute transitive closure in G_dep and SoD evaluation in G_sod
+  const closure = computeTransitiveClosure([...directCaps]);
+  const closureSet = new Set(closure);
+  const sod = evaluateCapabilitySod([...directCaps], { governanceMode });
+
+  // 3. Precompute how many capabilities depend on each node in G_dep (shared/diamond count)
+  const sharedByCount = new Map();
+  for (const key of Object.keys(CAPABILITY_REGISTRY)) {
+    for (const dep of getDirectPrerequisites(key)) {
+      sharedByCount.set(dep, (sharedByCount.get(dep) || 0) + 1);
+    }
+  }
+
+  // 4. Index active G_sod conflicts by capability key so the tree can render inline conflict chips
+  const conflictsByCap = new Map();
+  for (const conflict of sod.conflicts || []) {
+    const a = conflict.a || conflict.capabilities?.[0];
+    const b = conflict.b || conflict.capabilities?.[1];
+    if (!a || !b) continue;
+    const addFor = (fromKey, withKey) => {
+      const targetCap = CAPABILITY_REGISTRY[withKey];
+      if (!targetCap) return;
+      if (!conflictsByCap.has(fromKey)) conflictsByCap.set(fromKey, []);
+      conflictsByCap.get(fromKey).push({
+        withKey,
+        withModule: targetCap.module,
+        withModuleLabel: MODULE_ROLE_CATALOG[targetCap.module]?.label || titleCaseToken(targetCap.module),
+        withLabel: formatCapabilityLabel(targetCap),
+        severity: conflict.severity,
+        reason: conflict.reason,
+      });
+    };
+    addFor(a, b);
+    addFor(b, a);
+  }
+
+  // 5. Build Module -> Resource -> Capability tree
+  const moduleKeys = [...Object.keys(MODULE_ROLE_CATALOG)];
+  const hasSettings = Object.values(CAPABILITY_REGISTRY).some((c) => c.module === 'settings');
+  if (hasSettings) moduleKeys.push('settings');
+
+  const modules = [];
+  let totalDirect = 0;
+  let totalInherited = 0;
+  let totalConflictingNodes = 0;
+
+  for (const modKey of moduleKeys) {
+    const modCaps = Object.values(CAPABILITY_REGISTRY).filter((c) => c.module === modKey);
+    if (modCaps.length === 0) continue;
+
+    const grant = moduleGrants[modKey] || { operationalRole: modKey === 'settings' && isErpAdmin ? 'admin' : 'none', domainRole: '' };
+    const byResource = new Map();
+
+    for (const cap of modCaps) {
+      if (!byResource.has(cap.resource)) byResource.set(cap.resource, []);
+      byResource.get(cap.resource).push(cap);
+    }
+
+    let modGrantedCount = 0;
+    let modInheritedCount = 0;
+    let modConflictCount = 0;
+    const resources = [];
+
+    for (const [resKey, caps] of byResource.entries()) {
+      const capNodes = caps.map((cap) => {
+        const isDirect = directCaps.has(cap.key);
+        const isClosure = closureSet.has(cap.key);
+        const grantState = isDirect ? 'direct' : isClosure ? 'inherited' : 'none';
+        if (grantState === 'direct') {
+          modGrantedCount += 1;
+          totalDirect += 1;
+        } else if (grantState === 'inherited') {
+          modInheritedCount += 1;
+          totalInherited += 1;
+        }
+
+        const prereqs = getDirectPrerequisites(cap.key).map((depKey) => {
+          const depCap = CAPABILITY_REGISTRY[depKey];
+          const crossModule = depCap ? depCap.module !== cap.module : false;
+          return {
+            key: depKey,
+            label: depCap ? formatCapabilityLabel(depCap) : depKey,
+            module: depCap?.module || '',
+            moduleLabel: depCap ? (MODULE_ROLE_CATALOG[depCap.module]?.label || titleCaseToken(depCap.module)) : '',
+            kind: depCap?.kind || 'lookup',
+            crossModule,
+            sharedByCount: sharedByCount.get(depKey) || 1,
+            granted: closureSet.has(depKey),
+          };
+        });
+
+        const nodeConflicts = conflictsByCap.get(cap.key) || [];
+        if (nodeConflicts.length > 0) {
+          modConflictCount += 1;
+          totalConflictingNodes += 1;
+        }
+
+        return {
+          key: cap.key,
+          action: cap.action,
+          label: formatCapabilityLabel(cap),
+          kind: cap.kind,
+          controlRole: cap.controlRole,
+          grantState,
+          backendOnly: Boolean(cap.backendOnly),
+          uiSlots: (cap.uiSlots || []).map((slot) => ({
+            id: slot,
+            label: formatUiSlotLabel(slot),
+          })),
+          sharedByCount: sharedByCount.get(cap.key) || 0,
+          prerequisites: prereqs,
+          conflicts: nodeConflicts,
+        };
+      });
+
+      resources.push({
+        key: `${modKey}:${resKey}`,
+        resource: resKey,
+        label: titleCaseToken(resKey),
+        grantedCount: capNodes.filter((n) => n.grantState !== 'none').length,
+        conflictCount: capNodes.filter((n) => n.conflicts.length > 0).length,
+        capabilities: capNodes,
+      });
+    }
+
+    modules.push({
+      key: modKey,
+      label: MODULE_ROLE_CATALOG[modKey]?.label || (modKey === 'settings' ? 'Tenant Settings & IAM' : titleCaseToken(modKey)),
+      operationalRole: grant.operationalRole || 'none',
+      domainRole: grant.domainRole || '',
+      grantedCount: modGrantedCount,
+      inheritedCount: modInheritedCount,
+      conflictCount: modConflictCount,
+      totalCount: modCaps.length,
+      resources,
+    });
+  }
+
+  return {
+    governanceMode,
+    summary: {
+      totalCapabilities: Object.keys(CAPABILITY_REGISTRY).length,
+      directCount: totalDirect,
+      inheritedCount: totalInherited,
+      effectiveCount: closure.length,
+      conflictEdgeCount: (sod.conflicts || []).length,
+      conflictingNodeCount: totalConflictingNodes,
+    },
+    modules,
   };
 }

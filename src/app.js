@@ -23,7 +23,7 @@ import {
   SOD_CONFLICT_RULES,
   mapLegacyGlobalRoleToModuleGrants,
 } from './models/erp/sod-conflict-matrix.js';
-import { resolveActorCapabilities } from './models/auth/permission-graph.js';
+import { resolveActorCapabilities, buildPermissionTree } from './models/auth/permission-graph.js';
 import { diagnoseTenantAccess } from './models/auth/access-diagnostics.js';
 import {
   CURRENT_UI_RELEASE,
@@ -1544,6 +1544,53 @@ export function createApp(dbOrCatalog, options = {}) {
     res.json({
       erpGuid: req.system?.erpGuid || '',
       ...report,
+      requestId: req.requestId || '',
+    });
+  });
+
+  app.get('/api/v1/erp/permission-tree', requireAuth, requireErpAdminDuty, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const erpStore = req.ctx?.erpStore || null;
+    const entityContext = erpStore ? erpStore.getEntityContext() : null;
+    const governanceMode = entityContext?.governanceMode || 'DUAL_DUTY_MAKER_CHECKER';
+    const rawUsers = typeof auth.listUsers === 'function' ? auth.listUsers() : [];
+    const activeUsers = rawUsers
+      .filter((u) => u && u.isActive !== false && u.is_active !== 0 && !u.disabled)
+      .map((u) => ({
+        id: u.id,
+        username: u.username,
+        displayName: u.formattedName || u.displayName || u.username,
+        role: u.role || 'viewer',
+        hasAdminDuty: Boolean(u.hasAdminDuty || u.adminRole || u.role === 'admin'),
+        hasOperationalDuty: u.hasOperationalDuty !== false,
+      }));
+
+    const requestedUserId = req.query.userId ? Number(req.query.userId) : req.user.id;
+    const targetUser =
+      activeUsers.find((u) => Number(u.id) === Number(requestedUserId)) ||
+      activeUsers[0] || {
+        id: req.user.id,
+        username: req.user.username,
+        displayName: req.user.formattedName || req.user.displayName || req.user.username,
+        role: req.user.role || 'owner',
+        hasAdminDuty: Boolean(req.user.hasAdminDuty),
+        hasOperationalDuty: req.user.hasOperationalDuty !== false,
+      };
+
+    const grants = erpStore ? erpStore.getUserGrants(targetUser.id) : null;
+    const moduleGrants = grants?.modules || mapLegacyGlobalRoleToModuleGrants(targetUser.role || 'viewer');
+    const isTargetAdmin = grants ? Boolean(grants.isErpAdmin) : Boolean(targetUser.hasAdminDuty);
+    const tree = buildPermissionTree({
+      moduleGrants: targetUser.hasOperationalDuty ? moduleGrants : {},
+      isErpAdmin: isTargetAdmin,
+      governanceMode,
+    });
+
+    res.json({
+      erpGuid: req.system?.erpGuid || '',
+      users: activeUsers,
+      selectedUser: targetUser,
+      tree,
       requestId: req.requestId || '',
     });
   });

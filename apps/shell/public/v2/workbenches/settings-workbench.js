@@ -509,18 +509,15 @@ export async function renderSettingsWorkbench(root, capPayload, initialTab = nul
         });
       }
       if (dagMount) {
-        renderPermissionDagExplorer(dagMount, capPayload);
-        dagMount.querySelectorAll('[data-v2-goto-org]').forEach((btn) => {
-          btn.addEventListener('click', () => {
+        renderPermissionDagExplorer(dagMount, capPayload, {
+          onOpenOrg: () => {
             activeTab = 'organisation';
             render();
-          });
-        });
-        dagMount.querySelectorAll('[data-v2-goto-users]').forEach((btn) => {
-          btn.addEventListener('click', () => {
+          },
+          onOpenUsers: () => {
             peopleSubTab = 'users';
             render();
-          });
+          },
         });
       }
     }
