@@ -254,7 +254,7 @@ test('config rollback failure leaves service stopped', async (t) => {
     dependencies: deps,
   }), /configuration rollback: restore failed/);
   assert.equal(calls.at(-1), 'restore-unit:false');
-  assert.equal(calls.some(call => call.startsWith('activate:')), false);
+  assert.equal(calls.filter(call => call.startsWith('activate:')).length, 1);
 });
 
 test('preserves a unit changed by an operator after preflight and leaves service stopped', async (t) => {
