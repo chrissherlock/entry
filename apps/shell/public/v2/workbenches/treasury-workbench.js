@@ -175,7 +175,6 @@ export async function renderTreasuryWorkbench(root, capPayload) {
         <div class="v2-metric-cell"><div class="v2-metric-label">Physical Bank Cash</div><div class="v2-metric-value">${esc(fmtMoney(physicalTotal, currency))}</div></div>
         <div class="v2-metric-cell"><div class="v2-metric-label">Virtual Allocations</div><div class="v2-metric-value">${esc(fmtMoney(allocatedTotal, currency))}</div></div>
         <div class="v2-metric-cell"><div class="v2-metric-label">Unallocated Cash</div><div class="v2-metric-value">${esc(fmtMoney(unallocatedCash, currency))}</div></div>
-        <div class="v2-metric-cell"><div class="v2-metric-label">Statement Batches</div><div class="v2-metric-value">${esc(imports.length)}</div></div>
       </section>
       <section class="v2-card">
         <div class="v2-segmented-tabs" role="tablist" aria-label="${esc(title)} views">

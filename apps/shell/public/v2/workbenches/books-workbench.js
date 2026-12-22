@@ -247,7 +247,6 @@ export async function renderBooksWorkbench(root, capPayload) {
         <div class="v2-metric-cell"><div class="v2-metric-label">Total Assets</div><div class="v2-metric-value">${esc(fmtMoney(totalAssets, currency))}</div></div>
         <div class="v2-metric-cell"><div class="v2-metric-label">Total Liabilities</div><div class="v2-metric-value">${esc(fmtMoney(totalLiabilities, currency))}</div></div>
         <div class="v2-metric-cell"><div class="v2-metric-label">Net Position</div><div class="v2-metric-value">${esc(fmtMoney(netWorth, currency))}</div></div>
-        <div class="v2-metric-cell"><div class="v2-metric-label">Recent Entries</div><div class="v2-metric-value">${esc(entries.length)}</div></div>
       </section>
       <section class="v2-card">
         <div class="v2-segmented-tabs" role="tablist" aria-label="${esc(title)} views">

@@ -216,16 +216,16 @@ export const SATELLITE_WORKBENCH_SPECS = Object.freeze({
 });
 
 const SATELLITE_METRIC_LABELS = Object.freeze({
-  payables: { count: 'Supplier Bills', active: 'Open Bills', value: 'Total Billed', secondary: 'Suppliers' },
-  receivables: { count: 'Invoices', active: 'Open Invoices', value: 'Total Invoiced', secondary: 'Customers' },
-  tax: { count: 'BAS / GST Periods', active: 'Open Periods', value: 'Net Tax Tracked', secondary: null },
-  assets: { count: 'Fixed Assets', active: 'Active Assets', value: 'Asset Value', secondary: null },
-  leases: { count: 'Lease Contracts', active: 'Active Leases', value: 'Lease Value', secondary: 'Expiring Soon' },
-  loans: { count: 'Loan Facilities', active: 'Active Loans', value: 'Total Principal', secondary: null },
-  stock: { count: 'Inventory Items', active: 'Active SKUs', value: 'Inventory Value', secondary: 'Reorder Alerts' },
-  payroll: { count: 'Pay Runs', active: 'Active Runs', value: 'Gross Payroll', secondary: null },
-  projects: { count: 'Projects', active: 'Active Projects', value: 'Tracked Budget', secondary: null },
-  investments: { count: 'Holdings', active: 'Active Positions', value: 'Portfolio Value', secondary: null },
+  payables: { active: 'Open Bills', value: 'Total Billed', secondary: 'Suppliers' },
+  receivables: { active: 'Open Invoices', value: 'Total Invoiced', secondary: 'Customers' },
+  tax: { active: 'Open BAS / GST Periods', value: 'Net Tax Tracked', secondary: null },
+  assets: { active: 'Active Assets', value: 'Asset Value', secondary: null },
+  leases: { active: 'Active Leases', value: 'Lease Value', secondary: 'Expiring Soon' },
+  loans: { active: 'Active Loans', value: 'Total Principal', secondary: null },
+  stock: { active: 'Active SKUs', value: 'Inventory Value', secondary: 'Reorder Alerts' },
+  payroll: { active: 'Pay Runs', value: 'Gross Payroll', secondary: null },
+  projects: { active: 'Active Projects', value: 'Tracked Budget', secondary: null },
+  investments: { active: 'Active Positions', value: 'Portfolio Value', secondary: null },
 });
 
 export async function renderSatelliteWorkbench(root, capPayload, moduleKey) {
@@ -355,12 +355,11 @@ export async function renderSatelliteWorkbench(root, capPayload, moduleKey) {
       </section>
       <section class="v2-metrics-strip" aria-label="${esc(title)} Headline Metrics">
         ${(() => {
-          const ml = SATELLITE_METRIC_LABELS[moduleKey] || { count: 'Items', active: 'Active', value: 'Total Value', secondary: null };
-          const countLabel = moduleKey === 'leases' && isPersonal ? 'Novated Vehicles' : ml.count;
+          const ml = SATELLITE_METRIC_LABELS[moduleKey] || { active: 'Active', value: 'Total Value', secondary: null };
+          const activeLabel = moduleKey === 'leases' && isPersonal ? 'Novated Vehicles' : ml.active;
           const secondaryLabel = moduleKey === 'leases' && isPersonal ? null : ml.secondary;
           return `
-            <div class="v2-metric-cell"><div class="v2-metric-label">${esc(countLabel)}</div><div class="v2-metric-value">${esc(primaryList.length)}</div></div>
-            <div class="v2-metric-cell"><div class="v2-metric-label">${esc(ml.active)}</div><div class="v2-metric-value">${esc(activeCount)}</div></div>
+            <div class="v2-metric-cell"><div class="v2-metric-label">${esc(activeLabel)}</div><div class="v2-metric-value">${esc(activeCount)}</div></div>
             <div class="v2-metric-cell"><div class="v2-metric-label">${esc(ml.value)}</div><div class="v2-metric-value">${esc(fmtMoney(totalAmountCents, currency))}</div></div>
             ${secondaryLabel ? `<div class="v2-metric-cell"><div class="v2-metric-label">${esc(secondaryLabel)}</div><div class="v2-metric-value">${esc(secondaryList.length)}</div></div>` : ''}
           `;

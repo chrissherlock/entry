@@ -328,9 +328,8 @@ export async function renderPayablesWorkbench(root, capPayload) {
           : ''
       }
       <section class="v2-metrics-strip" aria-label="Payables Headline Metrics">
-        <div class="v2-metric-cell"><div class="v2-metric-label">Supplier Bills</div><div class="v2-metric-value">${esc(invoices.length)}</div></div>
-        <div class="v2-metric-cell"><div class="v2-metric-label">3-Way Matched / Hold</div><div class="v2-metric-value">${esc(matchedCount)} / ${esc(exceptionCount)}</div></div>
         <div class="v2-metric-cell"><div class="v2-metric-label">Total Billed</div><div class="v2-metric-value">${esc(fmtMoney(totalPayablesCents, currency))}</div></div>
+        <div class="v2-metric-cell"><div class="v2-metric-label">3-Way Matched / Hold</div><div class="v2-metric-value">${esc(matchedCount)} / ${esc(exceptionCount)}</div></div>
         <div class="v2-metric-cell"><div class="v2-metric-label">Pending Batches</div><div class="v2-metric-value">${esc(pendingBatchesCount)}</div></div>
       </section>
       <section class="v2-card">
