@@ -1559,6 +1559,52 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
       })
       .join('');
 
+    // Capture crisp vector SVGs (clearing temporary selection dimming for print/export)
+    const prevSelChart = state.selectedChartMod;
+    const prevSelScreen = state.selectedScreenMod;
+    const prevScope = state.chartScope;
+    state.selectedChartMod = '';
+    state.selectedScreenMod = '';
+    const extractSvg = (htmlStr) => {
+      const m = String(htmlStr || '').match(/<svg[\s\S]*?<\/svg>/);
+      return m ? m[0] : '';
+    };
+    const activeMods = (tree.modules || []).filter((m) => m.grantedCount + m.inheritedCount > 0);
+    const screenMapSvg = extractSvg(renderScreenDagChart());
+    state.chartScope = 'all';
+    const overviewChartSvg = extractSvg(renderDependencyChart());
+    const fullDagSvg = state.canViewFullDag && activeMods.length > 0 ? extractSvg(renderFullSystemDagChart(activeMods)) : '';
+    state.selectedChartMod = prevSelChart;
+    state.selectedScreenMod = prevSelScreen;
+    state.chartScope = prevScope;
+
+    const diagramsSectionHtml = `
+      ${
+        screenMapSvg
+          ? `<section class="svg-section">
+              <h2>Screen Map (Reachable Screens, Tabs &amp; Forms DAG)</h2>
+              <div class="svg-card">${screenMapSvg}</div>
+            </section>`
+          : ''
+      }
+      ${
+        overviewChartSvg
+          ? `<section class="svg-section">
+              <h2>Cross-Workspace Permission Dependencies</h2>
+              <div class="svg-card">${overviewChartSvg}</div>
+            </section>`
+          : ''
+      }
+      ${
+        fullDagSvg
+          ? `<section class="svg-section">
+              <h2>Full System Permission &amp; SoD DAG</h2>
+              <div class="svg-card">${fullDagSvg}</div>
+            </section>`
+          : ''
+      }
+    `;
+
     return `<!doctype html>
 <html lang="en">
 <head>
@@ -1593,6 +1639,9 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
     .advice-box { border: 1px solid #bfdbfe; border-left: 4px solid #1d4ed8; border-radius: 8px; padding: 12px 16px; background: #eff6ff; margin-bottom: 22px; page-break-inside: avoid; }
     .advice-box ol { margin: 8px 0 0; padding-left: 20px; font-size: 13px; }
     .advice-box li { margin-bottom: 6px; }
+    .svg-section { margin-bottom: 22px; page-break-inside: avoid; }
+    .svg-card { border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px; background: #f8fafc; }
+    .svg-card svg { width: 100%; height: auto; display: block; }
     .footer { margin-top: 28px; padding-top: 12px; border-top: 1px solid #cbd5e1; font-size: 11px; color: #64748b; display: flex; justify-content: space-between; }
     @media print {
       body { padding: 12px; }
@@ -1636,6 +1685,8 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
     <strong>How to Resolve These Issues (Recommended Actions)</strong>
     <ol>${adviceSteps.map((step) => `<li>${esc(step)}</li>`).join('')}</ol>
   </section>
+
+  ${diagramsSectionHtml}
 
   <h2>Workspace Access &amp; UI/UX Breakdown</h2>
   ${moduleSections}
