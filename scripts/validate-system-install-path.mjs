@@ -101,7 +101,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
       serviceUser: args['--service-user'],
       serviceGroup: args['--service-group'],
     });
-    process.stdout.write(`Validated system-wide installation path: ${result.installDir}\n`);
+    process.stdout.write(`Validated system-wide installation path: ${result.installDir}\\n`);
   } catch (error) {
     console.error(`Error: ${error.message}`);
     process.exitCode = 1;
