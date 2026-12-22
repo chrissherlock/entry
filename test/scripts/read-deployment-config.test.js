@@ -19,6 +19,11 @@ test('checked-in example validates and matches the versioned JSON schema shape',
   const normalized = validateDeploymentConfig(example);
   const schema = JSON.parse(fs.readFileSync(schemaPath, 'utf8'));
   assert.equal(schema.properties.version.const, 1);
+  assert.equal(schema.properties.installation.properties.releaseStrategy.const, 'in-place');
+  for (const section of ['installation', 'service', 'storage', 'runtime']) {
+    assert.equal(schema.properties[section].additionalProperties, false);
+    assert.deepEqual([...schema.properties[section].required].sort(), Object.keys(schema.properties[section].properties).sort());
+  }
   assert.deepEqual(Object.keys(schema.properties).sort(), ['installation', 'runtime', 'service', 'storage', 'version']);
   assert.deepEqual(Object.keys(normalized.storage).sort(), ['backupDirectory', 'dataDirectory', 'environmentFile']);
   assert.equal(normalized.storage.dataDirectory, '/var/lib/entry');
@@ -43,6 +48,7 @@ test('rejects malformed sections, missing fields and unknown keys', () => {
     [],
     { ...example, unexpected: true },
     { ...example, version: 2 },
+    { ...example, installation: { ...example.installation, releaseStrategy: 'versioned' } },
     { ...example, installation: { ...example.installation, root: undefined } },
     { ...example, storage: { ...example.storage, surprise: '/tmp' } },
     { ...example, service: { ...example.service, user: 'bad user' } },
