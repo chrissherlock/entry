@@ -123,7 +123,9 @@ test('The grant evaluator reports active waivers for medium-risk rules but never
   const medium = evaluation.conflicts.find((c) => c.ruleCode === 'SOD-MED-03');
   assert.equal(medium?.status, 'WAIVED');
   assert.equal(medium?.waiver?.mitigatingControl, 'Independent project budget review.');
-  assert.equal(evaluation.conflicts.some((c) => c.ruleCode === 'SOD-CRIT-02'), false);
+  const critical = evaluation.conflicts.find((c) => c.ruleCode === 'SOD-CRIT-02');
+  assert.equal(critical?.status, 'BLOCKED');
+  assert.equal(critical?.waiver, null);
 });
 
 test('A waiver for one SoD rule does not waive an unrelated capability conflict', () => {
