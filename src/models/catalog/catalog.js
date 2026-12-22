@@ -95,7 +95,7 @@ import { openAssetsDatabase } from '../../../apps/assets/db.js';
 import { openProjectsDatabase } from '../../../apps/projects/db.js';
 import { openInvestmentsDatabase } from '../../../apps/investments/db.js';
 import { deidentifySystemDatabase } from './deidentify.js';
-import { assertSafeZipEntry, resolveSafePath } from '../../security/file-hardening.js';
+import { assertSafeZipEntry } from '../../security/file-hardening.js';
 import { resolveCatalogStoragePath } from '../../security/catalog-paths.js';
 import {
   applyConfigPackage,
@@ -416,6 +416,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   const catalogDbPath = path.join(resolvedDataDir, 'catalog.db');
   const catalogStoragePath = (relativePath, label) =>
     resolveCatalogStoragePath(resolvedDataDir, relativePath, label);
+  const catalogDatabasePath = (relativePath, label) => {
+    const databasePath = catalogStoragePath(relativePath, label);
+    catalogStoragePath(`${relativePath}-wal`, `${label} WAL sidecar`);
+    catalogStoragePath(`${relativePath}-shm`, `${label} SHM sidecar`);
+    return databasePath;
+  };
 
   fs.mkdirSync(systemsDir, { recursive: true });
   let traceStore = null;
@@ -759,11 +765,16 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   function getSystemPaths(sysRow) {
     const erpGuid = sysRow.erpGuid || sysRow.erp_guid || '';
     const erpDbRel = sysRow.erpDbFilename || sysRow.erp_db_filename || (erpGuid ? `erps/${erpGuid}/erp.db` : '');
+    const dbFilename = sysRow.dbFilename || sysRow.db_filename;
+    const attachmentsDirname = sysRow.attachmentsDirname || sysRow.attachments_dirname;
+    if (typeof dbFilename !== 'string' || !dbFilename || typeof attachmentsDirname !== 'string' || !attachmentsDirname) {
+      throw new LedgerError('Catalog system has missing or invalid storage path metadata.', 409);
+    }
     return {
-      dbPath: catalogStoragePath(`systems/${sysRow.dbFilename}`, 'Books database path'),
-      attachmentsDir: catalogStoragePath(`systems/${sysRow.attachmentsDirname}`, 'Attachments directory'),
+      dbPath: catalogDatabasePath(`systems/${dbFilename}`, 'Books database path'),
+      attachmentsDir: catalogStoragePath(`systems/${attachmentsDirname}`, 'Attachments directory'),
       erpDir: erpGuid ? catalogStoragePath(`erps/${erpGuid}`, 'ERP directory') : '',
-      erpDbPath: erpDbRel ? catalogStoragePath(erpDbRel, 'ERP database path') : '',
+      erpDbPath: erpDbRel ? catalogDatabasePath(erpDbRel, 'ERP database path') : '',
     };
   }
 
@@ -1921,7 +1932,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     let i = 2;
     while (
       getSystemBySlug(candidate) ||
-      fs.existsSync(catalogStoragePath(`systems/${candidate}.db`, 'Books database path'))
+      fs.existsSync(catalogDatabasePath(`systems/${candidate}.db`, 'Books database path'))
     ) {
       candidate = `${base}-${i}`;
       i++;
@@ -2016,7 +2027,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const slug = generateUniqueSlug(cleanName);
     const dbFilename = `${slug}.db`;
     const attachmentsDirname = path.join(slug, 'attachments');
-    const dbPath = catalogStoragePath(`systems/${dbFilename}`, 'Books database path');
+    const dbPath = catalogDatabasePath(`systems/${dbFilename}`, 'Books database path');
     const attachmentsDir = catalogStoragePath(`systems/${attachmentsDirname}`, 'Attachments directory');
 
     // Validate initialAdmin (Master System Administrator with Admin Duties) before creating files on disk
@@ -2406,7 +2417,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       const targetPath =
         m.moduleType === 'books'
           ? booksDbPath
-          : catalogStoragePath(`apps/${storageDir}/${sys.slug}.db`, 'Module database path');
+          : catalogDatabasePath(`apps/${storageDir}/${sys.slug}.db`, 'Module database path');
       const relDisplay =
         m.moduleType === 'books'
           ? `systems/${sys.dbFilename}`
@@ -2479,7 +2490,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       const opener = openers[modType];
       if (!opener) continue;
       const storageDir = modType === 'leases' ? 'leasing' : modType;
-      const dbFile = catalogStoragePath(`apps/${storageDir}/${sys.slug}.db`, 'Module database path');
+      const dbFile = catalogDatabasePath(`apps/${storageDir}/${sys.slug}.db`, 'Module database path');
       fs.mkdirSync(path.dirname(dbFile), { recursive: true });
       const d = opener(dbFile);
       try {
@@ -3173,7 +3184,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const slug = generateUniqueSlug(cleanName);
     const dbFilename = `${slug}.db`;
     const attachmentsDirname = path.join(slug, 'attachments');
-    const tgtDbPath = catalogStoragePath(`systems/${dbFilename}`, 'Cloned Books database path');
+    const tgtDbPath = catalogDatabasePath(`systems/${dbFilename}`, 'Cloned Books database path');
     const tgtAttachmentsDir = catalogStoragePath(`systems/${attachmentsDirname}`, 'Cloned attachments directory');
     fs.mkdirSync(tgtAttachmentsDir, { recursive: true });
 
@@ -3903,7 +3914,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       fs.rmSync(erpDir, { recursive: true, force: true });
     }
     for (const appDir of SATELLITE_APP_DIRS) {
-      const appDbPath = catalogStoragePath(`apps/${appDir}/${sys.slug}.db`, 'Module database path');
+      const appDbPath = catalogDatabasePath(`apps/${appDir}/${sys.slug}.db`, 'Module database path');
       fs.rmSync(appDbPath, { force: true });
       fs.rmSync(`${appDbPath}-wal`, { force: true });
       fs.rmSync(`${appDbPath}-shm`, { force: true });
@@ -4026,7 +4037,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     }
 
     for (const appDir of SATELLITE_APP_DIRS) {
-      const appDbPath = catalogStoragePath(`apps/${appDir}/${sys.slug}.db`, 'Module database path');
+      const appDbPath = catalogDatabasePath(`apps/${appDir}/${sys.slug}.db`, 'Module database path');
       if (!fs.existsSync(appDbPath)) continue;
       try {
         const appBuf = snapshotSqliteToBuffer(appDbPath, `${sys.slug}-${appDir}`);
@@ -4207,7 +4218,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       fs.rmSync(targetAttachmentsDir, { recursive: true, force: true });
       fs.mkdirSync(targetAttachmentsDir, { recursive: true });
       for (const att of attachmentFiles) {
-        const dest = resolveSafePath(targetAttachmentsDir, att.relPath);
+        const dest = resolveCatalogStoragePath(targetAttachmentsDir, att.relPath, 'Restored attachment path');
         fs.mkdirSync(path.dirname(dest), { recursive: true });
         fs.writeFileSync(dest, att.data);
       }
@@ -4224,7 +4235,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       for (const { appDir, data } of appDbEntries) {
         const destDir = catalogStoragePath(`apps/${appDir}`, 'Module storage directory');
         fs.mkdirSync(destDir, { recursive: true });
-        const destPath = catalogStoragePath(`apps/${appDir}/${targetSlug}.db`, 'Module database path');
+        const destPath = catalogDatabasePath(`apps/${appDir}/${targetSlug}.db`, 'Module database path');
         fs.rmSync(`${destPath}-wal`, { force: true });
         fs.rmSync(`${destPath}-shm`, { force: true });
         fs.writeFileSync(destPath, data);
@@ -4305,7 +4316,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const slug = generateUniqueSlug(finalName);
     const dbFilename = `${slug}.db`;
     const attachmentsDirname = path.join(slug, 'attachments');
-    const dbPath = catalogStoragePath(`systems/${dbFilename}`, 'Books database path');
+    const dbPath = catalogDatabasePath(`systems/${dbFilename}`, 'Books database path');
     const attachmentsDir = catalogStoragePath(`systems/${attachmentsDirname}`, 'Attachments directory');
 
     try {
