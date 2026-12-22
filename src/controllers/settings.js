@@ -312,7 +312,7 @@ export function createSettingsRouter(deps) {
           isMultiDb: Boolean(deps.isMultiDb),
           system: req.system || null,
         })
-      : { generatedAt: new Date().toISOString(), logPaths: {}, recentErrors: [] };
+      : { generatedAt: new Date().toISOString(), logging: { manager: 'foreground', destination: 'console', stdout: 'process stdout', stderr: 'process stderr' }, recentErrors: [] };
 
     if (String(req.query.download || '') === '1') {
       res.setHeader('Content-Disposition', 'attachment; filename="entry-diagnostics.json"');
