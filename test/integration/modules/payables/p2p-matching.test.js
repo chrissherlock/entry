@@ -90,6 +90,11 @@ test('Layer 3 Slice 1: 3-way PO+Receipt matching, duplicate invoice blocking, an
     });
     assert.equal(dispatched.posted, 1);
 
+    const foreignLedgerBatch = svc.createPaymentBatch({ bookId: 'b1', ledgerId: 2, preparedBy: 'ap.foreign' });
+    assert.throws(
+      () => svc.addPaymentItem({ batchId: foreignLedgerBatch.id, invoiceId: matched.invoice.id, ledgerId: 1, createdBy: 'ap.foreign' }),
+      (err) => err instanceof PayablesError && err.code === 'PAYMENT_BATCH_LEDGER_SCOPE_MISMATCH'
+    );
     const batch = svc.createPaymentBatch({ bookId: 'b1', preparedBy: 'ap.jane' });
     const item = svc.addPaymentItem({ batchId: batch.id, invoiceId: matched.invoice.id, createdBy: 'ap.jane' });
     assert.equal(item.amountCents, 110000);
