@@ -74,9 +74,11 @@ SERVICE_ERR_LOG="${ENTRY_ERR_LOG:-}"
 SERVICE_OUT_LOG="${ENTRY_OUT_LOG:-}"
 readonly SERVICE_LOG_MODE SERVICE_LOG_MANAGER SERVICE_LOG_SCOPE SERVICE_LOG_UNIT SERVICE_ERR_LOG SERVICE_OUT_LOG
 
-# Load the runtime environment file. System-wide systemd passes the path
-# from the validated deployment config; developer installs retain .env default.
+# Resolve the configured environment file relative to the repository when
+# a relative path is supplied. System-wide services pass an absolute path from
+# the validated deployment configuration.
 ENV_FILE="${ENTRY_ENV_FILE:-$REPO_DIR/.env}"
+if [[ "$ENV_FILE" != /* ]]; then ENV_FILE="$REPO_DIR/$ENV_FILE"; fi
 if [[ "${ENTRY_SYSTEM_WIDE:-}" == "1" ]]; then
   if [[ -z "${ENTRY_ENV_FILE:-}" || -L "$ENV_FILE" || ! -f "$ENV_FILE" ]]; then
     echo "Error: configured system-wide runtime environment file is missing or unsafe: $ENV_FILE" >&2
@@ -88,20 +90,17 @@ if [[ "${ENTRY_SYSTEM_WIDE:-}" == "1" ]]; then
       exit 1
     fi
   done
-  # Prevent values in the sourced runtime file from disabling system-wide
-  # mode or replacing deployment-owned settings supplied by the unit.
+  # Prevent values in the runtime file from disabling system-wide mode or
+  # replacing deployment-owned settings supplied by the generated unit.
   readonly ENTRY_SYSTEM_WIDE ENTRY_ENV_FILE ENTRY_CONFIG_DATA_DIR ENTRY_CONFIG_HOST ENTRY_CONFIG_PORT ENTRY_CONFIG_NODE_ENV
 fi
-if [[ -L "$ENV_FILE" ]]; then
-  echo "Error: refusing to source a symbolic-link runtime environment file: $ENV_FILE" >&2
-  exit 1
-fi
-if [[ -f "$ENV_FILE" ]]; then
-  set -a
-  # shellcheck disable=SC1090
-  source "$ENV_FILE"
-  set +a
-fi
+
+# Shared loader: inherited/service-manager variables beat the env file; the
+# local runtime-mode file controls NODE_ENV only when no NODE_ENV was supplied.
+# System-wide deployment settings are re-applied immediately below.
+# shellcheck disable=SC1091
+source "$SCRIPT_DIR/load-entry-environment.sh"
+entry_load_environment "$REPO_DIR" "$ENV_FILE"
 
 # The service manager's actual stdout/stderr routing is authoritative.
 # Ignore logging metadata found only in .env: it cannot redirect this process.
@@ -244,24 +243,6 @@ if [[ -n "${DATA_DIR:-}" ]]; then
   mkdir -p "$DATA_DIR"
 else
   mkdir -p "$REPO_DIR/src/data"
-fi
-
-# Apply explicit repository runtime mode (.entry-runtime-mode) so launchd/systemd
-# restarts respect `npm run mode:dev` and `npm run mode:production`.
-MODE_FILE="$REPO_DIR/.entry-runtime-mode"
-if [[ "${ENTRY_SYSTEM_WIDE:-}" != "1" && -f "$MODE_FILE" ]]; then
-  RUNTIME_MODE="$(tr -d '[:space:]' < "$MODE_FILE")"
-  case "$RUNTIME_MODE" in
-    development)
-      export NODE_ENV=development
-      export ENTRY_RELEASE_CHANNEL=alpha
-      export ENTRY_ALLOW_DESTRUCTIVE_RESET=1
-      ;;
-    production)
-      export NODE_ENV=production
-      export ENTRY_ALLOW_DESTRUCTIVE_RESET=0
-      ;;
-  esac
 fi
 
 cd "$REPO_DIR"
