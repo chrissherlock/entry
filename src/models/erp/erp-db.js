@@ -288,6 +288,7 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
     if (typeof entityId !== 'string' || !entityId.trim() || entityId.length > 128) throw fail('A valid entityId is required.');
     if (!target || typeof target !== 'object' || target.type !== 'account'
       || !/^[1-9][0-9]*$/.test(String(target.id || ''))) throw fail('A valid account target is required.');
+    // Role existence is Books-registry-owned; this receiver enforces the version-1 canonical identifier form.
     if (typeof roleId !== 'string' || !/^entry\.[a-z][a-z0-9.]*\.[a-z][a-z0-9_.-]{1,95}$/.test(roleId)) {
       throw fail('A canonical, namespaced control-account role ID is required.');
     }
