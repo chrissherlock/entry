@@ -1947,6 +1947,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     name,
     dbFilename,
     attachmentsDirname,
+    erpGuid = '',
+    erpDbFilename = '',
     currency = DEFAULT_CURRENCY,
     accountingMethod = DEFAULT_ACCOUNTING_METHOD,
     fiscalYearStart = '',
@@ -1962,16 +1964,18 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const info = catalogDb
       .prepare(
         `INSERT INTO systems (
-          slug, name, db_filename, attachments_dirname, currency, accounting_method,
-          fiscal_year_start, fiscal_year_end, description, is_archived, is_tutorial,
-          environment, pipeline_id, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          slug, name, db_filename, attachments_dirname, erp_guid, erp_db_filename,
+          currency, accounting_method, fiscal_year_start, fiscal_year_end, description,
+          is_archived, is_tutorial, environment, pipeline_id, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         slug,
         name,
         dbFilename,
         attachmentsDirname,
+        erpGuid,
+        erpDbFilename,
         currency,
         accountingMethod,
         fiscalYearStart,
@@ -1986,6 +1990,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const newId = Number(info.lastInsertRowid);
     ensureSystemErpRegistration({
       id: newId,
+      erp_guid: erpGuid,
+      erp_db_filename: erpDbFilename,
       db_filename: dbFilename,
       enabled_modules_json: '["leases","loans","stock","payroll"]',
     });
