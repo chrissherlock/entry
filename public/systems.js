@@ -2319,10 +2319,29 @@ async function loadCatalogDiagnostics(reqId = '') {
     if (dbgEl) dbgEl.checked = Boolean(data.debugLogging);
     const tutLockEl = document.getElementById('cat-disable-tutorial-lockout-toggle');
     if (tutLockEl) tutLockEl.checked = Boolean(data.disableTutorialAccountLockout);
+    const logging = data.logging || { destination: 'console', manager: 'foreground' };
+    const destinationEl = document.getElementById('cat-diag-log-destination');
+    const filesEl = document.getElementById('cat-diag-log-files');
+    const commandRowEl = document.getElementById('cat-diag-log-command-row');
     const errPathEl = document.getElementById('cat-diag-err-path');
-    if (errPathEl) errPathEl.textContent = data.logLocations?.errorLog || '~/Library/Logs/entry.err.log';
     const outPathEl = document.getElementById('cat-diag-out-path');
-    if (outPathEl) outPathEl.textContent = data.logLocations?.outputLog || '~/Library/Logs/entry.out.log';
+    const commandEl = document.getElementById('cat-diag-log-command');
+    if (logging.destination === 'files') {
+      if (destinationEl) destinationEl.textContent = `${logging.manager || 'Service'} file output`;
+      if (filesEl) filesEl.hidden = false;
+      if (commandRowEl) commandRowEl.hidden = true;
+      if (errPathEl) errPathEl.textContent = logging.errorLog || 'Not reported';
+      if (outPathEl) outPathEl.textContent = logging.outputLog || 'Not reported';
+    } else if (logging.destination === 'journald') {
+      if (destinationEl) destinationEl.textContent = `systemd journal (${logging.scope || 'system'})`;
+      if (filesEl) filesEl.hidden = true;
+      if (commandRowEl) commandRowEl.hidden = false;
+      if (commandEl) commandEl.textContent = logging.command || 'journalctl -u entry.service -f';
+    } else {
+      if (destinationEl) destinationEl.textContent = 'Foreground process console (stdout/stderr)';
+      if (filesEl) filesEl.hidden = true;
+      if (commandRowEl) commandRowEl.hidden = true;
+    }
     const gridEl = document.getElementById('cat-diag-modules-grid');
     if (gridEl) {
       gridEl.innerHTML = (data.modules || [])
@@ -2400,6 +2419,10 @@ document.getElementById('cat-diag-copy-err')?.addEventListener('click', () => {
 document.getElementById('cat-diag-copy-out')?.addEventListener('click', () => {
   navigator.clipboard?.writeText(document.getElementById('cat-diag-out-path')?.textContent || '').catch(() => {});
   showFeedback('Output log path copied.', 'ok');
+});
+document.getElementById('cat-diag-copy-log-command')?.addEventListener('click', () => {
+  navigator.clipboard?.writeText(document.getElementById('cat-diag-log-command')?.textContent || '').catch(() => {});
+  showFeedback('Log command copied.', 'ok');
 });
 document.getElementById('cat-diag-export-btn')?.addEventListener('click', () => {
   if (!lastCatalogDiagnostics) return;
