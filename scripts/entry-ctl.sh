@@ -135,6 +135,16 @@ wait_for_health() {
 }
 
 cmd_start() {
+  if [[ "$SYSTEMD_MODE" == "user" ]]; then
+    systemctl --user start entry.service
+    wait_for_health
+    return
+  elif [[ "$SYSTEMD_MODE" == "system" ]]; then
+    systemctl start entry.service
+    wait_for_health
+    return
+  fi
+
   apply_runtime_mode
   if is_macos_launchd; then
     if is_launchd_loaded; then
@@ -167,6 +177,16 @@ cmd_start() {
 }
 
 cmd_stop() {
+  if [[ "$SYSTEMD_MODE" == "user" ]]; then
+    systemctl --user stop entry.service
+    echo "Stopped user systemd unit entry.service."
+    return
+  elif [[ "$SYSTEMD_MODE" == "system" ]]; then
+    systemctl stop entry.service
+    echo "Stopped system-wide systemd unit entry.service."
+    return
+  fi
+
   if is_macos_launchd; then
     if is_launchd_loaded; then
       echo "Stopping Entry via launchd (${LABEL})..."
@@ -205,6 +225,16 @@ cmd_stop() {
 }
 
 cmd_restart() {
+  if [[ "$SYSTEMD_MODE" == "user" ]]; then
+    systemctl --user restart entry.service
+    wait_for_health
+    return
+  elif [[ "$SYSTEMD_MODE" == "system" ]]; then
+    systemctl restart entry.service
+    wait_for_health
+    return
+  fi
+
   apply_runtime_mode
   if is_macos_launchd; then
     if is_launchd_loaded; then
@@ -224,7 +254,11 @@ cmd_restart() {
 
 cmd_status() {
   local mode="standalone"
-  if is_macos_launchd; then
+  if [[ "$SYSTEMD_MODE" == "user" ]]; then
+    mode="systemd user (entry.service)"
+  elif [[ "$SYSTEMD_MODE" == "system" ]]; then
+    mode="systemd system (entry.service)"
+  elif is_macos_launchd; then
     mode="launchd (${LABEL})"
   fi
   local pid
@@ -292,11 +326,11 @@ usage() {
 Usage: $(basename "$0") <start|stop|restart|status|logs>
 
 Commands:
-  start    Start Entry (launchd if installed, otherwise standalone background Node)
-  stop     Gracefully stop Entry
+  start    Start Entry via launchd/systemd when installed, otherwise standalone
+  stop     Gracefully stop Entry via its active service manager or PID
   restart  Restart Entry and wait until /livez responds healthy
   status   Show service mode, PID, and live health check
-  logs     Tail stdout and stderr logs
+  logs     Follow launchd files, systemd journal or standalone log files
 EOF
 }
 
