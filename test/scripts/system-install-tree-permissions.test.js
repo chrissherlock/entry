@@ -144,3 +144,9 @@ test('installer invokes permission helper only for a clone created in this run',
   assert.ok(freshMarker > 0 && freshMarker < clone, 'fresh-install marker must be set before clone');
   assert.ok(guardedBlock > clone && helper > guardedBlock, 'permission helper must run only after fresh clone');
 });
+
+test('installer makes shell scripts executable without granting other-user access', () => {
+  const source = fs.readFileSync(installerPath, 'utf8');
+  assert.match(source, /chmod ug\\+x "\$INSTALL_DIR\\/scripts\\/"\\*\\.sh/);
+  assert.doesNotMatch(source, /chmod \\+x "\$INSTALL_DIR\\/scripts\\/"\\*\\.sh/);
+});
