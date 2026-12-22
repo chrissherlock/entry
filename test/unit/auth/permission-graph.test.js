@@ -7,6 +7,7 @@ import {
   evaluateCapabilitySod,
   resolveActorCapabilities,
 } from '../../../src/models/auth/permission-graph.js';
+import { evaluateSodConflicts } from '../../../src/models/erp/sod-conflict-matrix.js';
 
 test('Permission Graph G_dep / G_sod passes schema, dangling-ref, and Kahn acyclicity checks', () => {
   const result = validatePermissionGraph();
@@ -91,6 +92,38 @@ test('Approved, active SoD waivers downgrade only the capability edges covered b
   });
   assert.equal(revoked.isValid, false);
   assert.ok(revoked.conflicts.every((c) => c.severity !== 'WAIVED'));
+});
+
+test('The grant evaluator reports active waivers for medium-risk rules but never waives critical rules', () => {
+  const nowIso = '2026-12-22T00:00:00.000Z';
+  const activeWaivers = [
+    {
+      ruleCode: 'SOD-MED-03',
+      mitigatingControl: 'Independent project budget review.',
+      expiresAt: '2027-12-22T00:00:00.000Z',
+    },
+    {
+      ruleCode: 'SOD-CRIT-02',
+      mitigatingControl: 'This must never be accepted for a critical rule.',
+      expiresAt: '2027-12-22T00:00:00.000Z',
+    },
+  ];
+  const evaluation = evaluateSodConflicts({
+    grants: {
+      modules: {
+        projects: { operationalRole: 'operator', domainRole: '' },
+        payables: { operationalRole: 'approver', domainRole: 'ap_approver' },
+        books: { operationalRole: 'none', domainRole: '', isModuleAdmin: false },
+      },
+    },
+    activeWaivers,
+    governanceMode: 'DUAL_DUTY_MAKER_CHECKER',
+    nowIso,
+  });
+  const medium = evaluation.conflicts.find((c) => c.ruleCode === 'SOD-MED-03');
+  assert.equal(medium?.status, 'WAIVED');
+  assert.equal(medium?.waiver?.mitigatingControl, 'Independent project budget review.');
+  assert.equal(evaluation.conflicts.some((c) => c.ruleCode === 'SOD-CRIT-02'), false);
 });
 
 test('A waiver for one SoD rule does not waive an unrelated capability conflict', () => {
