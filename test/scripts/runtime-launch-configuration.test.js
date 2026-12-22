@@ -62,7 +62,7 @@ test('explicit service-manager NODE_ENV takes precedence over local runtime-mode
     NODE_BIN: '/service/node',
   });
   assert.equal(result.status, 0, result.stderr);
-  assert.equal(result.stdout.trim(), '127.0.0.1|3400|production| |stable|0|/service/node|'.replace('| |', '||'));
+  assert.equal(result.stdout.trim(), '127.0.0.1|3400|production||stable|0|/service/node|');
 });
 
 test('custom ENTRY_ENV_FILE is resolved and loaded without changing inherited precedence', (t) => {
