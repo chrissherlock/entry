@@ -54,7 +54,7 @@ while [[ $# -gt 0 ]]; do
     --migrate-config) MIGRATE_CONFIG="true"; shift ;;
     --no-ocr) INSTALL_OCR="false"; shift ;;
     -h|--help)
-      sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *)
