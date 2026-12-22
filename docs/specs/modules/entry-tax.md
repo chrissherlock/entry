@@ -402,3 +402,4 @@ Base path: `/tax/api/v1`.
 | `0.2` | `2026-12-20` | Audited tax accounting boundary and BAS settlement rules. | `#227`, `6917cc96` |
 | `0.3` | `2026-12-22` | Added immutable employee-vehicle GST component and FBT/RFBA evidence assessment contracts. | `#535`, `02da2c34` |
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
+| `1.1` | `2026-12-22` | Clarified that Tax is a workpaper/reporting module and does not currently produce GL settlement or accrual events. | `accounting-posting-rules-register.md` |
