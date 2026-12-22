@@ -34,6 +34,14 @@
     <string>127.0.0.1</string>
     <key>PORT</key>
     <string>3000</string>
+    <key>ENTRY_LOG_MODE</key>
+    <string>file</string>
+    <key>ENTRY_LOG_MANAGER</key>
+    <string>launchd</string>
+    <key>ENTRY_ERR_LOG</key>
+    <string>__LOG_DIR__/entry.err.log</string>
+    <key>ENTRY_OUT_LOG</key>
+    <string>__LOG_DIR__/entry.out.log</string>
     <key>PATH</key>
     <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
   </dict>
