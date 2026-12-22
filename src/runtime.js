@@ -20,16 +20,6 @@ export function validateRuntimeConfig(env = process.env) {
     errors.push(`PORT must be an integer between 0 and 65535 (got "${env.PORT}").`);
   }
 
-  const rawMinPw =
-    env.ENTRY_MIN_PASSWORD_LENGTH !== undefined && env.ENTRY_MIN_PASSWORD_LENGTH !== ''
-      ? Number(env.ENTRY_MIN_PASSWORD_LENGTH)
-      : 8;
-  if (!Number.isInteger(rawMinPw) || rawMinPw < 8 || rawMinPw > 64) {
-    errors.push(
-      `ENTRY_MIN_PASSWORD_LENGTH must be an integer between 8 and 64 (got "${env.ENTRY_MIN_PASSWORD_LENGTH}").`
-    );
-  }
-
   const trustProxyRaw = String(env.ENTRY_TRUST_PROXY ?? 'false').trim().toLowerCase();
   if (trustProxyRaw === 'true' || trustProxyRaw === '*') {
     warnings.push(
@@ -53,7 +43,6 @@ export function validateRuntimeConfig(env = process.env) {
     config: {
       nodeEnv,
       port: Number.isInteger(rawPort) ? rawPort : 3000,
-      minPasswordLength: Number.isInteger(rawMinPw) ? rawMinPw : 8,
       trustProxy: trustProxyRaw,
       tracing,
     },
