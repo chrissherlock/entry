@@ -10,8 +10,9 @@ This page describes the operational responsibilities and security boundaries of 
 | [`install-service.sh`](../scripts/install-service.sh) | Installs, manages, or removes the operating-system startup service (launchd on macOS; systemd on Linux). | Usually invoked by `install-entry.sh`; can also be run directly for service management. |
 | [`start-entry.sh`](../scripts/start-entry.sh) | Starts Entry in the foreground for the service manager and provides status, stop, and restart operations. | Used by launchd/systemd and for operator troubleshooting. |
 | [`secure-system-install-tree.sh`](../scripts/secure-system-install-tree.sh) | Applies the release-tree owner/group/mode contract to a newly cloned system-wide installation. | Internal helper called by `install-entry.sh`; do not run against an existing operator-managed checkout. |
-| [`update-env-file.mjs`](../scripts/update-env-file.mjs) | Updates selected `.env` keys while preserving unrelated operator configuration and using an atomic file replacement. | Invoked by `install-entry.sh`; normally not run directly. 
+| [`update-env-file.mjs`](../scripts/update-env-file.mjs) | Updates selected `.env` keys while preserving unrelated operator configuration and using an atomic file replacement. | Invoked by `install-entry.sh`; normally not run directly. |
 | [`read-env-file.mjs`](../scripts/read-env-file.mjs) | Reads only `DATA_DIR` and legacy `DB_PATH` from `.env` using a non-executing parser for the installer's quoted-value format. | Internal helper for system-wide path resolution; never sources or evaluates `.env`. |
+| [`resolve-data-dir.mjs`](../scripts/resolve-data-dir.mjs) | Resolves the effective data directory using installer override, `.env` settings, legacy `DB_PATH`, and the application default. | Internal helper invoked by `install-entry.sh --system`; writes the resolved absolute path to standard output. |
 
 ## Safe reading of data-directory settings
 
@@ -87,6 +88,44 @@ node --test test/scripts/read-env-file.test.js
 ```
 
 The tests cover writer-format decoding (including embedded quotes and spaces), both supported keys, ignored unrelated settings, malformed and duplicate assignments, non-execution of command substitutions/backticks, and CLI success/error behavior.
+
+## Resolving the effective system-wide data directory
+
+### `resolve-data-dir.mjs`
+
+The system-wide installer invokes this helper before updating `.env` or provisioning application data. It determines the one absolute directory that the installer must provision and configure.
+
+The precedence matches application startup in `src/index.js`:
+
+1. Explicit installer `--data-dir` option.
+2. Existing `DATA_DIR` in `.env`.
+3. Legacy `DB_PATH` in `.env`; its parent directory is used, matching `path.dirname(path.resolve(DB_PATH))` in the application.
+4. The application default, `<install-root>/src/data`, matching `DEFAULT_DATA_DIR` in `src/models/catalog/catalog.js`.
+
+Relative values are resolved against the installation/repository root. This is the same working directory established by `scripts/start-entry.sh` before it launches `src/index.js`. Absolute values remain absolute. Paths containing spaces are passed as quoted arguments and are not subject to shell word splitting or glob expansion.
+
+The helper reads `.env` through `read-env-file.mjs`; it does not source or execute the file. Empty values, control characters, malformed supported assignments, and a filesystem-root result are rejected. The helper performs syntactic resolution only: ownership, permissions, symlink safety, and provisioning are handled by the relevant installer stages.
+
+### Invocation
+
+```bash
+node scripts/resolve-data-dir.mjs \
+  --install-dir /opt/entry \
+  --env-file /opt/entry/.env \
+  --data-dir '/var/lib/entry data'
+```
+
+The `--data-dir` argument is optional. On success the helper writes only the resolved absolute path followed by a newline to standard output. Diagnostics go to standard error and failures return a nonzero exit status.
+
+The installer writes the resolved path back as `DATA_DIR` for system-wide installations, so the application receives the same absolute directory selected for provisioning. This also makes the selected legacy `DB_PATH` parent or application default explicit in the generated configuration.
+
+Run the focused tests with:
+
+```bash
+node --test test/scripts/resolve-data-dir.test.js
+```
+
+The tests cover all precedence levels, legacy database-file parent semantics, the application default, relative and absolute paths, paths with spaces, rejection of unsafe values, and CLI resolution.
 
 ## System-wide installation lifecycle
 
