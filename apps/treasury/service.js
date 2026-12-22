@@ -803,7 +803,7 @@ export function createTreasuryService(db) {
       .get(Number(info.lastInsertRowid));
   }
 
-  function approvePayment({ paymentId, approverId, entityId = null, ledgerId = null } = {}) {
+  function approvePayment({ paymentId, approverId, actorIdentity = null, entityId = null, ledgerId = null } = {}) {
     return withTransaction(db, () => {
       const p = db.prepare(`
         SELECT p.id, p.status, p.initiated_by AS initiatedBy,
@@ -816,7 +816,7 @@ export function createTreasuryService(db) {
       if (p.status !== 'PENDING_APPROVAL') {
         throw new TreasuryError(`Payment #${paymentId} is not pending approval (status: ${p.status}).`, 409, 'INVALID_PAYMENT_STATE');
       }
-      const approver = String(approverId || '').trim();
+      const approver = String(p.handoffId ? (actorIdentity || approverId || '') : (approverId || '')).trim();
       if (!approver) throw new TreasuryError('A stable Treasury payment approver is required.', 400, 'PAYMENT_APPROVER_REQUIRED');
       if (approver.toLowerCase() === String(p.initiatedBy || '').trim().toLowerCase()) {
         throw new TreasuryError(
