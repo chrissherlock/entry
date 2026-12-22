@@ -279,6 +279,58 @@ export function ensureTreasurySchema(db) {
       BEGIN SELECT RAISE(ABORT, 'TREASURY_PAYABLES_HANDOFF_EVENT_APPEND_ONLY'); END;
   `);
 
+  const handoffColumns = new Set(db.prepare('PRAGMA table_info(treasury_payables_handoffs)').all().map((column) => column.name));
+  if (!handoffColumns.has('treasury_payment_id')) {
+    db.exec('ALTER TABLE treasury_payables_handoffs ADD COLUMN treasury_payment_id INTEGER;');
+  }
+  db.exec(`
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_treasury_payables_handoff_payment
+      ON treasury_payables_handoffs(treasury_payment_id) WHERE treasury_payment_id IS NOT NULL;
+    CREATE TABLE IF NOT EXISTS treasury_payables_payment_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      handoff_id INTEGER NOT NULL REFERENCES treasury_payables_handoffs(id) ON DELETE RESTRICT,
+      treasury_payment_id INTEGER REFERENCES treasury_payments(id) ON DELETE RESTRICT,
+      event_type TEXT NOT NULL CHECK (event_type IN ('PAYMENT_PREPARED', 'PAYMENT_APPROVED', 'MANUAL_EXECUTION_RECORDED')),
+      actor TEXT NOT NULL,
+      payload_json TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+    CREATE TABLE IF NOT EXISTS treasury_payables_executions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      handoff_id INTEGER NOT NULL UNIQUE REFERENCES treasury_payables_handoffs(id) ON DELETE RESTRICT,
+      treasury_payment_id INTEGER NOT NULL UNIQUE REFERENCES treasury_payments(id) ON DELETE RESTRICT,
+      account_id INTEGER NOT NULL REFERENCES treasury_accounts(id) ON DELETE RESTRICT,
+      external_reference TEXT NOT NULL,
+      execution_date TEXT NOT NULL,
+      amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+      currency TEXT NOT NULL CHECK (length(currency) = 3),
+      recorded_by TEXT NOT NULL,
+      evidence_type TEXT NOT NULL DEFAULT 'OPERATOR_DECLARATION' CHECK (evidence_type = 'OPERATOR_DECLARATION'),
+      status TEXT NOT NULL DEFAULT 'RECORDED' CHECK (status = 'RECORDED'),
+      recorded_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      UNIQUE (account_id, external_reference)
+    );
+    CREATE TRIGGER IF NOT EXISTS trg_treasury_payables_payment_events_no_update
+      BEFORE UPDATE ON treasury_payables_payment_events
+      BEGIN SELECT RAISE(ABORT, 'TREASURY_PAYABLES_PAYMENT_EVENT_APPEND_ONLY'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_treasury_payables_payment_events_no_delete
+      BEFORE DELETE ON treasury_payables_payment_events
+      BEGIN SELECT RAISE(ABORT, 'TREASURY_PAYABLES_PAYMENT_EVENT_APPEND_ONLY'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_treasury_payables_executions_no_update
+      BEFORE UPDATE ON treasury_payables_executions
+      BEGIN SELECT RAISE(ABORT, 'TREASURY_PAYABLES_EXECUTION_APPEND_ONLY'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_treasury_payables_executions_no_delete
+      BEFORE DELETE ON treasury_payables_executions
+      BEGIN SELECT RAISE(ABORT, 'TREASURY_PAYABLES_EXECUTION_APPEND_ONLY'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_treasury_payables_handoff_status_transition
+      BEFORE UPDATE OF status ON treasury_payables_handoffs
+      WHEN NOT (
+        (OLD.status = 'RECEIVED' AND NEW.status IN ('ACCEPTED', 'CANCELLED')) OR
+        OLD.status = NEW.status
+      )
+      BEGIN SELECT RAISE(ABORT, 'TREASURY_PAYABLES_HANDOFF_INVALID_STATE_TRANSITION'); END;
+  `);
+
   const treasuryOutboxColumns = new Set(db.prepare('PRAGMA table_info(treasury_events_outbox)').all().map((column) => column.name));
   if (!treasuryOutboxColumns.has('claim_token')) db.exec('ALTER TABLE treasury_events_outbox ADD COLUMN claim_token TEXT;');
   if (!treasuryOutboxColumns.has('claim_expires_at')) db.exec('ALTER TABLE treasury_events_outbox ADD COLUMN claim_expires_at TEXT;');
