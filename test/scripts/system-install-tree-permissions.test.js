@@ -207,3 +207,78 @@ test('system-wide installer shell syntax is valid', () => {
   const result = spawnSync('bash', ['-n', installerPath], { encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
 });
+
+import { validateSystemInstallPath } from '../../scripts/validate-system-install-path.mjs';
+
+function fakeDirectory(uid = 0, mode = 0o40755) {
+  return { uid, mode, isDirectory: () => true, isSymbolicLink: () => false };
+}
+function fakeLstat(entries) {
+  return (target) => {
+    if (!Object.hasOwn(entries, target)) {
+      const error = new Error('missing');
+      error.code = 'ENOENT';
+      throw error;
+    }
+    return entries[target];
+  };
+}
+
+test('install path preflight accepts accessible root-owned ancestors and a missing leaf with spaces', () => {
+  const entries = { '/': fakeDirectory(), '/opt': fakeDirectory(), '/opt/Entry Deployments': fakeDirectory() };
+  const traversed = [];
+  const result = validateSystemInstallPath({
+    installDir: '/opt/Entry Deployments/entry', serviceUser: 'entry', serviceGroup: 'entry',
+    lstatSync: fakeLstat(entries), canTraverse: (_user, _group, directory) => traversed.push(directory),
+  });
+  assert.equal(result.installDir, '/opt/Entry Deployments/entry');
+  assert.deepEqual(traversed, ['/', '/opt', '/opt/Entry Deployments']);
+});
+
+test('install path preflight rejects a parent the service user cannot traverse', () => {
+  const entries = { '/': fakeDirectory(), '/srv': fakeDirectory(), '/srv/private': fakeDirectory() };
+  assert.throws(() => validateSystemInstallPath({
+    installDir: '/srv/private/entry', serviceUser: 'entry', serviceGroup: 'entry',
+    lstatSync: fakeLstat(entries),
+    canTraverse: (_user, _group, directory) => { if (directory === '/srv/private') throw new Error('permission denied'); },
+  }), /cannot traverse installation path ancestor: \/srv\/private/);
+});
+
+test('install path preflight rejects non-root-owned and writable ancestors', () => {
+  for (const unsafe of [fakeDirectory(1000), fakeDirectory(0, 0o40775)]) {
+    const entries = { '/': fakeDirectory(), '/srv': unsafe };
+    assert.throws(() => validateSystemInstallPath({
+      installDir: '/srv/entry', serviceUser: 'entry', serviceGroup: 'entry',
+      lstatSync: fakeLstat(entries), canTraverse: () => {},
+    }), /must be root-owned and not group\/other-writable/);
+  }
+});
+
+test('install path preflight rejects symlinked and non-directory ancestors', () => {
+  const symlink = { uid: 0, mode: 0o120777, isDirectory: () => false, isSymbolicLink: () => true };
+  for (const unsafe of [symlink, { uid: 0, mode: 0o100644, isDirectory: () => false, isSymbolicLink: () => false }]) {
+    const entries = { '/': fakeDirectory(), '/srv': unsafe };
+    assert.throws(() => validateSystemInstallPath({
+      installDir: '/srv/entry', serviceUser: 'entry', serviceGroup: 'entry',
+      lstatSync: fakeLstat(entries), canTraverse: () => {},
+    }), /symlink or non-directory component/);
+  }
+});
+
+test('install path preflight refuses a missing immediate parent', () => {
+  assert.throws(() => validateSystemInstallPath({
+    installDir: '/missing/entry', serviceUser: 'entry', serviceGroup: 'entry',
+    lstatSync: fakeLstat({ '/': fakeDirectory() }), canTraverse: () => {},
+  }), /Installation parent does not exist/);
+});
+
+test('installer runs ancestor preflight before mkdir, clone, Git pull and npm install', () => {
+  const source = fs.readFileSync(installerPath, 'utf8');
+  const preflight = source.indexOf('validate-system-install-path.mjs');
+  const mkdir = source.indexOf('mkdir -p "$(dirname "$INSTALL_DIR")"');
+  const clone = source.indexOf('git clone "$REPO_URL" "$INSTALL_DIR"');
+  const pull = source.indexOf('git -C "$INSTALL_DIR" pull');
+  const npm = source.indexOf('npm --prefix "$INSTALL_DIR" install');
+  assert.ok(preflight >= 0);
+  assert.ok(mkdir > preflight && clone > preflight && pull > preflight && npm > preflight);
+});

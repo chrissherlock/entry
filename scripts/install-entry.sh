@@ -208,6 +208,19 @@ if [[ "$SYSTEM_WIDE" == "true" && ( -e "$DEPLOYMENT_CONFIG" || -L "$DEPLOYMENT_C
   CONFIG_PRESENT="true"
 fi
 
+# Check the selected install-root parent chain as the actual service identity
+# before any clone/update or mkdir. Ancestors are never repaired automatically.
+if [[ "$SYSTEM_WIDE" == "true" ]]; then
+  SVC_USER="${CONFIG_SERVICE_USER:-$SUDO_USER}"
+  SVC_GROUP="${CONFIG_SERVICE_GROUP:-$(id -gn "$SVC_USER")}"
+  if [[ "$SVC_USER" == "root" || "$SVC_GROUP" == "root" ]] || ! id "$SVC_USER" >/dev/null 2>&1 || ! getent group "$SVC_GROUP" >/dev/null 2>&1; then
+    echo "Error: cannot resolve a dedicated non-root service identity for install-path preflight." >&2
+    exit 1
+  fi
+  "$NODE_BIN" "$INSTALLER_DIR/validate-system-install-path.mjs" \
+    --install-dir "$INSTALL_DIR" --service-user "$SVC_USER" --service-group "$SVC_GROUP"
+fi
+
 echo "==> Using Node.js $("$NODE_BIN" -v) at $NODE_BIN"
 
 # 3. Optionally install local Receipt OCR dependencies (tesseract + poppler)
