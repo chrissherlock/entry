@@ -80,9 +80,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       envSettings,
       ...(Object.hasOwn(options, 'dataDirOverride') ? { dataDirOverride: options.dataDirOverride } : {}),
     });
-    process.stdout.write(`${resolved}\\n`);
+    process.stdout.write(`${resolved}\n`);
   } catch (error) {
-    process.stderr.write(`Error: ${error.message}\\n`);
+    process.stderr.write(`Error: ${error.message}\n`);
     process.exit(1);
   }
 }
