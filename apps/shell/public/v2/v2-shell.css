@@ -1045,3 +1045,9 @@ a {
 .v2-pchart-node:hover rect {
   stroke-width: 2.2;
 }
+
+.v2-ptree-filter-select {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+}

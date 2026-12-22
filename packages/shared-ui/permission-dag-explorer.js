@@ -1001,29 +1001,32 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
           : ''
       }
 
-      <div class="v2-ptree-toolbar">
-        <div class="v2-ptree-filters" role="group" aria-label="View mode and permission filters">
-          <button type="button" class="v2-btn ${state.viewMode === 'tree' ? 'v2-btn--primary' : 'v2-btn--secondary'}" data-tree-view="tree">Tree View</button>
-          <button type="button" class="v2-btn ${state.viewMode === 'chart' ? 'v2-btn--primary' : 'v2-btn--secondary'}" data-tree-view="chart">Dependency Chart</button>
-          ${
-            state.viewMode === 'tree'
-              ? `<span style="width:1px;height:22px;background:var(--ux-border);margin:0 2px;" aria-hidden="true"></span>
-                 <button type="button" class="v2-btn ${state.filterMode === 'granted' ? 'v2-btn--primary' : 'v2-btn--secondary'}" data-tree-filter="granted">Granted Only</button>
-                 <button type="button" class="v2-btn ${state.filterMode === 'conflicts' ? 'v2-btn--primary' : 'v2-btn--secondary'}" data-tree-filter="conflicts">Conflicts Only${summary.conflictEdgeCount ? ` (${esc(summary.conflictEdgeCount)})` : ''}</button>
-                 <button type="button" class="v2-btn ${state.filterMode === 'all' ? 'v2-btn--primary' : 'v2-btn--secondary'}" data-tree-filter="all">All Permissions</button>`
-              : ''
-          }
-        </div>
-        ${
-          state.viewMode === 'tree'
-            ? `<div class="v2-ptree-toolbar-right">
-                <input type="search" id="v2-ptree-search" class="v2-input" placeholder="Search workspaces, actions, or buttons&hellip;" value="${esc(state.search)}" aria-label="Search permissions" />
+      <div class="v2-segmented-tabs" role="tablist" aria-label="Effective Access Views" style="margin-bottom:14px;">
+        <button type="button" role="tab" class="v2-seg-tab" aria-selected="${state.viewMode === 'tree' ? 'true' : 'false'}" data-tree-view="tree">Tree View</button>
+        <button type="button" role="tab" class="v2-seg-tab" aria-selected="${state.viewMode === 'chart' ? 'true' : 'false'}" data-tree-view="chart">Dependency Chart</button>
+      </div>
+
+      ${
+        state.viewMode === 'tree'
+          ? `<div class="v2-ptree-toolbar">
+              <div class="v2-ptree-filters">
+                <label class="v2-ptree-filter-select">
+                  <span class="v2-muted" style="font-size:var(--text-xs);font-weight:600;">Show:</span>
+                  <select id="v2-ptree-filter-select" class="v2-input" aria-label="Filter permissions">
+                    <option value="granted" ${state.filterMode === 'granted' ? 'selected' : ''}>Granted Only</option>
+                    <option value="conflicts" ${state.filterMode === 'conflicts' ? 'selected' : ''}>Conflicts Only${summary.conflictEdgeCount ? ` (${esc(summary.conflictEdgeCount)})` : ''}</option>
+                    <option value="all" ${state.filterMode === 'all' ? 'selected' : ''}>All Permissions</option>
+                  </select>
+                </label>
+                <input type="search" id="v2-ptree-search" class="v2-input" style="min-width:240px;" placeholder="Search workspaces, actions, or buttons&hellip;" value="${esc(state.search)}" aria-label="Search permissions" />
+              </div>
+              <div class="v2-ptree-toolbar-right">
                 <button type="button" class="v2-btn v2-btn--ghost" id="v2-ptree-expand-all">Expand All</button>
                 <button type="button" class="v2-btn v2-btn--ghost" id="v2-ptree-collapse-all">Collapse All</button>
-              </div>`
-            : ''
-        }
-      </div>
+              </div>
+            </div>`
+          : ''
+      }
 
       <div class="v2-ptree-wrap">${state.viewMode === 'chart' ? renderDependencyChart() : renderTreeBody()}</div>
 
@@ -1084,6 +1087,11 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
       } else {
         render();
       }
+    });
+
+    container.querySelector('#v2-ptree-filter-select')?.addEventListener('change', (e) => {
+      state.filterMode = e.target.value || 'granted';
+      render();
     });
 
     container.querySelectorAll('[data-tree-filter]').forEach((btn) => {
