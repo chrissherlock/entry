@@ -65,7 +65,6 @@ test('Dedicated AP payment releaser sees batches but not supplier or bill tabs',
     },
   });
   assert.ok(resolved.capabilities.includes('payables:batch:release'));
-  assert.ok(resolved.ui.workbenches.payables.tabs.includes('payables.tab.orders'));
   assert.equal(resolved.capabilities.includes('payables:bill:approve'), false);
   assert.equal(resolved.ui.workbenches.payables.visible, true);
   assert.equal(resolved.ui.workbenches.payables.defaultLandingTab, 'payables.tab.batches');
@@ -106,6 +105,7 @@ test('AP Clerk capability set covers supplier, PO, receipt, bill, batch preparat
     'payables:batch:draft',
     'payables:outbox:dispatch',
   ]) assert.ok(resolved.capabilities.includes(capability), `AP Clerk missing ${capability}`);
+  assert.ok(resolved.ui.workbenches.payables.tabs.includes('payables.tab.orders'));
   assert.equal(resolved.capabilities.includes('payables:batch:release'), false);
   assert.equal(resolved.capabilities.includes('payables:bill:approve'), false);
 });
