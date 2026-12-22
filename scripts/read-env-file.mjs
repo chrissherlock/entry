@@ -50,12 +50,12 @@ export function decodeEnvValue(source, key = 'value') {
  * configuration. Unrelated .env entries (especially secrets) are ignored;
  * no shell is invoked.
  */
-export function parseEnvSettings(content, keys = ['DATA_DIR', 'DB_PATH', 'HOST', 'PORT', 'NODE_ENV']) {
+export function parseEnvSettings(content, keys = ['DATA_DIR', 'HOST', 'PORT', 'NODE_ENV']) {
   if (typeof content !== 'string' || content.includes('\0')) {
     throw new Error('Invalid environment file: expected text without NUL bytes');
   }
 
-  const accepted = new Set(keys);
+  const accepted = new Set(keys.filter((key) => key !== 'DB_PATH'));
   const settings = {};
   const lines = content.split(/\r?\n/);
   for (let lineNumber = 0; lineNumber < lines.length; lineNumber += 1) {
@@ -70,9 +70,9 @@ export function parseEnvSettings(content, keys = ['DATA_DIR', 'DB_PATH', 'HOST',
   return settings;
 }
 
-/** Read only DATA_DIR and DB_PATH for path resolution. */
+/** Read only DATA_DIR for persistent application path resolution. */
 export function parseEnvPathSettings(content) {
-  return parseEnvSettings(content, ['DATA_DIR', 'DB_PATH']);
+  return parseEnvSettings(content, ['DATA_DIR']);
 }
 
 export function readEnvSettings(filePath) {
