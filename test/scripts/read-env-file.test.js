@@ -12,7 +12,7 @@ test('decodes values emitted by update-env-file, including spaces and escaped si
   assert.equal(decodeEnvValue(escapedQuote, 'DATA_DIR'), "/var/lib/entry's data");
 });
 
-test('reads DATA_DIR and legacy DB_PATH while ignoring unrelated entries and comments', () => {
+test('reads DATA_DIR while ignoring retired DB_PATH and unrelated entries', () => {
   const result = parseEnvPathSettings([
     '# operator config',
     "NODE_ENV='production'",
@@ -22,7 +22,6 @@ test('reads DATA_DIR and legacy DB_PATH while ignoring unrelated entries and com
   ].join('\n'));
   assert.deepEqual(result, {
     DATA_DIR: '/var/lib/entry data',
-    DB_PATH: '/mnt/legacy data/catalog.db',
   });
 });
 
@@ -48,7 +47,7 @@ test('does not execute command substitutions or backticks in environment values'
   fs.writeFileSync(envFile, "DATA_DIR='" + commandSubstitution + "'\nDB_PATH='" + backtickValue + "'\n");
   const result = readEnvPathSettings(envFile);
   assert.equal(result.DATA_DIR, commandSubstitution);
-  assert.equal(result.DB_PATH, backtickValue);
+  assert.equal(Object.hasOwn(result, 'DB_PATH'), false);
   assert.equal(fs.existsSync(marker), false);
 });
 
