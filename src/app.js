@@ -137,21 +137,9 @@ export function createApp(dbOrCatalog, options = {}) {
   });
   app.use(requestTracing.middleware);
   app.disable('x-powered-by');
-  const rawTrustProxy =
-    options.trustProxy !== undefined ? options.trustProxy : process.env.ENTRY_TRUST_PROXY;
-  if (rawTrustProxy !== undefined && rawTrustProxy !== '') {
-    if (rawTrustProxy === true || rawTrustProxy === 'true') {
-      app.set('trust proxy', true);
-    } else if (rawTrustProxy === false || rawTrustProxy === 'false') {
-      app.set('trust proxy', false);
-    } else if (/^\d+$/.test(String(rawTrustProxy))) {
-      app.set('trust proxy', Number(rawTrustProxy));
-    } else {
-      app.set('trust proxy', String(rawTrustProxy));
-    }
-  } else {
-    app.set('trust proxy', false);
-  }
+  // Runtime validation owns parsing and normalization; the application
+  // consumes only the typed value supplied by the process entrypoint.
+  app.set('trust proxy', options.trustProxy ?? false);
   app.use(createSecurityHeadersMiddleware(options.securityHeaders));
   const isMultiDb = Boolean(dbOrCatalog?.isCatalog);
   const catalog = isMultiDb ? dbOrCatalog : null;
