@@ -281,16 +281,24 @@ function captureUnit(unitPath, { requireRootOwner }) {
 function persistUnitBackup(unitPath, snapshot, { requireRootOwner }) {
   const backupPath = unitPath + '.migration-backup.' + process.pid + '.' + crypto.randomUUID();
   if (!snapshot.exists) return Object.freeze({ path: null, sha256: null });
-  const fd = fs.openSync(backupPath, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL, 0o600);
+  let fd;
   try {
+    fd = fs.openSync(backupPath, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL, 0o600);
     if (requireRootOwner) fs.fchownSync(fd, 0, 0);
+    fs.fchmodSync(fd, 0o600);
     fs.writeFileSync(fd, snapshot.bytes);
     fs.fsyncSync(fd);
-  } finally {
     fs.closeSync(fd);
+    fd = undefined;
+    fsyncDirectory(path.dirname(unitPath));
+    return Object.freeze({ path: backupPath, sha256: sha256(snapshot.bytes) });
+  } catch (error) {
+    if (fd !== undefined) {
+      try { fs.closeSync(fd); } catch {}
+    }
+    try { fs.unlinkSync(backupPath); } catch {}
+    throw error;
   }
-  fsyncDirectory(path.dirname(unitPath));
-  return Object.freeze({ path: backupPath, sha256: sha256(snapshot.bytes) });
 }
 
 function restorePersistedSnapshot(unitPath, previous, backup, { requireRootOwner }) {
