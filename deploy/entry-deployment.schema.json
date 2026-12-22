@@ -42,7 +42,7 @@
       "additionalProperties": false,
       "required": ["host", "port", "nodeEnvironment"],
       "properties": {
-        "host": { "type": "string", "minLength": 1, "maxLength": 255, "pattern": "^[^\\r\\n\\u0000]+$" },
+        "host": { "type": "string", "minLength": 1, "maxLength": 255, "pattern": "^[^\\s\\u0000]+$" },
         "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
         "nodeEnvironment": { "enum": ["production", "development", "test"] }
       }
