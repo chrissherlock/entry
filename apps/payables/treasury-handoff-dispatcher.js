@@ -49,13 +49,13 @@ export function createPayablesOutboxAdapter({
     },
     validateAcknowledgement(body, event) {
       if (event.event_type === 'PAYABLES_PAYMENT_HANDOFF_REQUESTED') {
-        if (!body || typeof body !== 'object' || !Number.isSafeInteger(Number(body.treasuryPaymentId)) || Number(body.treasuryPaymentId) <= 0
+        if (!body || typeof body !== 'object' || !Number.isSafeInteger(Number(body.treasuryHandoffId)) || Number(body.treasuryHandoffId) <= 0
           || String(body.idempotencyKey || '') !== String(event.idempotency_key || '')) {
-          const error = new Error('Treasury returned a successful response without a matching payment hand-off acknowledgement.');
+          const error = new Error('Treasury returned a successful response without a matching hand-off acknowledgement.');
           error.code = 'INVALID_TREASURY_HANDOFF_ACKNOWLEDGEMENT';
           throw error;
         }
-        return { receiptId: Number(body.treasuryPaymentId), treasuryPaymentId: Number(body.treasuryPaymentId) };
+        return { receiptId: Number(body.treasuryHandoffId), treasuryHandoffId: Number(body.treasuryHandoffId) };
       }
       return books.validateAcknowledgement(body, event);
     },
