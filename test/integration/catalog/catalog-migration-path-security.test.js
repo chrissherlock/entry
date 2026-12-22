@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { createDatabase } from '../../../src/ledger/db.js';
+import { createDatabase } from '../../../src/models/ledger/db.js';
 import { openOrMigrateCatalog } from '../../../src/models/catalog/migrate-to-catalog.js';
 
 test('legacy Catalog migration refuses a symlinked systems root before copying tenant files', () => {
