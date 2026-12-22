@@ -19,6 +19,13 @@
 
 set -euo pipefail
 
+INSTALLER_DIR="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+DEPLOYMENT_CONFIG="/etc/entry/entry.json"
+CONFIG_PRESENT="false"
+CONFIG_JSON=""
+CONFIG_SERVICE_USER=""
+CONFIG_SERVICE_GROUP=""
+
 REPO_URL="https://github.com/chrissherlock/entry.git"
 INSTALL_DIR="$HOME/entry"
 PORT="3000"
@@ -113,252 +120,46 @@ if ! check_node; then
 fi
 
 NODE_BIN="$(command -v node)"
-echo "==> Using Node.js $("$NODE_BIN" -v) at $NODE_BIN"
 
-# 3. Optionally install local Receipt OCR dependencies (tesseract + poppler)
-if [[ "$INSTALL_OCR" == "true" ]]; then
-  if ! command -v tesseract >/dev/null 2>&1 || ! command -v pdftoppm >/dev/null 2>&1; then
-    if [[ "$OS_NAME" == "Darwin" ]] && command -v brew >/dev/null 2>&1; then
-      echo "==> Installing optional Receipt OCR tools (tesseract, poppler) via Homebrew..."
-      brew install tesseract poppler || echo "    (Skipped OCR tools — Entry still works without them)"
-    elif [[ "$OS_NAME" == "Linux" ]] && command -v apt-get >/dev/null 2>&1 && [[ "$(id -u)" -eq 0 ]]; then
-      echo "==> Installing optional Receipt OCR tools (tesseract-ocr, poppler-utils) via apt..."
-      apt-get update -qq && apt-get install -y -qq tesseract-ocr poppler-utils || true
-    else
-      echo "==> Tip: Install 'tesseract' and 'poppler' later if you want local Receipt OCR."
-    fi
-  else
-    echo "==> Local Receipt OCR tools (tesseract + poppler) already installed."
-  fi
-fi
-
-# 4. Clone or update repository
-if [[ "$SYSTEM_WIDE" == "true" && -e "$INSTALL_DIR" ]]; then
-  # Never repair an existing operator checkout with recursive chown/chmod. It
-  # may contain local files, credentials or links. Refuse it unless every
-  # entry is root-owned and not group/other-writable before Git/npm can mutate it.
-  if [[ -L "$INSTALL_DIR" || ! -d "$INSTALL_DIR" ]]; then
-    echo "Error: system-wide install path must be a real directory, not a symlink or file: $INSTALL_DIR" >&2
+# Load the persistent system-wide deployment configuration before any update
+# can mutate the existing checkout. Its installation root and service identity
+# remain authoritative unless a deliberate, validated override is supplied.
+if [[ "$SYSTEM_WIDE" == "true" && ( -e "$DEPLOYMENT_CONFIG" || -L "$DEPLOYMENT_CONFIG" ) ]]; then
+  CONFIG_READER="$INSTALL_DIR/scripts/read-deployment-config.mjs"
+  if [[ ! -f "$CONFIG_READER" ]]; then CONFIG_READER="$INSTALLER_DIR/read-deployment-config.mjs"; fi
+  if [[ ! -f "$CONFIG_READER" ]]; then
+    echo "Error: deployment config exists but the shared reader is unavailable; refusing update." >&2
     exit 1
   fi
-  UNSAFE_OWNER="$(find "$INSTALL_DIR" ! -user root -print -quit)"
-  if [[ -n "$UNSAFE_OWNER" ]]; then
-    echo "Error: system-wide install contains a path not owned by root: $UNSAFE_OWNER" >&2
-    echo "Refusing to change ownership of an existing checkout. Move it aside or prepare a root-owned install tree, then retry." >&2
+  CONFIG_JSON="$("$NODE_BIN" "$CONFIG_READER" --file "$DEPLOYMENT_CONFIG" --require-root-owner)" || {
+    echo "Error: existing deployment configuration is invalid; refusing update." >&2
     exit 1
-  fi
-  UNSAFE_MODE="$(find "$INSTALL_DIR" -perm -0022 -print -quit)"
-  if [[ -n "$UNSAFE_MODE" ]]; then
-    echo "Error: system-wide install contains a group- or other-writable path: $UNSAFE_MODE" >&2
-    echo "Refusing to change permissions on an existing checkout. Correct the path deliberately, then retry." >&2
-    exit 1
-  fi
-  UNSAFE_LINK="$(find "$INSTALL_DIR" -type l -print -quit)"
-  if [[ -n "$UNSAFE_LINK" ]]; then
-    echo "Error: system-wide install contains a symbolic link: $UNSAFE_LINK" >&2
-    echo "Refusing to update a tree whose contents may resolve outside the install directory." >&2
-    exit 1
-  fi
-  UNSAFE_TYPE="$(find "$INSTALL_DIR" ! -type f ! -type d ! -type l -print -quit)"
-  if [[ -n "$UNSAFE_TYPE" ]]; then
-    echo "Error: system-wide install contains an unsupported filesystem entry: $UNSAFE_TYPE" >&2
-    exit 1
-  fi
-fi
-
-# Validate an explicit path before Git or npm can mutate the installation.
-# For an existing installation, also resolve its current .env before pulling
-# updates; malformed configuration must not be discovered only after mutation.
-if [[ "$SYSTEM_WIDE" == "true" ]]; then
-  if [[ "$DATA_DIR_SET" == "true" ]]; then
-    "$NODE_BIN" -e '
-      const path = require("node:path");
-      const value = process.argv[1];
-      if (!value || !value.trim() || /[\r\n\0]/.test(value)) {
-        console.error("Invalid --data-dir: expected a non-empty path without control characters");
-        process.exit(1);
-      }
-      const resolved = path.resolve(process.argv[2], value);
-      if (resolved === path.parse(resolved).root) {
-        console.error("Invalid --data-dir: filesystem root is not a valid data directory");
-        process.exit(1);
-      }
-    ' "$DATA_DIR" "$INSTALL_DIR"
-  fi
-  if [[ "$DATA_DIR_SET" == "true" ]]; then
-    if [[ -f "$INSTALL_DIR/.env" ]]; then
-      if [[ ! -f "$INSTALL_DIR/scripts/resolve-data-dir.mjs" ]]; then
-        echo "Error: cannot safely preflight the existing .env; scripts/resolve-data-dir.mjs is missing." >&2
-        exit 1
-      fi
-      DATA_DIR="$("$NODE_BIN" "$INSTALL_DIR/scripts/resolve-data-dir.mjs" --install-dir "$INSTALL_DIR" --env-file "$INSTALL_DIR/.env" --data-dir "$DATA_DIR")"
-      DATA_DIR_RESOLVED="true"
-    else
-      DATA_DIR="$( "$NODE_BIN" -e 'const path=require("node:path"); process.stdout.write(path.resolve(process.argv[1], process.argv[2]))' "$INSTALL_DIR" "$DATA_DIR" )"
-      DATA_DIR_RESOLVED="true"
-    fi
-  else
-    # Inspect existing configuration without executing .env. An explicitly
-    # configured DATA_DIR/DB_PATH remains authoritative; otherwise the old
-    # application default is <install-root>/src/data. Detect meaningful legacy
-    # data before Git/npm can mutate the checkout, then resolve the new
-    # system-wide default only after the updated resolver has been pulled.
-    if [[ -f "$INSTALL_DIR/.env" && ! -f "$INSTALL_DIR/scripts/read-env-file.mjs" ]]; then
-      echo "Error: cannot safely inspect the existing .env; scripts/read-env-file.mjs is missing." >&2
-      echo "Refusing to update an installation whose data-path settings cannot be read safely." >&2
-      exit 1
-    fi
-    if "$NODE_BIN" --input-type=module - "$INSTALL_DIR" <<'NODE'
-import fs from 'node:fs';
-import path from 'node:path';
-import { pathToFileURL } from 'node:url';
-const installDir = process.argv[2];
-const envPath = path.join(installDir, '.env');
-let settings = {};
-if (fs.existsSync(envPath)) {
-  const helper = pathToFileURL(path.join(installDir, 'scripts', 'read-env-file.mjs')).href;
-  const { readEnvPathSettings } = await import(helper);
-  settings = readEnvPathSettings(envPath);
-}
-if (Object.hasOwn(settings, 'DATA_DIR') || Object.hasOwn(settings, 'DB_PATH')) process.exit(0);
-const legacy = path.join(installDir, 'src', 'data');
-function containsPersistentEntry(directory) {
-  if (!fs.existsSync(directory)) return false;
-  const stat = fs.lstatSync(directory);
-  if (stat.isSymbolicLink() || !stat.isDirectory()) return true;
-  for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
-    const child = path.join(directory, entry.name);
-    if (entry.isSymbolicLink() || entry.isFile()) return true;
-    if (entry.isDirectory() && containsPersistentEntry(child)) return true;
-    if (!entry.isDirectory() && !entry.isFile()) return true;
   }
-  return false;
-}
-if (containsPersistentEntry(legacy)) {
-  console.error('Legacy application data was found at ' + legacy + '.');
-  console.error('The system-wide default is changing to /var/lib/entry. Do not continue until you have completed the explicit migration described in the deployment guide, or supplied an intentional external --data-dir.');
-  process.exit(23);
-}
-NODE
-    then
-      :
-    else
-      status=$?
-      if [[ "$status" -eq 23 ]]; then
-        echo "Error: existing data requires an explicit, verified migration before this upgrade can continue." >&2
-      else
-        echo "Error: could not safely inspect legacy data/configuration; refusing the upgrade." >&2
-      fi
+  CONFIG_ROOT="$(printf '%s' "$CONFIG_JSON" | "$NODE_BIN" -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).installation.root))')"
+  if [[ "$DIR_SET" == "true" ]]; then
+    REQUESTED_ROOT="$(cd -P "$(dirname "$INSTALL_DIR")" && pwd)/$(basename "$INSTALL_DIR")"
+    if [[ "$REQUESTED_ROOT" != "$CONFIG_ROOT" ]]; then
+      echo "Error: --dir conflicts with the existing deployment config root ($CONFIG_ROOT)." >&2
       exit 1
     fi
+  else
+    INSTALL_DIR="$CONFIG_ROOT"
   fi
-fi
-
-if [[ -d "$INSTALL_DIR/.git" ]]; then
-  echo "==> Existing Entry installation found in $INSTALL_DIR — pulling latest changes..."
-  git -C "$INSTALL_DIR" pull --ff-only origin main
-else
-  echo "==> Cloning Entry into $INSTALL_DIR..."
-  mkdir -p "$(dirname "$INSTALL_DIR")"
-  if [[ "$SYSTEM_WIDE" == "true" ]]; then
-    # New release files must not be writable by the service account or other users.
-    # Final ownership and modes are applied after dependency installation below.
-    umask 0027
-    FRESH_SYSTEM_INSTALL="true"
+  CONFIG_SERVICE_USER="$(printf '%s' "$CONFIG_JSON" | "$NODE_BIN" -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).service.user))')"
+  CONFIG_SERVICE_GROUP="$(printf '%s' "$CONFIG_JSON" | "$NODE_BIN" -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).service.group))')"
+  if ! id "$CONFIG_SERVICE_USER" >/dev/null 2>&1 || ! getent group "$CONFIG_SERVICE_GROUP" >/dev/null 2>&1; then
+    echo "Error: configured service user/group do not exist; refusing update." >&2
+    exit 1
   fi
-  git clone "$REPO_URL" "$INSTALL_DIR"
-fi
-
-# Resolve a fresh installation's data directory after clone but before npm
-# lifecycle scripts or configuration changes. Existing installations were
-# already resolved above, before git pull.
-ENV_FILE="$INSTALL_DIR/.env"
-if [[ "$SYSTEM_WIDE" == "true" && "$DATA_DIR_RESOLVED" != "true" ]]; then
-  RESOLVE_ARGS=(--install-dir "$INSTALL_DIR" --env-file "$ENV_FILE" --system-wide)
-  if [[ "$DATA_DIR_SET" == "true" ]]; then
-    RESOLVE_ARGS+=(--data-dir "$DATA_DIR")
+  if [[ "$DATA_DIR_SET" != "true" ]]; then
+    DATA_DIR="$(printf '%s' "$CONFIG_JSON" | "$NODE_BIN" -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).storage.dataDirectory))')"
   fi
-  DATA_DIR="$("$NODE_BIN" "$INSTALL_DIR/scripts/resolve-data-dir.mjs" "${RESOLVE_ARGS[@]}")"
-  DATA_DIR_RESOLVED="true"
-fi
-if [[ "$SYSTEM_WIDE" == "true" ]]; then
-  echo "    Effective data directory: $DATA_DIR"
-fi
-
-# 5. Install npm dependencies only after path configuration has passed preflight.
-echo "==> Installing Node dependencies..."
-npm --prefix "$INSTALL_DIR" install
-
-# A fresh system-wide tree is owned by root and shared read/execute-only with
-# the service group. This is deliberately limited to a clone created by this
-# invocation; pre-existing trees are never repaired or recursively rewritten.
-if [[ "$SYSTEM_WIDE" == "true" && "$FRESH_SYSTEM_INSTALL" == "true" ]]; then
-  SVC_USER="$SUDO_USER"
-  SVC_GROUP="$(id -gn "$SVC_USER")"
-  "$INSTALL_DIR/scripts/secure-system-install-tree.sh" "$INSTALL_DIR" "$SVC_GROUP"
-fi
-
-# 6. Create or update .env without discarding operator-managed settings.
-ENV_ARGS=(--file "$ENV_FILE")
-if [[ ! -f "$ENV_FILE" ]]; then
-  ENV_ARGS+=(--default "NODE_ENV=production" --default "PORT=3000" --default "HOST=127.0.0.1" --default "NODE_BIN=$NODE_BIN")
-fi
-if [[ "$PORT_SET" == "true" ]]; then ENV_ARGS+=(--set "PORT=$PORT"); fi
-if [[ "$HOST_SET" == "true" ]]; then ENV_ARGS+=(--set "HOST=$HOST"); fi
-if [[ "$DATA_DIR_SET" == "true" || "$SYSTEM_WIDE" == "true" ]]; then ENV_ARGS+=(--set "DATA_DIR=$DATA_DIR"); fi
-echo "==> Updating $ENV_FILE..."
-"$NODE_BIN" "$INSTALL_DIR/scripts/update-env-file.mjs" "${ENV_ARGS[@]}"
-
-if [[ "$SYSTEM_WIDE" == "true" ]]; then
-  SVC_USER="$SUDO_USER"
-  SVC_GROUP="$(id -gn "$SVC_USER")"
-  # The service needs read access to release/configuration files. The updater
-  # creates new .env files as 0600, so grant only the service group read access.
-  chown "root:$SVC_GROUP" "$ENV_FILE"
-  chmod 0640 "$ENV_FILE"
-fi
-
-# 7. Ensure scripts are executable and install/restart background service
-chmod ug+x "$INSTALL_DIR/scripts/"*.sh
-
-echo "==> Installing & starting background service..."
-if [[ "$SYSTEM_WIDE" == "true" ]]; then
-  "$INSTALL_DIR/scripts/install-service.sh" --system --data-dir "$DATA_DIR"
-else
-  "$INSTALL_DIR/scripts/install-service.sh"
-fi
-
-# 8. Verify server responds locally
-echo "==> Waiting for Entry to come online..."
-READY="false"
-for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do
-  if command -v curl >/dev/null 2>&1; then
-    if curl -fsS "http://127.0.0.1:${PORT}/readyz" >/dev/null 2>&1; then
-      READY="true"
-      break
-    fi
+  ENV_FILE="$(printf '%s' "$CONFIG_JSON" | "$NODE_BIN" -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).storage.environmentFile))')"
+  if [[ "$HOST_SET" != "true" ]]; then
+    HOST="$(printf '%s' "$CONFIG_JSON" | "$NODE_BIN" -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).runtime.host))')"
   fi
-  sleep 0.5
-done
-
-echo ""
-if [[ "$READY" == "true" ]]; then
-  echo "Entry is installed and running!"
-else
-  echo "Entry service was installed. (Check status below if it is still starting up.)"
+  if [[ "$PORT_SET" != "true" ]]; then
+    PORT="$(printf '%s' "$CONFIG_JSON" | "$NODE_BIN" -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(String(JSON.parse(s).runtime.port)))')"
+  fi
+  CONFIG_PRESENT="true"
 fi
-
-DISPLAY_HOST="localhost"
-if [[ "$HOST" != "127.0.0.1" && "$HOST" != "0.0.0.0" ]]; then
-  DISPLAY_HOST="$HOST"
-fi
-
-echo ""
-echo "  Open in browser : http://${DISPLAY_HOST}:${PORT}"
-echo "  Data folder     : ${DATA_DIR:-$INSTALL_DIR/data}"
-echo "  First-run token : ${DATA_DIR:-$INSTALL_DIR/data}/.first-run-setup-token (if fresh install)"
-echo "  Check status    : $INSTALL_DIR/scripts/start-entry.sh status"
-echo "  Restart server  : $INSTALL_DIR/scripts/start-entry.sh restart"
-echo "  Stop server     : $INSTALL_DIR/scripts/start-entry.sh stop"
-echo "  Uninstall svc   : $INSTALL_DIR/scripts/install-service.sh --uninstall"
-echo ""
