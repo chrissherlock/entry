@@ -1,0 +1,62 @@
+# Deployment scripts and system-wide installation
+
+This page describes the operational responsibilities and security boundaries of Entry's deployment scripts. It complements the command examples in [Installing & Deploying Entry](../INSTALL.md).
+
+## Script responsibilities
+
+| Script | Responsibility | Typical use |
+|---|---|---|
+| [`install-entry.sh`](../scripts/install-entry.sh) | Main installer/updater. Checks prerequisites, clones or updates the repository, installs npm dependencies, updates `.env`, and invokes the service installer. | Run for a new installation or to update an existing installation. |
+| [`install-service.sh`](../scripts/install-service.sh) | Installs, manages, or removes the operating-system startup service (launchd on macOS; systemd on Linux). | Usually invoked by `install-entry.sh`; can also be run directly for service management. |
+| [`start-entry.sh`](../scripts/start-entry.sh) | Starts Entry in the foreground for the service manager and provides status, stop, and restart operations. | Used by launchd/systemd and for operator troubleshooting. |
+| [`secure-system-install-tree.sh`](../scripts/secure-system-install-tree.sh) | Applies the release-tree owner/group/mode contract to a newly cloned system-wide installation. | Internal helper called by `install-entry.sh`; do not run against an existing operator-managed checkout. |
+| [`update-env-file.mjs`](../scripts/update-env-file.mjs) | Updates selected `.env` keys while preserving unrelated operator configuration and using an atomic file replacement. | Invoked by `install-entry.sh`; normally not run directly. |
+
+## System-wide installation lifecycle
+
+A system-wide installation is Linux-only and is invoked with root privileges through sudo:
+
+```bash
+sudo ./scripts/install-entry.sh --system
+```
+
+The service runs as the non-root account that invoked sudo. Unless `--dir` is supplied, the release checkout is placed at `/opt/entry`.
+
+The installer distinguishes a newly cloned tree from an existing checkout:
+
+1. **New clone:** the installer uses a restrictive umask while cloning, installs dependencies, then calls `secure-system-install-tree.sh` for that newly created tree only.
+2. **Existing checkout:** before Git or npm can modify it, the installer checks that the tree is root-owned, has no group/other-writable entries, contains no symlinks, and contains no unsupported special filesystem entries. It refuses an unsafe tree rather than trying to repair it.
+3. **Configuration:** the system-wide `.env` file is assigned to root and the service group with mode `0640`, allowing the service to read configuration without making it writable.
+4. **Service scripts:** shell scripts are made executable by the owner and service group. Other-user permissions are not broadened.
+5. **Service registration:** the installer invokes `install-service.sh --system` to configure and start the systemd service.
+
+## Release-tree permission contract
+
+For a newly cloned system-wide installation:
+
+- Owner: `root`.
+- Group: the primary group of the sudo-invoking service account.
+- Directories: owner read/write/traverse; service group read/traverse; no permissions for other users; setgid enabled so new entries inherit the service group.
+- Regular files: owner read/write; service group read; no permissions for other users. Existing executable bits are retained, and the installer ensures shell scripts are executable by owner and group.
+- The service account can read and execute the application but cannot modify release files or directories.
+
+The recursive `chown` and `chmod` in `secure-system-install-tree.sh` are intentionally scoped to the fresh clone created by the current installer invocation. They are not a general-purpose repair operation.
+
+### Why existing trees are refused
+
+An existing checkout may contain operator-managed files, credentials, symlinks, or local modifications. Recursively changing its ownership or modes could destroy intentional permissions or expose sensitive data. The installer therefore validates and refuses an unsafe existing tree; it does not silently run recursive `chown` or `chmod` over it.
+
+If preflight fails, inspect the reported path and decide whether to migrate the checkout or create a separate clean system-wide installation. Do not bypass the check with an indiscriminate recursive permission command.
+
+## Operational guidance
+
+- Run the installer as the intended administrator using sudo; do not invoke the system-wide helper manually.
+- Keep application/release files separate from persistent application data. The release tree is intended to be non-writable by the service account; persistent data requires a separately managed writable location.
+- Review changes to these scripts together with this document and the systemd unit template. A permission change can alter the security boundary even when application code is unchanged.
+- After changing deployment behavior, test both a fresh installation and an update of a prepared existing installation. Confirm the service can read its release and configuration while being unable to write to the release tree.
+
+## Related documentation
+
+- [Installation and deployment guide](../INSTALL.md)
+- [Supported platforms and component compatibility](../supported-platforms.md)
+- [Systemd service template](../deploy/systemd/entry-system.service)
