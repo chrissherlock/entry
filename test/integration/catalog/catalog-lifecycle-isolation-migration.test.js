@@ -93,7 +93,7 @@ test('Database-Per-System Catalog: separate SQLite DBs, isolated users, catalog 
       legacyDb = null;
 
       // Run migration
-      migratedCat = openOrMigrateCatalog(migDir);
+      migratedCat = await openOrMigrateCatalog(migDir);
       // Backup created
       assert.ok(fs.existsSync(path.join(migDir, 'ledger.db.pre-split.bak')));
       // Existing admin password carried over into catalog_users
