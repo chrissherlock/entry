@@ -220,17 +220,17 @@ test('launcher templates leave user-mode host, port and NODE_ENV to the shared c
     assert.doesNotMatch(source, /(?:NODE_ENV|HOST|PORT)<\\/key>/);
     assert.doesNotMatch(source, /^Environment=(?:NODE_ENV|HOST|PORT)=/m);
   }
-  assert.match(launchd, /<key>ENTRY_ENV_FILE<\\/key>/);
+  assert.ok(launchd.includes('<key>ENTRY_ENV_FILE</key>'));
   assert.match(systemdUser, /^Environment=ENTRY_ENV_FILE=__ENV_FILE__$/m);
   assert.match(systemdSystem, /^Environment=ENTRY_CONFIG_HOST=/m);
   assert.match(systemdSystem, /^Environment=ENTRY_CONFIG_PORT=/m);
   assert.match(systemdSystem, /^Environment=ENTRY_CONFIG_NODE_ENV=/m);
   const serviceInstaller = fs.readFileSync(path.join(repoRoot, 'scripts/install-service.sh'), 'utf8');
   const mainInstaller = fs.readFileSync(path.join(repoRoot, 'scripts/install-entry.sh'), 'utf8');
-  assert.match(serviceInstaller, /USER_ENV_FILE="\\$ENTRY_ENV_FILE"/);
-  assert.match(serviceInstaller, /"\\$USER_ENV_FILE"/);
-  assert.match(mainInstaller, /ENV_FILE="\\$ENTRY_ENV_FILE"/);
-  assert.match(mainInstaller, /chmod 0600 "\\$ENV_FILE"/);
+  assert.ok(serviceInstaller.includes('USER_ENV_FILE="$ENTRY_ENV_FILE"'));
+  assert.ok(serviceInstaller.includes('"$USER_ENV_FILE"'));
+  assert.ok(mainInstaller.includes('ENV_FILE="$ENTRY_ENV_FILE"'));
+  assert.ok(mainInstaller.includes('chmod 0600 "$ENV_FILE"'));
 });
 
 test('entry-ctl delegates to the system-wide systemd unit and reads its configured port', (t) => {
