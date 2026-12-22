@@ -316,9 +316,9 @@ test('all runtime launch scripts pass bash syntax validation', () => {
 test('installer preserves NODE_BIN and runs npm with the selected Node directory first in PATH', () => {
   const installer = fs.readFileSync(path.join(repoRoot, 'scripts/install-entry.sh'), 'utf8');
   const serviceInstaller = fs.readFileSync(path.join(repoRoot, 'scripts/install-service.sh'), 'utf8');
-  assert.match(installer, /bin="\\$\\{NODE_BIN:-\\$\\(command -v node \\|\\| true\\)\\}"/);
+  assert.ok(installer.includes('bin="${NODE_BIN:-$(command -v node || true)}"'));
   assert.match(installer, /PATH="\\$NODE_BIN_DIR:\\$PATH"/);
   assert.ok(installer.includes('NPM_BIN="$(command -v npm || true)"'));
   assert.match(installer, /"\\$NPM_BIN" --prefix "\\$INSTALL_DIR" install/);
-  assert.match(serviceInstaller, /NODE_BIN="\\$\\{NODE_BIN:-\\$\\(command -v node \\|\\| true\\)\\}"/);
+  assert.ok(serviceInstaller.includes('NODE_BIN="${NODE_BIN:-$(command -v node || true)}"'));
 });
