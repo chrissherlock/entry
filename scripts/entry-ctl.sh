@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # Entry.ERP process control script (start | stop | restart | status | logs)
 #
-# Automatically uses macOS launchd (`com.entry.bookkeeping`) when the
-# LaunchAgent plist is installed, and falls back to standalone PID-file
-# management (`node src/index.js`) otherwise.
+# Uses the installed macOS launchd LaunchAgent or Linux systemd user/system
+# unit when present, and falls back to standalone PID-file management.
 
 set -euo pipefail
 
