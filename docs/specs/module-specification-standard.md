@@ -49,6 +49,7 @@ Every `docs/specs/modules/entry-<module>.md` file **MUST** start with this stand
 > **Codebase Paths:** Backend `<path>` · v2 UI `<path>` · Legacy UI `<path>`
 > **Database File:** `<data/systems/<slug>.db | data/apps/<mod>/<slug>.db>`
 > **Governing ADRs:** [ADR-XXXX](../../adr/...)
+> **Provenance Sources:** GitHub Issues/PRs `#...` · Related Docs `<paths>`
 > **Last Source Audit:** `<YYYY-MM-DD>` against `<git commit or branch>`
 ```
 
@@ -166,7 +167,26 @@ Every module specification **MUST** contain the following **15 sections in exact
 
 ---
 
-## 5. Conventions for Diagrams & Wireframes
+## 5. Mandatory Research & Provenance Protocol *(Before Writing or Updating Any Spec)*
+
+Every module specification **MUST** be grounded in a complete evidence sweep — never written from memory or a single source file:
+
+1. **GitHub Issues & Pull Requests Sweep:**
+   - Review open and closed GitHub Issues and merged PRs touching the module (e.g., via `gh issue list --state all --search "<module>"`, `gh pr list --state all --search "<module>"`, and `git log --grep` / `git log -- <module_paths>`).
+   - Capture the *why* behind non-obvious invariants, security fixes, retired legacy paths, and regression boundaries in **Section 2 (Historical Decisions)** and link the proving regression tests in **Section 14 (Test & Verification Matrix)**.
+2. **All-Levels Documentation Cross-Check:**
+   - Audit existing repository documentation across **every level** before drafting:
+     - **Level 1 (Root & Governance):** `README.md`, `AGENTS.md`, `docs/plans/` (active & completed roadmaps).
+     - **Level 2 (ADRs):** `docs/adr/0001-*.md` through latest.
+     - **Level 3 (Cross-Cutting Specs & APIs):** `docs/specs/*.md`, `docs/api/*.md`, `docs/architecture/*.md`, `docs/security/*.md`.
+     - **Level 4 (Guides, Ops & Manuals):** `docs/guides/*.md`, `docs/operations/*.md`, `docs/manual/*.md`, and existing `docs/specs/modules/*.md`.
+   - Reconcile conflicts against live source code; whenever an older doc disagrees with live code, record the discrepancy with a `GAP` badge in **Section 15** rather than silently ignoring it.
+3. **Live Source Verification:**
+   - Verify every table column against `db.js` / migrations, every endpoint against Express routers, every capability/SoD rule against `permission-graph.js` & `sod-conflict-matrix.js`, and every UI screen/form against `apps/shell/public/v2/`.
+
+---
+
+## 6. Conventions for Diagrams & Wireframes
 
 1. **Mermaid Diagrams Only (Supported Types):** Use `flowchart LR/TD`, `sequenceDiagram`, `stateDiagram-v2`, and `erDiagram`. Quote labels containing parentheses or brackets (e.g., `id["Label (Extra)"]`).
 2. **ASCII Wireframes for Screens:** Use crisp monospace box wireframes inside fenced `text` blocks so every developer and designer can immediately read spatial hierarchy, button placement, metric strip count (2–3 max), and tab structure without external tools.
@@ -174,7 +194,7 @@ Every module specification **MUST** contain the following **15 sections in exact
 
 ---
 
-## 6. CI Governance Contract *(Planned Rollout After Exemplar Lock)*
+## 7. CI Governance Contract *(Planned Rollout After Exemplar Lock)*
 
 Once the first exemplar ([`entry-books.md`](modules/entry-books.md)) is reviewed and approved, and all 12 specs are upgraded to this standard, an architecture test in `test/architecture/module-registry/` will enforce:
 - Presence of the standardized metadata header (`Document Level`, `Canonical Module Key`, `Last Source Audit`).
