@@ -24,7 +24,63 @@ Every financial activity in a business or household — paying for groceries, is
 
 **`Entry.Books`** is the **General Ledger (GL)** — the single, authoritative, tamper-evident financial book of record for an Entry system. Every other module in Entry (`Payables`, `Receivables`, `Treasury`, `Pay`, `Lease`, `Loan`, `Assets`, `Stock`, `Projects`, `Investments`, `Tax`) manages specialised day-to-day operations, and then sends its financial consequences into `Entry.Books` as balanced accounting entries.
 
-### 1.2 Plain-English Accounting Glossary (For Developers New to Bookkeeping)
+### 1.2 Understanding Debits and Credits (History & Programmer's Mental Model)
+
+If you have never studied accounting, **Debit (`Dr`)** and **Credit (`Cr`)** are almost certainly the most confusing words in the entire domain — mostly because everyday banking uses them backwards from how your own books work. Here is where they came from and how to reason about them with zero memorisation.
+
+#### A Brief History: Why We Don't Just Use `+` and `-`
+Double-entry bookkeeping was forged by merchants in 13th–15th century northern Italy (Venice, Genoa, and Florence) and codified in **1494** by Franciscan friar and mathematician **Luca Pacioli** in *Summa de arithmetica* — the "Venetian method".
+
+In 1494, **negative numbers were not yet accepted in European mathematics or commerce** (mathematicians called them *numeri absurdi* — "absurd numbers"). Because a merchant could not write `-$50` in a bound paper ledger without inviting arithmetic errors and fraud, they ruled **two side-by-side columns** on every page (a **"T-account"**) using only positive numbers:
+- **Left column — Debit (`Dr`):** from Latin *debere* / *debitum* ("he owes" — originally tracking what a customer owed *to* the merchant, or value held on the left side of the ledger).
+- **Right column — Credit (`Cr`):** from Latin *credere* / *creditum* ("he trusts" — originally tracking what the merchant owed to a supplier or lender who *trusted* them, on the right side of the ledger).
+
+Because every transaction was recorded **twice** — once on the left side of one account and once on the right side of another — a clerk could sum all Left columns and all Right columns at the end of the week (a **Trial Balance**). If `Total Debits ≠ Total Credits`, a copying or addition mistake had definitely occurred. That 530-year-old checksum is still enforced in `Entry.Books` today as a hard database and API invariant (`SUM(debit_cents) === SUM(credit_cents)`).
+
+#### The Algebra Behind Debits and Credits
+Forget trying to remember whether Debit means "good" or "up". **Debit simply means Left, and Credit simply means Right** of the expanded accounting equation.
+
+Start with the fundamental balance-sheet identity:
+> `Assets = Liabilities + Equity`
+
+Equity grows when you earn **Income** and shrinks when you incur **Expenses**:
+> `Assets = Liabilities + Equity + Income − Expenses`
+
+Now eliminate the minus sign (just like Pacioli's merchants did) by moving `Expenses` to the left side:
+> **`Assets + Expenses  =  Liabilities + Equity + Income`**
+
+From that single positive equation, every rule follows automatically:
+- Accounts on the **Left** (`Assets`, `Expenses`) **increase with a Debit (Left)** and decrease with a Credit (Right).
+- Accounts on the **Right** (`Liabilities`, `Equity`, `Income`) **increase with a Credit (Right)** and decrease with a Debit (Left).
+
+| Account Type | Side of Equation | Normal Balance | Increases With | Decreases With |
+| :--- | :--- | :--- | :--- | :--- |
+| **Asset** (Bank, Equipment, AR) | Left | Debit (`Dr`) | **Debit (`Dr`)** | Credit (`Cr`) |
+| **Expense** (Rent, Wages, Groceries) | Left | Debit (`Dr`) | **Debit (`Dr`)** | Credit (`Cr`) |
+| **Liability** (Loan, AP, GST Payable) | Right | Credit (`Cr`) | **Credit (`Cr`)** | Debit (`Dr`) |
+| **Equity** (Owner's Capital, Retained Earnings) | Right | Credit (`Cr`) | **Credit (`Cr`)** | Debit (`Dr`) |
+| **Income / Revenue** (Sales, Salary, Interest) | Right | Credit (`Cr`) | **Credit (`Cr`)** | Debit (`Dr`) |
+
+*(Note: A **Contra Account** — such as `1550 Accumulated Depreciation` — deliberately carries the opposite normal balance to its parent type so it subtracts cleanly without using negative numbers.)*
+
+#### Why Your Bank Statement Seems Backwards!
+Programmers are often tripped up because when you deposit \$100 into your bank account, your bank sends a notice saying: *"Your account has been **credited** \$100."* Yet in `Entry.Books`, depositing \$100 into `1000 Cash at Bank` is a **Debit**!
+
+Both are right — they are simply written from **opposite sides of the counter**:
+- To **the bank**, your \$100 deposit is a **Liability** (money the bank owes *you* on demand). Liabilities sit on the Right side of the equation, so the bank **Credits** your account.
+- In **your books** (`Entry.Books`), that same \$100 is an **Asset** (cash *you* own). Assets sit on the Left side of the equation, so you **Debit** `1000 Cash at Bank`.
+
+#### Programmer's Shortcut: Source (`Cr`) → Destination (`Dr`)
+When reading or writing any posting rule in Entry.ERP, think of money as a conserved quantity flowing from a **Source** to a **Destination**:
+- **Credit (`Cr`) = Source** — where the value came *from* (e.g., cash leaving your bank account, revenue you earned, or a supplier/lender extending you credit).
+- **Debit (`Dr`) = Destination** — where the value went *to* (e.g., cash arriving in your bank, an expense consumed, or an asset acquired).
+
+**Worked Example:** Buying a \$1,200 laptop with cash from the business bank account:
+- **Debit (`Dr`)** `1500 Equipment (Asset)` — **\$1,200.00** *(Destination: you now own a laptop)*
+- **Credit (`Cr`)** `1000 Cash at Bank (Asset)` — **\$1,200.00** *(Source: paid out of your bank account)*
+- Result: Total Assets are unchanged (`+$1,200 − $1,200 = $0`), `SUM(Dr) === SUM(Cr) === 120000 cents`, and every cent is accounted for.
+
+### 1.3 Plain-English Accounting Glossary (For Developers New to Bookkeeping)
 - **Double-Entry Bookkeeping:** Every financial event moves value *from* somewhere *to* somewhere. Therefore, every journal entry has at least two lines, and the sum of **Debits (`Dr`)** MUST always equal the sum of **Credits (`Cr`)** down to the exact cent.
 - **Chart of Accounts (CoA):** The structured list of buckets (`accounts`) that money is categorised into, grouped into five types:
   - **Assets** (what you own — e.g., Bank Account, Accounts Receivable, Equipment) — *increases with a Debit*.
@@ -37,7 +93,7 @@ Every financial activity in a business or household — paying for groceries, is
 - **Immutable Reversal (Never Hard-Delete):** Once a journal entry is posted, accounting law and audit standards forbid erasing or silently editing it. To fix a mistake, `Entry.Books` creates a **reversing journal entry** (`entry_type = 'reversal'`, `reverses_entry_id = <orig>`) that swaps Debits and Credits, preserving the complete audit trail.
 - **Accrual vs. Cash Basis:** *Accrual* records income/expenses when earned/incurred (e.g., invoice date); *Cash* records them when money actually hits or leaves the bank.
 
-### 1.3 Module Scope, Domain Ownership & Boundaries (`ADR-0008`)
+### 1.4 Module Scope, Domain Ownership & Boundaries (`ADR-0008`)
 - **In Scope (Module Perimeter):** All core double-entry general ledger accounting, Chart of Accounts management, control-account protection, fiscal period & year-end closing, configurable intent-to-GL posting rules, authoritative satellite event ingestion, effective-dated tax/GST/BAS reporting, 4-eyes journal approvals, financial statements, multi-currency FX translation/revaluation, multi-entity consolidation, and tamper-evident financial audit trails.
 - **Out of Scope (Owned Elsewhere):** Operational subledger lifecycles (supplier 3-way matching, customer credit/collections, bank feed ingestion & virtual buckets, AASB 16 & novated lease servicing, daily offset loan schedules, payroll gross-to-net payslips, FIFO stock lots, fixed-asset depreciation schedules, project time/WIP, investment 8dp tax lots, and cross-tenant Catalog Administration).
 - **Owns:**
@@ -52,7 +108,7 @@ Every financial activity in a business or household — paying for groceries, is
 - **Does Not Own:**
   - Operational subledger records: bank statement imports/buckets (`Entry.Treasury`), supplier 3-way match (`Entry.Payables`), customer credit holds/collections (`Entry.Receivables`), AASB 16 & novated schedules (`Entry.Lease`), daily offset loan calculations (`Entry.Loan`), gross-to-net payslips (`Entry.Pay`), FIFO stock lots (`Entry.Stock`), fixed asset depreciation schedules (`Entry.Assets`), WBS/time tracking (`Entry.Projects`), 8dp investment tax lots (`Entry.Investments`), or statutory workpapers (`Entry.Tax`).
 
-### 1.4 System-of-Record Architecture Diagram
+### 1.5 System-of-Record Architecture Diagram
 
 ```mermaid
 flowchart LR
@@ -654,3 +710,4 @@ node --test test/unit/books/*.test.js test/unit/ui/ux-stage3-4-books-treasury-v2
 | `0.2` | `2026-12-19` | Added mixed taxable/GST-free Receivables line rules, exact partial-credit tax reversal, and effective-dated tax provenance. | `#174`, `#181`, `#182` |
 | `0.3` | `2026-12-21` | Audited cross-module posting rules and documented Books SQLite schema v6. | `#227`, `070ec595` |
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard exemplar (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `75f4eff5`, `b35d4ef9`, `318babf7` |
+| `1.1` | `2026-12-22` | Added Section 1.2 explaining Debits and Credits with Venetian/Pacioli history, algebraic derivation, bank-statement perspective, and Source → Destination mental model. | `main` |
