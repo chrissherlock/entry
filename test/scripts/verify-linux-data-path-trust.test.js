@@ -24,7 +24,8 @@ function fixture(t, { acl = 'user::rwx\ngroup::---\nother::---\n', outsiderGroup
     return { status: 1, stderr: 'unexpected command' };
   };
   t.after(() => fs.rmSync(parent, { recursive: true, force: true }));
-  const fsApi = { ...fs, readFileSync: (file, encoding) => file === '/etc/nsswitch.conf' ? 'passwd: files\\ngroup: files\\n' : fs.readFileSync(file, encoding) };\n  return { target, uid, gid, runner, fsApi };
+  const fsApi = { ...fs, readFileSync: (file, encoding) => file === '/etc/nsswitch.conf' ? 'passwd: files\ngroup: files\n' : fs.readFileSync(file, encoding) };
+  return { target, uid, gid, runner, fsApi };
 }
 
 test('accepts a private path when ACL inspection succeeds and the service group is not shared', (t) => {
@@ -86,7 +87,7 @@ test('fails closed for group-writable paths when NSS passwd/group sources are no
   const fsApi = {
     ...f.fsApi,
     readFileSync: (file, encoding) => file === '/etc/nsswitch.conf'
-      ? 'passwd: files sss\\ngroup: files sss\\n'
+      ? 'passwd: files sss\ngroup: files sss\n'
       : fs.readFileSync(file, encoding),
   };
   assert.throws(() => verifyLinuxDataPathTrust({
