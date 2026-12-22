@@ -157,7 +157,8 @@ test('Master Plan Verification: Shared Identity, Nested Tx Safety, Per-System Co
     const diagRes = await fetch(`${erpBooksBase}/api/v1/erp/diagnostics`, { headers: { Cookie: cookie } });
     assert.equal(diagRes.status, 200);
     const diagBody = await diagRes.json();
-    assert.equal(diagBody.logLocations.errorLog, '~/Library/Logs/entry.err.log');
+    assert.ok(diagBody.logging);
+    assert.ok(['journald', 'files', 'console'].includes(diagBody.logging.destination));
     // ADR-0011: Entry.Books plus all eleven mounted ERP satellites (12 canonical modules total).
     assert.deepEqual(
       diagBody.modules.map((module) => module.key).sort(),
