@@ -62,6 +62,7 @@ function inspectAcl(target, { runner, uid, username, stickyAncestor }) {
     throw new Error('macOS reports an ACL but did not provide parseable ACL entries for ' + target + '.');
   }
 
+  let parsedEntries = 0;
   for (const line of entries) {
     const entry = /^\s*\d+:\s+(.+?)\s+(?:inherited\s+)?(allow|deny)\s+(.+?)\s*$/.exec(line);
     if (!entry) {
@@ -69,6 +70,7 @@ function inspectAcl(target, { runner, uid, username, stickyAncestor }) {
       if (/^\s*(owner|group):\s+\S+\s*$/.test(line)) continue;
       throw new Error('Unrecognised macOS ACL entry for ' + target + ': ' + line.trim());
     }
+    parsedEntries += 1;
     const [, principal, disposition, permissionText] = entry;
     const permissions = permissionText.split(',').map(value => value.trim()).filter(Boolean);
     if (permissions.length === 0 || permissions.some(value => !KNOWN_PERMISSIONS.has(value))) {
@@ -87,6 +89,9 @@ function inspectAcl(target, { runner, uid, username, stickyAncestor }) {
       throw new Error('macOS ACL grants an untrusted principal (' + principal + ') path-mutation rights ('
         + dangerous.join(', ') + ') on ' + target + '. Remove or narrow that ACL explicitly; Entry will not change it.');
     }
+  }
+  if (aclPresent && parsedEntries === 0) {
+    throw new Error('macOS reports an ACL but no access-control entries were parsed for ' + target + '.');
   }
 }
 
