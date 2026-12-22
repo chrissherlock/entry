@@ -286,6 +286,66 @@ export function ensureReceivablesSchema(db) {
       );
       CREATE INDEX IF NOT EXISTS idx_ar_outbox_dispatch ON ar_events_outbox(status, next_retry_at, id);
 
+      -- Credit-limit policy is versioned per ledger. No row means the mandatory
+      -- HARD_STOP fallback; policy changes never rewrite historical versions.
+      CREATE TABLE IF NOT EXISTS ar_credit_limit_policies (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ledger_id INTEGER NOT NULL,
+        version INTEGER NOT NULL CHECK (version > 0),
+        mode TEXT NOT NULL CHECK (mode IN ('HARD_STOP', 'WARN_AND_ACKNOWLEDGE', 'APPROVAL_REQUIRED')),
+        effective_from TEXT NOT NULL,
+        effective_to TEXT,
+        changed_by TEXT NOT NULL,
+        change_reason TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+        CHECK (effective_to IS NULL OR effective_to > effective_from),
+        UNIQUE (ledger_id, version)
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_ar_credit_limit_policy_current
+        ON ar_credit_limit_policies(ledger_id) WHERE effective_to IS NULL;
+      CREATE INDEX IF NOT EXISTS idx_ar_credit_limit_policy_effective
+        ON ar_credit_limit_policies(ledger_id, effective_from DESC, version DESC);
+
+      -- A pending exception is a request, not an invoice. The complete proposed
+      -- invoice and breach evidence are frozen here; no Books event exists until
+      -- a later independent approval transaction creates the invoice.
+      CREATE TABLE IF NOT EXISTS ar_credit_exception_requests (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ledger_id INTEGER NOT NULL,
+        entity_id TEXT NOT NULL DEFAULT 'default',
+        customer_id INTEGER NOT NULL REFERENCES ar_customers(id) ON DELETE RESTRICT,
+        invoice_number TEXT NOT NULL,
+        policy_id INTEGER NOT NULL REFERENCES ar_credit_limit_policies(id) ON DELETE RESTRICT,
+        policy_version INTEGER NOT NULL CHECK (policy_version > 0),
+        invoice_snapshot_json TEXT NOT NULL CHECK (json_valid(invoice_snapshot_json)),
+        breach_snapshot_json TEXT NOT NULL CHECK (json_valid(breach_snapshot_json)),
+        request_reason TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'PENDING_APPROVAL'
+          CHECK (status IN ('PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'STALE')),
+        prepared_by TEXT NOT NULL,
+        prepared_at TEXT NOT NULL,
+        decided_by TEXT NOT NULL DEFAULT '',
+        decided_at TEXT,
+        decision_reason TEXT NOT NULL DEFAULT '',
+        invoice_id INTEGER REFERENCES ar_invoices(id) ON DELETE RESTRICT,
+        request_id TEXT NOT NULL DEFAULT '',
+        trace_id TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+        CHECK (status <> 'APPROVED' OR (decided_by <> '' AND decided_by <> prepared_by AND decided_at IS NOT NULL AND invoice_id IS NOT NULL)),
+        CHECK (status <> 'REJECTED' OR (decided_by <> '' AND decided_at IS NOT NULL AND length(trim(decision_reason)) > 0)),
+        CHECK (status <> 'STALE' OR (decided_at IS NOT NULL AND length(trim(decision_reason)) > 0)),
+        UNIQUE (ledger_id, invoice_number)
+      );
+      CREATE INDEX IF NOT EXISTS idx_ar_credit_exception_pending
+        ON ar_credit_exception_requests(ledger_id, status, prepared_at, id);
+      CREATE INDEX IF NOT EXISTS idx_ar_credit_exception_customer
+        ON ar_credit_exception_requests(ledger_id, customer_id, created_at DESC, id DESC);
+      CREATE TRIGGER IF NOT EXISTS ar_credit_exception_snapshot_immutable
+        BEFORE UPDATE OF ledger_id, entity_id, customer_id, invoice_number, policy_id,
+          policy_version, invoice_snapshot_json, breach_snapshot_json, request_reason,
+          prepared_by, prepared_at, request_id, trace_id ON ar_credit_exception_requests
+        BEGIN SELECT RAISE(ABORT, 'Credit exception request evidence is immutable'); END;
+
       -- Durable request/response deduplication lives in the same tenant-isolated
       -- database and transaction boundary as Receivables operational records.
       CREATE TABLE IF NOT EXISTS idempotency_keys (
