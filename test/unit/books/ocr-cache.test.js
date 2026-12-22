@@ -29,6 +29,17 @@ test('OCR helper cache uses platform cache locations outside the application dat
   );
 });
 
+test('OCR helper uses the writable cache directory allocated by systemd', () => {
+  assert.equal(
+    resolveVisionCacheDir({
+      platform: 'linux',
+      home: '/nonexistent',
+      env: { CACHE_DIRECTORY: '/var/cache/entry' },
+    }),
+    '/var/cache/entry/ocr'
+  );
+});
+
 test('OCR helper cache identity is stable but changes with source, platform, or architecture', () => {
   const base = { source: 'print("version one")', platform: 'darwin', arch: 'arm64' };
   const key = createVisionCacheKey(base);
