@@ -7,7 +7,7 @@ This page describes the operational responsibilities and security boundaries of 
 | Script | Responsibility | Typical use |
 |---|---|---|
 | [`install-entry.sh`](../scripts/install-entry.sh) | Main installer/updater. Checks prerequisites, clones or updates the repository, installs npm dependencies, updates `.env`, and invokes the service installer. | Run for a new installation or to update an existing installation. |
-| [`install-service.sh`](../scripts/install-service.sh) | Installs, manages, or removes the operating-system startup service (launchd on macOS; systemd on Linux). | Usually invoked by `install-entry.sh`; can also be run directly for service management. |
+| [`install-service.sh`](../scripts/install-service.sh) | Installs, manages, or removes the operating-system startup service (launchd on macOS; systemd on Linux). In system-wide mode it resolves or accepts the effective data directory and renders it into the service environment and writable-path sandbox. | Usually invoked by `install-entry.sh`; can also be run directly for service management. |
 | [`start-entry.sh`](../scripts/start-entry.sh) | Starts Entry in the foreground for the service manager and provides status, stop, and restart operations. | Used by launchd/systemd and for operator troubleshooting. |
 | [`secure-system-install-tree.sh`](../scripts/secure-system-install-tree.sh) | Applies the release-tree owner/group/mode contract to a newly cloned system-wide installation. | Internal helper called by `install-entry.sh`; do not run against an existing operator-managed checkout. |
 | [`update-env-file.mjs`](../scripts/update-env-file.mjs) | Updates selected `.env` keys while preserving unrelated operator configuration and using an atomic file replacement. | Invoked by `install-entry.sh`; normally not run directly. |
@@ -117,7 +117,7 @@ node scripts/resolve-data-dir.mjs \
 
 The `--data-dir` argument is optional. On success the helper writes only the resolved absolute path followed by a newline to standard output. Diagnostics go to standard error and failures return a nonzero exit status.
 
-The installer writes the resolved path back as `DATA_DIR` for system-wide installations, so the application receives the same absolute directory selected for provisioning. An explicit `--data-dir` is also validated before Git or npm can modify the installation. This also makes the selected legacy `DB_PATH` parent or application default explicit in the generated configuration.
+The installer writes the resolved path back as `DATA_DIR` for system-wide installations, so the application receives the same absolute directory selected for provisioning. It passes that exact path to `install-service.sh --system --data-dir`; the service installer independently resolves `.env` when invoked directly without an override. The systemd unit receives the same path in `Environment=DATA_DIR=...` and `ReadWritePaths=...`. Spaces and other systemd-sensitive characters are encoded as systemd C-style escapes before template substitution. An explicit `--data-dir` is also validated before Git or npm can modify the installation.
 
 Run the focused tests with:
 
@@ -143,7 +143,7 @@ The installer distinguishes a newly cloned tree from an existing checkout:
 2. **Existing checkout:** before Git or npm can modify it, the installer checks that the tree is root-owned, has no group/other-writable entries, contains no symlinks, and contains no unsupported special filesystem entries. It refuses an unsafe tree rather than trying to repair it.
 3. **Configuration:** the system-wide `.env` file is assigned to root and the service group with mode `0640`, allowing the service to read configuration without making it writable.
 4. **Service scripts:** shell scripts are made executable by the owner and service group. Other-user permissions are not broadened.
-5. **Service registration:** the installer invokes `install-service.sh --system` to configure and start the systemd service.
+5. **Service registration:** the installer invokes `install-service.sh --system --data-dir "$DATA_DIR"` so systemd receives the exact resolved data directory in both its application environment and `ReadWritePaths` sandbox. The service installer resolves the same configuration itself when run directly without an override.
 
 ## Release-tree permission contract
 
