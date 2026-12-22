@@ -176,11 +176,108 @@ function inferRolesForCapability(cap) {
   return [...new Set(roles)];
 }
 
+const ROLE_COLUMNS = Object.freeze([
+  { id: 'viewer', label: 'Viewer', short: 'Read-only observer' },
+  { id: 'operator', label: 'Operator (Maker)', short: 'Create & submit' },
+  { id: 'approver', label: 'Approver (Checker)', short: 'Review & approve' },
+  { id: 'owner', label: 'Owner', short: 'Full workspace + Full DAG' },
+  { id: 'admin', label: 'Admin Duty', short: 'IAM, Settings & Diagnostics' },
+]);
+
+function capIncludedInRole(cap, roleId) {
+  if (!cap || !roleId) return false;
+  if (roleId === 'admin') {
+    return cap.moduleKey === 'settings';
+  }
+  if (cap.moduleKey === 'settings') {
+    return roleId === 'owner' && cap.key === 'settings:dag:read';
+  }
+  if (roleId === 'viewer') return cap.kind === 'read' || cap.kind === 'lookup';
+  if (roleId === 'operator') {
+    return (
+      cap.kind === 'read' ||
+      cap.kind === 'lookup' ||
+      (cap.kind === 'write' && cap.controlRole !== 'checker' && cap.controlRole !== 'releaser')
+    );
+  }
+  if (roleId === 'approver') {
+    return cap.kind === 'read' || cap.kind === 'lookup' || cap.kind === 'approve' || cap.controlRole === 'checker';
+  }
+  if (roleId === 'owner') return true;
+  return false;
+}
+
+function buildRoleAccessMatrixHtml(modules, selectedRole) {
+  const headerCells = ROLE_COLUMNS.map((r) => {
+    const isSel = selectedRole === r.id;
+    return `<th scope="col" style="text-align:center;">
+      <button type="button" class="v2-ptree-jump" data-bp-role="${esc(r.id)}" style="${isSel ? 'background:var(--ux-accent);color:#ffffff;border-color:var(--ux-accent);' : ''}" title="Click to highlight every screen ${esc(r.label)} can access in the World Map">
+        ${esc(r.label)}
+      </button>
+      <div class="v2-muted" style="font-size:10px;font-weight:400;margin-top:3px;">${esc(r.short)}</div>
+    </th>`;
+  }).join('');
+
+  const bodyRows = modules
+    .map((mod) => {
+      const caps = (mod.resources || []).flatMap((r) =>
+        r.capabilities.map((c) => ({ ...c, moduleKey: mod.key }))
+      );
+      const cells = ROLE_COLUMNS.map((role) => {
+        const isSel = selectedRole === role.id;
+        const matched = caps.filter((c) => capIncludedInRole(c, role.id));
+        const tabs = new Set(
+          matched.flatMap((c) => (c.uiSlots || []).filter((s) => String(s.id).includes('.tab.')).map((s) => s.id))
+        ).size;
+        const acts = new Set(
+          matched.flatMap((c) => (c.uiSlots || []).filter((s) => String(s.id).includes('.action.')).map((s) => s.id))
+        ).size;
+
+        let pill = '<span class="v2-muted" style="font-size:var(--text-xs);">Hidden</span>';
+        if (role.id === 'admin' && mod.key !== 'settings') {
+          pill = '<span class="v2-ptree-badge v2-ptree-badge--none" title="Isolated by Three-Tier SoD">Hidden (SoD)</span>';
+        } else if (tabs > 0 && acts > 0) {
+          const cls =
+            role.id === 'owner'
+              ? 'v2-ptree-badge--direct'
+              : role.id === 'approver'
+                ? 'v2-ptree-badge--inherited'
+                : 'v2-ptree-badge--direct';
+          pill = `<span class="v2-ptree-badge ${cls}">${esc(tabs)} ${tabs === 1 ? 'tab' : 'tabs'} · ${esc(acts)} ${acts === 1 ? 'btn' : 'btns'}</span>`;
+        } else if (tabs > 0) {
+          pill = `<span class="v2-ptree-badge">${esc(tabs)} ${tabs === 1 ? 'tab' : 'tabs'} (View)</span>`;
+        } else if (acts > 0) {
+          pill = `<span class="v2-ptree-badge v2-ptree-badge--inherited">${esc(acts)} ${acts === 1 ? 'action' : 'actions'}</span>`;
+        }
+
+        return `<td style="text-align:center;${isSel ? 'background:var(--ux-info-bg, rgba(59,130,246,0.08));' : ''}">${pill}</td>`;
+      }).join('');
+
+      return `<tr>
+        <td><strong>${esc(mod.label)}</strong></td>
+        ${cells}
+      </tr>`;
+    })
+    .join('');
+
+  return `<div class="v2-table-wrap">
+    <table class="v2-table">
+      <thead>
+        <tr>
+          <th scope="col">Workspace</th>
+          ${headerCells}
+        </tr>
+      </thead>
+      <tbody>${bodyRows}</tbody>
+    </table>
+  </div>`;
+}
+
 /**
  * Full "World Map" of EVERY permission mapped to EVERY screen tab, inline form/button,
  * or behind-the-scenes dropdown across all 12 workspaces + Tenant Settings & IAM.
  */
-function buildPermissionToScreenWorldMapSvg(modules, capIndex, selectedCapKey, selectedMod, selectedSlotId) {
+function buildPermissionToScreenWorldMapSvg(modules, capIndex, selectedCapKey, selectedMod, selectedSlotId, selectedRole) {
   const rowH = 30;
   const bandHeadH = 30;
   const bandGap = 14;
@@ -188,6 +285,14 @@ function buildPermissionToScreenWorldMapSvg(modules, capIndex, selectedCapKey, s
   const width = 1040;
 
   let highlightClosure = selectedCapKey ? computeClientClosure(selectedCapKey, capIndex) : null;
+  if (!highlightClosure && selectedRole) {
+    highlightClosure = new Set();
+    for (const [k, cap] of capIndex.entries()) {
+      if (capIncludedInRole(cap, selectedRole)) {
+        for (const dep of computeClientClosure(k, capIndex)) highlightClosure.add(dep);
+      }
+    }
+  }
   if (!highlightClosure && selectedSlotId) {
     highlightClosure = new Set();
     for (const [k, cap] of capIndex.entries()) {
@@ -356,6 +461,7 @@ export function renderSystemBlueprintOverview(container) {
     selectedMod: '',
     selectedCapKey: '',
     selectedSlotId: '',
+    selectedRole: '',
   };
 
   async function load() {
@@ -581,7 +687,8 @@ export function renderSystemBlueprintOverview(container) {
     const sysName = state.data?.system?.name || 'Entry.ERP';
     const generatedAt = new Date().toLocaleString();
     const archSvg = buildArchitectureSvg(mods, '');
-    const worldMapSvg = buildPermissionToScreenWorldMapSvg(mods, capIndex, '', '', '');
+    const worldMapSvg = buildPermissionToScreenWorldMapSvg(mods, capIndex, '', '', '', '');
+    const roleMatrixHtml = buildRoleAccessMatrixHtml(mods, '');
 
     return `<!doctype html>
 <html lang="en">
@@ -597,6 +704,13 @@ export function renderSystemBlueprintOverview(container) {
     .header { border-bottom: 2px solid #0f4c3a; padding-bottom: 14px; margin-bottom: 18px; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
     .svg-card { border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px; background: #f8fafc; margin-bottom: 18px; }
     .svg-card svg { width: 100%; height: auto; display: block; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; border: 1px solid #cbd5e1; margin-bottom: 18px; }
+    th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid #e2e8f0; vertical-align: middle; }
+    th { background: #f8fafc; font-weight: 700; }
+    .v2-ptree-badge { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; border: 1px solid #cbd5e1; background: #ffffff; }
+    .v2-ptree-badge--direct { background: #dcfce7; border-color: #16a34a; color: #166534; }
+    .v2-ptree-badge--inherited { background: #dbeafe; border-color: #2563eb; color: #1e40af; }
+    .v2-ptree-jump { border: none; background: transparent; font-weight: 700; color: #0f172a; font-size: 12px; padding: 0; }
     @media print { body { padding: 12px; } }
   </style>
 </head>
@@ -604,13 +718,15 @@ export function renderSystemBlueprintOverview(container) {
   <header class="header">
     <div>
       <h1>Entry.ERP — System Overview &amp; Permission-to-Screen World Map</h1>
-      <div class="muted">Workspace: <strong>${esc(sysName)}</strong> · Every Permission Mapped to Every Screen Tab, Form &amp; Button</div>
+      <div class="muted">Workspace: <strong>${esc(sysName)}</strong> · Role Access Matrix &amp; Every Permission Mapped to Every Screen</div>
     </div>
     <div class="muted">Generated: ${esc(generatedAt)}</div>
   </header>
-  <h2>1. 12-Module System Architecture &amp; Event Flows</h2>
+  <h2>1. Role Access Matrix (What Each Role Can Access)</h2>
+  ${roleMatrixHtml}
+  <h2>2. 12-Module System Architecture &amp; Event Flows</h2>
   <div class="svg-card">${archSvg}</div>
-  <h2>2. Permission &rarr; Screen World Map (All ${esc(bp.summary?.totalCapabilities || 0)} Permissions)</h2>
+  <h2>3. Permission &rarr; Screen World Map (All ${esc(bp.summary?.totalCapabilities || 0)} Permissions)</h2>
   <div class="svg-card">${worldMapSvg}</div>
 </body>
 </html>`;
@@ -671,7 +787,9 @@ export function renderSystemBlueprintOverview(container) {
     ).size;
 
     const archSvg = buildArchitectureSvg(mods, state.selectedMod);
-    const worldMapSvg = buildPermissionToScreenWorldMapSvg(mods, capIndex, state.selectedCapKey, state.selectedMod, state.selectedSlotId);
+    const worldMapSvg = buildPermissionToScreenWorldMapSvg(mods, capIndex, state.selectedCapKey, state.selectedMod, state.selectedSlotId, state.selectedRole);
+    const roleMatrixHtml = buildRoleAccessMatrixHtml(mods, state.selectedRole);
+    const selectedRoleObj = ROLE_COLUMNS.find((r) => r.id === state.selectedRole);
 
     container.innerHTML = `<div class="v2-stack">
       <div class="v2-metrics-strip">
@@ -689,12 +807,27 @@ export function renderSystemBlueprintOverview(container) {
         </div>
       </div>
 
+      <div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:4px 0 8px;">
+          <div>
+            <h3 style="margin:0;">1. Role Access Matrix (What Each Role Can Access)</h3>
+            <p class="v2-muted" style="margin:2px 0 0;font-size:var(--text-xs);">Click any role header below to highlight every permission, screen tab, and button that role unlocks on the World Map.</p>
+          </div>
+          ${
+            selectedRoleObj
+              ? `<button type="button" class="v2-btn v2-btn--ghost" id="v2-bp-role-clear">Clear ${esc(selectedRoleObj.label)} Lens</button>`
+              : ''
+          }
+        </div>
+        ${roleMatrixHtml}
+      </div>
+
       ${renderPermissionInspector(mods, capIndex)}
       ${renderSlotInspector(capIndex)}
 
       <div>
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:4px 0 8px;">
-          <h3 style="margin:0;">1. Permission &rarr; Screen World Map (Every Permission Mapped to Every Screen)</h3>
+          <h3 style="margin:0;">2. Permission &rarr; Screen World Map${selectedRoleObj ? ` (Highlighting: ${esc(selectedRoleObj.label)})` : ' (Every Permission Mapped to Every Screen)'}</h3>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
             <label class="v2-ptree-filter-select">
               <span class="v2-muted" style="font-size:var(--text-xs);font-weight:600;">Filter Workspace:</span>
@@ -711,7 +844,7 @@ export function renderSystemBlueprintOverview(container) {
       </div>
 
       <div>
-        <h3 style="margin:8px 0 8px;">2. 12-Module System Architecture &amp; Event Flows</h3>
+        <h3 style="margin:8px 0 8px;">3. 12-Module System Architecture &amp; Event Flows</h3>
         <div class="v2-ptree-wrap">${archSvg}</div>
       </div>
 
@@ -721,9 +854,23 @@ export function renderSystemBlueprintOverview(container) {
       </div>
     </div>`;
 
+    container.querySelectorAll('[data-bp-role]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const roleId = btn.getAttribute('data-bp-role') || '';
+        state.selectedRole = state.selectedRole === roleId ? '' : roleId;
+        state.selectedCapKey = '';
+        state.selectedSlotId = '';
+        render();
+      });
+    });
+    container.querySelector('#v2-bp-role-clear')?.addEventListener('click', () => {
+      state.selectedRole = '';
+      render();
+    });
     container.querySelector('#v2-bp-cap-select')?.addEventListener('change', (e) => {
       state.selectedCapKey = e.target.value || '';
       state.selectedSlotId = '';
+      state.selectedRole = '';
       render();
     });
     container.querySelector('#v2-bp-cap-clear')?.addEventListener('click', () => {
@@ -743,6 +890,7 @@ export function renderSystemBlueprintOverview(container) {
         const key = el.getAttribute('data-wm-cap') || '';
         state.selectedCapKey = state.selectedCapKey === key ? '' : key;
         state.selectedSlotId = '';
+        state.selectedRole = '';
         render();
       });
     });
@@ -751,6 +899,7 @@ export function renderSystemBlueprintOverview(container) {
         const slotId = el.getAttribute('data-wm-slot') || '';
         state.selectedSlotId = state.selectedSlotId === slotId ? '' : slotId;
         state.selectedCapKey = '';
+        state.selectedRole = '';
         render();
       });
     });
