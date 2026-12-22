@@ -86,6 +86,10 @@ Migration from the legacy system-wide data location is a separate, explicit oper
 
 See [#761](https://github.com/chrissherlock/entry/issues/761) for the full migration and recovery requirements. The non-destructive filesystem copy component is implemented in [`scripts/copy-legacy-data.mjs`](../scripts/copy-legacy-data.mjs): it accepts only the exact legacy `<install-root>/src/data` source, refuses symlinks/special entries/destination collisions, produces a SHA-256 manifest, copies SQLite files and sidecars as opaque files, and preserves the source. It is deliberately only a copy engine; it does not stop the service or change configuration. The config-schema migration API (`migrateDeploymentConfig` / `planDeploymentConfigMigration`) is shared with the higher-level workflow, but schema migration does not move application data. Do not treat the data migration as complete until #761's service/config orchestration, rollback and readiness checks are implemented and verified.
 
+## Password policy ownership
+
+Password policy is application state, not deployment configuration. The retired `ENTRY_MIN_PASSWORD_LENGTH` environment variable is not a supported runtime setting and is ignored. For each bookkeeping system, the authoritative minimum password length is the persisted **Settings → Security & Password Hardening** value (8–64 characters); it applies to that system's Books users and is managed independently per system. Catalog Administrator password operations retain their own application policy, and first-run Catalog Administrator setup requires at least 10 characters. Do not attempt to set a deployment-wide password minimum through the runtime environment file.
+
 ## Script documentation requirement
 
 Every script introduced or changed to read, validate, write, migrate or consume deployment configuration must have a corresponding entry in Deployment Scripts and System-wide Installation. Its documentation must state its purpose, invocation, inputs/outputs, permissions, failure behaviour, security assumptions and focused tests. Script changes without corresponding documentation are incomplete.
