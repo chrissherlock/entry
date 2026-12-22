@@ -325,7 +325,7 @@ NODE
           exit 0
         fi
         chmod +x "$REPO_DIR/scripts/start-entry.sh"
-        render_template "$UNIT_TPL" "" "$SVC_USER" "$SVC_GROUP" "" "$SYSTEMD_DATA_DIR" > "$UNIT_DEST"
+        render_template "$UNIT_TPL" "" "$SVC_USER" "$SVC_GROUP" "" "$SYSTEMD_DATA_DIR" "$SYSTEMD_ENV_FILE" "$SYSTEMD_HOST" "$SYSTEMD_PORT" "$SYSTEMD_NODE_ENV" > "$UNIT_DEST"
         systemctl daemon-reload
         systemctl enable --now entry.service
         echo "Installed and started system-wide systemd unit: $UNIT_DEST"
