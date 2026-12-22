@@ -94,6 +94,20 @@ test('missing environment files use defaults and malformed files fail closed', (
   assert.match(result.stderr, /failed to load runtime environment file/);
 });
 
+test('user runtime environment files with group/other permissions are rejected', (t) => {
+  const f = fixture(t);
+  fs.writeFileSync(path.join(f.root, '.env'), 'PORT=3650', { mode: 0o644 });
+  fs.chmodSync(path.join(f.root, '.env'), 0o644);
+  const script = 'source "$LOADER"; entry_load_environment "$ROOT"';
+  const result = spawnSync('bash', ['-c', script], {
+    cwd: f.root,
+    env: { PATH: process.env.PATH, HOME: f.root, ROOT: f.root, LOADER: f.loader },
+    encoding: 'utf8',
+  });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /must be owned by the service user and private/);
+});
+
 test('invalid runtime-mode values and symlinked environment files fail closed', (t) => {
   const f = fixture(t);
   fs.writeFileSync(path.join(f.root, '.env'), 'PORT=3600');
