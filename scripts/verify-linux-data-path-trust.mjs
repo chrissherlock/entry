@@ -194,7 +194,7 @@ export function verifyLinuxDataPathTrust({
       } else if (kind === 'group' && qualifier) {
         assertTrustedGroup(Number(qualifier), component);
       } else if (kind === 'group' && !qualifier) {
-        assertTrustedGroup(stat.gid, component);
+        if (!approvedStickyAncestor) assertTrustedGroup(stat.gid, component);
       }
     }
   }
