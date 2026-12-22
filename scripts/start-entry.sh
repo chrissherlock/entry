@@ -10,22 +10,24 @@
 
 set -euo pipefail
 
-ACTION="start"
-case "${1:-start}" in
-  start|--start) ACTION="start" ;;
-  restart|--restart) ACTION="restart" ;;
-  stop|--stop) ACTION="stop" ;;
-  status|--status) ACTION="status" ;;
+ACTION="${1:-start}"
+case "$ACTION" in
+  start|--start) shift || true; ACTION="start" ;;
+  restart|--restart) shift || true; ACTION="restart" ;;
+  stop|--stop) shift || true; ACTION="stop" ;;
+  status|--status) shift || true; ACTION="status" ;;
   -h|--help)
-    sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,10p' "$0" | sed 's/^# \\{0,1\\}//'
     exit 0
     ;;
   *)
-    echo "Unknown command: $1" >&2
-    echo "Usage: $0 [start|restart|stop|status]" >&2
+    echo "Unknown command: $ACTION" >&2
+    echo "Usage: $0 [start|restart|stop|status] [Node arguments for start]" >&2
     exit 2
     ;;
 esac
+SERVER_ARGS=()
+if [[ "$ACTION" == "start" ]]; then SERVER_ARGS=("$@"); fi
 
 # Resolve repository root even when called via symlink or another working directory
 SOURCE="${BASH_SOURCE[0]}"
@@ -250,4 +252,4 @@ fi
 
 cd "$REPO_DIR"
 # Replace shell with Node so systemd/launchd SIGTERM reaches Node directly
-exec "$NODE_BIN" "$REPO_DIR/src/index.js"
+exec "$NODE_BIN" "$REPO_DIR/src/index.js" "${SERVER_ARGS[@]}"
