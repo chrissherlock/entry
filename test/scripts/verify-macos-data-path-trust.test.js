@@ -1,0 +1,179 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { verifyMacOSDataPathTrust } from '../../scripts/verify-macos-data-path-trust.mjs';
+
+const root = '/Users/chris/Entry Data';
+const uid = 501;
+const entries = new Map([
+  ['/', { uid: 0, gid: 0, mode: 0o040755 }],
+  ['/Users', { uid: 0, gid: 80, mode: 0o040755 }],
+  ['/Users/chris', { uid, gid: 20, mode: 0o040700 }],
+  [root, { uid, gid: 20, mode: 0o040700 }],
+]);
+
+function fixture({ overrides = {}, acl = {}, groupNames = {} } = {}) {
+  const stats = new Map([...entries, ...Object.entries(overrides)]);
+  const fsApi = {
+    realpathSync: (target) => target,
+    lstatSync(target) {
+      const value = stats.get(target);
+      if (!value) {
+        const error = new Error('missing');
+        error.code = 'ENOENT';
+        throw error;
+      }
+      return {
+        uid: value.uid,
+        gid: value.gid,
+        mode: value.mode,
+        isSymbolicLink: () => value.symlink === true,
+        isDirectory: () => value.directory !== false,
+      };
+    },
+    accessSync() {},
+  };
+  const runner = (command, args) => {
+    if (command === 'ls') {
+      const target = args.at(-1);
+      const stat = stats.get(target);
+      if (!stat) return { status: 1, stdout: '', stderr: 'missing' };
+      const mode = (stat.mode & 0o7777).toString(8).padStart(4, '0');
+      const aclText = acl[target] || '';
+      const marker = aclText ? '+' : '';
+      return {
+        status: 0,
+        stdout: 'drwxr-xr-x' + marker + '  2 user staff 64 Dec 23 00:00 ' + target + '\n' + aclText,
+        stderr: '',
+      };
+    }
+    if (command === 'dscacheutil') {
+      const gid = args.at(-1);
+      const name = groupNames[gid];
+      return { status: name ? 0 : 1, stdout: name ? 'name: ' + name + '\ngid: ' + gid + '\n' : '', stderr: '' };
+    }
+    if (command === 'id' && args[0] === '-u') {
+      return { status: 1, stdout: '', stderr: 'unknown user' };
+    }
+    return { status: 1, stdout: '', stderr: 'unexpected command' };
+  };
+  return { fsApi, runner };
+}
+
+function verify(options = {}) {
+  const f = fixture(options);
+  return verifyMacOSDataPathTrust({
+    target: root,
+    fsApi: f.fsApi,
+    runner: f.runner,
+    platform: 'darwin',
+    uid,
+    username: 'chris',
+  });
+}
+
+test('accepts a private user-owned DATA_DIR with spaces in its path', () => {
+  const result = verify();
+  assert.equal(result.directory, root);
+  assert.equal(result.uid, uid);
+  assert.equal(result.components, 4);
+});
+
+test('rejects group-writable ancestors even when the group name is known', () => {
+  assert.throws(() => verify({
+    overrides: { '/Users': { uid: 0, gid: 20, mode: 0o040775 } },
+    groupNames: { 20: 'staff' },
+  }), /group-writable by a potentially shared group/);
+});
+
+test('allows a group-writable component only for the explicitly trusted admin group', () => {
+  assert.doesNotThrow(() => verify({
+    overrides: { '/Users': { uid: 0, gid: 80, mode: 0o040775 } },
+    groupNames: { 80: 'admin' },
+  }));
+});
+
+test('rejects other-writable targets', () => {
+  assert.throws(() => verify({
+    overrides: { [root]: { uid, gid: 20, mode: 0o040777 } },
+  }), /writable by everyone/);
+});
+
+test('rejects components owned by another untrusted UID', () => {
+  assert.throws(() => verify({
+    overrides: { '/Users/chris': { uid: 502, gid: 20, mode: 0o040700 } },
+  }), /owned by an untrusted UID/);
+});
+
+test('rejects symlinked ancestors', () => {
+  assert.throws(() => verify({
+    overrides: { '/Users/chris': { uid, gid: 20, mode: 0o040700, symlink: true } },
+  }), /symlink or non-directory/);
+});
+
+test('rejects non-directory ancestors', () => {
+  assert.throws(() => verify({
+    overrides: { '/Users/chris': { uid, gid: 20, mode: 0o100600, directory: false } },
+  }), /symlink or non-directory/);
+});
+
+test('rejects ACL entries granting another group directory mutation rights', () => {
+  assert.throws(() => verify({
+    acl: { '/Users/chris': ' 0: group:staff allow add_file,add_subdirectory,delete_child\n' },
+  }), /ACL grants an untrusted principal/);
+});
+
+test('rejects inherited ACL entries granting another user directory mutation rights', () => {
+  assert.throws(() => verify({
+    acl: { [root]: ' 0: user:other inherited allow add_file,delete_child\n' },
+  }), /ACL grants an untrusted principal/);
+});
+
+test('does not treat deny-only ACL entries as grants', () => {
+  assert.doesNotThrow(() => verify({
+    acl: { [root]: ' 0: group:everyone deny delete,delete_child\n' },
+  }));
+});
+
+test('fails closed when ls reports an ACL but its entries cannot be parsed', () => {
+  assert.throws(() => verify({
+    acl: { [root]: ' malformed ACL output\n' },
+  }), /Unrecognised macOS ACL entry/);
+});
+
+test('allows only the approved root-owned sticky shared temporary ancestors', () => {
+  const temporaryRoot = '/private/tmp';
+  const target = temporaryRoot + '/Entry Data';
+  const f = fixture({
+    overrides: {
+      '/private': { uid: 0, gid: 0, mode: 0o040755 },
+      [temporaryRoot]: { uid: 0, gid: 0, mode: 0o041777 },
+      [target]: { uid, gid: 20, mode: 0o040700 },
+    },
+  });
+  assert.doesNotThrow(() => verifyMacOSDataPathTrust({
+    target,
+    fsApi: f.fsApi,
+    runner: f.runner,
+    platform: 'darwin',
+    uid,
+    username: 'chris',
+  }));
+});
+
+test('rejects arbitrary root-owned sticky shared ancestors', () => {
+  assert.throws(() => verify({
+    overrides: { '/Users': { uid: 0, gid: 0, mode: 0o041777 } },
+  }), /Unrecognised sticky shared ancestor/);
+});
+
+test('rejects use outside macOS', () => {
+  const f = fixture();
+  assert.throws(() => verifyMacOSDataPathTrust({
+    target: root,
+    fsApi: f.fsApi,
+    runner: f.runner,
+    platform: 'linux',
+    uid,
+    username: 'chris',
+  }), /only available on Darwin/);
+});
