@@ -169,3 +169,200 @@ test('#658: authenticated non-tutorial system user cannot reset a tutorial syste
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+
+async function loginCatalogAdmin(baseUrl) {
+  const login = await postJson(baseUrl, '/api/v1/auth/login', {
+    mode: 'catalog',
+    username: 'catalog.admin',
+    password: 'CatalogSetupPassword#2026!',
+  });
+  assert.equal(login.status, 200);
+  const cookie = (login.headers.get('set-cookie') || '').split(';')[0];
+  assert.ok(cookie);
+  return cookie;
+}
+
+function makeCatalogWithAdmin(dir) {
+  return createCatalog(dir, {
+    skipEnvInitialAdmin: true,
+    initialAdmin: {
+      username: 'catalog.admin',
+      password: 'CatalogSetupPassword#2026!',
+    },
+  });
+}
+
+test('#658: Catalog Administrator can reset one explicitly selected tutorial system over HTTP', async () => {
+  const dir = makeTempDir();
+  const catalog = makeCatalogWithAdmin(dir);
+  const selected = catalog.createSystem({
+    name: 'Admin Selected Tutorial',
+    currency: 'AUD',
+    isTutorial: true,
+    provisionModulesNow: false,
+  });
+  const other = catalog.createSystem({
+    name: 'Admin Other Tutorial',
+    currency: 'AUD',
+    isTutorial: true,
+    provisionModulesNow: false,
+  });
+  const business = catalog.createSystem({
+    name: 'Admin Business',
+    currency: 'AUD',
+    provisionModulesNow: false,
+  });
+  const app = createApp(catalog, { disableRateLimit: true, disableAuthLockout: true });
+  const { server, baseUrl } = await startServer(app);
+  try {
+    const cookie = await loginCatalogAdmin(baseUrl);
+    const response = await postJson(
+      baseUrl,
+      '/api/v1/catalog/tutorial/reset',
+      { systemId: selected.id, signOut: false },
+      cookie
+    );
+    const responseBody = await response.text();
+    assert.equal(response.status, 200, responseBody);
+    assert.equal(JSON.parse(responseBody).deletedCount, 1);
+    assert.equal(catalog.getSystemById(selected.id), null);
+    assert.ok(catalog.getSystemById(other.id), 'unselected tutorial must remain');
+    assert.ok(catalog.getSystemById(business.id), 'business system must remain');
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await catalog.closeAll();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('#658: Catalog Administrator batch reset requires explicit allTutorials confirmation over HTTP', async () => {
+  const dir = makeTempDir();
+  const catalog = makeCatalogWithAdmin(dir);
+  const first = catalog.createSystem({
+    name: 'Admin Batch Tutorial One',
+    currency: 'AUD',
+    isTutorial: true,
+    provisionModulesNow: false,
+  });
+  const second = catalog.createSystem({
+    name: 'Admin Batch Tutorial Two',
+    currency: 'AUD',
+    isTutorial: true,
+    provisionModulesNow: false,
+  });
+  const business = catalog.createSystem({
+    name: 'Admin Batch Business',
+    currency: 'AUD',
+    provisionModulesNow: false,
+  });
+  const app = createApp(catalog, { disableRateLimit: true, disableAuthLockout: true });
+  const { server, baseUrl } = await startServer(app);
+  try {
+    const cookie = await loginCatalogAdmin(baseUrl);
+    for (const body of [{ signOut: false }, { allTutorials: false, signOut: false }]) {
+      const denied = await postJson(baseUrl, '/api/v1/catalog/tutorial/reset', body, cookie);
+      assert.equal(denied.status, 400);
+      assert.ok(catalog.getSystemById(first.id), 'first tutorial must survive an unconfirmed batch request');
+      assert.ok(catalog.getSystemById(second.id), 'second tutorial must survive an unconfirmed batch request');
+      assert.ok(catalog.getSystemById(business.id), 'business system must survive an unconfirmed batch request');
+    }
+
+    const confirmed = await postJson(
+      baseUrl,
+      '/api/v1/catalog/tutorial/reset',
+      { allTutorials: true, signOut: false },
+      cookie
+    );
+    const responseBody = await confirmed.text();
+    assert.equal(confirmed.status, 200, responseBody);
+    assert.equal(JSON.parse(responseBody).deletedCount, 2);
+    assert.equal(catalog.getSystemById(first.id), null);
+    assert.equal(catalog.getSystemById(second.id), null);
+    assert.ok(catalog.getSystemById(business.id), 'batch reset must preserve business systems');
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await catalog.closeAll();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('#658: archived and legacy-name-only system sessions cannot self-service reset over HTTP', async () => {
+  const dir = makeTempDir();
+  const catalog = makeCatalogWithAdmin(dir);
+  catalog.createSystem({
+    name: 'Active Business Anchor',
+    currency: 'AUD',
+    provisionModulesNow: false,
+  });
+  const password = 'LegacyTutorialPassword#2026!';
+  const archived = catalog.createSystem({
+    name: 'Archived Tutorial Session',
+    currency: 'AUD',
+    isTutorial: true,
+    provisionModulesNow: false,
+    initialAdmin: {
+      username: 'archived.owner',
+      password,
+      givenName: 'Archived',
+      familyName: 'Owner',
+      adminRole: 'admin',
+    },
+  });
+  const legacy = catalog.createSystem({
+    name: 'Mazo Resells legacy label',
+    currency: 'AUD',
+    provisionModulesNow: false,
+    initialAdmin: {
+      username: 'legacy.owner',
+      password,
+      givenName: 'Legacy',
+      familyName: 'Owner',
+      adminRole: 'admin',
+    },
+  });
+  const app = createApp(catalog, { disableRateLimit: true, disableAuthLockout: true });
+  const { server, baseUrl } = await startServer(app);
+  try {
+    const archivedLogin = await postJson(baseUrl, '/api/v1/auth/login', {
+      systemSlug: archived.slug,
+      username: 'archived.owner',
+      password,
+    });
+    assert.equal(archivedLogin.status, 200);
+    const archivedCookie = (archivedLogin.headers.get('set-cookie') || '').split(';')[0];
+    assert.ok(archivedCookie);
+    catalog.setSystemArchived(archived.id, true, 'catalog.admin');
+    const archivedDenied = await postJson(
+      baseUrl,
+      '/api/v1/catalog/tutorial/reset',
+      { signOut: false },
+      archivedCookie
+    );
+    assert.equal(archivedDenied.status, 403);
+    assert.ok(catalog.getSystemById(archived.id), 'archived tutorial must remain');
+
+    const legacyLogin = await postJson(baseUrl, '/api/v1/auth/login', {
+      systemSlug: legacy.slug,
+      username: 'legacy.owner',
+      password,
+    });
+    assert.equal(legacyLogin.status, 200);
+    const legacyCookie = (legacyLogin.headers.get('set-cookie') || '').split(';')[0];
+    assert.ok(legacyCookie);
+    catalog.catalogDb.prepare('UPDATE systems SET is_tutorial = 0, slug = ? WHERE id = ?')
+      .run('tutorial-mazo-resells', legacy.id);
+    const legacyDenied = await postJson(
+      baseUrl,
+      '/api/v1/catalog/tutorial/reset',
+      { signOut: false },
+      legacyCookie
+    );
+    assert.equal(legacyDenied.status, 403);
+    assert.ok(catalog.getSystemById(legacy.id), 'legacy-name/slug-only system must remain');
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await catalog.closeAll();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
