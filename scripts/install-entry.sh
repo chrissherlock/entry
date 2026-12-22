@@ -314,7 +314,7 @@ const requested = path.resolve(installDir, process.argv[3]);
 const helperUrl = pathToFileURL(path.join(installDir, 'scripts', 'read-env-file.mjs')).href;
 const { readEnvPathSettings } = await import(helperUrl);
 const settings = readEnvPathSettings(path.join(installDir, '.env'));
-if (Object.hasOwn(settings, 'DATA_DIR') || Object.hasOwn(settings, 'DB_PATH')) {
+if (Object.hasOwn(settings, 'DATA_DIR')) {
   const { resolveDataDirectory } = await import(pathToFileURL(path.join(installDir, 'scripts', 'resolve-data-dir.mjs')).href);
   const existing = resolveDataDirectory({ installDir, envSettings: settings });
   if (existing !== requested) {
@@ -337,7 +337,7 @@ if (fs.existsSync(envPath)) {
   const { readEnvPathSettings } = await import(helper);
   settings = readEnvPathSettings(envPath);
 }
-if (Object.hasOwn(settings, 'DATA_DIR') || Object.hasOwn(settings, 'DB_PATH')) process.exit(0);
+if (Object.hasOwn(settings, 'DATA_DIR')) process.exit(0);
 const legacy = path.join(installDir, 'src', 'data');
 function containsPersistentEntry(directory) {
   let stat;
@@ -396,7 +396,7 @@ if (fs.existsSync(envPath)) {
   const { readEnvPathSettings } = await import(helper);
   settings = readEnvPathSettings(envPath);
 }
-if (Object.hasOwn(settings, 'DATA_DIR') || Object.hasOwn(settings, 'DB_PATH')) process.exit(0);
+if (Object.hasOwn(settings, 'DATA_DIR')) process.exit(0);
 const legacy = path.join(installDir, 'src', 'data');
 function containsPersistentEntry(directory) {
   let stat;
@@ -560,7 +560,7 @@ fi
 
 echo ""
 echo "  Open in browser : http://${DISPLAY_HOST}:${PORT}"
-echo "  Data folder     : ${DATA_DIR:-$INSTALL_DIR/data}"
+echo "  Data folder     : ${DATA_DIR:-$INSTALL_DIR/src/data}"
 echo "  First-run token : ${DATA_DIR:-$INSTALL_DIR/data}/.first-run-setup-token (if fresh install)"
 echo "  Check status    : $INSTALL_DIR/scripts/start-entry.sh status"
 echo "  Restart server  : $INSTALL_DIR/scripts/start-entry.sh restart"
