@@ -177,6 +177,11 @@ function copyRegularFile(source, destination, expected, uid, gid) {
 }
 
 function inspectCopiedTree(root, uid, gid) {
+  const rootStat = fs.lstatSync(root);
+  if (rootStat.isSymbolicLink() || !rootStat.isDirectory() || rootStat.uid !== uid
+      || rootStat.gid !== gid || (rootStat.mode & 0o777) !== DIRECTORY_MODE) {
+    throw new Error('Destination root ownership or permissions differ from policy');
+  }
   const entries = [];
   function walk(directory, relative = '') {
     for (const name of fs.readdirSync(directory).sort()) {
