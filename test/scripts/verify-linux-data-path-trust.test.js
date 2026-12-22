@@ -41,7 +41,7 @@ test('rejects named ACL entries that grant write to an untrusted UID', (t) => {
   assert.throws(() => verifyLinuxDataPathTrust({ target: f.target, serviceUser: 'service', serviceGroup: 'entry-test', runner: f.runner }), /untrusted user/);
 });
 
-test('fails closed when getfacl is unavailable', (t) => {
+test('rejects default ACLs that make newly created entries writable by everyone', (t) => {\n  const f = fixture(t, { acl: 'user::rwx\\ngroup::---\\nother::---\\ndefault:user::rwx\\ndefault:group::---\\ndefault:other::rwx\\n' });\n  assert.throws(() => verifyLinuxDataPathTrust({ target: f.target, serviceUser: 'service', serviceGroup: 'entry-test', runner: f.runner }), /Default ACL grants write access to everyone/);\n});\n\ntest('fails closed when getfacl is unavailable', (t) => {
   const f = fixture(t);
   const runner = (command, args, options) => command === 'getfacl'
     ? { status: 127, error: new Error('not found') } : f.runner(command, args, options);
