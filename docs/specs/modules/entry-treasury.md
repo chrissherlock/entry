@@ -48,7 +48,7 @@ flowchart LR
 ## 2. Historical Decisions, Account Decisions & Module Domain Decisions
 - **Immutable Statement Evidence (`#196`, `b3d8e13e`):** Imported bank statement lines (`treasury_statement_lines`) are immutable; matching, unmatching, and excluding append decisions in `treasury_statement_matches` without rewriting bank evidence.
 - **AR Receipt Bank Settlement Separation (`ADR-0016`):** `Entry.Treasury` owns `TREASURY_AR_RECEIPT_SETTLED` (fixed Books-owned contract: `Dr Bank / Cr AR Cash Clearing`) — never overridable by a generic posting rule, preventing double-counting of customer revenue.
-- **Supplier Payment Settlement Separation (`ADR-0023`, proposed):** `Entry.Treasury` will own `TREASURY_AP_PAYMENT_SETTLED` only after a signed Payables handoff, an exact outgoing bank-transaction/statement-line match, and independent match approval. Books then posts the fixed `Dr AP / Cr Treasury Bank` journal. Payment approval or an operator execution declaration alone is not settlement. No current outbound-payment-to-statement linkage or producer is verified yet.
+- **Supplier Payment Settlement and Return Separation (`ADR-0023`, proposed):** `Entry.Treasury` owns `TREASURY_AP_PAYMENT_SETTLED` only after a signed Payables handoff, an exact outgoing bank-transaction/statement-line match, and independent match approval. Books posts the fixed `Dr AP / Cr Treasury Bank` journal. A later full return is a separate `TREASURY_AP_PAYMENT_RETURNED` event, emitted only after a positive return credit is matched to immutable statement evidence and independently approved. Books posts the linked compensation `Dr Treasury Bank / Cr AP` using the original governed accounts. Partial, net-of-fee, FX or ambiguous returns are held. Payment approval or an operator execution declaration alone is not settlement.
 - **Shared CSV Parser (`ADR-0017`):** Uses the platform RFC-4180 tokenizer with deterministic overlap fingerprinting to prevent duplicate statement imports.
 - **Account Confidentiality:** Bank GL accounts may be tagged `access_tier = 'banking'` in `Entry.Books`.
 
@@ -87,7 +87,10 @@ stateDiagram-v2
     PendingApproval --> Rejected : Approver rejects
     Approved --> Settled : Outgoing payment matched to imported statement line and independently approved then Books acknowledges settlement
     Settled --> Reconciled : Included in completed Treasury reconciliation
+    Settled --> Returned : Full bank return matched and independently approved; Books acknowledges compensation
+    Reconciled --> Returned : Later full bank return matched and independently approved; Books acknowledges compensation
     Rejected --> [*]
+    Returned --> [*]
     Reconciled --> [*]
 ```
 
