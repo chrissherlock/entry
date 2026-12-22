@@ -85,6 +85,10 @@ escape_systemd_value() {
   printf '%s' "$1" | sed -e 's,[\\],\\x5c,g' -e 's, ,\\x20,g' -e 's,",\\x22,g' -e 's,%,%%,g'
 }
 
+escape_plist_value() {
+  printf '%s' "$1" | sed -e 's/&/\\&amp;/g' -e 's/</\\&lt;/g' -e 's/>/\\&gt;/g'
+}
+
 render_template() {
   local tpl="$1"
   local log_dir="$2"
@@ -106,7 +110,11 @@ render_template() {
   local encoded_data_dir
   encoded_data_dir="$(escape_systemd_value "$data_dir")"
   local encoded_env_file="$env_file"
-  if [[ "$OS_NAME" == "Linux" ]]; then encoded_env_file="$(escape_systemd_value "$env_file")"; fi
+  if [[ "$OS_NAME" == "Linux" ]]; then
+    encoded_env_file="$(escape_systemd_value "$env_file")"
+  else
+    encoded_env_file="$(escape_plist_value "$env_file")"
+  fi
   local encoded_host="$(escape_systemd_value "$host")"
   local encoded_port="$(escape_systemd_value "$port")"
   local encoded_node_env="$(escape_systemd_value "$node_env")"
