@@ -59,12 +59,7 @@ export function switchDeploymentStorage({
   const environmentText = environmentOriginal.bytes.toString('utf8');
   const existingPaths = parseEnvPathSettings(environmentText);
   assertRuntimePathsMatchConfig(existingPaths, currentConfig);
-  const updatedEnvironment = updateStorageAssignments(
-    environmentText,
-    destination,
-    existingPaths,
-    currentConfig.installation.root,
-  );
+  const updatedEnvironment = updateStorageAssignments(environmentText, destination);
   const proposedConfig = validateDeploymentConfig({
     ...currentConfig,
     storage: { ...currentConfig.storage, dataDirectory: destination },
@@ -263,39 +258,22 @@ function assertRuntimePathsMatchConfig(settings, config) {
       throw new Error('Runtime DATA_DIR does not match the authoritative deployment config; refusing ambiguous migration state');
     }
   }
-  if (Object.hasOwn(settings, 'DB_PATH')) {
-    const runtimeDbPath = path.resolve(config.installation.root, settings.DB_PATH);
-    if (path.dirname(runtimeDbPath) !== configuredDirectory) {
-      throw new Error('Legacy runtime DB_PATH does not match the authoritative deployment config; refusing ambiguous migration state');
-    }
-  }
 }
 
-function updateStorageAssignments(content, destination, existing, installRoot) {
-  const updates = { DATA_DIR: destination };
-  if (Object.hasOwn(existing, 'DB_PATH')) {
-    const oldDbPath = path.resolve(installRoot, existing.DB_PATH);
-    const filename = path.basename(oldDbPath);
-    if (!filename || filename === '.' || filename === path.sep) {
-      throw new Error('Legacy DB_PATH does not identify a safe database filename');
-    }
-    updates.DB_PATH = path.join(destination, filename);
-  }
+function updateStorageAssignments(content, destination) {
   const lines = content.match(/[^\n]*\n|[^\n]+$/g) || [];
   const present = new Set();
   const output = lines.map((line) => {
     const newline = line.endsWith('\r\n') ? '\r\n' : (line.endsWith('\n') ? '\n' : '');
     const body = newline ? line.slice(0, -newline.length) : line;
-    const match = body.match(/^(\s*(?:export\s+)?)(DATA_DIR|DB_PATH)(\s*=\s*)(.*)$/);
-    if (!match || !Object.hasOwn(updates, match[2])) return line;
-    const key = match[2];
-    present.add(key);
-    return match[1] + key + match[3] + "'" + updates[key].replace(/'/g, "'\\''") + "'" + newline;
+    if (/^\s*(?:export\s+)?DB_PATH\s*=/.test(body)) return '';
+    const match = body.match(/^(\s*(?:export\s+)?)(DATA_DIR)(\s*=\s*)(.*)$/);
+    if (!match) return line;
+    present.add('DATA_DIR');
+    return match[1] + 'DATA_DIR' + match[3] + "'" + destination.replace(/'/g, "'\\''") + "'" + newline;
   });
   if (output.length && !output[output.length - 1].endsWith('\n')) output[output.length - 1] += '\n';
-  for (const [key, value] of Object.entries(updates)) {
-    if (!present.has(key)) output.push(key + "='" + value.replace(/'/g, "'\\''") + "'\n");
-  }
+  if (!present.has('DATA_DIR')) output.push("DATA_DIR='" + destination.replace(/'/g, "'\\''") + "'\n");
   return output.join('');
 }
 
