@@ -39,13 +39,12 @@ while [[ $# -gt 0 ]]; do
 done
 
 escape_sed() {
-  printf '%s' "$1" | sed 's/[\\\\&|]/\\\\&/g'
+  printf '%s' "$1" | sed 's/[\\&|]/\\&/g'
 }
 
 escape_systemd_value() {
-  # systemd parses C-style escapes after tokenization; encode whitespace and
-  # characters that could otherwise alter the directive's token/value syntax.
-  printf '%s' "$1" | sed -e 's/\\\\/\\\\x5c/g' -e 's/ /\\\\x20/g' -e 's/"/\\\\x22/g'
+  # Encode systemd-sensitive path characters as C-style escapes.
+  printf '%s' "$1" | sed -e 's/\\/\\x5c/g' -e 's/ /\\x20/g' -e 's/"/\\x22/g'
 }
 
 render_template() {
@@ -53,17 +52,17 @@ render_template() {
   local log_dir="$2"
   local svc_user="$3"
   local svc_group="$4"
-  local app_exec="${5:-$REPO_DIR/scripts/start-entry.sh}"
-  local data_dir="${6:-}"
+  local app_exec="\${5:-$REPO_DIR/scripts/start-entry.sh}"
+  local data_dir="\${6:-}"
   local encoded_data_dir
   encoded_data_dir="$(escape_systemd_value "$data_dir")"
-  sed \\
-    -e "s|__REPO_DIR__|$(escape_sed "$REPO_DIR")|g" \\
-    -e "s|__LOG_DIR__|$(escape_sed "$log_dir")|g" \\
-    -e "s|__USER__|$(escape_sed "$svc_user")|g" \\
-    -e "s|__GROUP__|$(escape_sed "$svc_group")|g" \\
-    -e "s|__APP_EXEC__|$(escape_sed "$app_exec")|g" \\
-    -e "s|__DATA_DIR__|$(escape_sed "$encoded_data_dir")|g" \\
+  sed \
+    -e "s|__REPO_DIR__|$(escape_sed "$REPO_DIR")|g" \
+    -e "s|__LOG_DIR__|$(escape_sed "$log_dir")|g" \
+    -e "s|__USER__|$(escape_sed "$svc_user")|g" \
+    -e "s|__GROUP__|$(escape_sed "$svc_group")|g" \
+    -e "s|__APP_EXEC__|$(escape_sed "$app_exec")|g" \
+    -e "s|__DATA_DIR__|$(escape_sed "$encoded_data_dir")|g" \
     "$tpl"
 }
 
