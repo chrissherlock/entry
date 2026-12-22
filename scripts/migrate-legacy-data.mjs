@@ -4,6 +4,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { readDeploymentConfig } from './read-deployment-config.mjs';
+import { planDeploymentConfigMigration } from './migrate-deployment-config.mjs';
 import { parseEnvPathSettings } from './read-env-file.mjs';
 import { inspectLegacyDataTree, copyAndVerifyLegacyData } from './copy-legacy-data.mjs';
 import { switchDeploymentStorage, restoreDeploymentStorage } from './switch-deployment-storage.mjs';
@@ -29,7 +30,7 @@ export function planLegacyDataMigration({
   const readConfig = dependencies.readConfig ?? readDeploymentConfig;
   const inspectTree = dependencies.inspectTree ?? inspectLegacyDataTree;
   const resolveIdentity = dependencies.resolveIdentity ?? resolveServiceIdentity;
-  const config = readConfig(configPath, { requireRootOwner });
+  const config = validateCurrentDeploymentConfig(readConfig(configPath, { requireRootOwner }));
   const source = path.join(config.installation.root, 'src', 'data');
 
   if (config.installation.mode !== 'system' || config.service.manager !== 'systemd') {
@@ -106,7 +107,7 @@ export async function migrateLegacyData({
   const switchStorage = dependencies.switchStorage ?? switchDeploymentStorage;
   const restoreStorage = dependencies.restoreStorage ?? restoreDeploymentStorage;
   const createController = dependencies.createController ?? createSystemdMigrationController;
-  const currentConfig = readConfig(plan.configFile, { requireRootOwner });
+  const currentConfig = validateCurrentDeploymentConfig(readConfig(plan.configFile, { requireRootOwner }));
   if (JSON.stringify(currentConfig) !== JSON.stringify(plan.config)) {
     throw new Error('Deployment config changed after migration preflight; refusing to stop the service');
   }
@@ -162,7 +163,7 @@ export async function migrateLegacyData({
       expectedCurrentEnvironmentSha256: originalEnvironmentDigest,
       requireRootOwner,
     });
-    const migratedConfig = readConfig(plan.configFile, { requireRootOwner });
+    const migratedConfig = validateCurrentDeploymentConfig(readConfig(plan.configFile, { requireRootOwner }));
     if (migratedConfig.storage.dataDirectory !== plan.destinationDirectory) {
       throw new Error('Committed deployment config does not point to the verified migration destination');
     }
@@ -329,6 +330,15 @@ function sameUnitSnapshots(left, right) {
     && left.stat.uid === right.stat.uid
     && left.stat.gid === right.stat.gid
     && left.bytes.equals(right.bytes);
+}
+
+
+function validateCurrentDeploymentConfig(config) {
+  const migrationPlan = planDeploymentConfigMigration(config);
+  if (migrationPlan.changed) {
+    throw new Error('Deployment config schema upgrade is required; run the explicit deployment-config migration before moving data');
+  }
+  return migrationPlan.config;
 }
 
 function publicPlan(plan) {
