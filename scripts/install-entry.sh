@@ -555,6 +555,14 @@ if [[ "$SYSTEM_WIDE" == "true" ]]; then
       --data-dir "$DATA_DIR" --service-user "$SVC_USER" --service-group "$SVC_GROUP"
   fi
 fi
+if [[ "$OS_NAME" == "Darwin" && "$SYSTEM_WIDE" != "true" ]]; then
+  DATA_DIR_ARGS=(--install-dir "$INSTALL_DIR" --environment-file "$ENV_FILE")
+  if [[ "$DATA_DIR_SET" == "true" ]]; then DATA_DIR_ARGS+=(--data-dir "$DATA_DIR"); fi
+  echo "==> Verifying macOS user-mode DATA_DIR trust before runtime configuration changes..."
+  DATA_DIR="$("$NODE_BIN" "$INSTALL_DIR/scripts/resolve-data-dir.mjs" "${DATA_DIR_ARGS[@]}")"
+  "$NODE_BIN" "$INSTALL_DIR/scripts/verify-macos-data-path-trust.mjs" --data-dir "$DATA_DIR"
+fi
+
 if [[ "$SYSTEM_WIDE" != "true" ]]; then
   ENTRY_ENV_FILE="$ENV_FILE"
   export ENTRY_ENV_FILE
@@ -669,7 +677,11 @@ echo "==> Installing & starting background service..."
 if [[ "$SYSTEM_WIDE" == "true" ]]; then
   "$INSTALL_DIR/scripts/install-service.sh" --system --data-dir "$DATA_DIR"
 else
-  "$INSTALL_DIR/scripts/install-service.sh"
+  if [[ "$OS_NAME" == "Darwin" && "$DATA_DIR_SET" == "true" ]]; then
+    "$INSTALL_DIR/scripts/install-service.sh" --data-dir "$DATA_DIR"
+  else
+    "$INSTALL_DIR/scripts/install-service.sh"
+  fi
 fi
 
 # 8. Verify server responds locally
