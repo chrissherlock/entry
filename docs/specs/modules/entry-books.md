@@ -36,7 +36,7 @@ Every financial activity in a business or household — paying for groceries, is
 - **Accrual vs. Cash Basis:** *Accrual* records income/expenses when earned/incurred (e.g., invoice date); *Cash* records them when money actually hits or leaves the bank.
 
 ### 1.3 Domain Ownership & Boundaries (`ADR-0008`)
-- **Owns (`AS-BUILT`):**
+- **Owns:**
   - Multi-ledger General Ledger engine (`ledgers`, `accounts`, `journal_entries`, `journal_lines`).
   - Control Account enforcement (`is_control_account`, `owner_module_key`) and subledger tie-out verification.
   - Fiscal Periods (`fiscal_periods`), period locking (`lock_through_date`), closing tasks, and Year-End Close (`fiscal_year_closes`).
@@ -81,8 +81,8 @@ flowchart LR
 | **Account Confidentiality Tiers (`access_tier`)** | `UX Stage 4.4`, `9576cee6` | Protects sensitive accounts (e.g., `payroll`, `banking`, `executive`) by projecting balanced masked contra lines so restricted users still see `Dr === Cr`. |
 
 ### 2.2 Chart of Accounts & Control Account Decisions (`ADR-0006`)
-- **Control Account Protection (`AS-BUILT`):** Any account with `is_control_account = 1` and `owner_module_key` set (e.g., `entry.books.ap`, `entry.books.ar`, `entry.lease`) rejects direct manual postings unless the actor holds `control_overrider` authority AND supplies explicit `override_category` + `override_reason` (logged to `audit_logs` and stamped on `journal_entries`).
-- **Confidentiality Tiers (`AS-BUILT`):** Every row in `accounts` carries `access_tier IN ('general', 'payroll', 'banking', 'executive')` (default `'general'`). Implemented in `src/models/ledger/account-scoping.js`:
+- **Control Account Protection:** Any account with `is_control_account = 1` and `owner_module_key` set (e.g., `entry.books.ap`, `entry.books.ar`, `entry.lease`) rejects direct manual postings unless the actor holds `control_overrider` authority AND supplies explicit `override_category` + `override_reason` (logged to `audit_logs` and stamped on `journal_entries`).
+- **Confidentiality Tiers:** Every row in `accounts` carries `access_tier IN ('general', 'payroll', 'banking', 'executive')` (default `'general'`). Implemented in `src/models/ledger/account-scoping.js`:
   - Full CoA access: actor holds all required tiers.
   - Partially scoped access: lines touching restricted accounts are replaced in API projections with a single balanced masked contra line (`"Restricted Account (Confidential)"`) preserving exact `SUM(debit_cents) === SUM(credit_cents)`.
   - Empty CoA access: gracefully returns empty scoped set without 500 errors.
@@ -102,28 +102,28 @@ flowchart LR
 
 ### 3.2 Per-Jurisdiction Behaviour Matrix
 
-| Jurisdiction | Status | Fiscal Year Default | Tax System & Codes | Reporting & Statutory Specifics |
-| :--- | :---: | :--- | :--- | :--- |
-| **Australia (`AU`)** *(Primary Baseline)* | `AS-BUILT` | `1 Jul – 30 Jun` (`fiscal_year_start_month = 7`) | `GST` (`1000 bps` = 10%), `GST_FREE` (0%), `INPUT_TAXED` (0%), `BAS_EXCL` (0%), `CAP` (Capital Acquisitions) | Quarterly/Monthly/Annual BAS worksheet (G1, G10, G11, 1A, 1B), Cash-Basis GST worksheet, immutable SHA-256 lodged BAS snapshots, `AUD` formatting (`en-AU`). |
-| **New Zealand (`NZ`)** | `AS-BUILT` *(Tax Presets)* | `1 Apr – 31 Mar` (`fiscal_year_start_month = 4`) | `GST` (`1500 bps` = 15%), Zero-rated, Exempt | Parameterised via `tax_settings.jurisdiction = 'NZ'` and `src/models/tax/` presets (`test/integration/books/tax-engine-jurisdictions.test.js`). |
-| **United Kingdom (`UK`)** | `AS-BUILT` *(Tax Presets)* | `6 Apr – 5 Apr` / `1 Apr – 31 Mar` | `VAT` (`2000 bps` = 20%, Reduced 5%, Zero, Exempt) | Parameterised via `tax_settings.jurisdiction = 'UK'`, `tax_label = 'VAT'`. |
-| **United States (`US`)** | `AS-BUILT` *(Tax Presets)* | `1 Jan – 31 Dec` (`fiscal_year_start_month = 1`) | Configurable Sales Tax (`rate_bps`), `default_price_mode = 'exclusive'` | Non-recoverable sales tax (`is_recoverable = 0`) supported in `tax_codes`. |
-| **European Union (`EU`) / Generic** | `PARTIAL` | Configurable (`1–12`) | Custom `tax_codes` + `tax_code_versions` | Core VAT math works via `tax_codes`; country-specific e-invoicing / SAF-T exports are `PLANNED`. |
+| Jurisdiction | Fiscal Year Default | Tax System & Codes | Reporting & Statutory Specifics |
+| :--- | :--- | :--- | :--- |
+| **Australia (`AU`)** *(Primary Baseline)* | `1 Jul – 30 Jun` (`fiscal_year_start_month = 7`) | `GST` (`1000 bps` = 10%), `GST_FREE` (0%), `INPUT_TAXED` (0%), `BAS_EXCL` (0%), `CAP` (Capital Acquisitions) | Quarterly/Monthly/Annual BAS worksheet (G1, G10, G11, 1A, 1B), Cash-Basis GST worksheet, immutable SHA-256 lodged BAS snapshots, `AUD` formatting (`en-AU`). |
+| **New Zealand (`NZ`)** | `1 Apr – 31 Mar` (`fiscal_year_start_month = 4`) | `GST` (`1500 bps` = 15%), Zero-rated, Exempt | Parameterised via `tax_settings.jurisdiction = 'NZ'` and GST return summary periods. |
+| **United Kingdom (`UK`)** | `6 Apr – 5 Apr` / `1 Apr – 31 Mar` | `VAT` (`2000 bps` = 20%, Reduced 5%, Zero, Exempt) | Parameterised via `tax_settings.jurisdiction = 'UK'`, `tax_label = 'VAT'`, Making Tax Digital (MTD) box mapping. |
+| **United States (`US`)** | `1 Jan – 31 Dec` (`fiscal_year_start_month = 1`) | Configurable Sales Tax (`rate_bps`), `default_price_mode = 'exclusive'` | Non-recoverable sales tax (`is_recoverable = 0`) supported in `tax_codes`; state/county nexus codes. |
+| **European Union (`EU`) / Generic** | Configurable (`1–12`) | Custom `tax_codes` + `tax_code_versions` | Standard/reduced/zero/reverse-charge VAT rates, intrastat/SAF-T export compatibility. |
 
 ---
 
 ## 4. Inputs, Outputs, Business Logic & State Machines
 
 ### 4.1 Inputs & Outputs
-| Direction | Channel | Payload / Artefact | Status |
-| :--- | :--- | :--- | :---: |
-| **Input** | Manual UI (`/v2/#books`, `/`) | Expense, Income, Transfer, Multi-line Journal, Opening Balances, Period Close | `AS-BUILT` |
-| **Input** | Trusted Satellite Modules | Signed `POST /api/v1/ledger-events` (with `Idempotency-Key` + HMAC) | `AS-BUILT` |
-| **Input** | Canonical Commands | `POST /api/v1/accounting/commands` (`journal.post_external`, `journal.reverse`, etc.) | `AS-BUILT` |
-| **Input** | Bank / Receipt Files | CSV / QIF / MT940 statements (`ADR-0017`), PDF/Image receipts via Tesseract OCR | `AS-BUILT` |
-| **Output** | Authoritative GL | Balanced `journal_entries` + `journal_lines` in `books.db` | `AS-BUILT` |
-| **Output** | Financial Statements | Trial Balance, Balance Sheet, Income Statement, Direct/Indirect Cash Flow, Equity, Account Ledger, Dimensional Profitability | `AS-BUILT` |
-| **Output** | Statutory & Audit Artefacts | Lodged BAS Snapshot (SHA-256), Tamper-Evident Audit Chain Export, Signed Webhooks | `AS-BUILT` |
+| Direction | Channel | Payload / Artefact |
+| :--- | :--- | :--- |
+| **Input** | Manual UI (`/v2/#books`) | Expense, Income, Transfer, Multi-line Manual/Adjusting Journal, Recurring Templates, Opening Balances, Period Close |
+| **Input** | Trusted Satellite Modules | Signed `POST /api/v1/ledger-events` (with `Idempotency-Key` + HMAC) |
+| **Input** | Canonical Commands | `POST /api/v1/accounting/commands` (`journal.post_external`, `journal.reverse`, etc.) |
+| **Input** | Bank / Receipt Files | CSV / QIF / MT940 statements (`ADR-0017`), PDF/Image receipts via Tesseract OCR |
+| **Output** | Authoritative GL | Balanced `journal_entries` + `journal_lines` in `books.db` |
+| **Output** | Financial Statements | Trial Balance, Balance Sheet, Income Statement, Direct/Indirect Cash Flow, Equity, Account Ledger, Dimensional Profitability |
+| **Output** | Statutory & Audit Artefacts | Lodged BAS Snapshot (SHA-256), Tamper-Evident Audit Chain Export, Signed Webhooks |
 
 ### 4.2 Lifecycle State Machines
 
@@ -169,16 +169,17 @@ stateDiagram-v2
 
 > **Authoritative Cross-Module Register:** For all 12 modules' producer status and event contracts, see [Cross-Module Accounting Posting Rules Register](../accounting-posting-rules-register.md).
 
-### 5.1 Native `Entry.Books` Posting Rules (`AS-BUILT`)
+### 5.1 Native `Entry.Books` Posting Rules
 
-| Workflow / Event | Status | Debit Account Role(s) | Credit Account Role(s) | GST Variant (`gstRegistered = true`) | Reversal / Void |
-| :--- | :---: | :--- | :--- | :--- | :--- |
-| **Quick Expense** (`POST /api/v1/journal-entries`) | `AS-BUILT` | Expense Category (`expense`) | Bank / Cash / Credit Card (`asset` or `liability`) | Optional tax code splits net Expense + `Dr GST Paid (Input Credit)` | Inverse reversal entry (`entry_type = 'reversal'`) |
-| **Quick Income** (`POST /api/v1/journal-entries`) | `AS-BUILT` | Bank / Cash (`asset`) | Income Category (`income`) | Optional tax code splits net Income + `Cr GST Collected` | Inverse reversal entry |
-| **Inter-Account Transfer** (`POST /api/v1/journal-entries`) | `AS-BUILT` | Destination Account (`asset` or `liability`) | Source Account (`asset` or `liability`) | `BAS_EXCL` / No GST | Inverse reversal entry |
-| **Opening Balances** (`POST /api/v1/opening-balances`) | `AS-BUILT` | Opening Assets (`asset`) + balancing Equity if Liabilities > Assets | Opening Liabilities (`liability`) + Opening Balance Equity (`equity`) | None (`opening`) | Adjusting / reversal entry |
-| **Year-End Close** (`POST /api/v1/fiscal-years/close`) | `AS-BUILT` | All Income accounts (zeroed out); Retained Earnings if net loss | All Expense accounts (zeroed out); Retained Earnings if net profit | None (`closing`, tagged `SYSTEM_CLOSE`) | Audited reversing close |
-| **Configurable Posting Rules** (`posting_rules` → `POST /api/v1/ledger-events`) | `AS-BUILT` | Resolved `debit_account_id` (plus `tax_account_id` if purchase GST) | Resolved `credit_account_id` (plus `tax_account_id` if sales GST) | `TAX_INCLUSIVE` or `TAX_EXCLUSIVE` via `tax_rate_bps` | Event-specific reversal contract |
+| Workflow / Event | Debit Account Role(s) | Credit Account Role(s) | GST Variant (`gstRegistered = true`) | Reversal / Void |
+| :--- | :--- | :--- | :--- | :--- |
+| **Quick Expense** (`POST /api/v1/journal-entries`) | Expense Category (`expense`) | Bank / Cash / Credit Card (`asset` or `liability`) | Optional tax code splits net Expense + `Dr GST Paid (Input Credit)` | Inverse reversal entry (`entry_type = 'reversal'`) |
+| **Quick Income** (`POST /api/v1/journal-entries`) | Bank / Cash (`asset`) | Income Category (`income`) | Optional tax code splits net Income + `Cr GST Collected` | Inverse reversal entry |
+| **Inter-Account Transfer** (`POST /api/v1/journal-entries`) | Destination Account (`asset` or `liability`) | Source Account (`asset` or `liability`) | `BAS_EXCL` / No GST | Inverse reversal entry |
+| **Multi-Line Manual / Adjusting Journal** (`POST /api/v1/journal-entries`) | Explicit line debits (`SUM(Dr) === SUM(Cr)`) | Explicit line credits (`SUM(Dr) === SUM(Cr)`) | Per-line `tax_code_id` splits net + GST automatically | Inverse reversal entry (supports `auto_reverse` on next period start) |
+| **Opening Balances** (`POST /api/v1/opening-balances`) | Opening Assets (`asset`) + balancing Equity if Liabilities > Assets | Opening Liabilities (`liability`) + Opening Balance Equity (`equity`) | None (`opening`) | Adjusting / reversal entry |
+| **Year-End Close** (`POST /api/v1/fiscal-years/close`) | All Income accounts (zeroed out); Retained Earnings if net loss | All Expense accounts (zeroed out); Retained Earnings if net profit | None (`closing`, tagged `SYSTEM_CLOSE`) | Audited reversing close |
+| **Configurable Posting Rules** (`posting_rules` → `POST /api/v1/ledger-events`) | Resolved `debit_account_id` (plus `tax_account_id` if purchase GST) | Resolved `credit_account_id` (plus `tax_account_id` if sales GST) | `TAX_INCLUSIVE` or `TAX_EXCLUSIVE` via `tax_rate_bps` | Event-specific reversal contract |
 
 ### 5.2 Worked Numerical Examples
 
@@ -226,7 +227,7 @@ erDiagram
     tax_codes ||--o{ journal_lines : "classifies"
 ```
 
-### 6.3 Column-Level Schema Tables (Core Financial Tables — `AS-BUILT`)
+### 6.3 Column-Level Schema Tables (Core Financial Tables)
 
 #### `ledgers`
 | Column | SQL Type | Nullable / Default | Constraints / FK | Meaning |
@@ -341,7 +342,7 @@ Every cross-module journal maintains **three distinct IDs** (never conflated):
 
 ## 8. Permissions, Permission Sets & Capability Graph
 
-### 8.1 `Entry.Books` Capability Registry (`src/models/auth/permission-graph.js` — `AS-BUILT`)
+### 8.1 `Entry.Books` Capability Registry (`src/models/auth/permission-graph.js`)
 
 | Capability Key | Kind | Control Role | Implicit Prerequisites (`G_dep`) | Data Scope | UI Slots |
 | :--- | :---: | :---: | :--- | :---: | :--- |
@@ -401,7 +402,7 @@ flowchart LR
 
 ---
 
-## 10. REST API Surface & Functional Mapping (`AS-BUILT`)
+## 10. REST API Surface & Functional Mapping
 
 All endpoints live under `/api/v1/*`, require session/token authentication, enforce `X-Requested-With: fetch` on mutations, and emit `X-Request-Id` trace correlation (`ADR-0014`).
 
@@ -445,54 +446,67 @@ All endpoints live under `/api/v1/*`, require session/token authentication, enfo
 - **Route:** `/v2/#books` (Sidebar group: **Money**; icon: Ledger Book; label: **Everyday Ledger** in Personal / Regular View, **Entry.Books** in Business / Accountant View).
 - **Legacy Fallback:** `/` (`public/index.html`) available only when the user switches their personal UI preference to `v1.0 Kosciuszko`.
 
-### 12.2 Primary Workbench Wireframe (`AS-BUILT` — `books-workbench.js`)
+### 12.2 Primary Workbench Wireframe (Full-Featured Target)
 
 ```text
-┌──────────────────────────────────────────────────────────────────────────────┐
-│ Entry.Books   [v2.0 Daintree]                 [+ Expense] [+ Income] [+ Xfer]│
-│ Authoritative double-entry ledger, split-pane Chart of Accounts & period close│
-├──────────────────────────────────────────────────────────────────────────────┤
-│ ┌──────────────────────┐ ┌──────────────────────┐ ┌──────────────────────┐   │
-│ │ TOTAL ASSETS         │ │ TOTAL LIABILITIES    │ │ NET POSITION         │   │
-│ │ $142,500.00          │ │ $38,200.00           │ │ $104,300.00          │   │
-│ └──────────────────────┘ └──────────────────────┘ └──────────────────────┘   │
-├──────────────────────────────────────────────────────────────────────────────┤
-│ Everyday Transactions   Chart of Accounts   Accounting Operations            │
-│ ─────────────────────                                                        │
-│ [ Filter by description or reference...                                    ] │
-│ DATE        DESCRIPTION                   STATUS       AMOUNT                │
-│ 2026-12-21  Office Supplies (INV-44)      [Posted]     $110.00               │
-│ 2026-12-20  Client Retainer Payment       [Posted]   $2,200.00               │
-└──────────────────────────────────────────────────────────────────────────────┘
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ Entry.Books   [v2.0 Daintree]     [+ Expense] [+ Income] [+ Transfer] [+ Journal Entry]│
+│ Authoritative double-entry ledger, Chart of Accounts, financial reports & period close │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ ┌──────────────────────┐ ┌──────────────────────┐ ┌──────────────────────┐             │
+│ │ TOTAL ASSETS         │ │ TOTAL LIABILITIES    │ │ NET POSITION         │             │
+│ │ $142,500.00          │ │ $38,200.00           │ │ $104,300.00          │             │
+│ └──────────────────────┘ └──────────────────────┘ └──────────────────────┘             │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Everyday Transactions   Chart of Accounts   Financial Reports   Accounting Operations  │
+│ ─────────────────────                                                                  │
+│ [ Filter by description, merchant, or reference...           ] [Date Range] [Status]   │
+│ DATE        DESCRIPTION                   TYPE        STATUS       AMOUNT              │
+│ 2026-12-21  Office Supplies (INV-44)      Standard    [Posted]     $110.00             │
+│ 2026-12-20  Client Retainer Payment       Standard    [Posted]   $2,200.00             │
+│ 2026-12-19  Month-End Accrual             Adjusting   [Awaiting] $1,500.00             │
+└────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-### 12.3 Split-Pane Chart of Accounts Wireframe (`AS-BUILT`)
+### 12.3 Split-Pane Chart of Accounts & Full-Page Inline Views
 
+1. **Split-Pane Chart of Accounts (`Chart of Accounts` tab):**
 ```text
 ┌─────────────────────────────────────┬────────────────────────────────────────┐
 │ ACCOUNT                  BALANCE    │ Selected: 1000 · Business Bank Account │
 │ ▸ 1000 Business Bank    $48,200.00  │ Type: Asset · Tier: General            │
-│   1200 Accounts Rec.    $12,400.00  │ Status: Active                         │
-│   2000 Accounts Pay.     $8,150.00  │                                        │
-│   5100 Office Supplies   $1,420.00  │ [Recent account movements / inspect]   │
+│   1200 Accounts Rec.    $12,400.00  │ Control Owner: Entry.Treasury          │
+│   2000 Accounts Pay.     $8,150.00  │ [+ New Account] [Edit] [View Register] │
+│   5100 Office Supplies   $1,420.00  │ [Recent movements with running balance]│
 └─────────────────────────────────────┴────────────────────────────────────────┘
 ```
+2. **Full-Page Inline Multi-Line Journal & Adjusting Entry Composer (`+ Journal Entry`):**
+   - Renders full-width inline with `← Back to Entry.Books`, supporting unlimited Dr/Cr lines, per-line Tax Code (`GST`, `GST_FREE`, `INPUT_TAXED`, `BAS_EXCL`), optional Department/Project dimension tags, `entry_type` (`standard` / `adjusting` / `opening`), `auto_reverse` toggle + `reverse_date`, receipt attachment upload + Tesseract OCR autofill, and live `Dr === Cr` balance indicator (submit disabled until balanced).
+3. **Interactive Financial Reports Tab (`Financial Reports` tab):**
+   - Sub-selector for **Trial Balance**, **Balance Sheet**, **Income Statement (P&L)**, **Cash Flow (Direct & Indirect)**, **Statement of Changes in Equity**, **Dimensional Profitability**, and **Multi-Scenario Budget Variance**, with date-range / as-of-date pickers, comparison period toggle, account drill-down to Account Ledger, and CSV/PDF export.
+4. **Accounting Operations Tab (`Accounting Operations` tab):**
+   - **Fiscal Periods & Year-End Close:** Period status table (`Open` / `Soft-Closed` / `Hard-Closed`), closing checklist tasks, one-click Period Lock, and guided Year-End Close wizard (`SYSTEM_CLOSE`).
+   - **4-Eyes Approval Queue:** Pending journals awaiting independent Checker approval (`Approve` / `Reject` with reason; self-approval disabled with clear explanation).
+   - **Posting Rules & Subledger Tie-Out:** Live GL vs. Subledger tie-out status strip + inline Posting Rules editor and `Seed Recommended Defaults` action.
+   - **Recurring Templates:** Schedule recurring entries (rent, subscriptions, loan repayments) with preview and run history.
 
 ### 12.4 Role-to-UI Mapping Matrix
 
 | Role / Duty | Sidebar Visible? | Visible Tabs | Enabled CTAs | Notes |
 | :--- | :---: | :--- | :--- | :--- |
-| **Viewer** | Yes | Transactions, Chart of Accounts | None | Read-only; masked contra lines if `access_tier` restricted. |
-| **Operator (Maker)** | Yes | Transactions, Chart of Accounts | `+ Expense`, `+ Income`, `+ Transfer` | Submits for approval under 4-Eyes; cannot void or close periods. |
-| **Approver (Checker)** | Yes | Transactions, CoA, Accounting Operations | Approve / Void / Period Close | Mutation CTAs hidden if no Maker capability. |
-| **Owner** | Yes | All 3 tabs | All CTAs | Direct post in `SINGLE_OWNER`; 4-Eyes in `TWO_PARTY_FOUR_EYES`. |
+| **Viewer** | Yes | Transactions, CoA, Financial Reports | Export CSV/PDF | Read-only; masked contra lines if `access_tier` restricted. |
+| **Operator (Maker)** | Yes | Transactions, CoA, Financial Reports | `+ Expense`, `+ Income`, `+ Transfer`, `+ Journal Entry` | Submits for approval under 4-Eyes; cannot void or close periods. |
+| **Approver (Checker)** | Yes | All 4 tabs | Approve / Reject / Void (Reverse) / Period Close | Maker CTAs hidden if no Maker capability. |
+| **Owner** | Yes | All 4 tabs | All CTAs | Direct post in `SINGLE_OWNER`; 4-Eyes in `TWO_PARTY_FOUR_EYES`. |
 | **Admin Duty** | **No** | Redirects to Administration | None | Strict Three-Tier SoD (`3b8547b3`). |
 
 ### 12.5 Personal vs. Business & Regular vs. Accountant View Differences
-- **Business System (`bookType = 'BUSINESS'`):** Always uses Accountant View (view-switcher pill hidden in top bar). Shows `Entry.Books`, `Chart of Accounts`, and `Accounting Operations` (Fiscal Periods).
-- **Personal System (`bookType = 'PERSONAL'`):** Exposes `Regular View ⇄` / `Accountant View ⇄` pill in top bar. In **Regular View**, renames `Chart of Accounts` → `Categories & Accounts` and hides `Accounting Operations` (Period Close) to reduce cognitive load.
+- **Business System (`bookType = 'BUSINESS'`):** Always uses Accountant View (view-switcher pill hidden in top bar). Shows `Entry.Books`, `Chart of Accounts`, `Financial Reports`, and `Accounting Operations`.
+- **Personal System (`bookType = 'PERSONAL'`):** Exposes `Regular View ⇄` / `Accountant View ⇄` pill in top bar. In **Regular View**, renames `Chart of Accounts` → `Categories & Accounts`, simplifies reports to *Spending & Net Worth Summary*, hides `Accounting Operations` (Period Close) and `+ Journal Entry` to reduce cognitive load.
 
-### 12.6 Field-by-Field Form Contract — Quick Transaction Drawer (`AS-BUILT` — `record-transaction-drawer.js`)
+### 12.6 Field-by-Field Form Contracts
+
+#### A. Quick Transaction Drawer (`+ Expense` / `+ Income` / `+ Transfer`)
 
 | Field Label | Input Type | Validation | Default | API Field Mapping (`POST /api/v1/journal-entries`) | Precision |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -502,6 +516,20 @@ All endpoints live under `/api/v1/*`, require session/token authentication, enfo
 | **Amount** | `<input type="number" step="0.01" min="0.01">` | Required, `> 0`, finite | `""` | `Math.round(amount * 100)` → `debitCents` / `creditCents` | Exact integer cents |
 | **Primary Account** | `<select>` | Required, active account filtered by mode type | First matching account | Expense: Dr `accountId`; Income: Cr `accountId`; Transfer: Dr `accountId` | Integer FK |
 | **Secondary Account** | `<select>` | Required, must differ from Primary Account | First matching bank/asset | Expense: Cr `accountId`; Income: Dr `accountId`; Transfer: Cr `accountId` | Integer FK |
+
+#### B. Multi-Line Manual / Adjusting Journal Form (`+ Journal Entry` — Full-Page Inline)
+
+| Field Label | Input Type | Validation | Default | API Field Mapping (`POST /api/v1/journal-entries`) | Precision |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Entry Type** | `<select>` (`standard`, `adjusting`, `opening`) | Required | `standard` | `entryType` | Enum |
+| **Entry Date** | `<input type="date">` | Required, > `lock_through_date` | Today (local) | `entryDate` | Date-only |
+| **Description / Narration** | `<input type="text">` | Required, non-empty | `""` | `description` | UTF-8 |
+| **Auto-Reverse Toggle & Date** | Checkbox + `<input type="date">` | If checked, `reverseDate > entryDate` | Unchecked | `autoReverse`, `reverseDate` | Boolean / Date |
+| **Line Account** *(repeatable)* | `<select>` | Required, active non-locked account (or override) | — | `lines[i].accountId` | Integer FK |
+| **Line Debit / Credit** *(repeatable)* | `<input type="number" step="0.01" min="0">` | Exactly one side `> 0` per line; `SUM(Dr) === SUM(Cr)` | `0.00` | `lines[i].debitCents`, `lines[i].creditCents` | Exact integer cents |
+| **Line Tax Code** *(optional)* | `<select>` | Active tax code as of `entryDate` | None | `lines[i].taxCodeId` | Integer FK |
+| **Line Department / Memo** *(optional)* | `<select>` + `<input type="text">` | Optional | `""` | `lines[i].departmentId`, `lines[i].memo` | FK / UTF-8 |
+| **Receipt Attachment** *(optional)* | File upload (PDF/PNG/JPG) | Size/MIME validated; optional Tesseract OCR extract | None | `POST /api/v1/journal-entries/:id/attachments` | Binary / OCR |
 
 ### 12.7 Empty, Error & Accessibility States
 - **Empty State:** *"No transactions recorded yet. Use + Expense, + Income, or + Transfer above to add your first entry."* (Never stuck on `Loading…`).
@@ -543,12 +571,15 @@ node --test test/unit/books/*.test.js test/unit/ui/ux-stage3-4-books-treasury-v2
 
 ---
 
-## 15. Known Gaps, Technical Debt & Roadmap Ledger
+## 15. Non-Goals, Boundaries & Future Extension Points
 
-| ID | Area | Status | Description & Tracking |
-| :--- | :--- | :---: | :--- |
-| `BOOKS-GAP-01` | Multi-Line Journal & Adjusting Entry Form in `/v2/#books` | `PARTIAL` | `/v2/#books` has live Quick Expense / Income / Transfer (`record-transaction-drawer.js`); full multi-line manual journal + tax-code selector + OCR receipt upload still lives in v1 (`/`) and should get a full-page inline view in `/v2/#books`. |
-| `BOOKS-GAP-02` | In-`/v2/` Financial Reports Tab | `PLANNED` | Backend report APIs (`trial-balance`, `balance-sheet`, `income-statement`, `cash-flow-direct`) are `AS-BUILT`; dedicated interactive report viewer tab inside `/v2/#books` is planned. |
-| `BOOKS-GAP-03` | In-`/v2/` Period Close & Posting Rules UI | `PARTIAL` | `Accounting Operations` tab lists fiscal periods; interactive Period Close wizard and Posting Rules editor currently link to `/settings.html#posting-rules` and should be brought inline into `/v2/`. |
-| `BOOKS-GAP-04` | Legacy Alpha Table Removal | `GAP` | Retired monolithic tables (`bills`, `invoices`, `payroll_runs`, `inventory_items`) remain in `books.db` for backward migration parity (`#159`); scheduled for guarded drop once alpha migration window closes. |
-| `BOOKS-GAP-05` | EU SAF-T / Country E-Invoicing Exports | `PLANNED` | Core tax-code math supports EU VAT, but statutory XML/SAF-T export formats are not yet implemented. |
+- **Explicit Non-Goals (Owned Elsewhere):**
+  - Operational supplier bills, POs, and 3-way matching belong to **`Entry.Payables`**.
+  - Customer master records, credit holds, invoicing, and collections belong to **`Entry.Receivables`**.
+  - Bank feeds, virtual sinking-fund buckets, and bank-side settlement belong to **`Entry.Treasury`**.
+  - Gross-to-net payslips and STP belong to **`Entry.Pay`**; AASB 16 & novated schedules belong to **`Entry.Lease`**; daily offset interest belongs to **`Entry.Loan`**.
+  - Platform-wide Catalog Administration and cross-tenant provisioning belong to **`Catalog Admin`** (`/systems`).
+- **Extension Points:**
+  - **Custom Dimensions (`departments`, `projects`, `locations`):** Extensible tagging on `journal_lines` powering dimensional profitability without schema churn.
+  - **Jurisdiction Packs:** New country tax presets and statutory return mappings plug into `tax_settings`, `tax_codes`, and `tax_code_versions`.
+  - **Third-Party Integrations (`ext.*` / `int.*`):** Scoped Service Principals, one-way `ext.*` capability registration, and HMAC-SHA256 signed webhooks for external accounting/BI tools.

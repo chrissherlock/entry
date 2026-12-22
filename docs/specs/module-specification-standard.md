@@ -18,20 +18,13 @@ Every module specification in [`docs/specs/modules/`](modules/README.md) serves 
 
 ---
 
-## 2. Truth Model & Implementation Status Badges
+## 2. Specification Philosophy: Complete, Fully Featured Target Contract
 
-Every module spec **MUST** follow the **As-Built + Clearly Badged Planned / Gap** truth model. Never present a planned or partial feature as if it were live in production code.
+Every module specification in `docs/specs/modules/` **MUST** describe the **complete, fully featured, production-grade module** — everything required for the module to be fully functional end-to-end across domain logic, accounting, database schema, APIs, permissions, SoD, jurisdictions, and v2.0 "Daintree" UI/UX:
 
-Use these four normative badges inline on workflows, endpoints, posting rules, and UI surfaces:
-
-| Badge | Meaning | Verification Requirement |
-| :--- | :--- | :--- |
-| `AS-BUILT` | Implemented in repository code and wired at runtime. | Must cite exact source file path(s) and test coverage. |
-| `PARTIAL` | Backend or subset exists, but UI, outbox producer, or edge workflow is incomplete. | Must state explicitly what works today and what is missing. |
-| `PLANNED` | Approved architectural target not yet implemented in code. | Must never be cited as active runtime behaviour. |
-| `GAP` | Known discrepancy between code, ADR, or accounting register. | Must cross-reference the tracking issue or register entry. |
-
-> **Precedence Rule:** For cross-module posting status, [accounting-posting-rules-register.md](accounting-posting-rules-register.md) is the central audit source of truth. Per-module posting sections must stay reconciled with it and cross-reference it explicitly.
+- **Specify the full target behaviour cleanly:** Include every workflow, table, endpoint, posting rule, wireframe, and form contract required for a fully featured module, **including capabilities not yet implemented in code**.
+- **Do not clutter normative sections with implementation-status disclaimers:** Specifications are **normative target blueprints**, not release notes. A separate implementation/diff process compares the spec against the codebase to identify and build unimplemented functionality.
+- **Keep live implementation audits in the central register:** Current source-verified producer and posting-path status is audited separately in [accounting-posting-rules-register.md](accounting-posting-rules-register.md) and [`CANONICAL_MODULE_REGISTRY`](../../src/models/shared/module-registry.js). Module specs cross-reference that register rather than duplicating per-feature `implemented` / `not implemented` flags throughout the spec body.
 
 ---
 
@@ -162,8 +155,9 @@ Every module specification **MUST** contain the following **15 sections in exact
 - **Authoritative Test Suites:** Table listing every unit, integration, architecture, and Playwright E2E test file that verifies this module's invariants, plus exact `node --test` command to run them.
 - **Acceptance Checklist for Changes:** What tests/docs MUST be updated whenever a developer modifies schema, posting rules, permissions, APIs, or UI.
 
-### Section 15 — Known Gaps, Technical Debt & Roadmap Ledger
-- Consolidated table of all `PARTIAL`, `PLANNED`, and `GAP` items referenced earlier in the spec, with priority, dependency, and tracking issue/plan reference.
+### Section 15 — Non-Goals, Boundaries & Future Extension Points
+- Explicit **Non-Goals** (capabilities deliberately excluded or owned by another module so implementers do not duplicate them).
+- **Extension Points** (`ext.*` namespaces, webhooks, custom dimensions, jurisdiction packs) designed for future expansion without breaking core invariants.
 
 ---
 
@@ -180,9 +174,9 @@ Every module specification **MUST** be grounded in a complete evidence sweep —
      - **Level 2 (ADRs):** `docs/adr/0001-*.md` through latest.
      - **Level 3 (Cross-Cutting Specs & APIs):** `docs/specs/*.md`, `docs/api/*.md`, `docs/architecture/*.md`, `docs/security/*.md`.
      - **Level 4 (Guides, Ops & Manuals):** `docs/guides/*.md`, `docs/operations/*.md`, `docs/manual/*.md`, and existing `docs/specs/modules/*.md`.
-   - Reconcile conflicts against live source code; whenever an older doc disagrees with live code, record the discrepancy with a `GAP` badge in **Section 15** rather than silently ignoring it.
-3. **Live Source Verification:**
-   - Verify every table column against `db.js` / migrations, every endpoint against Express routers, every capability/SoD rule against `permission-graph.js` & `sod-conflict-matrix.js`, and every UI screen/form against `apps/shell/public/v2/`.
+   - Reconcile conflicts across older docs and ADRs so the module spec establishes one coherent, unambiguous target contract.
+3. **Codebase Grounding & Completeness:**
+   - Ground existing tables, endpoints, permissions, and UI against live source code (`db.js`, Express routers, `permission-graph.js`, `sod-conflict-matrix.js`, `apps/shell/public/v2/`), and **extend** the specification cleanly with every missing workflow, endpoint, table, or UI screen needed for the module to be fully featured and functional.
 
 ---
 
@@ -199,5 +193,4 @@ Every module specification **MUST** be grounded in a complete evidence sweep —
 Once the first exemplar ([`entry-books.md`](modules/entry-books.md)) is reviewed and approved, and all 12 specs are upgraded to this standard, an architecture test in `test/architecture/module-registry/` will enforce:
 - Presence of the standardized metadata header (`Document Level`, `Canonical Module Key`, `Last Source Audit`).
 - Presence of all 15 mandatory top-level section headings (`## 1.` through `## 15.`).
-- Zero broken relative file links inside `docs/specs/modules/*.md`.
-- Every `AS-BUILT` codebase path cited in the header resolves to an existing file or directory in the repository.
+- Every relative file link inside `docs/specs/modules/*.md` resolves cleanly.
