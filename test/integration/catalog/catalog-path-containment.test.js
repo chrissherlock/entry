@@ -18,6 +18,7 @@ test('Catalog rejects traversal in persisted Books and ERP database paths before
     catalog.catalogDb
       .prepare('UPDATE systems SET db_filename = ? WHERE id = ?')
       .run('../' + path.basename(outsideDir) + '/books.db', books.id);
+    catalog.closeSystemContext(books.slug);
     assert.throws(() => catalog.getSystemContext(books.slug), /unsafe path component/i);
     assert.equal(fs.readFileSync(booksSentinel, 'utf8'), 'outside-books-sentinel');
 
@@ -27,6 +28,7 @@ test('Catalog rejects traversal in persisted Books and ERP database paths before
     catalog.catalogDb
       .prepare('UPDATE systems SET erp_db_filename = ? WHERE id = ?')
       .run('../' + path.basename(outsideDir) + '/erp.db', erp.id);
+    catalog.closeSystemContext(erp.slug);
     assert.throws(() => catalog.getSystemContext(erp.slug), /unsafe path component/i);
     assert.equal(fs.readFileSync(erpSentinel, 'utf8'), 'outside-erp-sentinel');
   } finally {
