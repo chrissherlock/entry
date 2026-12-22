@@ -1,3 +1,4 @@
+
 # System-wide systemd service for Entry (Linux)
 # Install to: /etc/systemd/system/entry.service
 # Replace __USER__, __GROUP__, and __REPO_DIR__ with your values (or run: sudo scripts/install-service.sh --system).
@@ -19,6 +20,7 @@ WorkingDirectory=__REPO_DIR__
 Environment=ENTRY_SYSTEM_WIDE=1
 Environment=ENTRY_ENV_FILE=__ENV_FILE__
 Environment=ENTRY_CONFIG_DATA_DIR=__DATA_DIR__
+Environment=DATA_DIR=__DATA_DIR__
 Environment=ENTRY_CONFIG_HOST=__HOST__
 Environment=ENTRY_CONFIG_PORT=__PORT__
 Environment=ENTRY_CONFIG_NODE_ENV=__NODE_ENV__

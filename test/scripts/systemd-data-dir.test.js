@@ -85,6 +85,7 @@ test('system-wide installer passes its persisted data directory to service insta
 
 test('systemd template receives the same configured data path for runtime and sandbox', () => {
   assert.match(template, /^Environment=ENTRY_CONFIG_DATA_DIR=__DATA_DIR__$/m);
+  assert.match(template, /^Environment=DATA_DIR=__DATA_DIR__$/m);
   assert.match(template, /^ReadWritePaths=__DATA_DIR__$/m);
   assert.match(template, /^Environment=ENTRY_ENV_FILE=__ENV_FILE__$/m);
   assert.doesNotMatch(template, /ReadWritePaths=__REPO_DIR__\/data/);

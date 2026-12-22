@@ -22,6 +22,7 @@ System-wide deployment policy is stored in the versioned, root-owned configurati
 | [`migrate-deployment-config.mjs`](../scripts/migrate-deployment-config.mjs) | Plans and explicitly applies sequential deployment-schema migrations; creates and verifies a protected backup before atomic replacement, and never changes persistent storage paths or reads the runtime environment file. | Dry-run with `--dry-run`; apply only with `--apply`. The installer invokes it only when the operator supplies `--system --migrate-config`. |
 | [`copy-legacy-data.mjs`](../scripts/copy-legacy-data.mjs) | Inspects, copies and verifies the legacy `<install-root>/src/data` tree without following symlinks or deleting the source. Applies explicit service UID/GID ownership and restrictive modes; refuses destination collisions and special files. | Dry-run/report by default; use `--apply` only after reviewing the manifest. This is the copy engine for #761; it does not stop services or change configuration. |
 | [`switch-deployment-storage.mjs`](../scripts/switch-deployment-storage.mjs) | Validates and transactionally switches deployment JSON and runtime environment storage paths after the copy engine verifies the destination; retains digest-verified backups and exposes rollback for later service-install/readiness failures. | Internal module imported by the explicit legacy data migration orchestrator; not a standalone storage-change command. |
+| [`systemd-migration.mjs`](../scripts/systemd-migration.mjs) | Stops and verifies the system-wide service is inactive, renders the unit through the shared service installer, verifies identity and storage paths, safely replaces/restores the unit, and provides explicit start/readiness and rollback-restart operations. | Internal module for the explicit legacy data migration orchestrator. Unit installation never starts or enables the service; activation and rollback restart are separate explicit calls. |
 
 ## Safe reading of data-directory settings
 
@@ -398,3 +399,26 @@ Focused tests:
 ```bash
 node --test test/scripts/switch-deployment-storage.test.js
 ```
+
+
+## Systemd migration lifecycle
+
+`scripts/systemd-migration.mjs` is the systemd lifecycle adapter used by the explicit legacy data migration workflow. It does not define a second unit template: its default renderer invokes `scripts/install-service.sh --system --dry-run` against the already-committed deployment configuration.
+
+### Safety and ordering
+
+1. Call `stopAndVerifyInactive()` before copying persistent data. It runs `systemctl stop entry.service` and requires `systemctl show --property=ActiveState --value entry.service` to return exactly `inactive`. A stop error or any other state is a hard failure.
+2. After the destination has been copied and verified and the deployment/runtime configuration has been switched, call `installGeneratedUnit({ config })`. It renders from the shared installer, validates `User`, `Group`, `ENTRY_ENV_FILE`, `ENTRY_CONFIG_DATA_DIR`, `DATA_DIR` and `ReadWritePaths` against the validated config, captures the previous unit and metadata, stores a protected digest-checked backup, atomically replaces the unit and runs `systemctl daemon-reload`. It never enables or starts the service.
+3. Call `activateAndWaitReady({ config })` only after the orchestrator has committed the new configuration and unit. It starts the service and probes the application's `/readyz` endpoint until ready or the bounded timeout expires. A readiness failure triggers a best-effort stop and is returned to the orchestrator for rollback.
+4. On rollback, restore the deployment/runtime config first, then call `restorePreviousUnit({ snapshot, configRestored: true, restartPreviousService: true, previousConfig })` only when the orchestrator has verified the old config is back. The helper restores the old unit and reloads systemd; it does not restart the old service unless explicitly requested with the config-restored confirmation.
+
+### Module API and testing
+
+- `createSystemdMigrationController(options)` creates a controller with injectable command runner, renderer, readiness probe, clock, and sleep function.
+- `stopAndVerifyInactive()` stops the unit and verifies the inactive state.
+- `installGeneratedUnit({ config })` installs and reloads without activation; passing `activate: true` is rejected.
+- `activateAndWaitReady({ config })` is the only normal activation method.
+- `restorePreviousUnit({ snapshot, ... })` restores the captured unit; a rollback restart requires both `restartPreviousService: true` and `configRestored: true`.
+- Focused tests: `node --test test/scripts/systemd-migration.test.js test/scripts/systemd-data-dir.test.js`.
+
+The default command runner uses argument arrays (never shell interpolation). Unit files and backups must be regular, non-symlink files in a protected real directory. Backups are retained for operator inspection/recovery and are not automatically deleted.
