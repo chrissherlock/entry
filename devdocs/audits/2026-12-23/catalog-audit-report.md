@@ -73,7 +73,30 @@ For each review area, the audit considered:
 
 A finding was logged only where a concrete gap was supported by the inspected implementation. “No new defect confirmed” means no additional finding was established in that review pass; it is not a guarantee that the area is defect-free.
 
-### 2.3 Limitations
+
+### 2.3 Audit dimensions applied
+
+This is an audit of the Catalog audit subsystem, not a security-only review. Security is one important dimension, but the subsystem must also be assessed as an evidence-producing and investigation tool. The review therefore considers the following dimensions:
+
+| Dimension | Application to the Catalog audit subsystem |
+|---|---|
+| **Security** | Authentication and authorisation boundaries, tampering, credential exposure and protection against unauthorised access. |
+| **Completeness** | Whether material operations, denials, failures, rollbacks and lifecycle transitions produce appropriate audit evidence. |
+| **Integrity** | Hash-chain semantics, event identity, ordering, corruption detection, migration preservation and verification. |
+| **Accuracy** | Correct actor attribution, timestamps, outcomes, reason codes, target identity and event representation. |
+| **Consistency** | Atomicity and semantic consistency across mutations, transactions, authentication, migration, export, backup/restore and cloning. |
+| **Privacy** | Minimisation and scoping of tenant, personal and credential information in events, exports and de-identified environments. |
+| **Availability and resilience** | Behaviour under request termination, database or process failure, slow clients, resource exhaustion and partial completion. |
+| **Performance and scalability** | Bounded memory and work for queries, pagination, export, verification and legacy migration as history grows. |
+| **Usability** | Whether administrators can filter, navigate, understand and export audit evidence without misleading controls or mixed/stale results. |
+| **Accessibility** | Semantic presentation, status communication, keyboard interaction and accessible use of the audit interface. |
+| **Operations and compliance** | Retention, archival, backup, restoration, monitoring, and the boundary between automated safeguards and operator responsibilities. |
+| **Maintainability** | Event schema/version evolution, documented contracts, testability and consistency between implementation, ADRs and operational guidance. |
+
+These dimensions are overlapping lenses, not mutually exclusive issue categories. Findings are logged against the concrete defect and may have multiple impacts. The current issue register includes usability, performance and resilience findings alongside security/privacy and integrity findings; that is intentional and within scope.
+
+
+### 2.4 Limitations
 
 - This is a source-and-test review, not a penetration test, production audit or independent cryptographic assessment.
 - No runtime test suite was executed during the audit batches.
