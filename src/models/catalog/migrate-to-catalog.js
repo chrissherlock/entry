@@ -29,14 +29,16 @@ export function openOrMigrateCatalog(dataDir = DEFAULT_DATA_DIR) {
     return databasePath;
   };
   const catalogDbPath = catalogDatabasePath('catalog.db', 'Catalog database path');
-  const legacyDbPath = catalogDatabasePath('ledger.db', 'Legacy database path');
-  const legacyAttachmentsDir = catalogPath('attachments', 'Legacy attachments directory');
-  const systemsDir = catalogPath('systems', 'Catalog systems directory');
-
-  if (fs.existsSync(catalogDbPath) || !fs.existsSync(legacyDbPath)) {
+  if (fs.existsSync(catalogDbPath)) {
     return createCatalog(resolvedDataDir);
   }
 
+  const legacyDbPath = catalogDatabasePath('ledger.db', 'Legacy database path');
+  if (!fs.existsSync(legacyDbPath)) {
+    return createCatalog(resolvedDataDir);
+  }
+  const legacyAttachmentsDir = catalogPath('attachments', 'Legacy attachments directory');
+  const systemsDir = catalogPath('systems', 'Catalog systems directory');
   fs.mkdirSync(systemsDir, { recursive: true });
 
   // 1. Preserve a clean backup of the legacy database
