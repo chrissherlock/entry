@@ -649,3 +649,31 @@ The policy trusts root and the configured service/operator UID. Every path compo
 External data directories are never created, chowned, chmodded or have their ACLs changed by Entry. Create and secure an external directory as an operator, then rerun installation. The managed `/var/lib/entry` directory is provisioned by Entry and subsequently checked against the same trust policy.
 
 This is a Linux system-wide policy only. macOS user-mode launchd runs as the installing user's UID and does not use this service-group validator; its separate path policy is not yet covered by macOS CI. The policy protects against different, untrusted UIDs under the inspected directory/ACL model. It does not protect against root, the trusted operator/service UID, or a compromised process running as that UID. The Catalog resolver's check/use race limitation remains separate and is tracked by [#673](https://github.com/chrissherlock/entry/issues/673).
+
+
+### `verify-linux-data-path-trust.mjs`
+
+This is an internal, Linux-only helper imported by `validate-external-data-dir.mjs` and `provision-system-data-dir.mjs`; it is not a standalone CLI command.
+
+**API:** `verifyLinuxDataPathTrust({ target, serviceUser, serviceGroup, fsApi?, runner?, platform? })`
+
+- `target`: existing canonical absolute directory whose path components must be inspected.
+- `serviceUser` / `serviceGroup`: configured non-root systemd identity. The user UID is the trusted operator/service UID; this helper does not create or migrate service accounts.
+- Optional `fsApi`, `runner` and `platform` parameters exist for deterministic tests and platform-gating; production callers use Node's filesystem and child-process APIs.
+
+**Success output:** a frozen object containing the canonical target, resolved numeric service UID/GID and number of inspected path components. **Failure:** throws an actionable error; callers abort installation before service activation.
+
+**Operations and permissions:** read-only filesystem inspection. It walks from filesystem root to target with `lstat`, resolves numeric UID/GID and account memberships using `id` and `getent`, and inspects each component's access/default ACL using `getfacl -c -p -n -E`. It does not create directories, probe-write files, or change ownership, mode bits or ACLs. It must run in the privileged installer context where it can inspect all path components and account memberships. The separate service-user access probe remains responsible for proving effective write access.
+
+**Trust checks:** only root and the configured service/operator UID may own path components. Group write is permitted only when account enumeration proves no other non-root UID shares that GID. Named user/group ACL write grants and unsafe default ACL grants are rejected. Empty, incomplete, malformed, duplicate or non-numeric ACL entries fail closed. Root-owned sticky shared directories are accepted only as ancestors, not as the configured target.
+
+**Focused tests:**
+
+```bash
+node --test \
+  test/scripts/verify-linux-data-path-trust.test.js \
+  test/scripts/validate-external-data-dir.test.js \
+  test/scripts/provision-system-data-dir.test.js
+```
+
+The helper's threat boundary excludes root, the trusted operator/service UID and compromised processes running as that UID. It does not solve same-UID path replacement races; those remain tracked separately in [#673](https://github.com/chrissherlock/entry/issues/673).
