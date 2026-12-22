@@ -15,25 +15,16 @@ export function decodeEnvValue(source, key = 'value') {
   if (source[index] !== "'") {
     throw new Error('Invalid environment value for ' + key + ': expected a single-quoted value');
   }
+  index += 1;
 
   while (index < source.length) {
     if (source[index] !== "'") {
-      throw new Error('Invalid environment value for ' + key + ': malformed quoted value');
-    }
-    index += 1;
-    let closed = false;
-    while (index < source.length) {
-      if (source[index] === "'") {
-        index += 1;
-        closed = true;
-        break;
-      }
       value += source[index];
       index += 1;
+      continue;
     }
-    if (!closed) {
-      throw new Error('Invalid environment value for ' + key + ': unterminated quote');
-    }
+
+    index += 1;
     if (index === source.length) break;
     if (source[index] !== '\\' || source[index + 1] !== "'" || source[index + 2] !== "'") {
       throw new Error('Invalid environment value for ' + key + ': unexpected text after quoted value');
