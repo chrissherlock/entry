@@ -65,7 +65,7 @@ describe('Per-Module RBAC & Cross-Module SoD Conflict Matrix — Unit Tests (ADR
 
   it('does not count inactive Payables specialist grants as creators or approvers in SoD', () => {
     for (const operationalRole of ['none', 'viewer']) {
-      for (const domainRole of ['ap_clerk', 'ap_approver']) {
+      for (const domainRole of ['ap_clerk', 'ap_approver', 'ap_payment_releaser']) {
         const result = evaluateSodConflicts({
           grants: {
             modules: {
@@ -89,6 +89,10 @@ describe('Per-Module RBAC & Cross-Module SoD Conflict Matrix — Unit Tests (ADR
     });
     assert.ok(!separatedClerk.conflicts.some((conflict) => conflict.ruleCode === 'SOD-HIGH-05'));
     assert.ok(!separatedApprover.conflicts.some((conflict) => conflict.ruleCode === 'SOD-HIGH-05'));
+    const separatedReleaser = evaluateSodConflicts({
+      grants: { modules: { payables: { operationalRole: 'approver', domainRole: 'ap_payment_releaser' } } },
+    });
+    assert.ok(!separatedReleaser.conflicts.some((conflict) => conflict.ruleCode === 'SOD-HIGH-05'));
   });
 
   it('lets specialist domain roles narrow higher tiers without inheriting other specialist duties', () => {
@@ -283,6 +287,10 @@ describe('Per-Module RBAC & Cross-Module SoD Conflict Matrix — Unit Tests (ADR
     assert.throws(() => validateDomainRole('treasury', 'ap_clerk'), (err) => err.code === 'INVALID_DOMAIN_ROLE');
     assert.equal(Object.keys(MODULE_ROLE_CATALOG).length, 12);
     assert.equal(validateDomainRole('receivables', 'ar_cash_applier'), 'ar_cash_applier');
+    assert.equal(validateDomainRole('payables', 'ap_payment_releaser'), 'ap_payment_releaser');
+    assert.equal(validateModuleGrant('payables', 'approver', 'ap_payment_releaser'), 'ap_payment_releaser');
+    assert.equal(validateDomainRole('payables', 'ap_payment_releaser'), 'ap_payment_releaser');
+    assert.equal(validateModuleGrant('payables', 'approver', 'ap_payment_releaser'), 'ap_payment_releaser');
     assert.throws(() => validateDomainRole('receivables', 'ap_clerk'), (err) => err.code === 'INVALID_DOMAIN_ROLE');
 
     assert.equal(mapLegacyGlobalRoleToModuleGrants('user').books.operationalRole, 'operator');

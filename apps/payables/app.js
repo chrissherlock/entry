@@ -240,7 +240,7 @@ export function createPayablesApp({
     }
   });
 
-  router.post('/api/v1/purchase-orders', authMw, (req, res) => {
+  router.post('/api/v1/purchase-orders', authMw, requirePayablesCapability('payables:purchase_order:create'), (req, res) => {
     try {
       const po = getContext(req).service.createPurchaseOrder(req.body ?? {});
       res.status(201).json({ purchaseOrder: po });
@@ -249,7 +249,7 @@ export function createPayablesApp({
     }
   });
 
-  router.post('/api/v1/receipts', authMw, (req, res) => {
+  router.post('/api/v1/receipts', authMw, requirePayablesCapability('payables:receipt:create'), (req, res) => {
     try {
       const receipt = getContext(req).service.recordReceipt(req.body ?? {});
       res.status(201).json({ receipt });
@@ -365,7 +365,7 @@ export function createPayablesApp({
       handleError(res, req, err);
     }
   });
-  router.post('/api/v1/outbox/dispatch', authMw, async (req, res) => {
+  router.post('/api/v1/outbox/dispatch', authMw, requirePayablesCapability('payables:outbox:dispatch'), async (req, res) => {
     try {
       const baseUrl = resolveTrustedErpBooksBaseUrl(req);
       const authHeaders = {};

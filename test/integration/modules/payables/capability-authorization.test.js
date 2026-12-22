@@ -27,7 +27,7 @@ test('Payables batch release requires the resolved release capability', () => {
   const middleware = createPayablesCapabilityMiddleware('payables:batch:release');
 
   const releaser = invoke(middleware, {
-    modules: { payables: { operationalRole: 'approver', domainRole: '' } },
+    modules: { payables: { operationalRole: 'approver', domainRole: 'ap_payment_releaser' } },
   });
   assert.equal(releaser.nextCalled, true);
   assert.equal(releaser.statusCode, 200);
@@ -81,6 +81,12 @@ test('Payables supplier management requires its explicit capability and respects
   });
   assert.equal(operator.nextCalled, true);
   assert.equal(operator.statusCode, 200);
+
+  const apClerk = invoke(middleware, {
+    modules: { payables: { operationalRole: 'operator', domainRole: 'ap_clerk' } },
+  });
+  assert.equal(apClerk.nextCalled, true);
+  assert.equal(apClerk.statusCode, 200);
 
   const viewer = invoke(middleware, {
     modules: { payables: { operationalRole: 'viewer', domainRole: '' } },
@@ -139,4 +145,29 @@ test('Payables bill creation requires its explicit capability', () => {
   assert.equal(apApprover.nextCalled, false);
   assert.equal(apApprover.statusCode, 403);
   assert.equal(apApprover.body.code, 'PAYABLES_CAPABILITY_FORBIDDEN');
+});
+
+test('Payables AP Clerk can perform procurement, receiving and outbox dispatch, but not payment release', () => {
+  for (const capability of [
+    'payables:purchase_order:create',
+    'payables:receipt:create',
+    'payables:outbox:dispatch',
+  ]) {
+    const apClerk = invoke(createPayablesCapabilityMiddleware(capability), {
+      modules: { payables: { operationalRole: 'operator', domainRole: 'ap_clerk' } },
+    });
+    assert.equal(apClerk.nextCalled, true, `AP Clerk should hold ${capability}`);
+
+    const apApprover = invoke(createPayablesCapabilityMiddleware(capability), {
+      modules: { payables: { operationalRole: 'approver', domainRole: 'ap_approver' } },
+    });
+    assert.equal(apApprover.nextCalled, false, `AP Bill Approver must not hold ${capability}`);
+    assert.equal(apApprover.statusCode, 403);
+
+    const paymentReleaser = invoke(createPayablesCapabilityMiddleware(capability), {
+      modules: { payables: { operationalRole: 'approver', domainRole: 'ap_payment_releaser' } },
+    });
+    assert.equal(paymentReleaser.nextCalled, false, `AP Payment Releaser must not hold ${capability}`);
+    assert.equal(paymentReleaser.statusCode, 403);
+  }
 });

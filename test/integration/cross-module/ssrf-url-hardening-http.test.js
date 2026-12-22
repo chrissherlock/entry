@@ -48,7 +48,7 @@ test('HTTP SSRF hardening (#72, #73): tie-out ignores leasingBaseUrl and all 7 s
         leases: { operationalRole: 'owner', isModuleAdmin: false },
         loans: { operationalRole: 'owner', isModuleAdmin: false },
         treasury: { operationalRole: 'owner', isModuleAdmin: false },
-        payables: { operationalRole: 'owner', isModuleAdmin: false },
+        payables: { operationalRole: 'operator', domainRole: 'ap_clerk', isModuleAdmin: false },
         projects: { operationalRole: 'owner', isModuleAdmin: false },
         assets: { operationalRole: 'owner', isModuleAdmin: false },
         investments: { operationalRole: 'owner', isModuleAdmin: false },

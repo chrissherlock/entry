@@ -53,7 +53,7 @@ test('SINGLE_OWNER governance mode surfaces SoD overlaps as non-blocking INFORMA
   assert.equal(resolved.ui.zeroPermissionFallback, false);
 });
 
-test('Sparse Releaser role hides Bills tab, lands on Payment Batches, and inherits treasury:account:lookup', () => {
+test('Dedicated AP payment releaser sees batches but not supplier or bill tabs', () => {
   const closure = computeTransitiveClosure(['payables:batch:release']);
   assert.ok(closure.includes('payables:batch:read'));
   assert.ok(closure.includes('treasury:account:lookup'));
@@ -61,12 +61,56 @@ test('Sparse Releaser role hides Bills tab, lands on Payment Batches, and inheri
 
   const resolved = resolveActorCapabilities({
     moduleGrants: {
+      payables: { operationalRole: 'approver', domainRole: 'ap_payment_releaser' },
+    },
+  });
+  assert.ok(resolved.capabilities.includes('payables:batch:release'));
+  assert.equal(resolved.capabilities.includes('payables:bill:approve'), false);
+  assert.equal(resolved.ui.workbenches.payables.visible, true);
+  assert.equal(resolved.ui.workbenches.payables.defaultLandingTab, 'payables.tab.batches');
+  assert.ok(resolved.ui.workbenches.payables.tabs.includes('payables.tab.batches'));
+  assert.equal(resolved.ui.workbenches.payables.tabs.includes('payables.tab.bills'), false);
+  assert.equal(resolved.ui.workbenches.payables.tabs.includes('payables.tab.suppliers'), false);
+});
+
+test('AP Bill Approver can approve bills but cannot release payment batches', () => {
+  const resolved = resolveActorCapabilities({
+    moduleGrants: {
       payables: { operationalRole: 'approver', domainRole: 'ap_approver' },
     },
   });
-  assert.equal(resolved.ui.workbenches.payables.visible, true);
-  assert.equal(resolved.ui.workbenches.payables.defaultLandingTab, 'payables.tab.bills');
-  assert.equal(resolved.ui.workbenches.payables.tabs.includes('payables.tab.suppliers'), false);
+  assert.ok(resolved.capabilities.includes('payables:bill:approve'));
+  assert.equal(resolved.capabilities.includes('payables:batch:release'), false);
+});
+
+test('AP Clerk capability set covers supplier, PO, receipt, bill, batch preparation and outbox dispatch only', () => {
+  const resolved = resolveActorCapabilities({
+    moduleGrants: {
+      payables: { operationalRole: 'operator', domainRole: 'ap_clerk' },
+    },
+  });
+  for (const capability of [
+    'payables:supplier:manage',
+    'payables:purchase_order:create',
+    'payables:receipt:create',
+    'payables:bill:create',
+    'payables:batch:draft',
+    'payables:outbox:dispatch',
+  ]) assert.ok(resolved.capabilities.includes(capability), `AP Clerk missing ${capability}`);
+  assert.equal(resolved.capabilities.includes('payables:batch:release'), false);
+  assert.equal(resolved.capabilities.includes('payables:bill:approve'), false);
+});
+
+test('Purchase-order, receipt and outbox dispatch actions inherit their resource reads and lookups', () => {
+  const po = computeTransitiveClosure(['payables:purchase_order:create']);
+  assert.ok(po.includes('payables:purchase_order:read'));
+  assert.ok(po.includes('payables:supplier:lookup'));
+  const receipt = computeTransitiveClosure(['payables:receipt:create']);
+  assert.ok(receipt.includes('payables:receipt:read'));
+  assert.ok(receipt.includes('payables:purchase_order:lookup'));
+  assert.ok(receipt.includes('payables:supplier:lookup'));
+  const outbox = computeTransitiveClosure(['payables:outbox:dispatch']);
+  assert.ok(outbox.includes('payables:outbox:read'));
 });
 
 test('Zero-permission authenticated user triggers zeroPermissionFallback with zero sidebar groups', () => {

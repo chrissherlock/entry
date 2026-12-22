@@ -49,8 +49,9 @@ export const MODULE_ROLE_CATALOG = Object.freeze({
     tiers: STANDARD_MODULE_TIERS,
     domainRoles: [
       { key: '', label: 'Standard Tier Permissions' },
-      { key: 'ap_clerk', label: 'AP Clerk (Create Vendors & Enter Bills)' },
-      { key: 'ap_approver', label: 'AP Approver (Approve Payment Runs & POs)' },
+      { key: 'ap_clerk', label: 'AP Clerk (Manage Suppliers, Procurement, Receipts & Bills)' },
+      { key: 'ap_approver', label: 'AP Bill Approver (Approve supplier bills)' },
+      { key: 'ap_payment_releaser', label: 'AP Payment Releaser (Release approved payment batches)' },
     ],
   },
   tax: { label: 'Entry.Tax', tiers: STANDARD_MODULE_TIERS, domainRoles: [{ key: '', label: 'Standard Tier Permissions' }] },
@@ -298,6 +299,7 @@ export const DOMAIN_ROLE_TIER_COMPATIBILITY = Object.freeze({
   payables: Object.freeze({
     ap_clerk: Object.freeze(['operator', 'approver', 'owner']),
     ap_approver: Object.freeze(['approver', 'owner']),
+    ap_payment_releaser: Object.freeze(['approver', 'owner']),
   }),
   receivables: Object.freeze({
     ar_billing_clerk: Object.freeze(['operator', 'approver', 'owner']),
