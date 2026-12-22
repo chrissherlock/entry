@@ -107,12 +107,9 @@ test('Layer 3 Slice 1: 3-way PO+Receipt matching, duplicate invoice blocking, an
     const approved = svc.approvePaymentBatch({ batchId: batch.id, approverId: 'controller.sam' });
     assert.equal(approved.status, 'APPROVED');
 
+    const blockedBatch = svc.createPaymentBatch({ bookId: 'b1', preparedBy: 'ap.other' });
     assert.throws(
-      () => svc.createPaymentBatch({ bookId: 'b1', preparedBy: 'ap.other' }) && svc.addPaymentItem({
-        batchId: db.prepare('SELECT MAX(id) AS id FROM payables_payment_batches').get().id,
-        invoiceId: matched.invoice.id,
-        createdBy: 'ap.other',
-      }),
+      () => svc.addPaymentItem({ batchId: blockedBatch.id, invoiceId: matched.invoice.id, createdBy: 'ap.other' }),
       (err) => err instanceof PayablesError && err.code === 'INVOICE_NO_OUTSTANDING_BALANCE'
     );
     const voided = svc.voidPaymentBatch({ batchId: batch.id, actorId: 'controller.sam', reason: 'Payment instruction cancelled before Treasury hand-off.' });
