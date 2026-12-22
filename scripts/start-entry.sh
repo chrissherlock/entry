@@ -17,7 +17,7 @@ case "$ACTION" in
   stop|--stop) shift || true; ACTION="stop" ;;
   status|--status) shift || true; ACTION="status" ;;
   -h|--help)
-    sed -n '2,10p' "$0" | sed 's/^# \\{0,1\\}//'
+    sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
     exit 0
     ;;
   *)
