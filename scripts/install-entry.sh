@@ -151,6 +151,10 @@ if [[ "$SYSTEM_WIDE" == "true" && ( -e "$DEPLOYMENT_CONFIG" || -L "$DEPLOYMENT_C
     echo "Error: configured service user/group do not exist; refusing update." >&2
     exit 1
   fi
+  if [[ "$CONFIG_SERVICE_USER" != "$SUDO_USER" || "$CONFIG_SERVICE_GROUP" != "$(id -gn "$SUDO_USER")" ]]; then
+    echo "Error: this installer version can only activate the sudo user's primary service identity. Custom service identity support is completed by the deployment service integration in #765." >&2
+    exit 1
+  fi
   if [[ "$DATA_DIR_SET" != "true" ]]; then
     DATA_DIR="$(printf '%s' "$CONFIG_JSON" | "$NODE_BIN" -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).storage.dataDirectory))')"
   fi
