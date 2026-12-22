@@ -18,7 +18,7 @@
 
 ### 1.1 Module Overview & Role in Entry.ERP
 **`Entry.Payables`** is the **Accounts Payable (AP) / Procure-to-Pay (P2P)** module in Layer 3 of Entry.ERP. It owns supplier obligations, invoice approval and posting provenance, and the preparation and lifecycle of invoice-backed payment items. An approved payment item is handed to `Entry.Treasury` for manual external execution and bank-evidence reconciliation. Payables does not execute bank transfers or infer settlement from approval, a typed reference, or a Treasury operator declaration.
-- **Who uses it:** Business bookkeepers, AP clerks (Makers), Finance Managers / Approvers (Checkers), and Treasurers (Releasers). Personal household users typically do not need POs or payment batches and use `Entry.Books` directly for everyday bills.
+- **Who uses it:** AP Clerks (Makers), AP Bill Approvers (Checkers), AP Payment Releasers (Releasers), and Treasury operators who handle downstream manual bank execution and statement reconciliation. These are distinct duties; a Payables Releaser does not become a Treasury cash handler. Personal household users typically do not need POs or payment batches and use `Entry.Books` directly for everyday bills.
 
 ### 1.2 Plain-English Domain Glossary
 - **Supplier / Vendor:** A company or contractor you buy goods or services from on credit (e.g., Net 30 days).
