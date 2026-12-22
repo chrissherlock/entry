@@ -253,7 +253,51 @@ if [[ "$SYSTEM_WIDE" == "true" && "$CONFIG_PRESENT" != "true" ]]; then
       DATA_DIR="$( "$NODE_BIN" -e 'const path=require("node:path"); process.stdout.write(path.resolve(process.argv[1], process.argv[2])+"\\n")' "$INSTALL_DIR" "$DATA_DIR" )"
       DATA_DIR_RESOLVED="true"
     fi
-  else
+ 
+    if "$NODE_BIN" --input-type=module - "$INSTALL_DIR" <<'NODE'
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+const installDir = process.argv[2];
+const envPath = path.join(installDir, '.env');
+let settings = {};
+if (fs.existsSync(envPath)) {
+  const helper = pathToFileURL(path.join(installDir, 'scripts', 'read-env-file.mjs')).href;
+  const { readEnvPathSettings } = await import(helper);
+  settings = readEnvPathSettings(envPath);
+}
+if (Object.hasOwn(settings, 'DATA_DIR') || Object.hasOwn(settings, 'DB_PATH')) process.exit(0);
+const legacy = path.join(installDir, 'src', 'data');
+function containsPersistentEntry(directory) {
+  if (!fs.existsSync(directory)) return false;
+  const stat = fs.lstatSync(directory);
+  if (stat.isSymbolicLink() || !stat.isDirectory()) return true;
+  for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+    const child = path.join(directory, entry.name);
+    if (entry.isSymbolicLink() || entry.isFile()) return true;
+    if (entry.isDirectory() && containsPersistentEntry(child)) return true;
+    if (!entry.isDirectory() && !entry.isFile()) return true;
+  }
+  return false;
+}
+if (containsPersistentEntry(legacy)) {
+  console.error('Legacy application data was found at ' + legacy + '.');
+  console.error('The existing legacy data must be explicitly migrated; --data-dir does not bypass this safety check.');
+  process.exit(23);
+}
+NODE
+    then
+      :
+    else
+      status=$?
+      if [[ "$status" -eq 23 ]]; then
+        echo "Error: existing data requires an explicit, verified migration before this upgrade can continue." >&2
+      else
+        echo "Error: could not safely inspect legacy data/configuration; refusing the upgrade." >&2
+      fi
+      exit 1
+    fi
+ else
     # Inspect existing configuration without executing .env. An explicitly
     # configured DATA_DIR/DB_PATH remains authoritative; otherwise the old
     # application default is <install-root>/src/data. Detect meaningful legacy
@@ -297,6 +341,8 @@ if (containsPersistentEntry(legacy)) {
 }
 NODE
     then
+      :
+    else
       status=$?
       if [[ "$status" -eq 23 ]]; then
         echo "Error: existing data requires an explicit, verified migration before this upgrade can continue." >&2
