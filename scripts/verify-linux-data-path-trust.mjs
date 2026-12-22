@@ -78,11 +78,11 @@ export function verifyLinuxDataPathTrust({
       throw new Error('Cannot inspect /etc/nsswitch.conf; refusing to trust group-writable path component: ' + component);
     }
     const sources = new Map();
-    for (const line of String(configuration).split('\\n')) {
+    for (const line of String(configuration).split('\n')) {
       const content = line.replace(/#.*/, '').trim();
-      const match = /^(passwd|group):\\s*(.*)$/.exec(content);
+      const match = /^(passwd|group):\s*(.*)$/.exec(content);
       if (!match) continue;
-      const entries = match[2].replace(/\\[[^\\]]*\\]/g, ' ').trim().split(/\\s+/).filter(Boolean);
+      const entries = match[2].replace(/\[[^\]]*\]/g, ' ').trim().split(/\s+/).filter(Boolean);
       sources.set(match[1], entries);
     }
     for (const database of ['passwd', 'group']) {
