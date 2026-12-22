@@ -93,7 +93,7 @@ test('refuses success when service-user write verification fails', (t) => {
 
 test('installer provisions the managed default before dependency install and service activation', () => {
   const call = installer.indexOf('provision-system-data-dir.mjs');
-  const npmInstall = installer.indexOf('npm --prefix "$INSTALL_DIR" install');
+  const npmInstall = installer.indexOf('"$NPM_BIN" --prefix "$INSTALL_DIR" install');
   const serviceActivation = installer.indexOf('install-service.sh" --system --data-dir "$DATA_DIR"');
   assert.ok(call >= 0 && call < npmInstall && npmInstall < serviceActivation);
   assert.match(installer, /if \[\[ "\$DATA_DIR" == "\/var\/lib\/entry" \]\]; then/);
