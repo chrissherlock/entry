@@ -131,8 +131,8 @@ flowchart TD
     OUT1 --> BOOKS[Dispatch PROJECT_COST_ALLOCATED to Entry.Books]
     BOOKS --> EVAL{Client Contract<br/>EVM / PoC Run?}
     EVAL -->|Yes| POC[Calculate Cumulative PoC &<br/>Incremental Earned Revenue]
-    POC --> OUT2[Enqueue project.revenue_recognized]
-    EVAL -->|CIP Complete| COMM[Commission CIP Total<br/>into Entry.Assets]
+    POC --> WORKPAPER[Retain PoC / milestone workpaper<br/>and provide billing data to Receivables]
+    EVAL -->|CIP Complete| COMM[Prepare CIP hand-off<br/>to Entry.Assets]
 ```
 
 ### 4.4 Project Lifecycle State Machine (UML State Machine)
@@ -231,11 +231,12 @@ sequenceDiagram
     participant Outbox as project_events_outbox
     participant Books as Entry.Books
 
-    Checker->>Proj: POST /projects/api/v1/projects/:id/evm-poc
-    Proj->>Proj: Compute PoC % & incremental earned revenue cents
-    Proj->>Proj: Calculate and retain PoC / milestone workpaper
-    Note over Proj,Books: PROJECT_WIP_RECOGNIZED and PROJECT_ASSET_CAPITALIZED have Books handlers, but current producer call sites are not verified
-    Note over Proj: Only PROJECT_COST_ALLOCATED is currently verified as an emitted Books event
+    Checker->>Proj: Approve project cost allocation
+    Proj->>Proj: Validate WBS treatment and source provenance
+    Proj->>Outbox: Persist cost allocation + PROJECT_COST_ALLOCATED atomically
+    Outbox->>Books: Signed accounting event + Idempotency-Key
+    Books-->>Outbox: Validated Books event and journal acknowledgement
+    Note over Proj,Books: PoC/WIP recognition and CIP commissioning remain operational workflows; Books handlers exist but producer call sites are not verified
 ```
 
 ---
