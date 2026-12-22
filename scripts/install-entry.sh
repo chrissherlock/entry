@@ -250,7 +250,7 @@ if [[ "$SYSTEM_WIDE" == "true" && "$CONFIG_PRESENT" != "true" ]]; then
       DATA_DIR="$("$NODE_BIN" "$INSTALL_DIR/scripts/resolve-data-dir.mjs" --install-dir "$INSTALL_DIR" --env-file "$INSTALL_DIR/.env" --data-dir "$DATA_DIR")"
       DATA_DIR_RESOLVED="true"
     else
-      DATA_DIR="$( "$NODE_BIN" -e 'const path=require("node:path"); process.stdout.write(path.resolve(process.argv[1], process.argv[2])+"\\n")' "$INSTALL_DIR" "$DATA_DIR" )"
+      DATA_DIR="$( "$NODE_BIN" -e 'const path=require("node:path"); process.stdout.write(path.resolve(process.argv[1], process.argv[2]))' "$INSTALL_DIR" "$DATA_DIR" )"
       DATA_DIR_RESOLVED="true"
     fi
  
