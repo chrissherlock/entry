@@ -225,6 +225,26 @@
   <li><strong>Managed Integration Identities, Outbox Webhooks &amp; Observability:</strong> Provision least-privilege <code>int:&lt;slug&gt;</code> principals (<code>/api/v1/integrations</code>) with credential rotation and revocation, subscribe to HMAC-SHA256 signed transactional outbox webhooks (<code>/api/v1/webhooks/subscriptions</code>, <code>/api/v1/outbox/*</code>) with operator replay, and trace or reconcile external references via <code>/api/v1/integrations/trace</code>, <code>/reconcile</code>, and <code>/metrics</code>.</li>
 </ul>
 
+<hr />
+
+<h2 id="7-8-v2-tenant-admin-and-diagnostics">7.8 Tenant Administration in v2.0 Daintree (Effective Access, World Maps &amp; Native Diagnostics)</h2>
+
+<p>When signed in under <strong>Admin Duty</strong> inside Entry.ERP v2.0 (<code>/v2/</code>), tenant administrators manage access, governance, and diagnostics without leaving the modern shell (use the top-bar sidebar button or <code>Ctrl+\</code> / <code>&#8984;\</code> to hide/show the sidebar, and click <strong>?</strong> in the top bar anytime to open this manual):</p>
+
+<ul>
+  <li><strong>Users Directory &amp; Live Roles Preview (Settings &rarr; People &amp; Access &rarr; Users Directory):</strong> Select any user and click <strong>Roles &amp; Grants</strong> to adjust per-workspace roles. A live <em>Before Saving</em> preview immediately shows direct permissions, auto-included dropdown lookups, and any Separation of Duties (SoD) warnings as you change dropdowns.</li>
+  <li><strong>Effective Access Tree, Dependency Chart &amp; Screen Map (Settings &rarr; People &amp; Access &rarr; Effective Access):</strong>
+    <ul>
+      <li><strong>Tree View:</strong> Plain-English expandable tree showing each workspace&rsquo;s sidebar visibility, exact screen tabs and buttons unlocked, auto-included dropdown lookups, and one-click <strong>View conflict &rarr;</strong> links.</li>
+      <li><strong>Dependency Chart:</strong> Visual 3-column cross-workspace dependency flow, double-click Action-Level workspace drill-down, and (for Business Owners &amp; Super Admins with <code>settings:dag:read</code>) the panoramic <strong>Full System DAG</strong>.</li>
+      <li><strong>Screen Map:</strong> Visual UX navigation DAG from the Entry.ERP Shell to reachable screens, tabs, inline forms, and cross-workspace handoffs.</li>
+      <li><strong>HTML &amp; PDF Reports:</strong> Click <strong>Export HTML Report</strong> or <strong>Print / Save PDF</strong> to generate a self-contained audit report with embedded vector SVG charts, a structured SoD Conflicts table, and tailored remediation steps.</li>
+    </ul>
+  </li>
+  <li><strong>System Overview &amp; World Map (Settings &rarr; Tenant Diagnostics &rarr; System Overview &amp; Blueprint):</strong> Available to Business Owners and Super Admins (<code>settings:dag:read</code>). Includes the side-by-side <strong>Role Access Matrix</strong> (click any role column header to highlight its footprint across the system), an interactive <strong>Inspect Any Permission</strong> panel, a clickable <strong>Permission &rarr; Screen World Map</strong> (click any Permission, Screen Tab, or Form/Button box to inspect who has access and what rules apply), the <strong>12-Module Architecture Map</strong>, and HTML/PDF export.</li>
+  <li><strong>Native v2 Request Traces &amp; Audit Trail (Settings &rarr; Tenant Diagnostics):</strong> Search correlated tenant traces by Request ID, Trace ID, or module, inspect chronological event timelines inline, export JSON trace bundles, and filter or export the tenant <strong>Audit Trail</strong> to CSV directly inside v2.</li>
+</ul>
+
           </div>
           <footer class="manual-chapter-footer">
             <a href="06-appendices-and-practice-lab.html" class="btn btn-ghost btn-sm">&larr; 6. Cheat Sheet, Glossary &amp; Practice Lab</a>

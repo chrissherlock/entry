@@ -1,7 +1,7 @@
 # Developer Guide: Permission Graph (`G_dep` / `G_sod`) & UI Capabilities
 
 - **Source Module:** [`src/models/auth/permission-graph.js`](../../src/models/auth/permission-graph.js)
-- **HTTP Endpoints:** `GET /api/v1/me/capabilities`, `GET /api/v1/workbench/summary` (mounted in [`src/app.js`](../../src/app.js))
+- **HTTP Endpoints:** `GET /api/v1/me/capabilities`, `GET /api/v1/workbench/summary`, `GET /api/v1/erp/permission-tree`, `POST /api/v1/erp/permission-tree/preview`, `GET /api/v1/erp/system-blueprint` (mounted in [`src/app.js`](../../src/app.js))
 - **Normative Specs & ADRs:** [ADR-0012](../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md), [Entry UX Architecture Spec](../specs/entry-ux-architecture-spec.md)
 - **Automated Verification:** `test/unit/auth/permission-graph.test.js`, `test/architecture/ux/ui-capability-fuzz.test.js`, `test/integration/api/workbench-capabilities.test.js`
 
@@ -37,6 +37,10 @@ Both endpoints require authentication (`requireAuth`) and emit `Cache-Control: n
 - **`GET /api/v1/me/capabilities`:** Resolves the caller's `erp.db` per-module grants (or single-DB legacy fallback via `mapLegacyGlobalRoleToModuleGrants()`), computes the transitive capability closure, evaluates SoD, and returns `{ user, system, governanceMode, uiProfile, activeDuty, isErpAdmin, accessTiers, controlRoles, capabilities, sodConflicts, modules, ui }`.
   - `ui` is produced by the pure `composeWorkbenchUiState()` projector (`zeroPermissionFallback`, `sidebarGroups`, `workbenches[moduleKey] = { visible, defaultLandingTab, tabs, showTopActionBar, actions, handoffMode }`).
 - **`GET /api/v1/workbench/summary`:** Uses the same capability resolution to return permission-filtered `headlineMetrics` (max 4), `needsAttention`, and `workspaces` for the Home Workbench.
+- **`GET /api/v1/erp/permission-tree?userId=<id>` (Admin Duty):** Calls `buildPermissionTree()` to project a selected user's **Module → Resource → Capability** tree (distinguishing `direct` vs. `inherited` `G_dep` prerequisites, `sharedByCount`, `uiSlots`, and inline `G_sod` conflict targets), plus `canViewFullDag` for the signed-in caller.
+- **`POST /api/v1/erp/permission-tree/preview` (Admin Duty):** Dry-run `buildPermissionTree()` preview for unsaved `{ moduleGrants, isErpAdmin }` edits inside the **Roles & Grants** editor so admins see auto-included lookups and SoD warnings before saving.
+- **`GET /api/v1/erp/system-blueprint` (Admin Duty + `settings:dag:read`):** Returns the complete, unfiltered 12-workspace + Tenant Settings & IAM blueprint powering **Settings → Tenant Diagnostics → System Overview & Blueprint** (Role Access Matrix, Permission → Screen World Map, clickable Tab/Form Inspector, and 12-Module Architecture Map).
+- **Full-DAG Least-Privilege Gate (`settings:dag:read` / `hasFullDagPermission()`):** Automatically enabled for **Business Owners** (`operationalRole === 'owner'`) and **Super Admins / ERP Admins** (`isErpAdmin`), and withheld from regular `viewer` / `operator` / `approver` accounts so low-privilege staff cannot inspect hidden workspaces or system-wide control topology.
 
 ---
 
