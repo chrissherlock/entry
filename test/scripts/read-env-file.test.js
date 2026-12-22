@@ -8,7 +8,8 @@ import { decodeEnvValue, parseEnvPathSettings, readEnvPathSettings } from '../..
 
 test('decodes values emitted by update-env-file, including spaces and escaped single quotes', () => {
   assert.equal(decodeEnvValue("' /var/lib/entry data '", 'DATA_DIR'), ' /var/lib/entry data ');
-  assert.equal(decodeEnvValue(String.raw\`'/var/lib/entry'\\''s data'\`, 'DATA_DIR'), "/var/lib/entry's data");
+  const escapedQuote = "'" + '/var/lib/entry' + "'" + String.fromCharCode(92) + "''" + "s data'";
+  assert.equal(decodeEnvValue(escapedQuote, 'DATA_DIR'), "/var/lib/entry's data");
 });
 
 test('reads DATA_DIR and legacy DB_PATH while ignoring unrelated entries and comments', () => {
