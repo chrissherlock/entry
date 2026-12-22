@@ -196,7 +196,7 @@ test('system-wide dry-run rejects malformed deployment config before rendering a
 
 test('service installer preflights runtime environment access before activation', () => {
   const source = fs.readFileSync(serviceScript, 'utf8');
-  const accessCheck = source.indexOf('runuser -u "$SVC_USER" -- test -r "$SYSTEMD_ENV_FILE"');
+  const accessCheck = source.indexOf('runuser -u "$SVC_USER" -g "$SVC_GROUP" -- test -r "$SYSTEMD_ENV_FILE"');
   const daemonReload = source.indexOf('systemctl daemon-reload', accessCheck);
   assert.ok(accessCheck >= 0 && accessCheck < daemonReload);
   assert.match(source, /configured runtime environment file is missing or is not a regular file/);
