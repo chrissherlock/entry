@@ -59,6 +59,23 @@ if [[ "$DATA_DIR_OVERRIDE_SET" == "true" && "$SYSTEM_WIDE" != "true" ]]; then
   exit 2
 fi
 
+USER_ENV_FILE=""
+if [[ "$SYSTEM_WIDE" != "true" ]]; then
+  if [[ -n "${ENTRY_ENV_FILE:-}" ]]; then
+    USER_ENV_FILE="$ENTRY_ENV_FILE"
+    if [[ "$USER_ENV_FILE" != /* ]]; then USER_ENV_FILE="$REPO_DIR/$USER_ENV_FILE"; fi
+    if [[ -L "$USER_ENV_FILE" || ( -e "$USER_ENV_FILE" && ! -f "$USER_ENV_FILE" ) || ! -f "$USER_ENV_FILE" ]]; then
+      echo "Error: configured runtime environment file is missing or unsafe: $USER_ENV_FILE" >&2
+      exit 1
+    fi
+  elif [[ -L "$REPO_DIR/.env" ]]; then
+    echo "Error: refusing to install a service with a symlinked .env file." >&2
+    exit 1
+  elif [[ -f "$REPO_DIR/.env" ]]; then
+    USER_ENV_FILE="$REPO_DIR/.env"
+  fi
+fi
+
 escape_sed() {
   printf '%s' "$1" | sed 's/[\\&|]/\\&/g'
 }
@@ -88,7 +105,8 @@ render_template() {
   fi
   local encoded_data_dir
   encoded_data_dir="$(escape_systemd_value "$data_dir")"
-  local encoded_env_file="$(escape_systemd_value "$env_file")"
+  local encoded_env_file="$env_file"
+  if [[ "$OS_NAME" == "Linux" ]]; then encoded_env_file="$(escape_systemd_value "$env_file")"; fi
   local encoded_host="$(escape_systemd_value "$host")"
   local encoded_port="$(escape_systemd_value "$port")"
   local encoded_node_env="$(escape_systemd_value "$node_env")"
