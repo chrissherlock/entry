@@ -129,6 +129,28 @@ test('missing sequential migration fails closed', (t) => {
   }), /No registered deployment configuration migration from version 2 to 3/);
 });
 
+test('failed post-rename commit restores the original config from its verified backup', (t) => {
+  const f = fixture(t);
+  let syncCalls = 0;
+  assert.throws(() => migrateDeploymentConfig({
+    filePath: f.filePath,
+    apply: true,
+    requireRootOwner: false,
+    currentVersion: 2,
+    migrations: testMigration,
+    validateConfig: validateV2,
+    syncDirectoryFn(directory) {
+      syncCalls += 1;
+      if (syncCalls === 2) throw new Error('injected directory fsync failure');
+      const fd = fs.openSync(directory, fs.constants.O_RDONLY);
+      try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+    },
+  }), /original config was restored from its verified backup/);
+  assert.deepEqual(fs.readFileSync(f.filePath), f.bytes);
+  assert.deepEqual(fs.readFileSync(f.filePath + '.v1.bak'), f.bytes);
+  assert.equal(JSON.parse(fs.readFileSync(f.filePath, 'utf8')).version, 1);
+});
+
 test('a pre-existing backup is never overwritten', (t) => {
   const f = fixture(t);
   const backup = f.filePath + '.v1.bak';
