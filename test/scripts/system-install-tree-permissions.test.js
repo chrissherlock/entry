@@ -196,3 +196,8 @@ test('system-wide runtime environment is generated from deployment config values
   assert.match(source, /--set "DATA_DIR=\$DATA_DIR"/);
   assert.match(source, /chown "root:\$SVC_GROUP" "\$ENV_FILE"/);
 });
+
+test('system-wide installer shell syntax is valid', () => {
+  const result = spawnSync('bash', ['-n', installerPath], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+});
