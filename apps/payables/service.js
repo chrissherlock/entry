@@ -265,8 +265,8 @@ export function createPayablesService(db) {
           INSERT INTO payables_invoices (
             book_id, supplier_id, purchase_order_id, invoice_number_raw,
             invoice_number_normalized, invoice_date, due_date,
-            subtotal_cents, tax_cents, tax_treatment, total_cents, match_status, approval_status
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            subtotal_cents, tax_cents, tax_treatment, total_cents, ledger_id, match_status, approval_status
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `)
         .run(
           String(bookId),
@@ -280,6 +280,7 @@ export function createPayablesService(db) {
           tax,
           treatment,
           total,
+          Number(ledgerId),
           matchStatus,
           approvalStatus
         );
@@ -333,62 +334,291 @@ export function createPayablesService(db) {
     isOffCycleRush = false,
     rushReason = '',
     totalCents = 0,
+    ledgerId = 1,
     preparedBy = 'ap.processor',
   } = {}) {
+    if (Number(totalCents || 0) !== 0) {
+      throw new PayablesError('Payment batch totals are derived from immutable payment items; do not submit totalCents.', 422, 'BATCH_TOTAL_DERIVED');
+    }
+    if (!Number.isSafeInteger(Number(ledgerId)) || Number(ledgerId) <= 0) {
+      throw new PayablesError('A valid authorized ledgerId is required for a payment batch.', 400, 'PAYABLES_LEDGER_REQUIRED');
+    }
     if (isOffCycleRush && String(rushReason || '').trim().length < 5) {
       throw new PayablesError('Rush/off-cycle payment batches require an explicit rushReason.', 400, 'RUSH_REASON_REQUIRED');
     }
     const bNo = String(batchNumber || `PAY-${crypto.randomBytes(3).toString('hex').toUpperCase()}`).trim();
-    const info = db
-      .prepare(`
-        INSERT INTO payables_payment_batches (
-          book_id, batch_number, payment_date, payment_rail, is_off_cycle_rush,
-          rush_reason, total_cents, status, prepared_by
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, 'PENDING_APPROVAL', ?)
-      `)
-      .run(
-        String(bookId),
-        bNo,
-        String(paymentDate).slice(0, 10),
-        String(paymentRail),
-        isOffCycleRush ? 1 : 0,
-        String(rushReason || ''),
-        Math.max(0, Math.round(Number(totalCents || 0))),
-        String(preparedBy)
-      );
-    return db
-      .prepare(`
-        SELECT id, batch_number AS batchNumber, payment_date AS paymentDate, total_cents AS totalCents,
-               status, prepared_by AS preparedBy, approved_by AS approvedBy
+    return withTransaction(db, () => {
+      const info = db
+        .prepare(`
+          INSERT INTO payables_payment_batches (
+            book_id, batch_number, payment_date, payment_rail, is_off_cycle_rush,
+            rush_reason, total_cents, ledger_id, currency, status, prepared_by
+          ) VALUES (?, ?, ?, ?, ?, ?, 0, ?, NULL, 'DRAFT', ?)
+        `)
+        .run(
+          String(bookId),
+          bNo,
+          String(paymentDate).slice(0, 10),
+          String(paymentRail),
+          isOffCycleRush ? 1 : 0,
+          String(rushReason || ''),
+          Number(ledgerId),
+          String(preparedBy)
+        );
+      const batchId = Number(info.lastInsertRowid);
+      db.prepare(`
+        INSERT INTO payables_payment_batch_events (batch_id, event_type, actor_id, payload_json)
+        VALUES (?, 'BATCH_PREPARED', ?, ?)
+      `).run(batchId, String(preparedBy), JSON.stringify({ batchNumber: bNo, ledgerId: Number(ledgerId) }));
+      return db.prepare(`
+        SELECT id, book_id AS bookId, batch_number AS batchNumber, payment_date AS paymentDate,
+               payment_rail AS paymentRail, total_cents AS totalCents, ledger_id AS ledgerId,
+               currency, status, prepared_by AS preparedBy, approved_by AS approvedBy
         FROM payables_payment_batches WHERE id = ?
-      `)
-      .get(Number(info.lastInsertRowid));
+      `).get(batchId);
+    });
   }
 
-  function approvePaymentBatch({ batchId, approverId } = {}) {
+  function addPaymentItem({ batchId, invoiceId, createdBy = 'ap.processor', ledgerId = 1 } = {}) {
     return withTransaction(db, () => {
-      const batch = db
-        .prepare('SELECT id, status, prepared_by AS preparedBy FROM payables_payment_batches WHERE id = ?')
+      const batch = db.prepare(`
+        SELECT id, book_id AS bookId, ledger_id AS ledgerId, currency, status
+        FROM payables_payment_batches WHERE id = ?
+      `).get(Number(batchId));
+      if (!batch) throw new PayablesError(`Payment batch #${batchId} not found.`, 404, 'BATCH_NOT_FOUND');
+      if (Number(batch.ledgerId) !== Number(ledgerId)) {
+        throw new PayablesError('Payment batch is outside the authorized ledger context.', 403, 'PAYMENT_BATCH_LEDGER_SCOPE_MISMATCH');
+      }
+      if (batch.status !== 'DRAFT') {
+        throw new PayablesError('Payment items can only be added to a draft batch.', 409, 'BATCH_NOT_DRAFT');
+      }
+
+      const existing = db.prepare(`
+        SELECT id, batch_id AS batchId, invoice_id AS invoiceId, supplier_id AS supplierId,
+               ledger_id AS ledgerId, currency, amount_cents AS amountCents,
+               idempotency_key AS idempotencyKey, status, created_by AS createdBy
+        FROM payables_payment_items WHERE batch_id = ? AND invoice_id = ?
+      `).get(Number(batchId), Number(invoiceId));
+      if (existing) return existing;
+
+      const batchItemCount = Number(db.prepare(`
+        SELECT COUNT(*) AS count FROM payables_payment_items
+        WHERE batch_id = ? AND status != 'VOIDED'
+      `).get(Number(batchId)).count);
+      if (batchItemCount >= 1) {
+        throw new PayablesError('The initial supplier-payment slice supports one invoice item per batch.', 422, 'BATCH_ITEM_LIMIT_REACHED', { maxItems: 1 });
+      }
+
+      const invoice = db.prepare(`
+        SELECT id, book_id AS bookId, supplier_id AS supplierId, ledger_id AS ledgerId,
+               currency, total_cents AS totalCents, match_status AS matchStatus,
+               approval_status AS approvalStatus, posting_status AS postingStatus,
+               books_event_id AS booksEventId, journal_entry_id AS journalEntryId
+        FROM payables_invoices WHERE id = ?
+      `).get(Number(invoiceId));
+      if (!invoice) throw new PayablesError(`Supplier invoice #${invoiceId} not found.`, 404, 'INVOICE_NOT_FOUND');
+      if (invoice.bookId !== batch.bookId || Number(invoice.ledgerId) !== Number(batch.ledgerId)) {
+        throw new PayablesError('Supplier invoice and payment batch must belong to the same entity and ledger.', 409, 'PAYMENT_ITEM_SCOPE_MISMATCH');
+      }
+      if (invoice.postingStatus !== 'POSTED' || invoice.approvalStatus !== 'APPROVED' || invoice.matchStatus !== 'MATCHED') {
+        throw new PayablesError('Only matched, approved and Books-posted supplier invoices can be paid.', 409, 'INVOICE_NOT_PAYABLE');
+      }
+      if (!Number.isSafeInteger(Number(invoice.booksEventId)) || Number(invoice.booksEventId) <= 0 ||
+          !Number.isSafeInteger(Number(invoice.journalEntryId)) || Number(invoice.journalEntryId) <= 0) {
+        throw new PayablesError('Supplier invoice is missing its original Books event and journal provenance.', 409, 'INVOICE_BOOKS_PROVENANCE_REQUIRED');
+      }
+      if (batch.currency && batch.currency !== invoice.currency) {
+        throw new PayablesError('Payment batch currency must match its supplier invoice currency.', 409, 'PAYMENT_CURRENCY_MISMATCH');
+      }
+
+      const alreadyAllocated = Number(db.prepare(`
+        SELECT COALESCE(SUM(amount_cents), 0) AS amount
+        FROM payables_payment_items
+        WHERE invoice_id = ? AND status != 'VOIDED'
+      `).get(Number(invoiceId)).amount);
+      const outstanding = Number(invoice.totalCents) - alreadyAllocated;
+      if (!Number.isSafeInteger(outstanding) || outstanding <= 0) {
+        throw new PayablesError('Supplier invoice has no remaining payable balance.', 409, 'INVOICE_NO_OUTSTANDING_BALANCE');
+      }
+      // Initial slice is full-balance only. Partial payments require a separate approved allocation model.
+      if (alreadyAllocated !== 0) {
+        throw new PayablesError('Supplier invoice already has an active payment allocation.', 409, 'INVOICE_ALREADY_ALLOCATED');
+      }
+
+      const idempotencyKey = `ap_payment_item_${Number(batchId)}_${Number(invoiceId)}`;
+      const info = db.prepare(`
+        INSERT INTO payables_payment_items (
+          batch_id, invoice_id, supplier_id, ledger_id, currency, amount_cents,
+          idempotency_key, status, created_by
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, 'RESERVED', ?)
+      `).run(
+        Number(batchId), Number(invoiceId), Number(invoice.supplierId), Number(invoice.ledgerId),
+        String(invoice.currency), outstanding, idempotencyKey, String(createdBy)
+      );
+      db.prepare('UPDATE payables_payment_batches SET currency = ? WHERE id = ? AND currency IS NULL')
+        .run(String(invoice.currency), Number(batchId));
+      const itemId = Number(info.lastInsertRowid);
+      db.prepare(`
+        INSERT INTO payables_payment_batch_events (batch_id, event_type, actor_id, payload_json)
+        VALUES (?, 'ITEM_ADDED', ?, ?)
+      `).run(Number(batchId), String(createdBy), JSON.stringify({ paymentItemId: itemId, invoiceId: Number(invoiceId), amountCents: outstanding, currency: invoice.currency }));
+      return db.prepare(`
+        SELECT id, batch_id AS batchId, invoice_id AS invoiceId, supplier_id AS supplierId,
+               ledger_id AS ledgerId, currency, amount_cents AS amountCents,
+               idempotency_key AS idempotencyKey, status, created_by AS createdBy
+        FROM payables_payment_items WHERE id = ?
+      `).get(itemId);
+    });
+  }
+
+  function listPaymentBatchItems(batchId, ledgerId = null) {
+    if (ledgerId !== null) {
+      const batch = db.prepare('SELECT ledger_id AS ledgerId FROM payables_payment_batches WHERE id = ?').get(Number(batchId));
+      if (!batch) throw new PayablesError(`Payment batch #${batchId} not found.`, 404, 'BATCH_NOT_FOUND');
+      if (Number(batch.ledgerId) !== Number(ledgerId)) throw new PayablesError('Payment batch is outside the authorized ledger context.', 403, 'PAYMENT_BATCH_LEDGER_SCOPE_MISMATCH');
+    }
+    return db.prepare(`
+      SELECT pi.id, pi.batch_id AS batchId, pi.invoice_id AS invoiceId,
+             pi.supplier_id AS supplierId, s.legal_name AS supplierName,
+             i.invoice_number_raw AS invoiceNumber, pi.ledger_id AS ledgerId,
+             pi.currency, pi.amount_cents AS amountCents, pi.idempotency_key AS idempotencyKey,
+             pi.status, pi.created_by AS createdBy, pi.created_at AS createdAt,
+             i.books_event_id AS booksEventId, i.journal_entry_id AS journalEntryId
+      FROM payables_payment_items pi
+      JOIN payables_invoices i ON i.id = pi.invoice_id
+      JOIN payables_suppliers s ON s.id = pi.supplier_id
+      WHERE pi.batch_id = ?
+      ORDER BY pi.id
+    `).all(Number(batchId));
+  }
+
+  function submitPaymentBatchForApproval({ batchId, actorId, ledgerId = 1 } = {}) {
+    return withTransaction(db, () => {
+      const batch = db.prepare('SELECT id, status, total_cents AS totalCents, ledger_id AS ledgerId, prepared_by AS preparedBy FROM payables_payment_batches WHERE id = ?')
         .get(Number(batchId));
       if (!batch) throw new PayablesError(`Payment batch #${batchId} not found.`, 404, 'BATCH_NOT_FOUND');
-      if (String(approverId || '').trim().toLowerCase() === String(batch.preparedBy || '').trim().toLowerCase()) {
+      if (Number(batch.ledgerId) !== Number(ledgerId)) throw new PayablesError('Payment batch is outside the authorized ledger context.', 403, 'PAYMENT_BATCH_LEDGER_SCOPE_MISMATCH');
+      if (batch.status !== 'DRAFT') throw new PayablesError('Only a draft payment batch can be submitted for approval.', 409, 'BATCH_NOT_DRAFT');
+      const submitActor = String(actorId || '').trim();
+      if (!submitActor) throw new PayablesError('A stable actor identity is required to submit a payment batch.', 400, 'PAYMENT_BATCH_ACTOR_REQUIRED');
+      const items = listPaymentBatchItems(batchId).filter((item) => item.status !== 'VOIDED');
+      if (items.length !== 1 || Number(batch.totalCents) !== Number(items[0]?.amountCents)) {
+        throw new PayablesError('The initial payment batch must contain exactly one fully allocated invoice item.', 422, 'BATCH_ITEM_REQUIRED');
+      }
+      const changed = db.prepare("UPDATE payables_payment_batches SET status = 'PENDING_APPROVAL' WHERE id = ? AND status = 'DRAFT'")
+        .run(Number(batchId));
+      if (Number(changed.changes) !== 1) throw new PayablesError('Payment batch changed before submission.', 409, 'BATCH_STATE_CHANGED');
+      db.prepare(`
+        INSERT INTO payables_payment_batch_events (batch_id, event_type, actor_id, payload_json)
+        VALUES (?, 'SUBMITTED_FOR_APPROVAL', ?, ?)
+      `).run(Number(batchId), submitActor, JSON.stringify({ totalCents: Number(batch.totalCents), itemCount: items.length }));
+      return db.prepare(`
+        SELECT id, batch_number AS batchNumber, total_cents AS totalCents, currency,
+               status, prepared_by AS preparedBy, approved_by AS approvedBy
+        FROM payables_payment_batches WHERE id = ?
+      `).get(Number(batchId));
+    });
+  }
+
+  function approvePaymentBatch({ batchId, approverId, ledgerId = 1 } = {}) {
+    return withTransaction(db, () => {
+      const batch = db.prepare(`
+        SELECT id, status, total_cents AS totalCents, ledger_id AS ledgerId, prepared_by AS preparedBy
+        FROM payables_payment_batches WHERE id = ?
+      `).get(Number(batchId));
+      if (!batch) throw new PayablesError(`Payment batch #${batchId} not found.`, 404, 'BATCH_NOT_FOUND');
+      if (Number(batch.ledgerId) !== Number(ledgerId)) throw new PayablesError('Payment batch is outside the authorized ledger context.', 403, 'PAYMENT_BATCH_LEDGER_SCOPE_MISMATCH');
+      if (batch.status !== 'PENDING_APPROVAL') {
+        throw new PayablesError('Payment batch must be submitted for approval before it can be approved.', 409, 'BATCH_NOT_PENDING_APPROVAL');
+      }
+      const approver = String(approverId || '').trim();
+      if (!approver) throw new PayablesError('A stable approver identity is required.', 400, 'PAYMENT_BATCH_APPROVER_REQUIRED');
+      if (approver.toLowerCase() === String(batch.preparedBy || '').trim().toLowerCase()) {
         throw new PayablesError(
           'Segregation of Duties violation: batch preparer cannot approve their own payment batch.',
           403,
           'SOD_SELF_APPROVAL_FORBIDDEN'
         );
       }
-      db.prepare("UPDATE payables_payment_batches SET status = 'APPROVED', approved_by = ? WHERE id = ?").run(
-        String(approverId),
-        Number(batchId)
-      );
-      return db
-        .prepare(`
-          SELECT id, batch_number AS batchNumber, total_cents AS totalCents,
-                 status, prepared_by AS preparedBy, approved_by AS approvedBy
-          FROM payables_payment_batches WHERE id = ?
-        `)
-        .get(Number(batchId));
+      const items = listPaymentBatchItems(batchId).filter((item) => item.status !== 'VOIDED');
+      if (items.length !== 1 || Number(batch.totalCents) !== Number(items[0]?.amountCents)) {
+        throw new PayablesError('Payment batch no longer satisfies the one-item full-balance contract.', 409, 'BATCH_ALLOCATION_INVALID');
+      }
+      const invoice = db.prepare(`
+        SELECT total_cents AS totalCents, posting_status AS postingStatus,
+               approval_status AS approvalStatus, match_status AS matchStatus
+        FROM payables_invoices WHERE id = ?
+      `).get(Number(items[0].invoiceId));
+      if (!invoice || invoice.postingStatus !== 'POSTED' || invoice.approvalStatus !== 'APPROVED' || invoice.matchStatus !== 'MATCHED') {
+        throw new PayablesError('Supplier invoice is no longer eligible for payment.', 409, 'INVOICE_NOT_PAYABLE');
+      }
+      const otherAllocations = Number(db.prepare(`
+        SELECT COALESCE(SUM(amount_cents), 0) AS amount FROM payables_payment_items
+        WHERE invoice_id = ? AND id != ? AND status != 'VOIDED'
+      `).get(Number(items[0].invoiceId), Number(items[0].id)).amount);
+      if (Number(invoice.totalCents) - otherAllocations !== Number(items[0].amountCents)) {
+        throw new PayablesError('Supplier invoice balance changed after payment item preparation.', 409, 'INVOICE_BALANCE_CHANGED');
+      }
+      const changed = db.prepare("UPDATE payables_payment_batches SET status = 'APPROVED', approved_by = ? WHERE id = ? AND status = 'PENDING_APPROVAL'")
+        .run(approver, Number(batchId));
+      if (Number(changed.changes) !== 1) throw new PayablesError('Payment batch changed before approval.', 409, 'BATCH_STATE_CHANGED');
+      db.prepare(`
+        INSERT INTO payables_payment_batch_events (batch_id, event_type, actor_id, payload_json)
+        VALUES (?, 'APPROVED', ?, ?)
+      `).run(Number(batchId), approver, JSON.stringify({ totalCents: Number(batch.totalCents), itemCount: items.length }));
+      return db.prepare(`
+        SELECT id, batch_number AS batchNumber, total_cents AS totalCents, currency,
+               status, prepared_by AS preparedBy, approved_by AS approvedBy
+        FROM payables_payment_batches WHERE id = ?
+      `).get(Number(batchId));
+    });
+  }
+
+  function voidPaymentBatch({ batchId, actorId, reason, ledgerId = 1 } = {}) {
+    return withTransaction(db, () => {
+      const batch = db.prepare('SELECT id, status, ledger_id AS ledgerId FROM payables_payment_batches WHERE id = ?').get(Number(batchId));
+      if (!batch) throw new PayablesError(`Payment batch #${batchId} not found.`, 404, 'BATCH_NOT_FOUND');
+      if (Number(batch.ledgerId) !== Number(ledgerId)) throw new PayablesError('Payment batch is outside the authorized ledger context.', 403, 'PAYMENT_BATCH_LEDGER_SCOPE_MISMATCH');
+      if (!['DRAFT', 'PENDING_APPROVAL', 'APPROVED'].includes(batch.status)) {
+        throw new PayablesError('A payment batch cannot be voided after Treasury hand-off.', 409, 'BATCH_CANNOT_BE_VOIDED');
+      }
+      const voidActor = String(actorId || '').trim();
+      if (!voidActor) throw new PayablesError('A stable actor identity is required to void a payment batch.', 400, 'PAYMENT_BATCH_ACTOR_REQUIRED');
+      const cleanReason = String(reason || '').trim();
+      if (cleanReason.length < 5) throw new PayablesError('Voiding a payment batch requires a reason.', 400, 'VOID_REASON_REQUIRED');
+      const reservedItems = db.prepare(`
+        SELECT id, invoice_id AS invoiceId, amount_cents AS amountCents, currency
+        FROM payables_payment_items WHERE batch_id = ? AND status = 'RESERVED'
+      `).all(Number(batchId));
+      db.prepare("UPDATE payables_payment_items SET status = 'VOIDED' WHERE batch_id = ? AND status = 'RESERVED'")
+        .run(Number(batchId));
+      // Also clear legacy header-only totals when an old batch is voided.
+      db.prepare(`
+        UPDATE payables_payment_batches
+        SET total_cents = (
+          SELECT COALESCE(SUM(amount_cents), 0) FROM payables_payment_items
+          WHERE batch_id = ? AND status != 'VOIDED'
+        )
+        WHERE id = ?
+      `).run(Number(batchId), Number(batchId));
+      for (const item of reservedItems) {
+        db.prepare(`
+          INSERT INTO payables_payment_batch_events (batch_id, event_type, actor_id, reason, payload_json)
+          VALUES (?, 'ITEM_VOIDED', ?, ?, ?)
+        `).run(Number(batchId), voidActor, cleanReason, JSON.stringify(item));
+      }
+      const changed = db.prepare("UPDATE payables_payment_batches SET status = 'VOIDED' WHERE id = ? AND status IN ('DRAFT', 'PENDING_APPROVAL', 'APPROVED')")
+        .run(Number(batchId));
+      if (Number(changed.changes) !== 1) throw new PayablesError('Payment batch changed before voiding.', 409, 'BATCH_STATE_CHANGED');
+      db.prepare(`
+        INSERT INTO payables_payment_batch_events (batch_id, event_type, actor_id, reason)
+        VALUES (?, 'VOIDED', ?, ?)
+      `).run(Number(batchId), voidActor, cleanReason);
+      return db.prepare(`
+        SELECT id, batch_number AS batchNumber, total_cents AS totalCents, currency,
+               status, prepared_by AS preparedBy, approved_by AS approvedBy
+        FROM payables_payment_batches WHERE id = ?
+      `).get(Number(batchId));
     });
   }
 
@@ -426,7 +656,11 @@ export function createPayablesService(db) {
     recordReceipt,
     captureAndMatchInvoice,
     createPaymentBatch,
+    addPaymentItem,
+    listPaymentBatchItems,
+    submitPaymentBatchForApproval,
     approvePaymentBatch,
+    voidPaymentBatch,
     dispatchPayablesOutbox,
   };
 }

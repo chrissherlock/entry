@@ -63,6 +63,20 @@ test('Layer 3 Integration: Payables P2P -> Entry.Books, Payroll 7-Step, Stock Co
       role: 'admin',
       allSystemsAccess: true,
     });
+    const payablesChecker = ctx.auth.createUser({
+      username: 'payables.checker',
+      givenName: 'Payables',
+      familyName: 'Checker',
+      password: 'PayablesCheckerPassword123!',
+      role: 'owner',
+      allSystemsAccess: true,
+      allAppsAccess: true,
+    });
+    ctx.erpStore.setUserGrants(payablesChecker.id, {
+      isErpAdmin: false,
+      modules: { payables: { operationalRole: 'owner' } },
+      enforceSod: false,
+    }, 'system');
 
     app = createApp(catalog, { erpDataDir: tmpDir });
     server = await startHttpServer(app);
@@ -89,6 +103,13 @@ test('Layer 3 Integration: Payables P2P -> Entry.Books, Payroll 7-Step, Stock Co
     });
     assert.equal(booksAdminLogin.status, 200);
     const booksAdminCookie = booksAdminLogin.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+    const payablesCheckerLogin = await fetch(`${base}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'payables.checker', password: 'PayablesCheckerPassword123!', duty: 'operator', systemSlug: sys.slug }),
+    });
+    assert.equal(payablesCheckerLogin.status, 200);
+    const payablesCheckerCookie = payablesCheckerLogin.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
     const apExpense = await reqJson(base, 'POST', '/api/v1/accounts', {
       cookie: booksAdminCookie,
       body: { code: 'ZL3EXP', name: 'Layer 3 Supplier Expense', type: 'expense' },
@@ -155,6 +176,37 @@ test('Layer 3 Integration: Payables P2P -> Entry.Books, Payroll 7-Step, Stock Co
     assert.equal(apDisp.status, 200);
     assert.equal(apDisp.data.postedCount, 1);
     assert.ok(apDisp.data.results[0].journalEntryId > 0);
+    const payableInvoices = await reqJson(base, 'GET', '/payables/api/v1/invoices', { cookie });
+    assert.equal(payableInvoices.status, 200);
+    const postedPayable = payableInvoices.data.invoices.find((row) => row.id === inv.data.invoice.id);
+    assert.equal(postedPayable.ledgerId, 1);
+    assert.equal(postedPayable.eligibleForPayment, 1);
+
+    // Payment preparation now requires a Books-posted invoice and derives its batch total from the item.
+    const paymentBatch = await reqJson(base, 'POST', '/payables/api/v1/payment-batches', {
+      cookie,
+      body: { bookId: sys.slug, batchNumber: 'PAY-L3-1', paymentRail: 'ACH_EFT' },
+    });
+    assert.equal(paymentBatch.status, 201, JSON.stringify(paymentBatch.data));
+    assert.equal(paymentBatch.data.batch.status, 'DRAFT');
+    assert.equal(paymentBatch.data.batch.totalCents, 0);
+    assert.equal(paymentBatch.data.batch.ledgerId, 1, 'Ledger identity must be resolved from the authenticated ledger context.');
+    const paymentItem = await reqJson(base, 'POST', `/payables/api/v1/payment-batches/${paymentBatch.data.batch.id}/items`, {
+      cookie,
+      body: { invoiceId: inv.data.invoice.id },
+    });
+    assert.equal(paymentItem.status, 201, JSON.stringify(paymentItem.data));
+    assert.equal(paymentItem.data.item.amountCents, 55000);
+    const submittedBatch = await reqJson(base, 'POST', `/payables/api/v1/payment-batches/${paymentBatch.data.batch.id}/submit`, { cookie, body: {} });
+    assert.equal(submittedBatch.status, 200);
+    assert.equal(submittedBatch.data.batch.status, 'PENDING_APPROVAL');
+    const approvedBatch = await reqJson(base, 'POST', `/payables/api/v1/payment-batches/${paymentBatch.data.batch.id}/approve`, {
+      cookie: payablesCheckerCookie,
+      body: {},
+    });
+    assert.equal(approvedBatch.status, 200, JSON.stringify(approvedBatch.data));
+    assert.equal(approvedBatch.data.batch.status, 'APPROVED');
+    assert.equal(approvedBatch.data.batch.totalCents, 55000);
 
     // 2. Entry.Payroll: 7-step gross-to-net calculation & balanced GL lines
     const payCalc = await reqJson(base, 'POST', '/payroll/api/v1/gross-to-net/calculate', {

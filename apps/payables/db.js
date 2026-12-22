@@ -67,6 +67,7 @@ export function ensurePayablesSchema(db) {
       invoice_date              TEXT NOT NULL,
       due_date                  TEXT NOT NULL,
       currency                  TEXT NOT NULL DEFAULT 'AUD',
+      ledger_id                 INTEGER NOT NULL DEFAULT 1,
       subtotal_cents            INTEGER NOT NULL DEFAULT 0,
       tax_cents                 INTEGER NOT NULL DEFAULT 0,
       tax_treatment             TEXT NOT NULL DEFAULT 'NONE' CHECK (tax_treatment IN ('NONE', 'GST_FREE', 'TAX_EXCLUSIVE')),
@@ -89,10 +90,40 @@ export function ensurePayablesSchema(db) {
       is_off_cycle_rush  INTEGER NOT NULL DEFAULT 0 CHECK (is_off_cycle_rush IN (0, 1)),
       rush_reason        TEXT NOT NULL DEFAULT '',
       total_cents        INTEGER NOT NULL DEFAULT 0,
-      status             TEXT NOT NULL DEFAULT 'PENDING_APPROVAL'
+      ledger_id          INTEGER NOT NULL DEFAULT 1,
+      currency           TEXT,
+      status             TEXT NOT NULL DEFAULT 'DRAFT'
                            CHECK (status IN ('DRAFT', 'PENDING_APPROVAL', 'APPROVED', 'HANDED_TO_TREASURY', 'SETTLED', 'VOIDED')),
       prepared_by        TEXT NOT NULL,
       approved_by        TEXT,
+      created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS payables_payment_items (
+      id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+      batch_id           INTEGER NOT NULL REFERENCES payables_payment_batches(id) ON DELETE RESTRICT,
+      invoice_id         INTEGER NOT NULL REFERENCES payables_invoices(id) ON DELETE RESTRICT,
+      supplier_id        INTEGER NOT NULL REFERENCES payables_suppliers(id) ON DELETE RESTRICT,
+      ledger_id           INTEGER NOT NULL,
+      currency            TEXT NOT NULL,
+      amount_cents        INTEGER NOT NULL CHECK (amount_cents > 0),
+      idempotency_key     TEXT NOT NULL UNIQUE,
+      status              TEXT NOT NULL DEFAULT 'RESERVED' CHECK (status IN ('RESERVED', 'VOIDED', 'HANDED_TO_TREASURY', 'SETTLED')),
+      created_by          TEXT NOT NULL,
+      created_at          TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      UNIQUE (batch_id, invoice_id)
+    );
+
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_payables_payment_items_active_invoice
+      ON payables_payment_items(invoice_id) WHERE status != 'VOIDED';
+
+    CREATE TABLE IF NOT EXISTS payables_payment_batch_events (
+      id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+      batch_id           INTEGER NOT NULL REFERENCES payables_payment_batches(id) ON DELETE RESTRICT,
+      event_type         TEXT NOT NULL CHECK (event_type IN ('BATCH_PREPARED', 'ITEM_ADDED', 'ITEM_VOIDED', 'SUBMITTED_FOR_APPROVAL', 'APPROVED', 'VOIDED')),
+      actor_id           TEXT NOT NULL,
+      reason             TEXT NOT NULL DEFAULT '',
+      payload_json       TEXT NOT NULL DEFAULT '{}',
       created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
 
@@ -122,6 +153,10 @@ export function ensurePayablesSchema(db) {
   // Additive invoice-tax classification upgrade. Existing rows retain NONE;
   // historical tax treatment is never inferred from amounts or reconstructed.
   const invoiceTaxColumns = new Set(db.prepare('PRAGMA table_info(payables_invoices)').all().map((column) => column.name));
+  if (!invoiceTaxColumns.has('ledger_id')) {
+    db.exec('ALTER TABLE payables_invoices ADD COLUMN ledger_id INTEGER NOT NULL DEFAULT 1');
+  }
+
   if (!invoiceTaxColumns.has('tax_treatment')) {
     db.exec("ALTER TABLE payables_invoices ADD COLUMN tax_treatment TEXT NOT NULL DEFAULT 'NONE' CHECK (tax_treatment IN ('NONE', 'GST_FREE', 'TAX_EXCLUSIVE'));");
   }
@@ -133,10 +168,138 @@ export function ensurePayablesSchema(db) {
     db.exec('ALTER TABLE payables_invoices ADD COLUMN books_event_id INTEGER');
   }
 
+  const batchColumns = new Set(db.prepare('PRAGMA table_info(payables_payment_batches)').all().map((column) => column.name));
+  if (!batchColumns.has('ledger_id')) {
+    db.exec('ALTER TABLE payables_payment_batches ADD COLUMN ledger_id INTEGER NOT NULL DEFAULT 1');
+  }
+  if (!batchColumns.has('currency')) {
+    db.exec('ALTER TABLE payables_payment_batches ADD COLUMN currency TEXT');
+  }
+
   const outboxColumns = new Set(db.prepare('PRAGMA table_info(payables_events_outbox)').all().map((column) => column.name));
   if (!outboxColumns.has('ledger_event_id')) {
     db.exec('ALTER TABLE payables_events_outbox ADD COLUMN ledger_event_id INTEGER');
   }
+
+  // Install payment-item triggers only after additive column upgrades. This is
+  // required for older databases whose batch table predates ledger_id/currency.
+  db.exec(`
+    CREATE TRIGGER IF NOT EXISTS trg_payables_payment_items_total_insert
+    AFTER INSERT ON payables_payment_items
+    BEGIN
+      UPDATE payables_payment_batches
+      SET total_cents = (
+        SELECT COALESCE(SUM(amount_cents), 0) FROM payables_payment_items
+        WHERE batch_id = NEW.batch_id AND status != 'VOIDED'
+      )
+      WHERE id = NEW.batch_id;
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_payables_payment_items_total_update
+    AFTER UPDATE OF amount_cents, status ON payables_payment_items
+    BEGIN
+      UPDATE payables_payment_batches
+      SET total_cents = (
+        SELECT COALESCE(SUM(amount_cents), 0) FROM payables_payment_items
+        WHERE batch_id = NEW.batch_id AND status != 'VOIDED'
+      )
+      WHERE id = NEW.batch_id;
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_payables_payment_items_total_delete
+    AFTER DELETE ON payables_payment_items
+    BEGIN
+      UPDATE payables_payment_batches
+      SET total_cents = (
+        SELECT COALESCE(SUM(amount_cents), 0) FROM payables_payment_items
+        WHERE batch_id = OLD.batch_id AND status != 'VOIDED'
+      )
+      WHERE id = OLD.batch_id;
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_payables_payment_items_identity_immutable
+    BEFORE UPDATE OF batch_id, invoice_id, supplier_id, ledger_id, currency, amount_cents, idempotency_key, created_by
+    ON payables_payment_items
+    BEGIN
+      SELECT RAISE(ABORT, 'PAYABLES_PAYMENT_ITEM_IMMUTABLE');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_payables_payment_items_no_delete
+    BEFORE DELETE ON payables_payment_items
+    BEGIN
+      SELECT RAISE(ABORT, 'PAYABLES_PAYMENT_ITEM_APPEND_ONLY');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_payables_payment_items_status_transition
+    BEFORE UPDATE OF status ON payables_payment_items
+    WHEN NOT (
+      (OLD.status = 'RESERVED' AND NEW.status IN ('VOIDED', 'HANDED_TO_TREASURY')) OR
+      (OLD.status = 'HANDED_TO_TREASURY' AND NEW.status = 'SETTLED')
+    )
+    BEGIN
+      SELECT RAISE(ABORT, 'PAYABLES_PAYMENT_ITEM_INVALID_STATE_TRANSITION');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_payables_payment_batch_events_append_only_update
+    BEFORE UPDATE ON payables_payment_batch_events
+    BEGIN
+      SELECT RAISE(ABORT, 'PAYABLES_PAYMENT_BATCH_EVENT_APPEND_ONLY');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_payables_payment_batch_events_append_only_delete
+    BEFORE DELETE ON payables_payment_batch_events
+    BEGIN
+      SELECT RAISE(ABORT, 'PAYABLES_PAYMENT_BATCH_EVENT_APPEND_ONLY');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_payables_payment_batches_initial_total_zero
+    BEFORE INSERT ON payables_payment_batches
+    WHEN NEW.total_cents != 0
+    BEGIN
+      SELECT RAISE(ABORT, 'PAYABLES_PAYMENT_BATCH_TOTAL_DERIVED');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_payables_payment_batches_currency_set_once
+    BEFORE UPDATE OF currency ON payables_payment_batches
+    WHEN NOT (
+      OLD.currency IS NULL AND NEW.currency IS NOT NULL AND OLD.status = 'DRAFT' AND
+      (SELECT COUNT(*) FROM payables_payment_items
+       WHERE batch_id = OLD.id AND status != 'VOIDED') = 1
+    )
+    BEGIN
+      SELECT RAISE(ABORT, 'PAYABLES_PAYMENT_BATCH_CURRENCY_IMMUTABLE');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_payables_payment_batches_total_derived
+    BEFORE UPDATE OF total_cents ON payables_payment_batches
+    WHEN NEW.total_cents != (
+      SELECT COALESCE(SUM(amount_cents), 0) FROM payables_payment_items
+      WHERE batch_id = OLD.id AND status != 'VOIDED'
+    )
+    BEGIN
+      SELECT RAISE(ABORT, 'PAYABLES_PAYMENT_BATCH_TOTAL_DERIVED');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_payables_payment_batches_identity_immutable
+    BEFORE UPDATE OF book_id, batch_number, payment_date, payment_rail, is_off_cycle_rush,
+                     rush_reason, ledger_id, prepared_by
+    ON payables_payment_batches
+    BEGIN
+      SELECT RAISE(ABORT, 'PAYABLES_PAYMENT_BATCH_IDENTITY_IMMUTABLE');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_payables_payment_batches_status_transition
+    BEFORE UPDATE OF status ON payables_payment_batches
+    WHEN NOT (
+      (OLD.status = 'DRAFT' AND NEW.status IN ('PENDING_APPROVAL', 'VOIDED')) OR
+      (OLD.status = 'PENDING_APPROVAL' AND NEW.status IN ('APPROVED', 'VOIDED')) OR
+      (OLD.status = 'APPROVED' AND NEW.status IN ('HANDED_TO_TREASURY', 'VOIDED')) OR
+      (OLD.status = 'HANDED_TO_TREASURY' AND NEW.status = 'SETTLED')
+    )
+    BEGIN
+      SELECT RAISE(ABORT, 'PAYABLES_PAYMENT_BATCH_INVALID_STATE_TRANSITION');
+    END;
+  `);
 }
 
 export function openPayablesDatabase(dbPath = ':memory:') {

@@ -85,20 +85,32 @@ export function createPayablesApp({
 
   router.get('/api/v1/invoices', authMw, (req, res) => {
     try {
+      const ledgerId = typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : NaN;
+      if (!Number.isSafeInteger(ledgerId) || ledgerId <= 0) return res.status(403).json({ error: 'An authorized ledger context is required for Payables invoices.', code: 'PAYABLES_LEDGER_CONTEXT_REQUIRED' });
       const invoices = getContext(req).payablesDb
         .prepare(`
-          SELECT i.id, i.supplier_id AS supplierId, s.legal_name AS supplierName,
+          SELECT i.id, i.book_id AS bookId, i.ledger_id AS ledgerId,
+                 i.supplier_id AS supplierId, s.legal_name AS supplierName,
                  i.invoice_number_raw AS invoiceNumber, i.invoice_date AS invoiceDate,
                  i.due_date AS dueDate, i.currency, i.subtotal_cents AS subtotalCents,
                  i.tax_cents AS taxCents, i.tax_treatment AS taxTreatment, i.total_cents AS totalCents,
                  i.match_status AS matchStatus, i.approval_status AS status,
-                 i.posting_status AS postingStatus, i.created_at AS createdAt
+                 i.posting_status AS postingStatus, i.books_event_id AS booksEventId,
+                 i.journal_entry_id AS journalEntryId,
+                 CASE WHEN i.posting_status = 'POSTED' AND i.approval_status = 'APPROVED'
+                   AND i.match_status = 'MATCHED' AND i.books_event_id IS NOT NULL
+                   AND i.journal_entry_id IS NOT NULL
+                   AND NOT EXISTS (SELECT 1 FROM payables_payment_items pi
+                     WHERE pi.invoice_id = i.id AND pi.status != 'VOIDED')
+                   THEN 1 ELSE 0 END AS eligibleForPayment,
+                 i.created_at AS createdAt
           FROM payables_invoices i
           LEFT JOIN payables_suppliers s ON s.id = i.supplier_id
+          WHERE i.ledger_id = ?
           ORDER BY i.id DESC
           LIMIT 100
         `)
-        .all();
+        .all(ledgerId);
       res.json({ invoices });
     } catch (err) {
       handleError(res, req, err);
@@ -107,18 +119,34 @@ export function createPayablesApp({
 
   router.get('/api/v1/payment-batches', authMw, (req, res) => {
     try {
+      const ledgerId = typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : NaN;
+      if (!Number.isSafeInteger(ledgerId) || ledgerId <= 0) return res.status(403).json({ error: 'An authorized ledger context is required for Payables payment batches.', code: 'PAYABLES_LEDGER_CONTEXT_REQUIRED' });
       const batches = getContext(req).payablesDb
         .prepare(`
-          SELECT id, batch_number AS batchNumber, payment_date AS paymentDate,
-                 payment_rail AS paymentRail, total_cents AS totalCents,
-                 status, prepared_by AS preparedBy, approved_by AS approvedBy,
-                 created_at AS createdAt
-          FROM payables_payment_batches
-          ORDER BY id DESC
+          SELECT b.id, b.book_id AS bookId, b.ledger_id AS ledgerId,
+                 b.batch_number AS batchNumber, b.payment_date AS paymentDate,
+                 b.payment_rail AS paymentRail, b.currency, b.total_cents AS totalCents,
+                 (SELECT COUNT(*) FROM payables_payment_items pi WHERE pi.batch_id = b.id AND pi.status != 'VOIDED') AS itemCount,
+                 b.status, b.prepared_by AS preparedBy, b.approved_by AS approvedBy,
+                 b.created_at AS createdAt
+          FROM payables_payment_batches b
+          WHERE b.ledger_id = ?
+          ORDER BY b.id DESC
           LIMIT 50
         `)
-        .all();
+        .all(ledgerId);
       res.json({ batches });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.get('/api/v1/payment-batches/:id/items', authMw, (req, res) => {
+    try {
+      const ledgerId = typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : NaN;
+      if (!Number.isSafeInteger(ledgerId) || ledgerId <= 0) return res.status(403).json({ error: 'An authorized ledger context is required.', code: 'PAYABLES_LEDGER_CONTEXT_REQUIRED' });
+      const items = getContext(req).service.listPaymentBatchItems(req.params.id, ledgerId);
+      res.json({ items });
     } catch (err) {
       handleError(res, req, err);
     }
@@ -228,7 +256,11 @@ export function createPayablesApp({
 
   router.post('/api/v1/invoices', authMw, (req, res) => {
     try {
-      const result = getContext(req).service.captureAndMatchInvoice(req.body ?? {});
+      const ledgerId = typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : NaN;
+      if (!Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
+        return res.status(403).json({ error: 'An authorized ledger context is required for Payables invoices.', code: 'PAYABLES_LEDGER_CONTEXT_REQUIRED' });
+      }
+      const result = getContext(req).service.captureAndMatchInvoice({ ...(req.body ?? {}), ledgerId });
       res.status(201).json(result);
     } catch (err) {
       handleError(res, req, err);
@@ -239,11 +271,57 @@ export function createPayablesApp({
     try {
       // Strip client-supplied actor fields and derive exclusively from req.user (Issue #71)
       const { preparedBy: _ignoredPrep, approvedBy: _ignoredAppr, approverId: _ignoredApprId, ...safeBody } = req.body ?? {};
+      const ledgerId = typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : NaN;
+      if (!Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
+        return res.status(403).json({ error: 'An authorized ledger context is required for Payables payment batches.', code: 'PAYABLES_LEDGER_CONTEXT_REQUIRED' });
+      }
       const batch = getContext(req).service.createPaymentBatch({
         ...safeBody,
+        ledgerId,
         preparedBy: req.user?.username || 'ap.processor',
       });
       res.status(201).json({ batch });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/payment-batches/:id/items', authMw, (req, res) => {
+    try {
+      const item = getContext(req).service.addPaymentItem({
+        batchId: req.params.id,
+        invoiceId: req.body?.invoiceId,
+        createdBy: req.user?.username || 'ap.processor',
+        ledgerId: typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : NaN,
+      });
+      res.status(201).json({ item });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/payment-batches/:id/submit', authMw, (req, res) => {
+    try {
+      const batch = getContext(req).service.submitPaymentBatchForApproval({
+        batchId: req.params.id,
+        actorId: req.user?.username || 'ap.processor',
+        ledgerId: typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : NaN,
+      });
+      res.json({ batch });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/payment-batches/:id/void', authMw, (req, res) => {
+    try {
+      const batch = getContext(req).service.voidPaymentBatch({
+        batchId: req.params.id,
+        actorId: req.user?.username || 'ap.processor',
+        reason: req.body?.reason,
+        ledgerId: typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : NaN,
+      });
+      res.json({ batch });
     } catch (err) {
       handleError(res, req, err);
     }
@@ -254,6 +332,7 @@ export function createPayablesApp({
       const batch = getContext(req).service.approvePaymentBatch({
         batchId: req.params.id,
         approverId: req.user?.username || 'ap.approver',
+        ledgerId: typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : NaN,
       });
       res.json({ batch });
     } catch (err) {

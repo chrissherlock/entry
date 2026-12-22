@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { ensurePayablesSchema, openPayablesDatabase } from '../../../../apps/payables/db.js';
 import { createPayablesService, PayablesError } from '../../../../apps/payables/service.js';
 
-test('Layer 3 Slice 1: 3-way PO+Receipt matching, duplicate invoice blocking, and SoD payment batch approvals', () => {
+test('Layer 3 Slice 1: 3-way PO+Receipt matching, duplicate invoice blocking, and SoD payment batch approvals', async () => {
   const db = openPayablesDatabase(':memory:');
   const svc = createPayablesService(db);
   try {
@@ -69,14 +69,74 @@ test('Layer 3 Slice 1: 3-way PO+Receipt matching, duplicate invoice blocking, an
     });
     assert.equal(held.invoice.matchStatus, 'EXCEPTION_HOLD');
 
-    // SoD payment batch approval
-    const batch = svc.createPaymentBatch({ bookId: 'b1', totalCents: 110000, preparedBy: 'ap.jane' });
+    // A batch cannot be approved from a caller-supplied total; it must contain a posted invoice item.
+    assert.throws(
+      () => svc.createPaymentBatch({ bookId: 'b1', totalCents: 110000, preparedBy: 'ap.jane' }),
+      (err) => err instanceof PayablesError && err.code === 'BATCH_TOTAL_DERIVED'
+    );
+    const draftWithoutItems = svc.createPaymentBatch({ bookId: 'b1', preparedBy: 'ap.jane' });
+    assert.throws(
+      () => svc.submitPaymentBatchForApproval({ batchId: draftWithoutItems.id, actorId: 'ap.jane' }),
+      (err) => err instanceof PayablesError && err.code === 'BATCH_ITEM_REQUIRED'
+    );
+    assert.throws(
+      () => svc.addPaymentItem({ batchId: draftWithoutItems.id, invoiceId: matched.invoice.id, createdBy: 'ap.jane' }),
+      (err) => err instanceof PayablesError && err.code === 'INVOICE_NOT_PAYABLE'
+    );
+
+    const dispatched = await svc.dispatchPayablesOutbox({
+      erpBooksBaseUrl: 'https://books.example.test',
+      fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ eventId: 80001, journalEntryId: 90001 }) }),
+    });
+    assert.equal(dispatched.posted, 1);
+
+    const foreignLedgerBatch = svc.createPaymentBatch({ bookId: 'b1', ledgerId: 2, preparedBy: 'ap.foreign' });
+    assert.throws(
+      () => svc.addPaymentItem({ batchId: foreignLedgerBatch.id, invoiceId: matched.invoice.id, ledgerId: 1, createdBy: 'ap.foreign' }),
+      (err) => err instanceof PayablesError && err.code === 'PAYMENT_BATCH_LEDGER_SCOPE_MISMATCH'
+    );
+    const batch = svc.createPaymentBatch({ bookId: 'b1', preparedBy: 'ap.jane' });
+    const item = svc.addPaymentItem({ batchId: batch.id, invoiceId: matched.invoice.id, createdBy: 'ap.jane' });
+    assert.equal(item.amountCents, 110000);
+    assert.equal(item.currency, 'AUD');
+    assert.equal(svc.addPaymentItem({ batchId: batch.id, invoiceId: matched.invoice.id, createdBy: 'ap.jane' }).id, item.id);
+    const batchWithItem = db.prepare('SELECT total_cents AS totalCents FROM payables_payment_batches WHERE id = ?').get(batch.id);
+    assert.equal(batchWithItem.totalCents, 110000);
+    assert.throws(
+      () => db.prepare('UPDATE payables_payment_items SET amount_cents = 1 WHERE id = ?').run(item.id),
+      /PAYABLES_PAYMENT_ITEM_IMMUTABLE/
+    );
+    assert.throws(
+      () => db.prepare('UPDATE payables_payment_batches SET total_cents = 1 WHERE id = ?').run(batch.id),
+      /PAYABLES_PAYMENT_BATCH_TOTAL_DERIVED/
+    );
+    assert.throws(
+      () => db.prepare('DELETE FROM payables_payment_batch_events WHERE batch_id = ?').run(batch.id),
+      /PAYABLES_PAYMENT_BATCH_EVENT_APPEND_ONLY/
+    );
+
+    const submitted = svc.submitPaymentBatchForApproval({ batchId: batch.id, actorId: 'ap.jane' });
+    assert.equal(submitted.status, 'PENDING_APPROVAL');
     assert.throws(
       () => svc.approvePaymentBatch({ batchId: batch.id, approverId: 'ap.jane' }),
       (err) => err instanceof PayablesError && err.code === 'SOD_SELF_APPROVAL_FORBIDDEN'
     );
     const approved = svc.approvePaymentBatch({ batchId: batch.id, approverId: 'controller.sam' });
     assert.equal(approved.status, 'APPROVED');
+
+    const blockedBatch = svc.createPaymentBatch({ bookId: 'b1', preparedBy: 'ap.other' });
+    assert.throws(
+      () => svc.addPaymentItem({ batchId: blockedBatch.id, invoiceId: matched.invoice.id, createdBy: 'ap.other' }),
+      (err) => err instanceof PayablesError && err.code === 'INVOICE_NO_OUTSTANDING_BALANCE'
+    );
+    const voided = svc.voidPaymentBatch({ batchId: batch.id, actorId: 'controller.sam', reason: 'Payment instruction cancelled before Treasury hand-off.' });
+    assert.equal(voided.status, 'VOIDED');
+    assert.equal(voided.totalCents, 0);
+    assert.equal(svc.listPaymentBatchItems(batch.id)[0].status, 'VOIDED');
+    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM payables_payment_batch_events WHERE batch_id = ? AND event_type = 'ITEM_VOIDED'").get(batch.id).count, 1);
+    const replacement = svc.createPaymentBatch({ bookId: 'b1', preparedBy: 'ap.other' });
+    const replacementItem = svc.addPaymentItem({ batchId: replacement.id, invoiceId: matched.invoice.id, createdBy: 'ap.other' });
+    assert.equal(replacementItem.amountCents, 110000);
   } finally {
     db.close();
   }
@@ -152,6 +212,22 @@ test('Payables schema upgrade adds Books provenance columns without rewriting ex
         id INTEGER PRIMARY KEY,
         journal_entry_id INTEGER
       );
+      CREATE TABLE payables_payment_batches (
+        id INTEGER PRIMARY KEY,
+        book_id TEXT NOT NULL DEFAULT 'default',
+        batch_number TEXT NOT NULL,
+        payment_date TEXT NOT NULL,
+        payment_rail TEXT NOT NULL DEFAULT 'ACH_EFT',
+        is_off_cycle_rush INTEGER NOT NULL DEFAULT 0,
+        rush_reason TEXT NOT NULL DEFAULT '',
+        total_cents INTEGER NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'PENDING_APPROVAL',
+        prepared_by TEXT NOT NULL,
+        approved_by TEXT,
+        created_at TEXT NOT NULL DEFAULT ''
+      );
+      INSERT INTO payables_payment_batches (id, book_id, batch_number, payment_date, total_cents, status, prepared_by)
+      VALUES (1, 'b1', 'LEGACY-BATCH', '2026-12-20', 500, 'PENDING_APPROVAL', 'legacy.ap');
       INSERT INTO payables_invoices (id, journal_entry_id) VALUES (1, 77);
       INSERT INTO payables_events_outbox (id, journal_entry_id) VALUES (1, 77);
     `);
@@ -162,7 +238,17 @@ test('Payables schema upgrade adds Books provenance columns without rewriting ex
     const outboxColumns = new Set(db.prepare('PRAGMA table_info(payables_events_outbox)').all().map((column) => column.name));
     assert.ok(invoiceColumns.has('books_event_id'));
     assert.ok(invoiceColumns.has('tax_treatment'));
+    assert.ok(invoiceColumns.has('ledger_id'));
     assert.ok(outboxColumns.has('ledger_event_id'));
+    const batchColumns = new Set(db.prepare('PRAGMA table_info(payables_payment_batches)').all().map((column) => column.name));
+    assert.ok(batchColumns.has('ledger_id'));
+    assert.ok(batchColumns.has('currency'));
+    const legacyBatch = db.prepare('SELECT id, total_cents AS totalCents, ledger_id AS ledgerId, currency FROM payables_payment_batches WHERE id = 1').get();
+    assert.equal(legacyBatch.totalCents, 500);
+    assert.equal(legacyBatch.ledgerId, 1);
+    assert.equal(legacyBatch.currency, null);
+    assert.ok(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'payables_payment_items'").get());
+    assert.ok(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'payables_payment_batch_events'").get());
     const invoice = db.prepare('SELECT id, journal_entry_id, books_event_id FROM payables_invoices').get();
     assert.equal(invoice.id, 1);
     assert.equal(invoice.journal_entry_id, 77);
@@ -172,6 +258,14 @@ test('Payables schema upgrade adds Books provenance columns without rewriting ex
     assert.equal(outbox.id, 1);
     assert.equal(outbox.journal_entry_id, 77);
     assert.equal(outbox.ledger_event_id, null);
+    const legacyService = createPayablesService(db);
+    const legacyVoided = legacyService.voidPaymentBatch({
+      batchId: 1,
+      actorId: 'ap.operator',
+      reason: 'Legacy header-only batch cannot be safely reconstructed.',
+    });
+    assert.equal(legacyVoided.status, 'VOIDED');
+    assert.equal(legacyVoided.totalCents, 0);
   } finally {
     db.close();
   }
