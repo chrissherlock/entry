@@ -52,7 +52,10 @@ The responsibilities and security boundaries of the installer, service manager, 
 #### System-wide install tree safety
 
 For `sudo ./scripts/install-entry.sh --system`, the installer creates the
-default installation at `/opt/entry`. On an update, it checks the existing
+default release installation at `/opt/entry` and uses `/var/lib/entry` for
+persistent application data unless `--data-dir`, `DATA_DIR`, or legacy
+`DB_PATH` explicitly selects another location. The release tree remains
+root-owned and read-only to the service account. On an update, it checks the existing
 tree before running Git or npm: every entry must be owned by root, must not be
 group- or other-writable, and must not contain symbolic links or special
 filesystem entries. This keeps the service account from being able to replace
@@ -62,7 +65,12 @@ The installer deliberately does **not** recursively change ownership or
 permissions on an existing checkout. If the preflight refuses an existing
 tree, do not work around it by blindly running `chown -R` or `chmod -R`.
 Review local changes and operator files, then prepare a separate root-owned
-system-wide installation or deliberately migrate the checkout. An explicit
+system-wide installation or deliberately migrate the checkout. Older
+installations with data in `<install-root>/src/data` and no explicit data-path
+setting are detected before Git/npm updates and the installer stops rather
+than silently switching to an empty `/var/lib/entry`. Complete the explicit,
+verified migration tracked in [issue #761](https://github.com/chrissherlock/entry/issues/761)
+before upgrading such an installation. An explicit
 `--dir` path is subject to the same checks; its parent directories must also
 be traversable by the configured service account.
 
@@ -139,7 +147,7 @@ Fresh installations **never** provision predictable default `admin/admin` creden
    ```bash
    cat ~/entry/src/data/.first-run-setup-token
    ```
-   *(Or `<DATA_DIR>/.first-run-setup-token` if you configured a custom `DATA_DIR`.)*
+   *(For a fresh system-wide installation, use `/var/lib/entry/.first-run-setup-token`; for an explicitly configured location, use `<DATA_DIR>/.first-run-setup-token`.)*
 2. Open **`http://localhost:3000`** in your browser — Entry automatically displays the **First-Run Administrator Setup** screen.
 3. Paste the one-time setup token and enter your personal named administrator details (Full Name, Username, and a strong password of at least 10 characters).
 4. Once submitted, Entry stores only the salted password hash, deletes `.first-run-setup-token`, clears the setup token hash from SQLite, and signs you in to the **Catalog & Systems** dashboard where you can create bookkeeping systems (each with its own named Break-Glass Administrator).
@@ -189,7 +197,7 @@ npm install
 
 ## Data Layout & Backups
 
-All persistent data lives inside `data/` (or your custom `DATA_DIR`):
+All persistent data lives inside the configured `DATA_DIR`. The default is `<install-root>/src/data` for developer/user installs and `/var/lib/entry` for system-wide installs:
 
 ```text
 data/
