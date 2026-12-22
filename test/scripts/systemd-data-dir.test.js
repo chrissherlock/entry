@@ -71,9 +71,11 @@ function runSystemDryRun(configPath, args = []) {
 test('installer exposes explicit config migration before checkout mutation', () => {
   assert.match(installerScript, /--migrate-config/);
   assert.match(installerScript, /MIGRATE_CONFIG="false"/);
-  assert.ok(installerScript.includes('CONFIG_MIGRATOR="$INSTALLER_DIR/migrate-deployment-config.mjs"'));
+  assert.ok(installerScript.includes('CONFIG_MIGRATOR="$PREFLIGHT_DIR/scripts/migrate-deployment-config.mjs"'));
   assert.match(installerScript, /--apply/);
   assert.match(installerScript, /only valid with --system/);
+  assert.ok(installerScript.indexOf('preflight-system-data-dir.mjs')
+    < installerScript.indexOf('migrate-deployment-config.mjs'));
   assert.ok(installerScript.indexOf('migrate-deployment-config.mjs')
     < installerScript.indexOf('# 4. Clone or update repository'));
 });
