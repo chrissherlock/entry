@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 function absolute(value, label) {
-  if (typeof value !== 'string' || !path.isAbsolute(value) || /[\\r\\n\\0]/.test(value)) {
+  if (typeof value !== 'string' || !path.isAbsolute(value) || /[\\r\n\\0]/.test(value)) {
     throw new Error(label + ' must be a valid absolute path.');
   }
   return path.resolve(value);
@@ -123,14 +123,14 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   try {
     const result = verifySystemServiceAccess(parseArgs(process.argv.slice(2)));
     process.stdout.write((result.verified ? 'Verified' : 'Dry-run; not verified') + ' system-wide service access for '
-      + result.serviceUser + ':' + result.serviceGroup + '\\n'
-      + '  installation: ' + result.installRoot + '\\n'
-      + '  launcher: ' + result.launcher + '\\n'
-      + '  dependencies: ' + result.dependencies + '\\n'
-      + '  environment: ' + result.environmentFile + '\\n'
-      + '  writable data: ' + result.dataDirectory + '\\n');
+      + result.serviceUser + ':' + result.serviceGroup + '\n'
+      + '  installation: ' + result.installRoot + '\n'
+      + '  launcher: ' + result.launcher + '\n'
+      + '  dependencies: ' + result.dependencies + '\n'
+      + '  environment: ' + result.environmentFile + '\n'
+      + '  writable data: ' + result.dataDirectory + '\n');
   } catch (error) {
-    process.stderr.write('Error: ' + error.message + '\\n');
+    process.stderr.write('Error: ' + error.message + '\n');
     process.exit(1);
   }
 }
