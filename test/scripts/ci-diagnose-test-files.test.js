@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -29,7 +29,8 @@ function runDiagnostics(files) {
   });
 
   const diagnosticsDir = path.join(runnerTemp, 'entry-test-diagnostics');
-  const summary = readFileSync(path.join(diagnosticsDir, 'summary.tsv'), 'utf8');
+  const summaryPath = path.join(diagnosticsDir, 'summary.tsv');
+  const summary = existsSync(summaryPath) ? readFileSync(summaryPath, 'utf8') : '';
   return { result, summary, diagnosticsDir, cleanup: () => rmSync(root, { recursive: true, force: true }) };
 }
 
