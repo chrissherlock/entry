@@ -95,11 +95,15 @@ test('installer CLI applies defaults and explicit overrides without printing val
       '--default', 'NODE_ENV=production',
       '--default', 'PORT=3000',
       '--set', 'PORT=4100',
+      '--set', 'HOST=0.0.0.0',
+      '--set', 'DATA_DIR=/srv/entry-data',
       '--set', 'ENTRY_INTERNAL_DISPATCH_SECRET=must-not-be-printed',
     ], { encoding: 'utf8' });
     assert.equal(result.status, 0, result.stderr);
-    assert.match(result.stdout, /Updated environment keys: NODE_ENV, PORT, ENTRY_INTERNAL_DISPATCH_SECRET/);
+    assert.match(result.stdout, /Updated environment keys: NODE_ENV, PORT, HOST, DATA_DIR, ENTRY_INTERNAL_DISPATCH_SECRET/);
     assert.doesNotMatch(result.stdout, /must-not-be-printed/);
     assert.match(fs.readFileSync(file, 'utf8'), /PORT='4100'/);
+    assert.match(fs.readFileSync(file, 'utf8'), /HOST='0.0.0.0'/);
+    assert.match(fs.readFileSync(file, 'utf8'), /DATA_DIR='\/srv\/entry-data'/);
   });
 });
