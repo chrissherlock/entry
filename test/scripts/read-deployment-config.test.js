@@ -125,3 +125,18 @@ test('CLI emits normalized JSON and fails closed for unsupported arguments', (t)
   const bad = spawnSync(process.execPath, [script, '--unknown'], { encoding: 'utf8' });
   assert.notEqual(bad.status, 0);
 });
+
+test('reader rejects symlinked and writable parent directories', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-deployment-parent-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const realDirectory = path.join(root, 'real');
+  fs.mkdirSync(realDirectory, { mode: 0o700 });
+  const file = path.join(realDirectory, 'entry.json');
+  fs.writeFileSync(file, JSON.stringify(example), { mode: 0o600 });
+  const linkDirectory = path.join(root, 'linked');
+  fs.symlinkSync(realDirectory, linkDirectory);
+  assert.throws(() => readDeploymentConfig(path.join(linkDirectory, 'entry.json')), /real directory/);
+
+  fs.chmodSync(realDirectory, 0o770);
+  assert.throws(() => readDeploymentConfig(file), /group- or other-writable/);
+});
