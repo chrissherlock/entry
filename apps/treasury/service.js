@@ -939,10 +939,14 @@ export function createTreasuryService(db) {
              p.beneficiary_name AS beneficiaryName, p.beneficiary_ref AS beneficiaryRef,
              p.approved_by AS approvedBy, e.id AS executionId,
              e.external_reference AS executionReference, e.execution_date AS executionDate,
-             e.recorded_by AS executionRecordedBy
+             e.recorded_by AS executionRecordedBy, m.id AS statementMatchId,
+             m.status AS statementMatchStatus, sl.status AS statementLineStatus,
+             sl.journal_entry_id AS booksJournalEntryId
       FROM treasury_payables_handoffs h
       LEFT JOIN treasury_payments p ON p.id = h.treasury_payment_id
       LEFT JOIN treasury_payables_executions e ON e.handoff_id = h.id
+      LEFT JOIN treasury_payables_statement_matches m ON m.handoff_id = h.id
+      LEFT JOIN treasury_statement_lines sl ON sl.id = m.statement_line_id
       WHERE h.entity_id = ? AND h.ledger_id = ? AND (? IS NULL OR h.status = ?)
       ORDER BY h.id DESC LIMIT ?
     `).all(entity, ledger, status ? String(status) : null, status ? String(status) : null, cleanLimit);
@@ -1149,6 +1153,46 @@ export function createTreasuryService(db) {
       throw new TreasuryError('Imported statement file SHA-256 provenance is required.', 409, 'AP_SETTLEMENT_STATEMENT_PROVENANCE_REQUIRED');
     }
     return { handoff, line, account };
+  }
+
+  function listPayablesSettlementStatementLines({ handoffId, entityId, ledgerId } = {}) {
+    const handoff = db.prepare(`
+      SELECT h.id, h.entity_id AS entityId, h.ledger_id AS ledgerId,
+             h.amount_cents AS amountCents, h.currency,
+             p.source_account_id AS accountId, e.external_reference AS externalReference
+      FROM treasury_payables_handoffs h
+      JOIN treasury_payments p ON p.id = h.treasury_payment_id
+      JOIN treasury_payables_executions e ON e.handoff_id = h.id
+      WHERE h.id = ?
+    `).get(Number(handoffId));
+    if (!handoff) throw new TreasuryError('Approved Payables hand-off and manual execution record are required.', 409, 'AP_SETTLEMENT_EXECUTION_REQUIRED');
+    if (String(handoff.entityId) !== String(entityId) || Number(handoff.ledgerId) !== Number(ledgerId)) {
+      throw new TreasuryError('Payables hand-off is outside the authorized entity or ledger context.', 403, 'PAYMENT_HANDOFF_SCOPE_MISMATCH');
+    }
+    const candidates = db.prepare(`
+      SELECT sl.id AS statementLineId
+      FROM treasury_statement_lines sl
+      JOIN treasury_transactions t ON t.id = sl.transaction_id
+      WHERE sl.account_id = ? AND sl.status = 'MATCHED'
+        AND sl.currency = ? AND sl.amount_cents = ?
+        AND sl.external_ref = ? AND t.clearing_status = 'CLEARED'
+        AND t.reconciliation_status = 'MATCHED'
+      ORDER BY sl.posted_date DESC, sl.id DESC
+    `).all(Number(handoff.accountId), String(handoff.currency), -Number(handoff.amountCents), String(handoff.externalReference));
+    return candidates.map((candidate) => {
+      const evidence = getPayablesSettlementEvidence(handoffId, candidate.statementLineId, entityId, ledgerId);
+      return {
+        statementLineId: Number(evidence.line.statementLineId),
+        statementImportId: Number(evidence.line.statementImportId),
+        postedDate: evidence.line.postedDate,
+        valueDate: evidence.line.valueDate,
+        externalReference: evidence.line.externalRef,
+        amountCents: Number(evidence.line.amountCents),
+        currency: evidence.line.currency,
+        accountId: Number(evidence.line.accountId),
+        transactionId: Number(evidence.line.transactionId),
+      };
+    });
   }
 
   function proposePayablesStatementMatch({ handoffId, statementLineId, entityId, ledgerId, matchedBy } = {}) {
