@@ -88,7 +88,7 @@ export function verifyLinuxDataPathTrust({
       throw new Error('Sticky shared ancestor lacks directory traversal permission: ' + component);
     }
 
-    const acl = runner('getfacl', ['-cpn', '--', component], { encoding: 'utf8' });
+    const acl = runner('getfacl', ['-c', '-p', '-n', '-E', '--', component], { encoding: 'utf8' });
     if (acl.error || acl.status !== 0 || typeof acl.stdout !== 'string') {
       throw new Error('Linux ACL inspection is required; install the getfacl utility and ensure it can inspect ' + component + '.');
     }
