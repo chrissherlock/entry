@@ -6,6 +6,8 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
+import { backup, DatabaseSync } from 'node:sqlite';
 import { createDatabase } from '../ledger/db.js';
 import { createCatalog, DEFAULT_DATA_DIR, slugifySystemName } from './catalog.js';
 import { resolveCatalogStoragePath } from '../../security/catalog-paths.js';
@@ -16,7 +18,7 @@ import { resolveCatalogStoragePath } from '../../security/catalog-paths.js';
  * automatically splits every ledger in `ledger.db` into its own `systems/<slug>.db`
  * while preserving `ledger.db.pre-split.bak` untouched as a safety backup.
  */
-export function openOrMigrateCatalog(dataDir = DEFAULT_DATA_DIR) {
+export async function openOrMigrateCatalog(dataDir = DEFAULT_DATA_DIR) {
   const resolvedDataDir = path.resolve(dataDir);
   fs.mkdirSync(resolvedDataDir, { recursive: true });
   const catalogPath = (relativePath, label) =>
@@ -41,8 +43,26 @@ export function openOrMigrateCatalog(dataDir = DEFAULT_DATA_DIR) {
   const systemsDir = catalogPath('systems', 'Catalog systems directory');
   const backupPath = catalogPath('ledger.db.pre-split.bak', 'Legacy database backup path');
 
-  // Open legacy DB (also runs any pending schema migrations cleanly)
-  const legacyDb = createDatabase(legacyDbPath, { attachmentsDir: legacyAttachmentsDir });
+  if (fs.existsSync(backupPath)) {
+    throw new Error('Legacy database backup destination already exists; refusing migration.');
+  }
+
+  // Take a SQLite-consistent online snapshot before createDatabase() can change
+  // journal mode or apply schema migrations to the legacy source.
+  const migrationId = crypto.randomUUID();
+  const snapshotPath = catalogPath(`.${migrationId}.legacy-snapshot.db`, 'Legacy migration snapshot path');
+  const workingDbPath = catalogDatabasePath(`.${migrationId}.migration-work.db`, 'Legacy migration working database path');
+  const workingAttachmentsDir = catalogPath(`.${migrationId}.migration-work-attachments`, 'Legacy migration working attachments directory');
+  const sourceDb = new DatabaseSync(legacyDbPath, { readOnly: true });
+  try {
+    await backup(sourceDb, snapshotPath);
+  } finally {
+    sourceDb.close();
+  }
+  fs.copyFileSync(snapshotPath, workingDbPath);
+
+  // Schema setup/migrations run only against the private working copy.
+  const legacyDb = createDatabase(workingDbPath, { attachmentsDir: workingAttachmentsDir });
   let legacyLedgers = [];
   let legacyAdmins = [];
   let legacySysSettings = null;
@@ -111,10 +131,6 @@ export function openOrMigrateCatalog(dataDir = DEFAULT_DATA_DIR) {
   if (fs.existsSync(systemsDir) && !fs.lstatSync(systemsDir).isDirectory()) {
     throw new Error('Catalog systems destination is not a directory.');
   }
-  if (fs.existsSync(backupPath)) {
-    throw new Error('Legacy database backup destination already exists; refusing migration.');
-  }
-
   const usedSlugs = new Set();
   const migrationPlan = legacyLedgers.map((ledger) => {
     const baseSlug = slugifySystemName(ledger.name);
@@ -156,12 +172,9 @@ export function openOrMigrateCatalog(dataDir = DEFAULT_DATA_DIR) {
     return { ledger, slug, dbFilename, attachmentsDirname, targetDbPath, targetAttDir, attachmentCopies };
   });
 
-  // Preserve a clean backup only after all destinations and attachment sources pass preflight.
-  if (fs.existsSync(backupPath)) {
-    throw new Error('Legacy database backup destination already exists; refusing migration.');
-  }
+  // Publish the immutable online snapshot only after all tenant destinations pass preflight.
+  fs.renameSync(snapshotPath, backupPath);
   fs.mkdirSync(systemsDir, { recursive: true });
-  fs.copyFileSync(legacyDbPath, backupPath);
 
   // Create catalog.db without auto-seeding default system yet.
   const catalog = createCatalog(resolvedDataDir, { skipAutoSeed: true });
@@ -185,7 +198,7 @@ export function openOrMigrateCatalog(dataDir = DEFAULT_DATA_DIR) {
     fs.mkdirSync(targetAttDir, { recursive: true });
 
     // Clone legacy DB and prune everything belonging to other ledgers
-    fs.copyFileSync(legacyDbPath, targetDbPath);
+    fs.copyFileSync(workingDbPath, targetDbPath);
     const sysDb = createDatabase(targetDbPath, { attachmentsDir: targetAttDir });
     try {
       const keepId = Number(led.id);
@@ -252,5 +265,9 @@ export function openOrMigrateCatalog(dataDir = DEFAULT_DATA_DIR) {
   }
 
   catalog.ensureDefaultSystemExists();
+  for (const suffix of ['', '-wal', '-shm', '-journal']) {
+    fs.rmSync(workingDbPath + suffix, { force: true });
+  }
+  fs.rmSync(workingAttachmentsDir, { recursive: true, force: true });
   return catalog;
 }
