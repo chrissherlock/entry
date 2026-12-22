@@ -642,6 +642,10 @@ node --test test/unit/modules/leasing/standalone-database-path.test.js
 
 System-wide Linux installation and direct systemd service installation validate the full existing path to the managed `/var/lib/entry` directory or configured external `DATA_DIR` before activating the service. The check is read-only for external paths and fails closed if ownership, write permissions, account membership or ACL information cannot be established.
 
+For system-wide installs, `install-entry.sh` first creates a temporary staging checkout of the release it is about to install. The release's own `preflight-system-data-dir.mjs` and `validate-system-install-path.mjs` run from that staging checkout before the installer changes the real installation checkout, writes `/etc/entry/entry.json`, changes `/etc/entry` metadata, installs optional OCR packages or npm dependencies, or activates the service. The staging checkout is removed when the installer exits. On an update, the installer fetches and fast-forward merges the exact staged commit that passed preflight; it does not re-resolve a moving branch after validation. On a fresh install, the staged checkout itself is cloned into the installation directory and its origin URL is restored. This also makes the system-wide preflight available to the documented `curl | bash` entry point without relying on helper files in the caller's working directory.
+
+The preflight resolves the effective DATA_DIR from the existing deployment config, explicit `--data-dir`, or legacy `.env` settings using the release's own resolver. It is read-only: it does not create the managed directory, write config, repair ownership or permissions, or modify an operator-managed external path. For a missing managed `/var/lib/entry`, it verifies the protected parent chain before the later provisioning step creates the directory. Existing managed directories are checked using the same provisioning contract. External paths must already exist and pass the complete Linux ownership, permissions and ACL policy.
+
 The Linux preflight requires the distribution's `getfacl` utility (normally supplied by the `acl` package), plus `getent` and `id`. Install the ACL tools before running a system-wide install. Missing tools or incomplete command output cause validation to fail; the installer does not silently fall back to mode-bit-only checks.
 
 The policy trusts root and the configured service/operator UID. Every path component must be owned by one of those trusted UIDs; an untrusted owner can change directory permissions and is rejected even if its current mode is not writable. Group-writable path components are accepted only when `/etc/nsswitch.conf` proves that both `passwd` and `group` use the `files` source exclusively, so full local account enumeration is available, and enumeration shows no other non-root UID in that group (including primary-GID and supplementary membership). Hosts using LDAP, SSSD, winbind, systemd user databases, `compat`, or any other additional NSS source fail closed for group-writable components because successful `getent` enumeration cannot prove completeness. Named ACL write grants to other UIDs/groups are rejected. Only the explicit system temporary-directory ancestors `/tmp`, `/var/tmp` and `/dev/shm` receive the narrow root-owned sticky-bit exception; arbitrary sticky directories and these directories as the configured data-directory target are rejected.
@@ -650,6 +654,32 @@ External data directories are never created, chowned, chmodded or have their ACL
 
 This is a Linux system-wide policy only. macOS user-mode launchd runs as the installing user's UID and does not use this service-group validator; its separate path policy is not yet covered by macOS CI. The policy protects against different, untrusted UIDs under the inspected directory/ACL model. It does not protect against root, the trusted operator/service UID, or a compromised process running as that UID. The Catalog resolver's check/use race limitation remains separate and is tracked by [#673](https://github.com/chrissherlock/entry/issues/673).
 
+
+### `preflight-system-data-dir.mjs`
+
+This is the release-matched, Linux system-wide installer preflight. The installer runs it from a temporary staging checkout before mutating the real installation.
+
+**CLI:**
+
+```bash
+node scripts/preflight-system-data-dir.mjs \
+  --config-file /etc/entry/entry.json \
+  --install-root /opt/entry \
+  --legacy-env-file /opt/entry/.env \
+  --service-user <operator-user> \
+  --service-group <operator-group> \
+  [--data-dir <absolute-or-relative-path>]
+```
+
+The helper reads and validates the existing deployment config when present. Otherwise it resolves DATA_DIR using the explicit override or the legacy environment file, falling back to the managed `/var/lib/entry` default. An explicit override cannot silently change a persisted deployment config. External paths use `validateExternalDataDirectory`; the managed path uses the existing provisioning checks, but a missing managed directory is not created during preflight.
+
+**Operations and permissions:** read-only. It inspects configuration, directory metadata, ownership, ACLs and service identity/access. It does not create, chown, chmod, change ACLs, migrate data or write deployment configuration. It must run as root for system-wide validation. The later provisioning/configuration steps repeat their own checks before mutation.
+
+**Focused tests:**
+
+```bash
+node --test test/scripts/preflight-system-data-dir.test.js
+```
 
 ### `verify-linux-data-path-trust.mjs`
 
