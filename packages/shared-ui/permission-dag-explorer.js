@@ -230,14 +230,14 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
                               cap.grantState === 'direct'
                                 ? '<span class="v2-ptree-badge v2-ptree-badge--direct">Direct</span>'
                                 : cap.grantState === 'inherited'
-                                  ? '<span class="v2-ptree-badge v2-ptree-badge--inherited">Inherited (G_dep)</span>'
+                                  ? '<span class="v2-ptree-badge v2-ptree-badge--inherited" title="Automatically included because another permission needs it">Auto-Included</span>'
                                   : '<span class="v2-ptree-badge v2-ptree-badge--none">Not Granted</span>';
                             const controlBadge = `<span class="v2-ptree-badge v2-ptree-badge--role">${esc(
                               CONTROL_ROLE_LABELS[cap.controlRole] || cap.controlRole
                             )}</span>`;
                             const sharedBadge =
                               cap.sharedByCount > 1
-                                ? `<span class="v2-ptree-badge v2-ptree-badge--shared" title="Shared prerequisite in G_dep">Shared by ${esc(cap.sharedByCount)}</span>`
+                                ? `<span class="v2-ptree-badge v2-ptree-badge--shared" title="Needed by ${esc(cap.sharedByCount)} different actions across workspaces">Used by ${esc(cap.sharedByCount)} actions</span>`
                                 : '';
                             const conflictCountBadge =
                               cap.conflicts.length > 0
@@ -247,9 +247,9 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
                             let detailsHtml = '';
                             if (hasDetails && capExpanded) {
                               const slotsHtml = cap.backendOnly
-                                ? '<div class="v2-ptree-meta-row"><span class="v2-ptree-meta-label">UI Surface:</span> <span class="v2-muted">Backend dropdown lookup only (prevents broken forms)</span></div>'
+                                ? '<div class="v2-ptree-meta-row"><span class="v2-ptree-meta-label">Where it appears:</span> <span class="v2-muted">Used behind the scenes to populate dropdown menus (does not open extra screens)</span></div>'
                                 : cap.uiSlots.length > 0
-                                  ? `<div class="v2-ptree-meta-row"><span class="v2-ptree-meta-label">Unlocks UI:</span> ${cap.uiSlots
+                                  ? `<div class="v2-ptree-meta-row"><span class="v2-ptree-meta-label">Screens &amp; Buttons Shown:</span> ${cap.uiSlots
                                       .map((s) => `<span class="v2-ptree-slot">${esc(s.label)}</span>`)
                                       .join(' ')}</div>`
                                   : '';
@@ -257,7 +257,7 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
                               const prereqHtml =
                                 cap.prerequisites.length > 0
                                   ? `<div class="v2-ptree-subblock">
-                                      <div class="v2-ptree-subhead">Requires via Prerequisite DAG (G_dep):</div>
+                                      <div class="v2-ptree-subhead">Automatically includes (so forms and menus work properly):</div>
                                       <ul class="v2-ptree-sublist">
                                         ${cap.prerequisites
                                           .map(
@@ -267,14 +267,14 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
                                               ${
                                                 p.crossModule
                                                   ? `<span class="v2-ptree-badge v2-ptree-badge--cross">${esc(p.moduleLabel)}</span>`
-                                                  : '<span class="v2-muted">(same module)</span>'
+                                                  : '<span class="v2-muted">(same workspace)</span>'
                                               }
                                               ${
                                                 p.sharedByCount > 1
-                                                  ? `<span class="v2-muted">&middot; shared by ${esc(p.sharedByCount)}</span>`
+                                                  ? `<span class="v2-muted">&middot; also used by ${esc(p.sharedByCount - 1)} other ${p.sharedByCount - 1 === 1 ? 'action' : 'actions'}</span>`
                                                   : ''
                                               }
-                                              <button type="button" class="v2-ptree-jump" data-tree-jump="${esc(p.key)}">Jump &rarr;</button>
+                                              <button type="button" class="v2-ptree-jump" data-tree-jump="${esc(p.key)}">View &rarr;</button>
                                             </li>`
                                           )
                                           .join('')}
@@ -285,7 +285,7 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
                               const conflictsHtml =
                                 cap.conflicts.length > 0
                                   ? `<div class="v2-ptree-subblock v2-ptree-subblock--conflict">
-                                      <div class="v2-ptree-subhead">Separation of Duties Conflicts (G_sod):</div>
+                                      <div class="v2-ptree-subhead">Separation of Duties Warnings:</div>
                                       <ul class="v2-ptree-sublist">
                                         ${cap.conflicts
                                           .map(
@@ -295,7 +295,7 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
                                               }</span>
                                               Conflicts with <strong>${esc(c.withLabel)}</strong>
                                               <span class="v2-muted">(${esc(c.withModuleLabel)})</span>
-                                              <button type="button" class="v2-ptree-jump" data-tree-jump="${esc(c.withKey)}">Jump &rarr;</button>
+                                              <button type="button" class="v2-ptree-jump" data-tree-jump="${esc(c.withKey)}">View conflict &rarr;</button>
                                               <div class="v2-muted" style="font-size:var(--text-xs);margin-top:2px;">${esc(c.reason)}</div>
                                             </li>`
                                           )
@@ -305,7 +305,6 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
                                   : '';
 
                               detailsHtml = `<div class="v2-ptree-details" role="group">
-                                <div class="v2-ptree-meta-row"><span class="v2-ptree-meta-label">Capability Key:</span> <code>${esc(cap.key)}</code></div>
                                 ${slotsHtml}
                                 ${prereqHtml}
                                 ${conflictsHtml}
@@ -397,7 +396,7 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
       <div class="v2-card-header" style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;">
         <div>
           <h2 id="dag-explorer-title">Effective Access &amp; Permission Tree</h2>
-          <p class="v2-muted">Explore each user&rsquo;s resolved permissions, automatic prerequisite lookups (<code>G_dep</code>), UI slots unlocked, and Separation of Duties conflicts (<code>G_sod</code>).</p>
+          <p class="v2-muted">See exactly what this person can view, create, and approve in every workspace — including extra permissions automatically included so forms work properly, and any Separation of Duties warnings.</p>
         </div>
         ${userSelectHtml}
       </div>
@@ -409,10 +408,10 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
         </div>
         <div class="v2-metric-cell">
           <div class="v2-metric-label">Effective Permissions</div>
-          <div class="v2-metric-value" style="font-size:var(--text-base);">${esc(summary.effectiveCount)} <span class="v2-muted" style="font-size:var(--text-xs);font-weight:400;">(${esc(summary.directCount)} direct &middot; ${esc(summary.inheritedCount)} inherited)</span></div>
+          <div class="v2-metric-value" style="font-size:var(--text-base);">${esc(summary.effectiveCount)} <span class="v2-muted" style="font-size:var(--text-xs);font-weight:400;">(${esc(summary.directCount)} direct &middot; ${esc(summary.inheritedCount)} auto-included)</span></div>
         </div>
         <div class="v2-metric-cell">
-          <div class="v2-metric-label">SoD Conflicts</div>
+          <div class="v2-metric-label">SoD Warnings</div>
           <div class="v2-metric-value" style="font-size:var(--text-base);">${
             summary.conflictEdgeCount === 0
               ? 'None'
@@ -421,9 +420,18 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
         </div>
       </div>
 
+      <div class="entry-control-evidence" style="margin-bottom:14px;">
+        <strong>How to read this tree:</strong> Click any workspace below to expand its areas and individual actions.
+        <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:8px;font-size:var(--text-xs);align-items:center;">
+          <span><span class="v2-ptree-badge v2-ptree-badge--direct">Direct</span> Granted by this person&rsquo;s assigned role.</span>
+          <span><span class="v2-ptree-badge v2-ptree-badge--inherited">Auto-Included</span> Added automatically so dropdowns and forms work (without opening extra workspaces).</span>
+          <span><span class="v2-ptree-badge v2-ptree-badge--conflict">&#9888; Conflict</span> Two actions that shouldn&rsquo;t belong to the same person under Maker / Checker rules.</span>
+        </div>
+      </div>
+
       ${
         isAdminSession
-          ? '<div class="entry-control-evidence" style="margin-bottom:14px;"><strong>Admin Duty Isolation:</strong> Operational workspaces stay hidden while signed in under Admin Duty. This tree previews the selected user&rsquo;s configured Operational Duty permissions and inherited lookups.</div>'
+          ? '<div class="entry-control-evidence" style="margin-bottom:14px;"><strong>Admin Duty Isolation:</strong> Day-to-day workspaces stay hidden while signed in under Admin Duty. This tree previews what the selected person can do when signed in as an Operator.</div>'
           : ''
       }
 
@@ -431,10 +439,10 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
         <div class="v2-ptree-filters" role="group" aria-label="Filter permissions">
           <button type="button" class="v2-btn ${state.filterMode === 'granted' ? 'v2-btn--primary' : 'v2-btn--secondary'}" data-tree-filter="granted">Granted Only</button>
           <button type="button" class="v2-btn ${state.filterMode === 'conflicts' ? 'v2-btn--primary' : 'v2-btn--secondary'}" data-tree-filter="conflicts">Conflicts Only${summary.conflictEdgeCount ? ` (${esc(summary.conflictEdgeCount)})` : ''}</button>
-          <button type="button" class="v2-btn ${state.filterMode === 'all' ? 'v2-btn--primary' : 'v2-btn--secondary'}" data-tree-filter="all">All Capabilities</button>
+          <button type="button" class="v2-btn ${state.filterMode === 'all' ? 'v2-btn--primary' : 'v2-btn--secondary'}" data-tree-filter="all">All Permissions</button>
         </div>
         <div class="v2-ptree-toolbar-right">
-          <input type="search" id="v2-ptree-search" class="v2-input" placeholder="Search permissions, lookups, or UI slots&hellip;" value="${esc(state.search)}" aria-label="Search permissions" />
+          <input type="search" id="v2-ptree-search" class="v2-input" placeholder="Search workspaces, actions, or buttons&hellip;" value="${esc(state.search)}" aria-label="Search permissions" />
           <button type="button" class="v2-btn v2-btn--ghost" id="v2-ptree-expand-all">Expand All</button>
           <button type="button" class="v2-btn v2-btn--ghost" id="v2-ptree-collapse-all">Collapse All</button>
         </div>
