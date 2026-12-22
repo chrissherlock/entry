@@ -147,6 +147,10 @@ if [[ "$SYSTEM_WIDE" == "true" && ( -e "$DEPLOYMENT_CONFIG" || -L "$DEPLOYMENT_C
   fi
   CONFIG_SERVICE_USER="$(printf '%s' "$CONFIG_JSON" | "$NODE_BIN" -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).service.user))')"
   CONFIG_SERVICE_GROUP="$(printf '%s' "$CONFIG_JSON" | "$NODE_BIN" -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).service.group))')"
+  if [[ "$CONFIG_SERVICE_USER" == "root" || "$CONFIG_SERVICE_GROUP" == "root" ]]; then
+    echo "Error: system-wide Entry must run under a dedicated non-root service identity and group." >&2
+    exit 1
+  fi
   if ! id "$CONFIG_SERVICE_USER" >/dev/null 2>&1 || ! getent group "$CONFIG_SERVICE_GROUP" >/dev/null 2>&1; then
     echo "Error: configured service user/group do not exist; refusing update." >&2
     exit 1
