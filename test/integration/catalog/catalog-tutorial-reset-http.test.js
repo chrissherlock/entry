@@ -84,10 +84,20 @@ test('#658: authenticated tutorial user can reset only the active tutorial syste
     const cookie = (login.headers.get('set-cookie') || '').split(';')[0];
     assert.ok(cookie);
 
+    const crossSystemAttempt = await postJson(
+      baseUrl,
+      '/api/v1/catalog/tutorial/reset',
+      { systemId: other.id, signOut: false },
+      cookie
+    );
+    assert.equal(crossSystemAttempt.status, 403);
+    assert.ok(catalog.getSystemById(own.id), 'the active tutorial must survive a denied cross-system request');
+    assert.ok(catalog.getSystemById(other.id), 'the other tutorial must survive a denied cross-system request');
+
     const reset = await postJson(
       baseUrl,
       '/api/v1/catalog/tutorial/reset',
-      { signOut: false },
+      { systemId: own.id, signOut: false },
       cookie
     );
     const resetBody = await reset.text();
@@ -96,6 +106,63 @@ test('#658: authenticated tutorial user can reset only the active tutorial syste
     assert.equal(result.deletedCount, 1);
     assert.equal(catalog.getSystemById(own.id), null);
     assert.ok(catalog.getSystemById(other.id), 'the other tutorial system must remain');
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await catalog.closeAll();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+
+test('#658: authenticated non-tutorial system user cannot reset a tutorial system over HTTP', async () => {
+  const dir = makeTempDir();
+  const catalog = createCatalog(dir, {
+    skipEnvInitialAdmin: true,
+    initialAdmin: {
+      username: 'catalog.admin',
+      password: 'CatalogSetupPassword#2026!',
+    },
+  });
+  const password = 'BusinessUserPassword#2026!';
+  const business = catalog.createSystem({
+    name: 'Ordinary Business',
+    currency: 'AUD',
+    provisionModulesNow: false,
+    initialAdmin: {
+      username: 'business.owner',
+      password,
+      givenName: 'Business',
+      familyName: 'Owner',
+      adminRole: 'admin',
+    },
+  });
+  const tutorial = catalog.createSystem({
+    name: 'Marked Tutorial Target',
+    currency: 'AUD',
+    isTutorial: true,
+    provisionModulesNow: false,
+  });
+  const app = createApp(catalog, { disableRateLimit: true, disableAuthLockout: true });
+  const { server, baseUrl } = await startServer(app);
+  try {
+    const login = await postJson(baseUrl, '/api/v1/auth/login', {
+      systemSlug: business.slug,
+      username: 'business.owner',
+      password,
+    });
+    assert.equal(login.status, 200);
+    const cookie = (login.headers.get('set-cookie') || '').split(';')[0];
+    assert.ok(cookie);
+
+    const denied = await postJson(
+      baseUrl,
+      '/api/v1/catalog/tutorial/reset',
+      { systemId: tutorial.id, signOut: false },
+      cookie
+    );
+    assert.equal(denied.status, 403);
+    assert.ok(catalog.getSystemById(business.id), 'the business system must remain');
+    assert.ok(catalog.getSystemById(tutorial.id), 'the tutorial target must remain');
   } finally {
     await new Promise((resolve) => server.close(resolve));
     await catalog.closeAll();
