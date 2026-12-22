@@ -1851,10 +1851,7 @@ export function createApp(dbOrCatalog, options = {}) {
     res.json({
       service: 'Entry.ERP',
       requestId: req.requestId || '',
-      logLocations: {
-        errorLog: '~/Library/Logs/entry.err.log',
-        outputLog: '~/Library/Logs/entry.out.log',
-      },
+      logging: systemLogger.getLogDestination(),
       modules: DIAGNOSTIC_MODULES,
       recentErrors: filteredErrors.slice(0, 50),
       recentTraces: requestTracing.search({ requestId: searchRequestId, tenantSlug: activeSlug, limit: 50 }),
