@@ -20,7 +20,6 @@ test('bootstraps config from legacy DATA_DIR and runtime settings without import
   const f = fixture(t);
   fs.writeFileSync(f.envFile, [
     "DATA_DIR='/srv/Entry Data'",
-    "DB_PATH='/legacy/catalog.db'",
     "HOST='10.0.0.5'",
     "PORT='4310'",
     "NODE_ENV='production'",
@@ -72,9 +71,9 @@ test('refuses a first-install override that would abandon existing legacy DATA_D
   assert.equal(fs.existsSync(path.join(f.root, 'runtime.env')), false);
 });
 
-test('imports legacy DB_PATH parent only when DATA_DIR is absent', (t) => {
+test('does not use retired DB_PATH as an application storage setting', (t) => {
   const f = fixture(t);
-  fs.writeFileSync(f.envFile, "DB_PATH='../shared/catalog.db'\n");
+  fs.writeFileSync(f.envFile, "DB_PATH='../shared/catalog.db'\\n");
   const config = writeDeploymentConfig({
     filePath: f.configFile,
     installRoot: '/opt/entry',
@@ -84,7 +83,7 @@ test('imports legacy DB_PATH parent only when DATA_DIR is absent', (t) => {
     overrides: { storage: { environmentFile: path.join(f.root, 'runtime.env') } },
     requireRootOwner: false,
   });
-  assert.equal(config.storage.dataDirectory, '/opt/shared');
+  assert.equal(config.storage.dataDirectory, '/var/lib/entry');
 });
 
 test('existing deployment config is preserved and only explicit overrides change it', (t) => {
