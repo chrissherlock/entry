@@ -91,6 +91,7 @@ export function provisionSystemDataDirectory({
     throw new Error('System data-directory provisioning must run as root.');
   }
   if (requireProtectedParents) validateProtectedParents(fsApi, dataDirectory);
+  verifyPathTrust({ target: path.dirname(dataDirectory), serviceUser, serviceGroup, fsApi });
 
   let created = false;
   if (!lstatOrNull(fsApi, dataDirectory)) {
@@ -105,6 +106,7 @@ export function provisionSystemDataDirectory({
     }
   }
   validateExistingDirectory(fsApi, dataDirectory, { uid: ownerUid, gid: serviceGid });
+  verifyPathTrust({ target: dataDirectory, serviceUser, serviceGroup, fsApi });
   verifyWriteAccess(dataDirectory, serviceUser, serviceGroup);
   return Object.freeze({ directory: dataDirectory, created, uid: ownerUid, gid: serviceGid, mode: DIRECTORY_MODE });
 }
