@@ -71,6 +71,9 @@ export function createPayablesService(db) {
       throw new PayablesError('Supplier legalName is required.', 400, 'SUPPLIER_NAME_REQUIRED');
     }
     const norm = normalizeSupplierName(legalName);
+    if (!norm) {
+      throw new PayablesError('Supplier legalName must contain letters or numbers.', 400, 'SUPPLIER_NAME_INVALID');
+    }
     const dup = db
       .prepare('SELECT id, supplier_code AS supplierCode FROM payables_suppliers WHERE book_id = ? AND normalized_name = ?')
       .get(String(bookId), norm);
@@ -82,25 +85,37 @@ export function createPayablesService(db) {
       );
     }
     const code = String(supplierCode || `SUP-${crypto.randomBytes(3).toString('hex').toUpperCase()}`).trim();
-    const info = db
-      .prepare(`
-        INSERT INTO payables_suppliers (
-          book_id, supplier_code, legal_name, normalized_name, tax_id_ref,
-          tax_form_status, default_currency, discount_bps, discount_days, net_days
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `)
-      .run(
-        String(bookId),
-        code,
-        String(legalName).trim(),
-        norm,
-        String(taxIdRef || ''),
-        String(taxFormStatus || 'VERIFIED').toUpperCase(),
-        String(defaultCurrency || 'AUD').toUpperCase(),
-        Math.max(0, Math.round(Number(discountBps || 0))),
-        Math.max(0, Math.round(Number(discountDays || 0))),
-        Math.max(0, Math.round(Number(netDays || 30)))
-      );
+    let info;
+    try {
+      info = db
+        .prepare(`
+          INSERT INTO payables_suppliers (
+            book_id, supplier_code, legal_name, normalized_name, tax_id_ref,
+            tax_form_status, default_currency, discount_bps, discount_days, net_days
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `)
+        .run(
+          String(bookId),
+          code,
+          String(legalName).trim(),
+          norm,
+          String(taxIdRef || ''),
+          String(taxFormStatus || 'VERIFIED').toUpperCase(),
+          String(defaultCurrency || 'AUD').toUpperCase(),
+          Math.max(0, Math.round(Number(discountBps || 0))),
+          Math.max(0, Math.round(Number(discountDays || 0))),
+          Math.max(0, Math.round(Number(netDays || 30)))
+        );
+    } catch (err) {
+      if (String(err?.message || '').includes('DUPLICATE_SUPPLIER_NORMALIZED_NAME')) {
+        throw new PayablesError(
+          'A supplier with the same normalized legal name already exists in this book.',
+          409,
+          'DUPLICATE_SUPPLIER'
+        );
+      }
+      throw err;
+    }
     return db
       .prepare(`
         SELECT id, book_id AS bookId, supplier_code AS supplierCode, legal_name AS legalName,

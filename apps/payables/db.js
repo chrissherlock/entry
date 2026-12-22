@@ -184,6 +184,30 @@ export function ensurePayablesSchema(db) {
   // Install payment-item triggers only after additive column upgrades. This is
   // required for older databases whose batch table predates ledger_id/currency.
   db.exec(`
+    // The service-level duplicate lookup provides a friendly error, but it is not
+    // sufficient under concurrent requests. These triggers make normalized supplier
+    // identity a database invariant without requiring a unique-index migration that
+    // could fail on legacy databases already containing duplicates.
+    CREATE TRIGGER IF NOT EXISTS trg_payables_suppliers_normalized_name_unique_insert
+    BEFORE INSERT ON payables_suppliers
+    WHEN EXISTS (
+      SELECT 1 FROM payables_suppliers
+      WHERE book_id = NEW.book_id AND normalized_name = NEW.normalized_name
+    )
+    BEGIN
+      SELECT RAISE(ABORT, 'DUPLICATE_SUPPLIER_NORMALIZED_NAME');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_payables_suppliers_normalized_name_unique_update
+    BEFORE UPDATE OF book_id, normalized_name ON payables_suppliers
+    WHEN EXISTS (
+      SELECT 1 FROM payables_suppliers
+      WHERE book_id = NEW.book_id AND normalized_name = NEW.normalized_name AND id != OLD.id
+    )
+    BEGIN
+      SELECT RAISE(ABORT, 'DUPLICATE_SUPPLIER_NORMALIZED_NAME');
+    END;
+
     CREATE TRIGGER IF NOT EXISTS trg_payables_payment_items_total_insert
     AFTER INSERT ON payables_payment_items
     BEGIN
