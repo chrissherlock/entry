@@ -142,7 +142,6 @@ test('Layer 3 Integration: Payables P2P -> Entry.Books, Payroll 7-Step, Stock Co
         subtotalCents: 50000,
         taxCents: 5000,
         taxTreatment: 'TAX_EXCLUSIVE',
-        ledgerId: 999,
         requireThreeWayMatch: true,
       },
     });
@@ -165,12 +164,12 @@ test('Layer 3 Integration: Payables P2P -> Entry.Books, Payroll 7-Step, Stock Co
     // Payment preparation now requires a Books-posted invoice and derives its batch total from the item.
     const paymentBatch = await reqJson(base, 'POST', '/payables/api/v1/payment-batches', {
       cookie,
-      body: { bookId: sys.slug, batchNumber: 'PAY-L3-1', paymentRail: 'ACH_EFT', ledgerId: 999 },
+      body: { bookId: sys.slug, batchNumber: 'PAY-L3-1', paymentRail: 'ACH_EFT' },
     });
     assert.equal(paymentBatch.status, 201, JSON.stringify(paymentBatch.data));
     assert.equal(paymentBatch.data.batch.status, 'DRAFT');
     assert.equal(paymentBatch.data.batch.totalCents, 0);
-    assert.equal(paymentBatch.data.batch.ledgerId, 1, 'Ledger identity must come from the authenticated request, not the client body.');
+    assert.equal(paymentBatch.data.batch.ledgerId, 1, 'Ledger identity must be resolved from the authenticated ledger context.');
     const paymentItem = await reqJson(base, 'POST', `/payables/api/v1/payment-batches/${paymentBatch.data.batch.id}/items`, {
       cookie,
       body: { invoiceId: inv.data.invoice.id },
