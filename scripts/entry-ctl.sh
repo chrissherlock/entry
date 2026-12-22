@@ -105,18 +105,21 @@ fi
 OUT_LOG="${LOG_DIR}/entry.out.log"
 ERR_LOG="${LOG_DIR}/entry.err.log"
 
-apply_runtime_mode() {
-  # The service reads .entry-runtime-mode itself. Clear stale mode values left
-  # by older entry-ctl versions; explicit plist values still take precedence.
+prepare_launchd_environment() {
+  # A LaunchAgent receives its explicit plist values plus the selected env
+  # file. Do not leak the caller shell's values into every process launched by
+  # launchd, and clear mode values left by older entry-ctl versions.
   if [[ "$(uname -s)" == "Darwin" ]] && command -v launchctl >/dev/null 2>&1; then
-    launchctl unsetenv NODE_ENV 2>/dev/null || true
-    launchctl unsetenv ENTRY_RELEASE_CHANNEL 2>/dev/null || true
-    launchctl unsetenv ENTRY_ALLOW_DESTRUCTIVE_RESET 2>/dev/null || true
-    if [[ -n "${HOST:-}" ]]; then launchctl setenv HOST "$HOST"; else launchctl unsetenv HOST 2>/dev/null || true; fi
-    if [[ -n "${PORT:-}" ]]; then launchctl setenv PORT "$PORT"; else launchctl unsetenv PORT 2>/dev/null || true; fi
-    if [[ -n "${DATA_DIR:-}" ]]; then launchctl setenv DATA_DIR "$DATA_DIR"; else launchctl unsetenv DATA_DIR 2>/dev/null || true; fi
-    if [[ -n "${NODE_BIN:-}" ]]; then launchctl setenv NODE_BIN "$NODE_BIN"; else launchctl unsetenv NODE_BIN 2>/dev/null || true; fi
-    if [[ -n "${ENTRY_ENV_FILE:-}" ]]; then launchctl setenv ENTRY_ENV_FILE "$ENTRY_ENV_FILE"; else launchctl unsetenv ENTRY_ENV_FILE 2>/dev/null || true; fi
+    for key in NODE_ENV ENTRY_RELEASE_CHANNEL ENTRY_ALLOW_DESTRUCTIVE_RESET HOST PORT DATA_DIR NODE_BIN; do
+      launchctl unsetenv "$key" 2>/dev/null || true
+    done
+    if /usr/libexec/PlistBuddy -c 'Print :EnvironmentVariables:ENTRY_ENV_FILE' "$PLIST" >/dev/null 2>&1; then
+      launchctl unsetenv ENTRY_ENV_FILE 2>/dev/null || true
+    elif [[ -n "${ENTRY_ENV_FILE:-}" ]]; then
+      launchctl setenv ENTRY_ENV_FILE "$ENTRY_ENV_FILE"
+    else
+      launchctl unsetenv ENTRY_ENV_FILE 2>/dev/null || true
+    fi
   fi
 }
 
@@ -164,7 +167,7 @@ cmd_start() {
     return
   fi
 
-  apply_runtime_mode
+  prepare_launchd_environment
   if is_macos_launchd; then
     if is_launchd_loaded; then
       echo "Entry LaunchAgent (${LABEL}) is already loaded."
