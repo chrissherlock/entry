@@ -692,38 +692,55 @@ export function validateControlAccountLines(
     const contract = callerContext.settlementContract || null;
     const lines = Array.isArray(journalDraft.lines) ? journalDraft.lines : [];
     const bank = controlAccounts.find((a) => Number(a.id) === Number(contract?.bankAccountId));
-    const clearing = controlAccounts.find((a) => Number(a.id) === Number(contract?.arCashClearingAccountId));
     const bankLine = lines.find((line) => Number(line.accountId) === Number(contract?.bankAccountId));
-    const clearingLine = lines.find((line) => Number(line.accountId) === Number(contract?.arCashClearingAccountId));
-    const valid =
-      contract?.kind === 'AR_RECEIPT_BANK_SETTLEMENT' &&
-      moduleKey === 'entry.treasury' &&
-      Boolean(moduleGuid) &&
-      accountIds.length === 2 &&
-      rows.length === 2 &&
-      controlAccounts.length === 2 &&
-      lines.length === 2 &&
-      bank && clearing && bankLine && clearingLine &&
-      bank.type === 'asset' && Boolean(bank.isActive) && !Boolean(bank.isContra) &&
-      bank.ownerModuleKey === 'entry.treasury' &&
-      /cash|bank|treasury|offset/i.test(bank.code + ' ' + bank.name) &&
-      clearing.type === 'asset' && Boolean(clearing.isActive) && !Boolean(clearing.isContra) &&
-      clearing.ownerModuleKey === 'entry.books.ar' &&
-      /ar cash clearing|unapplied cash clearing|undeposited funds/i.test(clearing.code + ' ' + clearing.name) &&
-      (!bank.ownerModuleGuid || String(bank.ownerModuleGuid) === String(moduleGuid)) &&
-      (!clearing.ownerModuleGuid || String(clearing.ownerModuleGuid) === String(contract.arModuleGuid || '')) &&
-      Number(bankLine.debitCents || 0) > 0 &&
-      Number(bankLine.creditCents || 0) === 0 &&
-      Number(clearingLine.debitCents || 0) === 0 &&
-      Number(clearingLine.creditCents || 0) > 0 &&
-      Number(bankLine.debitCents) === Number(clearingLine.creditCents);
+
+    let valid = false;
+    if (contract?.kind === 'AR_RECEIPT_BANK_SETTLEMENT') {
+      const clearing = controlAccounts.find((a) => Number(a.id) === Number(contract?.arCashClearingAccountId));
+      const clearingLine = lines.find((line) => Number(line.accountId) === Number(contract?.arCashClearingAccountId));
+      valid =
+        moduleKey === 'entry.treasury' &&
+        Boolean(moduleGuid) &&
+        accountIds.length === 2 && rows.length === 2 &&
+        controlAccounts.length === 2 && lines.length === 2 &&
+        bank && clearing && bankLine && clearingLine &&
+        bank.type === 'asset' && Boolean(bank.isActive) && !Boolean(bank.isContra) &&
+        bank.ownerModuleKey === 'entry.treasury' &&
+        /cash|bank|treasury|offset/i.test(bank.code + ' ' + bank.name) &&
+        clearing.type === 'asset' && Boolean(clearing.isActive) && !Boolean(clearing.isContra) &&
+        clearing.ownerModuleKey === 'entry.books.ar' &&
+        /ar cash clearing|unapplied cash clearing|undeposited funds/i.test(clearing.code + ' ' + clearing.name) &&
+        (!bank.ownerModuleGuid || String(bank.ownerModuleGuid) === String(moduleGuid)) &&
+        (!clearing.ownerModuleGuid || String(clearing.ownerModuleGuid) === String(contract.arModuleGuid || '')) &&
+        Number(bankLine.debitCents || 0) > 0 && Number(bankLine.creditCents || 0) === 0 &&
+        Number(clearingLine.debitCents || 0) === 0 && Number(clearingLine.creditCents || 0) > 0 &&
+        Number(bankLine.debitCents) === Number(clearingLine.creditCents);
+    } else if (contract?.kind === 'AP_SUPPLIER_BANK_SETTLEMENT') {
+      const ap = controlAccounts.find((a) => Number(a.id) === Number(contract?.apControlAccountId));
+      const apLine = lines.find((line) => Number(line.accountId) === Number(contract?.apControlAccountId));
+      valid =
+        moduleKey === 'entry.treasury' &&
+        Boolean(moduleGuid) &&
+        accountIds.length === 2 && rows.length === 2 &&
+        controlAccounts.length === 2 && lines.length === 2 &&
+        bank && ap && bankLine && apLine &&
+        bank.type === 'asset' && Boolean(bank.isActive) && !Boolean(bank.isContra) &&
+        bank.ownerModuleKey === 'entry.treasury' &&
+        (!bank.ownerModuleGuid || String(bank.ownerModuleGuid) === String(moduleGuid)) &&
+        ap.type === 'liability' && Boolean(ap.isActive) && !Boolean(ap.isContra) &&
+        ap.ownerModuleKey === 'entry.books.ap' &&
+        (!ap.ownerModuleGuid || String(ap.ownerModuleGuid) === String(contract.apModuleGuid || '')) &&
+        Number(apLine.debitCents || 0) > 0 && Number(apLine.creditCents || 0) === 0 &&
+        Number(bankLine.debitCents || 0) === 0 && Number(bankLine.creditCents || 0) > 0 &&
+        Number(apLine.debitCents) === Number(bankLine.creditCents);
+    }
     if (!valid) {
       throw makeControlError(
         ErrorClass,
-        'Cross-module settlement is restricted to a validated Treasury bank debit and its source AR Cash Clearing credit.',
+        'Cross-module settlement is restricted to a validated Treasury bank control account and its source subledger control account.',
         403,
         'CROSS_MODULE_SETTLEMENT_FORBIDDEN',
-        { nonRetryable: true, channel, moduleKey, bankAccountId: contract?.bankAccountId || null, arCashClearingAccountId: contract?.arCashClearingAccountId || null }
+        { nonRetryable: true, channel, moduleKey, bankAccountId: contract?.bankAccountId || null, arCashClearingAccountId: contract?.arCashClearingAccountId || null, apControlAccountId: contract?.apControlAccountId || null }
       );
     }
     provenance.sourceModuleKey = moduleKey;
