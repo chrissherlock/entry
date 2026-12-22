@@ -98,11 +98,12 @@ export function createSystemdMigrationController({
 
     async activateAndWaitReady({ config: inputConfig } = {}) {
       const config = validateDeploymentConfig(inputConfig);
-      run('systemctl', ['start', serviceName]);
       try {
+        run('systemctl', ['start', serviceName]);
         await waitUntilReady(config);
       } catch (error) {
-        // Never leave a service running against an unverified migration target.
+        // A failed start can still leave partial service state; always attempt
+        // to stop before returning control to the migration orchestrator.
         try { run('systemctl', ['stop', serviceName]); } catch {}
         throw error;
       }
@@ -125,12 +126,12 @@ export function createSystemdMigrationController({
       daemonReload();
       if (restartPreviousService) {
         const config = validateDeploymentConfig(previousConfig);
-        run('systemctl', ['start', serviceName]);
         try {
+          run('systemctl', ['start', serviceName]);
           await waitUntilReady(config);
         } catch (error) {
           try { run('systemctl', ['stop', serviceName]); } catch {}
-          throw new Error('Previous unit was restored, but rollback service readiness failed: ' + error.message);
+          throw new Error('Previous unit was restored, but rollback service recovery failed: ' + error.message);
         }
       }
       return Object.freeze({ restored: true, restarted: restartPreviousService });
