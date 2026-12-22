@@ -219,7 +219,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const options = parseArgs(process.argv.slice(2));
     const result = verifyMacOSDataPathTrust(options);
     process.stdout.write('Verified macOS user-mode DATA_DIR trust: ' + result.directory
-      + ' (uid ' + result.uid + '; no persistent filesystem changes made).\n');
+      + ' (uid ' + result.uid + '; target ' + (result.targetExists ? 'exists' : 'default leaf absent; parent verified')
+      + '; no persistent filesystem changes made).\n');
   } catch (error) {
     process.stderr.write('Error: ' + error.message + '\n');
     process.exit(1);
