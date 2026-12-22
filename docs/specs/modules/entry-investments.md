@@ -44,7 +44,7 @@ flowchart LR
     TAX["Entry.Tax<br/>(CGT Parcels, 12-Month<br/>Discount & Franking Credits)"]
 
     TREAS -.->|"Cash settlement account"| INV
-    INV -->|"Transactional Outbox<br/>(investment.trade_buy / sell,<br/>dividend, realized_gain)"| BOOKS
+    INV -->|"Transactional Outbox<br/>(investment.trade_buy / sell)"| BOOKS
     BOOKS -->|"Books Event ID &<br/>Journal Entry ID Ack"| INV
     INV -->|"Realised CGT parcels &<br/>franking summaries"| TAX
 ```
@@ -70,7 +70,7 @@ flowchart LR
 | `precision-boundary.js` | Enforce BigInt fixed-point arithmetic (`10^8` units, `10^6` prices & FX rates) across all tax-lot math | Eliminates IEEE-754 floating-point drift on fractional DRP units and cross-currency trades. |
 | `a77c1489` | Explicitly support **negative net sell settlements** (when brokerage exceeds gross proceeds) | Prevents crashes or inverted signs when liquidating small odd-lot holdings; correctly credits Cash at Bank and records the full capital loss. |
 | `ADR-0006` | Protect `1450` Investment Holdings as an `entry.investments` control account | Ensures the balance-sheet carrying value of investments always equals the sum of remaining open tax-lot cost bases. |
-| `ADR-0010`, `#205`, `#496` | Route all trade and dividend events through `investment_events_outbox` with ordered delivery, idempotency, and Books acknowledgements | Guarantees exact reconciliation between disposal lots and `4250` Realised Capital Gains. |
+| `ADR-0010`, `#205`, `#496` | Route verified buy/sell trade events through `investment_events_outbox` with ordered delivery, idempotency, and Books acknowledgements | Guarantees exact reconciliation between disposal lots and `4250` Realised Capital Gains. |
 
 ### 2.2 Account & Ledger Decisions
 
@@ -399,3 +399,4 @@ Base path: `/investments/api/v1`.
 | `0.1` | `2026-12-14` | Initial canonical Level 4 module specification for Entry.Investments. | `59643c78` |
 | `0.2` | `2026-12-20` | Audited investment trade, dividend, and realised CGT posting rules. | `#227`, `6917cc96` |
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
+| `1.1` | `2026-12-22` | Limited producer claims to verified buy/sell trade events and distinguished Books-only dividend/corporate-action handlers. | `accounting-posting-rules-register.md` |
