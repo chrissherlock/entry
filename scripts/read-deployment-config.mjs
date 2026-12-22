@@ -77,11 +77,11 @@ export function validateDeploymentConfig(input) {
   const backupDirectory = validateAbsolutePath(input.storage.backupDirectory, 'storage.backupDirectory');
 
   if (typeof input.service.user !== 'string' || input.service.user.length > 32
-      || /\\s/.test(input.service.user) || !USER_OR_GROUP.test(input.service.user)) {
+      || /\s/.test(input.service.user) || !USER_OR_GROUP.test(input.service.user)) {
     throw new Error('service.user must be a valid system account name');
   }
   if (typeof input.service.group !== 'string' || input.service.group.length > 32
-      || /\\s/.test(input.service.group) || !USER_OR_GROUP.test(input.service.group)) {
+      || /\s/.test(input.service.group) || !USER_OR_GROUP.test(input.service.group)) {
     throw new Error('service.group must be a valid system group name');
   }
   if (input.service.manager !== 'systemd') {
@@ -89,7 +89,7 @@ export function validateDeploymentConfig(input) {
   }
 
   if (typeof input.runtime.host !== 'string' || !input.runtime.host.trim()
-      || input.runtime.host.length > 255 || /\\s/.test(input.runtime.host)) {
+      || input.runtime.host.length > 255 || /\s/.test(input.runtime.host)) {
     throw new Error('runtime.host must be a non-empty address without whitespace or control characters');
   }
   if (!Number.isInteger(input.runtime.port) || input.runtime.port < 1 || input.runtime.port > 65535) {
