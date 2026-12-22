@@ -13,6 +13,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { utcNowIso } from '../ledger/db.js';
 import { LedgerError } from '../ledger/ledger.js';
+import { resolveCanonicalModuleId } from '../shared/module-registry.js';
 import {
   CURRENT_UI_RELEASE,
   UI_RELEASES,
@@ -275,6 +276,7 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
     }
     const {
       schemaVersion, eventType, sourceEventId, ledgerId, entityId, target,
+      roleId, ownerModuleId, ownerModuleGuid,
       actor, activeDuty, reason, occurredAt, requestId, correlationId, payloadHash,
     } = envelope;
     if (schemaVersion !== 1) throw fail('Unsupported governance audit intent schema version.', 'UNSUPPORTED_AUDIT_INTENT_VERSION', 422);
@@ -286,13 +288,32 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
     if (typeof entityId !== 'string' || !entityId.trim() || entityId.length > 128) throw fail('A valid entityId is required.');
     if (!target || typeof target !== 'object' || target.type !== 'account'
       || !/^[1-9][0-9]*$/.test(String(target.id || ''))) throw fail('A valid account target is required.');
+    if (typeof roleId !== 'string' || !/^entry\\.[a-z][a-z0-9.]*\\.[a-z][a-z0-9_.-]{1,95}$/.test(roleId)) {
+      throw fail('A canonical, namespaced control-account role ID is required.');
+    }
+    let canonicalOwnerModuleId = null;
+    try {
+      canonicalOwnerModuleId = resolveCanonicalModuleId(ownerModuleId, { allowExternal: false, strict: true });
+    } catch {
+      throw fail('A registered canonical owner module ID is required.');
+    }
+    if (canonicalOwnerModuleId !== ownerModuleId) throw fail('Owner module ID must use its canonical registry identity.');
+    if (typeof ownerModuleGuid !== 'string'
+      || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(ownerModuleGuid)) {
+      throw fail('A valid owner module-instance UUID is required.');
+    }
+    if (!envelope.after || envelope.after.roleId !== roleId
+      || envelope.after.ownerModuleKey !== ownerModuleId
+      || envelope.after.ownerModuleGuid !== ownerModuleGuid) {
+      throw fail('The after-state role and owner identity must match the explicit envelope identity.');
+    }
     if (!actor || typeof actor !== 'object' || !String(actor.username || '').trim()) throw fail('Actor identity is required.');
     if (actor.id !== null && actor.id !== undefined && (!Number.isSafeInteger(Number(actor.id)) || Number(actor.id) <= 0)) {
       throw fail('Actor user ID must be a positive safe integer or null.');
     }
     if (typeof activeDuty !== 'string' || !activeDuty.trim() || activeDuty.length > 128) throw fail('Active governance duty is required.');
     if (typeof reason !== 'string' || !reason.trim() || reason.length > 1000) throw fail('A non-empty governance reason is required.');
-    if (typeof occurredAt !== 'string' || !Number.isFinite(Date.parse(occurredAt))) throw fail('A valid occurrence timestamp is required.');
+    if (typeof occurredAt !== 'string' || !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$/.test(occurredAt)\n      || !Number.isFinite(Date.parse(occurredAt)) || new Date(occurredAt).toISOString() !== occurredAt) {\n      throw fail('Occurrence timestamp must be a canonical UTC ISO-8601 timestamp.');\n    }
     if (typeof requestId !== 'string' || !requestId.trim() || requestId.length > 256) throw fail('A requestId is required.');
     if (typeof correlationId !== 'string' || !correlationId.trim() || correlationId.length > 256) throw fail('A correlationId is required.');
     if (!envelope.before || typeof envelope.before !== 'object' || Array.isArray(envelope.before)
