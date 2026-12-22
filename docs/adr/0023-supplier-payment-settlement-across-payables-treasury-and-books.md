@@ -1,6 +1,6 @@
 # ADR-0023: Supplier Payment Settlement Across Payables, Treasury and Books
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-22
 - **Tracks:** [Issue #589](https://github.com/chrissherlock/entry/issues/589), [Issue #591](https://github.com/chrissherlock/entry/issues/591)
 - **Related:** [ADR-0006](0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0008](0008-cross-module-domain-ownership-matrix.md), [ADR-0010](0010-transactional-outbox-and-financial-event-delivery-lifecycle.md), [ADR-0016](0016-receivables-cash-settlement-across-treasury-and-books.md), [ADR-0018](0018-shared-outbox-delivery-infrastructure.md), [Issue #229](https://github.com/chrissherlock/entry/issues/229), [Issue #132](https://github.com/chrissherlock/entry/issues/132), [Issue #489](https://github.com/chrissherlock/entry/issues/489), [Issue #594](https://github.com/chrissherlock/entry/issues/594)
