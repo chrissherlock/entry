@@ -8,13 +8,13 @@ The deployment configuration is separate from application runtime configuration.
 
 ## Authoritative system-wide configuration
 
-The intended authoritative file is:
+The authoritative system-wide deployment file is:
 
     /etc/entry/entry.json
 
 It is outside the release checkout and is owned by root, with read access for administrators and the installer/service tooling as required. The Entry service account must not be able to modify it. The parent directory must also be protected against replacement by the service account.
 
-The file uses version 1 of a strict JSON format. The exact schema is checked in at [deploy/entry-deployment.schema.json](../deploy/entry-deployment.schema.json), with a starting example at [deploy/entry-deployment.example.json](../deploy/entry-deployment.example.json). Unknown keys are rejected so spelling mistakes cannot silently change deployment behaviour; unsupported versions, malformed values and unsafe paths fail closed with actionable diagnostics. The example's service user/group are illustrative and must be populated with the actual service identity selected by the installer/operator.
+The file uses version 1 of a strict JSON format. The default runtime environment file is `/etc/entry/entry.env`; it contains application runtime settings and secrets and is kept separate from deployment JSON. The exact schema is checked in at [deploy/entry-deployment.schema.json](../deploy/entry-deployment.schema.json), with a starting example at [deploy/entry-deployment.example.json](../deploy/entry-deployment.example.json). Unknown keys are rejected so spelling mistakes cannot silently change deployment behaviour; unsupported versions, malformed values and unsafe paths fail closed with actionable diagnostics. The example's service user/group are illustrative and must be populated with the actual service identity selected by the installer/operator.
 
 ## Configuration responsibilities
 
@@ -42,7 +42,7 @@ The version-1 top-level shape is:
 - `storage`: absolute `dataDirectory`, `environmentFile`, and `backupDirectory` paths.
 - `runtime`: `host`, `port`, and `nodeEnvironment` (`production`, `development`, or `test`).
 
-The shared implementation is [scripts/read-deployment-config.mjs](../scripts/read-deployment-config.mjs). It exports `createDefaultDeploymentConfig`, `validateDeploymentConfig`, and `readDeploymentConfig`. The reader rejects final-component symlinks, non-regular files, group/other-writable files and (when requested by a system-wide caller) files not owned by root. It parses JSON without evaluating shell content and returns a normalized frozen object. Run its focused tests with `node --test test/scripts/read-deployment-config.test.js`.
+The shared reader is [scripts/read-deployment-config.mjs](../scripts/read-deployment-config.mjs). It exports `createDefaultDeploymentConfig`, `validateDeploymentConfig`, and `readDeploymentConfig`. The reader rejects symlinked/non-regular config files and parent directories, group/other-writable files/directories and (when requested by a system-wide caller) files/directories not owned by root. It parses JSON without evaluating shell content and returns a normalized frozen object. The atomic bootstrap/update helper is [scripts/write-deployment-config.mjs](../scripts/write-deployment-config.mjs); it imports legacy non-secret settings once, preserves existing config values unless explicit overrides are supplied, and provisions the configured runtime environment file. Run focused tests with `node --test test/scripts/read-deployment-config.test.js test/scripts/write-deployment-config.test.js test/scripts/read-env-file.test.js`.
 
 The target precedence is:
 
@@ -57,7 +57,7 @@ An existing explicit external data path must not be relocated or recursively re-
 
 ## One validated source for generated configuration
 
-The installer, service installer, update/preflight tooling, provisioning and migration commands must use the same configuration reader and validator. They must not each maintain their own independent data-directory defaults. Wiring the installer and service scripts to persist and consume the validated configuration is tracked by #764 and #765; until those integration issues are complete, the reader/schema define the contract but are not yet the operational source of truth.
+The installer now validates an existing deployment config before Git/npm update operations and bootstraps/updates the persistent config before npm lifecycle scripts. It imports legacy `DATA_DIR`, otherwise the parent of `DB_PATH`, and the non-secret runtime values `HOST`, `PORT` and `NODE_ENV` only when bootstrapping. The installer writes the configured runtime environment file separately and preserves existing deployment settings unless the operator explicitly overrides them. Full service-unit and application startup consumption of the validated config remains tracked by #765; until that child is complete, the installer has persisted the config but service generation still has transitional path handling.
 
 The validated effective data directory is propagated consistently to:
 
