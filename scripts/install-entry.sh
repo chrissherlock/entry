@@ -213,8 +213,7 @@ if [[ "$SYSTEM_WIDE" == "true" ]]; then
     echo "Error: cannot resolve the configured non-root service user for install-path preflight." >&2
     exit 1
   fi
-  "$NODE_BIN" "$INSTALLER_DIR/validate-system-install-path.mjs" \
-    --install-dir "$INSTALL_DIR" --service-user "$SVC_USER" --service-group "$SVC_GROUP"
+  # The release-matched path validator runs from the temporary staging checkout below.
 fi
 
 # Stage the exact release source and run its own read-only DATA_DIR verifier
@@ -236,6 +235,12 @@ if [[ "$SYSTEM_WIDE" == "true" ]]; then
   fi
   PREFLIGHT_REF="$(git -C "$PREFLIGHT_DIR" symbolic-ref --short HEAD)"
   PREFLIGHT_SHA="$(git -C "$PREFLIGHT_DIR" rev-parse HEAD)"
+  if [[ ! -f "$PREFLIGHT_DIR/scripts/validate-system-install-path.mjs" ]]; then
+    echo "Error: staged release does not contain the required system install-path validator; refusing installation." >&2
+    exit 1
+  fi
+  "$NODE_BIN" "$PREFLIGHT_DIR/scripts/validate-system-install-path.mjs" \
+    --install-dir "$INSTALL_DIR" --service-user "$SVC_USER" --service-group "$SVC_GROUP"
   if [[ ! -f "$PREFLIGHT_DIR/scripts/preflight-system-data-dir.mjs" ]]; then
     echo "Error: staged release does not contain the required DATA_DIR preflight helper; refusing installation." >&2
     exit 1
