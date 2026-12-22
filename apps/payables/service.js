@@ -664,8 +664,8 @@ export function createPayablesService(db) {
       requestTracing,
       traceContext,
       ledgerId,
-      onPosted: (_evt, payload, _body, acknowledgement) => {
-        if (payload?.invoiceId) {
+      onPosted: (evt, payload, _body, acknowledgement) => {
+        if (evt.event_type === 'PAYABLES_INVOICE_POSTED' && payload?.invoiceId) {
           const booksEventId = Number(acknowledgement?.eventId);
           const journalEntryId = Number(acknowledgement?.journalEntryId);
           if (!Number.isSafeInteger(booksEventId) || booksEventId <= 0
