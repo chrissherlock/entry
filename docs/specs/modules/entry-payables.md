@@ -8,7 +8,7 @@
 | **Layer / Category** | Layer 3 — Commercial Procure-to-Pay (P2P) Subledger |
 | **Codebase Paths** | Backend `apps/payables/` (`app.js`, `db.js`, `service.js`) · v2 UI `apps/shell/public/v2/workbenches/payables-workbench.js`, `apps/shell/public/v2/workbenches/payables-views.js` · Legacy UI `apps/payables/public/` |
 | **Database File** | `data/apps/payables/<slug>.db` |
-| **Governing ADRs** | [ADR-0006](../../adr/0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0008](../../adr/0008-cross-module-domain-ownership-matrix.md), [ADR-0010](../../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0012](../../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md), [ADR-0018](../../adr/0018-shared-outbox-delivery-infrastructure.md) |
+| **Governing ADRs** | [ADR-0006](../../adr/0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0008](../../adr/0008-cross-module-domain-ownership-matrix.md), [ADR-0010](../../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0012](../../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md), [ADR-0018](../../adr/0018-shared-outbox-delivery-infrastructure.md), [ADR-0023](../../adr/0023-supplier-payment-settlement-across-payables-treasury-and-books.md) |
 | **Provenance Sources** | GitHub Issues/PRs `#71`, `#496`, `#562` · Commits `b5e1607e`, `6b9394f2`, `d158bed5`, `1d4b71af`, `34aae121` · Related Docs: [`docs/specs/accounting-posting-rules-register.md`](../accounting-posting-rules-register.md), [`docs/specs/erp-module-ownership-matrix.md`](../erp-module-ownership-matrix.md) |
 | **Last Source Audit** | `2026-12-22` against `main` |
 
@@ -52,6 +52,7 @@ flowchart LR
   - **Server-Derived Actor Attribution (`#71`):** Payment batch creation and approval strip any client-supplied `preparedBy`/`approvedBy` fields and derive actor identity strictly from authenticated `req.user`.
   - **Books Posting-Rule & AP Control Validation (`#562`, `1d4b71af`, `d158bed5`):** Every `PAYABLES_INVOICE_POSTED` event carries explicit `subtotalCents`, `taxCents`, `totalCents`, and tax treatment; Books validates the AP control account ownership (`entry.books.ap`) and retains full 3-ID provenance (`sourceOutboxId`, `ledgerEventId`, `journalEntryId`).
   - **Invoice-Backed Payment Items (`34aae121`):** Payment batches track itemised `payables_payment_items` linked to approved invoices and append-only `payables_payment_batch_events`.
+  - **Bank-Evidenced Supplier Settlement (ADR-0023, proposed):** Payables approval and Treasury handoff do not clear AP. A Treasury-owned `TREASURY_AP_PAYMENT_SETTLED` event is proposed only after the exact outgoing payment is matched to immutable statement evidence and independently approved. Initial scope is one full-gross invoice item, one payment and one statement line; credits, partials, netting and FX remain excluded.
 - **Account Decisions:** Owns the `ACCOUNTS_PAYABLE` liability control account (`owner_module_key = 'entry.books.ap'`, `is_control_account = 1`) in `Entry.Books`. Expense/asset debit accounts and Input Tax Credit (`GST Paid`) accounts are resolved via Books Posting Rules.
 - **Domain Decisions:** Normalized supplier names prevent duplicate vendor master records (`409 DUPLICATE_SUPPLIER`); normalized invoice numbers prevent double-billing (`409 DUPLICATE_INVOICE`); off-cycle rush payment batches require an explicit `rushReason` (`>= 5` chars).
 
@@ -97,7 +98,7 @@ stateDiagram-v2
     ExceptionHold --> Matched : Receipt added or variance waived
     PendingApproval --> Matched : 3-Way Match passed
     Matched --> Posted : Books acknowledges event
-    Posted --> Paid : Treasury settles payment batch
+    Posted --> Paid : Treasury matches bank evidence; Books acknowledges settlement
     PendingApproval --> Rejected : Approver rejects
     Paid --> [*]
     Rejected --> [*]
@@ -117,10 +118,10 @@ stateDiagram-v2
 | Event Type | Debit Account Role(s) | Credit Account Role(s) | GST Variant (`gstRegistered = true`) |
 | :--- | :--- | :--- | :--- |
 | `PAYABLES_INVOICE_POSTED` | Operating Expense / Asset (net) + `GST Paid` Input Tax Asset (tax) | `ACCOUNTS_PAYABLE` Control Liability (gross) | `TAX_EXCLUSIVE` / `TAX_INCLUSIVE` validated (`net + tax === gross`); zero-tax uses explicit `NONE` or `GST_FREE` |
-| `PAYABLES_PAYMENT_DISPATCHED` | `ACCOUNTS_PAYABLE` Control Liability (gross) | Bank / Cash Clearing (`Entry.Treasury` settlement) | None (cash settlement; Cash-Basis GST recognised on settlement date) |
+| `TREASURY_AP_PAYMENT_SETTLED` (proposed; ADR-0023) | AP-owned control liability (exact full invoice amount) | Treasury-owned bank/cash control asset | Fixed Books-owned contract; only after independently approved bank-statement match. Not emitted by current code yet. |
 
 - **Worked Example (`AUD 1,100.00` Matched Bill, 10% GST):** `Dr Operating Expense $1,000.00` + `Dr GST Paid $100.00` / `Cr Accounts Payable Control $1,100.00`.
-- **Control Tie-Out Formula:** `SUM(payables_invoices.total_cents WHERE posting_status = 'POSTED' AND unpaid) === Books GL ACCOUNTS_PAYABLE balance`.
+- **Settlement reconciliation boundary:** the current schema does not provide a general invoice-specific open-balance calculation covering credits, adjustments and partial payments. The initial ADR-0023 slice is full-gross only; do not claim the simple invoice-total sum is a complete AP control-account tie-out.
 
 ---
 
