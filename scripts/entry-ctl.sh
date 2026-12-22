@@ -205,6 +205,14 @@ cmd_status() {
   fi
 }
 
+systemd_user_unit_loaded() {
+  [[ "$(systemctl --user show entry.service --property=LoadState --value 2>/dev/null || true)" == "loaded" ]]
+}
+
+systemd_system_unit_loaded() {
+  [[ "$(systemctl show entry.service --property=LoadState --value 2>/dev/null || true)" == "loaded" ]]
+}
+
 cmd_logs() {
   if is_macos_launchd; then
     echo "Tailing launchd logs: $OUT_LOG and $ERR_LOG (Ctrl+C to exit)..."
@@ -212,9 +220,9 @@ cmd_logs() {
     return
   fi
 
-  if command -v systemctl >/dev/null 2>&1 && systemctl --user is-active --quiet entry.service; then
+  if command -v systemctl >/dev/null 2>&1 && systemd_user_unit_loaded; then
     if ! command -v journalctl >/dev/null 2>&1; then
-      echo "journalctl is required to read the active user systemd journal." >&2
+      echo "journalctl is required to read the user systemd journal." >&2
       return 1
     fi
     echo "Following user systemd journal: entry.service (Ctrl+C to exit)..."
@@ -222,9 +230,9 @@ cmd_logs() {
     return
   fi
 
-  if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet entry.service; then
+  if command -v systemctl >/dev/null 2>&1 && systemd_system_unit_loaded; then
     if ! command -v journalctl >/dev/null 2>&1; then
-      echo "journalctl is required to read the active systemd journal." >&2
+      echo "journalctl is required to read the system systemd journal." >&2
       return 1
     fi
     echo "Following system systemd journal: entry.service (Ctrl+C to exit)..."
