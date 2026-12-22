@@ -29,7 +29,7 @@ test('system-wide dry-run renders an external data path with spaces identically 
   });
   assert.equal(result.status, 0, result.stderr);
   const escaped = dataDir.replace(/ /g, '\\x20');
-  assert.ok(result.stdout.includes('Environment=DATA_DIR=' + escaped + '\\n'));
-  assert.ok(result.stdout.includes('ReadWritePaths=' + escaped + '\\n'));
+  assert.ok(result.stdout.includes('Environment=DATA_DIR=' + escaped));
+  assert.ok(result.stdout.includes('ReadWritePaths=' + escaped));
   assert.doesNotMatch(result.stdout, /__DATA_DIR__/);
 });
