@@ -118,7 +118,7 @@ The helper reads `.env` through `read-env-file.mjs`; it does not source or execu
 ```bash
 node scripts/resolve-data-dir.mjs \
   --install-dir /opt/entry \
-  --env-file /opt/entry/.env \
+  --environment-file /opt/entry/.env \
   --data-dir '/var/lib/entry data'
 ```
 
