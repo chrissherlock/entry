@@ -1,0 +1,165 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { writeDeploymentConfig } from '../../scripts/write-deployment-config.mjs';
+
+function fixture(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-deployment-write-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  return {
+    root,
+    configDir: path.join(root, 'etc', 'entry'),
+    configFile: path.join(root, 'etc', 'entry', 'entry.json'),
+    envFile: path.join(root, 'legacy.env'),
+  };
+}
+
+test('bootstraps config from legacy DATA_DIR and runtime settings without importing secrets', (t) => {
+  const f = fixture(t);
+  fs.writeFileSync(f.envFile, [
+    "DATA_DIR='/srv/Entry Data'",
+    "DB_PATH='/legacy/catalog.db'",
+    "HOST='10.0.0.5'",
+    "PORT='4310'",
+    "NODE_ENV='production'",
+    "ENTRY_INTERNAL_DISPATCH_SECRET='do-not-copy'",
+  ].join('\\n') + '\\n');
+
+  const config = writeDeploymentConfig({
+    filePath: f.configFile,
+    installRoot: '/opt/entry',
+    serviceUser: 'entrysvc',
+    serviceGroup: 'entry',
+    legacyEnvFile: f.envFile,
+    requireRootOwner: false,
+  });
+
+  assert.equal(config.installation.root, '/opt/entry');
+  assert.equal(config.service.user, 'entrysvc');
+  assert.equal(config.storage.dataDirectory, '/srv/Entry Data');
+  assert.equal(config.storage.environmentFile, '/etc/entry/entry.env');
+  assert.equal(config.runtime.host, '10.0.0.5');
+  assert.equal(config.runtime.port, 4310);
+  assert.equal(config.runtime.nodeEnvironment, 'production');
+  assert.equal(fs.statSync(f.configDir).mode & 0o777, 0o750);
+  assert.equal(fs.statSync(f.configFile).mode & 0o777, 0o600);
+  const written = fs.readFileSync(f.configFile, 'utf8');
+  assert.doesNotMatch(written, /do-not-copy/);
+});
+
+test('imports legacy DB_PATH parent only when DATA_DIR is absent', (t) => {
+  const f = fixture(t);
+  fs.writeFileSync(f.envFile, "DB_PATH='../shared/catalog.db'\\n");
+  const config = writeDeploymentConfig({
+    filePath: f.configFile,
+    installRoot: '/opt/entry',
+    serviceUser: 'entrysvc',
+    serviceGroup: 'entry',
+    legacyEnvFile: f.envFile,
+    requireRootOwner: false,
+  });
+  assert.equal(config.storage.dataDirectory, '/opt/shared');
+});
+
+test('existing deployment config is preserved and only explicit overrides change it', (t) => {
+  const f = fixture(t);
+  const first = writeDeploymentConfig({
+    filePath: f.configFile,
+    installRoot: '/opt/entry',
+    serviceUser: 'entrysvc',
+    serviceGroup: 'entry',
+    overrides: {
+      storage: { dataDirectory: '/srv/custom-data' },
+      runtime: { host: '10.0.0.8', port: 4400 },
+    },
+    requireRootOwner: false,
+  });
+  const second = writeDeploymentConfig({
+    filePath: f.configFile,
+    installRoot: '/ignored/new-root',
+    serviceUser: 'different-user',
+    serviceGroup: 'different-group',
+    overrides: { runtime: { port: 4500 } },
+    requireRootOwner: false,
+  });
+
+  assert.equal(second.installation.root, '/opt/entry');
+  assert.equal(second.service.user, 'entrysvc');
+  assert.equal(second.service.group, 'entry');
+  assert.equal(second.storage.dataDirectory, '/srv/custom-data');
+  assert.equal(second.runtime.host, '10.0.0.8');
+  assert.equal(second.runtime.port, 4500);
+  assert.equal(first.runtime.port, 4400);
+});
+
+test('malformed existing config fails closed and is not overwritten', (t) => {
+  const f = fixture(t);
+  fs.mkdirSync(f.configDir, { recursive: true, mode: 0o750 });
+  fs.writeFileSync(f.configFile, '{broken', { mode: 0o600 });
+  assert.throws(() => writeDeploymentConfig({
+    filePath: f.configFile,
+    serviceUser: 'entrysvc',
+    serviceGroup: 'entry',
+    requireRootOwner: false,
+  }), /invalid JSON/);
+  assert.equal(fs.readFileSync(f.configFile, 'utf8'), '{broken');
+});
+
+test('refuses symlinked config and config-directory paths', (t) => {
+  const f = fixture(t);
+  fs.mkdirSync(f.configDir, { recursive: true, mode: 0o750 });
+  const target = path.join(f.root, 'target.json');
+  fs.writeFileSync(target, '{}');
+  fs.symlinkSync(target, f.configFile);
+  assert.throws(() => writeDeploymentConfig({
+    filePath: f.configFile,
+    serviceUser: 'entrysvc',
+    serviceGroup: 'entry',
+    requireRootOwner: false,
+  }), /symbolic link|symlink/);
+
+  const linkDir = path.join(f.root, 'linked-dir');
+  fs.symlinkSync(f.configDir, linkDir);
+  assert.throws(() => writeDeploymentConfig({
+    filePath: path.join(linkDir, 'entry.json'),
+    serviceUser: 'entrysvc',
+    serviceGroup: 'entry',
+    requireRootOwner: false,
+  }), /real directory/);
+});
+
+test('rejects unsafe legacy values and invalid explicit overrides without changing config', (t) => {
+  const f = fixture(t);
+  fs.writeFileSync(f.envFile, "PORT='70000'\\n");
+  assert.throws(() => writeDeploymentConfig({
+    filePath: f.configFile,
+    installRoot: '/opt/entry',
+    serviceUser: 'entrysvc',
+    serviceGroup: 'entry',
+    legacyEnvFile: f.envFile,
+    requireRootOwner: false,
+  }), /PORT/);
+  assert.equal(fs.existsSync(f.configFile), false);
+
+  assert.throws(() => writeDeploymentConfig({
+    filePath: f.configFile,
+    serviceUser: 'entrysvc',
+    serviceGroup: 'entry',
+    overrides: { storage: { dataDirectory: '/' } },
+    requireRootOwner: false,
+  }), /filesystem root/);
+  assert.equal(fs.existsSync(f.configFile), false);
+});
+
+test('writes no temporary file after successful atomic replacement', (t) => {
+  const f = fixture(t);
+  writeDeploymentConfig({
+    filePath: f.configFile,
+    serviceUser: 'entrysvc',
+    serviceGroup: 'entry',
+    requireRootOwner: false,
+  });
+  assert.deepEqual(fs.readdirSync(f.configDir), ['entry.json']);
+});
