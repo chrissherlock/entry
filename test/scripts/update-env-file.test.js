@@ -74,3 +74,12 @@ test('refuses to replace a symlinked environment file', () => {
     assert.equal(fs.readFileSync(target, 'utf8'), 'PORT=3000\n');
   });
 });
+
+test('adds new keys on a separate line when the existing file has no trailing newline', () => {
+  withTempDir((directory) => {
+    const file = path.join(directory, '.env');
+    fs.writeFileSync(file, 'KEEP=unchanged');
+    updateEnvFile(file, { PORT: '3000' });
+    assert.equal(fs.readFileSync(file, 'utf8'), "KEEP=unchanged\\nPORT='3000'\\n");
+  });
+});
