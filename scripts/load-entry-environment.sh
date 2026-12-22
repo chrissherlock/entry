@@ -20,7 +20,7 @@ entry_load_environment() {
   local inherited_node_env=false
   local mode_file="$repo_dir/.entry-runtime-mode"
   local mode="production"
-  local marker="__ENTRY_ENV_LOAD_OK_$_${RANDOM}__"
+  local marker="__ENTRY_ENV_LOAD_OK_$$_${RANDOM}__"
   local loaded_marker=false
   local assignment key
 
@@ -63,7 +63,7 @@ entry_load_environment() {
         export "$assignment"
       fi
     done < <(
-      bash -c 'set -a; source "$1" >&2 || exit $?; env -0; printf "%s\0" "$2"' _ "$env_file" "$marker"
+      bash -c 'set -a; source "$1" >&2 || exit $?; while IFS= read -r name; do printf "%s=%s\0" "$name" "\${!name}"; done < <(compgen -e); printf "%s\0" "$2"' _ "$env_file" "$marker"
     )
     if [[ "$loaded_marker" != "true" ]]; then
       echo "Error: failed to load runtime environment file: $env_file" >&2
