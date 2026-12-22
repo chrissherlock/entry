@@ -158,7 +158,7 @@ export function createTreasuryApp({
         ledgerId,
       });
       return res.status(result.replayed ? 200 : 201).json({
-        handoffId: result.handoffId,
+        treasuryHandoffId: result.handoffId,
         idempotencyKey: result.idempotencyKey,
         status: result.status,
         replayed: result.replayed,
