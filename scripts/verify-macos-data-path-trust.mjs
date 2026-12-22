@@ -185,6 +185,10 @@ export function verifyMacOSDataPathTrust({
 
   if (!targetExists) {
     const parent = components.at(-1);
+    const parentStat = fsApi.lstatSync(parent);
+    if (parentStat.uid !== uid || (parentStat.mode & 0o1000) !== 0) {
+      throw new Error('A missing DATA_DIR leaf is permitted only beneath a private, user-owned, non-sticky parent: ' + parent);
+    }
     fsApi.accessSync(parent, fs.constants.R_OK | fs.constants.W_OK | fs.constants.X_OK);
   }
 
