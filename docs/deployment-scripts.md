@@ -16,7 +16,8 @@ System-wide deployment policy is being consolidated into the versioned, root-own
 | [`secure-system-install-tree.sh`](../scripts/secure-system-install-tree.sh) | Applies the release-tree owner/group/mode contract to a newly cloned system-wide installation. | Internal helper called by `install-entry.sh`; do not run against an existing operator-managed checkout. |
 | [`update-env-file.mjs`](../scripts/update-env-file.mjs) | Updates selected `.env` keys while preserving unrelated operator configuration and using an atomic file replacement. | Invoked by `install-entry.sh`; normally not run directly. |
 | [`read-env-file.mjs`](../scripts/read-env-file.mjs) | Reads only `DATA_DIR` and legacy `DB_PATH` from `.env` using a non-executing parser for the installer's quoted-value format. | Internal helper for system-wide path resolution; never sources or evaluates `.env`. |
-| [`resolve-data-dir.mjs`](../scripts/resolve-data-dir.mjs) | Resolves the effective data directory using installer override, `.env` settings, legacy `DB_PATH`, and the application default. | Internal helper invoked by `install-entry.sh --system`; writes the resolved absolute path to standard output. |
+| [`resolve-data-dir.mjs`](../scripts/resolve-data-dir.mjs) | Transitional resolver for the current installer path; the system-wide deployment-config integration in #764/#765 will make the validated deployment config authoritative. | Internal helper; writes the resolved absolute path to standard output. |
+| [`read-deployment-config.mjs`](../scripts/read-deployment-config.mjs) | Parses and validates versioned system-wide deployment JSON; rejects unknown keys, unsupported versions, unsafe paths, symlinks and writable config files. | Shared reader for system-wide installer/service/migration tooling; invoked as `node scripts/read-deployment-config.mjs --file /etc/entry/entry.json --require-root-owner`. |
 
 ## Safe reading of data-directory settings
 
@@ -131,6 +132,45 @@ node --test test/scripts/resolve-data-dir.test.js test/scripts/systemd-data-dir.
 ```
 
 The tests cover all precedence levels, legacy database-file parent semantics, the application default, relative and absolute paths, paths with spaces, rejection of unsafe values, and CLI resolution.
+
+
+## Reading and validating deployment configuration
+
+### read-deployment-config.mjs
+
+This Node.js module is the shared reader/validator for the versioned system-wide deployment configuration. It does not execute shell syntax and adds no runtime dependency.
+
+The configuration contract is defined by:
+
+- [JSON Schema](../deploy/entry-deployment.schema.json)
+- [Example configuration](../deploy/entry-deployment.example.json)
+- [Architecture, ownership, precedence and lifecycle](deployment-configuration.md)
+
+The module exports:
+
+- `createDefaultDeploymentConfig({ installRoot, serviceUser, serviceGroup, host, port })`: builds and validates version-1 defaults. Service identity must be supplied explicitly; the helper does not guess it.
+- `validateDeploymentConfig(value)`: validates the exact version-1 object shape, values and paths, then returns a normalized frozen object.
+- `readDeploymentConfig(filePath, { requireRootOwner })`: opens a regular non-symlink file, checks it is not group/other-writable, optionally requires root ownership, parses JSON and validates the result.
+
+CLI:
+
+```bash
+node scripts/read-deployment-config.mjs --file /etc/entry/entry.json --require-root-owner
+```
+
+On success the CLI writes normalized JSON to standard output. Diagnostics go to standard error and invalid input returns a nonzero exit status. The reader rejects unknown keys rather than silently ignoring misspelled or unsupported deployment settings. Schema upgrades therefore require a deliberate versioned migration.
+
+System-wide callers must request root-owner validation. The config itself and its containing directory must be protected from service-account modification. The reader checks the file's ownership and mode; installer provisioning is responsible for establishing the containing directory's ownership/mode and for passing the root-owner flag.
+
+The helper does not write or mutate config files. Atomic creation/update and integration with installer/service commands are tracked separately by [#764](https://github.com/chrissherlock/entry/issues/764) and [#765](https://github.com/chrissherlock/entry/issues/765).
+
+Focused tests:
+
+```bash
+node --test test/scripts/read-deployment-config.test.js
+```
+
+Tests cover the checked-in example, default construction, schema shape/version, malformed/unknown/missing values, unsafe paths, file parsing, symlinks, writable permissions, root-owner enforcement and CLI behaviour.
 
 ## System-wide installation lifecycle
 
