@@ -490,6 +490,8 @@ export function createPayablesService(db) {
         .get(Number(batchId));
       if (!batch) throw new PayablesError(`Payment batch #${batchId} not found.`, 404, 'BATCH_NOT_FOUND');
       if (batch.status !== 'DRAFT') throw new PayablesError('Only a draft payment batch can be submitted for approval.', 409, 'BATCH_NOT_DRAFT');
+      const submitActor = String(actorId || '').trim();
+      if (!submitActor) throw new PayablesError('A stable actor identity is required to submit a payment batch.', 400, 'PAYMENT_BATCH_ACTOR_REQUIRED');
       const items = listPaymentBatchItems(batchId);
       if (items.length !== 1 || Number(batch.totalCents) !== Number(items[0]?.amountCents)) {
         throw new PayablesError('The initial payment batch must contain exactly one fully allocated invoice item.', 422, 'BATCH_ITEM_REQUIRED');
@@ -500,7 +502,7 @@ export function createPayablesService(db) {
       db.prepare(`
         INSERT INTO payables_payment_batch_events (batch_id, event_type, actor_id, payload_json)
         VALUES (?, 'SUBMITTED_FOR_APPROVAL', ?, ?)
-      `).run(Number(batchId), String(actorId || batch.preparedBy), JSON.stringify({ totalCents: Number(batch.totalCents), itemCount: items.length }));
+      `).run(Number(batchId), submitActor, JSON.stringify({ totalCents: Number(batch.totalCents), itemCount: items.length }));
       return db.prepare(`
         SELECT id, batch_number AS batchNumber, total_cents AS totalCents, currency,
                status, prepared_by AS preparedBy, approved_by AS approvedBy
@@ -519,7 +521,9 @@ export function createPayablesService(db) {
       if (batch.status !== 'PENDING_APPROVAL') {
         throw new PayablesError('Payment batch must be submitted for approval before it can be approved.', 409, 'BATCH_NOT_PENDING_APPROVAL');
       }
-      if (String(approverId || '').trim().toLowerCase() === String(batch.preparedBy || '').trim().toLowerCase()) {
+      const approver = String(approverId || '').trim();
+      if (!approver) throw new PayablesError('A stable approver identity is required.', 400, 'PAYMENT_BATCH_APPROVER_REQUIRED');
+      if (approver.toLowerCase() === String(batch.preparedBy || '').trim().toLowerCase()) {
         throw new PayablesError(
           'Segregation of Duties violation: batch preparer cannot approve their own payment batch.',
           403,
@@ -546,12 +550,12 @@ export function createPayablesService(db) {
         throw new PayablesError('Supplier invoice balance changed after payment item preparation.', 409, 'INVOICE_BALANCE_CHANGED');
       }
       const changed = db.prepare("UPDATE payables_payment_batches SET status = 'APPROVED', approved_by = ? WHERE id = ? AND status = 'PENDING_APPROVAL'")
-        .run(String(approverId), Number(batchId));
+        .run(approver, Number(batchId));
       if (Number(changed.changes) !== 1) throw new PayablesError('Payment batch changed before approval.', 409, 'BATCH_STATE_CHANGED');
       db.prepare(`
         INSERT INTO payables_payment_batch_events (batch_id, event_type, actor_id, payload_json)
         VALUES (?, 'APPROVED', ?, ?)
-      `).run(Number(batchId), String(approverId), JSON.stringify({ totalCents: Number(batch.totalCents), itemCount: items.length }));
+      `).run(Number(batchId), approver, JSON.stringify({ totalCents: Number(batch.totalCents), itemCount: items.length }));
       return db.prepare(`
         SELECT id, batch_number AS batchNumber, total_cents AS totalCents, currency,
                status, prepared_by AS preparedBy, approved_by AS approvedBy
@@ -567,6 +571,8 @@ export function createPayablesService(db) {
       if (!['DRAFT', 'PENDING_APPROVAL', 'APPROVED'].includes(batch.status)) {
         throw new PayablesError('A payment batch cannot be voided after Treasury hand-off.', 409, 'BATCH_CANNOT_BE_VOIDED');
       }
+      const voidActor = String(actorId || '').trim();
+      if (!voidActor) throw new PayablesError('A stable actor identity is required to void a payment batch.', 400, 'PAYMENT_BATCH_ACTOR_REQUIRED');
       const cleanReason = String(reason || '').trim();
       if (cleanReason.length < 5) throw new PayablesError('Voiding a payment batch requires a reason.', 400, 'VOID_REASON_REQUIRED');
       db.prepare("UPDATE payables_payment_items SET status = 'VOIDED' WHERE batch_id = ? AND status = 'RESERVED'")
@@ -577,7 +583,7 @@ export function createPayablesService(db) {
       db.prepare(`
         INSERT INTO payables_payment_batch_events (batch_id, event_type, actor_id, reason)
         VALUES (?, 'VOIDED', ?, ?)
-      `).run(Number(batchId), String(actorId), cleanReason);
+      `).run(Number(batchId), voidActor, cleanReason);
       return db.prepare(`
         SELECT id, batch_number AS batchNumber, total_cents AS totalCents, currency,
                status, prepared_by AS preparedBy, approved_by AS approvedBy
