@@ -78,6 +78,37 @@ test('system-wide dry-run renders validated config values and identical data pat
   assert.doesNotMatch(result.stdout, /__[A-Z_]+__/);
 });
 
+test('systemd path escaping covers quotes, backslashes, spaces and percent specifiers', { skip: process.platform !== 'linux' }, (t) => {
+  const dataDir = path.join(os.tmpdir(), 'Entry Data "quoted" \\\\backslash 100%');
+  const envFile = path.join(os.tmpdir(), 'Entry Runtime "secret" \\\\settings 50%.env');
+  const { configPath } = fixtureConfig(t, {
+    storage: { dataDirectory: dataDir, environmentFile: envFile, backupDirectory: '/var/lib/entry/backups' },
+  });
+  const result = runSystemDryRun(configPath);
+  assert.equal(result.status, 0, result.stderr);
+  const escape = (value) => value.replace(/\\/g, '\\\\x5c').replace(/ /g, '\\\\x20').replace(/"/g, '\\\\x22').replace(/%/g, '%%');
+  assert.ok(result.stdout.includes('Environment=ENTRY_CONFIG_DATA_DIR=' + escape(dataDir)));
+  assert.ok(result.stdout.includes('ReadWritePaths=' + escape(dataDir)));
+  assert.ok(result.stdout.includes('Environment=ENTRY_ENV_FILE=' + escape(envFile)));
+});
+
+test('system-wide launcher gives deployment config precedence over runtime file values', () => {
+  const source = fs.readFileSync(path.join(root, 'scripts/start-entry.sh'), 'utf8');
+  const sourceEnvironment = source.indexOf('source "$ENV_FILE"');
+  const configOverrides = source.indexOf('export DATA_DIR="$ENTRY_CONFIG_DATA_DIR"');
+  const modeFile = source.indexOf('if [[ "${ENTRY_SYSTEM_WIDE:-}" != "1" && -f "$MODE_FILE" ]]');
+  assert.ok(sourceEnvironment >= 0 && configOverrides > sourceEnvironment);
+  assert.ok(modeFile >= 0, 'release-local runtime mode must not override system-wide config');
+  assert.match(source, /refusing to source a symbolic-link runtime environment file/);
+});
+
+test('service and launcher shell syntax is valid', () => {
+  for (const script of [serviceScript, path.join(root, 'scripts/start-entry.sh')]) {
+    const result = spawnSync('bash', ['-n', script], { encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+  }
+});
+
 test('system-wide dry-run uses configured defaults rather than a second service-side default', { skip: process.platform !== 'linux' }, (t) => {
   const { configPath } = fixtureConfig(t);
   const result = runSystemDryRun(configPath);
