@@ -169,8 +169,13 @@ if [[ "$OS_NAME" == "Darwin" ]]; then
     DATA_DIR_ARGS=(--install-dir "$REPO_DIR" --environment-file "${USER_ENV_FILE:-/dev/null}")
     if [[ "$DATA_DIR_OVERRIDE_SET" == "true" ]]; then DATA_DIR_ARGS+=(--data-dir "$DATA_DIR_OVERRIDE"); fi
     DATA_DIR="$("$NODE_BIN" "$REPO_DIR/scripts/resolve-data-dir.mjs" "${DATA_DIR_ARGS[@]}")"
+    VERIFY_DATA_DIR_ARGS=(--data-dir "$DATA_DIR")
+    DEFAULT_DATA_DIR="$REPO_DIR/src/data"
+    if [[ "$DATA_DIR" == "$DEFAULT_DATA_DIR" && ! -e "$DATA_DIR" && ! -L "$DATA_DIR" ]]; then
+      VERIFY_DATA_DIR_ARGS+=(--allow-missing-target)
+    fi
     echo "==> Verifying macOS user-mode DATA_DIR trust before LaunchAgent changes..."
-    "$NODE_BIN" "$REPO_DIR/scripts/verify-macos-data-path-trust.mjs" --data-dir "$DATA_DIR"
+    "$NODE_BIN" "$REPO_DIR/scripts/verify-macos-data-path-trust.mjs" "${VERIFY_DATA_DIR_ARGS[@]}"
   fi
 
   build_macos_app_wrapper() {
