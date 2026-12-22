@@ -301,6 +301,8 @@ Every configurable rule in `posting_rules` specifies four things:
 | **Opening Balances** (`POST /api/v1/opening-balances`) | Opening Assets (`asset`) + balancing Equity if Liabilities > Assets | Opening Liabilities (`liability`) + Opening Balance Equity (`equity`) | None (`opening`) | Adjusting / reversal entry |
 | **Year-End Close** (`POST /api/v1/fiscal-years/close`) | All Income accounts (zeroed out); Retained Earnings if net loss | All Expense accounts (zeroed out); Retained Earnings if net profit | None (`closing`, tagged `SYSTEM_CLOSE`) | Audited reversing close |
 | **Configurable Posting Rules** (`posting_rules` → `POST /api/v1/ledger-events`) | Resolved `debit_account_id` (plus `tax_account_id` if purchase GST) | Resolved `credit_account_id` (plus `tax_account_id` if sales GST) | `TAX_INCLUSIVE` or `TAX_EXCLUSIVE` via `tax_rate_bps` | Event-specific reversal contract |
+| `TREASURY_AP_PAYMENT_SETTLED` (proposed; ADR-0023) | Exact Payables-owned AP liability control account | Exact Treasury-owned bank asset control account | Fixed signed Treasury event; full bank-evidenced settlement only |
+| `TREASURY_AP_PAYMENT_RETURNED` (proposed; ADR-0023) | Same Treasury bank asset control account used by original settlement | Same Payables AP liability control account used by original settlement | Event-specific linked compensation for one exact full return; original journal remains immutable |
 
 ### 5.3 Worked Numerical Examples
 
