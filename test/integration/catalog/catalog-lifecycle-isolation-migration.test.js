@@ -280,8 +280,10 @@ test('Catalog migration failures at injected checkpoints remain incomplete after
     { checkpoint: 'after-backup-publication' },
     { checkpoint: 'after-catalog-creation' },
     { checkpoint: 'after-tenant-database-copy', firstLedgerOnly: true },
+    { checkpoint: 'after-tenant-attachment-copy', firstLedgerOnly: true },
     { checkpoint: 'after-tenant-pruning', firstLedgerOnly: true },
     { checkpoint: 'after-tenant-registration', firstLedgerOnly: true },
+    { checkpoint: 'after-working-artifact-cleanup' },
     { checkpoint: 'before-completion-publication' },
   ];
 
