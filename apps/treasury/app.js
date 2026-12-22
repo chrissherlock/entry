@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { openTreasuryDatabase } from './db.js';
 import { createTreasuryService, TreasuryError } from './service.js';
 import { dispatchTreasuryOutbox } from './outbox-dispatcher.js';
+import { payablesPaymentHandoffSignatureKey } from '../../packages/shared-outbox/payables-handoff-contract.js';
 import {
   resolveTrustedErpBooksBaseUrl,
   UntrustedServiceUrlError,
@@ -145,7 +146,7 @@ export function createTreasuryApp({
     if (!verifyModuleDispatchHeader(req.headers['x-entry-module-auth'], {
       moduleKey: 'entry.books.ap',
       moduleGuid: String(req.headers['x-module-guid'] || ''),
-      idempotencyKey,
+      idempotencyKey: payablesPaymentHandoffSignatureKey(envelope, { entityId, ledgerId }),
     })) {
       return res.status(403).json({ error: 'A valid first-party Entry.Payables signature is required.', code: 'UNTRUSTED_EVENT_PRODUCER' });
     }
