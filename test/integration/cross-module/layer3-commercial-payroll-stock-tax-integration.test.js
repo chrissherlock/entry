@@ -77,7 +77,7 @@ test('Layer 3 Integration: Payables P2P -> Entry.Books, Payroll 7-Step, Stock Co
     const booksAdminLogin = await fetch(`${base}/api/v1/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: 'admin.l3', password: 'AdminPassword123!', duty: 'admin', systemSlug: sys.slug }),
+      body: JSON.stringify({ username: 'sysadmin', password: 'CatalogPassword123!', duty: 'admin', systemSlug: sys.slug }),
     });
     assert.equal(booksAdminLogin.status, 200);
     const booksAdminCookie = booksAdminLogin.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
