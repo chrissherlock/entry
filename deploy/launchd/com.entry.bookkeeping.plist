@@ -28,12 +28,6 @@
 
   <key>EnvironmentVariables</key>
   <dict>
-    <key>NODE_ENV</key>
-    <string>production</string>
-    <key>HOST</key>
-    <string>127.0.0.1</string>
-    <key>PORT</key>
-    <string>3000</string>
     <key>ENTRY_LOG_MODE</key>
     <string>file</string>
     <key>ENTRY_LOG_MANAGER</key>
