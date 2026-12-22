@@ -25,6 +25,7 @@ function runLoader(f, env = {}) {
     if (stat.isFile() && !stat.isSymbolicLink()) fs.chmodSync(envPath, 0o600);
   } catch {}
   const script = [
+    'set -e',
     'source "$LOADER"',
     'entry_load_environment "$ROOT"',
     'printf "%s\n" "$HOST|$PORT|$NODE_ENV|$OCR_ENGINE|$ENTRY_RELEASE_CHANNEL|$ENTRY_ALLOW_DESTRUCTIVE_RESET|$NODE_BIN|$ENTRY_LOG_MODE"',
