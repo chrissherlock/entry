@@ -25,6 +25,26 @@ A version listed in an upstream project's support schedule is not automatically 
 | Playwright | The locked Playwright package and its own browser-revision requirements apply to browser tests; no separate minimum is declared. | Test tooling only; it is not a production browser-support promise. | `@playwright/test` 1.57.0 and its pinned Chromium headless-shell revision 1200 are used by the browser acceptance workflow. | Lockfile-selected Playwright 1.57.0 and its matching browser revision. | `playwright.config.js` selects Chromium. The CI workflow verifies the expected browser revision. |
 | Browser engines | No formal minimum browser version has been established. | **Not yet formally declared.** | Chromium only in Playwright browser acceptance tests. Firefox and WebKit are not in the current browser test matrix. | Current stable Chromium for automated acceptance testing. | Entry uses browser-native HTML, CSS and ES modules. Do not interpret Chromium-only E2E coverage as proof of Firefox, WebKit, Safari or Edge support. |
 
+## Why the Node.js minimum is 22.16.0
+
+The proposed minimum is based on a concrete feature Entry uses, not on a preference for a newer Node release.
+
+Entry's Catalog migration needs to create a safe, consistent copy of an existing legacy Books database before it performs schema changes or splits tenant data into the new Catalog layout. That copy must include committed transactions that may still be present in SQLite's write-ahead log (WAL). The migration uses the `backup()` function from Node's built-in `node:sqlite` API to make that SQLite-aware snapshot.
+
+This matters for operators upgrading an existing installation: copying only the main database file while committed changes remain in the WAL can produce an incomplete backup. The SQLite backup API provides the supported database-level backup mechanism used by this migration, so Entry can preserve the original legacy database while it works on a separate copy. This is a data-safety requirement, not an optional optimisation.
+
+The version boundary follows directly from Node's API history:
+
+- Node.js **22.5.0** introduced the built-in `node:sqlite` module. Being able to import that module is therefore not enough to establish compatibility.
+- Node.js **22.16.0** introduced `sqlite.backup()`, which the Catalog migration calls.
+- Consequently, a runtime such as Node 22.5–22.15 may expose `node:sqlite` and `DatabaseSync`, but it does not provide the backup function Entry currently requires. Such a runtime can pass a simplistic module-import check and still fail when the migration code is loaded or executed.
+
+For that reason, **22.16.0 is the candidate minimum API floor**. It is not the version we recommend new installations select by default, nor does this API fact alone prove that every Node 22 patch release is fully supported. The repository currently pins and tests Node 26.13.1 as its default environment. Entry's final minimum and supported LTS lines remain provisional until the complete production API/dependency audit and required CI matrix have passed.
+
+If you are planning a new production deployment, use the current Entry-recommended/default Node version shown in the table above until the supported-version matrix is formally validated. If you are maintaining an existing deployment, do not downgrade below the documented minimum: doing so can break Catalog migration and put the safety of an upgrade at risk.
+
+References: [Node.js v22.16.0 SQLite API documentation](https://nodejs.org/download/release/v22.16.0/docs/api/sqlite.html) (including the `backup()` API history), [Node.js SQLite API documentation for v22.19.0](https://nodejs.org/download/docs/v22.19.0/api/sqlite.html).
+
 ## Operating systems and architectures
 
 | Platform | Minimum required | Supported by Entry | Tested in repository | Recommended/default | Evidence and notes |
