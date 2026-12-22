@@ -52,7 +52,8 @@ Every `docs/specs/modules/entry-<module>.md` file **MUST** start with this stand
 
 Every module specification **MUST** contain the following **15 sections in exact order**. If a section genuinely does not apply to a module (e.g., `Entry.Books` is the consumer rather than a satellite outbox producer), keep the heading and state *"Not applicable — `<reason>`"* so the structure remains machine-verifiable across all 12 specs.
 
-### Section 1 — Domain Primer & Plain-English Overview *(For Domain-New Developers)*
+### Section 1 — Domain Primer, Module Overview & Where It Fits in Entry.ERP *(For Domain-New Developers)*
+- **Module Overview & Role in the Overall App:** Clear plain-English explanation of what the module is, who uses it (Personal vs. Business personas), which architectural layer it sits in (`Core` / `Layer 2` / `Layer 3` / `Layer 4`), how it fits into the overall Entry.ERP suite alongside `Entry.Books` and sibling modules, and when a tenant enables or relies on it.
 - **What problem this module solves** in real-world bookkeeping/business terms (zero unexplained jargon).
 - **Key domain concepts & glossary** (e.g., *double-entry*, *accrual vs. cash*, *control account*, *3-way match*, *contra account*) explained with short concrete examples.
 - **Domain Ownership & Boundaries:**
