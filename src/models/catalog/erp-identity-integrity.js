@@ -160,7 +160,7 @@ export function inspectCatalogErpIdentityIntegrity(catalogDb) {
     const group = systemPaths.get(file) || [];
     group.push(system);
     systemPaths.set(file, group);
-    if (file.startsWith('/') || /^[a-z]:\\//i.test(file) || file.split('/').includes('..')) {
+    if (file.startsWith('/') || /^[a-z]:\//i.test(file) || file.split('/').includes('..')) {
       addFinding(findings, 'SYSTEM_DATABASE_PATH_UNSAFE', 'critical',
         'System Books database filename is absolute or escapes its managed directory.',
         [{ systemId: system.id, slug: system.slug }], { normalizedPath: file });
@@ -179,7 +179,7 @@ export function inspectCatalogErpIdentityIntegrity(catalogDb) {
   for (const module of modules) {
     const file = normalizedPath(module.dbFilename);
     if (!file) continue;
-    if (file.startsWith('/') || /^[a-z]:\\//i.test(file) || file.split('/').includes('..')) {
+    if (file.startsWith('/') || /^[a-z]:\//i.test(file) || file.split('/').includes('..')) {
       addFinding(findings, 'MODULE_DATABASE_PATH_UNSAFE', 'critical',
         'Module database filename is absolute or escapes its managed directory.',
         [{ moduleRecordId: module.id, moduleType: module.moduleType, erpGuid: module.erpGuid }],
@@ -202,7 +202,7 @@ export function inspectCatalogErpIdentityIntegrity(catalogDb) {
   for (const system of systems) {
     const file = normalizedPath(system.erpDbFilename);
     if (!file) continue;
-    if (file.startsWith('/') || /^[a-z]:\\//i.test(file) || file.split('/').includes('..')) {
+    if (file.startsWith('/') || /^[a-z]:\//i.test(file) || file.split('/').includes('..')) {
       addFinding(findings, 'ERP_DATABASE_PATH_UNSAFE', 'critical',
         'ERP governance database filename is absolute or escapes its managed directory.',
         [{ systemId: system.id, slug: system.slug }], { normalizedPath: file });
