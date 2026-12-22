@@ -17,8 +17,19 @@ test('main macOS user installer verifies the resolved DATA_DIR before runtime mu
   assert.notEqual(platformGate, -1, 'macOS user-mode installer gate exists');
   assert.ok(resolver > platformGate, 'effective DATA_DIR is resolved inside the gate');
   assert.ok(verifier > resolver, 'trust verifier runs after path resolution');
-  assert.ok(installer.indexOf('--allow-missing-target', verifier) > verifier,
-    'only the exact absent default leaf receives the explicit missing-target option');
+  const missingDefaultLeafGuard = installer.indexOf(
+    'if [[ "$DATA_DIR" == "$DEFAULT_DATA_DIR" && ! -e "$DATA_DIR" && ! -L "$DATA_DIR" ]]; then',
+    resolver
+  );
+  const allowMissingTarget = installer.indexOf(
+    'VERIFY_DATA_DIR_ARGS+=(--allow-missing-target)',
+    missingDefaultLeafGuard
+  );
+
+  assert.ok(missingDefaultLeafGuard > resolver,
+    'missing-target exception is guarded by exact default-path equality and absence');
+  assert.ok(allowMissingTarget > missingDefaultLeafGuard && verifier > allowMissingTarget,
+    'the explicit missing-target option is added only inside that guard before verification');
   assert.ok(runtimeDirectoryMutation > verifier, 'runtime environment directory is not created before verification');
   assert.ok(dependencyInstall > verifier, 'npm lifecycle scripts do not run before verification');
 });
