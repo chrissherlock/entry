@@ -467,6 +467,10 @@ export function mapModuleGrantToCapabilities(moduleKey, grant = {}) {
     ['payables:bill:approve', 'payables:batch:read'].forEach((k) => keys.add(k));
     return computeTransitiveClosure([...keys]);
   }
+  if (moduleKey === 'payables' && domainRole === 'ap_payment_releaser') {
+    ['payables:batch:read', 'payables:batch:release'].forEach((k) => keys.add(k));
+    return computeTransitiveClosure([...keys]);
+  }
   if (moduleKey === 'treasury' && domainRole === 'cash_handler') {
     ['treasury:account:read', 'treasury:transfer:create', 'treasury:transfer:release'].forEach((k) => keys.add(k));
     return computeTransitiveClosure([...keys]);
