@@ -14,6 +14,7 @@ System-wide deployment policy is stored in the versioned, root-owned configurati
 | [`install-service.sh`](../scripts/install-service.sh) | Installs, manages, or removes the operating-system startup service (launchd on macOS; systemd on Linux). In system-wide mode it validates `/etc/entry/entry.json` and derives service identity, runtime settings, environment-file path and the sandbox data path from that single config. | Usually invoked by `install-entry.sh`; can also be run directly for service management. |
 | [`start-entry.sh`](../scripts/start-entry.sh) | Starts Entry in the foreground for the service manager and provides status, stop, and restart operations. In system-wide mode it sources the configured runtime environment file and gives deployment-owned values precedence. | Used by launchd/systemd and for operator troubleshooting. |
 | [`secure-system-install-tree.sh`](../scripts/secure-system-install-tree.sh) | Applies the release-tree owner/group/mode contract to a newly cloned system-wide installation. | Internal helper called by `install-entry.sh`; do not run against an existing operator-managed checkout. |
+| [`provision-system-data-dir.mjs`](../scripts/provision-system-data-dir.mjs) | Creates and verifies only the managed `/var/lib/entry` directory as `root:<service-group>` with mode `2770`; refuses to repair existing directories with unexpected ownership or permissions and verifies service-user create/delete access. | Internal helper called by `install-entry.sh` before npm installation and systemd activation; never use it for an operator-supplied external path. |
 | [`update-env-file.mjs`](../scripts/update-env-file.mjs) | Updates selected `.env` keys while preserving unrelated operator configuration and using an atomic file replacement. | Invoked by `install-entry.sh`; normally not run directly. |
 | [`read-env-file.mjs`](../scripts/read-env-file.mjs) | Reads `DATA_DIR` and legacy `DB_PATH` for path resolution, and exposes a separate one-time import reader for `HOST`, `PORT` and `NODE_ENV`; all values are parsed without executing `.env`. | Internal helper for system-wide path resolution; never sources or evaluates `.env`. |
 | [`resolve-data-dir.mjs`](../scripts/resolve-data-dir.mjs) | Transitional resolver for the current installer path; the system-wide deployment-config integration in #764/#765 will make the validated deployment config authoritative. | Internal helper; writes the resolved absolute path to standard output. |
@@ -24,6 +25,23 @@ System-wide deployment policy is stored in the versioned, root-owned configurati
 | [`switch-deployment-storage.mjs`](../scripts/switch-deployment-storage.mjs) | Validates and transactionally switches deployment JSON and runtime environment storage paths after the copy engine verifies the destination; retains digest-verified backups and exposes rollback for later service-install/readiness failures. | Internal module imported by the explicit legacy data migration orchestrator; not a standalone storage-change command. |
 | [`systemd-migration.mjs`](../scripts/systemd-migration.mjs) | Stops and verifies the system-wide service is inactive, renders the unit through the shared service installer, verifies identity and storage paths, safely replaces/restores the unit, and provides explicit start/readiness and rollback-restart operations. | Internal module for the explicit legacy data migration orchestrator. Unit installation never starts or enables the service; activation and rollback restart are separate explicit calls. |
 | [`migrate-legacy-data.mjs`](../scripts/migrate-legacy-data.mjs) | Operator-facing legacy data migration workflow. Coordinates root/config preflight, verified copy, transactional config switch, systemd replacement, bounded readiness and rollback. | Dry-run/report by default; apply only with `--apply --confirm MOVE-ENTRY-DATA`. The exact legacy source is always `<installation.root>/src/data`; external paths are never inferred or migrated. |
+
+## System-wide default data-directory provisioning
+
+A fresh system-wide installation uses the deployment config's managed default, `/var/lib/entry`. Before npm installation and before systemd service registration/activation, `install-entry.sh` invokes `provision-system-data-dir.mjs` for that exact path.
+
+The provisioning contract is deliberately narrow:
+
+- The directory is created as `root:<configured-service-group>` with mode `2770` (setgid, owner and service group read/write/traverse, no access for other users).
+- The helper verifies that parent components are real root-owned directories and are not group/other-writable.
+- It verifies the configured service identity by creating and removing a temporary file as that user/group.
+- An existing directory is accepted only if it already has the expected owner, group and exact mode. The helper does not recursively change ownership or permissions and does not repair an existing directory automatically.
+- Symlinks, non-directory targets, incorrect ownership/mode and failed service-user write checks stop installation before service activation.
+- Provisioning is never applied to an explicit external data path. External paths are operator-managed and must be validated separately; they are not recursively changed.
+
+If an existing `/var/lib/entry` fails validation, inspect its ownership and permissions and correct them deliberately after confirming that it is the intended Entry data directory. Do not use recursive `chown` or `chmod` as an automatic installer repair.
+
+The implementation is tracked by [#754](https://github.com/chrissherlock/entry/issues/754); external-path validation is tracked separately by [#755](https://github.com/chrissherlock/entry/issues/755).
 
 ## Safe reading of data-directory settings
 

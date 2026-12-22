@@ -462,6 +462,13 @@ if [[ "$SYSTEM_WIDE" == "true" ]]; then
     chmod 0750 /etc/entry
   fi
   echo "    Effective data directory: $DATA_DIR"
+  if [[ "$DATA_DIR" == "/var/lib/entry" ]]; then
+    echo "==> Provisioning the installer-managed system data directory..."
+    "$NODE_BIN" "$INSTALL_DIR/scripts/provision-system-data-dir.mjs" \
+      --data-dir "$DATA_DIR" --service-user "$SVC_USER" --service-group "$SVC_GROUP"
+  else
+    echo "    External data directory is not modified by default-directory provisioning."
+  fi
 fi
 
 # 5. Install npm dependencies only after path configuration has passed preflight.
