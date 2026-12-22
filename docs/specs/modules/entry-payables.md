@@ -102,7 +102,7 @@ stateDiagram-v2
     Matched --> Posted : Books acknowledges event
     Posted --> PaymentReady : Invoice eligible for payment item
     PaymentReady --> HandedOff : Treasury accepts signed item hand-off
-    HandedOff --> SettlementPending : Treasury approves bank-evidence match; Books event pending
+    HandedOff --> SettlementPending : Treasury approves bank-evidence match (Books event pending)
     SettlementPending --> Settled : Books journal acknowledged and Treasury receipt accepted
     PendingApproval --> Rejected : Approver rejects
     Settled --> [*]
