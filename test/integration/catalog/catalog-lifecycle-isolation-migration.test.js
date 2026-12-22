@@ -9,7 +9,7 @@ import { createDatabase } from '../../../src/models/ledger/db.js';
 import { createLedger, LedgerError } from '../../../src/models/ledger/ledger.js';
 import { createAuth } from '../../../src/models/auth/auth.js';
 import { createCatalog } from '../../../src/models/catalog/catalog.js';
-import { openOrMigrateCatalog } from '../../../src/models/catalog/migrate-to-catalog.js';
+import { createCatalogMigrationOpener, openOrMigrateCatalog } from '../../../src/models/catalog/migrate-to-catalog.js';
 
 test('Database-Per-System Catalog: separate SQLite DBs, isolated users, catalog admin, backup, archive, delete, and lossless legacy migration', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-catalog-test-'));
@@ -271,5 +271,68 @@ test('legacy Catalog migration rejects a dangling symlink at a private working a
   } finally {
     legacyDb?.close();
     fs.rmSync(migDir, { recursive: true, force: true });
+  }
+});
+
+
+test('Catalog migration failures at injected checkpoints remain incomplete after restart', async () => {
+  const failureCases = [
+    { checkpoint: 'after-backup-publication' },
+    { checkpoint: 'after-catalog-creation' },
+    { checkpoint: 'after-tenant-database-copy', firstLedgerOnly: true },
+    { checkpoint: 'after-tenant-pruning', firstLedgerOnly: true },
+    { checkpoint: 'after-tenant-registration', firstLedgerOnly: true },
+    { checkpoint: 'before-completion-publication' },
+  ];
+
+  for (const failureCase of failureCases) {
+    const migDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-migrate-failure-restart-test-'));
+    const legacyPath = path.join(migDir, 'ledger.db');
+    let legacyDb = null;
+    try {
+      legacyDb = createDatabase(legacyPath, { seedDefaultAdmin: true });
+      const ledgerApi = createLedger(legacyDb);
+      const admin = createAuth(legacyDb).listUsers()[0];
+      ledgerApi.createLedgerSystem({ name: 'Failure Restart Side Ledger', currency: 'AUD' }, admin);
+      const firstLedgerId = Number(
+        legacyDb.prepare('SELECT id FROM ledgers ORDER BY id ASC LIMIT 1').get().id
+      );
+      legacyDb.close();
+      legacyDb = null;
+
+      let injected = false;
+      const openWithInjectedFailure = createCatalogMigrationOpener({
+        onCheckpoint(name, details) {
+          if (
+            name === failureCase.checkpoint &&
+            (!failureCase.firstLedgerOnly || Number(details.ledgerId) === firstLedgerId)
+          ) {
+            injected = true;
+            throw new Error(`injected migration failure at ${name}`);
+          }
+        },
+      });
+
+      await assert.rejects(
+        openWithInjectedFailure(migDir),
+        new RegExp(`injected migration failure at ${failureCase.checkpoint}`)
+      );
+      assert.equal(injected, true, `expected checkpoint ${failureCase.checkpoint} to be reached`);
+
+      const statePath = path.join(migDir, '.legacy-catalog-migration.json');
+      const state = JSON.parse(fs.readFileSync(statePath, 'utf8'));
+      assert.equal(state.version, 1);
+      assert.equal(state.status, 'in_progress');
+      assert.equal(typeof state.migrationId, 'string');
+      assert.ok(state.migrationId.length > 0);
+
+      await assert.rejects(
+        openOrMigrateCatalog(migDir),
+        /Legacy Catalog migration is incomplete or invalid; recovery is required before startup/
+      );
+    } finally {
+      legacyDb?.close();
+      fs.rmSync(migDir, { recursive: true, force: true });
+    }
   }
 });
