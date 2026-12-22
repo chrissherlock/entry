@@ -52,11 +52,11 @@ async function refresh() {
     const batches = batchRes.batches || [];
     document.getElementById('ap-batches-tbody').innerHTML = batches.length
       ? batches.map((b) => {
-          const action = b.status === 'DRAFT'
-            ? `<button type="button" class="btn btn-sm" data-submit-batch="${esc(b.id)}">Submit for approval</button>`
-            : b.status === 'PENDING_APPROVAL'
-              ? `<button type="button" class="btn btn-sm" data-approve-batch="${esc(b.id)}">Approve</button>`
-              : '—';
+          const action = [
+            b.status === 'DRAFT' ? `<button type="button" class="btn btn-sm" data-submit-batch="${esc(b.id)}">Submit for approval</button>` : '',
+            b.status === 'PENDING_APPROVAL' ? `<button type="button" class="btn btn-sm" data-approve-batch="${esc(b.id)}">Approve</button>` : '',
+            ['DRAFT', 'PENDING_APPROVAL', 'APPROVED'].includes(b.status) ? `<button type="button" class="btn btn-sm" data-void-batch="${esc(b.id)}">Void</button>` : '',
+          ].filter(Boolean).join(' ');
           return `<tr><td><strong>${esc(b.batchNumber)}</strong></td><td>${esc(b.paymentDate)}</td><td>${esc(b.currency || '—')}</td><td>${esc(b.itemCount || 0)}</td><td>${esc(fmt(b.totalCents, b.currency || 'AUD'))}</td><td>${esc(b.status)}</td><td>${esc(b.preparedBy)}</td><td>${action}</td></tr>`;
         }).join('')
       : '<tr><td colspan="8">No results.</td></tr>';
@@ -133,6 +133,7 @@ document.getElementById('ap-item-form')?.addEventListener('submit', async (e) =>
 document.getElementById('ap-batches-tbody')?.addEventListener('click', async (e) => {
   const submit = e.target.closest('[data-submit-batch]');
   const approve = e.target.closest('[data-approve-batch]');
+  const voidBatch = e.target.closest('[data-void-batch]');
   try {
     if (submit) {
       await api('POST', `/api/v1/payment-batches/${submit.dataset.submitBatch}/submit`, {});
@@ -141,6 +142,12 @@ document.getElementById('ap-batches-tbody')?.addEventListener('click', async (e)
     } else if (approve) {
       await api('POST', `/api/v1/payment-batches/${approve.dataset.approveBatch}/approve`, {});
       showMsg(`Payment batch #${approve.dataset.approveBatch} approved.`);
+      await refresh();
+    } else if (voidBatch) {
+      const reason = window.prompt('Why is this payment batch being voided?');
+      if (!reason) return;
+      await api('POST', `/api/v1/payment-batches/${voidBatch.dataset.voidBatch}/void`, { reason });
+      showMsg(`Payment batch #${voidBatch.dataset.voidBatch} voided; its invoice allocation has been released.`);
       await refresh();
     }
   } catch (err) {
