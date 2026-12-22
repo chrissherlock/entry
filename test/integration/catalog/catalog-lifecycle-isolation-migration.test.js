@@ -309,7 +309,6 @@ test('Catalog migration failures at injected checkpoints remain incomplete after
 
       let injected = false;
       let catalogCloseCount = 0;
-      let cleanupFailure = null;
       const openWithInjectedFailure = createCatalogMigrationOpener({
         createCatalogInstance(...args) {
           const catalog = createCatalog(...args);
@@ -317,7 +316,6 @@ test('Catalog migration failures at injected checkpoints remain incomplete after
           catalog.closeAll = async () => {
             catalogCloseCount += 1;
             await closeAll();
-            if (cleanupFailure) throw cleanupFailure;
           };
           return catalog;
         },
