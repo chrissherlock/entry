@@ -84,21 +84,6 @@ export function createCatalogMigrationOpener({ onCheckpoint = () => {} } = {}) {
     throw new Error('Legacy database backup destination already exists; refusing migration.');
   }
 
-  // Claim this migration attempt durably before creating any working artifacts
-  // or publishing the legacy backup. An existing marker is never overwritten.
-  const migrationId = crypto.randomUUID();
-  const migrationStartedAt = new Date().toISOString();
-  const migrationStateFd = fs.openSync(migrationStatePath, 'wx', 0o600);
-  try {
-    fs.writeFileSync(
-      migrationStateFd,
-      JSON.stringify({ version: 1, status: 'in_progress', migrationId, startedAt: migrationStartedAt }) + '\n'
-    );
-    fs.fsyncSync(migrationStateFd);
-  } finally {
-    fs.closeSync(migrationStateFd);
-  }
-
   // Take a SQLite-consistent online snapshot before createDatabase() can change
   // journal mode or apply schema migrations to the legacy source.
   const snapshotRelativePath = `.${migrationId}.legacy-snapshot.db`;
@@ -120,6 +105,21 @@ export function createCatalogMigrationOpener({ onCheckpoint = () => {} } = {}) {
   if (workingArtifacts.some(filesystemEntryExists)) {
     throw new Error('Legacy migration working path already exists; refusing to reuse an existing artifact.');
   }
+  // Claim this migration attempt durably before creating any working artifacts
+  // or publishing the legacy backup. An existing marker is never overwritten.
+  const migrationId = crypto.randomUUID();
+  const migrationStartedAt = new Date().toISOString();
+  const migrationStateFd = fs.openSync(migrationStatePath, 'wx', 0o600);
+  try {
+    fs.writeFileSync(
+      migrationStateFd,
+      JSON.stringify({ version: 1, status: 'in_progress', migrationId, startedAt: migrationStartedAt }) + '\n'
+    );
+    fs.fsyncSync(migrationStateFd);
+  } finally {
+    fs.closeSync(migrationStateFd);
+  }
+
   const sourceDb = new DatabaseSync(legacyDbPath, { readOnly: true });
   try {
     await backup(sourceDb, snapshotPath);
