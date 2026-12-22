@@ -43,6 +43,67 @@ test('validateRuntimeConfig enforces password length bounds, wildcard proxy warn
   }
 });
 
+test('runtime configuration validates trace limits and returns one shared typed configuration', () => {
+  const defaults = validateRuntimeConfig({});
+  assert.equal(defaults.ok, true);
+  assert.deepEqual(defaults.config.tracing, {
+    maxTraces: 1000,
+    maxEventsPerTrace: 250,
+    storeMaxTraces: 10000,
+    retentionDays: 30,
+    maxQueuedEvents: 5000,
+  });
+
+  const configured = validateRuntimeConfig({
+    ENTRY_TRACE_MAX_TRACES: '2500',
+    ENTRY_TRACE_MAX_EVENTS: '400',
+    ENTRY_TRACE_STORE_MAX_TRACES: '25000',
+    ENTRY_TRACE_RETENTION_DAYS: '90',
+    ENTRY_TRACE_MAX_QUEUED_EVENTS: '8000',
+  });
+  assert.equal(configured.ok, true);
+  assert.deepEqual(configured.config.tracing, {
+    maxTraces: 2500,
+    maxEventsPerTrace: 400,
+    storeMaxTraces: 25000,
+    retentionDays: 90,
+    maxQueuedEvents: 8000,
+  });
+
+  const invalidCases = [
+    ['ENTRY_TRACE_MAX_TRACES', '0'],
+    ['ENTRY_TRACE_MAX_TRACES', '-1'],
+    ['ENTRY_TRACE_MAX_TRACES', '1.5'],
+    ['ENTRY_TRACE_MAX_TRACES', 'many'],
+    ['ENTRY_TRACE_MAX_TRACES', '100001'],
+    ['ENTRY_TRACE_MAX_EVENTS', '0'],
+    ['ENTRY_TRACE_MAX_EVENTS', '-1'],
+    ['ENTRY_TRACE_MAX_EVENTS', '2.5'],
+    ['ENTRY_TRACE_MAX_EVENTS', 'x'],
+    ['ENTRY_TRACE_MAX_EVENTS', '10001'],
+    ['ENTRY_TRACE_STORE_MAX_TRACES', '0'],
+    ['ENTRY_TRACE_STORE_MAX_TRACES', '-2'],
+    ['ENTRY_TRACE_STORE_MAX_TRACES', '3.1'],
+    ['ENTRY_TRACE_STORE_MAX_TRACES', 'nope'],
+    ['ENTRY_TRACE_STORE_MAX_TRACES', '1000001'],
+    ['ENTRY_TRACE_RETENTION_DAYS', '0'],
+    ['ENTRY_TRACE_RETENTION_DAYS', '-1'],
+    ['ENTRY_TRACE_RETENTION_DAYS', '1.2'],
+    ['ENTRY_TRACE_RETENTION_DAYS', 'NaN'],
+    ['ENTRY_TRACE_RETENTION_DAYS', '3651'],
+    ['ENTRY_TRACE_MAX_QUEUED_EVENTS', '0'],
+    ['ENTRY_TRACE_MAX_QUEUED_EVENTS', '-1'],
+    ['ENTRY_TRACE_MAX_QUEUED_EVENTS', '1.25'],
+    ['ENTRY_TRACE_MAX_QUEUED_EVENTS', 'invalid'],
+    ['ENTRY_TRACE_MAX_QUEUED_EVENTS', '100001'],
+  ];
+  for (const [name, value] of invalidCases) {
+    const result = validateRuntimeConfig({ [name]: value });
+    assert.equal(result.ok, false, `${name}=${value} should fail validation`);
+    assert.ok(result.errors.some((error) => error.includes(name)), `${name} should be named in its diagnostic`);
+  }
+});
+
 test('buildLivenessMiddleware returns 200 live status with Cache-Control: no-store', () => {
   const middleware = buildLivenessMiddleware();
   const headers = {};
