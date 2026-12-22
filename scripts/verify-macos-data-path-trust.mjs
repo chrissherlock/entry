@@ -105,6 +105,7 @@ function inspectAcl(target, { runner, uid, username, stickyAncestor }) {
  */
 export function verifyMacOSDataPathTrust({
   target,
+  allowMissingTarget = false,
   fsApi = fs,
   runner = spawnSync,
   platform = process.platform,
@@ -119,14 +120,27 @@ export function verifyMacOSDataPathTrust({
   }
   const absolute = path.resolve(target);
   if (absolute === path.parse(absolute).root) throw new Error('DATA_DIR must not be a filesystem root.');
-  const canonical = fsApi.realpathSync(absolute);
-  if (canonical !== absolute) {
-    throw new Error('DATA_DIR is not canonical; symlinked path components are not permitted: ' + absolute);
+
+  let targetExists = true;
+  try {
+    const canonical = fsApi.realpathSync(absolute);
+    if (canonical !== absolute) {
+      throw new Error('DATA_DIR is not canonical; symlinked path components are not permitted: ' + absolute);
+    }
+  } catch (error) {
+    if (error.code !== 'ENOENT' || !allowMissingTarget) throw error;
+    targetExists = false;
+    const parent = path.dirname(absolute);
+    const canonicalParent = fsApi.realpathSync(parent);
+    if (canonicalParent !== parent) {
+      throw new Error('DATA_DIR parent is not canonical; symlinked path components are not permitted: ' + parent);
+    }
   }
 
+  const inspectedPath = targetExists ? absolute : path.dirname(absolute);
   const components = ['/'];
   let current = '/';
-  for (const part of absolute.slice(1).split('/').filter(Boolean)) {
+  for (const part of inspectedPath.slice(1).split('/').filter(Boolean)) {
     current = path.join(current, part);
     components.push(current);
   }
@@ -169,26 +183,37 @@ export function verifyMacOSDataPathTrust({
     }
   }
 
-  return Object.freeze({ directory: absolute, uid, components: components.length });
+  if (!targetExists) {
+    const parent = components.at(-1);
+    fsApi.accessSync(parent, fs.constants.R_OK | fs.constants.W_OK | fs.constants.X_OK);
+  }
+
+  return Object.freeze({ directory: absolute, uid, components: components.length, targetExists });
 }
 
 function parseArgs(args) {
   const options = {};
   for (let index = 0; index < args.length; index += 1) {
     const option = args[index];
+    if (option === '--allow-missing-target') {
+      if (Object.hasOwn(options, 'allowMissingTarget')) throw new Error('Duplicate option: ' + option);
+      options.allowMissingTarget = true;
+      continue;
+    }
     if (option !== '--data-dir' || !args[index + 1] || args[index + 1].startsWith('--')) {
-      throw new Error('Usage: node verify-macos-data-path-trust.mjs --data-dir <existing-absolute-path>');
+      throw new Error('Usage: node verify-macos-data-path-trust.mjs --data-dir <absolute-path> [--allow-missing-target]');
     }
     if (Object.hasOwn(options, 'target')) throw new Error('Duplicate option: ' + option);
     options.target = args[++index];
   }
-  if (!options.target) throw new Error('Usage: node verify-macos-data-path-trust.mjs --data-dir <existing-absolute-path>');
+  if (!options.target) throw new Error('Usage: node verify-macos-data-path-trust.mjs --data-dir <absolute-path> [--allow-missing-target]');
   return options;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    const result = verifyMacOSDataPathTrust(parseArgs(process.argv.slice(2)));
+    const options = parseArgs(process.argv.slice(2));
+    const result = verifyMacOSDataPathTrust(options);
     process.stdout.write('Verified macOS user-mode DATA_DIR trust: ' + result.directory
       + ' (uid ' + result.uid + '; no persistent filesystem changes made).\n');
   } catch (error) {
