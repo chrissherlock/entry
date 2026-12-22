@@ -182,7 +182,12 @@ elif [[ "$OS_NAME" == "Linux" ]]; then
     SVC_GROUP="$(id -gn "$SVC_USER")"
 
     if [[ "$MODE" == "install" ]]; then
-      if [[ "$REPO_DIR" == *
+      NODE_BIN="$(command -v node || true)"
+      if [[ -n "$NODE_BIN" ]] && "$NODE_BIN" -e 'process.exit(process.argv[1].includes(String.fromCharCode(92)) ? 0 : 1)' "$REPO_DIR"; then
+        echo "Error: the installation root cannot contain backslashes because Node.js ESM cannot load scripts from such file URLs." >&2
+        exit 1
+      fi
+      CONFIG_READER="$REPO_DIR/scripts/read-deployment-config.mjs"
       if [[ -z "$NODE_BIN" || ! -f "$CONFIG_READER" ]]; then
         echo "Error: Node.js and the shared deployment config reader are required for system-wide service installation." >&2
         exit 1
