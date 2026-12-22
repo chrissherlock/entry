@@ -45,9 +45,9 @@ export function validateRuntimeConfig(env = process.env) {
     !host ||
     host.length > 253 ||
     /[\s/\\?#]/.test(host) ||
-    /[\s/\\?#]/.test(host) ||
+    (!isIP(host) && !/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\.(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?))*$/i.test(host))
   )) {
-    errors.push(`HOST must be a valid IP address or DNS hostname without a scheme or port (got "${env.HOST}").`);
+    errors.push(\`HOST must be a valid IP address or DNS hostname without a scheme or port (got "\${env.HOST}").\`);
   }
 
   const trustProxyRaw = String(env.ENTRY_TRUST_PROXY ?? 'false').trim().toLowerCase();
