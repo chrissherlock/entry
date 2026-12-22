@@ -11,6 +11,7 @@ import { backup, DatabaseSync } from 'node:sqlite';
 import { createDatabase } from '../ledger/db.js';
 import { createCatalog, DEFAULT_DATA_DIR, slugifySystemName } from './catalog.js';
 import { resolveCatalogStoragePath } from '../../security/catalog-paths.js';
+import { withAsyncResourceScope } from '../../utils/async-resource-scope.js';
 
 function filesystemEntryExists(targetPath) {
   try {
@@ -254,8 +255,9 @@ export function createCatalogMigrationOpener({
   fs.mkdirSync(systemsDir, { recursive: true });
 
   // Create catalog.db without auto-seeding default system yet.
-  const catalog = createCatalogInstance(resolvedDataDir, { skipAutoSeed: true });
-  try {
+  return withAsyncResourceScope(async (resources) => {
+    const catalog = createCatalogInstance(resolvedDataDir, { skipAutoSeed: true });
+    const catalogOwnership = resources.defer(() => catalog.closeAll());
     onCheckpoint('after-catalog-creation', { migrationId });
 
   // Carry over existing admin user(s) into catalog_users so current passwords work immediately
@@ -388,20 +390,9 @@ export function createCatalogMigrationOpener({
   } finally {
     fs.closeSync(dataDirFd);
   }
+    resources.release(catalogOwnership);
     return catalog;
-  } catch (migrationError) {
-    try {
-      await catalog.closeAll();
-    } catch (cleanupError) {
-      if (migrationError && typeof migrationError === 'object') {
-        Object.defineProperty(migrationError, 'cleanupError', {
-          value: cleanupError,
-          configurable: true,
-        });
-      }
-    }
-    throw migrationError;
-  }
+  });
   };
 }
 
