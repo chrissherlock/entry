@@ -73,3 +73,34 @@ export function updateEnvFile(filePath, updates, { defaults = {}, rename = fs.re
 
   return Object.keys(values);
 }
+
+function parseAssignments(args, option) {
+  const result = {};
+  for (const assignment of args) {
+    const separator = assignment.indexOf('=');
+    if (separator <= 0) throw new Error(`Expected KEY=value after ${option}`);
+    result[assignment.slice(0, separator)] = assignment.slice(separator + 1);
+  }
+  return result;
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === new URL(import.meta.url).pathname) {
+  const args = process.argv.slice(2);
+  let filePath;
+  const defaults = {};
+  const updates = {};
+  for (let index = 0; index < args.length;) {
+    const option = args[index++];
+    if (option === '--file') filePath = args[index++];
+    else if (option === '--default' || option === '--set') {
+      const assignments = [];
+      while (index < args.length && !args[index].startsWith('--')) assignments.push(args[index++]);
+      Object.assign(option === '--default' ? defaults : updates, parseAssignments(assignments, option));
+    } else {
+      throw new Error(`Unknown option: ${option}`);
+    }
+  }
+  if (!filePath) throw new Error('Missing --file');
+  const changed = updateEnvFile(filePath, updates, { defaults });
+  process.stdout.write(`Updated environment keys: ${changed.join(', ')}\\n`);
+}
