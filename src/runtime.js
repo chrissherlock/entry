@@ -1,3 +1,5 @@
+import { parseTraceConfig } from './models/diagnostics/trace-config.js';
+
 /**
  * Process lifecycle and operational resilience utilities shared by `index.js`
  * and `app.js`.
@@ -42,6 +44,8 @@ export function validateRuntimeConfig(env = process.env) {
     errors.push('ENTRY_DISABLE_AUTH_LOCKOUT=1 is not permitted when NODE_ENV=production.');
   }
 
+  const tracing = parseTraceConfig(env, errors);
+
   return {
     ok: errors.length === 0,
     errors,
@@ -51,6 +55,7 @@ export function validateRuntimeConfig(env = process.env) {
       port: Number.isInteger(rawPort) ? rawPort : 3000,
       minPasswordLength: Number.isInteger(rawMinPw) ? rawMinPw : 8,
       trustProxy: trustProxyRaw,
+      tracing,
     },
   };
 }
