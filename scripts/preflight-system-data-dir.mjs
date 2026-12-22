@@ -63,6 +63,8 @@ export function preflightSystemDataDirectory({
   verifyPathTrust = verifyLinuxDataPathTrust,
   validateExternal = validateExternalDataDirectory,
   provisionManaged = provisionSystemDataDirectory,
+  validateManagedParents = validateProtectedParents,
+  resolveServiceIdentity = resolveIdentity,
   platform = process.platform,
 } = {}) {
   if (platform !== 'linux') throw new Error('System-wide DATA_DIR preflight is supported only on Linux.');
@@ -108,7 +110,7 @@ export function preflightSystemDataDirectory({
     }
   }
 
-  const identity = resolveIdentity(effectiveUser, effectiveGroup);
+  const identity = resolveServiceIdentity(effectiveUser, effectiveGroup);
   if (dataDirectory === DEFAULT_SYSTEM_DATA_DIRECTORY) {
     let targetExists = true;
     try {
@@ -131,7 +133,7 @@ export function preflightSystemDataDirectory({
         requireRoot: true,
       });
     } else {
-      validateProtectedParents(fsApi, dataDirectory);
+      validateManagedParents(fsApi, dataDirectory);
       verifyPathTrust({
         target: path.dirname(dataDirectory),
         serviceUser: effectiveUser,
