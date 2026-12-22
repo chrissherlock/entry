@@ -163,7 +163,7 @@ On success the CLI writes normalized JSON to standard output. Diagnostics go to 
 
 System-wide callers must request root-owner validation. The config itself and its containing directory must be protected from service-account modification. The reader checks the file's ownership and mode; installer provisioning is responsible for establishing the containing directory's ownership/mode and for passing the root-owner flag.
 
-The helper does not write or mutate config files. Atomic creation/update and integration with installer/service commands are tracked separately by [#764](https://github.com/chrissherlock/entry/issues/764) and [#765](https://github.com/chrissherlock/entry/issues/765).
+The helper does not write or mutate config files. Atomic creation/update is handled by [write-deployment-config.mjs](#writedeploymentconfigmjs); installer and service generation both consume this reader.
 
 Focused tests:
 
@@ -227,7 +227,7 @@ A system-wide installation is Linux-only and is invoked with root privileges thr
 sudo ./scripts/install-entry.sh --system
 ```
 
-The service initially uses the non-root account that invoked sudo. Unless `--dir` is supplied, the release checkout is placed at `/opt/entry`. The installer loads `/etc/entry/entry.json` first when it exists; its install root and service identity are preserved. Until #765 is complete, the installer safely refuses activation if the configured service identity differs from the sudo user's primary identity.
+A first install defaults to the non-root account that invoked sudo. Unless `--dir` is supplied, the release checkout is placed at `/opt/entry`. When `/etc/entry/entry.json` already exists, the installer loads its validated install root and service identity; an existing configured service identity is not replaced with the invoking user's identity.
 
 The installer distinguishes a newly cloned tree from an existing checkout:
 
@@ -235,7 +235,31 @@ The installer distinguishes a newly cloned tree from an existing checkout:
 2. **Existing checkout:** before Git or npm can modify it, the installer checks that the tree is root-owned, has no group/other-writable entries, contains no symlinks, and contains no unsupported special filesystem entries. It refuses an unsafe tree rather than trying to repair it.
 3. **Configuration:** `/etc/entry/entry.json` is root-owned and not service-writable. The runtime environment file named by `storage.environmentFile` is kept separately, assigned to root and the service group with mode `0640`, allowing the service to read configuration without making it writable.
 4. **Service scripts:** shell scripts are made executable by the owner and service group. Other-user permissions are not broadened.
-5. **Service registration:** the installer invokes `install-service.sh --system --data-dir "$DATA_DIR"` so the service generator receives the effective data directory. The service/runtime integration is completed in #765; until then the config and installer persistence work do not by themselves switch the running unit to the external environment file. The service installer resolves the same configuration itself when run directly without an override. `install-service.sh --system --dry-run --data-dir "/var/lib/Entry Data"` prints the fully rendered unit without installing it.
+5. **Service registration:** the installer invokes `install-service.sh --system --data-dir "$DATA_DIR"`. The service generator reads and validates the same `/etc/entry/entry.json`; it does not resolve a separate data-directory default. An explicit `--data-dir` is retained for compatibility but must resolve to the configured `storage.dataDirectory`; changing storage requires the verified migration workflow. The generator derives service user/group, data directory, runtime environment file, host, port and Node environment from the config, then renders the configured data path identically into launcher environment and `ReadWritePaths`. It validates the configured runtime environment file is a regular non-symlink file and readable by the configured service account before daemon reload or activation. `install-service.sh --system --dry-run` prints the fully rendered unit without installing it.
+
+### `install-service.sh` — system-wide service generation
+
+For `--system --install`, the script requires Node.js and `scripts/read-deployment-config.mjs`, reads `/etc/entry/entry.json` (or the explicitly selected `ENTRY_DEPLOYMENT_CONFIG` path), and requires root ownership for actual activation. Invalid, missing, unsupported or unsafe config fails before a unit is rendered or `systemctl daemon-reload` is called. The configured `installation.root` must match the checkout from which the script is running.
+
+The generated systemd unit uses `service.user` and `service.group`, and passes these validated deployment values to `start-entry.sh`:
+
+- `storage.environmentFile` as `ENTRY_ENV_FILE`;
+- `storage.dataDirectory` as the authoritative `ENTRY_CONFIG_DATA_DIR` and the sole `ReadWritePaths` entry;
+- `runtime.host`, `runtime.port` and `runtime.nodeEnvironment` as `ENTRY_CONFIG_*` values.
+
+The launcher loads the runtime environment file for secrets and application-specific settings, then re-applies the deployment-owned values so a stale `DATA_DIR`, `HOST`, `PORT` or `NODE_ENV` in the environment file cannot override the deployment config. The release-local `.entry-runtime-mode` file is ignored by system-wide services. Developer/user services continue to use the repository `.env` and runtime-mode behaviour.
+
+The legacy `--data-dir` argument is accepted only when its normalized path matches the persisted config. It does not rewrite deployment config or bypass the explicit migration process. Before installing/restarting the unit, the script checks that the environment file exists as a regular non-symlink file and can be read by the configured service user. Unit paths and values are escaped for systemd syntax, including spaces, quotes, backslashes and percent specifiers.
+
+### `start-entry.sh` — runtime launcher
+
+The launcher uses `ENTRY_ENV_FILE` when supplied; otherwise it retains the developer default `<repository>/.env`. In system-wide mode (`ENTRY_SYSTEM_WIDE=1`) the configured environment file must exist and must not be a symlink. After loading it, the launcher exports the deployment-owned data directory, host, port and Node environment passed by the generated systemd unit. It does not allow `.entry-runtime-mode` to override those values. The data directory is prepared from `DATA_DIR` when present; legacy `DB_PATH` and the developer default remain supported for non-system-wide runs.
+
+Focused tests for service generation, path escaping, runtime precedence and shell syntax:
+
+```bash
+node --test test/scripts/systemd-data-dir.test.js
+```
 
 ## Release-tree permission contract
 
