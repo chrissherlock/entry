@@ -422,8 +422,11 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     return databasePath;
   };
   const systemsDir = catalogStoragePath('systems', 'Catalog systems directory');
+  const backupsDir = catalogStoragePath('backups', 'Catalog backups directory');
   const catalogDbPath = catalogDatabasePath('catalog.db', 'Catalog database path');
+  catalogStoragePath('.first-run-setup-token', 'First-run setup token path');
   fs.mkdirSync(systemsDir, { recursive: true });
+  fs.mkdirSync(backupsDir, { recursive: true });
   let traceStore = null;
   // Keep durable diagnostics optional for focused fixtures that do not test persistence.
   if (options.disableTraceStore !== true) {
@@ -727,9 +730,6 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         .run(newSecret);
     }
   });
-
-  const backupsDir = catalogStoragePath('backups', 'Catalog backups directory');
-  fs.mkdirSync(backupsDir, { recursive: true });
 
   const contextCache = new Map();
   const MAX_CACHED_CONTEXTS = 24;
