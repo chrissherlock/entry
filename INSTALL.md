@@ -113,6 +113,7 @@ than replaced.
    ```
    For an immutable/versioned deployment, keep operator settings outside the release tree by selecting the file before installation:
    ```bash
+   mkdir -p "$HOME/.config/entry"
    cp deploy/entry.env.example "$HOME/.config/entry/entry.env"
    chmod 600 "$HOME/.config/entry/entry.env"
    ENTRY_ENV_FILE="$HOME/.config/entry/entry.env" bash scripts/install-entry.sh
