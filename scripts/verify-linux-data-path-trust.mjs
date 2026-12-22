@@ -68,7 +68,33 @@ export function verifyLinuxDataPathTrust({
     }
     memberships.set(account.name, gids);
   }
+  let nsswitchChecked = false;
+  const assertNssEnumerationIsComplete = (component) => {
+    if (nsswitchChecked) return;
+    let configuration;
+    try {
+      configuration = fsApi.readFileSync('/etc/nsswitch.conf', 'utf8');
+    } catch {
+      throw new Error('Cannot inspect /etc/nsswitch.conf; refusing to trust group-writable path component: ' + component);
+    }
+    const sources = new Map();
+    for (const line of String(configuration).split('\\n')) {
+      const content = line.replace(/#.*/, '').trim();
+      const match = /^(passwd|group):\\s*(.*)$/.exec(content);
+      if (!match) continue;
+      const entries = match[2].replace(/\\[[^\\]]*\\]/g, ' ').trim().split(/\\s+/).filter(Boolean);
+      sources.set(match[1], entries);
+    }
+    for (const database of ['passwd', 'group']) {
+      const entries = sources.get(database);
+      if (!entries || entries.length !== 1 || entries[0] !== 'files') {
+        throw new Error('Cannot prove complete local ' + database + ' enumeration from /etc/nsswitch.conf; group-writable path components require files-only NSS sources: ' + component);
+      }
+    }
+    nsswitchChecked = true;
+  };
   const assertTrustedGroup = (gid, component) => {
+    assertNssEnumerationIsComplete(component);
     for (const [name, gids] of memberships) {
       if (gids.has(gid)) {
         throw new Error('Group GID ' + gid + ' is shared with untrusted account ' + name
@@ -107,7 +133,7 @@ export function verifyLinuxDataPathTrust({
     if (stickyRootAncestor && !approvedStickyAncestor) {
       throw new Error('Sticky shared ancestor is not an approved system temporary directory: ' + component);
     }
-    if (groupWrite) assertTrustedGroup(stat.gid, component);
+    if (groupWrite && !approvedStickyAncestor) assertTrustedGroup(stat.gid, component);
     if (otherWrite && !approvedStickyAncestor) {
       throw new Error('Data path component is writable by everyone: ' + component);
     }
