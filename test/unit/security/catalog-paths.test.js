@@ -29,7 +29,7 @@ test('resolveCatalogStoragePath accepts safe paths and rejects lexical escapes',
       'systems/NUL.txt',
       'systems/com1.db',
       'systems/LPT³.log',
-      'systems/clock
+      'systems/clock' + String.fromCharCode(36),
     ]) {
       assert.throws(() => resolveCatalogStoragePath(root, candidate), undefined, candidate);
     }
