@@ -70,6 +70,22 @@ test('runtime configuration validates trace limits and returns one shared typed 
     maxQueuedEvents: 8000,
   });
 
+  const upperBounds = validateRuntimeConfig({
+    ENTRY_TRACE_MAX_TRACES: '100000',
+    ENTRY_TRACE_MAX_EVENTS: '10000',
+    ENTRY_TRACE_STORE_MAX_TRACES: '1000000',
+    ENTRY_TRACE_RETENTION_DAYS: '3650',
+    ENTRY_TRACE_MAX_QUEUED_EVENTS: '100000',
+  });
+  assert.equal(upperBounds.ok, true);
+  assert.deepEqual(upperBounds.config.tracing, {
+    maxTraces: 100000,
+    maxEventsPerTrace: 10000,
+    storeMaxTraces: 1000000,
+    retentionDays: 3650,
+    maxQueuedEvents: 100000,
+  });
+
   const invalidCases = [
     ['ENTRY_TRACE_MAX_TRACES', '0'],
     ['ENTRY_TRACE_MAX_TRACES', '-1'],
