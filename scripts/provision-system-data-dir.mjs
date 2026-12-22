@@ -82,7 +82,7 @@ export function provisionSystemDataDirectory({
       + '; external data directories must be validated without changing operator ownership.');
   }
   if (!serviceUser || !serviceGroup || serviceUser === 'root' || serviceGroup === 'root') {
-    throw new Error('A dedicated non-root service user and group are required.');
+    throw new Error('A non-root service user and configured group are required.');
   }
   if (!Number.isInteger(serviceUid) || serviceUid <= 0 || !Number.isInteger(serviceGid) || serviceGid <= 0) {
     throw new Error('Valid non-root service UID and GID are required.');
