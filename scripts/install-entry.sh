@@ -269,7 +269,7 @@ chmod ug+x "$INSTALL_DIR/scripts/"*.sh
 
 echo "==> Installing & starting background service..."
 if [[ "$SYSTEM_WIDE" == "true" ]]; then
-  "$INSTALL_DIR/scripts/install-service.sh" --system
+  "$INSTALL_DIR/scripts/install-service.sh" --system --data-dir "$DATA_DIR"
 else
   "$INSTALL_DIR/scripts/install-service.sh"
 fi
