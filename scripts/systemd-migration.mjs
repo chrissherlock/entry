@@ -84,7 +84,7 @@ export function createSystemdMigrationController({
       return Object.freeze({ stopped: true, activeState });
     },
 
-    installGeneratedUnit({ config: inputConfig, activate = false } = {}) {
+    installGeneratedUnit({ config: inputConfig, activate = false, expectedPrevious } = {}) {
       if (activate) {
         throw new Error('Unit installation never activates implicitly; call activateAndWaitReady explicitly');
       }
@@ -92,6 +92,9 @@ export function createSystemdMigrationController({
       const proposed = renderUnit(config, { deploymentConfigPath: configPath });
       verifyGeneratedUnit(proposed, config);
       const previous = captureUnit(target, { requireRootOwner });
+      if (expectedPrevious && !sameUnitSnapshot(previous, expectedPrevious)) {
+        throw new Error('Existing systemd unit changed after migration preflight; refusing to overwrite operator changes');
+      }
       const backup = persistUnitBackup(target, previous, { requireRootOwner });
       try {
         unitWriter(target, Buffer.from(proposed, 'utf8'), previous.exists ? previous.stat : null, { requireRootOwner });
@@ -176,6 +179,16 @@ function renderWithSharedInstaller(config, { deploymentConfigPath: configFile })
 export function stopEntryService(options = {}) {
   const controller = createSystemdMigrationController(options);
   return controller.stopAndVerifyInactive();
+}
+
+
+function sameUnitSnapshot(left, right) {
+  if (!left || typeof left.exists !== 'boolean' || left.exists !== right.exists) return false;
+  if (!left.exists) return true;
+  return left.stat.mode === right.stat.mode
+    && left.stat.uid === right.stat.uid
+    && left.stat.gid === right.stat.gid
+    && left.bytes.equals(right.bytes);
 }
 
 function verifyGeneratedUnit(unitText, config) {
