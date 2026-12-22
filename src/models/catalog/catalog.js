@@ -419,6 +419,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const databasePath = catalogStoragePath(relativePath, label);
     catalogStoragePath(`${relativePath}-wal`, `${label} WAL sidecar`);
     catalogStoragePath(`${relativePath}-shm`, `${label} SHM sidecar`);
+    catalogStoragePath(`${relativePath}-journal`, `${label} journal sidecar`);
     return databasePath;
   };
   const systemsDir = catalogStoragePath('systems', 'Catalog systems directory');
