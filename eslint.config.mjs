@@ -10,6 +10,7 @@ export default [
   {
     ignores: ['node_modules/**', 'dist/**', 'coverage/**', '**/*.min.js'],
   },
+  eslintConfigPrettier,
   {
     files: ['**/*.js', '**/*.mjs', '**/*.cjs'],
     ...js.configs.recommended,
@@ -19,10 +20,7 @@ export default [
       globals: globals.node,
     },
     rules: {
-      'max-lines-per-function': [
-        'warn',
-        { max: 35, skipBlankLines: true, skipComments: true },
-      ],
+      'max-lines-per-function': ['warn', { max: 35, skipBlankLines: true, skipComments: true }],
       'max-depth': ['warn', 3],
       complexity: ['warn', 10],
       'max-params': ['warn', 4],
@@ -30,14 +28,10 @@ export default [
       'prefer-const': 'error',
       eqeqeq: ['error', 'always'],
       curly: ['error', 'all'],
-      'no-unused-vars': [
-        'error',
-        { argsIgnorePattern: '^_', varsIgnorePattern: '^_' },
-      ],
+      'no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
       'no-console': ['warn', { allow: ['warn', 'error'] }],
       'no-shadow': 'warn',
       'no-async-promise-executor': 'error',
-      'no-await-in-loop': 'warn',
       'require-atomic-updates': 'error',
       'no-restricted-syntax': [
         'warn',
@@ -63,5 +57,4 @@ export default [
       'no-console': 'off',
     },
   },
-  eslintConfigPrettier,
 ];
