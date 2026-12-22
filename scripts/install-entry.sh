@@ -269,8 +269,13 @@ if (fs.existsSync(envPath)) {
 if (Object.hasOwn(settings, 'DATA_DIR') || Object.hasOwn(settings, 'DB_PATH')) process.exit(0);
 const legacy = path.join(installDir, 'src', 'data');
 function containsPersistentEntry(directory) {
-  if (!fs.existsSync(directory)) return false;
-  const stat = fs.lstatSync(directory);
+  let stat;
+  try {
+    stat = fs.lstatSync(directory);
+  } catch (error) {
+    if (error.code === 'ENOENT') return false;
+    throw error;
+  }
   if (stat.isSymbolicLink() || !stat.isDirectory()) return true;
   for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
     const child = path.join(directory, entry.name);
@@ -323,8 +328,13 @@ if (fs.existsSync(envPath)) {
 if (Object.hasOwn(settings, 'DATA_DIR') || Object.hasOwn(settings, 'DB_PATH')) process.exit(0);
 const legacy = path.join(installDir, 'src', 'data');
 function containsPersistentEntry(directory) {
-  if (!fs.existsSync(directory)) return false;
-  const stat = fs.lstatSync(directory);
+  let stat;
+  try {
+    stat = fs.lstatSync(directory);
+  } catch (error) {
+    if (error.code === 'ENOENT') return false;
+    throw error;
+  }
   if (stat.isSymbolicLink() || !stat.isDirectory()) return true;
   for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
     const child = path.join(directory, entry.name);
