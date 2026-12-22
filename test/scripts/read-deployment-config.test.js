@@ -54,6 +54,7 @@ test('rejects malformed sections, missing fields and unknown keys', () => {
     { ...example, service: { ...example.service, user: 'bad user' } },
     { ...example, runtime: { ...example.runtime, port: 65536 } },
     { ...example, runtime: { ...example.runtime, host: 'bad host' } },
+    { ...example, runtime: { ...example.runtime, host: 'a'.repeat(256) } },
     { ...example, runtime: { ...example.runtime, nodeEnvironment: 'staging' } },
   ]) {
     assert.throws(() => validateDeploymentConfig(candidate));
