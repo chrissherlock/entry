@@ -3,7 +3,7 @@
 #
 # Usage:
 #   ./scripts/install-service.sh              # Install & start user service (launchd on macOS, systemd --user on Linux)
-#   sudo ./scripts/install-service.sh --system  # Install & start system-wide systemd service (Linux)
+#   sudo ./scripts/install-service.sh --system --data-dir <path>  # System-wide service (Linux)
 #   ./scripts/install-service.sh --dry-run    # Print rendered config without installing
 #   ./scripts/install-service.sh --status     # Check service status
 #   ./scripts/install-service.sh --restart    # Restart installed startup service
@@ -38,13 +38,18 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+if [[ -n "$DATA_DIR_OVERRIDE" && "$SYSTEM_WIDE" != "true" ]]; then
+  echo "Error: --data-dir is supported only with --system." >&2
+  exit 2
+fi
+
 escape_sed() {
   printf '%s' "$1" | sed 's/[\\&|]/\\&/g'
 }
 
 escape_systemd_value() {
   # Encode systemd-sensitive path characters as C-style escapes.
-  printf '%s' "$1" | sed -e 's/\\\\/\\x5c/g' -e 's/ /\\x20/g' -e 's/"/\\x22/g'
+  printf '%s' "$1" | sed -e 's/\\\\/\\x5c/g' -e 's/ /\\x20/g' -e 's/"/\\x22/g' -e 's/%/%%/g'
 }
 
 render_template() {
