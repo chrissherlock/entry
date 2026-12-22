@@ -21,10 +21,15 @@ function runDiagnostics(files) {
     }
   }
 
+  // A nested Node test runner must not inherit the parent runner's context.
+  // NODE_TEST_CONTEXT changes child test-runner behaviour and can mask failures.
+  const childEnv = { ...process.env, RUNNER_TEMP: runnerTemp };
+  delete childEnv.NODE_TEST_CONTEXT;
+
   const result = spawnSync('bash', [diagnosticScript], {
     cwd: root,
     encoding: 'utf8',
-    env: { ...process.env, RUNNER_TEMP: runnerTemp },
+    env: childEnv,
     timeout: 30_000
   });
 
@@ -49,9 +54,7 @@ test('isolated diagnostics correctly quote the skip pattern and record passing t
 
 test('diagnostic failures are reported but do not replace the original shard failure', () => {
   const run = runDiagnostics({
-    // A direct non-zero process exit is unambiguous under Node's test runner;
-    // a top-level throw in an otherwise empty --test file can be reported as PASS.
-    'fail.test.js': 'process.exit(23);'
+    'fail.test.js': "import test from 'node:test'; test('fixture fails', () => { throw new Error('expected diagnostic failure'); });"
   });
   try {
     assert.equal(run.result.status, 0, run.result.stderr || run.result.stdout);
