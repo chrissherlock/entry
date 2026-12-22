@@ -1,0 +1,33 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+import { createDatabase } from '../../../src/ledger/db.js';
+import { openOrMigrateCatalog } from '../../../src/models/catalog/migrate-to-catalog.js';
+
+test('legacy Catalog migration refuses a symlinked systems root before copying tenant files', () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-migration-path-'));
+  const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-migration-outside-'));
+  try {
+    const legacyDbPath = path.join(dataDir, 'ledger.db');
+    const legacyDb = createDatabase(legacyDbPath, {
+      attachmentsDir: path.join(dataDir, 'attachments'),
+    });
+    legacyDb.close();
+
+    fs.writeFileSync(path.join(outsideDir, 'sentinel'), 'outside-migration-sentinel');
+    fs.symlinkSync(outsideDir, path.join(dataDir, 'systems'), 'dir');
+
+    assert.throws(() => openOrMigrateCatalog(dataDir), /symbolic link/i);
+    assert.deepEqual(fs.readdirSync(outsideDir), ['sentinel']);
+    assert.equal(
+      fs.readFileSync(path.join(outsideDir, 'sentinel'), 'utf8'),
+      'outside-migration-sentinel'
+    );
+  } finally {
+    fs.rmSync(dataDir, { recursive: true, force: true });
+    fs.rmSync(outsideDir, { recursive: true, force: true });
+  }
+});
