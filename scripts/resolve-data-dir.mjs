@@ -57,7 +57,7 @@ function parseArgs(args) {
   const options = {};
   for (let index = 0; index < args.length; index += 1) {
     const option = args[index];
-    if (!['--install-dir', '--env-file', '--data-dir', '--system-wide'].includes(option)) {
+    if (!['--install-dir', '--environment-file', '--data-dir', '--system-wide'].includes(option)) {
       throw new Error(`Unknown option: ${option}`);
     }
     if (option === '--system-wide') {
@@ -69,13 +69,13 @@ function parseArgs(args) {
     if (value === undefined || value.startsWith('--')) {
       throw new Error(`Missing value for ${option}`);
     }
-    const key = { '--install-dir': 'installDir', '--env-file': 'envFile', '--data-dir': 'dataDirOverride' }[option];
+    const key = { '--install-dir': 'installDir', '--environment-file': 'envFile', '--data-dir': 'dataDirOverride' }[option];
     if (Object.hasOwn(options, key)) throw new Error(`Duplicate option: ${option}`);
     options[key] = value;
     index += 1;
   }
   if (!options.installDir || !options.envFile) {
-    throw new Error('Usage: node resolve-data-dir.mjs --install-dir <path> --env-file <path> [--data-dir <path>] [--system-wide]');
+    throw new Error('Usage: node resolve-data-dir.mjs --install-dir <path> --environment-file <path> [--data-dir <path>] [--system-wide]');
   }
   return options;
 }
