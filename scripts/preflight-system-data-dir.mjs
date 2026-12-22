@@ -75,12 +75,14 @@ export function preflightSystemDataDirectory({
   }
 
   let config = null;
+  let configExists = true;
   try {
     fsApi.lstatSync(configFile);
-    config = readConfig(configFile, { requireRootOwner: true });
   } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
+    if (error.code === 'ENOENT') configExists = false;
+    else throw error;
   }
+  if (configExists) config = readConfig(configFile, { requireRootOwner: true });
 
   let effectiveUser = config?.service.user ?? serviceUser;
   let effectiveGroup = config?.service.group ?? serviceGroup;
