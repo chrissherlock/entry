@@ -67,7 +67,7 @@ export function verifyLinuxDataPathTrust({
     const groupWrite = (stat.mode & 0o020) !== 0;
     const otherWrite = (stat.mode & 0o002) !== 0;
     const stickyRootAncestor = !isTarget && stat.uid === 0 && (stat.mode & 0o1000) !== 0;
-    if (ownerWrite && stat.uid !== 0 && stat.uid !== serviceUid) throw new Error('Data path component is writable by an untrusted owner: ' + component);\n    if (groupWrite) groupIsTrusted(stat.gid);
+    if (stat.uid !== 0 && stat.uid !== serviceUid) throw new Error('Data path component is owned by an untrusted UID: ' + component);\n    if (groupWrite) groupIsTrusted(stat.gid);
     if (otherWrite && !stickyRootAncestor) throw new Error('Data path component is writable by everyone: ' + component);
     if (stickyRootAncestor && (stat.mode & 0o010) === 0) throw new Error('Sticky shared ancestor lacks directory traversal permission: ' + component);
 
