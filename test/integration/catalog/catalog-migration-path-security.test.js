@@ -31,3 +31,28 @@ test('legacy Catalog migration refuses a symlinked systems root before copying t
     fs.rmSync(outsideDir, { recursive: true, force: true });
   }
 });
+
+test('legacy Catalog migration preflights existing tenant destinations before backup or Catalog creation', () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-migration-preflight-'));
+  try {
+    const legacyDbPath = path.join(dataDir, 'ledger.db');
+    const legacyDb = createDatabase(legacyDbPath, {
+      attachmentsDir: path.join(dataDir, 'attachments'),
+    });
+    legacyDb.close();
+
+    const systemsDir = path.join(dataDir, 'systems');
+    fs.mkdirSync(systemsDir);
+    const conflictingTarget = path.join(systemsDir, 'default.db');
+    fs.writeFileSync(conflictingTarget, 'pre-existing tenant file');
+
+    assert.throws(() => openOrMigrateCatalog(dataDir), /destination already exists/i);
+    assert.equal(fs.existsSync(path.join(dataDir, 'catalog.db')), false);
+    assert.equal(fs.existsSync(path.join(dataDir, 'ledger.db.pre-split.bak')), false);
+    assert.equal(fs.readFileSync(conflictingTarget, 'utf8'), 'pre-existing tenant file');
+    assert.deepEqual(fs.readdirSync(systemsDir), ['default.db']);
+  } finally {
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
