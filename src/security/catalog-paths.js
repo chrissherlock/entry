@@ -29,7 +29,18 @@ export function resolveCatalogStoragePath(rootDir, relativePath, label = 'Catalo
     throw invalid(label + ' must be a relative forward-slash path.');
   }
   const parts = relativePath.split('/');
-  if (parts.some((part) => !part || part === '.' || part === '..' || part.includes(':'))) {
+  const windowsDeviceName = /^(?:con|prn|aux|nul|clock\\$|conin\\$|conout\\$|com[1-9¹²³]|lpt[1-9¹²³])(?:\\..*)?$/i;
+  if (
+    parts.some(
+      (part) =>
+        !part ||
+        part === '.' ||
+        part === '..' ||
+        part.includes(':') ||
+        /[. ]$/.test(part) ||
+        windowsDeviceName.test(part)
+    )
+  ) {
     throw invalid(label + ' contains an unsafe path component.');
   }
 
