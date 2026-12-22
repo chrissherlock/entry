@@ -203,7 +203,7 @@ sequenceDiagram
 - `ap_approver` (Checker): supplier/bill read, bill approval and batch read. It does not receive batch-release authority.
 - `ap_payment_releaser` (Releaser): batch read and release, including linked invoice/supplier lookup needed to inspect batch items. It does not receive standalone supplier-list, invoice-list, PO, receipt, bill-creation, or outbox-dispatch authority.
 
-### 8.2 Actor & Use-Case Interaction Diagram (UML Use-Case)
+### 8.3 Actor & Use-Case Interaction Diagram (UML Use-Case)
 
 ```mermaid
 flowchart LR
@@ -217,7 +217,7 @@ flowchart LR
     subgraph Actions["Entry.Payables Workflows"]
         A1["Manage Suppliers & Issue POs"]
         A2["Record Receipts & Enter Bills"]
-        A3["Approve Bills & Payment Batches"]
+        A3["Approve Supplier Bills"]
         A4["Release Payment Run to Treasury"]
         A5["Inspect AP Aging & Audit Trail"]
     end
