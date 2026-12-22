@@ -690,10 +690,10 @@ export function createLedgerEventsService(db, ledger) {
       throw new LedgerError('Source Payables invoice journal is missing its Payables producer provenance or has been voided.', 409, 'PAYABLES_INVOICE_SOURCE_JOURNAL_INVALID', { sourcePayablesInvoiceEventId: sourceInvoiceEventId, nonRetryable: true });
     }
 
-    const invoiceLines = db.prepare('SELECT jl.account_id AS accountId, jl.debit_cents AS debitCents, jl.credit_cents AS creditCents, a.type, a.is_active AS isActive, a.is_contra AS isContra, a.is_control_account AS isControlAccount, a.owner_module_key AS ownerModuleKey, a.owner_module_guid AS ownerModuleGuid, a.normal_side AS normalSide FROM journal_lines jl JOIN accounts a ON a.id = jl.account_id WHERE jl.entry_id = ? ORDER BY jl.id ASC').all(Number(sourceEvent.journalEntryId));
+    const invoiceLines = db.prepare('SELECT jl.account_id AS accountId, jl.debit_cents AS debitCents, jl.credit_cents AS creditCents, a.type, a.is_active AS isActive, a.is_contra AS isContra, a.is_control_account AS isControlAccount, a.owner_module_key AS ownerModuleKey, a.owner_module_guid AS ownerModuleGuid FROM journal_lines jl JOIN accounts a ON a.id = jl.account_id WHERE jl.entry_id = ? ORDER BY jl.id ASC').all(Number(sourceEvent.journalEntryId));
     const apLines = invoiceLines.filter((line) => Number(line.creditCents) > 0 && Number(line.debitCents) === 0 &&
       line.type === 'liability' && Boolean(line.isActive) && !Boolean(line.isContra) && Boolean(line.isControlAccount) &&
-      line.ownerModuleKey === 'entry.books.ap' && line.normalSide === 'credit');
+      line.ownerModuleKey === 'entry.books.ap');
     if (apLines.length !== 1 || Number(apLines[0].creditCents) !== amountCents ||
         invoiceLines.length < 2 || invoiceLines.some((line) => Number(line.debitCents) < 0 || Number(line.creditCents) < 0) ||
         invoiceLines.reduce((sum, line) => sum + Number(line.debitCents), 0) !== amountCents ||
