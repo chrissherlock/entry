@@ -71,6 +71,15 @@ if [[ "${ENTRY_SYSTEM_WIDE:-}" == "1" ]]; then
     echo "Error: configured system-wide runtime environment file is missing or unsafe: $ENV_FILE" >&2
     exit 1
   fi
+  for key in ENTRY_CONFIG_DATA_DIR ENTRY_CONFIG_HOST ENTRY_CONFIG_PORT ENTRY_CONFIG_NODE_ENV; do
+    if [[ -z "${!key:-}" ]]; then
+      echo "Error: system-wide service is missing $key from its generated unit." >&2
+      exit 1
+    fi
+  done
+  # Prevent values in the sourced runtime file from disabling system-wide
+  # mode or replacing deployment-owned settings supplied by the unit.
+  readonly ENTRY_SYSTEM_WIDE ENTRY_ENV_FILE ENTRY_CONFIG_DATA_DIR ENTRY_CONFIG_HOST ENTRY_CONFIG_PORT ENTRY_CONFIG_NODE_ENV
 fi
 if [[ -L "$ENV_FILE" ]]; then
   echo "Error: refusing to source a symbolic-link runtime environment file: $ENV_FILE" >&2
