@@ -215,7 +215,7 @@ if [[ "$SYSTEM_WIDE" == "true" ]]; then
 fi
 
 # 7. Ensure scripts are executable and install/restart background service
-chmod +x "$INSTALL_DIR/scripts/"*.sh
+chmod ug+x "$INSTALL_DIR/scripts/"*.sh
 
 echo "==> Installing & starting background service..."
 if [[ "$SYSTEM_WIDE" == "true" ]]; then
