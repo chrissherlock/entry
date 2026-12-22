@@ -18,6 +18,39 @@ function waitForTestSignal(signal, label, timeoutMs = 5000) {
   ]).finally(() => clearTimeout(timeout));
 }
 
+test('Receivables persists versioned credit-limit policies and immutable pending exception evidence', () => {
+  const db = openReceivablesDatabase(':memory:');
+  try {
+    const policyColumns = new Set(db.prepare('PRAGMA table_info(ar_credit_limit_policies)').all().map((column) => column.name));
+    const requestColumns = new Set(db.prepare('PRAGMA table_info(ar_credit_exception_requests)').all().map((column) => column.name));
+    for (const column of ['ledger_id', 'version', 'mode', 'effective_from', 'effective_to', 'changed_by']) assert.ok(policyColumns.has(column));
+    for (const column of ['ledger_id', 'customer_id', 'policy_id', 'policy_version', 'invoice_snapshot_json', 'breach_snapshot_json', 'status', 'prepared_by', 'decided_by', 'invoice_id']) assert.ok(requestColumns.has(column));
+
+    const customer = db.prepare(
+      "INSERT INTO ar_customers (ledger_id, customer_code, legal_name, normalized_name) VALUES (1, 'CREDIT-EX', 'Credit Exception Customer', 'CREDIT EXCEPTION CUSTOMER')"
+    ).run();
+    const policy = db.prepare(
+      "INSERT INTO ar_credit_limit_policies (ledger_id, version, mode, effective_from, changed_by) VALUES (1, 1, 'APPROVAL_REQUIRED', '2026-12-22', 'credit.admin')"
+    ).run();
+    const request = db.prepare(`
+      INSERT INTO ar_credit_exception_requests (
+        ledger_id, customer_id, invoice_number, policy_id, policy_version,
+        invoice_snapshot_json, breach_snapshot_json, request_reason, prepared_by, prepared_at
+      ) VALUES (1, ?, 'EX-001', ?, 1, ?, ?, 'Contract-backed exception', 'maker.one', '2026-12-22T00:00:00Z')
+    `).run(Number(customer.lastInsertRowid), Number(policy.lastInsertRowid),
+      JSON.stringify({ totalCents: 12500 }), JSON.stringify([{ excessCents: 2500 }]));
+    assert.equal(Number(request.lastInsertRowid) > 0, true);
+    assert.throws(() => db.prepare("UPDATE ar_credit_exception_requests SET invoice_snapshot_json = '{}' WHERE id = ?").run(Number(request.lastInsertRowid)));
+    assert.throws(() => db.prepare("INSERT INTO ar_credit_limit_policies (ledger_id, version, mode, effective_from, changed_by) VALUES (1, 2, 'HARD_STOP', '2026-12-23', 'credit.admin')").run(), /UNIQUE constraint failed/);
+    assert.throws(() => db.prepare(`
+      UPDATE ar_credit_exception_requests SET status = 'APPROVED', decided_by = 'maker.one',
+        decided_at = '2026-12-22T01:00:00Z', invoice_id = 1 WHERE id = ?
+    `).run(Number(request.lastInsertRowid)), /CHECK constraint failed/);
+  } finally {
+    db.close();
+  }
+});
+
 test('Receivables outbox schema exposes a durable Books ledger event acknowledgement ID', () => {
   const db = openReceivablesDatabase(':memory:');
   try {
