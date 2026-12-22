@@ -47,6 +47,33 @@ test('allows a root-owned sticky shared ancestor without granting the same excep
   assert.throws(() => verifyLinuxDataPathTrust({ target: '/tmp', serviceUser: 'service', serviceGroup: 'entry-test', runner }), /writable by everyone/);
 });
 
+test('rejects arbitrary root-owned sticky directories as shared ancestors', (t) => {
+  const f = fixture(t);
+  const sharedDirectory = path.dirname(f.target);
+  const fsApi = {
+    realpathSync: fs.realpathSync,
+    lstatSync: (target) => {
+      const stat = fs.lstatSync(target);
+      if (target !== sharedDirectory) return stat;
+      const changed = Object.create(stat);
+      Object.defineProperties(changed, {
+        uid: { value: 0 },
+        mode: { value: 0o41777 },
+      });
+      return changed;
+    },
+  };
+  const runner = (command, args, options) => {
+    if (command === 'getfacl' && args.at(-1) === sharedDirectory) {
+      return { status: 0, stdout: 'user::rwx\ngroup::rwx\nother::rwx\n' };
+    }
+    return f.runner(command, args, options);
+  };
+  assert.throws(() => verifyLinuxDataPathTrust({
+    target: f.target, serviceUser: 'service', serviceGroup: 'entry-test', runner, fsApi,
+  }), /not an approved system temporary directory/);
+});
+
 test('rejects a group-writable component when another account shares its GID', (t) => {
   const f = fixture(t, { outsiderGroups: String(fallbackGid()) });
   fs.chmodSync(f.target, 0o770);
