@@ -278,8 +278,8 @@ function updateStorageAssignments(content, destination, existing, installRoot) {
   const lines = content.match(/[^\n]*\n|[^\n]+$/g) || [];
   const present = new Set();
   const output = lines.map((line) => {
-    const newline = line.endsWith('\n') ? '\n' : '';
-    const body = newline ? line.slice(0, -1) : line;
+    const newline = line.endsWith('\r\n') ? '\r\n' : (line.endsWith('\n') ? '\n' : '');
+    const body = newline ? line.slice(0, -newline.length) : line;
     const match = body.match(/^(\s*(?:export\s+)?)(DATA_DIR|DB_PATH)(\s*=\s*)(.*)$/);
     if (!match || !Object.hasOwn(updates, match[2])) return line;
     const key = match[2];
@@ -318,7 +318,10 @@ function writeStagedFile(filePath, bytes, originalStat, requireRootOwner) {
   try {
     fs.writeFileSync(fd, bytes);
     if (requireRootOwner) fs.fchownSync(fd, 0, 0);
-    else fs.fchownSync(fd, originalStat.uid, originalStat.gid);
+    else if (typeof process.getuid === 'function'
+        && (process.getuid() !== originalStat.uid || process.getgid() !== originalStat.gid)) {
+      fs.fchownSync(fd, originalStat.uid, originalStat.gid);
+    }
     fs.fchmodSync(fd, originalStat.mode & 0o777);
     fs.fsyncSync(fd);
   } catch (error) {
