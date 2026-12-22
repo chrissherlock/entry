@@ -27,6 +27,7 @@ export function updateEnvFile(filePath, updates, { defaults = {}, rename = fs.re
   }
 
   const values = existed ? { ...updates } : { ...defaults, ...updates };
+  if (output.length && !output.at(-1).endsWith('\n')) output[output.length - 1] += '\n';
   for (const [key, value] of Object.entries(values)) {
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) {
       throw new Error(`Invalid environment variable name: ${key}`);
@@ -103,5 +104,5 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   }
   if (!filePath) throw new Error('Missing --file');
   const changed = updateEnvFile(filePath, updates, { defaults });
-  process.stdout.write(`Updated environment keys: ${changed.join(', ')}\\n`);
+  process.stdout.write(`Updated environment keys: ${changed.join(', ')}\n`);
 }
