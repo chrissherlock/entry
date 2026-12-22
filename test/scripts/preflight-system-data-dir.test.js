@@ -20,7 +20,10 @@ function missingConfigFs(extra = {}) {
         error.code = 'ENOENT';
         throw error;
       }
-      return extra.lstatSync?.(target);
+      if (extra.lstatSync) return extra.lstatSync(target);
+      const error = new Error('missing path');
+      error.code = 'ENOENT';
+      throw error;
     },
   };
 }
@@ -90,16 +93,14 @@ test('checks managed parents without creating a missing managed DATA_DIR', () =>
 
 test('validates an existing managed directory using the provisioning contract without recreating it', () => {
   const calls = [];
-  const fsApi = {
-    lstatSync(target) {
-      if (target === common.configFile) {
-        const error = new Error('missing config');
-        error.code = 'ENOENT';
-        throw error;
-      }
-      return { isSymbolicLink: () => false, isDirectory: () => true };
+  const fsApi = missingConfigFs({
+    lstatSync: (target) => {
+      if (target === '/var/lib/entry') return { isSymbolicLink: () => false, isDirectory: () => true };
+      const error = new Error('missing path');
+      error.code = 'ENOENT';
+      throw error;
     },
-  };
+  });
   const result = preflightSystemDataDirectory({
     ...common,
     fsApi,
