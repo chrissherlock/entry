@@ -3,7 +3,7 @@
 - **Status:** Proposed
 - **Date:** 2026-12-22
 - **Tracks:** [Issue #589](https://github.com/chrissherlock/entry/issues/589), [Issue #591](https://github.com/chrissherlock/entry/issues/591)
-- **Related:** [ADR-0006](0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0008](0008-cross-module-domain-ownership-matrix.md), [ADR-0010](0010-transactional-outbox-and-financial-event-delivery-lifecycle.md), [ADR-0016](0016-receivables-cash-settlement-across-treasury-and-books.md), [ADR-0018](0018-shared-outbox-delivery-infrastructure.md), [Issue #229](https://github.com/chrissherlock/entry/issues/229), [Issue #132](https://github.com/chrissherlock/entry/issues/132), [Issue #489](https://github.com/chrissherlock/entry/issues/489)
+- **Related:** [ADR-0006](0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0008](0008-cross-module-domain-ownership-matrix.md), [ADR-0010](0010-transactional-outbox-and-financial-event-delivery-lifecycle.md), [ADR-0016](0016-receivables-cash-settlement-across-treasury-and-books.md), [ADR-0018](0018-shared-outbox-delivery-infrastructure.md), [Issue #229](https://github.com/chrissherlock/entry/issues/229), [Issue #132](https://github.com/chrissherlock/entry/issues/132), [Issue #489](https://github.com/chrissherlock/entry/issues/489), [Issue #594](https://github.com/chrissherlock/entry/issues/594)
 
 ## Context
 
@@ -192,7 +192,44 @@ Do not overload journal_entry_id with the Books event ID, Treasury transaction I
 - **Payment returned after settlement:** preserve the original settlement and journal. Treasury records the returned bank transaction and emits a separately typed, linked return/reversal fact only after bank evidence. Books posts a linked compensating journal restoring AP and reversing the bank effect, subject to the approved period policy.
 - **Correction:** never mutate or delete a posted journal or settlement register. Use linked compensating events/journals and preserve original evidence.
 
-The exact return event name, payload, posting date/period behaviour and whether the supplier liability is reopened automatically or through a Payables exception workflow must be specified before return/reversal implementation. This is a separately tracked design dependency [#594](https://github.com/chrissherlock/entry/issues/594), nested under #591. The initial settlement contract must not be marked accepted until the return/reversal boundary and the non-settlement exception states are explicitly resolved.
+#### Return-after-settlement contract (Issue #594)
+
+A return is a new bank fact after an earlier, valid settlement. It is not a cancellation of the original payment and must never erase, amend or reuse the original settlement event, register row or journal.
+
+**Treasury event:** Treasury owns and emits `TREASURY_AP_PAYMENT_RETURNED`, version 1, only after a return has been matched to immutable imported statement evidence and independently approved. The event is distinct from `TREASURY_AP_PAYMENT_SETTLED`; it is not a generic reversal command. The Books receiver accepts it only from the signed Treasury module instance and only when it references one existing, unreversed supplier-payment settlement.
+
+The return event carries:
+- canonical entity and Books ledger in the trusted envelope;
+- original settlement event ID, original Books settlement-register ID, original Books ledger-event ID and original journal-entry ID;
+- original Payables batch ID, payment-item ID, invoice ID and supplier ID;
+- original Treasury payment ID, outgoing Treasury transaction ID and outgoing statement import/line IDs;
+- returned Treasury transaction ID, return statement import ID, return statement file SHA-256, source format/parser version, return statement line ID/number, parsed-record SHA-256, external reference, value date and signed amount;
+- contract version, immutable idempotency key and verified Treasury module identity/GUID.
+
+For this initial contract, the returned statement line must be a positive bank credit whose exact amount and currency equal the original settled amount. It must be linked to the original payment by a reviewed match, not merely by a similar description or reference. The return match must be approved by a different authorised actor from the person who prepared the match; the Books posting is not permitted before that approval. One original settlement may have at most one full return under v1. Partial returns, multiple return lines, net-of-fee returns, FX differences, ambiguous references and returns that cannot be tied unambiguously to the original payment are held for manual investigation and are not posted by this contract.
+
+**Compensating journal:** Books creates one event-specific, immutable compensating journal against the exact accounts and amount used by the original settlement:
+
+| Account | Debit | Credit |
+|---|---:|---:|
+| Same Treasury-owned bank/cash asset control account credited by the original settlement | Exact returned amount | — |
+| Same Payables-owned AP liability control account debited by the original settlement | — | Exact returned amount |
+
+This restores the AP liability and records the returned funds in the bank asset. Books must verify that the original settlement remains authoritative and unreversed, that the return amount/currency/entity/ledger match exactly, and that both original account-role assignments remain valid for the original ledger. The handler must create a separate return register record linked to the original settlement and compensation journal. It must not overwrite the original settlement register row. Enforce uniqueness on the original settlement, Treasury return transaction, and return statement import/line within entity/ledger and Treasury module-instance scope. Replays with the same key and payload return the original return event/journal/register IDs; a conflicting payload or second return is a permanent conflict.
+
+The compensation is a domain event posting, not a user-initiated generic `journal.reverse` request. Books records the compensation as an immutable reversal/compensating entry linked to the original settlement journal, with a reason and source return event. It must preserve the original journal and all evidence. It must not weaken ADR-0006's control-account reversal restrictions or ADR-0016's AR settlement contract.
+
+**Accounting period:** Treasury preserves the bank's return value date as source evidence. Books uses that date as the accounting date only when its period is open. If the value date falls in a locked/closed period, Books does not reopen or backdate into that period; it posts the compensation in the current open period using a Books-authorised posting date, while retaining the original bank value date and the selected Books posting date separately in the return register and audit trail. If no eligible open period exists, the return remains pending and no Books journal or Payables reopening is acknowledged. The Books period service remains authoritative; a caller-supplied date cannot bypass a period lock.
+
+**Payables lifecycle:** The original payment item remains immutable history and transitions to a terminal `RETURNED` outcome only after Books has durably acknowledged the compensating journal. The original batch/item approval and settlement history are retained; it is not reset to DRAFT or silently made reusable. After that acknowledgement, Payables records an append-only return outcome linked to the original item and Books compensation IDs, releases the original allocation, and makes the invoice eligible for a new payment item only through the normal authorised payment-batch workflow. A replacement payment requires a new item identity/idempotency key and fresh maker-checker approval; it must not reuse the returned item. The initial full-gross-only contract permits reopening only when the full original amount is returned and there is no intervening invoice adjustment, credit, write-off or other balance-changing event. Otherwise Payables holds the invoice for manual reconciliation; no residual balance is inferred. Payables must not mark the invoice reopened before Books acknowledges the compensation.
+
+**Non-return outcomes remain distinct:**
+- Rejection before execution, cancellation before execution, or a bank-rejected/failed transfer that never settled: no Books settlement or return journal; Payables/Treasury record the relevant failure and release the reservation only through their authorised workflow.
+- Uncertain execution or an outgoing debit with no conclusive match: unresolved; no blind retry, no AP settlement, and no return posting until evidence resolves the outcome.
+- A match rejected or corrected before Books posts settlement: append a Treasury match decision and suppress the settlement event; this is not a return and needs no compensating journal.
+- A return after Books settlement: use only the linked return event and compensating journal defined above.
+
+The first implementation therefore supports one exact, full, same-currency return only. Every unsupported or ambiguous case fails closed into an operator-reviewed exception.
 
 ### 9. Required implementation sequence
 
