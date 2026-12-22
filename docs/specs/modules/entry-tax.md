@@ -157,11 +157,12 @@ stateDiagram-v2
 
 > **Source-Verified Live Audit:** See [Cross-Module Accounting Posting Rules Register](../accounting-posting-rules-register.md). `Entry.Books` owns all GST/FBT ledger postings; `Entry.Tax` prepares workpapers and settlement instructions.
 
-| Event / Obligation | Trigger | Debit Account Role | Credit Account Role | Tax Treatment |
-| :--- | :--- | :--- | :--- | :--- |
-| BAS payable settlement (Books/Treasury-owned; no Tax producer event) | Lodged BAS liability settled through the appropriate Treasury/Books cash-settlement workflow | Books-owned GST/PAYG/BAS liability accounts | Treasury bank asset and applicable clearing accounts | `NONE` |
-| BAS refund receipt (Books/Treasury-owned; no Tax producer event) | ATO BAS refund received and reconciled by Treasury | Treasury bank asset and Books-owned BAS/GST accounts | Books-owned BAS/GST accounts as determined by the settlement contract | `NONE` |
-| FBT accrual (Books-owned; no current Tax outbox producer verified) | Approved FBT assessment is translated into a Books-owned journal through an explicitly supported accounting workflow | `tax.fbt_expense` (`5810`) | `tax.fbt_payable` (`2150`) | `NONE` |
+| Event / Obligation | Ownership and posting boundary |
+| :--- | :--- |
+| GST / BAS accounting and settlement | No current Entry.Tax GL producer is verified. Books owns GST/BAS accounting and journals; Treasury owns bank-side cash settlement under the relevant Books contract. |
+| FBT accrual | Entry.Tax owns statutory assessment and evidence workpapers. No Tax-produced FBT accrual journal event is verified; any accounting entry must use an explicitly supported Books-owned workflow. |
+
+**Important:** These are ownership boundaries, not posting rules. Entry.Tax does not construct debit/credit lines, emit settlement events, or mutate Books journals. See the [accounting posting rules register](../accounting-posting-rules-register.md) for source-verified event and producer status.
 
 ---
 
