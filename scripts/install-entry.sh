@@ -375,7 +375,7 @@ NODE
     fi
  else
     # Inspect existing configuration without executing .env. An explicitly
-    # configured DATA_DIR/DB_PATH remains authoritative; otherwise the old
+    # configured DATA_DIR remains authoritative; otherwise the old
     # application default is <install-root>/src/data. Detect meaningful legacy
     # data before Git/npm can mutate the checkout, then resolve the new
     # system-wide default only after the updated resolver has been pulled.
@@ -561,7 +561,7 @@ fi
 echo ""
 echo "  Open in browser : http://${DISPLAY_HOST}:${PORT}"
 echo "  Data folder     : ${DATA_DIR:-$INSTALL_DIR/src/data}"
-echo "  First-run token : ${DATA_DIR:-$INSTALL_DIR/data}/.first-run-setup-token (if fresh install)"
+echo "  First-run token : ${DATA_DIR:-$INSTALL_DIR/src/data}/.first-run-setup-token (if fresh install)"
 echo "  Check status    : $INSTALL_DIR/scripts/start-entry.sh status"
 echo "  Restart server  : $INSTALL_DIR/scripts/start-entry.sh restart"
 echo "  Stop server     : $INSTALL_DIR/scripts/start-entry.sh stop"
