@@ -4358,7 +4358,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const erpDbFilename = `erps/${erpGuid}/erp.db`;
     const dbPath = catalogDatabasePath(`systems/${dbFilename}`, 'Restored Books database path');
     const attachmentsDir = catalogStoragePath(`systems/${attachmentsDirname}`, 'Restored attachments directory');
-    const erpDir = catalogStoragePath(`erps/${erpGuid}`, 'Restored ERP directory');
+    catalogStoragePath(`erps/${erpGuid}`, 'Restored ERP directory');
     const erpDbPath = catalogDatabasePath(erpDbFilename, 'Restored ERP database path');
     const restorePlan = buildRestoreFilePlan(slug, attachmentsDirname, erpDbPath);
     catalogStoragePath(`systems/${slug}`, 'Restored system directory');
