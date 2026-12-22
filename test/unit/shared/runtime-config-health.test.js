@@ -22,13 +22,13 @@ test('Phase 12: validateRuntimeConfig accepts safe defaults and rejects unsafe p
   assert.ok(badProd.warnings.some((w) => /ENTRY_TRUST_PROXY/i.test(w)));
 });
 
-test('validateRuntimeConfig warns on wildcard proxy trust and permits development security overrides', () => {
+test('validateRuntimeConfig warns on unrestricted proxy trust and permits development security overrides', () => {
   const devAllowed = validateRuntimeConfig({
     NODE_ENV: 'development',
     PORT: '0',
     ENTRY_DISABLE_RATE_LIMIT: '1',
     ENTRY_DISABLE_AUTH_LOCKOUT: '1',
-    ENTRY_TRUST_PROXY: '*',
+    ENTRY_TRUST_PROXY: 'true',
   });
   assert.equal(devAllowed.ok, true);
   assert.equal(devAllowed.config.port, 0);
