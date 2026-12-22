@@ -59,8 +59,12 @@ test('failed access probe refuses installation without exposing command output o
 test('missing launcher, unreadable runtime file and invalid dependency path fail closed', (t) => {
   const args = fixture(t); fs.unlinkSync(args.launcher);
   assert.throws(() => verifySystemServiceAccess({ ...args, runAsService: () => ({ status: 0 }) }), /Runtime launcher is missing/);
-  const second = fixture(t); fs.chmodSync(second.environmentFile, 0o000);
-  assert.throws(() => verifySystemServiceAccess({ ...second, runAsService: () => ({ status: 0 }) }), /Runtime environment file/);
+  const second = fixture(t); let probedEnvironment;
+  assert.throws(() => verifySystemServiceAccess({
+    ...second,
+    runAsService: ({ paths }) => { probedEnvironment = paths.environmentFile; return { status: 1 }; },
+  }), /cannot access one or more required runtime paths/);
+  assert.equal(probedEnvironment, second.environmentFile);
   const third = fixture(t); fs.rmSync(third.dependencies, { recursive: true }); fs.writeFileSync(third.dependencies, 'not a directory');
   assert.throws(() => verifySystemServiceAccess({ ...third, runAsService: () => ({ status: 0 }) }), /Dependency directory is not a directory/);
 });
