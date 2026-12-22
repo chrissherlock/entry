@@ -59,6 +59,7 @@ function fixture(t, options = {}) {
     deploymentConfigPath: path.join(directory, 'entry.json'),
     requireRootOwner: false,
     renderUnit: options.renderUnit ?? (() => unit()),
+    unitWriter: options.unitWriter,
     commandRunner(command, args) {
       calls.push([command, ...args]);
       if (options.commandRunner) return options.commandRunner(command, args, calls);
@@ -197,4 +198,31 @@ test('rollback restart requires restored config and then verifies readiness', as
     ['systemctl', 'daemon-reload'],
     ['systemctl', 'start', 'entry.service'],
   ]);
+});
+
+test('restores the previous unit when atomic unit replacement fails', (t) => {
+  let writeAttempts = 0;
+  const f = fixture(t, {
+    unitWriter() {
+      writeAttempts += 1;
+      throw new Error('injected unit write failure');
+    },
+  });
+  assert.throws(() => f.controller.installGeneratedUnit({ config: config() }), /previous unit was restored/);
+  assert.deepEqual(fs.readFileSync(f.unitPath), f.previousBytes);
+  assert.equal(f.calls.filter(call => call[1] === 'daemon-reload').length, 1);
+  assert.equal(writeAttempts, 1);
+});
+
+test('start command failure is returned without readiness polling', async (t) => {
+  let probes = 0;
+  const f = fixture(t, {
+    readinessProbe: async () => { probes += 1; return true; },
+    commandRunner(command, args) {
+      if (args[0] === 'start') return { status: 1, stderr: 'start failed' };
+      return { status: 0, stdout: 'inactive' };
+    },
+  });
+  await assert.rejects(f.controller.activateAndWaitReady({ config: config() }), /start failed/);
+  assert.equal(probes, 0);
 });
