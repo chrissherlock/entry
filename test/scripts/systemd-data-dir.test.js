@@ -143,7 +143,7 @@ test('systemd install-root and ExecStart paths are escaped when the checkout pat
     env: { ...process.env, ENTRY_DEPLOYMENT_CONFIG: configPath, SUDO_USER: 'root' },
   });
   assert.equal(result.status, 0, result.stderr);
-  const escapedRoot = installRoot.replace(/\\/g, '\\\\x5c').replace(/ /g, '\\\\x20').replace(/"/g, '\\\\x22').replace(/%/g, '%%');
+  const escapedRoot = installRoot.replace(/\\/g, '\\x5c').replace(/ /g, '\\x20').replace(/"/g, '\\x22').replace(/%/g, '%%');
   assert.ok(result.stdout.includes('WorkingDirectory=' + escapedRoot));
   assert.ok(result.stdout.includes('ExecStart=/usr/bin/env bash ' + escapedRoot + '/scripts/start-entry.sh'));
 });
