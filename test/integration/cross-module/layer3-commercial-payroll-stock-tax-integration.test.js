@@ -156,6 +156,11 @@ test('Layer 3 Integration: Payables P2P -> Entry.Books, Payroll 7-Step, Stock Co
     assert.equal(apDisp.status, 200);
     assert.equal(apDisp.data.postedCount, 1);
     assert.ok(apDisp.data.results[0].journalEntryId > 0);
+    const payableInvoices = await reqJson(base, 'GET', '/payables/api/v1/invoices', { cookie });
+    assert.equal(payableInvoices.status, 200);
+    const postedPayable = payableInvoices.data.invoices.find((row) => row.id === inv.data.invoice.id);
+    assert.equal(postedPayable.ledgerId, 1);
+    assert.equal(postedPayable.eligibleForPayment, 1);
 
     // Payment preparation now requires a Books-posted invoice and derives its batch total from the item.
     const paymentBatch = await reqJson(base, 'POST', '/payables/api/v1/payment-batches', {
