@@ -154,3 +154,37 @@ test('FIFO and other special entries are rejected', (t) => {
   assert.throws(() => inspectLegacyDataTree(f), /Unsupported special filesystem entry/);
   assert.equal(fs.existsSync(f.destinationDirectory), false);
 });
+
+test('destination digest mismatch is detected after copy', (t) => {
+  const f = fixture(t);
+  assert.throws(() => copyAndVerifyLegacyData({
+    installRoot: f.installRoot,
+    sourceDirectory: f.sourceDirectory,
+    destinationDirectory: f.destinationDirectory,
+    uid: process.getuid?.() ?? 0,
+    gid: process.getgid?.() ?? 0,
+    onAfterCopyFile(relativePath) {
+      if (relativePath === 'catalog.db') {
+        fs.writeFileSync(path.join(f.destinationDirectory, relativePath), 'tampered');
+      }
+    },
+  }), /Destination manifest differs/);
+  assert.equal(fs.readFileSync(path.join(f.sourceDirectory, 'catalog.db'), 'utf8'), 'sqlite database bytes');
+});
+
+test('source mutation during copy is detected and original source is retained', (t) => {
+  const f = fixture(t);
+  assert.throws(() => copyAndVerifyLegacyData({
+    installRoot: f.installRoot,
+    sourceDirectory: f.sourceDirectory,
+    destinationDirectory: f.destinationDirectory,
+    uid: process.getuid?.() ?? 0,
+    gid: process.getgid?.() ?? 0,
+    onAfterCopyFile(relativePath) {
+      if (relativePath === 'catalog.db') {
+        fs.appendFileSync(path.join(f.sourceDirectory, relativePath), 'changed');
+      }
+    },
+  }), /Legacy source changed/);
+  assert.equal(fs.readFileSync(path.join(f.sourceDirectory, 'catalog.db'), 'utf8'), 'sqlite database byteschanged');
+});
