@@ -32,6 +32,30 @@ function fixtureConfig(t, overrides = {}) {
   return { configPath, config };
 }
 
+function fixtureServiceTree(t) {
+  const installRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'Entry Install "Root" \\\\'));
+  t.after(() => fs.rmSync(installRoot, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(installRoot, 'scripts'), { recursive: true });
+  fs.mkdirSync(path.join(installRoot, 'deploy', 'systemd'), { recursive: true });
+  fs.copyFileSync(serviceScript, path.join(installRoot, 'scripts', 'install-service.sh'));
+  fs.copyFileSync(path.join(root, 'scripts/read-deployment-config.mjs'), path.join(installRoot, 'scripts/read-deployment-config.mjs'));
+  fs.copyFileSync(path.join(root, 'deploy/systemd/entry-system.service'), path.join(installRoot, 'deploy/systemd/entry-system.service'));
+  const group = spawnSync('id', ['-gn'], { encoding: 'utf8' }).stdout.trim();
+  const configPath = path.join(installRoot, 'entry.json');
+  fs.writeFileSync(configPath, JSON.stringify({
+    version: 1,
+    installation: { mode: 'system', root: installRoot, releaseStrategy: 'in-place' },
+    service: { user: os.userInfo().username, group, manager: 'systemd' },
+    storage: {
+      dataDirectory: '/var/lib/entry',
+      environmentFile: '/etc/entry/entry.env',
+      backupDirectory: '/var/lib/entry/backups',
+    },
+    runtime: { host: '127.0.0.1', port: 3000, nodeEnvironment: 'production' },
+  }), { mode: 0o600 });
+  return { installRoot, configPath, servicePath: path.join(installRoot, 'scripts/install-service.sh') };
+}
+
 function runSystemDryRun(configPath, args = []) {
   return spawnSync('bash', [serviceScript, '--system', '--dry-run', ...args], {
     encoding: 'utf8',
@@ -110,6 +134,18 @@ test('service and launcher shell syntax is valid', () => {
     const result = spawnSync('bash', ['-n', script], { encoding: 'utf8' });
     assert.equal(result.status, 0, result.stderr);
   }
+});
+
+test('systemd install-root and ExecStart paths are escaped when the checkout path contains special characters', { skip: process.platform !== 'linux' }, (t) => {
+  const { installRoot, configPath, servicePath } = fixtureServiceTree(t);
+  const result = spawnSync('bash', [servicePath, '--system', '--dry-run'], {
+    encoding: 'utf8',
+    env: { ...process.env, ENTRY_DEPLOYMENT_CONFIG: configPath, SUDO_USER: 'root' },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const escapedRoot = installRoot.replace(/\\/g, '\\\\x5c').replace(/ /g, '\\\\x20').replace(/"/g, '\\\\x22').replace(/%/g, '%%');
+  assert.ok(result.stdout.includes('WorkingDirectory=' + escapedRoot));
+  assert.ok(result.stdout.includes('ExecStart=/usr/bin/env bash ' + escapedRoot + '/scripts/start-entry.sh'));
 });
 
 test('system-wide dry-run uses configured defaults rather than a second service-side default', { skip: process.platform !== 'linux' }, (t) => {
