@@ -86,9 +86,10 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
     selectedUser: capPayload.user || null,
     tree: null,
     filterMode: 'granted', // 'all' | 'granted' | 'conflicts'
-    viewMode: 'tree', // 'tree' | 'chart'
+    viewMode: 'tree', // 'tree' | 'chart' | 'screens'
     chartScope: 'all', // 'all' | moduleKey (drill-down)
     selectedChartMod: '',
+    selectedScreenMod: '',
     search: '',
     expandedModules: new Set(),
     expandedResources: new Set(),
@@ -197,6 +198,219 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
         }
       }
     }
+  }
+
+  function renderScreenDagChart() {
+    if (state.loading) {
+      return '<p class="v2-muted" role="status">Loading screen map&hellip;</p>';
+    }
+    if (state.error) {
+      return `<div class="entry-control-evidence entry-control-evidence--warning" role="alert">
+        <strong>Could not load screen map:</strong> ${esc(state.error)}
+      </div>`;
+    }
+    const tree = state.tree;
+    if (!tree) return '<p class="v2-muted">No screen data available.</p>';
+
+    // Build per-module screen model from the user's resolved UI slots
+    const screenMods = (tree.modules || []).map((mod) => {
+      const activeCaps = (mod.resources || [])
+        .flatMap((r) => r.capabilities)
+        .filter((c) => c.grantState !== 'none');
+      const tabs = [];
+      const actions = [];
+      const seenT = new Set();
+      const seenA = new Set();
+      for (const c of activeCaps) {
+        for (const s of c.uiSlots || []) {
+          const id = String(s.id || '');
+          const clean = String(s.label || '').replace(/^(Tab|Action):\s*/i, '');
+          if (id.includes('.tab.') && !seenT.has(clean)) {
+            seenT.add(clean);
+            tabs.push({ id, label: clean, capKey: c.key });
+          } else if (id.includes('.action.') && !seenA.has(clean)) {
+            seenA.add(clean);
+            actions.push({ id, label: clean, capKey: c.key, controlRole: c.controlRole });
+          }
+        }
+      }
+      return {
+        key: mod.key,
+        label: mod.label,
+        visible: tabs.length > 0,
+        tabs,
+        actions,
+      };
+    });
+
+    const visibleMods = screenMods.filter((m) => m.visible);
+    const hiddenMods = screenMods.filter((m) => !m.visible);
+
+    if (visibleMods.length === 0) {
+      return `<div class="entry-control-evidence">
+        <strong>Zero-Permission Screen Fallback:</strong> This user currently has no visible operational workspaces — signing in lands directly on the empty-access guidance screen (or Settings if Admin Duty is enabled).
+      </div>`;
+    }
+
+    // Known cross-screen handoff journeys between visible workspaces
+    const HANDOFF_EDGES = [
+      { from: 'payables', to: 'treasury', label: 'Payment Batch → Bank Settlement' },
+      { from: 'receivables', to: 'treasury', label: 'Customer Receipt → Bank Reconciliation' },
+      { from: 'loans', to: 'treasury', label: 'Offset Account → Daily Cleared Balance' },
+      { from: 'payroll', to: 'leases', label: 'Pay Run → Novated Deduction Ack' },
+      { from: 'projects', to: 'assets', label: 'CapEx CIP → Commission Fixed Asset' },
+      { from: 'payables', to: 'books', label: 'Approved Bill → Books Journal' },
+      { from: 'receivables', to: 'books', label: 'Issued Invoice → Books Journal' },
+      { from: 'treasury', to: 'books', label: 'Bank Transfer → Books Journal' },
+    ];
+    const visKeySet = new Set(visibleMods.map((m) => m.key));
+    const activeHandoffs = HANDOFF_EDGES.filter((h) => visKeySet.has(h.from) && visKeySet.has(h.to));
+
+    const selected = state.selectedScreenMod;
+    const rowH = 66;
+    const topPad = 58;
+    const svgHeight = Math.max(380, topPad + visibleMods.length * rowH + 40);
+    const svgWidth = 1040;
+
+    // Column 1: Entry.ERP Shell & Overview
+    const shellY = Math.round(svgHeight / 2) - 44;
+    const overviewY = shellY + 86;
+
+    // Column 2: Workspace Screens (with Tab pills)
+    const modY = new Map();
+    visibleMods.forEach((m, i) => {
+      modY.set(m.key, topPad + i * rowH + 26);
+    });
+
+    // Shell -> Each visible workspace screen
+    const shellPaths = visibleMods
+      .map((m) => {
+        const y2 = modY.get(m.key);
+        const active = !selected || selected === m.key;
+        return `<path d="M 218 ${shellY} C 266 ${shellY}, 272 ${y2}, 318 ${y2}" fill="none" stroke="#0f4c3a" stroke-width="${selected === m.key ? '2.4' : '1.5'}" opacity="${active ? '0.85' : '0.16'}" marker-end="url(#screen-arrow-green)"/>`;
+      })
+      .join('\n');
+
+    // Workspace Screen -> Forms & Action Drawers (Column 3)
+    const actionPaths = visibleMods
+      .map((m) => {
+        if (m.actions.length === 0) return '';
+        const y = modY.get(m.key);
+        const active = !selected || selected === m.key;
+        return `<path d="M 632 ${y} L 692 ${y}" fill="none" stroke="#2563eb" stroke-width="${selected === m.key ? '2.4' : '1.6'}" opacity="${active ? '0.88' : '0.16'}" marker-end="url(#screen-arrow-blue)"/>`;
+      })
+      .join('\n');
+
+    // Cross-screen handoff arcs along right edge of Column 2
+    const handoffArcs = activeHandoffs
+      .map((h, idx) => {
+        const y1 = modY.get(h.from);
+        const y2 = modY.get(h.to);
+        if (y1 == null || y2 == null) return '';
+        const active = !selected || selected === h.from || selected === h.to;
+        const opacity = active ? '0.85' : '0.12';
+        const midY = (y1 + y2) / 2;
+        const bulgeX = 636 + ((idx % 3) + 1) * 14;
+        return `<path d="M 632 ${y1} C ${bulgeX} ${midY}, ${bulgeX} ${midY}, 632 ${y2}" fill="none" stroke="#7c3aed" stroke-width="1.6" stroke-dasharray="4 3" opacity="${opacity}"><title>${esc(h.label)}</title></path>`;
+      })
+      .join('\n');
+
+    const col1Svg = `<g>
+      <rect x="24" y="${shellY - 26}" width="194" height="52" rx="10" fill="#0f4c3a"/>
+      <text x="121" y="${shellY - 4}" text-anchor="middle" font-size="13" font-weight="700" fill="#ffffff">Entry.ERP Shell</text>
+      <text x="121" y="${shellY + 13}" text-anchor="middle" font-size="11" fill="#d1fae5">Left Sidebar (${esc(visibleMods.length)} screens)</text>
+      <line x1="121" y1="${shellY + 26}" x2="121" y2="${overviewY - 24}" stroke="#0f4c3a" stroke-width="1.6" marker-end="url(#screen-arrow-green)"/>
+      <rect x="24" y="${overviewY - 22}" width="194" height="44" rx="8" fill="#ffffff" stroke="#0f4c3a" stroke-width="1.3"/>
+      <text x="121" y="${overviewY - 3}" text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a">Overview Screen</text>
+      <text x="121" y="${overviewY + 12}" text-anchor="middle" font-size="10.5" fill="#475569">Home KPIs &amp; Attention</text>
+    </g>`;
+
+    const col2Svg = visibleMods
+      .map((m) => {
+        const y = modY.get(m.key);
+        const isSel = selected === m.key;
+        const tabSummary = m.tabs.map((t) => t.label).join(' · ');
+        const trimmedTabs = tabSummary.length > 44 ? `${tabSummary.slice(0, 43)}…` : tabSummary;
+        return `<g class="v2-pchart-node" data-screen-select="${esc(m.key)}" style="cursor:pointer;">
+          <rect x="322" y="${y - 24}" width="310" height="48" rx="8" fill="${isSel ? '#eff6ff' : '#ffffff'}" stroke="${isSel ? '#1d4ed8' : '#0f4c3a'}" stroke-width="${isSel ? '2.2' : '1.3'}"/>
+          <text x="336" y="${y - 5}" font-size="13" font-weight="700" fill="#0f172a">${esc(m.label)} Screen</text>
+          <text x="336" y="${y + 13}" font-size="10.5" fill="#475569">Tabs: ${esc(trimmedTabs)}</text>
+        </g>`;
+      })
+      .join('\n');
+
+    const col3Svg = visibleMods
+      .map((m) => {
+        const y = modY.get(m.key);
+        const isSel = selected === m.key;
+        if (m.actions.length === 0) {
+          return `<g class="v2-pchart-node" data-screen-select="${esc(m.key)}" style="cursor:pointer;">
+            <rect x="696" y="${y - 22}" width="320" height="44" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-dasharray="4 3"/>
+            <text x="710" y="${y + 4}" font-size="11.5" fill="#64748b">Read-Only Screen (no create/approve forms)</text>
+          </g>`;
+        }
+        const actSummary = m.actions.map((a) => a.label).join(' · ');
+        const trimmedActs = actSummary.length > 46 ? `${actSummary.slice(0, 45)}…` : actSummary;
+        return `<g class="v2-pchart-node" data-screen-select="${esc(m.key)}" style="cursor:pointer;">
+          <rect x="696" y="${y - 24}" width="320" height="48" rx="8" fill="${isSel ? '#dbeafe' : '#f8fafc'}" stroke="#2563eb" stroke-width="${isSel ? '2.2' : '1.2'}"/>
+          <text x="710" y="${y - 5}" font-size="12" font-weight="700" fill="#1e3a8a">${esc(m.actions.length)} Inline Form${m.actions.length === 1 ? '' : 's'} / Action${m.actions.length === 1 ? '' : 's'}</text>
+          <text x="710" y="${y + 13}" font-size="10.5" fill="#475569">${esc(trimmedActs)}</text>
+        </g>`;
+      })
+      .join('\n');
+
+    const selMod = visibleMods.find((m) => m.key === selected);
+    const detailPanelHtml = selMod
+      ? `<div class="entry-control-evidence" style="margin-top:10px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px;">
+            <strong>${esc(selMod.label)} Screen Breakdown</strong>
+            <div style="display:flex;gap:8px;">
+              <button type="button" class="v2-btn v2-btn--secondary" data-chart-drill="${esc(selMod.key)}" data-switch-to-chart="true">View Permission DAG &rarr;</button>
+              <button type="button" class="v2-btn v2-btn--ghost" id="v2-pscreen-clear-sel">Show All Screens</button>
+            </div>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px;font-size:var(--text-xs);">
+            <span class="v2-muted" style="font-weight:600;">Tabs:</span>
+            ${selMod.tabs.map((t) => `<span class="v2-ptree-slot v2-ptree-slot--tab">${esc(t.label)}</span>`).join('')}
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:6px;font-size:var(--text-xs);">
+            <span class="v2-muted" style="font-weight:600;">Forms &amp; Buttons:</span>
+            ${selMod.actions.length ? selMod.actions.map((a) => `<span class="v2-ptree-slot v2-ptree-slot--action">${esc(a.label)}</span>`).join('') : '<span class="v2-muted">View only</span>'}
+          </div>
+        </div>`
+      : '<p class="v2-muted" style="margin:8px 0 0;font-size:var(--text-xs);">Green arrows = Sidebar navigation · Blue arrows = Forms &amp; action buttons opened from each screen · Dashed purple arcs = Cross-workspace handoffs. Click any screen box to inspect its exact tabs and forms.</p>';
+
+    const hiddenHtml =
+      hiddenMods.length > 0
+        ? `<div class="v2-muted" style="margin-top:8px;font-size:var(--text-xs);">
+            <strong>Hidden from this user&rsquo;s sidebar (no dead doors):</strong> ${esc(hiddenMods.map((m) => m.label).join(', '))}
+          </div>`
+        : '';
+
+    return `<div class="v2-pchart-wrap">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${svgWidth} ${svgHeight}" width="100%" role="img" aria-label="Entry.ERP Screen and Navigation Flow DAG" class="v2-pchart-svg">
+        <defs>
+          <marker id="screen-arrow-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#0f4c3a"/>
+          </marker>
+          <marker id="screen-arrow-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563eb"/>
+          </marker>
+        </defs>
+        <rect x="0" y="0" width="${svgWidth}" height="${svgHeight}" rx="10" fill="#f8fafc"/>
+        <text x="24" y="32" font-size="12" font-weight="700" letter-spacing="0.6" fill="#0f4c3a">1. SHELL &amp; SIDEBAR</text>
+        <text x="322" y="32" font-size="12" font-weight="700" letter-spacing="0.6" fill="#0f4c3a">2. REACHABLE SCREENS &amp; TABS</text>
+        <text x="696" y="32" font-size="12" font-weight="700" letter-spacing="0.6" fill="#1e40af">3. INLINE FORMS &amp; ACTION BUTTONS</text>
+        ${shellPaths}
+        ${handoffArcs}
+        ${actionPaths}
+        ${col1Svg}
+        ${col2Svg}
+        ${col3Svg}
+      </svg>
+      ${detailPanelHtml}
+      ${hiddenHtml}
+    </div>`;
   }
 
   function renderWorkspaceActionChart(mod, activeMods) {
@@ -1328,6 +1542,7 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
       <div class="v2-segmented-tabs" role="tablist" aria-label="Effective Access Views" style="margin-bottom:14px;">
         <button type="button" role="tab" class="v2-seg-tab" aria-selected="${state.viewMode === 'tree' ? 'true' : 'false'}" data-tree-view="tree">Tree View</button>
         <button type="button" role="tab" class="v2-seg-tab" aria-selected="${state.viewMode === 'chart' ? 'true' : 'false'}" data-tree-view="chart">Dependency Chart</button>
+        <button type="button" role="tab" class="v2-seg-tab" aria-selected="${state.viewMode === 'screens' ? 'true' : 'false'}" data-tree-view="screens">Screen Map</button>
       </div>
 
       ${
@@ -1352,7 +1567,7 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
           : ''
       }
 
-      <div class="v2-ptree-wrap">${state.viewMode === 'chart' ? renderDependencyChart() : renderTreeBody()}</div>
+      <div class="v2-ptree-wrap">${state.viewMode === 'chart' ? renderDependencyChart() : state.viewMode === 'screens' ? renderScreenDagChart() : renderTreeBody()}</div>
 
       <div class="v2-wb-actions" style="margin-top:16px;justify-content:space-between;flex-wrap:wrap;">
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -1380,9 +1595,23 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
 
     container.querySelectorAll('[data-tree-view]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        state.viewMode = btn.getAttribute('data-tree-view') === 'chart' ? 'chart' : 'tree';
+        const next = btn.getAttribute('data-tree-view');
+        state.viewMode = next === 'chart' || next === 'screens' ? next : 'tree';
         render();
       });
+    });
+
+    container.querySelectorAll('[data-screen-select]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const key = el.getAttribute('data-screen-select') || '';
+        state.selectedScreenMod = state.selectedScreenMod === key ? '' : key;
+        render();
+      });
+    });
+
+    container.querySelector('#v2-pscreen-clear-sel')?.addEventListener('click', () => {
+      state.selectedScreenMod = '';
+      render();
     });
 
     container.querySelector('#v2-pchart-scope-select')?.addEventListener('change', (e) => {
@@ -1399,6 +1628,9 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
 
     container.querySelectorAll('[data-chart-drill]').forEach((btn) => {
       btn.addEventListener('click', () => {
+        if (btn.getAttribute('data-switch-to-chart') === 'true') {
+          state.viewMode = 'chart';
+        }
         state.chartScope = btn.getAttribute('data-chart-drill') || 'all';
         state.selectedChartMod = '';
         render();
