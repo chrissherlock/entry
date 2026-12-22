@@ -21,8 +21,8 @@ if (!runtimeCheck.ok) {
   process.exit(1);
 }
 
-const PORT = Number(process.env.PORT) || 3000;
-const HOST = process.env.HOST || undefined;
+const PORT = runtimeCheck.config.port;
+const HOST = runtimeCheck.config.host;
 const DATA_DIR = process.env.DATA_DIR
   ? path.resolve(process.env.DATA_DIR)
   : DEFAULT_DATA_DIR;
@@ -39,14 +39,15 @@ const app = createApp(catalog, {
 const onListen = () => {
   const displayHost = HOST && HOST !== '0.0.0.0' && HOST !== '::' ? HOST : 'localhost';
   const sysCount = catalog.listSystems({ includeArchived: true }).length;
-  console.log(`Entry bookkeeping server running at http://${displayHost}:${PORT}`);
+  const effectivePort = server.address()?.port ?? PORT;
+  console.log(`Entry bookkeeping server running at http://${displayHost}:${effectivePort}`);
   console.log(`Catalog database: ${catalog.catalogDbPath} (${sysCount} bookkeeping system${sysCount === 1 ? '' : 's'})`);
   console.log(`System databases folder: ${catalog.systemsDir}`);
   if (typeof catalog.isSetupRequired === 'function' && catalog.isSetupRequired()) {
     const tokenFile = catalog.getSetupTokenFilePath?.() || path.join(DATA_DIR, '.first-run-setup-token');
     console.log('');
     console.log('=== FIRST-RUN ADMINISTRATOR SETUP REQUIRED ===');
-    console.log(`Open http://${displayHost}:${PORT} to create your initial named Administrator account.`);
+    console.log(`Open http://${displayHost}:${effectivePort} to create your initial named Administrator account.`);
     console.log(`One-time setup token file (0600): ${tokenFile}`);
     console.log('The token file is deleted automatically as soon as first-run setup completes.');
     console.log('==============================================');
