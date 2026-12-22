@@ -14,19 +14,64 @@ LABEL="com.entry.bookkeeping"
 PLIST="$HOME/Library/LaunchAgents/${LABEL}.plist"
 GUI_DOMAIN="gui/$(id -u)"
 SERVICE_TARGET="${GUI_DOMAIN}/${LABEL}"
+OS_NAME="$(uname -s)"
+
+systemd_environment_value() {
+  local environment="$1"
+  local key="$2"
+  if [[ "$environment" =~ (^|[[:space:]])${key}=([^[:space:]]+) ]]; then
+    local value="${BASH_REMATCH[2]}"
+    value="${value//\\x20/ }"
+    printf '%s' "$value"
+  fi
+}
+
+SYSTEMD_MODE=""
+if [[ "$OS_NAME" == "Linux" ]] && command -v systemctl >/dev/null 2>&1; then
+  if systemd_user_unit_loaded; then
+    SYSTEMD_MODE="user"
+  elif systemd_system_unit_loaded; then
+    SYSTEMD_MODE="system"
+  fi
+fi
 
 ACTION="${1:-}"
 if [[ "$ACTION" == "start" || "$ACTION" == "restart" || "$ACTION" == "status" ]]; then
-  # Resolve the same .env/runtime-mode settings used by start-entry.sh before
-  # selecting the health-check port. Explicit caller/service values win.
-  # shellcheck disable=SC1091
-  source "$SCRIPT_DIR/load-entry-environment.sh"
-  entry_load_environment "$REPO_DIR"
+  if [[ "$SYSTEMD_MODE" == "system" ]]; then
+    SYSTEMD_ENVIRONMENT="$(systemctl show entry.service --property=Environment --value 2>/dev/null || true)"
+    PORT="$(systemd_environment_value "$SYSTEMD_ENVIRONMENT" ENTRY_CONFIG_PORT)"
+    if [[ -z "$PORT" ]]; then
+      echo "Error: cannot read ENTRY_CONFIG_PORT from the installed systemd unit." >&2
+      exit 1
+    fi
+  else
+    if [[ "$SYSTEMD_MODE" == "user" ]]; then
+      # A systemd user service receives the user-manager environment and its
+      # own unit Environment= values, not the caller shell's private exports.
+      unset HOST PORT NODE_ENV NODE_BIN DATA_DIR ENTRY_ENV_FILE ENTRY_RELEASE_CHANNEL ENTRY_ALLOW_DESTRUCTIVE_RESET
+      MANAGER_ENVIRONMENT="$(systemctl --user show-environment 2>/dev/null || true)"
+      while IFS= read -r assignment; do
+        key="${assignment%%=*}"
+        if [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then export "$assignment"; fi
+      done <<< "$MANAGER_ENVIRONMENT"
+      UNIT_ENVIRONMENT="$(systemctl --user show entry.service --property=Environment --value 2>/dev/null || true)"
+      for assignment in $UNIT_ENVIRONMENT; do
+        key="${assignment%%=*}"
+        if [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+          value="${assignment#*=}"
+          value="${value//\\x20/ }"
+          export "$key=$value"
+        fi
+      done
+    fi
+    # shellcheck disable=SC1091
+    source "$SCRIPT_DIR/load-entry-environment.sh"
+    entry_load_environment "$REPO_DIR"
+  fi
 fi
 PORT="${PORT:-3000}"
 HEALTH_URL="http://127.0.0.1:${PORT}/livez"
 PID_FILE="${REPO_DIR}/.entry.pid"
-OS_NAME="$(uname -s)"
 if [[ "$OS_NAME" == "Darwin" ]]; then
   LOG_DIR="${HOME}/Library/Logs"
 else
