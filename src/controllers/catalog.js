@@ -627,11 +627,8 @@ export function createCatalogRouter(deps) {
     const isTutUser =
       req.sessionMode === 'system' &&
       Boolean(req.user) &&
-      Boolean(
-        activeSys?.isTutorial ||
-          activeSys?.slug === 'tutorial-mazo-resells' ||
-          /mazo\s*resells/i.test(String(activeSys?.name || ''))
-      );
+      activeSys?.isArchived !== true &&
+      activeSys?.isTutorial === true;
     if (!isCatAdmin && !isTutUser) {
       throw new LedgerError(
         'Sign in as Catalog Administrator or inside the Tutorial database to reset the tutorial system.',
