@@ -4,7 +4,7 @@ import { readEnvPathSettings } from './read-env-file.mjs';
 
 /**
  * Resolve the application data directory using the same precedence and path
- * base as src/index.js. The application runs with the repository root as cwd.
+ * base as src/index.js. DATA_DIR is the only configurable storage root.
  */
 export function resolveDataDirectory({
   installDir,
@@ -25,10 +25,6 @@ export function resolveDataDirectory({
   } else if (Object.hasOwn(envSettings, 'DATA_DIR')) {
     selected = validatePathValue(envSettings.DATA_DIR, 'DATA_DIR');
     source = 'DATA_DIR';
-  } else if (Object.hasOwn(envSettings, 'DB_PATH')) {
-    const dbPath = validatePathValue(envSettings.DB_PATH, 'DB_PATH');
-    selected = path.dirname(path.resolve(baseDir, dbPath));
-    source = 'DB_PATH';
   } else if (systemWide) {
     selected = '/var/lib/entry';
     source = 'system-wide default';
