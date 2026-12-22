@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { readDeploymentConfig } from '../../scripts/read-deployment-config.mjs';
-import { inspectLegacyDataTree } from '../../scripts/copy-legacy-data.mjs';
+import { inspectLegacyDataTree, copyAndVerifyLegacyData } from '../../scripts/copy-legacy-data.mjs';
+import { switchDeploymentStorage } from '../../scripts/switch-deployment-storage.mjs';
 import { migrateLegacyData, planLegacyDataMigration } from '../../scripts/migrate-legacy-data.mjs';
 
 function fixture(t) {
@@ -296,4 +297,44 @@ test('preserves a unit changed by an operator after preflight and leaves service
   }), /preserved the newer operator-managed unit/);
   assert.equal(calls.includes('unexpected-restart'), false);
   assert.equal(calls.includes('restore-inspected-unit'), false);
+});
+
+test('integrates the real verified copy engine and transactional config switch', async (t) => {
+  const f = fixture(t);
+  const { deps, calls } = dependencies(f);
+  deps.copyData = (args) => {
+    calls.push('copy-real');
+    return copyAndVerifyLegacyData(args);
+  };
+  deps.switchStorage = (args) => {
+    calls.push('switch-real');
+    return switchDeploymentStorage(args);
+  };
+  const result = await migrateLegacyData({
+    configFile: f.configFile,
+    destinationDirectory: f.destinationDirectory,
+    apply: true,
+    confirmation: 'MOVE-ENTRY-DATA',
+    requireRootOwner: false,
+    dependencies: deps,
+  });
+  const migratedConfig = readDeploymentConfig(f.configFile, { requireRootOwner: false });
+  const migratedEnvironment = fs.readFileSync(f.environmentFile, 'utf8');
+  assert.equal(result.verified, true);
+  assert.equal(migratedConfig.storage.dataDirectory, f.destinationDirectory);
+  assert.ok(migratedEnvironment.includes("DATA_DIR='" + f.destinationDirectory + "'"));
+  assert.ok(migratedEnvironment.includes("DB_PATH='" + path.join(f.destinationDirectory, 'catalog.sqlite') + "'"));
+  assert.equal(fs.readFileSync(path.join(f.destinationDirectory, 'catalog.sqlite'), 'utf8'), 'sqlite-data');
+  assert.equal(fs.readFileSync(path.join(f.destinationDirectory, 'attachments', 'receipt.pdf'), 'utf8'), 'receipt');
+  assert.equal(fs.existsSync(path.join(f.sourceDirectory, 'catalog.sqlite')), true);
+  assert.ok(fs.existsSync(result.configBackup));
+  assert.ok(fs.existsSync(result.environmentBackup));
+  assert.deepEqual(calls, [
+    'inspect-unit',
+    'stop-and-verify',
+    'copy-real',
+    'switch-real',
+    'install-unit:' + f.destinationDirectory,
+    'activate:' + f.destinationDirectory,
+  ]);
 });
