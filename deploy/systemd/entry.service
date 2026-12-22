@@ -16,9 +16,6 @@ Wants=network-online.target
 Type=simple
 CacheDirectory=entry
 WorkingDirectory=__REPO_DIR__
-Environment=NODE_ENV=production
-Environment=PORT=3000
-Environment=HOST=127.0.0.1
 Environment=ENTRY_LOG_MODE=journald
 Environment=ENTRY_LOG_MANAGER=systemd
 Environment=ENTRY_LOG_SCOPE=user
