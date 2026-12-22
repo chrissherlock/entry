@@ -9,6 +9,7 @@ import { openPayablesDatabase } from './db.js';
 import { createPayablesService, PayablesError } from './service.js';
 import {
   resolveTrustedErpBooksBaseUrl,
+  resolveTrustedErpTreasuryBaseUrl,
   UntrustedServiceUrlError,
 } from '../../packages/shared-config/index.js';
 
@@ -371,7 +372,8 @@ export function createPayablesApp({
       if (!Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
         return res.status(403).json({ error: 'An authorized ledger context is required for Payables accounting events.', code: 'PAYABLES_LEDGER_CONTEXT_REQUIRED' });
       }
-      const out = await getContext(req).service.dispatchPayablesOutbox({ erpBooksBaseUrl: baseUrl, authHeaders, ledgerId });
+      const treasuryBaseUrl = resolveTrustedErpTreasuryBaseUrl(req);
+      const out = await getContext(req).service.dispatchPayablesOutbox({ erpBooksBaseUrl: baseUrl, erpTreasuryBaseUrl: treasuryBaseUrl, authHeaders, ledgerId });
       res.json(out);
     } catch (err) {
       if (err instanceof UntrustedServiceUrlError) {

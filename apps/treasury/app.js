@@ -14,9 +14,11 @@ import { fileURLToPath } from 'node:url';
 import { openTreasuryDatabase } from './db.js';
 import { createTreasuryService, TreasuryError } from './service.js';
 import { dispatchTreasuryOutbox } from './outbox-dispatcher.js';
+import { payablesPaymentHandoffSignatureKey } from '../../packages/shared-outbox/payables-handoff-contract.js';
 import {
   resolveTrustedErpBooksBaseUrl,
   UntrustedServiceUrlError,
+  verifyModuleDispatchHeader,
 } from '../../packages/shared-config/index.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -126,6 +128,48 @@ export function createTreasuryApp({
       status: 'ok',
       timestamp: new Date().toISOString(),
     });
+  });
+
+  // Machine-to-machine Payables hand-off. This is an operational inbox,
+  // not the Books ledger-event endpoint and not evidence of bank execution.
+  router.post('/api/v1/payables/payment-handoffs', (req, res) => {
+    const idempotencyKey = String(req.headers['idempotency-key'] || '').trim();
+    const entityId = String(req.headers['x-entity-id'] || '').trim();
+    const ledgerId = Number(req.headers['x-ledger-id']);
+    const envelope = req.body ?? {};
+    if (!idempotencyKey || envelope.idempotencyKey !== idempotencyKey) {
+      return res.status(400).json({ error: 'Idempotency-Key must match the Payables hand-off envelope.', code: 'PAYMENT_HANDOFF_INVALID' });
+    }
+    if (!entityId || !Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
+      return res.status(400).json({ error: 'X-Entity-Id and a positive X-Ledger-Id are required.', code: 'PAYMENT_HANDOFF_SCOPE_MISMATCH' });
+    }
+    if (!verifyModuleDispatchHeader(req.headers['x-entry-module-auth'], {
+      moduleKey: 'entry.books.ap',
+      moduleGuid: String(req.headers['x-module-guid'] || ''),
+      idempotencyKey: payablesPaymentHandoffSignatureKey(envelope, { entityId, ledgerId }),
+    })) {
+      return res.status(403).json({ error: 'A valid first-party Entry.Payables signature is required.', code: 'UNTRUSTED_EVENT_PRODUCER' });
+    }
+    try {
+      const ctx = getTreasuryContext(req);
+      const result = ctx.service.acceptPayablesPaymentHandoff({
+        ...envelope,
+        entityId,
+        ledgerId,
+      });
+      return res.status(result.replayed ? 200 : 201).json({
+        treasuryHandoffId: result.handoffId,
+        idempotencyKey: result.idempotencyKey,
+        status: result.status,
+        replayed: result.replayed,
+      });
+    } catch (err) {
+      return res.status(Number(err?.status || 500)).json({
+        error: err?.message || 'Unable to accept Payables payment hand-off.',
+        code: err?.code || 'PAYMENT_HANDOFF_FAILED',
+        requestId: req.requestId || null,
+      });
+    }
   });
 
   router.use('/api/v1', authMw, appAccessMw);

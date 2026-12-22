@@ -14,6 +14,7 @@ export {
   UntrustedServiceUrlError,
   assertTrustedServiceUrl,
   resolveTrustedErpBooksBaseUrl,
+  resolveTrustedErpTreasuryBaseUrl,
   signModuleDispatchHeader,
   verifyModuleDispatchHeader,
 } from './trusted-url.js';
