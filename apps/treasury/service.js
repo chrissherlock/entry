@@ -1030,7 +1030,7 @@ export function createTreasuryService(db) {
     });
   }
 
-  function recordPayablesManualExecution({ paymentId, recordedBy, externalReference, executionDate } = {}) {
+  function recordPayablesManualExecution({ paymentId, recordedBy, externalReference, executionDate, entityId = null, ledgerId = null } = {}) {
     const actor = String(recordedBy || '').trim();
     const reference = String(externalReference || '').trim().slice(0, 160);
     if (!actor) throw new TreasuryError('A stable manual execution actor is required.', 400, 'PAYMENT_EXECUTION_ACTOR_REQUIRED');
@@ -1047,6 +1047,10 @@ export function createTreasuryService(db) {
         WHERE p.id = ?
       `).get(Number(paymentId));
       if (!row) throw new TreasuryError('Payables-linked Treasury payment not found.', 404, 'PAYMENT_NOT_FOUND');
+      if ((entityId !== null && String(entityId) !== String(row.entityId)) ||
+          (ledgerId !== null && Number(ledgerId) !== Number(row.ledgerId))) {
+        throw new TreasuryError('Treasury payment is outside the authorized entity or ledger context.', 403, 'PAYMENT_HANDOFF_SCOPE_MISMATCH');
+      }
       if (row.status !== 'APPROVED' || row.handoffStatus !== 'ACCEPTED') {
         throw new TreasuryError('Treasury payment must be approved before recording the external transfer.', 409, 'PAYMENT_NOT_APPROVED');
       }
