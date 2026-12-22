@@ -9,7 +9,7 @@
  * - Combinatorial & Custom-Role UI Fuzz Suite (`test/architecture/ux/ui-capability-fuzz.test.js`)
  */
 
-import { MODULE_ROLE_CATALOG } from '../erp/sod-conflict-matrix.js';
+import { MODULE_ROLE_CATALOG, evaluateSodConflicts } from '../erp/sod-conflict-matrix.js';
 
 export const CAPABILITY_KINDS = Object.freeze(['lookup', 'read', 'write', 'approve', 'admin']);
 export const CONTROL_ROLES = Object.freeze(['maker', 'checker', 'releaser', 'custodian', 'observer', 'reconciler', 'admin']);
@@ -364,26 +364,56 @@ const CACHED_SOD_EDGES = Object.freeze(buildSodEdges());
  *   may initiate and approve, while Four-Eyes enforcement prevents approving one's own transaction.
  * - Under `DUAL_DUTY_MAKER_CHECKER`, static Maker/Checker overlaps are BLOCKING.
  */
-export function evaluateCapabilitySod(capabilityKeys = [], { governanceMode = 'DUAL_DUTY_MAKER_CHECKER' } = {}) {
+export function evaluateCapabilitySod(capabilityKeys = [], {
+  governanceMode = 'DUAL_DUTY_MAKER_CHECKER',
+  moduleGrants = {},
+  activeWaivers = [],
+  nowIso = new Date().toISOString(),
+} = {}) {
   const closure = new Set(computeTransitiveClosure(capabilityKeys));
   const allowsStaticOverlap =
     governanceMode === 'SINGLE_OWNER' || governanceMode === 'TWO_PARTY_FOUR_EYES';
+
+  // The legacy grant evaluator is the authoritative source for waiver eligibility.
+  // Capability edges are associated with a waiver only when the rule's actual
+  // involved-module set covers both endpoints of that exact edge.
+  const grantSod = evaluateSodConflicts({
+    grants: { modules: moduleGrants },
+    governanceMode,
+    activeWaivers,
+    nowIso,
+  });
   const conflicts = [];
   for (const edge of CACHED_SOD_EDGES) {
-    if (closure.has(edge.a) && closure.has(edge.b)) {
-      conflicts.push({
-        a: edge.a,
-        b: edge.b,
-        reason: edge.reason,
-        severity: allowsStaticOverlap ? 'INFORMATIONAL' : 'BLOCKING',
-      });
-    }
+    if (!closure.has(edge.a) || !closure.has(edge.b)) continue;
+    const edgeModules = new Set([
+      CAPABILITY_REGISTRY[edge.a]?.module,
+      CAPABILITY_REGISTRY[edge.b]?.module,
+    ].filter(Boolean));
+    const waivedRule = grantSod.conflicts.find((rule) =>
+      rule.status === 'WAIVED' &&
+      [...edgeModules].every((moduleKey) => rule.involvedModules.includes(moduleKey))
+    );
+    conflicts.push({
+      a: edge.a,
+      b: edge.b,
+      reason: edge.reason,
+      severity: allowsStaticOverlap
+        ? 'INFORMATIONAL'
+        : waivedRule
+          ? 'WAIVED'
+          : 'BLOCKING',
+      ...(waivedRule ? {
+        ruleCode: waivedRule.ruleCode,
+        waiver: waivedRule.waiver,
+      } : {}),
+    });
   }
   return {
     governanceMode,
     closure: [...closure].sort(),
     conflicts,
-    isValid: allowsStaticOverlap || conflicts.length === 0,
+    isValid: conflicts.every((conflict) => conflict.severity !== 'BLOCKING'),
   };
 }
 
@@ -540,6 +570,8 @@ export function resolveActorCapabilities({
   governanceMode = 'DUAL_DUTY_MAKER_CHECKER',
   uiProfile = 'FULL_ACCOUNTING',
   accessTiers = ['general'],
+  activeWaivers = [],
+  nowIso = new Date().toISOString(),
 } = {}) {
   const isAdminSession = String(activeDuty || '').toLowerCase() === 'admin';
   const rawCapabilities = new Set();
@@ -566,7 +598,7 @@ export function resolveActorCapabilities({
     rawCapabilities.add('settings:iam:manage');
   }
 
-  const sod = evaluateCapabilitySod([...rawCapabilities], { governanceMode });
+  const sod = evaluateCapabilitySod([...rawCapabilities], { governanceMode, moduleGrants, activeWaivers, nowIso });
   const controlRoles = [...new Set(sod.closure.map((k) => CAPABILITY_REGISTRY[k]?.controlRole).filter(Boolean))].sort();
   const normalizedTiers = [...new Set((accessTiers || ['general']).filter((t) => ACCOUNT_ACCESS_TIERS.includes(t)))];
   if (!normalizedTiers.includes('general')) normalizedTiers.unshift('general');
