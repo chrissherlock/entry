@@ -159,9 +159,9 @@ stateDiagram-v2
 
 | Event / Obligation | Trigger | Debit Account Role | Credit Account Role | Tax Treatment |
 | :--- | :--- | :--- | :--- | :--- |
-| `tax.bas_settlement` (Net Payable) | Lodged BAS settled via `Entry.Treasury` / `Entry.Books` | `tax.gst_collected` (`2100`) + `payroll.payg_withholding_payable` (`2210`) | `tax.gst_paid` (`2110`) + `treasury.cash_at_bank` (`1000`) | `NONE` |
-| `tax.bas_refund` (Net Refund) | ATO BAS refund received in bank | `tax.gst_collected` (`2100`) + `treasury.cash_at_bank` (`1000`) | `tax.gst_paid` (`2110`) | `NONE` |
-| `tax.fbt_accrued` | Approved annual FBT liability recorded in `Entry.Books` | `tax.fbt_expense` (`5810`) | `tax.fbt_payable` (`2150`) | `NONE` |
+| BAS payable settlement (Books/Treasury-owned; no Tax producer event) | Lodged BAS liability settled through the appropriate Treasury/Books cash-settlement workflow | Books-owned GST/PAYG/BAS liability accounts | Treasury bank asset and applicable clearing accounts | `NONE` |
+| BAS refund receipt (Books/Treasury-owned; no Tax producer event) | ATO BAS refund received and reconciled by Treasury | Treasury bank asset and Books-owned BAS/GST accounts | Books-owned BAS/GST accounts as determined by the settlement contract | `NONE` |
+| FBT accrual (Books-owned; no current Tax outbox producer verified) | Approved FBT assessment is translated into a Books-owned journal through an explicitly supported accounting workflow | `tax.fbt_expense` (`5810`) | `tax.fbt_payable` (`2150`) | `NONE` |
 
 ---
 
@@ -230,7 +230,7 @@ erDiagram
 ## 7. Outbox, Inter-Module Flows & Event Contracts
 
 - **Inbound Data Flows:** Reads `Entry.Books` trial-balance and GST ledger endpoints; ingests `Entry.Loan` deductible/non-deductible interest summaries via `POST /tax/api/v1/loan-interest-summaries/ingest`.
-- **Outbound Flow:** Generates immutable Review Packs and hands BAS/FBT settlement schedules to `Entry.Books` / `Entry.Treasury` (no direct GL mutation from `Entry.Tax`).
+- **Outbound Flow:** Generates immutable Review Packs and provides approved BAS/FBT workpapers and settlement information to the responsible Books/Treasury workflows. Entry.Tax has no verified GL outbox producer or dispatcher; it does not post settlement or accrual journals.
 
 ```mermaid
 sequenceDiagram
