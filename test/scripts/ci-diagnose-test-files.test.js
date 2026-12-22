@@ -40,7 +40,7 @@ test('isolated diagnostics correctly quote the skip pattern and record passing t
   });
   try {
     assert.equal(run.result.status, 0, run.result.stderr || run.result.stdout);
-    assert.match(run.summary, /^PASS\t0\t\d+\ttest\/pass\.test\.js$/m);
+    assert.match(run.summary, /^PASS\\t0\\t\\d+\\ttest\\/pass\\.test\\.js$/m);
     assert.match(run.result.stdout, /Diagnostic totals: 1 passed, 0 failed, 0 timed out/);
   } finally {
     run.cleanup();
@@ -49,11 +49,13 @@ test('isolated diagnostics correctly quote the skip pattern and record passing t
 
 test('diagnostic failures are reported but do not replace the original shard failure', () => {
   const run = runDiagnostics({
-    'fail.test.js': "throw new Error('expected diagnostic failure');"
+    // A direct non-zero process exit is unambiguous under Node's test runner;
+    // a top-level throw in an otherwise empty --test file can be reported as PASS.
+    'fail.test.js': 'process.exit(23);'
   });
   try {
     assert.equal(run.result.status, 0, run.result.stderr || run.result.stdout);
-    assert.match(run.summary, /^FAIL\t\d+\t\d+\ttest\/fail\.test\.js$/m);
+    assert.match(run.summary, /^FAIL\\t\\d+\\t\\d+\\ttest\\/fail\\.test\\.js$/m);
     assert.match(run.result.stdout, /original shard failure remains authoritative/);
     assert.match(run.result.stdout, /Failure logs retained in:/);
   } finally {
