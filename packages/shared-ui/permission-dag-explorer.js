@@ -427,6 +427,216 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
     </ul>`;
   }
 
+  function buildStandaloneReportHtml() {
+    const tree = state.tree;
+    if (!tree) return '';
+    const userLabel = state.selectedUser
+      ? `${state.selectedUser.displayName || state.selectedUser.username} (@${state.selectedUser.username})`
+      : 'Current User';
+    const sysName = capPayload.system?.name || 'Entry.ERP';
+    const generatedAt = new Date().toLocaleString();
+    const govLabel = formatGovLabel(tree.governanceMode);
+    const s = tree.summary || { directCount: 0, inheritedCount: 0, effectiveCount: 0, conflictEdgeCount: 0 };
+
+    const uniqueConflicts = [];
+    const seenReasons = new Set();
+    for (const mod of tree.modules || []) {
+      for (const res of mod.resources || []) {
+        for (const cap of res.capabilities || []) {
+          for (const c of cap.conflicts || []) {
+            const k = `${c.severity}|${c.reason}`;
+            if (!seenReasons.has(k)) {
+              seenReasons.add(k);
+              uniqueConflicts.push(c);
+            }
+          }
+        }
+      }
+    }
+
+    const moduleSections = (tree.modules || [])
+      .map((mod) => {
+        const activeCaps = mod.resources
+          .flatMap((r) => r.capabilities.map((c) => ({ ...c, resourceLabel: r.label })))
+          .filter((c) => c.grantState !== 'none');
+        const roleLabel = ROLE_LABELS[mod.operationalRole] || mod.operationalRole;
+        const modTabs = new Set();
+        const modActions = new Set();
+        for (const c of activeCaps) {
+          for (const sl of c.uiSlots || []) {
+            if (String(sl.id).includes('.tab.')) modTabs.add(sl.label);
+            else if (String(sl.id).includes('.action.')) modActions.add(sl.label);
+          }
+        }
+        const sidebarText =
+          modTabs.size > 0
+            ? `Shown in sidebar (${modTabs.size} ${modTabs.size === 1 ? 'tab' : 'tabs'}, ${modActions.size} ${modActions.size === 1 ? 'button' : 'buttons'})`
+            : activeCaps.length > 0
+              ? 'Hidden from sidebar (dropdown lookups only)'
+              : 'Hidden from sidebar (no access)';
+
+        const rowsHtml =
+          activeCaps.length > 0
+            ? activeCaps
+                .map((cap) => {
+                  const ux = summarizeUiImpact(cap);
+                  const grantTxt = cap.grantState === 'direct' ? 'Direct' : 'Auto-Included';
+                  const prereqTxt = (cap.prerequisites || [])
+                    .map((p) => `${p.label}${p.crossModule ? ` (${p.moduleLabel})` : ''}`)
+                    .join(', ');
+                  const conflictTxt = (cap.conflicts || [])
+                    .map((c) => `Conflicts with ${c.withLabel} (${c.withModuleLabel})`)
+                    .join('; ');
+                  return `<tr>
+                    <td><strong>${esc(cap.resourceLabel)}</strong> &rsaquo; ${esc(cap.label)}</td>
+                    <td><span class="badge badge-${esc(cap.grantState)}">${esc(grantTxt)}</span></td>
+                    <td>${esc(ux.shortText)}</td>
+                    <td>${esc(prereqTxt || '—')}</td>
+                    <td>${conflictTxt ? `<span class="warn-text">${esc(conflictTxt)}</span>` : '—'}</td>
+                  </tr>`;
+                })
+                .join('')
+            : '<tr><td colspan="5" class="muted">No active permissions in this workspace.</td></tr>';
+
+        return `<section class="mod-section">
+          <div class="mod-head">
+            <h3>${esc(mod.label)}</h3>
+            <div class="mod-meta">
+              <span class="badge">${esc(roleLabel)}${mod.domainRole ? ` (${esc(mod.domainRole)})` : ''}</span>
+              <span class="muted">${esc(sidebarText)}</span>
+            </div>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th>Area &amp; Action</th>
+                <th>Source</th>
+                <th>UI / UX Made Available</th>
+                <th>Auto-Included Prerequisites</th>
+                <th>SoD Warnings</th>
+              </tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>
+        </section>`;
+      })
+      .join('');
+
+    return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Entry.ERP Effective Access Report — ${esc(userLabel)}</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 32px; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; background: #ffffff; line-height: 1.45; }
+    .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #0f4c3a; padding-bottom: 16px; margin-bottom: 20px; gap: 16px; flex-wrap: wrap; }
+    h1 { margin: 0 0 4px; font-size: 22px; color: #0f172a; }
+    h2 { font-size: 16px; margin: 22px 0 10px; color: #0f172a; }
+    h3 { font-size: 14px; margin: 0; color: #0f172a; }
+    .muted { color: #475569; font-size: 12px; }
+    .kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 20px; }
+    .kpi { border: 1px solid #cbd5e1; border-radius: 8px; padding: 12px 14px; background: #f8fafc; }
+    .kpi-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: #475569; margin-bottom: 4px; }
+    .kpi-val { font-size: 18px; font-weight: 700; color: #0f172a; }
+    .sod-box { border: 1px solid #cbd5e1; border-left: 4px solid #0f4c3a; border-radius: 8px; padding: 12px 16px; background: #f8fafc; margin-bottom: 20px; }
+    .sod-box.warn { border-left-color: #b45309; background: #fffbeb; border-color: #fcd34d; }
+    .sod-box ul { margin: 6px 0 0; padding-left: 18px; font-size: 13px; }
+    .mod-section { margin-bottom: 18px; page-break-inside: avoid; }
+    .mod-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; background: #f1f5f9; border: 1px solid #cbd5e1; border-bottom: none; border-radius: 8px 8px 0 0; padding: 8px 12px; }
+    .mod-meta { display: inline-flex; align-items: center; gap: 8px; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; border: 1px solid #cbd5e1; }
+    th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid #e2e8f0; vertical-align: top; }
+    th { background: #f8fafc; font-weight: 700; color: #334155; }
+    .badge { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; border: 1px solid #cbd5e1; background: #ffffff; }
+    .badge-direct { background: #dcfce7; border-color: #16a34a; color: #166534; }
+    .badge-inherited { background: #dbeafe; border-color: #2563eb; color: #1e40af; }
+    .warn-text { color: #92400e; font-weight: 600; }
+    .footer { margin-top: 28px; padding-top: 12px; border-top: 1px solid #cbd5e1; font-size: 11px; color: #64748b; display: flex; justify-content: space-between; }
+    @media print {
+      body { padding: 12px; }
+      .mod-section { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <header class="header">
+    <div>
+      <h1>Entry.ERP — Effective Access &amp; Separation of Duties Report</h1>
+      <div class="muted">Workspace: <strong>${esc(sysName)}</strong> &middot; User: <strong>${esc(userLabel)}</strong></div>
+    </div>
+    <div class="muted" style="text-align:right;">
+      Generated: ${esc(generatedAt)}<br/>
+      Governance: <strong>${esc(govLabel)}</strong>
+    </div>
+  </header>
+
+  <section class="kpis">
+    <div class="kpi">
+      <div class="kpi-label">Effective Permissions</div>
+      <div class="kpi-val">${esc(s.effectiveCount)} <span class="muted">(${esc(s.directCount)} direct &middot; ${esc(s.inheritedCount)} auto-included)</span></div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Governance Mode</div>
+      <div class="kpi-val">${esc(govLabel)}</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">SoD Warnings</div>
+      <div class="kpi-val">${esc(uniqueConflicts.length === 0 ? 'None' : `${uniqueConflicts.length} ${tree.governanceMode === 'SINGLE_OWNER' ? 'advisory' : 'active'}`)}</div>
+    </div>
+  </section>
+
+  <section class="sod-box ${uniqueConflicts.length ? 'warn' : ''}">
+    <strong>${uniqueConflicts.length ? `Separation of Duties Summary (${uniqueConflicts.length} ${uniqueConflicts.length === 1 ? 'rule' : 'rules'})` : 'Separation of Duties Summary'}</strong>
+    ${
+      uniqueConflicts.length
+        ? `<ul>${uniqueConflicts.map((c) => `<li>${esc(c.reason)}</li>`).join('')}</ul>`
+        : '<div class="muted" style="margin-top:4px;">No Separation of Duties conflicts detected for this user.</div>'
+    }
+  </section>
+
+  <h2>Workspace Access &amp; UI/UX Breakdown</h2>
+  ${moduleSections}
+
+  <footer class="footer">
+    <span>Entry.ERP Authoritative Permission &amp; SoD Report</span>
+    <span>Prepared for ${esc(userLabel)} on ${esc(generatedAt)}</span>
+  </footer>
+</body>
+</html>`;
+  }
+
+  function downloadHtmlReport() {
+    const html = buildStandaloneReportHtml();
+    if (!html) return;
+    const slug = String(state.selectedUser?.username || 'user').replace(/[^a-z0-9_-]/gi, '-').toLowerCase();
+    const dateStr = new Date().toISOString().slice(0, 10);
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `entry-erp-access-report-${slug}-${dateStr}.html`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function printPdfReport() {
+    const html = buildStandaloneReportHtml();
+    if (!html) return;
+    const win = window.open('', '_blank', 'noopener,noreferrer');
+    if (!win) {
+      downloadHtmlReport();
+      return;
+    }
+    win.document.open();
+    win.document.write(html);
+    win.document.close();
+    win.focus();
+    setTimeout(() => win.print(), 250);
+  }
+
   function render() {
     const summary = state.tree?.summary || {
       directCount: (capPayload.capabilities || []).length,
@@ -509,9 +719,15 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
 
       <div class="v2-ptree-wrap">${renderTreeBody()}</div>
 
-      <div class="v2-wb-actions" style="margin-top:16px;">
-        <button type="button" class="v2-btn v2-btn--secondary" data-v2-goto-users="true">Edit User Roles &rarr;</button>
-        <button type="button" class="v2-btn v2-btn--ghost" data-v2-goto-org="true">Change Governance Mode &rarr;</button>
+      <div class="v2-wb-actions" style="margin-top:16px;justify-content:space-between;flex-wrap:wrap;">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="v2-btn v2-btn--secondary" data-v2-goto-users="true">Edit User Roles &rarr;</button>
+          <button type="button" class="v2-btn v2-btn--ghost" data-v2-goto-org="true">Change Governance Mode &rarr;</button>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="v2-btn v2-btn--secondary" id="v2-ptree-export-html" ${!state.tree ? 'disabled' : ''}>Export HTML Report</button>
+          <button type="button" class="v2-btn v2-btn--primary" id="v2-ptree-export-pdf" ${!state.tree ? 'disabled' : ''}>Print / Save PDF</button>
+        </div>
       </div>
     </section>`;
 
@@ -601,6 +817,9 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
         jumpToCapability(btn.getAttribute('data-tree-jump'));
       });
     });
+
+    container.querySelector('#v2-ptree-export-html')?.addEventListener('click', downloadHtmlReport);
+    container.querySelector('#v2-ptree-export-pdf')?.addEventListener('click', printPdfReport);
 
     container.querySelectorAll('[data-v2-goto-users]').forEach((btn) => {
       btn.addEventListener('click', () => {
