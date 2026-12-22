@@ -45,9 +45,9 @@ sudo ./scripts/install-entry.sh --system
 ./scripts/install-entry.sh --no-ocr
 ```
 
-#### Deployment scripts reference
+#### Deployment configuration and scripts reference
 
-The responsibilities and security boundaries of the installer, service manager, startup helper, environment updater, and fresh-install permission helper are documented in the [Deployment Scripts and System-wide Installation guide](docs/deployment-scripts.md).
+System-wide installation policy is being consolidated into the versioned configuration file `/etc/entry/entry.json`. It is separate from `.env`: deployment configuration describes installation roots, service identity, storage locations and service/runtime deployment settings; `.env` retains application runtime settings and secrets. See the [Entry Deployment Configuration design](docs/deployment-configuration.md) for the contract and migration approach, and the [Deployment Scripts and System-wide Installation guide](docs/deployment-scripts.md) for script responsibilities and security boundaries. Implementation is tracked by [#762](https://github.com/chrissherlock/entry/issues/762); migration of existing data/configuration is tracked by [#761](https://github.com/chrissherlock/entry/issues/761).
 
 #### System-wide install tree safety
 
