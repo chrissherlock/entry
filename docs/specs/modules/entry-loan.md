@@ -34,7 +34,7 @@ For businesses and corporate borrowers, `Entry.Loan` also models **Debt Modifica
 
 ### 1.2 Where `Entry.Loan` Fits in Entry.ERP
 
-`Entry.Loan` is the **authoritative debt, mortgage, and offset-interest subledger**. It consumes daily cleared offset balances from `Entry.Treasury`, computes daily interest accruals and statement audits, posts principal and interest events to `Entry.Books` via its transactional outbox (`loan_events_outbox`), and supplies deductible vs. non-deductible interest breakdowns to `Entry.Tax`.
+`Entry.Loan` is the **authoritative debt, mortgage, and offset-interest subledger**. It consumes daily cleared offset balances from `Entry.Treasury`, computes daily interest accruals and statement audits, submits supported opening, interest and repayment events to `Entry.Books` via `loan_events_outbox`; other fee and modification accounting paths must not be assumed implemented merely because Books recognises related event types, and supplies deductible vs. non-deductible interest breakdowns to `Entry.Tax`.
 
 ```mermaid
 flowchart LR
@@ -160,11 +160,11 @@ stateDiagram-v2
 
 | Event Type | Trigger | Debit Account Role | Credit Account Role | Tax Treatment |
 | :--- | :--- | :--- | :--- | :--- |
-| `loan.drawdown` | Initial facility drawdown or redraw | `treasury.cash_at_bank` | `loan.principal_payable` (`2400`) | `NONE` |
-| `loan.interest_accrued` | Monthly interest capitalisation | `loan.interest_expense` (`5600`) | `loan.principal_payable` (`2400`) | `NONE` (input-taxed financial supply) |
-| `loan.repayment` | Scheduled or extra loan repayment | `loan.principal_payable` (`2400`) | `treasury.cash_at_bank` (`1000`) | `NONE` |
-| `loan.fee_charged` | Establishment or ongoing bank fee | `loan.establishment_fee_expense` (`5620`) | `loan.principal_payable` (`2400`) or `treasury.cash_at_bank` | `NONE` |
-| `loan.modification_extinguished` | AASB 9 ≥ 10% substantial modification | Old `loan.principal_payable` (+ loss if DR) | New `loan.principal_payable` (+ gain if CR) | `NONE` |
+| `LOAN_OPENING_RECORDED` (Books handler) | Initial facility opening / drawdown where the producer contract supplies the opening amount | `treasury.cash_at_bank` | `loan.principal_payable` (`2400`) | `NONE` |
+| `LOAN_INTEREST_ACCRUED` (verified Books handler) | Interest accrual posted from the Loan outbox | `loan.interest_expense` (`5600`) | `loan.principal_payable` (`2400`) | `NONE` (input-taxed financial supply) |
+| `LOAN_REPAYMENT_POSTED` (verified Books handler) | Scheduled or extra loan repayment | `loan.principal_payable` (`2400`) | `treasury.cash_at_bank` (`1000`) | `NONE` |
+| Loan fee (no verified producer event in current register) | Establishment or ongoing bank fee | `loan.establishment_fee_expense` (`5620`) | `loan.principal_payable` (`2400`) or `treasury.cash_at_bank` | `NONE` |
+| `LOAN_MODIFIED_OR_EXTINGUISHED` / `LOAN_LIABILITY_RECLASSIFIED` (Books support only; producer not verified) | AASB 9 ≥ 10% substantial modification | Old `loan.principal_payable` (+ loss if DR) | New `loan.principal_payable` (+ gain if CR) | `NONE` |
 
 ---
 
@@ -258,8 +258,8 @@ sequenceDiagram
     Treas-->>Loan: 200 OK [ { date, cleared_balance_cents }, ... ]
     Loan->>Loan: Compute daily interest & statement variance
     Loan->>Loan: Enqueue loan.interest_accrued in loan_events_outbox
-    Loan->>Books: POST /api/v1/ledger/events (Idempotency-Key)
-    Books-->>Loan: 200 OK { books_event_id, books_journal_entry_id }
+    Loan->>Books: POST /api/v1/ledger-events (Idempotency-Key)
+    Books-->>Loan: 201 Created { eventId, journalEntryId }
     Loan-->>User: 200 OK (Audit Report + Posted Journal Ref)
 ```
 
