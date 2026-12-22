@@ -96,6 +96,7 @@ import { openProjectsDatabase } from '../../../apps/projects/db.js';
 import { openInvestmentsDatabase } from '../../../apps/investments/db.js';
 import { deidentifySystemDatabase } from './deidentify.js';
 import { assertSafeZipEntry, resolveSafePath } from '../../security/file-hardening.js';
+import { resolveCatalogStoragePath } from '../../security/catalog-paths.js';
 import {
   applyConfigPackage,
   computePackageIntegrity,
@@ -413,6 +414,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   const resolvedDataDir = path.resolve(dataDir);
   const systemsDir = path.join(resolvedDataDir, 'systems');
   const catalogDbPath = path.join(resolvedDataDir, 'catalog.db');
+  const catalogStoragePath = (relativePath, label) =>
+    resolveCatalogStoragePath(resolvedDataDir, relativePath, label);
 
   fs.mkdirSync(systemsDir, { recursive: true });
   let traceStore = null;
@@ -757,10 +760,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const erpGuid = sysRow.erpGuid || sysRow.erp_guid || '';
     const erpDbRel = sysRow.erpDbFilename || sysRow.erp_db_filename || (erpGuid ? `erps/${erpGuid}/erp.db` : '');
     return {
-      dbPath: path.join(systemsDir, sysRow.dbFilename),
-      attachmentsDir: path.join(systemsDir, sysRow.attachmentsDirname),
-      erpDir: erpGuid ? path.join(resolvedDataDir, 'erps', erpGuid) : '',
-      erpDbPath: erpDbRel ? path.join(resolvedDataDir, erpDbRel) : '',
+      dbPath: catalogStoragePath(`systems/${sysRow.dbFilename}`, 'Books database path'),
+      attachmentsDir: catalogStoragePath(`systems/${sysRow.attachmentsDirname}`, 'Attachments directory'),
+      erpDir: erpGuid ? catalogStoragePath(`erps/${erpGuid}`, 'ERP directory') : '',
+      erpDbPath: erpDbRel ? catalogStoragePath(erpDbRel, 'ERP database path') : '',
     };
   }
 
@@ -1916,7 +1919,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const base = slugifySystemName(name);
     let candidate = base;
     let i = 2;
-    while (getSystemBySlug(candidate) || fs.existsSync(path.join(systemsDir, `${candidate}.db`))) {
+    while (
+      getSystemBySlug(candidate) ||
+      fs.existsSync(catalogStoragePath(`systems/${candidate}.db`, 'Books database path'))
+    ) {
       candidate = `${base}-${i}`;
       i++;
     }
@@ -2010,8 +2016,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const slug = generateUniqueSlug(cleanName);
     const dbFilename = `${slug}.db`;
     const attachmentsDirname = path.join(slug, 'attachments');
-    const dbPath = path.join(systemsDir, dbFilename);
-    const attachmentsDir = path.join(systemsDir, attachmentsDirname);
+    const dbPath = catalogStoragePath(`systems/${dbFilename}`, 'Books database path');
+    const attachmentsDir = catalogStoragePath(`systems/${attachmentsDirname}`, 'Attachments directory');
 
     // Validate initialAdmin (Master System Administrator with Admin Duties) before creating files on disk
     const ALLOWED_MASTER_ADMIN_ROLES = new Set(['admin', 'it_admin', 'security_admin']);
@@ -2331,7 +2337,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       fs.rmSync(dbPath, { force: true });
       fs.rmSync(`${dbPath}-wal`, { force: true });
       fs.rmSync(`${dbPath}-shm`, { force: true });
-      fs.rmSync(path.join(systemsDir, slug), { recursive: true, force: true });
+      fs.rmSync(catalogStoragePath(`systems/${slug}`, 'System directory'), { recursive: true, force: true });
       throw err;
     }
   }
@@ -2400,7 +2406,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       const targetPath =
         m.moduleType === 'books'
           ? booksDbPath
-          : path.join(resolvedDataDir, 'apps', storageDir, `${sys.slug}.db`);
+          : catalogStoragePath(`apps/${storageDir}/${sys.slug}.db`, 'Module database path');
       const relDisplay =
         m.moduleType === 'books'
           ? `systems/${sys.dbFilename}`
@@ -2473,7 +2479,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       const opener = openers[modType];
       if (!opener) continue;
       const storageDir = modType === 'leases' ? 'leasing' : modType;
-      const dbFile = path.join(resolvedDataDir, 'apps', storageDir, `${sys.slug}.db`);
+      const dbFile = catalogStoragePath(`apps/${storageDir}/${sys.slug}.db`, 'Module database path');
       fs.mkdirSync(path.dirname(dbFile), { recursive: true });
       const d = opener(dbFile);
       try {
@@ -3167,8 +3173,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const slug = generateUniqueSlug(cleanName);
     const dbFilename = `${slug}.db`;
     const attachmentsDirname = path.join(slug, 'attachments');
-    const tgtDbPath = path.join(systemsDir, dbFilename);
-    const tgtAttachmentsDir = path.join(systemsDir, attachmentsDirname);
+    const tgtDbPath = catalogStoragePath(`systems/${dbFilename}`, 'Cloned Books database path');
+    const tgtAttachmentsDir = catalogStoragePath(`systems/${attachmentsDirname}`, 'Cloned attachments directory');
     fs.mkdirSync(tgtAttachmentsDir, { recursive: true });
 
     let tgtDb = null;
@@ -3401,7 +3407,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       fs.rmSync(tgtDbPath, { force: true });
       fs.rmSync(`${tgtDbPath}-wal`, { force: true });
       fs.rmSync(`${tgtDbPath}-shm`, { force: true });
-      fs.rmSync(path.join(systemsDir, slug), { recursive: true, force: true });
+      fs.rmSync(catalogStoragePath(`systems/${slug}`, 'System directory'), { recursive: true, force: true });
       throw err;
     }
   }
@@ -3880,13 +3886,13 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     fs.rmSync(dbPath, { force: true });
     fs.rmSync(`${dbPath}-wal`, { force: true });
     fs.rmSync(`${dbPath}-shm`, { force: true });
-    fs.rmSync(path.join(systemsDir, sys.slug), { recursive: true, force: true });
+    fs.rmSync(catalogStoragePath(`systems/${sys.slug}`, 'System directory'), { recursive: true, force: true });
 
     if (erpDir) {
       fs.rmSync(erpDir, { recursive: true, force: true });
     }
     for (const appDir of SATELLITE_APP_DIRS) {
-      const appDbPath = path.join(resolvedDataDir, 'apps', appDir, `${sys.slug}.db`);
+      const appDbPath = catalogStoragePath(`apps/${appDir}/${sys.slug}.db`, 'Module database path');
       fs.rmSync(appDbPath, { force: true });
       fs.rmSync(`${appDbPath}-wal`, { force: true });
       fs.rmSync(`${appDbPath}-shm`, { force: true });
@@ -4009,7 +4015,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     }
 
     for (const appDir of SATELLITE_APP_DIRS) {
-      const appDbPath = path.join(resolvedDataDir, 'apps', appDir, `${sys.slug}.db`);
+      const appDbPath = catalogStoragePath(`apps/${appDir}/${sys.slug}.db`, 'Module database path');
       if (!fs.existsSync(appDbPath)) continue;
       try {
         const appBuf = snapshotSqliteToBuffer(appDbPath, `${sys.slug}-${appDir}`);
@@ -4205,9 +4211,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         fs.writeFileSync(targetErpDbPath, erpDbBytes);
       }
       for (const { appDir, data } of appDbEntries) {
-        const destDir = path.join(resolvedDataDir, 'apps', appDir);
+        const destDir = catalogStoragePath(`apps/${appDir}`, 'Module storage directory');
         fs.mkdirSync(destDir, { recursive: true });
-        const destPath = path.join(destDir, `${targetSlug}.db`);
+        const destPath = catalogStoragePath(`apps/${appDir}/${targetSlug}.db`, 'Module database path');
         fs.rmSync(`${destPath}-wal`, { force: true });
         fs.rmSync(`${destPath}-shm`, { force: true });
         fs.writeFileSync(destPath, data);
@@ -4288,8 +4294,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const slug = generateUniqueSlug(finalName);
     const dbFilename = `${slug}.db`;
     const attachmentsDirname = path.join(slug, 'attachments');
-    const dbPath = path.join(systemsDir, dbFilename);
-    const attachmentsDir = path.join(systemsDir, attachmentsDirname);
+    const dbPath = catalogStoragePath(`systems/${dbFilename}`, 'Books database path');
+    const attachmentsDir = catalogStoragePath(`systems/${attachmentsDirname}`, 'Attachments directory');
 
     try {
       fs.writeFileSync(dbPath, dbBytes);
@@ -4341,7 +4347,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       fs.rmSync(dbPath, { force: true });
       fs.rmSync(`${dbPath}-wal`, { force: true });
       fs.rmSync(`${dbPath}-shm`, { force: true });
-      fs.rmSync(path.join(systemsDir, slug), { recursive: true, force: true });
+      fs.rmSync(catalogStoragePath(`systems/${slug}`, 'System directory'), { recursive: true, force: true });
       throw err;
     }
   }
