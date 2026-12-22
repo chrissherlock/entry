@@ -92,34 +92,56 @@ export function verifyLinuxDataPathTrust({
     if (acl.error || acl.status !== 0 || typeof acl.stdout !== 'string') {
       throw new Error('Linux ACL inspection is required; install the getfacl utility and ensure it can inspect ' + component + '.');
     }
+    const entries = new Map();
     for (const line of acl.stdout.split('\n')) {
       const entry = line.trim();
       if (!entry || entry.startsWith('#')) continue;
-      const defaultOther = /^default:other::([r-][w-][x-])$/.exec(entry);
-      if (defaultOther) {
-        if (defaultOther[1].includes('w')) {
-          throw new Error('Default ACL grants write access to everyone on ' + component + '.');
-        }
-        continue;
+      const match = /^(default:)?(user|group|mask|other):([^:]*):([r-][w-][x-])$/.exec(entry);
+      if (!match) throw new Error('Unrecognised ACL entry for ' + component + ': ' + entry);
+      const [, defaultPrefix = '', kind, qualifier, permissions] = match;
+      if ((kind === 'mask' || kind === 'other') && qualifier !== '') {
+        throw new Error('Malformed ACL entry for ' + component + ': ' + entry);
       }
-      const match = /^(default:)?(user|group):([^:]*):([r-][w-][x-])$/.exec(entry);
-      if (!match) {
-        if (/^(default:)?(mask|other)::/.test(entry)) continue;
-        throw new Error('Unrecognised ACL entry for ' + component + ': ' + entry);
+      if ((kind === 'user' || kind === 'group') && qualifier !== '' && !/^\d+$/.test(qualifier)) {
+        throw new Error('Non-numeric ACL identity for ' + component + ': ' + entry);
       }
-      const [, , kind, qualifier, permissions] = match;
+      const key = defaultPrefix + kind + ':' + qualifier;
+      if (entries.has(key)) throw new Error('Duplicate ACL entry for ' + component + ': ' + entry);
+      entries.set(key, permissions);
+    }
+    for (const required of ['user:', 'group:', 'other:']) {
+      if (!entries.has(required)) throw new Error('Incomplete ACL output for ' + component + ': missing ' + required);
+    }
+    const defaultEntries = [...entries.keys()].filter((key) => key.startsWith('default:'));
+    if (defaultEntries.length) {
+      for (const required of ['default:user:', 'default:group:', 'default:other:']) {
+        if (!entries.has(required)) throw new Error('Incomplete default ACL for ' + component + ': missing ' + required);
+      }
+    }
+    const hasNamedAccess = [...entries.keys()].some((key) => /^(user|group):[^:]+$/.test(key));
+    const hasNamedDefault = [...entries.keys()].some((key) => /^default:(user|group):[^:]+$/.test(key));
+    if ((hasNamedAccess && !entries.has('mask:')) || (hasNamedDefault && !entries.has('default:mask:'))) {
+      throw new Error('Incomplete ACL mask for ' + component + '.');
+    }
+
+    for (const [key, permissions] of entries) {
+      const isDefault = key.startsWith('default:');
+      const normalized = isDefault ? key.slice('default:'.length) : key;
+      const [, kind, qualifier] = /^(user|group|mask|other):(.*)$/.exec(normalized);
       if (!permissions.includes('w')) continue;
-      if (kind === 'user' && qualifier) {
-        if (!/^\d+$/.test(qualifier) || (Number(qualifier) !== serviceUid && Number(qualifier) !== 0)) {
+      if (kind === 'other') {
+        if (isDefault || !stickyRootAncestor) {
+          throw new Error((isDefault ? 'Default ACL' : 'Access ACL') + ' grants write access to everyone on ' + component + '.');
+        }
+      } else if (kind === 'user' && qualifier) {
+        const uid = Number(qualifier);
+        if (uid !== serviceUid && uid !== 0) {
           throw new Error('ACL grants write access to an untrusted user on ' + component + '.');
         }
       } else if (kind === 'group' && qualifier) {
-        if (!/^\d+$/.test(qualifier)) throw new Error('Cannot identify ACL group on ' + component + '.');
         assertTrustedGroup(Number(qualifier), component);
       } else if (kind === 'group' && !qualifier) {
         assertTrustedGroup(stat.gid, component);
-      } else if (kind === 'user' && !qualifier && stat.uid !== 0 && stat.uid !== serviceUid) {
-        throw new Error('Directory owner has write access but is not a trusted UID: ' + component);
       }
     }
   }
