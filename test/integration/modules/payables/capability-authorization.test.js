@@ -27,7 +27,7 @@ test('Payables batch release requires the resolved release capability', () => {
   const middleware = createPayablesCapabilityMiddleware('payables:batch:release');
 
   const releaser = invoke(middleware, {
-    modules: { payables: { operationalRole: 'approver', domainRole: '' } },
+    modules: { payables: { operationalRole: 'approver', domainRole: 'ap_payment_releaser' } },
   });
   assert.equal(releaser.nextCalled, true);
   assert.equal(releaser.statusCode, 200);
