@@ -55,7 +55,7 @@ flowchart LR
     end
 
     PAY -->|"Signed PAYROLL_DEDUCTION_ACKNOWLEDGED"| LEASE
-    TREAS -.->|"Provider remittance confirmation"| LEASE
+    TREAS -->|"Bank-evidenced provider remittance\n(Books acknowledged; signed receipt)"| LEASE
     LEASE -->|"Transactional Outbox<br/>(lease.* events)"| BOOKS
     BOOKS -->|"Ledger Event ID &<br/>Journal Entry ID Ack"| LEASE
     LEASE -->|"FBT / RFBA / ECM<br/>operational facts"| TAX
@@ -293,7 +293,8 @@ erDiagram
 ## 7. Outbox, Inter-Module Flows & Event Contracts
 
 - **Outbound (`lease_events_outbox` → `Entry.Books`):** Uses the shared destination-neutral delivery lifecycle (`PENDING → LEASED → ACKNOWLEDGED | RETRY_WAIT | DEAD_LETTER`). Each row stores `outbox_id`, `idempotency_key`, `books_event_id`, and `books_journal_entry_id` separately.
-- **Inbound (`Entry.Pay` → `Entry.Lease`):** Signed HTTP inbox (`POST /leasing/api/v1/inbox/payroll-deduction-acknowledgements`) verifies HMAC signature, entity/ledger scope, and idempotency key before crediting a novated packaging profile's pool balance (`#541`).
+- **Inbound (`Entry.Pay` → `Entry.Lease`):** Signed HTTP inbox (`POST /leasing/api/v1/inbox/payroll-deduction-acknowledgements`) verifies HMAC signature, entity/ledger scope, and idempotency key before crediting a novated packaging profile's pool balance (`#541`). This acknowledges an actual payroll deduction; a payroll instruction or pay-run posting alone is not provider remittance.
+- **Inbound (`Entry.Treasury` → `Entry.Lease`):** A separate signed operational remittance acknowledgement is accepted only after Treasury has matched and independently approved bank statement evidence and Books has acknowledged the related settlement journal. It carries the provider-remittance allocation identity and Books/Treasury provenance; it is not a Books posting request. Partial remittances are represented as separate idempotent acknowledgements against the same allocation. Reversals are separate reasoned events and never rewrite the original acknowledgement.
 
 ```mermaid
 sequenceDiagram
@@ -301,11 +302,16 @@ sequenceDiagram
     participant Lease as Entry.Lease
     participant Outbox as lease_events_outbox
     participant Books as Entry.Books
+    participant Tr as Entry.Treasury
 
     Pay->>Lease: POST /inbox/payroll-deduction-acknowledgements<br/>(Signed PAYROLL_DEDUCTION_ACKNOWLEDGED)
     Lease->>Lease: Verify signature, idempotency & profile/deed scope
     Lease->>Lease: Credit novated_pool_transactions (immutable)
     Lease-->>Pay: 200 OK (ack_id, pool_tx_id)
+
+    Tr->>Lease: Signed provider-remittance acknowledgement (after bank match + Books ack)
+    Lease->>Lease: Verify allocation, provenance, amount and idempotency
+    Lease-->>Tr: Operational receipt acknowledgement
 
     Note over Lease,Books: Monthly / Remittance / Commencement Posting
     Lease->>Outbox: Enqueue lease.* event in same DB transaction
