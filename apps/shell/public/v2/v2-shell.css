@@ -1051,3 +1051,12 @@ a {
   align-items: center;
   gap: var(--space-8);
 }
+
+.v2-pchart-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-12);
+  flex-wrap: wrap;
+  margin-bottom: var(--space-8);
+}

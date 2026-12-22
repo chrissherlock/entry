@@ -87,6 +87,7 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
     tree: null,
     filterMode: 'granted', // 'all' | 'granted' | 'conflicts'
     viewMode: 'tree', // 'tree' | 'chart'
+    chartScope: 'all', // 'all' | moduleKey (drill-down)
     selectedChartMod: '',
     search: '',
     expandedModules: new Set(),
@@ -198,6 +199,228 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
     }
   }
 
+  function renderWorkspaceActionChart(mod, activeMods) {
+    // Collect all active (direct + inherited) capabilities in this workspace
+    const modCaps = (mod.resources || [])
+      .flatMap((r) => r.capabilities.map((c) => ({ ...c, resourceLabel: r.label })))
+      .filter((c) => c.grantState !== 'none');
+
+    // Partition into Column 1 (Direct Write/Approve/Admin/Primary actions) and Column 2 (Same-module Read/Lookup prerequisites)
+    const primaryCaps = modCaps.filter((c) => c.kind === 'write' || c.kind === 'approve' || c.kind === 'admin');
+    const supportCaps = modCaps.filter((c) => c.kind === 'read' || c.kind === 'lookup');
+    // If a user is Viewer-only (no write/approve/admin), put `read` in Column 1 and `lookup` in Column 2
+    const col1 = primaryCaps.length > 0 ? primaryCaps : modCaps.filter((c) => c.kind === 'read');
+    const col2 = primaryCaps.length > 0 ? supportCaps : modCaps.filter((c) => c.kind === 'lookup');
+
+    // Column 3: Cross-workspace prerequisites referenced by any active capability in this workspace
+    const crossMap = new Map();
+    const intraEdges = [];
+    const crossEdges = [];
+    const sodEdges = [];
+    const seenSod = new Set();
+
+    const col1Keys = new Set(col1.map((c) => c.key));
+    const col2Keys = new Set(col2.map((c) => c.key));
+
+    for (const cap of modCaps) {
+      for (const p of cap.prerequisites || []) {
+        if (p.crossModule) {
+          if (!crossMap.has(p.key)) {
+            crossMap.set(p.key, {
+              key: p.key,
+              label: p.label,
+              module: p.module,
+              moduleLabel: p.moduleLabel,
+            });
+          }
+          crossEdges.push({ from: cap.key, to: p.key });
+        } else if (col1Keys.has(p.key) || col2Keys.has(p.key)) {
+          intraEdges.push({ from: cap.key, to: p.key });
+        }
+      }
+      for (const c of cap.conflicts || []) {
+        const pairKey = [cap.key, c.withKey].sort().join('|');
+        if (seenSod.has(pairKey)) continue;
+        seenSod.add(pairKey);
+        sodEdges.push({
+          from: cap.key,
+          to: c.withKey,
+          toLabel: c.withLabel,
+          toModule: c.withModule,
+          toModuleLabel: c.withModuleLabel,
+          sameMod: c.withModule === mod.key,
+          severity: c.severity,
+          reason: c.reason,
+        });
+      }
+    }
+
+    const col3 = [...crossMap.values()];
+    const rowH = 56;
+    const topPad = 58;
+    const maxRows = Math.max(1, col1.length, col2.length, col3.length);
+    const svgHeight = Math.max(340, topPad + maxRows * rowH + 44);
+    const svgWidth = 1040;
+
+    const pos = new Map();
+    col1.forEach((c, i) => pos.set(c.key, { x: 42, y: topPad + i * rowH + 22, col: 1 }));
+    col2.forEach((c, i) => pos.set(c.key, { x: 404, y: topPad + i * rowH + 22, col: 2 }));
+    col3.forEach((c, i) => pos.set(c.key, { x: 756, y: topPad + i * rowH + 22, col: 3 }));
+
+    const selected = state.selectedChartMod;
+
+    // Draw intra-workspace dependency arrows
+    const intraPaths = intraEdges
+      .map((e) => {
+        const p1 = pos.get(e.from);
+        const p2 = pos.get(e.to);
+        if (!p1 || !p2) return '';
+        const active = !selected || selected === e.from || selected === e.to;
+        const opacity = active ? '0.88' : '0.15';
+        const sw = selected && (selected === e.from || selected === e.to) ? '2.5' : '1.6';
+        if (p1.col === p2.col) {
+          // Same-column edge (e.g. Edit Bill -> Create Bill or Read -> Lookup)
+          const rx = p1.x + 256;
+          const midY = (p1.y + p2.y) / 2;
+          return `<path d="M ${rx} ${p1.y} C ${rx + 36} ${midY}, ${rx + 36} ${midY}, ${rx} ${p2.y}" fill="none" stroke="#2563eb" stroke-width="${sw}" opacity="${opacity}" marker-end="url(#ptree-arrow-blue)"/>`;
+        }
+        const x1 = p1.x + 256;
+        const x2 = p2.x - 4;
+        const midX = (x1 + x2) / 2;
+        return `<path d="M ${x1} ${p1.y} C ${midX} ${p1.y}, ${midX} ${p2.y}, ${x2} ${p2.y}" fill="none" stroke="#2563eb" stroke-width="${sw}" opacity="${opacity}" marker-end="url(#ptree-arrow-blue)"/>`;
+      })
+      .join('\n');
+
+    // Draw cross-workspace dependency arrows (Col 1/2 -> Col 3)
+    const crossPaths = crossEdges
+      .map((e) => {
+        const p1 = pos.get(e.from);
+        const p2 = pos.get(e.to);
+        if (!p1 || !p2) return '';
+        const active = !selected || selected === e.from || selected === e.to;
+        const opacity = active ? '0.88' : '0.15';
+        const sw = selected && (selected === e.from || selected === e.to) ? '2.5' : '1.6';
+        const x1 = p1.x + 256;
+        const x2 = p2.x - 4;
+        const c1x = p1.col === 1 ? x1 + 90 : (x1 + x2) / 2;
+        const c2x = (x1 + x2) / 2;
+        return `<path d="M ${x1} ${p1.y} C ${c1x} ${p1.y}, ${c2x} ${p2.y}, ${x2} ${p2.y}" fill="none" stroke="#7c3aed" stroke-width="${sw}" opacity="${opacity}" marker-end="url(#ptree-arrow-purple)"/>`;
+      })
+      .join('\n');
+
+    // Draw SoD conflict arcs between exact conflicting actions in Column 1
+    const conflictArcs = sodEdges
+      .filter((e) => e.sameMod && pos.has(e.from) && pos.has(e.to))
+      .map((e, idx) => {
+        const p1 = pos.get(e.from);
+        const p2 = pos.get(e.to);
+        const active = !selected || selected === e.from || selected === e.to;
+        const opacity = active ? '0.92' : '0.15';
+        const bulgeX = Math.max(8, 32 - (idx % 4) * 7);
+        const midY = (p1.y + p2.y) / 2;
+        return `<path d="M ${p1.x} ${p1.y} C ${bulgeX - 18} ${midY}, ${bulgeX - 18} ${midY}, ${p2.x} ${p2.y}" fill="none" stroke="#d97706" stroke-width="2" stroke-dasharray="5 3" opacity="${opacity}"><title>${esc(e.reason)}</title></path>`;
+      })
+      .join('\n');
+
+    const renderCapBox = (cap, x, y, styleType) => {
+      const isSel = selected === cap.key;
+      const ux = summarizeUiImpact(cap);
+      const hasConflict = (cap.conflicts || []).length > 0;
+      const stroke = isSel
+        ? '#1d4ed8'
+        : hasConflict
+          ? '#d97706'
+          : styleType === 'col1'
+            ? '#0f4c3a'
+            : '#2563eb';
+      const fill = isSel ? '#eff6ff' : styleType === 'col1' ? '#ffffff' : '#f8fafc';
+      const subText = ux.shortText.length > 36 ? `${ux.shortText.slice(0, 35)}…` : ux.shortText;
+      return `<g class="v2-pchart-node" data-chart-select="${esc(cap.key)}" style="cursor:pointer;">
+        <rect x="${x}" y="${y - 21}" width="256" height="42" rx="8" fill="${fill}" stroke="${stroke}" stroke-width="${isSel ? '2.2' : '1.3'}"/>
+        <text x="${x + 12}" y="${y - 4}" font-size="12" font-weight="700" fill="#0f172a">${esc(cap.label)}</text>
+        <text x="${x + 12}" y="${y + 12}" font-size="10.5" fill="#475569">${esc(subText)}</text>
+        ${hasConflict ? `<circle cx="${x + 244}" cy="${y - 10}" r="6" fill="#d97706"><title>Has SoD conflict</title></circle>` : ''}
+      </g>`;
+    };
+
+    const col1Svg = col1.map((c) => renderCapBox(c, pos.get(c.key).x, pos.get(c.key).y, 'col1')).join('\n');
+    const col2Svg = col2.map((c) => renderCapBox(c, pos.get(c.key).x, pos.get(c.key).y, 'col2')).join('\n');
+    const col3Svg =
+      col3.length > 0
+        ? col3
+            .map((l) => {
+              const p = pos.get(l.key);
+              const isSel = selected === l.key;
+              return `<g class="v2-pchart-node" data-chart-select="${esc(l.key)}" style="cursor:pointer;">
+                <rect x="${p.x}" y="${p.y - 21}" width="252" height="42" rx="21" fill="${isSel ? '#f3e8ff' : '#faf5ff'}" stroke="#7c3aed" stroke-width="${isSel ? '2.2' : '1.3'}"/>
+                <text x="${p.x + 16}" y="${p.y - 4}" font-size="12" font-weight="700" fill="#5b21b6">${esc(l.label)}</text>
+                <text x="${p.x + 16}" y="${p.y + 12}" font-size="10.5" fill="#475569">From ${esc(l.moduleLabel)}</text>
+              </g>`;
+            })
+            .join('\n')
+        : `<rect x="756" y="${topPad + 2}" width="252" height="52" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-dasharray="4 3"/>
+           <text x="882" y="${topPad + 26}" text-anchor="middle" font-size="12" font-weight="600" fill="#475569">No cross-workspace lookups</text>
+           <text x="882" y="${topPad + 42}" text-anchor="middle" font-size="11" fill="#64748b">All dependencies stay in ${esc(mod.label)}</text>`;
+
+    const crossSodNotes = sodEdges.filter((e) => !e.sameMod);
+    const crossSodHtml =
+      crossSodNotes.length > 0
+        ? `<div class="entry-control-evidence entry-control-evidence--warning" style="margin-top:10px;font-size:var(--text-xs);">
+            <strong>Cross-Workspace Conflicts Involving ${esc(mod.label)}:</strong>
+            <ul style="margin:6px 0 0;padding-left:18px;">
+              ${crossSodNotes.map((e) => `<li>${esc(e.reason)}</li>`).join('')}
+            </ul>
+          </div>`
+        : '';
+
+    const selectedInfoHtml = selected
+      ? `<div class="entry-control-evidence" style="margin-top:10px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+          <span>Highlighting dependencies for <strong>${esc(
+            modCaps.find((c) => c.key === selected)?.label || crossMap.get(selected)?.label || selected
+          )}</strong>.</span>
+          <div style="display:flex;gap:8px;">
+            <button type="button" class="v2-btn v2-btn--secondary" id="v2-pchart-open-in-tree">Open in Tree View &rarr;</button>
+            <button type="button" class="v2-btn v2-btn--ghost" id="v2-pchart-clear-sel">Show All Arrows</button>
+          </div>
+        </div>`
+      : '<p class="v2-muted" style="margin:8px 0 0;font-size:var(--text-xs);">Blue arrows = same-workspace prerequisites · Purple arrows = cross-workspace dropdown lookups · Dashed amber arcs = SoD conflicts between actions. Click any box to isolate its arrows.</p>';
+
+    return `<div class="v2-pchart-wrap">
+      <div class="v2-pchart-bar">
+        <button type="button" class="v2-btn v2-btn--ghost" id="v2-pchart-back-all">&larr; All Workspaces</button>
+        <label class="v2-ptree-filter-select">
+          <span class="v2-muted" style="font-size:var(--text-xs);font-weight:600;">Chart Scope:</span>
+          <select id="v2-pchart-scope-select" class="v2-input">
+            <option value="all">All Workspaces (Overview)</option>
+            ${activeMods.map((m) => `<option value="${esc(m.key)}" ${m.key === mod.key ? 'selected' : ''}>${esc(m.label)} (Action-Level DAG)</option>`).join('')}
+          </select>
+        </label>
+      </div>
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${svgWidth} ${svgHeight}" width="100%" role="img" aria-label="${esc(mod.label)} Action Dependency Chart" class="v2-pchart-svg">
+        <defs>
+          <marker id="ptree-arrow-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563eb"/>
+          </marker>
+          <marker id="ptree-arrow-purple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#7c3aed"/>
+          </marker>
+        </defs>
+        <rect x="0" y="0" width="${svgWidth}" height="${svgHeight}" rx="10" fill="#f8fafc"/>
+        <text x="42" y="34" font-size="12" font-weight="700" letter-spacing="0.6" fill="#0f4c3a">1. ${esc(mod.label.toUpperCase())} ACTIONS</text>
+        <text x="404" y="34" font-size="12" font-weight="700" letter-spacing="0.6" fill="#1e40af">2. SAME-WORKSPACE PREREQUISITES</text>
+        <text x="756" y="34" font-size="12" font-weight="700" letter-spacing="0.6" fill="#5b21b6">3. CROSS-WORKSPACE LOOKUPS</text>
+        ${conflictArcs}
+        ${intraPaths}
+        ${crossPaths}
+        ${col1Svg}
+        ${col2Svg}
+        ${col3Svg}
+      </svg>
+      ${crossSodHtml}
+      ${selectedInfoHtml}
+    </div>`;
+  }
+
   function renderDependencyChart() {
     if (state.loading) {
       return '<p class="v2-muted" role="status">Loading dependency chart&hellip;</p>';
@@ -214,6 +437,12 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
     const activeMods = (tree.modules || []).filter((m) => m.grantedCount + m.inheritedCount > 0);
     if (activeMods.length === 0) {
       return '<div class="entry-control-evidence">This user has no active workspace permissions to chart.</div>';
+    }
+
+    // Drill-down view if a specific workspace is selected
+    if (state.chartScope && state.chartScope !== 'all') {
+      const targetMod = activeMods.find((m) => m.key === state.chartScope);
+      if (targetMod) return renderWorkspaceActionChart(targetMod, activeMods);
     }
 
     // Collect cross-workspace auto-included dependencies (sourceMod -> targetLookup)
@@ -376,15 +605,25 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
       ? `<div class="entry-control-evidence" style="margin-top:10px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
           <span>Highlighting connections for <strong>${esc(
             activeMods.find((m) => m.key === selected)?.label || lookupMap.get(selected)?.label || selected
-          )}</strong>. Click again or clear to view all links.</span>
-          <div style="display:flex;gap:8px;">
+          )}</strong>.</span>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            ${activeMods.some((m) => m.key === selected) ? `<button type="button" class="v2-btn v2-btn--primary" data-chart-drill="${esc(selected)}">Drill Into Action Chart &rarr;</button>` : ''}
             <button type="button" class="v2-btn v2-btn--secondary" id="v2-pchart-open-in-tree">Open in Tree View &rarr;</button>
             <button type="button" class="v2-btn v2-btn--ghost" id="v2-pchart-clear-sel">Show All Links</button>
           </div>
         </div>`
-      : '<p class="v2-muted" style="margin:8px 0 0;font-size:var(--text-xs);">Tip: Click any workspace or shared dropdown pill in the chart to isolate its connections.</p>';
+      : '<p class="v2-muted" style="margin:8px 0 0;font-size:var(--text-xs);">Tip: Choose a workspace in <strong>Chart Scope</strong> above (or double-click any workspace card) to drill into its full action-level dependency chart.</p>';
 
     return `<div class="v2-pchart-wrap">
+      <div class="v2-pchart-bar">
+        <label class="v2-ptree-filter-select">
+          <span class="v2-muted" style="font-size:var(--text-xs);font-weight:600;">Chart Scope:</span>
+          <select id="v2-pchart-scope-select" class="v2-input">
+            <option value="all" selected>All Workspaces (Overview)</option>
+            ${activeMods.map((m) => `<option value="${esc(m.key)}">${esc(m.label)} (Action-Level DAG)</option>`).join('')}
+          </select>
+        </label>
+      </div>
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${svgWidth} ${svgHeight}" width="100%" role="img" aria-label="Workspace Dependencies and Separation of Duties Chart" class="v2-pchart-svg">
         <defs>
           <marker id="ptree-arrow-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
@@ -1061,11 +1300,39 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
       });
     });
 
+    container.querySelector('#v2-pchart-scope-select')?.addEventListener('change', (e) => {
+      state.chartScope = e.target.value || 'all';
+      state.selectedChartMod = '';
+      render();
+    });
+
+    container.querySelector('#v2-pchart-back-all')?.addEventListener('click', () => {
+      state.chartScope = 'all';
+      state.selectedChartMod = '';
+      render();
+    });
+
+    container.querySelectorAll('[data-chart-drill]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.chartScope = btn.getAttribute('data-chart-drill') || 'all';
+        state.selectedChartMod = '';
+        render();
+      });
+    });
+
     container.querySelectorAll('[data-chart-select]').forEach((el) => {
       el.addEventListener('click', () => {
         const key = el.getAttribute('data-chart-select') || '';
         state.selectedChartMod = state.selectedChartMod === key ? '' : key;
         render();
+      });
+      el.addEventListener('dblclick', () => {
+        const key = el.getAttribute('data-chart-select') || '';
+        if (state.chartScope === 'all' && key && !key.includes(':')) {
+          state.chartScope = key;
+          state.selectedChartMod = '';
+          render();
+        }
       });
     });
 
