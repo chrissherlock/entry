@@ -52,11 +52,20 @@
               <option value="WIRE">Wire Transfer</option>
             </select>
           </label>
-          <label>Total Amount (cents) <input name="totalCents" type="number" min="1" required value="50000" /></label>
           <button class="btn primary" type="submit">Create Batch</button>
         </form>
       </section>
     </div>
+
+    <section class="mod-card" style="margin-top:1rem;">
+      <h2>Add Invoice to Draft Payment Batch</h2>
+      <form id="ap-item-form" class="mod-form">
+        <label>Draft Payment Batch <select name="batchId" required><option value="">Create a draft batch first</option></select></label>
+        <label>Posted Supplier Invoice <select name="invoiceId" required><option value="">No eligible invoices</option></select></label>
+        <p style="margin:0;font-size:0.82rem;opacity:0.8;">The full outstanding invoice balance is allocated automatically. Partial payments and multi-invoice batches are not yet supported.</p>
+        <button class="btn primary" type="submit">Add Invoice to Batch</button>
+      </form>
+    </section>
 
     <section class="mod-card" style="margin-top:1rem;">
       <h2>Suppliers</h2>
@@ -69,8 +78,8 @@
     <section class="mod-card" style="margin-top:1rem;">
       <h2>Payment Batches</h2>
       <table class="mod-table">
-        <thead><tr><th>Batch #</th><th>Date</th><th>Total</th><th>Status</th><th>Prepared By</th><th>Action</th></tr></thead>
-        <tbody id="ap-batches-tbody"><tr><td colspan="6">Loading…</td></tr></tbody>
+        <thead><tr><th>Batch #</th><th>Date</th><th>Currency</th><th>Items</th><th>Total</th><th>Status</th><th>Prepared By</th><th>Action</th></tr></thead>
+        <tbody id="ap-batches-tbody"><tr><td colspan="8">Loading…</td></tr></tbody>
       </table>
     </section>
   </main>
