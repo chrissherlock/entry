@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import { parseTraceConfig } from './models/diagnostics/trace-config.js';
 
 /**
@@ -39,10 +40,49 @@ export function validateRuntimeConfig(env = process.env) {
   }
 
   const trustProxyRaw = String(env.ENTRY_TRUST_PROXY ?? 'false').trim().toLowerCase();
-  if (trustProxyRaw === 'true' || trustProxyRaw === '*') {
+  let trustProxy = false;
+  if (trustProxyRaw === 'true') {
+    trustProxy = true;
     warnings.push(
-      'ENTRY_TRUST_PROXY is set to a wildcard/boolean true; prefer an explicit hop count (e.g. "1") or loopback subnet.'
+      'ENTRY_TRUST_PROXY=true trusts forwarded headers from any source; configure a specific hop count or trusted proxy IP/subnet whenever possible.'
     );
+  } else if (trustProxyRaw === 'false') {
+    trustProxy = false;
+  } else if (/^\\d+$/.test(trustProxyRaw)) {
+    const hops = Number(trustProxyRaw);
+    if (!Number.isSafeInteger(hops) || hops < 0 || hops > 255) {
+      errors.push('ENTRY_TRUST_PROXY hop count must be an integer between 0 and 255.');
+    } else {
+      trustProxy = hops;
+    }
+  } else if (trustProxyRaw) {
+    const entries = trustProxyRaw.split(',').map((entry) => entry.trim()).filter(Boolean);
+    const validAliases = new Set(['loopback', 'linklocal', 'uniquelocal']);
+    const invalidEntries = entries.filter((entry) => {
+      if (validAliases.has(entry)) return false;
+      const slash = entry.lastIndexOf('/');
+      const address = slash === -1 ? entry : entry.slice(0, slash);
+      const prefixText = slash === -1 ? null : entry.slice(slash + 1);
+      const family = isIP(address);
+      if (!family) return true;
+      if (prefixText === null) return false;
+      if (!/^\\d+$/.test(prefixText)) return true;
+      const prefix = Number(prefixText);
+      return prefix < 0 || prefix > (family === 4 ? 32 : 128);
+    });
+    if (invalidEntries.length > 0 || entries.length === 0) {
+      errors.push(
+        `ENTRY_TRUST_PROXY must be false/true, a hop count from 0 to 255, or a comma-separated list of IP addresses, CIDRs, loopback, linklocal, or uniquelocal (invalid: "${invalidEntries.join(', ') || trustProxyRaw}").`
+      );
+    } else {
+      trustProxy = entries.join(',');
+      if (entries.includes('0.0.0.0/0') || entries.includes('::/0') ||
+          entries.includes('uniquelocal') || entries.includes('linklocal')) {
+        warnings.push('ENTRY_TRUST_PROXY includes a broad trusted network; ensure only controlled reverse proxies can reach the application.');
+      }
+    }
+  } else {
+    errors.push('ENTRY_TRUST_PROXY must not be empty; use false to disable proxy trust.');
   }
 
   if (isProd && disableRateLimit) {
@@ -63,7 +103,7 @@ export function validateRuntimeConfig(env = process.env) {
       disableRateLimit,
       disableAuthLockout,
       port: Number.isInteger(rawPort) ? rawPort : 3000,
-      trustProxy: trustProxyRaw,
+      trustProxy,
       tracing,
     },
   };
