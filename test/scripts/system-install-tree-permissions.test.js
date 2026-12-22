@@ -139,5 +139,8 @@ test('installer invokes permission helper only for a clone created in this run',
   const existingTreeCheck = source.indexOf('UNSAFE_OWNER=');
   assert.ok(existingTreeCheck >= 0 && clone > existingTreeCheck);
   assert.ok(helper > clone, 'permission helper must run after the clone');
-  assert.match(source.slice(source.indexOf('if [[ "$SYSTEM_WIDE" == "true" && "$FRESH_SYSTEM_INSTALL" == "true" ]]'), helper), /FRESH_SYSTEM_INSTALL/);
+  const freshMarker = source.indexOf('FRESH_SYSTEM_INSTALL="true"');
+  const guardedBlock = source.indexOf('if [[ "$SYSTEM_WIDE" == "true" && "$FRESH_SYSTEM_INSTALL" == "true" ]]');
+  assert.ok(freshMarker > 0 && freshMarker < clone, 'fresh-install marker must be set before clone');
+  assert.ok(guardedBlock > clone && helper > guardedBlock, 'permission helper must run only after fresh clone');
 });
