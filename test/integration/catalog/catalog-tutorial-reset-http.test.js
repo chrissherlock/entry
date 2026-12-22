@@ -94,6 +94,16 @@ test('#658: authenticated tutorial user can reset only the active tutorial syste
     assert.ok(catalog.getSystemById(own.id), 'the active tutorial must survive a denied cross-system request');
     assert.ok(catalog.getSystemById(other.id), 'the other tutorial must survive a denied cross-system request');
 
+    const malformedAttempt = await postJson(
+      baseUrl,
+      '/api/v1/catalog/tutorial/reset',
+      { systemId: 'not-a-system-id', signOut: false },
+      cookie
+    );
+    assert.equal(malformedAttempt.status, 403);
+    assert.ok(catalog.getSystemById(own.id), 'active tutorial must survive a malformed-ID request');
+    assert.ok(catalog.getSystemById(other.id), 'other tutorial must survive a malformed-ID request');
+
     const reset = await postJson(
       baseUrl,
       '/api/v1/catalog/tutorial/reset',
@@ -360,6 +370,58 @@ test('#658: archived and legacy-name-only system sessions cannot self-service re
     );
     assert.equal(legacyDenied.status, 403);
     assert.ok(catalog.getSystemById(legacy.id), 'legacy-name/slug-only system must remain');
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await catalog.closeAll();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+
+test('#658: stale system session cannot reset another tutorial over HTTP', async () => {
+  const dir = makeTempDir();
+  const catalog = makeCatalogWithAdmin(dir);
+  const password = 'StaleTutorialPassword#2026!';
+  const stale = catalog.createSystem({
+    name: 'Stale Tutorial Session',
+    currency: 'AUD',
+    isTutorial: true,
+    provisionModulesNow: false,
+    initialAdmin: {
+      username: 'stale.owner',
+      password,
+      givenName: 'Stale',
+      familyName: 'Owner',
+      adminRole: 'admin',
+    },
+  });
+  const survivor = catalog.createSystem({
+    name: 'Surviving Tutorial',
+    currency: 'AUD',
+    isTutorial: true,
+    provisionModulesNow: false,
+  });
+  const app = createApp(catalog, { disableRateLimit: true, disableAuthLockout: true });
+  const { server, baseUrl } = await startServer(app);
+  try {
+    const login = await postJson(baseUrl, '/api/v1/auth/login', {
+      systemSlug: stale.slug,
+      username: 'stale.owner',
+      password,
+    });
+    assert.equal(login.status, 200);
+    const cookie = (login.headers.get('set-cookie') || '').split(';')[0];
+    assert.ok(cookie);
+
+    catalog.deleteSystem(stale.id, 'catalog.admin');
+    const denied = await postJson(
+      baseUrl,
+      '/api/v1/catalog/tutorial/reset',
+      { systemId: survivor.id, signOut: false },
+      cookie
+    );
+    assert.ok([401, 403].includes(denied.status), `stale session should be denied, got ${denied.status}`);
+    assert.ok(catalog.getSystemById(survivor.id), 'surviving tutorial must remain');
   } finally {
     await new Promise((resolve) => server.close(resolve));
     await catalog.closeAll();
