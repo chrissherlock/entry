@@ -253,7 +253,26 @@ if [[ "$SYSTEM_WIDE" == "true" && "$CONFIG_PRESENT" != "true" ]]; then
       DATA_DIR="$( "$NODE_BIN" -e 'const path=require("node:path"); process.stdout.write(path.resolve(process.argv[1], process.argv[2]))' "$INSTALL_DIR" "$DATA_DIR" )"
       DATA_DIR_RESOLVED="true"
     fi
- 
+    if [[ -f "$INSTALL_DIR/.env" ]]; then
+      "$NODE_BIN" --input-type=module - "$INSTALL_DIR" "$DATA_DIR" <<'NODE'
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+const installDir = process.argv[2];
+const requested = path.resolve(installDir, process.argv[3]);
+const helperUrl = pathToFileURL(path.join(installDir, 'scripts', 'read-env-file.mjs')).href;
+const { readEnvPathSettings } = await import(helperUrl);
+const settings = readEnvPathSettings(path.join(installDir, '.env'));
+if (Object.hasOwn(settings, 'DATA_DIR') || Object.hasOwn(settings, 'DB_PATH')) {
+  const { resolveDataDirectory } = await import(pathToFileURL(path.join(installDir, 'scripts', 'resolve-data-dir.mjs')).href);
+  const existing = resolveDataDirectory({ installDir, envSettings: settings });
+  if (existing !== requested) {
+    console.error('The existing configured data directory is ' + existing + '. Changing it to ' + requested + ' requires the explicit verified migration workflow.');
+    process.exit(1);
+  }
+}
+NODE
+    fi
+
     if "$NODE_BIN" --input-type=module - "$INSTALL_DIR" <<'NODE'
 import fs from 'node:fs';
 import path from 'node:path';
