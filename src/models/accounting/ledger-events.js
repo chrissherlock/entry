@@ -152,6 +152,7 @@ export const SUPPORTED_LEDGER_EVENT_TYPES = Object.freeze([
   'TREASURY_OPENING_RECORDED',
   'TREASURY_TRANSFER_SETTLED',
   'TREASURY_AR_RECEIPT_SETTLED',
+  'TREASURY_AP_PAYMENT_SETTLED',
   'TREASURY_BANK_FEE_POSTED',
   'TREASURY_INTEREST_EARNED',
   'TREASURY_DEPOSIT_PLACED',
@@ -282,6 +283,31 @@ export function ensureLedgerEventsSchema(db) {
       journal_entry_id INTEGER NOT NULL REFERENCES journal_entries(id) ON DELETE RESTRICT,
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
       UNIQUE (entity_id, ledger_id, source_ar_receipt_event_id),
+      UNIQUE (entity_id, ledger_id, treasury_module_guid, treasury_transaction_id),
+      UNIQUE (entity_id, ledger_id, treasury_module_guid, statement_line_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS treasury_ap_payment_settlements (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      entity_id TEXT NOT NULL,
+      ledger_id INTEGER NOT NULL,
+      payables_payment_item_id INTEGER NOT NULL,
+      source_payables_invoice_event_id INTEGER NOT NULL,
+      treasury_module_guid TEXT NOT NULL,
+      treasury_transaction_id INTEGER NOT NULL,
+      treasury_account_id INTEGER NOT NULL,
+      statement_import_id INTEGER NOT NULL,
+      statement_file_sha256 TEXT NOT NULL,
+      statement_line_id INTEGER NOT NULL,
+      ap_control_account_id INTEGER NOT NULL,
+      bank_gl_account_id INTEGER NOT NULL,
+      amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+      currency TEXT NOT NULL,
+      idempotency_key TEXT NOT NULL UNIQUE,
+      journal_entry_id INTEGER NOT NULL REFERENCES journal_entries(id) ON DELETE RESTRICT,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      UNIQUE (entity_id, ledger_id, payables_payment_item_id),
+      UNIQUE (entity_id, ledger_id, source_payables_invoice_event_id),
       UNIQUE (entity_id, ledger_id, treasury_module_guid, treasury_transaction_id),
       UNIQUE (entity_id, ledger_id, treasury_module_guid, statement_line_id)
     );
@@ -628,6 +654,90 @@ export function createLedgerEventsService(db, ledger) {
         bankAccountId: bankGlAccountId,
         arCashClearingAccountId: Number(clearingLine.accountId),
         arModuleGuid: sourceJournal.sourceModuleGuid || null,
+      },
+    };
+  }
+
+  function buildTreasuryApPaymentSettlement({ resolvedLedger, sourceModuleGuid, entityId, payload = {} } = {}) {
+    const paymentItemId = Number(payload.payablesPaymentItemId);
+    const sourceInvoiceEventId = Number(payload.sourcePayablesInvoiceEventId);
+    const treasuryTransactionId = Number(payload.treasuryTransactionId || payload.transactionId);
+    const treasuryAccountId = Number(payload.treasuryAccountId);
+    const statementImportId = Number(payload.statementImportId);
+    const statementFileSha256 = String(payload.statementFileSha256 || '').trim().toLowerCase();
+    const statementLineId = Number(payload.statementLineId);
+    const bankGlAccountId = Number(payload.bankGlAccountId);
+    const amountCents = Number(payload.amountCents);
+    const currency = String(payload.currency || '').trim().toUpperCase();
+    const requiredIds = [paymentItemId, sourceInvoiceEventId, treasuryTransactionId, treasuryAccountId, statementImportId, statementLineId, bankGlAccountId];
+    if (!sourceModuleGuid || requiredIds.some((id) => !Number.isSafeInteger(id) || id <= 0) ||
+        !/^[a-f0-9]{64}$/.test(statementFileSha256) || !Number.isSafeInteger(amountCents) || amountCents <= 0) {
+      throw new LedgerError('Treasury AP settlement requires a Payables payment item, source invoice event, verified Treasury module, statement provenance, bank account and positive integer-cent amount.', 400, 'TREASURY_AP_SETTLEMENT_PAYLOAD_INVALID', { nonRetryable: true });
+    }
+    if (!currency || currency !== String(resolvedLedger.currency || '').toUpperCase()) {
+      throw new LedgerError('Treasury AP settlement currency must equal the Books ledger functional currency.', 422, 'TREASURY_AP_SETTLEMENT_CURRENCY_MISMATCH', { expectedCurrency: resolvedLedger.currency, actualCurrency: currency, nonRetryable: true });
+    }
+
+    const sourceEvent = db.prepare("SELECT id, event_type AS eventType, source_system AS sourceSystem, entity_id AS entityId, ledger_id AS ledgerId, journal_entry_id AS journalEntryId FROM ledger_events_inbox WHERE id = ?").get(sourceInvoiceEventId);
+    if (!sourceEvent || sourceEvent.eventType !== 'PAYABLES_INVOICE_POSTED' || sourceEvent.sourceSystem !== 'entry.books.ap' ||
+        sourceEvent.entityId !== String(entityId) || Number(sourceEvent.ledgerId) !== Number(resolvedLedger.id)) {
+      throw new LedgerError('Referenced Payables invoice event does not exist in this entity and ledger or is not a posted PAYABLES_INVOICE_POSTED event.', 409, 'PAYABLES_INVOICE_SOURCE_EVENT_INVALID', { sourcePayablesInvoiceEventId: sourceInvoiceEventId, nonRetryable: true });
+    }
+
+    const sourceJournal = db.prepare('SELECT source_module_key AS sourceModuleKey, source_module_guid AS sourceModuleGuid, voided_by_entry_id AS voidedByEntryId FROM journal_entries WHERE id = ? AND ledger_id = ?').get(Number(sourceEvent.journalEntryId), Number(resolvedLedger.id));
+    if (!sourceJournal || sourceJournal.sourceModuleKey !== 'entry.books.ap' || sourceJournal.voidedByEntryId) {
+      throw new LedgerError('Source Payables invoice journal is missing its Payables producer provenance or has been voided.', 409, 'PAYABLES_INVOICE_SOURCE_JOURNAL_INVALID', { sourcePayablesInvoiceEventId: sourceInvoiceEventId, nonRetryable: true });
+    }
+
+    const invoiceLines = db.prepare('SELECT jl.account_id AS accountId, jl.debit_cents AS debitCents, jl.credit_cents AS creditCents, a.type, a.is_active AS isActive, a.is_contra AS isContra, a.is_control_account AS isControlAccount, a.owner_module_key AS ownerModuleKey, a.owner_module_guid AS ownerModuleGuid, a.normal_side AS normalSide FROM journal_lines jl JOIN accounts a ON a.id = jl.account_id WHERE jl.entry_id = ? ORDER BY jl.id ASC').all(Number(sourceEvent.journalEntryId));
+    const apLines = invoiceLines.filter((line) => Number(line.creditCents) > 0 && Number(line.debitCents) === 0 &&
+      line.type === 'liability' && Boolean(line.isActive) && !Boolean(line.isContra) && Boolean(line.isControlAccount) &&
+      line.ownerModuleKey === 'entry.books.ap' && line.normalSide === 'credit');
+    if (apLines.length !== 1 || Number(apLines[0].creditCents) !== amountCents ||
+        invoiceLines.length < 2 || invoiceLines.some((line) => Number(line.debitCents) < 0 || Number(line.creditCents) < 0) ||
+        invoiceLines.reduce((sum, line) => sum + Number(line.debitCents), 0) !== amountCents ||
+        invoiceLines.reduce((sum, line) => sum + Number(line.creditCents), 0) !== amountCents ||
+        (apLines[0].ownerModuleGuid && String(apLines[0].ownerModuleGuid) !== String(sourceJournal.sourceModuleGuid || ''))) {
+      throw new LedgerError('Source Payables invoice journal does not contain the exact AP-owned liability credit for the full settlement amount.', 409, 'PAYABLES_INVOICE_SOURCE_JOURNAL_INVALID', { sourcePayablesInvoiceEventId: sourceInvoiceEventId, nonRetryable: true });
+    }
+
+    const bankAccount = ledger.listAccounts(resolvedLedger.id).find((account) => Number(account.id) === bankGlAccountId);
+    if (!bankAccount || !bankAccount.isActive || !bankAccount.isControlAccount || bankAccount.type !== 'asset' ||
+        bankAccount.isContra || bankAccount.ownerModuleKey !== 'entry.treasury' ||
+        (bankAccount.ownerModuleGuid && String(bankAccount.ownerModuleGuid) !== String(sourceModuleGuid))) {
+      throw new LedgerError('Treasury bank GL account must be an active Treasury-owned asset control account for the signed Treasury module instance.', 403, 'TREASURY_BANK_CONTROL_ACCOUNT_INVALID', { bankGlAccountId, nonRetryable: true });
+    }
+
+    const prior = db.prepare('SELECT id FROM treasury_ap_payment_settlements WHERE entity_id = ? AND ledger_id = ? AND (payables_payment_item_id = ? OR source_payables_invoice_event_id = ? OR (treasury_module_guid = ? AND treasury_transaction_id = ?) OR (treasury_module_guid = ? AND statement_line_id = ?))').get(
+      String(entityId), Number(resolvedLedger.id), paymentItemId, sourceInvoiceEventId, String(sourceModuleGuid), treasuryTransactionId, String(sourceModuleGuid), statementLineId
+    );
+    if (prior) {
+      throw new LedgerError('Payables item, source invoice event, Treasury transaction or statement line has already been used by a settlement.', 409, 'TREASURY_AP_SETTLEMENT_ALREADY_EXISTS', { settlementId: Number(prior.id), nonRetryable: true });
+    }
+
+    return {
+      kind: 'AP_SUPPLIER_BANK_SETTLEMENT',
+      amountCents,
+      payablesPaymentItemId: paymentItemId,
+      sourcePayablesInvoiceEventId: sourceInvoiceEventId,
+      treasuryTransactionId,
+      treasuryAccountId,
+      statementImportId,
+      statementFileSha256,
+      statementLineId,
+      bankGlAccountId,
+      apControlAccountId: Number(apLines[0].accountId),
+      currency,
+      lines: [
+        { accountId: Number(apLines[0].accountId), debit: formatCentsToDecimal(amountCents), credit: '0' },
+        { accountId: bankGlAccountId, debit: '0', credit: formatCentsToDecimal(amountCents) },
+      ],
+      settlementContract: {
+        kind: 'AP_SUPPLIER_BANK_SETTLEMENT',
+        payablesPaymentItemId: paymentItemId,
+        apControlAccountId: Number(apLines[0].accountId),
+        bankAccountId: bankGlAccountId,
+        treasuryModuleGuid: String(sourceModuleGuid),
       },
     };
   }
@@ -1469,6 +1579,20 @@ export function createLedgerEventsService(db, ledger) {
             payload,
           });
           lines = settlementData.lines;
+        } else if (cleanType === 'TREASURY_AP_PAYMENT_SETTLED') {
+          if (cleanSource !== 'entry.treasury' || !verifiedModuleProducer || !sourceModuleGuid) {
+            throw new LedgerError('TREASURY_AP_PAYMENT_SETTLED requires the signed Entry.Treasury module producer identity.', 403, 'UNTRUSTED_EVENT_PRODUCER', { nonRetryable: true });
+          }
+          if (matchedRule) {
+            throw new LedgerError('TREASURY_AP_PAYMENT_SETTLED has a fixed Books-owned posting contract and cannot be overridden by a configurable posting rule.', 422, 'TREASURY_AP_SETTLEMENT_POSTING_RULE_FORBIDDEN', { nonRetryable: true });
+          }
+          settlementData = buildTreasuryApPaymentSettlement({
+            resolvedLedger,
+            sourceModuleGuid,
+            entityId: cleanEntity,
+            payload,
+          });
+          lines = settlementData.lines;
         } else if (cleanType === 'PAYABLES_INVOICE_POSTED') {
           const subtotalCents = Number(payload.subtotalCents);
           const taxAccount = Number(payload.taxCents) > 0
@@ -1932,7 +2056,7 @@ export function createLedgerEventsService(db, ledger) {
         
         const now = utcNowIso();
         let settlementId = null;
-        if (settlementData) {
+        if (settlementData?.kind === 'AR_RECEIPT_BANK_SETTLEMENT') {
           const settlementInfo = db.prepare(
             'INSERT INTO treasury_ar_receipt_settlements (entity_id, ledger_id, source_ar_receipt_event_id, treasury_module_guid, treasury_transaction_id, treasury_account_id, statement_import_id, statement_file_sha256, statement_line_id, bank_gl_account_id, amount_cents, currency, idempotency_key, journal_entry_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
           ).run(
@@ -1942,6 +2066,19 @@ export function createLedgerEventsService(db, ledger) {
             settlementData.statementFileSha256, settlementData.statementLineId,
             settlementData.bankGlAccountId, settlementData.amountCents,
             settlementData.currency, cleanKey, Number(journalEntry.id), now
+          );
+          settlementId = Number(settlementInfo.lastInsertRowid);
+        } else if (settlementData?.kind === 'AP_SUPPLIER_BANK_SETTLEMENT') {
+          const settlementInfo = db.prepare(
+            'INSERT INTO treasury_ap_payment_settlements (entity_id, ledger_id, payables_payment_item_id, source_payables_invoice_event_id, treasury_module_guid, treasury_transaction_id, treasury_account_id, statement_import_id, statement_file_sha256, statement_line_id, ap_control_account_id, bank_gl_account_id, amount_cents, currency, idempotency_key, journal_entry_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+          ).run(
+            cleanEntity, Number(resolvedLedger.id), settlementData.payablesPaymentItemId,
+            settlementData.sourcePayablesInvoiceEventId, String(sourceModuleGuid),
+            settlementData.treasuryTransactionId, settlementData.treasuryAccountId,
+            settlementData.statementImportId, settlementData.statementFileSha256,
+            settlementData.statementLineId, settlementData.apControlAccountId,
+            settlementData.bankGlAccountId, settlementData.amountCents,
+            settlementData.currency, cleanKey, Number(journalEntry.id)
           );
           settlementId = Number(settlementInfo.lastInsertRowid);
         }
