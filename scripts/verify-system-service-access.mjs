@@ -43,12 +43,14 @@ export function verifySystemServiceAccess({
   if (!serviceUser || !serviceGroup || serviceUser === 'root' || serviceGroup === 'root') {
     throw new Error('A dedicated non-root service user and group are required for access preflight.');
   }
-  inspect(fsApi, paths.installRoot, 'Installation root', 'directory');
-  inspect(fsApi, paths.launcher, 'Runtime launcher', 'file');
-  inspect(fsApi, paths.packageJson, 'Application package manifest', 'file');
-  inspect(fsApi, paths.dependencies, 'Dependency directory', 'directory');
-  inspect(fsApi, paths.environmentFile, 'Runtime environment file', 'file');
-  inspect(fsApi, paths.dataDirectory, 'Persistent data directory', 'directory');
+  if (!dryRun) {
+    inspect(fsApi, paths.installRoot, 'Installation root', 'directory');
+    inspect(fsApi, paths.launcher, 'Runtime launcher', 'file');
+    inspect(fsApi, paths.packageJson, 'Application package manifest', 'file');
+    inspect(fsApi, paths.dependencies, 'Dependency directory', 'directory');
+    inspect(fsApi, paths.environmentFile, 'Runtime environment file', 'file');
+    inspect(fsApi, paths.dataDirectory, 'Persistent data directory', 'directory');
+  }
 
   const report = Object.freeze({
     serviceUser, serviceGroup, ...paths,

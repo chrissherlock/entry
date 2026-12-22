@@ -334,10 +334,6 @@ NODE
         exit 0
         ;;
       install)
-        if [[ "$DRY_RUN" == "true" ]]; then
-          render_template "$UNIT_TPL" "" "$SVC_USER" "$SVC_GROUP" "" "$SYSTEMD_DATA_DIR" "$SYSTEMD_ENV_FILE" "$SYSTEMD_HOST" "$SYSTEMD_PORT" "$SYSTEMD_NODE_ENV"
-          exit 0
-        fi
         ACCESS_PREFLIGHT_ARGS=(
           --install-root "$REPO_DIR"
           --launcher "$REPO_DIR/scripts/start-entry.sh"
@@ -348,6 +344,11 @@ NODE
           --service-user "$SVC_USER"
           --service-group "$SVC_GROUP"
         )
+        if [[ "$DRY_RUN" == "true" ]]; then
+          "$NODE_BIN" "$REPO_DIR/scripts/verify-system-service-access.mjs" "${ACCESS_PREFLIGHT_ARGS[@]}" --dry-run
+          render_template "$UNIT_TPL" "" "$SVC_USER" "$SVC_GROUP" "" "$SYSTEMD_DATA_DIR" "$SYSTEMD_ENV_FILE" "$SYSTEMD_HOST" "$SYSTEMD_PORT" "$SYSTEMD_NODE_ENV"
+          exit 0
+        fi
         "$NODE_BIN" "$REPO_DIR/scripts/verify-system-service-access.mjs" "${ACCESS_PREFLIGHT_ARGS[@]}"
         chmod +x "$REPO_DIR/scripts/start-entry.sh"
         render_template "$UNIT_TPL" "" "$SVC_USER" "$SVC_GROUP" "" "$SYSTEMD_DATA_DIR" "$SYSTEMD_ENV_FILE" "$SYSTEMD_HOST" "$SYSTEMD_PORT" "$SYSTEMD_NODE_ENV" > "$UNIT_DEST"
