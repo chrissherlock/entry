@@ -2,6 +2,38 @@
 
 These rules are mandatory for all coding, UI, API, and documentation work in this repository.
 
+## Project & Environment Context
+
+- **Application:** `Entry` (`chrissherlock/entry`), an API-first double-entry bookkeeping and ERP platform built on **Node.js** and **SQLite**.
+- **Module Topology:** Core ledger (`Entry.Books`) plus satellite modules (`Leasing`, `Loan`, `Stock`, `Payroll`, `Receivables`, `Treasury`, `Payables`, `Tax`, `Assets`, `Projects`, `Investments`).
+- **Dev Environment:** macOS (Apple Silicon), terminal-centric workflow (`git`, `gh`, `node`).
+
+## Node.js & Code Quality Standards
+
+- **Short, Single-Responsibility Functions:** Keep functions small and focused on one clear task (aim for ~20–30 lines). Extract cohesive helpers rather than letting route handlers or service methods sprawl.
+- **Flat Control Flow:** Prefer early returns and guard clauses over deep `if`/`else` nesting (keep nesting to 2–3 levels max).
+- **Clean Layering & Modularity:**
+  - Group code by domain/module feature rather than dumping everything into generic buckets.
+  - Keep HTTP routes/controllers thin: validate input, check permissions, delegate to domain/service modules, and return a clean response.
+  - Keep pure accounting and business calculations free of HTTP and database coupling so they are trivial to unit-test.
+  - Isolate SQLite queries in dedicated data-access/repository functions; always use parameterized queries—never interpolate values into SQL strings.
+- **Function & Variable Naming:**
+  - Avoid `handle`, `process`, or `prepare` in function names unless unavoidable or genuinely the most accurate domain term. Use specific, intention-revealing verbs (e.g., `postJournalEntry`, `reconcileClearingBalance`, `validatePayRun`).
+  - Use clear, descriptive names rather than cryptic abbreviations.
+- **Formatting & Readability:**
+  - Follow the repo's ESLint (`eslint.config.mjs`) and Prettier (`.prettierrc.json`) configuration; maintain consistent 2-space indentation, clean blank-line separation between logical blocks, and zero dead or commented-out code.
+  - Default to `const`; use `let` only when reassignment is necessary; never use `var`.
+  - Write self-documenting code instead of narrating *what* the code does—reserve comments for *why* (e.g., non-obvious AASB rules, edge cases, or concurrency constraints).
+- **Async, Errors & Validation:**
+  - Prefer `async`/`await` over raw promise chains or callbacks. Never swallow errors or leave unhandled rejections.
+  - Validate inputs at the API boundary and fail fast with structured domain errors and consistent HTTP status codes; never leak raw stack traces or SQL internals to clients.
+- **Runtime & Dependency Hygiene:**
+  - Prefer Node.js built-ins (`node:path`, `node:fs/promises`, `node:crypto`, `node:test`) before adding third-party packages.
+  - Centralize environment/config parsing rather than scattering `process.env` lookups across modules.
+  - Do not block the event loop in request paths.
+- **Python Helper Scripts:** If writing any Python utility or seed scripts, always start with `#!/usr/bin/env python3` (never `/usr/init/env`).
+- **Proactive Critique:** If you spot a bug, accounting edge case, migration hazard, or cleaner architectural approach while implementing or reviewing code, call it out directly rather than silently working around it.
+
 ## 1. No Shared Accounts in Bookkeeping Systems (Strict Rule)
 - **Never design, create, suggest, or pre-fill shared accounts** inside any bookkeeping system. Every bookkeeping system user MUST represent a single, named individual (e.g., `chris`, `alex.smith`) so every journal entry, approval, reconciliation, and administrative action in the Audit Trail is strictly attributable to one real person.
 - **No generic shared usernames or shared passwords:** Do not pre-fill generic usernames like `admin` or shared passwords like `dev-sandbox-pass` in user-facing forms or wizards. Each individual user and each environment (`DEV`, `TEST`, `PROD`) must have its own distinct credentials.
