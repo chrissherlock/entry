@@ -3213,11 +3213,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
             'Cloned attachment path'
           );
           const entryStat = fs.lstatSync(fromPath);
-          if (entryStat.isSymbolicLink() || !entryStat.isFile()) {
-            throw new LedgerError(
-              'Source attachments contain a symbolic link or unsupported filesystem entry.',
-              409
-            );
+          if (entryStat.isSymbolicLink()) {
+            throw new LedgerError('Source attachments contain a symbolic link.', 409);
+          }
+          if (entryStat.isDirectory()) continue;
+          if (!entryStat.isFile()) {
+            throw new LedgerError('Source attachments contain an unsupported filesystem entry.', 409);
           }
           fs.copyFileSync(fromPath, toPath);
           attachmentsCopied += 1;
@@ -3926,7 +3927,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     fs.rmSync(dbPath, { force: true });
     fs.rmSync(`${dbPath}-wal`, { force: true });
     fs.rmSync(`${dbPath}-shm`, { force: true });
-      fs.rmSync(`${dbPath}-journal`, { force: true });
+    fs.rmSync(`${dbPath}-journal`, { force: true });
     fs.rmSync(systemDir, { recursive: true, force: true });
 
     if (erpDir) fs.rmSync(erpDir, { recursive: true, force: true });
