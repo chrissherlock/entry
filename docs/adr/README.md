@@ -52,6 +52,7 @@ Every ADR in this directory follows a lightweight, consistent structure:
 | [ADR-0020](0020-browser-acceptance-testing-and-accounting-verification.md) | Browser Acceptance Testing & Accounting Verification | Proposed |
 | [ADR-0021](0021-catalog-database-inventory-and-read-api.md) | Catalog Database Inventory & Read-Only API Credentials | Accepted & Implementing |
 | [ADR-0022](0022-durable-catalog-security-audit-events.md) | Durable Catalog Security Audit Events | Accepted & Implementing |
+| [ADR-0023](0023-supplier-payment-settlement-across-payables-treasury-and-books.md) | Supplier Payment Settlement Across Payables, Treasury and Books | Proposed |
 | **2** | **Architecture Decision Records** | `docs/adr/0001-*.md` – `0018-*.md` (`docs/adr/README.md`) | Accepted ADRs are binding and preserve supersession history. Proposed ADRs are visible for review but are not binding until accepted. |
 
 ---
