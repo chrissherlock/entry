@@ -147,7 +147,7 @@ test('run-entry delegates to start-entry and loads the same runtime configuratio
   assert.equal(fs.readFileSync(capture, 'utf8'), `development|127.0.0.1|3700|tesseract|1|${nodeStub}|${path.join(f.root, 'src/index.js')} --inspect`);
 });
 
-test('entry-ctl delegates to an installed systemd user unit instead of starting a duplicate process', (t) => {
+test('entry-ctl delegates to an installed systemd user unit instead of starting a duplicate process', { skip: process.platform !== 'linux' }, (t) => {
   const f = fixture(t);
   fs.copyFileSync(path.join(repoRoot, 'scripts/entry-ctl.sh'), path.join(f.scripts, 'entry-ctl.sh'));
   const bin = path.join(f.root, 'bin');
@@ -243,7 +243,7 @@ test('launcher templates leave user-mode host, port and NODE_ENV to the shared c
   assert.ok(mainInstaller.includes('chmod 0600 "$ENV_FILE"'));
 });
 
-test('entry-ctl delegates to the system-wide systemd unit and reads its configured port', (t) => {
+test('entry-ctl delegates to the system-wide systemd unit and reads its configured port', { skip: process.platform !== 'linux' }, (t) => {
   const f = fixture(t);
   fs.copyFileSync(path.join(repoRoot, 'scripts/entry-ctl.sh'), path.join(f.scripts, 'entry-ctl.sh'));
   const bin = path.join(f.root, 'bin');
