@@ -803,35 +803,50 @@ export function createTreasuryService(db) {
       .get(Number(info.lastInsertRowid));
   }
 
-  function approvePayment({ paymentId, approverId } = {}) {
+  function approvePayment({ paymentId, approverId, actorIdentity = null, entityId = null, ledgerId = null } = {}) {
     return withTransaction(db, () => {
-      const p = db
-        .prepare('SELECT id, status, initiated_by AS initiatedBy FROM treasury_payments WHERE id = ?')
-        .get(Number(paymentId));
+      const p = db.prepare(`
+        SELECT p.id, p.status, p.initiated_by AS initiatedBy,
+               h.id AS handoffId, h.entity_id AS entityId, h.ledger_id AS ledgerId
+        FROM treasury_payments p
+        LEFT JOIN treasury_payables_handoffs h ON h.treasury_payment_id = p.id
+        WHERE p.id = ?
+      `).get(Number(paymentId));
       if (!p) throw new TreasuryError(`Payment #${paymentId} not found.`, 404, 'PAYMENT_NOT_FOUND');
       if (p.status !== 'PENDING_APPROVAL') {
         throw new TreasuryError(`Payment #${paymentId} is not pending approval (status: ${p.status}).`, 409, 'INVALID_PAYMENT_STATE');
       }
-      if (String(approverId || '').trim().toLowerCase() === String(p.initiatedBy || '').trim().toLowerCase()) {
+      const approver = String(p.handoffId ? (actorIdentity || approverId || '') : (approverId || '')).trim();
+      if (!approver) throw new TreasuryError('A stable Treasury payment approver is required.', 400, 'PAYMENT_APPROVER_REQUIRED');
+      if (approver.toLowerCase() === String(p.initiatedBy || '').trim().toLowerCase()) {
         throw new TreasuryError(
           'Segregation of Duties violation: payment initiator cannot approve their own payment.',
           403,
           'SOD_SELF_APPROVAL_FORBIDDEN'
         );
       }
-      db.prepare("UPDATE treasury_payments SET status = 'APPROVED', approved_by = ?, updated_at = ? WHERE id = ?").run(
-        String(approverId),
-        utcNowIso(),
-        Number(paymentId)
+      if (p.handoffId && ((entityId !== null && String(entityId) !== String(p.entityId)) ||
+          (ledgerId !== null && Number(ledgerId) !== Number(p.ledgerId)))) {
+        throw new TreasuryError('Treasury payment is outside the authorized entity or ledger context.', 403, 'PAYMENT_HANDOFF_SCOPE_MISMATCH');
+      }
+      const changed = db.prepare("UPDATE treasury_payments SET status = 'APPROVED', approved_by = ?, updated_at = ? WHERE id = ? AND status = 'PENDING_APPROVAL'").run(
+        approver, utcNowIso(), Number(paymentId)
       );
-      return db
-        .prepare(`
-          SELECT id, book_id AS bookId, source_account_id AS sourceAccountId,
-                 beneficiary_name AS beneficiaryName, rail, amount_cents AS amountCents,
-                 status, initiated_by AS initiatedBy, approved_by AS approvedBy
-          FROM treasury_payments WHERE id = ?
-        `)
-        .get(Number(paymentId));
+      if (Number(changed.changes || 0) !== 1) {
+        throw new TreasuryError('Treasury payment changed before approval.', 409, 'PAYMENT_STATE_CHANGED');
+      }
+      if (p.handoffId) {
+        db.prepare(`
+          INSERT INTO treasury_payables_payment_events (handoff_id, treasury_payment_id, event_type, actor, payload_json)
+          VALUES (?, ?, 'PAYMENT_APPROVED', ?, ?)
+        `).run(Number(p.handoffId), Number(paymentId), approver, JSON.stringify({ entityId: p.entityId, ledgerId: Number(p.ledgerId) }));
+      }
+      return db.prepare(`
+        SELECT id, book_id AS bookId, source_account_id AS sourceAccountId,
+               beneficiary_name AS beneficiaryName, rail, amount_cents AS amountCents,
+               status, initiated_by AS initiatedBy, approved_by AS approvedBy
+        FROM treasury_payments WHERE id = ?
+      `).get(Number(paymentId));
     });
   }
 
@@ -904,6 +919,167 @@ export function createTreasuryService(db) {
         VALUES (?, 'HANDOFF_RECEIVED', ?, ?)
       `).run(handoffId, `payables:${approved}`, JSON.stringify({ paymentItemId: itemId, amountCents: amount, currency: curr }));
       return { handoffId, idempotencyKey: key, status: 'RECEIVED', replayed: false };
+    });
+  }
+
+  function listPayablesPaymentHandoffs({ entityId, ledgerId, status = null, limit = 50 } = {}) {
+    const entity = String(entityId || '').trim();
+    const ledger = Number(ledgerId);
+    if (!entity || !Number.isSafeInteger(ledger) || ledger <= 0) {
+      throw new TreasuryError('An authorized entity and ledger context is required.', 403, 'PAYMENT_HANDOFF_SCOPE_MISMATCH');
+    }
+    const cleanLimit = Math.min(200, Math.max(1, Number(limit) || 50));
+    return db.prepare(`
+      SELECT h.id AS handoffId, h.payment_item_id AS paymentItemId,
+             h.payment_batch_id AS paymentBatchId, h.invoice_id AS invoiceId,
+             h.source_invoice_event_id AS sourceInvoiceEventId,
+             h.amount_cents AS amountCents, h.currency, h.status,
+             h.received_at AS receivedAt, h.treasury_payment_id AS treasuryPaymentId,
+             p.status AS treasuryPaymentStatus, p.source_account_id AS sourceAccountId,
+             p.beneficiary_name AS beneficiaryName, p.beneficiary_ref AS beneficiaryRef,
+             p.approved_by AS approvedBy, e.id AS executionId,
+             e.external_reference AS executionReference, e.execution_date AS executionDate,
+             e.recorded_by AS executionRecordedBy
+      FROM treasury_payables_handoffs h
+      LEFT JOIN treasury_payments p ON p.id = h.treasury_payment_id
+      LEFT JOIN treasury_payables_executions e ON e.handoff_id = h.id
+      WHERE h.entity_id = ? AND h.ledger_id = ? AND (? IS NULL OR h.status = ?)
+      ORDER BY h.id DESC LIMIT ?
+    `).all(entity, ledger, status ? String(status) : null, status ? String(status) : null, cleanLimit);
+  }
+
+  function preparePayablesPaymentFromHandoff({
+    handoffId, entityId, ledgerId, sourceAccountId, beneficiaryName, beneficiaryRef = '',
+    rail = 'NPP', requestedValueDate = utcNowIso().slice(0, 10), initiatedBy,
+  } = {}) {
+    const actor = String(initiatedBy || '').trim();
+    const entity = String(entityId || '').trim();
+    const ledger = Number(ledgerId);
+    const handoff = db.prepare(`
+      SELECT id, entity_id AS entityId, ledger_id AS ledgerId, amount_cents AS amountCents,
+             currency, status, treasury_payment_id AS treasuryPaymentId
+      FROM treasury_payables_handoffs WHERE id = ?
+    `).get(Number(handoffId));
+    if (!handoff) throw new TreasuryError('Payables hand-off not found.', 404, 'PAYMENT_HANDOFF_NOT_FOUND');
+    if (handoff.entityId !== entity || Number(handoff.ledgerId) !== ledger) {
+      throw new TreasuryError('Payables hand-off is outside the authorized entity or ledger context.', 403, 'PAYMENT_HANDOFF_SCOPE_MISMATCH');
+    }
+    if (handoff.status === 'ACCEPTED' && handoff.treasuryPaymentId) {
+      const existing = db.prepare(`
+        SELECT id, book_id AS bookId, source_account_id AS sourceAccountId,
+               beneficiary_name AS beneficiaryName, beneficiary_ref AS beneficiaryRef,
+               rail, amount_cents AS amountCents, currency, requested_value_date AS requestedValueDate,
+               status, initiated_by AS initiatedBy, approved_by AS approvedBy
+        FROM treasury_payments WHERE id = ?
+      `).get(Number(handoff.treasuryPaymentId));
+      if (existing) return { payment: existing, idempotentReplay: true };
+    }
+    if (handoff.status !== 'RECEIVED' || handoff.treasuryPaymentId) {
+      throw new TreasuryError('Payables hand-off is not available for payment preparation.', 409, 'PAYMENT_HANDOFF_INVALID_STATE');
+    }
+    if (!actor) throw new TreasuryError('A stable Treasury payment initiator is required.', 400, 'PAYMENT_INITIATOR_REQUIRED');
+    const beneficiary = String(beneficiaryName || '').trim();
+    if (!beneficiary) throw new TreasuryError('Beneficiary name is required to prepare the manual bank payment.', 400, 'BENEFICIARY_NAME_REQUIRED');
+    const account = getAccount(sourceAccountId);
+    if (!account || String(account.status || 'ACTIVE').toUpperCase() !== 'ACTIVE') {
+      throw new TreasuryError('An active source bank account is required.', 409, 'TREASURY_ACCOUNT_INACTIVE');
+    }
+    if (String(account.bookId) !== entity) {
+      throw new TreasuryError('Source bank account is outside the Payables hand-off entity.', 403, 'PAYMENT_HANDOFF_SCOPE_MISMATCH');
+    }
+    if (String(account.currency).toUpperCase() !== String(handoff.currency).toUpperCase()) {
+      throw new TreasuryError('Source bank account currency must match the Payables payment currency.', 409, 'PAYMENT_CURRENCY_MISMATCH');
+    }
+    const cleanRail = String(rail || 'NPP').toUpperCase();
+    if (!['NPP', 'RTGS', 'ACH_BACS', 'SWIFT', 'DIRECT_DEBIT', 'CHEQUE'].includes(cleanRail)) {
+      throw new TreasuryError('Unsupported Treasury payment rail.', 422, 'PAYMENT_RAIL_INVALID');
+    }
+    if (!isDateOnly(String(requestedValueDate))) {
+      throw new TreasuryError('A valid requested payment date is required.', 422, 'PAYMENT_DATE_INVALID');
+    }
+    return withTransaction(db, () => {
+      const current = db.prepare('SELECT status, treasury_payment_id AS treasuryPaymentId FROM treasury_payables_handoffs WHERE id = ?').get(Number(handoffId));
+      if (!current || current.status !== 'RECEIVED' || current.treasuryPaymentId) {
+        throw new TreasuryError('Payables hand-off changed before payment preparation.', 409, 'PAYMENT_HANDOFF_STATE_CHANGED');
+      }
+      const info = db.prepare(`
+        INSERT INTO treasury_payments (
+          book_id, source_account_id, beneficiary_name, beneficiary_ref, rail,
+          amount_cents, currency, requested_value_date, status, initiated_by, approved_by, self_attested
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PENDING_APPROVAL', ?, NULL, 0)
+      `).run(entity, Number(sourceAccountId), beneficiary, String(beneficiaryRef || '').trim(),
+        cleanRail, Number(handoff.amountCents), String(handoff.currency), String(requestedValueDate), actor);
+      const paymentId = Number(info.lastInsertRowid);
+      const changed = db.prepare(`
+        UPDATE treasury_payables_handoffs
+        SET status = 'ACCEPTED', treasury_payment_id = ?
+        WHERE id = ? AND status = 'RECEIVED' AND treasury_payment_id IS NULL
+      `).run(paymentId, Number(handoffId));
+      if (Number(changed.changes || 0) !== 1) {
+        throw new TreasuryError('Payables hand-off changed before Treasury payment could be linked.', 409, 'PAYMENT_HANDOFF_STATE_CHANGED');
+      }
+      db.prepare(`
+        INSERT INTO treasury_payables_payment_events (handoff_id, treasury_payment_id, event_type, actor, payload_json)
+        VALUES (?, ?, 'PAYMENT_PREPARED', ?, ?)
+      `).run(Number(handoffId), paymentId, actor, JSON.stringify({ sourceAccountId: Number(sourceAccountId), amountCents: Number(handoff.amountCents), currency: handoff.currency }));
+      const payment = db.prepare(`
+        SELECT id, book_id AS bookId, source_account_id AS sourceAccountId,
+               beneficiary_name AS beneficiaryName, beneficiary_ref AS beneficiaryRef,
+               rail, amount_cents AS amountCents, currency, requested_value_date AS requestedValueDate,
+               status, initiated_by AS initiatedBy, approved_by AS approvedBy
+        FROM treasury_payments WHERE id = ?
+      `).get(paymentId);
+      return { payment, idempotentReplay: false };
+    });
+  }
+
+  function recordPayablesManualExecution({ paymentId, recordedBy, externalReference, executionDate, entityId = null, ledgerId = null } = {}) {
+    const actor = String(recordedBy || '').trim();
+    const reference = String(externalReference || '').trim().slice(0, 160);
+    if (!actor) throw new TreasuryError('A stable manual execution actor is required.', 400, 'PAYMENT_EXECUTION_ACTOR_REQUIRED');
+    if (!reference) throw new TreasuryError('The external bank transfer reference is required.', 400, 'PAYMENT_EXECUTION_REFERENCE_REQUIRED');
+    if (!isDateOnly(String(executionDate || ''))) throw new TreasuryError('A valid manual execution date is required.', 422, 'PAYMENT_EXECUTION_DATE_INVALID');
+    return withTransaction(db, () => {
+      const row = db.prepare(`
+        SELECT p.id, p.status, p.initiated_by AS initiatedBy, p.approved_by AS approvedBy,
+               p.source_account_id AS accountId, p.amount_cents AS amountCents, p.currency,
+               h.id AS handoffId, h.status AS handoffStatus, h.entity_id AS entityId,
+               h.ledger_id AS ledgerId
+        FROM treasury_payments p
+        JOIN treasury_payables_handoffs h ON h.treasury_payment_id = p.id
+        WHERE p.id = ?
+      `).get(Number(paymentId));
+      if (!row) throw new TreasuryError('Payables-linked Treasury payment not found.', 404, 'PAYMENT_NOT_FOUND');
+      if ((entityId !== null && String(entityId) !== String(row.entityId)) ||
+          (ledgerId !== null && Number(ledgerId) !== Number(row.ledgerId))) {
+        throw new TreasuryError('Treasury payment is outside the authorized entity or ledger context.', 403, 'PAYMENT_HANDOFF_SCOPE_MISMATCH');
+      }
+      if (row.status !== 'APPROVED' || row.handoffStatus !== 'ACCEPTED') {
+        throw new TreasuryError('Treasury payment must be approved before recording the external transfer.', 409, 'PAYMENT_NOT_APPROVED');
+      }
+      if (actor.toLowerCase() === String(row.approvedBy || '').trim().toLowerCase()) {
+        throw new TreasuryError('The Treasury payment approver cannot record the manual external execution.', 403, 'SOD_EXECUTION_APPROVER_FORBIDDEN');
+      }
+      const existing = db.prepare('SELECT id, external_reference AS externalReference FROM treasury_payables_executions WHERE handoff_id = ?').get(Number(row.handoffId));
+      if (existing) {
+        if (existing.externalReference !== reference) {
+          throw new TreasuryError('A different external execution reference is already recorded for this payment.', 409, 'PAYMENT_EXECUTION_IDENTITY_CONFLICT');
+        }
+        return { executionId: Number(existing.id), status: 'RECORDED', idempotentReplay: true };
+      }
+      const info = db.prepare(`
+        INSERT INTO treasury_payables_executions (
+          handoff_id, treasury_payment_id, account_id, external_reference,
+          execution_date, amount_cents, currency, recorded_by
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(Number(row.handoffId), Number(paymentId), Number(row.accountId), reference,
+        String(executionDate), Number(row.amountCents), String(row.currency), actor);
+      const executionId = Number(info.lastInsertRowid);
+      db.prepare(`
+        INSERT INTO treasury_payables_payment_events (handoff_id, treasury_payment_id, event_type, actor, payload_json)
+        VALUES (?, ?, 'MANUAL_EXECUTION_RECORDED', ?, ?)
+      `).run(Number(row.handoffId), Number(paymentId), actor, JSON.stringify({ executionId, externalReference: reference, executionDate: String(executionDate), amountCents: Number(row.amountCents), currency: String(row.currency), evidenceType: 'OPERATOR_DECLARATION' }));
+      return { executionId, status: 'RECORDED', idempotentReplay: false };
     });
   }
 
@@ -1066,6 +1242,9 @@ export function createTreasuryService(db) {
     initiatePayment,
     acceptPayablesPaymentHandoff,
     approvePayment,
+    listPayablesPaymentHandoffs,
+    preparePayablesPaymentFromHandoff,
+    recordPayablesManualExecution,
     enqueueOutboxEvent,
     computeCashForecast,
     getControlBalances,

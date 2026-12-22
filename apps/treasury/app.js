@@ -408,6 +408,41 @@ export function createTreasuryApp({
     }
   });
 
+  router.get('/api/v1/payables/payment-handoffs', authMw, (req, res) => {
+    try {
+      const eventContext = getTreasuryEventContext(req);
+      const ctx = getTreasuryContext(req);
+      const handoffs = ctx.service.listPayablesPaymentHandoffs({
+        ...eventContext,
+        status: req.query.status || null,
+        limit: req.query.limit || 50,
+      });
+      res.json({ handoffs });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/payables/payment-handoffs/:id/prepare-payment', authMw, (req, res) => {
+    try {
+      const eventContext = getTreasuryEventContext(req);
+      const ctx = getTreasuryContext(req);
+      const payment = ctx.service.preparePayablesPaymentFromHandoff({
+        handoffId: req.params.id,
+        ...eventContext,
+        sourceAccountId: req.body?.sourceAccountId,
+        beneficiaryName: req.body?.beneficiaryName,
+        beneficiaryRef: req.body?.beneficiaryRef,
+        rail: req.body?.rail,
+        requestedValueDate: req.body?.requestedValueDate,
+        initiatedBy: getTreasuryActor(req),
+      });
+      res.status(payment.idempotentReplay ? 200 : 201).json(payment);
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
   router.post('/api/v1/payments', authMw, (req, res) => {
     try {
       const ctx = getTreasuryContext(req);
@@ -435,12 +470,31 @@ export function createTreasuryApp({
   router.post('/api/v1/payments/:id/approve', authMw, (req, res) => {
     try {
       const ctx = getTreasuryContext(req);
-      // Derive approver exclusively from authenticated session (Issue #71)
+      const eventContext = getTreasuryEventContext(req);
       const payment = ctx.service.approvePayment({
         paymentId: req.params.id,
         approverId: req.user?.username || 'approver',
+        actorIdentity: getTreasuryActor(req),
+        ...eventContext,
       });
       res.json({ payment });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/payments/:id/record-manual-execution', authMw, (req, res) => {
+    try {
+      const ctx = getTreasuryContext(req);
+      const eventContext = getTreasuryEventContext(req);
+      const result = ctx.service.recordPayablesManualExecution({
+        paymentId: req.params.id,
+        recordedBy: getTreasuryActor(req),
+        externalReference: req.body?.externalReference,
+        executionDate: req.body?.executionDate,
+        ...eventContext,
+      });
+      res.status(result.idempotentReplay ? 200 : 201).json({ execution: result });
     } catch (err) {
       handleError(res, req, err);
     }
