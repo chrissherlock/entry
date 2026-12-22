@@ -28,7 +28,12 @@ function filesystemEntryExists(targetPath) {
  * automatically splits every ledger in `ledger.db` into its own `systems/<slug>.db`
  * while preserving `ledger.db.pre-split.bak` untouched as a safety backup.
  */
-export async function openOrMigrateCatalog(dataDir = DEFAULT_DATA_DIR) {
+export function createCatalogMigrationOpener({ onCheckpoint = () => {} } = {}) {
+  if (typeof onCheckpoint !== 'function') {
+    throw new TypeError('Catalog migration checkpoint must be a function.');
+  }
+
+  return async function openOrMigrateCatalog(dataDir = DEFAULT_DATA_DIR) {
   const resolvedDataDir = path.resolve(dataDir);
   fs.mkdirSync(resolvedDataDir, { recursive: true });
   const catalogPath = (relativePath, label) =>
@@ -239,10 +244,12 @@ export async function openOrMigrateCatalog(dataDir = DEFAULT_DATA_DIR) {
   // after preflight; unlike rename(), it cannot silently replace that file.
   fs.linkSync(snapshotPath, backupPath);
   fs.unlinkSync(snapshotPath);
+  onCheckpoint('after-backup-publication', { migrationId });
   fs.mkdirSync(systemsDir, { recursive: true });
 
   // Create catalog.db without auto-seeding default system yet.
   const catalog = createCatalog(resolvedDataDir, { skipAutoSeed: true });
+  onCheckpoint('after-catalog-creation', { migrationId });
 
   // Carry over existing admin user(s) into catalog_users so current passwords work immediately
   for (const adm of legacyAdmins) {
@@ -264,6 +271,7 @@ export async function openOrMigrateCatalog(dataDir = DEFAULT_DATA_DIR) {
 
     // Clone legacy DB and prune everything belonging to other ledgers
     fs.copyFileSync(workingDbPath, targetDbPath);
+    onCheckpoint('after-tenant-database-copy', { migrationId, ledgerId: Number(led.id), slug });
     const sysDb = createDatabase(targetDbPath, { attachmentsDir: targetAttDir });
     try {
       const keepId = Number(led.id);
@@ -278,6 +286,7 @@ export async function openOrMigrateCatalog(dataDir = DEFAULT_DATA_DIR) {
           fs.copyFileSync(sourcePath, destinationPath);
         }
       }
+      onCheckpoint('after-tenant-attachment-copy', { migrationId, ledgerId: Number(led.id), slug });
 
       sysDb.exec('BEGIN IMMEDIATE;');
       try {
@@ -312,6 +321,7 @@ export async function openOrMigrateCatalog(dataDir = DEFAULT_DATA_DIR) {
     } finally {
       sysDb.close();
     }
+    onCheckpoint('after-tenant-pruning', { migrationId, ledgerId: Number(led.id), slug });
 
     const isTutorial = /^tutorial:/i.test(led.name);
     catalog.registerExistingSystemFile({
@@ -327,6 +337,7 @@ export async function openOrMigrateCatalog(dataDir = DEFAULT_DATA_DIR) {
       isArchived: Boolean(led.isArchived),
       isTutorial,
     });
+    onCheckpoint('after-tenant-registration', { migrationId, ledgerId: Number(led.id), slug });
   }
 
   catalog.ensureDefaultSystemExists();
@@ -338,6 +349,7 @@ export async function openOrMigrateCatalog(dataDir = DEFAULT_DATA_DIR) {
   }
   fs.rmSync(snapshotPath, { force: true });
   fs.rmSync(workingAttachmentsDir, { recursive: true, force: true });
+  onCheckpoint('after-working-artifact-cleanup', { migrationId });
 
   // Atomically publish completion only after tenant registration and owned
   // working-artifact cleanup have succeeded. A crash before rename leaves the
@@ -360,7 +372,9 @@ export async function openOrMigrateCatalog(dataDir = DEFAULT_DATA_DIR) {
   } finally {
     fs.closeSync(completedStateFd);
   }
+  onCheckpoint('before-completion-publication', { migrationId });
   fs.renameSync(completedStatePath, migrationStatePath);
+  onCheckpoint('after-completion-publication', { migrationId });
   const dataDirFd = fs.openSync(resolvedDataDir, 'r');
   try {
     fs.fsyncSync(dataDirFd);
@@ -368,4 +382,7 @@ export async function openOrMigrateCatalog(dataDir = DEFAULT_DATA_DIR) {
     fs.closeSync(dataDirFd);
   }
   return catalog;
+  };
 }
+
+export const openOrMigrateCatalog = createCatalogMigrationOpener();
