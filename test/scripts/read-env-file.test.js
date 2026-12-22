@@ -87,7 +87,7 @@ test('parses NODE_BIN as a quoted runtime executable setting without exposing ot
   const result = parseEnvSettings([
     "NODE_BIN='/opt/node versions/current/bin/node'",
     "ENTRY_INTERNAL_DISPATCH_SECRET='not imported'",
-  ].join('\\n'), ['NODE_BIN']);
+  ].join('\n'), ['NODE_BIN']);
   assert.deepEqual(result, { NODE_BIN: '/opt/node versions/current/bin/node' });
 });
 
