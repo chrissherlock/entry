@@ -28,8 +28,8 @@ test('system-wide dry-run renders an external data path with spaces identically 
     env: { ...process.env, SUDO_USER: process.env.USER || 'nobody' },
   });
   assert.equal(result.status, 0, result.stderr);
-  const escaped = dataDir.replace(/ /g, '\\x20').replace(/&/g, '\\&');
-  assert.match(result.stdout, new RegExp('^Environment=DATA_DIR=' + escaped + '$', 'm'));
-  assert.match(result.stdout, new RegExp('^ReadWritePaths=' + escaped + '$', 'm'));
+  const escaped = dataDir.replace(/ /g, '\\x20');
+  assert.ok(result.stdout.includes('Environment=DATA_DIR=' + escaped + '\\n'));
+  assert.ok(result.stdout.includes('ReadWritePaths=' + escaped + '\\n'));
   assert.doesNotMatch(result.stdout, /__DATA_DIR__/);
 });
