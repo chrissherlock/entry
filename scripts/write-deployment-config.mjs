@@ -70,8 +70,8 @@ export function writeDeploymentConfig({
     runtime: { ...current.runtime, ...overrides.runtime },
   });
 
-  atomicWriteConfig(filePath, proposed, { requireRootOwner });
   ensureRuntimeEnvironmentFile(proposed.storage.environmentFile, legacyEnvFile, { requireRootOwner });
+  atomicWriteConfig(filePath, proposed, { requireRootOwner });
   return proposed;
 }
 
