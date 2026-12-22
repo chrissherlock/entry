@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { preflightSystemDataDirectory } from '../../scripts/preflight-system-data-dir.mjs';
 
 const common = {
@@ -116,4 +119,34 @@ test('validates an existing managed directory using the provisioning contract wi
 
 test('rejects non-Linux system-wide preflight explicitly', () => {
   assert.throws(() => preflightSystemDataDirectory({ ...common, platform: 'darwin' }), /only on Linux/);
+});
+
+test('system installer stages and validates the exact release before mutating the real installation', () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+  const installer = fs.readFileSync(path.join(root, 'scripts/install-entry.sh'), 'utf8');
+  const preflight = installer.indexOf('preflight-system-data-dir.mjs" "${PREFLIGHT_ARGS[@]}"');
+  const installPathCheck = installer.indexOf('validate-system-install-path.mjs"');
+  const stagedClone = installer.indexOf('git clone --branch main --single-branch "$PREFLIGHT_REPO_URL" "$PREFLIGHT_DIR"');
+  const stagedFreshClone = installer.indexOf('git clone "$PREFLIGHT_REPO_URL" "$PREFLIGHT_DIR"');
+  const updateMerge = installer.indexOf('git -C "$INSTALL_DIR" merge --ff-only FETCH_HEAD');
+  const installClone = installer.indexOf('git clone --no-hardlinks "$PREFLIGHT_DIR" "$INSTALL_DIR"');
+  const configWrite = installer.indexOf('write-deployment-config.mjs');
+  const entryDirectoryChown = installer.indexOf('chown "root:$SVC_GROUP" /etc/entry');
+  const npmInstall = installer.indexOf('"$NPM_BIN" --prefix "$INSTALL_DIR" install');
+  const serviceActivation = installer.indexOf('install-service.sh" --system --data-dir "$DATA_DIR"');
+  assert.ok(stagedClone >= 0 && stagedFreshClone >= 0 && stagedClone < preflight && stagedFreshClone < preflight);
+  assert.ok(installPathCheck >= 0 && installPathCheck < preflight);
+  for (const mutation of [updateMerge, installClone, configWrite, entryDirectoryChown, npmInstall, serviceActivation]) {
+    assert.ok(mutation > preflight, 'preflight must precede every installation mutation');
+  }
+  assert.match(installer, /PREFLIGHT_SHA=.*rev-parse HEAD/);
+  assert.match(installer, /FETCHED_SHA.*PREFLIGHT_SHA/);
+});
+
+test('system installer applies the explicitly requested config migration only after DATA_DIR preflight', () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+  const installer = fs.readFileSync(path.join(root, 'scripts/install-entry.sh'), 'utf8');
+  const preflight = installer.indexOf('preflight-system-data-dir.mjs" "${PREFLIGHT_ARGS[@]}"');
+  const migration = installer.indexOf('migrate-deployment-config.mjs" --file "$DEPLOYMENT_CONFIG" --apply');
+  assert.ok(preflight >= 0 && migration > preflight);
 });
