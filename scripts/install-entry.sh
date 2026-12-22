@@ -42,6 +42,8 @@ DIR_SET="false"
 FRESH_SYSTEM_INSTALL="false"
 DATA_DIR_RESOLVED="false"
 MIGRATE_CONFIG="false"
+NODE_BIN_OVERRIDE_SET="false"
+[[ -n "${NODE_BIN:-}" ]] && NODE_BIN_OVERRIDE_SET="true"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -105,7 +107,7 @@ fi
 # 2. Verify Node.js >= 22.5 with built-in node:sqlite
 check_node() {
   local bin
-  bin="$(command -v node || true)"
+  bin="${NODE_BIN:-$(command -v node || true)}"
   if [[ -z "$bin" ]]; then
     return 1
   fi
@@ -123,7 +125,21 @@ if ! check_node; then
   fi
 fi
 
-NODE_BIN="$(command -v node)"
+NODE_BIN="${NODE_BIN:-$(command -v node)}"
+if [[ ! -x "$NODE_BIN" ]]; then
+  echo "Error: selected Node.js executable is not executable: $NODE_BIN" >&2
+  exit 1
+fi
+NODE_BIN_DIR="$(cd -P "$(dirname "$NODE_BIN")" && pwd)"
+PATH="$NODE_BIN_DIR:$PATH"
+export NODE_BIN PATH
+NPM_BIN="${NPM_BIN:-$(command -v npm || true)}"
+if [[ -z "$NPM_BIN" || ! -x "$NPM_BIN" ]]; then
+  echo "Error: npm was not found alongside the selected Node.js environment." >&2
+  echo "Ensure the selected Node installation provides npm, or set NPM_BIN explicitly." >&2
+  exit 1
+fi
+export NPM_BIN
 if [[ "$MIGRATE_CONFIG" == "true" && "$SYSTEM_WIDE" != "true" ]]; then
   echo "Error: --migrate-config is only valid with --system." >&2
   exit 2
@@ -488,7 +504,7 @@ fi
 
 # 5. Install npm dependencies only after path configuration has passed preflight.
 echo "==> Installing Node dependencies..."
-npm --prefix "$INSTALL_DIR" install
+"$NPM_BIN" --prefix "$INSTALL_DIR" install
 
 # A fresh system-wide tree is owned by root and shared read/execute-only with
 # the service group. This is deliberately limited to a clone created by this
@@ -505,7 +521,10 @@ if [[ ! -f "$ENV_FILE" ]]; then
   ENV_ARGS+=(--default "NODE_ENV=production" --default "PORT=3000" --default "HOST=127.0.0.1" --default "NODE_BIN=$NODE_BIN")
 fi
 if [[ "$SYSTEM_WIDE" == "true" ]]; then
-  ENV_ARGS+=(--set "PORT=$PORT" --set "HOST=$HOST" --set "NODE_ENV=$NODE_ENV" --set "NODE_BIN=$NODE_BIN")
+  ENV_ARGS+=(--set "PORT=$PORT" --set "HOST=$HOST" --set "NODE_ENV=$NODE_ENV")
+  if [[ "$NODE_BIN_OVERRIDE_SET" == "true" ]] || ! grep -Eq '^[[:space:]]*(export[[:space:]]+)?NODE_BIN[[:space:]]*=' "$ENV_FILE"; then
+    ENV_ARGS+=(--set "NODE_BIN=$NODE_BIN")
+  fi
 else
   if [[ "$PORT_SET" == "true" ]]; then ENV_ARGS+=(--set "PORT=$PORT"); fi
   if [[ "$HOST_SET" == "true" ]]; then ENV_ARGS+=(--set "HOST=$HOST"); fi
