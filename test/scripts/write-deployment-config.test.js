@@ -60,6 +60,7 @@ test('imports legacy DB_PATH parent only when DATA_DIR is absent', (t) => {
     serviceUser: 'entrysvc',
     serviceGroup: 'entry',
     legacyEnvFile: f.envFile,
+    overrides: { storage: { environmentFile: path.join(f.root, 'runtime.env') } },
     requireRootOwner: false,
   });
   assert.equal(config.storage.dataDirectory, '/opt/shared');
