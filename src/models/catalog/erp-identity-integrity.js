@@ -65,7 +65,7 @@ export function inspectCatalogErpIdentityIntegrity(catalogDb) {
   const findings = [];
   const systemByGuid = new Map();
   for (const system of systems) {
-    const guid = clean(system.erpGuid);
+    const guid = clean(system.erpGuid).toLowerCase();
     if (!guid) {
       addFinding(findings, 'SYSTEM_ERP_GUID_MISSING', 'critical',
         'System has no canonical ERP GUID.', [{ systemId: system.id, slug: system.slug, archived: system.isArchived }]);
@@ -97,7 +97,7 @@ export function inspectCatalogErpIdentityIntegrity(catalogDb) {
   }
 
   for (const module of modules) {
-    const guid = clean(module.moduleGuid);
+    const guid = clean(module.moduleGuid).toLowerCase();
     if (!guid) {
       addFinding(findings, 'MODULE_GUID_MISSING', 'critical',
         'Module record has no module GUID.', [{ moduleRecordId: module.id, moduleType: module.moduleType }]);
@@ -108,7 +108,7 @@ export function inspectCatalogErpIdentityIntegrity(catalogDb) {
     if (!clean(module.erpGuid)) {
       addFinding(findings, 'MODULE_ERP_GUID_MISSING', 'critical',
         'Module record has no owning ERP GUID.', [{ moduleRecordId: module.id, moduleType: module.moduleType }]);
-    } else if (!systemByGuid.has(clean(module.erpGuid))) {
+    } else if (!systemByGuid.has(clean(module.erpGuid).toLowerCase())) {
       addFinding(findings, 'MODULE_ERP_GUID_ORPHAN', 'critical',
         'Module record references no Catalog system ERP GUID.',
         [{ moduleRecordId: module.id, moduleType: module.moduleType, erpGuid: clean(module.erpGuid) }]);
@@ -139,17 +139,39 @@ export function inspectCatalogErpIdentityIntegrity(catalogDb) {
 
   const moduleTypesByErp = new Map();
   for (const module of modules) {
-    const key = clean(module.erpGuid);
+    const key = clean(module.erpGuid).toLowerCase();
     const set = moduleTypesByErp.get(key) || new Set();
     set.add(clean(module.moduleType));
     moduleTypesByErp.set(key, set);
   }
   for (const system of systems) {
-    const types = moduleTypesByErp.get(clean(system.erpGuid)) || new Set();
+    const types = moduleTypesByErp.get(clean(system.erpGuid).toLowerCase()) || new Set();
     if (!types.has('books')) {
       addFinding(findings, 'SYSTEM_BOOKS_MODULE_MISSING', 'critical',
         'System has no Books module registry record.',
         [{ systemId: system.id, slug: system.slug, archived: system.isArchived }]);
+    }
+  }
+
+  const systemPaths = new Map();
+  for (const system of systems) {
+    const file = normalizedPath(system.dbFilename);
+    if (!file) continue;
+    const group = systemPaths.get(file) || [];
+    group.push(system);
+    systemPaths.set(file, group);
+    if (file.startsWith('/') || /^[a-z]:\\//i.test(file) || file.split('/').includes('..')) {
+      addFinding(findings, 'SYSTEM_DATABASE_PATH_UNSAFE', 'critical',
+        'System Books database filename is absolute or escapes its managed directory.',
+        [{ systemId: system.id, slug: system.slug }], { normalizedPath: file });
+    }
+  }
+  for (const [file, group] of systemPaths) {
+    if (group.length > 1) {
+      addFinding(findings, 'SYSTEM_DATABASE_PATH_COLLISION', 'critical',
+        'Multiple systems resolve to the same Books database filename.',
+        group.map((system) => ({ systemId: system.id, slug: system.slug, archived: system.isArchived })),
+        { normalizedPath: file });
     }
   }
 
