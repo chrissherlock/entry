@@ -17,7 +17,7 @@
 ## 1. Domain Primer, Module Overview, Scope & Where It Fits in Entry.ERP
 
 ### 1.1 Module Overview & Role in Entry.ERP
-**`Entry.Payables`** is the **Accounts Payable (AP) / Procure-to-Pay (P2P)** module in Layer 3 of Entry.ERP. It manages everything a business owes to external vendors — from onboarding suppliers and issuing Purchase Orders (POs), to confirming goods arrived (Goods Received Notes / Service Sign-Offs), matching supplier bills against POs and receipts (**3-Way Match**), and preparing dual-controlled **Payment Batches** for release by `Entry.Treasury`.
+**`Entry.Payables`** is the **Accounts Payable (AP) / Procure-to-Pay (P2P)** module in Layer 3 of Entry.ERP. It owns supplier obligations, invoice approval and posting provenance, and the preparation and lifecycle of invoice-backed payment items. An approved payment item is handed to `Entry.Treasury` for manual external execution and bank-evidence reconciliation. Payables does not execute bank transfers or infer settlement from approval, a typed reference, or a Treasury operator declaration.
 - **Who uses it:** Business bookkeepers, AP clerks (Makers), Finance Managers / Approvers (Checkers), and Treasurers (Releasers). Personal household users typically do not need POs or payment batches and use `Entry.Books` directly for everyday bills.
 
 ### 1.2 Plain-English Domain Glossary
@@ -26,10 +26,12 @@
 - **Goods Received Note (GRN) / Service Sign-Off:** Proof that physical goods were delivered (or a service was actually performed) and passed inspection.
 - **3-Way Match:** An automated fraud/error control that compares three independent documents — **PO amount ↔ Receipt amount ↔ Supplier Bill amount** — within a small tolerance (e.g., `$1.00`). If the supplier bills more than was ordered or received, the bill is placed on **Exception Hold**.
 - **Duplicate Invoice Blocking:** Normalising invoice numbers (stripping spaces, punctuation, and case) per supplier so `"INV-001"` and `"inv 001"` cannot be paid twice.
-- **Payment Batch / Run:** Grouping approved bills into a single payment file (e.g., Australian ABA/EFT, NPP/Osko, BPAY, Wire) that requires an independent Approver before `Entry.Treasury` executes the cash transfer.
+- **Payment Batch:** A Payables-owned container of immutable invoice-backed payment items. In the initial workflow, one batch contains one full-balance item for one posted invoice; it is not a bank payment file and does not itself execute or settle a payment.
+- **Payment Item:** An immutable allocation of one posted, approved supplier invoice to a payment batch. Its identity and amount are derived from the invoice and cannot be caller-supplied or silently changed.
+- **Settlement Receipt:** An authenticated, idempotent operational confirmation from Treasury, accepted only after the statement match has independent approval and Books has acknowledged the fixed AP settlement journal.
 
 ### 1.3 Module Scope, Ownership & Boundaries (`ADR-0008`)
-- **In Scope:** Supplier master records (tax ID, bank details with verification controls, payment terms), Purchase Orders (`STANDARD`, `BLANKET`, `SERVICE_SOW`), Goods/Service Receipts, Supplier Bills with duplicate-invoice blocking & 3-Way Match, AP Aging, Payment Batch preparation & 4-eyes approval, and transactional outbox posting to `Entry.Books`.
+- **In Scope:** Supplier master records (tax ID, bank details with verification controls, payment terms), Purchase Orders (`STANDARD`, `BLANKET`, `SERVICE_SOW`), Goods/Service Receipts, Supplier Bills with duplicate-invoice blocking & 3-Way Match, AP Aging, immutable invoice-backed payment items, payment-batch maker/checker approval, signed operational hand-off to `Entry.Treasury`, and authenticated settlement receipts from Treasury.
 - **Out of Scope:** Actual bank account balances, ABA/bank file execution, and bank statement reconciliation (`Entry.Treasury`); authoritative General Ledger journals (`Entry.Books`); perpetual inventory warehouse quantities (`Entry.Stock`).
 
 ### 1.4 Component / System Context Diagram (UML Component)
@@ -39,7 +41,8 @@ flowchart LR
     APUI["v2 Entry.Payables Workbench\n(Bills, POs, Receipts, Suppliers, Batches)"] --> AP["Entry.Payables Service\n(apps/payables/)"]
     AP --> APDB[("payables/<slug>.db\n(Suppliers, POs, GRNs,\nBills, Batches, Outbox)")]
     AP -->|"Signed HMAC Outbox\nPAYABLES_INVOICE_POSTED"| Books["Entry.Books\n(GL Control: Accounts Payable)"]
-    AP -->|"Approved Payment Batch\nHand-Off"| Treasury["Entry.Treasury\n(Cash Execution & Bank Rec)"]
+    AP -->|"Signed payment-item hand-off\n(operational; not settlement)"| Treasury["Entry.Treasury\n(Manual Execution & Bank Evidence)"]
+    Treasury -->|"Signed settlement receipt\n(after Books acknowledgement)"| AP
     Stock["Entry.Stock\n(Warehouse Receipts)"] -. "Optional Goods Receipt\nAlignment" .-> AP
 ```
 
@@ -97,7 +100,10 @@ stateDiagram-v2
     ExceptionHold --> Matched : Receipt added or variance waived
     PendingApproval --> Matched : 3-Way Match passed
     Matched --> Posted : Books acknowledges event
-    Posted --> Paid : Treasury settles payment batch
+    Posted --> PaymentReady : Invoice eligible for payment item
+    PaymentReady --> HandedOff : Treasury accepts signed item hand-off
+    HandedOff --> SettlementPending : Treasury approves bank-evidence match; Books event pending
+    SettlementPending --> Settled : Books journal acknowledged and Treasury receipt accepted
     PendingApproval --> Rejected : Approver rejects
     Paid --> [*]
     Rejected --> [*]
@@ -117,10 +123,10 @@ stateDiagram-v2
 | Event Type | Debit Account Role(s) | Credit Account Role(s) | GST Variant (`gstRegistered = true`) |
 | :--- | :--- | :--- | :--- |
 | `PAYABLES_INVOICE_POSTED` | Operating Expense / Asset (net) + `GST Paid` Input Tax Asset (tax) | `ACCOUNTS_PAYABLE` Control Liability (gross) | `TAX_EXCLUSIVE` / `TAX_INCLUSIVE` validated (`net + tax === gross`); zero-tax uses explicit `NONE` or `GST_FREE` |
-| `PAYABLES_PAYMENT_DISPATCHED` | `ACCOUNTS_PAYABLE` Control Liability (gross) | Bank / Cash Clearing (`Entry.Treasury` settlement) | None (cash settlement; Cash-Basis GST recognised on settlement date) |
+| `TREASURY_AP_PAYMENT_SETTLED` (fixed Books handler; produced by Treasury after independently approved statement match) | `ACCOUNTS_PAYABLE` Control Liability (gross) | Treasury Bank Asset control account | `NONE` (cash settlement; invoice tax treatment is not recalculated by settlement) |
 
 - **Worked Example (`AUD 1,100.00` Matched Bill, 10% GST):** `Dr Operating Expense $1,000.00` + `Dr GST Paid $100.00` / `Cr Accounts Payable Control $1,100.00`.
-- **Control Tie-Out Formula:** `SUM(payables_invoices.total_cents WHERE posting_status = 'POSTED' AND unpaid) === Books GL ACCOUNTS_PAYABLE balance`.
+- **Control Tie-Out Formula:** The Books AP control balance must reconcile to Payables' open posted invoice obligations, adjusted for credit notes and the immutable settlement receipts accepted for those invoice items. A payment item approval or Treasury hand-off does not reduce the AP control balance; only the acknowledged Books settlement journal does.
 
 ---
 
@@ -144,7 +150,8 @@ erDiagram
 - **`payables_purchase_orders`:** `id PK`, `book_id`, `supplier_id FK RESTRICT`, `po_number UNIQUE(book_id, po_number)`, `order_type ('STANDARD','BLANKET','SERVICE_SOW')`, `order_date`, `currency`, `subtotal_cents`, `tax_cents`, `total_cents`, `status ('DRAFT','APPROVED','ISSUED','PARTIALLY_RECEIVED','CLOSED','CANCELLED')`, `created_at`.
 - **`payables_receipts`:** `id PK`, `book_id`, `purchase_order_id FK CASCADE`, `supplier_id FK RESTRICT`, `receipt_number`, `receipt_type ('GOODS_RECEIPT','SERVICE_SIGN_OFF')`, `received_cents`, `received_by`, `inspection_status ('PASSED','PARTIAL_REJECT','HOLD')`, `received_at`.
 - **`payables_invoices`:** `id PK`, `book_id`, `supplier_id FK RESTRICT`, `purchase_order_id FK SET NULL`, `invoice_number_raw`, `invoice_number_normalized UNIQUE(book_id, supplier_id, invoice_number_normalized)`, `invoice_date`, `due_date`, `currency`, `subtotal_cents`, `tax_cents`, `total_cents`, `match_status ('UNMATCHED','MATCHED','EXCEPTION_HOLD','WAIVED')`, `approval_status ('DRAFT','PENDING_APPROVAL','APPROVED','REJECTED')`, `posting_status ('UNPOSTED','POSTED','REVERSED')`, `journal_entry_id`, `ledger_event_id`, `created_at`.
-- **`payables_payment_batches` / `payables_payment_items` / `payables_payment_batch_events`:** Batch header (`batch_number`, `payment_date`, `payment_rail`, `is_off_cycle_rush`, `rush_reason`, `total_cents`, `status`, `prepared_by`, `approved_by`), invoice line allocations, and immutable batch lifecycle audit trail.
+- **`payables_payment_batches` / `payables_payment_items` / `payables_payment_batch_events`:** Batch header and immutable invoice-backed items; batch totals are derived from active items, not accepted from callers. Initial scope is one full-balance invoice item per batch. Item and batch lifecycle events retain maker/checker and void provenance.
+- **`payables_payment_settlement_receipts`:** Append-only Treasury settlement receipts, retaining the source Treasury event, Books event and journal identifiers, payment-item identity, amount/currency, entity/ledger scope, and idempotency provenance.
 - **`payables_events_outbox`:** Shared transactional outbox (`idempotency_key UNIQUE`, `event_type`, `payload_json`, `status`, `attempts`, `ledger_event_id`, `journal_entry_id`, `last_error`).
 
 ---
@@ -157,12 +164,22 @@ sequenceDiagram
     participant Out as payables_events_outbox
     participant Books as Entry.Books Inbox
     participant Tr as Entry.Treasury
+    participant TrOut as Treasury operational outbox
 
     AP->>Out: Commit matched bill + PAYABLES_INVOICE_POSTED atomically
-    Out->>Books: Shared dispatcher POST /api/v1/ledger-events (HMAC + Idempotency-Key)
-    Books-->>Out: 201 { eventId, journalEntryId }
-    Out->>AP: Atomic update posting_status='POSTED', ledger_event_id, journal_entry_id
-    AP->>Tr: Approved Payment Batch hand-off for cash settlement
+    Out->>Books: Signed accounting event + Idempotency-Key
+    Books-->>Out: { eventId, journalEntryId }
+    Out->>AP: Persist invoice posting acknowledgement
+    AP->>Out: Approve immutable invoice-backed payment item (no journal)
+    Out->>Tr: Signed operational hand-off via Treasury-specific adapter
+    Tr-->>AP: Accepted hand-off (not bank execution or settlement)
+    Note over Tr: Operator records external transfer declaration; no settlement is inferred
+    Tr->>TrOut: Independently approved statement match enqueues TREASURY_AP_PAYMENT_SETTLED
+    TrOut->>Books: Signed fixed AP settlement event
+    Books-->>TrOut: Books event and journal IDs
+    TrOut->>Tr: Persist Books acknowledgement; mark statement line settled
+    Tr->>AP: Signed operational settlement receipt
+    AP->>AP: Validate provenance and idempotently record receipt; mark item settled
 ```
 
 ---
