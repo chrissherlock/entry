@@ -4276,20 +4276,22 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       if (!target) {
         throw new LedgerError('Target bookkeeping system to overwrite was not found.', 404);
       }
-      closeSystemContext(target.slug);
       const { dbPath, attachmentsDir, erpDbPath } = getSystemPaths(target);
-      if (fs.existsSync(dbPath)) {
-        const bakPath = catalogStoragePath(
-          `systems/${target.dbFilename}.pre-restore-${Date.now()}.bak`,
-          'Pre-restore backup path'
-        );
-        fs.copyFileSync(dbPath, bakPath);
-      }
+      const restorePlan = buildRestoreFilePlan(target.slug, target.attachmentsDirname, erpDbPath);
+      const bakPath = fs.existsSync(dbPath)
+        ? catalogStoragePath(
+            `systems/${target.dbFilename}.pre-restore-${Date.now()}.bak`,
+            'Pre-restore backup path'
+          )
+        : null;
+
+      closeSystemContext(target.slug);
+      if (bakPath) fs.copyFileSync(dbPath, bakPath);
       fs.rmSync(`${dbPath}-wal`, { force: true });
       fs.rmSync(`${dbPath}-shm`, { force: true });
       fs.writeFileSync(dbPath, dbBytes);
-      writeAttachments(attachmentsDir);
-      writeErpAndAppDbs(target.slug, erpDbPath);
+      writeAttachments(attachmentsDir, restorePlan.attachmentPaths);
+      writeErpAndAppDbs(target.slug, restorePlan);
 
       // Re-open to run any migrations & update catalog metadata
       const ctx = getSystemContext(target.slug);
@@ -4347,12 +4349,18 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const slug = generateUniqueSlug(finalName);
     const dbFilename = `${slug}.db`;
     const attachmentsDirname = path.join(slug, 'attachments');
-    const dbPath = catalogDatabasePath(`systems/${dbFilename}`, 'Books database path');
-    const attachmentsDir = catalogStoragePath(`systems/${attachmentsDirname}`, 'Attachments directory');
+    const erpGuid = crypto.randomUUID();
+    const erpDbFilename = `erps/${erpGuid}/erp.db`;
+    const dbPath = catalogDatabasePath(`systems/${dbFilename}`, 'Restored Books database path');
+    const attachmentsDir = catalogStoragePath(`systems/${attachmentsDirname}`, 'Restored attachments directory');
+    const erpDir = catalogStoragePath(`erps/${erpGuid}`, 'Restored ERP directory');
+    const erpDbPath = catalogDatabasePath(erpDbFilename, 'Restored ERP database path');
+    const restorePlan = buildRestoreFilePlan(slug, attachmentsDirname, erpDbPath);
+    catalogStoragePath(`systems/${slug}`, 'Restored system directory');
 
     try {
       fs.writeFileSync(dbPath, dbBytes);
-      writeAttachments(attachmentsDir);
+      writeAttachments(attachmentsDir, restorePlan.attachmentPaths);
 
       // Open restored DB, ensure migrations, and sync ledger #1's name with finalName
       const db = createDatabase(dbPath, { attachmentsDir });
@@ -4367,6 +4375,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         name: finalName,
         dbFilename,
         attachmentsDirname,
+        erpGuid,
+        erpDbFilename,
         currency: validatedLedgerMeta.currency || manifest?.system?.currency || DEFAULT_CURRENCY,
         accountingMethod:
           validatedLedgerMeta.accountingMethod || manifest?.system?.accountingMethod || DEFAULT_ACCOUNTING_METHOD,
@@ -4377,9 +4387,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         isTutorial: /mazo\s*resells|^tutorial:/i.test(finalName),
       });
 
-      const { erpDbPath: newErpDbPath } = getSystemPaths(registered);
       closeSystemContext(registered.slug);
-      writeErpAndAppDbs(registered.slug, newErpDbPath);
+      writeErpAndAppDbs(registered.slug, restorePlan);
 
       recordCatalogEvent(actorUsername, 'system.restore', registered.slug, registered.name, {
         attachmentsRestored: attachmentFiles.length,
