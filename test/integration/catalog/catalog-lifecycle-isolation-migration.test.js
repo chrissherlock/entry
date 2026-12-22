@@ -262,6 +262,11 @@ test('legacy Catalog migration rejects a dangling symlink at a private working a
     assert.equal(fs.lstatSync(danglingSymlinkPath).isSymbolicLink(), true);
     assert.equal(fs.existsSync(path.join(migDir, 'catalog.db')), false);
     assert.equal(fs.existsSync(path.join(migDir, 'ledger.db.pre-split.bak')), false);
+    assert.equal(
+      fs.existsSync(path.join(migDir, '.legacy-catalog-migration.json')),
+      false,
+      'preflight rejection must not leave a migration-in-progress marker'
+    );
     const sourceCheck = new DatabaseSync(legacyPath, { readOnly: true });
     try {
       assert.equal(sourceCheck.prepare('SELECT COUNT(*) AS count FROM ledgers').get().count, 2);
