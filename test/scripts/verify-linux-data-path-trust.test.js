@@ -24,7 +24,7 @@ function fixture(t, { acl = 'user::rwx\ngroup::---\nother::---\n', outsiderGroup
     return { status: 1, stderr: 'unexpected command' };
   };
   t.after(() => fs.rmSync(parent, { recursive: true, force: true }));
-  return { target, uid, gid, runner };
+  const fsApi = { ...fs, readFileSync: (file, encoding) => file === '/etc/nsswitch.conf' ? 'passwd: files\\ngroup: files\\n' : fs.readFileSync(file, encoding) };\n  return { target, uid, gid, runner, fsApi };
 }
 
 test('accepts a private path when ACL inspection succeeds and the service group is not shared', (t) => {
@@ -77,7 +77,21 @@ test('rejects arbitrary root-owned sticky directories as shared ancestors', (t) 
 test('rejects a group-writable component when another account shares its GID', (t) => {
   const f = fixture(t, { outsiderGroups: String(fallbackGid()) });
   fs.chmodSync(f.target, 0o770);
-  assert.throws(() => verifyLinuxDataPathTrust({ target: f.target, serviceUser: 'service', serviceGroup: 'entry-test', runner: f.runner }), /shared with untrusted account outsider/);
+  assert.throws(() => verifyLinuxDataPathTrust({ target: f.target, serviceUser: 'service', serviceGroup: 'entry-test', runner: f.runner, fsApi: f.fsApi }), /shared with untrusted account outsider/);
+});
+
+test('fails closed for group-writable paths when NSS passwd/group sources are not files-only', (t) => {
+  const f = fixture(t);
+  fs.chmodSync(f.target, 0o770);
+  const fsApi = {
+    ...f.fsApi,
+    readFileSync: (file, encoding) => file === '/etc/nsswitch.conf'
+      ? 'passwd: files sss\\ngroup: files sss\\n'
+      : fs.readFileSync(file, encoding),
+  };
+  assert.throws(() => verifyLinuxDataPathTrust({
+    target: f.target, serviceUser: 'service', serviceGroup: 'entry-test', runner: f.runner, fsApi,
+  }), /Cannot prove complete local passwd enumeration/);
 });
 
 test('rejects a path component owned by an untrusted UID even when its mode is private', (t) => {
@@ -117,7 +131,7 @@ test('fails closed when ACL output contains malformed or duplicate entries', (t)
 
 test('rejects default group ACL write grants shared with an untrusted account', (t) => {
   const f = fixture(t, { outsiderGroups: String(fallbackGid()), acl: 'user::rwx\ngroup::---\nother::---\ndefault:user::rwx\ndefault:group::rwx\ndefault:other::---\n' });
-  assert.throws(() => verifyLinuxDataPathTrust({ target: f.target, serviceUser: 'service', serviceGroup: 'entry-test', runner: f.runner }), /shared with untrusted account outsider/);
+  assert.throws(() => verifyLinuxDataPathTrust({ target: f.target, serviceUser: 'service', serviceGroup: 'entry-test', runner: f.runner, fsApi: f.fsApi }), /shared with untrusted account outsider/);
 });
 
 test('fails closed when getfacl is unavailable', (t) => {
