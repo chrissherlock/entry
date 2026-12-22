@@ -308,7 +308,19 @@ test('Catalog migration failures at injected checkpoints remain incomplete after
       legacyDb = null;
 
       let injected = false;
+      let catalogCloseCount = 0;
+      let cleanupFailure = null;
       const openWithInjectedFailure = createCatalogMigrationOpener({
+        createCatalogInstance(...args) {
+          const catalog = createCatalog(...args);
+          const closeAll = catalog.closeAll.bind(catalog);
+          catalog.closeAll = async () => {
+            catalogCloseCount += 1;
+            await closeAll();
+            if (cleanupFailure) throw cleanupFailure;
+          };
+          return catalog;
+        },
         onCheckpoint(name, details) {
           if (
             name === failureCase.checkpoint &&
@@ -325,6 +337,11 @@ test('Catalog migration failures at injected checkpoints remain incomplete after
         new RegExp(`injected migration failure at ${failureCase.checkpoint}`)
       );
       assert.equal(injected, true, `expected checkpoint ${failureCase.checkpoint} to be reached`);
+      assert.equal(
+        catalogCloseCount,
+        failureCase.checkpoint === 'after-backup-publication' ? 0 : 1,
+        'a Catalog created by a failed migration must be closed exactly once'
+      );
 
       const statePath = path.join(migDir, '.legacy-catalog-migration.json');
       const state = JSON.parse(fs.readFileSync(statePath, 'utf8'));
