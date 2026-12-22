@@ -59,6 +59,18 @@ test('explicit data-dir takes precedence over legacy DATA_DIR during initial boo
   assert.equal(calls[0].dataDirectory, '/mnt/accounting data');
 });
 
+test('rejects an explicit change to a legacy .env DATA_DIR before path validation', () => {
+  let validated = false;
+  assert.throws(() => preflightSystemDataDirectory({
+    ...common,
+    dataDirOverride: '/srv/new-data',
+    fsApi: missingConfigFs(),
+    readEnv: () => ({ DATA_DIR: '/srv/old-data' }),
+    validateExternal: () => { validated = true; },
+  }), /Changing an existing legacy DATA_DIR/);
+  assert.equal(validated, false);
+});
+
 test('rejects an explicit change to an established deployment DATA_DIR before validation', () => {
   const config = {
     installation: { root: '/opt/entry' },
