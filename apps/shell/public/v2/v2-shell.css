@@ -1022,3 +1022,19 @@ a {
 .v2-ptree-slot--action {
   border-color: var(--ux-success, #059669);
 }
+
+.v2-pchart-wrap {
+  padding: 6px;
+}
+
+.v2-pchart-svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: 8px;
+  border: 1px solid var(--ux-border);
+}
+
+.v2-pchart-node:hover rect {
+  stroke-width: 2.2;
+}

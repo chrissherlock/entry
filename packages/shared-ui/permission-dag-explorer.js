@@ -86,6 +86,8 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
     selectedUser: capPayload.user || null,
     tree: null,
     filterMode: 'granted', // 'all' | 'granted' | 'conflicts'
+    viewMode: 'tree', // 'tree' | 'chart'
+    selectedChartMod: '',
     search: '',
     expandedModules: new Set(),
     expandedResources: new Set(),
@@ -194,6 +196,213 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
         }
       }
     }
+  }
+
+  function renderDependencyChart() {
+    if (state.loading) {
+      return '<p class="v2-muted" role="status">Loading dependency chart&hellip;</p>';
+    }
+    if (state.error) {
+      return `<div class="entry-control-evidence entry-control-evidence--warning" role="alert">
+        <strong>Could not load chart:</strong> ${esc(state.error)}
+      </div>`;
+    }
+    const tree = state.tree;
+    if (!tree) return '<p class="v2-muted">No permission data available.</p>';
+
+    // Collect active workspaces (with at least 1 granted/inherited permission)
+    const activeMods = (tree.modules || []).filter((m) => m.grantedCount + m.inheritedCount > 0);
+    if (activeMods.length === 0) {
+      return '<div class="entry-control-evidence">This user has no active workspace permissions to chart.</div>';
+    }
+
+    // Collect cross-workspace auto-included dependencies (sourceMod -> targetLookup)
+    const lookupMap = new Map();
+    const depEdges = [];
+    const sodPairs = new Map();
+
+    for (const mod of activeMods) {
+      const modDeps = new Set();
+      for (const res of mod.resources || []) {
+        for (const cap of res.capabilities || []) {
+          if (cap.grantState === 'none') continue;
+          for (const p of cap.prerequisites || []) {
+            if (p.crossModule) {
+              if (!lookupMap.has(p.key)) {
+                lookupMap.set(p.key, {
+                  key: p.key,
+                  label: p.label,
+                  module: p.module,
+                  moduleLabel: p.moduleLabel,
+                  usedBy: new Set(),
+                });
+              }
+              lookupMap.get(p.key).usedBy.add(mod.key);
+              modDeps.add(p.key);
+            }
+          }
+          for (const c of cap.conflicts || []) {
+            const pairKey = [mod.key, c.withModule].sort().join('|');
+            if (!sodPairs.has(pairKey)) {
+              sodPairs.set(pairKey, {
+                a: mod.key,
+                b: c.withModule,
+                sameMod: mod.key === c.withModule,
+                severity: c.severity,
+                count: 0,
+              });
+            }
+            sodPairs.get(pairKey).count += 1;
+          }
+        }
+      }
+      for (const targetKey of modDeps) {
+        depEdges.push({ fromMod: mod.key, toLookup: targetKey });
+      }
+    }
+
+    const lookups = [...lookupMap.values()];
+    const rowH = 54;
+    const topPad = 56;
+    const leftCount = activeMods.length;
+    const midCount = Math.max(1, lookups.length);
+    const svgHeight = Math.max(360, topPad + Math.max(leftCount, midCount) * rowH + 40);
+    const svgWidth = 1040;
+
+    const modY = new Map();
+    activeMods.forEach((m, i) => {
+      modY.set(m.key, topPad + i * rowH + 20);
+    });
+
+    const lookupY = new Map();
+    const midSpacing = lookups.length > 0 ? Math.max(rowH, Math.floor((svgHeight - topPad - 40) / lookups.length)) : rowH;
+    lookups.forEach((l, i) => {
+      lookupY.set(l.key, topPad + i * midSpacing + 24);
+    });
+
+    const selected = state.selectedChartMod;
+
+    // Curved bezier arrows: Workspace (left) -> Auto-Included Lookup (centre)
+    const depPaths = depEdges
+      .map((e) => {
+        const y1 = modY.get(e.fromMod);
+        const y2 = lookupY.get(e.toLookup);
+        if (y1 == null || y2 == null) return '';
+        const isActive = !selected || selected === e.fromMod || selected === e.toLookup;
+        const opacity = isActive ? '0.88' : '0.16';
+        const strokeW = selected && (selected === e.fromMod || selected === e.toLookup) ? '2.6' : '1.6';
+        return `<path d="M 278 ${y1} C 365 ${y1}, 395 ${y2}, 472 ${y2}" fill="none" stroke="#2563eb" stroke-width="${strokeW}" opacity="${opacity}" marker-end="url(#ptree-arrow-blue)"/>`;
+      })
+      .join('\n');
+
+    // SoD Conflict arcs on right side of workspace cards (or between two workspaces)
+    const conflictArcs = [...sodPairs.values()]
+      .map((p) => {
+        const y1 = modY.get(p.a);
+        const y2 = modY.get(p.b);
+        if (y1 == null || y2 == null) return '';
+        const isActive = !selected || selected === p.a || selected === p.b;
+        const opacity = isActive ? '0.92' : '0.18';
+        if (p.sameMod) {
+          // Small self-conflict loop indicator on left edge of card
+          return `<circle cx="18" cy="${y1}" r="6" fill="#d97706" opacity="${opacity}"><title>Maker/Checker conflict within ${esc(p.a)}</title></circle>`;
+        }
+        const midY = (y1 + y2) / 2;
+        const bulge = Math.max(6, 20 - Math.min(14, Math.abs(y2 - y1) / 25));
+        return `<path d="M 28 ${y1} C ${bulge - 20} ${midY}, ${bulge - 20} ${midY}, 28 ${y2}" fill="none" stroke="#d97706" stroke-width="2" stroke-dasharray="5 3" opacity="${opacity}"/>`;
+      })
+      .join('\n');
+
+    // Left Column: Workspace cards
+    const modNodes = activeMods
+      .map((m) => {
+        const y = modY.get(m.key);
+        const roleLabel = ROLE_LABELS[m.operationalRole] || m.operationalRole;
+        const isSel = selected === m.key;
+        const hasConflict = m.conflictCount > 0;
+        const activeCaps = m.resources.flatMap((r) => r.capabilities).filter((c) => c.grantState !== 'none');
+        const tabCount = new Set(activeCaps.flatMap((c) => (c.uiSlots || []).filter((s) => String(s.id).includes('.tab.')).map((s) => s.id))).size;
+        const actCount = new Set(activeCaps.flatMap((c) => (c.uiSlots || []).filter((s) => String(s.id).includes('.action.')).map((s) => s.id))).size;
+        const stroke = isSel ? '#1d4ed8' : hasConflict ? '#d97706' : '#0f4c3a';
+        const fill = isSel ? '#eff6ff' : '#ffffff';
+        return `<g class="v2-pchart-node" data-chart-select="${esc(m.key)}" style="cursor:pointer;">
+          <rect x="30" y="${y - 20}" width="246" height="40" rx="8" fill="${fill}" stroke="${stroke}" stroke-width="${isSel ? '2.2' : '1.3'}"/>
+          <text x="42" y="${y - 3}" font-size="13" font-weight="700" fill="#0f172a">${esc(m.label)}</text>
+          <text x="42" y="${y + 13}" font-size="11" fill="#475569">${esc(roleLabel)} &middot; ${tabCount ? `${tabCount} tabs, ${actCount} btns` : 'lookups only'}</text>
+          ${hasConflict ? `<rect x="218" y="${y - 12}" width="48" height="20" rx="10" fill="#fef3c7" stroke="#d97706" stroke-width="1"/><text x="242" y="${y + 2}" text-anchor="middle" font-size="10" font-weight="700" fill="#92400e">&#9888; ${esc(m.conflictCount)}</text>` : ''}
+        </g>`;
+      })
+      .join('\n');
+
+    // Centre Column: Shared Cross-Workspace Auto-Included Lookups
+    const lookupNodes =
+      lookups.length > 0
+        ? lookups
+            .map((l) => {
+              const y = lookupY.get(l.key);
+              const isSel = selected === l.key;
+              return `<g class="v2-pchart-node" data-chart-select="${esc(l.key)}" style="cursor:pointer;">
+                <rect x="476" y="${y - 20}" width="248" height="40" rx="20" fill="${isSel ? '#dbeafe' : '#f8fafc'}" stroke="#2563eb" stroke-width="${isSel ? '2.2' : '1.3'}"/>
+                <text x="492" y="${y - 3}" font-size="12" font-weight="700" fill="#1e3a8a">${esc(l.label)}</text>
+                <text x="492" y="${y + 12}" font-size="10.5" fill="#475569">From ${esc(l.moduleLabel)} &middot; used by ${esc(l.usedBy.size)} ${l.usedBy.size === 1 ? 'workspace' : 'workspaces'}</text>
+              </g>`;
+            })
+            .join('\n')
+        : `<rect x="476" y="${topPad + 10}" width="248" height="54" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-dasharray="4 3"/>
+           <text x="600" y="${topPad + 34}" text-anchor="middle" font-size="12" font-weight="600" fill="#475569">No cross-workspace lookups</text>
+           <text x="600" y="${topPad + 50}" text-anchor="middle" font-size="11" fill="#64748b">All permissions are self-contained</text>`;
+
+    // Right Column: Resulting UI & Controls Summary Card
+    const visibleMods = activeMods.filter((m) =>
+      m.resources.some((r) => r.capabilities.some((c) => c.grantState !== 'none' && (c.uiSlots || []).some((s) => String(s.id).includes('.tab.'))))
+    );
+    const totalConflicts = [...sodPairs.values()].length;
+    const rightSummary = `<g>
+      <rect x="772" y="${topPad}" width="244" height="198" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+      <text x="788" y="${topPad + 26}" font-size="13" font-weight="700" fill="#0f172a">Resulting User Experience</text>
+      <line x1="788" y1="${topPad + 36}" x2="1000" y2="${topPad + 36}" stroke="#e2e8f0"/>
+      <text x="788" y="${topPad + 60}" font-size="12" fill="#0f172a">&#8226; <tspan font-weight="700">${esc(visibleMods.length)}</tspan> workspaces in sidebar</text>
+      <text x="788" y="${topPad + 84}" font-size="12" fill="#0f172a">&#8226; <tspan font-weight="700">${esc(lookups.length)}</tspan> shared dropdown lookups</text>
+      <text x="788" y="${topPad + 108}" font-size="12" fill="${totalConflicts ? '#92400e' : '#166534'}">&#8226; <tspan font-weight="700">${esc(totalConflicts)}</tspan> SoD conflict ${totalConflicts === 1 ? 'group' : 'groups'}</text>
+      <line x1="788" y1="${topPad + 126}" x2="1000" y2="${topPad + 126}" stroke="#e2e8f0"/>
+      <text x="788" y="${topPad + 148}" font-size="11" font-weight="600" fill="#475569">Legend:</text>
+      <line x1="788" y1="${topPad + 164}" x2="818" y2="${topPad + 164}" stroke="#2563eb" stroke-width="2"/>
+      <text x="826" y="${topPad + 168}" font-size="11" fill="#334155">Auto-included dropdown</text>
+      <line x1="788" y1="${topPad + 184}" x2="818" y2="${topPad + 184}" stroke="#d97706" stroke-width="2" stroke-dasharray="5 3"/>
+      <text x="826" y="${topPad + 188}" font-size="11" fill="#334155">SoD conflict warning</text>
+    </g>`;
+
+    const selectedInfoHtml = selected
+      ? `<div class="entry-control-evidence" style="margin-top:10px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+          <span>Highlighting connections for <strong>${esc(
+            activeMods.find((m) => m.key === selected)?.label || lookupMap.get(selected)?.label || selected
+          )}</strong>. Click again or clear to view all links.</span>
+          <div style="display:flex;gap:8px;">
+            <button type="button" class="v2-btn v2-btn--secondary" id="v2-pchart-open-in-tree">Open in Tree View &rarr;</button>
+            <button type="button" class="v2-btn v2-btn--ghost" id="v2-pchart-clear-sel">Show All Links</button>
+          </div>
+        </div>`
+      : '<p class="v2-muted" style="margin:8px 0 0;font-size:var(--text-xs);">Tip: Click any workspace or shared dropdown pill in the chart to isolate its connections.</p>';
+
+    return `<div class="v2-pchart-wrap">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${svgWidth} ${svgHeight}" width="100%" role="img" aria-label="Workspace Dependencies and Separation of Duties Chart" class="v2-pchart-svg">
+        <defs>
+          <marker id="ptree-arrow-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563eb"/>
+          </marker>
+        </defs>
+        <rect x="0" y="0" width="${svgWidth}" height="${svgHeight}" rx="10" fill="#f8fafc"/>
+        <text x="30" y="32" font-size="12" font-weight="700" letter-spacing="0.6" fill="#475569">1. ASSIGNED WORKSPACES</text>
+        <text x="476" y="32" font-size="12" font-weight="700" letter-spacing="0.6" fill="#1e40af">2. AUTO-INCLUDED DROPDOWN LOOKUPS</text>
+        <text x="772" y="32" font-size="12" font-weight="700" letter-spacing="0.6" fill="#475569">3. UX &amp; CONTROL SUMMARY</text>
+        ${conflictArcs}
+        ${depPaths}
+        ${modNodes}
+        ${lookupNodes}
+        ${rightSummary}
+      </svg>
+      ${selectedInfoHtml}
+    </div>`;
   }
 
   function renderTreeBody() {
@@ -793,19 +1002,30 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
       }
 
       <div class="v2-ptree-toolbar">
-        <div class="v2-ptree-filters" role="group" aria-label="Filter permissions">
-          <button type="button" class="v2-btn ${state.filterMode === 'granted' ? 'v2-btn--primary' : 'v2-btn--secondary'}" data-tree-filter="granted">Granted Only</button>
-          <button type="button" class="v2-btn ${state.filterMode === 'conflicts' ? 'v2-btn--primary' : 'v2-btn--secondary'}" data-tree-filter="conflicts">Conflicts Only${summary.conflictEdgeCount ? ` (${esc(summary.conflictEdgeCount)})` : ''}</button>
-          <button type="button" class="v2-btn ${state.filterMode === 'all' ? 'v2-btn--primary' : 'v2-btn--secondary'}" data-tree-filter="all">All Permissions</button>
+        <div class="v2-ptree-filters" role="group" aria-label="View mode and permission filters">
+          <button type="button" class="v2-btn ${state.viewMode === 'tree' ? 'v2-btn--primary' : 'v2-btn--secondary'}" data-tree-view="tree">Tree View</button>
+          <button type="button" class="v2-btn ${state.viewMode === 'chart' ? 'v2-btn--primary' : 'v2-btn--secondary'}" data-tree-view="chart">Dependency Chart</button>
+          ${
+            state.viewMode === 'tree'
+              ? `<span style="width:1px;height:22px;background:var(--ux-border);margin:0 2px;" aria-hidden="true"></span>
+                 <button type="button" class="v2-btn ${state.filterMode === 'granted' ? 'v2-btn--primary' : 'v2-btn--secondary'}" data-tree-filter="granted">Granted Only</button>
+                 <button type="button" class="v2-btn ${state.filterMode === 'conflicts' ? 'v2-btn--primary' : 'v2-btn--secondary'}" data-tree-filter="conflicts">Conflicts Only${summary.conflictEdgeCount ? ` (${esc(summary.conflictEdgeCount)})` : ''}</button>
+                 <button type="button" class="v2-btn ${state.filterMode === 'all' ? 'v2-btn--primary' : 'v2-btn--secondary'}" data-tree-filter="all">All Permissions</button>`
+              : ''
+          }
         </div>
-        <div class="v2-ptree-toolbar-right">
-          <input type="search" id="v2-ptree-search" class="v2-input" placeholder="Search workspaces, actions, or buttons&hellip;" value="${esc(state.search)}" aria-label="Search permissions" />
-          <button type="button" class="v2-btn v2-btn--ghost" id="v2-ptree-expand-all">Expand All</button>
-          <button type="button" class="v2-btn v2-btn--ghost" id="v2-ptree-collapse-all">Collapse All</button>
-        </div>
+        ${
+          state.viewMode === 'tree'
+            ? `<div class="v2-ptree-toolbar-right">
+                <input type="search" id="v2-ptree-search" class="v2-input" placeholder="Search workspaces, actions, or buttons&hellip;" value="${esc(state.search)}" aria-label="Search permissions" />
+                <button type="button" class="v2-btn v2-btn--ghost" id="v2-ptree-expand-all">Expand All</button>
+                <button type="button" class="v2-btn v2-btn--ghost" id="v2-ptree-collapse-all">Collapse All</button>
+              </div>`
+            : ''
+        }
       </div>
 
-      <div class="v2-ptree-wrap">${renderTreeBody()}</div>
+      <div class="v2-ptree-wrap">${state.viewMode === 'chart' ? renderDependencyChart() : renderTreeBody()}</div>
 
       <div class="v2-wb-actions" style="margin-top:16px;justify-content:space-between;flex-wrap:wrap;">
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -829,6 +1049,41 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
       state.expandedCaps.clear();
       state.highlightedCapKey = '';
       loadTree(e.target.value);
+    });
+
+    container.querySelectorAll('[data-tree-view]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.viewMode = btn.getAttribute('data-tree-view') === 'chart' ? 'chart' : 'tree';
+        render();
+      });
+    });
+
+    container.querySelectorAll('[data-chart-select]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const key = el.getAttribute('data-chart-select') || '';
+        state.selectedChartMod = state.selectedChartMod === key ? '' : key;
+        render();
+      });
+    });
+
+    container.querySelector('#v2-pchart-clear-sel')?.addEventListener('click', () => {
+      state.selectedChartMod = '';
+      render();
+    });
+
+    container.querySelector('#v2-pchart-open-in-tree')?.addEventListener('click', () => {
+      const target = state.selectedChartMod;
+      state.viewMode = 'tree';
+      if (target && target.includes(':')) {
+        jumpToCapability(target);
+      } else if (target) {
+        state.expandedModules.add(target);
+        const mod = state.tree?.modules?.find((m) => m.key === target);
+        if (mod?.resources?.[0]) state.expandedResources.add(mod.resources[0].key);
+        render();
+      } else {
+        render();
+      }
     });
 
     container.querySelectorAll('[data-tree-filter]').forEach((btn) => {
