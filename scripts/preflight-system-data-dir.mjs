@@ -7,7 +7,7 @@ import { readDeploymentConfig } from './read-deployment-config.mjs';
 import { readEnvPathSettings } from './read-env-file.mjs';
 import { resolveDataDirectory } from './resolve-data-dir.mjs';
 import { validateExternalDataDirectory } from './validate-external-data-dir.mjs';
-import { DEFAULT_SYSTEM_DATA_DIRECTORY, provisionSystemDataDirectory } from './provision-system-data-dir.mjs';
+import { DEFAULT_SYSTEM_DATA_DIRECTORY, provisionSystemDataDirectory, validateProtectedParents } from './provision-system-data-dir.mjs';
 import { verifyLinuxDataPathTrust } from './verify-linux-data-path-trust.mjs';
 
 function parseArgs(args) {
@@ -131,6 +131,7 @@ export function preflightSystemDataDirectory({
         requireRoot: true,
       });
     } else {
+      validateProtectedParents(fsApi, dataDirectory);
       verifyPathTrust({
         target: path.dirname(dataDirectory),
         serviceUser: effectiveUser,
