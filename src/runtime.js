@@ -77,8 +77,15 @@ export function validateRuntimeConfig(env = process.env) {
       );
     } else {
       trustProxy = entries.join(',');
-      if (entries.includes('0.0.0.0/0') || entries.includes('::/0') ||
-          entries.includes('uniquelocal') || entries.includes('linklocal')) {
+      const includesBroadNetwork = entries.some((entry) => {
+        if (entry === 'uniquelocal' || entry === 'linklocal') return true;
+        const slash = entry.lastIndexOf('/');
+        if (slash === -1) return false;
+        const family = isIP(entry.slice(0, slash));
+        const prefix = Number(entry.slice(slash + 1));
+        return (family === 4 && prefix <= 16) || (family === 6 && prefix <= 32);
+      });
+      if (includesBroadNetwork) {
         warnings.push('ENTRY_TRUST_PROXY includes a broad trusted network; ensure only controlled reverse proxies can reach the application.');
       }
     }
