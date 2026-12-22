@@ -100,7 +100,7 @@ test('CLI reads .env without executing it and emits one absolute path', (t) => {
   fs.writeFileSync(envFile, "DATA_DIR='relative data'\n");
   const script = fileURLToPath(new URL('../../scripts/resolve-data-dir.mjs', import.meta.url));
   const result = spawnSync(process.execPath, [
-    script, '--install-dir', root, '--env-file', envFile,
+    script, '--install-dir', root, '--environment-file', envFile,
   ], { encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stdout, path.join(root, 'relative data') + '\n');
@@ -116,7 +116,7 @@ test('CLI treats shell substitutions in quoted .env values as literal path text'
   fs.writeFileSync(envFile, `DATA_DIR='${literal}'\n`);
   const script = fileURLToPath(new URL('../../scripts/resolve-data-dir.mjs', import.meta.url));
   const result = spawnSync(process.execPath, [
-    script, '--install-dir', root, '--env-file', envFile,
+    script, '--install-dir', root, '--environment-file', envFile,
   ], { encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stdout, path.join(root, literal) + '\n');
@@ -130,7 +130,7 @@ test('CLI rejects malformed path assignments without producing a path', (t) => {
   fs.writeFileSync(envFile, "DATA_DIR='one'\nDATA_DIR='two'\n");
   const script = fileURLToPath(new URL('../../scripts/resolve-data-dir.mjs', import.meta.url));
   const result = spawnSync(process.execPath, [
-    script, '--install-dir', root, '--env-file', envFile,
+    script, '--install-dir', root, '--environment-file', envFile,
   ], { encoding: 'utf8' });
   assert.notEqual(result.status, 0);
   assert.equal(result.stdout, '');
