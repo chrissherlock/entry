@@ -14,7 +14,7 @@ export function createPayablesOutboxAdapter({
 } = {}) {
   const books = createBooksOutboxAdapter({ erpBooksBaseUrl, permanentRejectionCodes });
   const treasuryEndpoint = erpTreasuryBaseUrl
-    ? `${String(erpTreasuryBaseUrl).replace(/\\/+$/, '')}/api/v1/payables/payment-handoffs`
+    ? `${String(erpTreasuryBaseUrl).replace(/\/+$/, '')}/api/v1/payables/payment-handoffs`
     : null;
 
   return {
