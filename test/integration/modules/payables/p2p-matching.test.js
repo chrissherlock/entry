@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { ensurePayablesSchema, openPayablesDatabase } from '../../../../apps/payables/db.js';
 import { createPayablesService, PayablesError } from '../../../../apps/payables/service.js';
 
-test('Layer 3 Slice 1: 3-way PO+Receipt matching, duplicate invoice blocking, and SoD payment batch approvals', () => {
+test('Layer 3 Slice 1: 3-way PO+Receipt matching, duplicate invoice blocking, and SoD payment batch approvals', async () => {
   const db = openPayablesDatabase(':memory:');
   const svc = createPayablesService(db);
   try {
