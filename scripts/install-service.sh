@@ -188,8 +188,14 @@ elif [[ "$OS_NAME" == "Linux" ]]; then
       fi
       CONFIG_READ_ARGS=(--file "$DEPLOYMENT_CONFIG")
       # A dry-run may inspect a protected temporary fixture; actual activation
-      # always requires the canonical root-owned system configuration.
-      if [[ "$DRY_RUN" != "true" ]]; then CONFIG_READ_ARGS+=(--require-root-owner); fi
+      # requires root and the canonical root-owned system configuration.
+      if [[ "$DRY_RUN" != "true" ]]; then
+        if [[ "$EUID" -ne 0 ]]; then
+          echo "Error: system-wide service installation requires root privileges." >&2
+          exit 1
+        fi
+        CONFIG_READ_ARGS+=(--require-root-owner)
+      fi
       if ! CONFIG_JSON="$("$NODE_BIN" "$CONFIG_READER" "${CONFIG_READ_ARGS[@]}")"; then
         echo "Error: invalid or unsafe deployment configuration; refusing service generation." >&2
         exit 1
@@ -206,7 +212,12 @@ elif [[ "$OS_NAME" == "Linux" ]]; then
         ' "$1" "$2"
       }
       CONFIG_ROOT="$(config_value installation root)"
-      if [[ "$("$NODE_BIN" -e 'const path=require("node:path");process.stdout.write(path.resolve(process.argv[1]))' "$CONFIG_ROOT")" != "$("$NODE_BIN" -e 'const path=require("node:path");process.stdout.write(path.resolve(process.argv[1]))' "$REPO_DIR")" ]]; then
+      if [[ ! -d "$CONFIG_ROOT" ]]; then
+        echo "Error: configured installation root does not exist: $CONFIG_ROOT" >&2
+        exit 1
+      fi
+      CONFIG_ROOT_REAL="$(cd -P "$CONFIG_ROOT" && pwd)"
+      if [[ "$CONFIG_ROOT_REAL" != "$REPO_DIR" ]]; then
         echo "Error: deployment config installation.root does not match this checkout ($REPO_DIR)." >&2
         exit 1
       fi
