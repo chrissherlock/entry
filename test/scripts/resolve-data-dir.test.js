@@ -39,10 +39,33 @@ test('legacy DB_PATH resolves to its parent directory', () => {
   );
 });
 
-test('default matches application DEFAULT_DATA_DIR under repository root', () => {
+test('non-system-wide default matches application DEFAULT_DATA_DIR under repository root', () => {
   assert.equal(
     resolveDataDirectory({ installDir: '/opt/entry' }),
     '/opt/entry/src/data',
+  );
+});
+
+
+test('system-wide default is /var/lib/entry when no explicit setting is present', () => {
+  assert.equal(
+    resolveDataDirectory({ installDir: '/opt/entry', systemWide: true }),
+    '/var/lib/entry',
+  );
+});
+
+test('system-wide mode preserves explicit DATA_DIR and legacy DB_PATH precedence', () => {
+  assert.equal(
+    resolveDataDirectory({ installDir: '/opt/entry', systemWide: true, envSettings: { DATA_DIR: '/srv/entry-data' } }),
+    '/srv/entry-data',
+  );
+  assert.equal(
+    resolveDataDirectory({ installDir: '/opt/entry', systemWide: true, envSettings: { DB_PATH: '/srv/entry/catalog.db' } }),
+    '/srv/entry',
+  );
+  assert.equal(
+    resolveDataDirectory({ installDir: '/opt/entry', systemWide: true, dataDirOverride: '/mnt/entry-data' }),
+    '/mnt/entry-data',
   );
 });
 
