@@ -36,6 +36,10 @@ function unit(values = {}) {
     'User=' + (values.user ?? c.service.user),
     'Group=' + (values.group ?? c.service.group),
     'Environment=ENTRY_ENV_FILE=' + c.storage.environmentFile,
+    'Environment=ENTRY_LOG_MODE=journald',
+    'Environment=ENTRY_LOG_MANAGER=systemd',
+    'Environment=ENTRY_LOG_SCOPE=system',
+    'Environment=ENTRY_LOG_UNIT=entry.service',
     'Environment=ENTRY_CONFIG_DATA_DIR=' + data,
     'Environment=DATA_DIR=' + data,
     'ExecStart=/usr/bin/env bash /opt/entry/scripts/start-entry.sh',
@@ -84,6 +88,10 @@ test('validates all storage and service identity fields against deployment confi
   assert.throws(() => verifyGeneratedUnit(unit({ readWritePaths: '/var/lib/wrong' }), c), /ReadWritePaths/);
   assert.throws(() => verifyGeneratedUnit(unit({ user: 'wrong' }), c), /User/);
   assert.throws(() => verifyGeneratedUnit(unit({ group: 'wrong' }), c), /Group/);
+  assert.throws(
+    () => verifyGeneratedUnit(unit().replace('Environment=ENTRY_LOG_SCOPE=system', 'Environment=ENTRY_LOG_SCOPE=user'), c),
+    /ENTRY_LOG_SCOPE/
+  );
 });
 
 test('stops the service and verifies ActiveState is inactive before copying', (t) => {
