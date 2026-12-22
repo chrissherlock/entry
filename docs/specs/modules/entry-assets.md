@@ -32,7 +32,7 @@ Unlike everyday expenses (such as electricity or stationery), you do not expense
 
 ### 1.2 Where `Entry.Assets` Fits in Entry.ERP
 
-`Entry.Assets` is the **authoritative fixed-asset register and depreciation subledger**. It receives commissioned capital projects from `Entry.Projects`, coordinates with `Entry.Payables` on capital purchases, remains cleanly separated from leased Right-of-Use assets owned by `Entry.Lease`, and emits capitalisation, periodic depreciation, and full disposal derecognition events via `asset_events_outbox` to `Entry.Books`.
+`Entry.Assets` is the **authoritative fixed-asset register and depreciation subledger**. It receives commissioned capital projects from `Entry.Projects`, coordinates with `Entry.Payables` on capital purchases, remains cleanly separated from leased Right-of-Use assets owned by `Entry.Lease`, and emits supported capitalisation and depreciation events via `asset_events_outbox` to `Entry.Books`. Disposal is modelled in the operational register, but the current Books fallback handler is not a complete multi-line derecognition contract; that gap must not be mistaken for a verified end-to-end posting.
 
 ```mermaid
 flowchart LR
@@ -44,7 +44,7 @@ flowchart LR
 
     PROJ -->|"Commission Completed CIP"| ASSETS
     PAY -.->|"Capital purchase reference"| ASSETS
-    ASSETS -->|"Transactional Outbox<br/>(ASSET_CAPITALIZED, DEPRECIATION,<br/>DISPOSAL)"| BOOKS
+    ASSETS -->|"Transactional Outbox<br/>(ASSET_CAPITALIZED,<br/>ASSET_DEPRECIATION_POSTED)"| BOOKS
     BOOKS -->|"Books Event ID &<br/>Journal Entry ID Ack"| ASSETS
     ASSETS -.->|"Depreciation & disposal<br/>schedules"| TAX
 ```
@@ -156,9 +156,9 @@ stateDiagram-v2
 
 | Event Type | Trigger | Debit Account Role | Credit Account Role | Tax Treatment |
 | :--- | :--- | :--- | :--- | :--- |
-| `asset.acquired` / `ASSET_CAPITALIZED` | Fixed asset capitalised (cash, AP, or CIP) | `assets.ppe_cost` (`1500`) | `treasury.cash_at_bank` (`1000`) / `payables.ap_control` (`2000`) / `projects.cip_clearing` (`1590`) | `GST_INPUT` (`2110`) on taxable purchase |
-| `asset.depreciation_run` / `ASSET_DEPRECIATION_POSTED` | Approved periodic depreciation run | `assets.depreciation_expense` (`5400`) | `assets.accumulated_depreciation` (`1550`) | `NONE` |
-| `asset.disposed` / `ASSET_DISPOSED` | Approved asset sale or scrap | `treasury.cash_at_bank` (proceeds) + `assets.accumulated_depreciation` (`1550`) + Loss (if DR) | `assets.ppe_cost` (`1500`) + Gain (if CR) | `GST_OUTPUT` on taxable sale proceeds |
+| `ASSET_CAPITALIZED` (verified producer) | Fixed asset capitalised (cash, AP, or CIP) | `assets.ppe_cost` (`1500`) | `treasury.cash_at_bank` (`1000`) / `payables.ap_control` (`2000`) / `projects.cip_clearing` (`1590`) | `GST_INPUT` (`2110`) on taxable purchase |
+| `ASSET_DEPRECIATION_POSTED` (verified producer) | Approved periodic depreciation run | `assets.depreciation_expense` (`5400`) | `assets.accumulated_depreciation` (`1550`) | `NONE` |
+| `ASSET_DISPOSED` (Books handler exists; complete producer-to-journal contract not yet verified) | Asset sale or scrap | **Not yet a verified complete posting formula.** The current generic Books handler does not construct all derecognition lines. | **Not yet a verified complete posting formula.** Cost, accumulated depreciation, proceeds and gain/loss must be balanced by a dedicated contract. | Disposal GST treatment must be explicitly resolved in that contract. |
 
 ---
 
@@ -219,10 +219,9 @@ sequenceDiagram
 
     Checker->>Assets: POST /assets/api/v1/assets/:id/dispose { proceeds_cents: 1200000 }
     Assets->>Assets: Validate explicit proceeds & compute exact Gain/Loss
-    Assets->>Outbox: Update status DISPOSED + enqueue ASSET_DISPOSED in single TX
-    Outbox->>Books: POST /api/v1/ledger-events (Idempotency-Key)
-    Books-->>Outbox: 200 OK { books_event_id, books_journal_entry_id }
-    Assets-->>Checker: 200 OK (Asset Derecognised + Journal ID)
+    Assets->>Assets: Record approved disposal proposal and calculate proceeds / NBV / gain-loss
+    Note over Assets,Books: Complete multi-line Books derecognition contract remains a documented gap; do not treat this as a posted disposal
+    Note over Assets: Capitalisation and depreciation use the verified Books outbox path
 ```
 
 ---
