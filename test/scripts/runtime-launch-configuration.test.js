@@ -140,14 +140,14 @@ test('npm dev launcher uses .env but explicitly selects development watch mode',
     'if [[ "${1:-}" == "-e" ]]; then exit 0; fi',
     'printf "%s|%s|%s|%s|%s|%s" "$NODE_ENV" "$HOST" "$PORT" "$ENTRY_RELEASE_CHANNEL" "$ENTRY_ALLOW_DESTRUCTIVE_RESET" "$*" > "$CAPTURE"',
     '',
-  ].join('\\n'));
+  ].join('\n'));
   fs.chmodSync(nodeStub, 0o755);
   fs.writeFileSync(path.join(f.root, '.env'), [
     `NODE_BIN=${nodeStub}`,
     'HOST=127.0.0.1',
     'PORT=3800',
     'NODE_ENV=production',
-  ].join('\\n'));
+  ].join('\n'));
   fs.writeFileSync(path.join(f.root, '.entry-runtime-mode'), 'production');
   const capture = path.join(f.root, 'capture');
 
