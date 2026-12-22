@@ -32,7 +32,7 @@ export function validatePasswordPolicy(
   password,
   {
     username = '',
-    minLength = Number(process.env.ENTRY_MIN_PASSWORD_LENGTH || 8),
+    minLength = 8,
     rejectCommon = true,
     enforceStrict = false,
   } = {}
