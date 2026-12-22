@@ -77,7 +77,7 @@ test('OCR temporary directory is removed when the initial receipt write fails', 
   let createdTempDir = null;
   fs.writeFileSync = function patchedWriteFileSync(filePath, ...args) {
     const resolvedPath = path.resolve(String(filePath));
-    if (resolvedPath.startsWith(path.join(os.tmpdir(), 'entry-ocr-') + path.sep)) {
+    if (path.basename(path.dirname(resolvedPath)).startsWith('entry-ocr-')) {
       createdTempDir = path.dirname(resolvedPath);
       throw new Error('injected initial receipt write failure');
     }
