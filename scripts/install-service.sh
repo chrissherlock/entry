@@ -68,6 +68,10 @@ render_template() {
   local node_env="${10:-production}"
   local encoded_data_dir
   encoded_data_dir="$(escape_systemd_value "$data_dir")"
+  local encoded_env_file="$(escape_systemd_value "$env_file")"
+  local encoded_host="$(escape_systemd_value "$host")"
+  local encoded_port="$(escape_systemd_value "$port")"
+  local encoded_node_env="$(escape_systemd_value "$node_env")"
   sed \
     -e "s|__REPO_DIR__|$(escape_sed "$REPO_DIR")|g" \
     -e "s|__LOG_DIR__|$(escape_sed "$log_dir")|g" \
@@ -75,6 +79,10 @@ render_template() {
     -e "s|__GROUP__|$(escape_sed "$svc_group")|g" \
     -e "s|__APP_EXEC__|$(escape_sed "$app_exec")|g" \
     -e "s|__DATA_DIR__|$(escape_sed "$encoded_data_dir")|g" \
+    -e "s|__ENV_FILE__|$(escape_sed "$encoded_env_file")|g" \
+    -e "s|__HOST__|$(escape_sed "$encoded_host")|g" \
+    -e "s|__PORT__|$(escape_sed "$encoded_port")|g" \
+    -e "s|__NODE_ENV__|$(escape_sed "$encoded_node_env")|g" \
     "$tpl"
 }
 
