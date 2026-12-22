@@ -54,8 +54,8 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-if [[ "$DATA_DIR_OVERRIDE_SET" == "true" && "$SYSTEM_WIDE" != "true" ]]; then
-  echo "Error: --data-dir is supported only with --system." >&2
+if [[ "$DATA_DIR_OVERRIDE_SET" == "true" && "$SYSTEM_WIDE" != "true" && "$OS_NAME" != "Darwin" ]]; then
+  echo "Error: --data-dir is supported only for macOS user-mode or Linux system-wide installations." >&2
   exit 2
 fi
 
@@ -158,6 +158,20 @@ if [[ "$OS_NAME" == "Darwin" ]]; then
   APP_EXEC="$APP_BUNDLE/Contents/MacOS/Entry"
   LOG_DIR="$HOME/Library/Logs"
   DOMAIN="gui/$(id -u)"
+
+  # The LaunchAgent runs as this user. Validate its effective DATA_DIR before
+  # creating/chmodding the app wrapper, writing the plist or activating launchd.
+  if [[ "$MODE" == "install" ]]; then
+    if [[ -z "$NODE_BIN" || ! -f "$REPO_DIR/scripts/resolve-data-dir.mjs" || ! -f "$REPO_DIR/scripts/verify-macos-data-path-trust.mjs" ]]; then
+      echo "Error: Node.js and the macOS DATA_DIR trust verifier are required; refusing LaunchAgent installation." >&2
+      exit 1
+    fi
+    DATA_DIR_ARGS=(--install-dir "$REPO_DIR" --environment-file "${USER_ENV_FILE:-/dev/null}")
+    if [[ "$DATA_DIR_OVERRIDE_SET" == "true" ]]; then DATA_DIR_ARGS+=(--data-dir "$DATA_DIR_OVERRIDE"); fi
+    DATA_DIR="$("$NODE_BIN" "$REPO_DIR/scripts/resolve-data-dir.mjs" "${DATA_DIR_ARGS[@]}")"
+    echo "==> Verifying macOS user-mode DATA_DIR trust before LaunchAgent changes..."
+    "$NODE_BIN" "$REPO_DIR/scripts/verify-macos-data-path-trust.mjs" --data-dir "$DATA_DIR"
+  fi
 
   build_macos_app_wrapper() {
     mkdir -p "$APP_BUNDLE/Contents/MacOS"
