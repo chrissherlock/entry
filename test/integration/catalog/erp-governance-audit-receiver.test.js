@@ -74,6 +74,9 @@ test('ERP governance audit receiver atomically stores audit record and receipt a
     assert.equal(details.correlationId, intent.correlationId);
     assert.deepEqual(details.before, intent.before);
     assert.deepEqual(details.after, intent.after);
+    assert.equal(details.roleId, intent.roleId);
+    assert.equal(details.ownerModuleId, intent.ownerModuleId);
+    assert.equal(details.ownerModuleGuid, intent.ownerModuleGuid);
   } finally {
     db.close();
   }
@@ -124,8 +127,11 @@ test('ERP governance audit receiver rejects missing or inconsistent canonical ro
   try {
     const cases = [
       makeIntent({ roleId: '' }),
+      makeIntent({ roleId: undefined }),
+      makeIntent({ ownerModuleId: '' }),
       makeIntent({ ownerModuleId: 'Entry.Payables' }),
       makeIntent({ ownerModuleId: 'entry.unknown' }),
+      makeIntent({ ownerModuleGuid: '' }),
       makeIntent({ ownerModuleGuid: 'not-a-guid' }),
       makeIntent({ after: { isControlAccount: true, roleId: 'entry.books.ap.other_role', ownerModuleKey: 'entry.books.ap', ownerModuleGuid: '00000000-0000-4000-8000-000000000007' } }),
       makeIntent({ after: { isControlAccount: true, roleId: 'entry.books.ap.accounts_payable', ownerModuleKey: 'entry.books.ap', ownerModuleGuid: '00000000-0000-4000-8000-000000000008' } }),
