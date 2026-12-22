@@ -367,7 +367,7 @@ test('does not change config or unit when service inactivity cannot be reverifie
     confirmation: 'MOVE-ENTRY-DATA',
     requireRootOwner: false,
     dependencies: deps,
-  }), /configuration and unit were left untouched/);
+  }), /no further config or unit changes were attempted/);
   assert.equal(JSON.parse(fs.readFileSync(f.configFile, 'utf8')).storage.dataDirectory, f.destinationDirectory);
   assert.equal(calls.includes('restore-config'), false);
   assert.equal(calls.includes('restore-unit'), false);

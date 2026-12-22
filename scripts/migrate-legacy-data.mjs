@@ -203,11 +203,17 @@ export async function migrateLegacyData({
     }
     if (!rollbackSafe) {
       const reason = serviceStopped
-        ? 'Could not verify that the service is inactive before rollback; configuration and unit were left untouched and the service may still be active.'
+        ? 'Could not verify that the service is inactive before rollback; no further config or unit changes were attempted. The current migration state remains in place and the service may still be active.'
         : 'The initial service stop was not verified; migration aborted before copying and made no configuration or unit changes. Check systemctl status.';
+      const retainedBackups = storageSwitch
+        ? ' Retained config backup: ' + storageSwitch.configBackup
+          + '; runtime environment backup: ' + storageSwitch.environmentBackup
+          + (installedUnit?.backup?.path ? '; systemd unit backup: ' + installedUnit.backup.path : '') + '.'
+        : '';
       throw new Error('Legacy data migration failed: ' + migrationError.message + '. ' + reason
         + ' The legacy source remains retained at ' + plan.sourceDirectory
         + ' and the destination, if created, is retained at ' + plan.destinationDirectory + '.'
+        + retainedBackups
         + (recovery.length ? ' Recovery detail: ' + recovery.join('; ') : ''));
     }
     let configRestored = false;
