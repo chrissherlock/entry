@@ -18,10 +18,12 @@ OS_NAME="$(uname -s)"
 MODE="install"
 SYSTEM_WIDE="false"
 DRY_RUN="false"
+DATA_DIR_OVERRIDE=""
 
 for arg in "$@"; do
   case "$arg" in
     --system) SYSTEM_WIDE="true" ;;
+    --data-dir) DATA_DIR_OVERRIDE="${2:?--data-dir requires a path}"; shift ;;
     --uninstall) MODE="uninstall" ;;
     --status) MODE="status" ;;
     --restart) MODE="restart" ;;
@@ -145,6 +147,17 @@ elif [[ "$OS_NAME" == "Linux" ]]; then
     SVC_USER="${SUDO_USER:-$USER}"
     SVC_GROUP="$(id -gn "$SVC_USER")"
 
+    if [[ "$MODE" == "install" ]]; then
+      NODE_BIN="$(command -v node || true)"
+      if [[ -z "$NODE_BIN" || ! -f "$REPO_DIR/scripts/resolve-data-dir.mjs" ]]; then
+        echo "Error: Node.js and scripts/resolve-data-dir.mjs are required to resolve the system-wide data directory safely." >&2
+        exit 1
+      fi
+      RESOLVE_ARGS=(--install-dir "$REPO_DIR" --env-file "$REPO_DIR/.env")
+      if [[ -n "$DATA_DIR_OVERRIDE" ]]; then RESOLVE_ARGS+=(--data-dir "$DATA_DIR_OVERRIDE"); fi
+      SYSTEMD_DATA_DIR="$("$NODE_BIN" "$REPO_DIR/scripts/resolve-data-dir.mjs" "${RESOLVE_ARGS[@]}")"
+    fi
+
     case "$MODE" in
       status)
         systemctl status entry.service --no-pager
@@ -168,7 +181,7 @@ elif [[ "$OS_NAME" == "Linux" ]]; then
           exit 0
         fi
         chmod +x "$REPO_DIR/scripts/start-entry.sh"
-        render_template "$UNIT_TPL" "" "$SVC_USER" "$SVC_GROUP" > "$UNIT_DEST"
+        render_template "$UNIT_TPL" "" "$SVC_USER" "$SVC_GROUP" "" "$SYSTEMD_DATA_DIR" > "$UNIT_DEST"
         systemctl daemon-reload
         systemctl enable --now entry.service
         echo "Installed and started system-wide systemd unit: $UNIT_DEST"
