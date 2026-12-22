@@ -473,7 +473,8 @@ export function createTreasuryApp({
       const eventContext = getTreasuryEventContext(req);
       const payment = ctx.service.approvePayment({
         paymentId: req.params.id,
-        approverId: getTreasuryActor(req),
+        approverId: req.user?.username || 'approver',
+        actorIdentity: getTreasuryActor(req),
         ...eventContext,
       });
       res.json({ payment });
