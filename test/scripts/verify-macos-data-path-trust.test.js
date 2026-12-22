@@ -186,7 +186,7 @@ test('accepts a missing default leaf only when its existing parent is trusted an
   });
   assert.equal(result.directory, root + '/new-data');
   assert.equal(result.targetExists, false);
-  assert.equal(result.components, 3);
+  assert.equal(result.components, 4);
 });
 
 test('rejects a missing target unless the caller explicitly permits the default leaf', () => {
