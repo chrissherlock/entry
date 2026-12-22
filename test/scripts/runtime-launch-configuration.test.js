@@ -236,15 +236,15 @@ test('entry-ctl delegates to the system-wide systemd unit and reads its configur
     'case "$*" in',
     '  "--user show entry.service --property=LoadState --value") echo not-found ;;',
     '  "show entry.service --property=LoadState --value") echo loaded ;;',
-    '  "show entry.service --property=Environment --value") printf "ENTRY_CONFIG_PORT=4100 ENTRY_CONFIG_HOST=127.0.0.1 ENTRY_CONFIG_NODE_ENV=production\\n" ;;',
+    '  "show entry.service --property=Environment --value") printf "ENTRY_CONFIG_PORT=4100 ENTRY_CONFIG_HOST=127.0.0.1 ENTRY_CONFIG_NODE_ENV=production\n" ;;',
     '  "start entry.service") echo start >> "$SYSTEMCTL_CAPTURE" ;;',
     '  *) echo "unexpected systemctl call: $*" >&2; exit 2 ;;',
     'esac',
     '',
-  ].join('\\n'));
+  ].join('\n'));
   fs.chmodSync(systemctl, 0o755);
   const curl = path.join(bin, 'curl');
-  fs.writeFileSync(curl, '#!/usr/bin/env bash\\nexit 0\\n');
+  fs.writeFileSync(curl, '#!/usr/bin/env bash\nexit 0\n');
   fs.chmodSync(curl, 0o755);
   const capture = path.join(f.root, 'systemctl-calls');
 
