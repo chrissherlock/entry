@@ -46,6 +46,20 @@ test('OCR helper cache identity is stable but changes with source, platform, or 
   );
 });
 
+test('OCR cache reuses only a non-empty regular binary at the version-specific path', (t) => {
+  const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-ocr-cache-test-'));
+  t.after(() => fs.rmSync(cacheDir, { recursive: true, force: true }));
+  const binaryPath = path.join(cacheDir, 'vision-current-version');
+  assert.equal(isReusableVisionBinary(binaryPath), false);
+  fs.writeFileSync(binaryPath, Buffer.from([0x7f, 0x45, 0x4c, 0x46]));
+  assert.equal(isReusableVisionBinary(binaryPath), true);
+  fs.writeFileSync(binaryPath, Buffer.alloc(0));
+  assert.equal(isReusableVisionBinary(binaryPath), false);
+  fs.rmSync(binaryPath);
+  fs.mkdirSync(binaryPath);
+  assert.equal(isReusableVisionBinary(binaryPath), false);
+});
+
 test('OCR temporary directory is removed when the initial receipt write fails', async () => {
   const originalWriteFileSync = fs.writeFileSync;
   let createdTempDir = null;
