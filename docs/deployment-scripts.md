@@ -13,6 +13,7 @@ System-wide deployment policy is stored in the versioned, root-owned configurati
 | [`install-entry.sh`](../scripts/install-entry.sh) | Main installer/updater. Checks prerequisites, clones or updates the repository, installs npm dependencies, updates `.env`, and invokes the service installer. | Run for a new installation or to update an existing installation. |
 | [`install-service.sh`](../scripts/install-service.sh) | Installs, manages, or removes the operating-system startup service (launchd on macOS; systemd on Linux). In system-wide mode it validates `/etc/entry/entry.json` and derives service identity, runtime settings, environment-file path and the sandbox data path from that single config. | Usually invoked by `install-entry.sh`; can also be run directly for service management. |
 | [`start-entry.sh`](../scripts/start-entry.sh) | Starts Entry in the foreground for the service manager and provides status, stop, and restart operations. In system-wide mode it sources the configured runtime environment file and gives deployment-owned values precedence. | Used by launchd/systemd and for operator troubleshooting. |
+| [`entry-ctl.sh`](../scripts/entry-ctl.sh) | Controls a local Entry process; uses launchd on macOS when the LaunchAgent is installed, otherwise manages a standalone Node process with a PID file. Its `logs` command follows launchd files, an active systemd journal, or standalone log files. | `scripts/entry-ctl.sh <start|stop|restart|status|logs>`. |
 | [`verify-system-service-access.mjs`](../scripts/verify-system-service-access.mjs) | Verifies service-user traversal, launcher read/execute access, package/dependency access, runtime environment readability, and create/remove access in persistent state before unit installation or activation. Dry-run reports identity and paths without probing or changing files. | Internal final preflight called by `install-service.sh --system`. |\n| [`validate-system-install-path.mjs`](../scripts/validate-system-install-path.mjs) | Validates every existing ancestor of a system-wide installation path before clone/update. Requires real root-owned directories with no group/other write access and confirms traversal as the configured service identity; does not create or modify ancestors. | Internal preflight called by `install-entry.sh` before any filesystem mutation. The immediate install parent must already exist. |
 | [`secure-system-install-tree.sh`](../scripts/secure-system-install-tree.sh) | Applies the release-tree owner/group/mode contract to a newly cloned system-wide installation. | Internal helper called by `install-entry.sh`; do not run against an existing operator-managed checkout. |
 | [`provision-system-data-dir.mjs`](../scripts/provision-system-data-dir.mjs) | Creates and verifies only the managed `/var/lib/entry` directory as `root:<service-group>` with mode `2770`; refuses to repair existing directories with unexpected ownership or permissions and verifies service-user create/delete access. | Internal helper called by `install-entry.sh` before npm installation and systemd activation; never use it for an operator-supplied external path. |
@@ -27,6 +28,29 @@ System-wide deployment policy is stored in the versioned, root-owned configurati
 | [`switch-deployment-storage.mjs`](../scripts/switch-deployment-storage.mjs) | Validates and transactionally switches deployment JSON and runtime environment storage paths after the copy engine verifies the destination; retains digest-verified backups and exposes rollback for later service-install/readiness failures. | Internal module imported by the explicit legacy data migration orchestrator; not a standalone storage-change command. |
 | [`systemd-migration.mjs`](../scripts/systemd-migration.mjs) | Stops and verifies the system-wide service is inactive, renders the unit through the shared service installer, verifies identity and storage paths, safely replaces/restores the unit, and provides explicit start/readiness and rollback-restart operations. | Internal module for the explicit legacy data migration orchestrator. Unit installation never starts or enables the service; activation and rollback restart are separate explicit calls. |
 | [`migrate-legacy-data.mjs`](../scripts/migrate-legacy-data.mjs) | Operator-facing legacy data migration workflow. Coordinates root/config preflight, verified copy, transactional config switch, systemd replacement, bounded readiness and rollback. | Dry-run/report by default; apply only with `--apply --confirm MOVE-ENTRY-DATA`. The exact legacy source is always `<installation.root>/src/data`; external paths are never inferred or migrated. |
+
+
+## Service log destination contract
+
+Application diagnostics use the same logging destination contract as the service definitions and process-control script. The logger writes structured records to stdout/stderr; it does not open `ENTRY_ERR_LOG` or `ENTRY_OUT_LOG` itself. The service manager or standalone launcher owns redirection.
+
+| Execution mode | Destination metadata | Actual destination / operator command |
+|---|---|---|
+| macOS LaunchAgent | `ENTRY_LOG_MODE=file`, `ENTRY_LOG_MANAGER=launchd`, `ENTRY_ERR_LOG`, `ENTRY_OUT_LOG` from the rendered plist | launchd redirects stderr/stdout to the configured `__LOG_DIR__/entry.err.log` and `entry.out.log` files. |
+| Linux user systemd | `ENTRY_LOG_MODE=journald`, `ENTRY_LOG_SCOPE=user`, `ENTRY_LOG_UNIT=entry.service` | `journalctl --user -u entry.service -f`. |
+| Linux system-wide systemd | `ENTRY_LOG_MODE=journald`, `ENTRY_LOG_SCOPE=system`, `ENTRY_LOG_UNIT=entry.service` | `journalctl -u entry.service -f` (use `sudo` if the operator lacks journal access). |
+| Standalone `entry-ctl.sh` process | `ENTRY_LOG_MODE=file`, `ENTRY_LOG_MANAGER=entry-ctl` and the exact output/error paths | macOS: `~/Library/Logs`; Linux: `${XDG_STATE_HOME:-$HOME/.local/state}/entry/logs`. The script creates the directory before launch and `entry-ctl.sh logs` tails both files. |
+| Foreground/manual Node process | No service-manager logging mode | stdout/stderr of the terminal or process supervisor. Diagnostics deliberately do not invent a file path. |
+
+The generated launchd plist and both systemd unit templates set their logging metadata explicitly. `start-entry.sh` preserves these service-manager-owned values when it sources the operator environment file, so a stale `.env` value cannot make diagnostics advertise a different destination. For systemd, the logger also recognises the standard `JOURNAL_STREAM`/`INVOCATION_ID` environment when explicit metadata is absent.
+
+`ENTRY_ERR_LOG` and `ENTRY_OUT_LOG` are descriptive metadata supplied by launchd or `entry-ctl.sh`; they are not independent application file-output settings. Do not set them in `.env` to redirect the logger. To change managed file paths, change the launchd/standalone redirection configuration; systemd output remains in journald.
+
+### Verification
+
+- Focused logger and destination tests: `node --test test/unit/shared/system-logger-redaction.test.js`.
+- The deployment templates are exercised by the repository CI and service-installer tests. Inspect rendered templates with `scripts/install-service.sh --dry-run` on the relevant platform.
+- `scripts/entry-ctl.sh logs` uses `journalctl` when an Entry systemd unit is active and otherwise follows the standalone files; on macOS with the LaunchAgent plist present it follows the launchd files.
 
 ## Operator-managed external data-directory validation
 
