@@ -88,8 +88,8 @@ test('rejects a group-writable component when another account has the service GI
     if (command === 'getent' && args[0] === 'passwd') {
       return {
         status: 0,
-        stdout: 'root:x:0:0:root:/root:/bin/sh\\nservice:x:' + f.uid + ':' + f.gid
-          + ':service:/home/service:/bin/sh\\noutsider:x:2001:' + f.gid + ':outsider:/home/outsider:/bin/sh',
+        stdout: 'root:x:0:0:root:/root:/bin/sh\nservice:x:' + f.uid + ':' + f.gid
+          + ':service:/home/service:/bin/sh\noutsider:x:2001:' + f.gid + ':outsider:/home/outsider:/bin/sh',
       };
     }
     if (command === 'id' && args[0] === '-G' && args[1] === 'outsider') {
