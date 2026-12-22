@@ -240,6 +240,11 @@ if [[ "$ACTION" == "restart" ]]; then
   echo "Starting Entry on http://localhost:$PORT..."
 fi
 
+# Catalog state is private to the trusted service UID. Do not inherit a permissive
+# shell/service-manager umask: this applies to the DATA_DIR mkdir below and to
+# every file/directory created by the Node process after exec.
+umask 077
+
 # Prepare the same persistent data root used by src/index.js and DEFAULT_DATA_DIR.
 # System-wide data storage is provisioned separately before service activation.
 if [[ -n "${DATA_DIR:-}" ]]; then
