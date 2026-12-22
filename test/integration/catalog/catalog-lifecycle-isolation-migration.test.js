@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { createDatabase } from '../../../src/models/ledger/db.js';
 import { createLedger, LedgerError } from '../../../src/models/ledger/ledger.js';
@@ -222,6 +223,52 @@ test('legacy pre-v6 Catalog migration removes its private schema-upgrade backup 
     assert.ok(fs.existsSync(path.join(migDir, 'ledger.db.pre-split.bak')));
   } finally {
     await migratedCat?.closeAll();
+    legacyDb?.close();
+    fs.rmSync(migDir, { recursive: true, force: true });
+  }
+});
+
+
+test('legacy Catalog migration rejects a dangling symlink at a private working artifact path', async () => {
+  const migDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-migrate-dangling-symlink-test-'));
+  const legacyPath = path.join(migDir, 'ledger.db');
+  const migrationId = '01234567-89ab-cdef-0123-456789abcdef';
+  const danglingSymlinkPath = path.join(
+    migDir,
+    `.${migrationId}.migration-work.db.pre-v6.bak`
+  );
+  let legacyDb = null;
+  try {
+    legacyDb = createDatabase(legacyPath, { seedDefaultAdmin: true });
+    createLedger(legacyDb).createLedgerSystem(
+      { name: 'Symlink Guard Side Ledger', currency: 'AUD' },
+      createAuth(legacyDb).listUsers()[0]
+    );
+    legacyDb.close();
+    legacyDb = null;
+
+    fs.symlinkSync(path.join(migDir, 'missing-migration-artifact-target'), danglingSymlinkPath);
+    const originalRandomUUID = crypto.randomUUID;
+    try {
+      crypto.randomUUID = () => migrationId;
+      await assert.rejects(
+        openOrMigrateCatalog(migDir),
+        /symbolic link|working path already exists/i
+      );
+    } finally {
+      crypto.randomUUID = originalRandomUUID;
+    }
+
+    assert.equal(fs.lstatSync(danglingSymlinkPath).isSymbolicLink(), true);
+    assert.equal(fs.existsSync(path.join(migDir, 'catalog.db')), false);
+    assert.equal(fs.existsSync(path.join(migDir, 'ledger.db.pre-split.bak')), false);
+    const sourceCheck = new DatabaseSync(legacyPath, { readOnly: true });
+    try {
+      assert.equal(sourceCheck.prepare('SELECT COUNT(*) AS count FROM ledgers').get().count, 2);
+    } finally {
+      sourceCheck.close();
+    }
+  } finally {
     legacyDb?.close();
     fs.rmSync(migDir, { recursive: true, force: true });
   }
