@@ -15,6 +15,20 @@ SCRIPT_DIR="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd -P "$SCRIPT_DIR/.." && pwd)"
 OS_NAME="$(uname -s)"
 
+# Honour an explicitly selected Node runtime for config parsing and service
+# generation. Prepending its directory also keeps npm's /usr/bin/env node
+# shebang paired with the same executable when the installer invokes npm.
+NODE_BIN="${NODE_BIN:-$(command -v node || true)}"
+if [[ -n "$NODE_BIN" ]]; then
+  if [[ ! -x "$NODE_BIN" ]]; then
+    echo "Error: selected Node.js executable is not executable: $NODE_BIN" >&2
+    exit 1
+  fi
+  NODE_BIN_DIR="$(cd -P "$(dirname "$NODE_BIN")" && pwd)"
+  PATH="$NODE_BIN_DIR:$PATH"
+  export NODE_BIN PATH
+fi
+
 MODE="install"
 SYSTEM_WIDE="false"
 DRY_RUN="false"
@@ -182,7 +196,6 @@ elif [[ "$OS_NAME" == "Linux" ]]; then
     SVC_GROUP="$(id -gn "$SVC_USER")"
 
     if [[ "$MODE" == "install" ]]; then
-      NODE_BIN="$(command -v node || true)"
       if [[ -n "$NODE_BIN" ]] && "$NODE_BIN" -e 'process.exit(process.argv[1].includes(String.fromCharCode(92)) ? 0 : 1)' "$REPO_DIR"; then
         echo "Error: the installation root cannot contain backslashes because Node.js ESM cannot load scripts from such file URLs." >&2
         exit 1
