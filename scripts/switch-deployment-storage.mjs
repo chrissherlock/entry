@@ -52,6 +52,7 @@ export function switchDeploymentStorage({
 
   const environmentText = environmentOriginal.bytes.toString('utf8');
   const existingPaths = parseEnvPathSettings(environmentText);
+  assertRuntimePathsMatchConfig(existingPaths, currentConfig);
   const updatedEnvironment = updateStorageAssignments(
     environmentText,
     destination,
@@ -152,6 +153,22 @@ function readProtectedFile(filePath, { requireRootOwner, label }) {
 function parseJson(bytes, label) {
   try { return JSON.parse(bytes.toString('utf8')); } catch {
     throw new Error(label + ' contains invalid JSON');
+  }
+}
+
+function assertRuntimePathsMatchConfig(settings, config) {
+  const configuredDirectory = config.storage.dataDirectory;
+  if (Object.hasOwn(settings, 'DATA_DIR')) {
+    const runtimeDirectory = path.resolve(config.installation.root, settings.DATA_DIR);
+    if (runtimeDirectory !== configuredDirectory) {
+      throw new Error('Runtime DATA_DIR does not match the authoritative deployment config; refusing ambiguous migration state');
+    }
+  }
+  if (Object.hasOwn(settings, 'DB_PATH')) {
+    const runtimeDbPath = path.resolve(config.installation.root, settings.DB_PATH);
+    if (path.dirname(runtimeDbPath) !== configuredDirectory) {
+      throw new Error('Legacy runtime DB_PATH does not match the authoritative deployment config; refusing ambiguous migration state');
+    }
   }
 }
 

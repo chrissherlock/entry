@@ -113,3 +113,16 @@ test('rejects a destination inside the installation tree and ambiguous repeat mi
     requireRootOwner: false,
   }), /already matches/);
 });
+
+test('refuses runtime storage settings that disagree with the deployment config', (t) => {
+  const f = fixture(t);
+  fs.writeFileSync(f.environmentFile, "DATA_DIR='/srv/different-data'\nSECRET='keep'\n", { mode: 0o600 });
+  const before = fs.readFileSync(f.configFile);
+  assert.throws(() => switchDeploymentStorage({
+    configFile: f.configFile,
+    destinationDirectory: f.destination,
+    requireRootOwner: false,
+  }), /does not match the authoritative deployment config/);
+  assert.deepEqual(fs.readFileSync(f.configFile), before);
+  assert.equal(fs.readFileSync(f.environmentFile, 'utf8'), "DATA_DIR='/srv/different-data'\nSECRET='keep'\n");
+});
