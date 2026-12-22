@@ -14,6 +14,7 @@
 #   --data-dir <path>  Custom directory for catalog.db and per-system SQLite databases
 #   --repo <url>       Git repository URL (default: https://github.com/chrissherlock/entry.git)
 #   --system           Install system-wide systemd service (Linux only, run with sudo)
+#   --migrate-config   Explicitly apply supported deployment config schema upgrades
 #   --no-ocr           Skip installing optional local Receipt OCR tools (tesseract/poppler)
 #   -h, --help         Show this help message
 
