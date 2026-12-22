@@ -145,6 +145,19 @@ test('installer invokes permission helper only for a clone created in this run',
   assert.ok(guardedBlock > clone && helper > guardedBlock, 'permission helper must run only after fresh clone');
 });
 
+
+test('installer detects legacy default data before Git or npm mutation', () => {
+  const source = fs.readFileSync(installerPath, 'utf8');
+  const legacyDetection = source.indexOf('Legacy application data was found');
+  const gitPull = source.indexOf('git -C "$INSTALL_DIR" pull');
+  const npmInstall = source.indexOf('npm --prefix "$INSTALL_DIR" install');
+  assert.ok(legacyDetection >= 0);
+  assert.ok(gitPull > legacyDetection, 'legacy data detection must precede Git update');
+  assert.ok(npmInstall > legacyDetection, 'legacy data detection must precede npm install');
+  assert.match(source, /Object\.hasOwn\(settings, 'DATA_DIR'\).*Object\.hasOwn\(settings, 'DB_PATH'\)/s);
+  assert.match(source, /process\.exit\(23\)/);
+});
+
 test('installer makes shell scripts executable without granting other-user access', () => {
   const source = fs.readFileSync(installerPath, 'utf8');
   assert.match(source, /chmod ug\\+x "\$INSTALL_DIR\\/scripts\\/"\\*\\.sh/);
