@@ -94,7 +94,7 @@ Multi-invoice/netted bank batches, partial payments, partial settlement, fees, F
 
 ## 6. Decisions required before Treasury/settlement implementation
 
-The recommended alpha model is one-stage, statement-backed settlement. The two-stage AP Payment Clearing model is explicitly deferred; decisions 1 and 2 below are not prerequisites for the alpha model.
+The recommended alpha model is one-stage, statement-backed settlement. The two-stage AP Payment Clearing and provider-acceptance decisions are explicitly deferred. The alpha still requires approval of the fixed settlement contract, execution boundary, statement-evidence rules and exception treatment below.
 
 1. **Approve the fixed one-stage Books settlement contract:** the only permitted initial journal is Dr the validated AP-owned liability control account / Cr the validated Treasury-owned bank control account, for the exact full payment-item amount and currency. Books must validate the source invoice event/journal against the fixed PR #562 invoice-posting contract, the Payables item identity and allocation, entity/ledger scope, and the Treasury bank-account/control-account ownership. The settlement entry must be a narrow Books-owned internal contract, not a generic SUBLEDGER_API ownership exception.
 2. **Confirm the execution boundary for alpha:** no live banking connector or provider submission/status-query contract is currently established. Decide whether the initial Treasury execution record represents an externally initiated/manual bank transfer, or whether a named supported connector is required before the workflow can proceed. Do not claim or simulate automated bank transmission.
