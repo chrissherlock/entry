@@ -739,6 +739,7 @@ export function createLedgerEventsService(db, ledger) {
         apControlAccountId: Number(apLines[0].accountId),
         bankAccountId: bankGlAccountId,
         treasuryModuleGuid: String(sourceModuleGuid),
+        apModuleGuid: sourceJournal.sourceModuleGuid || null,
       },
     };
   }
