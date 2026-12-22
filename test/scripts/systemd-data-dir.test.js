@@ -214,7 +214,7 @@ test('service installer preflights runtime environment access before activation'
   assert.match(source, /configured runtime environment file is missing or is not a regular file/);
   assert.match(source, /configured service user cannot read runtime environment file/);
   assert.match(source, /Runtime environment file must be a root-owned, service-group-readable/);
-  assert.match(source, /system-wide Entry must run under a dedicated non-root service identity/);
+  assert.match(source, /system-wide Entry must run under the configured non-root service user and group/);
   assert.match(source, /system-wide service installation requires root privileges/);
   assert.match(source, /--require-root-owner/);
 });
@@ -225,7 +225,7 @@ test('installer no longer substitutes the invoking sudo user for persisted servi
   assert.match(installerScript, /CONFIG_SERVICE_GROUP/);
   assert.ok(installerScript.includes('configured installation.root cannot contain backslashes'));
   assert.ok(installerScript.includes('system-wide installation root cannot contain backslashes'));
-  assert.match(installerScript, /system-wide Entry must run under a dedicated non-root service identity/);
+  assert.match(installerScript, /system-wide Entry must run under the configured non-root service user and group/);
 });
 
 test('user service dry-run remains independent of system-wide deployment config', { skip: process.platform !== 'linux' }, () => {
