@@ -271,7 +271,7 @@ export function createPayablesApp({
     }
   });
 
-  router.post('/api/v1/payment-batches', authMw, (req, res) => {
+  router.post('/api/v1/payment-batches', authMw, requirePayablesCapability('payables:batch:draft'), (req, res) => {
     try {
       // Strip client-supplied actor fields and derive exclusively from req.user (Issue #71)
       const { preparedBy: _ignoredPrep, approvedBy: _ignoredAppr, approverId: _ignoredApprId, ...safeBody } = req.body ?? {};
@@ -290,7 +290,7 @@ export function createPayablesApp({
     }
   });
 
-  router.post('/api/v1/payment-batches/:id/items', authMw, (req, res) => {
+  router.post('/api/v1/payment-batches/:id/items', authMw, requirePayablesCapability('payables:batch:draft'), (req, res) => {
     try {
       const item = getContext(req).service.addPaymentItem({
         batchId: req.params.id,
@@ -304,7 +304,7 @@ export function createPayablesApp({
     }
   });
 
-  router.post('/api/v1/payment-batches/:id/submit', authMw, (req, res) => {
+  router.post('/api/v1/payment-batches/:id/submit', authMw, requirePayablesCapability('payables:batch:draft'), (req, res) => {
     try {
       const batch = getContext(req).service.submitPaymentBatchForApproval({
         batchId: req.params.id,
@@ -317,7 +317,7 @@ export function createPayablesApp({
     }
   });
 
-  router.post('/api/v1/payment-batches/:id/void', authMw, (req, res) => {
+  router.post('/api/v1/payment-batches/:id/void', authMw, requirePayablesCapability('payables:batch:draft'), (req, res) => {
     try {
       const batch = getContext(req).service.voidPaymentBatch({
         batchId: req.params.id,
