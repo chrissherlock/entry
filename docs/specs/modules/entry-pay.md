@@ -238,7 +238,7 @@ erDiagram
 
 ## 7. Outbox, Inter-Module Flows & Event Contracts
 
-- ****Payroll → Books:** Uses the direct Books journal service (`journal.post_external`) after persisting a recoverable Payroll posting intent. The run is committed only after a durable Books journal result; this is not a Books-bound shared-outbox delivery.
+- **Payroll → Books:** Uses the direct Books journal service (`journal.post_external`) after persisting a recoverable Payroll posting intent. The run is committed only after a durable Books journal result; this is not a Books-bound shared-outbox delivery.
 - **Payroll → Leasing (`acknowledgement-dispatcher.js`):** Durable leased outbox worker with automatic restart recovery and dead-lettering for exhausted retries; delivers signed `PAYROLL_DEDUCTION_ACKNOWLEDGED` events carrying exact worker, agreement ID, tax treatment (pre-tax vs. post-tax ECM), currency, and minor-unit amount.
 
 ```mermaid
