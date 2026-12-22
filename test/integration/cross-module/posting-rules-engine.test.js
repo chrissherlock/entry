@@ -1258,6 +1258,21 @@ test('Books enforces the fixed Payables invoice posting rule and independently v
     assert.equal(inputTaxRes.status, 201);
     const inputTax = inputTaxRes.data.account;
 
+    const treasuryModuleGuid = 'treasury-module-ap-settlement-test';
+    const bankRes = await reqJson(server.baseUrl, 'POST', '/api/v1/accounts', {
+      headers,
+      body: {
+        code: 'ZBANKAP',
+        name: 'Treasury Operating Bank Control',
+        type: 'asset',
+        isControlAccount: true,
+        ownerModuleKey: 'entry.treasury',
+        ownerModuleGuid: treasuryModuleGuid,
+      },
+    });
+    assert.equal(bankRes.status, 201, JSON.stringify(bankRes.data));
+    const bank = bankRes.data.account;
+
     const ruleRes = await reqJson(server.baseUrl, 'POST', '/api/v1/posting-rules', {
       headers,
       body: {
@@ -1304,6 +1319,70 @@ test('Books enforces the fixed Payables invoice posting rule and independently v
     assert.equal(journal.lines.find((line) => line.accountId === expense.id).debitCents, 100000);
     assert.equal(journal.lines.find((line) => line.accountId === inputTax.id).debitCents, 10000);
     assert.equal(journal.lines.find((line) => line.accountId === ap.id).creditCents, 110000);
+
+    const settlementKey = 'treasury-ap-settlement-valid-1';
+    const settlementBody = {
+      eventType: 'TREASURY_AP_PAYMENT_SETTLED',
+      sourceSystem: 'entry.treasury',
+      entityId: 'default',
+      ledgerId: 1,
+      effectiveDate: '2026-12-22',
+      externalRef: 'SUP-INV-1',
+      payload: {
+        payablesPaymentItemId: 7001,
+        sourcePayablesInvoiceEventId: posted.data.eventId,
+        treasuryTransactionId: 8001,
+        treasuryAccountId: 9001,
+        statementImportId: 9002,
+        statementFileSha256: 'a'.repeat(64),
+        statementLineId: 9003,
+        bankGlAccountId: bank.id,
+        amountCents: 110000,
+        currency: 'AUD',
+      },
+    };
+    const settled = await reqJson(server.baseUrl, 'POST', '/api/v1/ledger-events', {
+      headers: {
+        ...operatorHeaders,
+        'Idempotency-Key': settlementKey,
+        'X-Module-Guid': treasuryModuleGuid,
+        'X-Entry-Module-Auth': signModuleDispatchHeader({
+          moduleKey: 'entry.treasury',
+          moduleGuid: treasuryModuleGuid,
+          idempotencyKey: settlementKey,
+        }),
+      },
+      body: settlementBody,
+    });
+    assert.equal(settled.status, 201, JSON.stringify(settled.data));
+    const settlementJournalRes = await reqJson(server.baseUrl, 'GET', '/api/v1/journal-entries', { headers: operatorHeaders });
+    assert.equal(settlementJournalRes.status, 200);
+    const settlementJournal = settlementJournalRes.data.journalEntries.find((entry) => entry.id === settled.data.journalEntryId);
+    assert.ok(settlementJournal);
+    assert.equal(settlementJournal.lines.length, 2);
+    assert.equal(settlementJournal.lines.find((line) => line.accountId === ap.id).debitCents, 110000);
+    assert.equal(settlementJournal.lines.find((line) => line.accountId === bank.id).creditCents, 110000);
+    assert.equal(settled.data.settlementId > 0, true);
+
+    const duplicateSettlementKey = 'treasury-ap-settlement-duplicate-item';
+    const duplicateSettlement = await reqJson(server.baseUrl, 'POST', '/api/v1/ledger-events', {
+      headers: {
+        ...operatorHeaders,
+        'Idempotency-Key': duplicateSettlementKey,
+        'X-Module-Guid': treasuryModuleGuid,
+        'X-Entry-Module-Auth': signModuleDispatchHeader({
+          moduleKey: 'entry.treasury',
+          moduleGuid: treasuryModuleGuid,
+          idempotencyKey: duplicateSettlementKey,
+        }),
+      },
+      body: {
+        ...settlementBody,
+        payload: { ...settlementBody.payload, treasuryTransactionId: 8002, statementLineId: 9004 },
+      },
+    });
+    assert.equal(duplicateSettlement.status, 409);
+    assert.equal(duplicateSettlement.data.code, 'TREASURY_AP_SETTLEMENT_ALREADY_EXISTS');
 
     const badKey = 'ap-invoice-contract-bad-tax-1';
     const bad = await reqJson(server.baseUrl, 'POST', '/api/v1/ledger-events', {
