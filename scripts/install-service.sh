@@ -190,7 +190,7 @@ EOF
       ;;
     install)
       if [[ "$DRY_RUN" == "true" ]]; then
-        render_template "$PLIST_TPL" "$LOG_DIR" "$USER" "$(id -gn)" "$APP_EXEC"
+        render_template "$PLIST_TPL" "$LOG_DIR" "$USER" "$(id -gn)" "$APP_EXEC" "" "$USER_ENV_FILE"
         exit 0
       fi
       mkdir -p "$HOME/Library/LaunchAgents" "$LOG_DIR"
@@ -413,7 +413,7 @@ NODE
         ;;
       install)
         if [[ "$DRY_RUN" == "true" ]]; then
-          render_template "$UNIT_TPL" "" "$USER" "$(id -gn)"
+          render_template "$UNIT_TPL" "" "$USER" "$(id -gn)" "" "" "$USER_ENV_FILE"
           exit 0
         fi
         mkdir -p "$UNIT_DIR"
