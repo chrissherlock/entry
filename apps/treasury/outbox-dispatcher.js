@@ -67,6 +67,62 @@ export async function dispatchTreasuryOutbox(
           throw new Error('Books acknowledged AR settlement but Treasury could not atomically mark the matching statement line settled.');
         }
       }
+
+      if (evt.event_type === 'TREASURY_AP_PAYMENT_SETTLED') {
+        const journalEntryId = Number(body.journalEntryId || 0);
+        const statementLineId = Number(payload?.statementLineId || 0);
+        const paymentItemId = Number(payload?.payablesPaymentItemId || 0);
+        const transactionId = Number(payload?.treasuryTransactionId || 0);
+        if (!Number.isSafeInteger(journalEntryId) || journalEntryId <= 0 ||
+            !Number.isSafeInteger(statementLineId) || statementLineId <= 0 ||
+            !Number.isSafeInteger(paymentItemId) || paymentItemId <= 0 ||
+            !Number.isSafeInteger(transactionId) || transactionId <= 0) {
+          throw new Error('Books acknowledged AP settlement without valid journal, statement-line, payment-item and Treasury-transaction identities.');
+        }
+
+        const identity = db.prepare(`
+          SELECT sl.id, sl.status, sl.journal_entry_id AS journalEntryId,
+                 sl.source_payables_payment_item_id AS paymentItemId,
+                 sl.settlement_outbox_id AS settlementOutboxId,
+                 sl.transaction_id AS transactionId,
+                 m.status AS matchStatus, m.payment_item_id AS matchedPaymentItemId,
+                 m.transaction_id AS matchedTransactionId
+          FROM treasury_statement_lines sl
+          JOIN treasury_payables_statement_matches m ON m.statement_line_id = sl.id
+          WHERE sl.id = ?
+        `).get(statementLineId);
+
+        if (!identity ||
+            Number(identity.paymentItemId) !== paymentItemId ||
+            Number(identity.matchedPaymentItemId) !== paymentItemId ||
+            Number(identity.transactionId) !== transactionId ||
+            Number(identity.matchedTransactionId) !== transactionId ||
+            Number(identity.settlementOutboxId) !== Number(evt.id) ||
+            identity.matchStatus !== 'APPROVED') {
+          throw new Error('Books acknowledged AP settlement but the Treasury statement line, approved match, payment item, transaction and outbox identities do not agree.');
+        }
+
+        if (identity.status === 'SETTLED') {
+          if (Number(identity.journalEntryId) !== journalEntryId) {
+            throw new Error('AP settlement replay returned a different Books journal entry for an already-settled statement line.');
+          }
+        } else {
+          if (identity.status !== 'SETTLEMENT_PENDING') {
+            throw new Error('Books acknowledged AP settlement but the matching Treasury statement line is not pending settlement.');
+          }
+          const settledLine = db.prepare(`
+            UPDATE treasury_statement_lines
+            SET status = 'SETTLED', journal_entry_id = ?
+            WHERE id = ? AND status = 'SETTLEMENT_PENDING'
+              AND source_payables_payment_item_id = ?
+              AND settlement_outbox_id = ?
+              AND transaction_id = ?
+          `).run(journalEntryId, statementLineId, paymentItemId, Number(evt.id), transactionId);
+          if (Number(settledLine.changes || 0) !== 1) {
+            throw new Error('Books acknowledged AP settlement but Treasury could not confirm the exact pending statement line.');
+          }
+        }
+      }
     },
   });
   return {
