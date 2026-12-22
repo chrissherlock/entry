@@ -67,8 +67,8 @@ export function validateDeploymentConfig(input) {
   if (input.installation.mode !== 'system') {
     throw new Error('installation.mode must be "system"');
   }
-  if (!['in-place', 'versioned'].includes(input.installation.releaseStrategy)) {
-    throw new Error('installation.releaseStrategy must be "in-place" or "versioned"');
+  if (input.installation.releaseStrategy !== 'in-place') {
+    throw new Error('installation.releaseStrategy must be "in-place" until versioned releases are implemented');
   }
 
   const installationRoot = validateAbsolutePath(input.installation.root, 'installation.root');
@@ -88,7 +88,7 @@ export function validateDeploymentConfig(input) {
 
   if (typeof input.runtime.host !== 'string' || !input.runtime.host.trim()
       || /[\r\n\0]/.test(input.runtime.host)) {
-    throw new Error('runtime.host must be a non-empty address without control characters');
+    throw new Error('runtime.host must be a non-empty address without whitespace or control characters');
   }
   if (!Number.isInteger(input.runtime.port) || input.runtime.port < 1 || input.runtime.port > 65535) {
     throw new Error('runtime.port must be an integer between 1 and 65535');
