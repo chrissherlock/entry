@@ -524,7 +524,7 @@ export function createPayablesService(db) {
   function approvePaymentBatch({ batchId, approverId, ledgerId = 1 } = {}) {
     return withTransaction(db, () => {
       const batch = db.prepare(`
-        SELECT id, status, total_cents AS totalCents, ledger_id AS ledgerId, prepared_by AS preparedBy
+        SELECT id, book_id AS bookId, batch_number AS batchNumber, payment_date AS paymentDate, status, total_cents AS totalCents, ledger_id AS ledgerId, prepared_by AS preparedBy
         FROM payables_payment_batches WHERE id = ?
       `).get(Number(batchId));
       if (!batch) throw new PayablesError(`Payment batch #${batchId} not found.`, 404, 'BATCH_NOT_FOUND');
