@@ -105,7 +105,7 @@ stateDiagram-v2
     HandedOff --> SettlementPending : Treasury approves bank-evidence match; Books event pending
     SettlementPending --> Settled : Books journal acknowledged and Treasury receipt accepted
     PendingApproval --> Rejected : Approver rejects
-    Paid --> [*]
+    Settled --> [*]
     Rejected --> [*]
 ```
 
