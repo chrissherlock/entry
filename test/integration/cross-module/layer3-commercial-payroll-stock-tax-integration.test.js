@@ -55,7 +55,7 @@ test('Layer 3 Integration: Payables P2P -> Entry.Books, Payroll 7-Step, Stock Co
       role: 'owner',
       allSystemsAccess: true,
     });
-    const booksAdmin = ctx.auth.createUser({
+    ctx.auth.createUser({
       username: 'books.admin',
       givenName: 'Books',
       familyName: 'Admin',
@@ -63,12 +63,18 @@ test('Layer 3 Integration: Payables P2P -> Entry.Books, Payroll 7-Step, Stock Co
       role: 'admin',
       allSystemsAccess: true,
     });
-    ctx.erpStore.setUserGrants(booksAdmin.id, {
+    const payablesChecker = ctx.auth.createUser({
+      username: 'payables.checker',
+      givenName: 'Payables',
+      familyName: 'Checker',
+      password: 'PayablesCheckerPassword123!',
+      role: 'owner',
+      allSystemsAccess: true,
+      allAppsAccess: true,
+    });
+    ctx.erpStore.setUserGrants(payablesChecker.id, {
       isErpAdmin: false,
-      modules: {
-        books: { operationalRole: 'owner' },
-        payables: { operationalRole: 'owner' },
-      },
+      modules: { payables: { operationalRole: 'owner' } },
       enforceSod: false,
     }, 'system');
 
@@ -97,6 +103,13 @@ test('Layer 3 Integration: Payables P2P -> Entry.Books, Payroll 7-Step, Stock Co
     });
     assert.equal(booksAdminLogin.status, 200);
     const booksAdminCookie = booksAdminLogin.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+    const payablesCheckerLogin = await fetch(`${base}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'payables.checker', password: 'PayablesCheckerPassword123!', duty: 'operator', systemSlug: sys.slug }),
+    });
+    assert.equal(payablesCheckerLogin.status, 200);
+    const payablesCheckerCookie = payablesCheckerLogin.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
     const apExpense = await reqJson(base, 'POST', '/api/v1/accounts', {
       cookie: booksAdminCookie,
       body: { code: 'ZL3EXP', name: 'Layer 3 Supplier Expense', type: 'expense' },
@@ -188,7 +201,7 @@ test('Layer 3 Integration: Payables P2P -> Entry.Books, Payroll 7-Step, Stock Co
     assert.equal(submittedBatch.status, 200);
     assert.equal(submittedBatch.data.batch.status, 'PENDING_APPROVAL');
     const approvedBatch = await reqJson(base, 'POST', `/payables/api/v1/payment-batches/${paymentBatch.data.batch.id}/approve`, {
-      cookie: booksAdminCookie,
+      cookie: payablesCheckerCookie,
       body: {},
     });
     assert.equal(approvedBatch.status, 200, JSON.stringify(approvedBatch.data));
