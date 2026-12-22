@@ -50,15 +50,15 @@ export function decodeEnvValue(source, key = 'value') {
  * Unrelated .env entries are ignored; no shell is invoked.
  */
 export function parseEnvSettings(content) {
-  if (typeof content !== 'string' || content.includes('\\0')) {
+  if (typeof content !== 'string' || content.includes('\0')) {
     throw new Error('Invalid environment file: expected text without NUL bytes');
   }
 
   const accepted = new Set(['DATA_DIR', 'DB_PATH', 'HOST', 'PORT', 'NODE_ENV']);
   const settings = {};
-  const lines = content.split(/\\r?\\n/);
+  const lines = content.split(/\r?\n/);
   for (let lineNumber = 0; lineNumber < lines.length; lineNumber += 1) {
-    const match = lines[lineNumber].match(/^\\s*(?:export\\s+)?([A-Za-z_][A-Za-z0-9_]*)\\s*=(.*)$/);
+    const match = lines[lineNumber].match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$/);
     if (!match || !accepted.has(match[1])) continue;
     const key = match[1];
     if (Object.hasOwn(settings, key)) {
