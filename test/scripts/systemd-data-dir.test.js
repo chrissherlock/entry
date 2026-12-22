@@ -211,8 +211,8 @@ test('installer no longer substitutes the invoking sudo user for persisted servi
   assert.doesNotMatch(installerScript, /can only activate the sudo user's primary service identity/);
   assert.match(installerScript, /CONFIG_SERVICE_USER/);
   assert.match(installerScript, /CONFIG_SERVICE_GROUP/);
-  assert.match(installerScript, /configured installation\\.root cannot contain backslashes/);
-  assert.match(installerScript, /system-wide installation root cannot contain backslashes/);
+  assert.ok(installerScript.includes('configured installation.root cannot contain backslashes'));
+  assert.ok(installerScript.includes('system-wide installation root cannot contain backslashes'));
   assert.match(installerScript, /system-wide Entry must run under a dedicated non-root service identity/);
 });
 
