@@ -1,57 +1,554 @@
 # Module Specification: `Entry.Books` (`entry.books`)
 
-> **Document Level:** Level 4 (Canonical Module Specification)
-> **Canonical Module Key:** `entry.books` (`books`)
-> **Category:** Mandatory Financial Core (Tier 3 Financial System of Record)
-> **Governing ADRs:** [ADR-0001](../../adr/0001-financial-system-of-record-architecture.md), [ADR-0005](../../adr/0005-erp-guid-per-erp-identity-db-and-three-tier-sod.md), [ADR-0006](../../adr/0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0009](../../adr/0009-entity-book-type-vs-ui-profile.md), [ADR-0010](../../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0012](../../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md), [ADR-0013](../../adr/0013-line-level-tax-classification-for-receivables.md)
+> **Document Level:** Level 4 (Canonical Module Specification — Gold-Standard Exemplar)
+> **Spec Standard:** [Module Specification Standard](../module-specification-standard.md)
+> **Canonical Module Key:** `entry.books` (aliases: `books`, `entry`)
+> **Layer / Category:** Core — Mandatory Financial System of Record (Tier 3)
+> **Codebase Paths:** Backend `src/models/ledger/`, `src/models/accounting/`, `src/controllers/ledger.js`, `src/controllers/ledger-events.js`, `src/controllers/accounting-commands.js`, `src/controllers/posting-rules.js`, `src/controllers/periods.js`, `src/controllers/reports.js`, `src/controllers/tax.js`, `src/controllers/approvals.js` · v2 UI `apps/shell/public/v2/workbenches/books-workbench.js`, `apps/shell/public/v2/workbenches/record-transaction-drawer.js` · Legacy UI `public/index.html`, `public/app.js`
+> **Database File:** `data/systems/<slug>.db` (`books.db`, SQLite schema `v6`) · Companion ERP Governance DB `data/erps/<erp_guid>/erp.db` (`v1`)
+> **Governing ADRs:** [ADR-0001](../../adr/0001-financial-system-of-record-architecture.md), [ADR-0002](../../adr/0002-accounting-entity-and-ledger-boundaries.md), [ADR-0005](../../adr/0005-erp-guid-per-erp-identity-db-and-three-tier-sod.md), [ADR-0006](../../adr/0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0008](../../adr/0008-cross-module-domain-ownership-matrix.md), [ADR-0009](../../adr/0009-entity-book-type-vs-ui-profile.md), [ADR-0010](../../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0012](../../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md), [ADR-0013](../../adr/0013-line-level-tax-classification-for-receivables.md), [ADR-0014](../../adr/0014-correlated-request-tracing-and-execution-diagnostics.md), [ADR-0015](../../adr/0015-effective-dated-tax-code-provenance.md)
+> **Provenance Sources:** GitHub Issues/PRs `#29`, `#49`, `#55`, `#61`, `#63`, `#67`, `#76`, `#77`, `#78`, `#79`, `#90`, `#91`, `#93`, `#159`, `#172`, `#177`, `#182`, `#190`, `#196`, `#220`, `#290`, `#295`, `#409`, `#498`, `#552`, `#553`, `#562` · Related Docs: [`docs/api/books-v1.md`](../../api/books-v1.md), [`docs/specs/accounting-posting-rules-register.md`](../accounting-posting-rules-register.md), [`docs/specs/books-api-and-db-compatibility-matrix.md`](../books-api-and-db-compatibility-matrix.md), [`docs/specs/canonical-accounting-commands.md`](../canonical-accounting-commands.md), [`docs/specs/entry-ux-architecture-spec.md`](../entry-ux-architecture-spec.md), [`docs/specs/accounting-reporting-spec.md`](../accounting-reporting-spec.md), [`docs/guides/permission-graph-and-capabilities.md`](../../guides/permission-graph-and-capabilities.md)
+> **Last Source Audit:** `2026-12-22` against `main`
 
 ---
 
-## 1. Domain Ownership & Boundaries
-- **Owns:** General Ledger double-entry journal engine, Chart of Accounts (CoA), Control Account enforcement & subledger tie-out, Fiscal Periods & Year-End Close, Configurable Posting Rules Engine (`Event Intent → Journal`), Canonical Accounting Commands, Authoritative Ledger-Events Inbox, Tax codes & BAS/GST reporting, 4-Eyes Journal Approvals, Attachments & OCR receipts, and core Financial Statements (Trial Balance, P&L, Balance Sheet, Cash Flow, Account Ledger).
-- **Does Not Own:** Operational subledger workflows (lease schedules, daily loan interest audits, payroll gross-to-net, inventory FIFO batches, bank statement feeds, supplier 3-way match, investment tax lots). Satellite modules own those operational records and post financial consequences to `Entry.Books` over `/api/v1/ledger-events`.
+## 1. Domain Primer & Plain-English Overview
+
+### 1.1 What Problem `Entry.Books` Solves
+Every financial activity in a business or household — paying for groceries, issuing a customer invoice, depreciating a laptop, running payroll, or repaying a home loan — must eventually answer three simple questions:
+1. **What do we own and owe right now?** (*Balance Sheet*: Assets, Liabilities, Equity)
+2. **Did we make or lose money over a period?** (*Income Statement / Profit & Loss*: Income minus Expenses)
+3. **Where did our actual cash go?** (*Cash Flow Statement*)
+
+**`Entry.Books`** is the **General Ledger (GL)** — the single, authoritative, tamper-evident financial book of record for an Entry system. Every other module in Entry (`Payables`, `Receivables`, `Treasury`, `Pay`, `Lease`, `Loan`, `Assets`, `Stock`, `Projects`, `Investments`, `Tax`) manages specialised day-to-day operations, and then sends its financial consequences into `Entry.Books` as balanced accounting entries.
+
+### 1.2 Plain-English Accounting Glossary (For Developers New to Bookkeeping)
+- **Double-Entry Bookkeeping:** Every financial event moves value *from* somewhere *to* somewhere. Therefore, every journal entry has at least two lines, and the sum of **Debits (`Dr`)** MUST always equal the sum of **Credits (`Cr`)** down to the exact cent.
+- **Chart of Accounts (CoA):** The structured list of buckets (`accounts`) that money is categorised into, grouped into five types:
+  - **Assets** (what you own — e.g., Bank Account, Accounts Receivable, Equipment) — *increases with a Debit*.
+  - **Liabilities** (what you owe — e.g., Credit Card, Accounts Payable, GST Collected, Home Loan) — *increases with a Credit*.
+  - **Equity** (owner's net stake — Assets minus Liabilities) — *increases with a Credit*.
+  - **Income / Revenue** (money earned — e.g., Sales, Salary, Interest) — *increases with a Credit*.
+  - **Expenses** (money spent to operate — e.g., Rent, Groceries, Wages) — *increases with a Debit*.
+- **Contra Account (`is_contra = 1`):** An account that offsets a sibling account (e.g., *Accumulated Depreciation* is a contra-asset that reduces Fixed Assets; *Allowance for Doubtful Accounts* offsets Accounts Receivable).
+- **Control Account (`is_control_account = 1`):** A special GL account (e.g., *Accounts Payable Control*, *Accounts Receivable Control*) whose balance is owned by a specialist satellite module. Humans cannot casually post arbitrary manual journals into a locked control account without an audited override — otherwise the General Ledger would drift out of sync with the subledger!
+- **Immutable Reversal (Never Hard-Delete):** Once a journal entry is posted, accounting law and audit standards forbid erasing or silently editing it. To fix a mistake, `Entry.Books` creates a **reversing journal entry** (`entry_type = 'reversal'`, `reverses_entry_id = <orig>`) that swaps Debits and Credits, preserving the complete audit trail.
+- **Accrual vs. Cash Basis:** *Accrual* records income/expenses when earned/incurred (e.g., invoice date); *Cash* records them when money actually hits or leaves the bank.
+
+### 1.3 Domain Ownership & Boundaries (`ADR-0008`)
+- **Owns (`AS-BUILT`):**
+  - Multi-ledger General Ledger engine (`ledgers`, `accounts`, `journal_entries`, `journal_lines`).
+  - Control Account enforcement (`is_control_account`, `owner_module_key`) and subledger tie-out verification.
+  - Fiscal Periods (`fiscal_periods`), period locking (`lock_through_date`), closing tasks, and Year-End Close (`fiscal_year_closes`).
+  - Configurable Posting Rules Engine (`posting_rules`: `Event Intent → Balanced Journal`).
+  - Authoritative Ledger-Events Inbox (`ledger_events_inbox`, `ledger_events_rejections`) & Canonical Accounting Commands (`/api/v1/accounting/commands`).
+  - Effective-dated Tax Codes (`tax_settings`, `tax_codes`, `tax_code_versions`), Cash-Basis GST worksheet, and immutable SHA-256 lodged BAS snapshots.
+  - 4-Eyes Journal Approval workflow (`approval_requests`), tamper-evident SHA-256 Audit Chain (`audit_logs`), Attachments & Tesseract OCR pipeline.
+  - Core Financial Statements (Trial Balance, Balance Sheet, Income Statement, Direct & Indirect Cash Flow, Equity, Account Ledger, Dimensional Profitability, Multi-Scenario Budgets, Multi-Entity Consolidation & FX Revaluation).
+- **Does Not Own:**
+  - Operational subledger records: bank statement imports/buckets (`Entry.Treasury`), supplier 3-way match (`Entry.Payables`), customer credit holds/collections (`Entry.Receivables`), AASB 16 & novated schedules (`Entry.Lease`), daily offset loan calculations (`Entry.Loan`), gross-to-net payslips (`Entry.Pay`), FIFO stock lots (`Entry.Stock`), fixed asset depreciation schedules (`Entry.Assets`), WBS/time tracking (`Entry.Projects`), 8dp investment tax lots (`Entry.Investments`), or statutory workpapers (`Entry.Tax`).
+
+### 1.4 System-of-Record Architecture Diagram
+
+```mermaid
+flowchart LR
+    UI["v2.0 Daintree UI & Legacy UI\n(Manual Expense / Income / Transfer /\nJournals / Reports)"] -->|"REST /api/v1/*"| BooksAPI["Entry.Books API\n(Auth + RBAC + CSRF +\nIdempotency + Tracing)"]
+    Sat["11 Satellite Modules\n(Payables, Receivables, Treasury,\nLease, Loan, Pay, Stock, Assets,\nProjects, Investments, Tax)"] -->|"Signed HMAC\nPOST /api/v1/ledger-events"| Inbox["Authoritative Ledger-Events Inbox\n(ledger_events_inbox)"]
+    BooksAPI --> Rules["Posting Rules Engine &\nValidation Guards\n(Period Lock, Control Accounts,\nDr === Cr, Tax Provenance)"]
+    Inbox --> Rules
+    Rules --> GL[("Entry.Books SQLite DB\nbooks.db v6\n(journal_entries + journal_lines)")]
+    GL --> Reports["Financial Statements &\nBAS / GST Engine\n(TB, BS, P&L, Cash Flow,\nAccess-Tier Scoped Views)"]
+    GL --> Audit["Tamper-Evident SHA-256\nAudit Chain & Trace Store"]
+```
 
 ---
 
-## 2. Storage & Database Schema
-- **Database:** `data/systems/<slug>.db` (`books.db`, schema v6, forward-only migrations with pre-migration backups)
-- **Companion Identity/Governance DB:** `data/erps/<erp_guid>/erp.db` (`erp_settings`, `user_erp_grants`, `user_module_grants`, `sod_conflict_waivers`, `user_ui_preferences`, `erp_audit_logs`)
-- **Core Tables:** `ledgers`, `accounts` (with `is_control_account`, `owner_module_key`, `owner_module_guid`, `allow_manual_override`), `journal_entries` (with `source_channel`, `source_module_key`, `override_category`, `override_reason`, `override_authorized_by`), `journal_lines`, `posting_rules`, `ledger_events_inbox`, `ledger_events_rejections`, `fiscal_periods`, `tax_codes`, `tax_code_versions`, `contacts`, `bills`, `invoices`, `attachments`, `users`, `roles`, `api_tokens`, `audit_logs`, `event_outbox`.
+## 2. Historical Decisions, Account Decisions & Module Domain Decisions
+
+### 2.1 Historical & Architectural Decisions (From ADRs, Issues & PRs)
+| Decision | Source / Issue / PR | Why It Was Made |
+| :--- | :--- | :--- |
+| **Financial System of Record** | `ADR-0001`, `ADR-0008` | Prevents split-brain accounting by making `Entry.Books` the sole journal authority; satellites own operations and submit intents. |
+| **Database-per-System + Companion `erp.db`** | `ADR-0002`, `ADR-0005` | Strict tenant isolation: each ERP system has its own `books.db` and `erp.db` (identity/grants/UI preferences) while Catalog Admin stays in `catalog.db`. |
+| **Books Schema Consolidated to `v6`** | `#63`, `#290`, `#409`, `46fcba6c` | Consolidated alpha `v1–v5` migrations into a fast transacted baseline + forward-only `v5 → v6` upgrade with automatic `.pre-v<N>.bak` disk backups. |
+| **Retired Legacy In-Books Operational Writes** | `#159`, `#553`, `35f1fb3b` | Old monolithic AP/AR/Stock/Payroll/Novated tables inside `books.db` are retired; satellites own operational workflows. |
+| **HMAC Producer Trust Boundary** | `#67`, `#76`, `#219`, `#220` | Separated *module producer authority* (HMAC-signed `source_system`) from *human user journal permissions* so spoofed callers cannot inject arbitrary journal lines. |
+| **Immutability Triggers & No Hard Deletes** | `#77`, `#90`, `#91`, `#93`, `a77c1489` | Replaced hard deletes with reversing journals (`journal.reverse`), added SQLite immutability triggers on `journal_lines` and `tax_code_versions`, and fixed UTC midnight period-lock edge cases. |
+| **Deterministic `423 PERIOD_LOCKED`** | `dbbda082` | Locked periods return HTTP `423` with `nonRetryable: true` so satellite outbox dispatchers dead-letter cleanly instead of retrying forever. |
+| **Transaction-Currency & FX Provenance** | `#61`, `cb49960a`, `cf94647d` | Added `tx_currency`, `tx_amount_cents`, `fx_rate`, `fx_rate_date`, `fx_rate_source`, and `fx_rounding_cents` to `journal_lines` plus Phase 2 realized/unrealized FX revaluation. |
+| **Effective-Dated Tax Code Provenance** | `ADR-0013`, `ADR-0015`, `#182`, `#190` | Immutable `tax_code_versions` ensure credit memos always reverse the exact tax rate/classification that applied on the original invoice date. |
+| **Tamper-Evident Audit Chain** | `5ba7491b`, `#49` | SHA-256 hash chaining on `audit_logs` plus an Auditor Export Package so post-hoc tampering is cryptographically detectable. |
+| **Account Confidentiality Tiers (`access_tier`)** | `UX Stage 4.4`, `9576cee6` | Protects sensitive accounts (e.g., `payroll`, `banking`, `executive`) by projecting balanced masked contra lines so restricted users still see `Dr === Cr`. |
+
+### 2.2 Chart of Accounts & Control Account Decisions (`ADR-0006`)
+- **Control Account Protection (`AS-BUILT`):** Any account with `is_control_account = 1` and `owner_module_key` set (e.g., `entry.books.ap`, `entry.books.ar`, `entry.lease`) rejects direct manual postings unless the actor holds `control_overrider` authority AND supplies explicit `override_category` + `override_reason` (logged to `audit_logs` and stamped on `journal_entries`).
+- **Confidentiality Tiers (`AS-BUILT`):** Every row in `accounts` carries `access_tier IN ('general', 'payroll', 'banking', 'executive')` (default `'general'`). Implemented in `src/models/ledger/account-scoping.js`:
+  - Full CoA access: actor holds all required tiers.
+  - Partially scoped access: lines touching restricted accounts are replaced in API projections with a single balanced masked contra line (`"Restricted Account (Confidential)"`) preserving exact `SUM(debit_cents) === SUM(credit_cents)`.
+  - Empty CoA access: gracefully returns empty scoped set without 500 errors.
+
+### 2.3 Module-Specific Domain Decisions
+- **Exact Integer-Cent Storage (`#295`):** All monetary columns store signed/unsigned integer cents (`*_cents`). Floating-point arithmetic is forbidden for ledger balances; `BigInt` is used for tax split calculations (`a77c1489`) to avoid IEEE-754 drift.
+- **Single-Sided Journal Lines:** A SQLite `CHECK` constraint on `journal_lines` enforces `(debit_cents > 0 AND credit_cents = 0) OR (credit_cents > 0 AND debit_cents = 0)` — a single line can never carry both a debit and a credit or zero on both sides.
+- **Per-User UI Version & Book Type Separation (`ADR-0009`):** `bookType` (`PERSONAL` vs. `BUSINESS`) is a system-level accounting property in `erp.db`, whereas `uiProfile` (`SIMPLIFIED_PERSONAL` = *Regular View*, `FULL_ACCOUNTING` = *Accountant View*) and `uiVersion` (`1.0 Kosciuszko` vs. `2.0 Daintree`) are per-user presentation preferences.
 
 ---
 
-## 3. REST API Surface (`/api/v1/*`)
-Full OpenAPI 3.1 contract: [docs/openapi/v1.json](../../openapi/v1.json) and [docs/api/books-v1.md](../../api/books-v1.md).
-- **Ledger & CoA:** `GET/POST /api/v1/accounts`, `PATCH/DELETE /api/v1/accounts/:id`, `GET/POST /api/v1/journal-entries`, `POST /api/v1/journal-entries/:id/void`, `POST /api/v1/journal-entries/:id/approve`.
-- **Financial Authority Ingestion:** `POST /api/v1/accounting/commands`, `POST /api/v1/ledger-events` (enforces `Idempotency-Key`, `X-Module-Guid`, producer namespace trust, and control-account ownership).
-- **Posting Rules Engine:** `GET/POST /api/v1/posting-rules`, `PATCH/DELETE /api/v1/posting-rules/:id`, `POST /api/v1/posting-rules/preview`, `POST /api/v1/posting-rules/seed-defaults`.
-- **Reports & Tie-Out:** `GET /api/v1/reports/trial-balance`, `GET /api/v1/reports/income-statement`, `GET /api/v1/reports/balance-sheet`, `GET /api/v1/reports/control-account-tie-out`.
-- **ERP Governance & UI Lens:** `GET/PATCH /api/v1/erp/settings`, `PUT /api/v1/erp/settings/ui-default`, `GET/PUT /api/v1/erp/ui-preferences`, `POST /api/v1/erp/entity-conversion/{preview,apply}`, `GET /api/v1/erp/rbac/catalog`, `GET/PATCH /api/v1/erp/users/:id/grants`, `POST /api/v1/erp/users/:id/grants/preview-sod`.
-- **Discovery & Onboarding:** `GET /api/v1/core/onboarding/status`, `POST/GET /api/v1/core/onboarding/sessions`, `POST /api/v1/core/onboarding/sessions/:bookId/{items,staging,cutover,module-calibrate}`.
+## 3. Jurisdictional & Legal Compliance Rules
+
+### 3.1 Legal & Statutory Framework
+- **Record Integrity & Retention:** Immutable journal lines, reversing-entry corrections, SHA-256 audit hash chains, and immutable lodged BAS snapshots satisfy statutory audit-trail and 5–7 year electronic record-keeping requirements.
+- **Accounting Standards Alignment:** Supports Accrual and Cash reporting bases, AASB / IFRS financial statement classifications (Operating / Investing / Financing cash flows, contra accounts, multi-currency FX translation under AASB 121 / IAS 21).
+
+### 3.2 Per-Jurisdiction Behaviour Matrix
+
+| Jurisdiction | Status | Fiscal Year Default | Tax System & Codes | Reporting & Statutory Specifics |
+| :--- | :---: | :--- | :--- | :--- |
+| **Australia (`AU`)** *(Primary Baseline)* | `AS-BUILT` | `1 Jul – 30 Jun` (`fiscal_year_start_month = 7`) | `GST` (`1000 bps` = 10%), `GST_FREE` (0%), `INPUT_TAXED` (0%), `BAS_EXCL` (0%), `CAP` (Capital Acquisitions) | Quarterly/Monthly/Annual BAS worksheet (G1, G10, G11, 1A, 1B), Cash-Basis GST worksheet, immutable SHA-256 lodged BAS snapshots, `AUD` formatting (`en-AU`). |
+| **New Zealand (`NZ`)** | `AS-BUILT` *(Tax Presets)* | `1 Apr – 31 Mar` (`fiscal_year_start_month = 4`) | `GST` (`1500 bps` = 15%), Zero-rated, Exempt | Parameterised via `tax_settings.jurisdiction = 'NZ'` and `src/models/tax/` presets (`test/integration/books/tax-engine-jurisdictions.test.js`). |
+| **United Kingdom (`UK`)** | `AS-BUILT` *(Tax Presets)* | `6 Apr – 5 Apr` / `1 Apr – 31 Mar` | `VAT` (`2000 bps` = 20%, Reduced 5%, Zero, Exempt) | Parameterised via `tax_settings.jurisdiction = 'UK'`, `tax_label = 'VAT'`. |
+| **United States (`US`)** | `AS-BUILT` *(Tax Presets)* | `1 Jan – 31 Dec` (`fiscal_year_start_month = 1`) | Configurable Sales Tax (`rate_bps`), `default_price_mode = 'exclusive'` | Non-recoverable sales tax (`is_recoverable = 0`) supported in `tax_codes`. |
+| **European Union (`EU`) / Generic** | `PARTIAL` | Configurable (`1–12`) | Custom `tax_codes` + `tax_code_versions` | Core VAT math works via `tax_codes`; country-specific e-invoicing / SAF-T exports are `PLANNED`. |
 
 ---
 
-## 4. Control Accounts, RBAC & SoD (`ADR-0006`, `ADR-0012`)
-- **Specialist Domain Roles (`books`):** `journal_preparer`, `journal_approver`, `control_overrider`.
-- **Control Account Protection:** Manual UI postings (`MANUAL_UI`) and direct voids touching any module-owned control account are rejected (`403 CONTROL_ACCOUNT_MANUAL_POSTING_FORBIDDEN` / `CONTROL_ACCOUNT_REVERSAL_FORBIDDEN`) unless an authorized actor (`books:control_account_override`) supplies a valid `overrideCategory` and `overrideReason` (≥ 10 chars).
-- **Cross-Module SoD Rules:** `SOD-HIGH-03` (Subledger Operator + Books Control Override), `SOD-HIGH-06` (Tax Filer + Books Control Override), `SOD-CRIT-01`/`02`.
+## 4. Inputs, Outputs, Business Logic & State Machines
+
+### 4.1 Inputs & Outputs
+| Direction | Channel | Payload / Artefact | Status |
+| :--- | :--- | :--- | :---: |
+| **Input** | Manual UI (`/v2/#books`, `/`) | Expense, Income, Transfer, Multi-line Journal, Opening Balances, Period Close | `AS-BUILT` |
+| **Input** | Trusted Satellite Modules | Signed `POST /api/v1/ledger-events` (with `Idempotency-Key` + HMAC) | `AS-BUILT` |
+| **Input** | Canonical Commands | `POST /api/v1/accounting/commands` (`journal.post_external`, `journal.reverse`, etc.) | `AS-BUILT` |
+| **Input** | Bank / Receipt Files | CSV / QIF / MT940 statements (`ADR-0017`), PDF/Image receipts via Tesseract OCR | `AS-BUILT` |
+| **Output** | Authoritative GL | Balanced `journal_entries` + `journal_lines` in `books.db` | `AS-BUILT` |
+| **Output** | Financial Statements | Trial Balance, Balance Sheet, Income Statement, Direct/Indirect Cash Flow, Equity, Account Ledger, Dimensional Profitability | `AS-BUILT` |
+| **Output** | Statutory & Audit Artefacts | Lodged BAS Snapshot (SHA-256), Tamper-Evident Audit Chain Export, Signed Webhooks | `AS-BUILT` |
+
+### 4.2 Lifecycle State Machines
+
+#### Journal Entry Lifecycle
+```mermaid
+stateDiagram-v2
+    [*] --> PendingApproval : "4-Eyes Required\n(approval_requests)"
+    [*] --> Posted : "Direct Post / Trusted Event /\nSingle Owner"
+    PendingApproval --> Posted : "Independent Approver\n(created_by != approved_by)"
+    PendingApproval --> Rejected : "Approver Rejects"
+    Posted --> Reversed : "Void / Reversal\n(creates inverse reversal entry;\nvoided_by_entry_id set)"
+    Posted --> Locked : "Fiscal Period Closed\n(entry_date <= lock_through_date)"
+    Reversed --> Locked : "Fiscal Period Closed"
+```
+- **Forbidden Transitions:** Posted journals can NEVER be hard-deleted (`DELETE /api/v1/journal-entries/:id` is blocked/replaced by reversal) or have their `journal_lines` mutated in place (enforced by SQLite triggers). Reversing an already-reversed entry is rejected (`assertReversalOrigin`).
+
+#### Fiscal Period Lifecycle
+```mermaid
+stateDiagram-v2
+    [*] --> Open : "Period Created"
+    Open --> SoftClosed : "Closing Checklist Complete"
+    SoftClosed --> HardClosed : "Period Lock / Year-End Close\n(SYSTEM_CLOSE)"
+    HardClosed --> [*] : "Immutable\n(writes return 423 PERIOD_LOCKED)"
+```
+
+### 4.3 Numeric Precision, Currency & Rounding Rules
+- **Money:** Integer cents (`INTEGER`, e.g., `AUD 12.50` = `1250`). Aggregate journal-cent bounds enforced (`#295`).
+- **Tax Rates:** Integer basis points (`rate_bps`, `0..10000`, where `1000` = `10.00%`).
+- **Tax Split Math (`src/models/accounting/posting-rules.js` & `BigInt`):**
+  - *Tax-Inclusive:* `taxCents = roundHalfUp(grossCents * rateBps / (10000 + rateBps))`; `netCents = grossCents - taxCents`.
+  - *Tax-Exclusive:* `taxCents = roundHalfUp(netCents * rateBps / 10000)`; `grossCents = netCents + taxCents`.
+- **Multi-Currency / FX (`#61`):** Functional currency stored in `debit_cents`/`credit_cents`; original transaction currency preserved in `tx_currency`, `tx_amount_cents`, `fx_rate`, `fx_rate_date`, `fx_rate_source`, and `fx_rounding_cents`.
+- **Zero-Drift Invariant:** Every transaction commits inside SQLite `runInTransaction` only if `SUM(debit_cents) === SUM(credit_cents)` and `COUNT(lines) >= 2`.
+
+### 4.4 Period Locking, Concurrency & Cutover Calibration
+- **Period Lock (`423 PERIOD_LOCKED`):** Any posting with `entry_date <= ledgers.lock_through_date` (evaluated in date-only `YYYY-MM-DD`, never vulnerable to UTC midnight drift `#90`) or inside a closed `fiscal_periods` range is rejected with HTTP `423` (`code: 'PERIOD_LOCKED'`, `nonRetryable: true`).
+- **Concurrency:** SQLite WAL mode + savepoint-safe `runInTransaction` + unique `idempotency_key` constraints prevent double-posting on retries or concurrent requests.
+- **Cutover & Onboarding (`/onboarding`):** `POST /api/v1/opening-balances` posts a single balanced `entry_type = 'opening'` entry against *Opening Balance Equity* while enforcing control-account guards (`#77`).
 
 ---
 
-## 5. Receivables line-level tax validation (ADR-0013)
+## 5. Accounting Processes & Posting Rules
 
-For AR_INVOICE_POSTED and AR_CREDIT_MEMO_POSTED, Books requires `invoiceId` and a non-empty line breakdown. Every line contains a unique positive `sourceLineId`, unique positive line number, non-negative integer-cent amount, and tax-code identifier. Credit memos also identify `originalInvoiceId`; every source line must belong to that original invoice. Books resolves tax codes against the target ledger's `tax_codes` table and rejects missing, inactive, malformed, or non-sales codes. The sum of line amounts must equal the event subtotal exactly.
+> **Authoritative Cross-Module Register:** For all 12 modules' producer status and event contracts, see [Cross-Module Accounting Posting Rules Register](../accounting-posting-rules-register.md).
 
-Books derives the taxable subtotal from its validated effective-dated tax-code versions; it does not accept a caller-provided taxable aggregate. The version ID, rate, applicability, recoverability and reporting category are persisted with the source-line allocation. The matched posting rule's `taxRateBps` is validated against positive-rate line classifications, and event tax is checked using integer-cent arithmetic. Revenue and tax are journalled by tax-code identity. Journal lines retain the tax-code version ID, effective rate, applicability, recoverability and reporting category. Books also persists an immutable per-source-line allocation containing the tax-code ID/version, effective rate, classification, original net cents and allocated tax cents. Allocation rounding is deterministic: tax is allocated within each tax-code group using largest remainder with stable line-number tie-breaking. The authoritative allocations are returned as `lineTaxAllocations` and retained with the inbox result for idempotent replay.
+### 5.1 Native `Entry.Books` Posting Rules (`AS-BUILT`)
 
-For credit memos, Books loads the original source-line allocation and validates the tax-code identity and rate. It computes each memo's tax as the delta between the original line's rounded cumulative tax before and after the new cumulative credited net amount. Cumulative credited net and tax are updated atomically with the credit journal. Therefore multiple partial credits, in any valid sequence, reverse exactly the original line tax. Missing source allocations, duplicate source IDs, over-crediting, or changed tax classifications/rates are rejected. A later tax-code rate or active-state change does not alter the original allocation: credit memos use the original posted source-line provenance. Effective-date and migration rules are defined in [ADR-0015](../../adr/0015-effective-dated-tax-code-provenance.md). Existing tax codes without prior version history receive a `legacy_baseline_unknown` version effective from migration time; this baseline cannot validate earlier-dated transactions and must not be treated as reconstructed historical tax policy. Zero-rate classifications such as GST_FREE, INPUT_TAXED and BAS_EXCL remain distinct.
+| Workflow / Event | Status | Debit Account Role(s) | Credit Account Role(s) | GST Variant (`gstRegistered = true`) | Reversal / Void |
+| :--- | :---: | :--- | :--- | :--- | :--- |
+| **Quick Expense** (`POST /api/v1/journal-entries`) | `AS-BUILT` | Expense Category (`expense`) | Bank / Cash / Credit Card (`asset` or `liability`) | Optional tax code splits net Expense + `Dr GST Paid (Input Credit)` | Inverse reversal entry (`entry_type = 'reversal'`) |
+| **Quick Income** (`POST /api/v1/journal-entries`) | `AS-BUILT` | Bank / Cash (`asset`) | Income Category (`income`) | Optional tax code splits net Income + `Cr GST Collected` | Inverse reversal entry |
+| **Inter-Account Transfer** (`POST /api/v1/journal-entries`) | `AS-BUILT` | Destination Account (`asset` or `liability`) | Source Account (`asset` or `liability`) | `BAS_EXCL` / No GST | Inverse reversal entry |
+| **Opening Balances** (`POST /api/v1/opening-balances`) | `AS-BUILT` | Opening Assets (`asset`) + balancing Equity if Liabilities > Assets | Opening Liabilities (`liability`) + Opening Balance Equity (`equity`) | None (`opening`) | Adjusting / reversal entry |
+| **Year-End Close** (`POST /api/v1/fiscal-years/close`) | `AS-BUILT` | All Income accounts (zeroed out); Retained Earnings if net loss | All Expense accounts (zeroed out); Retained Earnings if net profit | None (`closing`, tagged `SYSTEM_CLOSE`) | Audited reversing close |
+| **Configurable Posting Rules** (`posting_rules` → `POST /api/v1/ledger-events`) | `AS-BUILT` | Resolved `debit_account_id` (plus `tax_account_id` if purchase GST) | Resolved `credit_account_id` (plus `tax_account_id` if sales GST) | `TAX_INCLUSIVE` or `TAX_EXCLUSIVE` via `tax_rate_bps` | Event-specific reversal contract |
 
-See [ADR-0013](../../adr/0013-line-level-tax-classification-for-receivables.md), [Receivables module contract](entry-receivables.md#41-invoice-and-credit-memo-tax-contract), and [Books API event contract](../../api/books-v1.md#receivables-tax-posting-contract).
+### 5.2 Worked Numerical Examples
 
-## 6. Cross-module posting rules
+#### Example A — Business Expense with 10% GST Inclusive (`AUD 110.00` Office Supplies paid from Business Bank)
+- `grossCents = 11000`, `rateBps = 1000` (10%) → `taxCents = round(11000 * 1000 / 11000) = 1000` (`$10.00`), `netCents = 10000` (`$100.00`).
 
-See the [Cross-Module Accounting Posting Rules Register](../accounting-posting-rules-register.md) for the source-verified posting contracts and producer status across all modules.
+| Account | Type | Debit | Credit |
+| :--- | :--- | :---: | :---: |
+| `5100` Office Supplies | Expense | `$100.00` | — |
+| `2110` GST Paid (Input Credit) | Asset / Contra-Liab | `$10.00` | — |
+| `1000` Business Bank Account | Asset | — | `$110.00` |
+| **Total (Balanced)** | | **`$110.00`** | **`$110.00`** |
 
-## 7. UI Surface & Companion Specs
-- **Routes:** `/` (Entry.Books SPA), `/erp` (Entry.ERP Portal), `/erp/settings` (Entry.ERP Administration), `/onboarding` (Discovery & Baseline Calibration Wizard), `/systems` (Catalog Admin), `/tutorials`, `/manual/`.
-- **Deep-Dive Specs:** [canonical-accounting-commands.md](../canonical-accounting-commands.md), [accounting-reporting-spec.md](../accounting-reporting-spec.md), [commands-vs-trusted-events-boundary.md](../commands-vs-trusted-events-boundary.md), [system-ui-and-entity-conversion.md](../system-ui-and-entity-conversion.md), [discovery-onboarding-wizard-ui.md](../discovery-onboarding-wizard-ui.md).
+#### Example B — Reversing an Erroneous `$250.00` Rent Entry
+- Original Entry `#42`: `Dr Rent Expense $250.00` / `Cr Bank $250.00`.
+- Reversal Entry `#43` (`entry_type = 'reversal'`, `reverses_entry_id = 42`; Entry `#42` updated with `voided_by_entry_id = 43`):
+  - `Dr Bank $250.00` / `Cr Rent Expense $250.00`. Net impact = `$0.00`, full audit trail preserved.
+
+### 5.3 Control Account Tie-Out Formula
+For every module-owned control account (e.g., `ACCOUNTS_PAYABLE`, `ACCOUNTS_RECEIVABLE`, `NOVATED_POOL_LIABILITY`):
+$$\text{GL Control Balance (Books)} - \text{Subledger Open Balance (Satellite)} = 0 \text{ cents}$$
+Verified via `GET /api/v1/reconciliation/control-tie-out` (`ADR-0006`, `#78`, `#79`).
+
+---
+
+## 6. Database Schema & Persistence Architecture
+
+### 6.1 Database Topology
+- **File:** `data/systems/<slug>.db` (`PRAGMA user_version = 6`, `journal_mode = WAL`, `foreign_keys = ON`).
+- **Migrations:** Forward-only in `src/models/ledger/db.js`; writes `<db>.pre-v<N>.bak` before upgrading (`3e206f77`). Downgrading binary against newer schema fails fast with `SCHEMA_NEWER_THAN_APP`.
+
+### 6.2 Core Entity-Relationship Diagram
+
+```mermaid
+erDiagram
+    ledgers ||--o{ accounts : "contains"
+    ledgers ||--o{ journal_entries : "contains"
+    ledgers ||--o{ posting_rules : "configures"
+    ledgers ||--o{ tax_codes : "defines"
+    ledgers ||--o{ fiscal_periods : "tracks"
+    accounts ||--o{ journal_lines : "debited_or_credited"
+    journal_entries ||--|{ journal_lines : "composed_of"
+    journal_entries ||--o| ledger_events_inbox : "originated_from"
+    tax_codes ||--o{ tax_code_versions : "effective_dated"
+    tax_codes ||--o{ journal_lines : "classifies"
+```
+
+### 6.3 Column-Level Schema Tables (Core Financial Tables — `AS-BUILT`)
+
+#### `ledgers`
+| Column | SQL Type | Nullable / Default | Constraints / FK | Meaning |
+| :--- | :--- | :--- | :--- | :--- |
+| `id` | `INTEGER` | PK `AUTOINCREMENT` | Primary Key | Ledger identifier (default `1`) |
+| `name` | `TEXT` | `NOT NULL` | `UNIQUE COLLATE NOCASE` | Human ledger name |
+| `currency` | `TEXT` | `NOT NULL DEFAULT 'AUD'` | ISO-4217 code | Functional reporting currency |
+| `fiscal_year_start_month` | `INTEGER` | `NOT NULL DEFAULT 7` | `CHECK (1..12)` | Start month of financial year (7 = July AU) |
+| `accounting_method` | `TEXT` | `NOT NULL DEFAULT 'accrual'` | `CHECK ('accrual','cash')` | Reporting basis |
+| `lock_through_date` | `TEXT` | `NOT NULL DEFAULT ''` | `YYYY-MM-DD` | Rejects postings on/before this date (`423`) |
+| `is_archived` | `INTEGER` | `NOT NULL DEFAULT 0` | `CHECK (0,1)` | Archive flag |
+| `created_at` | `TEXT` | `NOT NULL` | UTC ISO-8601 | Creation timestamp |
+
+#### `accounts`
+| Column | SQL Type | Nullable / Default | Constraints / FK | Meaning |
+| :--- | :--- | :--- | :--- | :--- |
+| `id` | `INTEGER` | PK `AUTOINCREMENT` | Primary Key | Account ID |
+| `ledger_id` | `INTEGER` | `NOT NULL` | `FK -> ledgers(id) CASCADE` | Owning ledger |
+| `code` | `TEXT` | `NOT NULL` | `UNIQUE(ledger_id, code)` | Account code (e.g. `1000`, `5100`) |
+| `name` | `TEXT` | `NOT NULL` | — | Display name |
+| `type` | `TEXT` | `NOT NULL` | `CHECK ('asset','liability','equity','income','expense')` | Five-class account type |
+| `parent_account_id` | `INTEGER` | `NULL` | `FK -> accounts(id) SET NULL` | Hierarchical CoA parent |
+| `subtype` | `TEXT` | `NOT NULL DEFAULT ''` | — | Sub-classification (e.g. `bank`, `current_asset`) |
+| `is_contra` | `INTEGER` | `NOT NULL DEFAULT 0` | `CHECK (0,1)` | Contra account flag |
+| `normal_balance` | `TEXT` | `NOT NULL DEFAULT ''` | `CHECK ('','debit','credit')` | Explicit normal side |
+| `cash_flow_bucket` | `TEXT` | `NOT NULL DEFAULT ''` | `CHECK ('','cash','operating','investing','financing','none')` | Cash Flow Statement classification |
+| `is_non_cash` | `INTEGER` | `NOT NULL DEFAULT 0` | `CHECK (0,1)` | Non-cash adjustment flag (e.g. depreciation) |
+| `is_active` | `INTEGER` | `NOT NULL DEFAULT 1` | `CHECK (0,1)` | Soft-deactivation flag |
+| `is_control_account` | `INTEGER` | `NOT NULL DEFAULT 0` | `CHECK (0,1)` | Control account lock (`ADR-0006`) |
+| `owner_module_key` | `TEXT` | `NULL` | Indexed | Owning canonical module (e.g. `entry.books.ap`) |
+| `owner_module_guid` | `TEXT` | `NULL` | — | Owning module instance GUID |
+| `allow_manual_override` | `INTEGER` | `NOT NULL DEFAULT 1` | `CHECK (0,1)` | Whether audited override is permitted |
+| `is_system` | `INTEGER` | `NOT NULL DEFAULT 0` | `CHECK (0,1)` | Protected system account |
+| `access_tier` | `TEXT` | `NOT NULL DEFAULT 'general'` | `CHECK ('general','payroll','banking','executive')` | Confidentiality scoping tier (`UX Stage 4.4`) |
+
+#### `journal_entries` (Append-Only Financial Header)
+| Column | SQL Type | Nullable / Default | Constraints / FK | Meaning |
+| :--- | :--- | :--- | :--- | :--- |
+| `id` | `INTEGER` | PK `AUTOINCREMENT` | Primary Key | Journal Entry ID (`journalEntryId`) |
+| `ledger_id` | `INTEGER` | `NOT NULL` | `FK -> ledgers(id) CASCADE` | Owning ledger |
+| `entry_date` | `TEXT` | `NOT NULL` | `YYYY-MM-DD` | Effective accounting date |
+| `description` | `TEXT` | `NOT NULL` | — | Narration / memo |
+| `entry_type` | `TEXT` | `NOT NULL DEFAULT 'standard'` | `CHECK ('opening','standard','adjusting','reversal','closing')` | Accounting entry class |
+| `reverses_entry_id` | `INTEGER` | `NULL` | `FK -> journal_entries(id)` | Original entry reversed by this entry |
+| `voided_by_entry_id` | `INTEGER` | `NULL` | `FK -> journal_entries(id)` | Reversal entry that voided this entry |
+| `void_reason` | `TEXT` | `NOT NULL DEFAULT ''` | — | Reason for reversal |
+| `source_channel` | `TEXT` | `NOT NULL DEFAULT 'MANUAL_UI'` | — | Origin (`MANUAL_UI`, `LEDGER_EVENT`, `SYSTEM_CLOSE`, etc.) |
+| `source_module_key` | `TEXT` | `NULL` | — | Originating canonical module key |
+| `override_category` / `override_reason` / `override_authorized_by` | `TEXT` | `NULL` | — | Control-account override provenance |
+| `created_by_user_id` / `created_by_username` | `INTEGER` / `TEXT` | `NULL` / `''` | `FK -> users(id) SET NULL` | Posting actor attribution |
+| `created_at` | `TEXT` | `NOT NULL` | UTC ISO-8601 | Immutable creation timestamp |
+
+#### `journal_lines` (Immutable Financial Lines — Trigger-Protected)
+| Column | SQL Type | Nullable / Default | Constraints / FK | Meaning |
+| :--- | :--- | :--- | :--- | :--- |
+| `id` | `INTEGER` | PK `AUTOINCREMENT` | Primary Key | Line ID |
+| `entry_id` | `INTEGER` | `NOT NULL` | `FK -> journal_entries(id) CASCADE` | Parent journal |
+| `account_id` | `INTEGER` | `NOT NULL` | `FK -> accounts(id) RESTRICT` | Target GL account |
+| `debit_cents` | `INTEGER` | `NOT NULL DEFAULT 0` | `>= 0` + XOR `CHECK` with `credit_cents` | Debit in functional integer cents |
+| `credit_cents` | `INTEGER` | `NOT NULL DEFAULT 0` | `>= 0` + XOR `CHECK` with `debit_cents` | Credit in functional integer cents |
+| `memo` | `TEXT` | `NOT NULL DEFAULT ''` | — | Line-level narration |
+| `department_id` | `INTEGER` | `NULL` | `FK -> departments(id)` | Dimensional tag |
+| `tx_currency` / `tx_amount_cents` / `fx_rate` / `fx_rate_date` / `fx_rate_source` / `fx_rounding_cents` | `TEXT` / `INTEGER` / `REAL` | `NULL` | `books.db v4+` (`#61`) | Original transaction currency & FX audit provenance |
+| `tax_code_id` / `tax_code_version_id` / `tax_rate_bps` / `net_amount_cents` / `tax_amount_cents` | `INTEGER` | `NULL` / `0` | `FK -> tax_codes(id)` (`ADR-0015`) | Frozen effective-dated tax provenance |
+
+#### `posting_rules`, `ledger_events_inbox`, `ledger_events_rejections`, `tax_codes`, `tax_code_versions`
+- **`posting_rules`:** `(id, ledger_id, module_key, event_type, role_scope, tax_treatment, debit_account_id, credit_account_id, tax_account_id, tax_rate_bps, description_template, is_active, priority, created_by, updated_by, created_at, updated_at)` with `UNIQUE(ledger_id, module_key, event_type, role_scope, tax_treatment)`.
+- **`ledger_events_inbox`:** `(id, idempotency_key UNIQUE, event_type, source_system, entity_id, ledger_id, external_ref, request_id, payload_hash, journal_entry_id FK RESTRICT, created_at)`.
+- **`ledger_events_rejections`:** Durable dead-letter audit of rejected inbound events `(id, idempotency_key, event_type, source_system, error_code, error_message, http_status, created_at)`.
+- **`tax_code_versions`:** Append-only effective-dated tax definitions protected by `BEFORE UPDATE` and `BEFORE DELETE` abort triggers (`ADR-0015`).
+
+> **Retired Legacy Tables Notice (`#159`, `#553`):** `books.db` still contains legacy tables from pre-satellite alpha versions (`bills`, `invoices`, `inventory_items`, `payroll_runs`, `contacts`, `purchase_orders`) for backward read/migration compatibility only. **Never write new operational features to these tables** — use the dedicated satellite modules instead.
+
+---
+
+## 7. Outbox, Inter-Module Flows & Event Contracts
+
+`Entry.Books` is the **Authoritative Consumer (Inbox)** of trusted module events rather than a satellite outbox producer.
+
+### 7.1 Satellite-to-Books Event Sequence (`ADR-0010`, `ADR-0018`)
+
+```mermaid
+sequenceDiagram
+    participant Sat as Satellite Module<br/>(e.g. Entry.Payables)
+    participant Out as Satellite Outbox<br/>(transactional)
+    participant Books as Entry.Books<br/>POST /api/v1/ledger-events
+    participant Rules as Posting Rules Engine &<br/>Control Guards
+    participant GL as books.db<br/>(inbox + journal)
+
+    Sat->>Out: Commit domain state + outbox row atomically
+    Out->>Books: Dispatch signed HMAC payload + Idempotency-Key
+    Books->>Books: Verify HMAC producer identity & idempotency_key
+    alt Duplicate Idempotency-Key (same payload_hash)
+        Books-->>Out: 200 OK { eventId, journalEntryId, idempotentReplay: true }
+    else Period Locked / Invalid Tax / Control Violation
+        Books->>GL: Record in ledger_events_rejections
+        Books-->>Out: 400/409/423 { error, code, nonRetryable: true }
+    else Valid New Event
+        Books->>Rules: Resolve Posting Rule / Fixed Handler
+        Rules->>GL: Atomic INSERT ledger_events_inbox + journal_entries + journal_lines
+        Books-->>Out: 201 Created { eventId, journalEntryId }
+    end
+```
+
+### 7.2 Authoritative 3-Identifier Reconciliation Contract
+Every cross-module journal maintains **three distinct IDs** (never conflated):
+1. `sourceOutboxId` (owned by satellite)
+2. `eventId` / `ledgerEventId` (`ledger_events_inbox.id` in `Entry.Books`)
+3. `journalEntryId` (`journal_entries.id` in `Entry.Books`)
+
+---
+
+## 8. Permissions, Permission Sets & Capability Graph
+
+### 8.1 `Entry.Books` Capability Registry (`src/models/auth/permission-graph.js` — `AS-BUILT`)
+
+| Capability Key | Kind | Control Role | Implicit Prerequisites (`G_dep`) | Data Scope | UI Slots |
+| :--- | :---: | :---: | :--- | :---: | :--- |
+| `books:account:lookup` | `lookup` | `observer` | — | — | *(backend-only)* |
+| `books:account:read` | `read` | `observer` | `books:account:lookup` | `account_tier` | `books.tab.accounts` |
+| `books:account:manage` | `admin` | `custodian` | `books:account:read` | `account_tier` | `books.action.manage_coa` |
+| `books:tax_code:lookup` | `lookup` | `observer` | — | — | *(backend-only)* |
+| `books:journal:lookup` | `lookup` | `observer` | — | — | *(backend-only)* |
+| `books:journal:read` | `read` | `observer` | `books:journal:lookup` | `account_tier` | `books.tab.transactions`, `books.tab.reports` |
+| `books:journal:create` | `write` | `maker` | `books:journal:read`, `books:account:lookup`, `books:tax_code:lookup` | — | `books.action.new_transaction` |
+| `books:journal:approve` | `approve` | `checker` | `books:journal:read` | — | `books.action.approve_journal` |
+| `books:journal:void` | `write` | `checker` | `books:journal:read` | — | `books.action.void_journal` |
+| `books:period:manage` | `admin` | `checker` | `books:journal:read` | — | `books.tab.period_close` |
+
+### 8.2 Transitive Closure Diagram (`G_dep`)
+```mermaid
+flowchart LR
+    JC["books:journal:create\n(maker)"] --> JR["books:journal:read\n(observer)"]
+    JC --> AL["books:account:lookup"]
+    JC --> TL["books:tax_code:lookup"]
+    JA["books:journal:approve\n(checker)"] --> JR
+    JV["books:journal:void\n(checker)"] --> JR
+    PM["books:period:manage\n(checker)"] --> JR
+    JR --> JL["books:journal:lookup"]
+    AM["books:account:manage\n(custodian)"] --> AR["books:account:read"]
+    AR --> AL
+```
+
+### 8.3 Operational Tiers & Specialist Domain Roles (`sod-conflict-matrix.js`)
+- **Standard Tiers:** `none` → zero access · `viewer` → `:read` only · `operator` → `:read` + `maker` writes (`books:journal:create`) · `approver` → `:read` + `checker` (`books:journal:approve`, `books:journal:void`, `books:period:manage`) · `owner` → all `books:*` capabilities.
+- **Specialist Domain Roles:** `journal_preparer` (Maker), `journal_approver` (4-Eyes Checker), `control_overrider` (Audited Control-Account Override).
+
+---
+
+## 9. Segregation of Controls, Roles & Duties (SoD) — And How It Drives UI/UX
+
+### 9.1 Three-Tier Duty Isolation (`ADR-0005`)
+- **Platform Catalog Admin:** Zero access to tenant `Entry.Books` ledger data.
+- **Tenant Admin Duty (`activeDuty === 'admin'`):** Strictly isolated to IAM, Settings, Posting Rules configuration, and Diagnostics. `resolveActorCapabilities()` returns **zero** `books:*` capabilities and hides `Entry.Books` from the `/v2/` sidebar (`3b8547b3`). Attempting to call `/api/v1/accounts` or `/api/v1/journal-entries` returns `403`.
+- **Tenant Operational Duty (`activeDuty === 'operator'`):** Executes day-to-day bookkeeping and reporting according to module grants.
+
+### 9.2 Governance Mode Behaviour Matrix
+
+| Governance Mode | Maker + Checker Role Overlap | Journal Posting Handoff (`handoffMode`) | Self-Approval Allowed? |
+| :--- | :--- | :--- | :---: |
+| **`SINGLE_OWNER`** *(1 user / Solo)* | Allowed (`INFORMATIONAL` notice) | `direct_post` (posts immediately) | Yes |
+| **`TWO_PARTY_FOUR_EYES`** *(2 co-owners)* | Allowed (`INFORMATIONAL` notice) | `checker_or_releaser` (4-Eyes at transaction level) | **No** (`created_by !== approved_by`) |
+| **`DUAL_DUTY_MAKER_CHECKER`** *(3+ team)* | **Blocked** (`BLOCKING` SoD conflict) | `maker_handoff` for Operators / `checker_or_releaser` for Approvers | **No** (static + dynamic separation) |
+
+### 9.3 Key SoD Rules (`G_sod`) & How They Drive UI/UX
+- **Intra-Module (`books:journal:create` conflicts with `books:journal:approve` / `books:journal:void`):**
+  - *Operator (Maker only):* Sees `+ Expense`, `+ Income`, `+ Transfer`; submits entries for approval when 4-Eyes is active; never sees `Approve` or `Void` buttons.
+  - *Approver (Checker only):* Sees pending approvals and `Approve` / `Void` actions; `+ Expense / + Income / + Transfer` CTAs are hidden.
+  - *Viewer:* Read-only tables and reports; all mutation buttons omitted.
+- **Cross-Module (`SOD-HIGH-03`):** Payables Operator + Books `control_overrider` is blocked under strict governance so an AP clerk cannot override the AP control account.
+- **Data-Scope Masking (`accounts.access_tier`):** Users without `payroll` or `executive` tier clearance see restricted journal lines replaced with a balanced masked contra line in the ledger and Trial Balance.
+
+---
+
+## 10. REST API Surface & Functional Mapping (`AS-BUILT`)
+
+All endpoints live under `/api/v1/*`, require session/token authentication, enforce `X-Requested-With: fetch` on mutations, and emit `X-Request-Id` trace correlation (`ADR-0014`).
+
+| Method & Path | Functional Purpose | Auth / Permission | Idempotency | Request / Response Summary | Key Errors |
+| :--- | :--- | :--- | :---: | :--- | :--- |
+| `GET /api/v1/ledgers` | List active ledgers | `ledger.view` | — | `200 { ledgers }` | `401`, `403` |
+| `GET /api/v1/accounts` | List Chart of Accounts (`access_tier` scoped) | `ledger.view` | — | `200 { accounts }` | `401`, `403` |
+| `POST /api/v1/accounts` | Create GL account | `accounts.manage` or Admin Duty | — | `{ code, name, type, parentAccountId, accessTier }` → `201` | `400`, `409` |
+| `GET /api/v1/accounts/:id/ledger` | Account register & running balance | `ledger.view` | — | `200 { account, lines, openingBalanceCents, closingBalanceCents }` | `403`, `404` |
+| `GET /api/v1/journal-entries` | List journals (`access_tier` masked) | `ledger.view` | — | Query: `ledgerId`, `limit`, `from`, `to` → `200 { entries }` | `401`, `403` |
+| `POST /api/v1/journal-entries` | Post balanced double-entry journal | `journal.create` | Optional `Idempotency-Key` | `{ entryDate, description, lines: [{ accountId, debitCents, creditCents }] }` → `201` | `400`, `403`, `422`, `423` |
+| `POST /api/v1/journal-entries/:id/reverse` | Void via immutable reversing journal | `journal.void` | Optional | `{ reason, reverseDate }` → `201 { reversalEntry }` | `403`, `409`, `423` |
+| `POST /api/v1/opening-balances` | Post balanced cutover opening entry | `journal.create` | Optional | `{ asOfDate, lines }` → `201` | `400`, `403`, `423` |
+| `GET /api/v1/fiscal-periods` | List fiscal periods & lock state | `ledger.view` | — | `200 { periods }` | `401`, `403` |
+| `POST /api/v1/fiscal-years/close` | Execute Year-End Close (`SYSTEM_CLOSE`) | `period.manage` | Yes | `{ fiscalYearEnd, retainedEarningsAccountId }` → `201` | `400`, `409`, `423` |
+| `GET /api/v1/posting-rules` | List configured intent-to-GL rules | `ledger.view` or Admin Duty | — | `200 { rules }` | `401`, `403` |
+| `POST /api/v1/posting-rules/seed-defaults` | Seed recommended default rules | `accounts.manage` or Admin Duty | Idempotent | `201 { seededCount }` | `403` |
+| `POST /api/v1/ledger-events` | Authoritative trusted satellite event inbox | Authenticated + HMAC producer | **Required** `Idempotency-Key` | `{ eventType, sourceSystem, effectiveDate, payload }` → `201 { eventId, journalEntryId }` | `400`, `403`, `409`, `423` |
+| `POST /api/v1/accounting/commands` | Execute canonical accounting command | Command-scoped RBAC | **Required** | `{ commandType, payload }` → `200/201` | `400`, `403`, `423` |
+| `GET /api/v1/reports/trial-balance` | Trial Balance (as-of date) | `ledger.view` | — | `200 { rows, totalDebitCents, totalCreditCents, isBalanced }` | `401`, `403` |
+| `GET /api/v1/reports/balance-sheet` | Balance Sheet (`Assets = Liab + Equity`) | `ledger.view` | — | `200 { assets, liabilities, equity, isBalanced }` | `401`, `403` |
+| `GET /api/v1/reports/income-statement` | Profit & Loss (date range) | `ledger.view` | — | `200 { income, expenses, netIncomeCents }` | `401`, `403` |
+| `GET /api/v1/reports/cash-flow` / `cash-flow-direct` | Indirect & Direct Cash Flow | `ledger.view` | — | `200 { operating, investing, financing, netChangeCents }` | `401`, `403` |
+| `GET /api/v1/tax/bas-worksheet` & `POST /api/v1/tax/bas-snapshots` | Cash/Accrual BAS & immutable SHA-256 lodge | `ledger.view` / `tax.manage` | Yes on lodge | `200` / `201 { snapshot, sha256 }` | `400`, `403`, `409` |
+
+---
+
+## 11. Common Platform Functionality & Shared Infrastructure
+
+- **Money & Precision:** Integer-cent helpers (`src/models/shared/`), `BigInt` tax split arithmetic.
+- **CSV & Bank Parsers:** Shared RFC-4180 CSV tokenizer (`ADR-0017`), QIF and MT940 parsers (`18f524d3`).
+- **Audit & Observability:** SHA-256 hash-chained `audit_logs`, `requestTracing` correlated spans (`ADR-0014`), redacted structured logging (`#7`).
+- **Design System & Theming:** Shared `tokens.css` (AAA 7:1 Light & Dark, zero `#000000`), `palettes.js` (8 user colour schemes with independent Light/Dark preferences), `theme.js` (live OS `prefers-color-scheme` Auto mode).
+- **Extensibility:** Scoped Service Principals, one-way `ext.*` capability registration, HMAC-SHA256 signed webhooks (`src/models/integrations/extensibility.js`).
+
+---
+
+## 12. UI/UX Architecture, Wireframes & Role-to-UI Mapping
+
+### 12.1 Canonical Route & Shell Placement
+- **Route:** `/v2/#books` (Sidebar group: **Money**; icon: Ledger Book; label: **Everyday Ledger** in Personal / Regular View, **Entry.Books** in Business / Accountant View).
+- **Legacy Fallback:** `/` (`public/index.html`) available only when the user switches their personal UI preference to `v1.0 Kosciuszko`.
+
+### 12.2 Primary Workbench Wireframe (`AS-BUILT` — `books-workbench.js`)
+
+```text
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ Entry.Books   [v2.0 Daintree]                 [+ Expense] [+ Income] [+ Xfer]│
+│ Authoritative double-entry ledger, split-pane Chart of Accounts & period close│
+├──────────────────────────────────────────────────────────────────────────────┤
+│ ┌──────────────────────┐ ┌──────────────────────┐ ┌──────────────────────┐   │
+│ │ TOTAL ASSETS         │ │ TOTAL LIABILITIES    │ │ NET POSITION         │   │
+│ │ $142,500.00          │ │ $38,200.00           │ │ $104,300.00          │   │
+│ └──────────────────────┘ └──────────────────────┘ └──────────────────────┘   │
+├──────────────────────────────────────────────────────────────────────────────┤
+│ Everyday Transactions   Chart of Accounts   Accounting Operations            │
+│ ─────────────────────                                                        │
+│ [ Filter by description or reference...                                    ] │
+│ DATE        DESCRIPTION                   STATUS       AMOUNT                │
+│ 2026-12-21  Office Supplies (INV-44)      [Posted]     $110.00               │
+│ 2026-12-20  Client Retainer Payment       [Posted]   $2,200.00               │
+└──────────────────────────────────────────────────────────────────────────────┘
+```
+
+### 12.3 Split-Pane Chart of Accounts Wireframe (`AS-BUILT`)
+
+```text
+┌─────────────────────────────────────┬────────────────────────────────────────┐
+│ ACCOUNT                  BALANCE    │ Selected: 1000 · Business Bank Account │
+│ ▸ 1000 Business Bank    $48,200.00  │ Type: Asset · Tier: General            │
+│   1200 Accounts Rec.    $12,400.00  │ Status: Active                         │
+│   2000 Accounts Pay.     $8,150.00  │                                        │
+│   5100 Office Supplies   $1,420.00  │ [Recent account movements / inspect]   │
+└─────────────────────────────────────┴────────────────────────────────────────┘
+```
+
+### 12.4 Role-to-UI Mapping Matrix
+
+| Role / Duty | Sidebar Visible? | Visible Tabs | Enabled CTAs | Notes |
+| :--- | :---: | :--- | :--- | :--- |
+| **Viewer** | Yes | Transactions, Chart of Accounts | None | Read-only; masked contra lines if `access_tier` restricted. |
+| **Operator (Maker)** | Yes | Transactions, Chart of Accounts | `+ Expense`, `+ Income`, `+ Transfer` | Submits for approval under 4-Eyes; cannot void or close periods. |
+| **Approver (Checker)** | Yes | Transactions, CoA, Accounting Operations | Approve / Void / Period Close | Mutation CTAs hidden if no Maker capability. |
+| **Owner** | Yes | All 3 tabs | All CTAs | Direct post in `SINGLE_OWNER`; 4-Eyes in `TWO_PARTY_FOUR_EYES`. |
+| **Admin Duty** | **No** | Redirects to Administration | None | Strict Three-Tier SoD (`3b8547b3`). |
+
+### 12.5 Personal vs. Business & Regular vs. Accountant View Differences
+- **Business System (`bookType = 'BUSINESS'`):** Always uses Accountant View (view-switcher pill hidden in top bar). Shows `Entry.Books`, `Chart of Accounts`, and `Accounting Operations` (Fiscal Periods).
+- **Personal System (`bookType = 'PERSONAL'`):** Exposes `Regular View ⇄` / `Accountant View ⇄` pill in top bar. In **Regular View**, renames `Chart of Accounts` → `Categories & Accounts` and hides `Accounting Operations` (Period Close) to reduce cognitive load.
+
+### 12.6 Field-by-Field Form Contract — Quick Transaction Drawer (`AS-BUILT` — `record-transaction-drawer.js`)
+
+| Field Label | Input Type | Validation | Default | API Field Mapping (`POST /api/v1/journal-entries`) | Precision |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Mode** | Segmented (`Expense` / `Income` / `Transfer`) | Required | Triggered CTA (`expense`/`income`/`transfer`) | Derives Dr/Cr direction of `lines[0]` & `lines[1]` | — |
+| **Date** | `<input type="date">` | Required, `YYYY-MM-DD`, > `lock_through_date` | Today (local) | `entryDate` | Date-only |
+| **Description** | `<input type="text">` | Required, trimmed, non-empty | `""` | `description` | UTF-8 |
+| **Amount** | `<input type="number" step="0.01" min="0.01">` | Required, `> 0`, finite | `""` | `Math.round(amount * 100)` → `debitCents` / `creditCents` | Exact integer cents |
+| **Primary Account** | `<select>` | Required, active account filtered by mode type | First matching account | Expense: Dr `accountId`; Income: Cr `accountId`; Transfer: Dr `accountId` | Integer FK |
+| **Secondary Account** | `<select>` | Required, must differ from Primary Account | First matching bank/asset | Expense: Cr `accountId`; Income: Dr `accountId`; Transfer: Cr `accountId` | Integer FK |
+
+### 12.7 Empty, Error & Accessibility States
+- **Empty State:** *"No transactions recorded yet. Use + Expense, + Income, or + Transfer above to add your first entry."* (Never stuck on `Loading…`).
+- **Accessibility & CSP:** `>= 7:1` AAA contrast across all 8 colour schemes (Light & Dark), `>= 44×44px` hit targets, `tabular-nums` on all currency columns, Escape-to-close + focus return on drawers, zero inline `onclick=`.
+
+---
+
+## 13. Failure Modes, Error Catalogue & Operational Diagnostics
+
+| HTTP | Error Code | Root Cause | User-Facing Recovery Guidance |
+| :---: | :--- | :--- | :--- |
+| `400` | `UNBALANCED_JOURNAL` | `SUM(debit_cents) !== SUM(credit_cents)` or `< 2` lines | *"Debits and credits must match before posting."* |
+| `403` | `CONTROL_ACCOUNT_LOCKED` | Manual write to a module-owned control account without override | *"This account is managed automatically by `<Module>`. Record the transaction there, or use an authorised override."* |
+| `403` | `ADMIN_DUTY_OPERATIONAL_FORBIDDEN` | Operational ledger endpoint called under Admin Duty | *"Switch to Operational Duty in the top bar to view or record ledger transactions."* |
+| `409` | `IDEMPOTENCY_PAYLOAD_MISMATCH` | Reused `Idempotency-Key` with different payload hash | *"A different transaction was already submitted with this reference. Refresh and retry with a new key."* |
+| `409` | `ALREADY_REVERSED` | Attempt to reverse a journal that already has `voided_by_entry_id` | *"This entry has already been reversed."* |
+| `423` | `PERIOD_LOCKED` | `entry_date <= lock_through_date` or closed fiscal period (`nonRetryable: true`) | *"This accounting period is closed. Choose an open date or record an adjusting entry in the current period."* |
+
+- **Diagnostics:** `GET /api/v1/erp/diagnostics` reports `Entry.Books` health (`ok`), schema `v6`, and links to Tenant Request Traces (`/request-traces.html`) filtered by `module=entry.books`.
+
+---
+
+## 14. Test & Verification Matrix
+
+| Suite | File Path | What It Proves |
+| :--- | :--- | :--- |
+| **Core Ledger & Integrity** | `test/integration/books/ledger-core-lifecycle.test.js`, `ledger-integrity.test.js` | Double-entry balancing, account balances, opening balances |
+| **Immutability & Period Lock** | `test/integration/books/ledger-immutability-triggers.test.js`, `books-period-lock-code.test.js`, `period-lock-reversal-commands.test.js` | SQLite immutability triggers, `423 PERIOD_LOCKED`, UTC midnight lock boundary, reversal origin |
+| **Control Accounts & Tie-Out** | `test/integration/cross-module/control-account-enforcement.test.js`, `test/integration/books/control-account-schema.test.js` | `ADR-0006` control account locks, override auditing, subledger tie-out |
+| **Ledger Events & Posting Rules** | `test/integration/books/ledger-events-http-authority.test.js`, `ledger-event-idempotency-replay.test.js`, `test/integration/cross-module/posting-rules-engine.test.js` | HMAC producer trust, idempotent replay, `BigInt` GST split, rule resolution |
+| **Tax, BAS & Jurisdictions** | `test/integration/books/bas-snapshots-and-cash-gst.test.js`, `tax-engine-jurisdictions.test.js` | AU/NZ/UK/US tax presets, effective-dated tax versions, SHA-256 lodged BAS |
+| **Access-Tier Scoping & SoD** | `test/integration/accounting/account-access-tier-scoping.test.js`, `test/unit/auth/permission-graph.test.js` | Masked contra lines (`Dr === Cr`), Admin Duty SoD isolation |
+| **v2 UI & Migrations** | `test/unit/ui/ux-stage3-4-books-treasury-v2.test.js`, `test/migrations/books/v5-to-v6-current-schema-upgrade.test.js` | `/v2/#books` CSP safety, schema `v5 → v6` upgrade |
+
+```bash
+# Fast Books verification command
+node --test test/unit/books/*.test.js test/unit/ui/ux-stage3-4-books-treasury-v2.test.js test/integration/accounting/account-access-tier-scoping.test.js
+```
+
+---
+
+## 15. Known Gaps, Technical Debt & Roadmap Ledger
+
+| ID | Area | Status | Description & Tracking |
+| :--- | :--- | :---: | :--- |
+| `BOOKS-GAP-01` | Multi-Line Journal & Adjusting Entry Form in `/v2/#books` | `PARTIAL` | `/v2/#books` has live Quick Expense / Income / Transfer (`record-transaction-drawer.js`); full multi-line manual journal + tax-code selector + OCR receipt upload still lives in v1 (`/`) and should get a full-page inline view in `/v2/#books`. |
+| `BOOKS-GAP-02` | In-`/v2/` Financial Reports Tab | `PLANNED` | Backend report APIs (`trial-balance`, `balance-sheet`, `income-statement`, `cash-flow-direct`) are `AS-BUILT`; dedicated interactive report viewer tab inside `/v2/#books` is planned. |
+| `BOOKS-GAP-03` | In-`/v2/` Period Close & Posting Rules UI | `PARTIAL` | `Accounting Operations` tab lists fiscal periods; interactive Period Close wizard and Posting Rules editor currently link to `/settings.html#posting-rules` and should be brought inline into `/v2/`. |
+| `BOOKS-GAP-04` | Legacy Alpha Table Removal | `GAP` | Retired monolithic tables (`bills`, `invoices`, `payroll_runs`, `inventory_items`) remain in `books.db` for backward migration parity (`#159`); scheduled for guarded drop once alpha migration window closes. |
+| `BOOKS-GAP-05` | EU SAF-T / Country E-Invoicing Exports | `PLANNED` | Core tax-code math supports EU VAT, but statutory XML/SAF-T export formats are not yet implemented. |
