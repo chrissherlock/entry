@@ -25,9 +25,7 @@ const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || undefined;
 const DATA_DIR = process.env.DATA_DIR
   ? path.resolve(process.env.DATA_DIR)
-  : process.env.DB_PATH
-    ? path.dirname(path.resolve(process.env.DB_PATH))
-    : DEFAULT_DATA_DIR;
+  : DEFAULT_DATA_DIR;
 
 const catalog = await openOrMigrateCatalog(DATA_DIR);
 const app = createApp(catalog);
