@@ -157,8 +157,8 @@ test('installer detects legacy default data before Git or npm mutation', () => {
   assert.ok(npmInstall > legacyDetection, 'legacy data detection must precede npm install');
   assert.match(source, /Object\.hasOwn\(settings, 'DATA_DIR'\)/);
   assert.doesNotMatch(source, /Object\.hasOwn\(settings, 'DB_PATH'\)/);
-  assert.match(source, /DATA_DIR:-\\$INSTALL_DIR\\/src\\/data/);
-  assert.doesNotMatch(source, /DATA_DIR:-\\$INSTALL_DIR\\/data/);
+  assert.match(source, /DATA_DIR:-\$INSTALL_DIR\/src\/data/);
+  assert.doesNotMatch(source, /DATA_DIR:-\$INSTALL_DIR\/data/);
   assert.match(source, /process\.exit\(23\)/);
   assert.equal((source.match(/Legacy application data was found/g) ?? []).length, 2, 'legacy data must be checked with and without an explicit --data-dir');
   assert.match(source, /--data-dir does not bypass this safety check/);
