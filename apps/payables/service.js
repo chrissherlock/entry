@@ -494,7 +494,7 @@ export function createPayablesService(db) {
 
   function submitPaymentBatchForApproval({ batchId, actorId, ledgerId = 1 } = {}) {
     return withTransaction(db, () => {
-      const batch = db.prepare('SELECT id, status, total_cents AS totalCents, prepared_by AS preparedBy FROM payables_payment_batches WHERE id = ?')
+      const batch = db.prepare('SELECT id, status, total_cents AS totalCents, ledger_id AS ledgerId, prepared_by AS preparedBy FROM payables_payment_batches WHERE id = ?')
         .get(Number(batchId));
       if (!batch) throw new PayablesError(`Payment batch #${batchId} not found.`, 404, 'BATCH_NOT_FOUND');
       if (Number(batch.ledgerId) !== Number(ledgerId)) throw new PayablesError('Payment batch is outside the authorized ledger context.', 403, 'PAYMENT_BATCH_LEDGER_SCOPE_MISMATCH');
@@ -523,7 +523,7 @@ export function createPayablesService(db) {
   function approvePaymentBatch({ batchId, approverId, ledgerId = 1 } = {}) {
     return withTransaction(db, () => {
       const batch = db.prepare(`
-        SELECT id, status, total_cents AS totalCents, prepared_by AS preparedBy
+        SELECT id, status, total_cents AS totalCents, ledger_id AS ledgerId, prepared_by AS preparedBy
         FROM payables_payment_batches WHERE id = ?
       `).get(Number(batchId));
       if (!batch) throw new PayablesError(`Payment batch #${batchId} not found.`, 404, 'BATCH_NOT_FOUND');
@@ -576,7 +576,7 @@ export function createPayablesService(db) {
 
   function voidPaymentBatch({ batchId, actorId, reason, ledgerId = 1 } = {}) {
     return withTransaction(db, () => {
-      const batch = db.prepare('SELECT id, status FROM payables_payment_batches WHERE id = ?').get(Number(batchId));
+      const batch = db.prepare('SELECT id, status, ledger_id AS ledgerId FROM payables_payment_batches WHERE id = ?').get(Number(batchId));
       if (!batch) throw new PayablesError(`Payment batch #${batchId} not found.`, 404, 'BATCH_NOT_FOUND');
       if (Number(batch.ledgerId) !== Number(ledgerId)) throw new PayablesError('Payment batch is outside the authorized ledger context.', 403, 'PAYMENT_BATCH_LEDGER_SCOPE_MISMATCH');
       if (!['DRAFT', 'PENDING_APPROVAL', 'APPROVED'].includes(batch.status)) {
