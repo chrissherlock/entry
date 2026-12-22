@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { createDatabase } from '../../../src/models/ledger/db.js';
 import { createLedger, LedgerError } from '../../../src/models/ledger/ledger.js';
 import { createAuth } from '../../../src/models/auth/auth.js';
@@ -92,9 +93,27 @@ test('Database-Per-System Catalog: separate SQLite DBs, isolated users, catalog 
       legacyDb.close();
       legacyDb = null;
 
+      // Make the source journal mode observable: migration must not open it
+      // through createDatabase(), which changes the journal mode to WAL.
+      const sourceBeforeMigration = new DatabaseSync(legacyPath);
+      sourceBeforeMigration.exec('PRAGMA journal_mode = DELETE;');
+      sourceBeforeMigration.close();
+
       // Run migration
       migratedCat = await openOrMigrateCatalog(migDir);
-      // Backup created
+      // The online snapshot is retained as the pre-split backup, and the
+      // original legacy database remains in its original journal mode.
+      const sourceAfterMigration = new DatabaseSync(legacyPath, { readOnly: true });
+      const backupAfterMigration = new DatabaseSync(path.join(migDir, 'ledger.db.pre-split.bak'), { readOnly: true });
+      try {
+        assert.equal(sourceAfterMigration.prepare('PRAGMA journal_mode').get().journal_mode, 'delete');
+        assert.equal(backupAfterMigration.prepare('PRAGMA journal_mode').get().journal_mode, 'delete');
+        assert.equal(sourceAfterMigration.prepare('SELECT COUNT(*) AS count FROM ledgers').get().count, 2);
+        assert.equal(backupAfterMigration.prepare('SELECT COUNT(*) AS count FROM ledgers').get().count, 2);
+      } finally {
+        sourceAfterMigration.close();
+        backupAfterMigration.close();
+      }
       assert.ok(fs.existsSync(path.join(migDir, 'ledger.db.pre-split.bak')));
       // Existing admin password carried over into catalog_users
       const migLogin = migratedCat.loginCatalogAdmin({
