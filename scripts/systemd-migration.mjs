@@ -323,8 +323,9 @@ function atomicReplace(filePath, bytes, originalStat, { requireRootOwner }) {
   const tempPath = filePath + '.migration-tmp.' + process.pid + '.' + crypto.randomUUID();
   const mode = originalStat?.mode ?? 0o644;
   const fd = fs.openSync(tempPath, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL, mode);
+  let renamed = false;
   try {
-    if (requireRootOwner) fs.fchownSync(fd, 0, 0);
+    if (requireRootOwner) fs.fchownSync(fd, 0, originalStat?.gid ?? 0);
     else if (originalStat && typeof process.getuid === 'function'
         && (process.getuid() !== originalStat.uid || process.getgid() !== originalStat.gid)) {
       fs.fchownSync(fd, originalStat.uid, originalStat.gid);
@@ -332,11 +333,17 @@ function atomicReplace(filePath, bytes, originalStat, { requireRootOwner }) {
     fs.fchmodSync(fd, mode);
     fs.writeFileSync(fd, bytes);
     fs.fsyncSync(fd);
-  } finally {
     fs.closeSync(fd);
+    fs.renameSync(tempPath, filePath);
+    renamed = true;
+    fsyncDirectory(directory);
+  } catch (error) {
+    try { fs.closeSync(fd); } catch {}
+    if (!renamed) {
+      try { fs.unlinkSync(tempPath); } catch {}
+    }
+    throw error;
   }
-  fs.renameSync(tempPath, filePath);
-  fsyncDirectory(directory);
 }
 
 function fsyncDirectory(directory) {
