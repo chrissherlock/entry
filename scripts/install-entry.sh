@@ -515,6 +515,7 @@ if [[ "$SYSTEM_WIDE" != "true" ]]; then
     fi
     cp -p "$INSTALL_DIR/.env" "$ENV_FILE"
     echo "Copied existing repository .env settings to external runtime file: $ENV_FILE"
+    echo "The original .env is left untouched; the external file is now authoritative."
   fi
 fi
 
