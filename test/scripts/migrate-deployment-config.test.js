@@ -182,7 +182,8 @@ test('system-wide mode requires root ownership of the config and containing dire
   const f = fixture(t);
   assert.equal(migrateDeploymentConfig({ filePath: f.filePath, requireRootOwner: true }).changed, false);
   const directory = path.join(f.directory, 'unsafe');
-  fs.mkdirSync(directory, { mode: 0o777 });
+  fs.mkdirSync(directory, { mode: 0o700 });
+  fs.chmodSync(directory, 0o777);
   const nested = path.join(directory, 'entry.json');
   fs.writeFileSync(nested, f.bytes, { mode: 0o600 });
   assert.throws(() => migrateDeploymentConfig({ filePath: nested, requireRootOwner: true }), /protected, root-owned real directory/);
