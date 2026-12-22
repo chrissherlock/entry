@@ -92,13 +92,15 @@ flowchart TD
 
 ```mermaid
 stateDiagram-v2
-    [*] --> PendingApproval : "Bill Captured"
-    PendingApproval --> ExceptionHold : "3-Way Match Failed"
-    ExceptionHold --> Matched : "Receipt Added / Variance Waived"
-    PendingApproval --> Matched : "3-Way Match Passed"
-    Matched --> Posted : "Books Acknowledges Event"
-    Posted --> Paid : "Treasury Settles Payment Batch"
-    PendingApproval --> Rejected : "Approver Rejects"
+    [*] --> PendingApproval : Bill captured
+    PendingApproval --> ExceptionHold : 3-Way Match failed
+    ExceptionHold --> Matched : Receipt added or variance waived
+    PendingApproval --> Matched : 3-Way Match passed
+    Matched --> Posted : Books acknowledges event
+    Posted --> Paid : Treasury settles payment batch
+    PendingApproval --> Rejected : Approver rejects
+    Paid --> [*]
+    Rejected --> [*]
 ```
 
 ### 4.3 Precision, Tolerance & Period Rules

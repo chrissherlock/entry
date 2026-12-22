@@ -216,7 +216,7 @@ flowchart TD
     Ctrl -- "Yes, no override" --> RejectCtrl["403 CONTROL_ACCOUNT_LOCKED"]
     Ctrl -- "No / Trusted Producer /\nAudited Override" --> Gov{"4-Eyes Approval\nRequired?"}
     Gov -- "Yes (Maker Handoff)" --> Pending["Create approval_requests\n(Status: Pending Approval)"]
-    Pending --> Approve{"Independent Checker\n(created_by != approved_by)"}
+    Pending --> Approve{"Independent Checker\n(maker differs from checker)"}
     Approve -- "Approved" --> Commit["Atomic SQLite Transaction:\nINSERT journal_entries + journal_lines\n+ SHA-256 audit_logs"]
     Approve -- "Rejected" --> Rejected["Marked Rejected\n(No GL Impact)"]
     Gov -- "No (Single Owner /\nTrusted Event)" --> Commit
@@ -226,23 +226,25 @@ flowchart TD
 #### Journal Entry Lifecycle
 ```mermaid
 stateDiagram-v2
-    [*] --> PendingApproval : "4-Eyes Required\n(approval_requests)"
-    [*] --> Posted : "Direct Post / Trusted Event /\nSingle Owner"
-    PendingApproval --> Posted : "Independent Approver\n(created_by != approved_by)"
-    PendingApproval --> Rejected : "Approver Rejects"
-    Posted --> Reversed : "Void / Reversal\n(creates inverse reversal entry;\nvoided_by_entry_id set)"
-    Posted --> Locked : "Fiscal Period Closed\n(entry_date <= lock_through_date)"
-    Reversed --> Locked : "Fiscal Period Closed"
+    [*] --> PendingApproval : 4-Eyes required (approval_requests)
+    [*] --> Posted : Direct post, trusted event, or Single Owner
+    PendingApproval --> Posted : Independent approver signs off
+    PendingApproval --> Rejected : Approver rejects
+    Rejected --> [*]
+    Posted --> Reversed : Void via inverse reversal entry
+    Posted --> Locked : Fiscal period closed
+    Reversed --> Locked : Fiscal period closed
+    Locked --> [*]
 ```
 - **Forbidden Transitions:** Posted journals can NEVER be hard-deleted (`DELETE /api/v1/journal-entries/:id` is blocked/replaced by reversal) or have their `journal_lines` mutated in place (enforced by SQLite triggers). Reversing an already-reversed entry is rejected (`assertReversalOrigin`).
 
 #### Fiscal Period Lifecycle
 ```mermaid
 stateDiagram-v2
-    [*] --> Open : "Period Created"
-    Open --> SoftClosed : "Closing Checklist Complete"
-    SoftClosed --> HardClosed : "Period Lock / Year-End Close\n(SYSTEM_CLOSE)"
-    HardClosed --> [*] : "Immutable\n(writes return 423 PERIOD_LOCKED)"
+    [*] --> Open : Period created
+    Open --> SoftClosed : Closing checklist complete
+    SoftClosed --> HardClosed : Period lock or Year-End Close
+    HardClosed --> [*] : Immutable (423 PERIOD_LOCKED)
 ```
 
 ### 4.3 Numeric Precision, Currency & Rounding Rules

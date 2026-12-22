@@ -81,11 +81,13 @@ flowchart TD
 
 ```mermaid
 stateDiagram-v2
-    [*] --> PendingApproval : "Payment Initiated"
-    PendingApproval --> Approved : "Independent Approver\n(initiated_by != approved_by)"
-    PendingApproval --> Rejected : "Approver Rejects"
-    Approved --> Settled : "Bank Settlement Confirmed\n& Outbox Posted"
-    Settled --> Reconciled : "Matched to Statement Line"
+    [*] --> PendingApproval : Payment initiated
+    PendingApproval --> Approved : Independent approver signs off
+    PendingApproval --> Rejected : Approver rejects
+    Approved --> Settled : Bank settlement confirmed and outbox posted
+    Settled --> Reconciled : Matched to statement line
+    Rejected --> [*]
+    Reconciled --> [*]
 ```
 
 ### 4.3 Virtual Bucket & Precision Rules

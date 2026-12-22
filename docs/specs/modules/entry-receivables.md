@@ -88,13 +88,15 @@ flowchart TD
 
 ```mermaid
 stateDiagram-v2
-    [*] --> PendingPosting : "Invoice Issued"
-    PendingPosting --> Open : "Books Acknowledges AR_INVOICE_POSTED"
-    Open --> Partial : "Partial Cash Applied or Credit Memo"
-    Partial --> Paid : "Balance Reaches 0"
-    Open --> Paid : "Full Cash Applied or Credit Memo"
-    Open --> WrittenOff : "Approved Write-Off Acknowledged"
-    Partial --> WrittenOff : "Approved Write-Off Acknowledged"
+    [*] --> PendingPosting : Invoice issued
+    PendingPosting --> Open : Books acknowledges AR_INVOICE_POSTED
+    Open --> Partial : Partial cash applied or credit memo
+    Partial --> Paid : Balance reaches zero
+    Open --> Paid : Full cash applied or credit memo
+    Open --> WrittenOff : Approved write-off acknowledged
+    Partial --> WrittenOff : Approved write-off acknowledged
+    Paid --> [*]
+    WrittenOff --> [*]
 ```
 
 ### 4.3 Precision & Rounding

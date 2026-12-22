@@ -95,6 +95,19 @@ test('all 12 canonical module specs include the mandatory 6-diagram UML-informed
         `${entry.moduleSpecPath} is missing required UML Mermaid diagram: ${req.name}`
       );
     }
+
+    for (const block of mermaidBlocks) {
+      if (/^```mermaid\s*\n\s*stateDiagram-v2/.test(block)) {
+        const badLines = block
+          .split('\n')
+          .filter((line) => /-->.*:\s*"|-->.*\\n|-->.*;/.test(line));
+        assert.deepEqual(
+          badLines,
+          [],
+          `${entry.moduleSpecPath} has invalid stateDiagram-v2 transition syntax (avoid quotes, \\n, or semicolons): ${badLines.join(' | ')}`
+        );
+      }
+    }
   }
 });
 
