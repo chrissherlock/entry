@@ -12,7 +12,7 @@
 
 ## 1. Executive summary
 
-The Catalog audit subsystem has been reviewed in ten batches, covering **208 review areas**. The scope was kept to Catalog audit behaviour and its direct boundaries: event creation and integrity, authentication and session lifecycle, request instrumentation, Catalog-wide versus tenant-local audit data, migration, backup/restore, package workflows, and de-identified cloning.
+The Catalog audit subsystem has been reviewed in eleven batches, covering **240 review areas**. The scope was kept to Catalog audit behaviour and its direct boundaries: event creation and integrity, authentication and session lifecycle, request instrumentation, Catalog-wide versus tenant-local audit data, migration, backup/restore, package workflows, and de-identified cloning.
 
 The review produced or consolidated **26 open issue records (#715–#738 and #740–#741)**:
 
@@ -395,6 +395,51 @@ No application source or tests were changed and no tests were run in this audit 
 
 ---
 
+### Batch 11 — 32 areas: Catalog mutation atomicity, administrator lifecycle and audit API consumers
+
+This batch reviewed the Catalog model's mutation wrappers and the related test evidence, then traced administrator/session and read-token lifecycle events through the structured audit store and its HTTP consumers. It also checked which cross-database operations are deliberately excluded from the Catalog-only transaction wrapper.
+
+1. **Catalog transaction primitive** — `withCatalogTransaction()` uses `BEGIN IMMEDIATE`, commits the callback result and rolls back on failure. No new defect confirmed.
+2. **Structured append inside an existing transaction** — `audit-events.js` detects `db.isTransaction` and appends without opening a nested transaction, preserving caller atomicity. No new finding.
+3. **Standalone audit append transaction** — when no transaction exists, `record()` owns its immediate transaction and rolls back failed inserts. No new defect.
+4. **Catalog mutation wrapper inventory** — settings, administrator CRUD/password changes, default-system, module state, archive/tutorial/environment/pipeline, pipeline CRUD and package metadata methods are wrapped.
+5. **Mutation wrapper completeness check** — wrapper construction throws if a named operation is absent; the reviewed list contains the methods it names. No stale wrapper entry found.
+6. **Settings update rollback** — existing `catalog-settings-audit-rollback.test.js` injects an append failure and proves the settings value is unchanged.
+7. **Administrator create rollback** — existing `catalog-admin-audit-rollback.test.js` injects a `catalog.admin_create` append failure and proves the administrator row is not retained.
+8. **Administrator enable/disable atomicity** — both state mutation and event run under the wrapper transaction. Session deletion on disable is in the same Catalog DB transaction. No new finding.
+9. **Administrator profile update atomicity** — username/display-name/disable/password changes and their event are wrapped together. No new finding.
+10. **Administrator password change atomicity** — password hash update, session revocation and audit append share the wrapper transaction. No new finding.
+11. **Administrator actor attribution** — the model-level helper still writes username-only actors for these mutation events; stable actor IDs are already covered by #731.
+12. **First-run setup exception** — `completeFirstRunSetup()` is not in the wrapper list and commits before its event; already covered by #730.
+13. **Administrator login success** — session creation and authentication-success event are in one explicit transaction. No new defect.
+14. **Administrator login denials** — missing, invalid and disabled credentials emit structured denial events before throwing. Request metadata omissions remain #734.
+15. **Session lookup expiry/disablement** — removal of the presented session and its event share a transaction. No new defect.
+16. **Opportunistic expired-session purge** — bulk deletion during session creation does not emit per-session expiry events; already covered by #732.
+17. **Administrator logout** — session deletion and logout event share a transaction; absent/unknown session is a no-op. No new finding.
+18. **Read-token creation** — token row and creation event share a transaction; raw token is returned once and not included in event details. No new defect.
+19. **Read-token revocation** — explicit transaction encloses revocation and event append; audit failure rolls back the revocation. Existing rollback test covers it.
+20. **Repeated read-token revocation** — already-revoked credentials do not produce duplicate revocation events. No new defect confirmed.
+21. **Read-token last-used update** — successful inventory access updates last-used metadata and appends the access event in one transaction. No new finding.
+22. **Inventory access denial** — denied access events are committed through the same model transaction; HTTP tests cover tenant, anonymous and invalid bearer cases.
+23. **Credential scope enforcement** — authentication accepts only the fixed `catalog.systems.read` scope and does not grant audit or mutation routes. Existing ADR-0021 and HTTP tests agree.
+24. **Inventory response data minimisation** — HTTP test asserts the inventory projection omits internal filenames and storage paths. No new defect.
+25. **Audit list API access boundary** — list endpoint requires Catalog Admin authentication, returns no-store data and records route access after response completion. Existing #728 covers premature close.
+26. **Audit list filters and cursor** — model validates cursor/outcome and applies bounded page size; action wildcard mismatch and stale UI pagination remain #740/#741.
+27. **NDJSON export paging** — endpoint streams bounded 500-row pages and retains filters; backpressure remains #718.
+28. **NDJSON export secret non-disclosure** — HTTP tests assert the issued bearer secret is absent from export content. No new defect.
+29. **Integrity API boundary** — verifier endpoint is Catalog-admin-only and no-store; full-history memory, event-version and event-ID issues remain #719/#722/#729.
+30. **Catalog-only atomic mutation boundary** — comments and wrapper list explicitly exclude cross-database/filesystem workflows pending durable multi-resource recovery. This matches ADR-0022; no new finding.
+31. **System creation and provisioning events** — system creation, optional module changes and provisioning can span tenant/module DB and filesystem work before Catalog events; these are within the documented cross-resource boundary, not safely fixable by merely adding the Catalog-only wrapper.
+32. **Deletion and restore lifecycle event consumers** — ordinary delete, tutorial reset and restore workflows retain the already documented transaction/recovery limitations tracked by #655–#657 and related children; no duplicate finding.
+
+**Existing issues referenced:** #718–#720, #722, #728–#732, #734, #740–#741, #655–#657, #730–#731. Related design context: ADR-0021 and ADR-0022.
+
+**New findings:** none. The review confirmed that Catalog-local mutations are generally wrapped with their audit append; the known bootstrap exception (#730), actor identity gap (#731), session-purge omission (#732), and cross-resource lifecycle limitations (#655–#657) are already tracked. No additional independently actionable defect was established.
+
+No application source or tests were changed and no tests were run in this audit batch.
+
+---
+
 ## 4. Detailed issue register
 
 All issues below were open when this report was prepared. The issue tracker remains the source of truth for current state and acceptance criteria. The descriptions here summarise why each item was logged and the main remediation expected; follow the linked issue for the complete reproduction, source references and acceptance criteria.
@@ -462,11 +507,11 @@ When a fix is undertaken:
 
 ## 6. Current conclusions and next checkpoint
 
-- The ten completed batches cover 208 review areas.
+- The eleven completed batches cover 240 review areas.
 - Issues #715–#738 and #740–#741 are open and have detailed issue records in GitHub.
 - #713 is an adjacent administrator password-change audit finding; #714 is an optional archival enhancement.
 - No audit finding is marked fixed in this report.
 - No application source or tests were modified during the audit batches, and no tests were run.
-- The Catalog audit is still in progress and is not yet declared exhausted. The next review batch should continue into remaining Catalog audit consumers, event-producing operations and operational recovery paths, preserving earlier entries and extending the issue-to-remediation table where necessary.
+- The Catalog audit is still in progress and is not yet declared exhausted. The next review batch should continue into remaining Catalog audit consumers, less-covered event producers and operational recovery paths, preserving earlier entries and extending the issue-to-remediation table where necessary.
 
 **Next update:** append the next batch of reviewed areas and any new findings when the user requests continuation. Do not replace or rewrite the earlier batch history.
