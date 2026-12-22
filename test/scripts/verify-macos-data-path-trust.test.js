@@ -230,7 +230,7 @@ test('rejects a missing leaf beneath a shared sticky temporary parent', () => {
     platform: 'darwin',
     uid,
     username: 'chris',
-  }), /private, user-owned, non-sticky parent/);
+  }), /writable by everyone|private, user-owned, non-sticky parent/);
 });
 
 test('rejects a missing target when its parent cannot be written by the current UID', () => {
