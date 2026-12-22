@@ -45,7 +45,7 @@ flowchart LR
 
     PAYABLES -.->|"Project / WBS bill lines"| PROJ
     STOCK -.->|"Material cost allocations"| PROJ
-    PROJ -->|"Transactional Outbox<br/>(PROJECT_COST_ALLOCATED,<br/>revenue_recognized)"| BOOKS
+    PROJ -->|"Transactional Outbox<br/>(PROJECT_COST_ALLOCATED)"| BOOKS
     BOOKS -->|"Books Event ID &<br/>Journal Entry ID Ack"| PROJ
     PROJ -->|"Commission Completed CIP"| ASSETS
     PROJ -.->|"Billable WIP / Milestones"| RECV
@@ -71,7 +71,7 @@ flowchart LR
 | :--- | :--- | :--- |
 | `#29` & `job-costing.js` | Track dimensional project & WBS profitability inside `Entry.Projects` without polluting the core Chart of Accounts with hundreds of per-project GL accounts | Keeps the General Ledger clean while delivering granular project margin and budget-vs-actual reporting. |
 | CapEx Gate Workflow | Require explicit independent Checker approval (`POST /wbs/:id/approve-capex-gate`) before any WBS element can capitalise costs to CIP | Enforces AASB 138 / AASB 116 audit evidence before moving expenses off the P&L onto the balance sheet. |
-| `ADR-0010`, `#205`, `#496` | Route all project accounting events through `project_events_outbox` with ordered delivery, Books acknowledgements, and recovery APIs | Guarantees idempotent cost allocation and revenue recognition with full tie-out. |
+| `ADR-0010`, `#205`, `#496` | Route verified project cost-allocation events through `project_events_outbox` with ordered delivery, Books acknowledgements, and recovery APIs | Guarantees idempotent delivery for the verified cost-allocation producer; revenue-recognition producer is not yet verified. |
 | `ADR-0012` | Enforce `SOD-MED-03` (Projects Manager vs. Payables Approver), `SOD-HIGH-03` (Projects Operator vs. Books Control Override), and `SOD-CRIT-02` | Prevents a project manager from approving inflated contractor bills to their own project or manipulating WIP/CIP balances. |
 
 ### 2.2 Account & Ledger Decisions
@@ -127,7 +127,7 @@ flowchart TD
 
     OPEX --> COSTS[Record Time, Material &<br/>Subcontractor Costs]
     CAPEX --> COSTS
-    COSTS --> OUT1[Enqueue project.cost_allocated<br/>to project_events_outbox]
+    COSTS --> OUT1[Enqueue PROJECT_COST_ALLOCATED<br/>to project_events_outbox]
     OUT1 --> EVAL{Client Contract<br/>EVM / PoC Run?}
     EVAL -->|Yes| POC[Calculate Cumulative PoC &<br/>Incremental Earned Revenue]
     POC --> OUT2[Enqueue project.revenue_recognized]
@@ -381,3 +381,4 @@ Base path: `/projects/api/v1`.
 | `0.1` | `2026-12-14` | Initial canonical Level 4 module specification for Entry.Projects. | `59643c78` |
 | `0.2` | `2026-12-20` | Audited project cost allocation and PoC revenue recognition posting rules. | `#227`, `6917cc96` |
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
+| `1.1` | `2026-12-22` | Limited project producer claims to verified `PROJECT_COST_ALLOCATED` and marked WIP recognition/asset commissioning as Books handlers without verified producers. | `accounting-posting-rules-register.md` |
