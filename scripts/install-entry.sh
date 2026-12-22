@@ -40,6 +40,7 @@ DATA_DIR_SET="false"
 DIR_SET="false"
 FRESH_SYSTEM_INSTALL="false"
 DATA_DIR_RESOLVED="false"
+MIGRATE_CONFIG="false"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -50,6 +51,7 @@ while [[ $# -gt 0 ]]; do
     --data-dir) DATA_DIR="$2"; DATA_DIR_SET="true"; shift 2 ;;
     --repo) REPO_URL="$2"; shift 2 ;;
     --system) SYSTEM_WIDE="true"; shift ;;
+    --migrate-config) MIGRATE_CONFIG="true"; shift ;;
     --no-ocr) INSTALL_OCR="false"; shift ;;
     -h|--help)
       sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'
@@ -121,6 +123,26 @@ if ! check_node; then
 fi
 
 NODE_BIN="$(command -v node)"
+if [[ "$MIGRATE_CONFIG" == "true" && "$SYSTEM_WIDE" != "true" ]]; then
+  echo "Error: --migrate-config is only valid with --system." >&2
+  exit 2
+fi
+if [[ "$MIGRATE_CONFIG" == "true" ]]; then
+  if [[ ! -e "$DEPLOYMENT_CONFIG" && ! -L "$DEPLOYMENT_CONFIG" ]]; then
+    echo "Error: --migrate-config requires an existing $DEPLOYMENT_CONFIG." >&2
+    exit 1
+  fi
+  CONFIG_MIGRATOR="$INSTALLER_DIR/migrate-deployment-config.mjs"
+  if [[ ! -f "$CONFIG_MIGRATOR" ]]; then
+    echo "Error: deployment config migration helper is missing; refusing to mutate the installation." >&2
+    exit 1
+  fi
+  echo "==> Applying the explicitly requested deployment config schema migration..."
+  "$NODE_BIN" "$CONFIG_MIGRATOR" --file "$DEPLOYMENT_CONFIG" --apply || {
+    echo "Error: deployment config migration failed; installation has not been updated." >&2
+    exit 1
+  }
+fi
 if [[ "$SYSTEM_WIDE" == "true" ]] && "$NODE_BIN" -e 'process.exit(process.argv[1].includes(String.fromCharCode(92)) ? 0 : 1)' "$INSTALL_DIR"; then
   echo "Error: the system-wide installation root cannot contain backslashes because Node.js ESM cannot load scripts from such file URLs." >&2
   exit 1
