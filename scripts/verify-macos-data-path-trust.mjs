@@ -157,6 +157,11 @@ export function verifyMacOSDataPathTrust({
       }
     }
     inspectAcl(component, { runner, uid, username, stickyAncestor });
+    if (!isTarget) {
+      fsApi.accessSync(component, fs.constants.X_OK);
+    } else {
+      fsApi.accessSync(component, fs.constants.R_OK | fs.constants.W_OK | fs.constants.X_OK);
+    }
   }
 
   return Object.freeze({ directory: absolute, uid, components: components.length });
