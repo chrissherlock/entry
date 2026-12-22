@@ -12,6 +12,10 @@ This directory contains dated, evidence-based audit reports for Entry.
 - When an audit continues over multiple batches, update the same dated report and append a dated/batch-stamped review log rather than creating a disconnected report for every batch.
 - Record the branch/commit that was audited, the review method, and whether tests were run. A report must not imply that an issue is fixed merely because it has been filed or discussed.
 
+## Audit standard
+
+- [Entry application code-audit specification](audit-methodology-and-specification.md) — whole-application scope, review methodology, evidence standards, issue workflow and reporting requirements.
+
 ## Reports
 
 - [2026-12-23 — Catalog audit subsystem](2026-12-23/catalog-audit-report.md)
