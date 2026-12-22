@@ -18,6 +18,7 @@ System-wide deployment policy is stored in the versioned, root-owned configurati
 | [`start-entry.sh`](../scripts/start-entry.sh) | Canonical foreground launcher for launchd/systemd and direct use. Loads the shared runtime configuration, validates the selected Node executable, reapplies system-wide deployment-owned values, and then execs the server. | Used by launchd/systemd, `npm start` through `run-entry.sh`, and operator troubleshooting. |
 | [`entry-ctl.sh`](../scripts/entry-ctl.sh) | Controls Entry through an installed launchd LaunchAgent or systemd user/system unit when present; otherwise manages a standalone process with a PID file. It resolves the same runtime settings for health checks and follows the active service-manager logs. | `scripts/entry-ctl.sh <start|stop|restart|status|logs>`. |
 | [`verify-system-service-access.mjs`](../scripts/verify-system-service-access.mjs) | Verifies service-user traversal, launcher read/execute access, package/dependency access, runtime environment readability, and create/remove access in persistent state before unit installation or activation. Dry-run reports identity and paths without probing or changing files. | Internal final preflight called by `install-service.sh --system`. |
+| [`verify-macos-data-path-trust.mjs`](../scripts/verify-macos-data-path-trust.mjs) | Read-only macOS user-mode DATA_DIR trust verifier. Checks every existing path component for ownership, POSIX write bits, symlinks/non-directories, macOS ACL grants and effective access. | Invoked by `install-entry.sh` before runtime environment/dependency changes and again by direct `install-service.sh` before LaunchAgent filesystem changes or activation. Can also be run manually; see the macOS policy below. |
 | [`validate-system-install-path.mjs`](../scripts/validate-system-install-path.mjs) | Validates every existing ancestor of a system-wide installation path before clone/update. Requires real root-owned directories with no group/other write access and confirms traversal as the configured service identity; does not create or modify ancestors. | Internal preflight called by `install-entry.sh` before any filesystem mutation. The immediate install parent must already exist. |
 | [`secure-system-install-tree.sh`](../scripts/secure-system-install-tree.sh) | Applies the release-tree owner/group/mode contract to a newly cloned system-wide installation. | Internal helper called by `install-entry.sh`; do not run against an existing operator-managed checkout. |
 | [`provision-system-data-dir.mjs`](../scripts/provision-system-data-dir.mjs) | Creates and verifies only the managed `/var/lib/entry` directory as `root:<service-group>` with mode `2770`; refuses to repair existing directories with unexpected ownership or permissions and verifies service-user create/delete access. | Internal helper called by `install-entry.sh` before npm installation and systemd activation; never use it for an operator-supplied external path. |
@@ -652,7 +653,37 @@ The policy trusts root and the configured service/operator UID. Every path compo
 
 External data directories are never created, chowned, chmodded or have their ACLs changed by Entry. Create and secure an external directory as an operator, then rerun installation. The managed `/var/lib/entry` directory is provisioned by Entry and subsequently checked against the same trust policy.
 
-This is a Linux system-wide policy only. macOS user-mode launchd runs as the installing user's UID and does not use this service-group validator; its separate path policy is not yet covered by macOS CI. The policy protects against different, untrusted UIDs under the inspected directory/ACL model. It does not protect against root, the trusted operator/service UID, or a compromised process running as that UID. The Catalog resolver's check/use race limitation remains separate and is tracked by [#673](https://github.com/chrissherlock/entry/issues/673).
+This is a Linux system-wide policy only. macOS user-mode launchd runs as the installing user's UID and uses the separate macOS policy below, not this service-group validator. The Linux policy protects against different, untrusted UIDs under the inspected directory/ACL model. It does not protect against root, the trusted operator/service UID, or a compromised process running as that UID. The Catalog resolver's check/use race limitation remains separate and is tracked by [#673](https://github.com/chrissherlock/entry/issues/673).
+
+## macOS user-mode DATA_DIR trust preflight
+
+### `verify-macos-data-path-trust.mjs`
+
+The macOS LaunchAgent runs as the installing user's UID. Before runtime configuration changes, npm lifecycle scripts, LaunchAgent file creation or launchd activation, the installer resolves the effective DATA_DIR and runs this read-only verifier. Direct `install-service.sh` calls repeat the check immediately before any LaunchAgent mutation. An explicit `--data-dir <path>` is accepted for macOS user-mode service installation and is resolved relative to the repository root, matching the application resolver.
+
+**CLI:**
+
+```bash
+node scripts/verify-macos-data-path-trust.mjs --data-dir "$HOME/entry/src/data"
+```
+
+The target must already exist as a canonical absolute directory. The verifier walks every existing component from filesystem root to DATA_DIR using `lstat`, rejects symlinks and non-directories, and requires each component to be owned by root or the current user. Group/other write permissions are rejected except for the explicitly allowlisted root-owned sticky temporary ancestors `/private/tmp` and `/private/var/tmp`. The target itself never receives the sticky-directory exception. The target must be readable, writable and traversable by the current user; ancestors must be traversable.
+
+The verifier inspects macOS ACLs using `ls -lde`. Unrecognised or incomplete ACL output fails closed. Allow ACEs granting directory-mutation permissions to untrusted principals are rejected; deny ACEs are not treated as grants. Group ACEs for `admin` and `wheel`, and group-writable components belonging to those groups, are treated as privileged administrative access. This is an explicit threat-model boundary: members of those groups are privileged actors and are not protected against by this policy. Other group grants are treated as potentially shared with untrusted local accounts and rejected. The observed home-directory ACE `group:everyone deny delete` is a deny-only entry and is accepted.
+
+**Threat boundary and limitations:** the policy is for the macOS user-mode installing/service UID. It protects against different, untrusted local UIDs under the inspected POSIX mode and ACL model. It trusts root, the current installing/service UID, and privileged `admin`/`wheel` actors. It does not protect against a compromised process running as the same UID, root, privileged administrators, or check/use races in later Catalog filesystem operations. It does not repair paths: no directory is created, and ownership, mode bits, ACLs and contents are never changed. A missing target, symlink, unsafe ancestor, untrusted ACL grant or uninspectable ACL stops installation; the operator must correct the path deliberately.
+
+**Operations and permissions:** read-only metadata/access inspection. Requires macOS, Node.js and permission to inspect the full path. The CLI prints the verified canonical path and UID on success and exits non-zero on failure. It does not require Homebrew or Linux ACL tools.
+
+**Focused tests:**
+
+```bash
+node --test \
+  test/scripts/verify-macos-data-path-trust.test.js \
+  test/scripts/macos-data-path-installer-integration.test.js
+```
+
+Native MacBook Air coverage was manually run on macOS 27.2.1 (build 26B131), Apple Silicon arm64 (Mac15,12), Node.js v26.15.0, APFS with ownership enabled. The focused verifier suite passed 14/14 tests and the real user DATA_DIR was accepted without persistent filesystem changes. The CI workflow currently runs on Ubuntu only; this native run is manual coverage, not a macOS CI guarantee. The implementation and native validation are tracked by [#778](https://github.com/chrissherlock/entry/issues/778).
 
 
 ### `preflight-system-data-dir.mjs`
