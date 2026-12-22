@@ -74,6 +74,24 @@ if [[ "$SYSTEM_WIDE" != "true" ]]; then
   elif [[ -f "$REPO_DIR/.env" ]]; then
     USER_ENV_FILE="$REPO_DIR/.env"
   fi
+  if [[ -n "$USER_ENV_FILE" ]]; then
+    env_directory="$(dirname "$USER_ENV_FILE")"
+    if [[ "$OS_NAME" == "Darwin" ]]; then
+      read -r file_owner file_mode < <(stat -f '%u %Lp' "$USER_ENV_FILE")
+      read -r directory_owner directory_mode < <(stat -f '%u %Lp' "$env_directory")
+    else
+      read -r file_owner file_mode < <(stat -c '%u %a' "$USER_ENV_FILE")
+      read -r directory_owner directory_mode < <(stat -c '%u %a' "$env_directory")
+    fi
+    if [[ "$file_owner" != "$(id -u)" ]] || (( (8#$file_mode & 077) != 0 )); then
+      echo "Error: user runtime environment file must be service-user-owned and private (0600 or stricter): $USER_ENV_FILE" >&2
+      exit 1
+    fi
+    if [[ "$directory_owner" != "$(id -u)" ]] || (( (8#$directory_mode & 022) != 0 )); then
+      echo "Error: user runtime environment directory must be service-user-owned and not group/other-writable: $env_directory" >&2
+      exit 1
+    fi
+  fi
 fi
 
 escape_sed() {
