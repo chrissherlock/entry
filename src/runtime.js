@@ -48,7 +48,7 @@ export function validateRuntimeConfig(env = process.env) {
     );
   } else if (trustProxyRaw === 'false') {
     trustProxy = false;
-  } else if (/^\\d+$/.test(trustProxyRaw)) {
+  } else if (/^\d+$/.test(trustProxyRaw)) {
     const hops = Number(trustProxyRaw);
     if (!Number.isSafeInteger(hops) || hops < 0 || hops > 255) {
       errors.push('ENTRY_TRUST_PROXY hop count must be an integer between 0 and 255.');
@@ -67,7 +67,7 @@ export function validateRuntimeConfig(env = process.env) {
       const family = isIP(address);
       if (!family) return true;
       if (prefixText === null) return false;
-      if (!/^\\d+$/.test(prefixText)) return true;
+      if (!/^\d+$/.test(prefixText)) return true;
       const prefix = Number(prefixText);
       return prefix < 0 || prefix > (family === 4 ? 32 : 128);
     });
