@@ -84,6 +84,7 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
     users: [],
     selectedUserId: capPayload.user?.id || null,
     selectedUser: capPayload.user || null,
+    canViewFullDag: Boolean(capPayload.capabilities?.includes('settings:dag:read') || capPayload.isErpAdmin),
     tree: null,
     filterMode: 'granted', // 'all' | 'granted' | 'conflicts'
     viewMode: 'tree', // 'tree' | 'chart' | 'screens'
@@ -112,6 +113,9 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
       state.users = Array.isArray(data.users) ? data.users : [];
       state.selectedUser = data.selectedUser || null;
       state.selectedUserId = data.selectedUser?.id || userId || null;
+      if (typeof data.canViewFullDag === 'boolean') {
+        state.canViewFullDag = data.canViewFullDag;
+      }
       state.tree = data.tree || null;
       state.loading = false;
 
@@ -606,6 +610,7 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
           <span class="v2-muted" style="font-size:var(--text-xs);font-weight:600;">Chart Scope:</span>
           <select id="v2-pchart-scope-select" class="v2-input">
             <option value="all">All Workspaces (Overview)</option>
+            ${state.canViewFullDag ? '<option value="full_dag">Full System DAG (All Actions &amp; Edges)</option>' : ''}
             ${activeMods.map((m) => `<option value="${esc(m.key)}" ${m.key === mod.key ? 'selected' : ''}>${esc(m.label)} (Action-Level DAG)</option>`).join('')}
           </select>
         </label>
@@ -635,6 +640,197 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
     </div>`;
   }
 
+  function renderFullSystemDagChart(activeMods) {
+    if (!state.canViewFullDag) {
+      return `<div class="entry-control-evidence entry-control-evidence--warning">
+        <strong>Restricted View:</strong> Viewing the Full System DAG requires the <strong>View Full Permission DAG</strong> permission (enabled automatically for Business Owners and Super Admins).
+      </div>`;
+    }
+
+    const rowH = 34;
+    const modHeaderH = 30;
+    const modGap = 16;
+    const topPad = 56;
+    const svgWidth = 1040;
+
+    // Lay out every active workspace vertically with its active capabilities in 2 columns (Actions -> Prerequisites)
+    const pos = new Map();
+    const modBands = [];
+    const allCaps = [];
+    const intraEdges = [];
+    const crossEdges = [];
+    const sodEdges = [];
+    const seenSod = new Set();
+
+    let cursorY = topPad;
+    for (const mod of activeMods) {
+      const modCaps = (mod.resources || [])
+        .flatMap((r) => r.capabilities)
+        .filter((c) => c.grantState !== 'none');
+      if (modCaps.length === 0) continue;
+
+      const leftCaps = modCaps.filter((c) => c.kind === 'write' || c.kind === 'approve' || c.kind === 'admin');
+      const rightCaps = modCaps.filter((c) => c.kind === 'read' || c.kind === 'lookup');
+      const c1 = leftCaps.length > 0 ? leftCaps : rightCaps;
+      const c2 = leftCaps.length > 0 ? rightCaps : [];
+      const rows = Math.max(1, c1.length, c2.length);
+      const bandTop = cursorY;
+      const bandHeight = modHeaderH + rows * rowH + 12;
+
+      modBands.push({ mod, top: bandTop, height: bandHeight });
+      c1.forEach((cap, idx) => {
+        pos.set(cap.key, { x: 46, y: bandTop + modHeaderH + idx * rowH + 16, col: 1, modKey: mod.key });
+        allCaps.push({ cap, mod });
+      });
+      c2.forEach((cap, idx) => {
+        pos.set(cap.key, { x: 410, y: bandTop + modHeaderH + idx * rowH + 16, col: 2, modKey: mod.key });
+        allCaps.push({ cap, mod });
+      });
+
+      cursorY += bandHeight + modGap;
+    }
+
+    const svgHeight = Math.max(420, cursorY + 24);
+
+    // Collect all edges across the entire system
+    const allCapKeySet = new Set(pos.keys());
+    for (const { cap } of allCaps) {
+      for (const p of cap.prerequisites || []) {
+        if (!allCapKeySet.has(p.key)) continue;
+        if (p.crossModule) crossEdges.push({ from: cap.key, to: p.key });
+        else intraEdges.push({ from: cap.key, to: p.key });
+      }
+      for (const c of cap.conflicts || []) {
+        if (!allCapKeySet.has(c.withKey)) continue;
+        const pairKey = [cap.key, c.withKey].sort().join('|');
+        if (seenSod.has(pairKey)) continue;
+        seenSod.add(pairKey);
+        sodEdges.push({ from: cap.key, to: c.withKey, reason: c.reason });
+      }
+    }
+
+    const selected = state.selectedChartMod;
+
+    const bandSvg = modBands
+      .map(
+        (b) => `<g>
+          <rect x="20" y="${b.top}" width="720" height="${b.height}" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+          <text x="34" y="${b.top + 20}" font-size="12" font-weight="700" fill="#0f4c3a">${esc(b.mod.label)}</text>
+          <text x="726" y="${b.top + 20}" text-anchor="end" font-size="10.5" fill="#64748b">${esc(ROLE_LABELS[b.mod.operationalRole] || b.mod.operationalRole)}</text>
+        </g>`
+      )
+      .join('\n');
+
+    const intraSvg = intraEdges
+      .map((e) => {
+        const p1 = pos.get(e.from);
+        const p2 = pos.get(e.to);
+        if (!p1 || !p2) return '';
+        const active = !selected || selected === e.from || selected === e.to;
+        const opacity = active ? '0.78' : '0.1';
+        if (p1.col === p2.col) {
+          const rx = p1.x + 250;
+          const midY = (p1.y + p2.y) / 2;
+          return `<path d="M ${rx} ${p1.y} C ${rx + 24} ${midY}, ${rx + 24} ${midY}, ${rx} ${p2.y}" fill="none" stroke="#2563eb" stroke-width="1.3" opacity="${opacity}" marker-end="url(#full-arrow-blue)"/>`;
+        }
+        const x1 = p1.x + 250;
+        const x2 = p2.x - 4;
+        const midX = (x1 + x2) / 2;
+        return `<path d="M ${x1} ${p1.y} C ${midX} ${p1.y}, ${midX} ${p2.y}, ${x2} ${p2.y}" fill="none" stroke="#2563eb" stroke-width="1.3" opacity="${opacity}" marker-end="url(#full-arrow-blue)"/>`;
+      })
+      .join('\n');
+
+    // Cross-workspace edges routed cleanly through the right-hand purple bus lane (x = 760..1010)
+    const crossSvg = crossEdges
+      .map((e, idx) => {
+        const p1 = pos.get(e.from);
+        const p2 = pos.get(e.to);
+        if (!p1 || !p2) return '';
+        const active = !selected || selected === e.from || selected === e.to;
+        const opacity = active ? '0.88' : '0.1';
+        const sw = selected && active ? '2.4' : '1.5';
+        const x1 = p1.x + 250;
+        const x2 = p2.x + 250;
+        const laneX = 768 + (idx % 12) * 18;
+        return `<path d="M ${x1} ${p1.y} C ${laneX} ${p1.y}, ${laneX} ${p2.y}, ${x2} ${p2.y}" fill="none" stroke="#7c3aed" stroke-width="${sw}" opacity="${opacity}" marker-end="url(#full-arrow-purple)"/>`;
+      })
+      .join('\n');
+
+    // SoD conflict arcs routed along the left-hand amber bus lane (x = 6..36)
+    const sodSvg = sodEdges
+      .map((e, idx) => {
+        const p1 = pos.get(e.from);
+        const p2 = pos.get(e.to);
+        if (!p1 || !p2) return '';
+        const active = !selected || selected === e.from || selected === e.to;
+        const opacity = active ? '0.8' : '0.08';
+        const laneX = 36 - (idx % 6) * 5;
+        return `<path d="M ${p1.x} ${p1.y} C ${laneX - 16} ${p1.y}, ${laneX - 16} ${p2.y}, ${p2.x} ${p2.y}" fill="none" stroke="#d97706" stroke-width="1.4" stroke-dasharray="4 3" opacity="${opacity}"><title>${esc(e.reason)}</title></path>`;
+      })
+      .join('\n');
+
+    const nodeSvg = allCaps
+      .map(({ cap }) => {
+        const p = pos.get(cap.key);
+        const isSel = selected === cap.key;
+        const hasConflict = (cap.conflicts || []).length > 0;
+        const stroke = isSel ? '#1d4ed8' : hasConflict ? '#d97706' : p.col === 1 ? '#0f4c3a' : '#2563eb';
+        const fill = isSel ? '#dbeafe' : p.col === 1 ? '#f8fafc' : '#eff6ff';
+        const label = cap.label.length > 32 ? `${cap.label.slice(0, 31)}…` : cap.label;
+        return `<g class="v2-pchart-node" data-chart-select="${esc(cap.key)}" style="cursor:pointer;">
+          <rect x="${p.x}" y="${p.y - 12}" width="250" height="24" rx="6" fill="${fill}" stroke="${stroke}" stroke-width="${isSel ? '2' : '1.1'}"/>
+          <text x="${p.x + 10}" y="${p.y + 4}" font-size="11" font-weight="${p.col === 1 ? '600' : '500'}" fill="#0f172a">${esc(label)}</text>
+        </g>`;
+      })
+      .join('\n');
+
+    const selectedInfoHtml = selected
+      ? `<div class="entry-control-evidence" style="margin-top:10px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+          <span>Isolating all links for <strong>${esc(allCaps.find((x) => x.cap.key === selected)?.cap.label || selected)}</strong>.</span>
+          <div style="display:flex;gap:8px;">
+            <button type="button" class="v2-btn v2-btn--secondary" id="v2-pchart-open-in-tree">Open in Tree View &rarr;</button>
+            <button type="button" class="v2-btn v2-btn--ghost" id="v2-pchart-clear-sel">Show All Links</button>
+          </div>
+        </div>`
+      : `<p class="v2-muted" style="margin:8px 0 0;font-size:var(--text-xs);">Full System DAG (${esc(allCaps.length)} permissions · ${esc(intraEdges.length)} internal edges · ${esc(crossEdges.length)} cross-workspace lookup edges · ${esc(sodEdges.length)} SoD conflict edges). Click any permission pill to isolate its connections.</p>`;
+
+    return `<div class="v2-pchart-wrap">
+      <div class="v2-pchart-bar">
+        <button type="button" class="v2-btn v2-btn--ghost" id="v2-pchart-back-all">&larr; Overview</button>
+        <label class="v2-ptree-filter-select">
+          <span class="v2-muted" style="font-size:var(--text-xs);font-weight:600;">Chart Scope:</span>
+          <select id="v2-pchart-scope-select" class="v2-input">
+            <option value="all">All Workspaces (Cross-Workspace Overview)</option>
+            <option value="full_dag" selected>Full System DAG (All Actions &amp; Edges)</option>
+            ${activeMods.map((m) => `<option value="${esc(m.key)}">${esc(m.label)} (Action-Level DAG)</option>`).join('')}
+          </select>
+        </label>
+      </div>
+      <div style="max-height:680px;overflow:auto;border-radius:10px;border:1px solid var(--ux-border);">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${svgWidth} ${svgHeight}" width="100%" role="img" aria-label="Full System Permission and SoD DAG" class="v2-pchart-svg" style="border:none;">
+          <defs>
+            <marker id="full-arrow-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563eb"/>
+            </marker>
+            <marker id="full-arrow-purple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#7c3aed"/>
+            </marker>
+          </defs>
+          <rect x="0" y="0" width="${svgWidth}" height="${svgHeight}" fill="#f8fafc"/>
+          <text x="46" y="34" font-size="12" font-weight="700" letter-spacing="0.6" fill="#0f4c3a">ACTIONS &amp; CONTROLS</text>
+          <text x="410" y="34" font-size="12" font-weight="700" letter-spacing="0.6" fill="#1e40af">PREREQUISITE READS &amp; LOOKUPS</text>
+          <text x="768" y="34" font-size="12" font-weight="700" letter-spacing="0.6" fill="#5b21b6">CROSS-WORKSPACE BUS</text>
+          ${bandSvg}
+          ${sodSvg}
+          ${intraSvg}
+          ${crossSvg}
+          ${nodeSvg}
+        </svg>
+      </div>
+      ${selectedInfoHtml}
+    </div>`;
+  }
+
   function renderDependencyChart() {
     if (state.loading) {
       return '<p class="v2-muted" role="status">Loading dependency chart&hellip;</p>';
@@ -651,6 +847,11 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
     const activeMods = (tree.modules || []).filter((m) => m.grantedCount + m.inheritedCount > 0);
     if (activeMods.length === 0) {
       return '<div class="entry-control-evidence">This user has no active workspace permissions to chart.</div>';
+    }
+
+    // Full System DAG (gated by settings:dag:read — enabled for Business Owners & Super Admins)
+    if (state.chartScope === 'full_dag') {
+      return renderFullSystemDagChart(activeMods);
     }
 
     // Drill-down view if a specific workspace is selected
@@ -916,6 +1117,7 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
           <span class="v2-muted" style="font-size:var(--text-xs);font-weight:600;">Chart Scope:</span>
           <select id="v2-pchart-scope-select" class="v2-input">
             <option value="all" selected>All Workspaces (Cross-Workspace Overview)</option>
+            ${state.canViewFullDag ? '<option value="full_dag">Full System DAG (All Actions &amp; Edges)</option>' : ''}
             ${activeMods.map((m) => `<option value="${esc(m.key)}">${esc(m.label)} (Action-Level DAG)</option>`).join('')}
           </select>
         </label>

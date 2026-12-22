@@ -23,7 +23,7 @@ import {
   SOD_CONFLICT_RULES,
   mapLegacyGlobalRoleToModuleGrants,
 } from './models/erp/sod-conflict-matrix.js';
-import { resolveActorCapabilities, buildPermissionTree } from './models/auth/permission-graph.js';
+import { resolveActorCapabilities, buildPermissionTree, hasFullDagPermission } from './models/auth/permission-graph.js';
 import { diagnoseTenantAccess } from './models/auth/access-diagnostics.js';
 import {
   CURRENT_UI_RELEASE,
@@ -1586,8 +1586,17 @@ export function createApp(dbOrCatalog, options = {}) {
       governanceMode,
     });
 
+    const callerGrants = erpStore ? erpStore.getUserGrants(req.user.id) : null;
+    const callerModuleGrants = callerGrants?.modules || mapLegacyGlobalRoleToModuleGrants(req.user.role || 'viewer');
+    const callerIsAdmin = Boolean(req.user.hasAdminDuty || req.user.isSuperAdmin || callerGrants?.isErpAdmin);
+    const callerCanViewFullDag = hasFullDagPermission({
+      moduleGrants: callerModuleGrants,
+      isErpAdmin: callerIsAdmin,
+    });
+
     res.json({
       erpGuid: req.system?.erpGuid || '',
+      canViewFullDag: callerCanViewFullDag,
       users: activeUsers,
       selectedUser: targetUser,
       tree,

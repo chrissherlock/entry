@@ -7,6 +7,7 @@ import {
   evaluateCapabilitySod,
   resolveActorCapabilities,
   buildPermissionTree,
+  hasFullDagPermission,
 } from '../../../src/models/auth/permission-graph.js';
 
 test('Permission Graph G_dep / G_sod passes schema, dangling-ref, and Kahn acyclicity checks', () => {
@@ -155,4 +156,30 @@ test('buildPermissionTree projects Module -> Resource -> Capability with G_dep i
     journalCreate.conflicts.some((c) => c.withKey === 'books:journal:approve' && c.severity === 'BLOCKING'),
     'Conflict entry should include jump target books:journal:approve'
   );
+});
+
+test('settings:dag:read is automatically enabled for Business Owners and Super Admins, and withheld from regular operators', () => {
+  assert.equal(hasFullDagPermission({ isErpAdmin: true, moduleGrants: {} }), true);
+  assert.equal(
+    hasFullDagPermission({ isErpAdmin: false, moduleGrants: { books: { operationalRole: 'owner' } } }),
+    true
+  );
+  assert.equal(
+    hasFullDagPermission({ isErpAdmin: false, moduleGrants: { books: { operationalRole: 'operator' } } }),
+    false
+  );
+
+  const ownerResolved = resolveActorCapabilities({
+    moduleGrants: { books: { operationalRole: 'owner', domainRole: '' } },
+    isErpAdmin: false,
+    activeDuty: 'operational',
+  });
+  assert.ok(ownerResolved.capabilities.includes('settings:dag:read'));
+
+  const operatorResolved = resolveActorCapabilities({
+    moduleGrants: { books: { operationalRole: 'operator', domainRole: '' } },
+    isErpAdmin: false,
+    activeDuty: 'operational',
+  });
+  assert.equal(operatorResolved.capabilities.includes('settings:dag:read'), false);
 });

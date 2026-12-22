@@ -190,7 +190,20 @@ export const CAPABILITY_REGISTRY = Object.freeze({
   // ── Tenant Settings / IAM ────────────────────────────────────────────────
   'settings:iam:read': node('settings:iam:read', { kind: 'admin', controlRole: 'admin', uiSlots: ['settings.tab.people_access'], sodConflicts: 'none' }),
   'settings:iam:manage': node('settings:iam:manage', { kind: 'admin', controlRole: 'admin', requires: ['settings:iam:read'], uiSlots: ['settings.action.manage_grants'], sodConflicts: 'none' }),
+  'settings:dag:read': node('settings:dag:read', { kind: 'read', controlRole: 'observer', requires: ['settings:iam:read'], uiSlots: ['settings.tab.full_dag'], sodConflicts: 'none' }),
 });
+
+/**
+ * Returns true when an actor is entitled to inspect the full system-wide
+ * Permission & Screen DAGs (`settings:dag:read`): automatically enabled for
+ * Super Admins / ERP Admins and Business Owners.
+ */
+export function hasFullDagPermission({ moduleGrants = {}, isErpAdmin = false } = {}) {
+  if (isErpAdmin) return true;
+  return Object.values(moduleGrants || {}).some(
+    (grant) => String(grant?.operationalRole || '').toLowerCase() === 'owner'
+  );
+}
 
 /**
  * Returns direct prerequisite edges in G_dep for a given capability key,
@@ -549,6 +562,9 @@ export function resolveActorCapabilities({
   if (isErpAdmin && isAdminSession) {
     rawCapabilities.add('settings:iam:read');
     rawCapabilities.add('settings:iam:manage');
+    rawCapabilities.add('settings:dag:read');
+  } else if (hasFullDagPermission({ moduleGrants, isErpAdmin })) {
+    rawCapabilities.add('settings:dag:read');
   }
 
   const sod = evaluateCapabilitySod([...rawCapabilities], { governanceMode });
@@ -699,9 +715,13 @@ export function buildPermissionTree({
       directCaps.add(c);
     }
   }
+  const canViewFullDag = hasFullDagPermission({ moduleGrants, isErpAdmin });
   if (isErpAdmin) {
     directCaps.add('settings:iam:read');
     directCaps.add('settings:iam:manage');
+    directCaps.add('settings:dag:read');
+  } else if (canViewFullDag) {
+    directCaps.add('settings:dag:read');
   }
 
   // 2. Compute transitive closure in G_dep and SoD evaluation in G_sod
@@ -844,6 +864,7 @@ export function buildPermissionTree({
 
   return {
     governanceMode,
+    canViewFullDag,
     summary: {
       totalCapabilities: Object.keys(CAPABILITY_REGISTRY).length,
       directCount: totalDirect,
