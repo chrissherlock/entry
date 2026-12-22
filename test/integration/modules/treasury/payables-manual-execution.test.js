@@ -146,7 +146,7 @@ test('Treasury marks an AP statement line settled only after Books acknowledges 
       glAccountId: 1200,
     });
     const handoff = service.acceptPayablesPaymentHandoff({
-      idempotencyKey: 'ap_payment_handoff_settlement_44',
+      idempotencyKey: 'ap_payment_handoff_44',
       entityId: 'entity-a',
       ledgerId: 7,
       paymentItemId: 44,
