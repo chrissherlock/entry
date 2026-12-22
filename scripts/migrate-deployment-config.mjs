@@ -16,6 +16,7 @@ export function planDeploymentConfigMigration(input, {
   currentVersion = DEPLOYMENT_CONFIG_VERSION,
   migrations = DEPLOYMENT_CONFIG_MIGRATIONS,
   validateConfig = validateDeploymentConfig,
+  syncDirectoryFn = fsyncDirectory,
 } = {}) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
     throw new Error('Deployment configuration must be a JSON object');
@@ -132,7 +133,7 @@ function atomicRestore(filePath, backupBytes, stat, requireRootOwner, syncDirect
       requireRootOwner,
     });
     fs.renameSync(temp, filePath);
-    fsyncDirectory(directory);
+    syncDirectoryFn(directory);
   } catch (error) {
     try { fs.unlinkSync(temp); } catch {}
     throw error;
@@ -183,7 +184,7 @@ export function migrateDeploymentConfig({
   if (crypto.createHash('sha256').update(savedBytes).digest('hex') !== backupDigest) {
     throw new Error('Deployment config backup verification failed; original config was not changed');
   }
-  fsyncDirectory(directory);
+  syncDirectoryFn(directory);
 
   const replacement = Buffer.from(JSON.stringify(plan.config, null, 2) + '\n');
   const tempPath = path.join(directory, '.' + path.basename(filePath) + '.' + process.pid + '.migration.tmp');
@@ -197,7 +198,7 @@ export function migrateDeploymentConfig({
     });
     fs.renameSync(tempPath, filePath);
     committed = true;
-    fsyncDirectory(directory);
+    syncDirectoryFn(directory);
   } catch (error) {
     try { fs.unlinkSync(tempPath); } catch {}
     if (committed) {
