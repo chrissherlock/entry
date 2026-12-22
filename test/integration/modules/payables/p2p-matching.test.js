@@ -258,6 +258,14 @@ test('Payables schema upgrade adds Books provenance columns without rewriting ex
     assert.equal(outbox.id, 1);
     assert.equal(outbox.journal_entry_id, 77);
     assert.equal(outbox.ledger_event_id, null);
+    const legacyService = createPayablesService(db);
+    const legacyVoided = legacyService.voidPaymentBatch({
+      batchId: 1,
+      actorId: 'ap.operator',
+      reason: 'Legacy header-only batch cannot be safely reconstructed.',
+    });
+    assert.equal(legacyVoided.status, 'VOIDED');
+    assert.equal(legacyVoided.totalCents, 0);
   } finally {
     db.close();
   }
