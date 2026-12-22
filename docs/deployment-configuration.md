@@ -48,7 +48,7 @@ The target precedence is:
 
 1. A validated existing deployment configuration.
 2. Explicit command-line overrides supplied for the current operation; settings intended to persist are written back deliberately and atomically.
-3. A one-time import of existing legacy configuration (DATA_DIR, then legacy DB_PATH) when creating the deployment configuration for an existing installation.
+3. A one-time import of the existing DATA_DIR setting when creating the deployment configuration for an existing installation.
 4. The documented system-wide defaults, including /var/lib/entry.
 
 Existing developer/non-system-wide installations retain their existing application default unless an operator explicitly changes deployment mode or migrates the installation.
@@ -57,7 +57,7 @@ An existing explicit external data path must not be relocated or recursively re-
 
 ## One validated source for generated configuration
 
-The installer validates an existing deployment config before Git/npm update operations and bootstraps/updates the persistent config before npm lifecycle scripts. It imports legacy `DATA_DIR`, otherwise the parent of `DB_PATH`, and the non-secret runtime values `HOST`, `PORT` and `NODE_ENV` only when bootstrapping. The installer writes the configured runtime environment file separately and preserves existing deployment settings unless the operator explicitly overrides them. It refuses a data-directory change on an existing config unless the dedicated migration workflow has verified and applied that change.
+The installer validates an existing deployment config before Git/npm update operations and bootstraps/updates the persistent config before npm lifecycle scripts. It imports legacy `DATA_DIR` and the non-secret runtime values `HOST`, `PORT` and `NODE_ENV` only when bootstrapping. The installer writes the configured runtime environment file separately and preserves existing deployment settings unless the operator explicitly overrides them. It refuses a data-directory change on an existing config unless the dedicated migration workflow has verified and applied that change.
 
 The systemd service generator and runtime launcher now consume the same validated config. Service identity, runtime environment file, data directory, host, port and Node environment are derived from it. The launcher sources the configured runtime environment file for secrets and application-specific settings, then re-applies the deployment-owned values so stale runtime-file entries cannot override deployment policy. The same data directory is used for the application's `DATA_DIR` and systemd `ReadWritePaths`. See the detailed [service generation and runtime launcher documentation](deployment-scripts.md#system-wide-installation-lifecycle).
 
