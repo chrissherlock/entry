@@ -86,6 +86,14 @@ Migration from the legacy system-wide data location is a separate, explicit oper
 
 See [#761](https://github.com/chrissherlock/entry/issues/761) for the full migration and recovery requirements. The non-destructive filesystem copy component is implemented in [`scripts/copy-legacy-data.mjs`](../scripts/copy-legacy-data.mjs): it accepts only the exact legacy `<install-root>/src/data` source, refuses symlinks/special entries/destination collisions, produces a SHA-256 manifest, copies SQLite files and sidecars as opaque files, and preserves the source. It is deliberately only a copy engine; it does not stop the service or change configuration. The config-schema migration API (`migrateDeploymentConfig` / `planDeploymentConfigMigration`) is shared with the higher-level workflow, but schema migration does not move application data. Do not treat the data migration as complete until #761's service/config orchestration, rollback and readiness checks are implemented and verified.
 
+## Runtime mode and security opt-outs
+
+`NODE_ENV` accepts only `development`, `test`, or `production` (case-insensitive, with surrounding whitespace ignored). If it is absent, the application defaults to `development`; an explicitly empty or unknown value is a startup configuration error. Production launchers set `NODE_ENV=production` through the validated deployment configuration.
+
+`ENTRY_DISABLE_RATE_LIMIT` and `ENTRY_DISABLE_AUTH_LOCKOUT` are development/test-only diagnostic overrides. Their accepted boolean values are `1`/`0`, `true`/`false`, `yes`/`no`, and `on`/`off` (case-insensitive, surrounding whitespace ignored). An absent setting means disabled. Empty or unrecognised values fail startup validation. Enabling either bypass in production is rejected. The validated typed values are passed to application construction; the Express application does not independently reinterpret these environment variables.
+
+Do not set either bypass in a production runtime environment file. Rate limiting and authentication lockout are production security controls, not routine tuning switches.
+
 ## Password policy ownership
 
 Password policy is application state, not deployment configuration. The retired `ENTRY_MIN_PASSWORD_LENGTH` environment variable is not a supported runtime setting and is ignored. For each bookkeeping system, the authoritative minimum password length is the persisted **Settings → Security & Password Hardening** value (8–64 characters); it applies to that system's Books users and is managed independently per system. Catalog Administrator password operations retain their own application policy, and first-run Catalog Administrator setup requires at least 10 characters. Do not attempt to set a deployment-wide password minimum through the runtime environment file.
