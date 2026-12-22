@@ -124,7 +124,7 @@ export function inspectCatalogErpIdentityIntegrity(catalogDb) {
 
   const moduleTypes = new Map();
   for (const module of modules) {
-    const key = `${clean(module.erpGuid)}\u0000${clean(module.moduleType)}`;
+    const key = `${clean(module.erpGuid).toLowerCase()}\u0000${clean(module.moduleType).toLowerCase()}`;
     const group = moduleTypes.get(key) || [];
     group.push(module);
     moduleTypes.set(key, group);
