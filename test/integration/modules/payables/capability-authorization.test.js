@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createPayablesCapabilityMiddleware } from '../../../apps/payables/authorization.js';
+import { createPayablesCapabilityMiddleware } from '../../../../apps/payables/authorization.js';
 
 function invoke(middleware, { modules = {}, governanceMode = 'DUAL_DUTY_MAKER_CHECKER', user = { id: 7 } } = {}) {
   let statusCode = 200;
