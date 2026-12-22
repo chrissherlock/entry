@@ -18,7 +18,7 @@ System-wide deployment policy is stored in the versioned, root-owned configurati
 | [`provision-system-data-dir.mjs`](../scripts/provision-system-data-dir.mjs) | Creates and verifies only the managed `/var/lib/entry` directory as `root:<service-group>` with mode `2770`; refuses to repair existing directories with unexpected ownership or permissions and verifies service-user create/delete access. | Internal helper called by `install-entry.sh` before npm installation and systemd activation; never use it for an operator-supplied external path. |
 | [`validate-external-data-dir.mjs`](../scripts/validate-external-data-dir.mjs) | Validates external path components and service-user traversal/read/write/create/delete access without changing ownership, modes or contents; rejects symlinks and reports missing-directory remediation. | Internal helper called by both installers for explicit external data paths; it never creates or modifies the operator-managed path. |
 | [`update-env-file.mjs`](../scripts/update-env-file.mjs) | Updates selected `.env` keys while preserving unrelated operator configuration and using an atomic file replacement. | Invoked by `install-entry.sh`; normally not run directly. |
-| [`read-env-file.mjs`](../scripts/read-env-file.mjs) | Reads `DATA_DIR` and legacy `DB_PATH` for path resolution, and exposes a separate one-time import reader for `HOST`, `PORT` and `NODE_ENV`; all values are parsed without executing `.env`. | Internal helper for system-wide path resolution; never sources or evaluates `.env`. |
+| [`read-env-file.mjs`](../scripts/read-env-file.mjs) | Reads `DATA_DIR` for path resolution, and exposes a separate one-time import reader for `HOST`, `PORT` and `NODE_ENV`; all values are parsed without executing `.env`. | Internal helper for system-wide path resolution; never sources or evaluates `.env`. |
 | [`resolve-data-dir.mjs`](../scripts/resolve-data-dir.mjs) | Transitional resolver for the current installer path; the system-wide deployment-config integration in #764/#765 will make the validated deployment config authoritative. | Internal helper; writes the resolved absolute path to standard output. |
 | [`read-deployment-config.mjs`](../scripts/read-deployment-config.mjs) | Parses and validates versioned system-wide deployment JSON; rejects unknown keys, unsupported versions, unsafe paths, symlinked config/parent paths and writable config files/directories. | Shared reader for system-wide installer/service/migration tooling; invoked as `node scripts/read-deployment-config.mjs --file /etc/entry/entry.json --require-root-owner`. |
 | [`write-deployment-config.mjs`](../scripts/write-deployment-config.mjs) | Creates or updates `/etc/entry/entry.json` atomically, imports legacy non-secret settings once, preserves existing operator values, and provisions the configured runtime environment file without copying secrets into deployment JSON. | Internal helper called by `install-entry.sh` before npm lifecycle scripts; direct invocation requires root and explicit service identity. |
@@ -63,12 +63,11 @@ The implementation is tracked by [#754](https://github.com/chrissherlock/entry/i
 
 ### `read-env-file.mjs`
 
-`scripts/read-env-file.mjs` is a Node.js helper for reading the two environment settings that affect persistent application storage:
+`scripts/read-env-file.mjs` is a Node.js helper for reading the single environment setting that controls persistent application storage:
 
 - `DATA_DIR`: the configured application data directory.
-- `DB_PATH`: the legacy database-file setting. The caller is responsible for applying the application's documented legacy-path semantics.
 
-The `readEnvPathSettings`/CLI path-reading interface deliberately reads only these keys. The separate `readEnvSettings` interface additionally imports `HOST`, `PORT` and `NODE_ENV` for one-time deployment-config bootstrap; unrelated keys (including secrets) are ignored. Other environment variables, comments, and unrelated lines are ignored.
+The `readEnvPathSettings`/CLI path-reading interface deliberately reads only `DATA_DIR`. Retired `DB_PATH` assignments are ignored and never influence the selected data directory. The separate `readEnvSettings` interface additionally imports `HOST`, `PORT` and `NODE_ENV` for one-time deployment-config bootstrap; unrelated keys (including secrets) are ignored. Other environment variables, comments, and unrelated lines are ignored.
 
 **It must not be replaced with shell sourcing.** The installer may run with elevated privileges, so evaluating an operator-controlled `.env` file (for example with `source .env`) would allow shell commands and substitutions in that file to execute as the installer user.
 
@@ -83,7 +82,7 @@ node scripts/read-env-file.mjs /opt/entry/.env
 On success it writes one JSON object to standard output. For example:
 
 ```json
-{"DATA_DIR":"/var/lib/entry data","DB_PATH":"/var/lib/entry/catalog.db"}
+{"DATA_DIR":"/var/lib/entry data"}
 ```
 
 If the file does not exist, the command succeeds and outputs an empty object:
@@ -100,12 +99,12 @@ The reader is intentionally narrow. It accepts the single-quoted assignment form
 
 ```bash
 DATA_DIR='/var/lib/entry data'
-export DB_PATH='/var/lib/entry/catalog.db'
+# DB_PATH is retired and is not read by Entry.
 ```
 
 Embedded single quotes use the shell-compatible close/escape/reopen sequence produced by the writer. The parser decodes that representation without invoking a shell. Spaces and shell metacharacters inside the quoted value are returned as literal characters; command substitutions and backticks are never evaluated.
 
-For either supported key, the reader rejects:
+For `DATA_DIR`, the reader rejects:
 - unquoted values;
 - empty or whitespace-only values;
 - unterminated or malformed quoted values;
@@ -119,7 +118,7 @@ Unrelated lines are ignored, not interpreted. This is not a general-purpose dote
 The module exports three functions for callers and tests:
 
 - `decodeEnvValue(source, key)`: decodes one writer-formatted single-quoted value and includes the key name in validation errors.
-- `parseEnvPathSettings(content)`: parses in-memory text and returns an object containing whichever of `DATA_DIR` and `DB_PATH` are present.
+- `parseEnvPathSettings(content)`: parses in-memory text and returns an object containing `DATA_DIR` when present.
 - `readEnvPathSettings(filePath)`: reads a file and returns the parsed settings; a missing file returns an empty object, while other filesystem errors propagate.
 
 The CLI serializes the result of `readEnvPathSettings` as JSON. Callers should treat returned values as untrusted path input and perform path resolution, absolute-path checks, containment checks, ownership checks, and directory provisioning separately. This reader only performs safe syntactic decoding; it does not establish that a path is valid, safe, writable, or appropriate.
@@ -144,9 +143,8 @@ The precedence matches application startup in `src/index.js`:
 
 1. Explicit installer `--data-dir` option.
 2. Existing `DATA_DIR` in `.env`.
-3. Legacy `DB_PATH` in `.env`; its parent directory is used, matching `path.dirname(path.resolve(DB_PATH))` in the application.
-4. For `--system` installations, `/var/lib/entry`.
-5. For non-system-wide/developer installations, the application default, `<install-root>/src/data`, matching `DEFAULT_DATA_DIR` in `src/models/catalog/catalog.js`.
+3. For `--system` installations, `/var/lib/entry`.
+4. For non-system-wide/developer installations, the application default, `<install-root>/src/data`, matching `DEFAULT_DATA_DIR` in `src/models/catalog/catalog.js`.
 
 Relative values are resolved against the installation/repository root. This is the same working directory established by `scripts/start-entry.sh` before it launches `src/index.js`. Absolute values remain absolute. Paths containing spaces are passed as quoted arguments and are not subject to shell word splitting or glob expansion.
 
@@ -161,7 +159,7 @@ node scripts/resolve-data-dir.mjs \
   --data-dir '/var/lib/entry data'
 ```
 
-The `--data-dir` and `--system-wide` arguments are optional. `--system-wide` selects `/var/lib/entry` only when neither `--data-dir`, `DATA_DIR`, nor legacy `DB_PATH` is configured. Without `--system-wide`, the existing application default remains `<install-root>/src/data`. On success the helper writes only the resolved absolute path followed by a newline to standard output. Diagnostics go to standard error and failures return a nonzero exit status.
+The `--data-dir` and `--system-wide` arguments are optional. `--system-wide` selects `/var/lib/entry` only when neither `--data-dir` nor `DATA_DIR` is configured. Without `--system-wide`, the existing application default remains `<install-root>/src/data`. On success the helper writes only the resolved absolute path followed by a newline to standard output. Diagnostics go to standard error and failures return a nonzero exit status.
 
 The installer writes the resolved path back as `DATA_DIR` for system-wide installations, so the application receives the same absolute directory selected for provisioning. It passes that exact path to `install-service.sh --system --data-dir`; the service installer independently resolves `.env` when invoked directly without an override. The systemd unit receives the same path in `Environment=DATA_DIR=...` and `ReadWritePaths=...`. Spaces, quotes, backslashes, and systemd percent specifiers are encoded before template substitution. The same rendered placeholder is used for both directives, preventing drift between application configuration and sandbox permissions. An explicit `--data-dir` is also validated before Git or npm can modify the installation. The template renderer's application-executable and data-directory arguments are both optional under `set -u`: the executable defaults to `scripts/start-entry.sh`, and launchd/per-user systemd rendering do not require a system-wide data path. Only the system-wide systemd unit consumes the data-directory argument.
 
@@ -171,7 +169,7 @@ Run the focused tests with:
 node --test test/scripts/resolve-data-dir.test.js test/scripts/systemd-data-dir.test.js
 ```
 
-The tests cover all precedence levels, legacy database-file parent semantics, the application default, relative and absolute paths, paths with spaces, rejection of unsafe values, and CLI resolution.
+The tests cover all precedence levels, the application default, relative and absolute paths, paths with spaces, rejection of unsafe values, and CLI resolution.
 
 
 ## Reading and validating deployment configuration
@@ -223,7 +221,7 @@ On first creation it:
 
 - creates/protects the config directory and config file;
 - selects the supplied service user/group (it never guesses them);
-- imports legacy `DATA_DIR` first, otherwise the parent directory of legacy `DB_PATH`;
+- imports legacy `DATA_DIR` when present;
 - imports only `HOST`, `PORT` and `NODE_ENV` as non-secret runtime settings;
 - defaults storage to `/var/lib/entry` only when no legacy storage setting exists;
 - provisions the configured runtime environment file, copying the existing legacy `.env` as data when the target does not already exist.
@@ -328,7 +326,7 @@ The legacy `--data-dir` argument is accepted only when its normalized path match
 
 ### `start-entry.sh` — runtime launcher
 
-The launcher uses `ENTRY_ENV_FILE` when supplied; otherwise it retains the developer default `<repository>/.env`. In system-wide mode (`ENTRY_SYSTEM_WIDE=1`) the configured environment file must exist and must not be a symlink. After loading it, the launcher exports the deployment-owned data directory, host, port and Node environment passed by the generated systemd unit. It does not allow `.entry-runtime-mode` to override those values. The data directory is prepared from `DATA_DIR` when present; legacy `DB_PATH` and the developer default remain supported for non-system-wide runs.
+The launcher uses `ENTRY_ENV_FILE` when supplied; otherwise it retains the developer default `<repository>/.env`. In system-wide mode (`ENTRY_SYSTEM_WIDE=1`) the configured environment file must exist and must not be a symlink. After loading it, the launcher exports the deployment-owned data directory, host, port and Node environment passed by the generated systemd unit. It does not allow `.entry-runtime-mode` to override those values. The data directory is prepared from `DATA_DIR` when present; otherwise the launcher prepares the same `<repository>/src/data` default used by the application. The launcher does not interpret `DB_PATH` or create a separate attachments directory from `ATTACHMENTS_DIR`.
 
 Focused tests for service generation, path escaping, runtime precedence and shell syntax:
 
@@ -356,7 +354,7 @@ If preflight fails, inspect the reported path and decide whether to migrate the 
 
 ### Existing system-wide data at the legacy default
 
-Older system-wide installations may have persistent data under `<install-root>/src/data`. When no explicit `DATA_DIR` or legacy `DB_PATH` is configured, the installer checks that location before pulling code or installing dependencies. If it finds any file, symlink, or special filesystem entry, it refuses the upgrade rather than redirecting the service to an empty `/var/lib/entry` and making the old data appear to disappear. Supply an intentional external `--data-dir` only when that is the operator's actual data location; do not use it to bypass the legacy-data warning. The explicit, verified migration workflow is tracked in [issue #761](https://github.com/chrissherlock/entry/issues/761) and must be completed before treating legacy data as migrated. Back up the complete old data directory before any migration. The original data must remain intact until the new installation has been independently verified.
+Older system-wide installations may have persistent data under `<install-root>/src/data`. When no explicit `DATA_DIR` is configured, the installer checks that location before pulling code or installing dependencies. If it finds any file, symlink, or special filesystem entry, it refuses the upgrade rather than redirecting the service to an empty `/var/lib/entry` and making the old data appear to disappear. Supply an intentional external `--data-dir` only when that is the operator's actual data location; do not use it to bypass the legacy-data warning. The explicit, verified migration workflow is tracked in [issue #761](https://github.com/chrissherlock/entry/issues/761) and must be completed before treating legacy data as migrated. Back up the complete old data directory before any migration. The original data must remain intact until the new installation has been independently verified.
 
 ## Operational guidance
 
@@ -417,7 +415,7 @@ This internal helper is used by the explicit legacy-data migration orchestrator 
 
 The helper reads and validates the root-protected deployment JSON and the configured runtime environment file. Both must be regular non-symlink files in protected parent directories. The destination must already exist as a real directory outside the installation tree; creating and ownership-provisioning it is the responsibility of the preceding copy step.
 
-Before changing either file, the helper creates exclusive mode-0600 backups and verifies their SHA-256 digests. It stages both replacement files beside their originals, fsyncs the staged files, and commits them with atomic renames. The deployment JSON's storage.dataDirectory and runtime DATA_DIR are set to the same absolute path. If DB_PATH exists, its filename is retained but its parent is changed to the new data directory. All unrelated runtime environment lines, comments and secrets are preserved.
+Before changing either file, the helper creates exclusive mode-0600 backups and verifies their SHA-256 digests. It stages both replacement files beside their originals, fsyncs the staged files, and commits them with atomic renames. The deployment JSON's storage.dataDirectory and runtime DATA_DIR are set to the same absolute path. Retired DB_PATH assignments are removed from the runtime environment file. All unrelated runtime environment lines, comments and secrets are preserved.
 
 If a replacement or directory fsync fails, already-committed files are restored from the captured original bytes and metadata. If rollback itself fails, the error reports both retained backup paths for manual recovery. Backups are deliberately retained after success. The helper never deletes or modifies the legacy source data.
 
@@ -492,7 +490,7 @@ sudo node scripts/migrate-legacy-data.mjs \
 
 ### Apply sequence
 
-1. Revalidate the deployment JSON and runtime environment; require the runtime `DATA_DIR`/legacy `DB_PATH` settings to agree with the authoritative config. Resolve numeric service UID/GID and validate the protected systemd unit path before stopping anything.
+1. Revalidate the deployment JSON and runtime environment; require runtime `DATA_DIR` to agree with the authoritative config. Resolve numeric service UID/GID and validate the protected systemd unit path before stopping anything.
 2. Stop `entry.service` and require its systemd `ActiveState` to be exactly `inactive`. If stopping or verification fails, do not copy.
 3. Copy the exact legacy tree using `copy-legacy-data.mjs`'s verified copy engine. It copies regular files as opaque bytes (including SQLite DB/WAL/SHM and attachments), applies service ownership/modes, verifies destination SHA-256 manifests, and confirms the source manifest did not change.
 4. Recheck config/runtime digests so operator changes made during the copy are not overwritten. Atomically switch deployment JSON and runtime environment paths together, retaining digest-verified backups.
