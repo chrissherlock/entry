@@ -13,7 +13,7 @@ function lstatOrNull(fsApi, target) {
   catch (error) { if (error.code === 'ENOENT') return null; throw error; }
 }
 
-function validateProtectedParents(fsApi, target) {
+export function validateProtectedParents(fsApi, target) {
   const components = [];
   let current = path.dirname(target);
   while (true) {
