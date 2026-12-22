@@ -1339,7 +1339,7 @@
               <div>
                 <h2>System Diagnostics &amp; Error Logs</h2>
                 <p class="muted">
-                  Inspect resolved server log paths, filter recent errors by <code>requestId</code>, and export a sanitized diagnostic bundle.
+                  Inspect the active service logging destination, filter recent errors by <code>requestId</code>, and export a sanitized diagnostic bundle.
                 </p>
               </div>
               <div style="display:flex;gap:8px;align-items:center;">
@@ -1349,13 +1349,20 @@
             </div>
 
             <div class="system-access-box" style="margin-bottom: 14px; display: grid; gap: 10px;">
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
-                <span><strong>Error Log:</strong> <code id="diag-err-log-path">—</code></span>
-                <button type="button" id="diag-copy-err-log" class="btn btn-ghost btn-sm">Copy Path</button>
+              <div><strong>Logging destination:</strong> <code id="diag-log-destination">Not reported</code></div>
+              <div id="diag-log-files" hidden>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+                  <span><strong>Error Log:</strong> <code id="diag-err-log-path">—</code></span>
+                  <button type="button" id="diag-copy-err-log" class="btn btn-ghost btn-sm">Copy Path</button>
+                </div>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+                  <span><strong>Output Log:</strong> <code id="diag-out-log-path">—</code></span>
+                  <button type="button" id="diag-copy-out-log" class="btn btn-ghost btn-sm">Copy Path</button>
+                </div>
               </div>
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
-                <span><strong>Output Log:</strong> <code id="diag-out-log-path">—</code></span>
-                <button type="button" id="diag-copy-out-log" class="btn btn-ghost btn-sm">Copy Path</button>
+              <div id="diag-log-command-row" hidden>
+                <span><strong>Read logs:</strong> <code id="diag-log-command"></code></span>
+                <button type="button" id="diag-copy-log-command" class="btn btn-ghost btn-sm">Copy Command</button>
               </div>
             </div>
 
