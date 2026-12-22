@@ -25,10 +25,10 @@ function addFinding(findings, code, severity, message, records, details = {}) {
   });
 }
 
-function duplicateGroups(rows, key) {
+function duplicateGroups(rows, key, normalize = (value) => value) {
   const groups = new Map();
   for (const row of rows) {
-    const value = clean(row[key]);
+    const value = normalize(clean(row[key]));
     if (!value) continue;
     const group = groups.get(value) || [];
     group.push(row);
@@ -115,7 +115,7 @@ export function inspectCatalogErpIdentityIntegrity(catalogDb) {
     }
   }
 
-  for (const [guid, group] of duplicateGroups(modules, 'moduleGuid')) {
+  for (const [guid, group] of duplicateGroups(modules, 'moduleGuid', (value) => value.toLowerCase())) {
     addFinding(findings, 'MODULE_GUID_DUPLICATE', 'critical',
       'Multiple module records claim the same module GUID.',
       group.map((module) => ({ moduleRecordId: module.id, moduleType: module.moduleType, erpGuid: module.erpGuid })),
@@ -178,7 +178,12 @@ export function inspectCatalogErpIdentityIntegrity(catalogDb) {
   const modulePaths = new Map();
   for (const module of modules) {
     const file = normalizedPath(module.dbFilename);
-    if (!file) continue;
+    if (!file) {
+      addFinding(findings, 'MODULE_DATABASE_FILENAME_MISSING', 'high',
+        'Module has no database filename.',
+        [{ moduleRecordId: module.id, moduleType: module.moduleType, erpGuid: module.erpGuid }]);
+      continue;
+    }
     if (file.startsWith('/') || /^[a-z]:\//i.test(file) || file.split('/').includes('..')) {
       addFinding(findings, 'MODULE_DATABASE_PATH_UNSAFE', 'critical',
         'Module database filename is absolute or escapes its managed directory.',
