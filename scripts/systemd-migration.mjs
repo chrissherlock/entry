@@ -127,7 +127,8 @@ export function createSystemdMigrationController({
         recoveryError.previousUnitRestored = true;
         throw recoveryError;
       }
-      return Object.freeze({ installed: true, unitPath: target, backup, previous });
+      const installedSnapshot = captureUnit(target, { requireRootOwner });
+      return Object.freeze({ installed: true, unitPath: target, backup, previous, installedSnapshot });
     },
 
     async activateAndWaitReady({ config: inputConfig } = {}) {
@@ -155,6 +156,12 @@ export function createSystemdMigrationController({
       }
       if (restartPreviousService && (!configRestored || !previousConfig)) {
         throw new Error('Rollback restart requires the caller to confirm that the previous deployment config is restored');
+      }
+      if (!snapshot.installedSnapshot || !sameUnitSnapshot(
+        captureUnit(target, { requireRootOwner }),
+        snapshot.installedSnapshot,
+      )) {
+        throw new Error('Systemd unit changed after migration install; refusing to overwrite newer operator changes during rollback');
       }
       restorePersistedSnapshot(target, snapshot.previous, snapshot.backup, { requireRootOwner });
       daemonReload();
