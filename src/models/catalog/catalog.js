@@ -412,8 +412,7 @@ export function buildSystemContext(db, { taxOptions = {} } = {}) {
 export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   const taxOptions = options.taxOptions && typeof options.taxOptions === 'object' ? options.taxOptions : {};
   const resolvedDataDir = path.resolve(dataDir);
-  const systemsDir = path.join(resolvedDataDir, 'systems');
-  const catalogDbPath = path.join(resolvedDataDir, 'catalog.db');
+  fs.mkdirSync(resolvedDataDir, { recursive: true });
   const catalogStoragePath = (relativePath, label) =>
     resolveCatalogStoragePath(resolvedDataDir, relativePath, label);
   const catalogDatabasePath = (relativePath, label) => {
@@ -422,14 +421,15 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     catalogStoragePath(`${relativePath}-shm`, `${label} SHM sidecar`);
     return databasePath;
   };
-
+  const systemsDir = catalogStoragePath('systems', 'Catalog systems directory');
+  const catalogDbPath = catalogDatabasePath('catalog.db', 'Catalog database path');
   fs.mkdirSync(systemsDir, { recursive: true });
   let traceStore = null;
   // Keep durable diagnostics optional for focused fixtures that do not test persistence.
   if (options.disableTraceStore !== true) {
     try {
       traceStore = createTraceStore({
-        dbPath: path.join(resolvedDataDir, 'traces.db'),
+        dbPath: catalogDatabasePath('traces.db', 'Diagnostics database path'),
         maxTraces: Number(process.env.ENTRY_TRACE_STORE_MAX_TRACES) || 10_000,
         retentionDays: Number(process.env.ENTRY_TRACE_RETENTION_DAYS) || 30,
         maxEventsPerTrace: Number(process.env.ENTRY_TRACE_MAX_EVENTS) || 250,
@@ -728,7 +728,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     }
   });
 
-  const backupsDir = path.join(resolvedDataDir, 'backups');
+  const backupsDir = catalogStoragePath('backups', 'Catalog backups directory');
   fs.mkdirSync(backupsDir, { recursive: true });
 
   const contextCache = new Map();
@@ -1207,10 +1207,11 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           .run(hashSetupToken(rawToken), utcNowIso());
         initialSetupToken = rawToken;
         if (options.writeSetupTokenFile !== false) {
+          catalogStoragePath('.first-run-setup-token', 'First-run setup token path');
           setupTokenFilePath = writeFirstRunSetupTokenFile(resolvedDataDir, rawToken);
         }
       } else {
-        const candidatePath = path.join(resolvedDataDir, '.first-run-setup-token');
+        const candidatePath = catalogStoragePath('.first-run-setup-token', 'First-run setup token path');
         if (fs.existsSync(candidatePath)) {
           setupTokenFilePath = candidatePath;
         }
@@ -1270,7 +1271,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       throw err;
     }
 
-    const tokenPath = setupTokenFilePath || path.join(resolvedDataDir, '.first-run-setup-token');
+    const tokenPath = setupTokenFilePath || catalogStoragePath('.first-run-setup-token', 'First-run setup token path');
     try {
       fs.rmSync(tokenPath, { force: true });
     } catch {
@@ -3725,7 +3726,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const stamp = utcNowIso().replace(/[:.]/g, '-');
     const safeVer = String(pkg.version || 'pkg').replace(/[^a-zA-Z0-9._-]/g, '_');
     const backupFilename = `pre-promote-${target.slug}-${safeVer}-${stamp}.zip`;
-    const backupPath = path.join(backupsDir, backupFilename);
+    const backupPath = catalogStoragePath(`backups/${backupFilename}`, 'Promotion backup path');
     fs.writeFileSync(backupPath, backup.buffer);
 
     // 4. Atomically apply configuration package with full consolidated migration audit metadata
