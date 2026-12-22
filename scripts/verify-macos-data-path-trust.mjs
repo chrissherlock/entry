@@ -67,7 +67,7 @@ function inspectAcl(target, { runner, uid, username, stickyAncestor }) {
     const entry = /^\s*\d+:\s+(.+?)\s+(?:inherited\s+)?(allow|deny)\s+(.+?)\s*$/.exec(line);
     if (!entry) {
       // Some macOS releases include owner/group summary lines; these are not ACEs.
-      if (/^\s*(owner|group):\s+\S+\s*$/.test(line)) continue;
+      if (/^\s*(owner|group):\s+.+$/.test(line)) continue;
       throw new Error('Unrecognised macOS ACL entry for ' + target + ': ' + line.trim());
     }
     parsedEntries += 1;
