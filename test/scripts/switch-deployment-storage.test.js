@@ -52,7 +52,7 @@ test('switches deployment and runtime paths together and preserves unrelated env
   assert.equal(result.changed, true);
   assert.equal(config.storage.dataDirectory, f.destination);
   assert.ok(env.includes("DATA_DIR='" + f.destination + "'"));
-  assert.ok(env.includes("DB_PATH='" + path.join(f.destination, 'catalog.sqlite') + "'"));
+  assert.doesNotMatch(env, /^DB_PATH=/m);
   assert.ok(env.includes('# keep this comment\nSECRET=\'do-not-change\'\n'));
   assert.ok(fs.existsSync(result.configBackup));
   assert.ok(fs.existsSync(result.environmentBackup));
@@ -116,7 +116,7 @@ test('rejects a destination inside the installation tree and ambiguous repeat mi
 
 test('refuses runtime storage settings that disagree with the deployment config', (t) => {
   const f = fixture(t);
-  fs.writeFileSync(f.environmentFile, "DATA_DIR='/srv/different-data'\nSECRET='keep'\n", { mode: 0o600 });
+  fs.writeFileSync(f.environmentFile, "DATA_DIR='/srv/different-data'\nDB_PATH='/legacy/catalog.db'\nSECRET='keep'\n", { mode: 0o600 });
   const before = fs.readFileSync(f.configFile);
   assert.throws(() => switchDeploymentStorage({
     configFile: f.configFile,
@@ -124,7 +124,7 @@ test('refuses runtime storage settings that disagree with the deployment config'
     requireRootOwner: false,
   }), /does not match the authoritative deployment config/);
   assert.deepEqual(fs.readFileSync(f.configFile), before);
-  assert.equal(fs.readFileSync(f.environmentFile, 'utf8'), "DATA_DIR='/srv/different-data'\nSECRET='keep'\n");
+  assert.equal(fs.readFileSync(f.environmentFile, 'utf8'), "DATA_DIR='/srv/different-data'\nDB_PATH='/legacy/catalog.db'\nSECRET='keep'\n");
 });
 
 test('restores both original files after a later migration stage fails', (t) => {
