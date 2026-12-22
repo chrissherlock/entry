@@ -4226,31 +4226,47 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
 
-    const writeAttachments = (targetAttachmentsDir) => {
+    const buildRestoreFilePlan = (targetSlug, attachmentsDirname, targetErpDbPath) => ({
+      attachmentPaths: attachmentFiles.map((att) =>
+        catalogStoragePath(
+          `systems/${attachmentsDirname}/${att.relPath}`,
+          'Restored attachment path'
+        )
+      ),
+      erpDbPath: targetErpDbPath,
+      appTargets: appDbEntries.map(({ appDir, data }) => ({
+        appDir,
+        data,
+        destDir: catalogStoragePath(`apps/${appDir}`, 'Module storage directory'),
+        destPath: catalogDatabasePath(`apps/${appDir}/${targetSlug}.db`, 'Module database path'),
+      })),
+    });
+
+    const writeAttachments = (targetAttachmentsDir, attachmentPaths) => {
       fs.rmSync(targetAttachmentsDir, { recursive: true, force: true });
       fs.mkdirSync(targetAttachmentsDir, { recursive: true });
-      for (const att of attachmentFiles) {
-        const dest = resolveCatalogStoragePath(targetAttachmentsDir, att.relPath, 'Restored attachment path');
+      for (let index = 0; index < attachmentFiles.length; index += 1) {
+        const dest = attachmentPaths[index];
         fs.mkdirSync(path.dirname(dest), { recursive: true });
-        fs.writeFileSync(dest, att.data);
+        fs.writeFileSync(dest, attachmentFiles[index].data);
       }
     };
 
-    const writeErpAndAppDbs = (targetSlug, targetErpDbPath) => {
+    const writeErpAndAppDbs = (targetSlug, plan) => {
       notifySystemDeleted(targetSlug);
-      if (erpDbBytes && targetErpDbPath) {
-        fs.mkdirSync(path.dirname(targetErpDbPath), { recursive: true });
-        fs.rmSync(`${targetErpDbPath}-wal`, { force: true });
-        fs.rmSync(`${targetErpDbPath}-shm`, { force: true });
-        fs.writeFileSync(targetErpDbPath, erpDbBytes);
+      if (erpDbBytes && plan.erpDbPath) {
+        fs.mkdirSync(path.dirname(plan.erpDbPath), { recursive: true });
+        fs.rmSync(`${plan.erpDbPath}-wal`, { force: true });
+        fs.rmSync(`${plan.erpDbPath}-shm`, { force: true });
+        fs.rmSync(`${plan.erpDbPath}-journal`, { force: true });
+        fs.writeFileSync(plan.erpDbPath, erpDbBytes);
       }
-      for (const { appDir, data } of appDbEntries) {
-        const destDir = catalogStoragePath(`apps/${appDir}`, 'Module storage directory');
-        fs.mkdirSync(destDir, { recursive: true });
-        const destPath = catalogDatabasePath(`apps/${appDir}/${targetSlug}.db`, 'Module database path');
-        fs.rmSync(`${destPath}-wal`, { force: true });
-        fs.rmSync(`${destPath}-shm`, { force: true });
-        fs.writeFileSync(destPath, data);
+      for (const target of plan.appTargets) {
+        fs.mkdirSync(target.destDir, { recursive: true });
+        fs.rmSync(`${target.destPath}-wal`, { force: true });
+        fs.rmSync(`${target.destPath}-shm`, { force: true });
+        fs.rmSync(`${target.destPath}-journal`, { force: true });
+        fs.writeFileSync(target.destPath, target.data);
       }
     };
 
