@@ -47,7 +47,7 @@ test('Layer 3 Integration: Payables P2P -> Entry.Books, Payroll 7-Step, Stock Co
       'sysadmin'
     );
     const ctx = catalog.getSystemContext(sys.slug);
-    ctx.auth.createUser({
+    const opsUser = ctx.auth.createUser({
       username: 'ops.l3',
       givenName: 'Chris',
       familyName: 'L3',
@@ -55,6 +55,11 @@ test('Layer 3 Integration: Payables P2P -> Entry.Books, Payroll 7-Step, Stock Co
       role: 'owner',
       allSystemsAccess: true,
     });
+    ctx.erpStore.setUserGrants(opsUser.id, {
+      isErpAdmin: false,
+      modules: { payables: { operationalRole: 'operator', domainRole: '' } },
+      enforceSod: false,
+    }, 'system');
     ctx.auth.createUser({
       username: 'books.admin',
       givenName: 'Books',
