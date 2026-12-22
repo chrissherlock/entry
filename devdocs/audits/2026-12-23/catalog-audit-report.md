@@ -12,12 +12,13 @@
 
 ## 1. Executive summary
 
-The Catalog audit subsystem has been reviewed in seven batches, covering **112 review areas**. The scope was kept to Catalog audit behaviour and its direct boundaries: event creation and integrity, authentication and session lifecycle, request instrumentation, Catalog-wide versus tenant-local audit data, migration, backup/restore, package workflows, and de-identified cloning.
+The Catalog audit subsystem has been reviewed in eight batches, covering **144 review areas**. The scope was kept to Catalog audit behaviour and its direct boundaries: event creation and integrity, authentication and session lifecycle, request instrumentation, Catalog-wide versus tenant-local audit data, migration, backup/restore, package workflows, and de-identified cloning.
 
-The review produced or consolidated **24 open issue records (#715–#738)**:
+The review produced or consolidated **26 open issue records (#715–#738 and #740–#741)**:
 
 - **14 findings** concern event integrity, validation, querying, export, migration and request-outcome recording (#715–#728).
 - **10 further findings** concern identity, bootstrap, session/authentication coverage, request context, data minimisation and cloning (#729–#738).
+- **2 UI integration findings** concern misleading action-filter guidance and race-prone audit-list pagination (#740–#741).
 - Two adjacent records are also relevant: [#713](https://github.com/chrissherlock/entry/issues/713), a denied password-change audit event rolled back with its transaction, and [#714](https://github.com/chrissherlock/entry/issues/714), an optional enhancement for automated immutable off-host archival. #714 is not a defect in the documented current operating model and is not a child finding of this Catalog audit.
 
 The review did **not** change application source or tests. No tests were run as part of these audit batches. The findings are therefore recorded for subsequent issue-driven implementation and validation; none should be interpreted as fixed.
@@ -30,7 +31,8 @@ The review did **not** change application source or tests. No tests were run as 
 4. **Identity and lifecycle:** bootstrap paths, actor identity and opportunistic session cleanup do not consistently produce the required audit evidence.
 5. **Data minimisation:** package promotion and de-identified clones can carry tenant/user information into places where it should not remain.
 6. **Operational resilience:** export backpressure, migration scale and loss of response-finish events need attention.
-7. **Trust boundary:** local hash chaining is tamper-evident, not protection against a sufficiently privileged operator who can rewrite the database and recompute the chain. Operator-managed immutable off-host archival is documented; automatic archival is a separate optional enhancement.
+7. **Audit operator interface:** the action-filter placeholder implies wildcard matching while the model performs exact matching; asynchronous pagination can duplicate or mix result pages (#740–#741).
+8. **Trust boundary:** local hash chaining is tamper-evident, not protection against a sufficiently privileged operator who can rewrite the database and recompute the chain. Operator-managed immutable off-host archival is documented; automatic archival is a separate optional enhancement.
 
 ---
 
@@ -235,6 +237,51 @@ Every reviewed area is listed below, including areas where no new issue was rais
 
 ---
 
+### Batch 8 — 32 areas: Security Audit UI and API integration
+
+This batch extended the review from the event-store/model paths into the operator-facing Security Audit panel, its asynchronous list state, the HTTP endpoints it consumes, and consistency between UI, API, ADR and operations guidance.
+
+1. **Security Audit tab and panel structure** — the panel is part of the Catalog administration page and has a labelled tab/tabpanel relationship. No new defect confirmed.
+2. **Catalog administrator access boundary** — list, export and integrity routes use `requireCatalogAuth`; the inventory-only read token does not grant audit access. No new defect confirmed.
+3. **Initial audit-list loading** — selecting the Audit tab requests the first page and resets the cursor. No new defect confirmed.
+4. **Actor filter control** — the UI serialises the entered actor value and the model performs a bounded substring search. No new functional defect; the existing query-plan/scalability concern remains #724.
+5. **Action filter guidance and matching semantics** — the UI placeholder says `catalog.*`, but the model uses exact equality (`action = ?`). An administrator following the placeholder receives no events for the Catalog action family. Logged [#740](https://github.com/chrissherlock/entry/issues/740).
+6. **Outcome filter** — the select values match the supported success/denied/failure outcomes and the model rejects unsupported values. No new defect confirmed.
+7. **Date-range filter exposure** — the API supports `from` and `to`, but the current UI has no date/time controls. The operations guide describes actor/action/outcome filtering in the UI and documents date filters at the API level; this is recorded as a usability enhancement opportunity, not a defect against the stated UI contract.
+8. **Page-size behaviour** — the UI requests 100 events and the model caps API pages at 500. No new defect confirmed.
+9. **Fresh-search cursor reset** — a new search clears the prior cursor before requesting the first page. No new defect confirmed.
+10. **Older-page cursor propagation** — the next cursor returned by the API is used for subsequent pages. No new defect confirmed in the sequential path.
+11. **Duplicate older-page requests** — the “Load older events” button remains enabled while a request is pending; rapid repeated clicks can submit the same cursor more than once and append duplicate rows. Logged [#741](https://github.com/chrissherlock/entry/issues/741).
+12. **Stale older-page response after filter change** — a pending older-page request is not invalidated when a fresh search resets the filter set; its later response can append results from the previous query and overwrite the current cursor. Included in #741.
+13. **List request error handling** — failed initial loads show a bounded error message; failed older-page loads retain the already displayed rows. No new defect confirmed.
+14. **Empty result state** — an empty page displays an explicit no-matching-events message. No new defect confirmed.
+15. **Loading and status announcements** — the status region uses `role="status"` and reports the returned event count. No new defect confirmed.
+16. **Event timestamp presentation** — event times are formatted through the configured Catalog timezone/locale helper. No new defect confirmed.
+17. **Actor and authentication-method presentation** — actor and auth method are separately displayed; values are HTML-escaped. No new defect confirmed.
+18. **Action presentation** — action values are rendered as escaped code text; action-filter placeholder mismatch is #740.
+19. **Target presentation** — target type and target ID are combined for display and escaped. No new defect confirmed.
+20. **Outcome and reason presentation** — outcome and reason code are displayed separately; no new defect confirmed.
+21. **Request correlation display** — request ID is displayed in the table and escaped. No new defect confirmed.
+22. **Event details disclosure** — source IP, user-agent, reason code and structured details are placed in a native `details/summary` disclosure. No new defect confirmed.
+23. **Untrusted-value HTML escaping** — actor, auth method, action, target, reason, request ID, source IP, user-agent and JSON details pass through `escapeHtml` before HTML insertion. No XSS issue established in this rendering path.
+24. **Table semantics** — the event list uses a table with column headers and a native disclosure for per-row detail. No separate accessibility defect confirmed in this focused pass.
+25. **Integrity verification access** — the integrity endpoint requires Catalog Admin authentication. No new defect confirmed.
+26. **Integrity result presentation** — the UI distinguishes valid chain from a reported failing event and displays the verified event count/head hash on success. No new defect confirmed.
+27. **Integrity verification timing/snapshot semantics** — the verifier's full-history memory use and lack of explicit snapshot handling remain covered by #719; event-version and event-ID integrity semantics remain #722/#729. No duplicate issue raised.
+28. **Export filter propagation** — the export control serialises the same actor/action/outcome filter values as the on-screen query. No new defect confirmed; action matching semantics remain #740.
+29. **Export response headers** — the endpoint sets no-store, NDJSON content type and a fixed safe attachment filename. No new defect confirmed.
+30. **NDJSON record representation** — each event is emitted as one JSON object per line, preserving the structured event fields. No new defect confirmed.
+31. **Export stream lifecycle** — ignored write backpressure remains #718; premature client disconnect/close without a completed response event remains #728. No duplicate findings raised.
+32. **UI/API/documentation consistency** — the operations guide describes the UI's actor/action/outcome filters and the API's additional date filters; ADR-0022 documents the privileged access and archival boundary. The action placeholder discrepancy is #740; date-range controls are noted as an enhancement opportunity.
+
+**New findings:** [#740](https://github.com/chrissherlock/entry/issues/740) and [#741](https://github.com/chrissherlock/entry/issues/741).
+
+**Enhancement note:** consider exposing the API's `from`/`to` filters in the Security Audit UI. No issue was opened because the current operator guide does not promise date-range controls in the UI.
+
+No application source or tests were changed and no tests were run in this audit batch.
+
+---
+
 ## 4. Detailed issue register
 
 All issues below were open when this report was prepared. The issue tracker remains the source of truth for current state and acceptance criteria. The descriptions here summarise why each item was logged and the main remediation expected; follow the linked issue for the complete reproduction, source references and acceptance criteria.
@@ -267,6 +314,8 @@ All issues below were open when this report was prepared. The issue tracker rema
 | [#736](https://github.com/chrissherlock/entry/issues/736) | **Package promotion copies tenant configuration values into Catalog-wide audit.** Event includes raw `diff.sections`, including arbitrary descriptions, recurring-template line data and memo text. Keep Catalog-wide event metadata-only; retain detailed change evidence in tenant-local audit; add sentinel-string tests for JSON and NDJSON. | Open | Pending — not yet fixed |
 | [#737](https://github.com/chrissherlock/entry/issues/737) | **De-identified clones retain tenant API tokens.** The clone copies the source DB and de-identification removes sessions but does not delete `api_tokens`. A source bearer credential may therefore authenticate against the clone. Revoke/delete copied tokens in the de-identification transaction and test source token valid on source but rejected on clone. | Open | Pending — not yet fixed |
 | [#738](https://github.com/chrissherlock/entry/issues/738) | **De-identified clones retain identifying usernames.** User names are pseudonymised, but `users.username` remains unchanged; email/name-based identifiers can survive. Pseudonymise usernames while preserving uniqueness/FKs and usable clone administration; test usernames and related creator/actor metadata. | Open | Pending — not yet fixed |
+| [#740](https://github.com/chrissherlock/entry/issues/740) | **Action filter guidance does not match matching semantics.** The UI placeholder says `catalog.*`, but the API/model performs exact equality. Support safe namespace/prefix matching or correct the UI guidance, and test UI/API/export consistency. | Open | Pending — not yet fixed |
+| [#741](https://github.com/chrissherlock/entry/issues/741) | **Audit UI pagination accepts overlapping/stale responses.** Rapid clicks can append the same cursor page twice; a pending older-page response can contaminate a new filter result and overwrite its cursor. Add in-flight and query-generation guards with deterministic UI tests. | Open | Pending — not yet fixed |
 
 ### 4.1 Adjacent Catalog audit records
 
@@ -283,7 +332,7 @@ The issue register above is the discovery record. This section is the implementa
 
 | Issue(s) | Remediation PR | Fix commit(s) | Validation evidence | State |
 |---|---|---|---|---|
-| #715–#738 | Not yet created | Not yet created | Not yet run for remediation | Open |
+| #715–#738, #740–#741 | Not yet created | Not yet created | Not yet run for remediation | Open |
 | #713 (adjacent) | Not yet created | Not yet created | Not yet run for remediation | Open |
 | #714 (optional enhancement) | Not yet created | Not yet created | Not yet run for remediation | Open |
 
@@ -300,11 +349,11 @@ When a fix is undertaken:
 
 ## 6. Current conclusions and next checkpoint
 
-- The seven completed batches cover 112 review areas.
-- Issues #715–#738 are open and have detailed issue records in GitHub.
+- The eight completed batches cover 144 review areas.
+- Issues #715–#738 and #740–#741 are open and have detailed issue records in GitHub.
 - #713 is an adjacent administrator password-change audit finding; #714 is an optional archival enhancement.
 - No audit finding is marked fixed in this report.
 - No application source or tests were modified during the audit batches, and no tests were run.
-- The Catalog audit is still in progress. The next review batch should append a new dated batch section to this report, preserving earlier entries and extending the issue-to-remediation table where necessary.
+- The Catalog audit is still in progress. The Catalog audit is not yet declared exhausted. The next review batch should continue into any remaining Catalog audit lifecycle, consumer and operational paths, preserving earlier entries and extending the issue-to-remediation table where necessary.
 
 **Next update:** append the next batch of reviewed areas and any new findings when the user requests continuation. Do not replace or rewrite the earlier batch history.
