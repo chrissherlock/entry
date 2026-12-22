@@ -1,45 +1,356 @@
 # Module Specification: `Entry.Assets` (`entry.assets`)
 
-> **Document Level:** Level 4 (Canonical Module Specification)
+> **Document Level:** Level 4 — Canonical Module Specification
+> **Spec Standard:** [Module Specification Standard](../module-specification-standard.md)
 > **Canonical Module Key:** `entry.assets` (`assets`)
 > **Codebase Path:** `apps/assets/`
+> **Canonical UI / API Mount:** `/assets` (v2 workbench `/v2/#assets`) and `/assets/api/v1/*`
 > **Governing ADRs:** [ADR-0006](../../adr/0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0008](../../adr/0008-cross-module-domain-ownership-matrix.md), [ADR-0010](../../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0012](../../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md)
+> **Last Source Audit:** 2026-12-22
 
 ---
 
-## 1. Domain Ownership & Boundaries
-- **Owns:** Fixed Asset register (PPE & intangibles), CIP commissioning from `Entry.Projects`, Straight-Line and Diminishing-Value depreciation runs (exact integer-cent schedules), and asset disposals (gain/loss on sale calculation).
-- **Financial Authority Boundary:** Emits acquisition, periodic depreciation, and disposal events via `asset_events_outbox` → `POST /api/v1/ledger-events` in `Entry.Books`.
+## 1. Domain Primer, Module Overview, Scope & Where It Fits
+
+### 1.1 Plain-English Domain Primer (Zero Prior Knowledge Assumed)
+
+A **Fixed Asset** (also called **Property, Plant & Equipment (PPE)** or a capitalised **Intangible Asset**) is a long-term item owned by a business or household that is expected to provide value for more than one year — such as a delivery van, CNC machine, laptop fleet, office fit-out, or purchased software licence.
+
+Unlike everyday expenses (such as electricity or stationery), you do not expense the full cost of a \$30,000 delivery van on the day you buy it. Instead:
+1. **Capitalisation (Acquisition):** You record the \$30,000 on the balance sheet as an Asset (`1500` Property, Plant & Equipment).
+2. **Depreciation:** Each month or year over the asset's **useful life** (say, 5 years), you move a slice of that cost into **Depreciation Expense** (`5400`) on the Profit & Loss statement and accumulate the total worn-down amount in a contra-asset account called **Accumulated Depreciation** (`1550`). The difference (`Original Cost − Accumulated Depreciation`) is the asset's **Written-Down Value (WDV)** or **Net Book Value**.
+3. **Disposal (Sale or Scrap):** When the asset is sold, traded in, or scrapped, you remove both its original cost and its accumulated depreciation from the balance sheet and compare the **actual sale proceeds** against the Written-Down Value. If you sell a van with a WDV of \$10,000 for \$12,000, you recognise a \$2,000 **Gain on Disposal**; if you sell it for \$7,000, you recognise a \$3,000 **Loss on Disposal**.
+
+**Key Terms Glossary**
+- **Straight-Line Depreciation:** Spreads `(Cost − Salvage Value)` evenly over each period of the asset's useful life.
+- **Diminishing-Value (Declining-Balance) Depreciation:** Applies a fixed percentage rate to the remaining Written-Down Value each year, front-loading higher depreciation in earlier years (commonly used for Australian tax depreciation under ATO effective-life rules).
+- **Salvage / Residual Value:** The estimated value the asset will still be worth at the end of its useful life; depreciation stops once WDV reaches this floor.
+- **Capital Work in Progress (CIP / WIP):** Costs accumulated in `Entry.Projects` while building or installing an asset, which are **commissioned** into a live Fixed Asset once ready for use.
+- **Derecognition:** Permanently removing an asset's cost and accumulated depreciation from the balance sheet upon disposal or write-off.
+
+### 1.2 Where `Entry.Assets` Fits in Entry.ERP
+
+`Entry.Assets` is the **authoritative fixed-asset register and depreciation subledger**. It receives commissioned capital projects from `Entry.Projects`, coordinates with `Entry.Payables` on capital purchases, remains cleanly separated from leased Right-of-Use assets owned by `Entry.Lease`, and emits capitalisation, periodic depreciation, and full disposal derecognition events via `asset_events_outbox` to `Entry.Books`.
+
+```mermaid
+flowchart LR
+    PROJ["Entry.Projects<br/>(CIP Commissioning)"]
+    PAY["Entry.Payables<br/>(Capital Asset<br/>Supplier Bills)"]
+    ASSETS["Entry.Assets<br/>(Fixed Asset Register,<br/>SL / DV Depreciation &<br/>Disposal Gain/Loss)"]
+    BOOKS["Entry.Books<br/>(1500 PPE, 1550 Accum Dep,<br/>5400 Dep Expense &<br/>Disposal Gain/Loss)"]
+    TAX["Entry.Tax<br/>(Tax Depreciation &<br/>Balancing Adjustments)"]
+
+    PROJ -->|"Commission Completed CIP"| ASSETS
+    PAY -.->|"Capital purchase reference"| ASSETS
+    ASSETS -->|"Transactional Outbox<br/>(ASSET_CAPITALIZED, DEPRECIATION,<br/>DISPOSAL)"| BOOKS
+    BOOKS -->|"Books Event ID &<br/>Journal Entry ID Ack"| ASSETS
+    ASSETS -.->|"Depreciation & disposal<br/>schedules"| TAX
+```
+
+### 1.3 Module Scope (In-Scope vs. Out-of-Scope)
+
+| In-Scope (`Entry.Assets` Owns) | Out-of-Scope (Owned Elsewhere) |
+| :--- | :--- |
+| Fixed Asset register (PPE and finite-life intangibles), asset classes, serial/tag numbers, and locations | Chart of Accounts, journal posting, and balance-sheet reporting (`Entry.Books`) |
+| Capitalisation from direct purchase or `Entry.Projects` CIP commissioning | Leased Right-of-Use (ROU) assets and AASB 16 lease liabilities (`Entry.Lease`) |
+| Straight-Line and Diminishing-Value periodic depreciation runs (exact integer-cent schedules) | Goods held for resale or short-term consumables (`Entry.Stock`) |
+| Full asset disposals (sale, trade-in, scrap) with mandatory explicit proceeds and gain/loss calculation | Supplier invoice entry and cash disbursement (`Entry.Payables` / `Entry.Treasury`) |
+| Subledger-to-Books control tie-out for `1500` PPE and `1550` Accumulated Depreciation | Marketable shares, ETFs, and 8-dp CGT tax lots (`Entry.Investments`) |
 
 ---
 
-## 2. Storage & Database Schema
-- **Database:** `data/apps/assets/<slug>.db`
-- **Tables:** `fixed_assets`, `asset_depreciation_runs`, `asset_events_outbox`.
+## 2. Historical Decisions, Account Decisions & Module Domain Decisions
+
+### 2.1 Historical & Architectural Decisions
+
+| Reference | Decision | Rationale & Impact |
+| :--- | :--- | :--- |
+| `ADR-0006` | Protect `1500` Property, Plant & Equipment and `1550` Accumulated Depreciation as `entry.assets` control accounts | Guarantees the balance-sheet Net Book Value always reconciles to the sum of active assets in the Fixed Asset Register. |
+| `ADR-0010`, `#205`, `#496` | Route all asset accounting events through `asset_events_outbox` with ordered delivery, Books acknowledgements, and recovery APIs | Prevents double-depreciation runs and enables clean recovery if a period is locked. |
+| Explicit Disposal Proceeds | Require the operator to explicitly enter disposal proceeds (including an explicit `0` for scrap/write-off) — **never silently default proceeds to `$0`** | Prevents accidental 100% loss write-offs when a user clicks Dispose without entering the sale price. |
+| `#227` Posting Audit | Standardise `ASSET_CAPITALIZED`, `ASSET_DEPRECIATION_POSTED`, and full `ASSET_DISPOSED` derecognition contracts | Ensures disposal removes both original cost (`1500`) and accumulated depreciation (`1550`) and recognises exact gain/loss. |
+
+### 2.2 Account & Ledger Decisions
+
+`Entry.Assets` emits semantic account roles resolved by `Entry.Books`:
+- `assets.ppe_cost` (`1500` Property, Plant & Equipment — control account)
+- `assets.accumulated_depreciation` (`1550` Accumulated Depreciation — contra-asset control account)
+- `assets.depreciation_expense` (`5400` Depreciation & Amortisation Expense)
+- `assets.disposal_gain_loss` (`5930` Gain/Loss on Asset Disposal)
+- `projects.cip_clearing` (`1590` Capital Work in Progress — when commissioned from `Entry.Projects`)
+
+### 2.3 Module Domain Decisions
+
+1. **Salvage Value Floor:** Monthly depreciation is automatically capped so `Accumulated Depreciation` never exceeds `(Original Cost − Salvage Value)` and Written-Down Value never drops below the salvage floor.
+2. **Idempotent Period Depreciation:** Each `(asset_id, period_key)` depreciation run is uniquely keyed; re-running depreciation for the same month is a safe no-op.
+3. **Final-Period Rounding Absorption:** Any fractional-cent rounding residual over an asset's useful life is absorbed in its final depreciation period so ending WDV equals the exact salvage value.
 
 ---
 
-## 3. REST API Surface (`/assets/api/v1/*`)
-- **Health:** `GET /health`
-- **Asset Lifecycle:** `POST /api/v1/assets`, `POST /api/v1/assets/:id/depreciate`, `POST /api/v1/assets/:id/dispose`.
-- **Outbox Dispatch:** `POST /api/v1/outbox/dispatch`.
+## 3. Jurisdictional & Legal Compliance Rules
+
+| Jurisdiction | Governing Standard / Statute | Key Rules Implemented in `Entry.Assets` |
+| :--- | :--- | :--- |
+| **Australia (Baseline)** | **AASB 116** (*PPE*), **AASB 138** (*Intangibles*), **ITAA 1997 Div 40** | Supports Straight-Line (Prime Cost) and Diminishing-Value (200% / effective life) methods; instant asset write-off threshold tagging for eligible small businesses; GST input credits excluded from capitalised cost when GST-registered. |
+| **New Zealand** | **NZ IAS 16**, IRD Depreciation Rates | Supports Straight-Line and Diminishing-Value schedules with NZ IRD asset-class rate metadata. |
+| **United Kingdom** | **UK-adopted IAS 16 / FRS 102** | Supports accounting depreciation distinct from HMRC Capital Allowances / Annual Investment Allowance (AIA) tags. |
+| **United States** | **ASC 360** (*PPE*) | Supports GAAP Straight-Line / Declining-Balance book depreciation alongside MACRS tax-class metadata. |
+| **European Union** | **IAS 16** (EU-endorsed) | Component-level depreciation support and EUR integer-cent schedules. |
 
 ---
 
-## 4. Trusted Outbox Events & Recommended Posting Rules
+## 4. Inputs, Outputs, Business Logic, Process Workflows & Lifecycle State Machines
 
-**Implementation status:** The table below is a legacy recommendation, not an authoritative list of active producer events. For current source-verified event names, journal derivation, producer status and gaps, see the [Cross-Module Accounting Posting Rules Register](../accounting-posting-rules-register.md). Do not treat a Books handler or a recommended row as proof that this module currently emits the event.
+### 4.1 Core Inputs & Outputs
 
-| Event Type | Role Scope | Default Debit | Default Credit | GST Variant (`gstRegistered = true`) |
-| :--- | :---: | :--- | :--- | :--- |
-| `asset.acquired` | `*` | `1500` Property, Plant & Equipment | `1000` Cash at Bank | `TAX_INCLUSIVE` 10% → `2110` GST Paid |
-| `asset.depreciation_run` | `*` | `5400` Depreciation & Amortization | `1550` Accumulated Depreciation | — |
+- **Inputs:** Asset master record (name, class, serial/tag, acquisition date, ready-for-use date, cost in cents, salvage value in cents, useful life in months, depreciation method, CIP/Payables source reference), monthly depreciation run triggers, and disposal packets (disposal date, disposal type, explicit proceeds in cents, buyer/scrap evidence).
+- **Outputs:** Exact integer-cent depreciation schedules, Written-Down Value registers, disposal gain/loss statements, and idempotent `asset.*` outbox events.
+
+### 4.2 Precision, Rounding & Period Lock
+
+- All costs, accumulated depreciation, salvage values, and disposal proceeds are stored in **integer minor units (cents)**.
+- Depreciation runs and disposals cannot post into a locked `Entry.Books` period; the service fails closed with `ASSET_PERIOD_LOCKED`.
+
+### 4.3 Asset Lifecycle Workflow (UML Activity)
+
+```mermaid
+flowchart TD
+    START([Acquire Asset or<br/>Commission CIP]) --> CAP[Record Asset Cost, Useful Life,<br/>Salvage Value & Method]
+    CAP --> OUT1[Enqueue ASSET_CAPITALIZED<br/>to asset_events_outbox]
+    OUT1 --> ACTIVE[Asset Active in Register]
+    ACTIVE --> MONTH[Monthly Depreciation Run<br/>Compute SL / DV Cents]
+    MONTH --> FLOOR{WDV Reached<br/>Salvage Floor?}
+    FLOOR -->|Yes| FULL[Mark FULLY_DEPRECIATED]
+    FLOOR -->|No| OUT2[Enqueue ASSET_DEPRECIATION_POSTED]
+    OUT2 --> ACTIVE
+
+    ACTIVE --> DISP{Disposal / Scrap<br/>Requested?}
+    FULL --> DISP
+    DISP -->|Yes| PROCEEDS[Require Explicit Proceeds<br/>& Checker Approval]
+    PROCEEDS --> CALC[Compute Gain/Loss =<br/>Proceeds - Net Book Value]
+    CALC --> OUT3[Enqueue ASSET_DISPOSED<br/>Full Derecognition]
+    OUT3 --> DONE([Asset DISPOSED])
+```
+
+### 4.4 Fixed Asset Lifecycle State Machine (UML State Machine)
+
+```mermaid
+stateDiagram-v2
+    [*] --> DRAFT
+    DRAFT --> ACTIVE : capitalise_or_commission
+    ACTIVE --> FULLY_DEPRECIATED : reach_salvage_floor
+    ACTIVE --> PENDING_DISPOSAL : submit_disposal_with_proceeds
+    FULLY_DEPRECIATED --> PENDING_DISPOSAL : submit_disposal_with_proceeds
+    PENDING_DISPOSAL --> ACTIVE : reject_disposal
+    PENDING_DISPOSAL --> DISPOSED : approve_and_derecognise
+    DISPOSED --> [*]
+```
 
 ---
 
-## 5. Control Accounts, RBAC & SoD (`ADR-0012`)
-- **Asset Accounts:** `1500` Property, Plant & Equipment, `1550` Accumulated Depreciation (contra-asset).
-- **SoD Rules:**
-  - `SOD-HIGH-03`: Assets Operator + Books Control Override
-  - `SOD-CRIT-02`: Module Admin + Approver/Owner on `assets`
-- **UI & Onboarding:** Mounted at `/assets`; supports post-cutover calibration at `/onboarding?module=assets`.
+## 5. Accounting Processes & Posting Rules
+
+> **Source-Verified Live Audit:** See [Cross-Module Accounting Posting Rules Register](../accounting-posting-rules-register.md).
+
+| Event Type | Trigger | Debit Account Role | Credit Account Role | Tax Treatment |
+| :--- | :--- | :--- | :--- | :--- |
+| `asset.acquired` / `ASSET_CAPITALIZED` | Fixed asset capitalised (cash, AP, or CIP) | `assets.ppe_cost` (`1500`) | `treasury.cash_at_bank` (`1000`) / `payables.ap_control` (`2000`) / `projects.cip_clearing` (`1590`) | `GST_INPUT` (`2110`) on taxable purchase |
+| `asset.depreciation_run` / `ASSET_DEPRECIATION_POSTED` | Approved periodic depreciation run | `assets.depreciation_expense` (`5400`) | `assets.accumulated_depreciation` (`1550`) | `NONE` |
+| `asset.disposed` / `ASSET_DISPOSED` | Approved asset sale or scrap | `treasury.cash_at_bank` (proceeds) + `assets.accumulated_depreciation` (`1550`) + Loss (if DR) | `assets.ppe_cost` (`1500`) + Gain (if CR) | `GST_OUTPUT` on taxable sale proceeds |
+
+---
+
+## 6. Database Schema & Persistence Architecture
+
+- **Database Path:** `data/apps/assets/<slug>.db` (isolated SQLite WAL database per tenant).
+
+```mermaid
+erDiagram
+    FIXED_ASSETS ||--o{ ASSET_DEPRECIATION_RUNS : depreciates_by
+    FIXED_ASSETS ||--o{ ASSET_EVENTS_OUTBOX : emits
+
+    FIXED_ASSETS {
+        string id PK
+        string entity_id
+        string asset_code
+        string name
+        string asset_class
+        string depreciation_method
+        int cost_cents
+        int salvage_value_cents
+        int useful_life_months
+        int accumulated_depreciation_cents
+        string acquisition_date
+        string status
+    }
+    ASSET_DEPRECIATION_RUNS {
+        string id PK
+        string asset_id FK
+        string period_key
+        int depreciation_cents
+        int closing_wdv_cents
+        string idempotency_key
+    }
+    ASSET_EVENTS_OUTBOX {
+        string id PK
+        string asset_id FK
+        string event_type
+        string idempotency_key
+        string delivery_state
+        string books_event_id
+        string books_journal_entry_id
+    }
+```
+
+---
+
+## 7. Outbox, Inter-Module Flows & Event Contracts
+
+- **Outbound (`asset_events_outbox` → `Entry.Books`):** Uses the shared resilient outbox dispatcher with ordered delivery (`#205`), idempotency keys, dead-letter recovery (`#496`), and Books journal acknowledgement storage.
+
+```mermaid
+sequenceDiagram
+    participant Checker as Asset Approver
+    participant Assets as Entry.Assets
+    participant Outbox as asset_events_outbox
+    participant Books as Entry.Books
+
+    Checker->>Assets: POST /assets/api/v1/assets/:id/dispose { proceeds_cents: 1200000 }
+    Assets->>Assets: Validate explicit proceeds & compute exact Gain/Loss
+    Assets->>Outbox: Update status DISPOSED + enqueue ASSET_DISPOSED in single TX
+    Outbox->>Books: POST /api/v1/ledger-events (Idempotency-Key)
+    Books-->>Outbox: 200 OK { books_event_id, books_journal_entry_id }
+    Assets-->>Checker: 200 OK (Asset Derecognised + Journal ID)
+```
+
+---
+
+## 8. Permissions, Permission Sets, Capability Graph & Actor/Use-Case Diagram
+
+### 8.1 Capability Catalogue (from `src/models/auth/permission-graph.js`)
+
+| Capability Key | Kind | Control Role | UI Slot / Action |
+| :--- | :--- | :--- | :--- |
+| `assets:asset:lookup` | `lookup` | Observer | Backend reference lookup |
+| `assets:asset:read` | `read` | Observer | `assets.tab.register` |
+| `assets:asset:create` | `write` | Maker | `assets.action.capitalize` |
+| `assets:asset:approve` | `approve` | Checker | `assets.action.dispose_or_run_dep` |
+
+### 8.2 Actor & Use-Case Diagram (UML Use-Case)
+
+```mermaid
+flowchart LR
+    MAKER(["Asset Officer<br/>(Maker)"])
+    CHECKER(["Finance Controller<br/>(Checker)"])
+    AUDITOR(["Auditor /<br/>Observer"])
+
+    subgraph AssetsBoundary["Entry.Assets System Boundary"]
+        UC1(("Register / Capitalise<br/>Fixed Asset"))
+        UC2(("Prepare Monthly<br/>Depreciation Run"))
+        UC3(("Submit Asset Disposal<br/>with Explicit Proceeds"))
+        UC4(("Approve Depreciation Run<br/>& Asset Disposal"))
+        UC5(("Reconcile Register to<br/>Control Accounts 1500 / 1550"))
+    end
+
+    MAKER --> UC1
+    MAKER --> UC2
+    MAKER --> UC3
+    CHECKER --> UC4
+    AUDITOR --> UC5
+```
+
+---
+
+## 9. Segregation of Controls, Roles & Duties (SoD) — And How It Drives UI/UX
+
+- **`SOD-HIGH-03`:** Assets Operator conflicts with Books Control Override (prevents masking missing physical assets by manually adjusting `1500` or `1550`).
+- **`SOD-CRIT-02`:** Module Admin cannot also hold Approver/Owner on `entry.assets`.
+- **UI/UX Enforcement:** Disposing an asset or executing a batch depreciation run requires `assets:asset:approve`; Makers can submit disposal requests with explicit proceeds, while Checkers approve and derecognise them.
+
+---
+
+## 10. REST API Surface & Functional Mapping
+
+Base path: `/assets/api/v1`.
+
+| Method & Path | Purpose | Required Capability |
+| :--- | :--- | :--- |
+| `GET /health` | Module health & schema version | Authenticated |
+| `GET /assets` · `POST /assets` | List or capitalise fixed assets | `assets:asset:read` / `:create` |
+| `POST /assets/:id/depreciate` | Run monthly Straight-Line or Diminishing-Value depreciation | `assets:asset:approve` |
+| `POST /assets/:id/dispose` | Dispose/derecognise asset (requires explicit `proceeds_cents`) | `assets:asset:approve` |
+| `GET /outbox` · `POST /outbox/dispatch` | Inspect and recover outbox events (`#496`) | `assets:asset:approve` |
+| `GET /reconciliation/control-balances?asOf=YYYY-MM-DD` | Tie out Cost & Accum Dep to `1500` / `1550` in Books | `assets:asset:read` |
+
+---
+
+## 11. Common Platform Functionality & Shared Infrastructure
+
+- Enforces tenant/entity/ledger scoping, resilient outbox recovery (`#496`), request tracing (`#172`/`#177`), immutable audit logs, and post-cutover calibration at `/onboarding?module=assets`.
+
+---
+
+## 12. UI/UX Architecture, ASCII Wireframes, Role-to-UI Mapping & Form Contracts
+
+### 12.1 Workbench Layout (`/v2/#assets`)
+
+```text
++---------------------------------------------------------------------------------+
+| Entry.Assets   [v2.0 Daintree]                               [+ Register Asset] |
+| Fixed asset register, Straight-Line / Diminishing-Value depreciation & disposal.|
++---------------------------------------------------------------------------------+
+|  [ ORIGINAL COST ]       [ ACCUM DEPRECIATION ]    [ NET BOOK VALUE ]           |
+|  $148,500.00             $32,410.00                $116,090.00                  |
++---------------------------------------------------------------------------------+
+|  Asset Register   |  Depreciation Runs  |  Disposals  |  Reconciliation         |
+|  ==============                                                                 |
+|  CODE      ASSET NAME          METHOD    COST         NET BOOK VALUE   STATUS   |
+|  FA-001    Delivery Van        DV 25%    $48,000.00   $34,200.00       Active   |
+|  FA-002    CNC Router          SL 10yr   $100,500.00  $81,890.00       Active   |
++---------------------------------------------------------------------------------+
+```
+
+### 12.2 Role-to-UI Mapping
+
+| Role | Visible Tabs | Primary Actions |
+| :--- | :--- | :--- |
+| **Maker (Asset Officer)** | All tabs | `+ Register Asset`, `Commission from CIP`, `Draft Disposal` |
+| **Checker (Controller)** | All tabs | `Run Monthly Depreciation`, `Approve & Derecognise Disposal` |
+| **Auditor / Observer** | All tabs (read-only) | `Export Asset Register CSV`, `Inspect 1500/1550 Tie-Out` |
+
+### 12.3 Inline Form Contract: Dispose Fixed Asset
+
+| Field | Type & Constraints | Validation & Behaviour |
+| :--- | :--- | :--- |
+| `disposal_date` | ISO Date (required, `>= acquisition_date`) | Validated against open `Entry.Books` periods. |
+| `disposal_type` | Enum (`SALE`, `TRADE_IN`, `SCRAP_WRITEOFF`) | Scrap/write-off still requires explicit confirmation of `0` proceeds. |
+| `proceeds_cents` | Currency input (required, explicit integer `>= 0`) | Never pre-filled with `$0`; form shows live Gain/Loss preview (`Proceeds − NBV`). |
+| `evidence_note` | Text (required) | Sale invoice number or scrap authorisation reference. |
+
+---
+
+## 13. Failure Modes, Error Catalogue & Operational Diagnostics
+
+| Error Code | HTTP | Cause | Operator / Recovery Action |
+| :--- | :---: | :--- | :--- |
+| `ASSET_PROCEEDS_REQUIRED` | `422` | Disposal submitted without an explicit `proceeds_cents` value | Enter the exact sale proceeds (or explicitly enter `0` for scrap). |
+| `ASSET_ALREADY_DISPOSED` | `409` | Attempted to depreciate or dispose an asset already in `DISPOSED` status | Inspect the disposal journal in `Entry.Books`; disposed assets are immutable. |
+| `ASSET_PERIOD_LOCKED` | `409` | Depreciation or disposal date falls in a closed `Entry.Books` period | Post in the next open period or request a period unlock in Books. |
+| `ASSET_OUTBOX_DEAD_LETTERED` | `502` | `Entry.Books` rejected an asset event after max retries | Resolve mapping/period issue in Outbox Recovery and replay. |
+
+---
+
+## 14. Test & Verification Matrix
+
+| Test Layer | Suite / File Focus | Key Assertions |
+| :--- | :--- | :--- |
+| **Unit — Depreciation & Disposal** | `apps/assets/service.js` | Exact SL/DV integer-cent math, salvage floor clamping, explicit proceeds validation, gain/loss calculation. |
+| **Integration — Outbox & Books** | `apps/assets/app.js` | Atomic capitalisation/depreciation/disposal + outbox enqueue, idempotent period runs, `1500`/`1550` tie-out. |
+| **Architecture & SoD** | `test/architecture/module-registry/*`, `permission-graph.js` | `entry.assets` control account ownership and `SOD-HIGH-03` / `SOD-CRIT-02` enforcement. |
+
+---
+
+## 15. Non-Goals, Boundaries & Future Extension Points
+
+- **Non-Goals:** `Entry.Assets` does not track leased Right-of-Use assets (owned by `Entry.Lease`), does not manage preventative maintenance work orders, and does not track marketable securities (owned by `Entry.Investments`).
+- **Extension Points:** Revaluation surplus/impairment testing under AASB 116/136, multi-book parallel tax vs. accounting depreciation schedules, and QR/RFID physical asset audit scanning.

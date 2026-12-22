@@ -1,46 +1,373 @@
 # Module Specification: `Entry.Stock` (`entry.stock`)
 
-> **Document Level:** Level 4 (Canonical Module Specification)
+> **Document Level:** Level 4 — Canonical Module Specification
+> **Spec Standard:** [Module Specification Standard](../module-specification-standard.md)
 > **Canonical Module Key:** `entry.stock` (`stock`)
 > **Codebase Path:** `apps/stock/`
+> **Canonical UI / API Mount:** `/stock` (v2 workbench `/v2/#stock`) and `/stock/api/v1/*`
 > **Governing ADRs:** [ADR-0006](../../adr/0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0008](../../adr/0008-cross-module-domain-ownership-matrix.md), [ADR-0010](../../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0012](../../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md)
+> **Last Source Audit:** 2026-12-22
 
 ---
 
-## 1. Domain Ownership & Boundaries
-- **Owns:** Perpetual inventory items (FIFO and Weighted-Average costing), stock purchases/sales/physical-count shrinkage adjustments, **Consumables & Supplies batch tracking** (FEFO/FIFO expiry batches, consumption drawdowns, low-stock & expiry alerts).
-- **Financial Authority Boundary:** Emits inventory receipt, COGS dispatch, and shrinkage events via `stock_outbox` → `POST /api/v1/ledger-events` in `Entry.Books`.
+## 1. Domain Primer, Module Overview, Scope & Where It Fits
+
+### 1.1 Plain-English Domain Primer (Zero Prior Knowledge Assumed)
+
+**Inventory (Stock)** represents physical goods a business buys to resell (or raw materials/consumables it uses in operations). Until a product is actually sold to a customer, its cost sits on the balance sheet as an **Inventory Asset** (not an immediate expense). The moment the item leaves the warehouse for a customer sale, its cost moves from the Inventory Asset account to **Cost of Goods Sold (COGS)** — an expense on the Profit & Loss statement. This real-time tracking is called **Perpetual Inventory**.
+
+Because the same product may be purchased at different prices over time (for example, 10 units bought at \$50 in January and 10 more bought at \$60 in February), accounting needs a deterministic **Costing Method** to decide how much COGS to record when 5 units are sold:
+- **FIFO (First-In, First-Out):** Assumes the oldest units (\$50 each) are sold first.
+- **Weighted-Average Cost:** Blends the total cost of all units on hand divided by total quantity (here, \$55 each).
+
+`Entry.Stock` also manages **Consumables & Expiry-Tracked Batches** (such as medical supplies, chemicals, or spare parts) using **FEFO (First-Expired, First-Out)** so batches closest to expiry are drawn down first and low-stock / expiry alerts fire before operational disruption.
+
+**Key Terms Glossary**
+- **SKU (Stock Keeping Unit):** A unique identifier for each distinct inventory item.
+- **Landed Cost:** Additional direct costs required to bring inventory to the warehouse (such as freight, customs duty, and transit insurance) capitalised into the unit cost of stock.
+- **Unit of Measure (UoM) Conversion:** Buying in one unit (e.g. a box of 12) and tracking/selling in a base unit (e.g. each).
+- **Shrinkage / Stocktake Variance:** The difference between the quantity recorded in the system and the physical count on warehouse shelves (due to damage, theft, or miscounting).
+- **Value-Neutral Warehouse Transfer:** Moving stock from Warehouse A to Warehouse B changes location quantities without changing total inventory value or creating a P&L gain/loss.
+
+### 1.2 Where `Entry.Stock` Fits in Entry.ERP
+
+`Entry.Stock` is the **authoritative perpetual inventory, warehouse, and consumables subledger**. It supplies goods-receipt confirmation for 3-way matching in `Entry.Payables`, receives stock consumption allocations from `Entry.Projects`, and emits inventory receipt, COGS dispatch, and shrinkage events via `stock_outbox` to `Entry.Books`.
+
+```mermaid
+flowchart LR
+    PAYABLES["Entry.Payables<br/>(Supplier POs &<br/>3-Way Match)"]
+    STOCK["Entry.Stock<br/>(SKUs, Warehouses, FIFO/WAC,<br/>Consumables FEFO &<br/>Reorder Alerts)"]
+    BOOKS["Entry.Books<br/>(1300 Inventory Control &<br/>5000 COGS Journals)"]
+    PROJECTS["Entry.Projects<br/>(Job Material<br/>Consumption)"]
+    RECV["Entry.Receivables<br/>(Sales Dispatch<br/>Trigger)"]
+
+    PAYABLES -.->|"Goods Received Note<br/>& Landed Costs"| STOCK
+    RECV -.->|"Sales Order /<br/>Dispatch Qty"| STOCK
+    STOCK -->|"Transactional Outbox<br/>(stock.* / consumables)"| BOOKS
+    BOOKS -->|"Books Event ID &<br/>Journal Entry ID Ack"| STOCK
+    STOCK -->|"Material Cost<br/>Allocation"| PROJECTS
+```
+
+### 1.3 Module Scope (In-Scope vs. Out-of-Scope)
+
+| In-Scope (`Entry.Stock` Owns) | Out-of-Scope (Owned Elsewhere) |
+| :--- | :--- |
+| Perpetual inventory SKU catalogue, FIFO and Weighted-Average costing engines | Chart of Accounts, journal storage, and financial statements (`Entry.Books`) |
+| Multi-location warehouses, UoM conversions, value-neutral inter-warehouse transfers, landed costs | Supplier invoices, 3-way match approval, and payment batches (`Entry.Payables`) |
+| Physical stocktake counts, symmetric rounding adjustments, and shrinkage write-downs | Customer invoicing, GST collection, and AR ageing (`Entry.Receivables`) |
+| Consumables & supplies expiry-tracked batches (FEFO/FIFO), drawdowns, and low-stock/expiry alerts | Fixed assets held for long-term use rather than resale (`Entry.Assets`) |
+| Subledger-to-Books control tie-out for `1300` Inventory Asset | Project billing and WIP capitalisation (`Entry.Projects`) |
 
 ---
 
-## 2. Storage & Database Schema
-- **Database:** `data/apps/stock/<slug>.db`
-- **Tables:** `stock_migrations`, `inventory_items`, `inventory_movements`, `stock_consumable_items`, `stock_batches`, `stock_consumable_movements`, `stock_outbox`.
+## 2. Historical Decisions, Account Decisions & Module Domain Decisions
+
+### 2.1 Historical & Architectural Decisions
+
+| Reference | Decision | Rationale & Impact |
+| :--- | :--- | :--- |
+| `#159` | Move Inventory Service cleanly into `apps/stock/` (`Entry.Stock`) | Enforces bounded-context isolation under `ADR-0008`. |
+| `#28` | Add multi-location warehouses, UoM conversions, value-neutral transfers, landed costs, and reorder alerts (`warehouse-engine.js`) | Supports multi-site operations without corrupting inventory valuation during internal moves. |
+| `#80`, `#94`, `#113`, `#205`, `#496` | Wire `stock_outbox` to the shared resilient outbox dispatcher with ordered delivery, idempotency, Books acknowledgements, and recovery APIs | Prevents duplicate COGS/inventory journals and guarantees tie-out with `1300` Inventory Asset. |
+| Symmetric Rounding Fix | Round stock value adjustments symmetrically | Prevents directional penny drift across repeated stocktakes and partial weighted-average dispatches. |
+
+### 2.2 Account & Ledger Decisions
+
+- **Control Account (`ADR-0006`):** `1300` Inventory Asset (`owner_module_key = 'entry.stock'`). Manual direct GL journals against `1300` are blocked.
+- **Semantic Roles:** `stock.inventory_asset` (`1300`), `stock.cogs_expense` (`5000`), `stock.shrinkage_expense` (`5010` or `5000`), `stock.consumables_expense` (`5120`), `payables.ap_control` (`2000`), `tax.gst_paid` (`2110`).
+
+### 2.3 Module Domain Decisions
+
+1. **No Negative Physical Stock:** Dispatches or consumptions exceeding available quantity at the specified warehouse fail closed with `STOCK_INSUFFICIENT_QUANTITY` (preventing phantom COGS).
+2. **Immutable Cost Layers:** FIFO cost layers and movement logs are append-only; corrections are recorded as explicit compensating movements.
+3. **Consumables vs. Resale Stock:** Resale SKUs post to `1300` Inventory Asset → `5000` COGS; internal consumables draw down from `stock_batches` by earliest expiry (FEFO) and expense on consumption.
 
 ---
 
-## 3. REST API Surface (`/stock/api/v1/*`)
-- **Status & Perpetual Inventory:** `GET /api/v1/status`, `GET/POST /api/v1/items`, `POST /api/v1/items/:id/{purchase,sale,count}`, `GET /api/v1/items/:id/movements`.
-- **Consumables & Batches:** `POST /api/v1/consumables`, `POST /api/v1/consumables/:id/{purchase,consume}`, `GET /api/v1/consumables/alerts`.
+## 3. Jurisdictional & Legal Compliance Rules
+
+| Jurisdiction | Governing Standard / Statute | Key Rules Implemented in `Entry.Stock` |
+| :--- | :--- | :--- |
+| **Australia (Baseline)** | **AASB 102** (*Inventories*), **GST Act 1999** | Prohibits LIFO; requires FIFO or Weighted-Average at the lower of cost and Net Realisable Value (NRV). Input GST on stock purchases is claimed separately (`2110`) and excluded from capitalised inventory cost for GST-registered entities. |
+| **New Zealand** | **NZ IAS 2** | Mirrors AASB 102 (FIFO / WAC, lower of cost and NRV); 15% GST excluded for registered entities. |
+| **United Kingdom** | **UK-adopted IAS 2 / FRS 102** | Prohibits LIFO; VAT excluded from inventory cost when recoverable. |
+| **United States** | **ASC 330** (*Inventory*) | Supports FIFO and Weighted-Average (LIFO intentionally out-of-scope for cross-jurisdiction consistency). |
+| **European Union** | **IAS 2** (EU-endorsed) | FIFO / Weighted-Average with recoverable VAT excluded from unit cost. |
 
 ---
 
-## 4. Trusted Outbox Events & Recommended Posting Rules
+## 4. Inputs, Outputs, Business Logic, Process Workflows & Lifecycle State Machines
 
-**Implementation status:** The table below is a legacy recommendation, not an authoritative list of active producer events. For current source-verified event names, journal derivation, producer status and gaps, see the [Cross-Module Accounting Posting Rules Register](../accounting-posting-rules-register.md). Do not treat a Books handler or a recommended row as proof that this module currently emits the event.
+### 4.1 Core Inputs & Outputs
 
-| Event Type | Role Scope | Default Debit | Default Credit | GST Variant (`gstRegistered = true`) |
-| :--- | :---: | :--- | :--- | :--- |
-| `stock.received` | `*` | `1300` Inventory Asset | `2000` Accounts Payable | `TAX_INCLUSIVE` 10% → `2110` GST Paid |
-| `stock.dispatched` | `*` | `5000` Cost of Goods Sold | `1300` Inventory Asset | — |
-| `stock.shrinkage` | `*` | `5000` Cost of Goods Sold | `1300` Inventory Asset | — |
+- **Inputs:** SKU definitions (costing method, base UoM, reorder point), warehouse locations, purchase receipts (quantity, unit cost, landed costs), sales dispatches, inter-warehouse transfers, physical stocktake counts, and consumable batch purchases/drawdowns.
+- **Outputs:** Real-time on-hand quantities and valuations per warehouse, FIFO/WAC COGS calculations, low-stock and expiry alerts, subledger valuation reports, and idempotent `stock.*` outbox events.
+
+### 4.2 Precision, Rounding & Period Lock
+
+- Monetary values are stored in **integer minor units (cents)**; unit quantities support deterministic decimal scaling for UoM conversions.
+- Weighted-average unit cost uses symmetric half-away-from-zero rounding on each movement, with any final-unit remainder absorbed when quantity reaches zero so valuation returns to exactly `0` cents.
+- Movement dates are validated against `Entry.Books` open periods; closed-period stock adjustments must post on the first day of the current open period.
+
+### 4.3 Inventory Receipt, Dispatch & Stocktake Workflow (UML Activity)
+
+```mermaid
+flowchart TD
+    START([Stock Event Initiated]) --> TYPE{Movement Type?}
+    TYPE -->|Purchase Receipt| REC[Convert UoM & Capitalise<br/>Unit Cost + Landed Cost]
+    REC --> LAYER[Append FIFO Layer /<br/>Recompute Weighted Average]
+    LAYER --> OUT1[Enqueue stock.received<br/>to stock_outbox]
+
+    TYPE -->|Sales Dispatch / Consume| CHECK{Sufficient Qty<br/>in Warehouse?}
+    CHECK -->|No| FAIL[Fail Closed:<br/>STOCK_INSUFFICIENT_QUANTITY]
+    CHECK -->|Yes| COST[Consume FIFO / FEFO Layers<br/>or WAC Unit Cost]
+    COST --> OUT2[Enqueue stock.dispatched<br/>to stock_outbox]
+
+    TYPE -->|Physical Stocktake| VAR[Compute Physical vs<br/>System Variance]
+    VAR --> APPROVE{Independent Checker<br/>Approves Shrinkage?}
+    APPROVE -->|No| HOLD[Hold Count in<br/>PENDING_APPROVAL]
+    APPROVE -->|Yes| OUT3[Enqueue stock.shrinkage<br/>to stock_outbox]
+
+    OUT1 --> BOOKS[Dispatch to Entry.Books &<br/>Record Journal Ack]
+    OUT2 --> BOOKS
+    OUT3 --> BOOKS
+```
+
+### 4.4 Stocktake & Batch Lifecycle State Machine (UML State Machine)
+
+```mermaid
+stateDiagram-v2
+    [*] --> OPEN_COUNT
+    OPEN_COUNT --> PENDING_APPROVAL : submit_physical_count
+    PENDING_APPROVAL --> OPEN_COUNT : reject_for_recount
+    PENDING_APPROVAL --> POSTED : approve_variance_and_enqueue
+    POSTED --> [*]
+```
 
 ---
 
-## 5. Control Accounts, RBAC & SoD (`ADR-0012`)
-- **Control Account (`owner_module_key = 'entry.stock'`):** `1300` Inventory Asset.
-- **SoD Rules:**
-  - `SOD-HIGH-03`: Stock Operator + Books Control Override
-  - `SOD-MED-01`: Stock Custodian + Payables Creator (procurement collusion risk)
-  - `SOD-CRIT-02`: Module Admin + Approver/Owner on `stock`
-- **UI & Onboarding:** Mounted at `/stock`; supports post-cutover calibration at `/onboarding?module=stock`.
+## 5. Accounting Processes & Posting Rules
+
+> **Source-Verified Live Audit:** See [Cross-Module Accounting Posting Rules Register](../accounting-posting-rules-register.md).
+
+| Event Type | Trigger | Debit Account Role | Credit Account Role | Tax Treatment |
+| :--- | :--- | :--- | :--- | :--- |
+| `stock.received` | Inventory purchase received into warehouse | `stock.inventory_asset` (`1300`) | `payables.ap_control` (`2000`) | `TAX_INCLUSIVE` / `GST_INPUT` → `2110` when GST-registered |
+| `stock.dispatched` | Resale goods dispatched to customer | `stock.cogs_expense` (`5000`) | `stock.inventory_asset` (`1300`) | `NONE` |
+| `stock.shrinkage` | Approved stocktake write-down / loss | `stock.shrinkage_expense` (`5000`/`5010`) | `stock.inventory_asset` (`1300`) | `NONE` |
+| `stock.consumable_consumed` | Internal consumable batch drawn down | `stock.consumables_expense` (`5120`) | `stock.inventory_asset` (`1300`) | `NONE` |
+
+---
+
+## 6. Database Schema & Persistence Architecture
+
+- **Database Path:** `data/apps/stock/<slug>.db` (isolated SQLite WAL database per tenant).
+- **Migrations:** Forward-only via `stock_migrations`.
+
+```mermaid
+erDiagram
+    INVENTORY_ITEMS ||--o{ INVENTORY_MOVEMENTS : records
+    WAREHOUSES ||--o{ INVENTORY_MOVEMENTS : locates
+    STOCK_CONSUMABLE_ITEMS ||--o{ STOCK_BATCHES : tracks_expiry
+    STOCK_CONSUMABLE_ITEMS ||--o{ STOCK_CONSUMABLE_MOVEMENTS : consumes
+    INVENTORY_MOVEMENTS ||--o| STOCK_OUTBOX : emits
+
+    INVENTORY_ITEMS {
+        string id PK
+        string sku
+        string name
+        string costing_method
+        string base_uom
+        int reorder_point
+        int qty_on_hand
+        int total_value_cents
+    }
+    INVENTORY_MOVEMENTS {
+        string id PK
+        string item_id FK
+        string warehouse_id FK
+        string movement_type
+        int qty_delta
+        int unit_cost_cents
+        int total_cost_cents
+        string effective_date
+    }
+    STOCK_BATCHES {
+        string id PK
+        string consumable_id FK
+        string batch_lot_no
+        string expiry_date
+        int qty_remaining
+        int unit_cost_cents
+    }
+    STOCK_OUTBOX {
+        string id PK
+        string event_type
+        string idempotency_key
+        string delivery_state
+        string books_event_id
+        string books_journal_entry_id
+    }
+```
+
+---
+
+## 7. Outbox, Inter-Module Flows & Event Contracts
+
+- **Outbound (`stock_outbox` → `Entry.Books`):** Uses the shared resilient outbox dispatcher with ordered delivery, idempotency keys, dead-letter recovery (`#496`), and Books journal acknowledgement storage.
+
+```mermaid
+sequenceDiagram
+    participant Op as Stock Operator
+    participant Stock as Entry.Stock
+    participant Outbox as stock_outbox
+    participant Books as Entry.Books
+
+    Op->>Stock: POST /stock/api/v1/items/:id/sale
+    Stock->>Stock: Verify on-hand qty & calculate FIFO/WAC COGS
+    Stock->>Outbox: Insert movement + stock.dispatched in single TX
+    Outbox->>Books: POST /api/v1/ledger-events (Idempotency-Key)
+    Books-->>Outbox: 200 OK { books_event_id, books_journal_entry_id }
+    Stock-->>Op: 200 OK (Updated On-Hand Qty & COGS Posted)
+```
+
+---
+
+## 8. Permissions, Permission Sets, Capability Graph & Actor/Use-Case Diagram
+
+### 8.1 Capability Catalogue (from `src/models/auth/permission-graph.js`)
+
+| Capability Key | Kind | Control Role | UI Slot / Action |
+| :--- | :--- | :--- | :--- |
+| `stock:item:lookup` / `:read` | `lookup` / `read` | Observer | `stock.tab.items` |
+| `stock:item:manage` | `write` | Custodian | `stock.action.new_item` |
+| `stock:location:lookup` | `lookup` | Observer | Warehouse reference lookup |
+| `stock:movement:lookup` / `:read` | `lookup` / `read` | Observer | `stock.tab.movements` |
+| `stock:movement:create` | `write` | Maker | `stock.action.record_movement` |
+| `stock:movement:approve` | `approve` | Checker | `stock.action.approve_stocktake` |
+
+### 8.2 Actor & Use-Case Diagram (UML Use-Case)
+
+```mermaid
+flowchart LR
+    CUST(["Inventory Custodian"])
+    MAKER(["Warehouse Operator<br/>(Maker)"])
+    CHECKER(["Stock Controller<br/>(Checker)"])
+    AUDITOR(["Auditor /<br/>Observer"])
+
+    subgraph StockBoundary["Entry.Stock System Boundary"]
+        UC1(("Maintain SKUs, UoMs<br/>& Warehouse Locations"))
+        UC2(("Receive Stock, Record<br/>Sales & Transfers"))
+        UC3(("Track Consumable Batches<br/>& Expiry Alerts"))
+        UC4(("Approve Physical Stocktake<br/>& Shrinkage Write-Down"))
+        UC5(("Reconcile Valuation to<br/>Control Account 1300"))
+    end
+
+    CUST --> UC1
+    MAKER --> UC2
+    MAKER --> UC3
+    CHECKER --> UC4
+    AUDITOR --> UC5
+```
+
+---
+
+## 9. Segregation of Controls, Roles & Duties (SoD) — And How It Drives UI/UX
+
+- **`SOD-MED-01`:** Stock Custodian conflicts with Payables Creator (prevents fictitious supplier purchase collusion).
+- **`SOD-HIGH-03`:** Stock Operator cannot override `1300` Inventory Asset directly in `Entry.Books`.
+- **`SOD-CRIT-02`:** Module Admin cannot also approve stocktakes (`stock:movement:approve`).
+- **UI/UX Enforcement:** Submitting a physical stocktake with non-zero variance places it in **Pending Approval**; the Maker cannot click **Approve Shrinkage** in Two-Party or Business governance modes.
+
+---
+
+## 10. REST API Surface & Functional Mapping
+
+Base path: `/stock/api/v1`.
+
+| Method & Path | Purpose | Required Capability |
+| :--- | :--- | :--- |
+| `GET /status` | Module health, schema version, outbox backlog | Authenticated |
+| `GET /items` · `POST /items` | List or create perpetual inventory SKUs | `stock:item:read` / `:manage` |
+| `POST /items/:id/purchase` · `POST /items/:id/sale` | Record stock receipt (with landed cost) or COGS dispatch | `stock:movement:create` |
+| `POST /items/:id/count` | Submit or approve physical stocktake variance | `stock:movement:create` / `:approve` |
+| `GET /items/:id/movements` | Inspect immutable movement & cost-layer ledger | `stock:movement:read` |
+| `POST /warehouses` · `POST /transfers` | Manage warehouses and value-neutral transfers | `stock:item:manage` / `stock:movement:create` |
+| `POST /consumables` · `POST /consumables/:id/{purchase,consume}` | Manage expiry-tracked consumables (FEFO) | `stock:movement:create` |
+| `GET /consumables/alerts` | Low-stock and approaching-expiry alert feed | `stock:item:read` |
+| `GET /outbox` · `POST /outbox/dispatch` | Inspect and recover outbox events (`#496`) | `stock:movement:approve` |
+| `GET /reconciliation/control-balances?asOf=YYYY-MM-DD` | Tie out total stock valuation to `1300` Inventory Asset | `stock:item:read` |
+
+---
+
+## 11. Common Platform Functionality & Shared Infrastructure
+
+- Uses tenant/entity/ledger scoping, resilient outbox recovery (`#496`), immutable audit trails, and post-cutover calibration via `/onboarding?module=stock`.
+
+---
+
+## 12. UI/UX Architecture, ASCII Wireframes, Role-to-UI Mapping & Form Contracts
+
+### 12.1 Workbench Layout (`/v2/#stock`)
+
+```text
++---------------------------------------------------------------------------------+
+| Entry.Stock   [v2.0 Daintree]                               [+ Record Movement] |
+| Perpetual FIFO/WAC inventory, warehouses, consumables & expiry alerts.          |
++---------------------------------------------------------------------------------+
+|  [ STOCK VALUATION ]     [ ACTIVE SKUS ]           [ REORDER / EXPIRY ALERTS ]  |
+|  $84,210.00              42 items                  3 alerts                     |
++---------------------------------------------------------------------------------+
+|  Inventory Items  |  Movements  |  Consumables & Batches  |  Warehouses         |
+|  ===============                                                                |
+|  SKU        ITEM NAME            METHOD   ON HAND   VALUATION     STATUS        |
+|  WDG-100    Hydraulic Valve      FIFO     120 ea    $14,400.00    Healthy       |
+|  CHM-042    Coolant Concentrate  FEFO     6 L       $312.00       Low Stock     |
++---------------------------------------------------------------------------------+
+```
+
+### 12.2 Role-to-UI Mapping
+
+| Role | Visible Tabs | Primary Actions |
+| :--- | :--- | :--- |
+| **Custodian** | Inventory Items, Warehouses | `+ New SKU`, `Add Warehouse`, `Set Reorder Point` |
+| **Maker (Warehouse Operator)** | All tabs | `Record Receipt`, `Record Dispatch`, `Transfer Stock`, `Submit Count` |
+| **Checker (Stock Controller)** | All tabs | `Approve Stocktake Variance`, `Retry Outbox` |
+| **Auditor / Observer** | All tabs (read-only) | `Export Valuation Report`, `Inspect 1300 Tie-Out` |
+
+### 12.3 Inline Form Contract: Record Stock Movement
+
+| Field | Type & Constraints | Validation & Behaviour |
+| :--- | :--- | :--- |
+| `movement_type` | Segmented toggle (`Purchase Receipt`, `Sales Dispatch`, `Warehouse Transfer`, `Stocktake Count`) | Dynamically reveals landed-cost, destination-warehouse, or physical-count fields. |
+| `item_id` & `warehouse_id` | Searchable selects (required) | Shows live on-hand quantity at the chosen warehouse. |
+| `quantity` & `uom` | Positive decimal + UoM select | Converts to base UoM automatically; blocks dispatch > available qty. |
+| `unit_cost_cents` & `landed_cost_cents` | Currency inputs (required on Receipt) | Stored in integer cents; landed cost distributed across received units. |
+
+---
+
+## 13. Failure Modes, Error Catalogue & Operational Diagnostics
+
+| Error Code | HTTP | Cause | Operator / Recovery Action |
+| :--- | :---: | :--- | :--- |
+| `STOCK_INSUFFICIENT_QUANTITY` | `409` | Dispatch or transfer exceeds available on-hand quantity in warehouse | Record missing purchase receipt or transfer stock in before dispatching. |
+| `STOCK_NEGATIVE_COST_REJECTED` | `422` | Negative unit cost or landed cost submitted | Enter a non-negative integer-cent cost; use credit/return workflows for supplier rebates. |
+| `STOCK_VARIANCE_APPROVAL_REQUIRED` | `403` | Maker tried to self-approve a physical stocktake shrinkage adjustment | Have an independent Checker with `stock:movement:approve` sign off the count. |
+| `STOCK_OUTBOX_DEAD_LETTERED` | `502` | `Entry.Books` rejected an inventory event after max retries | Inspect error details in Outbox Recovery, resolve period/account mapping, and replay. |
+
+---
+
+## 14. Test & Verification Matrix
+
+| Test Layer | Suite / File Focus | Key Assertions |
+| :--- | :--- | :--- |
+| **Unit — Costing & Warehouse** | `inventory-service.js`, `warehouse-engine.js`, `consumables.js` | Exact FIFO layers, WAC symmetric rounding, value-neutral transfers, FEFO expiry drawdown. |
+| **Integration — Outbox & Tie-Out** | `apps/stock/app.js` | Atomic movement + outbox enqueue, idempotent replay, Books `1300` control balance tie-out. |
+| **Architecture & SoD** | `test/architecture/module-registry/*`, `permission-graph.js` | `entry.stock` control account ownership and `SOD-MED-01` / `SOD-HIGH-03` enforcement. |
+
+---
+
+## 15. Non-Goals, Boundaries & Future Extension Points
+
+- **Non-Goals:** `Entry.Stock` does not run MRP factory floor scheduling, barcode printer hardware drivers, or third-party carrier shipping label generation.
+- **Extension Points:** Bill-of-Materials (BOM) light assembly kitting, serial-number warranty tracking, and automated supplier reorder PO suggestions to `Entry.Payables`.

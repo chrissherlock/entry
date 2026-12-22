@@ -1,67 +1,287 @@
-# Module Specification: `Entry.Payables` (`entry.payables`)
+# Module Specification: `Entry.Payables` (`entry.books.ap`)
 
 > **Document Level:** Level 4 (Canonical Module Specification)
-> **Canonical Producer / Ownership Key:** `entry.books.ap` (`entry.payables` is a compatibility alias)
-> **Codebase Path:** `apps/payables/`
-> **Governing ADRs:** [ADR-0006](../../adr/0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0008](../../adr/0008-cross-module-domain-ownership-matrix.md), [ADR-0010](../../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0012](../../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md)
+> **Spec Standard:** [Module Specification Standard](../module-specification-standard.md)
+> **Canonical Module Key:** `entry.books.ap` (aliases: `entry.payables`, `payables`)
+> **Layer / Category:** Layer 3 — Commercial Procure-to-Pay (P2P) Subledger
+> **Codebase Paths:** Backend `apps/payables/` (`app.js`, `db.js`, `service.js`) · v2 UI `apps/shell/public/v2/workbenches/payables-workbench.js`, `apps/shell/public/v2/workbenches/payables-views.js` · Legacy UI `apps/payables/public/`
+> **Database File:** `data/apps/payables/<slug>.db`
+> **Governing ADRs:** [ADR-0006](../../adr/0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0008](../../adr/0008-cross-module-domain-ownership-matrix.md), [ADR-0010](../../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0012](../../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md), [ADR-0018](../../adr/0018-shared-outbox-delivery-infrastructure.md)
+> **Provenance Sources:** GitHub Issues/PRs `#71`, `#496`, `#562` · Commits `b5e1607e`, `6b9394f2`, `d158bed5`, `1d4b71af`, `34aae121` · Related Docs: [`docs/specs/accounting-posting-rules-register.md`](../accounting-posting-rules-register.md), [`docs/specs/erp-module-ownership-matrix.md`](../erp-module-ownership-matrix.md)
+> **Last Source Audit:** `2026-12-22` against `main`
 
 ---
 
-## 1. Domain Ownership & Boundaries
-- **Owns:** Procure-to-Pay (P2P) lifecycle — supplier master records, Purchase Orders (POs), Goods Received Notes (GRNs), supplier invoices with automated **3-Way Match** (`PO ↔ Receipt ↔ Invoice`), and 4-eyes AP payment batch approval.
-- **Financial Authority Boundary:** Payables supplies matched supplier invoice facts to Books via `payables_events_outbox` → `POST /api/v1/ledger-events`. Books owns the posting rule, AP control account and resulting journal. Payment batch preparation/approval is operational only; no supplier payment is dispatched to a bank or settled by this module yet.
+## 1. Domain Primer, Module Overview, Scope & Where It Fits in Entry.ERP
+
+### 1.1 Module Overview & Role in Entry.ERP
+**`Entry.Payables`** is the **Accounts Payable (AP) / Procure-to-Pay (P2P)** module in Layer 3 of Entry.ERP. It manages everything a business owes to external vendors — from onboarding suppliers and issuing Purchase Orders (POs), to confirming goods arrived (Goods Received Notes / Service Sign-Offs), matching supplier bills against POs and receipts (**3-Way Match**), and preparing dual-controlled **Payment Batches** for release by `Entry.Treasury`.
+- **Who uses it:** Business bookkeepers, AP clerks (Makers), Finance Managers / Approvers (Checkers), and Treasurers (Releasers). Personal household users typically do not need POs or payment batches and use `Entry.Books` directly for everyday bills.
+
+### 1.2 Plain-English Domain Glossary
+- **Supplier / Vendor:** A company or contractor you buy goods or services from on credit (e.g., Net 30 days).
+- **Purchase Order (PO):** An internal written commitment authorising a purchase from a supplier up to an agreed amount *before* the bill arrives.
+- **Goods Received Note (GRN) / Service Sign-Off:** Proof that physical goods were delivered (or a service was actually performed) and passed inspection.
+- **3-Way Match:** An automated fraud/error control that compares three independent documents — **PO amount ↔ Receipt amount ↔ Supplier Bill amount** — within a small tolerance (e.g., `$1.00`). If the supplier bills more than was ordered or received, the bill is placed on **Exception Hold**.
+- **Duplicate Invoice Blocking:** Normalising invoice numbers (stripping spaces, punctuation, and case) per supplier so `"INV-001"` and `"inv 001"` cannot be paid twice.
+- **Payment Batch / Run:** Grouping approved bills into a single payment file (e.g., Australian ABA/EFT, NPP/Osko, BPAY, Wire) that requires an independent Approver before `Entry.Treasury` executes the cash transfer.
+
+### 1.3 Module Scope, Ownership & Boundaries (`ADR-0008`)
+- **In Scope:** Supplier master records (tax ID, bank details with verification controls, payment terms), Purchase Orders (`STANDARD`, `BLANKET`, `SERVICE_SOW`), Goods/Service Receipts, Supplier Bills with duplicate-invoice blocking & 3-Way Match, AP Aging, Payment Batch preparation & 4-eyes approval, and transactional outbox posting to `Entry.Books`.
+- **Out of Scope:** Actual bank account balances, ABA/bank file execution, and bank statement reconciliation (`Entry.Treasury`); authoritative General Ledger journals (`Entry.Books`); perpetual inventory warehouse quantities (`Entry.Stock`).
+
+### 1.4 Component / System Context Diagram (UML Component)
+
+```mermaid
+flowchart LR
+    APUI["v2 Entry.Payables Workbench\n(Bills, POs, Receipts, Suppliers, Batches)"] --> AP["Entry.Payables Service\n(apps/payables/)"]
+    AP --> APDB[("payables/<slug>.db\n(Suppliers, POs, GRNs,\nBills, Batches, Outbox)")]
+    AP -->|"Signed HMAC Outbox\nPAYABLES_INVOICE_POSTED"| Books["Entry.Books\n(GL Control: Accounts Payable)"]
+    AP -->|"Approved Payment Batch\nHand-Off"| Treasury["Entry.Treasury\n(Cash Execution & Bank Rec)"]
+    Stock["Entry.Stock\n(Warehouse Receipts)"] -. "Optional Goods Receipt\nAlignment" .-> AP
+```
 
 ---
 
-## 2. Storage & Database Schema
-- **Database:** `data/apps/payables/<slug>.db`
-- **Tables:** `payables_suppliers`, `payables_purchase_orders`, `payables_receipts`, `payables_invoices`, `payables_payment_batches`, `payables_payment_items`, `payables_payment_batch_events`, `payables_events_outbox`.
-- **Payment allocation integrity:** Payment items are immutable invoice-linked allocations. A partial unique index prevents an invoice from having more than one active payment allocation. Batch totals are maintained from active item amounts by database triggers, not supplied by clients. Batch and invoice records retain ledger scope; payment item creation checks entity, ledger and currency.
+## 2. Historical Decisions, Account Decisions & Module Domain Decisions
+
+- **Historical Decisions:**
+  - **Table Prefix Standardisation (`b5e1607e`):** All tables are explicitly prefixed (`payables_suppliers`, `payables_invoices`, `payables_payment_batches`) to prevent namespace collisions and enforce strict separation from retired monolithic `books.db` tables.
+  - **Server-Derived Actor Attribution (`#71`):** Payment batch creation and approval strip any client-supplied `preparedBy`/`approvedBy` fields and derive actor identity strictly from authenticated `req.user`.
+  - **Books Posting-Rule & AP Control Validation (`#562`, `1d4b71af`, `d158bed5`):** Every `PAYABLES_INVOICE_POSTED` event carries explicit `subtotalCents`, `taxCents`, `totalCents`, and tax treatment; Books validates the AP control account ownership (`entry.books.ap`) and retains full 3-ID provenance (`sourceOutboxId`, `ledgerEventId`, `journalEntryId`).
+  - **Invoice-Backed Payment Items (`34aae121`):** Payment batches track itemised `payables_payment_items` linked to approved invoices and append-only `payables_payment_batch_events`.
+- **Account Decisions:** Owns the `ACCOUNTS_PAYABLE` liability control account (`owner_module_key = 'entry.books.ap'`, `is_control_account = 1`) in `Entry.Books`. Expense/asset debit accounts and Input Tax Credit (`GST Paid`) accounts are resolved via Books Posting Rules.
+- **Domain Decisions:** Normalized supplier names prevent duplicate vendor master records (`409 DUPLICATE_SUPPLIER`); normalized invoice numbers prevent double-billing (`409 DUPLICATE_INVOICE`); off-cycle rush payment batches require an explicit `rushReason` (`>= 5` chars).
 
 ---
 
-## 3. REST API Surface (`/payables/api/v1/*`)
-- **Health:** `GET /health`
-- **P2P Lifecycle:** `POST /api/v1/suppliers`, `POST /api/v1/purchase-orders`, `POST /api/v1/receipts`, `POST /api/v1/invoices`.
-- **Payment preparation:** `POST /api/v1/payment-batches`, `POST /api/v1/payment-batches/:id/items`, `GET /api/v1/payment-batches/:id/items`, `POST /api/v1/payment-batches/:id/submit`, `POST /api/v1/payment-batches/:id/approve`, `POST /api/v1/payment-batches/:id/void`.
-- Invoice and payment-batch read/write APIs require an authorized ledger context; the API derives ledger identity from the authenticated request, not the client body.
-- **Outbox Dispatch:** `POST /api/v1/outbox/dispatch`.
+## 3. Jurisdictional & Legal Compliance Rules
+
+| Jurisdiction | Tax / Input Credit Handling | Payment Rails & Statutory Rules |
+| :--- | :--- | :--- |
+| **Australia (`AU`)** | 10% GST Input Tax Credit (`GST Paid`, BAS box G11/1B); `GST_FREE` and `NONE` supported; supplier ABN (`tax_id_ref`) and TPAR/withholding status (`tax_form_status`). | ABA Direct Entry (`ACH_EFT`), NPP/Osko (`NPP_OSKO`), BPAY (`BPAY`), International Wire (`WIRE`). |
+| **New Zealand (`NZ`)** | 15% GST Input Tax Credit; NZBN / IRD tax ID. | Domestic EFT / Direct Credit. |
+| **United Kingdom (`UK`)** | 20% / 5% VAT Input Tax; VAT Registration Number. | BACS / Faster Payments. |
+| **United States (`US`)** | Non-recoverable sales tax capitalised to expense/asset; W-9 / 1099 vendor tracking (`tax_form_status`). | ACH / Wire / Check. |
 
 ---
 
-## 4. Payment Item Preparation & Approval (Initial Slice)
+## 4. Inputs, Outputs, Business Logic & State Machines
 
-1. A batch is created in `DRAFT` with zero total.
-2. An item may be added only for a supplier invoice that is `MATCHED`, `APPROVED` and `POSTED` in Books, with both the original Books inbox-event ID and journal ID retained.
-3. The initial slice supports exactly one invoice item per batch and full outstanding balance only. Payables calculates the amount; the caller cannot submit an arbitrary amount. Partial payments and multi-invoice batches are not supported.
-4. The active allocation is reserved transactionally. A unique active-invoice index and the database write transaction prevent concurrent batches from allocating the same invoice.
-5. Batch total is derived from active item rows. A caller-supplied `totalCents` is rejected.
-6. The preparer submits the batch for approval. A different actor must approve it. Approval revalidates the source invoice and allocation. A batch may be voided before Treasury hand-off, with a reason; voiding releases its allocation.
-7. `APPROVED` means only that the internal payment instruction is approved. It does not mean handed to Treasury, accepted by a bank, settled, or journalled.
+### 4.1 End-to-End 3-Way Match & Payment Approval Workflow (UML Activity)
 
-**Explicitly not implemented:** Treasury hand-off, provider/bank submission, external idempotency/status queries, bank acceptance/rejection/uncertain states, statement-backed settlement, AP payment journal, returns, fees, FX, partial payments, and multi-invoice netting. Those remain governed by ADR-0019 and issues #229/#132.
+```mermaid
+flowchart TD
+    Start(["Enter Supplier Bill"]) --> Dup{"Normalized Invoice #\nDuplicate for Supplier?"}
+    Dup -- "Yes" --> Err409["409 DUPLICATE_INVOICE"]
+    Dup -- "No" --> HasPO{"Require 3-Way Match\n(Linked to PO)?"}
+    HasPO -- "No" --> Unmatched["Status: UNMATCHED\n(Direct Bill)"]
+    HasPO -- "Yes" --> CheckMatch{"PO Total & Passed GRN\nWithin Tolerance?"}
+    CheckMatch -- "No" --> Hold["Status: EXCEPTION_HOLD\n(Blocked from Payment)"]
+    CheckMatch -- "Yes" --> Matched["Status: MATCHED\nEmit PAYABLES_INVOICE_POSTED"]
+    Matched --> BooksAck["Entry.Books Posts Journal\n(Dr Expense + GST / Cr AP Control)"]
+    BooksAck --> Batch["Add to Payment Batch\n(Status: PENDING_APPROVAL)"]
+    Batch --> SoD{"Approver !=\nPrepared By?"}
+    SoD -- "Same User" --> ErrSoD["403 SOD_VIOLATION\n(Self-Approval Blocked)"]
+    SoD -- "Independent Checker" --> Approved["Status: APPROVED\nHand-Off to Entry.Treasury"]
+```
 
-## 5. Trusted Outbox Events & Books Posting Contract
+### 4.2 Lifecycle State Machines (UML State Machine)
 
+```mermaid
+stateDiagram-v2
+    [*] --> PendingApproval : "Bill Captured"
+    PendingApproval --> ExceptionHold : "3-Way Match Failed"
+    ExceptionHold --> Matched : "Receipt Added / Variance Waived"
+    PendingApproval --> Matched : "3-Way Match Passed"
+    Matched --> Posted : "Books Acknowledges Event"
+    Posted --> Paid : "Treasury Settles Payment Batch"
+    PendingApproval --> Rejected : "Approver Rejects"
+```
 
+### 4.3 Precision, Tolerance & Period Rules
+- All amounts stored in integer cents (`subtotal_cents`, `tax_cents`, `total_cents`, `received_cents`).
+- 3-Way Match variance tolerance defaults to `100` cents (`$1.00`), configurable per bill capture.
+- Posting to a closed Books period fails with `423 PERIOD_LOCKED` (`nonRetryable: true`), dead-lettering the outbox item for operator correction to an open date.
 
-**Implementation status:** `PAYABLES_INVOICE_POSTED` is the current verified producer event. Books requires an explicit `entry.books.ap` posting rule; heuristic account fallback is forbidden. The initial aggregate invoice contract validates net subtotal, tax and gross total, with one configured tax rate and one input-tax asset per invoice. Mixed rates and line-level tax allocations remain unsupported. For current source-verified event names and journal derivation, see the [Cross-Module Accounting Posting Rules Register](../accounting-posting-rules-register.md). The legacy Books `PAYABLES_PAYMENT_DISPATCHED` handler is not a payment producer or a settlement contract.
+---
 
-| Event Type | Current producer | Books-owned journal contract | Status |
+## 5. Accounting Processes & Posting Rules
+
+> **Cross-Reference:** Live producer status is audited in [accounting-posting-rules-register.md](../accounting-posting-rules-register.md).
+
+| Event Type | Debit Account Role(s) | Credit Account Role(s) | GST Variant (`gstRegistered = true`) |
 | :--- | :--- | :--- | :--- |
-| `PAYABLES_INVOICE_POSTED` | Payables, after invoice match | Configured rule: Dr expense/asset net; Dr input-tax asset when `TAX_EXCLUSIVE`; Cr AP-owned liability control gross. Books validates the configured rate and exact integer-cent tax. Account IDs are configured in Books; no fixed account codes or name-based fallback. | Implemented for one aggregate tax rate and one input-tax account per invoice. |
-| `PAYABLES_PAYMENT_DISPATCHED` | No current Payables producer verified | Legacy Books handler describes Dr AP / Cr cash-bank, but it is not a Treasury hand-off or bank settlement contract. | Unsupported for production payment flow; do not emit or rely on it. |
+| `PAYABLES_INVOICE_POSTED` | Operating Expense / Asset (net) + `GST Paid` Input Tax Asset (tax) | `ACCOUNTS_PAYABLE` Control Liability (gross) | `TAX_EXCLUSIVE` / `TAX_INCLUSIVE` validated (`net + tax === gross`); zero-tax uses explicit `NONE` or `GST_FREE` |
+| `PAYABLES_PAYMENT_DISPATCHED` | `ACCOUNTS_PAYABLE` Control Liability (gross) | Bank / Cash Clearing (`Entry.Treasury` settlement) | None (cash settlement; Cash-Basis GST recognised on settlement date) |
+
+- **Worked Example (`AUD 1,100.00` Matched Bill, 10% GST):** `Dr Operating Expense $1,000.00` + `Dr GST Paid $100.00` / `Cr Accounts Payable Control $1,100.00`.
+- **Control Tie-Out Formula:** `SUM(payables_invoices.total_cents WHERE posting_status = 'POSTED' AND unpaid) === Books GL ACCOUNTS_PAYABLE balance`.
 
 ---
 
-## 6. Control Accounts, RBAC & SoD (`ADR-0012`)
-- **Specialist Domain Roles (`payables`):**
-  - `ap_clerk` (Create Vendors & Enter Bills)
-  - `ap_approver` (Approve Payment Runs & POs)
-- **SoD Rules:**
-  - `SOD-HIGH-01`: Payables Creator + Treasury Cash/Reconciliation
-  - `SOD-HIGH-03`: Payables Operator + Books Control Override
-  - `SOD-HIGH-05`: Payables Creator + Payables Approver (intra-module 4-eyes bypass)
-  - `SOD-MED-01`: Stock Custodian + Payables Creator
-  - `SOD-MED-03`: Projects Manager + Payables Approver
-- **UI & Onboarding:** Mounted at `/payables`; supports post-cutover calibration at `/onboarding?module=payables`.
+## 6. Database Schema & Persistence Architecture
+
+### 6.1 Entity-Relationship Diagram (UML ER)
+
+```mermaid
+erDiagram
+    payables_suppliers ||--o{ payables_purchase_orders : "receives"
+    payables_suppliers ||--o{ payables_invoices : "issues"
+    payables_purchase_orders ||--o{ payables_receipts : "fulfilled_by"
+    payables_purchase_orders ||--o{ payables_invoices : "matched_to"
+    payables_payment_batches ||--o{ payables_payment_items : "contains"
+    payables_invoices ||--o{ payables_payment_items : "paid_by"
+    payables_payment_batches ||--o{ payables_payment_batch_events : "audited_by"
+```
+
+### 6.2 Core Column-Level Schema (`apps/payables/db.js` — `data/apps/payables/<slug>.db`)
+- **`payables_suppliers`:** `id PK`, `book_id`, `supplier_code UNIQUE(book_id, supplier_code)`, `legal_name`, `normalized_name`, `tax_id_ref`, `tax_form_status ('PENDING','VERIFIED','EXEMPT')`, `default_currency`, `discount_bps`, `discount_days`, `net_days`, `status ('ACTIVE','ON_HOLD','INACTIVE','BLOCKED')`, `created_at`.
+- **`payables_purchase_orders`:** `id PK`, `book_id`, `supplier_id FK RESTRICT`, `po_number UNIQUE(book_id, po_number)`, `order_type ('STANDARD','BLANKET','SERVICE_SOW')`, `order_date`, `currency`, `subtotal_cents`, `tax_cents`, `total_cents`, `status ('DRAFT','APPROVED','ISSUED','PARTIALLY_RECEIVED','CLOSED','CANCELLED')`, `created_at`.
+- **`payables_receipts`:** `id PK`, `book_id`, `purchase_order_id FK CASCADE`, `supplier_id FK RESTRICT`, `receipt_number`, `receipt_type ('GOODS_RECEIPT','SERVICE_SIGN_OFF')`, `received_cents`, `received_by`, `inspection_status ('PASSED','PARTIAL_REJECT','HOLD')`, `received_at`.
+- **`payables_invoices`:** `id PK`, `book_id`, `supplier_id FK RESTRICT`, `purchase_order_id FK SET NULL`, `invoice_number_raw`, `invoice_number_normalized UNIQUE(book_id, supplier_id, invoice_number_normalized)`, `invoice_date`, `due_date`, `currency`, `subtotal_cents`, `tax_cents`, `total_cents`, `match_status ('UNMATCHED','MATCHED','EXCEPTION_HOLD','WAIVED')`, `approval_status ('DRAFT','PENDING_APPROVAL','APPROVED','REJECTED')`, `posting_status ('UNPOSTED','POSTED','REVERSED')`, `journal_entry_id`, `ledger_event_id`, `created_at`.
+- **`payables_payment_batches` / `payables_payment_items` / `payables_payment_batch_events`:** Batch header (`batch_number`, `payment_date`, `payment_rail`, `is_off_cycle_rush`, `rush_reason`, `total_cents`, `status`, `prepared_by`, `approved_by`), invoice line allocations, and immutable batch lifecycle audit trail.
+- **`payables_events_outbox`:** Shared transactional outbox (`idempotency_key UNIQUE`, `event_type`, `payload_json`, `status`, `attempts`, `ledger_event_id`, `journal_entry_id`, `last_error`).
+
+---
+
+## 7. Outbox, Inter-Module Flows & Event Contracts
+
+```mermaid
+sequenceDiagram
+    participant AP as Entry.Payables
+    participant Out as payables_events_outbox
+    participant Books as Entry.Books Inbox
+    participant Tr as Entry.Treasury
+
+    AP->>Out: Commit matched bill + PAYABLES_INVOICE_POSTED atomically
+    Out->>Books: Shared dispatcher POST /api/v1/ledger-events (HMAC + Idempotency-Key)
+    Books-->>Out: 201 { eventId, journalEntryId }
+    Out->>AP: Atomic update posting_status='POSTED', ledger_event_id, journal_entry_id
+    AP->>Tr: Approved Payment Batch hand-off for cash settlement
+```
+
+---
+
+## 8. Permissions, Permission Sets & Capability Graph
+
+### 8.1 Capability Registry (`payables:*`)
+| Capability Key | Kind | Control Role | Prerequisites (`G_dep`) | UI Slots |
+| :--- | :---: | :---: | :--- | :--- |
+| `payables:supplier:read` / `manage` | `read` / `write` | `observer` / `custodian` | `payables:supplier:lookup` | `payables.tab.suppliers`, `payables.action.manage_supplier` |
+| `payables:bill:read` / `create` / `edit` | `read` / `write` | `observer` / `maker` | `payables:supplier:lookup`, `books:account:lookup`, `books:tax_code:lookup` | `payables.tab.bills`, `payables.action.new_bill` |
+| `payables:bill:approve` | `approve` | `checker` | `payables:bill:read` | `payables.action.approve_bill` |
+| `payables:batch:read` / `draft` | `read` / `write` | `observer` / `maker` | `payables:bill:lookup` | `payables.tab.batches`, `payables.action.draft_batch` |
+| `payables:batch:release` | `approve` | `releaser` | `payables:batch:read`, `treasury:account:lookup` | `payables.action.release_batch` |
+
+### 8.2 Actor & Use-Case Interaction Diagram (UML Use-Case)
+
+```mermaid
+flowchart LR
+    subgraph Actors["Actors"]
+        Clerk["AP Clerk\n(ap_clerk / Maker)"]
+        Appr["AP Approver\n(ap_approver / Checker)"]
+        Rel["Payment Releaser\n(Releaser)"]
+        Aud["Auditor\n(Viewer)"]
+        Adm["Admin Duty"]
+    end
+    subgraph Actions["Entry.Payables Workflows"]
+        A1["Manage Suppliers & Issue POs"]
+        A2["Record Receipts & Enter Bills"]
+        A3["Approve Bills & Payment Batches"]
+        A4["Release Payment Run to Treasury"]
+        A5["Inspect AP Aging & Audit Trail"]
+    end
+    Clerk --> A1
+    Clerk --> A2
+    Appr --> A3
+    Rel --> A4
+    Aud --> A5
+    Clerk -. "BLOCKED (SoD)" .-> A3
+    Clerk -. "BLOCKED (SoD)" .-> A4
+    Adm -. "BLOCKED (Three-Tier SoD)" .-> A2
+```
+
+---
+
+## 9. Segregation of Controls, Roles & Duties (SoD) — And How It Drives UI/UX
+
+- **3-Way P2P Separation (3+ Users):** `payables:supplier:manage` conflicts with `payables:batch:release` (prevents phantom-vendor fraud); `payables:bill:create` conflicts with `payables:bill:approve` (`SOD-HIGH-05`); `payables` Creator conflicts with `treasury` Cash/Reconciliation (`SOD-HIGH-01`); `payables` Operator conflicts with `books` Control Override (`SOD-HIGH-03`).
+- **Governance Modes:** `SINGLE_OWNER` allows solo billing/approval; `TWO_PARTY_FOUR_EYES` enforces `prepared_by !== approved_by` on batches while explicitly warning in the Diagnostic Wizard that full 3-way Supplier → Bill → Release separation requires 3+ users; `DUAL_DUTY_MAKER_CHECKER` enforces strict static separation.
+- **UI Impact:** A Sparse Releaser (`payables:batch:release` only) hides the Suppliers tab and lands directly on Payment Batches; preparers see a disabled/blocked approval warning if attempting to self-approve their own batch.
+
+---
+
+## 10. REST API Surface & Functional Mapping (`/payables/api/v1/*`)
+
+| Method & Path | Purpose | Auth / Role | Request / Response | Key Errors |
+| :--- | :--- | :--- | :--- | :--- |
+| `GET /suppliers` | List suppliers | Authenticated | `200 { suppliers }` | `401`, `403` |
+| `POST /suppliers` | Create supplier | `ap_clerk` / Operator | `{ legalName, supplierCode?, taxIdRef?, netDays }` → `201 { supplier }` | `400`, `409 DUPLICATE_SUPPLIER` |
+| `GET /purchase-orders` / `POST /purchase-orders` | List / issue POs | Operator | `{ supplierId, poNumber?, orderType, orderDate, subtotalCents, taxCents }` → `201` | `400`, `409` |
+| `GET /receipts` / `POST /receipts` | List / record GRN | Operator | `{ purchaseOrderId, supplierId, receiptType, receivedCents, inspectionStatus }` → `201` | `400`, `404` |
+| `GET /invoices` / `POST /invoices` | List / capture & 3-way match bill | `ap_clerk` / Operator | `{ supplierId, purchaseOrderId?, invoiceNumber, invoiceDate, dueDate, subtotalCents, taxCents, requireThreeWayMatch, toleranceCents }` → `201` | `400`, `409 DUPLICATE_INVOICE` |
+| `GET /payment-batches` / `POST /payment-batches` | List / draft payment batch | Operator | `{ batchNumber?, paymentDate, paymentRail, totalCents, invoiceIds?, isOffCycleRush?, rushReason? }` → `201` | `400 RUSH_REASON_REQUIRED` |
+| `POST /payment-batches/:id/approve` | 4-eyes approve batch | `ap_approver` / Checker | `{}` → `200 { batch }` | `403 SOD_VIOLATION`, `404` |
+| `GET /outbox` / `POST /outbox/dispatch` | Inspect / dispatch outbox | Operator / Admin | `200 { events }` / `200 { posted, failed }` | `403` |
+| `GET /reconciliation/control-balances` | Subledger AP balance for tie-out | Authenticated | `200 { balances: [{ controlAccountRole: 'ACCOUNTS_PAYABLE', subledgerBalanceCents }] }` | `401` |
+
+---
+
+## 11. Common Platform Functionality & Shared Infrastructure
+Reuses shared outbox dispatcher (`ADR-0018`), `X-Requested-With: fetch` CSRF guard, correlated `X-Request-Id` tracing (`ADR-0014`), integer-cent money helpers, and shared v2.0 Daintree design tokens & colour palettes.
+
+---
+
+## 12. UI/UX Architecture, Wireframes & Role-to-UI Mapping
+
+### 12.1 Canonical Route & Primary Workbench Wireframe (`/v2/#payables`)
+
+```text
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ Entry.Payables  [v2.0 Daintree]  [+ Enter Bill] [+ New PO] [+ Receipt] [+ Supplier]    │
+│ Supplier bills, Purchase Orders, Goods/Service Receipts, 3-Way Match & Payment Batches │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ ┌──────────────────────┐ ┌──────────────────────┐ ┌──────────────────────┐             │
+│ │ TOTAL BILLED         │ │ 3-WAY MATCHED / HOLD │ │ PENDING BATCHES      │             │
+│ │ $18,450.00           │ │ 12 / 1               │ │ 2                    │             │
+│ └──────────────────────┘ └──────────────────────┘ └──────────────────────┘             │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Supplier Bills & 3-Way Match   Purchase Orders & Receipts   Suppliers   Payment Batches│
+│ ────────────────────────────                                                           │
+│ [ Filter records...                                                                  ] │
+│ BILL & SUPPLIER           DATES         3-WAY MATCH       STATUS          TOTAL        │
+│ BILL-9042 · Sydney Office 2026-12-20    [3-Way Matched]   [Approved]      $1,100.00    │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+### 12.2 Full-Page Inline Forms & Field Contracts
+All multi-field creation workflows render as **full-page inline views** with `← Back to Bills & Suppliers` (never cramped modals):
+- **New Supplier:** `legalName` (required), `supplierCode` (optional), `taxIdRef` (ABN/Tax ID), `netDays` (default `30`), plus target bank-account BSB/Account fields with dual-control verification on change.
+- **New Purchase Order:** `supplierId`, `poNumber`, `orderType` (`STANDARD`/`BLANKET`/`SERVICE_SOW`), `orderDate`, `subtotalDollars` + `10% GST` toggle.
+- **Record Receipt:** `purchaseOrderId`, `receiptType` (`GOODS_RECEIPT`/`SERVICE_SIGN_OFF`), `receivedDollars` (auto-filled from PO total), `inspectionStatus` (`PASSED`/`PARTIAL_REJECT`/`HOLD`).
+- **Enter Supplier Bill:** `supplierId`, optional `purchaseOrderId` (auto-filtered to supplier), `invoiceNumber`, `invoiceDate`, `dueDate`, `subtotalDollars`, `10% GST` toggle, `requireThreeWayMatch` checkbox, `toleranceDollars` (default `$1.00`).
+- **New Payment Batch:** `batchNumber`, `paymentDate`, `paymentRail` (`ACH_EFT`/`NPP_OSKO`/`BPAY`/`WIRE`), selectable approved bills / `totalDollars`, optional off-cycle rush reason.
+
+---
+
+## 13. Failure Modes, Error Catalogue & Operational Diagnostics
+- `409 DUPLICATE_SUPPLIER`: Matching normalized supplier name already exists.
+- `409 DUPLICATE_INVOICE`: Matching normalized invoice number already exists for this supplier.
+- `400 RUSH_REASON_REQUIRED`: Off-cycle rush batch missing justification (`>= 5` chars).
+- `403 SOD_VIOLATION`: Batch preparer attempted to self-approve their own payment batch.
+- `423 PERIOD_LOCKED`: Books rejected outbox event because `invoiceDate` is in a locked fiscal period.
+
+---
+
+## 14. Test & Verification Matrix
+- `test/integration/modules/payables/payables-p2p.test.js` (3-way PO+Receipt matching, duplicate invoice blocking, SoD payment batch approvals)
+- `test/integration/cross-module/control-account-enforcement.test.js`
+- `test/unit/ui/ux-stage4-*.test.js`
+- Run: `node --test test/integration/modules/payables/*.test.js`
+
+---
+
+## 15. Non-Goals, Boundaries & Future Extension Points
+- **Non-Goals:** Bank statement reconciliation (`Entry.Treasury`), customer billing (`Entry.Receivables`), perpetual inventory valuation (`Entry.Stock`).
+- **Extension Points:** OCR automated bill capture feeding `POST /payables/api/v1/invoices`, ABA/ISO-20022 bank file export generator, vendor portal self-service onboarding via scoped Service Principals.

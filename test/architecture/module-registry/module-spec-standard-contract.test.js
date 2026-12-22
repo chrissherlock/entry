@@ -1,0 +1,113 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { CANONICAL_MODULE_REGISTRY } from '../../../src/models/shared/module-registry.js';
+
+const ROOT = path.resolve(import.meta.dirname, '../../..');
+const SPEC_STANDARD_PATH = path.join(ROOT, 'docs/specs/module-specification-standard.md');
+const SPEC_ENTRIES = Object.values(CANONICAL_MODULE_REGISTRY).filter((entry) => entry.moduleSpecPath);
+
+const REQUIRED_METADATA_LABELS = [
+  'Document Level:',
+  'Spec Standard:',
+  'Canonical Module Key:',
+  'Last Source Audit:',
+];
+
+const REQUIRED_MERMAID_TYPES = [
+  { name: 'Component / Actor-Use-Case (flowchart LR)', pattern: /```mermaid\s*\n\s*flowchart\s+LR/ },
+  { name: 'Process Workflow / Activity (flowchart TD)', pattern: /```mermaid\s*\n\s*flowchart\s+TD/ },
+  { name: 'Lifecycle State Machine (stateDiagram-v2)', pattern: /```mermaid\s*\n\s*stateDiagram-v2/ },
+  { name: 'ER / Domain Class (erDiagram)', pattern: /```mermaid\s*\n\s*erDiagram/ },
+  { name: 'Cross-Module Sequence (sequenceDiagram)', pattern: /```mermaid\s*\n\s*sequenceDiagram/ },
+];
+
+test('module-specification-standard.md exists as the normative Level 4 meta-specification', () => {
+  assert.ok(fs.existsSync(SPEC_STANDARD_PATH), 'docs/specs/module-specification-standard.md must exist');
+  const content = fs.readFileSync(SPEC_STANDARD_PATH, 'utf8');
+  assert.match(content, /Module Specification Standard/i);
+});
+
+test('all 12 canonical module specs conform to the 15-section standard metadata and heading order', () => {
+  assert.equal(SPEC_ENTRIES.length, 12, 'Expected 12 canonical module specs in CANONICAL_MODULE_REGISTRY');
+
+  for (const entry of SPEC_ENTRIES) {
+    const absPath = path.join(ROOT, entry.moduleSpecPath);
+    assert.ok(fs.existsSync(absPath), `Missing spec file: ${entry.moduleSpecPath}`);
+    const content = fs.readFileSync(absPath, 'utf8');
+
+    for (const label of REQUIRED_METADATA_LABELS) {
+      assert.ok(
+        content.includes(label),
+        `${entry.moduleSpecPath} is missing required metadata field "${label}"`
+      );
+    }
+
+    let previousIndex = -1;
+    for (let section = 1; section <= 15; section += 1) {
+      const headingRegex = new RegExp(`^## ${section}\\.\\s+.+$`, 'm');
+      const match = headingRegex.exec(content);
+      assert.ok(
+        match,
+        `${entry.moduleSpecPath} is missing mandatory section heading "## ${section}. ..."`
+      );
+      assert.ok(
+        match.index > previousIndex,
+        `${entry.moduleSpecPath} section "## ${section}." is out of ascending order`
+      );
+      previousIndex = match.index;
+    }
+  }
+});
+
+test('all 12 canonical module specs include the mandatory 6-diagram UML-informed Mermaid suite', () => {
+  for (const entry of SPEC_ENTRIES) {
+    const absPath = path.join(ROOT, entry.moduleSpecPath);
+    const content = fs.readFileSync(absPath, 'utf8');
+
+    const mermaidBlocks = content.match(/```mermaid[\s\S]*?```/g) || [];
+    assert.ok(
+      mermaidBlocks.length >= 6,
+      `${entry.moduleSpecPath} must contain at least 6 Mermaid diagrams (found ${mermaidBlocks.length})`
+    );
+
+    for (const req of REQUIRED_MERMAID_TYPES) {
+      assert.match(
+        content,
+        req.pattern,
+        `${entry.moduleSpecPath} is missing required UML Mermaid diagram: ${req.name}`
+      );
+    }
+  }
+});
+
+test('all 12 canonical module specs have zero broken relative markdown file links', () => {
+  const linkPattern = /\[[^\]]+\]\(([^)]+)\)/g;
+
+  for (const entry of SPEC_ENTRIES) {
+    const absPath = path.join(ROOT, entry.moduleSpecPath);
+    const dir = path.dirname(absPath);
+    const content = fs.readFileSync(absPath, 'utf8');
+
+    for (const match of content.matchAll(linkPattern)) {
+      const rawTarget = match[1].trim();
+      if (
+        rawTarget.startsWith('http://') ||
+        rawTarget.startsWith('https://') ||
+        rawTarget.startsWith('mailto:') ||
+        rawTarget.startsWith('#')
+      ) {
+        continue;
+      }
+
+      const [filePart] = rawTarget.split('#');
+      if (!filePart) continue;
+      const resolved = path.resolve(dir, filePart);
+      assert.ok(
+        fs.existsSync(resolved),
+        `${entry.moduleSpecPath} contains broken relative link "${rawTarget}" (resolved to ${resolved})`
+      );
+    }
+  }
+});

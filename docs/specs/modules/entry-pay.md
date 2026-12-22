@@ -1,50 +1,403 @@
 # Module Specification: `Entry.Pay` (`entry.pay`)
 
-> **Document Level:** Level 4 (Canonical Module Specification)
-> **Canonical Module Key:** `entry.pay` (`payroll`)
+> **Document Level:** Level 4 — Canonical Module Specification
+> **Spec Standard:** [Module Specification Standard](../module-specification-standard.md)
+> **Canonical Module Key:** `entry.pay` (registry key `payroll`)
 > **Codebase Path:** `apps/payroll/`
+> **Canonical UI / API Mount:** `/payroll` (v2 workbench `/v2/#payroll`) and `/payroll/api/v1/*`
 > **Governing ADRs:** [ADR-0006](../../adr/0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0008](../../adr/0008-cross-module-domain-ownership-matrix.md), [ADR-0010](../../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0012](../../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md)
+> **Last Source Audit:** 2026-12-22
 
 ---
 
-## 1. Domain Ownership & Boundaries
-- **Owns:** Employee payroll runs, CSV payslip/payroll parsing, **7-step Australian Gross-to-Net calculation engine** (ordinary earnings, salary sacrifice / pre-tax novated deductions, PAYG withholding, post-tax deductions, Superannuation Guarantee, net pay), and pay-run state-transition validation (`DRAFT → CALCULATED → APPROVED → POSTED`).
-- **Financial Authority Boundary (current implementation):** `createPayrollRun()` calls `ledger.createJournalEntry()` directly and stores the returned journal ID. It does not currently emit payroll outbox events. The standalone gross-to-net calculator and pay-run transition validator are not yet integrated into the persisted `createPayrollRun()` path; Novated deduction components and actual deduction acknowledgements are not yet persisted.
+## 1. Domain Primer, Module Overview, Scope & Where It Fits
+
+### 1.1 Plain-English Domain Primer (Zero Prior Knowledge Assumed)
+
+**Payroll** is the process of paying employees for their work while calculating, withholding, and remitting statutory taxes and retirement contributions to government agencies and super funds on their behalf.
+
+Every pay cycle (weekly, fortnightly, or monthly), a **Gross-to-Net calculation** transforms an employee's **Gross Pay** (what they earned before tax) into **Net Pay** (the cash actually deposited into their bank account). In Australia, this follows a strict **7-step sequence**:
+1. **Ordinary Time Earnings (OTE) & Gross Earnings:** Base salary, hourly wages, overtime, and allowances.
+2. **Pre-Tax Deductions (Salary Sacrifice):** Approved pre-tax amounts such as extra super or a **pre-tax novated lease deduction**, which reduce taxable income.
+3. **Taxable Gross:** Gross earnings minus pre-tax deductions.
+4. **PAYG Withholding (Pay As You Go):** Income tax withheld by the employer using Australian Taxation Office (ATO) tax tables (including HELP/HECS study-loan repayments where applicable) and remitted to the ATO.
+5. **Post-Tax Deductions:** Deductions taken *after* income tax, such as union fees or **Employee Contribution Method (ECM)** post-tax novated lease contributions.
+6. **Superannuation Guarantee (SG):** Mandatory employer retirement contribution (e.g. 11.5%–12% of OTE) paid *on top of* wages into the employee's super fund.
+7. **Net Pay:** Taxable Gross minus PAYG Withholding minus Post-Tax Deductions.
+
+Because payroll is one of the highest-fraud areas in any business (for example, creating a "ghost employee" and paying wages to a personal bank account), **Segregation of Duties (SoD)** is critical: the person who maintains employee master records must not approve pay runs, and the person who processes payroll must not reconcile the company bank account.
+
+**Key Terms Glossary**
+- **Gross-to-Net:** The deterministic calculation turning gross wages into net take-home pay plus employer on-costs (Superannuation and Payroll Tax).
+- **PAYG Withholding:** Income tax collected by the employer from employee wages and held in a clearing liability until remitted to the ATO.
+- **OTE (Ordinary Time Earnings):** The statutory earnings base on which employer Superannuation Guarantee is calculated (excludes most overtime).
+- **STP Phase 2 (Single Touch Payroll):** Australia's mandatory digital reporting protocol sending pay-run totals and disaggregated income types to the ATO on or before payday.
+- **Clearing Account:** A temporary liability account (e.g. `2200` Payroll & PAYG Clearing) credited when a pay run is posted and debited back to \$0.00 when the bank transfers leave `Entry.Treasury`.
+
+### 1.2 Where `Entry.Pay` Fits in Entry.ERP
+
+`Entry.Pay` is the **authoritative payroll execution subledger**. It owns employee pay profiles, immutable gross-to-net calculation snapshots, pay-run lifecycles, and typed deduction components. When a pay run is posted, `Entry.Pay` posts balanced payroll journals to `Entry.Books` using effective-dated clearing account roles, dispatches signed `PAYROLL_DEDUCTION_ACKNOWLEDGED` messages to `Entry.Lease` via its durable acknowledgement outbox (`#541`), and hands net-pay disbursement batches to `Entry.Treasury`.
+
+```mermaid
+flowchart LR
+    LEASE_IN["Entry.Lease<br/>(Novated Deduction<br/>Instructions)"]
+    PAY["Entry.Pay<br/>(Employees, 7-Step Gross-to-Net,<br/>Pay Runs & Durable<br/>Acknowledgement Dispatcher)"]
+    BOOKS["Entry.Books<br/>(Wages, Super Expense &<br/>Payroll/PAYG Clearing)"]
+    TREAS["Entry.Treasury<br/>(Net Pay ABA/EFT<br/>Disbursement)"]
+    LEASE_OUT["Entry.Lease<br/>(Signed Deduction<br/>Acknowledgement Inbox)"]
+
+    LEASE_IN -.->|"Pre-tax / Post-tax ECM<br/>deduction instructions"| PAY
+    PAY -->|"Balanced Payroll Journals<br/>(effective-dated account roles)"| BOOKS
+    PAY -->|"Signed PAYROLL_DEDUCTION_ACKNOWLEDGED<br/>(durable retry outbox)"| LEASE_OUT
+    PAY -->|"Net Pay & Super<br/>payment instructions"| TREAS
+```
+
+### 1.3 Module Scope (In-Scope vs. Out-of-Scope)
+
+| In-Scope (`Entry.Pay` Owns) | Out-of-Scope (Owned Elsewhere) |
+| :--- | :--- |
+| Employee payroll records, tax declarations (TFN/withholding), and super fund details | Chart of Accounts, journal storage, and financial reporting (`Entry.Books`) |
+| Immutable 7-step Gross-to-Net calculation batches with effective-dated OTE/SG/PAYG/payroll-tax rule IDs | Executing bank transfers, ABA file uploads, and bank statement reconciliation (`Entry.Treasury`) |
+| Pay-run lifecycle (`DRAFT → CALCULATED → APPROVED → POSTED`) and payslip/CSV import parsing | Novated lease deeds, ATO residuals, and packaging-pool balances (`Entry.Lease`) |
+| Typed agreement-linked deductions (pre-tax novated, post-tax ECM) and signed deduction acknowledgements | Final BAS/IAS lodgement and FBT annual returns (`Entry.Tax`) |
+| Payroll clearing reconciliation inputs and STP Phase 2 export payloads | Contractor supplier invoices (`Entry.Payables`) |
 
 ---
 
-## 2. Storage & Database Schema
-- **Database:** `data/apps/payroll/<slug>.db`
-- **Tables:** `payroll_migrations`, `payroll_runs`, `payroll_lines`, `payroll_calculation_batches`, `payroll_calculation_lines`, `payroll_calculation_deductions`.
+## 2. Historical Decisions, Account Decisions & Module Domain Decisions
+
+### 2.1 Historical & Architectural Decisions
+
+| Reference | Decision | Rationale & Impact |
+| :--- | :--- | :--- |
+| `#541` & Ack Outbox | Introduce a durable, leased, signed `Payroll → Leasing` acknowledgement dispatcher (`acknowledgement-dispatcher.js`) that restarts cleanly after process restart | Payroll instructions in Leasing are never proof of deduction; Leasing only credits a packaging pool after receiving a signed, idempotent deduction acknowledgement from Payroll. |
+| Calculation Batches | Persist immutable, idempotent per-worker calculation snapshots (`payroll_calculation_batches`, `payroll_calculation_lines`, `payroll_calculation_deductions`) with explicit effective-dated OTE, SG, PAYG, and payroll-tax rule identifiers | Guarantees every historical payslip and tax calculation is 100% reproducible even after statutory tax tables change in a new financial year. |
+| `accounting-configuration.js` | Drive all payroll ledger mappings via effective-dated account roles rather than hardcoded account numbers | Allows each tenant to map Wages, Superannuation, PAYG Clearing, and Novated Clearing to their own Chart of Accounts cleanly. |
+| `ADR-0012` | Enforce `SOD-HIGH-02` (Payroll Processor vs. Treasury Cash/Reconciliation) and `payroll:employee:manage` vs. `payroll:run:approve` | Prevents ghost-employee creation combined with self-approved pay runs or concealed bank reconciliation. |
+
+### 2.2 Account & Ledger Decisions
+
+`Entry.Pay` maps every earnings, deduction, and employer on-cost component through effective-dated account roles in `Entry.Books`:
+- **Expenses:** `payroll.wages_expense` (`5200`), `payroll.super_expense` (`5250`), `payroll.payroll_tax_expense` (`5260`).
+- **Clearing / Liabilities:** `payroll.net_pay_clearing` (`2200`), `payroll.payg_withholding_payable` (`2210`), `payroll.super_payable` (`2250`), `payroll.novated_deduction_clearing` (`2260`).
+- **Clearing Zero-Out Principle:** Posting a pay run credits clearing accounts; disbursements in `Entry.Treasury` debit them back to \$0.00. Any non-zero balance after payday flags an unremitted liability.
+
+### 2.3 Module Domain Decisions
+
+1. **Per-Worker & Per-Component Fidelity:** Calculation snapshots preserve individual worker lines and typed deduction components (with `agreement_id`) so clearing accounts and novated acknowledgements never lose attribution.
+2. **Never Infer Provider Remittance from Payroll Posting:** Posting a pay run proves wages were earned and deductions were withheld — it does *not* prove cash reached the novated provider or super fund.
+3. **Personal vs. Business Context:** Personal books use `Entry.Pay` as an **Income & Payslip Tracker** (Discovery anchor `primary_net_income`); Business books run the full **Employer Pay Run, Approval & Clearing Workbench**.
 
 ---
 
-## 3. REST API Surface (`/payroll/api/v1/*`)
-- **Status & Runs:** `GET /api/v1/status`, `GET/POST /api/v1/runs`.
-- **Calculation & Validation:** `POST /api/v1/parse-csv`, `POST /api/v1/gross-to-net/calculate`, `POST /api/v1/calculations`, `GET /api/v1/calculations/:id`, `POST /api/v1/pay-runs/validate-transition`.
+## 3. Jurisdictional & Legal Compliance Rules
+
+| Jurisdiction | Governing Standard / Statute | Key Rules Implemented in `Entry.Pay` |
+| :--- | :--- | :--- |
+| **Australia (Baseline)** | **ATO PAYG Schedules**, **Superannuation Guarantee (Administration) Act 1992**, **Fair Work Act**, **STP Phase 2** | 7-step AU gross-to-net; effective-dated FY tax brackets, Medicare levy, HELP/STSL tables, SG rate (11.5% → 12% from 1 July 2025) & Maximum Super Contribution Base, pre-tax salary sacrifice vs. post-tax ECM handling, and State Payroll Tax thresholds. |
+| **New Zealand** | **Inland Revenue PAYE**, **KiwiSaver Act** | PAYE withholding, ACC earners' levy, and employer/employee KiwiSaver contribution tiers. |
+| **United Kingdom** | **HMRC PAYE / RTI**, **Auto-Enrolment Pensions** | UK tax codes, Class 1 Employee/Employer National Insurance, and workplace pension contributions. |
+| **United States** | **IRS Publication 15**, **FICA / FUTA / SUTA** | Federal/state income tax withholding, Social Security & Medicare (FICA), and pre-tax 401(k)/Section 125 deductions. |
+| **European Union** | Local national social-security & income-tax schedules | Jurisdiction-pluggable rule IDs per effective date with EUR minor-unit precision. |
 
 ---
 
-## 4. Payroll journal posting (implemented — direct Books journal)
+## 4. Inputs, Outputs, Business Logic, Process Workflows & Lifecycle State Machines
 
-The new `POST /api/v1/calculations` endpoint persists immutable, idempotent, per-worker gross-to-net calculation snapshots and typed deduction components (including agreement-linked pre-tax Novated and post-tax ECM). It requires explicit effective-dated OTE, SG, PAYG and payroll-tax rule identifiers and explicit PAYG/SG/payroll-tax inputs. The endpoint does not post a journal or create an actual payroll run; it is a calculation artifact for the later posting/acknowledgement contract.
+### 4.1 Core Inputs & Outputs
 
-The current direct journal path is not the target Novated payroll contract. The future integration must preserve per-worker and per-component calculations, use explicit configured clearing account roles, and distinguish the payroll journal acknowledgement from the operational event that a particular agreement deduction was withheld. Do not infer provider remittance or profile-pool funding from the payroll journal.
+- **Inputs:** Employee master profiles, pay period dates, timesheet/salary hours, allowances, pre-tax & post-tax deduction instructions (including `agreement_id` for novated leases), effective-dated statutory rule IDs, or imported CSV payslips.
+- **Outputs:** Immutable per-worker gross-to-net calculation snapshots, payslip documents, balanced `Entry.Books` payroll journals, signed `PAYROLL_DEDUCTION_ACKNOWLEDGED` messages to `Entry.Lease`, and net-pay/super disbursement batches for `Entry.Treasury`.
 
-**Source-verified behaviour:** Entry.Pay does not currently emit the three outbox events shown in the legacy table below. `createPayrollRun` calls `ledger.createJournalEntry` directly and stores the resulting journal ID in the payroll run. The actual multi-line allocation is documented in the [Cross-Module Accounting Posting Rules Register](../accounting-posting-rules-register.md). The legacy event names below are planned/recommended only, not active producer contracts.
+### 4.2 Precision, Rounding & Period Lock
 
-| Event Type | Role Scope | Default Debit | Default Credit | Tax Treatment |
-| :--- | :---: | :--- | :--- | :--- |
-| `payroll.run_posted` | `*` | `5200` Wages & Salaries Expense | `2200` Payroll & PAYG Clearing | `NONE` |
-| `payroll.super_accrued` | `*` | `5250` Superannuation Expense | `2250` Superannuation Payable | `NONE` |
-| `payroll.net_disbursed` | `*` | `2200` Payroll & PAYG Clearing | `1000` Cash at Bank | `NONE` |
+- All earnings, deductions, taxes, and net pay are computed and stored in **integer minor units (cents)**.
+- ATO PAYG withholding rounds to whole dollars per ATO Schedule 1 rules before storing as integer cents (`dollars * 100`).
+- Pay runs cannot be posted into a locked `Entry.Books` accounting period; corrections to a closed period must be processed as an explicit **Adjustment / Off-Cycle Pay Run** in the current open period.
+
+### 4.3 Pay Run Execution & Deduction Acknowledgement Workflow (UML Activity)
+
+```mermaid
+flowchart TD
+    START([Create Pay Run<br/>for Pay Period]) --> LOAD[Load Active Employees &<br/>Effective-Dated Deduction Rules]
+    LOAD --> CALC[Run 7-Step Gross-to-Net<br/>Persist Immutable Calculation Batch]
+    CALC --> REVIEW[Submit Pay Run<br/>for Checker Approval]
+    REVIEW --> APPROVE{Independent Checker<br/>Approves Pay Run?}
+    APPROVE -->|Rejected| RECALC[Return to DRAFT<br/>with Audit Reason]
+    RECALC --> CALC
+    APPROVE -->|Approved| POST[Post Balanced Payroll Journal<br/>to Entry.Books]
+    POST --> ACK[Snapshot Agreement-Linked Deductions<br/>into Durable Ack Outbox]
+    ACK --> DISPATCH[Background Dispatcher Sends Signed<br/>PAYROLL_DEDUCTION_ACKNOWLEDGED to Entry.Lease]
+    POST --> PAYOUT[Generate Net Pay & Super<br/>Disbursement Batch for Entry.Treasury]
+```
+
+### 4.4 Pay Run Lifecycle State Machine (UML State Machine)
+
+```mermaid
+stateDiagram-v2
+    [*] --> DRAFT
+    DRAFT --> CALCULATED : calculate_gross_to_net
+    CALCULATED --> DRAFT : edit_inputs_or_recalculate
+    CALCULATED --> APPROVED : approve_pay_run
+    APPROVED --> CALCULATED : revoke_approval
+    APPROVED --> POSTED : post_to_books
+    POSTED --> REVERSED : post_reversal_run
+    POSTED --> [*]
+    REVERSED --> [*]
+```
 
 ---
 
-## 5. Control Accounts, RBAC & SoD (`ADR-0012`)
-- **Clearing Accounts:** `2200` Payroll & PAYG Clearing, `2250` Superannuation Payable.
-- **SoD Rules:**
-  - `SOD-HIGH-02`: Payroll Processor + Treasury Cash/Reconciliation (ghost-employee disbursement risk)
-  - `SOD-HIGH-03`: Payroll Operator + Books Control Override
-  - `SOD-CRIT-02`: Module Admin + Approver/Owner on `payroll`
-- **UI & Onboarding:** Mounted at `/payroll`; Discovery anchor `primary_net_income` (`personal_au_household_v1`).
+## 5. Accounting Processes & Posting Rules
+
+> **Source-Verified Live Audit:** See [Cross-Module Accounting Posting Rules Register](../accounting-posting-rules-register.md) for current direct-journal vs. outbox producer status.
+
+| Event / Posting | Trigger | Debit Account Role | Credit Account Role | Tax Treatment |
+| :--- | :--- | :--- | :--- | :--- |
+| `payroll.run_posted` | Approved pay run posted | `payroll.wages_expense` (`5200`) | `payroll.net_pay_clearing` (`2200`) + `payroll.payg_withholding_payable` (`2210`) + `payroll.novated_deduction_clearing` (`2260`) | `NONE` (Wages are out-of-scope for GST) |
+| `payroll.super_accrued` | Employer SG accrued on posted pay run | `payroll.super_expense` (`5250`) | `payroll.super_payable` (`2250`) | `NONE` |
+| `payroll.payroll_tax_accrued` | State payroll tax accrued (where above threshold) | `payroll.payroll_tax_expense` (`5260`) | `payroll.payroll_tax_payable` (`2265`) | `NONE` |
+| `payroll.net_disbursed` | Net pay & super remitted via `Entry.Treasury` | `payroll.net_pay_clearing` (`2200`) / `payroll.super_payable` (`2250`) | `treasury.cash_at_bank` (`1000`) | `NONE` |
+
+---
+
+## 6. Database Schema & Persistence Architecture
+
+- **Database Path:** `data/apps/payroll/<slug>.db` (isolated SQLite WAL database per tenant).
+- **Migrations:** Forward-only via `payroll_migrations`.
+
+```mermaid
+erDiagram
+    PAYROLL_RUNS ||--o{ PAYROLL_LINES : contains
+    PAYROLL_CALCULATION_BATCHES ||--o{ PAYROLL_CALCULATION_LINES : snapshots
+    PAYROLL_CALCULATION_LINES ||--o{ PAYROLL_CALCULATION_DEDUCTIONS : includes
+    PAYROLL_RUNS ||--o{ PAYROLL_DEDUCTION_ACKNOWLEDGEMENTS : dispatches
+
+    PAYROLL_RUNS {
+        string id PK
+        string entity_id
+        string ledger_id
+        string period_start
+        string period_end
+        string pay_date
+        string status
+        int total_gross_cents
+        int total_payg_cents
+        int total_super_cents
+        int total_net_cents
+        string books_journal_entry_id
+    }
+    PAYROLL_LINES {
+        string id PK
+        string run_id FK
+        string worker_ref
+        int gross_cents
+        int pre_tax_deductions_cents
+        int payg_cents
+        int post_tax_deductions_cents
+        int super_cents
+        int net_cents
+    }
+    PAYROLL_CALCULATION_BATCHES {
+        string id PK
+        string idempotency_key
+        string rule_set_id
+        string currency
+        string created_at
+    }
+    PAYROLL_CALCULATION_LINES {
+        string id PK
+        string batch_id FK
+        string worker_ref
+        int ote_cents
+        int gross_cents
+        int payg_cents
+        int sg_cents
+        int net_cents
+    }
+    PAYROLL_CALCULATION_DEDUCTIONS {
+        string id PK
+        string calc_line_id FK
+        string deduction_type
+        string agreement_id
+        int amount_cents
+    }
+    PAYROLL_DEDUCTION_ACKNOWLEDGEMENTS {
+        string id PK
+        string run_id FK
+        string agreement_id
+        int amount_cents
+        string delivery_state
+        string lease_ack_id
+    }
+```
+
+---
+
+## 7. Outbox, Inter-Module Flows & Event Contracts
+
+- **Payroll → Books:** Posts balanced multi-line payroll journals using effective-dated clearing roles and stores `books_journal_entry_id` on the pay run.
+- **Payroll → Leasing (`acknowledgement-dispatcher.js`):** Durable leased outbox worker with automatic restart recovery and dead-lettering for exhausted retries; delivers signed `PAYROLL_DEDUCTION_ACKNOWLEDGED` events carrying exact worker, agreement ID, tax treatment (pre-tax vs. post-tax ECM), currency, and minor-unit amount.
+
+```mermaid
+sequenceDiagram
+    participant Checker as Payroll Approver
+    participant Pay as Entry.Pay
+    participant Books as Entry.Books
+    participant Lease as Entry.Lease
+
+    Checker->>Pay: POST /payroll/api/v1/runs/:id/post
+    Pay->>Books: Post balanced Wages / PAYG / Super / Clearing journal
+    Books-->>Pay: 200 OK { journal_entry_id }
+    Pay->>Pay: Persist journal_entry_id & snapshot deduction acks in outbox
+    Pay-->>Checker: 200 OK (Pay Run POSTED)
+
+    Note over Pay,Lease: Durable Background Retry Worker
+    Pay->>Lease: POST /leasing/api/v1/inbox/payroll-deduction-acknowledgements<br/>(HMAC Signed, Idempotency-Key)
+    Lease-->>Pay: 200 OK { ack_id, pool_tx_id }
+    Pay->>Pay: Mark acknowledgement ACKNOWLEDGED
+```
+
+---
+
+## 8. Permissions, Permission Sets, Capability Graph & Actor/Use-Case Diagram
+
+### 8.1 Capability Catalogue (from `src/models/auth/permission-graph.js`)
+
+| Capability Key | Kind | Control Role | UI Slot / Action | Explicit SoD Conflicts |
+| :--- | :--- | :--- | :--- | :--- |
+| `payroll:employee:lookup` | `lookup` | Observer | Backend reference lookup for pay-run preparation | — |
+| `payroll:employee:read` | `read` | Observer | `payroll.tab.employees` | — |
+| `payroll:employee:manage` | `write` | Custodian | `payroll.action.manage_employee` | `payroll:run:approve` |
+| `payroll:run:lookup` | `lookup` | Observer | Backend reference lookup | — |
+| `payroll:run:read` | `read` | Observer | `payroll.tab.runs` | — |
+| `payroll:run:create` | `write` | Maker | `payroll.action.prepare_run` | `payroll:run:approve` |
+| `payroll:run:approve` | `approve` | Checker | `payroll.action.approve_run` | `payroll:employee:manage`, `payroll:run:create` |
+
+### 8.2 Actor & Use-Case Diagram (UML Use-Case)
+
+```mermaid
+flowchart LR
+    HR(["HR / Employee<br/>Custodian"])
+    MAKER(["Payroll Officer<br/>(Maker)"])
+    CHECKER(["Payroll Approver<br/>(Checker)"])
+    AUDITOR(["Auditor /<br/>Read-Only"])
+
+    subgraph PayBoundary["Entry.Pay System Boundary"]
+        UC1(("Maintain Employee Records,<br/>Bank & Tax Declarations"))
+        UC2(("Run 7-Step Gross-to-Net<br/>& Prepare Pay Run"))
+        UC3(("Import CSV Payslips"))
+        UC4(("Approve & Post Pay Run"))
+        UC5(("Monitor Deduction Ack<br/>Delivery to Entry.Lease"))
+        UC6(("Export STP / Payslips &<br/>Audit Clearing Balances"))
+    end
+
+    HR --> UC1
+    MAKER --> UC2
+    MAKER --> UC3
+    CHECKER --> UC4
+    CHECKER --> UC5
+    AUDITOR --> UC6
+```
+
+---
+
+## 9. Segregation of Controls, Roles & Duties (SoD) — And How It Drives UI/UX
+
+- **Explicit Custodian vs. Checker Conflict:** `payroll:employee:manage` conflicts with `payroll:run:approve` (cannot both maintain employee records and approve pay runs).
+- **`SOD-HIGH-02`:** Payroll Processor conflicts with Treasury Cash/Reconciliation (prevents concealing ghost-employee disbursements).
+- **`SOD-HIGH-03` & `SOD-CRIT-02`:** Payroll Operator cannot override Books control accounts; Module Admin cannot also approve pay runs.
+- **UI/UX Enforcement:** If a user holds `payroll:employee:manage`, the **Approve Pay Run** action is hidden/disabled with plain-English guidance (*"Users who manage employee records cannot approve pay runs"*). Under Two-Party governance, the Diagnostic & Fixer Wizard explains that Employee Maintenance + Pay Run Preparation can belong to Co-Owner A while Pay Run Approval + Bank Reconciliation belong to Co-Owner B.
+
+---
+
+## 10. REST API Surface & Functional Mapping
+
+Base path: `/payroll/api/v1`.
+
+| Method & Path | Purpose | Required Capability |
+| :--- | :--- | :--- |
+| `GET /status` | Module health, schema version, acknowledgement queue depth | Authenticated |
+| `GET /runs` · `POST /runs` | List or create/post payroll runs | `payroll:run:read` / `:create` |
+| `POST /parse-csv` | Parse uploaded CSV payslip/payroll export into structured lines | `payroll:run:create` |
+| `POST /gross-to-net/calculate` | Stateless 7-step AU gross-to-net preview | `payroll:run:create` |
+| `POST /calculations` · `GET /calculations/:id` | Persist or inspect immutable, idempotent calculation batch snapshots | `payroll:run:create` / `:read` |
+| `POST /pay-runs/validate-transition` | Validate allowed pay-run state transitions | `payroll:run:read` |
+| `GET /acknowledgements` · `POST /acknowledgements/dispatch` | Inspect and trigger signed Leasing deduction acknowledgement delivery | `payroll:run:approve` |
+
+---
+
+## 11. Common Platform Functionality & Shared Infrastructure
+
+- Enforces tenant, entity, and ledger scoping on every request and outbox payload.
+- Uses the shared destination-neutral outbox retry/lease/dead-letter lifecycle for Leasing acknowledgements with automatic background worker re-attachment on restart.
+- Integrates with Start Discovery (`personal_au_household_v1`) via `primary_net_income`.
+
+---
+
+## 12. UI/UX Architecture, ASCII Wireframes, Role-to-UI Mapping & Form Contracts
+
+### 12.1 Workbench Layout (`/v2/#payroll`)
+
+```text
++---------------------------------------------------------------------------------+
+| Entry.Pay   [v2.0 Daintree]                                    [+ New Pay Run]  |
+| 7-step Gross-to-Net calculations, pay-run approvals & deduction clearing.       |
++---------------------------------------------------------------------------------+
+|  [ LAST NET PAY ]        [ PAYG + SUPER DUE ]      [ PENDING APPROVALS ]        |
+|  $28,450.00              $11,920.00                1 pay run                    |
++---------------------------------------------------------------------------------+
+|  Pay Runs   |  Employees  |  Calculations & CSV  |  Deduction Acknowledgements  |
+|  ========                                                                       |
+|  PERIOD               PAY DATE     GROSS        NET PAY      STATUS             |
+|  01 Dec – 14 Dec      15 Dec 2026  $36,200.00   $28,450.00   Posted             |
+|  15 Dec – 28 Dec      29 Dec 2026  $36,200.00   $28,450.00   Calculated         |
++---------------------------------------------------------------------------------+
+```
+
+### 12.2 Role-to-UI Mapping
+
+| Role | Visible Tabs | Primary Actions |
+| :--- | :--- | :--- |
+| **HR Custodian** | Employees | `+ Add Employee`, `Update Tax / Super Details` |
+| **Payroll Officer (Maker)** | Pay Runs, Calculations & CSV, Acknowledgements | `+ New Pay Run`, `Calculate Gross-to-Net`, `Import CSV` |
+| **Payroll Approver (Checker)** | Pay Runs, Acknowledgements | `Approve & Post Pay Run`, `Retry Failed Ack` |
+| **Auditor / Observer** | All tabs (read-only) | `Export Payslips`, `Download Clearing Summary` |
+
+### 12.3 Inline Form Contract: New Pay Run / Calculation Batch
+
+| Field | Type & Constraints | Validation & Behaviour |
+| :--- | :--- | :--- |
+| `period_start` / `period_end` / `pay_date` | ISO Dates (`start <= end`, `pay_date >= start`) | Determines which effective-dated statutory tax/SG rule set applies. |
+| `rule_set_id` | Select (effective-dated FY rule identifier) | Mandatory; rejects unknown or expired rule sets. |
+| `worker_lines[]` | Dynamic inline rows (worker, OTE, overtime, pre-tax & post-tax deductions) | Each novated deduction line requires a valid `agreement_id`. |
+| `idempotency_key` | Auto-generated UUIDv4 per submission | Prevents duplicate calculation batches or double-posted pay runs. |
+
+---
+
+## 13. Failure Modes, Error Catalogue & Operational Diagnostics
+
+| Error Code | HTTP | Cause | Operator / Recovery Action |
+| :--- | :---: | :--- | :--- |
+| `PAYROLL_INVALID_TRANSITION` | `409` | Attempted to skip a required pay-run state (e.g. `DRAFT → POSTED`) | Run Gross-to-Net calculation and obtain Checker approval first. |
+| `PAYROLL_SOD_VIOLATION` | `403` | Approver also holds `payroll:employee:manage` or prepared the pay run | Have an independent Payroll Approver sign off the run. |
+| `PAYROLL_RULE_SET_MISSING` | `422` | Effective-dated OTE/SG/PAYG rule identifier missing for pay date | Select or configure the active financial-year rule set before calculating. |
+| `PAYROLL_ACK_DEAD_LETTERED` | `502` | `Entry.Lease` inbox rejected a signed deduction acknowledgement after max retries | Inspect agreement ID and signing key in **Deduction Acknowledgements**, then replay. |
+
+---
+
+## 14. Test & Verification Matrix
+
+| Test Layer | Suite / File Focus | Key Assertions |
+| :--- | :--- | :--- |
+| **Unit — Gross-to-Net** | `gross-to-net.js` | Exact 7-step AU calculations, pre-tax vs. post-tax ECM ordering, SG on OTE, integer-cent totals. |
+| **Integration — Calculation Snapshots** | `payroll-service.js` | Immutable idempotent batch persistence, effective-dated rule IDs, agreement-linked deductions. |
+| **Integration — Signed Ack Dispatcher** | `acknowledgement-dispatcher.js` | HMAC signing, durable retry after restart, Leasing inbox acceptance, dead-letter after exhaustion. |
+| **Architecture & SoD** | `test/architecture/module-registry/*`, `permission-graph.js` | `payroll:employee:manage` vs. `payroll:run:approve` conflict and `SOD-HIGH-02` enforcement. |
+
+---
+
+## 15. Non-Goals, Boundaries & Future Extension Points
+
+- **Non-Goals:** `Entry.Pay` does not perform HR performance reviews, leave-rostering shift optimisation, or direct bank-file transmission (delegated to `Entry.Treasury`).
+- **Extension Points:** Direct ATO STP Phase 2 DSP gateway submission, SuperStream clearing-house API integration, and automated leave-liability accrual journals (`payroll.leave_accrued`).

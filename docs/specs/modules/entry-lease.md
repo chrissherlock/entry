@@ -1,183 +1,479 @@
 # Module Specification: `Entry.Lease` (`entry.lease`)
 
 > **Document Level:** Level 4 — Canonical Module Specification
-> **Status:** Normative module boundary; implementation status is source-verified separately
+> **Spec Standard:** [Module Specification Standard](../module-specification-standard.md)
 > **Canonical Module Key:** `entry.lease` (registry key `leases`)
-> **Codebase:** `apps/leasing/`
-> **Canonical UI/API mount:** `/leasing` and `/leasing/api/v1/*`
-> **Compatibility:** `/leases` remains a deprecated compatibility adapter under ADR-0011
-> **Governing ADRs:** ADR-0006, ADR-0008, ADR-0010, ADR-0011, ADR-0012
-> **Domain specification:** [Leasing Domain Model and Accounting Boundaries](../leasing-domain-model.md)
+> **Codebase Path:** `apps/leasing/`
+> **Canonical UI / API Mount:** `/leasing` (v2 workbench `/v2/#leasing`) and `/leasing/api/v1/*` (legacy compatibility adapter `/leases` under `ADR-0011`)
+> **Governing ADRs:** [ADR-0006](../../adr/0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0008](../../adr/0008-cross-module-domain-ownership-matrix.md), [ADR-0010](../../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0011](../../adr/0011-canonical-lease-module-consolidation.md), [ADR-0012](../../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md)
+> **Companion Domain Specs:** [Leasing Domain Model](../leasing-domain-model.md) · [Leasing Accounting Profiles](../leasing-accounting-profiles.md) · [Australian Employee-Vehicle Tax, FBT & RFBA](../australian-employee-vehicle-fbt-rfba.md)
+> **Last Source Audit:** 2026-12-22
 
-This document defines the module contract and its relationship to the rest of Entry. It is not a claim that every listed capability or endpoint is implemented. For verified event producers and Books handlers, consult the [Accounting Posting Rules Register](../accounting-posting-rules-register.md).
+---
 
-## 1. Purpose and bounded context
+## 1. Domain Primer, Module Overview, Scope & Where It Fits
 
-Entry.Lease manages legal/commercial lease relationships and associated operational subledgers. Its supported product scope includes commercial/equipment leasing and employee-vehicle/novated packaging arrangements.
+### 1.1 Plain-English Domain Primer (Zero Prior Knowledge Assumed)
 
-The module must preserve the distinction between:
-1. the legal/commercial agreement and its parties;
-2. the reporting entity's accounting role and classification;
-3. tax treatment and statutory reporting;
-4. operational product/profile and workflow.
+A **lease** is a legally binding contract in which one party (the **Lessor**, who owns an asset such as an office building, delivery truck, or excavator) grants another party (the **Lessee**) the right to control and use that asset for an agreed period of time in exchange for periodic payments.
 
-A "novated lease" label is not an accounting conclusion. Employee-vehicle accounting classification is evidence-based and effective-dated under the domain specification and issue #512.
+Under modern accounting standards (**AASB 16** in Australia, **IFRS 16** internationally, **ASC 842** in the US), a business that rents an office or vehicle for more than 12 months can no longer hide that commitment off its balance sheet as simple monthly rent. Instead, on day one of the lease, the business must recognise two matching items on its balance sheet:
+1. A **Right-of-Use (ROU) Asset** — representing the economic value of being allowed to use the asset over the lease term, which is then amortised (gradually expensed) each month.
+2. A **Lease Liability** — representing the **present value** (today's discounted value, using an interest rate) of all future lease payments the business is legally obligated to pay. Each monthly payment is split into **Interest Expense** (the cost of financing) and a **Principal Reduction** of the lease liability.
 
-## 2. Ownership and integration
+`Entry.Lease` also supports **Employee-Vehicle & Novated Lease Packaging** — an Australian arrangement where an employee leases a personal vehicle, and the employer, employee, and financier sign a three-way **Deed of Novation** so the employer deducts lease and running costs from the employee's salary (a mix of pre-tax and post-tax dollars) and remits them to a packaging provider. Crucially, calling an agreement a "novated lease" is a *commercial label*, not an accounting conclusion: whether the employer merely acts as a payroll conduit (`CONDUIT_PAYROLL_ONLY`), becomes the accounting lessee (`EMPLOYER_LESSEE`), or sits in a head-lease/sublease (`HEAD_LEASE_AND_SUBLEASE`) must be determined from documented legal facts and approved by a qualified reviewer.
 
-### 2.1 Entry.Lease owns
+**Key Terms Glossary**
+- **Lessor / Lessee:** The legal owner granting use (Lessor) and the party receiving the right to use the asset (Lessee).
+- **Right-of-Use (ROU) Asset:** An intangible-like balance-sheet asset equal to the initial lease liability plus initial direct costs and prepayments, less lease incentives.
+- **Incremental Borrowing Rate (IBR):** The interest rate the lessee would have to pay to borrow funds of a similar term and security to buy a similar asset, used to discount future lease payments when the rate implicit in the lease is not readily determinable.
+- **Remeasurement / CPI Escalation:** Recalculating the lease liability and ROU asset mid-term when rent increases by Consumer Price Index (CPI), a market review occurs, or the lessee decides to exercise an extension option.
+- **Novated Packaging Profile:** An employer/employee/provider operational account that holds one or more vehicle deeds, payroll deduction instructions, and a running-cost **packaging pool** balance.
+- **Residual Value (Balloon Payment):** The statutory minimum lump sum owed at the end of a novated lease term (regulated in Australia by ATO residual percentage tables based on lease term in years).
+- **ECM (Employee Contribution Method):** Making post-tax salary deductions equal to the taxable value of a car fringe benefit so the employer's Fringe Benefits Tax (FBT) liability is reduced to zero.
+- **RFBA (Reportable Fringe Benefits Amount):** The grossed-up taxable value of fringe benefits reported on an employee's annual income statement when benefits exceed the statutory threshold.
 
-- Lease contracts, legal terms, parties and linked asset facts.
-- Contractual payment schedules and lease-specific operational schedules.
-- Lease accounting classification assessments and measurement schedules within supported scope.
-- Commercial lease lifecycle, modification, remeasurement, compliance and approval evidence.
-- Employee-vehicle agreements, novated deeds, packaging profiles, deduction instructions and packaging-pool operational transactions.
-- Vehicle/deed residual and payout facts, settlement facts and lifecycle audit.
-- Lease-originated transactional outbox events and subledger reconciliation projections.
+### 1.2 Where `Entry.Lease` Fits in Entry.ERP
 
-### 2.2 Other module ownership
+`Entry.Lease` is the **authoritative leasing and employee-vehicle subledger**. It owns contracts, assets, contractual payment schedules, evidence-backed accounting classifications, AASB 16/IFRS 16/ASC 842 measurement schedules, and novated packaging profiles/deeds. It never writes directly to `Entry.Books` tables; instead, it emits signed, idempotent financial events through its transactional outbox (`lease_events_outbox`) and consumes signed deduction acknowledgements from `Entry.Pay` via its durable inbox.
 
-| Module | Authority |
-|---|---|
-| Entry.Books | Chart of accounts, account-role configuration, journal derivation/posting, accounting periods, authoritative GL, GST/FBT ledger and financial statements |
-| Entry.Pay | Payroll runs, actual deductions, gross-to-net, PAYG, super and payroll payment outcomes |
-| Entry.Assets | Fixed-asset register and asset lifecycle where applicable |
-| Entry.Tax | Tax workpapers and reporting workflows within its defined scope |
+```mermaid
+flowchart LR
+    subgraph Upstream["Upstream & Peer Modules"]
+        PAY["Entry.Pay<br/>(Signed Deduction<br/>Acknowledgements)"]
+        TREAS["Entry.Treasury<br/>(Bank Remittances<br/>& Clearing)"]
+        ASSETS["Entry.Assets<br/>(Owned Fixed Assets<br/>vs ROU Boundary)"]
+    end
 
-Leasing must not write directly to Books tables or author arbitrary journal lines. Payroll instructions are not proof of payroll execution. Operational pool entries are not proof of a Books journal.
+    LEASE["Entry.Lease<br/>(Contracts, Classifications,<br/>ROU/Liability Schedules &<br/>Novated Packaging Subledger)"]
 
-### 2.3 Integration identity
+    subgraph Downstream["Authoritative Ledger & Tax"]
+        BOOKS["Entry.Books<br/>(ROU Asset, Lease Liability,<br/>Interest, Amortisation &<br/>Clearing Journals)"]
+        TAX["Entry.Tax<br/>(FBT, RFBA & GST<br/>Workpaper Inputs)"]
+    end
 
-Cross-module references use stable IDs, not cross-database foreign keys. For posted events, retain separately:
-- source Leasing outbox ID;
-- Books ledger-event/inbox ID;
-- Books journal-entry ID.
+    PAY -->|"Signed PAYROLL_DEDUCTION_ACKNOWLEDGED"| LEASE
+    TREAS -.->|"Provider remittance confirmation"| LEASE
+    LEASE -->|"Transactional Outbox<br/>(lease.* events)"| BOOKS
+    BOOKS -->|"Ledger Event ID &<br/>Journal Entry ID Ack"| LEASE
+    LEASE -->|"FBT / RFBA / ECM<br/>operational facts"| TAX
+    ASSETS -.->|"Asset ownership boundary"| LEASE
+```
 
-A linked Books reversal uses the original Books event ID when that is the contract's required reference. See ADR-0010 and the domain specification.
+### 1.3 Module Scope (In-Scope vs. Out-of-Scope)
 
-## 3. Product and accounting scope
+| In-Scope (`Entry.Lease` Owns) | Out-of-Scope (Owned Elsewhere) |
+| :--- | :--- |
+| Commercial & equipment lease contracts (lessee and lessor), legal terms, options, and parties | Chart of Accounts, account-role mapping, journal derivation, and period locks (`Entry.Books`) |
+| Evidence-backed accounting classification assessments (effective-dated, immutable once approved) | Executing employee pay runs, PAYG withholding, and Superannuation Guarantee (`Entry.Pay`) |
+| AASB 16 / IFRS 16 / ASC 842 measurement schedules (present value, interest, ROU amortisation, CPI remeasurement) | Bank statement imports, ABA payment files, and bank reconciliation (`Entry.Treasury`) |
+| Commercial lease modifications, early terminations, casualty/write-offs, and compliance/credit reviews | Owned fixed-asset depreciation and capital-gains registers (`Entry.Assets`) |
+| Employee-vehicle agreements, novated deeds, multi-deed packaging profiles, deduction instructions, and pool transactions | Final FBT/BAS return lodgement and statutory tax filings (`Entry.Tax`) |
+| ATO residual value calculations, payout/settlement facts, and subledger-to-Books control reconciliation | General supplier bills unrelated to lease schedules (`Entry.Payables`) |
 
-Commercial leasing and employee-vehicle packaging are distinct product areas sharing infrastructure where appropriate.
+---
 
-### 3.1 Commercial and equipment leases
+## 2. Historical Decisions, Account Decisions & Module Domain Decisions
 
-The module supports lessee and lessor operational relationships. Accounting treatment is selected by applicable standard, jurisdiction, role and evidence. A generic `LESSEE`/`LESSOR` role is not a substitute for classification under AASB 16/IFRS 16, ASC 842 or another supported framework.
+### 2.1 Historical & Architectural Decisions
 
-### 3.2 Employee-vehicle arrangements
+| Reference | Decision | Rationale & Impact |
+| :--- | :--- | :--- |
+| `ADR-0011` | Consolidate commercial leasing and novated leasing under canonical `Entry.Lease` (`apps/leasing/`, `/leasing/api/v1/*`) with `/leases` retained as a deprecated compatibility adapter | Eliminates split subledgers while keeping personal novated users on the canonical Leasing workbench (`#555`). |
+| `ADR-0010` & `#230` | All financial postings travel via a transactional outbox with separate storage of `outbox_id`, `books_event_id`, and `books_journal_entry_id` | Prevents silent double-posting and enables exact linked reversals referencing the original Books event ID. |
+| `#512`, `#523`, `#528` | Separate legal wrapper (full/split/partial novation) from employer accounting classification (`CONDUIT_PAYROLL_ONLY`, `EMPLOYER_LESSEE`, `HEAD_LEASE_AND_SUBLEASE`) using immutable, approved, effective-dated assessments | A "novated lease" label is never an accounting conclusion; material reclassifications require an approved successor assessment rather than in-place mutation. |
+| `#402` & `#508` | Profile-level deductions and packaging-pool movements belong to the **Packaging Profile** (with optional deed attribution), never duplicated across deeds; termination accounting is fact-specific with no universal wash-up journal | Prevents double-counting when one employee packages two vehicles; clearing balances must be reconciled rather than forcibly zeroed. |
+| `#531` & `#541` | Remove uncontracted pool-to-Books shortcuts and introduce a signed `Payroll → Leasing` deduction acknowledgement inbox | Payroll instructions are not proof of payroll execution; pool funding is recognised only on verified payroll deduction acknowledgement. |
 
-The legal wrapper (full novation, split-full novation, partial novation, reimbursement or other arrangement) is separate from employer accounting classification.
+### 2.2 Account & Ledger Decisions
 
-Employee-vehicle accounting modes:
-- `CONDUIT_PAYROLL_ONLY`
-- `EMPLOYER_LESSEE`
-- `HEAD_LEASE_AND_SUBLEASE`
+`Entry.Lease` never hardcodes chart-of-account numbers in business logic. All postings reference semantic **account roles** resolved by `Entry.Books`:
+- **Commercial Lessee Roles:** `lease.rou_asset` (e.g. `1550` Right-of-Use Asset), `lease.rou_accum_amortisation` (`1555`), `lease.liability_current` (`2410`), `lease.liability_non_current` (`2420`), `lease.interest_expense` (`5610`), `lease.amortisation_expense` (`5710`), `lease.termination_gain_loss` (`5910`).
+- **Novated / Conduit Roles:** `lease.novated_payroll_clearing` (`2260`), `lease.novated_pool_clearing` (`2265`), `lease.gst_input_credit` (`1150`).
+- **Control Account Enforcement (`ADR-0006`):** `lease.rou_asset`, `lease.liability_current`, and `lease.liability_non_current` are marked `owner_module_key = 'entry.lease'` in `Entry.Books`, blocking manual journal overrides outside approved break-glass controls.
 
-Classification requires documented facts, rationale, framework, effective date, assessor and independent approval. Active classification is not mutated in place; material changes use an approved successor/reclassification process.
+### 2.3 Module Domain Decisions
 
-### 3.3 Tax
+1. **Fail Closed on Ambiguity:** If a legal structure, accounting classification, tax treatment, or event contract is unsupported or unapproved, `Entry.Lease` preserves a safe draft and refuses to post or execute irreversible transitions.
+2. **Contractual vs. Accounting vs. Cash Schedules:** Three distinct schedules exist and are never conflated — contractual obligations (what the contract says), accounting measurement (present-value interest/amortisation), and actual cash/pool movements (what was actually withheld or paid).
+3. **Personal vs. Business Visibility:** Personal tenants surface **Novated Leases** inside `Entry.Lease` (`#555`); Business tenants surface **Commercial & Equipment Leases** alongside **Employer Novated Packaging Administration** when enabled.
 
-GST, FBT, RFBA, ECM, PAYG and SG/OTE are distinct tax/payroll concepts. Tax results are evidence-driven and effective-dated. This module may maintain operational facts and calculation inputs, but Books owns GL postings and statutory ledger truth; Payroll owns pay-run execution. The detailed tax calculation specification is maintained separately from lease accounting classification.
+---
 
-## 4. Core aggregate boundaries
+## 3. Jurisdictional & Legal Compliance Rules
 
-| Aggregate | Scope and invariant |
-|---|---|
-| Lease contract | One legally distinct contractual relationship or lease component; entity/ledger scoped |
-| Lease parties | Stable party identity and effective-dated roles |
-| Lease asset | Operational asset facts; not automatically an ROU or fixed asset |
-| Contractual schedule | Amounts/dates under contract; not actual payments |
-| Lease accounting schedule | Measurement under the selected standard; not a cash schedule |
-| Employee-vehicle agreement/deed | Legal and operational employee-vehicle arrangement |
-| Packaging profile | Employee/employer/provider account; may contain multiple deeds |
-| Deduction schedule | Profile-owned, with optional deed attribution; instructions, not executed payroll |
-| Packaging-pool transaction | Profile-owned actual operational transaction, with optional deed attribution |
-| Classification assessment | Evidence-backed accounting conclusion, effective-dated and immutable after approval |
-| Outbox event | Immutable source event and delivery state; not the Books journal |
+| Jurisdiction | Governing Standard / Statute | Key Rules Implemented in `Entry.Lease` |
+| :--- | :--- | :--- |
+| **Australia (Baseline)** | **AASB 16** (*Leases*), **FBTAA 1986** (FBT/RFBA/ECM), **ATO TD 93/142** (residual tables), **GST Act 1999** | Single lessee model (ROU asset + lease liability) with short-term (≤ 12 months) and low-value (< AUD \$7,500) practical expedients. ATO statutory residual percentages (e.g. 1 yr = 65.63%, 2 yr = 56.25%, 3 yr = 46.88%, 4 yr = 37.50%, 5 yr = 28.13%). EV FBT exemption (Treasury Laws Amendment — Electric Car Discount) tracks RFBA even when FBT payable is \$0. GST on novated running costs capped at luxury car limit where applicable. |
+| **New Zealand** | **NZ IFRS 16**, Inland Revenue FBT | Aligns with IFRS 16 single lessee model; NZ FBT quarters and 15% GST treatment via effective-dated tax rules. |
+| **United Kingdom** | **UK-adopted IFRS 16 / FRS 102**, HMRC BiK | Supports IFRS 16 ROU/liability schedules; employee car Benefit-in-Kind (BiK) tracked as jurisdictional tax metadata. |
+| **United States** | **ASC 842** (*Leases*) | Dual classification model (**Finance Lease** vs. **Operating Lease**): Operating leases retain straight-line single lease cost while still recognising ROU asset and lease liability on balance sheet. |
+| **European Union** | **IFRS 16** (EU-endorsed) | Single lessee model with EUR currency support and VAT input-credit flags per jurisdiction profile. |
 
-Profile-level deductions and pool movements must be recorded once, not copied to every vehicle deed. Vehicle-specific residual and settlement facts remain deed-attributed.
+---
 
-## 5. Lifecycle requirements
+## 4. Inputs, Outputs, Business Logic, Process Workflows & Lifecycle State Machines
 
-The module must distinguish legal state, operational state and accounting posting state. Draft, accepted, active, suspended, modified, termination-initiated, reverted, expired, terminated and casualty/write-off are not interchangeable.
+### 4.1 Core Inputs & Outputs
 
-Every transition must define:
-- permitted prior states and resulting state;
-- actor capability and approval requirements;
-- legal/effective date and date convention;
-- affected contract, deed, asset, schedule and profile records;
-- financial facts and whether a Books event is required;
-- idempotency, retry, acknowledgement and reversal behaviour;
-- audit evidence and reconciliation consequences.
+- **Inputs:** Lease contract terms (commencement date, term, payment frequency, fixed/variable/CPI escalation, purchase/extension options, IBR/implicit rate), legal party records, asset descriptors, classification evidence packets, novated deed & ATO residual inputs, signed `PAYROLL_DEDUCTION_ACKNOWLEDGED` messages, and modification/termination instructions.
+- **Outputs:** Discounted present-value measurement schedules (exact integer cents), monthly interest & ROU amortisation accruals, CPI remeasurement deltas, novated deduction instructions for `Entry.Pay`, packaging-pool statements, FBT/RFBA/ECM workpaper extracts, and idempotent `lease.*` outbox events.
 
-Termination accounting is classification- and fact-specific. There is no universal wash-up journal. Clearing balances are reconciled, not forcibly zeroed. See the domain specification and #230/#508.
+### 4.2 Precision, Rounding & Period Lock
 
-## 6. Storage and persistence
+- All monetary amounts are stored as **signed integer minor units (cents)**.
+- Present-value discounting uses high-precision arithmetic during schedule generation and allocates any 1-cent rounding residual to the final period so that the sum of principal reductions equals the exact initial lease liability to the cent.
+- Posting effective dates are checked against `Entry.Books` open accounting periods; backdated modifications into a closed period must post their catch-up adjustment on the first day of the next open period.
 
-Canonical tenant-scoped storage is under `data/apps/leasing/<slug>.db`. The module database is isolated from Books and Payroll databases.
+### 4.3 End-to-End Lease & Novated Process Workflow (UML Activity)
 
-Current schema inventory includes the following families (physical names may evolve through forward migrations):
-- contracts, assets, schedules, loss schedules, parties, payment lines and options;
-- classifications, accounting schedules, compliance, credit reviews and approvals;
-- packaging profiles, Novated deeds, deduction schedules and pool transactions;
-- transactional outbox and local configuration.
+```mermaid
+flowchart TD
+    START([Draft Contract or<br/>Novated Agreement Created]) --> EVIDENCE[Attach Legal Deed, Asset Facts<br/>& Classification Evidence]
+    EVIDENCE --> CLASSIFY[Assessor Proposes<br/>Accounting Classification]
+    CLASSIFY --> APPROVE{Independent Checker<br/>Approves Classification?}
+    APPROVE -->|Rejected| REVISE[Return to Draft with<br/>Audit Reason]
+    REVISE --> EVIDENCE
+    APPROVE -->|Approved| MODE{Product &<br/>Accounting Mode?}
 
-Schema evolution must use forward-only, tested migrations, preserve tenant/entity/ledger scope and enforce aggregate ownership. Do not introduce cross-database foreign keys. The conceptual aggregate boundaries in the domain specification take precedence over accidental historical table layout.
+    MODE -->|Commercial / Employer Lessee| MEAS[Generate AASB 16 / ASC 842<br/>ROU & Liability Schedule]
+    MEAS --> COMMENCE[Emit lease.commenced<br/>Outbox Event to Books]
+    COMMENCE --> MONTHLY[Monthly Interest & ROU<br/>Amortisation Cycle]
+    MONTHLY --> MOD{Modification, CPI<br/>or Termination?}
+    MOD -->|CPI / Extension| REMEAS[Remeasure Liability & ROU<br/>Emit lease.remeasured]
+    REMEAS --> MONTHLY
+    MOD -->|Termination / Expiry| TERM[Fact-Specific Derecognition<br/>Emit lease.terminated]
+    MOD -->|Continue| MONTHLY
 
-## 7. API contract and capability map
+    MODE -->|Novated Conduit| INSTR[Publish Deduction Instructions<br/>to Entry.Pay]
+    INSTR --> WAITACK[Wait for Signed<br/>PAYROLL_DEDUCTION_ACKNOWLEDGED]
+    WAITACK --> POOL[Record Profile Packaging-Pool<br/>Funding & Provider Remittance]
+    POOL --> ENDNOV{Deed Payout /<br/>Expiry / Write-Off?}
+    ENDNOV -->|Continue| WAITACK
+    ENDNOV -->|Settle| SETTLE[Record Residual Payout &<br/>Reconcile Clearing Balance]
+```
 
-The canonical API is mounted at `/leasing/api/v1`. The route inventory must be maintained against actual routes and OpenAPI; a planned endpoint must never be presented as implemented.
+### 4.4 Contract & Classification Lifecycle State Machine (UML State Machine)
 
-| Capability | Resource family | Contract requirement |
-|---|---|---|
-| Contract administration | `/contracts` | Create/read/update contracts; controlled lifecycle transitions |
-| Assets and parties | Contract assets/parties | Validate ownership and relationship scope |
-| Contractual schedules | Contract schedules/payment lines | Keep contractual obligations distinct from actual payments |
-| Classification and measurement | Contract classification/accounting schedules | Evidence, standard, effective date, approvals and reproducible measurement |
-| Commercial operations | CPI/modification, compliance, credit, collections, securitisation | Explicit permissions and auditable decisions |
-| Novated profiles | `/novated-packaging-profiles` | Profile CRUD and multi-deed ownership |
-| Novated deeds | `/novated-deeds` | Deed facts, lifecycle, residual/payout/settlement and audit |
-| Payroll instructions | Profile/deed schedules | Effective-dated pre-tax/post-tax components; Payroll confirms execution |
-| Packaging pool | Profile pool transactions | Profile-level ledger with optional deed attribution and auditable corrections |
-| Opening balances | Profile-scoped opening workflow | Explicit account roles, one profile event, version/idempotency and linked reversal |
-| Outbox/recovery | `/outbox` | Retry, correction, replay and exact acknowledgement identity |
-| Reconciliation | `/reconciliation/control-balances` | As-of subledger-to-Books tie-out including pending/rejected events |
+```mermaid
+stateDiagram-v2
+    [*] --> DRAFT
+    DRAFT --> PENDING_APPROVAL : submit_for_approval
+    PENDING_APPROVAL --> DRAFT : reject_with_reason
+    PENDING_APPROVAL --> ACCEPTED : approve_classification
+    ACCEPTED --> ACTIVE : commence_lease
+    ACTIVE --> SUSPENDED : suspend_payments
+    SUSPENDED --> ACTIVE : resume_lease
+    ACTIVE --> MODIFIED : approve_modification_or_cpi
+    MODIFIED --> ACTIVE : post_remeasurement
+    ACTIVE --> TERMINATION_INITIATED : initiate_early_termination
+    TERMINATION_INITIATED --> REVERTED : cancel_termination
+    REVERTED --> ACTIVE : restore_schedule
+    TERMINATION_INITIATED --> TERMINATED : settle_and_derecognise
+    ACTIVE --> EXPIRED : complete_final_period
+    ACTIVE --> CASUALTY_WRITEOFF : approve_total_loss_writeoff
+    TERMINATED --> [*]
+    EXPIRED --> [*]
+    CASUALTY_WRITEOFF --> [*]
+```
 
-All endpoints enforce entity/ledger ownership and capabilities at the service boundary. UI visibility is not authorization.
+---
 
-## 8. Accounting event contract requirements
+## 5. Accounting Processes & Posting Rules
 
-For employer-lessee and head-lease/sublease accounting events, #230 defines the versioned producer-to-Books contract. For employee-vehicle conduit payroll/remittance, tax/clearing, packaging-pool and external-settlement events, #512 owns the corresponding contract. Each applicable contract must cover:
-- producer and event type/version;
-- aggregate and idempotency scope;
-- immutable payload schema and calculation provenance;
-- effective date and period rules;
-- currency and integer minor-unit precision;
-- account roles and dimensions (no fixed chart codes);
-- tax evidence and treatment;
-- Books validation and journal derivation;
-- acknowledgement IDs;
-- duplicate/retry/lost-response/rejection/correction/reversal;
-- subledger reconciliation invariant.
+> **Source-Verified Live Audit:** Producer implementation status and live `Entry.Books` handler coverage are tracked in the [Cross-Module Accounting Posting Rules Register](../accounting-posting-rules-register.md).
 
-Books owns the journal. A generic payload-account-driven fallback is not sufficient for complex recognition, remeasurement, derecognition, tax or multi-line settlement events.
+| Event Type | Trigger | Debit Account Role | Credit Account Role | Tax Treatment |
+| :--- | :--- | :--- | :--- | :--- |
+| `lease.commenced` | Commercial or `EMPLOYER_LESSEE` lease activation | `lease.rou_asset` (PV + direct costs − incentives) | `lease.liability_current` + `lease.liability_non_current` (PV of payments) | `NONE` |
+| `lease.interest_accrued` | Monthly effective-interest accrual | `lease.interest_expense` | `lease.liability_current` | `NONE` |
+| `lease.amortisation_posted` | Monthly ROU asset amortisation | `lease.amortisation_expense` | `lease.rou_accum_amortisation` | `NONE` |
+| `lease.payment_settled` | Contractual lease payment settled | `lease.liability_current` (+ `lease.gst_input_credit` if taxable) | `treasury.cash_at_bank` (or `payables.ap_control`) | `GST_INPUT` (where applicable) |
+| `lease.remeasured` | Approved CPI escalation or term/option change | `lease.rou_asset` (increase) or `lease.liability_*` (decrease) | `lease.liability_*` (increase) or `lease.rou_asset` (decrease) | `NONE` |
+| `lease.terminated` | Approved early termination / derecognition | `lease.liability_*` + `lease.rou_accum_amortisation` (+ loss if DR) | `lease.rou_asset` (+ gain if CR) | `NONE` |
+| `lease.novated_opening_posted` | Approved profile-scoped opening balance migration | Explicit configured opening clearing/asset role | Explicit configured opening clearing/liability role | `NONE` |
+| `lease.novated_remittance_posted` | Verified remittance to novated packaging provider | `lease.novated_payroll_clearing` (pre/post-tax withheld) | `treasury.cash_at_bank` | `GST_INPUT` (on eligible GST component) |
 
-## 9. Security, SoD and audit
+---
 
-Use the canonical capability and permission model. Enforce entity, ledger, profile, deed and contract scope on every operation. Classification approval, material modifications, write-off, settlement, manual correction and outbox recovery must follow applicable segregation-of-duties rules. Record actor, role, timestamp, reason, before/after facts, evidence references and linked event identities.
+## 6. Database Schema & Persistence Architecture
 
-## 10. Unsupported and blocked states
+- **Database Path:** `data/apps/leasing/<slug>.db` (isolated SQLite WAL database per tenant; zero cross-database foreign keys).
+- **Schema Governance:** Forward-only migrations recorded in `lease_migrations`; every aggregate table carries `tenant_id`, `entity_id`, and `ledger_id` scoping.
 
-If a legal structure, accounting classification, tax treatment, evidence or event contract is unsupported or ambiguous, Entry.Lease must fail closed for accounting posting and irreversible transitions. It may preserve a safe draft and explain missing information. It must not silently approximate, fabricate settlement evidence or post a balancing entry to make a workflow appear complete.
+```mermaid
+erDiagram
+    LEASE_CONTRACTS ||--o{ LEASE_PARTIES : involves
+    LEASE_CONTRACTS ||--o{ LEASE_ASSETS : covers
+    LEASE_CONTRACTS ||--o{ LEASE_CLASSIFICATIONS : assessed_by
+    LEASE_CONTRACTS ||--o{ LEASE_CONTRACTUAL_SCHEDULES : defines
+    LEASE_CONTRACTS ||--o{ LEASE_ACCOUNTING_SCHEDULES : measures
+    LEASE_CONTRACTS ||--o{ LEASE_EVENTS_OUTBOX : emits
 
-## 11. Related normative documents
+    NOVATED_PACKAGING_PROFILES ||--o{ NOVATED_DEEDS : holds
+    NOVATED_PACKAGING_PROFILES ||--o{ NOVATED_DEDUCTION_SCHEDULES : instructs
+    NOVATED_PACKAGING_PROFILES ||--o{ NOVATED_POOL_TRANSACTIONS : records
+    NOVATED_DEEDS ||--o{ NOVATED_DEDUCTION_INBOX : receives_ack
 
-- [Leasing Domain Model and Accounting Boundaries](../leasing-domain-model.md) — domain concepts, classification and lifecycle invariants.
-- [Leasing Accounting Profiles](../leasing-accounting-profiles.md) — supported accounting scope and deferred capabilities.
-- [Australian Employee-Vehicle Tax, FBT and RFBA](../australian-employee-vehicle-fbt-rfba.md) — FBT, RFBA, operating-cost/logbook and ECM forecast requirements.
-- [Accounting Posting Rules Register](../accounting-posting-rules-register.md) — source-verified producers and Books handlers.
-- [ADR-0011](../../adr/0011-canonical-lease-module-consolidation.md) — canonical module and compatibility path.
-- [ADR-0010](../../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md) — outbox delivery contract.
-- [#230](https://github.com/chrissherlock/entry/issues/230) — Lease-to-Books lifecycle posting contracts.
-- [#402](https://github.com/chrissherlock/entry/issues/402) — canonical Novated packaging profile and service parity.
-- [#508](https://github.com/chrissherlock/entry/issues/508) — current alpha Novated closure/write-off lifecycle.
-- [#512](https://github.com/chrissherlock/entry/issues/512) — employee-vehicle agreement, evidence-backed accounting classification, and conduit payroll/remittance, tax/clearing, packaging-pool and external-settlement event contracts.
+    LEASE_CONTRACTS {
+        string id PK
+        string entity_id
+        string ledger_id
+        string contract_number
+        string product_type
+        string status
+        string currency
+        int initial_liability_cents
+        string commencement_date
+        string end_date
+    }
+    LEASE_CLASSIFICATIONS {
+        string id PK
+        string contract_id FK
+        string standard_code
+        string accounting_mode
+        string effective_date
+        string status
+        string assessed_by
+        string approved_by
+        string predecessor_id
+    }
+    LEASE_ACCOUNTING_SCHEDULES {
+        string id PK
+        string contract_id FK
+        int period_no
+        string period_date
+        int opening_liability_cents
+        int interest_cents
+        int principal_cents
+        int rou_amortisation_cents
+        int closing_liability_cents
+    }
+    NOVATED_PACKAGING_PROFILES {
+        string id PK
+        string entity_id
+        string employee_ref
+        string provider_name
+        string status
+    }
+    NOVATED_DEEDS {
+        string id PK
+        string profile_id FK
+        string vehicle_vin
+        int financed_amount_cents
+        int residual_value_cents
+        int term_months
+        string fbt_method
+        string status
+    }
+    NOVATED_POOL_TRANSACTIONS {
+        string id PK
+        string profile_id FK
+        string deed_id FK
+        string tx_type
+        int amount_cents
+        string source_ack_id
+        string effective_date
+    }
+    LEASE_EVENTS_OUTBOX {
+        string id PK
+        string aggregate_id
+        string event_type
+        string idempotency_key
+        string delivery_state
+        string books_event_id
+        string books_journal_entry_id
+    }
+```
+
+---
+
+## 7. Outbox, Inter-Module Flows & Event Contracts
+
+- **Outbound (`lease_events_outbox` → `Entry.Books`):** Uses the shared destination-neutral delivery lifecycle (`PENDING → LEASED → ACKNOWLEDGED | RETRY_WAIT | DEAD_LETTER`). Each row stores `outbox_id`, `idempotency_key`, `books_event_id`, and `books_journal_entry_id` separately.
+- **Inbound (`Entry.Pay` → `Entry.Lease`):** Signed HTTP inbox (`POST /leasing/api/v1/inbox/payroll-deduction-acknowledgements`) verifies HMAC signature, entity/ledger scope, and idempotency key before crediting a novated packaging profile's pool balance (`#541`).
+
+```mermaid
+sequenceDiagram
+    participant Pay as Entry.Pay
+    participant Lease as Entry.Lease
+    participant Outbox as lease_events_outbox
+    participant Books as Entry.Books
+
+    Pay->>Lease: POST /inbox/payroll-deduction-acknowledgements<br/>(Signed PAYROLL_DEDUCTION_ACKNOWLEDGED)
+    Lease->>Lease: Verify signature, idempotency & profile/deed scope
+    Lease->>Lease: Credit novated_pool_transactions (immutable)
+    Lease-->>Pay: 200 OK (ack_id, pool_tx_id)
+
+    Note over Lease,Books: Monthly / Remittance / Commencement Posting
+    Lease->>Outbox: Enqueue lease.* event in same DB transaction
+    Outbox->>Books: POST /api/v1/ledger/events (Idempotency-Key)
+    Books->>Books: Validate period, resolve account roles, post balanced journal
+    Books-->>Outbox: 200 OK { books_event_id, books_journal_entry_id }
+    Outbox->>Outbox: Mark ACKNOWLEDGED & store both Books IDs
+```
+
+---
+
+## 8. Permissions, Permission Sets, Capability Graph & Actor/Use-Case Diagram
+
+### 8.1 Capability Catalogue
+
+| Capability Key | Kind | Control Role | UI Slot / Action |
+| :--- | :--- | :--- | :--- |
+| `lease:contract:read` | `read` | Observer | View commercial leases, schedules, and novated profiles |
+| `lease:contract:create` | `write` | Maker | Draft contracts, novated deeds, and deduction instructions |
+| `lease:classification:assess` | `write` | Maker | Prepare evidence-backed accounting classification assessments |
+| `lease:classification:approve` | `approve` | Checker | Approve classifications, successor reclassifications, and modifications |
+| `lease:schedule:post` | `approve` | Checker | Trigger commencement, monthly accrual, and termination outbox events |
+| `lease:outbox:recover` | `admin` | Operator/Admin | Retry, replay, or reconcile dead-lettered outbox entries |
+
+### 8.2 Actor & Use-Case Diagram (UML Use-Case)
+
+```mermaid
+flowchart LR
+    MAKER(["Lease Operator<br/>(Maker)"])
+    CHECKER(["Lease Approver /<br/>Accountant (Checker)"])
+    ADMIN(["Tenant Admin<br/>(IAM / Config)"])
+    AUDITOR(["Auditor /<br/>Read-Only"])
+    PAYSYS(["Entry.Pay<br/>(System Actor)"])
+
+    subgraph LeaseBoundary["Entry.Lease System Boundary"]
+        UC1(("Draft Commercial Lease<br/>& Novated Deed"))
+        UC2(("Prepare Classification<br/>Evidence Packet"))
+        UC3(("Approve Classification,<br/>Modification & Termination"))
+        UC4(("Generate ROU / Liability<br/>& Residual Schedules"))
+        UC5(("Record Packaging Pool<br/>& Remittance Facts"))
+        UC6(("Reconcile Control Balances<br/>& Recover Outbox"))
+        UC7(("Ingest Signed Payroll<br/>Deduction Ack"))
+        UC8(("Configure Roles &<br/>Inspect Audit Trail"))
+    end
+
+    MAKER --> UC1
+    MAKER --> UC2
+    MAKER --> UC4
+    MAKER --> UC5
+    CHECKER --> UC3
+    CHECKER --> UC6
+    AUDITOR --> UC6
+    ADMIN --> UC8
+    PAYSYS --> UC7
+```
+
+---
+
+## 9. Segregation of Controls, Roles & Duties (SoD) — And How It Drives UI/UX
+
+| Governance Mode | Enforcement Rule | UI/UX Behaviour |
+| :--- | :--- | :--- |
+| **Single-Owner (Personal)** | Maker and Checker may be the same user (e.g. managing own novated lease). | Approval buttons remain enabled with an explicit "Self-Approved (Single-Owner Mode)" audit stamp. |
+| **Two-Party (Four-Eyes)** | User who drafted a contract, classification, modification, or termination cannot approve it. | The **Approve** button is disabled with a plain-English tooltip: *"You prepared this assessment. A second co-owner must approve it."* |
+| **Business (Maker / Checker)** | Strict `SOD-CRIT-02` (Module Admin vs. Approver), `SOD-HIGH-03` (Lease Operator vs. Books Control Override), and Maker vs. Checker on `lease:classification:approve` and `lease:schedule:post`. | Makers see **Submit for Approval**; Checkers see an **Awaiting Approval** queue; Admin Duty sessions cannot see or click operational posting buttons. |
+
+---
+
+## 10. REST API Surface & Functional Mapping
+
+Base path: `/leasing/api/v1` (legacy `/leases/api/v1` redirects/adapts per `ADR-0011`).
+
+| Method & Path | Purpose | Required Capability |
+| :--- | :--- | :--- |
+| `GET /status` | Module health, migration version, outbox backlog count | Authenticated |
+| `GET /contracts` · `POST /contracts` | List or draft commercial/equipment lease contracts | `lease:contract:read` / `:create` |
+| `GET /contracts/:id` · `PATCH /contracts/:id` | Read or edit draft contract terms, assets, and parties | `lease:contract:read` / `:create` |
+| `POST /contracts/:id/classifications` | Submit evidence-backed classification assessment | `lease:classification:assess` |
+| `POST /contracts/:id/classifications/:cid/approve` | Independently approve classification or successor | `lease:classification:approve` |
+| `POST /contracts/:id/commence` | Commence lease and enqueue `lease.commenced` | `lease:schedule:post` |
+| `POST /contracts/:id/modifications` · `POST /contracts/:id/terminate` | Process CPI/term remeasurement or fact-specific termination | `lease:classification:approve` |
+| `GET /novated-packaging-profiles` · `POST /novated-packaging-profiles` | Manage employee-vehicle packaging profiles | `lease:contract:read` / `:create` |
+| `GET /novated-deeds` · `POST /novated-deeds` | Manage vehicle deeds, ATO residuals, and payout facts | `lease:contract:read` / `:create` |
+| `POST /novated-packaging-profiles/:id/opening-balance` | Post profile-scoped opening balance event | `lease:schedule:post` |
+| `POST /inbox/payroll-deduction-acknowledgements` | Receive signed `Entry.Pay` deduction confirmation | Signed Service Token |
+| `GET /outbox` · `POST /outbox/dispatch` · `POST /outbox/:id/retry` | Inspect, dispatch, and recover outbox events (`#496`) | `lease:outbox:recover` |
+| `GET /reconciliation/control-balances?asOf=YYYY-MM-DD` | Tie out ROU Asset & Lease Liability to `Entry.Books` | `lease:contract:read` |
+
+---
+
+## 11. Common Platform Functionality & Shared Infrastructure
+
+- **Tenant & Entity Scoping:** All routes extract `tenantSlug`, `entityId`, and `ledgerId` from verified session/request context; cross-entity access returns `403`.
+- **Shared Outbox Engine:** Uses `src/infrastructure/outbox/` destination-neutral lease/retry/dead-letter state machine and HMAC event signing.
+- **Audit Trail:** Every state transition, classification approval, residual override, and outbox replay writes an immutable audit log entry with actor ID, role, timestamp, before/after snapshot, and reason code.
+- **Idempotency:** All mutating endpoints and outbox dispatches honour `Idempotency-Key` headers to prevent duplicate schedules or journals on network retry.
+
+---
+
+## 12. UI/UX Architecture, ASCII Wireframes, Role-to-UI Mapping & Form Contracts
+
+### 12.1 Workbench Layout (`/v2/#leasing`)
+
+Follows Entry v2 Daintree standards: 3 concise headline KPIs (no clutter cards), underline tab navigation, and full-page inline creation/editing forms (never cramped modals).
+
+```text
++---------------------------------------------------------------------------------+
+| Entry.Lease   [v2.0 Daintree]                          [+ New Lease / Novated]  |
+| Commercial AASB 16 leases, ROU schedules & employee-vehicle novated packaging.  |
++---------------------------------------------------------------------------------+
+|  [ ACTIVE LEASES ]      [ LEASE LIABILITY ]        [ PENDING APPROVALS ]        |
+|  4 contracts            $412,850.00                1 classification             |
++---------------------------------------------------------------------------------+
+|  Contracts   |  Novated Packaging  |  Schedules & Accruals  |  Reconciliation   |
+|  =========                                                                      |
+|  [Filter contracts...]  Status: [All v]   Mode: [All v]                         |
+|  -----------------------------------------------------------------------------  |
+|  CONTRACT      COUNTERPARTY      MODE               LIABILITY      STATUS       |
+|  LSE-2026-01   Harbour Towers    Employer Lessee    $380,400.00    Active       |
+|  NOV-2026-02   FleetPlus (EV)    Conduit Payroll    $32,450.00     Active       |
++---------------------------------------------------------------------------------+
+```
+
+### 12.2 Role-to-UI Mapping
+
+| Role | Visible Tabs | Primary Actions |
+| :--- | :--- | :--- |
+| **Maker (Lease Operator)** | Contracts, Novated Packaging, Schedules, Reconciliation | `+ New Lease / Novated`, `Attach Evidence`, `Submit Classification` |
+| **Checker (Approver)** | All tabs + **Approvals** badge | `Approve Classification`, `Post Commencement`, `Approve Termination` |
+| **Auditor / Observer** | All tabs (read-only) | `Export Schedule CSV`, `Inspect Control Tie-Out` |
+| **Admin Duty** | Hidden (Admin Duty cannot access operator workbenches) | Managed via Settings → People & Access |
+
+### 12.3 Inline Form Contract: New Commercial Lease / Novated Deed
+
+| Field | Type & Constraints | Validation & Behaviour |
+| :--- | :--- | :--- |
+| `product_type` | Segmented toggle (`Commercial Lease` / `Novated Vehicle`) | Switches form sections between AASB 16 commercial fields and ATO novated deed fields. |
+| `counterparty_name` | Text (required, 2–120 chars) | Lessor or novated financier/packaging provider. |
+| `commencement_date` / `term_months` | ISO Date / Integer (1–600) | Computes end date and minimum ATO statutory residual % for novated leases. |
+| `payment_amount_cents` & `frequency` | Currency input / Enum (`WEEKLY`, `FORTNIGHTLY`, `MONTHLY`, `QUARTERLY`) | Converted to integer cents; never accepts floating-point strings in API payload. |
+| `discount_rate_bps` | Basis points (e.g. `625` = 6.25% p.a.) | Required for `EMPLOYER_LESSEE` and `HEAD_LEASE_AND_SUBLEASE`; hidden for `CONDUIT_PAYROLL_ONLY`. |
+| `classification_evidence` | File / reference URI + rationale text | Mandatory before **Submit for Approval** is enabled. |
+
+---
+
+## 13. Failure Modes, Error Catalogue & Operational Diagnostics
+
+| Error Code | HTTP | Cause | Operator / Recovery Action |
+| :--- | :---: | :--- | :--- |
+| `LEASE_CLASSIFICATION_UNAPPROVED` | `409` | Attempted to commence a lease without an approved classification assessment | Submit evidence packet and have an independent Checker approve it. |
+| `LEASE_SOD_SELF_APPROVAL_BLOCKED` | `403` | Maker attempted to approve their own classification or termination in Two-Party/Business mode | Assign a different user with `lease:classification:approve` to review. |
+| `LEASE_PERIOD_LOCKED` | `409` | Effective posting date falls inside a closed `Entry.Books` period | Adjust effective date to the next open period or request a period unlock in Books. |
+| `LEASE_ATO_RESIDUAL_BELOW_MINIMUM` | `422` | Novated residual value is below the statutory ATO minimum for the selected term | Increase residual amount to at least the statutory percentage or adjust lease term. |
+| `LEASE_INBOX_SIGNATURE_INVALID` | `401` | `Entry.Pay` deduction acknowledgement failed HMAC verification | Inspect shared signing key rotation and replay from `Entry.Pay` acknowledgement outbox. |
+| `LEASE_OUTBOX_DEAD_LETTERED` | `502` | `Entry.Books` rejected an outbox event after maximum retries | Open **Reconciliation → Outbox Recovery**, inspect rejection payload, fix mapping, and replay. |
+
+---
+
+## 14. Test & Verification Matrix
+
+| Test Layer | Suite / File Focus | Key Assertions |
+| :--- | :--- | :--- |
+| **Unit — Accounting Engine** | `accounting-engine.js`, `ato-residual.js`, `novated-lease-engine.js` | Exact integer-cent PV discounting, final-period rounding absorption, ATO residual brackets, EV FBT/RFBA rules. |
+| **Contract — Classification & Lifecycle** | `enterprise-service.js` | Fail-closed on unapproved classification; immutable approved assessments; successor reclassification chain (`#528`). |
+| **Integration — Outbox & Inbox** | `outbox-dispatcher.js`, `employee-vehicle-event-contracts.js` | Signed Payroll deduction inbox idempotency (`#541`); separate storage of `outbox_id`, `books_event_id`, `books_journal_entry_id`. |
+| **Architecture & SoD** | `test/architecture/module-registry/*`, `rbac.js` | Control account ownership (`entry.lease`); Maker/Checker separation under Two-Party and Business modes. |
+
+---
+
+## 15. Non-Goals, Boundaries & Future Extension Points
+
+- **Non-Goals:** `Entry.Lease` does not act as a fleet telematics/GPS tracker, does not execute bank EFT/ABA files directly, and does not author ad-hoc general ledger journals outside its versioned event contracts.
+- **Extension Points:** Multi-currency foreign-lease FX remeasurement under AASB 121, automated lessor sublease net-investment schedules, and bulk CPI indexation imports from official statistical feeds.
