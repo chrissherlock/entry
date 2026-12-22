@@ -338,6 +338,17 @@ NODE
           render_template "$UNIT_TPL" "" "$SVC_USER" "$SVC_GROUP" "" "$SYSTEMD_DATA_DIR" "$SYSTEMD_ENV_FILE" "$SYSTEMD_HOST" "$SYSTEMD_PORT" "$SYSTEMD_NODE_ENV"
           exit 0
         fi
+        ACCESS_PREFLIGHT_ARGS=(
+          --install-root "$REPO_DIR"
+          --launcher "$REPO_DIR/scripts/start-entry.sh"
+          --package-json "$REPO_DIR/package.json"
+          --dependencies "$REPO_DIR/node_modules"
+          --environment-file "$SYSTEMD_ENV_FILE"
+          --data-directory "$SYSTEMD_DATA_DIR"
+          --service-user "$SVC_USER"
+          --service-group "$SVC_GROUP"
+        )
+        "$NODE_BIN" "$REPO_DIR/scripts/verify-system-service-access.mjs" "${ACCESS_PREFLIGHT_ARGS[@]}"
         chmod +x "$REPO_DIR/scripts/start-entry.sh"
         render_template "$UNIT_TPL" "" "$SVC_USER" "$SVC_GROUP" "" "$SYSTEMD_DATA_DIR" "$SYSTEMD_ENV_FILE" "$SYSTEMD_HOST" "$SYSTEMD_PORT" "$SYSTEMD_NODE_ENV" > "$UNIT_DEST"
         systemctl daemon-reload
