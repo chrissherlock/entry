@@ -231,7 +231,7 @@ export function createPayablesApp({
     }
   });
 
-  router.post('/api/v1/suppliers', authMw, (req, res) => {
+  router.post('/api/v1/suppliers', authMw, requirePayablesCapability('payables:supplier:manage'), (req, res) => {
     try {
       const supplier = getContext(req).service.createSupplier(req.body ?? {});
       res.status(201).json({ supplier });
