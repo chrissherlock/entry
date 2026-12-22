@@ -20,6 +20,7 @@ System-wide deployment policy is stored in the versioned, root-owned configurati
 | [`read-deployment-config.mjs`](../scripts/read-deployment-config.mjs) | Parses and validates versioned system-wide deployment JSON; rejects unknown keys, unsupported versions, unsafe paths, symlinked config/parent paths and writable config files/directories. | Shared reader for system-wide installer/service/migration tooling; invoked as `node scripts/read-deployment-config.mjs --file /etc/entry/entry.json --require-root-owner`. |
 | [`write-deployment-config.mjs`](../scripts/write-deployment-config.mjs) | Creates or updates `/etc/entry/entry.json` atomically, imports legacy non-secret settings once, preserves existing operator values, and provisions the configured runtime environment file without copying secrets into deployment JSON. | Internal helper called by `install-entry.sh` before npm lifecycle scripts; direct invocation requires root and explicit service identity. |
 | [`migrate-deployment-config.mjs`](../scripts/migrate-deployment-config.mjs) | Plans and explicitly applies sequential deployment-schema migrations; creates and verifies a protected backup before atomic replacement, and never changes persistent storage paths or reads the runtime environment file. | Dry-run with `--dry-run`; apply only with `--apply`. The installer invokes it only when the operator supplies `--system --migrate-config`. |
+| [`copy-legacy-data.mjs`](../scripts/copy-legacy-data.mjs) | Inspects, copies and verifies the legacy `<install-root>/src/data` tree without following symlinks or deleting the source. Applies explicit service UID/GID ownership and restrictive modes; refuses destination collisions and special files. | Dry-run/report by default; use `--apply` only after reviewing the manifest. This is the copy engine for #761; it does not stop services or change configuration. |
 
 ## Safe reading of data-directory settings
 
@@ -332,3 +333,40 @@ Older system-wide installations may have persistent data under `<install-root>/s
 - [Installation and deployment guide](../INSTALL.md)
 - [Supported platforms and component compatibility](../supported-platforms.md)
 - [Systemd service template](../deploy/systemd/entry-system.service)
+
+
+## Non-destructive legacy data copy engine
+
+### `copy-legacy-data.mjs`
+
+This helper is the filesystem-copy component of the explicit legacy data migration. It is intentionally separate from service orchestration and deployment-config updates.
+
+The helper accepts only the exact legacy source path `<installation.root>/src/data`. It scans the tree without following symlinks and refuses special filesystem entries, source/destination overlap, unsafe destination-parent paths, empty sources and an existing destination. The dry-run output contains a deterministic relative-path manifest, file sizes and SHA-256 digests. SQLite databases, WAL/SHM sidecars, attachments and setup-token files are copied as opaque regular files; the helper does not open or rewrite SQLite databases.
+
+Apply mode requires explicit numeric service UID/GID values and root privileges. Directories are created as `0750`, regular files as `0640`, and ownership is set to the configured service identity. Files are copied through no-follow file descriptors, hashed while copying, fsynced, and independently re-inspected at the destination. The source is re-inspected after copying and must still match the initial manifest. A failed/interrupted copy leaves the source unchanged and deliberately retains any incomplete destination for operator inspection; it is never automatically deleted.
+
+**Dry-run/report:**
+
+```bash
+node scripts/copy-legacy-data.mjs \
+  --install-root /opt/entry \
+  --destination /var/lib/entry \
+  --uid 991 --gid 991
+```
+
+**Explicit copy:**
+
+```bash
+sudo node scripts/copy-legacy-data.mjs \
+  --install-root /opt/entry \
+  --destination /var/lib/entry \
+  --uid 991 --gid 991 --apply
+```
+
+Replace the UID/GID with the numeric identity configured in `/etc/entry/entry.json`; do not assume the example values. The script prints a JSON manifest/report to stdout and diagnostics to stderr. It does not stop or start `entry.service`, update deployment config, rewrite the runtime environment file, or install the systemd unit. Those operations belong to the higher-level migration workflow.
+
+Focused tests:
+
+```bash
+node --test test/scripts/copy-legacy-data.test.js
+```
