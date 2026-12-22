@@ -46,8 +46,9 @@ export function decodeEnvValue(source, key = 'value') {
 }
 
 /**
- * Read only the path settings needed by the system-wide installer.
- * Unrelated .env entries are ignored; no shell is invoked.
+ * Read a small allowlist of legacy settings needed to bootstrap deployment
+ * configuration. Unrelated .env entries (especially secrets) are ignored;
+ * no shell is invoked.
  */
 export function parseEnvSettings(content, keys = ['DATA_DIR', 'DB_PATH', 'HOST', 'PORT', 'NODE_ENV']) {
   if (typeof content !== 'string' || content.includes('\0')) {
@@ -69,6 +70,7 @@ export function parseEnvSettings(content, keys = ['DATA_DIR', 'DB_PATH', 'HOST',
   return settings;
 }
 
+/** Read only DATA_DIR and DB_PATH for path resolution. */
 export function parseEnvPathSettings(content) {
   return parseEnvSettings(content, ['DATA_DIR', 'DB_PATH']);
 }
