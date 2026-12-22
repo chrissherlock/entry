@@ -51,6 +51,27 @@ test('bootstraps config from legacy DATA_DIR and runtime settings without import
   assert.doesNotMatch(written, /do-not-copy/);
 });
 
+test('refuses a first-install override that would abandon existing legacy DATA_DIR', (t) => {
+  const f = fixture(t);
+  fs.writeFileSync(f.envFile, "DATA_DIR='/srv/old-entry-data'\n");
+  assert.throws(() => writeDeploymentConfig({
+    filePath: f.configFile,
+    installRoot: '/opt/entry',
+    serviceUser: 'entrysvc',
+    serviceGroup: 'entry',
+    legacyEnvFile: f.envFile,
+    overrides: {
+      storage: {
+        dataDirectory: '/srv/new-entry-data',
+        environmentFile: path.join(f.root, 'runtime.env'),
+      },
+    },
+    requireRootOwner: false,
+  }), /existing legacy data directory requires the explicit verified migration workflow/);
+  assert.equal(fs.existsSync(f.configFile), false);
+  assert.equal(fs.existsSync(path.join(f.root, 'runtime.env')), false);
+});
+
 test('imports legacy DB_PATH parent only when DATA_DIR is absent', (t) => {
   const f = fixture(t);
   fs.writeFileSync(f.envFile, "DB_PATH='../shared/catalog.db'\n");
