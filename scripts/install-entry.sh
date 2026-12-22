@@ -44,6 +44,8 @@ DATA_DIR_RESOLVED="false"
 MIGRATE_CONFIG="false"
 NODE_BIN_OVERRIDE_SET="false"
 [[ -n "${NODE_BIN:-}" ]] && NODE_BIN_OVERRIDE_SET="true"
+NPM_BIN_OVERRIDE_SET="false"
+[[ -n "${NPM_BIN:-}" ]] && NPM_BIN_OVERRIDE_SET="true"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -133,13 +135,6 @@ fi
 NODE_BIN_DIR="$(cd -P "$(dirname "$NODE_BIN")" && pwd)"
 PATH="$NODE_BIN_DIR:$PATH"
 export NODE_BIN PATH
-NPM_BIN="${NPM_BIN:-$(command -v npm || true)}"
-if [[ -z "$NPM_BIN" || ! -x "$NPM_BIN" ]]; then
-  echo "Error: npm was not found alongside the selected Node.js environment." >&2
-  echo "Ensure the selected Node installation provides npm, or set NPM_BIN explicitly." >&2
-  exit 1
-fi
-export NPM_BIN
 if [[ "$MIGRATE_CONFIG" == "true" && "$SYSTEM_WIDE" != "true" ]]; then
   echo "Error: --migrate-config is only valid with --system." >&2
   exit 2
@@ -501,6 +496,49 @@ if [[ "$SYSTEM_WIDE" == "true" ]]; then
       --data-dir "$DATA_DIR" --service-user "$SVC_USER" --service-group "$SVC_GROUP"
   fi
 fi
+
+# Resolve NODE_BIN from the effective runtime environment only when the
+# installer invocation did not explicitly select one. Parse it as data; do not
+# source .env during installation.
+if [[ "$NODE_BIN_OVERRIDE_SET" != "true" && -f "$ENV_FILE" ]]; then
+  CONFIGURED_NODE_BIN="$("$NODE_BIN" --input-type=module - "$INSTALL_DIR" "$ENV_FILE" <<'NODE'
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+const installDir = process.argv[2];
+const envPath = process.argv[3];
+const { parseEnvSettings } = await import(pathToFileURL(path.join(installDir, 'scripts', 'read-env-file.mjs')).href);
+const settings = parseEnvSettings(fs.readFileSync(envPath, 'utf8'), ['NODE_BIN']);
+process.stdout.write(settings.NODE_BIN || '');
+NODE
+)"
+  if [[ -n "$CONFIGURED_NODE_BIN" ]]; then
+    NODE_BIN="$CONFIGURED_NODE_BIN"
+    if [[ ! -x "$NODE_BIN" ]]; then
+      echo "Error: NODE_BIN configured in $ENV_FILE is not executable: $NODE_BIN" >&2
+      exit 1
+    fi
+    NODE_BIN_DIR="$(cd -P "$(dirname "$NODE_BIN")" && pwd)"
+    PATH="$NODE_BIN_DIR:$PATH"
+    export NODE_BIN PATH
+    if ! check_node; then
+      echo "Error: NODE_BIN configured in $ENV_FILE does not support built-in node:sqlite (Node >= 22.5 required)." >&2
+      exit 1
+    fi
+  fi
+fi
+
+# Resolve npm after the final Node selection. npm's normal /usr/bin/env node
+# shebang therefore resolves to the same executable used by the application.
+if [[ "$NPM_BIN_OVERRIDE_SET" != "true" ]]; then
+  NPM_BIN="$(command -v npm || true)"
+fi
+if [[ -z "$NPM_BIN" || ! -x "$NPM_BIN" ]]; then
+  echo "Error: npm was not found in the selected Node.js environment." >&2
+  echo "Ensure that Node installation provides npm, or set NPM_BIN explicitly." >&2
+  exit 1
+fi
+export NPM_BIN
 
 # 5. Install npm dependencies only after path configuration has passed preflight.
 echo "==> Installing Node dependencies..."
