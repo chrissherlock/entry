@@ -69,6 +69,8 @@ function runSystemDryRun(configPath, args = []) {
 
 test('system-wide installer passes its persisted data directory to service installation', () => {
   assert.match(installerScript, /install-service\.sh" --system --data-dir "\$DATA_DIR"/);
+  const serviceSource = fs.readFileSync(serviceScript, 'utf8');
+  assert.match(serviceSource, /render_template "\$UNIT_TPL" "" "\$SVC_USER" "\$SVC_GROUP" "" "\$SYSTEMD_DATA_DIR" "\$SYSTEMD_ENV_FILE" "\$SYSTEMD_HOST" "\$SYSTEMD_PORT" "\$SYSTEMD_NODE_ENV" > "\$UNIT_DEST"/);
 });
 
 test('systemd template receives the same configured data path for runtime and sandbox', () => {
