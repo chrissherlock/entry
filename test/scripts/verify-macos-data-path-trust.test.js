@@ -14,7 +14,14 @@ const entries = new Map([
 function fixture({ overrides = {}, acl = {}, groupNames = {} } = {}) {
   const stats = new Map([...entries, ...Object.entries(overrides)]);
   const fsApi = {
-    realpathSync: (target) => target,
+    realpathSync(target) {
+      if (!stats.has(target)) {
+        const error = new Error('missing');
+        error.code = 'ENOENT';
+        throw error;
+      }
+      return target;
+    },
     lstatSync(target) {
       const value = stats.get(target);
       if (!value) {
@@ -164,6 +171,69 @@ test('rejects arbitrary root-owned sticky shared ancestors', () => {
   assert.throws(() => verify({
     overrides: { '/Users': { uid: 0, gid: 0, mode: 0o041777 } },
   }), /Unrecognised sticky shared ancestor/);
+});
+
+test('accepts a missing default leaf only when its existing parent is trusted and writable', () => {
+  const f = fixture();
+  const result = verifyMacOSDataPathTrust({
+    target: root + '/new-data',
+    allowMissingTarget: true,
+    fsApi: f.fsApi,
+    runner: f.runner,
+    platform: 'darwin',
+    uid,
+    username: 'chris',
+  });
+  assert.equal(result.directory, root + '/new-data');
+  assert.equal(result.targetExists, false);
+  assert.equal(result.components, 3);
+});
+
+test('rejects a missing target unless the caller explicitly permits the default leaf', () => {
+  const f = fixture();
+  assert.throws(() => verifyMacOSDataPathTrust({
+    target: root + '/new-data',
+    fsApi: f.fsApi,
+    runner: f.runner,
+    platform: 'darwin',
+    uid,
+    username: 'chris',
+  }), /ENOENT|missing/);
+});
+
+test('rejects a missing target when its immediate parent is also missing', () => {
+  const f = fixture();
+  assert.throws(() => verifyMacOSDataPathTrust({
+    target: root + '/missing/new-data',
+    allowMissingTarget: true,
+    fsApi: f.fsApi,
+    runner: f.runner,
+    platform: 'darwin',
+    uid,
+    username: 'chris',
+  }), /ENOENT|missing/);
+});
+
+test('rejects a missing target when its parent cannot be written by the current UID', () => {
+  const f = fixture();
+  const originalAccess = f.fsApi.accessSync;
+  f.fsApi.accessSync = (target, mode) => {
+    if (target === root && (mode & 2) !== 0) {
+      const error = new Error('permission denied');
+      error.code = 'EACCES';
+      throw error;
+    }
+    originalAccess(target, mode);
+  };
+  assert.throws(() => verifyMacOSDataPathTrust({
+    target: root + '/new-data',
+    allowMissingTarget: true,
+    fsApi: f.fsApi,
+    runner: f.runner,
+    platform: 'darwin',
+    uid,
+    username: 'chris',
+  }), /permission denied/);
 });
 
 test('rejects use outside macOS', () => {
