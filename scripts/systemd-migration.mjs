@@ -78,10 +78,12 @@ export function createSystemdMigrationController({
     stopAndVerifyInactive() {
       run('systemctl', ['stop', serviceName]);
       const activeState = run('systemctl', ['show', '--property=ActiveState', '--value', serviceName]).trim();
-      if (activeState !== 'inactive') {
-        throw new Error('Entry service did not become inactive (ActiveState=' + (activeState || 'unknown') + ')');
+      const mainPid = run('systemctl', ['show', '--property=MainPID', '--value', serviceName]).trim();
+      if (activeState !== 'inactive' || mainPid !== '0') {
+        throw new Error('Entry service did not become fully inactive (ActiveState='
+          + (activeState || 'unknown') + ', MainPID=' + (mainPid || 'unknown') + ')');
       }
-      return Object.freeze({ stopped: true, activeState });
+      return Object.freeze({ stopped: true, activeState, mainPid: 0 });
     },
 
     installGeneratedUnit({ config: inputConfig, activate = false, expectedPrevious } = {}) {
@@ -389,7 +391,11 @@ async function probeReadyz(config) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 2_000);
   try {
-    const response = await fetch('http://' + config.runtime.host + ':' + config.runtime.port + '/readyz', {
+    let host = config.runtime.host;
+    if (host === '0.0.0.0') host = '127.0.0.1';
+    if (host === '::') host = '::1';
+    if (host.includes(':') && !host.startsWith('[')) host = '[' + host + ']';
+    const response = await fetch('http://' + host + ':' + config.runtime.port + '/readyz', {
       method: 'GET',
       cache: 'no-store',
       signal: controller.signal,
