@@ -34,6 +34,19 @@ test('accepts a private path when ACL inspection succeeds and the service group 
   assert.equal(result.serviceGid, f.gid);
 });
 
+test('allows a root-owned sticky shared ancestor without granting the same exception to the target', (t) => {
+  const f = fixture(t);
+  const runner = (command, args, options) => {
+    if (command === 'getfacl' && args.at(-1) === '/tmp') {
+      return { status: 0, stdout: 'user::rwx\ngroup::rwx\nother::rwx\n' };
+    }
+    return f.runner(command, args, options);
+  };
+  const result = verifyLinuxDataPathTrust({ target: f.target, serviceUser: 'service', serviceGroup: 'entry-test', runner });
+  assert.equal(result.target, f.target);
+  assert.throws(() => verifyLinuxDataPathTrust({ target: '/tmp', serviceUser: 'service', serviceGroup: 'entry-test', runner }), /writable by everyone/);
+});
+
 test('rejects a group-writable component when another account shares its GID', (t) => {
   const f = fixture(t, { outsiderGroups: String(fallbackGid()) });
   fs.chmodSync(f.target, 0o770);
