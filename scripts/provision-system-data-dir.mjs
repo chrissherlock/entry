@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { verifyLinuxDataPathTrust } from './verify-linux-data-path-trust.mjs';
 
 export const DEFAULT_SYSTEM_DATA_DIRECTORY = '/var/lib/entry';
 const DIRECTORY_MODE = 0o2770;
@@ -74,7 +75,7 @@ export function provisionSystemDataDirectory({
   dataDirectory, serviceUser, serviceGroup, serviceUid, serviceGid,
   managedDefaultDirectory = DEFAULT_SYSTEM_DATA_DIRECTORY,
   fsApi = fs, verifyWriteAccess = verifyAsServiceUser,
-  requireRoot = true, requireProtectedParents = true, ownerUid = 0,
+  requireRoot = true, requireProtectedParents = true, ownerUid = 0, verifyPathTrust = verifyLinuxDataPathTrust,
 } = {}) {
   if (dataDirectory !== managedDefaultDirectory || dataDirectory !== DEFAULT_SYSTEM_DATA_DIRECTORY) {
     throw new Error('Automatic provisioning is limited to the installer-managed default ' + DEFAULT_SYSTEM_DATA_DIRECTORY
