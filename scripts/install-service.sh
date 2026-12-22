@@ -290,12 +290,12 @@ NODE
           exit 1
         fi
         if command -v runuser >/dev/null 2>&1; then
-          if ! runuser -u "$SVC_USER" -- test -r "$SYSTEMD_ENV_FILE"; then
+          if ! runuser -u "$SVC_USER" -g "$SVC_GROUP" -- test -r "$SYSTEMD_ENV_FILE"; then
             echo "Error: configured service user cannot read runtime environment file: $SYSTEMD_ENV_FILE" >&2
             exit 1
           fi
         elif command -v sudo >/dev/null 2>&1; then
-          if ! sudo -n -u "$SVC_USER" -- test -r "$SYSTEMD_ENV_FILE"; then
+          if ! sudo -n -u "$SVC_USER" -g "$SVC_GROUP" -- test -r "$SYSTEMD_ENV_FILE"; then
             echo "Error: configured service user cannot read runtime environment file: $SYSTEMD_ENV_FILE" >&2
             exit 1
           fi
