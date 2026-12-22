@@ -155,6 +155,7 @@ Every module specification **MUST** contain the following **16 sections in exact
   - Empty state copy & primary action (never stuck on `Loading…`).
   - Inline error banners (never raw stack traces or C-style `!=` / internal keys).
   - WCAG 2.2 AA + Entry AAA invariants (`>= 7:1` Light & Dark across all colour palettes, `>= 44×44px` hit targets, `font-variant-numeric: tabular-nums`, keyboard navigation, zero inline `onclick=`, strict CSP).
+  - **Minimal-Pill Discipline:** Use rounded pills **absolutely sparingly** (only for high-signal lifecycle statuses or compact environment markers — never for tabs, filter bars, or dense matrix cells).
 
 ### Section 13 — Failure Modes, Error Catalogue & Operational Diagnostics
 - **Error Code Catalogue:** Table of machine error codes, HTTP statuses, root cause, and user-facing plain-English recovery guidance.
