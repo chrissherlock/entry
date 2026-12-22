@@ -420,7 +420,7 @@ node --test test/scripts/switch-deployment-storage.test.js
 - `stopAndVerifyInactive()` stops the unit and verifies the inactive state.
 - `installGeneratedUnit({ config, expectedPrevious })` installs and reloads without activation; it refuses if the unit changed since preflight, and passing `activate: true` is rejected.
 - `activateAndWaitReady({ config })` is the only normal activation method.
-- `restorePreviousUnit({ snapshot, ... })` restores the captured unit; a rollback restart requires both `restartPreviousService: true` and `configRestored: true`.
+- `restorePreviousUnit({ snapshot, ... })` restores the captured unit only if its bytes and metadata still match the installed snapshot; it refuses to overwrite a later operator edit. A rollback restart requires both `restartPreviousService: true` and `configRestored: true`.
 - Focused tests: `node --test test/scripts/systemd-migration.test.js test/scripts/systemd-data-dir.test.js`.
 
 The default command runner uses argument arrays (never shell interpolation). Unit files and backups must be regular, non-symlink files in a protected real directory. Backups are retained for operator inspection/recovery and are not automatically deleted.
