@@ -171,3 +171,27 @@ export function resolveTrustedErpBooksBaseUrl(req, { serverErpBooksBaseUrl = nul
 
   throw new UntrustedServiceUrlError('Unable to determine trusted Entry.Books base URL.');
 }
+
+/**
+ * Resolves the authoritative Entry.Treasury base URL for operational module
+ * delivery. Client-supplied URLs are accepted only when they match a trusted
+ * server-configured or local origin.
+ */
+export function resolveTrustedErpTreasuryBaseUrl(req, { serverErpTreasuryBaseUrl = null } = {}) {
+  const localPort = req?.socket?.localPort || req?.connection?.localPort || null;
+  const selfOrigin = localPort ? `http://127.0.0.1:${localPort}` : null;
+  const envBase = String(process.env.ENTRY_TREASURY_BASE_URL || '').trim();
+  const configured = serverErpTreasuryBaseUrl || envBase || null;
+  const allowedOrigins = [];
+  if (selfOrigin) {
+    allowedOrigins.push(selfOrigin, `http://localhost:${localPort}`);
+  }
+  if (configured) allowedOrigins.push(assertTrustedServiceUrl(configured, { allowLoopback: true }));
+  const clientSupplied = String(req?.body?.erpTreasuryBaseUrl || '').trim();
+  if (clientSupplied) {
+    return assertTrustedServiceUrl(clientSupplied, { allowedOrigins, allowLoopback: false });
+  }
+  if (configured) return assertTrustedServiceUrl(configured, { allowedOrigins, allowLoopback: true });
+  if (selfOrigin) return selfOrigin;
+  throw new UntrustedServiceUrlError('Unable to determine trusted Entry.Treasury base URL.');
+}
