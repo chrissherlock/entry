@@ -440,19 +440,102 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
 
     const uniqueConflicts = [];
     const seenReasons = new Set();
+    const conflictingModules = new Set();
     for (const mod of tree.modules || []) {
       for (const res of mod.resources || []) {
         for (const cap of res.capabilities || []) {
           for (const c of cap.conflicts || []) {
+            conflictingModules.add(mod.label);
+            if (c.withModuleLabel) conflictingModules.add(c.withModuleLabel);
             const k = `${c.severity}|${c.reason}`;
             if (!seenReasons.has(k)) {
               seenReasons.add(k);
-              uniqueConflicts.push(c);
+              uniqueConflicts.push({
+                ...c,
+                sourceModuleLabel: mod.label,
+                sourceCapLabel: cap.label,
+              });
             }
           }
         }
       }
     }
+
+    const activeUserCount = (state.users || []).filter((u) => u.hasOperationalDuty !== false).length || 1;
+    const isSingleOwner = tree.governanceMode === 'SINGLE_OWNER';
+    const isTwoParty = tree.governanceMode === 'TWO_PARTY_FOUR_EYES';
+    const modListText = [...conflictingModules].join(', ');
+
+    const adviceSteps = [];
+    if (uniqueConflicts.length === 0) {
+      adviceSteps.push(
+        'No action required. This account currently complies with all Separation of Duties rules for the active governance mode.'
+      );
+    } else if (isSingleOwner) {
+      adviceSteps.push(
+        'Single Owner (Solo) mode is active, so these notices are advisory only and do not block day-to-day work.'
+      );
+      adviceSteps.push(
+        'When you add a co-owner, bookkeeper, or team member, go to Settings → Organisation and switch to Two-Party (Four-Eyes) or Business (Maker / Checker), then split creating and approving roles between people.'
+      );
+    } else if (isTwoParty) {
+      adviceSteps.push(
+        'Two-Party (Co-Owner / Four-Eyes) mode is active: both co-owners can create and approve transactions, while Entry.ERP automatically blocks anyone from approving their own entry.'
+      );
+      adviceSteps.push(
+        'Note on 3-way chains: separating Supplier Maintenance → Bill Entry → Payment Batch Release (or Employee Records → Pay Run → Bank Reconciliation) mathematically requires at least 3 distinct people (such as an external bookkeeper or accountant).'
+      );
+    } else {
+      if (activeUserCount <= 1) {
+        adviceSteps.push(
+          'Option 1 (Operating Solo): Only 1 operational user is currently active. Go to Settings → Organisation and switch Governance Mode to Single Owner (Solo) to remove false Maker/Checker conflicts while keeping full audit trails.'
+        );
+        adviceSteps.push(
+          'Option 2 (Adding a Team): Add a second user in Settings → People & Access → Users Directory, then assign Operator (Maker) to one person and Approver (Checker) to the other.'
+        );
+      } else if (activeUserCount === 2) {
+        adviceSteps.push(
+          'Option 1 (Co-Owner Four-Eyes): With 2 active operational users, go to Settings → Organisation and switch to Two-Party (Co-Owner / Four-Eyes) mode so either partner can prepare or approve while never approving their own entry.'
+        );
+        adviceSteps.push(
+          `Option 2 (Split Roles Per Workspace): In Settings → People & Access → Users Directory → Roles & Grants, change this user’s role from Owner to either Operator (Maker) or Approver (Checker) across: ${modListText}.`
+        );
+      } else {
+        adviceSteps.push(
+          `Split Maker and Checker roles: Open Settings → People & Access → Users Directory → Roles & Grants and lower this user’s role from Owner to Operator (Maker) or Approver (Checker) in: ${modListText}.`
+        );
+        adviceSteps.push(
+          'Separate high-risk cross-workspace duties: Keep Bank Statement Reconciliation (Entry.Treasury) separate from Supplier Bill Entry, Customer Receipts, and Payroll Preparation; keep Supplier/Employee master maintenance separate from Payment Release / Pay Run Approval.'
+        );
+      }
+      adviceSteps.push(
+        'Guided 1-Click Remediation: Open Settings → People & Access → SoD Diagnostic & Fixer inside Entry.ERP to apply recommended fixes automatically.'
+      );
+    }
+
+    const conflictsTableHtml =
+      uniqueConflicts.length > 0
+        ? `<table>
+            <thead>
+              <tr>
+                <th>Severity</th>
+                <th>Conflicting Pair</th>
+                <th>Why This Matters</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${uniqueConflicts
+                .map(
+                  (c) => `<tr>
+                    <td><span class="badge ${c.severity === 'BLOCKING' ? 'badge-warn' : ''}">${esc(c.severity === 'BLOCKING' ? 'Blocking' : 'Advisory')}</span></td>
+                    <td><strong>${esc(c.sourceModuleLabel)}:</strong> ${esc(c.sourceCapLabel)}<br/><span class="muted">conflicts with</span> <strong>${esc(c.withModuleLabel)}:</strong> ${esc(c.withLabel)}</td>
+                    <td>${esc(c.reason)}</td>
+                  </tr>`
+                )
+                .join('')}
+            </tbody>
+          </table>`
+        : '<div class="muted" style="margin-top:4px;">No Separation of Duties conflicts detected for this user.</div>';
 
     const moduleSections = (tree.modules || [])
       .map((mod) => {
@@ -551,7 +634,11 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
     .badge { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; border: 1px solid #cbd5e1; background: #ffffff; }
     .badge-direct { background: #dcfce7; border-color: #16a34a; color: #166534; }
     .badge-inherited { background: #dbeafe; border-color: #2563eb; color: #1e40af; }
+    .badge-warn { background: #fef3c7; border-color: #d97706; color: #92400e; }
     .warn-text { color: #92400e; font-weight: 600; }
+    .advice-box { border: 1px solid #bfdbfe; border-left: 4px solid #1d4ed8; border-radius: 8px; padding: 12px 16px; background: #eff6ff; margin-bottom: 22px; page-break-inside: avoid; }
+    .advice-box ol { margin: 8px 0 0; padding-left: 20px; font-size: 13px; }
+    .advice-box li { margin-bottom: 6px; }
     .footer { margin-top: 28px; padding-top: 12px; border-top: 1px solid #cbd5e1; font-size: 11px; color: #64748b; display: flex; justify-content: space-between; }
     @media print {
       body { padding: 12px; }
@@ -587,12 +674,13 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
   </section>
 
   <section class="sod-box ${uniqueConflicts.length ? 'warn' : ''}">
-    <strong>${uniqueConflicts.length ? `Separation of Duties Summary (${uniqueConflicts.length} ${uniqueConflicts.length === 1 ? 'rule' : 'rules'})` : 'Separation of Duties Summary'}</strong>
-    ${
-      uniqueConflicts.length
-        ? `<ul>${uniqueConflicts.map((c) => `<li>${esc(c.reason)}</li>`).join('')}</ul>`
-        : '<div class="muted" style="margin-top:4px;">No Separation of Duties conflicts detected for this user.</div>'
-    }
+    <strong>${uniqueConflicts.length ? `Separation of Duties Conflicts (${uniqueConflicts.length} ${uniqueConflicts.length === 1 ? 'issue' : 'issues'})` : 'Separation of Duties Conflicts'}</strong>
+    <div style="margin-top:8px;">${conflictsTableHtml}</div>
+  </section>
+
+  <section class="advice-box">
+    <strong>How to Resolve These Issues (Recommended Actions)</strong>
+    <ol>${adviceSteps.map((step) => `<li>${esc(step)}</li>`).join('')}</ol>
   </section>
 
   <h2>Workspace Access &amp; UI/UX Breakdown</h2>
