@@ -35,3 +35,35 @@ test('Catalog rejects traversal in persisted Books and ERP database paths before
     fs.rmSync(outsideDir, { recursive: true, force: true });
   }
 });
+
+test('Catalog startup rejects symlinked root-level database and systems directory targets', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-catalog-root-path-'));
+  const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-catalog-root-outside-'));
+  let catalog = null;
+  try {
+    const outsideDb = path.join(outsideDir, 'catalog.db');
+    fs.writeFileSync(outsideDb, 'outside-catalog-sentinel');
+    fs.symlinkSync(outsideDb, path.join(dataDir, 'catalog.db'));
+    assert.throws(() => createCatalog(dataDir, { skipAutoSeed: true }), /symbolic link/i);
+    assert.equal(fs.readFileSync(outsideDb, 'utf8'), 'outside-catalog-sentinel');
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+    fs.rmSync(outsideDir, { recursive: true, force: true });
+  }
+});
+
+test('Catalog startup rejects a symlinked systems root before creating tenant files', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-catalog-systems-root-'));
+  const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-catalog-systems-outside-'));
+  let catalog = null;
+  try {
+    fs.symlinkSync(outsideDir, path.join(dataDir, 'systems'), 'dir');
+    assert.throws(() => createCatalog(dataDir, { skipAutoSeed: true }), /symbolic link/i);
+    assert.deepEqual(fs.readdirSync(outsideDir), []);
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+    fs.rmSync(outsideDir, { recursive: true, force: true });
+  }
+});
