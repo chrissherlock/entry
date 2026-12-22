@@ -1960,6 +1960,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     environment = 'prod',
     pipelineId = null,
   }) {
+    catalogStoragePath(`systems/${slug}`, 'Registered system directory');
+    catalogDatabasePath(`systems/${dbFilename}`, 'Registered Books database path');
+    catalogStoragePath(`systems/${attachmentsDirname}`, 'Registered attachments directory');
+    if (erpGuid) catalogStoragePath(`erps/${erpGuid}`, 'Registered ERP directory');
+    if (erpDbFilename) catalogDatabasePath(erpDbFilename, 'Registered ERP database path');
+
     const cleanEnv = normalizeEnvironment(environment);
     const cleanPipelineId = pipelineId ? Number(pipelineId) : null;
     const info = catalogDb
