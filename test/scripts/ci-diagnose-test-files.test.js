@@ -31,7 +31,7 @@ function runDiagnostics(files) {
   const diagnosticsDir = path.join(runnerTemp, 'entry-test-diagnostics');
   const summaryPath = path.join(diagnosticsDir, 'summary.tsv');
   const summary = existsSync(summaryPath) ? readFileSync(summaryPath, 'utf8') : '';
-  return { result, summary, diagnosticsDir, cleanup: () => rmSync(root, { recursive: true, force: true }) };
+  return { result, summary, cleanup: () => rmSync(root, { recursive: true, force: true }) };
 }
 
 test('isolated diagnostics correctly quote the skip pattern and record passing tests', () => {
@@ -40,7 +40,7 @@ test('isolated diagnostics correctly quote the skip pattern and record passing t
   });
   try {
     assert.equal(run.result.status, 0, run.result.stderr || run.result.stdout);
-    assert.match(run.summary, /^PASS\\t0\\t\\d+\\ttest\\/pass\\.test\\.js$/m);
+    assert.match(run.summary, /^PASS\t0\t\d+\ttest\/pass\.test\.js$/m);
     assert.match(run.result.stdout, /Diagnostic totals: 1 passed, 0 failed, 0 timed out/);
   } finally {
     run.cleanup();
@@ -53,7 +53,7 @@ test('diagnostic failures are reported but do not replace the original shard fai
   });
   try {
     assert.equal(run.result.status, 0, run.result.stderr || run.result.stdout);
-    assert.match(run.summary, /^FAIL\\t\\d+\\t\\d+\\ttest\\/fail\\.test\\.js$/m);
+    assert.match(run.summary, /^FAIL\t\d+\t\d+\ttest\/fail\.test\.js$/m);
     assert.match(run.result.stdout, /original shard failure remains authoritative/);
     assert.match(run.result.stdout, /Failure logs retained in:/);
   } finally {
