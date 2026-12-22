@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPayablesCapabilityMiddleware } from '../../../../apps/payables/authorization.js';
 
-function invoke(middleware, { modules = {}, governanceMode = 'DUAL_DUTY_MAKER_CHECKER', user = { id: 7 } } = {}) {
+function invoke(middleware, { modules = {}, activeWaivers = [], governanceMode = 'DUAL_DUTY_MAKER_CHECKER', user = { id: 7 } } = {}) {
   let statusCode = 200;
   let body = null;
   let nextCalled = false;
@@ -10,7 +10,7 @@ function invoke(middleware, { modules = {}, governanceMode = 'DUAL_DUTY_MAKER_CH
     user,
     ctx: {
       erpStore: {
-        getUserGrants: () => ({ modules }),
+        getUserGrants: () => ({ modules, activeWaivers }),
         getEntityContext: () => ({ governanceMode }),
       },
     },
@@ -59,6 +59,37 @@ test('Payables batch release fails closed without authoritative grant context', 
   });
   assert.equal(statusCode, 403);
   assert.equal(body.code, 'PAYABLES_CAPABILITY_CONTEXT_REQUIRED');
+});
+
+test('Payables capability middleware honours a valid waiver but not an expired or revoked waiver', () => {
+  const middleware = createPayablesCapabilityMiddleware('payables:bill:approve');
+  const modules = { payables: { operationalRole: 'owner', domainRole: '' } };
+  const validWaiver = {
+    ruleCode: 'SOD-HIGH-05',
+    mitigatingControl: 'Independent bill approval review recorded by the controller.',
+    expiresAt: '2027-12-22T00:00:00.000Z',
+  };
+
+  const approved = invoke(middleware, {
+    modules,
+    activeWaivers: [validWaiver],
+  });
+  assert.equal(approved.nextCalled, true);
+  assert.equal(approved.statusCode, 200);
+
+  const expired = invoke(middleware, {
+    modules,
+    activeWaivers: [{ ...validWaiver, expiresAt: '2026-12-21T00:00:00.000Z' }],
+  });
+  assert.equal(expired.nextCalled, false);
+  assert.equal(expired.statusCode, 403);
+
+  const revoked = invoke(middleware, {
+    modules,
+    activeWaivers: [{ ...validWaiver, revokedAt: '2026-12-21T00:00:00.000Z' }],
+  });
+  assert.equal(revoked.nextCalled, false);
+  assert.equal(revoked.statusCode, 403);
 });
 
 test('Payables batch release is denied when the release capability has a blocking SoD conflict', () => {
