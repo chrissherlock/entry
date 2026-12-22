@@ -138,7 +138,7 @@ test('system-wide launcher gives deployment config precedence over runtime file 
   const configOverrides = source.indexOf('export DATA_DIR="$ENTRY_CONFIG_DATA_DIR"');
   const loader = fs.readFileSync(path.join(root, 'scripts/load-entry-environment.sh'), 'utf8');
   assert.ok(sourceEnvironment >= 0 && configOverrides > sourceEnvironment);
-  assert.match(loader, /if \\[\\[ "${ENTRY_SYSTEM_WIDE:-}" != "1" \\]\\]/);
+  assert.ok(loader.includes('if [[ "${ENTRY_SYSTEM_WIDE:-}" != "1" ]]'));
   assert.match(loader, /refusing to load a symbolic-link runtime environment file/);
   assert.match(source, /readonly ENTRY_SYSTEM_WIDE ENTRY_ENV_FILE ENTRY_CONFIG_DATA_DIR ENTRY_CONFIG_HOST ENTRY_CONFIG_PORT ENTRY_CONFIG_NODE_ENV/);
   assert.match(source, /export ENTRY_ALLOW_DESTRUCTIVE_RESET=0/);
