@@ -586,8 +586,18 @@ export function createPayablesService(db) {
       if (!voidActor) throw new PayablesError('A stable actor identity is required to void a payment batch.', 400, 'PAYMENT_BATCH_ACTOR_REQUIRED');
       const cleanReason = String(reason || '').trim();
       if (cleanReason.length < 5) throw new PayablesError('Voiding a payment batch requires a reason.', 400, 'VOID_REASON_REQUIRED');
+      const reservedItems = db.prepare(`
+        SELECT id, invoice_id AS invoiceId, amount_cents AS amountCents, currency
+        FROM payables_payment_items WHERE batch_id = ? AND status = 'RESERVED'
+      `).all(Number(batchId));
       db.prepare("UPDATE payables_payment_items SET status = 'VOIDED' WHERE batch_id = ? AND status = 'RESERVED'")
         .run(Number(batchId));
+      for (const item of reservedItems) {
+        db.prepare(`
+          INSERT INTO payables_payment_batch_events (batch_id, event_type, actor_id, reason, payload_json)
+          VALUES (?, 'ITEM_VOIDED', ?, ?, ?)
+        `).run(Number(batchId), voidActor, cleanReason, JSON.stringify(item));
+      }
       const changed = db.prepare("UPDATE payables_payment_batches SET status = 'VOIDED' WHERE id = ? AND status IN ('DRAFT', 'PENDING_APPROVAL', 'APPROVED')")
         .run(Number(batchId));
       if (Number(changed.changes) !== 1) throw new PayablesError('Payment batch changed before voiding.', 409, 'BATCH_STATE_CHANGED');
