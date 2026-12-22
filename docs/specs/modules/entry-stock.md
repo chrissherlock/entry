@@ -130,9 +130,9 @@ flowchart TD
     APPROVE -->|No| HOLD[Hold Count in<br/>PENDING_APPROVAL]
     APPROVE -->|Yes| OUT3[Record approved stocktake variance<br/>(producer path not verified)]
 
-    OUT1 --> BOOKS[Dispatch to Entry.Books &<br/>Record Journal Ack]
-    OUT2 --> BOOKS
-    OUT3 --> BOOKS
+    OUT1 --> BOOKS[Dispatch verified consumables event to Entry.Books]
+    OUT2 --> LOCAL[Perpetual dispatch recorded; Books producer path unverified]
+    OUT3 --> LOCAL2[Stocktake variance recorded; Books producer path unverified]
 ```
 
 ### 4.4 Stocktake & Batch Lifecycle State Machine (UML State Machine)
