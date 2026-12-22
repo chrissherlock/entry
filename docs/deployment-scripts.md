@@ -414,7 +414,7 @@ node --test test/scripts/switch-deployment-storage.test.js
 
 ### Module API and testing
 
-- `createSystemdMigrationController(options)` creates a controller with injectable command runner, renderer, readiness probe, clock, and sleep function.
+- `createSystemdMigrationController(options)` creates a controller with injectable command runner, renderer, unit writer/restorer, readiness probe, clock, and sleep function.
 - `stopAndVerifyInactive()` stops the unit and verifies the inactive state.
 - `installGeneratedUnit({ config })` installs and reloads without activation; passing `activate: true` is rejected.
 - `activateAndWaitReady({ config })` is the only normal activation method.
