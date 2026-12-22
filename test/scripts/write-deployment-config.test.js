@@ -193,3 +193,39 @@ test('refuses a symlinked runtime environment destination before committing conf
   assert.equal(fs.existsSync(f.configFile), false);
   assert.equal(fs.readFileSync(target, 'utf8'), "SECRET='keep'\n");
 });
+
+test('system-wide writer creates root-owned protected config and environment files', { skip: process.getuid?.() !== 0 }, (t) => {
+  const f = fixture(t);
+  const environmentFile = path.join(f.root, 'runtime.env');
+  const config = writeDeploymentConfig({
+    filePath: f.configFile,
+    installRoot: '/opt/entry',
+    serviceUser: 'entrysvc',
+    serviceGroup: 'entry',
+    overrides: { storage: { environmentFile } },
+    requireRootOwner: true,
+  });
+  const configStat = fs.statSync(f.configFile);
+  const directoryStat = fs.statSync(f.configDir);
+  const environmentStat = fs.statSync(config.storage.environmentFile);
+  assert.equal(configStat.uid, 0);
+  assert.equal(configStat.mode & 0o777, 0o640);
+  assert.equal(directoryStat.uid, 0);
+  assert.equal(directoryStat.mode & 0o777, 0o750);
+  assert.equal(environmentStat.uid, 0);
+  assert.equal(environmentStat.mode & 0o777, 0o640);
+});
+
+test('refuses an existing group-writable deployment config directory', (t) => {
+  const f = fixture(t);
+  fs.mkdirSync(f.configDir, { recursive: true, mode: 0o770 });
+  fs.chmodSync(f.configDir, 0o770);
+  assert.throws(() => writeDeploymentConfig({
+    filePath: f.configFile,
+    serviceUser: 'entrysvc',
+    serviceGroup: 'entry',
+    overrides: { storage: { environmentFile: path.join(f.root, 'runtime.env') } },
+    requireRootOwner: false,
+  }), /group- or other-writable/);
+  assert.equal(fs.existsSync(f.configFile), false);
+});
