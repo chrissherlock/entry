@@ -117,7 +117,6 @@ function ensureConfigDirectory(directory, { requireRootOwner }) {
 }
 
 function atomicWriteConfig(filePath, config, { requireRootOwner }) {
-  let previousMode = CONFIG_FILE_MODE;
   try {
     const stat = fs.lstatSync(filePath);
     if (stat.isSymbolicLink() || !stat.isFile()) {
@@ -129,7 +128,6 @@ function atomicWriteConfig(filePath, config, { requireRootOwner }) {
     if (requireRootOwner && stat.uid !== 0) {
       throw new Error('Existing system-wide deployment config must be owned by root');
     }
-    previousMode = stat.mode & 0o777;
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
   }
@@ -141,7 +139,7 @@ function atomicWriteConfig(filePath, config, { requireRootOwner }) {
     fd = fs.openSync(tempPath, 'wx', 0o600);
     fs.writeFileSync(fd, JSON.stringify(config, null, 2) + '\n', 'utf8');
     if (requireRootOwner) fs.fchownSync(fd, 0, 0);
-    fs.fchmodSync(fd, requireRootOwner ? CONFIG_FILE_MODE : Math.min(previousMode, CONFIG_FILE_MODE));
+    fs.fchmodSync(fd, requireRootOwner ? CONFIG_FILE_MODE : 0o600);
     fs.fsyncSync(fd);
     fs.closeSync(fd);
     fd = undefined;
