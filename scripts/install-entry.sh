@@ -30,6 +30,7 @@ REPO_URL="https://github.com/chrissherlock/entry.git"
 INSTALL_DIR="$HOME/entry"
 PORT="3000"
 HOST="127.0.0.1"
+NODE_ENV="production"
 DATA_DIR=""
 SYSTEM_WIDE="false"
 INSTALL_OCR="true"
@@ -159,6 +160,7 @@ if [[ "$SYSTEM_WIDE" == "true" && ( -e "$DEPLOYMENT_CONFIG" || -L "$DEPLOYMENT_C
   fi
   if [[ "$PORT_SET" != "true" ]]; then
     PORT="$(printf '%s' "$CONFIG_JSON" | "$NODE_BIN" -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(String(JSON.parse(s).runtime.port)))')"
+  NODE_ENV="$(printf '%s' "$CONFIG_JSON" | "$NODE_BIN" -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).runtime.nodeEnvironment))')"
   fi
   CONFIG_PRESENT="true"
 fi
@@ -334,6 +336,7 @@ if [[ "$SYSTEM_WIDE" == "true" ]]; then
   ENV_FILE="$(printf '%s' "$CONFIG_JSON" | "$NODE_BIN" -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).storage.environmentFile))')"
   CONFIG_SERVICE_USER="$(printf '%s' "$CONFIG_JSON" | "$NODE_BIN" -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).service.user))')"
   CONFIG_SERVICE_GROUP="$(printf '%s' "$CONFIG_JSON" | "$NODE_BIN" -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).service.group))')"
+  NODE_ENV="$(printf '%s' "$CONFIG_JSON" | "$NODE_BIN" -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).runtime.nodeEnvironment))')"
   SVC_USER="$CONFIG_SERVICE_USER"
   SVC_GROUP="$CONFIG_SERVICE_GROUP"
   if [[ "$(dirname "$ENV_FILE")" == "/etc/entry" ]]; then
@@ -362,7 +365,7 @@ if [[ ! -f "$ENV_FILE" ]]; then
   ENV_ARGS+=(--default "NODE_ENV=production" --default "PORT=3000" --default "HOST=127.0.0.1" --default "NODE_BIN=$NODE_BIN")
 fi
 if [[ "$SYSTEM_WIDE" == "true" ]]; then
-  ENV_ARGS+=(--set "PORT=$PORT" --set "HOST=$HOST")
+  ENV_ARGS+=(--set "PORT=$PORT" --set "HOST=$HOST" --set "NODE_ENV=$NODE_ENV" --set "NODE_BIN=$NODE_BIN")
 else
   if [[ "$PORT_SET" == "true" ]]; then ENV_ARGS+=(--set "PORT=$PORT"); fi
   if [[ "$HOST_SET" == "true" ]]; then ENV_ARGS+=(--set "HOST=$HOST"); fi
