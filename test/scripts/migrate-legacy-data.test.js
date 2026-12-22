@@ -190,6 +190,7 @@ test('readiness failure restores config and unit before restarting old service',
     'switch-config',
     'install-unit:' + f.destinationDirectory,
     'activate:' + f.destinationDirectory,
+    'stop-and-verify',
     'restore-config',
     'restore-unit:true',
   ]);
@@ -211,7 +212,7 @@ test('copy failure leaves config unchanged and verifies old service recovery', a
     dependencies: deps,
   }), /copy interrupted/);
   assert.deepEqual(fs.readFileSync(f.configFile), originalConfig);
-  assert.deepEqual(calls, ['inspect-unit', 'stop-and-verify', 'copy-failed', 'activate:' + f.sourceDirectory]);
+  assert.deepEqual(calls, ['inspect-unit', 'stop-and-verify', 'copy-failed', 'stop-and-verify', 'activate:' + f.sourceDirectory]);
 });
 
 test('a failed service stop prevents copy and does not issue a restart', async (t) => {
