@@ -134,7 +134,7 @@ test('systemd path escaping covers quotes, backslashes, spaces and percent speci
 
 test('system-wide launcher gives deployment config precedence over runtime file values', () => {
   const source = fs.readFileSync(path.join(root, 'scripts/start-entry.sh'), 'utf8');
-  const sourceEnvironment = source.indexOf('source "$ENV_FILE"');
+  const sourceEnvironment = source.indexOf('entry_load_environment "$REPO_DIR" "$ENV_FILE"');
   const configOverrides = source.indexOf('export DATA_DIR="$ENTRY_CONFIG_DATA_DIR"');
   const modeFile = source.indexOf('if [[ "${ENTRY_SYSTEM_WIDE:-}" != "1" && -f "$MODE_FILE" ]]');
   assert.ok(sourceEnvironment >= 0 && configOverrides > sourceEnvironment);
