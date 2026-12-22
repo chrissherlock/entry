@@ -35,7 +35,7 @@ export function validateRuntimeConfig(env = process.env) {
   const disableAuthLockout = parseBooleanSetting('ENTRY_DISABLE_AUTH_LOCKOUT');
 
   const portText = env.PORT === undefined ? '3000' : String(env.PORT).trim();
-  const rawPort = /^\\d+$/.test(portText) ? Number(portText) : Number.NaN;
+  const rawPort = /^\d+$/.test(portText) ? Number(portText) : Number.NaN;
   if (!Number.isInteger(rawPort) || rawPort < 0 || rawPort > 65535) {
     errors.push(`PORT must be an integer between 0 and 65535 (got "${env.PORT}").`);
   }
@@ -44,8 +44,8 @@ export function validateRuntimeConfig(env = process.env) {
   if (host !== null && (
     !host ||
     host.length > 253 ||
-    /[\\s/\\\\?#]/.test(host) ||
-    (!isIP(host) && !/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\\.(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?))*$/i.test(host))
+    /[\s/\\?#]/.test(host) ||
+    /[\s/\\?#]/.test(host) ||
   )) {
     errors.push(`HOST must be a valid IP address or DNS hostname without a scheme or port (got "${env.HOST}").`);
   }
