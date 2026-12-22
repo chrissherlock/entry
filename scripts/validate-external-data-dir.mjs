@@ -3,6 +3,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_SYSTEM_DATA_DIRECTORY } from './provision-system-data-dir.mjs';
+import { verifyLinuxDataPathTrust } from './verify-linux-data-path-trust.mjs';
 
 function inspectPath(fsApi, target) {
   const components = [];
@@ -50,7 +51,7 @@ function runAsService({ serviceUser, serviceGroup, target, ancestors, mode, runn
 }
 
 /** Validate an operator-managed external path without changing filesystem state. */
-export function validateExternalDataDirectory({ dataDirectory, serviceUser, serviceGroup, fsApi = fs, verifyAccess = runAsService } = {}) {
+export function validateExternalDataDirectory({ dataDirectory, serviceUser, serviceGroup, fsApi = fs, verifyAccess = runAsService, verifyPathTrust = verifyLinuxDataPathTrust } = {}) {
   if (typeof dataDirectory !== 'string' || !path.isAbsolute(dataDirectory) || /[\r\n\0]/.test(dataDirectory)) {
     throw new Error('External data directory must be a valid absolute path.');
   }
@@ -71,7 +72,7 @@ export function validateExternalDataDirectory({ dataDirectory, serviceUser, serv
       + '. Grant execute/traverse permission on every parent and read/write/execute permission on the data directory; no ownership changes were made.');
     return Object.freeze({ directory: target, exists: true });
   }
-  const parentIndex = inspection.components.indexOf(inspection.nearestExisting);
+  verifyPathTrust({ target: inspection.nearestExisting, serviceUser, serviceGroup, fsApi });\n  const parentIndex = inspection.components.indexOf(inspection.nearestExisting);
   const ancestors = [root, ...inspection.components.slice(0, parentIndex)];
   const result = verifyAccess({ serviceUser, serviceGroup, target: inspection.nearestExisting, ancestors, mode: 'create-child' });
   const access = result.ok ? 'the service identity can create a child there'
