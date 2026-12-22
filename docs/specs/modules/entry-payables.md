@@ -189,11 +189,19 @@ sequenceDiagram
 ### 8.1 Capability Registry (`payables:*`)
 | Capability Key | Kind | Control Role | Prerequisites (`G_dep`) | UI Slots |
 | :--- | :---: | :---: | :--- | :--- |
-| `payables:supplier:read` / `manage` | `read` / `write` | `observer` / `custodian` | `payables:supplier:lookup` | `payables.tab.suppliers`, `payables.action.manage_supplier` |
-| `payables:bill:read` / `create` / `edit` | `read` / `write` | `observer` / `maker` | `payables:supplier:lookup`, `books:account:lookup`, `books:tax_code:lookup` | `payables.tab.bills`, `payables.action.new_bill` |
+| `payables:supplier:read` / `manage` | `read` / `write` | `observer` / `custodian` | `payables:supplier:lookup`; manage conflicts with batch release | `payables.tab.suppliers`, `payables.action.manage_supplier` |
+| `payables:purchase_order:read` / `create` | `read` / `write` | `observer` / `maker` | `payables:supplier:lookup` | `payables.tab.purchase_orders`, `payables.action.new_purchase_order` |
+| `payables:receipt:read` / `create` | `read` / `write` | `observer` / `maker` | `payables:purchase_order:lookup`, `payables:supplier:lookup` | `payables.tab.receipts`, `payables.action.record_receipt` |
+| `payables:bill:read` / `create` / `edit` | `read` / `write` | `observer` / `maker` | `payables:supplier:lookup`, `books:tax_code:lookup`, `projects:project:lookup` | `payables.tab.bills`, `payables.action.new_bill` |
 | `payables:bill:approve` | `approve` | `checker` | `payables:bill:read` | `payables.action.approve_bill` |
-| `payables:batch:read` / `draft` | `read` / `write` | `observer` / `maker` | `payables:bill:lookup` | `payables.tab.batches`, `payables.action.draft_batch` |
+| `payables:batch:read` / `draft` | `read` / `write` | `observer` / `maker` | Batch read includes linked bill/supplier lookup; draft requires bill and Treasury account lookup | `payables.tab.batches`, `payables.action.draft_batch` |
 | `payables:batch:release` | `approve` | `releaser` | `payables:batch:read`, `treasury:account:lookup` | `payables.action.release_batch` |
+| `payables:outbox:read` / `dispatch` | `read` / `write` | `observer` / `maker` | Dispatch implies outbox read; dispatch is backend-only | Backend-only operational recovery |
+ 
+### 8.2 Specialist role mapping
+- `ap_clerk` (Maker): supplier management, purchase-order creation, receipt recording, bill creation/editing, batch drafting, and Payables outbox dispatch. It does not receive bill-approval or payment-release authority.
+- `ap_approver` (Checker): supplier/bill read, bill approval and batch read. It does not receive batch-release authority.
+- `ap_payment_releaser` (Releaser): batch read and release, including linked invoice/supplier lookup needed to inspect batch items. It does not receive standalone supplier-list, invoice-list, PO, receipt, bill-creation, or outbox-dispatch authority.
 
 ### 8.2 Actor & Use-Case Interaction Diagram (UML Use-Case)
 
@@ -201,8 +209,8 @@ sequenceDiagram
 flowchart LR
     subgraph Actors["Actors"]
         Clerk["AP Clerk\n(ap_clerk / Maker)"]
-        Appr["AP Approver\n(ap_approver / Checker)"]
-        Rel["Payment Releaser\n(Releaser)"]
+        Appr["AP Bill Approver\n(ap_approver / Checker)"]
+        Rel["AP Payment Releaser\n(ap_payment_releaser / Releaser)"]
         Aud["Auditor\n(Viewer)"]
         Adm["Admin Duty"]
     end
@@ -227,9 +235,10 @@ flowchart LR
 
 ## 9. Segregation of Controls, Roles & Duties (SoD) — And How It Drives UI/UX
 
-- **3-Way P2P Separation (3+ Users):** `payables:supplier:manage` conflicts with `payables:batch:release` (prevents phantom-vendor fraud); `payables:bill:create` conflicts with `payables:bill:approve` (`SOD-HIGH-05`); `payables` Creator conflicts with `treasury` Cash/Reconciliation (`SOD-HIGH-01`); `payables` Operator conflicts with `books` Control Override (`SOD-HIGH-03`).
-- **Governance Modes:** `SINGLE_OWNER` allows solo billing/approval; `TWO_PARTY_FOUR_EYES` enforces `prepared_by !== approved_by` on batches while explicitly warning in the Diagnostic Wizard that full 3-way Supplier → Bill → Release separation requires 3+ users; `DUAL_DUTY_MAKER_CHECKER` enforces strict static separation.
-- **UI Impact:** A Sparse Releaser (`payables:batch:release` only) hides the Suppliers tab and lands directly on Payment Batches; preparers see a disabled/blocked approval warning if attempting to self-approve their own batch.
+- **3-Way P2P Separation (3+ Users):** `payables:supplier:manage` conflicts with `payables:batch:release` (prevents phantom-vendor fraud); `payables:bill:create` conflicts with `payables:bill:approve` (`SOD-HIGH-05`); maker capabilities for supplier, PO, receipt, bill and batch preparation conflict with payment release; Payables Creator conflicts with Treasury Cash/Reconciliation (`SOD-HIGH-01`); Payables Operator conflicts with Books Control Override (`SOD-HIGH-03`).
+- **Distinct duties:** `ap_approver` is a bill Checker; `ap_payment_releaser` is a payment-batch Releaser. The roles are not interchangeable and are not combined into one broad AP Approver grant.
+- **Governance Modes:** `SINGLE_OWNER` surfaces static overlaps as informational; `TWO_PARTY_FOUR_EYES` relies on transaction-level maker/checker enforcement while warning that full Supplier → Bill → Release separation requires 3+ users; `DUAL_DUTY_MAKER_CHECKER` blocks static maker/checker/releaser overlaps.
+- **UI Impact:** The AP Payment Releaser lands on Payment Batches. Batch read grants only linked bill/supplier lookup required to inspect a batch item; it does not expose the standalone Bills or Suppliers tabs.
 
 ---
 
@@ -237,15 +246,16 @@ flowchart LR
 
 | Method & Path | Purpose | Auth / Role | Request / Response | Key Errors |
 | :--- | :--- | :--- | :--- | :--- |
-| `GET /suppliers` | List suppliers | Authenticated | `200 { suppliers }` | `401`, `403` |
-| `POST /suppliers` | Create supplier | `ap_clerk` / Operator | `{ legalName, supplierCode?, taxIdRef?, netDays }` → `201 { supplier }` | `400`, `409 DUPLICATE_SUPPLIER` |
-| `GET /purchase-orders` / `POST /purchase-orders` | List / issue POs | Operator | `{ supplierId, poNumber?, orderType, orderDate, subtotalCents, taxCents }` → `201` | `400`, `409` |
-| `GET /receipts` / `POST /receipts` | List / record GRN | Operator | `{ purchaseOrderId, supplierId, receiptType, receivedCents, inspectionStatus }` → `201` | `400`, `404` |
-| `GET /invoices` / `POST /invoices` | List / capture & 3-way match bill | `ap_clerk` / Operator | `{ supplierId, purchaseOrderId?, invoiceNumber, invoiceDate, dueDate, subtotalCents, taxCents, requireThreeWayMatch, toleranceCents }` → `201` | `400`, `409 DUPLICATE_INVOICE` |
-| `GET /payment-batches` / `POST /payment-batches` | List / draft payment batch | Operator | `{ batchNumber?, paymentDate, paymentRail, totalCents, invoiceIds?, isOffCycleRush?, rushReason? }` → `201` | `400 RUSH_REASON_REQUIRED` |
-| `POST /payment-batches/:id/approve` | 4-eyes approve batch | `ap_approver` / Checker | `{}` → `200 { batch }` | `403 SOD_VIOLATION`, `404` |
-| `GET /outbox` / `POST /outbox/dispatch` | Inspect / dispatch outbox | Operator / Admin | `200 { events }` / `200 { posted, failed }` | `403` |
-| `GET /reconciliation/control-balances` | Subledger AP balance for tie-out | Authenticated | `200 { balances: [{ controlAccountRole: 'ACCOUNTS_PAYABLE', subledgerBalanceCents }] }` | `401` |
+| `GET /suppliers` / `POST /suppliers` | List / create suppliers | `supplier:read` / `supplier:manage` (AP Clerk) | `200 { suppliers }` / `201 { supplier }` | `401`, `403`, `409 DUPLICATE_SUPPLIER` |
+| `GET /purchase-orders` / `POST /purchase-orders` | List / issue POs | `purchase_order:read/create` (AP Clerk) | `200 { purchaseOrders }` / `201 { purchaseOrder }` | `400`, `403`, `409` |
+| `GET /receipts` / `POST /receipts` | List / record GRN | `receipt:read/create` (AP Clerk) | `200 { receipts }` / `201 { receipt }` | `400`, `403`, `404` |
+| `GET /invoices` / `POST /invoices` | List / capture & 3-way match bill | `bill:read/create` (AP Clerk; AP Bill Approver can read/approve) | `200 { invoices }` / `201` | `400`, `403`, `409 DUPLICATE_INVOICE` |
+| `GET /payment-batches` / `POST /payment-batches` | List / draft payment batch | `batch:read/draft` (AP Clerk, AP Bill Approver, AP Payment Releaser read; AP Clerk drafts) | `200 { batches }` / `201 { batch }` | `400`, `403 RUSH_REASON_REQUIRED` |
+| `GET /payment-batches/:id/items` | Inspect batch items and linked invoice/supplier details | `batch:read` (all AP specialists) | `200 { items }` | `403`, `404` |
+| `POST /payment-batches/:id/items`, `/submit`, `/void` | Add item, submit or void draft batch | `batch:draft` (AP Clerk) | `201` / `200` | `403`, `409`, `422` |
+| `POST /payment-batches/:id/approve` | Approve internal batch for Treasury hand-off | `batch:release` (AP Payment Releaser) | `200 { batch }` | `403 SOD_VIOLATION`, `404` |
+| `GET /outbox` / `POST /outbox/dispatch` | Inspect / dispatch invoice-posting outbox | `outbox:read/dispatch` (AP Clerk / Operator) | `200 { events }` / `200 { posted, failed }` | `403`, `400 UNTRUSTED_SERVICE_URL` |
+| `GET /reconciliation/control-balances` | Subledger AP balance for tie-out | `bill:read` (AP Clerk / AP Bill Approver) | `200 { balances }` | `401`, `403` |
 
 ---
 
@@ -318,3 +328,4 @@ All multi-field creation workflows render as **full-page inline views** with `�
 | `0.3` | `2026-12-22` | Added invoice-backed payment item preparation contract. | `34aae121` |
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
 | `1.1` | `2026-12-22` | Replaced the premature Paid/dispatch accounting model with invoice-backed payment items, Treasury bank-evidence settlement, Books acknowledgement gating, and the separate operational settlement receipt to Payables. | `#563`, `#565`, `#567` |
+| `1.2` | `2026-12-22` | Aligned the capability graph and API surface with explicit AP Clerk, AP Bill Approver and AP Payment Releaser duties; documented route-level read/write enforcement for supplier, PO, receipt, bill, batch and outbox operations. | `#572`–`#580` |
