@@ -445,9 +445,10 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
       if (targetMod) return renderWorkspaceActionChart(targetMod, activeMods);
     }
 
-    // Collect cross-workspace auto-included dependencies (sourceMod -> targetLookup)
+    // Collect cross-workspace auto-included dependencies (sourceMod -> targetLookup -> owningMod)
     const lookupMap = new Map();
     const depEdges = [];
+    const crossDetailRows = [];
     const sodPairs = new Map();
 
     for (const mod of activeMods) {
@@ -464,10 +465,22 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
                   module: p.module,
                   moduleLabel: p.moduleLabel,
                   usedBy: new Set(),
+                  usedByActions: [],
                 });
               }
               lookupMap.get(p.key).usedBy.add(mod.key);
+              lookupMap.get(p.key).usedByActions.push(`${mod.label}: ${cap.label}`);
               modDeps.add(p.key);
+              crossDetailRows.push({
+                fromModKey: mod.key,
+                fromModLabel: mod.label,
+                fromCapKey: cap.key,
+                fromCapLabel: cap.label,
+                toModKey: p.module,
+                toModLabel: p.moduleLabel,
+                toCapKey: p.key,
+                toCapLabel: p.label,
+              });
             }
           }
           for (const c of cap.conflicts || []) {
@@ -491,11 +504,21 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
     }
 
     const lookups = [...lookupMap.values()];
+    const ownerModsMap = new Map();
+    for (const l of lookups) {
+      if (!ownerModsMap.has(l.module)) {
+        ownerModsMap.set(l.module, { key: l.module, label: l.moduleLabel, lookups: [] });
+      }
+      ownerModsMap.get(l.module).lookups.push(l.key);
+    }
+    const ownerMods = [...ownerModsMap.values()];
+
     const rowH = 54;
     const topPad = 56;
     const leftCount = activeMods.length;
     const midCount = Math.max(1, lookups.length);
-    const svgHeight = Math.max(360, topPad + Math.max(leftCount, midCount) * rowH + 40);
+    const rightCount = Math.max(1, ownerMods.length);
+    const svgHeight = Math.max(360, topPad + Math.max(leftCount, midCount, rightCount) * rowH + 40);
     const svgWidth = 1040;
 
     const modY = new Map();
@@ -509,6 +532,12 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
       lookupY.set(l.key, topPad + i * midSpacing + 24);
     });
 
+    const ownerY = new Map();
+    const rightSpacing = ownerMods.length > 0 ? Math.max(rowH, Math.floor((svgHeight - topPad - 40) / ownerMods.length)) : rowH;
+    ownerMods.forEach((o, i) => {
+      ownerY.set(o.key, topPad + i * rightSpacing + 24);
+    });
+
     const selected = state.selectedChartMod;
 
     // Curved bezier arrows: Workspace (left) -> Auto-Included Lookup (centre)
@@ -517,14 +546,28 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
         const y1 = modY.get(e.fromMod);
         const y2 = lookupY.get(e.toLookup);
         if (y1 == null || y2 == null) return '';
-        const isActive = !selected || selected === e.fromMod || selected === e.toLookup;
-        const opacity = isActive ? '0.88' : '0.16';
-        const strokeW = selected && (selected === e.fromMod || selected === e.toLookup) ? '2.6' : '1.6';
-        return `<path d="M 278 ${y1} C 365 ${y1}, 395 ${y2}, 472 ${y2}" fill="none" stroke="#2563eb" stroke-width="${strokeW}" opacity="${opacity}" marker-end="url(#ptree-arrow-blue)"/>`;
+        const lObj = lookupMap.get(e.toLookup);
+        const isActive = !selected || selected === e.fromMod || selected === e.toLookup || selected === `owner:${lObj?.module}`;
+        const opacity = isActive ? '0.88' : '0.15';
+        const strokeW = selected && isActive ? '2.5' : '1.6';
+        return `<path d="M 278 ${y1} C 350 ${y1}, 372 ${y2}, 422 ${y2}" fill="none" stroke="#2563eb" stroke-width="${strokeW}" opacity="${opacity}" marker-end="url(#ptree-arrow-blue)"/>`;
       })
       .join('\n');
 
-    // SoD Conflict arcs on right side of workspace cards (or between two workspaces)
+    // Curved bezier arrows: Auto-Included Lookup (centre) -> Owning Workspace (right)
+    const ownerPaths = lookups
+      .map((l) => {
+        const y1 = lookupY.get(l.key);
+        const y2 = ownerY.get(l.module);
+        if (y1 == null || y2 == null) return '';
+        const isActive = !selected || selected === l.key || selected === `owner:${l.module}` || l.usedBy.has(selected);
+        const opacity = isActive ? '0.88' : '0.15';
+        const strokeW = selected && isActive ? '2.5' : '1.6';
+        return `<path d="M 678 ${y1} C 730 ${y1}, 742 ${y2}, 788 ${y2}" fill="none" stroke="#7c3aed" stroke-width="${strokeW}" opacity="${opacity}" marker-end="url(#ptree-arrow-purple)"/>`;
+      })
+      .join('\n');
+
+    // SoD Conflict arcs on left edge of workspace cards
     const conflictArcs = [...sodPairs.values()]
       .map((p) => {
         const y1 = modY.get(p.a);
@@ -533,7 +576,6 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
         const isActive = !selected || selected === p.a || selected === p.b;
         const opacity = isActive ? '0.92' : '0.18';
         if (p.sameMod) {
-          // Small self-conflict loop indicator on left edge of card
           return `<circle cx="18" cy="${y1}" r="6" fill="#d97706" opacity="${opacity}"><title>Maker/Checker conflict within ${esc(p.a)}</title></circle>`;
         }
         const midY = (y1 + y2) / 2;
@@ -571,40 +613,78 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
               const y = lookupY.get(l.key);
               const isSel = selected === l.key;
               return `<g class="v2-pchart-node" data-chart-select="${esc(l.key)}" style="cursor:pointer;">
-                <rect x="476" y="${y - 20}" width="248" height="40" rx="20" fill="${isSel ? '#dbeafe' : '#f8fafc'}" stroke="#2563eb" stroke-width="${isSel ? '2.2' : '1.3'}"/>
-                <text x="492" y="${y - 3}" font-size="12" font-weight="700" fill="#1e3a8a">${esc(l.label)}</text>
-                <text x="492" y="${y + 12}" font-size="10.5" fill="#475569">From ${esc(l.moduleLabel)} &middot; used by ${esc(l.usedBy.size)} ${l.usedBy.size === 1 ? 'workspace' : 'workspaces'}</text>
+                <rect x="426" y="${y - 20}" width="250" height="40" rx="20" fill="${isSel ? '#dbeafe' : '#f8fafc'}" stroke="#2563eb" stroke-width="${isSel ? '2.2' : '1.3'}"/>
+                <text x="442" y="${y - 3}" font-size="12" font-weight="700" fill="#1e3a8a">${esc(l.label)}</text>
+                <text x="442" y="${y + 12}" font-size="10.5" fill="#475569">Needed by ${esc(l.usedBy.size)} ${l.usedBy.size === 1 ? 'workspace' : 'workspaces'} (${esc(l.usedByActions.length)} ${l.usedByActions.length === 1 ? 'action' : 'actions'})</text>
               </g>`;
             })
             .join('\n')
-        : `<rect x="476" y="${topPad + 10}" width="248" height="54" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-dasharray="4 3"/>
-           <text x="600" y="${topPad + 34}" text-anchor="middle" font-size="12" font-weight="600" fill="#475569">No cross-workspace lookups</text>
-           <text x="600" y="${topPad + 50}" text-anchor="middle" font-size="11" fill="#64748b">All permissions are self-contained</text>`;
+        : `<rect x="426" y="${topPad + 10}" width="250" height="54" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-dasharray="4 3"/>
+           <text x="551" y="${topPad + 34}" text-anchor="middle" font-size="12" font-weight="600" fill="#475569">No cross-workspace lookups</text>
+           <text x="551" y="${topPad + 50}" text-anchor="middle" font-size="11" fill="#64748b">All permissions are self-contained</text>`;
 
-    // Right Column: Resulting UI & Controls Summary Card
-    const visibleMods = activeMods.filter((m) =>
-      m.resources.some((r) => r.capabilities.some((c) => c.grantState !== 'none' && (c.uiSlots || []).some((s) => String(s.id).includes('.tab.'))))
-    );
-    const totalConflicts = [...sodPairs.values()].length;
-    const rightSummary = `<g>
-      <rect x="772" y="${topPad}" width="244" height="198" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
-      <text x="788" y="${topPad + 26}" font-size="13" font-weight="700" fill="#0f172a">Resulting User Experience</text>
-      <line x1="788" y1="${topPad + 36}" x2="1000" y2="${topPad + 36}" stroke="#e2e8f0"/>
-      <text x="788" y="${topPad + 60}" font-size="12" fill="#0f172a">&#8226; <tspan font-weight="700">${esc(visibleMods.length)}</tspan> workspaces in sidebar</text>
-      <text x="788" y="${topPad + 84}" font-size="12" fill="#0f172a">&#8226; <tspan font-weight="700">${esc(lookups.length)}</tspan> shared dropdown lookups</text>
-      <text x="788" y="${topPad + 108}" font-size="12" fill="${totalConflicts ? '#92400e' : '#166534'}">&#8226; <tspan font-weight="700">${esc(totalConflicts)}</tspan> SoD conflict ${totalConflicts === 1 ? 'group' : 'groups'}</text>
-      <line x1="788" y1="${topPad + 126}" x2="1000" y2="${topPad + 126}" stroke="#e2e8f0"/>
-      <text x="788" y="${topPad + 148}" font-size="11" font-weight="600" fill="#475569">Legend:</text>
-      <line x1="788" y1="${topPad + 164}" x2="818" y2="${topPad + 164}" stroke="#2563eb" stroke-width="2"/>
-      <text x="826" y="${topPad + 168}" font-size="11" fill="#334155">Auto-included dropdown</text>
-      <line x1="788" y1="${topPad + 184}" x2="818" y2="${topPad + 184}" stroke="#d97706" stroke-width="2" stroke-dasharray="5 3"/>
-      <text x="826" y="${topPad + 188}" font-size="11" fill="#334155">SoD conflict warning</text>
-    </g>`;
+    // Right Column: Owning Workspaces (Providers of shared lookups)
+    const ownerNodes =
+      ownerMods.length > 0
+        ? ownerMods
+            .map((o) => {
+              const y = ownerY.get(o.key);
+              const selKey = `owner:${o.key}`;
+              const isSel = selected === selKey;
+              return `<g class="v2-pchart-node" data-chart-select="${esc(selKey)}" style="cursor:pointer;">
+                <rect x="792" y="${y - 20}" width="224" height="40" rx="8" fill="${isSel ? '#f3e8ff' : '#faf5ff'}" stroke="#7c3aed" stroke-width="${isSel ? '2.2' : '1.3'}"/>
+                <text x="806" y="${y - 3}" font-size="13" font-weight="700" fill="#5b21b6">${esc(o.label)}</text>
+                <text x="806" y="${y + 12}" font-size="10.5" fill="#475569">Provides ${esc(o.lookups.length)} shared ${o.lookups.length === 1 ? 'lookup' : 'lookups'}</text>
+              </g>`;
+            })
+            .join('\n')
+        : `<rect x="792" y="${topPad + 10}" width="224" height="54" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-dasharray="4 3"/>
+           <text x="904" y="${topPad + 40}" text-anchor="middle" font-size="12" fill="#64748b">No shared providers</text>`;
+
+    const filteredCrossRows = selected
+      ? crossDetailRows.filter(
+          (r) =>
+            r.fromModKey === selected ||
+            r.toCapKey === selected ||
+            `owner:${r.toModKey}` === selected
+        )
+      : crossDetailRows;
+
+    const crossTableHtml =
+      filteredCrossRows.length > 0
+        ? `<div class="v2-table-wrap" style="margin-top:12px;">
+            <table class="v2-table">
+              <thead>
+                <tr>
+                  <th scope="col">Workspace &amp; Action</th>
+                  <th scope="col">Auto-Included Permission</th>
+                  <th scope="col">Owned By Workspace</th>
+                  <th scope="col">Inspect</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${filteredCrossRows
+                  .map(
+                    (r) => `<tr>
+                      <td><strong>${esc(r.fromModLabel)}</strong> &rsaquo; ${esc(r.fromCapLabel)}</td>
+                      <td>${esc(r.toCapLabel)}</td>
+                      <td><span class="v2-ptree-badge v2-ptree-badge--cross">${esc(r.toModLabel)}</span></td>
+                      <td><button type="button" class="v2-ptree-jump" data-chart-drill="${esc(r.fromModKey)}">Action Chart &rarr;</button></td>
+                    </tr>`
+                  )
+                  .join('')}
+              </tbody>
+            </table>
+          </div>`
+        : '';
 
     const selectedInfoHtml = selected
       ? `<div class="entry-control-evidence" style="margin-top:10px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
-          <span>Highlighting connections for <strong>${esc(
-            activeMods.find((m) => m.key === selected)?.label || lookupMap.get(selected)?.label || selected
+          <span>Highlighting cross-workspace connections for <strong>${esc(
+            activeMods.find((m) => m.key === selected)?.label ||
+              lookupMap.get(selected)?.label ||
+              ownerMods.find((o) => `owner:${o.key}` === selected)?.label ||
+              selected
           )}</strong>.</span>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             ${activeMods.some((m) => m.key === selected) ? `<button type="button" class="v2-btn v2-btn--primary" data-chart-drill="${esc(selected)}">Drill Into Action Chart &rarr;</button>` : ''}
@@ -612,35 +692,40 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
             <button type="button" class="v2-btn v2-btn--ghost" id="v2-pchart-clear-sel">Show All Links</button>
           </div>
         </div>`
-      : '<p class="v2-muted" style="margin:8px 0 0;font-size:var(--text-xs);">Tip: Choose a workspace in <strong>Chart Scope</strong> above (or double-click any workspace card) to drill into its full action-level dependency chart.</p>';
+      : '<p class="v2-muted" style="margin:8px 0 0;font-size:var(--text-xs);">Blue arrows = workspace action requires dropdown lookup · Purple arrows = lookup is owned by that workspace · Dashed amber arcs = SoD conflicts. Click any box to filter the table below, or double-click a workspace for its full Action-Level DAG.</p>';
 
     return `<div class="v2-pchart-wrap">
       <div class="v2-pchart-bar">
         <label class="v2-ptree-filter-select">
           <span class="v2-muted" style="font-size:var(--text-xs);font-weight:600;">Chart Scope:</span>
           <select id="v2-pchart-scope-select" class="v2-input">
-            <option value="all" selected>All Workspaces (Overview)</option>
+            <option value="all" selected>All Workspaces (Cross-Workspace Overview)</option>
             ${activeMods.map((m) => `<option value="${esc(m.key)}">${esc(m.label)} (Action-Level DAG)</option>`).join('')}
           </select>
         </label>
       </div>
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${svgWidth} ${svgHeight}" width="100%" role="img" aria-label="Workspace Dependencies and Separation of Duties Chart" class="v2-pchart-svg">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${svgWidth} ${svgHeight}" width="100%" role="img" aria-label="Cross-Workspace Permission Dependencies and Separation of Duties Chart" class="v2-pchart-svg">
         <defs>
           <marker id="ptree-arrow-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
             <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563eb"/>
           </marker>
+          <marker id="ptree-arrow-purple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#7c3aed"/>
+          </marker>
         </defs>
         <rect x="0" y="0" width="${svgWidth}" height="${svgHeight}" rx="10" fill="#f8fafc"/>
-        <text x="30" y="32" font-size="12" font-weight="700" letter-spacing="0.6" fill="#475569">1. ASSIGNED WORKSPACES</text>
-        <text x="476" y="32" font-size="12" font-weight="700" letter-spacing="0.6" fill="#1e40af">2. AUTO-INCLUDED DROPDOWN LOOKUPS</text>
-        <text x="772" y="32" font-size="12" font-weight="700" letter-spacing="0.6" fill="#475569">3. UX &amp; CONTROL SUMMARY</text>
+        <text x="30" y="32" font-size="12" font-weight="700" letter-spacing="0.6" fill="#0f4c3a">1. WORKSPACE USING PERMISSION</text>
+        <text x="426" y="32" font-size="12" font-weight="700" letter-spacing="0.6" fill="#1e40af">2. SHARED DROPDOWN PERMISSION</text>
+        <text x="792" y="32" font-size="12" font-weight="700" letter-spacing="0.6" fill="#5b21b6">3. OWNING WORKSPACE</text>
         ${conflictArcs}
         ${depPaths}
+        ${ownerPaths}
         ${modNodes}
         ${lookupNodes}
-        ${rightSummary}
+        ${ownerNodes}
       </svg>
       ${selectedInfoHtml}
+      ${crossTableHtml}
     </div>`;
   }
 
