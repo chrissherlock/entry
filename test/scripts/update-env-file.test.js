@@ -47,7 +47,7 @@ test('updates only requested keys, retaining secrets, unknown keys, comments and
     assert.match(content, /NODE_ENV=production/);
     assert.match(content, /ENTRY_INTERNAL_DISPATCH_SECRET=keep-this-secret/);
     assert.match(content, /FUTURE_SETTING="preserve me"/);
-    assert.match(content, /HOST='local\\''host'/);
+    assert.ok(content.includes("HOST='local'\\''host'"));
     assert.equal(fs.statSync(file).mode & 0o777, 0o640);
   });
 });
@@ -80,6 +80,6 @@ test('adds new keys on a separate line when the existing file has no trailing ne
     const file = path.join(directory, '.env');
     fs.writeFileSync(file, 'KEEP=unchanged');
     updateEnvFile(file, { PORT: '3000' });
-    assert.equal(fs.readFileSync(file, 'utf8'), "KEEP=unchanged\\nPORT='3000'\\n");
+    assert.equal(fs.readFileSync(file, 'utf8'), "KEEP=unchanged\nPORT='3000'\n");
   });
 });
