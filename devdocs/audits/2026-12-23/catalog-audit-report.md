@@ -2,7 +2,7 @@
 
 **Report date:** 23 December 2026  
 **Repository:** [`chrissherlock/entry`](https://github.com/chrissherlock/entry)  
-**Audit parent:** [#694 — Inventory and define migration of operator state for versioned deployments](https://github.com/chrissherlock/entry/issues/694)  
+**Audit parent:** [#744 — Catalog subsystem audit — findings, evidence and remediation tracking](https://github.com/chrissherlock/entry/issues/744)  
 **Audited branch:** `fix/672-catalog-path-containment`  
 **Audited commit:** [`7620baea713a822bb18349e020e0b8c3320dd93e`](https://github.com/chrissherlock/entry/commit/7620baea713a822bb18349e020e0b8c3320dd93e)  
 **Related PR:** [#675 — Catalog path containment](https://github.com/chrissherlock/entry/pull/675) — draft PR used as the source branch under review. **It is not a remediation PR for the audit findings below.**  
@@ -19,7 +19,7 @@ The review produced or consolidated **28 open issue records (#715–#738 and #74
 - **14 findings** concern event integrity, validation, querying, export, migration and request-outcome recording (#715–#728).
 - **10 further findings** concern identity, bootstrap, session/authentication coverage, request context, data minimisation and cloning (#729–#738).
 - **2 UI integration findings** concern misleading action-filter guidance and race-prone audit-list pagination (#740–#741).
-- Two adjacent records are also relevant: [#713](https://github.com/chrissherlock/entry/issues/713), a denied password-change audit event rolled back with its transaction, and [#714](https://github.com/chrissherlock/entry/issues/714), an optional enhancement for automated immutable off-host archival. #714 is not a defect in the documented current operating model and is not a child finding of this Catalog audit.
+- Related Catalog administrator lifecycle work is tracked in [#712](https://github.com/chrissherlock/entry/issues/712), which defines an auditable break-glass recovery path. Two adjacent audit records are also relevant: [#713](https://github.com/chrissherlock/entry/issues/713), a denied password-change audit event rolled back with its transaction, and [#714](https://github.com/chrissherlock/entry/issues/714), an optional enhancement for automated immutable off-host archival. #714 is not a defect in the documented current operating model and remains optional.
 
 The review did **not** change application source or tests. No tests were run as part of these audit batches. The findings are therefore recorded for subsequent issue-driven implementation and validation; none should be interpreted as fixed.
 
