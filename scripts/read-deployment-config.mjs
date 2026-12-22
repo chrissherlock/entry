@@ -160,6 +160,10 @@ export function readDeploymentConfig(filePath, { requireRootOwner = false } = {}
   const noFollow = fs.constants.O_NOFOLLOW || 0;
   let fd;
   try {
+    const pathStat = fs.lstatSync(filePath);
+    if (pathStat.isSymbolicLink() || !pathStat.isFile()) {
+      throw new Error('Deployment configuration must be a regular, non-symlink file');
+    }
     fd = fs.openSync(filePath, fs.constants.O_RDONLY | noFollow);
     const stat = fs.fstatSync(fd);
     if (!stat.isFile()) throw new Error('Deployment configuration must be a regular file');
