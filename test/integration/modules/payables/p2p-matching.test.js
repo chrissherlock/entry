@@ -132,6 +132,8 @@ test('Layer 3 Slice 1: 3-way PO+Receipt matching, duplicate invoice blocking, an
     const voided = svc.voidPaymentBatch({ batchId: batch.id, actorId: 'controller.sam', reason: 'Payment instruction cancelled before Treasury hand-off.' });
     assert.equal(voided.status, 'VOIDED');
     assert.equal(voided.totalCents, 0);
+    assert.equal(svc.listPaymentBatchItems(batch.id)[0].status, 'VOIDED');
+    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM payables_payment_batch_events WHERE batch_id = ? AND event_type = 'ITEM_VOIDED'").get(batch.id).count, 1);
     const replacement = svc.createPaymentBatch({ bookId: 'b1', preparedBy: 'ap.other' });
     const replacementItem = svc.addPaymentItem({ batchId: replacement.id, invoiceId: matched.invoice.id, createdBy: 'ap.other' });
     assert.equal(replacementItem.amountCents, 110000);
