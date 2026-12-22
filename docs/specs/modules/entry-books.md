@@ -301,6 +301,7 @@ Every configurable rule in `posting_rules` specifies four things:
 | **Opening Balances** (`POST /api/v1/opening-balances`) | Opening Assets (`asset`) + balancing Equity if Liabilities > Assets | Opening Liabilities (`liability`) + Opening Balance Equity (`equity`) | None (`opening`) | Adjusting / reversal entry |
 | **Year-End Close** (`POST /api/v1/fiscal-years/close`) | All Income accounts (zeroed out); Retained Earnings if net loss | All Expense accounts (zeroed out); Retained Earnings if net profit | None (`closing`, tagged `SYSTEM_CLOSE`) | Audited reversing close |
 | **Configurable Posting Rules** (`posting_rules` → `POST /api/v1/ledger-events`) | Resolved `debit_account_id` (plus `tax_account_id` if purchase GST) | Resolved `credit_account_id` (plus `tax_account_id` if sales GST) | `TAX_INCLUSIVE` or `TAX_EXCLUSIVE` via `tax_rate_bps` | Event-specific reversal contract |
+| **Treasury AP Payment Settlement** (`TREASURY_AP_PAYMENT_SETTLED`) | `entry.books.ap` Accounts Payable Control Liability | Active same-entity, same-ledger, same-functional-currency Treasury Bank Asset control account | `NONE`; invoice tax was recognised on invoice posting and is not recalculated on settlement | Fixed, versioned Books handler; no generic posting-rule override |
 
 ### 5.3 Worked Numerical Examples
 
@@ -453,7 +454,18 @@ sequenceDiagram
     end
 ```
 
-### 7.2 Authoritative 3-Identifier Reconciliation Contract
+### 7.2 Fixed Treasury AP Settlement Contract
+
+`TREASURY_AP_PAYMENT_SETTLED` is a Books-owned fixed accounting contract emitted by `Entry.Treasury` only after an imported bank statement line has been matched to the exact approved Treasury payment and independently approved by a different operator. It is not emitted by Payables batch approval, Treasury payment approval, or a manually typed execution declaration.
+
+Books validates the trusted Treasury producer signature, entity and ledger scope, payment-item and invoice provenance, positive integer-cent amount, functional currency, active Treasury bank control-account ownership, exact approved statement-match provenance, and idempotency. The handler posts exactly:
+
+- **Debit:** `entry.books.ap` Accounts Payable Control Liability.
+- **Credit:** the validated Treasury Bank Asset control account.
+
+The handler rejects partial settlement, multi-invoice netting, FX, split/combined statement lines, and any amount or currency mismatch in the initial contract. The Books acknowledgement returns distinct event and journal-entry identifiers. Treasury records the statement line as settled only after that acknowledgement, then sends Payables a separate operational settlement receipt. That receipt is not sent to the Books ledger endpoint and must never create a second journal.
+
+### 7.3 Authoritative 3-Identifier Reconciliation Contract
 Every cross-module journal maintains **three distinct IDs** (never conflated):
 1. `sourceOutboxId` (owned by satellite)
 2. `eventId` / `ledgerEventId` (`ledger_events_inbox.id` in `Entry.Books`)
