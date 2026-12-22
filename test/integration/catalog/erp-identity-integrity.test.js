@@ -1,0 +1,110 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { inspectCatalogErpIdentityIntegrity } from '../../../src/models/catalog/erp-identity-integrity.js';
+
+const A = '11111111-1111-4111-8111-111111111111';
+const B = '22222222-2222-4222-8222-222222222222';
+const C = '33333333-3333-4333-8333-333333333333';
+const M1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const M2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+
+function makeDb() {
+  const db = new DatabaseSync(':memory:');
+  db.exec(`
+    CREATE TABLE systems (
+      id INTEGER PRIMARY KEY, slug TEXT, name TEXT, db_filename TEXT,
+      erp_guid TEXT, erp_db_filename TEXT, is_archived INTEGER DEFAULT 0
+    );
+    CREATE TABLE erp_modules (
+      id INTEGER PRIMARY KEY, module_guid TEXT, erp_guid TEXT,
+      module_type TEXT, status TEXT, db_filename TEXT
+    );
+  `);
+  return db;
+}
+
+function insertSystem(db, id, guid, { archived = 0, erpFile = `erps/${guid}/erp.db` } = {}) {
+  db.prepare('INSERT INTO systems (id, slug, name, db_filename, erp_guid, erp_db_filename, is_archived) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .run(id, `system-${id}`, `System ${id}`, `system-${id}.db`, guid, erpFile, archived);
+}
+function insertModule(db, id, moduleGuid, erpGuid, type, file = `${type}.db`) {
+  db.prepare('INSERT INTO erp_modules (id, module_guid, erp_guid, module_type, status, db_filename) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(id, moduleGuid, erpGuid, type, 'active', file);
+}
+
+test('valid registry including archived systems is reported healthy and remains unchanged', () => {
+  const db = makeDb();
+  try {
+    insertSystem(db, 1, A);
+    insertSystem(db, 2, B, { archived: 1 });
+    insertModule(db, 1, M1, A, 'books', 'system-1.db');
+    insertModule(db, 2, M2, B, 'books', 'system-2.db');
+    const before = JSON.stringify({
+      systems: db.prepare('SELECT * FROM systems ORDER BY id').all(),
+      modules: db.prepare('SELECT * FROM erp_modules ORDER BY id').all(),
+    });
+    const report = inspectCatalogErpIdentityIntegrity(db);
+    const after = JSON.stringify({
+      systems: db.prepare('SELECT * FROM systems ORDER BY id').all(),
+      modules: db.prepare('SELECT * FROM erp_modules ORDER BY id').all(),
+    });
+    assert.equal(report.healthy, true);
+    assert.equal(report.summary.systemsChecked, 2);
+    assert.equal(report.summary.modulesChecked, 2);
+    assert.equal(before, after);
+  } finally {
+    db.close();
+  }
+});
+
+test('reports missing, malformed and duplicate system GUIDs including archived rows', () => {
+  const db = makeDb();
+  try {
+    insertSystem(db, 1, '');
+    insertSystem(db, 2, 'not-a-guid', { archived: 1 });
+    insertSystem(db, 3, A);
+    insertSystem(db, 4, A);
+    const codes = inspectCatalogErpIdentityIntegrity(db).findings.map((finding) => finding.code);
+    assert.ok(codes.includes('SYSTEM_ERP_GUID_MISSING'));
+    assert.ok(codes.includes('SYSTEM_ERP_GUID_INVALID'));
+    assert.ok(codes.includes('SYSTEM_ERP_GUID_DUPLICATE'));
+    assert.ok(codes.includes('SYSTEM_BOOKS_MODULE_MISSING'));
+  } finally {
+    db.close();
+  }
+});
+
+test('reports invalid and duplicate module GUIDs, orphan owners and duplicate module types', () => {
+  const db = makeDb();
+  try {
+    insertSystem(db, 1, A);
+    insertModule(db, 1, 'bad-guid', A, 'books');
+    insertModule(db, 2, M1, A, 'books');
+    insertModule(db, 3, M1, '99999999-9999-4999-8999-999999999999', 'payroll');
+    const codes = inspectCatalogErpIdentityIntegrity(db).findings.map((finding) => finding.code);
+    assert.ok(codes.includes('MODULE_GUID_INVALID'));
+    assert.ok(codes.includes('MODULE_GUID_DUPLICATE'));
+    assert.ok(codes.includes('MODULE_ERP_GUID_ORPHAN'));
+    assert.ok(codes.includes('MODULE_TYPE_DUPLICATE_FOR_ERP'));
+  } finally {
+    db.close();
+  }
+});
+
+test('reports missing module identity, missing Books module and path collisions', () => {
+  const db = makeDb();
+  try {
+    insertSystem(db, 1, A, { erpFile: 'shared/erp.db' });
+    insertSystem(db, 2, B, { erpFile: 'shared/ERP.db' });
+    insertModule(db, 1, '', A, 'payroll', 'shared/payroll.db');
+    insertModule(db, 2, M2, B, 'payroll', 'SHARED\\PAYROLL.db');
+    const codes = inspectCatalogErpIdentityIntegrity(db).findings.map((finding) => finding.code);
+    assert.ok(codes.includes('MODULE_GUID_MISSING'));
+    assert.ok(codes.includes('SYSTEM_BOOKS_MODULE_MISSING'));
+    assert.ok(codes.includes('MODULE_DATABASE_PATH_COLLISION'));
+    assert.ok(codes.includes('ERP_DATABASE_PATH_COLLISION'));
+  } finally {
+    db.close();
+  }
+});
