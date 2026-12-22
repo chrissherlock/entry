@@ -1416,6 +1416,8 @@ test('multiple source-invoice adjustments reconcile with partial credits, cash a
       taxCodeId: code === 'GST' ? 3 : 4, versionId: 7, code, effectiveFrom: effectiveDate,
       rateBps: code === 'GST' ? 1000 : 0, appliesTo: 'sales', isActive: true, isRecoverable: true, reportCategory: 'standard',
     }),
+    // Freeze approval date so historical aging assertions do not depend on the CI runner's calendar day.
+    now: () => '2026-12-21T12:00:00.000Z',
   });
   let eventId = 5000;
   const fetchImpl = async (_url, options) => {
