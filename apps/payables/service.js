@@ -492,7 +492,7 @@ export function createPayablesService(db) {
       if (batch.status !== 'DRAFT') throw new PayablesError('Only a draft payment batch can be submitted for approval.', 409, 'BATCH_NOT_DRAFT');
       const submitActor = String(actorId || '').trim();
       if (!submitActor) throw new PayablesError('A stable actor identity is required to submit a payment batch.', 400, 'PAYMENT_BATCH_ACTOR_REQUIRED');
-      const items = listPaymentBatchItems(batchId);
+      const items = listPaymentBatchItems(batchId).filter((item) => item.status !== 'VOIDED');
       if (items.length !== 1 || Number(batch.totalCents) !== Number(items[0]?.amountCents)) {
         throw new PayablesError('The initial payment batch must contain exactly one fully allocated invoice item.', 422, 'BATCH_ITEM_REQUIRED');
       }
@@ -530,7 +530,7 @@ export function createPayablesService(db) {
           'SOD_SELF_APPROVAL_FORBIDDEN'
         );
       }
-      const items = listPaymentBatchItems(batchId);
+      const items = listPaymentBatchItems(batchId).filter((item) => item.status !== 'VOIDED');
       if (items.length !== 1 || Number(batch.totalCents) !== Number(items[0]?.amountCents)) {
         throw new PayablesError('Payment batch no longer satisfies the one-item full-balance contract.', 409, 'BATCH_ALLOCATION_INVALID');
       }
