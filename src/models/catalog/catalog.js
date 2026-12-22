@@ -3901,20 +3901,24 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
   function cleanupSystemFilesAndModules(sys) {
     if (!sys) return;
+
+    // Validate every target before the first mutation so an unsafe later path
+    // cannot leave an otherwise valid tenant only partially cleaned up.
+    const { dbPath, erpDir } = getSystemPaths(sys);
+    const systemDir = catalogStoragePath(`systems/${sys.slug}`, 'System directory');
+    const appDbPaths = SATELLITE_APP_DIRS.map((appDir) =>
+      catalogDatabasePath(`apps/${appDir}/${sys.slug}.db`, 'Module database path')
+    );
+
     closeSystemContext(sys.slug);
     notifySystemDeleted(sys.slug, sys.erpGuid || '');
-
-    const { dbPath, erpDir } = getSystemPaths(sys);
     fs.rmSync(dbPath, { force: true });
     fs.rmSync(`${dbPath}-wal`, { force: true });
     fs.rmSync(`${dbPath}-shm`, { force: true });
-    fs.rmSync(catalogStoragePath(`systems/${sys.slug}`, 'System directory'), { recursive: true, force: true });
+    fs.rmSync(systemDir, { recursive: true, force: true });
 
-    if (erpDir) {
-      fs.rmSync(erpDir, { recursive: true, force: true });
-    }
-    for (const appDir of SATELLITE_APP_DIRS) {
-      const appDbPath = catalogDatabasePath(`apps/${appDir}/${sys.slug}.db`, 'Module database path');
+    if (erpDir) fs.rmSync(erpDir, { recursive: true, force: true });
+    for (const appDbPath of appDbPaths) {
       fs.rmSync(appDbPath, { force: true });
       fs.rmSync(`${appDbPath}-wal`, { force: true });
       fs.rmSync(`${appDbPath}-shm`, { force: true });
@@ -4251,7 +4255,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       closeSystemContext(target.slug);
       const { dbPath, attachmentsDir, erpDbPath } = getSystemPaths(target);
       if (fs.existsSync(dbPath)) {
-        const bakPath = `${dbPath}.pre-restore-${Date.now()}.bak`;
+        const bakPath = catalogStoragePath(
+          `systems/${target.dbFilename}.pre-restore-${Date.now()}.bak`,
+          'Pre-restore backup path'
+        );
         fs.copyFileSync(dbPath, bakPath);
       }
       fs.rmSync(`${dbPath}-wal`, { force: true });
