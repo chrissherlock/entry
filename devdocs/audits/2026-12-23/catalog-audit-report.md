@@ -12,9 +12,9 @@
 
 ## 1. Executive summary
 
-The Catalog audit subsystem has been reviewed in twelve batches, covering **304 review areas**. The scope was kept to Catalog audit behaviour and its direct boundaries: event creation and integrity, authentication and session lifecycle, request instrumentation, Catalog-wide versus tenant-local audit data, migration, backup/restore, package workflows, and de-identified cloning.
+The Catalog audit subsystem has been reviewed in thirteen batches, covering **368 review areas**. The scope was kept to Catalog audit behaviour and its direct boundaries: event creation and integrity, authentication and session lifecycle, request instrumentation, Catalog-wide versus tenant-local audit data, migration, backup/restore, package workflows, and de-identified cloning.
 
-The review produced or consolidated **27 open issue records (#715–#738 and #740–#742)**:
+The review produced or consolidated **28 open issue records (#715–#738 and #740–#743)**:
 
 - **14 findings** concern event integrity, validation, querying, export, migration and request-outcome recording (#715–#728).
 - **10 further findings** concern identity, bootstrap, session/authentication coverage, request context, data minimisation and cloning (#729–#738).
@@ -517,6 +517,83 @@ No application source or tests were changed; no tests were run. The Catalog audi
 
 ---
 
+### Batch 13 — 64 areas: Catalog audit operator interface, clone evidence and lifecycle failure paths
+
+This batch reviewed the Catalog audit operator interface and its accessible presentation, the audit-related clone and pipeline event paths, package and promotion evidence, backup/restore event sequencing, deletion/reset boundaries, and test/operations documentation.
+
+1. Catalog audit tab structure and panel relationship — checked tab/panel association and heading semantics.
+2. Audit table column semantics — reviewed headers and event-field mapping.
+3. Actor filter label and input semantics — explicitly labelled; no new finding.
+4. Action filter label and input semantics — labelled; wildcard placeholder mismatch remains #740.
+5. Outcome filter semantics — labelled select with success/denied/failure values; no new finding.
+6. Filter submission model — explicit Apply filters action; no new finding.
+7. Audit status announcement — status region uses role=status; no new finding.
+8. Loading state — visible table loading message; no new finding.
+9. Empty-result state — clear no-matches message; no new finding.
+10. Request failure state — error text is escaped before insertion; no new finding.
+11. Event actor rendering — actor/auth method escaped; no new finding.
+12. Action and target rendering — escaped text/code output; no new finding.
+13. Outcome badge rendering — outcome text escaped; no new finding.
+14. Request ID rendering — escaped and displayed as code; no new finding.
+15. Detail disclosure — native details/summary element used; no new finding.
+16. Detail JSON rendering — serialised then escaped; no raw HTML injection found.
+17. Source IP/user-agent presentation — restricted to authenticated audit interface; no new finding.
+18. Cursor control — disabled when no next cursor; overlapping/stale response remains #741.
+19. Search reload behaviour — cursor resets; request-generation race remains #741.
+20. Older-page append behaviour — duplicate/overlap risk remains #741.
+21. Export filter propagation — actor/action/outcome passed; time filters are not exposed in the current UI; recorded as an operator-interface limitation, not a separate defect in this batch.
+22. Export limit handling — UI removes page limit for full export; server streams pages; backpressure remains #718.
+23. Integrity action — explicit button calls full-chain verification; verifier memory scaling remains #719.
+24. Integrity success presentation — shows count and head hash; no new defect.
+25. Integrity failure presentation — shows first event and reason; no new defect.
+26. Audit tab entry — loading is triggered when the tab is activated; no new finding.
+27. Sensitive content in event details — JSON is escaped and only visible to Catalog Admin; content minimisation remains #736.
+28. API no-store behaviour — list/export/integrity routes set no-store; no new finding.
+29. Audit access self-recording — route completion event is emitted after response; already reviewed in #728/#734.
+30. Audit UI and API filter contract — exact action matching mismatch remains #740; no additional mismatch confirmed.
+31. Full-unmasked clone target audit — target tenant event is inserted in the target DB transaction with copied credential revocation; no new finding.
+32. Full-unmasked clone source audit — source tenant event append is wrapped in an empty catch; new issue #743.
+33. Full-unmasked clone Catalog audit — distinct Catalog event is appended after the source attempt; it does not prove source append success; #743.
+34. Full-unmasked clone source/target identifiers — source and target slugs and environment are retained in safe audit metadata; no separate issue.
+35. Full-unmasked clone confirmation — backend requires explicit boolean confirmation; no new finding.
+36. Full-unmasked clone credential reset — copied sessions and API tokens are deleted in target; no new finding.
+37. Full-unmasked clone audit timestamp — source/target events use the same captured UTC timestamp; no new finding.
+38. Full-unmasked clone failure cleanup — target clone files are removed on caught clone errors; cross-resource durability remains an architectural boundary.
+39. De-identified clone audit event — Catalog event includes clone mode and de-identification summary; username and token issues remain #737–#738.
+40. Structure-only clone event — event records source, mode, environment and user-migration summary; no new finding.
+41. Clone actor representation — Catalog event records username; stable Catalog actor ID coverage remains #731 where applicable.
+42. Clone source audit on de-identified mode — source-side tenant event is not asserted as part of the de-identified clone contract; no separate defect established.
+43. Pipeline-from-scratch creation event — records pipeline and created stage slugs; no new finding.
+44. Pipeline-from-existing event — records source environment and created target slugs; no new finding.
+45. Pipeline failure cleanup — pipeline deletion event may be emitted during cleanup; existing multi-resource recovery boundary reviewed.
+46. Pipeline stage-link mutations — environment and pipeline changes each have Catalog events; Catalog-local transaction wrapping confirmed.
+47. Package creation event — package ID, source system/environment, status and checksum prefix recorded; no new finding.
+48. Package import event — package ID and checksum prefix recorded; no new finding.
+49. Package export request evidence — route-level request event records export access; no separate package-specific export event; no concrete gap established.
+50. Package diff preview evidence — route-level request event records read; no separate diff event; no concrete gap established.
+51. TEST verification event — package state and Catalog event are transactionally coupled; no new finding.
+52. Promotion tenant audit — target tenant migration audit entry is written with promotion metadata; no new finding.
+53. Promotion Catalog audit — detailed diff data remains a minimisation issue #736.
+54. Promotion history linkage — backup filename and transition metadata are retained; no new finding.
+55. Promotion auto-backup — partial backup outcome evidence remains #742.
+56. Restore-overwrite event — event follows file replacement and metadata update; cross-resource failure semantics reviewed against existing lifecycle design.
+57. Restore-as-new event — Catalog event follows database/attachment/module file writes and registration; failure recovery boundary reviewed, no duplicate finding established.
+58. Restore preflight validation — archive database and attachment/module destinations checked before replacement; existing path-preflight tests reviewed.
+59. Restore manifest handling — optional malformed manifest is ignored while primary DB validation remains mandatory; no audit-specific defect established.
+60. Restore component event details — event records attachments, ERP and app DBs restored; no new finding beyond backup completeness #742.
+61. System deletion event — Catalog row removal and audit append are coupled; post-commit cleanup durability remains #655–#657.
+62. Tutorial reset event — operation-specific audit action exists; non-atomic lifecycle remains #655–#657 and authorization scoping #658.
+63. Catalog shutdown and audit-store close — Catalog DB close and trace-store cleanup paths checked; no new audit persistence defect confirmed.
+64. Test and operator-contract cross-check — HTTP audit tests cover access, filters, export and integrity; clone, lifecycle and restore tests do not inject source-audit failure, which supports #743.
+
+**New finding:** [#743 — Surface failed source audit writes for full unmasked clones](https://github.com/chrissherlock/entry/issues/743). The source tenant audit insert is suppressed by an empty catch block. The operation can return success and append a Catalog event while the source tenant's required audit record is absent.
+
+**Existing issues referenced:** #713, #715–#724, #725–#743, #655–#658. The Catalog operations guide, ADR-0022 and Catalog administration manual were cross-checked.
+
+No application source or tests were changed; no tests were run. The Catalog audit remains in progress.
+
+---
+
 ## 4. Detailed issue register
 
 All issues below were open when this report was prepared. The issue tracker remains the source of truth for current state and acceptance criteria. The descriptions here summarise why each item was logged and the main remediation expected; follow the linked issue for the complete reproduction, source references and acceptance criteria.
@@ -552,6 +629,7 @@ All issues below were open when this report was prepared. The issue tracker rema
 | [#740](https://github.com/chrissherlock/entry/issues/740) | **Action filter guidance does not match matching semantics.** The UI placeholder says `catalog.*`, but the API/model performs exact equality. Support safe namespace/prefix matching or correct the UI guidance, and test UI/API/export consistency. | Open | Pending — not yet fixed |
 | [#741](https://github.com/chrissherlock/entry/issues/741) | **Audit UI pagination accepts overlapping/stale responses.** Rapid clicks can append the same cursor page twice; a pending older-page response can contaminate a new filter result and overwrite its cursor. Add in-flight and query-generation guards with deterministic UI tests. | Open | Pending — not yet fixed |
 | [#742](https://github.com/chrissherlock/entry/issues/742) | **Partial backup outcomes are not explicit in audit evidence.** ERP and satellite snapshot failures are swallowed; the event lists included components but not components that failed, so operators cannot distinguish unprovisioned components from incomplete backup attempts. Record structured completeness and safe failure classifications, and expose partial completion or fail when required components cannot be included. | Open | Pending — not yet fixed |
+| [#743](https://github.com/chrissherlock/entry/issues/743) | **Source audit failure is hidden during full unmasked cloning.** The source tenant audit insert is inside an empty catch, so the clone can succeed and the Catalog event can be written even when the source audit record is missing. Define durable multi-resource outcome/reconciliation semantics, expose source-write success in Catalog evidence, and test injected source-audit failure. | Open | Pending — not yet fixed |
 
 ### 4.1 Adjacent Catalog audit records
 
@@ -568,7 +646,7 @@ The issue register above is the discovery record. This section is the implementa
 
 | Issue(s) | Remediation PR | Fix commit(s) | Validation evidence | State |
 |---|---|---|---|---|
-| #715–#738, #740–#742 | Not yet created | Not yet created | Not yet run for remediation | Open |
+| #715–#738, #740–#743 | Not yet created | Not yet created | Not yet run for remediation | Open |
 | #713 (adjacent) | Not yet created | Not yet created | Not yet run for remediation | Open |
 | #714 (optional enhancement) | Not yet created | Not yet created | Not yet run for remediation | Open |
 
