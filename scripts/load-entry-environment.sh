@@ -109,6 +109,7 @@ entry_load_environment() {
   fi
 
   export NODE_ENV="${NODE_ENV:-production}"
+  export HOST="${HOST:-127.0.0.1}"
   export PORT="${PORT:-3000}"
   return 0
 }
