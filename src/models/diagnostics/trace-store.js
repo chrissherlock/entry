@@ -17,6 +17,11 @@ export function createTraceStore({
   maxQueuedEvents = DEFAULT_MAX_QUEUED_EVENTS,
   database = null,
 } = {}) {
+  for (const [name, value] of Object.entries({ maxTraces, retentionDays, maxEventsPerTrace, maxQueuedEvents })) {
+    if (!Number.isSafeInteger(value) || value < 1) {
+      throw new RangeError(`${name} must be a positive whole number.`);
+    }
+  }
   const ownsDatabase = !database;
   if (dbPath !== ':memory:' && ownsDatabase) {
     fs.mkdirSync(path.dirname(path.resolve(dbPath)), { recursive: true });
@@ -143,7 +148,7 @@ export function createTraceStore({
   let closed = false;
   let closePromise = null;
   const asynchronousWriter = dbPath !== ':memory:';
-  const queueLimit = Math.max(1, Number(maxQueuedEvents) || DEFAULT_MAX_QUEUED_EVENTS);
+  const queueLimit = maxQueuedEvents;
   const queue = [];
   const flushWaiters = [];
   let inFlight = false;
