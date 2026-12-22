@@ -167,7 +167,7 @@ elif [[ "$OS_NAME" == "Linux" ]]; then
         echo "Error: Node.js and scripts/resolve-data-dir.mjs are required to resolve the system-wide data directory safely." >&2
         exit 1
       fi
-      RESOLVE_ARGS=(--install-dir "$REPO_DIR" --env-file "$REPO_DIR/.env")
+      RESOLVE_ARGS=(--install-dir "$REPO_DIR" --env-file "$REPO_DIR/.env" --system-wide)
       if [[ -n "$DATA_DIR_OVERRIDE" ]]; then RESOLVE_ARGS+=(--data-dir "$DATA_DIR_OVERRIDE"); fi
       SYSTEMD_DATA_DIR="$("$NODE_BIN" "$REPO_DIR/scripts/resolve-data-dir.mjs" "${RESOLVE_ARGS[@]}")"
     fi
