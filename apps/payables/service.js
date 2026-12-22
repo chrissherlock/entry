@@ -592,6 +592,15 @@ export function createPayablesService(db) {
       `).all(Number(batchId));
       db.prepare("UPDATE payables_payment_items SET status = 'VOIDED' WHERE batch_id = ? AND status = 'RESERVED'")
         .run(Number(batchId));
+      // Also clear legacy header-only totals when an old batch is voided.
+      db.prepare(`
+        UPDATE payables_payment_batches
+        SET total_cents = (
+          SELECT COALESCE(SUM(amount_cents), 0) FROM payables_payment_items
+          WHERE batch_id = ? AND status != 'VOIDED'
+        )
+        WHERE id = ?
+      `).run(Number(batchId), Number(batchId));
       for (const item of reservedItems) {
         db.prepare(`
           INSERT INTO payables_payment_batch_events (batch_id, event_type, actor_id, reason, payload_json)
