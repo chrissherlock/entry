@@ -255,6 +255,12 @@ test('launcher templates leave user-mode host, port and NODE_ENV to the shared c
   assert.ok(serviceInstaller.includes('"$USER_ENV_FILE"'));
   assert.ok(mainInstaller.includes('ENV_FILE="$ENTRY_ENV_FILE"'));
   assert.ok(mainInstaller.includes('chmod 0600 "$ENV_FILE"'));
+  assert.ok(mainInstaller.includes('Copied existing repository .env settings to external runtime file'));
+  assert.ok(mainInstaller.includes("parseEnvSettings(fs.readFileSync(envPath, 'utf8'), ['NODE_BIN'])"));
+  assert.ok(serviceInstaller.includes('must be service-user-owned and private'));
+  const entryCtl = fs.readFileSync(path.join(repoRoot, 'scripts/entry-ctl.sh'), 'utf8');
+  assert.ok(entryCtl.includes("Print :EnvironmentVariables:ENTRY_ENV_FILE"));
+  assert.ok(entryCtl.includes('systemd_user_unit_loaded'));
 });
 
 test('entry-ctl delegates to the system-wide systemd unit and reads its configured port', { skip: process.platform !== 'linux' }, (t) => {
