@@ -31,7 +31,7 @@ while [[ $# -gt 0 ]]; do
     --restart) MODE="restart"; shift ;;
     --dry-run) DRY_RUN="true"; shift ;;
     -h|--help)
-      sed -n '2,11p' "$0" | sed 's/^# \\{0,1\\}//'
+      sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *) echo "Unknown argument: $1" >&2; exit 2 ;;
@@ -49,7 +49,7 @@ escape_sed() {
 
 escape_systemd_value() {
   # Encode systemd-sensitive path characters as C-style escapes.
-  printf '%s' "$1" | sed -e 's/\\\\/\\x5c/g' -e 's/ /\\x20/g' -e 's/"/\\x22/g' -e 's/%/%%/g'
+  printf '%s' "$1" | sed -e 's,\\\\,\\\\x5c,g' -e 's, ,\\\\x20,g' -e 's,",\\\\x22,g' -e 's,%,%%,g'
 }
 
 render_template() {
