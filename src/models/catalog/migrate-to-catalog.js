@@ -28,9 +28,15 @@ function filesystemEntryExists(targetPath) {
  * automatically splits every ledger in `ledger.db` into its own `systems/<slug>.db`
  * while preserving `ledger.db.pre-split.bak` untouched as a safety backup.
  */
-export function createCatalogMigrationOpener({ onCheckpoint = () => {} } = {}) {
+export function createCatalogMigrationOpener({
+  onCheckpoint = () => {},
+  createCatalogInstance = createCatalog,
+} = {}) {
   if (typeof onCheckpoint !== 'function') {
     throw new TypeError('Catalog migration checkpoint must be a function.');
+  }
+  if (typeof createCatalogInstance !== 'function') {
+    throw new TypeError('Catalog migration factory must be a function.');
   }
 
   return async function openOrMigrateCatalog(dataDir = DEFAULT_DATA_DIR) {
@@ -66,7 +72,7 @@ export function createCatalogMigrationOpener({ onCheckpoint = () => {} } = {}) {
     if (!fs.existsSync(catalogDbPath)) {
       throw new Error('Legacy Catalog migration is marked completed but catalog.db is missing.');
     }
-    return createCatalog(resolvedDataDir);
+    return createCatalogInstance(resolvedDataDir);
   }
   if (fs.existsSync(catalogDbPath)) {
     return createCatalog(resolvedDataDir);
@@ -248,8 +254,9 @@ export function createCatalogMigrationOpener({ onCheckpoint = () => {} } = {}) {
   fs.mkdirSync(systemsDir, { recursive: true });
 
   // Create catalog.db without auto-seeding default system yet.
-  const catalog = createCatalog(resolvedDataDir, { skipAutoSeed: true });
-  onCheckpoint('after-catalog-creation', { migrationId });
+  const catalog = createCatalogInstance(resolvedDataDir, { skipAutoSeed: true });
+  try {
+    onCheckpoint('after-catalog-creation', { migrationId });
 
   // Carry over existing admin user(s) into catalog_users so current passwords work immediately
   for (const adm of legacyAdmins) {
@@ -381,7 +388,20 @@ export function createCatalogMigrationOpener({ onCheckpoint = () => {} } = {}) {
   } finally {
     fs.closeSync(dataDirFd);
   }
-  return catalog;
+    return catalog;
+  } catch (migrationError) {
+    try {
+      await catalog.closeAll();
+    } catch (cleanupError) {
+      if (migrationError && typeof migrationError === 'object') {
+        Object.defineProperty(migrationError, 'cleanupError', {
+          value: cleanupError,
+          configurable: true,
+        });
+      }
+    }
+    throw migrationError;
+  }
   };
 }
 
