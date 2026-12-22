@@ -97,6 +97,9 @@ test('tutorial self-service rejects archived and legacy-name-only tutorial candi
   let catalog = null;
   try {
     catalog = createCatalog(tmpDir);
+    // Keep an ordinary active bookkeeping system so the Catalog's archive
+    // invariant is satisfied while exercising the archived-tutorial guard.
+    catalog.createSystem({ name: 'Ordinary Business', provisionModulesNow: false });
     const archived = catalog.createSystem({ name: 'Archived Tutorial', isTutorial: true, provisionModulesNow: false });
     catalog.setSystemArchived(archived.id, true, 'admin');
     const legacy = catalog.createSystem({ name: 'Mazo Resells legacy label', provisionModulesNow: false });
