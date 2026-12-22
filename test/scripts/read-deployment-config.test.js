@@ -52,6 +52,7 @@ test('rejects malformed sections, missing fields and unknown keys', () => {
     { ...example, installation: { ...example.installation, root: undefined } },
     { ...example, storage: { ...example.storage, surprise: '/tmp' } },
     { ...example, service: { ...example.service, user: 'bad user' } },
+    { ...example, service: { ...example.service, group: 'entry\\n' } },
     { ...example, runtime: { ...example.runtime, port: 65536 } },
     { ...example, runtime: { ...example.runtime, host: 'bad host' } },
     { ...example, runtime: { ...example.runtime, host: 'a'.repeat(256) } },
