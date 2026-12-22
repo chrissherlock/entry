@@ -19,13 +19,15 @@ MODE="install"
 SYSTEM_WIDE="false"
 DRY_RUN="false"
 DATA_DIR_OVERRIDE=""
+DATA_DIR_OVERRIDE_SET="false"
+DEPLOYMENT_CONFIG="${ENTRY_DEPLOYMENT_CONFIG:-/etc/entry/entry.json}"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --system) SYSTEM_WIDE="true"; shift ;;
     --data-dir)
       if [[ $# -lt 2 ]]; then echo "Error: --data-dir requires a path." >&2; exit 2; fi
-      DATA_DIR_OVERRIDE="$2"; shift 2 ;;
+      DATA_DIR_OVERRIDE="$2"; DATA_DIR_OVERRIDE_SET="true"; shift 2 ;;
     --uninstall) MODE="uninstall"; shift ;;
     --status) MODE="status"; shift ;;
     --restart) MODE="restart"; shift ;;
@@ -38,7 +40,7 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-if [[ -n "$DATA_DIR_OVERRIDE" && "$SYSTEM_WIDE" != "true" ]]; then
+if [[ "$DATA_DIR_OVERRIDE_SET" == "true" && "$SYSTEM_WIDE" != "true" ]]; then
   echo "Error: --data-dir is supported only with --system." >&2
   exit 2
 fi
@@ -60,6 +62,10 @@ render_template() {
   local app_exec="${5:-}"
   if [[ -z "$app_exec" ]]; then app_exec="$REPO_DIR/scripts/start-entry.sh"; fi
   local data_dir="${6:-}"
+  local env_file="${7:-}"
+  local host="${8:-127.0.0.1}"
+  local port="${9:-3000}"
+  local node_env="${10:-production}"
   local encoded_data_dir
   encoded_data_dir="$(escape_systemd_value "$data_dir")"
   sed \
@@ -163,13 +169,57 @@ elif [[ "$OS_NAME" == "Linux" ]]; then
 
     if [[ "$MODE" == "install" ]]; then
       NODE_BIN="$(command -v node || true)"
-      if [[ -z "$NODE_BIN" || ! -f "$REPO_DIR/scripts/resolve-data-dir.mjs" ]]; then
-        echo "Error: Node.js and scripts/resolve-data-dir.mjs are required to resolve the system-wide data directory safely." >&2
+      CONFIG_READER="$REPO_DIR/scripts/read-deployment-config.mjs"
+      if [[ -z "$NODE_BIN" || ! -f "$CONFIG_READER" ]]; then
+        echo "Error: Node.js and the shared deployment config reader are required for system-wide service installation." >&2
         exit 1
       fi
-      RESOLVE_ARGS=(--install-dir "$REPO_DIR" --environment-file "$REPO_DIR/.env" --system-wide)
-      if [[ -n "$DATA_DIR_OVERRIDE" ]]; then RESOLVE_ARGS+=(--data-dir "$DATA_DIR_OVERRIDE"); fi
-      SYSTEMD_DATA_DIR="$("$NODE_BIN" "$REPO_DIR/scripts/resolve-data-dir.mjs" "${RESOLVE_ARGS[@]}")"
+      if [[ ! "$DEPLOYMENT_CONFIG" = /* ]]; then
+        echo "Error: deployment config path must be absolute: $DEPLOYMENT_CONFIG" >&2
+        exit 1
+      fi
+      CONFIG_READ_ARGS=(--file "$DEPLOYMENT_CONFIG")
+      # A dry-run may inspect a protected temporary fixture; actual activation
+      # always requires the canonical root-owned system configuration.
+      if [[ "$DRY_RUN" != "true" ]]; then CONFIG_READ_ARGS+=(--require-root-owner); fi
+      if ! CONFIG_JSON="$("$NODE_BIN" "$CONFIG_READER" "${CONFIG_READ_ARGS[@]}")"; then
+        echo "Error: invalid or unsafe deployment configuration; refusing service generation." >&2
+        exit 1
+      fi
+      config_value() {
+        printf '%s' "$CONFIG_JSON" | "$NODE_BIN" -e '
+          let source = "";
+          process.stdin.on("data", (chunk) => source += chunk).on("end", () => {
+            const config = JSON.parse(source);
+            const [section, key] = process.argv.slice(1);
+            const value = config[section][key];
+            process.stdout.write(String(value));
+          });
+        ' "$1" "$2"
+      }
+      CONFIG_ROOT="$(config_value installation root)"
+      if [[ "$("$NODE_BIN" -e 'const path=require("node:path");process.stdout.write(path.resolve(process.argv[1]))' "$CONFIG_ROOT")" != "$("$NODE_BIN" -e 'const path=require("node:path");process.stdout.write(path.resolve(process.argv[1]))' "$REPO_DIR")" ]]; then
+        echo "Error: deployment config installation.root does not match this checkout ($REPO_DIR)." >&2
+        exit 1
+      fi
+      SVC_USER="$(config_value service user)"
+      SVC_GROUP="$(config_value service group)"
+      SYSTEMD_DATA_DIR="$(config_value storage dataDirectory)"
+      SYSTEMD_ENV_FILE="$(config_value storage environmentFile)"
+      SYSTEMD_HOST="$(config_value runtime host)"
+      SYSTEMD_PORT="$(config_value runtime port)"
+      SYSTEMD_NODE_ENV="$(config_value runtime nodeEnvironment)"
+      if [[ "$DATA_DIR_OVERRIDE_SET" == "true" ]]; then
+        REQUESTED_DATA_DIR="$("$NODE_BIN" -e 'const path=require("node:path");process.stdout.write(path.resolve(process.argv[1],process.argv[2]))' "$REPO_DIR" "$DATA_DIR_OVERRIDE")"
+        if [[ "$REQUESTED_DATA_DIR" != "$SYSTEMD_DATA_DIR" ]]; then
+          echo "Error: --data-dir must match the persisted deployment config. Use the verified data migration workflow to change storage." >&2
+          exit 1
+        fi
+      fi
+      if ! id "$SVC_USER" >/dev/null 2>&1 || ! getent group "$SVC_GROUP" >/dev/null 2>&1; then
+        echo "Error: configured service user/group do not exist." >&2
+        exit 1
+      fi
     fi
 
     case "$MODE" in
@@ -191,7 +241,7 @@ elif [[ "$OS_NAME" == "Linux" ]]; then
         ;;
       install)
         if [[ "$DRY_RUN" == "true" ]]; then
-          render_template "$UNIT_TPL" "" "$SVC_USER" "$SVC_GROUP" "" "$SYSTEMD_DATA_DIR"
+          render_template "$UNIT_TPL" "" "$SVC_USER" "$SVC_GROUP" "" "$SYSTEMD_DATA_DIR" "$SYSTEMD_ENV_FILE" "$SYSTEMD_HOST" "$SYSTEMD_PORT" "$SYSTEMD_NODE_ENV"
           exit 0
         fi
         chmod +x "$REPO_DIR/scripts/start-entry.sh"
