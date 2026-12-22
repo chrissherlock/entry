@@ -686,6 +686,20 @@ node --test \
 Native MacBook Air coverage was manually run on macOS 27.2.1 (build 26B131), Apple Silicon arm64 (Mac15,12), Node.js v26.15.0, APFS with ownership enabled. The test DATA_DIR was the maintainer's existing `/Users/christophersherlock/repos/entry/src/data` (UID 501, GID 20, mode 0755); the home directory is mode 0750 and has the deny-only ACL `group:everyone deny delete`, which the verifier correctly accepts. On branch head `a2dfa7906165bc062b6ded210c8b7b75999ea853`, the combined verifier and installer integration suite passed **23/23 tests** (21 verifier cases and 2 installer-ordering checks). Both `bash -n scripts/install-entry.sh` and `bash -n scripts/install-service.sh` passed. The native verifier accepted the real DATA_DIR without persistent filesystem changes, and `bash scripts/install-service.sh --data-dir "$HOME/repos/entry/src/data" --dry-run` repeated the check and rendered the LaunchAgent plist without installing or activating it. The CI workflow currently runs on Ubuntu only; this native run is manual coverage, not a macOS CI guarantee. The implementation and native validation are tracked by [#778](https://github.com/chrissherlock/entry/issues/778).
 
 
+## Catalog runtime creation permissions
+
+The canonical `start-entry.sh` launcher sets `umask 077` before it creates the default DATA_DIR and before it execs Node. The server entrypoint also calls `process.umask(0o077)` before opening or migrating the Catalog, so direct `node src/index.js` launches receive the same restrictive file-creation policy. This is independent of the invoking shell, systemd or launchd defaults.
+
+New Catalog directories created with Node's normal `mkdir` defaults are therefore owner-only (normally mode `0700` on POSIX), and newly created regular files/SQLite databases are owner-only (normally `0600`). The launcher does not chmod or chown existing DATA_DIR contents; the system-wide managed root retains its separately provisioned `root:<service-group>` mode `2770` contract.
+
+**Important limitation:** this runtime umask is only the creation-side control. It does not inspect or repair existing directories below DATA_DIR, nor does it prove that an operator has not subsequently changed descendant ownership, modes or ACLs. The complete descendant trust audit and fail-closed handling are tracked by [#780](https://github.com/chrissherlock/entry/issues/780). Until that work is complete, do not treat #777/#778's root-to-DATA_DIR checks plus this umask as proof that every existing nested Catalog path is protected from different untrusted UIDs.
+
+Focused regression test:
+
+```bash
+node --test test/scripts/catalog-runtime-umask.test.js
+```
+
 ### `preflight-system-data-dir.mjs`
 
 This is the release-matched, Linux system-wide installer preflight. The installer runs it from a temporary staging checkout before mutating the real installation.
