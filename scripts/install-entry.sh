@@ -190,7 +190,7 @@ if [[ "$SYSTEM_WIDE" == "true" && ( -e "$DEPLOYMENT_CONFIG" || -L "$DEPLOYMENT_C
   CONFIG_SERVICE_USER="$(printf '%s' "$CONFIG_JSON" | "$NODE_BIN" -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).service.user))')"
   CONFIG_SERVICE_GROUP="$(printf '%s' "$CONFIG_JSON" | "$NODE_BIN" -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).service.group))')"
   if [[ "$CONFIG_SERVICE_USER" == "root" || "$CONFIG_SERVICE_GROUP" == "root" ]]; then
-    echo "Error: system-wide Entry must run under a dedicated non-root service identity and group." >&2
+    echo "Error: system-wide Entry must run under the configured non-root service user and group." >&2
     exit 1
   fi
   if ! id "$CONFIG_SERVICE_USER" >/dev/null 2>&1 || ! getent group "$CONFIG_SERVICE_GROUP" >/dev/null 2>&1; then
@@ -225,7 +225,7 @@ if [[ "$SYSTEM_WIDE" == "true" ]]; then
   SVC_USER="${CONFIG_SERVICE_USER:-$SUDO_USER}"
   SVC_GROUP="${CONFIG_SERVICE_GROUP:-$(id -gn "$SVC_USER")}"
   if [[ "$SVC_USER" == "root" || "$SVC_GROUP" == "root" ]] || ! id "$SVC_USER" >/dev/null 2>&1 || ! getent group "$SVC_GROUP" >/dev/null 2>&1; then
-    echo "Error: cannot resolve a dedicated non-root service identity for install-path preflight." >&2
+    echo "Error: cannot resolve the configured non-root service user for install-path preflight." >&2
     exit 1
   fi
   "$NODE_BIN" "$INSTALLER_DIR/validate-system-install-path.mjs" \
