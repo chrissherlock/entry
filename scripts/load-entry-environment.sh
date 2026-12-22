@@ -63,7 +63,7 @@ entry_load_environment() {
         export "$assignment"
       fi
     done < <(
-      bash -c 'set -a; source "$1" >&2 || exit $?; while IFS= read -r name; do printf "%s=%s\0" "$name" "\${!name}"; done < <(compgen -e); printf "%s\0" "$2"' _ "$env_file" "$marker"
+      bash -c 'set -a; source "$1" >&2 || exit $?; while IFS= read -r name; do printf "%s=%s\0" "$name" "${!name}"; done < <(compgen -e); printf "%s\0" "$2"' _ "$env_file" "$marker"
     )
     if [[ "$loaded_marker" != "true" ]]; then
       echo "Error: failed to load runtime environment file: $env_file" >&2
