@@ -137,18 +137,18 @@ test('entry-ctl delegates to an installed systemd user unit instead of starting 
     '#!/usr/bin/env bash',
     'case "$*" in',
     '  "--user show entry.service --property=LoadState --value") echo loaded ;;',
-    '  "--user show-environment") printf "PORT=3900\\nNODE_ENV=production\\n" ;;',
+    '  "--user show-environment") printf "PORT=3900\nNODE_ENV=production\n" ;;',
     '  "--user show entry.service --property=Environment --value") : ;;',
     '  "--user start entry.service") echo start >> "$SYSTEMCTL_CAPTURE" ;;',
     '  *) echo "unexpected systemctl call: $*" >&2; exit 2 ;;',
     'esac',
     '',
-  ].join('\\n'));
+  ].join('\n'));
   fs.chmodSync(systemctl, 0o755);
   const curl = path.join(bin, 'curl');
-  fs.writeFileSync(curl, '#!/usr/bin/env bash\\nexit 0\\n');
+  fs.writeFileSync(curl, '#!/usr/bin/env bash\nexit 0\n');
   fs.chmodSync(curl, 0o755);
-  fs.writeFileSync(path.join(f.root, '.env'), 'PORT=3901\\nNODE_ENV=development');
+  fs.writeFileSync(path.join(f.root, '.env'), 'PORT=3901\nNODE_ENV=development');
   fs.writeFileSync(path.join(f.root, '.entry-runtime-mode'), 'development');
   const capture = path.join(f.root, 'systemctl-calls');
 
