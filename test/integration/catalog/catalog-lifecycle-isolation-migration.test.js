@@ -203,9 +203,9 @@ test('legacy pre-v6 Catalog migration removes its private schema-upgrade backup 
 
     migratedCat = await openOrMigrateCatalog(migDir);
     const leakedArtifacts = fs.readdirSync(migDir).filter((name) =>
-      /^\\.[0-9a-f-]+\\.migration-work\\.db\\.pre-v6\\.bak$/.test(name)
+      /^\\.[0-9a-f-]+\\.(?:legacy-snapshot\\.db|migration-work\\.db(?:-(?:wal|shm|journal)|\\.pre-v6\\.bak)?|migration-work-attachments)$/.test(name)
     );
-    assert.deepEqual(leakedArtifacts, [], 'private working-database schema backups must be removed');
+    assert.deepEqual(leakedArtifacts, [], 'all private migration working artifacts must be removed');
     assert.equal(migratedCat.listSystems({ includeArchived: true }).length, 2);
     assert.ok(fs.existsSync(path.join(migDir, 'ledger.db.pre-split.bak')));
   } finally {
