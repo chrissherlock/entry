@@ -176,6 +176,8 @@ test('installer validates existing deployment config before Git or npm mutation'
   assert.ok(gitPull > configRead, 'deployment config validation must precede Git update');
   assert.ok(npmInstall > configRead, 'deployment config validation must precede npm install');
   assert.match(source, /--require-root-owner/);
+  const dataPathChangeGuard = source.indexOf('changing the configured data directory requires the explicit verified migration workflow');
+  assert.ok(dataPathChangeGuard >= 0 && dataPathChangeGuard < gitPull, 'data directory changes must be rejected before Git update');
   assert.match(source, /CONFIG_PRESENT="true"/);
 });
 
