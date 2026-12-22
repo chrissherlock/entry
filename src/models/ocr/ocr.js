@@ -74,6 +74,15 @@ export function resolveVisionBinaryPath({
   return path.join(cacheDir, `vision-${key}`);
 }
 
+export function isReusableVisionBinary(binaryPath) {
+  try {
+    const stat = fs.statSync(binaryPath);
+    return stat.isFile() && stat.size > 0;
+  } catch {
+    return false;
+  }
+}
+
 let visionCompilePromise = null;
 let visionDisabledReason = null;
 
@@ -260,11 +269,8 @@ async function ensureVisionBinary() {
   fs.mkdirSync(cacheDir, { recursive: true, mode: 0o700 });
   const binaryPath = resolveVisionBinaryPath({ cacheDir, source });
 
-  if (fs.existsSync(binaryPath)) {
-    const binStat = fs.statSync(binaryPath);
-    if (binStat.isFile() && binStat.size > 0) {
-      return binaryPath;
-    }
+  if (isReusableVisionBinary(binaryPath)) {
+    return binaryPath;
   }
 
   if (!visionCompilePromise) {
