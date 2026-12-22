@@ -158,6 +158,7 @@ test('installer detects legacy default data before Git or npm mutation', () => {
   assert.match(source, /process\.exit\(23\)/);
   assert.equal((source.match(/Legacy application data was found/g) ?? []).length, 2, 'legacy data must be checked with and without an explicit --data-dir');
   assert.match(source, /--data-dir does not bypass this safety check/);
+  assert.match(source, /Changing it to .* requires the explicit verified migration workflow/);
 });
 
 test('installer makes shell scripts executable without granting other-user access', () => {
