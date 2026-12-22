@@ -82,6 +82,12 @@ test('Payables supplier management requires its explicit capability and respects
   assert.equal(operator.nextCalled, true);
   assert.equal(operator.statusCode, 200);
 
+  const apClerk = invoke(middleware, {
+    modules: { payables: { operationalRole: 'operator', domainRole: 'ap_clerk' } },
+  });
+  assert.equal(apClerk.nextCalled, true);
+  assert.equal(apClerk.statusCode, 200);
+
   const viewer = invoke(middleware, {
     modules: { payables: { operationalRole: 'viewer', domainRole: '' } },
   });
