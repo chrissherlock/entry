@@ -26,7 +26,8 @@ export function createPayablesCapabilityMiddleware(capabilityKey) {
       });
       const hasCapability = resolved.capabilities.includes(capabilityKey);
       const hasBlockingSodConflict = (resolved.sodConflicts || [])
-        .some((conflict) => conflict.severity === 'BLOCKING');
+        .some((conflict) => conflict.severity === 'BLOCKING'
+          && (conflict.a === capabilityKey || conflict.b === capabilityKey));
 
       if (!hasCapability || hasBlockingSodConflict) {
         return res.status(403).json({
