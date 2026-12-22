@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://entry.example/schema/deployment-config-v1.json",
+  "$id": "urn:entry:deployment-config:v1",
   "title": "Entry system-wide deployment configuration",
   "type": "object",
   "additionalProperties": false,
