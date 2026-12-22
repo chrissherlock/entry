@@ -47,6 +47,19 @@ entry_load_environment() {
     return 1
   fi
 
+  if [[ -f "$env_file" && "${ENTRY_SYSTEM_WIDE:-}" != "1" ]]; then
+    local file_owner file_mode
+    if [[ "$(uname -s)" == "Darwin" ]]; then
+      read -r file_owner file_mode < <(stat -f '%u %Lp' "$env_file")
+    else
+      read -r file_owner file_mode < <(stat -c '%u %a' "$env_file")
+    fi
+    if [[ "$file_owner" != "$(id -u)" ]] || (( (8#$file_mode & 077) != 0 )); then
+      echo "Error: user runtime environment file must be owned by the service user and private (mode 0600 or stricter): $env_file" >&2
+      return 1
+    fi
+  fi
+
   if [[ -f "$env_file" ]]; then
     # Read the environment produced by the shell-compatible file as NUL-delimited
     # assignments. Existing parent values are left untouched (service-manager
