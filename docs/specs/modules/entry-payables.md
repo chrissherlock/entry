@@ -52,7 +52,7 @@ flowchart LR
   - **Server-Derived Actor Attribution (`#71`):** Payment batch creation and approval strip any client-supplied `preparedBy`/`approvedBy` fields and derive actor identity strictly from authenticated `req.user`.
   - **Books Posting-Rule & AP Control Validation (`#562`, `1d4b71af`, `d158bed5`):** Every `PAYABLES_INVOICE_POSTED` event carries explicit `subtotalCents`, `taxCents`, `totalCents`, and tax treatment; Books validates the AP control account ownership (`entry.books.ap`) and retains full 3-ID provenance (`sourceOutboxId`, `ledgerEventId`, `journalEntryId`).
   - **Invoice-Backed Payment Items (`34aae121`):** Payment batches track itemised `payables_payment_items` linked to approved invoices and append-only `payables_payment_batch_events`.
-  - **Bank-Evidenced Supplier Settlement (ADR-0023, proposed):** Payables approval and Treasury handoff do not clear AP. A Treasury-owned `TREASURY_AP_PAYMENT_SETTLED` event is proposed only after the exact outgoing payment is matched to immutable statement evidence and independently approved. Initial scope is one full-gross invoice item, one payment and one statement line; credits, partials, netting and FX remain excluded.
+  - **Bank-Evidenced Supplier Settlement and Return (ADR-0023, proposed):** Payables approval and Treasury handoff do not clear AP. `TREASURY_AP_PAYMENT_SETTLED` is emitted only after the exact outgoing payment is matched to immutable statement evidence and independently approved. A later full bank return is a separate Treasury-owned `TREASURY_AP_PAYMENT_RETURNED` fact; Payables marks the original item `RETURNED` and releases its allocation only after Books acknowledges the linked compensating journal. The original item is never reset or reused; any replacement payment gets a new item identity and fresh approval. Partial, net-of-fee and FX returns remain excluded.
 - **Account Decisions:** Owns the `ACCOUNTS_PAYABLE` liability control account (`owner_module_key = 'entry.books.ap'`, `is_control_account = 1`) in `Entry.Books`. Expense/asset debit accounts and Input Tax Credit (`GST Paid`) accounts are resolved via Books Posting Rules.
 - **Domain Decisions:** Normalized supplier names prevent duplicate vendor master records (`409 DUPLICATE_SUPPLIER`); normalized invoice numbers prevent double-billing (`409 DUPLICATE_INVOICE`); off-cycle rush payment batches require an explicit `rushReason` (`>= 5` chars).
 
@@ -99,7 +99,9 @@ stateDiagram-v2
     PendingApproval --> Matched : 3-Way Match passed
     Matched --> Posted : Books acknowledges event
     Posted --> Paid : Treasury matches bank evidence and Books acknowledges settlement
+    Paid --> Returned : Full bank return matched and Books acknowledges compensation
     PendingApproval --> Rejected : Approver rejects
+    Returned --> [*]
     Paid --> [*]
     Rejected --> [*]
 ```
