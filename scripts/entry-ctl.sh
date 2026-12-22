@@ -257,7 +257,7 @@ cmd_restart() {
     return
   fi
 
-  apply_runtime_mode
+  prepare_launchd_environment
   if is_macos_launchd; then
     if is_launchd_loaded; then
       echo "Restarting Entry via launchd (${LABEL})..."
