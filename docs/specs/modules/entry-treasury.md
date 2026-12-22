@@ -87,8 +87,8 @@ stateDiagram-v2
     PendingApproval --> Rejected : Approver rejects
     Approved --> Settled : Outgoing payment matched to imported statement line and independently approved then Books acknowledges settlement
     Settled --> Reconciled : Included in completed Treasury reconciliation
-    Settled --> Returned : Full bank return matched and independently approved; Books acknowledges compensation
-    Reconciled --> Returned : Later full bank return matched and independently approved; Books acknowledges compensation
+    Settled --> Returned : Full bank return matched and independently approved, Books acknowledges compensation
+    Reconciled --> Returned : Later full bank return matched and independently approved, Books acknowledges compensation
     Rejected --> [*]
     Returned --> [*]
     Reconciled --> [*]
