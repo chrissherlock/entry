@@ -575,6 +575,9 @@ if [[ "$SYSTEM_WIDE" == "true" ]]; then
 else
   if [[ "$PORT_SET" == "true" ]]; then ENV_ARGS+=(--set "PORT=$PORT"); fi
   if [[ "$HOST_SET" == "true" ]]; then ENV_ARGS+=(--set "HOST=$HOST"); fi
+  if [[ "$NODE_BIN_OVERRIDE_SET" == "true" ]] || ! grep -Eq '^[[:space:]]*(export[[:space:]]+)?NODE_BIN[[:space:]]*=' "$ENV_FILE"; then
+    ENV_ARGS+=(--set "NODE_BIN=$NODE_BIN")
+  fi
 fi
 if [[ "$DATA_DIR_SET" == "true" || "$SYSTEM_WIDE" == "true" ]]; then ENV_ARGS+=(--set "DATA_DIR=$DATA_DIR"); fi
 echo "==> Updating $ENV_FILE..."
