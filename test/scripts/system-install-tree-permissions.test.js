@@ -36,11 +36,15 @@ test('system-wide tree check detects non-root-owned entries', (t) => {
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const file = path.join(root, 'operator file');
   fs.writeFileSync(file, 'not a secret');
-  if (process.getuid?.() !== 0) {
-    assert.equal(findFirst(root, ['!', '-user', 'root']), file);
-  } else {
-    t.skip('root-created fixture is root-owned; ownership mismatch requires a non-root test runner');
+  if (process.getuid?.() === 0) {
+    try {
+      fs.chownSync(file, 65534, 65534);
+    } catch {
+      t.skip('test runner cannot change fixture ownership');
+      return;
+    }
   }
+  assert.equal(findFirst(root, ['!', '-user', 'root']), file);
 });
 
 test('system-wide tree check detects group- or other-writable entries', (t) => {
@@ -61,6 +65,14 @@ test('system-wide tree check detects symbolic links and unsupported filesystem e
   fs.symlinkSync(target, link);
   assert.equal(findFirst(root, ['-type', 'l']), link);
   assert.equal(findFirst(root, ['!', '-type', 'f', '!', '-type', 'd', '!', '-type', 'l']), '');
+
+  const fifo = path.join(root, 'named pipe');
+  const created = spawnSync('mkfifo', [fifo], { encoding: 'utf8' });
+  if (created.status === 0) {
+    assert.equal(findFirst(root, ['!', '-type', 'f', '!', '-type', 'd', '!', '-type', 'l']), fifo);
+  } else {
+    t.diagnostic('mkfifo unavailable; special-entry assertion skipped');
+  }
 });
 
 test('installer performs existing-tree checks before Git and npm mutation', () => {
