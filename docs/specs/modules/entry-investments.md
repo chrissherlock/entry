@@ -34,7 +34,7 @@ Because share units require up to **8 decimal places** and foreign-exchange (FX)
 
 ### 1.2 Where `Entry.Investments` Fits in Entry.ERP
 
-`Entry.Investments` is the **authoritative securities, tax-lot, and realised-CGT subledger**. It links settlement cash movements to `Entry.Treasury` accounts, feeds realised CGT disposal parcels and holding-period flags to `Entry.Tax`, and emits trade buy/sell, dividend/distribution, and realised capital gain/loss events via `investment_events_outbox` to `Entry.Books`.
+`Entry.Investments` is the **authoritative securities, tax-lot, and realised-CGT subledger**. It links settlement cash movements to `Entry.Treasury` accounts, feeds realised CGT disposal parcels and holding-period flags to `Entry.Tax`, and emits verified trade buy/sell events via `investment_events_outbox` to `Entry.Books`. Books has dividend and realised-gain handlers, but the inspected service does not establish active dividend or corporate-action producers.
 
 ```mermaid
 flowchart LR
@@ -74,7 +74,7 @@ flowchart LR
 
 ### 2.2 Account & Ledger Decisions
 
-`Entry.Investments` emits semantic account roles resolved by `Entry.Books`:
+`Entry.Investments` emits semantic account roles resolved by `Entry.Books` for verified buy/sell trade flows. Dividend and corporate-action posting rows below are not evidence of active producers:
 - `investments.holdings_asset` (`1450` Investment Holdings — control account)
 - `investments.dividend_income` (`4200` Dividend & Distribution Income)
 - `investments.realized_gain_loss` (`4250` Realised Capital Gains / Losses)
@@ -106,7 +106,7 @@ flowchart LR
 ### 4.1 Core Inputs & Outputs
 
 - **Inputs:** Security master definitions (ticker, exchange, currency), buy/sell trade confirmations (trade date, settlement date, units to 8 dp, unit price to 6 dp, FX rate to 6 dp, brokerage in cents), dividend/distribution notices (cash, franking credits, DRP units), and corporate-action instructions.
-- **Outputs:** Open tax-lot holdings register, FIFO disposal schedules with exact realised gain/loss and holding-period flags, `1450` control balance tie-outs, and idempotent `investment.*` outbox events.
+- **Outputs:** Open tax-lot holdings register, FIFO disposal schedules with exact realised gain/loss and holding-period flags, `1450` control balance tie-outs, and idempotent buy/sell trade outbox events.
 
 ### 4.2 Precision, Rounding & Period Lock
 
@@ -165,7 +165,7 @@ stateDiagram-v2
 | `investment.trade_buy` | Security purchase settled | `investments.holdings_asset` (`1450`, gross + brokerage) | `treasury.cash_at_bank` (`1000`) | `NONE` (input-taxed financial supply) |
 | `investment.trade_sell` (Gain) | Security sold above matched cost base | `treasury.cash_at_bank` (`1000`, net proceeds) | `investments.holdings_asset` (`1450`, matched cost) + `investments.realized_gain_loss` (`4250`, gain) | `NONE` |
 | `investment.trade_sell` (Loss / Negative Settlement) | Security sold below matched cost base (or brokerage > gross) | `treasury.cash_at_bank` (if net > 0) + `investments.realized_gain_loss` (`4250`, loss) | `investments.holdings_asset` (`1450`, matched cost) + `treasury.cash_at_bank` (if net < 0) | `NONE` |
-| `investment.dividend_received` | Cash dividend or distribution credited | `treasury.cash_at_bank` (`1000`) | `investments.dividend_income` (`4200`) | `NONE` (franking metadata forwarded to `Entry.Tax`) |
+| `investment.dividend_received` (Books handler; active Investments producer not verified) | Cash dividend or distribution credited | `treasury.cash_at_bank` (`1000`) | `investments.dividend_income` (`4200`) | `NONE` (franking metadata may be supplied to `Entry.Tax` through a separately defined data contract) |
 
 ---
 
