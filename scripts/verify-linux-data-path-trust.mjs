@@ -18,9 +18,11 @@ export function verifyLinuxDataPathTrust({
   const gidResult = runner('getent', ['group', serviceGroup], { encoding: 'utf8' });
   if (uidResult.status !== 0 || gidResult.status !== 0) throw new Error('Cannot resolve the configured service UID and GID.');
   const serviceUid = Number(String(uidResult.stdout).trim());
-  const groupFields = String(gidResult.stdout).trim().split(':');
+  const groupOutput = String(gidResult.stdout).trim();
+  const groupFields = groupOutput.split(':');
   const serviceGid = Number(groupFields[2]);
-  if (!Number.isSafeInteger(serviceUid) || serviceUid <= 0 || !Number.isSafeInteger(serviceGid) || serviceGid <= 0) {
+  if (groupFields[0] !== serviceGroup || groupFields.length < 4
+    || !Number.isSafeInteger(serviceUid) || serviceUid <= 0 || !Number.isSafeInteger(serviceGid) || serviceGid <= 0) {
     throw new Error('Configured service UID/GID is invalid.');
   }
 
@@ -30,11 +32,17 @@ export function verifyLinuxDataPathTrust({
   }
   const accounts = passwd.stdout.split('\n').filter(Boolean).map((line) => {
     const fields = line.split(':');
-    if (fields.length < 4 || !/^\d+$/.test(fields[2]) || !/^\d+$/.test(fields[3])) {
+    if (fields.length < 4 || !fields[0] || !/^\d+$/.test(fields[2]) || !/^\d+$/.test(fields[3])) {
       throw new Error('Account database returned an incomplete passwd entry; refusing writable path.');
     }
-    return { name: fields[0], uid: Number(fields[2]) };
+    return { name: fields[0], uid: Number(fields[2]), gid: Number(fields[3]) };
   });
+  if (accounts.length === 0 || !accounts.some((account) => account.name === serviceUser && account.uid === serviceUid)) {
+    throw new Error('Account enumeration is empty or does not include the configured service user; refusing writable groups.');
+  }
+  if (new Set(accounts.map((account) => account.name)).size !== accounts.length) {
+    throw new Error('Account enumeration contains duplicate account names; refusing writable groups.');
+  }
 
   const memberships = new Map();
   for (const account of accounts) {
@@ -43,7 +51,15 @@ export function verifyLinuxDataPathTrust({
     if (groups.status !== 0 || typeof groups.stdout !== 'string') {
       throw new Error('Cannot enumerate group membership for account ' + account.name + '; refusing writable groups.');
     }
-    memberships.set(account.name, new Set(groups.stdout.trim().split(/\s+/).filter(Boolean).map(Number)));
+    const groupIds = groups.stdout.trim().split(/\s+/).filter(Boolean);
+    if (groupIds.length === 0 || groupIds.some((gid) => !/^\d+$/.test(gid) || !Number.isSafeInteger(Number(gid)))) {
+      throw new Error('Group membership output is incomplete or malformed for account ' + account.name + '; refusing writable groups.');
+    }
+    const gids = new Set(groupIds.map(Number));
+    if (!gids.has(account.gid)) {
+      throw new Error('Group membership output omitted the primary GID for account ' + account.name + '; refusing writable groups.');
+    }
+    memberships.set(account.name, gids);
   }
   const assertTrustedGroup = (gid, component) => {
     for (const [name, gids] of memberships) {
