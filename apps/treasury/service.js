@@ -937,9 +937,12 @@ export function createTreasuryService(db) {
              h.received_at AS receivedAt, h.treasury_payment_id AS treasuryPaymentId,
              p.status AS treasuryPaymentStatus, p.source_account_id AS sourceAccountId,
              p.beneficiary_name AS beneficiaryName, p.beneficiary_ref AS beneficiaryRef,
-             p.approved_by AS approvedBy
+             p.approved_by AS approvedBy, e.id AS executionId,
+             e.external_reference AS executionReference, e.execution_date AS executionDate,
+             e.recorded_by AS executionRecordedBy
       FROM treasury_payables_handoffs h
       LEFT JOIN treasury_payments p ON p.id = h.treasury_payment_id
+      LEFT JOIN treasury_payables_executions e ON e.handoff_id = h.id
       WHERE h.entity_id = ? AND h.ledger_id = ? AND (? IS NULL OR h.status = ?)
       ORDER BY h.id DESC LIMIT ?
     `).all(entity, ledger, status ? String(status) : null, status ? String(status) : null, cleanLimit);
