@@ -147,18 +147,59 @@ function buildArchitectureSvg(modules, selectedMod) {
   </svg>`;
 }
 
+function computeReverseHolders(targetKey, capIndex) {
+  // Returns all capabilities whose transitive closure includes targetKey
+  const holders = [];
+  for (const [k, cap] of capIndex.entries()) {
+    if (k === targetKey) continue;
+    const cl = computeClientClosure(k, capIndex);
+    if (cl.has(targetKey)) holders.push(cap);
+  }
+  return holders;
+}
+
+function inferRolesForCapability(cap) {
+  if (!cap) return [];
+  if (cap.moduleKey === 'settings') {
+    if (cap.key === 'settings:dag:read') return ['Business Owner', 'Super Admin / Admin Duty'];
+    return ['Super Admin / Admin Duty'];
+  }
+  const roles = [];
+  if (cap.kind === 'read' || cap.kind === 'lookup') roles.push('Viewer');
+  if (cap.kind === 'read' || cap.kind === 'lookup' || (cap.kind === 'write' && cap.controlRole !== 'checker' && cap.controlRole !== 'releaser')) {
+    roles.push('Operator (Maker)');
+  }
+  if (cap.kind === 'read' || cap.kind === 'lookup' || cap.kind === 'approve' || cap.controlRole === 'checker') {
+    roles.push('Approver (Checker)');
+  }
+  roles.push('Owner');
+  return [...new Set(roles)];
+}
+
 /**
  * Full "World Map" of EVERY permission mapped to EVERY screen tab, inline form/button,
  * or behind-the-scenes dropdown across all 12 workspaces + Tenant Settings & IAM.
  */
-function buildPermissionToScreenWorldMapSvg(modules, capIndex, selectedCapKey, selectedMod) {
+function buildPermissionToScreenWorldMapSvg(modules, capIndex, selectedCapKey, selectedMod, selectedSlotId) {
   const rowH = 30;
   const bandHeadH = 30;
   const bandGap = 14;
   const topPad = 54;
   const width = 1040;
 
-  const highlightClosure = selectedCapKey ? computeClientClosure(selectedCapKey, capIndex) : null;
+  let highlightClosure = selectedCapKey ? computeClientClosure(selectedCapKey, capIndex) : null;
+  if (!highlightClosure && selectedSlotId) {
+    highlightClosure = new Set();
+    for (const [k, cap] of capIndex.entries()) {
+      const hasSlot = (cap.uiSlots || []).some((s) => s.id === selectedSlotId);
+      if (hasSlot) {
+        highlightClosure.add(k);
+        // Also highlight permissions that pull this slot in transitively, plus this cap's own prerequisites
+        for (const dep of computeClientClosure(k, capIndex)) highlightClosure.add(dep);
+        for (const h of computeReverseHolders(k, capIndex)) highlightClosure.add(h.key);
+      }
+    }
+  }
   const filteredMods = selectedMod ? modules.filter((m) => m.key === selectedMod) : modules;
 
   let cursorY = topPad;
@@ -250,10 +291,11 @@ function buildPermissionToScreenWorldMapSvg(modules, capIndex, selectedCapKey, s
     const tabNodes = tabList
       .map((t) => {
         const y = tabY.get(t.id);
-        const isLit = !highlightClosure || litTabs.has(t.id);
+        const isSelSlot = selectedSlotId === t.id;
+        const isLit = !highlightClosure || litTabs.has(t.id) || isSelSlot;
         const op = isLit ? '1' : '0.25';
-        return `<g opacity="${op}">
-          <rect x="400" y="${y - 12}" width="240" height="24" rx="6" fill="${litTabs.has(t.id) ? '#dcfce7' : '#ffffff'}" stroke="#0f4c3a" stroke-width="${litTabs.has(t.id) ? '2' : '1.1'}"/>
+        return `<g class="v2-pchart-node" data-wm-slot="${esc(t.id)}" opacity="${op}" style="cursor:pointer;">
+          <rect x="400" y="${y - 12}" width="240" height="24" rx="6" fill="${isSelSlot || litTabs.has(t.id) ? '#dcfce7' : '#ffffff'}" stroke="${isSelSlot ? '#15803d' : '#0f4c3a'}" stroke-width="${isSelSlot ? '2.4' : litTabs.has(t.id) ? '2' : '1.1'}"/>
           <text x="412" y="${y + 4}" font-size="11" font-weight="700" fill="#0f4c3a">Tab: ${esc(t.label)}</text>
         </g>`;
       })
@@ -262,10 +304,11 @@ function buildPermissionToScreenWorldMapSvg(modules, capIndex, selectedCapKey, s
     const actNodes = actList
       .map((a) => {
         const y = actY.get(a.id);
-        const isLit = !highlightClosure || litActs.has(a.id);
+        const isSelSlot = selectedSlotId === a.id;
+        const isLit = !highlightClosure || litActs.has(a.id) || isSelSlot;
         const op = isLit ? '1' : '0.25';
-        return `<g opacity="${op}">
-          <rect x="704" y="${y - 12}" width="302" height="24" rx="6" fill="${litActs.has(a.id) ? '#dbeafe' : '#f8fafc'}" stroke="#2563eb" stroke-width="${litActs.has(a.id) ? '2' : '1.1'}"/>
+        return `<g class="v2-pchart-node" data-wm-slot="${esc(a.id)}" opacity="${op}" style="cursor:pointer;">
+          <rect x="704" y="${y - 12}" width="302" height="24" rx="6" fill="${isSelSlot || litActs.has(a.id) ? '#dbeafe' : '#f8fafc'}" stroke="${isSelSlot ? '#1d4ed8' : '#2563eb'}" stroke-width="${isSelSlot ? '2.4' : litActs.has(a.id) ? '2' : '1.1'}"/>
           <text x="716" y="${y + 4}" font-size="11" font-weight="700" fill="#1e3a8a">Form / Button: ${esc(a.label)}</text>
         </g>`;
       })
@@ -297,8 +340,8 @@ function buildPermissionToScreenWorldMapSvg(modules, capIndex, selectedCapKey, s
     </defs>
     <rect x="0" y="0" width="${width}" height="${height}" fill="#f8fafc"/>
     <text x="34" y="32" font-size="12" font-weight="700" letter-spacing="0.6" fill="#0f172a">1. EVERY PERMISSION (CLICK TO INSPECT)</text>
-    <text x="400" y="32" font-size="12" font-weight="700" letter-spacing="0.6" fill="#0f4c3a">2. SCREEN TABS UNLOCKED</text>
-    <text x="704" y="32" font-size="12" font-weight="700" letter-spacing="0.6" fill="#1e40af">3. FORMS &amp; BUTTONS UNLOCKED</text>
+    <text x="400" y="32" font-size="12" font-weight="700" letter-spacing="0.6" fill="#0f4c3a">2. SCREEN TABS (CLICK TO INSPECT)</text>
+    <text x="704" y="32" font-size="12" font-weight="700" letter-spacing="0.6" fill="#1e40af">3. FORMS &amp; BUTTONS (CLICK TO INSPECT)</text>
     ${bandSvgs.join('\n')}
   </svg>`;
 }
@@ -312,6 +355,7 @@ export function renderSystemBlueprintOverview(container) {
     data: null,
     selectedMod: '',
     selectedCapKey: '',
+    selectedSlotId: '',
   };
 
   async function load() {
@@ -329,6 +373,105 @@ export function renderSystemBlueprintOverview(container) {
       state.error = err.message || 'Could not load system blueprint.';
     }
     render();
+  }
+
+  function renderSlotInspector(capIndex) {
+    if (!state.selectedSlotId) return '';
+    const directCaps = [...capIndex.values()].filter((c) =>
+      (c.uiSlots || []).some((s) => s.id === state.selectedSlotId)
+    );
+    if (directCaps.length === 0) return '';
+
+    const primaryCap = directCaps[0];
+    const slotMeta = (primaryCap.uiSlots || []).find((s) => s.id === state.selectedSlotId);
+    const isTab = String(state.selectedSlotId).includes('.tab.');
+    const slotTitle = slotMeta?.label || state.selectedSlotId;
+
+    // Permissions that automatically grant this screen/button via prerequisites
+    const impliedBy = [];
+    const seenImplied = new Set(directCaps.map((c) => c.key));
+    for (const dc of directCaps) {
+      for (const h of computeReverseHolders(dc.key, capIndex)) {
+        if (!seenImplied.has(h.key)) {
+          seenImplied.add(h.key);
+          impliedBy.push(h);
+        }
+      }
+    }
+
+    // Dropdown lookups & prerequisites needed for this screen/button to work
+    const prereqLookups = [];
+    const seenPrereq = new Set();
+    const conflicts = [];
+    const seenConflict = new Set();
+    const roles = new Set();
+
+    for (const dc of directCaps) {
+      for (const r of inferRolesForCapability(dc)) roles.add(r);
+      const cl = computeClientClosure(dc.key, capIndex);
+      for (const k of cl) {
+        const c = capIndex.get(k);
+        if (c && c.backendOnly && !seenPrereq.has(c.key)) {
+          seenPrereq.add(c.key);
+          prereqLookups.push(`${c.label} (${c.moduleLabel})`);
+        }
+      }
+      for (const conf of dc.conflicts || []) {
+        const ck = `${conf.withKey}|${conf.reason}`;
+        if (!seenConflict.has(ck)) {
+          seenConflict.add(ck);
+          conflicts.push(`${conf.withLabel} (${conf.withModuleLabel})`);
+        }
+      }
+    }
+
+    return `<section class="v2-card" style="border-color:var(--ux-accent);margin-bottom:4px;" aria-live="polite">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:10px;">
+        <div>
+          <span class="v2-ptree-badge ${isTab ? 'v2-ptree-badge--direct' : 'v2-ptree-badge--inherited'}">${isTab ? 'Screen Tab' : 'Inline Form / Action Button'}</span>
+          <h3 style="margin:6px 0 2px;">${esc(primaryCap.moduleLabel)} &rsaquo; ${esc(slotTitle)}</h3>
+          <p class="v2-muted" style="margin:0;font-size:var(--text-xs);">
+            ${
+              isTab
+                ? 'Appears in the workspace tab bar whenever a user holds the required View permission (or any create/approve action that depends on it).'
+                : 'Appears in the workspace action bar / row controls when a user holds the required action permission.'
+            }
+          </p>
+        </div>
+        <button type="button" class="v2-btn v2-btn--ghost" id="v2-bp-slot-clear">Close Inspector</button>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;font-size:var(--text-xs);">
+        <div class="v2-ptree-ux-box">
+          <div class="v2-ptree-ux-title">Unlocked By Permission(s)</div>
+          <div class="v2-ptree-ux-chips">
+            ${directCaps.map((c) => `<button type="button" class="v2-ptree-jump" data-wm-cap="${esc(c.key)}">${esc(c.label)} (Direct)</button>`).join('')}
+            ${impliedBy.map((c) => `<button type="button" class="v2-ptree-jump" data-wm-cap="${esc(c.key)}">${esc(c.label)} (Auto-includes)</button>`).join('')}
+          </div>
+        </div>
+        <div class="v2-ptree-ux-box">
+          <div class="v2-ptree-ux-title">Standard Roles With Access</div>
+          <div class="v2-ptree-ux-chips">
+            ${[...roles].map((r) => `<span class="v2-ptree-badge v2-ptree-badge--role">${esc(r)}</span>`).join('')}
+          </div>
+        </div>
+        <div class="v2-ptree-ux-box">
+          <div class="v2-ptree-ux-title">Dropdown Lookups Needed</div>
+          ${
+            prereqLookups.length
+              ? `<div class="v2-ptree-ux-chips">${prereqLookups.map((d) => `<span class="v2-ptree-slot">${esc(d)}</span>`).join('')}</div>`
+              : '<div class="v2-muted">No extra dropdown lookups required</div>'
+          }
+        </div>
+        <div class="v2-ptree-ux-box">
+          <div class="v2-ptree-ux-title">Separation of Duties Rules</div>
+          ${
+            conflicts.length
+              ? `<div class="v2-ptree-ux-chips">${conflicts.map((n) => `<span class="v2-ptree-badge v2-ptree-badge--conflict">Conflicts with ${esc(n)}</span>`).join('')}</div>`
+              : '<div class="v2-muted">No Maker/Checker conflicts on this screen</div>'
+          }
+        </div>
+      </div>
+    </section>`;
   }
 
   function renderPermissionInspector(modules, capIndex) {
@@ -438,7 +581,7 @@ export function renderSystemBlueprintOverview(container) {
     const sysName = state.data?.system?.name || 'Entry.ERP';
     const generatedAt = new Date().toLocaleString();
     const archSvg = buildArchitectureSvg(mods, '');
-    const worldMapSvg = buildPermissionToScreenWorldMapSvg(mods, capIndex, '', '');
+    const worldMapSvg = buildPermissionToScreenWorldMapSvg(mods, capIndex, '', '', '');
 
     return `<!doctype html>
 <html lang="en">
@@ -528,7 +671,7 @@ export function renderSystemBlueprintOverview(container) {
     ).size;
 
     const archSvg = buildArchitectureSvg(mods, state.selectedMod);
-    const worldMapSvg = buildPermissionToScreenWorldMapSvg(mods, capIndex, state.selectedCapKey, state.selectedMod);
+    const worldMapSvg = buildPermissionToScreenWorldMapSvg(mods, capIndex, state.selectedCapKey, state.selectedMod, state.selectedSlotId);
 
     container.innerHTML = `<div class="v2-stack">
       <div class="v2-metrics-strip">
@@ -547,6 +690,7 @@ export function renderSystemBlueprintOverview(container) {
       </div>
 
       ${renderPermissionInspector(mods, capIndex)}
+      ${renderSlotInspector(capIndex)}
 
       <div>
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:4px 0 8px;">
@@ -579,10 +723,15 @@ export function renderSystemBlueprintOverview(container) {
 
     container.querySelector('#v2-bp-cap-select')?.addEventListener('change', (e) => {
       state.selectedCapKey = e.target.value || '';
+      state.selectedSlotId = '';
       render();
     });
     container.querySelector('#v2-bp-cap-clear')?.addEventListener('click', () => {
       state.selectedCapKey = '';
+      render();
+    });
+    container.querySelector('#v2-bp-slot-clear')?.addEventListener('click', () => {
+      state.selectedSlotId = '';
       render();
     });
     container.querySelector('#v2-bp-mod-filter')?.addEventListener('change', (e) => {
@@ -593,6 +742,15 @@ export function renderSystemBlueprintOverview(container) {
       el.addEventListener('click', () => {
         const key = el.getAttribute('data-wm-cap') || '';
         state.selectedCapKey = state.selectedCapKey === key ? '' : key;
+        state.selectedSlotId = '';
+        render();
+      });
+    });
+    container.querySelectorAll('[data-wm-slot]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const slotId = el.getAttribute('data-wm-slot') || '';
+        state.selectedSlotId = state.selectedSlotId === slotId ? '' : slotId;
+        state.selectedCapKey = '';
         render();
       });
     });
