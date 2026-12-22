@@ -57,7 +57,7 @@ An existing explicit external data path must not be relocated or recursively re-
 
 ## One validated source for generated configuration
 
-The installer now validates an existing deployment config before Git/npm update operations and bootstraps/updates the persistent config before npm lifecycle scripts. It imports legacy `DATA_DIR`, otherwise the parent of `DB_PATH`, and the non-secret runtime values `HOST`, `PORT` and `NODE_ENV` only when bootstrapping. The installer writes the configured runtime environment file separately and preserves existing deployment settings unless the operator explicitly overrides them. Full service-unit and application startup consumption of the validated config remains tracked by #765; until that child is complete, the installer has persisted the config but service generation still has transitional path handling.
+The installer now validates an existing deployment config before Git/npm update operations and bootstraps/updates the persistent config before npm lifecycle scripts. It imports legacy `DATA_DIR`, otherwise the parent of `DB_PATH`, and the non-secret runtime values `HOST`, `PORT` and `NODE_ENV` only when bootstrapping. The installer writes the configured runtime environment file separately and preserves existing deployment settings unless the operator explicitly overrides them. It refuses a data-directory change on an existing config unless the dedicated migration workflow has verified and applied that change. Full service-unit and application startup consumption of the validated config remains tracked by #765; until that child is complete, the installer has persisted the config but service generation still has transitional path handling.
 
 The validated effective data directory is propagated consistently to:
 
@@ -72,7 +72,7 @@ The generated systemd unit and runtime environment must agree on the same absolu
 
 - First installation creates the deployment config with restrictive ownership and permissions.
 - Re-running an installer reads the existing config and preserves unspecified operator settings.
-- Explicit overrides are validated and applied deliberately; they must not reset unrelated values.
+- Explicit overrides are validated and applied deliberately; they must not reset unrelated values. An ordinary installer invocation must not change an already-configured data directory; use the explicit verified migration workflow for that operation.
 - Schema upgrades are explicit, versioned and tested.
 - Configuration writes use a safe atomic replacement strategy and reject symlinked or non-regular config paths.
 - Before changing deployment config, tools validate the complete proposed configuration and report the effective changes without exposing secrets.
