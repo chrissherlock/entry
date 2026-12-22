@@ -120,13 +120,106 @@ export function switchDeploymentStorage({
     environmentBackup,
     configSha256: sha256(proposedConfigBytes),
     environmentSha256: sha256(proposedEnvironmentBytes),
+    configBackupSha256: sha256(configOriginal.bytes),
+    environmentBackupSha256: sha256(environmentOriginal.bytes),
   });
+}
+
+/**
+ * Restore the original deployment/runtime files after a later migration stage
+ * (for example systemd unit installation or readiness) fails.
+ *
+ * The caller must supply the expected current data directory and backup
+ * digests returned by switchDeploymentStorage. This prevents accidentally
+ * applying stale or substituted backups to a different installation state.
+ */
+export function restoreDeploymentStorage({
+  configFile,
+  configBackup,
+  environmentBackup,
+  expectedCurrentDataDirectory,
+  expectedCurrentConfigSha256,
+  expectedCurrentEnvironmentSha256,
+  expectedConfigBackupSha256,
+  expectedEnvironmentBackupSha256,
+  requireRootOwner = true,
+  renameFn = fs.renameSync,
+  syncDirectoryFn = fsyncDirectory,
+} = {}) {
+  if (requireRootOwner && typeof process.getuid === 'function' && process.getuid() !== 0) {
+    throw new Error('Restoring system-wide deployment storage requires root privileges');
+  }
+  const configPath = validateAbsolutePath(configFile, 'Deployment config file');
+  const configBackupPath = validateAbsolutePath(configBackup, 'Deployment config backup');
+  const environmentBackupPath = validateAbsolutePath(environmentBackup, 'Runtime environment backup');
+  const currentConfig = readProtectedFile(configPath, { requireRootOwner, label: 'Deployment config' });
+  const currentConfigValue = validateDeploymentConfig(parseJson(currentConfig.bytes, 'Deployment config'));
+  if (currentConfigValue.storage.dataDirectory !== expectedCurrentDataDirectory) {
+    throw new Error('Current deployment data directory does not match the expected migration target; refusing stale rollback');
+  }
+  const environmentPath = currentConfigValue.storage.environmentFile;
+  if (path.dirname(configPath) !== path.dirname(configBackupPath)
+      || path.dirname(environmentPath) !== path.dirname(environmentBackupPath)) {
+    throw new Error('Rollback backups must be beside their corresponding configuration files');
+  }
+  const currentEnvironment = readProtectedFile(environmentPath, { requireRootOwner, label: 'Runtime environment file' });
+  if (sha256(currentConfig.bytes) !== expectedCurrentConfigSha256
+      || sha256(currentEnvironment.bytes) !== expectedCurrentEnvironmentSha256) {
+    throw new Error('Current configuration changed after migration; refusing to overwrite newer operator changes');
+  }
+  const savedConfig = readProtectedFile(configBackupPath, { requireRootOwner, label: 'Deployment config backup' });
+  const savedEnvironment = readProtectedFile(environmentBackupPath, { requireRootOwner, label: 'Runtime environment backup' });
+  if (sha256(savedConfig.bytes) !== expectedConfigBackupSha256
+      || sha256(savedEnvironment.bytes) !== expectedEnvironmentBackupSha256) {
+    throw new Error('Rollback backup digest mismatch; refusing to restore unverified configuration');
+  }
+  const restoredConfig = validateDeploymentConfig(parseJson(savedConfig.bytes, 'Deployment config backup'));
+  const savedEnvironmentText = savedEnvironment.bytes.toString('utf8');
+  assertRuntimePathsMatchConfig(parseEnvPathSettings(savedEnvironmentText), restoredConfig);
+
+  const transactionId = process.pid + '.' + Date.now() + '.rollback';
+  const configTemp = configPath + '.storage-migration.' + transactionId + '.tmp';
+  const environmentTemp = environmentPath + '.storage-migration.' + transactionId + '.tmp';
+  let configCommitted = false;
+  let environmentCommitted = false;
+  try {
+    writeStagedFile(configTemp, savedConfig.bytes, currentConfig.stat, requireRootOwner);
+    writeStagedFile(environmentTemp, savedEnvironment.bytes, currentEnvironment.stat, requireRootOwner);
+    renameFn(configTemp, configPath);
+    configCommitted = true;
+    syncDirectoryFn(path.dirname(configPath));
+    renameFn(environmentTemp, environmentPath);
+    environmentCommitted = true;
+    syncDirectoryFn(path.dirname(environmentPath));
+  } catch (error) {
+    try { fs.unlinkSync(configTemp); } catch {}
+    try { fs.unlinkSync(environmentTemp); } catch {}
+    const rollbackErrors = [];
+    if (environmentCommitted) {
+      try {
+        restoreOriginal(environmentPath, currentEnvironment, transactionId, requireRootOwner, renameFn, syncDirectoryFn);
+      } catch (restoreError) { rollbackErrors.push('runtime environment: ' + restoreError.message); }
+    }
+    if (configCommitted) {
+      try {
+        restoreOriginal(configPath, currentConfig, transactionId, requireRootOwner, renameFn, syncDirectoryFn);
+      } catch (restoreError) { rollbackErrors.push('deployment config: ' + restoreError.message); }
+    }
+    if (rollbackErrors.length) {
+      throw new Error('Configuration rollback failed and restoration of the pre-rollback state was incomplete: '
+        + rollbackErrors.join('; ') + '. Original migration backups remain at '
+        + configBackupPath + ' and ' + environmentBackupPath + '.');
+    }
+    throw new Error('Configuration rollback failed; the post-migration configuration was restored: ' + error.message);
+  }
+  return Object.freeze({ restored: true, dataDirectory: restoredConfig.storage.dataDirectory });
 }
 
 function readProtectedFile(filePath, { requireRootOwner, label }) {
   const directory = path.dirname(filePath);
   const directoryStat = fs.lstatSync(directory);
   if (directoryStat.isSymbolicLink() || !directoryStat.isDirectory()
+      || fs.realpathSync(directory) !== directory
       || (directoryStat.mode & 0o022) !== 0
       || (requireRootOwner && directoryStat.uid !== 0)) {
     throw new Error(label + ' parent must be a protected real directory');

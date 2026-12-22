@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { switchDeploymentStorage } from '../../scripts/switch-deployment-storage.mjs';
+import { switchDeploymentStorage, restoreDeploymentStorage } from '../../scripts/switch-deployment-storage.mjs';
 
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-storage-switch-'));
@@ -125,4 +125,51 @@ test('refuses runtime storage settings that disagree with the deployment config'
   }), /does not match the authoritative deployment config/);
   assert.deepEqual(fs.readFileSync(f.configFile), before);
   assert.equal(fs.readFileSync(f.environmentFile, 'utf8'), "DATA_DIR='/srv/different-data'\nSECRET='keep'\n");
+});
+
+test('restores both original files after a later migration stage fails', (t) => {
+  const f = fixture(t);
+  const configBefore = fs.readFileSync(f.configFile);
+  const envBefore = fs.readFileSync(f.environmentFile);
+  const switched = switchDeploymentStorage({
+    configFile: f.configFile,
+    destinationDirectory: f.destination,
+    requireRootOwner: false,
+  });
+  const restored = restoreDeploymentStorage({
+    configFile: f.configFile,
+    configBackup: switched.configBackup,
+    environmentBackup: switched.environmentBackup,
+    expectedCurrentDataDirectory: f.destination,
+    expectedCurrentConfigSha256: switched.configSha256,
+    expectedCurrentEnvironmentSha256: switched.environmentSha256,
+    expectedConfigBackupSha256: switched.configBackupSha256,
+    expectedEnvironmentBackupSha256: switched.environmentBackupSha256,
+    requireRootOwner: false,
+  });
+  assert.equal(restored.restored, true);
+  assert.deepEqual(fs.readFileSync(f.configFile), configBefore);
+  assert.deepEqual(fs.readFileSync(f.environmentFile), envBefore);
+});
+
+test('refuses a tampered rollback backup', (t) => {
+  const f = fixture(t);
+  const switched = switchDeploymentStorage({
+    configFile: f.configFile,
+    destinationDirectory: f.destination,
+    requireRootOwner: false,
+  });
+  fs.writeFileSync(switched.environmentBackup, 'tampered', { mode: 0o600 });
+  assert.throws(() => restoreDeploymentStorage({
+    configFile: f.configFile,
+    configBackup: switched.configBackup,
+    environmentBackup: switched.environmentBackup,
+    expectedCurrentDataDirectory: f.destination,
+    expectedCurrentConfigSha256: switched.configSha256,
+    expectedCurrentEnvironmentSha256: switched.environmentSha256,
+    expectedConfigBackupSha256: switched.configBackupSha256,
+    expectedEnvironmentBackupSha256: switched.environmentBackupSha256,
+    requireRootOwner: false,
+  }), /backup digest mismatch/);
+  assert.equal(JSON.parse(fs.readFileSync(f.configFile, 'utf8')).storage.dataDirectory, f.destination);
 });

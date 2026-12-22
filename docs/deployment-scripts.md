@@ -386,7 +386,8 @@ If a replacement or directory fsync fails, already-committed files are restored 
 
 This module has no standalone CLI; it is imported by the operator-facing migration command. Its exported API is:
 
-- switchDeploymentStorage({ configFile, destinationDirectory, requireRootOwner }): validate and switch both configuration files.
+- switchDeploymentStorage({ configFile, destinationDirectory, requireRootOwner }): validate and switch both configuration files. Its result includes retained backup paths and SHA-256 digests for both old and new files.
+- restoreDeploymentStorage({ configFile, configBackup, environmentBackup, expectedCurrentDataDirectory, expectedCurrentConfigSha256, expectedCurrentEnvironmentSha256, expectedConfigBackupSha256, expectedEnvironmentBackupSha256, requireRootOwner }): restore both original files after a later migration stage fails. It rejects stale state, concurrent operator changes and backup digest mismatches.
 - Optional renameFn and syncDirectoryFn dependencies allow deterministic failure injection in tests.
 
 The operation requires root when requireRootOwner is true (the default). The destination must have been created and verified by the copy engine before this helper is called. The helper does not stop or start systemd or install a unit.
