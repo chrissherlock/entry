@@ -504,6 +504,14 @@ if [[ "$SYSTEM_WIDE" != "true" ]]; then
   ENTRY_ENV_FILE="$ENV_FILE"
   export ENTRY_ENV_FILE
   mkdir -p "$(dirname "$ENV_FILE")"
+  if [[ "$ENV_FILE" != "$INSTALL_DIR/.env" && ! -e "$ENV_FILE" && -e "$INSTALL_DIR/.env" ]]; then
+    if [[ -L "$INSTALL_DIR/.env" || ! -f "$INSTALL_DIR/.env" ]]; then
+      echo "Error: legacy repository .env is not a regular file; refusing to copy it." >&2
+      exit 1
+    fi
+    cp -p "$INSTALL_DIR/.env" "$ENV_FILE"
+    echo "Copied existing repository .env settings to external runtime file: $ENV_FILE"
+  fi
 fi
 
 # Resolve NODE_BIN from the effective runtime environment only when the
