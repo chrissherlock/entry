@@ -228,6 +228,26 @@ elif [[ "$OS_NAME" == "Linux" ]]; then
         echo "Error: configured service user/group do not exist." >&2
         exit 1
       fi
+      if [[ "$DRY_RUN" != "true" ]]; then
+        if [[ -L "$SYSTEMD_ENV_FILE" || ! -f "$SYSTEMD_ENV_FILE" ]]; then
+          echo "Error: configured runtime environment file is missing or is not a regular file: $SYSTEMD_ENV_FILE" >&2
+          exit 1
+        fi
+        if command -v runuser >/dev/null 2>&1; then
+          if ! runuser -u "$SVC_USER" -- test -r "$SYSTEMD_ENV_FILE"; then
+            echo "Error: configured service user cannot read runtime environment file: $SYSTEMD_ENV_FILE" >&2
+            exit 1
+          fi
+        elif command -v sudo >/dev/null 2>&1; then
+          if ! sudo -n -u "$SVC_USER" -- test -r "$SYSTEMD_ENV_FILE"; then
+            echo "Error: configured service user cannot read runtime environment file: $SYSTEMD_ENV_FILE" >&2
+            exit 1
+          fi
+        else
+          echo "Error: cannot verify runtime environment file access for the configured service user." >&2
+          exit 1
+        fi
+      fi
     fi
 
     case "$MODE" in
