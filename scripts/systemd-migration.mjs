@@ -250,6 +250,7 @@ function verifyGeneratedUnit(unitText, config) {
     ['Environment=ENTRY_LOG_MANAGER', 'systemd'],
     ['Environment=ENTRY_LOG_SCOPE', 'system'],
     ['Environment=ENTRY_LOG_UNIT', 'entry.service'],
+    ['CacheDirectory', 'entry'],
     ['Environment=ENTRY_CONFIG_DATA_DIR', config.storage.dataDirectory],
     ['Environment=DATA_DIR', config.storage.dataDirectory],
     ['ReadWritePaths', config.storage.dataDirectory],
