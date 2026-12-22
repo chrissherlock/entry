@@ -252,7 +252,7 @@ export async function migrateLegacyData({
             recovery.push('systemd unit changed during migration; preserved the newer operator-managed unit and left the service stopped');
           }
         } else {
-          controller.restoreInspectedUnit(previousUnit);
+          controller.restoreInspectedUnit(previousUnit, { expectedCurrentSha256: migrationError.unitExpectedCurrentSha256 });
           unitRestored = true;
         }
         if (installedUnit) unitRestored = true;
@@ -320,7 +320,7 @@ function resolveServiceIdentity(config) {
   const uid = Number(uidText);
   const fields = groupText.split(':');
   const gid = Number(fields[2]);
-  if (!Number.isInteger(uid) || uid <= 0 || !Number.isInteger(gid) || gid < 0) {
+  if (!Number.isInteger(uid) || uid <= 0 || !Number.isInteger(gid) || gid <= 0) {
     throw new Error('Could not resolve the configured non-root service UID/GID');
   }
   if (config.service.user === 'root' || config.service.group === 'root' || uid === 0) {

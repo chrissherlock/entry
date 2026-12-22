@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -236,4 +237,18 @@ test('rollback refuses to overwrite a unit changed by an operator after migratio
     /changed after migration install/,
   );
   assert.equal(fs.readFileSync(f.unitPath, 'utf8'), '[Service]\nUser=operator-updated-after-install\n');
+});
+
+test('inspected-unit recovery accepts only the known installed digest', (t) => {
+  const f = fixture(t);
+  const snapshot = f.controller.inspectCurrentUnit();
+  f.controller.installGeneratedUnit({ config: config(), expectedPrevious: snapshot });
+  const installedBytes = fs.readFileSync(f.unitPath);
+  const digest = crypto.createHash('sha256').update(installedBytes).digest('hex');
+  assert.throws(
+    () => f.controller.restoreInspectedUnit(snapshot),
+    /not a known migration state/,
+  );
+  f.controller.restoreInspectedUnit(snapshot, { expectedCurrentSha256: [digest] });
+  assert.deepEqual(fs.readFileSync(f.unitPath), f.previousBytes);
 });
