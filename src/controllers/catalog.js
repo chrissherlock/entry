@@ -640,7 +640,16 @@ export function createCatalogRouter(deps) {
     }
     const actorName = isCatAdmin ? req.catalogUser.username : req.user.username;
     const result = catalog.resetTutorialSystems(actorName, {
-      systemId: req.body?.systemId ?? null,
+      authority: isCatAdmin ? 'catalog-admin' : 'tutorial-self-service',
+      ...(isCatAdmin
+        ? {
+            systemId: req.body?.systemId ?? null,
+            allTutorials: req.body?.allTutorials === true,
+          }
+        : {
+            activeSystemId: activeSys?.id,
+            systemId: req.body?.systemId ?? activeSys?.id,
+          }),
     });
     const shouldSignOut = isTutUser || req.body?.signOut === true;
     if (shouldSignOut) {
