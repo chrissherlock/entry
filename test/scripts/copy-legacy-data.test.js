@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import {
   inspectLegacyDataTree,
   copyAndVerifyLegacyData,
@@ -142,4 +143,14 @@ test('explicit numeric service uid and gid are required', (t) => {
     sourceDirectory: f.sourceDirectory,
     destinationDirectory: f.destinationDirectory,
   }), /Explicit numeric service uid and gid/);
+});
+
+test('FIFO and other special entries are rejected', (t) => {
+  if (process.platform === 'win32') return t.skip('FIFO creation is not supported on Windows');
+  const f = fixture(t);
+  const fifo = path.join(f.sourceDirectory, 'named-pipe');
+  const result = spawnSync('mkfifo', [fifo]);
+  if (result.status !== 0) return t.skip('mkfifo is unavailable');
+  assert.throws(() => inspectLegacyDataTree(f), /Unsupported special filesystem entry/);
+  assert.equal(fs.existsSync(f.destinationDirectory), false);
 });
