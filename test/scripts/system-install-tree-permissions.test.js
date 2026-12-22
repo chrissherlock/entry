@@ -192,7 +192,7 @@ test('installer bootstraps deployment config after clone and before npm install'
 test('system-wide runtime environment is generated from deployment config values', () => {
   const source = fs.readFileSync(installerPath, 'utf8');
   assert.match(source, /ENV_FILE=.*storage\.environmentFile/);
-  assert.match(source, /ENV_ARGS\+\=\(--set "PORT=\$PORT" --set "HOST=\$HOST"\)/);
+  assert.match(source, /ENV_ARGS\+\=\(\-\-set "PORT=\$PORT" --set "HOST=\$HOST" --set "NODE_ENV=\$NODE_ENV" --set "NODE_BIN=\$NODE_BIN"\)/);
   assert.match(source, /--set "DATA_DIR=\$DATA_DIR"/);
   assert.match(source, /chown "root:\$SVC_GROUP" "\$ENV_FILE"/);
 });
