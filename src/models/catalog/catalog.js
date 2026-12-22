@@ -2035,7 +2035,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const cleanMethod = accountingMethod === 'cash' ? 'cash' : 'accrual';
     const slug = generateUniqueSlug(cleanName);
     const dbFilename = `${slug}.db`;
-    const attachmentsDirname = path.join(slug, 'attachments');
+    const attachmentsDirname = path.posix.join(slug, 'attachments');
     const dbPath = catalogDatabasePath(`systems/${dbFilename}`, 'Books database path');
     const attachmentsDir = catalogStoragePath(`systems/${attachmentsDirname}`, 'Attachments directory');
 
@@ -3193,7 +3193,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const { dbPath: srcDbPath, attachmentsDir: srcAttachmentsDir } = getSystemPaths(source);
     const slug = generateUniqueSlug(cleanName);
     const dbFilename = `${slug}.db`;
-    const attachmentsDirname = path.join(slug, 'attachments');
+    const attachmentsDirname = path.posix.join(slug, 'attachments');
     const tgtDbPath = catalogDatabasePath(`systems/${dbFilename}`, 'Cloned Books database path');
     const tgtAttachmentsDir = catalogStoragePath(`systems/${attachmentsDirname}`, 'Cloned attachments directory');
     fs.mkdirSync(tgtAttachmentsDir, { recursive: true });
@@ -4354,7 +4354,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
     const slug = generateUniqueSlug(finalName);
     const dbFilename = `${slug}.db`;
-    const attachmentsDirname = path.join(slug, 'attachments');
+    const attachmentsDirname = path.posix.join(slug, 'attachments');
     const erpGuid = crypto.randomUUID();
     const erpDbFilename = `erps/${erpGuid}/erp.db`;
     const dbPath = catalogDatabasePath(`systems/${dbFilename}`, 'Restored Books database path');
