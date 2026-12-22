@@ -66,7 +66,7 @@ OS_NAME="$(uname -s)"
 
 # A system-wide unit runs as the invoking sudo user, never as root. Keep the
 # deployment tree outside root's home and make that choice before cloning.
-if [[ "$SYSTEM_WIDE" == "true" ]]; then
+if [[ "$SYSTEM_WIDE" == "true" && "$CONFIG_PRESENT" != "true" ]]; then
   if [[ "$OS_NAME" != "Linux" ]]; then
     echo "Error: --system is supported only on Linux." >&2
     exit 1
