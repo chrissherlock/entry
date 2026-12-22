@@ -103,17 +103,17 @@ if [[ -f "$ENV_FILE" ]]; then
 fi
 
 # The service manager's actual stdout/stderr routing is authoritative.
-for key in ENTRY_LOG_MODE ENTRY_LOG_MANAGER ENTRY_LOG_SCOPE ENTRY_LOG_UNIT ENTRY_ERR_LOG ENTRY_OUT_LOG; do
-  case "$key" in
-    ENTRY_LOG_MODE) value="$SERVICE_LOG_MODE" ;;
-    ENTRY_LOG_MANAGER) value="$SERVICE_LOG_MANAGER" ;;
-    ENTRY_LOG_SCOPE) value="$SERVICE_LOG_SCOPE" ;;
-    ENTRY_LOG_UNIT) value="$SERVICE_LOG_UNIT" ;;
-    ENTRY_ERR_LOG) value="$SERVICE_ERR_LOG" ;;
-    ENTRY_OUT_LOG) value="$SERVICE_OUT_LOG" ;;
-  esac
-  if [[ -n "$value" ]]; then export "$key=$value"; fi
-done
+# Ignore logging metadata found only in .env: it cannot redirect this process.
+if [[ -n "$SERVICE_LOG_MODE" ]]; then
+  export ENTRY_LOG_MODE="$SERVICE_LOG_MODE"
+  export ENTRY_LOG_MANAGER="$SERVICE_LOG_MANAGER"
+  export ENTRY_LOG_SCOPE="$SERVICE_LOG_SCOPE"
+  export ENTRY_LOG_UNIT="$SERVICE_LOG_UNIT"
+  export ENTRY_ERR_LOG="$SERVICE_ERR_LOG"
+  export ENTRY_OUT_LOG="$SERVICE_OUT_LOG"
+else
+  unset ENTRY_LOG_MODE ENTRY_LOG_MANAGER ENTRY_LOG_SCOPE ENTRY_LOG_UNIT ENTRY_ERR_LOG ENTRY_OUT_LOG
+fi
 
 # For system-wide services, deployment configuration is authoritative over
 # copied/edited runtime environment values for the deployment-owned settings.
