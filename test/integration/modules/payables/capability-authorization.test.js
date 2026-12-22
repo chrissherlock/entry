@@ -1,0 +1,74 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createPayablesCapabilityMiddleware } from '../../../apps/payables/authorization.js';
+
+function invoke(middleware, { modules = {}, governanceMode = 'DUAL_DUTY_MAKER_CHECKER', user = { id: 7 } } = {}) {
+  let statusCode = 200;
+  let body = null;
+  let nextCalled = false;
+  const req = {
+    user,
+    ctx: {
+      erpStore: {
+        getUserGrants: () => ({ modules }),
+        getEntityContext: () => ({ governanceMode }),
+      },
+    },
+  };
+  const res = {
+    status(code) { statusCode = code; return this; },
+    json(value) { body = value; return this; },
+  };
+  middleware(req, res, () => { nextCalled = true; });
+  return { statusCode, body, nextCalled };
+}
+
+test('Payables batch release requires the resolved release capability', () => {
+  const middleware = createPayablesCapabilityMiddleware('payables:batch:release');
+
+  const releaser = invoke(middleware, {
+    modules: { payables: { operationalRole: 'approver', domainRole: '' } },
+  });
+  assert.equal(releaser.nextCalled, true);
+  assert.equal(releaser.statusCode, 200);
+
+  const apApprover = invoke(middleware, {
+    modules: { payables: { operationalRole: 'operator', domainRole: 'ap_approver' } },
+  });
+  assert.equal(apApprover.nextCalled, false);
+  assert.equal(apApprover.statusCode, 403);
+  assert.equal(apApprover.body.code, 'PAYABLES_CAPABILITY_FORBIDDEN');
+
+  const apClerk = invoke(middleware, {
+    modules: { payables: { operationalRole: 'operator', domainRole: 'ap_clerk' } },
+  });
+  assert.equal(apClerk.nextCalled, false);
+  assert.equal(apClerk.statusCode, 403);
+});
+
+test('Payables batch release fails closed without authoritative grant context', () => {
+  const middleware = createPayablesCapabilityMiddleware('payables:batch:release');
+  let statusCode = 200;
+  let body = null;
+  const res = {
+    status(code) { statusCode = code; return this; },
+    json(value) { body = value; return this; },
+  };
+  middleware({ user: { id: 7 }, ctx: {} }, res, () => {
+    assert.fail('next must not be called when grant context is unavailable');
+  });
+  assert.equal(statusCode, 403);
+  assert.equal(body.code, 'PAYABLES_CAPABILITY_CONTEXT_REQUIRED');
+});
+
+test('Payables batch release is denied when the release capability has a blocking SoD conflict', () => {
+  const middleware = createPayablesCapabilityMiddleware('payables:batch:release');
+  const result = invoke(middleware, {
+    modules: {
+      payables: { operationalRole: 'owner', domainRole: '' },
+    },
+  });
+  assert.equal(result.nextCalled, false);
+  assert.equal(result.statusCode, 403);
+  assert.equal(result.body.code, 'PAYABLES_CAPABILITY_FORBIDDEN');
+});
