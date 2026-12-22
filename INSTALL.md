@@ -56,7 +56,7 @@ System-wide installation policy is stored in the versioned configuration file `/
 
 For `sudo ./scripts/install-entry.sh --system`, the installer creates the
 default release installation at `/opt/entry` and uses `/var/lib/entry` for
-persistent application data unless an existing deployment config or a one-time legacy import of `DATA_DIR`/`DB_PATH` selects another location. New installations write `/etc/entry/entry.json` and `/etc/entry/entry.env` outside the release tree. The release tree remains
+persistent application data unless an existing deployment config or a one-time legacy import of `DATA_DIR` selects another location. `DB_PATH` is retired and is not used to select storage. New installations write `/etc/entry/entry.json` and `/etc/entry/entry.env` outside the release tree. The release tree remains
 root-owned and read-only to the service account. On an update, it checks the existing
 tree before running Git or npm: every entry must be owned by root, must not be
 group- or other-writable, and must not contain symbolic links or special
