@@ -5,6 +5,7 @@ import { createPayablesService, PayablesError } from '../../../../apps/payables/
 import { openTreasuryDatabase } from '../../../../apps/treasury/db.js';
 import { createTreasuryService, TreasuryError } from '../../../../apps/treasury/service.js';
 import { verifyModuleDispatchHeader } from '../../../../packages/shared-config/trusted-url.js';
+import { payablesPaymentHandoffSignatureKey } from '../../../../packages/shared-outbox/payables-handoff-contract.js';
 
 test('Payables approved payment is handed to Treasury through a signed operational outbox adapter', async () => {
   const payablesDb = openPayablesDatabase(':memory:');
@@ -60,7 +61,8 @@ test('Payables approved payment is handed to Treasury through a signed operation
         assert.equal(options.headers['X-Entity-Id'], 'entity-a');
         assert.equal(options.headers['X-Ledger-Id'], '1');
         assert.equal(verifyModuleDispatchHeader(options.headers['X-Entry-Module-Auth'], {
-          moduleKey: 'entry.books.ap', moduleGuid: '', idempotencyKey,
+          moduleKey: 'entry.books.ap', moduleGuid: '',
+          idempotencyKey: payablesPaymentHandoffSignatureKey(envelope, { entityId: 'entity-a', ledgerId: 1 }),
         }), true);
         const result = treasury.acceptPayablesPaymentHandoff({
           ...envelope,
