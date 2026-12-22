@@ -57,7 +57,7 @@ render_template() {
   local log_dir="$2"
   local svc_user="$3"
   local svc_group="$4"
-  local app_exec="$5"
+  local app_exec="${5:-}"
   if [[ -z "$app_exec" ]]; then app_exec="$REPO_DIR/scripts/start-entry.sh"; fi
   local data_dir="${6:-}"
   local encoded_data_dir
