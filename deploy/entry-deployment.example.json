@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "installation": {
+    "mode": "system",
+    "root": "/opt/entry",
+    "releaseStrategy": "in-place"
+  },
+  "service": {
+    "user": "entry",
+    "group": "entry",
+    "manager": "systemd"
+  },
+  "storage": {
+    "dataDirectory": "/var/lib/entry",
+    "environmentFile": "/etc/entry/entry.env",
+    "backupDirectory": "/var/lib/entry/backups"
+  },
+  "runtime": {
+    "host": "127.0.0.1",
+    "port": 3000,
+    "nodeEnvironment": "production"
+  }
+}
