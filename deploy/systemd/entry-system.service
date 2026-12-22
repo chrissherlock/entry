@@ -34,7 +34,6 @@ StandardError=journal
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
-Environment=DATA_DIR=__DATA_DIR__
 ReadWritePaths=__DATA_DIR__
 
 [Install]
