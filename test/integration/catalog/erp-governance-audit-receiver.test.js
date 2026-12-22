@@ -19,6 +19,9 @@ function makeIntent(overrides = {}) {
     ledgerId: 7,
     entityId: 'entity-test-7',
     target: { type: 'account', id: '42' },
+    roleId: 'entry.books.ap.accounts_payable',
+    ownerModuleId: 'entry.books.ap',
+    ownerModuleGuid: '00000000-0000-4000-8000-000000000007',
     actor: { id: 19, username: 'books-admin' },
     activeDuty: 'ENTRY_BOOKS_MODULE_ADMIN',
     reason: 'Assign the verified accounts-payable control role.',
@@ -26,7 +29,7 @@ function makeIntent(overrides = {}) {
     requestId: 'req-audit-604',
     correlationId: 'corr-audit-604',
     before: { isControlAccount: false, ownerModuleKey: null, ownerModuleGuid: null },
-    after: { isControlAccount: true, ownerModuleKey: 'entry.books.ap', ownerModuleGuid: 'ap-instance-7' },
+    after: { isControlAccount: true, roleId: 'entry.books.ap.accounts_payable', ownerModuleKey: 'entry.books.ap', ownerModuleGuid: '00000000-0000-4000-8000-000000000007' },
     ...overrides,
   };
   delete content.payloadHash;
@@ -109,6 +112,28 @@ test('ERP governance audit receiver rejects malformed envelopes and payload hash
     assert.throws(() => store.receiveBooksGovernanceAuditIntent(badHash), (error) => error.code === 'AUDIT_PAYLOAD_HASH_MISMATCH');
     const wrongVersion = makeIntent({ schemaVersion: 99 });
     assert.throws(() => store.receiveBooksGovernanceAuditIntent(wrongVersion), (error) => error.code === 'UNSUPPORTED_AUDIT_INTENT_VERSION');
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM erp_audit_logs').get().count, 0);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM erp_audit_delivery_receipts').get().count, 0);
+  } finally {
+    db.close();
+  }
+});
+
+test('ERP governance audit receiver rejects missing or inconsistent canonical role and module identity', () => {
+  const { db, store } = setupStore();
+  try {
+    const cases = [
+      makeIntent({ roleId: '' }),
+      makeIntent({ ownerModuleId: 'Entry.Payables' }),
+      makeIntent({ ownerModuleId: 'entry.unknown' }),
+      makeIntent({ ownerModuleGuid: 'not-a-guid' }),
+      makeIntent({ after: { isControlAccount: true, roleId: 'entry.books.ap.other_role', ownerModuleKey: 'entry.books.ap', ownerModuleGuid: '00000000-0000-4000-8000-000000000007' } }),
+      makeIntent({ after: { isControlAccount: true, roleId: 'entry.books.ap.accounts_payable', ownerModuleKey: 'entry.books.ap', ownerModuleGuid: '00000000-0000-4000-8000-000000000008' } }),
+      makeIntent({ occurredAt: '2026-12-22 01:02:03' }),
+    ];
+    for (const intent of cases) {
+      assert.throws(() => store.receiveBooksGovernanceAuditIntent(intent));
+    }
     assert.equal(db.prepare('SELECT COUNT(*) AS count FROM erp_audit_logs').get().count, 0);
     assert.equal(db.prepare('SELECT COUNT(*) AS count FROM erp_audit_delivery_receipts').get().count, 0);
   } finally {
