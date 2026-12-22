@@ -31,6 +31,7 @@ HOST_SET="false"
 DATA_DIR_SET="false"
 DIR_SET="false"
 FRESH_SYSTEM_INSTALL="false"
+DATA_DIR_RESOLVED="false"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -165,6 +166,40 @@ if [[ "$SYSTEM_WIDE" == "true" && -e "$INSTALL_DIR" ]]; then
   fi
 fi
 
+# Validate an explicit path before Git or npm can mutate the installation.
+# For an existing installation, also resolve its current .env before pulling
+# updates; malformed configuration must not be discovered only after mutation.
+if [[ "$SYSTEM_WIDE" == "true" ]]; then
+  if [[ "$DATA_DIR_SET" == "true" ]]; then
+    "$NODE_BIN" -e '
+      const path = require("node:path");
+      const value = process.argv[1];
+      if (!value || !value.trim() || /[\\r\\n\\0]/.test(value)) {
+        console.error("Invalid --data-dir: expected a non-empty path without control characters");
+        process.exit(1);
+      }
+      const resolved = path.resolve(process.argv[2], value);
+      if (resolved === path.parse(resolved).root) {
+        console.error("Invalid --data-dir: filesystem root is not a valid data directory");
+        process.exit(1);
+      }
+    ' "$DATA_DIR" "$INSTALL_DIR"
+  fi
+  if [[ -f "$INSTALL_DIR/.env" ]]; then
+    if [[ ! -f "$INSTALL_DIR/scripts/resolve-data-dir.mjs" ]]; then
+      echo "Error: cannot safely preflight the existing .env; scripts/resolve-data-dir.mjs is missing." >&2
+      echo "Update the installer files safely, then retry. The .env file will not be sourced." >&2
+      exit 1
+    fi
+    RESOLVE_ARGS=(--install-dir "$INSTALL_DIR" --env-file "$INSTALL_DIR/.env")
+    if [[ "$DATA_DIR_SET" == "true" ]]; then
+      RESOLVE_ARGS+=(--data-dir "$DATA_DIR")
+    fi
+    DATA_DIR="$("$NODE_BIN" "$INSTALL_DIR/scripts/resolve-data-dir.mjs" "${RESOLVE_ARGS[@]}")"
+    DATA_DIR_RESOLVED="true"
+  fi
+fi
+
 if [[ -d "$INSTALL_DIR/.git" ]]; then
   echo "==> Existing Entry installation found in $INSTALL_DIR — pulling latest changes..."
   git -C "$INSTALL_DIR" pull --ff-only origin main
@@ -180,7 +215,23 @@ else
   git clone "$REPO_URL" "$INSTALL_DIR"
 fi
 
-# 5. Install npm dependencies
+# Resolve a fresh installation's data directory after clone but before npm
+# lifecycle scripts or configuration changes. Existing installations were
+# already resolved above, before git pull.
+ENV_FILE="$INSTALL_DIR/.env"
+if [[ "$SYSTEM_WIDE" == "true" && "$DATA_DIR_RESOLVED" != "true" ]]; then
+  RESOLVE_ARGS=(--install-dir "$INSTALL_DIR" --env-file "$ENV_FILE")
+  if [[ "$DATA_DIR_SET" == "true" ]]; then
+    RESOLVE_ARGS+=(--data-dir "$DATA_DIR")
+  fi
+  DATA_DIR="$("$NODE_BIN" "$INSTALL_DIR/scripts/resolve-data-dir.mjs" "${RESOLVE_ARGS[@]}")"
+  DATA_DIR_RESOLVED="true"
+fi
+if [[ "$SYSTEM_WIDE" == "true" ]]; then
+  echo "    Effective data directory: $DATA_DIR"
+fi
+
+# 5. Install npm dependencies only after path configuration has passed preflight.
 echo "==> Installing Node dependencies..."
 npm --prefix "$INSTALL_DIR" install
 
@@ -191,19 +242,6 @@ if [[ "$SYSTEM_WIDE" == "true" && "$FRESH_SYSTEM_INSTALL" == "true" ]]; then
   SVC_USER="$SUDO_USER"
   SVC_GROUP="$(id -gn "$SVC_USER")"
   "$INSTALL_DIR/scripts/secure-system-install-tree.sh" "$INSTALL_DIR" "$SVC_GROUP"
-fi
-
-# Resolve the system-wide data directory before writing configuration or
-# provisioning persistent storage. The helper mirrors src/index.js precedence
-# and uses the repository root as the base for relative paths.
-ENV_FILE="$INSTALL_DIR/.env"
-if [[ "$SYSTEM_WIDE" == "true" ]]; then
-  RESOLVE_ARGS=(--install-dir "$INSTALL_DIR" --env-file "$ENV_FILE")
-  if [[ "$DATA_DIR_SET" == "true" ]]; then
-    RESOLVE_ARGS+=(--data-dir "$DATA_DIR")
-  fi
-  DATA_DIR="$("$NODE_BIN" "$INSTALL_DIR/scripts/resolve-data-dir.mjs" "${RESOLVE_ARGS[@]}")"
-  echo "    Effective data directory: $DATA_DIR"
 fi
 
 # 6. Create or update .env without discarding operator-managed settings.
