@@ -78,6 +78,7 @@ export function writeDeploymentConfig({
     runtime: { ...current.runtime, ...overrides.runtime },
   });
 
+  validateConfigDestination(filePath, { requireRootOwner });
   ensureRuntimeEnvironmentFile(proposed.storage.environmentFile, legacyEnvFile, { requireRootOwner });
   atomicWriteConfig(filePath, proposed, { requireRootOwner });
   return proposed;
@@ -177,6 +178,24 @@ function ensureRuntimeEnvironmentFile(environmentFile, legacyEnvFile, { requireR
     if (fd !== undefined) fs.closeSync(fd);
     try { fs.unlinkSync(tempPath); } catch {}
     throw error;
+  }
+}
+
+
+function validateConfigDestination(filePath, { requireRootOwner }) {
+  try {
+    const stat = fs.lstatSync(filePath);
+    if (stat.isSymbolicLink() || !stat.isFile()) {
+      throw new Error('Refusing to replace a non-regular deployment config file');
+    }
+    if ((stat.mode & 0o022) !== 0) {
+      throw new Error('Existing deployment config must not be group- or other-writable');
+    }
+    if (requireRootOwner && stat.uid !== 0) {
+      throw new Error('Existing system-wide deployment config must be owned by root');
+    }
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
   }
 }
 
