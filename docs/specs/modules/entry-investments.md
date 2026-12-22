@@ -34,7 +34,7 @@ Because share units require up to **8 decimal places** and foreign-exchange (FX)
 
 ### 1.2 Where `Entry.Investments` Fits in Entry.ERP
 
-`Entry.Investments` is the **authoritative securities, tax-lot, and realised-CGT subledger**. It links settlement cash movements to `Entry.Treasury` accounts, feeds realised CGT disposal parcels and holding-period flags to `Entry.Tax`, and emits trade buy/sell, dividend/distribution, and realised capital gain/loss events via `investment_events_outbox` to `Entry.Books`.
+`Entry.Investments` is the **authoritative securities, tax-lot, and realised-CGT subledger**. It links settlement cash movements to `Entry.Treasury` accounts, feeds realised CGT disposal parcels and holding-period flags to `Entry.Tax`, and emits verified trade buy/sell events via `investment_events_outbox` to `Entry.Books`. Books has dividend and realised-gain handlers, but the inspected service does not establish active dividend or corporate-action producers.
 
 ```mermaid
 flowchart LR
@@ -44,7 +44,7 @@ flowchart LR
     TAX["Entry.Tax<br/>(CGT Parcels, 12-Month<br/>Discount & Franking Credits)"]
 
     TREAS -.->|"Cash settlement account"| INV
-    INV -->|"Transactional Outbox<br/>(investment.trade_buy / sell,<br/>dividend, realized_gain)"| BOOKS
+    INV -->|"Transactional Outbox<br/>(investment.trade_buy / sell)"| BOOKS
     BOOKS -->|"Books Event ID &<br/>Journal Entry ID Ack"| INV
     INV -->|"Realised CGT parcels &<br/>franking summaries"| TAX
 ```
@@ -70,11 +70,11 @@ flowchart LR
 | `precision-boundary.js` | Enforce BigInt fixed-point arithmetic (`10^8` units, `10^6` prices & FX rates) across all tax-lot math | Eliminates IEEE-754 floating-point drift on fractional DRP units and cross-currency trades. |
 | `a77c1489` | Explicitly support **negative net sell settlements** (when brokerage exceeds gross proceeds) | Prevents crashes or inverted signs when liquidating small odd-lot holdings; correctly credits Cash at Bank and records the full capital loss. |
 | `ADR-0006` | Protect `1450` Investment Holdings as an `entry.investments` control account | Ensures the balance-sheet carrying value of investments always equals the sum of remaining open tax-lot cost bases. |
-| `ADR-0010`, `#205`, `#496` | Route all trade and dividend events through `investment_events_outbox` with ordered delivery, idempotency, and Books acknowledgements | Guarantees exact reconciliation between disposal lots and `4250` Realised Capital Gains. |
+| `ADR-0010`, `#205`, `#496` | Route verified buy/sell trade events through `investment_events_outbox` with ordered delivery, idempotency, and Books acknowledgements | Guarantees exact reconciliation between disposal lots and `4250` Realised Capital Gains. |
 
 ### 2.2 Account & Ledger Decisions
 
-`Entry.Investments` emits semantic account roles resolved by `Entry.Books`:
+`Entry.Investments` emits semantic account roles resolved by `Entry.Books` for verified buy/sell trade flows. Dividend and corporate-action posting rows below are not evidence of active producers:
 - `investments.holdings_asset` (`1450` Investment Holdings — control account)
 - `investments.dividend_income` (`4200` Dividend & Distribution Income)
 - `investments.realized_gain_loss` (`4250` Realised Capital Gains / Losses)
@@ -106,7 +106,7 @@ flowchart LR
 ### 4.1 Core Inputs & Outputs
 
 - **Inputs:** Security master definitions (ticker, exchange, currency), buy/sell trade confirmations (trade date, settlement date, units to 8 dp, unit price to 6 dp, FX rate to 6 dp, brokerage in cents), dividend/distribution notices (cash, franking credits, DRP units), and corporate-action instructions.
-- **Outputs:** Open tax-lot holdings register, FIFO disposal schedules with exact realised gain/loss and holding-period flags, `1450` control balance tie-outs, and idempotent `investment.*` outbox events.
+- **Outputs:** Open tax-lot holdings register, FIFO disposal schedules with exact realised gain/loss and holding-period flags, `1450` control balance tie-outs, and idempotent buy/sell trade outbox events.
 
 ### 4.2 Precision, Rounding & Period Lock
 
@@ -165,7 +165,7 @@ stateDiagram-v2
 | `investment.trade_buy` | Security purchase settled | `investments.holdings_asset` (`1450`, gross + brokerage) | `treasury.cash_at_bank` (`1000`) | `NONE` (input-taxed financial supply) |
 | `investment.trade_sell` (Gain) | Security sold above matched cost base | `treasury.cash_at_bank` (`1000`, net proceeds) | `investments.holdings_asset` (`1450`, matched cost) + `investments.realized_gain_loss` (`4250`, gain) | `NONE` |
 | `investment.trade_sell` (Loss / Negative Settlement) | Security sold below matched cost base (or brokerage > gross) | `treasury.cash_at_bank` (if net > 0) + `investments.realized_gain_loss` (`4250`, loss) | `investments.holdings_asset` (`1450`, matched cost) + `treasury.cash_at_bank` (if net < 0) | `NONE` |
-| `investment.dividend_received` | Cash dividend or distribution credited | `treasury.cash_at_bank` (`1000`) | `investments.dividend_income` (`4200`) | `NONE` (franking metadata forwarded to `Entry.Tax`) |
+| `investment.dividend_received` (Books handler; active Investments producer not verified) | Cash dividend or distribution credited | `treasury.cash_at_bank` (`1000`) | `investments.dividend_income` (`4200`) | `NONE` (franking metadata may be supplied to `Entry.Tax` through a separately defined data contract) |
 
 ---
 
@@ -399,3 +399,4 @@ Base path: `/investments/api/v1`.
 | `0.1` | `2026-12-14` | Initial canonical Level 4 module specification for Entry.Investments. | `59643c78` |
 | `0.2` | `2026-12-20` | Audited investment trade, dividend, and realised CGT posting rules. | `#227`, `6917cc96` |
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
+| `1.1` | `2026-12-22` | Limited producer claims to verified buy/sell trade events and distinguished Books-only dividend/corporate-action handlers. | `accounting-posting-rules-register.md` |

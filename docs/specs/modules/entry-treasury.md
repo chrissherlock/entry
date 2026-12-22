@@ -9,7 +9,7 @@
 | **Codebase Paths** | Backend `apps/treasury/` (`app.js`, `db.js`, `service.js`) · v2 UI `apps/shell/public/v2/workbenches/treasury-workbench.js` · Legacy UI `apps/treasury/public/` |
 | **Database File** | `data/apps/treasury/<slug>.db` |
 | **Governing ADRs** | [ADR-0006](../../adr/0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0008](../../adr/0008-cross-module-domain-ownership-matrix.md), [ADR-0010](../../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0012](../../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md), [ADR-0016](../../adr/0016-receivables-cash-settlement-across-treasury-and-books.md), [ADR-0017](../../adr/0017-shared-csv-parsing.md), [ADR-0018](../../adr/0018-shared-outbox-delivery-infrastructure.md) |
-| **Provenance Sources** | GitHub Issues/PRs `#196`, `#496` · Commits `b3d8e13e`, `579a7c50`, `cae0b70f` · Related Docs: [`docs/operations/treasury-bank-statement-import.md`](../../operations/treasury-bank-statement-import.md), [`docs/specs/accounting-posting-rules-register.md`](../accounting-posting-rules-register.md) |
+| **Provenance Sources** | GitHub Issues/PRs `#196`, `#496`, `#565`, `#566`, `#567` · Commits `b3d8e13e`, `579a7c50`, `cae0b70f` · Related Docs: [`docs/operations/treasury-bank-statement-import.md`](../../operations/treasury-bank-statement-import.md), [`docs/specs/accounting-posting-rules-register.md`](../accounting-posting-rules-register.md) |
 | **Last Source Audit** | `2026-12-22` against `main` |
 
 ---
@@ -24,12 +24,12 @@
   - *Ledger Balance:* What your accounting books say you have (including unpresented cheques/transfers).
   - *Cleared Balance:* What the bank confirms has actually settled.
   - *Float:* The difference between Ledger and Cleared (money in transit).
-- **Bank Statement Reconciliation:** Matching every imported bank statement line (immutable evidence) against a recorded cash transaction or AR receipt settlement so no bank fee, interest credit, or fraud goes unnoticed.
+- **Bank Statement Reconciliation:** Matching operator-imported statement evidence against recorded cash transactions and supported settlement workflows. An uploaded CSV is operator-supplied evidence, not a bank-authenticated feed; typed references and operator declarations are not proof of settlement.
 - **Virtual Sinking-Fund Bucket:** A logical envelope inside a physical bank account (e.g., *"GST Reserve: $12,000"*, *"Car Rego: $900"*). The sum of virtual buckets can never exceed the physical bank balance (`OVER_ALLOCATION` blocked).
 - **Offset Daily Balance Feed:** A day-by-day cleared balance table (`treasury_daily_balances`) used by `Entry.Loan` to verify daily mortgage offset interest savings to the exact cent.
 
 ### 1.3 Module Scope, Ownership & Boundaries (`ADR-0008`, `ADR-0016`)
-- **In Scope:** Bank institutions, physical bank/offset/credit-card accounts, CSV/QIF/MT940 bank statement imports (immutable statement evidence + append-only match/unmatch/exclude decisions), bank reconciliation sessions, virtual sinking-fund buckets, outbound payment initiation & 4-eyes approval, bank-side AR receipt settlement (`TREASURY_AR_RECEIPT_SETTLED`), daily value-dated balances, and 13-week cash flow forecasting.
+- **In Scope:** Bank institutions and accounts, operator-imported bank statement evidence (initially CSV), append-only match/approval/exclusion decisions, bank reconciliation, virtual sinking-fund buckets, manually recorded external payment execution declarations, independently approved bank-evidence matching for AP settlement, AR receipt settlement (`TREASURY_AR_RECEIPT_SETTLED`), daily value-dated balances, and cash-flow forecasting. Initial AP settlement scope is one full-balance invoice item, one execution, one statement line, and functional currency. No bank transmission or bank connectivity is implied.
 - **Out of Scope:** Authoritative General Ledger (`Entry.Books`), customer invoice balances (`Entry.Receivables`), supplier 3-way match (`Entry.Payables`), loan amortisation calculations (`Entry.Loan`).
 
 ### 1.4 Component / System Context Diagram (UML Component)
@@ -38,16 +38,18 @@
 flowchart LR
     Bank["Bank Statements\n(CSV / QIF / MT940 / Feeds)"] --> Tr["Entry.Treasury\n(apps/treasury/)"]
     Tr --> TrDB[("treasury/<slug>.db\n(Accounts, Statements, Matches,\nBuckets, Payments, Outbox)")]
-    Tr -->|"Signed HMAC Outbox\n(Bank Fees, Interest, Transfers,\nAR Receipt Settlement)"| Books["Entry.Books\n(Cash at Bank Control)"]
+    Tr -->|"Signed accounting events\n(Bank Fees, Interest, Transfers,\nAR & AP Settlement)"| Books["Entry.Books\n(GL Posting & Journal Ack)"]
+    Tr -->|"Signed operational settlement receipt\n(after Books acknowledgement)"| AP["Entry.Payables\n(Settlement Receipt Inbox)"]
     Tr -->|"Daily Value-Dated\nCleared Balances"| Loan["Entry.Loan\n(Daily Offset Interest Audit)"]
-    AP["Entry.Payables\n(Approved Payment Batches)"] --> Tr
+    AP --> Tr
 ```
 
 ---
 
 ## 2. Historical Decisions, Account Decisions & Module Domain Decisions
 - **Immutable Statement Evidence (`#196`, `b3d8e13e`):** Imported bank statement lines (`treasury_statement_lines`) are immutable; matching, unmatching, and excluding append decisions in `treasury_statement_matches` without rewriting bank evidence.
-- **AR Receipt Bank Settlement Separation (`ADR-0016`):** `Entry.Treasury` owns `TREASURY_AR_RECEIPT_SETTLED` (fixed Books-owned contract: `Dr Bank / Cr AR Cash Clearing`) — never overridable by a generic posting rule, preventing double-counting of customer revenue.
+- **AR Receipt Bank Settlement Separation (`ADR-0016`):** `Entry.Treasury` owns `TREASURY_AR_RECEIPT_SETTLED` under a fixed Books contract.
+- **AP Bank-Evidenced Settlement:** Treasury owns manual execution evidence, statement-line matching, and independent match approval. Only the approved match emits `TREASURY_AP_PAYMENT_SETTLED` to Books. The fixed Books contract is `Dr Accounts Payable Control / Cr Treasury Bank Asset`; Treasury marks the line settled only after Books acknowledges the journal. Treasury then sends a separate signed operational settlement receipt to Payables. The operational receipt is not a second accounting event.
 - **Shared CSV Parser (`ADR-0017`):** Uses the platform RFC-4180 tokenizer with deterministic overlap fingerprinting to prevent duplicate statement imports.
 - **Account Confidentiality:** Bank GL accounts may be tagged `access_tier = 'banking'` in `Entry.Books`.
 
@@ -81,13 +83,16 @@ flowchart TD
 
 ```mermaid
 stateDiagram-v2
-    [*] --> PendingApproval : Payment initiated
-    PendingApproval --> Approved : Independent approver signs off
-    PendingApproval --> Rejected : Approver rejects
-    Approved --> Settled : Bank settlement confirmed and outbox posted
-    Settled --> Reconciled : Matched to statement line
+    [*] --> PendingApproval : Treasury payment prepared
+    PendingApproval --> Approved : Independent Treasury checker approves
+    PendingApproval --> Rejected : Checker rejects
+    Approved --> ExecutionDeclared : Operator records external transfer reference/date
+    ExecutionDeclared --> MatchProposed : Imported statement line matched to exact payment
+    MatchProposed --> MatchApproved : Independent reconciler approves match
+    MatchApproved --> SettlementPending : Enqueue TREASURY_AP_PAYMENT_SETTLED
+    SettlementPending --> Settled : Books acknowledges journal (statement line marked settled)
+    Settled --> PayablesNotified : Signed operational receipt delivered to Payables
     Rejected --> [*]
-    Reconciled --> [*]
 ```
 
 ### 4.3 Virtual Bucket & Precision Rules
@@ -105,6 +110,7 @@ stateDiagram-v2
 | `TREASURY_INTEREST_EARNED` | Cash / Bank Asset | Interest Income | Statement-backed interest credit |
 | `TREASURY_TRANSFER_SETTLED` | Destination Bank / Deposit Asset | Source Bank Asset | Inter-account transfer |
 | `TREASURY_AR_RECEIPT_SETTLED` | Cash / Bank Asset | AR Cash Clearing Asset (`entry.books.ar`) | Fixed Books contract (`ADR-0016`) |
+| `TREASURY_AP_PAYMENT_SETTLED` | Accounts Payable Control Liability (`entry.books.ap`) | Treasury Bank Asset control account | Fixed Books contract; emitted only after independent approval of exact imported statement evidence |
 
 ---
 
@@ -135,10 +141,14 @@ sequenceDiagram
     participant Out as treasury_events_outbox
     participant Books as Entry.Books Inbox
     participant Loan as Entry.Loan
+    participant AP as Entry.Payables
 
-    Tr->>Out: Atomic statement settlement + outbox row
-    Out->>Books: Shared dispatcher POST /api/v1/ledger-events (HMAC)
-    Books-->>Out: 201 { eventId, journalEntryId }
+    Tr->>Out: Persist approved match + AP settlement outbox event atomically
+    Out->>Books: Signed TREASURY_AP_PAYMENT_SETTLED + Idempotency-Key
+    Books-->>Out: { eventId, journalEntryId }
+    Out->>Tr: Persist Books acknowledgement; mark statement line SETTLED
+    Tr->>AP: Separate signed operational settlement receipt
+    AP-->>Tr: Idempotent receipt acknowledgement
     Loan->>Tr: GET /treasury/api/v1/accounts/:id/daily-balances
     Tr-->>Loan: Value-dated cleared offset balances
 ```
@@ -226,7 +236,7 @@ Shared RFC-4180 CSV parser (`ADR-0017`), shared outbox dispatcher (`ADR-0018`), 
 ---
 
 ## 14. Test & Verification Matrix
-- `test/integration/modules/treasury/*.test.js` (three-tier balances, virtual buckets, dual-control payments, immutable statement evidence, AR receipt settlement, outbox atomic claiming)
+- `test/integration/modules/treasury/*.test.js` (three-tier balances, virtual buckets, dual-control payments, immutable statement evidence, AR receipt settlement, AP statement-match maker/checker, Books acknowledgement gating, operational Payables receipt, and outbox atomic claiming)
 - `test/unit/ui/ux-stage3-4-books-treasury-v2.test.js`
 
 ---
@@ -244,3 +254,4 @@ Shared RFC-4180 CSV parser (`ADR-0017`), shared outbox dispatcher (`ADR-0018`), 
 | `0.1` | `2026-12-14` | Initial canonical Level 4 module specification for Entry.Treasury. | `7f824254` |
 | `0.2` | `2026-12-20` | Audited cross-module posting rules and bank reconciliation boundaries. | `#227`, `6917cc96` |
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
+| `1.1` | `2026-12-22` | Specified manual Payables execution, independent bank-statement match approval, fixed Books AP settlement, and post-Books operational Payables acknowledgement. | `#565`, `#566`, `#567` |

@@ -32,7 +32,7 @@ Unlike everyday expenses (such as electricity or stationery), you do not expense
 
 ### 1.2 Where `Entry.Assets` Fits in Entry.ERP
 
-`Entry.Assets` is the **authoritative fixed-asset register and depreciation subledger**. It receives commissioned capital projects from `Entry.Projects`, coordinates with `Entry.Payables` on capital purchases, remains cleanly separated from leased Right-of-Use assets owned by `Entry.Lease`, and emits capitalisation, periodic depreciation, and full disposal derecognition events via `asset_events_outbox` to `Entry.Books`.
+`Entry.Assets` is the **authoritative fixed-asset register and depreciation subledger**. It receives commissioned capital projects from `Entry.Projects`, coordinates with `Entry.Payables` on capital purchases, remains cleanly separated from leased Right-of-Use assets owned by `Entry.Lease`, and emits supported capitalisation and depreciation events via `asset_events_outbox` to `Entry.Books`. Disposal is modelled in the operational register, but the current Books fallback handler is not a complete multi-line derecognition contract; that gap must not be mistaken for a verified end-to-end posting.
 
 ```mermaid
 flowchart LR
@@ -44,7 +44,7 @@ flowchart LR
 
     PROJ -->|"Commission Completed CIP"| ASSETS
     PAY -.->|"Capital purchase reference"| ASSETS
-    ASSETS -->|"Transactional Outbox<br/>(ASSET_CAPITALIZED, DEPRECIATION,<br/>DISPOSAL)"| BOOKS
+    ASSETS -->|"Transactional Outbox<br/>(ASSET_CAPITALIZED,<br/>ASSET_DEPRECIATION_POSTED)"| BOOKS
     BOOKS -->|"Books Event ID &<br/>Journal Entry ID Ack"| ASSETS
     ASSETS -.->|"Depreciation & disposal<br/>schedules"| TAX
 ```
@@ -130,8 +130,9 @@ flowchart TD
     FULL --> DISP
     DISP -->|Yes| PROCEEDS[Require Explicit Proceeds<br/>& Checker Approval]
     PROCEEDS --> CALC[Compute Gain/Loss =<br/>Proceeds - Net Book Value]
-    CALC --> OUT3[Enqueue ASSET_DISPOSED<br/>Full Derecognition]
-    OUT3 --> DONE([Asset DISPOSED])
+    CALC --> DISP_RECORDED[Record disposal proposal & evidence]
+    DISP_RECORDED --> GAP[Books multi-line derecognition contract required]
+    GAP --> DONE([Operational disposal pending complete posting contract])
 ```
 
 ### 4.4 Fixed Asset Lifecycle State Machine (UML State Machine)
@@ -156,9 +157,9 @@ stateDiagram-v2
 
 | Event Type | Trigger | Debit Account Role | Credit Account Role | Tax Treatment |
 | :--- | :--- | :--- | :--- | :--- |
-| `asset.acquired` / `ASSET_CAPITALIZED` | Fixed asset capitalised (cash, AP, or CIP) | `assets.ppe_cost` (`1500`) | `treasury.cash_at_bank` (`1000`) / `payables.ap_control` (`2000`) / `projects.cip_clearing` (`1590`) | `GST_INPUT` (`2110`) on taxable purchase |
-| `asset.depreciation_run` / `ASSET_DEPRECIATION_POSTED` | Approved periodic depreciation run | `assets.depreciation_expense` (`5400`) | `assets.accumulated_depreciation` (`1550`) | `NONE` |
-| `asset.disposed` / `ASSET_DISPOSED` | Approved asset sale or scrap | `treasury.cash_at_bank` (proceeds) + `assets.accumulated_depreciation` (`1550`) + Loss (if DR) | `assets.ppe_cost` (`1500`) + Gain (if CR) | `GST_OUTPUT` on taxable sale proceeds |
+| `ASSET_CAPITALIZED` (verified producer) | Fixed asset capitalised (cash, AP, or CIP) | `assets.ppe_cost` (`1500`) | `treasury.cash_at_bank` (`1000`) / `payables.ap_control` (`2000`) / `projects.cip_clearing` (`1590`) | `GST_INPUT` (`2110`) on taxable purchase |
+| `ASSET_DEPRECIATION_POSTED` (verified producer) | Approved periodic depreciation run | `assets.depreciation_expense` (`5400`) | `assets.accumulated_depreciation` (`1550`) | `NONE` |
+| `ASSET_DISPOSED` (Books handler exists; complete producer-to-journal contract not yet verified) | Asset sale or scrap | **Not yet a verified complete posting formula.** The current generic Books handler does not construct all derecognition lines. | **Not yet a verified complete posting formula.** Cost, accumulated depreciation, proceeds and gain/loss must be balanced by a dedicated contract. | Disposal GST treatment must be explicitly resolved in that contract. |
 
 ---
 
@@ -214,15 +215,16 @@ erDiagram
 sequenceDiagram
     participant Checker as Asset Approver
     participant Assets as Entry.Assets
-    participant Outbox as asset_events_outbox
     participant Books as Entry.Books
 
-    Checker->>Assets: POST /assets/api/v1/assets/:id/dispose { proceeds_cents: 1200000 }
-    Assets->>Assets: Validate explicit proceeds & compute exact Gain/Loss
-    Assets->>Outbox: Update status DISPOSED + enqueue ASSET_DISPOSED in single TX
-    Outbox->>Books: POST /api/v1/ledger-events (Idempotency-Key)
-    Books-->>Outbox: 200 OK { books_event_id, books_journal_entry_id }
-    Assets-->>Checker: 200 OK (Asset Derecognised + Journal ID)
+    participant Outbox as asset_events_outbox
+
+    Checker->>Assets: Approve periodic depreciation run
+    Assets->>Assets: Calculate exact period depreciation and validate open Books period
+    Assets->>Outbox: Persist depreciation run + ASSET_DEPRECIATION_POSTED atomically
+    Outbox->>Books: Signed accounting event + Idempotency-Key
+    Books-->>Outbox: Validated Books event and journal acknowledgement
+    Note over Assets,Books: Disposal calculation is operationally modelled; complete multi-line derecognition remains a separate contract gap
 ```
 
 ---
@@ -366,3 +368,4 @@ Base path: `/assets/api/v1`.
 | `0.1` | `2026-12-14` | Initial canonical Level 4 module specification for Entry.Assets. | `59643c78` |
 | `0.2` | `2026-12-20` | Audited fixed-asset capitalisation, depreciation, and disposal posting rules. | `#227`, `6917cc96` |
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
+| `1.1` | `2026-12-22` | Reconciled asset event names and clarified that the current Books disposal fallback is not a complete multi-line derecognition contract. | `accounting-posting-rules-register.md` |

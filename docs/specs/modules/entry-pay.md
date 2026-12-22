@@ -156,10 +156,10 @@ stateDiagram-v2
 
 | Event / Posting | Trigger | Debit Account Role | Credit Account Role | Tax Treatment |
 | :--- | :--- | :--- | :--- | :--- |
-| `payroll.run_posted` | Approved pay run posted | `payroll.wages_expense` (`5200`) | `payroll.net_pay_clearing` (`2200`) + `payroll.payg_withholding_payable` (`2210`) + `payroll.novated_deduction_clearing` (`2260`) | `NONE` (Wages are out-of-scope for GST) |
-| `payroll.super_accrued` | Employer SG accrued on posted pay run | `payroll.super_expense` (`5250`) | `payroll.super_payable` (`2250`) | `NONE` |
-| `payroll.payroll_tax_accrued` | State payroll tax accrued (where above threshold) | `payroll.payroll_tax_expense` (`5260`) | `payroll.payroll_tax_payable` (`2265`) | `NONE` |
-| `payroll.net_disbursed` | Net pay & super remitted via `Entry.Treasury` | `payroll.net_pay_clearing` (`2200`) / `payroll.super_payable` (`2250`) | `treasury.cash_at_bank` (`1000`) | `NONE` |
+| Direct Books journal (legacy run and calculation-batch posting paths; not a Payroll outbox event) | Approved pay run posted | `payroll.wages_expense` (`5200`) | `payroll.net_pay_clearing` (`2200`) + `payroll.payg_withholding_payable` (`2210`) + `payroll.novated_deduction_clearing` (`2260`) | `NONE` (Wages are out-of-scope for GST) |
+| Included in the direct multi-line Payroll journal where applicable | Employer SG accrued on posted pay run | `payroll.super_expense` (`5250`) | `payroll.super_payable` (`2250`) | `NONE` |
+| Included in the direct multi-line Payroll journal where applicable | State payroll tax accrued (where above threshold) | `payroll.payroll_tax_expense` (`5260`) | `payroll.payroll_tax_payable` (`2265`) | `NONE` |
+| Treasury disbursement (separate cash-settlement workflow; no Payroll outbox posting event asserted here) | Net pay & super remitted via `Entry.Treasury` | `payroll.net_pay_clearing` (`2200`) / `payroll.super_payable` (`2250`) | `treasury.cash_at_bank` (`1000`) | `NONE` |
 
 ---
 
@@ -238,7 +238,7 @@ erDiagram
 
 ## 7. Outbox, Inter-Module Flows & Event Contracts
 
-- **Payroll → Books:** Posts balanced multi-line payroll journals using effective-dated clearing roles and stores `books_journal_entry_id` on the pay run.
+- **Payroll → Books:** Uses the direct Books journal service (`journal.post_external`) after persisting a recoverable Payroll posting intent. The run is committed only after a durable Books journal result; this is not a Books-bound shared-outbox delivery.
 - **Payroll → Leasing (`acknowledgement-dispatcher.js`):** Durable leased outbox worker with automatic restart recovery and dead-lettering for exhausted retries; delivers signed `PAYROLL_DEDUCTION_ACKNOWLEDGED` events carrying exact worker, agreement ID, tax treatment (pre-tax vs. post-tax ECM), currency, and minor-unit amount.
 
 ```mermaid
@@ -414,3 +414,4 @@ Base path: `/payroll/api/v1`.
 | `0.2` | `2026-12-20` | Audited cross-module payroll posting rules and clearing accounts. | `#227`, `6917cc96` |
 | `0.3` | `2026-12-22` | Clarified Payroll source-of-truth, evidence-backed calculation snapshots, and Novated deduction acknowledgement contract. | `#529`, `#530`, `#541` |
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
+| `1.1` | `2026-12-22` | Clarified direct Books journal posting and distinguished Payroll-to-Lease operational acknowledgements from Books events. | `accounting-posting-rules-register.md`, `#548`, `#549` |

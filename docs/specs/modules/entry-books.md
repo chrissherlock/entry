@@ -9,7 +9,7 @@
 | **Codebase Paths** | Backend `src/models/ledger/`, `src/models/accounting/`, `src/controllers/ledger.js`, `src/controllers/ledger-events.js`, `src/controllers/accounting-commands.js`, `src/controllers/posting-rules.js`, `src/controllers/periods.js`, `src/controllers/reports.js`, `src/controllers/tax.js`, `src/controllers/approvals.js` · v2 UI `apps/shell/public/v2/workbenches/books-workbench.js`, `apps/shell/public/v2/workbenches/record-transaction-drawer.js` · Legacy UI `public/index.html`, `public/app.js` |
 | **Database File** | `data/systems/<slug>.db` (`books.db`, SQLite schema `v6`) · Companion ERP Governance DB `data/erps/<erp_guid>/erp.db` (`v1`) |
 | **Governing ADRs** | [ADR-0001](../../adr/0001-financial-system-of-record-architecture.md), [ADR-0002](../../adr/0002-accounting-entity-and-ledger-boundaries.md), [ADR-0005](../../adr/0005-erp-guid-per-erp-identity-db-and-three-tier-sod.md), [ADR-0006](../../adr/0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0008](../../adr/0008-cross-module-domain-ownership-matrix.md), [ADR-0009](../../adr/0009-entity-book-type-vs-ui-profile.md), [ADR-0010](../../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0012](../../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md), [ADR-0013](../../adr/0013-line-level-tax-classification-for-receivables.md), [ADR-0014](../../adr/0014-correlated-request-tracing-and-execution-diagnostics.md), [ADR-0015](../../adr/0015-effective-dated-tax-code-provenance.md) |
-| **Provenance Sources** | GitHub Issues/PRs `#29`, `#49`, `#55`, `#61`, `#63`, `#67`, `#76`, `#77`, `#78`, `#79`, `#90`, `#91`, `#93`, `#159`, `#172`, `#177`, `#182`, `#190`, `#196`, `#220`, `#290`, `#295`, `#409`, `#498`, `#552`, `#553`, `#562` · Related Docs: [`docs/api/books-v1.md`](../../api/books-v1.md), [`docs/specs/accounting-posting-rules-register.md`](../accounting-posting-rules-register.md), [`docs/specs/books-api-and-db-compatibility-matrix.md`](../books-api-and-db-compatibility-matrix.md), [`docs/specs/canonical-accounting-commands.md`](../canonical-accounting-commands.md), [`docs/specs/entry-ux-architecture-spec.md`](../entry-ux-architecture-spec.md), [`docs/specs/accounting-reporting-spec.md`](../accounting-reporting-spec.md), [`docs/guides/permission-graph-and-capabilities.md`](../../guides/permission-graph-and-capabilities.md) |
+| **Provenance Sources** | GitHub Issues/PRs `#29`, `#49`, `#55`, `#61`, `#63`, `#67`, `#76`, `#77`, `#78`, `#79`, `#90`, `#91`, `#93`, `#159`, `#172`, `#177`, `#182`, `#190`, `#196`, `#220`, `#290`, `#295`, `#409`, `#498`, `#552`, `#553`, `#562`, `#564`, `#567` · Related Docs: [`docs/api/books-v1.md`](../../api/books-v1.md), [`docs/specs/accounting-posting-rules-register.md`](../accounting-posting-rules-register.md), [`docs/specs/books-api-and-db-compatibility-matrix.md`](../books-api-and-db-compatibility-matrix.md), [`docs/specs/canonical-accounting-commands.md`](../canonical-accounting-commands.md), [`docs/specs/entry-ux-architecture-spec.md`](../entry-ux-architecture-spec.md), [`docs/specs/accounting-reporting-spec.md`](../accounting-reporting-spec.md), [`docs/guides/permission-graph-and-capabilities.md`](../../guides/permission-graph-and-capabilities.md) |
 | **Last Source Audit** | `2026-12-22` against `main` |
 
 ---
@@ -301,6 +301,7 @@ Every configurable rule in `posting_rules` specifies four things:
 | **Opening Balances** (`POST /api/v1/opening-balances`) | Opening Assets (`asset`) + balancing Equity if Liabilities > Assets | Opening Liabilities (`liability`) + Opening Balance Equity (`equity`) | None (`opening`) | Adjusting / reversal entry |
 | **Year-End Close** (`POST /api/v1/fiscal-years/close`) | All Income accounts (zeroed out); Retained Earnings if net loss | All Expense accounts (zeroed out); Retained Earnings if net profit | None (`closing`, tagged `SYSTEM_CLOSE`) | Audited reversing close |
 | **Configurable Posting Rules** (`posting_rules` → `POST /api/v1/ledger-events`) | Resolved `debit_account_id` (plus `tax_account_id` if purchase GST) | Resolved `credit_account_id` (plus `tax_account_id` if sales GST) | `TAX_INCLUSIVE` or `TAX_EXCLUSIVE` via `tax_rate_bps` | Event-specific reversal contract |
+| **Treasury AP Payment Settlement** (`TREASURY_AP_PAYMENT_SETTLED`) | `entry.books.ap` Accounts Payable Control Liability | Active same-entity, same-ledger, same-functional-currency Treasury Bank Asset control account | `NONE`; invoice tax was recognised on invoice posting and is not recalculated on settlement | Fixed, versioned Books handler; no generic posting-rule override |
 
 ### 5.3 Worked Numerical Examples
 
@@ -453,7 +454,18 @@ sequenceDiagram
     end
 ```
 
-### 7.2 Authoritative 3-Identifier Reconciliation Contract
+### 7.2 Fixed Treasury AP Settlement Contract
+
+`TREASURY_AP_PAYMENT_SETTLED` is a Books-owned fixed accounting contract emitted by `Entry.Treasury` only after an imported bank statement line has been matched to the exact approved Treasury payment and independently approved by a different operator. It is not emitted by Payables batch approval, Treasury payment approval, or a manually typed execution declaration.
+
+Books validates the trusted Treasury producer signature, entity and ledger scope, payment-item and invoice provenance, positive integer-cent amount, functional currency, active Treasury bank control-account ownership, exact approved statement-match provenance, and idempotency. The handler posts exactly:
+
+- **Debit:** `entry.books.ap` Accounts Payable Control Liability.
+- **Credit:** the validated Treasury Bank Asset control account.
+
+The handler rejects partial settlement, multi-invoice netting, FX, split/combined statement lines, and any amount or currency mismatch in the initial contract. The Books acknowledgement returns distinct event and journal-entry identifiers. Treasury records the statement line as settled only after that acknowledgement, then sends Payables a separate operational settlement receipt. That receipt is not sent to the Books ledger endpoint and must never create a second journal.
+
+### 7.3 Authoritative 3-Identifier Reconciliation Contract
 Every cross-module journal maintains **three distinct IDs** (never conflated):
 1. `sourceOutboxId` (owned by satellite)
 2. `eventId` / `ledgerEventId` (`ledger_events_inbox.id` in `Entry.Books`)
@@ -755,3 +767,4 @@ node --test test/unit/books/*.test.js test/unit/ui/ux-stage3-4-books-treasury-v2
 | `1.2` | `2026-12-22` | Added Section 1.2 explaining why double-entry accounting is necessary, the failure modes of single-entry bookkeeping, and the concrete benefits it brings to Entry.ERP. | `d7b4539d` |
 | `1.3` | `2026-12-22` | Added Section 5.1 plain-English primer explaining what Posting Rules are, why they decouple operations from the Chart of Accounts, and configurable rules vs. complex event handlers. | `bc1806fe` |
 | `1.4` | `2026-12-22` | Added plain-English definition and concrete example of a Tie-Out (Subledger / Control Account Tie-Out) to Section 1.4 Glossary. | `main` |
+| `1.5` | `2026-12-22` | Added the fixed Treasury AP settlement handler contract: Dr AP control / Cr Treasury bank asset, strict bank-evidence and provenance validation, and Books-acknowledgement gating. | `#564`, `#567` |

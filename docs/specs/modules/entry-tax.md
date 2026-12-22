@@ -157,11 +157,12 @@ stateDiagram-v2
 
 > **Source-Verified Live Audit:** See [Cross-Module Accounting Posting Rules Register](../accounting-posting-rules-register.md). `Entry.Books` owns all GST/FBT ledger postings; `Entry.Tax` prepares workpapers and settlement instructions.
 
-| Event / Obligation | Trigger | Debit Account Role | Credit Account Role | Tax Treatment |
-| :--- | :--- | :--- | :--- | :--- |
-| `tax.bas_settlement` (Net Payable) | Lodged BAS settled via `Entry.Treasury` / `Entry.Books` | `tax.gst_collected` (`2100`) + `payroll.payg_withholding_payable` (`2210`) | `tax.gst_paid` (`2110`) + `treasury.cash_at_bank` (`1000`) | `NONE` |
-| `tax.bas_refund` (Net Refund) | ATO BAS refund received in bank | `tax.gst_collected` (`2100`) + `treasury.cash_at_bank` (`1000`) | `tax.gst_paid` (`2110`) | `NONE` |
-| `tax.fbt_accrued` | Approved annual FBT liability recorded in `Entry.Books` | `tax.fbt_expense` (`5810`) | `tax.fbt_payable` (`2150`) | `NONE` |
+| Event / Obligation | Ownership and posting boundary |
+| :--- | :--- |
+| GST / BAS accounting and settlement | No current Entry.Tax GL producer is verified. Books owns GST/BAS accounting and journals; Treasury owns bank-side cash settlement under the relevant Books contract. |
+| FBT accrual | Entry.Tax owns statutory assessment and evidence workpapers. No Tax-produced FBT accrual journal event is verified; any accounting entry must use an explicitly supported Books-owned workflow. |
+
+**Important:** These are ownership boundaries, not posting rules. Entry.Tax does not construct debit/credit lines, emit settlement events, or mutate Books journals. See the [accounting posting rules register](../accounting-posting-rules-register.md) for source-verified event and producer status.
 
 ---
 
@@ -230,7 +231,7 @@ erDiagram
 ## 7. Outbox, Inter-Module Flows & Event Contracts
 
 - **Inbound Data Flows:** Reads `Entry.Books` trial-balance and GST ledger endpoints; ingests `Entry.Loan` deductible/non-deductible interest summaries via `POST /tax/api/v1/loan-interest-summaries/ingest`.
-- **Outbound Flow:** Generates immutable Review Packs and hands BAS/FBT settlement schedules to `Entry.Books` / `Entry.Treasury` (no direct GL mutation from `Entry.Tax`).
+- **Outbound Flow:** Generates immutable Review Packs and provides approved BAS/FBT workpapers and settlement information to the responsible Books/Treasury workflows. Entry.Tax has no verified GL outbox producer or dispatcher; it does not post settlement or accrual journals.
 
 ```mermaid
 sequenceDiagram
@@ -402,3 +403,4 @@ Base path: `/tax/api/v1`.
 | `0.2` | `2026-12-20` | Audited tax accounting boundary and BAS settlement rules. | `#227`, `6917cc96` |
 | `0.3` | `2026-12-22` | Added immutable employee-vehicle GST component and FBT/RFBA evidence assessment contracts. | `#535`, `02da2c34` |
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
+| `1.1` | `2026-12-22` | Clarified that Tax is a workpaper/reporting module and does not currently produce GL settlement or accrual events. | `accounting-posting-rules-register.md` |

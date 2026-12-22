@@ -33,7 +33,7 @@ Because the same product may be purchased at different prices over time (for exa
 
 ### 1.2 Where `Entry.Stock` Fits in Entry.ERP
 
-`Entry.Stock` is the **authoritative perpetual inventory, warehouse, and consumables subledger**. It supplies goods-receipt confirmation for 3-way matching in `Entry.Payables`, receives stock consumption allocations from `Entry.Projects`, and emits inventory receipt, COGS dispatch, and shrinkage events via `stock_outbox` to `Entry.Books`.
+`Entry.Stock` is the **authoritative perpetual inventory, warehouse, and consumables subledger**. It supplies goods-receipt confirmation for 3-way matching in `Entry.Payables`, receives stock consumption allocations from `Entry.Projects`, and currently uses `stock_outbox` for consumables purchase, consumption and adjustment events. The main perpetual-inventory receipt, sale and stocktake workflows must not be described as using that outbox until their producer paths are verified.
 
 ```mermaid
 flowchart LR
@@ -70,7 +70,7 @@ flowchart LR
 | :--- | :--- | :--- |
 | `#159` | Move Inventory Service cleanly into `apps/stock/` (`Entry.Stock`) | Enforces bounded-context isolation under `ADR-0008`. |
 | `#28` | Add multi-location warehouses, UoM conversions, value-neutral transfers, landed costs, and reorder alerts (`warehouse-engine.js`) | Supports multi-site operations without corrupting inventory valuation during internal moves. |
-| `#80`, `#94`, `#113`, `#205`, `#496` | Wire `stock_outbox` to the shared resilient outbox dispatcher with ordered delivery, idempotency, Books acknowledgements, and recovery APIs | Prevents duplicate COGS/inventory journals and guarantees tie-out with `1300` Inventory Asset. |
+| `#80`, `#94`, `#113`, `#205`, `#496` | Wire the consumables `stock_outbox` producer to the shared resilient outbox dispatcher | Provides idempotent delivery and recovery for verified consumables events; it does not establish an outbox path for all perpetual-inventory movements. |
 | Symmetric Rounding Fix | Round stock value adjustments symmetrically | Prevents directional penny drift across repeated stocktakes and partial weighted-average dispatches. |
 
 ### 2.2 Account & Ledger Decisions
@@ -103,7 +103,7 @@ flowchart LR
 ### 4.1 Core Inputs & Outputs
 
 - **Inputs:** SKU definitions (costing method, base UoM, reorder point), warehouse locations, purchase receipts (quantity, unit cost, landed costs), sales dispatches, inter-warehouse transfers, physical stocktake counts, and consumable batch purchases/drawdowns.
-- **Outputs:** Real-time on-hand quantities and valuations per warehouse, FIFO/WAC COGS calculations, low-stock and expiry alerts, subledger valuation reports, and idempotent `stock.*` outbox events.
+- **Outputs:** Real-time on-hand quantities and valuations per warehouse, FIFO/WAC COGS calculations, low-stock and expiry alerts, subledger valuation reports, and verified `STOCK_CONSUMABLE_*` outbox events for consumables.
 
 ### 4.2 Precision, Rounding & Period Lock
 
@@ -118,21 +118,21 @@ flowchart TD
     START([Stock Event Initiated]) --> TYPE{Movement Type?}
     TYPE -->|Purchase Receipt| REC[Convert UoM & Capitalise<br/>Unit Cost + Landed Cost]
     REC --> LAYER[Append FIFO Layer /<br/>Recompute Weighted Average]
-    LAYER --> OUT1[Enqueue stock.received<br/>to stock_outbox]
+    LAYER --> OUT1[Enqueue STOCK_CONSUMABLE_PURCHASED<br/>to stock_outbox]
 
     TYPE -->|Sales Dispatch / Consume| CHECK{Sufficient Qty<br/>in Warehouse?}
     CHECK -->|No| FAIL[Fail Closed:<br/>STOCK_INSUFFICIENT_QUANTITY]
     CHECK -->|Yes| COST[Consume FIFO / FEFO Layers<br/>or WAC Unit Cost]
-    COST --> OUT2[Enqueue stock.dispatched<br/>to stock_outbox]
+    COST --> OUT2[Record perpetual dispatch / COGS<br/>(producer path not verified)]
 
     TYPE -->|Physical Stocktake| VAR[Compute Physical vs<br/>System Variance]
     VAR --> APPROVE{Independent Checker<br/>Approves Shrinkage?}
     APPROVE -->|No| HOLD[Hold Count in<br/>PENDING_APPROVAL]
-    APPROVE -->|Yes| OUT3[Enqueue stock.shrinkage<br/>to stock_outbox]
+    APPROVE -->|Yes| OUT3[Record approved stocktake variance<br/>(producer path not verified)]
 
-    OUT1 --> BOOKS[Dispatch to Entry.Books &<br/>Record Journal Ack]
-    OUT2 --> BOOKS
-    OUT3 --> BOOKS
+    OUT1 --> BOOKS[Dispatch verified consumables event to Entry.Books]
+    OUT2 --> LOCAL[Perpetual dispatch recorded; Books producer path unverified]
+    OUT3 --> LOCAL2[Stocktake variance recorded; Books producer path unverified]
 ```
 
 ### 4.4 Stocktake & Batch Lifecycle State Machine (UML State Machine)
@@ -154,10 +154,10 @@ stateDiagram-v2
 
 | Event Type | Trigger | Debit Account Role | Credit Account Role | Tax Treatment |
 | :--- | :--- | :--- | :--- | :--- |
-| `stock.received` | Inventory purchase received into warehouse | `stock.inventory_asset` (`1300`) | `payables.ap_control` (`2000`) | `TAX_INCLUSIVE` / `GST_INPUT` → `2110` when GST-registered |
-| `stock.dispatched` | Resale goods dispatched to customer | `stock.cogs_expense` (`5000`) | `stock.inventory_asset` (`1300`) | `NONE` |
-| `stock.shrinkage` | Approved stocktake write-down / loss | `stock.shrinkage_expense` (`5000`/`5010`) | `stock.inventory_asset` (`1300`) | `NONE` |
-| `stock.consumable_consumed` | Internal consumable batch drawn down | `stock.consumables_expense` (`5120`) | `stock.inventory_asset` (`1300`) | `NONE` |
+| `STOCK_CONSUMABLE_PURCHASED` (verified producer) | Consumables purchase received | `stock.inventory_asset` (`1300`) | `payables.ap_control` (`2000`) | `TAX_INCLUSIVE` / `GST_INPUT` → `2110` when GST-registered |
+| Perpetual stock dispatch (producer not verified in current register) | Resale goods dispatched to customer | `stock.cogs_expense` (`5000`) | `stock.inventory_asset` (`1300`) | `NONE` |
+| Perpetual stocktake shrinkage (producer not verified in current register) | Approved stocktake write-down / loss | `stock.shrinkage_expense` (`5000`/`5010`) | `stock.inventory_asset` (`1300`) | `NONE` |
+| `STOCK_CONSUMABLE_CONSUMED` / `STOCK_CONSUMABLE_ADJUSTED` (verified producers) | Internal consumable batch drawn down or adjusted | `stock.consumables_expense` (`5120`) | `stock.inventory_asset` (`1300`) | `NONE` |
 
 ---
 
@@ -172,7 +172,7 @@ erDiagram
     WAREHOUSES ||--o{ INVENTORY_MOVEMENTS : locates
     STOCK_CONSUMABLE_ITEMS ||--o{ STOCK_BATCHES : tracks_expiry
     STOCK_CONSUMABLE_ITEMS ||--o{ STOCK_CONSUMABLE_MOVEMENTS : consumes
-    INVENTORY_MOVEMENTS ||--o| STOCK_OUTBOX : emits
+    STOCK_CONSUMABLE_MOVEMENTS ||--o| STOCK_OUTBOX : emits
 
     INVENTORY_ITEMS {
         string id PK
@@ -225,12 +225,12 @@ sequenceDiagram
     participant Outbox as stock_outbox
     participant Books as Entry.Books
 
-    Op->>Stock: POST /stock/api/v1/items/:id/sale
-    Stock->>Stock: Verify on-hand qty & calculate FIFO/WAC COGS
-    Stock->>Outbox: Insert movement + stock.dispatched in single TX
-    Outbox->>Books: POST /api/v1/ledger-events (Idempotency-Key)
-    Books-->>Outbox: 200 OK { books_event_id, books_journal_entry_id }
-    Stock-->>Op: 200 OK (Updated On-Hand Qty & COGS Posted)
+    Op->>Stock: POST /stock/api/v1/consumables/:id/consume
+    Stock->>Stock: Validate batch, expiry and available quantity
+    Stock->>Outbox: Persist consumable movement + STOCK_CONSUMABLE_CONSUMED atomically
+    Outbox->>Books: Signed accounting event + Idempotency-Key
+    Books-->>Outbox: Validated Books event and journal acknowledgement
+    Note over Stock,Books: Perpetual-inventory receipt, dispatch and stocktake producer paths are separate and not verified here
 ```
 
 ---
@@ -383,3 +383,4 @@ Base path: `/stock/api/v1`.
 | `0.1` | `2026-12-14` | Initial canonical Level 4 module specification for Entry.Stock. | `812b190c` |
 | `0.2` | `2026-12-20` | Audited cross-module inventory and COGS posting rules. | `#227`, `6917cc96` |
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
+| `1.1` | `2026-12-22` | Restricted outbox claims to verified consumables events and corrected perpetual inventory event names/status descriptions. | `accounting-posting-rules-register.md` |

@@ -32,7 +32,7 @@ A **project** (or **job**) is a time-bounded piece of work with a defined budget
 
 ### 1.2 Where `Entry.Projects` Fits in Entry.ERP
 
-`Entry.Projects` is the **authoritative job-costing, WBS, CapEx-gate, and project-profitability subledger**. It receives direct cost attributions from `Entry.Payables` (contractor bills) and `Entry.Stock` (consumed materials), hands completed capital projects to `Entry.Assets` (CIP commissioning), passes billable milestones to `Entry.Receivables`, and emits cost-allocation and PoC revenue-recognition events via `project_events_outbox` to `Entry.Books`.
+`Entry.Projects` is the **authoritative job-costing, WBS, CapEx-gate, and project-profitability subledger**. It receives direct cost attributions from `Entry.Payables` (contractor bills) and `Entry.Stock` (consumed materials), hands completed capital projects to `Entry.Assets` (CIP commissioning), passes billable milestones to `Entry.Receivables`, and emits the verified `PROJECT_COST_ALLOCATED` event via `project_events_outbox` to `Entry.Books`. Books supports additional project event handlers, but a producer for PoC revenue recognition, WIP recognition or asset commissioning was not verified.
 
 ```mermaid
 flowchart LR
@@ -45,7 +45,7 @@ flowchart LR
 
     PAYABLES -.->|"Project / WBS bill lines"| PROJ
     STOCK -.->|"Material cost allocations"| PROJ
-    PROJ -->|"Transactional Outbox<br/>(PROJECT_COST_ALLOCATED,<br/>revenue_recognized)"| BOOKS
+    PROJ -->|"Transactional Outbox<br/>(PROJECT_COST_ALLOCATED)"| BOOKS
     BOOKS -->|"Books Event ID &<br/>Journal Entry ID Ack"| PROJ
     PROJ -->|"Commission Completed CIP"| ASSETS
     PROJ -.->|"Billable WIP / Milestones"| RECV
@@ -71,7 +71,7 @@ flowchart LR
 | :--- | :--- | :--- |
 | `#29` & `job-costing.js` | Track dimensional project & WBS profitability inside `Entry.Projects` without polluting the core Chart of Accounts with hundreds of per-project GL accounts | Keeps the General Ledger clean while delivering granular project margin and budget-vs-actual reporting. |
 | CapEx Gate Workflow | Require explicit independent Checker approval (`POST /wbs/:id/approve-capex-gate`) before any WBS element can capitalise costs to CIP | Enforces AASB 138 / AASB 116 audit evidence before moving expenses off the P&L onto the balance sheet. |
-| `ADR-0010`, `#205`, `#496` | Route all project accounting events through `project_events_outbox` with ordered delivery, Books acknowledgements, and recovery APIs | Guarantees idempotent cost allocation and revenue recognition with full tie-out. |
+| `ADR-0010`, `#205`, `#496` | Route verified project cost-allocation events through `project_events_outbox` with ordered delivery, Books acknowledgements, and recovery APIs | Guarantees idempotent delivery for the verified cost-allocation producer; revenue-recognition producer is not yet verified. |
 | `ADR-0012` | Enforce `SOD-MED-03` (Projects Manager vs. Payables Approver), `SOD-HIGH-03` (Projects Operator vs. Books Control Override), and `SOD-CRIT-02` | Prevents a project manager from approving inflated contractor bills to their own project or manipulating WIP/CIP balances. |
 
 ### 2.2 Account & Ledger Decisions
@@ -127,11 +127,12 @@ flowchart TD
 
     OPEX --> COSTS[Record Time, Material &<br/>Subcontractor Costs]
     CAPEX --> COSTS
-    COSTS --> OUT1[Enqueue project.cost_allocated<br/>to project_events_outbox]
-    OUT1 --> EVAL{Client Contract<br/>EVM / PoC Run?}
+    COSTS --> OUT1[Enqueue PROJECT_COST_ALLOCATED<br/>to project_events_outbox]
+    OUT1 --> BOOKS[Dispatch PROJECT_COST_ALLOCATED to Entry.Books]
+    BOOKS --> EVAL{Client Contract<br/>EVM / PoC Run?}
     EVAL -->|Yes| POC[Calculate Cumulative PoC &<br/>Incremental Earned Revenue]
-    POC --> OUT2[Enqueue project.revenue_recognized]
-    EVAL -->|CIP Complete| COMM[Commission CIP Total<br/>into Entry.Assets]
+    POC --> WORKPAPER[Retain PoC / milestone workpaper<br/>and provide billing data to Receivables]
+    EVAL -->|CIP Complete| COMM[Prepare CIP hand-off<br/>to Entry.Assets]
 ```
 
 ### 4.4 Project Lifecycle State Machine (UML State Machine)
@@ -159,10 +160,10 @@ stateDiagram-v2
 
 | Event Type | Trigger | Debit Account Role | Credit Account Role | Tax Treatment |
 | :--- | :--- | :--- | :--- | :--- |
-| `project.cost_allocated` (OpEx WBS) | Time/material/bill cost posted to OpEx WBS | `projects.direct_cost_expense` (`5700`) | `payables.ap_control` (`2000`) / `stock.inventory_asset` (`1300`) | `NONE` (GST handled on source AP bill) |
-| `project.cost_allocated` (CapEx WBS) | Cost posted to CapEx-gated WBS | `projects.cip_asset` (`1590`) | `payables.ap_control` (`2000`) / `payroll.wages_expense` (`5200`) | `NONE` |
-| `project.revenue_recognized` | Approved PoC / milestone revenue recognition | `receivables.ar_control` (`1200`) or `projects.unbilled_revenue_asset` (`1210`) | `projects.operating_revenue` (`4000`) | `TAX_INCLUSIVE` 10% → `2100` when GST-registered |
-| `project.cip_commissioned` | Completed CIP handed off to `Entry.Assets` | `assets.ppe_cost` (`1500`) | `projects.cip_asset` (`1590`) | `NONE` |
+| `PROJECT_COST_ALLOCATED` (verified producer; OpEx WBS) | Time/material/bill cost posted to OpEx WBS | `projects.direct_cost_expense` (`5700`) | `payables.ap_control` (`2000`) / `stock.inventory_asset` (`1300`) | `NONE` (GST handled on source AP bill) |
+| `PROJECT_COST_ALLOCATED` (verified producer; CapEx WBS) | Cost posted to CapEx-gated WBS | `projects.cip_asset` (`1590`) | `payables.ap_control` (`2000`) / `payroll.wages_expense` (`5200`) | `NONE` |
+| `PROJECT_WIP_RECOGNIZED` (Books handler; producer not verified) | Proposed PoC / milestone revenue recognition | `receivables.ar_control` (`1200`) or `projects.unbilled_revenue_asset` (`1210`) | `projects.operating_revenue` (`4000`) | `TAX_INCLUSIVE` 10% → `2100` when GST-registered |
+| `PROJECT_ASSET_CAPITALIZED` (Books handler; producer not verified) | Completed CIP handed off to `Entry.Assets` | `assets.ppe_cost` (`1500`) | `projects.cip_asset` (`1590`) | `NONE` |
 
 ---
 
@@ -230,12 +231,12 @@ sequenceDiagram
     participant Outbox as project_events_outbox
     participant Books as Entry.Books
 
-    Checker->>Proj: POST /projects/api/v1/projects/:id/evm-poc
-    Proj->>Proj: Compute PoC % & incremental earned revenue cents
-    Proj->>Outbox: Persist milestone + enqueue project.revenue_recognized
-    Outbox->>Books: POST /api/v1/ledger-events (Idempotency-Key)
-    Books-->>Outbox: 200 OK { books_event_id, books_journal_entry_id }
-    Proj-->>Checker: 200 OK (EVM Summary + Books Journal ID)
+    Checker->>Proj: Approve project cost allocation
+    Proj->>Proj: Validate WBS treatment and source provenance
+    Proj->>Outbox: Persist cost allocation + PROJECT_COST_ALLOCATED atomically
+    Outbox->>Books: Signed accounting event + Idempotency-Key
+    Books-->>Outbox: Validated Books event and journal acknowledgement
+    Note over Proj,Books: PoC/WIP recognition and CIP commissioning remain operational workflows; Books handlers exist but producer call sites are not verified
 ```
 
 ---
@@ -363,7 +364,7 @@ Base path: `/projects/api/v1`.
 | Test Layer | Suite / File Focus | Key Assertions |
 | :--- | :--- | :--- |
 | **Unit — Job Costing & EVM** | `apps/projects/job-costing.js`, `service.js` | Exact PoC % scaling, 100% cap on overrun, non-retroactive CapEx Gate enforcement. |
-| **Integration — Outbox & Books** | `apps/projects/app.js` | Atomic cost/revenue persistence + outbox enqueue, idempotent replay, Books journal acks. |
+| **Integration — Outbox & Books** | `apps/projects/app.js` | Atomic cost-allocation persistence + outbox enqueue, idempotent replay, Books journal acknowledgements; PoC revenue producer not verified. |
 | **Architecture & SoD** | `test/architecture/module-registry/*`, `permission-graph.js` | `SOD-MED-03`, `SOD-HIGH-03`, and `SOD-CRIT-02` enforcement. |
 
 ---
@@ -382,3 +383,4 @@ Base path: `/projects/api/v1`.
 | `0.1` | `2026-12-14` | Initial canonical Level 4 module specification for Entry.Projects. | `59643c78` |
 | `0.2` | `2026-12-20` | Audited project cost allocation and PoC revenue recognition posting rules. | `#227`, `6917cc96` |
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
+| `1.1` | `2026-12-22` | Limited project producer claims to verified `PROJECT_COST_ALLOCATED` and marked WIP recognition/asset commissioning as Books handlers without verified producers. | `accounting-posting-rules-register.md` |
