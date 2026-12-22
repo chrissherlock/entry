@@ -806,14 +806,16 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
         const isSel = selected === m.key;
         const hasConflict = m.conflictCount > 0;
         const activeCaps = m.resources.flatMap((r) => r.capabilities).filter((c) => c.grantState !== 'none');
-        const tabCount = new Set(activeCaps.flatMap((c) => (c.uiSlots || []).filter((s) => String(s.id).includes('.tab.')).map((s) => s.id))).size;
-        const actCount = new Set(activeCaps.flatMap((c) => (c.uiSlots || []).filter((s) => String(s.id).includes('.action.')).map((s) => s.id))).size;
+        const intraChains = activeCaps.reduce(
+          (sum, c) => sum + (c.prerequisites || []).filter((p) => !p.crossModule).length,
+          0
+        );
         const stroke = isSel ? '#1d4ed8' : hasConflict ? '#d97706' : '#0f4c3a';
         const fill = isSel ? '#eff6ff' : '#ffffff';
         return `<g class="v2-pchart-node" data-chart-select="${esc(m.key)}" style="cursor:pointer;">
           <rect x="30" y="${y - 20}" width="246" height="40" rx="8" fill="${fill}" stroke="${stroke}" stroke-width="${isSel ? '2.2' : '1.3'}"/>
           <text x="42" y="${y - 3}" font-size="13" font-weight="700" fill="#0f172a">${esc(m.label)}</text>
-          <text x="42" y="${y + 13}" font-size="11" fill="#475569">${esc(roleLabel)} &middot; ${tabCount ? `${tabCount} tabs, ${actCount} btns` : 'lookups only'}</text>
+          <text x="42" y="${y + 13}" font-size="11" fill="#475569">${esc(roleLabel)} &middot; ${esc(intraChains)} internal ${intraChains === 1 ? 'chain' : 'chains'}</text>
           ${hasConflict ? `<rect x="218" y="${y - 12}" width="48" height="20" rx="10" fill="#fef3c7" stroke="#d97706" stroke-width="1"/><text x="242" y="${y + 2}" text-anchor="middle" font-size="10" font-weight="700" fill="#92400e">&#9888; ${esc(m.conflictCount)}</text>` : ''}
         </g>`;
       })
@@ -917,6 +919,9 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
             ${activeMods.map((m) => `<option value="${esc(m.key)}">${esc(m.label)} (Action-Level DAG)</option>`).join('')}
           </select>
         </label>
+      </div>
+      <div class="entry-control-evidence" style="margin-bottom:10px;font-size:var(--text-xs);">
+        <strong>Least-Privilege Design:</strong> Cross-workspace permissions are intentionally limited to read-only dropdown lookups so granting one workspace never exposes another. Double-click any workspace below (or select it in <strong>Chart Scope</strong>) to inspect its internal action chains.
       </div>
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${svgWidth} ${svgHeight}" width="100%" role="img" aria-label="Cross-Workspace Permission Dependencies and Separation of Duties Chart" class="v2-pchart-svg">
         <defs>
