@@ -127,6 +127,63 @@ export function ensurePayablesSchema(db) {
       created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
 
+    CREATE TABLE IF NOT EXISTS payables_events_outbox (
+      id               INTEGER PRIMARY KEY AUTOINCREMENT,
+      idempotency_key  TEXT NOT NULL UNIQUE,
+      request_id       TEXT NOT NULL DEFAULT '',
+      event_type       TEXT NOT NULL,
+      aggregate_id     INTEGER NOT NULL,
+      entity_id        TEXT NOT NULL DEFAULT 'default',
+      ledger_id        INTEGER NOT NULL DEFAULT 1,
+      effective_date   TEXT NOT NULL,
+      external_ref     TEXT NOT NULL DEFAULT '',
+      description      TEXT NOT NULL DEFAULT '',
+      payload_json     TEXT NOT NULL,
+      status           TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'posted', 'failed', 'dead_letter')),
+      attempts         INTEGER NOT NULL DEFAULT 0,
+      next_retry_at    TEXT,
+      last_error       TEXT NOT NULL DEFAULT '',
+      journal_entry_id INTEGER,
+      ledger_event_id  INTEGER,
+      posted_at        TEXT,
+      created_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+  `);
+
+  // Additive invoice-tax classification upgrade. Existing rows retain NONE;
+  // historical tax treatment is never inferred from amounts or reconstructed.
+  const invoiceTaxColumns = new Set(db.prepare('PRAGMA table_info(payables_invoices)').all().map((column) => column.name));
+  if (!invoiceTaxColumns.has('ledger_id')) {
+    db.exec('ALTER TABLE payables_invoices ADD COLUMN ledger_id INTEGER NOT NULL DEFAULT 1');
+  }
+
+  if (!invoiceTaxColumns.has('tax_treatment')) {
+    db.exec("ALTER TABLE payables_invoices ADD COLUMN tax_treatment TEXT NOT NULL DEFAULT 'NONE' CHECK (tax_treatment IN ('NONE', 'GST_FREE', 'TAX_EXCLUSIVE'));");
+  }
+
+  // Additive provenance upgrades for databases created before Books event IDs
+  // were retained on Payables invoices and outbox acknowledgements.
+  const invoiceColumns = new Set(db.prepare('PRAGMA table_info(payables_invoices)').all().map((column) => column.name));
+  if (!invoiceColumns.has('books_event_id')) {
+    db.exec('ALTER TABLE payables_invoices ADD COLUMN books_event_id INTEGER');
+  }
+
+  const batchColumns = new Set(db.prepare('PRAGMA table_info(payables_payment_batches)').all().map((column) => column.name));
+  if (!batchColumns.has('ledger_id')) {
+    db.exec('ALTER TABLE payables_payment_batches ADD COLUMN ledger_id INTEGER NOT NULL DEFAULT 1');
+  }
+  if (!batchColumns.has('currency')) {
+    db.exec('ALTER TABLE payables_payment_batches ADD COLUMN currency TEXT');
+  }
+
+  const outboxColumns = new Set(db.prepare('PRAGMA table_info(payables_events_outbox)').all().map((column) => column.name));
+  if (!outboxColumns.has('ledger_event_id')) {
+    db.exec('ALTER TABLE payables_events_outbox ADD COLUMN ledger_event_id INTEGER');
+  }
+
+  // Install payment-item triggers only after additive column upgrades. This is
+  // required for older databases whose batch table predates ledger_id/currency.
+  db.exec(`
     CREATE TRIGGER IF NOT EXISTS trg_payables_payment_items_total_insert
     AFTER INSERT ON payables_payment_items
     BEGIN
@@ -242,60 +299,7 @@ export function ensurePayablesSchema(db) {
     BEGIN
       SELECT RAISE(ABORT, 'PAYABLES_PAYMENT_BATCH_INVALID_STATE_TRANSITION');
     END;
-
-    CREATE TABLE IF NOT EXISTS payables_events_outbox (
-      id               INTEGER PRIMARY KEY AUTOINCREMENT,
-      idempotency_key  TEXT NOT NULL UNIQUE,
-      request_id       TEXT NOT NULL DEFAULT '',
-      event_type       TEXT NOT NULL,
-      aggregate_id     INTEGER NOT NULL,
-      entity_id        TEXT NOT NULL DEFAULT 'default',
-      ledger_id        INTEGER NOT NULL DEFAULT 1,
-      effective_date   TEXT NOT NULL,
-      external_ref     TEXT NOT NULL DEFAULT '',
-      description      TEXT NOT NULL DEFAULT '',
-      payload_json     TEXT NOT NULL,
-      status           TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'posted', 'failed', 'dead_letter')),
-      attempts         INTEGER NOT NULL DEFAULT 0,
-      next_retry_at    TEXT,
-      last_error       TEXT NOT NULL DEFAULT '',
-      journal_entry_id INTEGER,
-      ledger_event_id  INTEGER,
-      posted_at        TEXT,
-      created_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-    );
   `);
-
-  // Additive invoice-tax classification upgrade. Existing rows retain NONE;
-  // historical tax treatment is never inferred from amounts or reconstructed.
-  const invoiceTaxColumns = new Set(db.prepare('PRAGMA table_info(payables_invoices)').all().map((column) => column.name));
-  if (!invoiceTaxColumns.has('ledger_id')) {
-    db.exec('ALTER TABLE payables_invoices ADD COLUMN ledger_id INTEGER NOT NULL DEFAULT 1');
-  }
-
-  if (!invoiceTaxColumns.has('tax_treatment')) {
-    db.exec("ALTER TABLE payables_invoices ADD COLUMN tax_treatment TEXT NOT NULL DEFAULT 'NONE' CHECK (tax_treatment IN ('NONE', 'GST_FREE', 'TAX_EXCLUSIVE'));");
-  }
-
-  // Additive provenance upgrades for databases created before Books event IDs
-  // were retained on Payables invoices and outbox acknowledgements.
-  const invoiceColumns = new Set(db.prepare('PRAGMA table_info(payables_invoices)').all().map((column) => column.name));
-  if (!invoiceColumns.has('books_event_id')) {
-    db.exec('ALTER TABLE payables_invoices ADD COLUMN books_event_id INTEGER');
-  }
-
-  const batchColumns = new Set(db.prepare('PRAGMA table_info(payables_payment_batches)').all().map((column) => column.name));
-  if (!batchColumns.has('ledger_id')) {
-    db.exec('ALTER TABLE payables_payment_batches ADD COLUMN ledger_id INTEGER NOT NULL DEFAULT 1');
-  }
-  if (!batchColumns.has('currency')) {
-    db.exec('ALTER TABLE payables_payment_batches ADD COLUMN currency TEXT');
-  }
-
-  const outboxColumns = new Set(db.prepare('PRAGMA table_info(payables_events_outbox)').all().map((column) => column.name));
-  if (!outboxColumns.has('ledger_event_id')) {
-    db.exec('ALTER TABLE payables_events_outbox ADD COLUMN ledger_event_id INTEGER');
-  }
 }
 
 export function openPayablesDatabase(dbPath = ':memory:') {
