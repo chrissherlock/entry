@@ -156,6 +156,31 @@ test('Layer 3 Integration: Payables P2P -> Entry.Books, Payroll 7-Step, Stock Co
     assert.equal(apDisp.data.postedCount, 1);
     assert.ok(apDisp.data.results[0].journalEntryId > 0);
 
+    // Payment preparation now requires a Books-posted invoice and derives its batch total from the item.
+    const paymentBatch = await reqJson(base, 'POST', '/payables/api/v1/payment-batches', {
+      cookie,
+      body: { bookId: sys.slug, batchNumber: 'PAY-L3-1', paymentRail: 'ACH_EFT' },
+    });
+    assert.equal(paymentBatch.status, 201, JSON.stringify(paymentBatch.data));
+    assert.equal(paymentBatch.data.batch.status, 'DRAFT');
+    assert.equal(paymentBatch.data.batch.totalCents, 0);
+    const paymentItem = await reqJson(base, 'POST', `/payables/api/v1/payment-batches/${paymentBatch.data.batch.id}/items`, {
+      cookie,
+      body: { invoiceId: inv.data.invoice.id },
+    });
+    assert.equal(paymentItem.status, 201, JSON.stringify(paymentItem.data));
+    assert.equal(paymentItem.data.item.amountCents, 55000);
+    const submittedBatch = await reqJson(base, 'POST', `/payables/api/v1/payment-batches/${paymentBatch.data.batch.id}/submit`, { cookie, body: {} });
+    assert.equal(submittedBatch.status, 200);
+    assert.equal(submittedBatch.data.batch.status, 'PENDING_APPROVAL');
+    const approvedBatch = await reqJson(base, 'POST', `/payables/api/v1/payment-batches/${paymentBatch.data.batch.id}/approve`, {
+      cookie: booksAdminCookie,
+      body: {},
+    });
+    assert.equal(approvedBatch.status, 200, JSON.stringify(approvedBatch.data));
+    assert.equal(approvedBatch.data.batch.status, 'APPROVED');
+    assert.equal(approvedBatch.data.batch.totalCents, 55000);
+
     // 2. Entry.Payroll: 7-step gross-to-net calculation & balanced GL lines
     const payCalc = await reqJson(base, 'POST', '/payroll/api/v1/gross-to-net/calculate', {
       cookie,
