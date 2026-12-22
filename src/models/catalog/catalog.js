@@ -413,8 +413,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   const taxOptions = options.taxOptions && typeof options.taxOptions === 'object' ? options.taxOptions : {};
   const resolvedDataDir = path.resolve(dataDir);
   fs.mkdirSync(resolvedDataDir, { recursive: true });
+  const canonicalDataDir = fs.realpathSync(resolvedDataDir);
   const catalogStoragePath = (relativePath, label) =>
-    resolveCatalogStoragePath(resolvedDataDir, relativePath, label);
+    resolveCatalogStoragePath(canonicalDataDir, relativePath, label);
   const catalogDatabasePath = (relativePath, label) => {
     const databasePath = catalogStoragePath(relativePath, label);
     catalogStoragePath(`${relativePath}-wal`, `${label} WAL sidecar`);
@@ -1209,7 +1210,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         initialSetupToken = rawToken;
         if (options.writeSetupTokenFile !== false) {
           catalogStoragePath('.first-run-setup-token', 'First-run setup token path');
-          setupTokenFilePath = writeFirstRunSetupTokenFile(resolvedDataDir, rawToken);
+          setupTokenFilePath = writeFirstRunSetupTokenFile(canonicalDataDir, rawToken);
         }
       } else {
         const candidatePath = catalogStoragePath('.first-run-setup-token', 'First-run setup token path');
