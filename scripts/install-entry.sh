@@ -121,6 +121,10 @@ if ! check_node; then
 fi
 
 NODE_BIN="$(command -v node)"
+if [[ "$SYSTEM_WIDE" == "true" ]] && "$NODE_BIN" -e 'process.exit(process.argv[1].includes(String.fromCharCode(92)) ? 0 : 1)' "$INSTALL_DIR"; then
+  echo "Error: the system-wide installation root cannot contain backslashes because Node.js ESM cannot load scripts from such file URLs." >&2
+  exit 1
+fi
 # Load and validate persistent system-wide settings before touching an
 # existing checkout. The validated config owns install root, service identity,
 # storage and runtime defaults; explicit CLI options are applied later.
@@ -136,6 +140,10 @@ if [[ "$SYSTEM_WIDE" == "true" && ( -e "$DEPLOYMENT_CONFIG" || -L "$DEPLOYMENT_C
     exit 1
   }
   CONFIG_ROOT="$(printf '%s' "$CONFIG_JSON" | "$NODE_BIN" -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).installation.root))')"
+  if "$NODE_BIN" -e 'process.exit(process.argv[1].includes(String.fromCharCode(92)) ? 0 : 1)' "$CONFIG_ROOT"; then
+    echo "Error: configured installation.root cannot contain backslashes because Node.js ESM cannot load scripts from such file URLs." >&2
+    exit 1
+  fi
   if [[ "$DIR_SET" == "true" ]]; then
     REQUESTED_ROOT="$(cd -P "$(dirname "$INSTALL_DIR")" && pwd)/$(basename "$INSTALL_DIR")"
     if [[ "$REQUESTED_ROOT" != "$CONFIG_ROOT" ]]; then
