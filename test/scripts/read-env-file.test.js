@@ -83,6 +83,14 @@ test('reads legacy runtime values for deployment config import without exposing 
   assert.deepEqual(parseEnvPathSettings("HOST='127.0.0.1'\nDATA_DIR='/srv/data'"), { DATA_DIR: '/srv/data' });
 });
 
+test('parses NODE_BIN as a quoted runtime executable setting without exposing other keys', () => {
+  const result = parseEnvSettings([
+    "NODE_BIN='/opt/node versions/current/bin/node'",
+    "ENTRY_INTERNAL_DISPATCH_SECRET='not imported'",
+  ].join('\\n'), ['NODE_BIN']);
+  assert.deepEqual(result, { NODE_BIN: '/opt/node versions/current/bin/node' });
+});
+
 test('readEnvSettings returns the selected legacy settings from disk', (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-env-settings-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
