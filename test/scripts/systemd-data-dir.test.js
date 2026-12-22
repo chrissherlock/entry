@@ -11,55 +11,101 @@ const serviceScript = path.join(root, 'scripts/install-service.sh');
 const installerScript = fs.readFileSync(path.join(root, 'scripts/install-entry.sh'), 'utf8');
 const template = fs.readFileSync(path.join(root, 'deploy/systemd/entry-system.service'), 'utf8');
 
-test('system-wide installer passes its resolved data directory to service installation', () => {
+function fixtureConfig(t, overrides = {}) {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-deployment-config-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const group = spawnSync('id', ['-gn'], { encoding: 'utf8' }).stdout.trim();
+  const configPath = path.join(directory, 'entry.json');
+  const config = {
+    version: 1,
+    installation: { mode: 'system', root, releaseStrategy: 'in-place' },
+    service: { user: os.userInfo().username, group, manager: 'systemd' },
+    storage: {
+      dataDirectory: '/var/lib/entry',
+      environmentFile: '/etc/entry/entry.env',
+      backupDirectory: '/var/lib/entry/backups',
+    },
+    runtime: { host: '127.0.0.1', port: 3000, nodeEnvironment: 'production' },
+    ...overrides,
+  };
+  fs.writeFileSync(configPath, JSON.stringify(config), { mode: 0o600 });
+  return { configPath, config };
+}
+
+function runSystemDryRun(configPath, args = []) {
+  return spawnSync('bash', [serviceScript, '--system', '--dry-run', ...args], {
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      ENTRY_DEPLOYMENT_CONFIG: configPath,
+      SUDO_USER: os.userInfo().username,
+    },
+  });
+}
+
+test('system-wide installer passes its persisted data directory to service installation', () => {
   assert.match(installerScript, /install-service\.sh" --system --data-dir "\$DATA_DIR"/);
 });
 
-test('systemd unit uses one data-directory placeholder for environment and sandbox', () => {
-  assert.match(template, /^Environment=DATA_DIR=__DATA_DIR__$/m);
+test('systemd template receives the same configured data path for runtime and sandbox', () => {
+  assert.match(template, /^Environment=ENTRY_CONFIG_DATA_DIR=__DATA_DIR__$/m);
   assert.match(template, /^ReadWritePaths=__DATA_DIR__$/m);
+  assert.match(template, /^Environment=ENTRY_ENV_FILE=__ENV_FILE__$/m);
   assert.doesNotMatch(template, /ReadWritePaths=__REPO_DIR__\/data/);
 });
 
-test('system-wide dry-run renders an external data path with spaces identically in environment and sandbox', { skip: process.platform !== 'linux' }, (t) => {
+test('system-wide dry-run renders validated config values and identical data paths', { skip: process.platform !== 'linux' }, (t) => {
   const dataDir = path.join(os.tmpdir(), 'Entry Data & Attachments');
-  const result = spawnSync('bash', [serviceScript, '--system', '--dry-run', '--data-dir', dataDir], {
-    encoding: 'utf8',
-    env: { ...process.env, SUDO_USER: process.env.USER || 'nobody' },
+  const envFile = path.join(os.tmpdir(), 'Entry Runtime Settings.env');
+  const { configPath } = fixtureConfig(t, {
+    storage: {
+      dataDirectory: dataDir,
+      environmentFile: envFile,
+      backupDirectory: '/var/lib/entry/backups',
+    },
+    runtime: { host: '127.0.0.2', port: 3456, nodeEnvironment: 'development' },
   });
+  const result = runSystemDryRun(configPath, ['--data-dir', dataDir]);
   assert.equal(result.status, 0, result.stderr);
-  const escaped = dataDir.replace(/ /g, '\\x20');
-  assert.ok(result.stdout.includes('Environment=DATA_DIR=' + escaped));
-  assert.ok(result.stdout.includes('ReadWritePaths=' + escaped));
-  assert.doesNotMatch(result.stdout, /__DATA_DIR__/);
+  const escapedData = dataDir.replace(/ /g, '\\x20');
+  const escapedEnv = envFile.replace(/ /g, '\\x20');
+  assert.ok(result.stdout.includes('Environment=ENTRY_CONFIG_DATA_DIR=' + escapedData));
+  assert.ok(result.stdout.includes('ReadWritePaths=' + escapedData));
+  assert.ok(result.stdout.includes('Environment=ENTRY_ENV_FILE=' + escapedEnv));
+  assert.ok(result.stdout.includes('Environment=ENTRY_CONFIG_HOST=127.0.0.2'));
+  assert.ok(result.stdout.includes('Environment=ENTRY_CONFIG_PORT=3456'));
+  assert.ok(result.stdout.includes('Environment=ENTRY_CONFIG_NODE_ENV=development'));
+  assert.doesNotMatch(result.stdout, /__[A-Z_]+__/);
 });
 
-
-test('system-wide dry-run renders /var/lib/entry when no data path is configured', { skip: process.platform !== 'linux' }, (t) => {
-  const installDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-system-default-'));
-  t.after(() => fs.rmSync(installDir, { recursive: true, force: true }));
-  fs.mkdirSync(path.join(installDir, 'scripts'), { recursive: true });
-  fs.mkdirSync(path.join(installDir, 'deploy', 'systemd'), { recursive: true });
-  fs.copyFileSync(serviceScript, path.join(installDir, 'scripts', 'install-service.sh'));
-  fs.copyFileSync(path.join(root, 'scripts/resolve-data-dir.mjs'), path.join(installDir, 'scripts/resolve-data-dir.mjs'));
-  fs.copyFileSync(path.join(root, 'scripts/read-env-file.mjs'), path.join(installDir, 'scripts/read-env-file.mjs'));
-  fs.copyFileSync(path.join(root, 'deploy/systemd/entry-system.service'), path.join(installDir, 'deploy/systemd/entry-system.service'));
-
-  const result = spawnSync('bash', [path.join(installDir, 'scripts/install-service.sh'), '--system', '--dry-run'], {
-    encoding: 'utf8',
-    env: { ...process.env, SUDO_USER: process.env.USER || 'nobody' },
-  });
+test('system-wide dry-run uses configured defaults rather than a second service-side default', { skip: process.platform !== 'linux' }, (t) => {
+  const { configPath } = fixtureConfig(t);
+  const result = runSystemDryRun(configPath);
   assert.equal(result.status, 0, result.stderr);
-  const expected = '/var/lib/entry';
-  assert.ok(result.stdout.includes('Environment=DATA_DIR=' + expected));
-  assert.ok(result.stdout.includes('ReadWritePaths=' + expected));
-  assert.doesNotMatch(result.stdout, /__DATA_DIR__/);
+  assert.ok(result.stdout.includes('Environment=ENTRY_CONFIG_DATA_DIR=/var/lib/entry'));
+  assert.ok(result.stdout.includes('ReadWritePaths=/var/lib/entry'));
 });
 
-test('user service dry-run works without a system-wide data-directory argument', { skip: process.platform !== 'linux' }, () => {
+test('system-wide dry-run rejects a data-directory override that differs from persisted config', { skip: process.platform !== 'linux' }, (t) => {
+  const { configPath } = fixtureConfig(t);
+  const result = runSystemDryRun(configPath, ['--data-dir', '/tmp/other-entry-data']);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /must match the persisted deployment config/);
+});
+
+test('system-wide dry-run rejects malformed deployment config before rendering a unit', { skip: process.platform !== 'linux' }, (t) => {
+  const { configPath } = fixtureConfig(t);
+  fs.writeFileSync(configPath, '{not json');
+  const result = runSystemDryRun(configPath);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /invalid or unsafe deployment configuration/);
+  assert.doesNotMatch(result.stdout, /\\[Service\\]/);
+});
+
+test('user service dry-run remains independent of system-wide deployment config', { skip: process.platform !== 'linux' }, () => {
   const result = spawnSync('bash', [serviceScript, '--dry-run'], {
     encoding: 'utf8',
-    env: { ...process.env, SUDO_USER: '' },
+    env: { ...process.env, SUDO_USER: '', ENTRY_DEPLOYMENT_CONFIG: '' },
   });
   assert.equal(result.status, 0, result.stderr);
   assert.doesNotMatch(result.stdout, /__[A-Z_]+__/);
