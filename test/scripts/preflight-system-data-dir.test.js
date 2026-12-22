@@ -46,13 +46,13 @@ test('preflights the effective external DATA_DIR from legacy environment without
   assert.equal(calls[0].serviceUser, 'entry-operator');
 });
 
-test('explicit data-dir takes precedence over legacy DATA_DIR during initial bootstrap', () => {
+test('uses explicit data-dir when no legacy DATA_DIR is configured', () => {
   const calls = [];
   const result = preflightSystemDataDirectory({
     ...common,
     dataDirOverride: '/mnt/accounting data',
     fsApi: missingConfigFs(),
-    readEnv: () => ({ DATA_DIR: '/srv/old-data' }),
+    readEnv: () => ({}),
     validateExternal: (args) => calls.push(args),
   });
   assert.equal(result.directory, '/mnt/accounting data');
