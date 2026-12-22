@@ -56,6 +56,7 @@ For manual installation, LAN configuration, custom data directories, service man
 
 - **[FEATURES.md](FEATURES.md)** — Complete feature tour with screenshots
 - **[INSTALL.md](INSTALL.md)** — Installation, service management, and configuration
+- **[Supported Platforms & Component Compatibility](docs/supported-platforms.md)** — Runtime, operating-system, browser, database, and optional-tool compatibility status
 * **[ARCHITECTURE.md](ARCHITECTURE.md)** — System architecture, storage modes, `/api/v1/` middleware pipeline, and frontend module layout.
 * **[SECURITY.md](SECURITY.md)** — Authentication, dual-duty Separation of Duties, RBAC, scoped service tokens, rate limiting, and HTTP security controls.
 * **[CONTRIBUTING.md](CONTRIBUTING.md)** - How to contribute to the project.
