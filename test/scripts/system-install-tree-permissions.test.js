@@ -163,8 +163,8 @@ test('installer detects legacy default data before Git or npm mutation', () => {
 
 test('installer makes shell scripts executable without granting other-user access', () => {
   const source = fs.readFileSync(installerPath, 'utf8');
-  assert.match(source, /chmod ug\\+x "\$INSTALL_DIR\\/scripts\\/"\\*\\.sh/);
-  assert.doesNotMatch(source, /chmod \\+x "\$INSTALL_DIR\\/scripts\\/"\\*\\.sh/);
+  assert.match(source, /chmod ug\+x "\$INSTALL_DIR\/scripts\/"\*\.sh/);
+  assert.doesNotMatch(source, /chmod \+x "\$INSTALL_DIR\/scripts\/"\*\.sh/);
 });
 
 test('installer validates existing deployment config before Git or npm mutation', () => {
@@ -188,7 +188,7 @@ test('installer bootstraps deployment config after clone and before npm install'
   const npmInstall = source.indexOf('npm --prefix "$INSTALL_DIR" install');
   assert.ok(clone >= 0 && writer > clone);
   assert.ok(npmInstall > writer, 'deployment config must be written before npm lifecycle scripts');
-  assert.match(source, /--legacy-env-file "\$INSTALL_DIR\\/\.env"/);
+  assert.match(source, /--legacy-env-file "\$INSTALL_DIR\/\.env"/);
   assert.match(source, /storage\.environmentFile/);
   assert.match(source, /CONFIG_SERVICE_USER/);
   assert.match(source, /CONFIG_SERVICE_GROUP/);
@@ -197,7 +197,7 @@ test('installer bootstraps deployment config after clone and before npm install'
 test('system-wide runtime environment is generated from deployment config values', () => {
   const source = fs.readFileSync(installerPath, 'utf8');
   assert.match(source, /ENV_FILE=.*storage\.environmentFile/);
-  assert.match(source, /ENV_ARGS\+\=\(\-\-set "PORT=\$PORT" --set "HOST=\$HOST" --set "NODE_ENV=\$NODE_ENV" --set "NODE_BIN=\$NODE_BIN"\)/);
+  assert.ok(source.includes('ENV_ARGS+=(--set "PORT=$PORT" --set "HOST=$HOST" --set "NODE_ENV=$NODE_ENV" --set "NODE_BIN=$NODE_BIN")'));
   assert.match(source, /--set "DATA_DIR=\$DATA_DIR"/);
   assert.match(source, /chown "root:\$SVC_GROUP" "\$ENV_FILE"/);
 });
