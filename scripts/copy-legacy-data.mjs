@@ -46,9 +46,6 @@ export function inspectLegacyDataTree({ installRoot, sourceDirectory, destinatio
       const stat = fs.lstatSync(absolute);
       if (stat.isSymbolicLink()) throw new Error('Symbolic links are not permitted in legacy data: ' + rel);
       if (stat.isDirectory()) {
-        if (stat.uid !== uid || stat.gid !== gid || (stat.mode & 0o777) !== DIRECTORY_MODE) {
-          throw new Error('Destination directory ownership or permissions differ from policy: ' + rel);
-        }
         entries.push({ path: rel, type: 'directory', mode: DIRECTORY_MODE });
         walk(absolute, rel);
       } else if (stat.isFile()) {
@@ -190,6 +187,9 @@ function inspectCopiedTree(root, uid, gid) {
       const stat = fs.lstatSync(absolute);
       if (stat.isSymbolicLink()) throw new Error('Symlink appeared in destination: ' + rel);
       if (stat.isDirectory()) {
+        if (stat.uid !== uid || stat.gid !== gid || (stat.mode & 0o777) !== DIRECTORY_MODE) {
+          throw new Error('Destination directory ownership or permissions differ from policy: ' + rel);
+        }
         entries.push({ path: rel, type: 'directory', mode: DIRECTORY_MODE });
         walk(absolute, rel);
       } else if (stat.isFile()) {
