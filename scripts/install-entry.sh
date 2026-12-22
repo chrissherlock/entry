@@ -504,6 +504,10 @@ if [[ "$SYSTEM_WIDE" != "true" ]]; then
   ENTRY_ENV_FILE="$ENV_FILE"
   export ENTRY_ENV_FILE
   mkdir -p "$(dirname "$ENV_FILE")"
+  if [[ -L "$ENV_FILE" || ( -e "$ENV_FILE" && ! -f "$ENV_FILE" ) ]]; then
+    echo "Error: runtime environment path is a symlink or not a regular file: $ENV_FILE" >&2
+    exit 1
+  fi
   if [[ "$ENV_FILE" != "$INSTALL_DIR/.env" && ! -e "$ENV_FILE" && -e "$INSTALL_DIR/.env" ]]; then
     if [[ -L "$INSTALL_DIR/.env" || ! -f "$INSTALL_DIR/.env" ]]; then
       echo "Error: legacy repository .env is not a regular file; refusing to copy it." >&2
