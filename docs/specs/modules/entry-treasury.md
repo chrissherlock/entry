@@ -90,7 +90,7 @@ stateDiagram-v2
     ExecutionDeclared --> MatchProposed : Imported statement line matched to exact payment
     MatchProposed --> MatchApproved : Independent reconciler approves match
     MatchApproved --> SettlementPending : Enqueue TREASURY_AP_PAYMENT_SETTLED
-    SettlementPending --> Settled : Books acknowledges journal; statement line marked settled
+    SettlementPending --> Settled : Books acknowledges journal (statement line marked settled)
     Settled --> PayablesNotified : Signed operational receipt delivered to Payables
     Rejected --> [*]
 ```
