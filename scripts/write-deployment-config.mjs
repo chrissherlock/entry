@@ -22,6 +22,7 @@ export function writeDeploymentConfig({
   legacyEnvFile,
   overrides = {},
   requireRootOwner = true,
+  allowDataDirectoryChange = false,
 } = {}) {
   if (!path.isAbsolute(filePath) || /[\r\n\0]/.test(filePath)) {
     throw new Error('Deployment config destination must be a valid absolute path');
@@ -60,6 +61,13 @@ export function writeDeploymentConfig({
         nodeEnvironment: legacy.NODE_ENV ?? 'production',
       },
     });
+  }
+
+  if (exists && overrides.storage?.dataDirectory !== undefined && !allowDataDirectoryChange) {
+    const requested = resolveLegacyPath(overrides.storage.dataDirectory, installRoot);
+    if (requested !== current.storage.dataDirectory) {
+      throw new Error('Changing an existing data directory requires the explicit verified migration workflow');
+    }
   }
 
   const proposed = validateDeploymentConfig({
