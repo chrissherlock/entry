@@ -253,12 +253,15 @@ elif [[ "$OS_NAME" == "Linux" ]]; then
         echo "Error: configured service user/group do not exist." >&2
         exit 1
       fi
-      # Direct service-manager invocation must not bypass default data
-      # provisioning. The main installer performs an earlier preflight too;
-      # this final gate revalidates immediately before unit installation.
-      if [[ "$MODE" == "install" && "$DRY_RUN" != "true" && "$SYSTEMD_DATA_DIR" == "/var/lib/entry" ]]; then
-        "$NODE_BIN" "$REPO_DIR/scripts/provision-system-data-dir.mjs" \
-          --data-dir "$SYSTEMD_DATA_DIR" --service-user "$SVC_USER" --service-group "$SVC_GROUP"
+      # Direct service-manager invocation must not bypass storage preflight.
+      if [[ "$MODE" == "install" && "$DRY_RUN" != "true" ]]; then
+        if [[ "$SYSTEMD_DATA_DIR" == "/var/lib/entry" ]]; then
+          "$NODE_BIN" "$REPO_DIR/scripts/provision-system-data-dir.mjs" \
+            --data-dir "$SYSTEMD_DATA_DIR" --service-user "$SVC_USER" --service-group "$SVC_GROUP"
+        else
+          "$NODE_BIN" "$REPO_DIR/scripts/validate-external-data-dir.mjs" \
+            --data-dir "$SYSTEMD_DATA_DIR" --service-user "$SVC_USER" --service-group "$SVC_GROUP"
+        fi
       fi
       if [[ "$DRY_RUN" != "true" ]]; then
         if [[ -L "$SYSTEMD_ENV_FILE" || ! -f "$SYSTEMD_ENV_FILE" ]]; then

@@ -467,7 +467,9 @@ if [[ "$SYSTEM_WIDE" == "true" ]]; then
     "$NODE_BIN" "$INSTALL_DIR/scripts/provision-system-data-dir.mjs" \
       --data-dir "$DATA_DIR" --service-user "$SVC_USER" --service-group "$SVC_GROUP"
   else
-    echo "    External data directory is not modified by default-directory provisioning."
+    echo "==> Validating operator-managed external data directory access..."
+    "$NODE_BIN" "$INSTALL_DIR/scripts/validate-external-data-dir.mjs" \
+      --data-dir "$DATA_DIR" --service-user "$SVC_USER" --service-group "$SVC_GROUP"
   fi
 fi
 
