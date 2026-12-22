@@ -271,8 +271,7 @@ cmd_status() {
   local pid
   pid="$(get_running_pid)"
 
-  local runtime_mode="production"
-  [[ -f "${REPO_DIR}/.entry-runtime-mode" ]] && runtime_mode="$(tr -d '[:space:]' < "${REPO_DIR}/.entry-runtime-mode")"
+  local runtime_mode="${NODE_ENV:-production}"
   echo "Service: ${mode}"
   echo "Runtime: ${runtime_mode}"
   if [[ -n "$pid" ]]; then
