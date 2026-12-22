@@ -12,7 +12,7 @@
 
 ## 1. Executive summary
 
-The Catalog audit subsystem has been reviewed in eight batches, covering **144 review areas**. The scope was kept to Catalog audit behaviour and its direct boundaries: event creation and integrity, authentication and session lifecycle, request instrumentation, Catalog-wide versus tenant-local audit data, migration, backup/restore, package workflows, and de-identified cloning.
+The Catalog audit subsystem has been reviewed in nine batches, covering **176 review areas**. The scope was kept to Catalog audit behaviour and its direct boundaries: event creation and integrity, authentication and session lifecycle, request instrumentation, Catalog-wide versus tenant-local audit data, migration, backup/restore, package workflows, and de-identified cloning.
 
 The review produced or consolidated **26 open issue records (#715–#738 and #740–#741)**:
 
@@ -305,6 +305,51 @@ No application source or tests were changed and no tests were run in this audit 
 
 ---
 
+### Batch 9 — 32 areas: operational lifecycle, migration and recovery semantics
+
+This batch followed the audit evidence beyond the UI/API surface into Catalog lifecycle workflows, legacy migration, backup/restore, package promotion, and the operational handling of audit evidence. Review remained limited to the Catalog audit subsystem and direct workflows that create or preserve its evidence.
+
+1. **Tenant backup versus Catalog audit-store boundary** — `backupSystemDatabase()` snapshots a tenant Books database and related ERP/module data, not the Catalog database. The separation is consistent with the dedicated Catalog audit store; no defect confirmed.
+2. **Backup event timing** — the `system.backup` event is appended after the ZIP is assembled. Failures before that point are visible through the HTTP request outcome path when invoked over the API; no additional model-level defect established.
+3. **Backup event data minimisation** — the event records size, attachment count and included module/database identifiers, not tenant transaction contents. No new finding.
+4. **Backup audit persistence** — the event is stored in the Catalog database and is not embedded in the tenant backup archive. This preserves the distinct trust boundary; no new finding.
+5. **Restore preflight and validation** — archive parsing, path validation, manifest and database metadata checks precede writes. Existing path-hardening work is outside this audit's new finding scope; no additional audit defect confirmed.
+6. **Restore-overwrite event ordering** — the success event is appended after Books, attachments and satellite databases are replaced. The known cross-resource crash/failure boundary is explicitly documented by ADR-0022; no duplicate issue raised.
+7. **Restore-as-new event ordering** — registration and external database/file writes precede the success event. The same documented cross-resource recovery limitation applies; no separate issue raised in this pass.
+8. **Restore failure cleanup** — the new-system catch path removes the new Books database and system directory, while the workflow's multi-resource recovery remains a documented design limitation. No independently actionable audit defect beyond that contract was established.
+9. **Pre-restore safety copy evidence** — overwrite mode creates a pre-restore Books DB backup before replacement; the completion event does not claim that this makes the entire multi-database restore atomic. No new finding.
+10. **Restore event content** — event records restored attachment/ERP/module counts and source name rather than restored tenant records. No new data-minimisation defect.
+11. **Promotion pre-change backup** — promotion creates a target-system backup before applying configuration. Audit payload data minimisation remains covered by #736; no duplicate.
+12. **Promotion completion event** — promotion status/history and Catalog event are written after the cross-database application. ADR-0022 explicitly disclaims cross-resource atomicity; no new finding.
+13. **Promotion history versus audit stream** — promotion history is operational workflow state, while the append-only Catalog audit stream is the evidence source. No conflicting source-of-truth claim found.
+14. **Package create/import/verify event sequence** — create, import and TEST verification have distinct events and lifecycle states. No additional event omission confirmed in this pass.
+15. **Promotion detail exposure** — `diff.sections` can carry tenant configuration values into Catalog-wide audit details. Existing #736 covers this.
+16. **Legacy migration snapshot** — migration takes a SQLite-consistent online snapshot before schema work on its private copy. No additional Catalog audit-specific defect confirmed.
+17. **Legacy migration marker and restart gate** — durable in-progress/completed marker prevents normal startup from treating an incomplete migration as complete. Migration audit coverage/bootstrap event gaps remain #730.
+18. **Legacy administrator import** — imported administrator identities are seeded without a dedicated structured bootstrap event. Existing #730.
+19. **Legacy audit-table conversion transaction** — conversion and legacy table removal are grouped transactionally. Scale and payload preservation issues remain #723, #725 and #727.
+20. **Legacy event outcome mapping** — migrated outcome is inferred from action-name text rather than preserved from a typed legacy outcome field. The old schema has no explicit outcome column; no separate defect established beyond writer/legacy-data validation concerns already tracked in #717 and #720.
+21. **Legacy event timestamp preservation** — source timestamps are carried into the new stream; timestamp validation/normalisation remains #720.
+22. **Legacy event actor/target mapping** — actor, target slug/label and migration source ID are represented; legacy records cannot provide stable Catalog user IDs. No new finding beyond #731's current actor-ID coverage concern.
+23. **Catalog audit export and archive workflow** — the guide requires complete NDJSON export to independently controlled immutable storage. Current operator-managed model matches the documented contract; automated archival remains optional #714.
+24. **Archive verification evidence** — the operations guide instructs operators to preserve event count, chain head, integrity result, export timestamp and operator identity with the archive. No new finding.
+25. **Retention policy** — live events are retained indefinitely and normal UPDATE/DELETE are blocked. The policy is explicit and does not imply legal/regulatory compliance for every deployment; no defect confirmed.
+26. **Restore and chain continuity guidance** — the guide instructs operators to verify integrity after restore/archive operations. It does not claim the tenant-system ZIP is a backup of the Catalog audit database. No new finding.
+27. **Audit failure handling in post-response middleware** — request-outcome append errors are caught and logged after response completion. The best-effort boundary is documented; premature response termination remains #728. No duplicate finding.
+28. **Audit access event timing** — list/export/integrity access is recorded on response `finish`, so the current access event appears in a subsequent query/export. This is documented and consistent with the implementation; #728 covers premature close.
+29. **Request metadata and actor context** — Catalog route events receive request ID, server-observed IP, user-agent and inferred authentication method. Login/setup event context gaps remain #734.
+30. **Cross-resource lifecycle contract** — ADR-0022 accurately distinguishes Catalog SQLite atomicity from filesystem and tenant/module DB effects. Deletion/reset lifecycle design is separately tracked by #655 and its children #656/#657.
+31. **Failure-injection coverage** — reviewed the Catalog audit append rollback, read-token, settings, session, backup/restore, cloning and lifecycle test coverage. Existing tests cover selected success/rollback cases but do not prove restart-safe cross-resource recovery; that is an explicit deferred design requirement, not a newly isolated defect in this batch.
+32. **Documentation consistency** — ADR-0022, the operations guide and current implementation consistently describe append-only local tamper evidence, operator-managed off-host archival, post-response best-effort instrumentation and cross-resource limitations. No additional documentation contradiction confirmed.
+
+**Existing issues referenced:** #713, #714, #715–#717, #720, #723, #725, #727–#728, #730–#731, #734, #736, #655–#657, #740–#741.
+
+**New findings:** none. The inspected cross-resource lifecycle limitations are already documented in ADR-0022 and are being decomposed through the existing Catalog deletion lifecycle work (#655–#657); no duplicate issue was opened.
+
+No application source or tests were changed and no tests were run in this audit batch.
+
+---
+
 ## 4. Detailed issue register
 
 All issues below were open when this report was prepared. The issue tracker remains the source of truth for current state and acceptance criteria. The descriptions here summarise why each item was logged and the main remediation expected; follow the linked issue for the complete reproduction, source references and acceptance criteria.
@@ -372,11 +417,11 @@ When a fix is undertaken:
 
 ## 6. Current conclusions and next checkpoint
 
-- The eight completed batches cover 144 review areas.
+- The nine completed batches cover 176 review areas.
 - Issues #715–#738 and #740–#741 are open and have detailed issue records in GitHub.
 - #713 is an adjacent administrator password-change audit finding; #714 is an optional archival enhancement.
 - No audit finding is marked fixed in this report.
 - No application source or tests were modified during the audit batches, and no tests were run.
-- The Catalog audit is still in progress. The Catalog audit is not yet declared exhausted. The next review batch should continue into any remaining Catalog audit lifecycle, consumer and operational paths, preserving earlier entries and extending the issue-to-remediation table where necessary.
+- The Catalog audit is still in progress and is not yet declared exhausted. The next review batch should continue into remaining Catalog audit lifecycle, consumer, recovery and operational paths, preserving earlier entries and extending the issue-to-remediation table where necessary.
 
 **Next update:** append the next batch of reviewed areas and any new findings when the user requests continuation. Do not replace or rewrite the earlier batch history.
