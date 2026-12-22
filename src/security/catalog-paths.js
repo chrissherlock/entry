@@ -18,7 +18,7 @@ function invalid(message) {
  */
 export function resolveCatalogStoragePath(rootDir, relativePath, label = 'Catalog storage path') {
   if (typeof relativePath !== 'string' || !relativePath.trim() || relativePath.includes('\0')) {
-    throw invalid(\`${label} is missing or malformed.\`);
+    throw invalid(label + ' is missing or malformed.');
   }
   if (
     relativePath.includes('\\') ||
@@ -26,11 +26,11 @@ export function resolveCatalogStoragePath(rootDir, relativePath, label = 'Catalo
     path.win32.isAbsolute(relativePath) ||
     /^[a-zA-Z]:/.test(relativePath)
   ) {
-    throw invalid(\`${label} must be a relative forward-slash path.\`);
+    throw invalid(label + ' must be a relative forward-slash path.');
   }
   const parts = relativePath.split('/');
   if (parts.some((part) => !part || part === '.' || part === '..' || part.includes(':'))) {
-    throw invalid(\`${label} contains an unsafe path component.\`);
+    throw invalid(label + ' contains an unsafe path component.');
   }
 
   let root;
@@ -44,8 +44,8 @@ export function resolveCatalogStoragePath(rootDir, relativePath, label = 'Catalo
 
   const target = path.resolve(root, ...parts);
   const relative = path.relative(root, target);
-  if (!relative || relative === '..' || relative.startsWith(\`..${path.sep}\`) || path.isAbsolute(relative)) {
-    throw invalid(\`${label} escapes the configured data root.\`);
+  if (!relative || relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) {
+    throw invalid(label + ' escapes the configured data root.');
   }
 
   let current = root;
@@ -56,11 +56,11 @@ export function resolveCatalogStoragePath(rootDir, relativePath, label = 'Catalo
       stat = fs.lstatSync(current);
     } catch (error) {
       if (error.code === 'ENOENT' || error.code === 'ENOTDIR') break;
-      throw invalid(\`${label} cannot be safely inspected.\`);
+      throw invalid(label + ' cannot be safely inspected.');
     }
-    if (stat.isSymbolicLink()) throw invalid(\`${label} traverses a symbolic link.\`);
+    if (stat.isSymbolicLink()) throw invalid(label + ' traverses a symbolic link.');
     if (index < parts.length - 1 && !stat.isDirectory()) {
-      throw invalid(\`${label} contains a non-directory component.\`);
+      throw invalid(label + ' contains a non-directory component.');
     }
   }
   return target;
