@@ -46,6 +46,35 @@ function formatGovLabel(mode) {
   return 'Business (Maker / Checker)';
 }
 
+function summarizeUiImpact(cap) {
+  if (cap.backendOnly) {
+    return {
+      shortText: 'Dropdown menus only (no extra screens)',
+      tabs: [],
+      actions: [],
+      isBackendOnly: true,
+    };
+  }
+  const tabs = [];
+  const actions = [];
+  for (const slot of cap.uiSlots || []) {
+    const id = String(slot.id || '');
+    const clean = String(slot.label || '').replace(/^(Tab|Action):\s*/i, '');
+    if (id.includes('.tab.')) tabs.push(clean);
+    else if (id.includes('.action.')) actions.push(clean);
+    else actions.push(clean);
+  }
+  const parts = [];
+  if (tabs.length) parts.push(`Opens tab${tabs.length > 1 ? 's' : ''}: ${tabs.join(', ')}`);
+  if (actions.length) parts.push(`Enables button${actions.length > 1 ? 's' : ''}: ${actions.join(', ')}`);
+  return {
+    shortText: parts.length ? parts.join(' · ') : 'No direct UI screen (internal access)',
+    tabs,
+    actions,
+    isBackendOnly: false,
+  };
+}
+
 export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers, onOpenOrg } = {}) {
   if (!container || !capPayload) return;
 
@@ -244,15 +273,22 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
                                 ? `<span class="v2-ptree-badge v2-ptree-badge--conflict">&#9888; ${esc(cap.conflicts.length)} ${cap.conflicts.length === 1 ? 'conflict' : 'conflicts'}</span>`
                                 : '';
 
+                            const uiImpact = summarizeUiImpact(cap);
                             let detailsHtml = '';
                             if (hasDetails && capExpanded) {
-                              const slotsHtml = cap.backendOnly
-                                ? '<div class="v2-ptree-meta-row"><span class="v2-ptree-meta-label">Where it appears:</span> <span class="v2-muted">Used behind the scenes to populate dropdown menus (does not open extra screens)</span></div>'
-                                : cap.uiSlots.length > 0
-                                  ? `<div class="v2-ptree-meta-row"><span class="v2-ptree-meta-label">Screens &amp; Buttons Shown:</span> ${cap.uiSlots
-                                      .map((s) => `<span class="v2-ptree-slot">${esc(s.label)}</span>`)
-                                      .join(' ')}</div>`
-                                  : '';
+                              const slotsHtml = uiImpact.isBackendOnly
+                                ? `<div class="v2-ptree-ux-box">
+                                    <div class="v2-ptree-ux-title">What changes in the UI:</div>
+                                    <div class="v2-muted">Populates dropdown lists behind the scenes so forms don&rsquo;t break. Does <strong>not</strong> add any tabs, pages, or sidebar items.</div>
+                                  </div>`
+                                : `<div class="v2-ptree-ux-box">
+                                    <div class="v2-ptree-ux-title">What this makes available in the UI:</div>
+                                    <div class="v2-ptree-ux-chips">
+                                      ${uiImpact.tabs.map((t) => `<span class="v2-ptree-slot v2-ptree-slot--tab">Tab: ${esc(t)}</span>`).join('')}
+                                      ${uiImpact.actions.map((a) => `<span class="v2-ptree-slot v2-ptree-slot--action">Button / Form: ${esc(a)}</span>`).join('')}
+                                      ${!uiImpact.tabs.length && !uiImpact.actions.length ? '<span class="v2-muted">No standalone screen or button.</span>' : ''}
+                                    </div>
+                                  </div>`;
 
                               const prereqHtml =
                                 cap.prerequisites.length > 0
@@ -314,7 +350,10 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
                             return `<li role="treeitem" aria-expanded="${hasDetails ? (capExpanded ? 'true' : 'false') : 'false'}" class="v2-ptree-item v2-ptree-item--cap ${isHighlighted ? 'v2-ptree-item--highlight' : ''}">
                               <button type="button" class="v2-ptree-row" data-tree-cap="${esc(cap.key)}" data-toggle-cap="${esc(cap.key)}" ${hasDetails ? '' : 'aria-disabled="false"'}>
                                 <span class="v2-ptree-twist" aria-hidden="true">${hasDetails ? (capExpanded ? '&#9662;' : '&#9656;') : '&bull;'}</span>
-                                <span class="v2-ptree-label">${esc(cap.label)}</span>
+                                <span class="v2-ptree-label-col">
+                                  <span class="v2-ptree-label">${esc(cap.label)}</span>
+                                  <span class="v2-ptree-ux-inline ${uiImpact.isBackendOnly ? 'v2-ptree-ux-inline--muted' : ''}">${esc(uiImpact.shortText)}</span>
+                                </span>
                                 <span class="v2-ptree-badges">${grantBadge}${controlBadge}${sharedBadge}${conflictCountBadge}</span>
                               </button>
                               ${detailsHtml}
@@ -344,10 +383,30 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
             </ul>`
           : '';
 
+        // Summarize module-level UI visibility (tabs + buttons unlocked by active capabilities)
+        const modActiveCaps = mod.resources.flatMap((r) => r.capabilities).filter((c) => c.grantState !== 'none');
+        const modTabs = new Set();
+        const modActions = new Set();
+        for (const c of modActiveCaps) {
+          for (const s of c.uiSlots || []) {
+            if (String(s.id).includes('.tab.')) modTabs.add(s.label);
+            else if (String(s.id).includes('.action.')) modActions.add(s.label);
+          }
+        }
+        const modUxSummary =
+          modTabs.size > 0
+            ? `Shown in sidebar · ${modTabs.size} ${modTabs.size === 1 ? 'tab' : 'tabs'} · ${modActions.size} ${modActions.size === 1 ? 'button' : 'buttons'}`
+            : modActiveCaps.length > 0
+              ? 'Hidden from sidebar · dropdown lookups only'
+              : 'Hidden from sidebar';
+
         return `<li role="treeitem" aria-expanded="${modExpanded ? 'true' : 'false'}" class="v2-ptree-item v2-ptree-item--mod">
           <button type="button" class="v2-ptree-row v2-ptree-row--mod" data-toggle-mod="${esc(mod.key)}">
             <span class="v2-ptree-twist" aria-hidden="true">${modExpanded ? '&#9662;' : '&#9656;'}</span>
-            <span class="v2-ptree-label"><strong>${esc(mod.label)}</strong></span>
+            <span class="v2-ptree-label-col">
+              <span class="v2-ptree-label"><strong>${esc(mod.label)}</strong></span>
+              <span class="v2-ptree-ux-inline ${modTabs.size === 0 ? 'v2-ptree-ux-inline--muted' : ''}">${esc(modUxSummary)}</span>
+            </span>
             <span class="v2-ptree-badges">
               <span class="entry-status-pill ${modPillClass}">${esc(roleLabel)}${mod.domainRole ? ` (${esc(mod.domainRole)})` : ''}</span>
               <span class="v2-muted" style="font-size:var(--text-xs);">${esc(mod.grantedCount + mod.inheritedCount)}/${esc(mod.totalCount)}</span>

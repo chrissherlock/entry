@@ -976,3 +976,49 @@ a {
 .v2-ptree-jump:hover {
   border-color: var(--ux-link);
 }
+
+.v2-ptree-label-col {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.v2-ptree-ux-inline {
+  font-size: var(--text-xs);
+  color: var(--ux-link);
+  font-weight: 500;
+}
+
+.v2-ptree-ux-inline--muted {
+  color: var(--ux-text-muted);
+  font-weight: 400;
+}
+
+.v2-ptree-ux-box {
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--ux-canvas);
+  border: 1px solid var(--ux-border);
+}
+
+.v2-ptree-ux-title {
+  font-weight: 700;
+  margin-bottom: 5px;
+  color: var(--ux-text-primary);
+}
+
+.v2-ptree-ux-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.v2-ptree-slot--tab {
+  border-color: var(--ux-link);
+}
+
+.v2-ptree-slot--action {
+  border-color: var(--ux-success, #059669);
+}
