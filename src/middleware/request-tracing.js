@@ -63,6 +63,11 @@ function safeDetails(details = {}) {
 }
 
 export function createRequestTracing({ maxTraces = MAX_TRACES_DEFAULT, maxEventsPerTrace = MAX_EVENTS_PER_TRACE, onEvent = null, store = null } = {}) {
+  for (const [name, value] of Object.entries({ maxTraces, maxEventsPerTrace })) {
+    if (!Number.isSafeInteger(value) || value < 1) {
+      throw new RangeError(`${name} must be a positive whole number.`);
+    }
+  }
   const traces = new Map();
   let storeAvailable = Boolean(store?.recordEvent && store?.search && store?.getTrace);
 
