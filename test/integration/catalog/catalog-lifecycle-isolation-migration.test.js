@@ -179,3 +179,38 @@ test('legacy Catalog migration snapshots committed WAL content without changing 
   }
 });
 
+test('legacy pre-v6 Catalog migration removes its private schema-upgrade backup artifact', async () => {
+  const migDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-migrate-pre-v6-test-'));
+  const legacyPath = path.join(migDir, 'ledger.db');
+  let legacyDb = null;
+  let migratedCat = null;
+  try {
+    legacyDb = createDatabase(legacyPath, { seedDefaultAdmin: true });
+    createLedger(legacyDb).createLedgerSystem(
+      { name: 'Pre-v6 Side Ledger', currency: 'AUD' },
+      createAuth(legacyDb).listUsers()[0]
+    );
+    legacyDb.close();
+    legacyDb = null;
+
+    // Simulate a legacy schema marker while retaining a complete alpha schema.
+    const legacyMarker = new DatabaseSync(legacyPath);
+    try {
+      legacyMarker.exec('PRAGMA user_version = 5;');
+    } finally {
+      legacyMarker.close();
+    }
+
+    migratedCat = await openOrMigrateCatalog(migDir);
+    const leakedArtifacts = fs.readdirSync(migDir).filter((name) =>
+      /^\\.[0-9a-f-]+\\.migration-work\\.db\\.pre-v6\\.bak$/.test(name)
+    );
+    assert.deepEqual(leakedArtifacts, [], 'private working-database schema backups must be removed');
+    assert.equal(migratedCat.listSystems({ includeArchived: true }).length, 2);
+    assert.ok(fs.existsSync(path.join(migDir, 'ledger.db.pre-split.bak')));
+  } finally {
+    await migratedCat?.closeAll();
+    legacyDb?.close();
+    fs.rmSync(migDir, { recursive: true, force: true });
+  }
+});
