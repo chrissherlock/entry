@@ -7,6 +7,8 @@ This guide covers installing, configuring, updating, backing up, and running **E
 ## Prerequisites
 
 - **Node.js ≥ 22.5** (required for built-in `node:sqlite`)
+
+See [Supported Platforms & Component Compatibility](docs/supported-platforms.md) for the current compatibility inventory, tested environments, and known support gaps. The Node.js minimum shown here is the repository's existing claim and is under review; it is not yet a verified compatibility guarantee.
 - **git**
 - *(Optional, for local offline Receipt OCR)* **Tesseract** and **Poppler**:
   - **macOS:** `brew install tesseract poppler`
