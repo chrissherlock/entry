@@ -59,7 +59,7 @@ export async function openOrMigrateCatalog(dataDir = DEFAULT_DATA_DIR) {
   } finally {
     sourceDb.close();
   }
-  fs.copyFileSync(snapshotPath, workingDbPath);
+  fs.copyFileSync(snapshotPath, workingDbPath, fs.constants.COPYFILE_EXCL);
 
   // Schema setup/migrations run only against the private working copy.
   const legacyDb = createDatabase(workingDbPath, { attachmentsDir: workingAttachmentsDir });
@@ -173,7 +173,10 @@ export async function openOrMigrateCatalog(dataDir = DEFAULT_DATA_DIR) {
   });
 
   // Publish the immutable online snapshot only after all tenant destinations pass preflight.
-  fs.renameSync(snapshotPath, backupPath);
+  // Hard-link publication is atomic and fails if an operator backup appeared
+  // after preflight; unlike rename(), it cannot silently replace that file.
+  fs.linkSync(snapshotPath, backupPath);
+  fs.unlinkSync(snapshotPath);
   fs.mkdirSync(systemsDir, { recursive: true });
 
   // Create catalog.db without auto-seeding default system yet.
