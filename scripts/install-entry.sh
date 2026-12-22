@@ -124,8 +124,8 @@ NODE_BIN="$(command -v node)"
 # existing checkout. The validated config owns install root, service identity,
 # storage and runtime defaults; explicit CLI options are applied later.
 if [[ "$SYSTEM_WIDE" == "true" && ( -e "$DEPLOYMENT_CONFIG" || -L "$DEPLOYMENT_CONFIG" ) ]]; then
-  CONFIG_READER="$INSTALL_DIR/scripts/read-deployment-config.mjs"
-  if [[ ! -f "$CONFIG_READER" ]]; then CONFIG_READER="$INSTALLER_DIR/read-deployment-config.mjs"; fi
+  CONFIG_READER="$INSTALLER_DIR/read-deployment-config.mjs"
+  if [[ ! -f "$CONFIG_READER" ]]; then CONFIG_READER="$INSTALL_DIR/scripts/read-deployment-config.mjs"; fi
   if [[ ! -f "$CONFIG_READER" ]]; then
     echo "Error: deployment config exists but the shared reader is unavailable; refusing update." >&2
     exit 1
@@ -372,8 +372,8 @@ echo "==> Updating $ENV_FILE..."
 "$NODE_BIN" "$INSTALL_DIR/scripts/update-env-file.mjs" "${ENV_ARGS[@]}"
 
 if [[ "$SYSTEM_WIDE" == "true" ]]; then
-  SVC_USER="$SUDO_USER"
-  SVC_GROUP="$(id -gn "$SVC_USER")"
+  SVC_USER="$CONFIG_SERVICE_USER"
+  SVC_GROUP="$CONFIG_SERVICE_GROUP"
   # The service needs read access to release/configuration files. The updater
   # creates new .env files as 0600, so grant only the service group read access.
   chown "root:$SVC_GROUP" "$ENV_FILE"
