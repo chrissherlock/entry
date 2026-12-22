@@ -3183,12 +3183,23 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       let attachmentsCopied = 0;
       if (cleanMode === 'full_unmasked' && srcAttachmentsDir && fs.existsSync(srcAttachmentsDir)) {
         for (const entry of fs.readdirSync(srcAttachmentsDir)) {
-          const fromPath = path.join(srcAttachmentsDir, entry);
-          const toPath = path.join(tgtAttachmentsDir, entry);
-          if (fs.statSync(fromPath).isFile()) {
-            fs.copyFileSync(fromPath, toPath);
-            attachmentsCopied += 1;
+          const fromPath = catalogStoragePath(
+            `systems/${source.attachmentsDirname}/${entry}`,
+            'Source attachment path'
+          );
+          const toPath = catalogStoragePath(
+            `systems/${attachmentsDirname}/${entry}`,
+            'Cloned attachment path'
+          );
+          const entryStat = fs.lstatSync(fromPath);
+          if (entryStat.isSymbolicLink() || !entryStat.isFile()) {
+            throw new LedgerError(
+              'Source attachments contain a symbolic link or unsupported filesystem entry.',
+              409
+            );
           }
+          fs.copyFileSync(fromPath, toPath);
+          attachmentsCopied += 1;
         }
       }
       tgtDb = createDatabase(tgtDbPath, { attachmentsDir: tgtAttachmentsDir });
