@@ -16,6 +16,7 @@ import { renderPermissionDagExplorer } from '/erp-shared/permission-dag-explorer
 import { renderSodFixerWizard } from '/erp-shared/sod-fixer-wizard.js';
 import { renderV2UsersManager } from '/erp-shared/v2-users-manager.js';
 import { renderSystemBlueprintOverview } from '/erp-shared/system-blueprint-overview.js';
+import { renderV2RequestTraces, renderV2AuditTrail } from '/erp-shared/v2-diagnostics-views.js';
 import {
   COLOR_PALETTES,
   getPalettesForMode,
@@ -308,21 +309,27 @@ export async function renderSettingsWorkbench(root, capPayload, initialTab = nul
         : '<p class="v2-muted">Loading tenant module diagnostics&hellip;</p>';
       const healthBody = `<div class="v2-stack">
         ${modCards}
-        <div class="v2-wb-actions">
-          <a href="/request-traces.html" class="v2-btn v2-btn--secondary">Open Tenant Request Traces →</a>
-          <a href="/settings.html#audit" class="v2-btn v2-btn--ghost">Audit Trail →</a>
-        </div>
       </div>`;
       tabBody = `<div class="v2-stack">
+        <div class="v2-segmented-tabs" role="tablist" aria-label="Tenant Diagnostics Sections" style="margin-bottom:8px;">
+          <button type="button" role="tab" class="v2-seg-tab" aria-selected="${diagSubTab === 'health' ? 'true' : 'false'}" data-diag-subtab="health">Module Health</button>
+          ${
+            canViewFullDag
+              ? `<button type="button" role="tab" class="v2-seg-tab" aria-selected="${diagSubTab === 'blueprint' ? 'true' : 'false'}" data-diag-subtab="blueprint">System Overview &amp; Blueprint</button>`
+              : ''
+          }
+          <button type="button" role="tab" class="v2-seg-tab" aria-selected="${diagSubTab === 'traces' ? 'true' : 'false'}" data-diag-subtab="traces">Request Traces</button>
+          <button type="button" role="tab" class="v2-seg-tab" aria-selected="${diagSubTab === 'audit' ? 'true' : 'false'}" data-diag-subtab="audit">Audit Trail</button>
+        </div>
         ${
-          canViewFullDag
-            ? `<div class="v2-segmented-tabs" role="tablist" aria-label="Tenant Diagnostics Sections" style="margin-bottom:8px;">
-                <button type="button" role="tab" class="v2-seg-tab" aria-selected="${diagSubTab === 'health' ? 'true' : 'false'}" data-diag-subtab="health">Module Health &amp; Traces</button>
-                <button type="button" role="tab" class="v2-seg-tab" aria-selected="${diagSubTab === 'blueprint' ? 'true' : 'false'}" data-diag-subtab="blueprint">System Overview &amp; Blueprint</button>
-              </div>`
-            : ''
+          diagSubTab === 'blueprint' && canViewFullDag
+            ? '<div id="v2-settings-blueprint-mount"></div>'
+            : diagSubTab === 'traces'
+              ? '<div id="v2-settings-traces-mount"></div>'
+              : diagSubTab === 'audit'
+                ? '<div id="v2-settings-audit-mount"></div>'
+                : healthBody
         }
-        ${diagSubTab === 'blueprint' && canViewFullDag ? '<div id="v2-settings-blueprint-mount"></div>' : healthBody}
       </div>`;
     }
 
@@ -504,6 +511,14 @@ export async function renderSettingsWorkbench(root, capPayload, initialTab = nul
       const bpMount = document.getElementById('v2-settings-blueprint-mount');
       if (bpMount) {
         renderSystemBlueprintOverview(bpMount);
+      }
+      const tracesMount = document.getElementById('v2-settings-traces-mount');
+      if (tracesMount) {
+        renderV2RequestTraces(tracesMount);
+      }
+      const auditMount = document.getElementById('v2-settings-audit-mount');
+      if (auditMount) {
+        renderV2AuditTrail(auditMount);
       }
     }
 
