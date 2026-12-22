@@ -72,6 +72,7 @@ SERVICE_LOG_SCOPE="${ENTRY_LOG_SCOPE:-}"
 SERVICE_LOG_UNIT="${ENTRY_LOG_UNIT:-}"
 SERVICE_ERR_LOG="${ENTRY_ERR_LOG:-}"
 SERVICE_OUT_LOG="${ENTRY_OUT_LOG:-}"
+readonly SERVICE_LOG_MODE SERVICE_LOG_MANAGER SERVICE_LOG_SCOPE SERVICE_LOG_UNIT SERVICE_ERR_LOG SERVICE_OUT_LOG
 
 # Load the runtime environment file. System-wide systemd passes the path
 # from the validated deployment config; developer installs retain .env default.
