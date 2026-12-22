@@ -69,14 +69,58 @@ test('Layer 3 Slice 1: 3-way PO+Receipt matching, duplicate invoice blocking, an
     });
     assert.equal(held.invoice.matchStatus, 'EXCEPTION_HOLD');
 
-    // SoD payment batch approval
-    const batch = svc.createPaymentBatch({ bookId: 'b1', totalCents: 110000, preparedBy: 'ap.jane' });
+    // A batch cannot be approved from a caller-supplied total; it must contain a posted invoice item.
+    assert.throws(
+      () => svc.createPaymentBatch({ bookId: 'b1', totalCents: 110000, preparedBy: 'ap.jane' }),
+      (err) => err instanceof PayablesError && err.code === 'BATCH_TOTAL_DERIVED'
+    );
+    const draftWithoutItems = svc.createPaymentBatch({ bookId: 'b1', preparedBy: 'ap.jane' });
+    assert.throws(
+      () => svc.submitPaymentBatchForApproval({ batchId: draftWithoutItems.id, actorId: 'ap.jane' }),
+      (err) => err instanceof PayablesError && err.code === 'BATCH_ITEM_REQUIRED'
+    );
+    assert.throws(
+      () => svc.addPaymentItem({ batchId: draftWithoutItems.id, invoiceId: matched.invoice.id, createdBy: 'ap.jane' }),
+      (err) => err instanceof PayablesError && err.code === 'INVOICE_NOT_PAYABLE'
+    );
+
+    const dispatched = await svc.dispatchPayablesOutbox({
+      erpBooksBaseUrl: 'https://books.example.test',
+      fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ eventId: 80001, journalEntryId: 90001 }) }),
+    });
+    assert.equal(dispatched.posted, 1);
+
+    const batch = svc.createPaymentBatch({ bookId: 'b1', preparedBy: 'ap.jane' });
+    const item = svc.addPaymentItem({ batchId: batch.id, invoiceId: matched.invoice.id, createdBy: 'ap.jane' });
+    assert.equal(item.amountCents, 110000);
+    assert.equal(item.currency, 'AUD');
+    assert.equal(svc.addPaymentItem({ batchId: batch.id, invoiceId: matched.invoice.id, createdBy: 'ap.jane' }).id, item.id);
+    const batchWithItem = db.prepare('SELECT total_cents AS totalCents FROM payables_payment_batches WHERE id = ?').get(batch.id);
+    assert.equal(batchWithItem.totalCents, 110000);
+
+    const submitted = svc.submitPaymentBatchForApproval({ batchId: batch.id, actorId: 'ap.jane' });
+    assert.equal(submitted.status, 'PENDING_APPROVAL');
     assert.throws(
       () => svc.approvePaymentBatch({ batchId: batch.id, approverId: 'ap.jane' }),
       (err) => err instanceof PayablesError && err.code === 'SOD_SELF_APPROVAL_FORBIDDEN'
     );
     const approved = svc.approvePaymentBatch({ batchId: batch.id, approverId: 'controller.sam' });
     assert.equal(approved.status, 'APPROVED');
+
+    assert.throws(
+      () => svc.createPaymentBatch({ bookId: 'b1', preparedBy: 'ap.other' }) && svc.addPaymentItem({
+        batchId: db.prepare('SELECT MAX(id) AS id FROM payables_payment_batches').get().id,
+        invoiceId: matched.invoice.id,
+        createdBy: 'ap.other',
+      }),
+      (err) => err instanceof PayablesError && err.code === 'INVOICE_NO_OUTSTANDING_BALANCE'
+    );
+    const voided = svc.voidPaymentBatch({ batchId: batch.id, actorId: 'controller.sam', reason: 'Payment instruction cancelled before Treasury hand-off.' });
+    assert.equal(voided.status, 'VOIDED');
+    assert.equal(voided.totalCents, 0);
+    const replacement = svc.createPaymentBatch({ bookId: 'b1', preparedBy: 'ap.other' });
+    const replacementItem = svc.addPaymentItem({ batchId: replacement.id, invoiceId: matched.invoice.id, createdBy: 'ap.other' });
+    assert.equal(replacementItem.amountCents, 110000);
   } finally {
     db.close();
   }
