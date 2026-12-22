@@ -10,9 +10,11 @@
 
 ## 1. Purpose & Audience
 
+> **Core Readership Rule:** Every module specification **MUST** be written for **programmers who have little to no prior knowledge of the module's accounting, financial, tax, or business domain**. Never assume the reader knows bookkeeping terminology, statutory acronyms (e.g., *BAS*, *GST*, *FBT*, *RFBA*, *AASB 16*, *FIFO*, *3-way match*, *contra account*, *WIP*), or why an internal control exists. Explain every domain concept in plain English with a concrete real-world example the first time it appears.
+
 Every module specification in [`docs/specs/modules/`](modules/README.md) serves **three equal audiences**:
 
-1. **Engineers new to the accounting/business domain:** Must explain *why* each accounting concept, legal control, and workflow exists in plain English — assuming zero prior bookkeeping or ERP domain experience.
+1. **Programmers new to the module domain (Primary Baseline):** Must explain *what* the business domain is, *why* each accounting concept, statutory rule, and internal control exists, and *how* real-world events map to data and journals — assuming zero prior bookkeeping, finance, or ERP experience.
 2. **Backend & Data Engineers:** Must document the authoritative database schema (every table, column, type, constraint, FK, trigger), business logic, state machines, precision/rounding rules, REST API contracts, outbox/inter-module flows, and error/idempotency semantics.
 3. **Frontend & UX Designers / Implementers:** Must act as a **direct blueprint for UI/UX implementation** — specifying v2.0 "Daintree" screens, tabs, headline metrics, wireframes, field-by-field form contracts, permission-to-UI slot mappings, SoD-driven UI states, and Personal vs. Business / Regular vs. Accountant View adaptations.
 
@@ -185,7 +187,7 @@ Every module specification **MUST** be grounded in a complete evidence sweep —
 
 1. **Mermaid Diagrams Only (Supported Types):** Use `flowchart LR/TD`, `sequenceDiagram`, `stateDiagram-v2`, and `erDiagram`. Quote labels containing parentheses or brackets (e.g., `id["Label (Extra)"]`).
 2. **ASCII Wireframes for Screens:** Use crisp monospace box wireframes inside fenced `text` blocks so every developer and designer can immediately read spatial hierarchy, button placement, metric strip count (2–3 max), and tab structure without external tools.
-3. **Plain-English Copy Rule:** All user-facing UI strings documented in specs must be plain English — never raw API paths, DB filenames, internal enum identifiers, or C-style `!=` operators.
+3. **Plain-English & Zero-Assumed-Domain-Knowledge Rule:** Every technical/accounting term or acronym must be defined in plain English with a concrete example for programmers unfamiliar with the domain. All user-facing UI strings documented in specs must be plain English — never raw API paths, DB filenames, internal enum identifiers, or C-style `!=` operators.
 
 ---
 
