@@ -112,15 +112,18 @@ than replaced.
    cp deploy/entry.env.example .env
    ```
    Edit `.env` as needed:
+   - `ENTRY_ENV_FILE=/absolute/path/to/entry.env` — optional alternate runtime environment file (a relative path is resolved from the repository root)
    - `PORT=3000` — HTTP port
    - `HOST=127.0.0.1` — localhost only (or `0.0.0.0` for LAN access)
    - `DATA_DIR=/path/to/entry-data` — optional custom directory for `catalog.db` and `systems/`
 
 3. **Run in the foreground (testing/development):**
    ```bash
-   npm start        # production mode
-   npm run dev      # watch mode (auto-restarts on backend edits)
+   npm start        # shared .env/runtime-mode configuration; production by default
+   npm run dev      # shared .env configuration; explicit development watch mode
    ```
+
+   All launch methods share one configuration precedence contract: explicit service-manager/inherited values override `.env`; `.entry-runtime-mode` controls `NODE_ENV` when the service manager has not explicitly set it; built-in defaults apply last. System-wide deployments use `/etc/entry/entry.json` for deployment-owned settings. See [Runtime configuration and launch precedence](docs/deployment-scripts.md#runtime-configuration-and-launch-precedence).
 
 4. **Install as an auto-starting background service:**
    - **macOS (`launchd` LaunchAgent):**
