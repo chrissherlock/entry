@@ -29,7 +29,7 @@ const DATA_DIR = process.env.DATA_DIR
     ? path.dirname(path.resolve(process.env.DB_PATH))
     : DEFAULT_DATA_DIR;
 
-const catalog = openOrMigrateCatalog(DATA_DIR);
+const catalog = await openOrMigrateCatalog(DATA_DIR);
 const app = createApp(catalog);
 
 const onListen = () => {
