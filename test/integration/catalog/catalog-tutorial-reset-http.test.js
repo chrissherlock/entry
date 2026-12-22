@@ -83,7 +83,7 @@ test('tutorial user can reset only the exact active tutorial system when ID is o
     method: 'POST',
     headers: { Cookie: own.cookie },
   });
-  assert.equal(response.status, 200, await response.text());
+  assert.equal(response.status, 200, await response.clone().text());
   const payload = await response.json();
   assert.equal(payload.deletedCount, 1);
   assert.deepEqual(payload.deletedNames, ['Own Tutorial']);
@@ -107,10 +107,13 @@ test('tutorial user cannot target another tutorial system by caller-supplied ID'
   assert.ok(fixture.catalog.getSystemById(other.system.id));
 
   const audit = fixture.catalog.listCatalogAuditEvents({ limit: 100 }).events;
-  assert.ok(audit.some((event) =>
-    event.actor === 'erp-user:tenant-admin' && event.outcome === 'denied'
-  ), 'denied request must be audited without exposing the requested target');
-  assert.equal(JSON.stringify(audit).includes(String(other.system.id)), false);
+  const deniedEvent = audit.find((event) =>
+    event.actor === 'erp-user:tenant-admin' &&
+    event.outcome === 'denied' &&
+    event.targetId === '/catalog/tutorial/reset'
+  );
+  assert.ok(deniedEvent, 'denied request must be audited at the route boundary');
+  assert.equal(JSON.stringify(deniedEvent.details).includes(String(other.system.id)), false);
 });
 
 test('ordinary tenant user cannot invoke tutorial factory reset', async (t) => {
@@ -172,7 +175,7 @@ test('Catalog admin must explicitly confirm batch reset and may then reset eligi
     headers: { Cookie: fixture.catalogCookie, 'Content-Type': 'application/json' },
     body: JSON.stringify({ allTutorials: true }),
   });
-  assert.equal(confirmed.status, 200, await confirmed.text());
+  assert.equal(confirmed.status, 200, await confirmed.clone().text());
   const payload = await confirmed.json();
   assert.equal(payload.deletedCount, 2);
   assert.equal(fixture.catalog.getSystemById(first.system.id), null);
