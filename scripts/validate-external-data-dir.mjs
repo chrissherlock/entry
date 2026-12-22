@@ -60,7 +60,7 @@ export function validateExternalDataDirectory({ dataDirectory, serviceUser, serv
   if (target === root) throw new Error('External data directory must not be a filesystem root.');
   if (target === DEFAULT_SYSTEM_DATA_DIRECTORY) throw new Error('The managed default /var/lib/entry must use the dedicated provisioning helper.');
   if (!serviceUser || !serviceGroup || serviceUser === 'root' || serviceGroup === 'root') {
-    throw new Error('A dedicated non-root service user and group are required.');
+    throw new Error('A non-root service user and configured group are required.');
   }
   const inspection = inspectPath(fsApi, target);
   if (inspection.exists) {
