@@ -79,7 +79,7 @@ function dependencies(f, overrides = {}) {
       current.storage.dataDirectory = destinationDirectory;
       fs.writeFileSync(configFile, JSON.stringify(current, null, 2) + '\n');
       const env = fs.readFileSync(f.environmentFile, 'utf8')
-        .replace(f.sourceDirectory, destinationDirectory);
+        .replaceAll(f.sourceDirectory, destinationDirectory);
       fs.writeFileSync(f.environmentFile, env);
       return {
         configBackup: configFile + '.bak',
