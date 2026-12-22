@@ -21,8 +21,8 @@ test('restore overwrite preflights every attachment destination before replacing
     const existingAttachment = path.join(attachmentsDir, 'keep.txt');
     fs.writeFileSync(existingAttachment, 'must-survive-invalid-restore');
 
-    const beforeDb = fs.readFileSync(path.join(dataDir, 'systems', target.dbFilename));
     const backup = catalog.backupSystemDatabase(target.id);
+    const beforeDb = fs.readFileSync(path.join(dataDir, 'systems', target.dbFilename));
     const entries = [...parseZipBuffer(backup.buffer).entries()];
     entries.push(['attachments/invalid:name.txt', Buffer.from('invalid')]);
     const maliciousArchive = createZipBuffer(entries.map(([name, data]) => ({ name, data })));
