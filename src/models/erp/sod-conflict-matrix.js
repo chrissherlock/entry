@@ -733,7 +733,9 @@ export function evaluateSodConflicts({
             ? waiver
               ? 'WAIVED'
               : 'WAIVER_REQUIRED'
-            : 'WARNING';
+            : rule.severity === 'MEDIUM' && waiver
+              ? 'WAIVED'
+              : 'WARNING';
     conflicts.push({
       ruleCode: rule.code,
       severity: rule.severity,
