@@ -2988,8 +2988,27 @@ async function loadDiagnostics() {
     const qs = q ? `?requestId=${encodeURIComponent(q)}&limit=100` : '?limit=100';
     const data = await api(`/api/v1/diagnostics${qs}`);
     lastDiagBundle = data;
-    if (errPathEl) errPathEl.textContent = data.logPaths?.errLog || '—';
-    if (outPathEl) outPathEl.textContent = data.logPaths?.outLog || '—';
+    const logging = data.logging || { destination: 'console', manager: 'foreground' };
+    const destinationEl = document.getElementById('diag-log-destination');
+    const filesEl = document.getElementById('diag-log-files');
+    const commandRowEl = document.getElementById('diag-log-command-row');
+    const commandEl = document.getElementById('diag-log-command');
+    if (logging.destination === 'files') {
+      if (destinationEl) destinationEl.textContent = `${logging.manager || 'Service'} file output`;
+      if (filesEl) filesEl.hidden = false;
+      if (commandRowEl) commandRowEl.hidden = true;
+      if (errPathEl) errPathEl.textContent = logging.errorLog || 'Not reported';
+      if (outPathEl) outPathEl.textContent = logging.outputLog || 'Not reported';
+    } else if (logging.destination === 'journald') {
+      if (destinationEl) destinationEl.textContent = `systemd journal (${logging.scope || 'system'})`;
+      if (filesEl) filesEl.hidden = true;
+      if (commandRowEl) commandRowEl.hidden = false;
+      if (commandEl) commandEl.textContent = logging.command || 'journalctl -u entry.service -f';
+    } else {
+      if (destinationEl) destinationEl.textContent = 'Foreground process console (stdout/stderr)';
+      if (filesEl) filesEl.hidden = true;
+      if (commandRowEl) commandRowEl.hidden = true;
+    }
     const rows = Array.isArray(data.recentErrors) ? data.recentErrors : [];
     if (rows.length === 0) {
       tbody.innerHTML = '<tr><td colspan="5" class="muted">No matching errors or warnings recorded.</td></tr>';
@@ -3033,6 +3052,13 @@ document.getElementById('diag-copy-out-log')?.addEventListener('click', async ()
   if (txt && txt !== '—') {
     await navigator.clipboard?.writeText(txt).catch(() => {});
     showFeedback('Copied output log path.', 'ok');
+  }
+});
+document.getElementById('diag-copy-log-command')?.addEventListener('click', async () => {
+  const txt = document.getElementById('diag-log-command')?.textContent || '';
+  if (txt) {
+    await navigator.clipboard?.writeText(txt).catch(() => {});
+    showFeedback('Copied log command.', 'ok');
   }
 });
 document.getElementById('diag-export-btn')?.addEventListener('click', async () => {
