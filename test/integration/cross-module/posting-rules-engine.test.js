@@ -1410,7 +1410,7 @@ test('Books enforces the fixed Payables invoice posting rule and independently v
     assert.equal(bad.data.code, 'PAYABLES_TAX_AMOUNT_MISMATCH');
     const journalsAfterRejectedEvent = await reqJson(server.baseUrl, 'GET', '/api/v1/journal-entries', { headers: operatorHeaders });
     assert.equal(journalsAfterRejectedEvent.status, 200);
-    assert.equal(journalsAfterRejectedEvent.data.journalEntries.length, 1, 'Rejected supplier tax must not create a second journal');
+    assert.equal(journalsAfterRejectedEvent.data.journalEntries.length, 2, 'Rejected supplier tax must not create an additional journal beyond the invoice and valid settlement');
   } finally {
     try {
       await server?.close();
