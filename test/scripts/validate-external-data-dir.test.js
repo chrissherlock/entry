@@ -16,7 +16,7 @@ function fixture(t) {
   const calls = [];
   return { parent, directory, calls, validate(overrides = {}) {
     return validateExternalDataDirectory({
-      dataDirectory: directory, serviceUser: 'entry-test', serviceGroup: 'entry-test', fsApi: fs,
+      dataDirectory: directory, serviceUser: 'entry-test', serviceGroup: 'entry-test', fsApi: fs, verifyPathTrust: () => {},
       verifyAccess: (args) => { calls.push(args); return { ok: true, detail: '' }; }, ...overrides,
     });
   }};
