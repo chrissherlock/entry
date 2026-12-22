@@ -29,7 +29,7 @@ export function resolveCatalogStoragePath(rootDir, relativePath, label = 'Catalo
     throw invalid(label + ' must be a relative forward-slash path.');
   }
   const parts = relativePath.split('/');
-  const windowsDeviceName = /^(?:con|prn|aux|nul|clock\\$|conin\\$|conout\\$|com[1-9¹²³]|lpt[1-9¹²³])(?:\\..*)?$/i;
+  const windowsDeviceName = /^(?:con|prn|aux|nul|clock[$]|conin[$]|conout[$]|com[1-9¹²³]|lpt[1-9¹²³])(?:[.].*)?$/i;
   if (
     parts.some(
       (part) =>
