@@ -163,3 +163,36 @@ test('installer makes shell scripts executable without granting other-user acces
   assert.match(source, /chmod ug\\+x "\$INSTALL_DIR\\/scripts\\/"\\*\\.sh/);
   assert.doesNotMatch(source, /chmod \\+x "\$INSTALL_DIR\\/scripts\\/"\\*\\.sh/);
 });
+
+test('installer validates existing deployment config before Git or npm mutation', () => {
+  const source = fs.readFileSync(installerPath, 'utf8');
+  const configRead = source.indexOf('read-deployment-config.mjs');
+  const gitPull = source.indexOf('git -C "$INSTALL_DIR" pull');
+  const npmInstall = source.indexOf('npm --prefix "$INSTALL_DIR" install');
+  assert.ok(configRead >= 0);
+  assert.ok(gitPull > configRead, 'deployment config validation must precede Git update');
+  assert.ok(npmInstall > configRead, 'deployment config validation must precede npm install');
+  assert.match(source, /--require-root-owner/);
+  assert.match(source, /CONFIG_PRESENT="true"/);
+});
+
+test('installer bootstraps deployment config after clone and before npm install', () => {
+  const source = fs.readFileSync(installerPath, 'utf8');
+  const clone = source.indexOf('git clone "$REPO_URL" "$INSTALL_DIR"');
+  const writer = source.indexOf('write-deployment-config.mjs');
+  const npmInstall = source.indexOf('npm --prefix "$INSTALL_DIR" install');
+  assert.ok(clone >= 0 && writer > clone);
+  assert.ok(npmInstall > writer, 'deployment config must be written before npm lifecycle scripts');
+  assert.match(source, /--legacy-env-file "\$INSTALL_DIR\\/\.env"/);
+  assert.match(source, /storage\.environmentFile/);
+  assert.match(source, /CONFIG_SERVICE_USER/);
+  assert.match(source, /CONFIG_SERVICE_GROUP/);
+});
+
+test('system-wide runtime environment is generated from deployment config values', () => {
+  const source = fs.readFileSync(installerPath, 'utf8');
+  assert.match(source, /ENV_FILE=.*storage\.environmentFile/);
+  assert.match(source, /ENV_ARGS\+\=\(--set "PORT=\$PORT" --set "HOST=\$HOST"\)/);
+  assert.match(source, /--set "DATA_DIR=\$DATA_DIR"/);
+  assert.match(source, /chown "root:\$SVC_GROUP" "\$ENV_FILE"/);
+});
