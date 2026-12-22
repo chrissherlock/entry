@@ -370,3 +370,29 @@ Focused tests:
 ```bash
 node --test test/scripts/copy-legacy-data.test.js
 ```
+
+
+## Transactional deployment/runtime storage switch
+
+### `switch-deployment-storage.mjs`
+
+This internal helper is used by the explicit legacy-data migration orchestrator after the copy engine has verified the destination. It is not a general-purpose way to change an installation's storage location.
+
+The helper reads and validates the root-protected deployment JSON and the configured runtime environment file. Both must be regular non-symlink files in protected parent directories. The destination must already exist as a real directory outside the installation tree; creating and ownership-provisioning it is the responsibility of the preceding copy step.
+
+Before changing either file, the helper creates exclusive mode-0600 backups and verifies their SHA-256 digests. It stages both replacement files beside their originals, fsyncs the staged files, and commits them with atomic renames. The deployment JSON's storage.dataDirectory and runtime DATA_DIR are set to the same absolute path. If DB_PATH exists, its filename is retained but its parent is changed to the new data directory. All unrelated runtime environment lines, comments and secrets are preserved.
+
+If a replacement or directory fsync fails, already-committed files are restored from the captured original bytes and metadata. If rollback itself fails, the error reports both retained backup paths for manual recovery. Backups are deliberately retained after success. The helper never deletes or modifies the legacy source data.
+
+This module has no standalone CLI; it is imported by the operator-facing migration command. Its exported API is:
+
+- switchDeploymentStorage({ configFile, destinationDirectory, requireRootOwner }): validate and switch both configuration files.
+- Optional renameFn and syncDirectoryFn dependencies allow deterministic failure injection in tests.
+
+The operation requires root when requireRootOwner is true (the default). The destination must have been created and verified by the copy engine before this helper is called. The helper does not stop or start systemd or install a unit.
+
+Focused tests:
+
+```bash
+node --test test/scripts/switch-deployment-storage.test.js
+```
