@@ -139,22 +139,7 @@ if [[ "$MIGRATE_CONFIG" == "true" && "$SYSTEM_WIDE" != "true" ]]; then
   echo "Error: --migrate-config is only valid with --system." >&2
   exit 2
 fi
-if [[ "$MIGRATE_CONFIG" == "true" ]]; then
-  if [[ ! -e "$DEPLOYMENT_CONFIG" && ! -L "$DEPLOYMENT_CONFIG" ]]; then
-    echo "Error: --migrate-config requires an existing $DEPLOYMENT_CONFIG." >&2
-    exit 1
-  fi
-  CONFIG_MIGRATOR="$INSTALLER_DIR/migrate-deployment-config.mjs"
-  if [[ ! -f "$CONFIG_MIGRATOR" ]]; then
-    echo "Error: deployment config migration helper is missing; refusing to mutate the installation." >&2
-    exit 1
-  fi
-  echo "==> Applying the explicitly requested deployment config schema migration..."
-  "$NODE_BIN" "$CONFIG_MIGRATOR" --file "$DEPLOYMENT_CONFIG" --apply || {
-    echo "Error: deployment config migration failed; installation has not been updated." >&2
-    exit 1
-  }
-fi
+
 if [[ "$SYSTEM_WIDE" == "true" ]] && "$NODE_BIN" -e 'process.exit(process.argv[1].includes(String.fromCharCode(92)) ? 0 : 1)' "$INSTALL_DIR"; then
   echo "Error: the system-wide installation root cannot contain backslashes because Node.js ESM cannot load scripts from such file URLs." >&2
   exit 1
@@ -230,6 +215,58 @@ if [[ "$SYSTEM_WIDE" == "true" ]]; then
   fi
   "$NODE_BIN" "$INSTALLER_DIR/validate-system-install-path.mjs" \
     --install-dir "$INSTALL_DIR" --service-user "$SVC_USER" --service-group "$SVC_GROUP"
+fi
+
+# Stage the exact release source and run its own read-only DATA_DIR verifier
+# before touching the real checkout, deployment config, permissions, packages or service.
+if [[ "$SYSTEM_WIDE" == "true" ]]; then
+  PREFLIGHT_REPO_URL="$REPO_URL"
+  EXISTING_CHECKOUT="false"
+  if [[ -d "$INSTALL_DIR/.git" ]]; then
+    EXISTING_CHECKOUT="true"
+    PREFLIGHT_REPO_URL="$(git -C "$INSTALL_DIR" remote get-url origin)"
+  fi
+  PREFLIGHT_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/entry-data-preflight.XXXXXX")"
+  trap 'rm -rf "$PREFLIGHT_ROOT"' EXIT
+  PREFLIGHT_DIR="$PREFLIGHT_ROOT/source"
+  if [[ "$EXISTING_CHECKOUT" == "true" ]]; then
+    git clone --branch main --single-branch "$PREFLIGHT_REPO_URL" "$PREFLIGHT_DIR"
+  else
+    git clone "$PREFLIGHT_REPO_URL" "$PREFLIGHT_DIR"
+  fi
+  PREFLIGHT_REF="$(git -C "$PREFLIGHT_DIR" symbolic-ref --short HEAD)"
+  PREFLIGHT_SHA="$(git -C "$PREFLIGHT_DIR" rev-parse HEAD)"
+  if [[ ! -f "$PREFLIGHT_DIR/scripts/preflight-system-data-dir.mjs" ]]; then
+    echo "Error: staged release does not contain the required DATA_DIR preflight helper; refusing installation." >&2
+    exit 1
+  fi
+  SVC_USER="${CONFIG_SERVICE_USER:-$SUDO_USER}"
+  SVC_GROUP="${CONFIG_SERVICE_GROUP:-$(id -gn "$SVC_USER")}"
+  PREFLIGHT_ARGS=(--config-file "$DEPLOYMENT_CONFIG" --install-root "$INSTALL_DIR"
+    --legacy-env-file "$INSTALL_DIR/.env" --service-user "$SVC_USER" --service-group "$SVC_GROUP")
+  if [[ "$DATA_DIR_SET" == "true" ]]; then PREFLIGHT_ARGS+=(--data-dir "$DATA_DIR"); fi
+  echo "==> Verifying system-wide DATA_DIR trust before installation changes..."
+  "$NODE_BIN" "$PREFLIGHT_DIR/scripts/preflight-system-data-dir.mjs" "${PREFLIGHT_ARGS[@]}"
+  echo "    Preflight release: $PREFLIGHT_SHA ($PREFLIGHT_REF)"
+
+  # An explicitly requested schema migration is applied only after the data
+  # path has passed the release-matched trust preflight.
+  if [[ "$MIGRATE_CONFIG" == "true" ]]; then
+    if [[ ! -e "$DEPLOYMENT_CONFIG" && ! -L "$DEPLOYMENT_CONFIG" ]]; then
+      echo "Error: --migrate-config requires an existing $DEPLOYMENT_CONFIG." >&2
+      exit 1
+    fi
+    CONFIG_MIGRATOR="$PREFLIGHT_DIR/scripts/migrate-deployment-config.mjs"
+    if [[ ! -f "$CONFIG_MIGRATOR" ]]; then
+      echo "Error: deployment config migration helper is missing; refusing to mutate the installation." >&2
+      exit 1
+    fi
+    echo "==> Applying the explicitly requested deployment config schema migration..."
+    "$NODE_BIN" "$CONFIG_MIGRATOR" --file "$DEPLOYMENT_CONFIG" --apply || {
+      echo "Error: deployment config migration failed; installation has not been updated." >&2
+      exit 1
+    }
+  fi
 fi
 
 echo "==> Using Node.js $("$NODE_BIN" -v) at $NODE_BIN"
@@ -447,8 +484,18 @@ NODE
 fi
 
 if [[ -d "$INSTALL_DIR/.git" ]]; then
-  echo "==> Existing Entry installation found in $INSTALL_DIR — pulling latest changes..."
-  git -C "$INSTALL_DIR" pull --ff-only origin main
+  echo "==> Existing Entry installation found in $INSTALL_DIR — applying the preflighted release..."
+  if [[ "$SYSTEM_WIDE" == "true" ]]; then
+    git -C "$INSTALL_DIR" fetch "$PREFLIGHT_DIR" "$PREFLIGHT_REF"
+    FETCHED_SHA="$(git -C "$INSTALL_DIR" rev-parse FETCH_HEAD)"
+    if [[ "$FETCHED_SHA" != "$PREFLIGHT_SHA" ]]; then
+      echo "Error: staged release changed before application; refusing update." >&2
+      exit 1
+    fi
+    git -C "$INSTALL_DIR" merge --ff-only FETCH_HEAD
+  else
+    git -C "$INSTALL_DIR" pull --ff-only origin main
+  fi
 else
   echo "==> Cloning Entry into $INSTALL_DIR..."
   mkdir -p "$(dirname "$INSTALL_DIR")"
@@ -457,8 +504,11 @@ else
     # Final ownership and modes are applied after dependency installation below.
     umask 0027
     FRESH_SYSTEM_INSTALL="true"
+    git clone --no-hardlinks "$PREFLIGHT_DIR" "$INSTALL_DIR"
+    git -C "$INSTALL_DIR" remote set-url origin "$REPO_URL"
+  else
+    git clone "$REPO_URL" "$INSTALL_DIR"
   fi
-  git clone "$REPO_URL" "$INSTALL_DIR"
 fi
 
 # Bootstrap or update the persistent deployment configuration after clone,
