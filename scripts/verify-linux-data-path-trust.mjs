@@ -133,10 +133,10 @@ export function verifyLinuxDataPathTrust({
     if (stickyRootAncestor && !approvedStickyAncestor) {
       throw new Error('Sticky shared ancestor is not an approved system temporary directory: ' + component);
     }
-    if (groupWrite && !approvedStickyAncestor) assertTrustedGroup(stat.gid, component);
     if (otherWrite && !approvedStickyAncestor) {
       throw new Error('Data path component is writable by everyone: ' + component);
     }
+    if (groupWrite && !approvedStickyAncestor) assertTrustedGroup(stat.gid, component);
     if (approvedStickyAncestor && (stat.mode & 0o001) === 0) {
       throw new Error('Sticky shared ancestor lacks world traversal permission: ' + component);
     }
