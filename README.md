@@ -79,7 +79,7 @@ For manual installation, LAN configuration, custom data directories, service man
 
 ## Tech Stack
 
-- **Runtime:** Node.js ≥ 22.5 (built-in `node:sqlite`, zero native compilation)
+- **Runtime:** Node.js with built-in `node:sqlite`; the repository's previous ≥22.5 claim is under review because Catalog migration uses a newer SQLite API. See [Supported Platforms & Component Compatibility](docs/supported-platforms.md) for the provisional floor and tested default.
 - **Server:** Express 5
 - **Frontend:** Vanilla HTML5, CSS3, and ES Modules (100% offline-capable, zero frontend build step)
 - **Storage:** SQLite in WAL mode (`data/catalog.db` + `data/systems/<slug>.db`)
