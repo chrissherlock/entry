@@ -79,6 +79,6 @@ test('service installer runs access preflight before unit write, daemon-reload a
   assert.ok(preflight >= 0 && unitWrite > preflight && daemonReload > preflight && enable > preflight);
   assert.ok(source.includes('--service-user "$SVC_USER"'));
   assert.ok(source.includes('--service-group "$SVC_GROUP"'));
-  assert.match(source, /verify-system-service-access\\.mjs/);
-  assert.match(source, /--dry-run/);
+  assert.ok(source.includes('verify-system-service-access.mjs'));
+  assert.ok(source.includes('--dry-run'));
 });
