@@ -93,7 +93,7 @@ The tests cover writer-format decoding (including embedded quotes and spaces), b
 
 ### `resolve-data-dir.mjs`
 
-The system-wide installer invokes this helper before updating `.env` or provisioning application data. It determines the one absolute directory that the installer must provision and configure.
+The system-wide installer invokes this helper before npm dependency installation or `.env` updates. For an existing installation, it resolves the current `.env` before `git pull`; for a fresh clone, it resolves the cloned configuration immediately after cloning and before npm lifecycle scripts run. An invalid existing configuration therefore cannot be discovered only after the installer has already updated the checkout or installed dependencies. The helper determines the one absolute directory that subsequent provisioning and service-configuration steps must use.
 
 The precedence matches application startup in `src/index.js`:
 
@@ -104,7 +104,7 @@ The precedence matches application startup in `src/index.js`:
 
 Relative values are resolved against the installation/repository root. This is the same working directory established by `scripts/start-entry.sh` before it launches `src/index.js`. Absolute values remain absolute. Paths containing spaces are passed as quoted arguments and are not subject to shell word splitting or glob expansion.
 
-The helper reads `.env` through `read-env-file.mjs`; it does not source or execute the file. Empty values, control characters, malformed supported assignments, and a filesystem-root result are rejected. The helper performs syntactic resolution only: ownership, permissions, symlink safety, and provisioning are handled by the relevant installer stages.
+The helper reads `.env` through `read-env-file.mjs`; it does not source or execute the file. Empty values, control characters, malformed supported assignments, and a filesystem-root result are rejected. If an existing system-wide installation has an `.env` file but lacks the resolver helper, the installer stops rather than sourcing the file or updating the installation without a safe preflight. The helper performs syntactic resolution only: ownership, permissions, symlink safety, and provisioning are handled by the relevant installer stages.
 
 ### Invocation
 
@@ -117,7 +117,7 @@ node scripts/resolve-data-dir.mjs \
 
 The `--data-dir` argument is optional. On success the helper writes only the resolved absolute path followed by a newline to standard output. Diagnostics go to standard error and failures return a nonzero exit status.
 
-The installer writes the resolved path back as `DATA_DIR` for system-wide installations, so the application receives the same absolute directory selected for provisioning. This also makes the selected legacy `DB_PATH` parent or application default explicit in the generated configuration.
+The installer writes the resolved path back as `DATA_DIR` for system-wide installations, so the application receives the same absolute directory selected for provisioning. An explicit `--data-dir` is also validated before Git or npm can modify the installation. This also makes the selected legacy `DB_PATH` parent or application default explicit in the generated configuration.
 
 Run the focused tests with:
 
