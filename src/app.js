@@ -1623,6 +1623,50 @@ export function createApp(dbOrCatalog, options = {}) {
     });
   });
 
+  app.get('/api/v1/erp/system-blueprint', requireAuth, requireErpAdminDuty, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const erpStore = req.ctx?.erpStore || null;
+    const entityContext = erpStore ? erpStore.getEntityContext() : null;
+    const governanceMode = entityContext?.governanceMode || 'DUAL_DUTY_MAKER_CHECKER';
+
+    const callerGrants = erpStore ? erpStore.getUserGrants(req.user.id) : null;
+    const callerModuleGrants = callerGrants?.modules || mapLegacyGlobalRoleToModuleGrants(req.user.role || 'viewer');
+    const callerIsAdmin = Boolean(req.user.hasAdminDuty || req.user.isSuperAdmin || callerGrants?.isErpAdmin);
+    const canViewFullDag = hasFullDagPermission({
+      moduleGrants: callerModuleGrants,
+      isErpAdmin: callerIsAdmin,
+    });
+    if (!canViewFullDag) {
+      return res.status(403).json({
+        error: 'Viewing the System Overview & Full Blueprint requires the View Full Permission DAG permission (enabled for Business Owners and Super Admins).',
+        code: 'FULL_DAG_PERMISSION_REQUIRED',
+      });
+    }
+
+    // Project the complete, unfiltered system blueprint across all 12 workspaces + Tenant Settings
+    const allOwnerGrants = {};
+    for (const modKey of Object.keys(MODULE_ROLE_CATALOG)) {
+      allOwnerGrants[modKey] = { operationalRole: 'owner', domainRole: '' };
+    }
+    const blueprint = buildPermissionTree({
+      moduleGrants: allOwnerGrants,
+      isErpAdmin: true,
+      governanceMode,
+    });
+
+    res.json({
+      erpGuid: req.system?.erpGuid || '',
+      system: {
+        slug: req.system?.slug || 'default',
+        name: req.system?.name || 'Entry.ERP',
+        currency: req.system?.currency || 'AUD',
+      },
+      governanceMode,
+      blueprint,
+      requestId: req.requestId || '',
+    });
+  });
+
   app.get('/api/v1/erp/audit-logs', requireAuth, requireErpAdminDuty, (req, res) => {
     const erpStore = req.ctx?.erpStore || null;
     const limit = Number(req.query.limit || 50);

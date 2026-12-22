@@ -15,6 +15,7 @@
 import { renderPermissionDagExplorer } from '/erp-shared/permission-dag-explorer.js';
 import { renderSodFixerWizard } from '/erp-shared/sod-fixer-wizard.js';
 import { renderV2UsersManager } from '/erp-shared/v2-users-manager.js';
+import { renderSystemBlueprintOverview } from '/erp-shared/system-blueprint-overview.js';
 import {
   COLOR_PALETTES,
   getPalettesForMode,
@@ -52,6 +53,10 @@ export async function renderSettingsWorkbench(root, capPayload, initialTab = nul
   const validIds = new Set(tabs.map((t) => t.id));
   let activeTab = initialTab && validIds.has(initialTab) ? initialTab : tabs[0].id;
   let peopleSubTab = 'users'; // 'users' | 'sod' | 'access'
+  let diagSubTab = 'health'; // 'health' | 'blueprint'
+  const canViewFullDag = Boolean(
+    capPayload.capabilities?.includes('settings:dag:read') || capPayload.isErpAdmin
+  );
   let paletteEditMode = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
   let diagData = null;
   let orgStatusMsg = '';
@@ -68,7 +73,7 @@ export async function renderSettingsWorkbench(root, capPayload, initialTab = nul
     organisation: 'System book type, currency, and Separation of Duties governance mode.',
     people: 'Manage end users, per-workspace roles, Separation of Duties diagnostics, and effective access.',
     accounting: 'Control-account mappings, posting rules, and account confidentiality tiers.',
-    diagnostics: 'Tenant-scoped module health, request traces, and audit trail.',
+    diagnostics: 'Tenant-scoped module health, whole-system blueprint, request traces, and audit trail.',
     preferences: 'Manage your personal appearance, colour schemes, and UI version preferences.',
   };
 
@@ -301,12 +306,23 @@ export async function renderSettingsWorkbench(root, capPayload, initialTab = nul
             )
             .join('')}</div>`
         : '<p class="v2-muted">Loading tenant module diagnostics&hellip;</p>';
-      tabBody = `<div class="v2-stack">
+      const healthBody = `<div class="v2-stack">
         ${modCards}
         <div class="v2-wb-actions">
           <a href="/request-traces.html" class="v2-btn v2-btn--secondary">Open Tenant Request Traces →</a>
           <a href="/settings.html#audit" class="v2-btn v2-btn--ghost">Audit Trail →</a>
         </div>
+      </div>`;
+      tabBody = `<div class="v2-stack">
+        ${
+          canViewFullDag
+            ? `<div class="v2-segmented-tabs" role="tablist" aria-label="Tenant Diagnostics Sections" style="margin-bottom:8px;">
+                <button type="button" role="tab" class="v2-seg-tab" aria-selected="${diagSubTab === 'health' ? 'true' : 'false'}" data-diag-subtab="health">Module Health &amp; Traces</button>
+                <button type="button" role="tab" class="v2-seg-tab" aria-selected="${diagSubTab === 'blueprint' ? 'true' : 'false'}" data-diag-subtab="blueprint">System Overview &amp; Blueprint</button>
+              </div>`
+            : ''
+        }
+        ${diagSubTab === 'blueprint' && canViewFullDag ? '<div id="v2-settings-blueprint-mount"></div>' : healthBody}
       </div>`;
     }
 
@@ -477,6 +493,19 @@ export async function renderSettingsWorkbench(root, capPayload, initialTab = nul
         render();
       });
     });
+
+    if (activeTab === 'diagnostics') {
+      root.querySelectorAll('[data-diag-subtab]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          diagSubTab = btn.getAttribute('data-diag-subtab') || 'health';
+          render();
+        });
+      });
+      const bpMount = document.getElementById('v2-settings-blueprint-mount');
+      if (bpMount) {
+        renderSystemBlueprintOverview(bpMount);
+      }
+    }
 
     if (activeTab === 'people') {
       root.querySelectorAll('[data-people-subtab]').forEach((btn) => {
