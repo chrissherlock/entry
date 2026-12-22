@@ -415,10 +415,6 @@ function assertRuntimePathsMatchConfig(settings, config) {
       && path.resolve(config.installation.root, settings.DATA_DIR) !== config.storage.dataDirectory) {
     throw new Error('Runtime DATA_DIR does not match the authoritative deployment config');
   }
-  if (Object.hasOwn(settings, 'DB_PATH')
-      && path.dirname(path.resolve(config.installation.root, settings.DB_PATH)) !== config.storage.dataDirectory) {
-    throw new Error('Runtime DB_PATH does not match the authoritative deployment config');
-  }
 }
 
 function filesMatchOriginal(configFile, environmentFile, configDigest, environmentDigest) {
