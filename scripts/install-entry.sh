@@ -190,9 +190,7 @@ npm --prefix "$INSTALL_DIR" install
 if [[ "$SYSTEM_WIDE" == "true" && "$FRESH_SYSTEM_INSTALL" == "true" ]]; then
   SVC_USER="$SUDO_USER"
   SVC_GROUP="$(id -gn "$SVC_USER")"
-  chown -R "root:$SVC_GROUP" "$INSTALL_DIR"
-  chmod -R u=rwX,g=rX,o= "$INSTALL_DIR"
-  find "$INSTALL_DIR" -type d -exec chmod g+s {} +
+  "$INSTALL_DIR/scripts/secure-system-install-tree.sh" "$INSTALL_DIR" "$SVC_GROUP"
 fi
 
 # 6. Create or update .env without discarding operator-managed settings.
