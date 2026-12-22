@@ -49,6 +49,19 @@ test('start-entry does not let .env override service-manager log destinations', 
   assert.match(launcher, /unset ENTRY_LOG_MODE ENTRY_LOG_MANAGER ENTRY_LOG_SCOPE ENTRY_LOG_UNIT ENTRY_ERR_LOG ENTRY_OUT_LOG/);
 });
 
+test('diagnostics UIs never fall back to an unconditional macOS log path', () => {
+  const catalogUi = read('public/systems.js');
+  const adminUi = read('public/settings.js');
+  const catalogHtml = read('public/systems.html');
+  const adminHtml = read('public/settings.html');
+  assert.match(catalogUi, /data\.logging/);
+  assert.match(adminUi, /data\.logging/);
+  assert.doesNotMatch(catalogUi, /logLocations\?\.errorLog|~\/Library\/Logs\/entry\.err\.log/);
+  assert.doesNotMatch(adminUi, /data\.logPaths/);
+  assert.match(catalogHtml, /cat-diag-log-destination/);
+  assert.match(adminHtml, /diag-log-destination/);
+});
+
 test('logging shell scripts pass bash syntax validation', () => {
   for (const relative of ['scripts/entry-ctl.sh', 'scripts/start-entry.sh']) {
     const result = spawnSync('bash', ['-n', path.join(root, relative)], { encoding: 'utf8' });
