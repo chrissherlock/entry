@@ -1,14 +1,16 @@
 # Module Specification: `Entry.Treasury` (`entry.treasury`)
 
-> **Document Level:** Level 4 (Canonical Module Specification)
-> **Spec Standard:** [Module Specification Standard](../module-specification-standard.md)
-> **Canonical Module Key:** `entry.treasury` (aliases: `treasury`)
-> **Layer / Category:** Layer 2 — Banking, Cash Management & Reconciliation Subledger
-> **Codebase Paths:** Backend `apps/treasury/` (`app.js`, `db.js`, `service.js`) · v2 UI `apps/shell/public/v2/workbenches/treasury-workbench.js` · Legacy UI `apps/treasury/public/`
-> **Database File:** `data/apps/treasury/<slug>.db`
-> **Governing ADRs:** [ADR-0006](../../adr/0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0008](../../adr/0008-cross-module-domain-ownership-matrix.md), [ADR-0010](../../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0012](../../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md), [ADR-0016](../../adr/0016-receivables-cash-settlement-across-treasury-and-books.md), [ADR-0017](../../adr/0017-shared-csv-parsing.md), [ADR-0018](../../adr/0018-shared-outbox-delivery-infrastructure.md)
-> **Provenance Sources:** GitHub Issues/PRs `#196`, `#496` · Commits `b3d8e13e`, `579a7c50`, `cae0b70f` · Related Docs: [`docs/operations/treasury-bank-statement-import.md`](../../operations/treasury-bank-statement-import.md), [`docs/specs/accounting-posting-rules-register.md`](../accounting-posting-rules-register.md)
-> **Last Source Audit:** `2026-12-22` against `main`
+| Field | Value |
+| :--- | :--- |
+| **Document Level** | Level 4 (Canonical Module Specification) |
+| **Spec Standard** | [Module Specification Standard](../module-specification-standard.md) |
+| **Canonical Module Key** | `entry.treasury` (aliases: `treasury`) |
+| **Layer / Category** | Layer 2 — Banking, Cash Management & Reconciliation Subledger |
+| **Codebase Paths** | Backend `apps/treasury/` (`app.js`, `db.js`, `service.js`) · v2 UI `apps/shell/public/v2/workbenches/treasury-workbench.js` · Legacy UI `apps/treasury/public/` |
+| **Database File** | `data/apps/treasury/<slug>.db` |
+| **Governing ADRs** | [ADR-0006](../../adr/0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0008](../../adr/0008-cross-module-domain-ownership-matrix.md), [ADR-0010](../../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0012](../../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md), [ADR-0016](../../adr/0016-receivables-cash-settlement-across-treasury-and-books.md), [ADR-0017](../../adr/0017-shared-csv-parsing.md), [ADR-0018](../../adr/0018-shared-outbox-delivery-infrastructure.md) |
+| **Provenance Sources** | GitHub Issues/PRs `#196`, `#496` · Commits `b3d8e13e`, `579a7c50`, `cae0b70f` · Related Docs: [`docs/operations/treasury-bank-statement-import.md`](../../operations/treasury-bank-statement-import.md), [`docs/specs/accounting-posting-rules-register.md`](../accounting-posting-rules-register.md) |
+| **Last Source Audit** | `2026-12-22` against `main` |
 
 ---
 

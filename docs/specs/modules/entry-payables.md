@@ -1,14 +1,16 @@
 # Module Specification: `Entry.Payables` (`entry.books.ap`)
 
-> **Document Level:** Level 4 (Canonical Module Specification)
-> **Spec Standard:** [Module Specification Standard](../module-specification-standard.md)
-> **Canonical Module Key:** `entry.books.ap` (aliases: `entry.payables`, `payables`)
-> **Layer / Category:** Layer 3 — Commercial Procure-to-Pay (P2P) Subledger
-> **Codebase Paths:** Backend `apps/payables/` (`app.js`, `db.js`, `service.js`) · v2 UI `apps/shell/public/v2/workbenches/payables-workbench.js`, `apps/shell/public/v2/workbenches/payables-views.js` · Legacy UI `apps/payables/public/`
-> **Database File:** `data/apps/payables/<slug>.db`
-> **Governing ADRs:** [ADR-0006](../../adr/0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0008](../../adr/0008-cross-module-domain-ownership-matrix.md), [ADR-0010](../../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0012](../../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md), [ADR-0018](../../adr/0018-shared-outbox-delivery-infrastructure.md)
-> **Provenance Sources:** GitHub Issues/PRs `#71`, `#496`, `#562` · Commits `b5e1607e`, `6b9394f2`, `d158bed5`, `1d4b71af`, `34aae121` · Related Docs: [`docs/specs/accounting-posting-rules-register.md`](../accounting-posting-rules-register.md), [`docs/specs/erp-module-ownership-matrix.md`](../erp-module-ownership-matrix.md)
-> **Last Source Audit:** `2026-12-22` against `main`
+| Field | Value |
+| :--- | :--- |
+| **Document Level** | Level 4 (Canonical Module Specification) |
+| **Spec Standard** | [Module Specification Standard](../module-specification-standard.md) |
+| **Canonical Module Key** | `entry.books.ap` (aliases: `entry.payables`, `payables`) |
+| **Layer / Category** | Layer 3 — Commercial Procure-to-Pay (P2P) Subledger |
+| **Codebase Paths** | Backend `apps/payables/` (`app.js`, `db.js`, `service.js`) · v2 UI `apps/shell/public/v2/workbenches/payables-workbench.js`, `apps/shell/public/v2/workbenches/payables-views.js` · Legacy UI `apps/payables/public/` |
+| **Database File** | `data/apps/payables/<slug>.db` |
+| **Governing ADRs** | [ADR-0006](../../adr/0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0008](../../adr/0008-cross-module-domain-ownership-matrix.md), [ADR-0010](../../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0012](../../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md), [ADR-0018](../../adr/0018-shared-outbox-delivery-infrastructure.md) |
+| **Provenance Sources** | GitHub Issues/PRs `#71`, `#496`, `#562` · Commits `b5e1607e`, `6b9394f2`, `d158bed5`, `1d4b71af`, `34aae121` · Related Docs: [`docs/specs/accounting-posting-rules-register.md`](../accounting-posting-rules-register.md), [`docs/specs/erp-module-ownership-matrix.md`](../erp-module-ownership-matrix.md) |
+| **Last Source Audit** | `2026-12-22` against `main` |
 
 ---
 

@@ -1,12 +1,14 @@
 # Module Specification: `Entry.Investments` (`entry.investments`)
 
-> **Document Level:** Level 4 — Canonical Module Specification
-> **Spec Standard:** [Module Specification Standard](../module-specification-standard.md)
-> **Canonical Module Key:** `entry.investments` (`investments`)
-> **Codebase Path:** `apps/investments/`, `src/models/investments/precision-boundary.js`
-> **Canonical UI / API Mount:** `/investments` (v2 workbench `/v2/#investments`) and `/investments/api/v1/*`
-> **Governing ADRs & Companion Specs:** [ADR-0006](../../adr/0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0008](../../adr/0008-cross-module-domain-ownership-matrix.md), [ADR-0010](../../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0012](../../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md), [Investment Staged Delivery & Precision Boundary](../investment-management-staged-delivery.md)
-> **Last Source Audit:** 2026-12-22
+| Field | Value |
+| :--- | :--- |
+| **Document Level** | Level 4 — Canonical Module Specification |
+| **Spec Standard** | [Module Specification Standard](../module-specification-standard.md) |
+| **Canonical Module Key** | `entry.investments` (`investments`) |
+| **Codebase Path** | `apps/investments/`, `src/models/investments/precision-boundary.js` |
+| **Canonical UI / API Mount** | `/investments` (v2 workbench `/v2/#investments`) and `/investments/api/v1/*` |
+| **Governing ADRs & Companion Specs** | [ADR-0006](../../adr/0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0008](../../adr/0008-cross-module-domain-ownership-matrix.md), [ADR-0010](../../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0012](../../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md), [Investment Staged Delivery & Precision Boundary](../investment-management-staged-delivery.md) |
+| **Last Source Audit** | 2026-12-22 |
 
 ---
 

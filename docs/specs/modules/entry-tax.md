@@ -1,13 +1,15 @@
 # Module Specification: `Entry.Tax` (`entry.tax`)
 
-> **Document Level:** Level 4 — Canonical Module Specification
-> **Spec Standard:** [Module Specification Standard](../module-specification-standard.md)
-> **Canonical Module Key:** `entry.tax` (`tax`)
-> **Codebase Path:** `apps/tax/`
-> **Canonical UI / API Mount:** `/tax` (v2 workbench `/v2/#tax`) and `/tax/api/v1/*`
-> **Governing ADRs:** [ADR-0008](../../adr/0008-cross-module-domain-ownership-matrix.md), [ADR-0009](../../adr/0009-entity-book-type-vs-ui-profile.md), [ADR-0012](../../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md)
-> **Companion Domain Specs:** [Cash-Basis GST & BAS Adjustments](../cash-basis-gst-and-bas-adjustments.md) · [Tax Jurisdictions Specification](../tax-jurisdictions-spec.md)
-> **Last Source Audit:** 2026-12-22
+| Field | Value |
+| :--- | :--- |
+| **Document Level** | Level 4 — Canonical Module Specification |
+| **Spec Standard** | [Module Specification Standard](../module-specification-standard.md) |
+| **Canonical Module Key** | `entry.tax` (`tax`) |
+| **Codebase Path** | `apps/tax/` |
+| **Canonical UI / API Mount** | `/tax` (v2 workbench `/v2/#tax`) and `/tax/api/v1/*` |
+| **Governing ADRs** | [ADR-0008](../../adr/0008-cross-module-domain-ownership-matrix.md), [ADR-0009](../../adr/0009-entity-book-type-vs-ui-profile.md), [ADR-0012](../../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md) |
+| **Companion Domain Specs** | [Cash-Basis GST & BAS Adjustments](../cash-basis-gst-and-bas-adjustments.md) · [Tax Jurisdictions Specification](../tax-jurisdictions-spec.md) |
+| **Last Source Audit** | 2026-12-22 |
 
 ---
 

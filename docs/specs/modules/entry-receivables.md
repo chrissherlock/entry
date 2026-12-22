@@ -1,14 +1,16 @@
 # Module Specification: `Entry.Receivables` (`entry.books.ar`)
 
-> **Document Level:** Level 4 (Canonical Module Specification)
-> **Spec Standard:** [Module Specification Standard](../module-specification-standard.md)
-> **Canonical Module Key:** `entry.books.ar` (aliases: `entry.receivables`, `receivables`)
-> **Layer / Category:** Layer 3 — Commercial Order-to-Cash (O2C) Subledger
-> **Codebase Paths:** Backend `apps/receivables/` (`app.js`, `db.js`, `service.js`, `migrate-legacy.js`) · v2 UI `apps/shell/public/v2/workbenches/receivables-drawers.js`, `apps/shell/public/v2/workbenches/satellite-workbench.js` · Legacy UI `apps/receivables/public/`
-> **Database File:** `data/apps/receivables/<slug>.db`
-> **Governing ADRs:** [ADR-0006](../../adr/0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0008](../../adr/0008-cross-module-domain-ownership-matrix.md), [ADR-0010](../../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0012](../../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md), [ADR-0013](../../adr/0013-line-level-tax-classification-for-receivables.md), [ADR-0015](../../adr/0015-effective-dated-tax-code-provenance.md), [ADR-0016](../../adr/0016-receivables-cash-settlement-across-treasury-and-books.md), [ADR-0018](../../adr/0018-shared-outbox-delivery-infrastructure.md), [ADR-0019](../../adr/0019-receivables-source-invoice-adjustments.md)
-> **Provenance Sources:** GitHub Issues/PRs `#126`, `#134`, `#165`, `#166`, `#168`, `#169`, `#174`, `#175`, `#176`, `#179`, `#180`, `#181`, `#182`, `#184`, `#185`, `#187`, `#188`, `#189`, `#190`, `#192`, `#193`, `#194`, `#196`, `#205`, `#206`, `#207`, `#218`, `#220`, `#235`, `#316`, `#496` · Related Docs: [`docs/specs/receivables-books-posting-rules.md`](../receivables-books-posting-rules.md), [`docs/specs/accounting-posting-rules-register.md`](../accounting-posting-rules-register.md), [`docs/api/books-v1.md`](../../api/books-v1.md)
-> **Last Source Audit:** `2026-12-22` against `main`
+| Field | Value |
+| :--- | :--- |
+| **Document Level** | Level 4 (Canonical Module Specification) |
+| **Spec Standard** | [Module Specification Standard](../module-specification-standard.md) |
+| **Canonical Module Key** | `entry.books.ar` (aliases: `entry.receivables`, `receivables`) |
+| **Layer / Category** | Layer 3 — Commercial Order-to-Cash (O2C) Subledger |
+| **Codebase Paths** | Backend `apps/receivables/` (`app.js`, `db.js`, `service.js`, `migrate-legacy.js`) · v2 UI `apps/shell/public/v2/workbenches/receivables-drawers.js`, `apps/shell/public/v2/workbenches/satellite-workbench.js` · Legacy UI `apps/receivables/public/` |
+| **Database File** | `data/apps/receivables/<slug>.db` |
+| **Governing ADRs** | [ADR-0006](../../adr/0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0008](../../adr/0008-cross-module-domain-ownership-matrix.md), [ADR-0010](../../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0012](../../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md), [ADR-0013](../../adr/0013-line-level-tax-classification-for-receivables.md), [ADR-0015](../../adr/0015-effective-dated-tax-code-provenance.md), [ADR-0016](../../adr/0016-receivables-cash-settlement-across-treasury-and-books.md), [ADR-0018](../../adr/0018-shared-outbox-delivery-infrastructure.md), [ADR-0019](../../adr/0019-receivables-source-invoice-adjustments.md) |
+| **Provenance Sources** | GitHub Issues/PRs `#126`, `#134`, `#165`, `#166`, `#168`, `#169`, `#174`, `#175`, `#176`, `#179`, `#180`, `#181`, `#182`, `#184`, `#185`, `#187`, `#188`, `#189`, `#190`, `#192`, `#193`, `#194`, `#196`, `#205`, `#206`, `#207`, `#218`, `#220`, `#235`, `#316`, `#496` · Related Docs: [`docs/specs/receivables-books-posting-rules.md`](../receivables-books-posting-rules.md), [`docs/specs/accounting-posting-rules-register.md`](../accounting-posting-rules-register.md), [`docs/api/books-v1.md`](../../api/books-v1.md) |
+| **Last Source Audit** | `2026-12-22` against `main` |
 
 ---
 

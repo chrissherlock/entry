@@ -1,12 +1,14 @@
 # Module Specification: `Entry.Pay` (`entry.pay`)
 
-> **Document Level:** Level 4 — Canonical Module Specification
-> **Spec Standard:** [Module Specification Standard](../module-specification-standard.md)
-> **Canonical Module Key:** `entry.pay` (registry key `payroll`)
-> **Codebase Path:** `apps/payroll/`
-> **Canonical UI / API Mount:** `/payroll` (v2 workbench `/v2/#payroll`) and `/payroll/api/v1/*`
-> **Governing ADRs:** [ADR-0006](../../adr/0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0008](../../adr/0008-cross-module-domain-ownership-matrix.md), [ADR-0010](../../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0012](../../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md)
-> **Last Source Audit:** 2026-12-22
+| Field | Value |
+| :--- | :--- |
+| **Document Level** | Level 4 — Canonical Module Specification |
+| **Spec Standard** | [Module Specification Standard](../module-specification-standard.md) |
+| **Canonical Module Key** | `entry.pay` (registry key `payroll`) |
+| **Codebase Path** | `apps/payroll/` |
+| **Canonical UI / API Mount** | `/payroll` (v2 workbench `/v2/#payroll`) and `/payroll/api/v1/*` |
+| **Governing ADRs** | [ADR-0006](../../adr/0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0008](../../adr/0008-cross-module-domain-ownership-matrix.md), [ADR-0010](../../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0012](../../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md) |
+| **Last Source Audit** | 2026-12-22 |
 
 ---
 

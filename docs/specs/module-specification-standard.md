@@ -1,10 +1,12 @@
 # Entry.ERP Module Specification Standard (`docs/specs/module-specification-standard.md`)
 
-> **Document Level:** Level 2 (Cross-Cutting Normative Standard — Spec on Module Specs)
-> **Status:** Active
-> **Applies To:** All 12 canonical Level 4 Module Specifications under [`docs/specs/modules/`](modules/README.md)
-> **Governing ADRs:** [ADR-0001](../adr/0001-financial-system-of-record-architecture.md), [ADR-0005](../adr/0005-erp-guid-per-erp-identity-db-and-three-tier-sod.md), [ADR-0006](../adr/0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0007](../adr/0007-canonical-module-registry-and-identity.md), [ADR-0008](../adr/0008-cross-module-domain-ownership-matrix.md), [ADR-0009](../adr/0009-entity-book-type-vs-ui-profile.md), [ADR-0010](../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0012](../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md), [ADR-0014](../adr/0014-correlated-request-tracing-and-execution-diagnostics.md)
-> **Companion Standards:** [Entry UX Architecture Spec](entry-ux-architecture-spec.md), [Cross-Module Accounting Posting Rules Register](accounting-posting-rules-register.md), [11-Domain ERP Ownership Matrix](erp-module-ownership-matrix.md), [Accessibility Audit Contract](accessibility-audit.md)
+| Field | Value |
+| :--- | :--- |
+| **Document Level** | Level 2 (Cross-Cutting Normative Standard — Spec on Module Specs) |
+| **Status** | Active |
+| **Applies To** | All 12 canonical Level 4 Module Specifications under [`docs/specs/modules/`](modules/README.md) |
+| **Governing ADRs** | [ADR-0001](../adr/0001-financial-system-of-record-architecture.md), [ADR-0005](../adr/0005-erp-guid-per-erp-identity-db-and-three-tier-sod.md), [ADR-0006](../adr/0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0007](../adr/0007-canonical-module-registry-and-identity.md), [ADR-0008](../adr/0008-cross-module-domain-ownership-matrix.md), [ADR-0009](../adr/0009-entity-book-type-vs-ui-profile.md), [ADR-0010](../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0012](../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md), [ADR-0014](../adr/0014-correlated-request-tracing-and-execution-diagnostics.md) |
+| **Companion Standards** | [Entry UX Architecture Spec](entry-ux-architecture-spec.md), [Cross-Module Accounting Posting Rules Register](accounting-posting-rules-register.md), [11-Domain ERP Ownership Matrix](erp-module-ownership-matrix.md), [Accessibility Audit Contract](accessibility-audit.md) |
 
 ---
 
@@ -30,22 +32,24 @@ Every module specification in `docs/specs/modules/` **MUST** describe the **comp
 
 ---
 
-## 3. Mandatory Document Header
+## 3. Mandatory Document Header (Metadata Table)
 
-Every `docs/specs/modules/entry-<module>.md` file **MUST** start with this standardized metadata header:
+Every `docs/specs/modules/entry-<module>.md` file **MUST** start with this standardized Markdown metadata table immediately below the H1 title:
 
 ```markdown
 # Module Specification: `Entry.<Name>` (`entry.<key>`)
 
-> **Document Level:** Level 4 (Canonical Module Specification)
-> **Spec Standard:** [Module Specification Standard](../module-specification-standard.md)
-> **Canonical Module Key:** `<canonical_id>` (aliases: `<aliases>`)
-> **Layer / Category:** `<Core | Layer 2 | Layer 3 | Layer 4>`
-> **Codebase Paths:** Backend `<path>` · v2 UI `<path>` · Legacy UI `<path>`
-> **Database File:** `<data/systems/<slug>.db | data/apps/<mod>/<slug>.db>`
-> **Governing ADRs:** [ADR-XXXX](../../adr/...)
-> **Provenance Sources:** GitHub Issues/PRs `#...` · Related Docs `<paths>`
-> **Last Source Audit:** `<YYYY-MM-DD>` against `<git commit or branch>`
+| Field | Value |
+| :--- | :--- |
+| **Document Level** | Level 4 — Canonical Module Specification |
+| **Spec Standard** | [Module Specification Standard](../module-specification-standard.md) |
+| **Canonical Module Key** | `<canonical_id>` (aliases: `<aliases>`) |
+| **Layer / Category** | `<Core \| Layer 2 \| Layer 3 \| Layer 4>` |
+| **Codebase Paths** | Backend `<path>` · v2 UI `<path>` · Legacy UI `<path>` |
+| **Database File** | `<data/systems/<slug>.db \| data/apps/<mod>/<slug>.db>` |
+| **Governing ADRs** | [ADR-XXXX](../../adr/...) |
+| **Provenance Sources** | GitHub Issues/PRs `#...` · Related Docs `<paths>` |
+| **Last Source Audit** | `<YYYY-MM-DD>` against `<git commit or branch>` |
 ```
 
 ---

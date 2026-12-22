@@ -9,10 +9,10 @@ const SPEC_STANDARD_PATH = path.join(ROOT, 'docs/specs/module-specification-stan
 const SPEC_ENTRIES = Object.values(CANONICAL_MODULE_REGISTRY).filter((entry) => entry.moduleSpecPath);
 
 const REQUIRED_METADATA_LABELS = [
-  'Document Level:',
-  'Spec Standard:',
-  'Canonical Module Key:',
-  'Last Source Audit:',
+  'Document Level',
+  'Spec Standard',
+  'Canonical Module Key',
+  'Last Source Audit',
 ];
 
 const REQUIRED_MERMAID_TYPES = [
@@ -37,10 +37,18 @@ test('all 12 canonical module specs conform to the 15-section standard metadata 
     assert.ok(fs.existsSync(absPath), `Missing spec file: ${entry.moduleSpecPath}`);
     const content = fs.readFileSync(absPath, 'utf8');
 
+    assert.match(
+      content,
+      /^\| Field \| Value \|\n\| :--- \| :--- \|/m,
+      `${entry.moduleSpecPath} must begin with the standardized Markdown metadata table`
+    );
+
     for (const label of REQUIRED_METADATA_LABELS) {
-      assert.ok(
-        content.includes(label),
-        `${entry.moduleSpecPath} is missing required metadata field "${label}"`
+      const rowPattern = new RegExp(`^\\| \\*\\*${label}\\*\\* \\| .+ \\|$`, 'm');
+      assert.match(
+        content,
+        rowPattern,
+        `${entry.moduleSpecPath} metadata table is missing required row "| **${label}** | ... |"`
       );
     }
 
