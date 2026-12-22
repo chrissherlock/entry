@@ -36,7 +36,7 @@ test('rejects a group-writable component when another account shares its GID', (
   assert.throws(() => verifyLinuxDataPathTrust({ target: f.target, serviceUser: 'service', serviceGroup: 'entry-test', runner: f.runner }), /shared with untrusted account outsider/);
 });
 
-test('rejects named ACL entries that grant write to an untrusted UID', (t) => {
+test('rejects a path component owned by an untrusted UID even when its mode is private', (t) => {\n  const f = fixture(t);\n  const fsApi = { realpathSync: fs.realpathSync, lstatSync: (target) => { const stat = fs.lstatSync(target); return target === f.target ? { ...stat, uid: 2002 } : stat; } };\n  assert.throws(() => verifyLinuxDataPathTrust({ target: f.target, serviceUser: 'service', serviceGroup: 'entry-test', runner: f.runner, fsApi }), /owned by an untrusted UID/);\n});\n\ntest('rejects named ACL entries that grant write to an untrusted UID', (t) => {
   const f = fixture(t, { acl: 'user::rwx\\nuser:2002:rwx\\ngroup::---\\nmask::rwx\\nother::---\\n' });
   assert.throws(() => verifyLinuxDataPathTrust({ target: f.target, serviceUser: 'service', serviceGroup: 'entry-test', runner: f.runner }), /untrusted user/);
 });
