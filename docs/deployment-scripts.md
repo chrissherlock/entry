@@ -1,6 +1,10 @@
 # Deployment scripts and system-wide installation
 
-This page describes the operational responsibilities and security boundaries of Entry's deployment scripts. It complements the command examples in [Installing & Deploying Entry](../INSTALL.md).
+This page describes the operational responsibilities and security boundaries of Entry's deployment scripts. It complements the command examples in [Installing & Deploying Entry](../INSTALL.md). The target system-wide deployment configuration architecture is specified in [Entry Deployment Configuration](deployment-configuration.md).
+
+## Deployment configuration
+
+System-wide deployment policy is being consolidated into the versioned, root-owned configuration at /etc/entry/entry.json. See [Entry Deployment Configuration](deployment-configuration.md) for the schema contract, precedence, ownership, lifecycle and migration design. The implementation is tracked by [#762](https://github.com/chrissherlock/entry/issues/762); the existing-installation data migration is tracked by [#761](https://github.com/chrissherlock/entry/issues/761). Do not add new independent deployment defaults to individual scripts: scripts must consume the shared validated configuration reader once #762 is implemented.
 
 ## Script responsibilities
 
