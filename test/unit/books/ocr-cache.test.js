@@ -6,6 +6,7 @@ import path from 'node:path';
 import {
   createVisionCacheKey,
   extractTextFromReceiptBuffer,
+  isReusableVisionBinary,
   resolveVisionBinaryPath,
   resolveVisionCacheDir,
 } from '../../../src/models/ocr/ocr.js';
