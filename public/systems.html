@@ -577,13 +577,20 @@
             </div>
 
             <div class="system-access-box" style="margin-bottom: 14px; display: grid; gap: 10px;">
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
-                <span><strong>Error Log:</strong> <code id="cat-diag-err-path">~/Library/Logs/entry.err.log</code></span>
-                <button type="button" id="cat-diag-copy-err" class="btn btn-ghost btn-sm">Copy Path</button>
+              <div><strong>Logging destination:</strong> <code id="cat-diag-log-destination">Not reported</code></div>
+              <div id="cat-diag-log-files" style="display:grid;gap:10px;" hidden>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+                  <span><strong>Error Log:</strong> <code id="cat-diag-err-path"></code></span>
+                  <button type="button" id="cat-diag-copy-err" class="btn btn-ghost btn-sm">Copy Path</button>
+                </div>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+                  <span><strong>Output Log:</strong> <code id="cat-diag-out-path"></code></span>
+                  <button type="button" id="cat-diag-copy-out" class="btn btn-ghost btn-sm">Copy Path</button>
+                </div>
               </div>
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
-                <span><strong>Output Log:</strong> <code id="cat-diag-out-path">~/Library/Logs/entry.out.log</code></span>
-                <button type="button" id="cat-diag-copy-out" class="btn btn-ghost btn-sm">Copy Path</button>
+              <div id="cat-diag-log-command-row" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;" hidden>
+                <span><strong>Read logs:</strong> <code id="cat-diag-log-command"></code></span>
+                <button type="button" id="cat-diag-copy-log-command" class="btn btn-ghost btn-sm">Copy Command</button>
               </div>
             </div>
 
