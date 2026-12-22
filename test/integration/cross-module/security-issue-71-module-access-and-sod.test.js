@@ -226,10 +226,16 @@ describe('Security Issue #71 (P0): Module-Level requireAppAccess & Server-Side S
       const batchRes = await fetch(`${base}/payables/api/v1/payment-batches`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch', Cookie: makerCookie },
-        body: JSON.stringify({ bookId: sys.slug, totalCents: 25000, invoiceIds: [1], preparedBy: 'spoofed.user' }),
+        body: JSON.stringify({ bookId: sys.slug, preparedBy: 'spoofed.user', totalCents: 25000 }),
       });
-      assert.equal(batchRes.status, 201);
-      const batch = (await batchRes.json()).batch;
+      assert.equal(batchRes.status, 422, 'Caller-supplied payment totals are rejected; a batch total must come from invoice-backed items.');
+      const zeroBatchRes = await fetch(`${base}/payables/api/v1/payment-batches`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch', Cookie: makerCookie },
+        body: JSON.stringify({ bookId: sys.slug, preparedBy: 'spoofed.user' }),
+      });
+      assert.equal(zeroBatchRes.status, 201);
+      const batch = (await zeroBatchRes.json()).batch;
       assert.equal(batch.preparedBy, 'alice.maker');
 
       const spoofBatchApprove = await fetch(`${base}/payables/api/v1/payment-batches/${batch.id}/approve`, {
@@ -237,7 +243,11 @@ describe('Security Issue #71 (P0): Module-Level requireAppAccess & Server-Side S
         headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch', Cookie: makerCookie },
         body: JSON.stringify({ approverId: 'bob.checker' }),
       });
-      assert.equal(spoofBatchApprove.status, 403);
+      assert.equal(spoofBatchApprove.status, 409, 'An empty batch cannot be approved even if the client supplies another approver identity.');
+      const batchAfterRejectedApprove = await (await fetch(`${base}/payables/api/v1/payment-batches`, {
+        headers: { 'X-Requested-With': 'fetch', Cookie: makerCookie },
+      })).json();
+      assert.equal(batchAfterRejectedApprove.batches.find((row) => row.id === batch.id).status, 'DRAFT');
     } finally {
       server.close();
       catalog.closeAll?.();
