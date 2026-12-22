@@ -288,7 +288,7 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
     if (typeof entityId !== 'string' || !entityId.trim() || entityId.length > 128) throw fail('A valid entityId is required.');
     if (!target || typeof target !== 'object' || target.type !== 'account'
       || !/^[1-9][0-9]*$/.test(String(target.id || ''))) throw fail('A valid account target is required.');
-    if (typeof roleId !== 'string' || !/^entry\\.[a-z][a-z0-9.]*\\.[a-z][a-z0-9_.-]{1,95}$/.test(roleId)) {
+    if (typeof roleId !== 'string' || !/^entry\.[a-z][a-z0-9.]*\.[a-z][a-z0-9_.-]{1,95}$/.test(roleId)) {
       throw fail('A canonical, namespaced control-account role ID is required.');
     }
     let canonicalOwnerModuleId = null;
@@ -313,7 +313,10 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
     }
     if (typeof activeDuty !== 'string' || !activeDuty.trim() || activeDuty.length > 128) throw fail('Active governance duty is required.');
     if (typeof reason !== 'string' || !reason.trim() || reason.length > 1000) throw fail('A non-empty governance reason is required.');
-    if (typeof occurredAt !== 'string' || !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$/.test(occurredAt)\n      || !Number.isFinite(Date.parse(occurredAt)) || new Date(occurredAt).toISOString() !== occurredAt) {\n      throw fail('Occurrence timestamp must be a canonical UTC ISO-8601 timestamp.');\n    }
+    if (typeof occurredAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(occurredAt)
+      || !Number.isFinite(Date.parse(occurredAt)) || new Date(occurredAt).toISOString() !== occurredAt) {
+      throw fail('Occurrence timestamp must be a canonical UTC ISO-8601 timestamp.');
+    }
     if (typeof requestId !== 'string' || !requestId.trim() || requestId.length > 256) throw fail('A requestId is required.');
     if (typeof correlationId !== 'string' || !correlationId.trim() || correlationId.length > 256) throw fail('A correlationId is required.');
     if (!envelope.before || typeof envelope.before !== 'object' || Array.isArray(envelope.before)
