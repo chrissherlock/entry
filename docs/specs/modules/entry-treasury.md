@@ -41,7 +41,7 @@ flowchart LR
     Tr -->|"Signed accounting events\n(Bank Fees, Interest, Transfers,\nAR & AP Settlement)"| Books["Entry.Books\n(GL Posting & Journal Ack)"]
     Tr -->|"Signed operational settlement receipt\n(after Books acknowledgement)"| AP["Entry.Payables\n(Settlement Receipt Inbox)"]
     Tr -->|"Daily Value-Dated\nCleared Balances"| Loan["Entry.Loan\n(Daily Offset Interest Audit)"]
-    AP["Entry.Payables\n(Approved Payment Batches)"] --> Tr
+    AP --> Tr
 ```
 
 ---
