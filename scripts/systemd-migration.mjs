@@ -19,6 +19,8 @@ export function createSystemdMigrationController({
   serviceName = UNIT_NAME,
   commandRunner = runCommand,
   renderUnit = renderWithSharedInstaller,
+  unitWriter = atomicReplace,
+  snapshotRestorer = restoreSnapshot,
   readinessProbe = probeReadyz,
   sleepFn = delay,
   nowFn = Date.now,
@@ -79,11 +81,11 @@ export function createSystemdMigrationController({
       const previous = captureUnit(target, { requireRootOwner });
       const backup = persistUnitBackup(target, previous, { requireRootOwner });
       try {
-        atomicReplace(target, Buffer.from(proposed, 'utf8'), previous.exists ? previous.stat : null, { requireRootOwner });
+        unitWriter(target, Buffer.from(proposed, 'utf8'), previous.exists ? previous.stat : null, { requireRootOwner });
         daemonReload();
       } catch (error) {
         try {
-          restoreSnapshot(target, previous, { requireRootOwner });
+          snapshotRestorer(target, previous, { requireRootOwner });
           daemonReload();
         } catch (restoreError) {
           throw new Error('Systemd unit installation failed and previous unit recovery was incomplete: '
