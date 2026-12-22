@@ -10,6 +10,7 @@ export function resolveDataDirectory({
   installDir,
   envSettings = {},
   dataDirOverride,
+  systemWide = false,
 } = {}) {
   if (typeof installDir !== 'string' || !installDir.trim() || /[\r\n\0]/.test(installDir)) {
     throw new Error('A valid install directory is required');
@@ -28,6 +29,9 @@ export function resolveDataDirectory({
     const dbPath = validatePathValue(envSettings.DB_PATH, 'DB_PATH');
     selected = path.dirname(path.resolve(baseDir, dbPath));
     source = 'DB_PATH';
+  } else if (systemWide) {
+    selected = '/var/lib/entry';
+    source = 'system-wide default';
   } else {
     // Mirrors DEFAULT_DATA_DIR in src/models/catalog/catalog.js:
     // path.resolve(__dirname, '..', '..', 'data') => <repo>/src/data.
@@ -53,8 +57,13 @@ function parseArgs(args) {
   const options = {};
   for (let index = 0; index < args.length; index += 1) {
     const option = args[index];
-    if (!['--install-dir', '--env-file', '--data-dir'].includes(option)) {
+    if (!['--install-dir', '--env-file', '--data-dir', '--system-wide'].includes(option)) {
       throw new Error(`Unknown option: ${option}`);
+    }
+    if (option === '--system-wide') {
+      if (Object.hasOwn(options, 'systemWide')) throw new Error('Duplicate option: --system-wide');
+      options.systemWide = true;
+      continue;
     }
     const value = args[index + 1];
     if (value === undefined || value.startsWith('--')) {
@@ -66,7 +75,7 @@ function parseArgs(args) {
     index += 1;
   }
   if (!options.installDir || !options.envFile) {
-    throw new Error('Usage: node resolve-data-dir.mjs --install-dir <path> --env-file <path> [--data-dir <path>]');
+    throw new Error('Usage: node resolve-data-dir.mjs --install-dir <path> --env-file <path> [--data-dir <path>] [--system-wide]');
   }
   return options;
 }
@@ -79,6 +88,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       installDir: options.installDir,
       envSettings,
       ...(Object.hasOwn(options, 'dataDirOverride') ? { dataDirOverride: options.dataDirOverride } : {}),
+      systemWide: options.systemWide === true,
     });
     process.stdout.write(`${resolved}\n`);
   } catch (error) {
