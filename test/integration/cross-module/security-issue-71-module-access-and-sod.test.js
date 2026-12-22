@@ -43,6 +43,11 @@ describe('Security Issue #71 (P0): Module-Level requireAppAccess & Server-Side S
       allSystemsAccess: true,
       allAppsAccess: true,
     });
+    ctx.erpStore.setUserGrants(maker.id, {
+      isErpAdmin: false,
+      modules: { payables: { operationalRole: 'operator', domainRole: 'ap_clerk' } },
+      enforceSod: false,
+    }, 'system');
     const checker = ctx.auth.createUser({
       username: 'bob.checker',
       givenName: 'Bob',
