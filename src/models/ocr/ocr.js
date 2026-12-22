@@ -25,23 +25,24 @@ export function resolveVisionCacheDir({
   home = os.homedir(),
   env = process.env,
 } = {}) {
+  const pathApi = platform === 'win32' ? path.win32 : path.posix;
   if (platform === 'darwin') {
-    return path.join(home, 'Library', 'Caches', 'Entry', 'ocr');
+    return pathApi.join(home, 'Library', 'Caches', 'Entry', 'ocr');
   }
   if (platform === 'win32') {
     const localAppData = env.LOCALAPPDATA;
-    return path.join(
-      path.isAbsolute(localAppData || '') ? localAppData : path.join(home, 'AppData', 'Local'),
+    return pathApi.join(
+      pathApi.isAbsolute(localAppData || '') ? localAppData : pathApi.join(home, 'AppData', 'Local'),
       'Entry',
       'Cache',
       'ocr'
     );
   }
   const xdgCacheHome = env.XDG_CACHE_HOME;
-  const cacheRoot = path.isAbsolute(xdgCacheHome || '')
+  const cacheRoot = pathApi.isAbsolute(xdgCacheHome || '')
     ? xdgCacheHome
-    : path.join(home, '.cache');
-  return path.join(cacheRoot, 'entry', 'ocr');
+    : pathApi.join(home, '.cache');
+  return pathApi.join(cacheRoot, 'entry', 'ocr');
 }
 
 /**
@@ -61,6 +62,16 @@ export function createVisionCacheKey({
     .update(arch)
     .digest('hex')
     .slice(0, 24);
+}
+
+export function resolveVisionBinaryPath({
+  cacheDir,
+  source,
+  platform = process.platform,
+  arch = process.arch,
+} = {}) {
+  const key = createVisionCacheKey({ source, platform, arch });
+  return path.join(cacheDir, `vision-${key}`);
 }
 
 let visionCompilePromise = null;
@@ -247,9 +258,7 @@ async function ensureVisionBinary() {
   const source = fs.readFileSync(VISION_SOURCE_PATH);
   const cacheDir = resolveVisionCacheDir();
   fs.mkdirSync(cacheDir, { recursive: true, mode: 0o700 });
-  const cacheKey = createVisionCacheKey({ source });
-  const binaryName = `vision-${cacheKey}`;
-  const binaryPath = path.join(cacheDir, binaryName);
+  const binaryPath = resolveVisionBinaryPath({ cacheDir, source });
 
   if (fs.existsSync(binaryPath)) {
     const binStat = fs.statSync(binaryPath);
