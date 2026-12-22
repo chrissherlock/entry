@@ -28,7 +28,12 @@ const DATA_DIR = process.env.DATA_DIR
   : DEFAULT_DATA_DIR;
 
 const catalog = await openOrMigrateCatalog(DATA_DIR, { traceConfig: runtimeCheck.config.tracing });
-const app = createApp(catalog, { traceConfig: runtimeCheck.config.tracing });
+const app = createApp(catalog, {
+  nodeEnv: runtimeCheck.config.nodeEnv,
+  disableRateLimit: runtimeCheck.config.disableRateLimit,
+  disableAuthLockout: runtimeCheck.config.disableAuthLockout,
+  traceConfig: runtimeCheck.config.tracing,
+});
 
 const onListen = () => {
   const displayHost = HOST && HOST !== '0.0.0.0' && HOST !== '::' ? HOST : 'localhost';
