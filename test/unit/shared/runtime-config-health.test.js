@@ -68,6 +68,10 @@ test('runtime proxy trust accepts only explicit Express-safe forms and returns n
   assert.equal(broadTrust.config.trustProxy, true);
   assert.ok(broadTrust.warnings.some((warning) => /any source/i.test(warning)));
 
+  const broadSubnet = validateRuntimeConfig({ ENTRY_TRUST_PROXY: '10.0.0.0/8' });
+  assert.equal(broadSubnet.ok, true);
+  assert.ok(broadSubnet.warnings.some((warning) => /broad trusted network/i.test(warning)));
+
   const invalidValues = [
     '',
     '*',
