@@ -39,20 +39,15 @@ export function openOrMigrateCatalog(dataDir = DEFAULT_DATA_DIR) {
   }
   const legacyAttachmentsDir = catalogPath('attachments', 'Legacy attachments directory');
   const systemsDir = catalogPath('systems', 'Catalog systems directory');
-  fs.mkdirSync(systemsDir, { recursive: true });
-
-  // 1. Preserve a clean backup of the legacy database
   const backupPath = catalogPath('ledger.db.pre-split.bak', 'Legacy database backup path');
-  if (!fs.existsSync(backupPath)) {
-    fs.copyFileSync(legacyDbPath, backupPath);
-  }
 
-  // 2. Open legacy DB (also runs any pending schema migrations cleanly)
+  // Open legacy DB (also runs any pending schema migrations cleanly)
   const legacyDb = createDatabase(legacyDbPath, { attachmentsDir: legacyAttachmentsDir });
   let legacyLedgers = [];
   let legacyAdmins = [];
   let legacySysSettings = null;
   let legacyUserAccess = new Map();
+  const legacyAttachmentKeys = new Map();
 
   try {
     legacyLedgers = legacyDb
@@ -63,6 +58,17 @@ export function openOrMigrateCatalog(dataDir = DEFAULT_DATA_DIR) {
          FROM ledgers ORDER BY id ASC`
       )
       .all();
+
+    for (const ledger of legacyLedgers) {
+      const ledgerId = Number(ledger.id);
+      legacyAttachmentKeys.set(
+        ledgerId,
+        legacyDb
+          .prepare('SELECT DISTINCT storage_key AS storageKey FROM entry_attachments WHERE ledger_id = ?')
+          .all(ledgerId)
+          .map((row) => row.storageKey)
+      );
+    }
 
     legacyAdmins = legacyDb
       .prepare(
@@ -99,7 +105,65 @@ export function openOrMigrateCatalog(dataDir = DEFAULT_DATA_DIR) {
     legacyDb.close();
   }
 
-  // 3. Create catalog.db without auto-seeding default system yet
+  // Preflight every migration destination before creating Catalog or copying any tenant data.
+  // Existing destinations are treated as conflicts: this migration is not a resume/overwrite
+  // operation, and silently merging with a partial prior attempt could mix tenant data.
+  if (fs.existsSync(systemsDir) && !fs.lstatSync(systemsDir).isDirectory()) {
+    throw new Error('Catalog systems destination is not a directory.');
+  }
+  if (fs.existsSync(backupPath)) {
+    throw new Error('Legacy database backup destination already exists; refusing migration.');
+  }
+
+  const usedSlugs = new Set();
+  const migrationPlan = legacyLedgers.map((ledger) => {
+    const baseSlug = slugifySystemName(ledger.name);
+    let slug = baseSlug;
+    let suffix = 2;
+    while (usedSlugs.has(slug)) {
+      slug = `${baseSlug}-${suffix}`;
+      suffix += 1;
+    }
+    usedSlugs.add(slug);
+
+    const dbFilename = `${slug}.db`;
+    const attachmentsDirname = path.posix.join(slug, 'attachments');
+    const targetDbPath = catalogDatabasePath(`systems/${dbFilename}`, 'Migrated Books database path');
+    const targetAttDir = catalogPath(`systems/${attachmentsDirname}`, 'Migrated attachments directory');
+    if (fs.existsSync(targetDbPath) || fs.existsSync(targetDbPath + '-wal') ||
+        fs.existsSync(targetDbPath + '-shm') || fs.existsSync(targetDbPath + '-journal') ||
+        fs.existsSync(targetAttDir)) {
+      throw new Error(`Migration destination already exists for ledger ${Number(ledger.id)}; refusing partial migration.`);
+    }
+
+    const attachmentCopies = [];
+    for (const key of legacyAttachmentKeys.get(Number(ledger.id)) || []) {
+      const sourcePath = fs.existsSync(legacyAttachmentsDir)
+        ? resolveCatalogStoragePath(legacyAttachmentsDir, key, 'Legacy attachment source path')
+        : null;
+      const destinationPath = catalogPath(
+        `systems/${attachmentsDirname}/${key}`,
+        'Migrated attachment destination path'
+      );
+      if (sourcePath && fs.existsSync(sourcePath)) {
+        const sourceStat = fs.lstatSync(sourcePath);
+        if (sourceStat.isSymbolicLink() || !sourceStat.isFile()) {
+          throw new Error('Legacy attachment is a symbolic link or unsupported filesystem entry.');
+        }
+      }
+      attachmentCopies.push({ sourcePath, destinationPath });
+    }
+    return { ledger, slug, dbFilename, attachmentsDirname, targetDbPath, targetAttDir, attachmentCopies };
+  });
+
+  // Preserve a clean backup only after all destinations and attachment sources pass preflight.
+  if (fs.existsSync(backupPath)) {
+    throw new Error('Legacy database backup destination already exists; refusing migration.');
+  }
+  fs.mkdirSync(systemsDir, { recursive: true });
+  fs.copyFileSync(legacyDbPath, backupPath);
+
+  // Create catalog.db without auto-seeding default system yet.
   const catalog = createCatalog(resolvedDataDir, { skipAutoSeed: true });
 
   // Carry over existing admin user(s) into catalog_users so current passwords work immediately
@@ -116,21 +180,8 @@ export function openOrMigrateCatalog(dataDir = DEFAULT_DATA_DIR) {
     }
   }
 
-  const usedSlugs = new Set();
-  for (const led of legacyLedgers) {
-    const baseSlug = slugifySystemName(led.name);
-    let slug = baseSlug;
-    let suffix = 2;
-    while (usedSlugs.has(slug)) {
-      slug = `${baseSlug}-${suffix}`;
-      suffix++;
-    }
-    usedSlugs.add(slug);
-
-    const dbFilename = `${slug}.db`;
-    const attachmentsDirname = path.posix.join(slug, 'attachments');
-    const targetDbPath = catalogDatabasePath(`systems/${dbFilename}`, 'Migrated Books database path');
-    const targetAttDir = catalogPath(`systems/${attachmentsDirname}`, 'Migrated attachments directory');
+  for (const plan of migrationPlan) {
+    const { ledger: led, slug, dbFilename, attachmentsDirname, targetDbPath, targetAttDir, attachmentCopies } = plan;
     fs.mkdirSync(targetAttDir, { recursive: true });
 
     // Clone legacy DB and prune everything belonging to other ledgers
@@ -143,25 +194,10 @@ export function openOrMigrateCatalog(dataDir = DEFAULT_DATA_DIR) {
         .filter((id) => id !== keepId);
 
       // Copy matching attachment files for this ledger
-      const attKeys = sysDb
-        .prepare('SELECT DISTINCT storage_key AS storageKey FROM entry_attachments WHERE ledger_id = ?')
-        .all(keepId)
-        .map((r) => r.storageKey);
-      if (fs.existsSync(legacyAttachmentsDir)) {
-        for (const key of attKeys) {
-          const src = resolveCatalogStoragePath(legacyAttachmentsDir, key, 'Legacy attachment source path');
-          const dst = catalogPath(
-            `systems/${attachmentsDirname}/${key}`,
-            'Migrated attachment destination path'
-          );
-          if (fs.existsSync(src) && !fs.existsSync(dst)) {
-            const sourceStat = fs.lstatSync(src);
-            if (sourceStat.isSymbolicLink() || !sourceStat.isFile()) {
-              throw new Error('Legacy attachment is a symbolic link or unsupported filesystem entry.');
-            }
-            fs.mkdirSync(path.dirname(dst), { recursive: true });
-            fs.copyFileSync(src, dst);
-          }
+      for (const { sourcePath, destinationPath } of attachmentCopies) {
+        if (sourcePath && fs.existsSync(sourcePath) && !fs.existsSync(destinationPath)) {
+          fs.mkdirSync(path.dirname(destinationPath), { recursive: true });
+          fs.copyFileSync(sourcePath, destinationPath);
         }
       }
 
