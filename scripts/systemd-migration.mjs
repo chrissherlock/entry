@@ -313,7 +313,17 @@ function restorePersistedSnapshot(unitPath, previous, backup, { requireRootOwner
       || (requireRootOwner && backupStat.uid !== 0)) {
     throw new Error('Saved systemd unit backup is unsafe');
   }
-  const bytes = fs.readFileSync(backup.path);
+  const backupFd = fs.openSync(backup.path, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
+  let bytes;
+  try {
+    const opened = fs.fstatSync(backupFd);
+    if (!opened.isFile() || opened.dev !== backupStat.dev || opened.ino !== backupStat.ino) {
+      throw new Error('Saved systemd unit backup changed during safe open');
+    }
+    bytes = fs.readFileSync(backupFd);
+  } finally {
+    fs.closeSync(backupFd);
+  }
   if (sha256(bytes) !== backup.sha256) throw new Error('Saved systemd unit backup digest mismatch');
   atomicReplace(unitPath, bytes, previous.stat, { requireRootOwner });
 }
