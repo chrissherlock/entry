@@ -214,14 +214,16 @@ erDiagram
 sequenceDiagram
     participant Checker as Asset Approver
     participant Assets as Entry.Assets
-    participant Outbox as asset_events_outbox
     participant Books as Entry.Books
 
-    Checker->>Assets: POST /assets/api/v1/assets/:id/dispose { proceeds_cents: 1200000 }
-    Assets->>Assets: Validate explicit proceeds & compute exact Gain/Loss
-    Assets->>Assets: Record approved disposal proposal and calculate proceeds / NBV / gain-loss
-    Note over Assets,Books: Complete multi-line Books derecognition contract remains a documented gap; do not treat this as a posted disposal
-    Note over Assets: Capitalisation and depreciation use the verified Books outbox path
+    participant Outbox as asset_events_outbox
+
+    Checker->>Assets: POST /assets/api/v1/assets/:id/depreciation-run
+    Assets->>Assets: Calculate exact period depreciation and validate open Books period
+    Assets->>Outbox: Persist depreciation run + ASSET_DEPRECIATION_POSTED atomically
+    Outbox->>Books: Signed accounting event + Idempotency-Key
+    Books-->>Outbox: Validated Books event and journal acknowledgement
+    Note over Assets,Books: Disposal calculation is operationally modelled; complete multi-line derecognition remains a separate contract gap
 ```
 
 ---
@@ -365,3 +367,4 @@ Base path: `/assets/api/v1`.
 | `0.1` | `2026-12-14` | Initial canonical Level 4 module specification for Entry.Assets. | `59643c78` |
 | `0.2` | `2026-12-20` | Audited fixed-asset capitalisation, depreciation, and disposal posting rules. | `#227`, `6917cc96` |
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
+| `1.1` | `2026-12-22` | Reconciled asset event names and clarified that the current Books disposal fallback is not a complete multi-line derecognition contract. | `accounting-posting-rules-register.md` |
