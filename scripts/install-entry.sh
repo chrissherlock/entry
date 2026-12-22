@@ -131,6 +131,39 @@ if [[ "$INSTALL_OCR" == "true" ]]; then
 fi
 
 # 4. Clone or update repository
+if [[ "$SYSTEM_WIDE" == "true" && -e "$INSTALL_DIR" ]]; then
+  # Never repair an existing operator checkout with recursive chown/chmod. It
+  # may contain local files, credentials or links. Refuse it unless every
+  # entry is root-owned and not group/other-writable before Git/npm can mutate it.
+  if [[ -L "$INSTALL_DIR" || ! -d "$INSTALL_DIR" ]]; then
+    echo "Error: system-wide install path must be a real directory, not a symlink or file: $INSTALL_DIR" >&2
+    exit 1
+  fi
+  UNSAFE_OWNER="$(find "$INSTALL_DIR" ! -user root -print -quit)"
+  if [[ -n "$UNSAFE_OWNER" ]]; then
+    echo "Error: system-wide install contains a path not owned by root: $UNSAFE_OWNER" >&2
+    echo "Refusing to change ownership of an existing checkout. Move it aside or prepare a root-owned install tree, then retry." >&2
+    exit 1
+  fi
+  UNSAFE_MODE="$(find "$INSTALL_DIR" -perm -0022 -print -quit)"
+  if [[ -n "$UNSAFE_MODE" ]]; then
+    echo "Error: system-wide install contains a group- or other-writable path: $UNSAFE_MODE" >&2
+    echo "Refusing to change permissions on an existing checkout. Correct the path deliberately, then retry." >&2
+    exit 1
+  fi
+  UNSAFE_LINK="$(find "$INSTALL_DIR" -type l -print -quit)"
+  if [[ -n "$UNSAFE_LINK" ]]; then
+    echo "Error: system-wide install contains a symbolic link: $UNSAFE_LINK" >&2
+    echo "Refusing to update a tree whose contents may resolve outside the install directory." >&2
+    exit 1
+  fi
+  UNSAFE_TYPE="$(find "$INSTALL_DIR" ! -type f ! -type d ! -type l -print -quit)"
+  if [[ -n "$UNSAFE_TYPE" ]]; then
+    echo "Error: system-wide install contains an unsupported filesystem entry: $UNSAFE_TYPE" >&2
+    exit 1
+  fi
+fi
+
 if [[ -d "$INSTALL_DIR/.git" ]]; then
   echo "==> Existing Entry installation found in $INSTALL_DIR — pulling latest changes..."
   git -C "$INSTALL_DIR" pull --ff-only origin main
