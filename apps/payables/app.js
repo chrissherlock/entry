@@ -85,6 +85,8 @@ export function createPayablesApp({
 
   router.get('/api/v1/invoices', authMw, (req, res) => {
     try {
+      const ledgerId = typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : NaN;
+      if (!Number.isSafeInteger(ledgerId) || ledgerId <= 0) return res.status(403).json({ error: 'An authorized ledger context is required for Payables invoices.', code: 'PAYABLES_LEDGER_CONTEXT_REQUIRED' });
       const invoices = getContext(req).payablesDb
         .prepare(`
           SELECT i.id, i.book_id AS bookId, i.ledger_id AS ledgerId,
@@ -104,10 +106,11 @@ export function createPayablesApp({
                  i.created_at AS createdAt
           FROM payables_invoices i
           LEFT JOIN payables_suppliers s ON s.id = i.supplier_id
+          WHERE i.ledger_id = ?
           ORDER BY i.id DESC
           LIMIT 100
         `)
-        .all();
+        .all(ledgerId);
       res.json({ invoices });
     } catch (err) {
       handleError(res, req, err);
@@ -116,6 +119,8 @@ export function createPayablesApp({
 
   router.get('/api/v1/payment-batches', authMw, (req, res) => {
     try {
+      const ledgerId = typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : NaN;
+      if (!Number.isSafeInteger(ledgerId) || ledgerId <= 0) return res.status(403).json({ error: 'An authorized ledger context is required for Payables payment batches.', code: 'PAYABLES_LEDGER_CONTEXT_REQUIRED' });
       const batches = getContext(req).payablesDb
         .prepare(`
           SELECT b.id, b.book_id AS bookId, b.ledger_id AS ledgerId,
@@ -125,10 +130,11 @@ export function createPayablesApp({
                  b.status, b.prepared_by AS preparedBy, b.approved_by AS approvedBy,
                  b.created_at AS createdAt
           FROM payables_payment_batches b
-          ORDER BY id DESC
+          WHERE b.ledger_id = ?
+          ORDER BY b.id DESC
           LIMIT 50
         `)
-        .all();
+        .all(ledgerId);
       res.json({ batches });
     } catch (err) {
       handleError(res, req, err);
@@ -137,7 +143,9 @@ export function createPayablesApp({
 
   router.get('/api/v1/payment-batches/:id/items', authMw, (req, res) => {
     try {
-      const items = getContext(req).service.listPaymentBatchItems(req.params.id);
+      const ledgerId = typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : NaN;
+      if (!Number.isSafeInteger(ledgerId) || ledgerId <= 0) return res.status(403).json({ error: 'An authorized ledger context is required.', code: 'PAYABLES_LEDGER_CONTEXT_REQUIRED' });
+      const items = getContext(req).service.listPaymentBatchItems(req.params.id, ledgerId);
       res.json({ items });
     } catch (err) {
       handleError(res, req, err);
@@ -284,6 +292,7 @@ export function createPayablesApp({
         batchId: req.params.id,
         invoiceId: req.body?.invoiceId,
         createdBy: req.user?.username || 'ap.processor',
+        ledgerId: typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : NaN,
       });
       res.status(201).json({ item });
     } catch (err) {
@@ -296,6 +305,7 @@ export function createPayablesApp({
       const batch = getContext(req).service.submitPaymentBatchForApproval({
         batchId: req.params.id,
         actorId: req.user?.username || 'ap.processor',
+        ledgerId: typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : NaN,
       });
       res.json({ batch });
     } catch (err) {
@@ -309,6 +319,7 @@ export function createPayablesApp({
         batchId: req.params.id,
         actorId: req.user?.username || 'ap.processor',
         reason: req.body?.reason,
+        ledgerId: typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : NaN,
       });
       res.json({ batch });
     } catch (err) {
@@ -321,6 +332,7 @@ export function createPayablesApp({
       const batch = getContext(req).service.approvePaymentBatch({
         batchId: req.params.id,
         approverId: req.user?.username || 'ap.approver',
+        ledgerId: typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : NaN,
       });
       res.json({ batch });
     } catch (err) {
