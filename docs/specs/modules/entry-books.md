@@ -170,6 +170,10 @@ flowchart LR
 - **Single-Sided Journal Lines:** A SQLite `CHECK` constraint on `journal_lines` enforces `(debit_cents > 0 AND credit_cents = 0) OR (credit_cents > 0 AND debit_cents = 0)` — a single line can never carry both a debit and a credit or zero on both sides.
 - **Per-User UI Version & Book Type Separation (`ADR-0009`):** `bookType` (`PERSONAL` vs. `BUSINESS`) is a system-level accounting property in `erp.db`, whereas `uiProfile` (`SIMPLIFIED_PERSONAL` = *Regular View*, `FULL_ACCOUNTING` = *Accountant View*) and `uiVersion` (`1.0 Kosciuszko` vs. `2.0 Daintree`) are per-user presentation preferences.
 
+### 2.4 Design Decisions Grounded in Completed & Active Devdocs Plans
+- **Control Account Enforcement Blueprint** ([control_account_enforcement_implementation_plan.md](../../../devdocs/plans/completed/2026-11-08-control_account_enforcement_implementation_plan.md)): Established the server-side `is_control_account` / `owner_module_key` guards, deterministic `403 CONTROL_ACCOUNT_LOCKED` contract, audited override metadata on `journal_entries`, and standardized `/reconciliation/control-tie-out` verification.
+- **Parallel Ledgers / Multiple Accounting Bases** ([2026-12-21-entry-books-parallel-ledgers-plan.md](../../../devdocs/plans/2026-12-21-entry-books-parallel-ledgers-plan.md)): Defines the additive `books.db` v6 → v7 ledger-group architecture and mirroring engine so a single entity can maintain parallel statutory/tax/management accounting bases without duplicating operational subledgers.
+
 ---
 
 ## 3. Jurisdictional & Legal Compliance Rules
@@ -599,6 +603,10 @@ All endpoints live under `/api/v1/*`, require session/token authentication, enfo
 
 ## 12. UI/UX Architecture, Wireframes & Role-to-UI Mapping
 
+![Entry.Books v2.0 Daintree Workbench Wireframe](wireframes/entry-books/workbench.svg)
+
+> **Wireframe Callouts:** **①** Role-gated primary CTAs (open full-page inline forms, never cramped modals) · **②** Concise 3-KPI headline strip · **③** Governance & Segregation of Duties control banner.
+
 ### 12.1 Canonical Route & Shell Placement
 - **Route:** `/v2/#books` (Sidebar group: **Money**; icon: Ledger Book; label: **Everyday Ledger** in Personal / Regular View, **Entry.Books** in Business / Accountant View).
 - **Legacy Fallback:** `/` (`public/index.html`) available only when the user switches their personal UI preference to `v1.0 Kosciuszko`.
@@ -755,3 +763,4 @@ node --test test/unit/books/*.test.js test/unit/ui/ux-stage3-4-books-treasury-v2
 | `1.2` | `2026-12-22` | Added Section 1.2 explaining why double-entry accounting is necessary, the failure modes of single-entry bookkeeping, and the concrete benefits it brings to Entry.ERP. | `d7b4539d` |
 | `1.3` | `2026-12-22` | Added Section 5.1 plain-English primer explaining what Posting Rules are, why they decouple operations from the Chart of Accounts, and configurable rules vs. complex event handlers. | `bc1806fe` |
 | `1.4` | `2026-12-22` | Added plain-English definition and concrete example of a Tie-Out (Subledger / Control Account Tie-Out) to Section 1.4 Glossary. | `main` |
+| `1.5` | `2026-12-22` | Embedded Daintree v2 SVG wireframe in Section 12 and enriched Section 2.4 with design decisions from completed/active `devdocs/plans/` blueprints. | `main` |

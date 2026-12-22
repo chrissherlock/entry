@@ -1,0 +1,111 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 720" width="1200" height="720" role="img" aria-labelledby="title desc">
+  <title id="title">Entry.Payables — v2.0 Daintree Workbench Wireframe</title>
+  <desc id="desc">Mid-fidelity desktop wireframe of the Entry.Payables workbench showing the slim top bar, persistent left sidebar, 3 headline KPI cards, underline tab navigation, data table, and Segregation of Duties control callouts.</desc>
+  <defs>
+    <style>text { font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }</style>
+  </defs>
+
+  <!-- Explicit Light Canvas for GitHub Light & Dark Mode Readability -->
+  <rect x="0" y="0" width="1200" height="720" rx="12" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <!-- Top Context Bar -->
+  <rect x="0" y="0" width="1200" height="56" rx="12" fill="#FFFFFF"/>
+  <rect x="0" y="44" width="1200" height="12" fill="#FFFFFF"/>
+  <line x1="0" y1="56" x2="1200" y2="56" stroke="#CBD5E1" stroke-width="1"/>
+  <rect x="20" y="14" width="28" height="28" rx="6" fill="#0F4C3A"/>
+  <text x="34" y="33" text-anchor="middle" font-size="14" font-weight="700" fill="#FFFFFF">E</text>
+  <text x="58" y="34" font-size="16" font-weight="700" fill="#0F172A">Entry.ERP</text>
+  <text x="252" y="33" font-size="13" font-weight="600" fill="#334155">Production Workspace</text>
+  <rect x="404" y="17" width="48" height="22" rx="11" fill="#DCFCE7" stroke="#16A34A" stroke-width="1"/>
+  <text x="428" y="32" text-anchor="middle" font-size="11" font-weight="700" fill="#166534">PROD</text>
+  <rect x="920" y="15" width="96" height="26" rx="13" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="968" y="32" text-anchor="middle" font-size="12" font-weight="600" fill="#0F172A">Operator</text>
+  <rect x="1030" y="13" width="146" height="30" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="1103" y="32" text-anchor="middle" font-size="12" font-weight="600" fill="#0F172A">Account Menu &#9662;</text>
+
+  <!-- Left Persistent Resizable Sidebar -->
+  <rect x="0" y="56" width="224" height="664" fill="#FFFFFF"/>
+  <line x1="224" y1="56" x2="224" y2="720" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="20" y="88" font-size="11" font-weight="700" letter-spacing="0.8" fill="#64748B">WORKSPACE</text>
+  <rect x="12" y="100" width="200" height="34" rx="8" fill="#F8FAFC"/>
+  <text x="28" y="122" font-size="13" fill="#334155">Overview</text>
+  <rect x="12" y="142" width="200" height="36" rx="8" fill="#ECFDF5" stroke="#0F4C3A" stroke-width="1.2"/>
+  <text x="28" y="165" font-size="13" font-weight="700" fill="#0F4C3A">Entry.Payables</text>
+  <text x="28" y="206" font-size="13" fill="#64748B">Sibling Modules...</text>
+  <text x="20" y="692" font-size="11" fill="#64748B">Resizable sidebar (drag edge)</text>
+
+  <!-- Main Workbench Header + Primary CTAs -->
+  <text x="252" y="102" font-size="24" font-weight="700" fill="#0F172A">Entry.Payables</text>
+  <rect x="446" y="83" width="96" height="22" rx="11" fill="#DCFCE7"/>
+  <text x="494" y="98" text-anchor="middle" font-size="11" font-weight="700" fill="#166534">v2.0 Daintree</text>
+  <text x="252" y="128" font-size="13" fill="#475569">Supplier bills, 3-way matching, approvals &amp; ABA payment batch release.</text>
+  <rect x="856" y="86" width="146" height="36" rx="8" fill="#0F4C3A" stroke="#0F4C3A" stroke-width="1.2"/>
+    <text x="929" y="109" text-anchor="middle" font-size="13" font-weight="600" fill="#FFFFFF">+ New Supplier Bill</text>
+    <rect x="1012" y="86" width="146" height="36" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+    <text x="1085" y="109" text-anchor="middle" font-size="13" font-weight="600" fill="#0F172A">+ New Supplier</text>
+
+  <!-- Callout Pin 1: Primary CTAs -->
+  <circle cx="1174" cy="86" r="12" fill="#1D4ED8"/>
+  <text x="1174" y="90" text-anchor="middle" font-size="12" font-weight="700" fill="#FFFFFF">1</text>
+
+  <!-- 3-KPI Headline Strip -->
+  <rect x="252" y="156" width="294" height="82" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+    <text x="270" y="182" font-size="11" font-weight="700" letter-spacing="0.6" fill="#475569">OPEN PAYABLES</text>
+    <text x="270" y="218" font-size="24" font-weight="700" fill="#0F172A">$34,820.00</text>
+    <rect x="564" y="156" width="294" height="82" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+    <text x="582" y="182" font-size="11" font-weight="700" letter-spacing="0.6" fill="#475569">AWAITING 3-WAY MATCH</text>
+    <text x="582" y="218" font-size="24" font-weight="700" fill="#0F172A">3 bills</text>
+    <rect x="876" y="156" width="294" height="82" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+    <text x="894" y="182" font-size="11" font-weight="700" letter-spacing="0.6" fill="#475569">READY FOR PAYMENT</text>
+    <text x="894" y="218" font-size="24" font-weight="700" fill="#0F172A">$18,400.00</text>
+  <!-- Callout Pin 2: KPI Strip -->
+  <circle cx="252" cy="156" r="12" fill="#1D4ED8"/>
+  <text x="252" y="160" text-anchor="middle" font-size="12" font-weight="700" fill="#FFFFFF">2</text>
+
+  <!-- Main Card with Underline Tabs & Data Table -->
+  <rect x="252" y="256" width="924" height="362" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="268" y="286" font-size="13" font-weight="700" fill="#0F4C3A">Supplier Bills</text>
+    <rect x="268" y="295" width="120" height="3" rx="1.5" fill="#0F4C3A"/>
+    <text x="406" y="286" font-size="13" font-weight="500" fill="#475569">3-Way Match Queue</text>
+    <text x="568" y="286" font-size="13" font-weight="500" fill="#475569">Suppliers</text>
+    <text x="666" y="286" font-size="13" font-weight="500" fill="#475569">Payment Batches</text>
+  <line x1="252" y1="298" x2="1176" y2="298" stroke="#E2E8F0" stroke-width="1"/>
+
+  <!-- Table Header & Rows -->
+  <rect x="253" y="320" width="922" height="38" fill="#F8FAFC"/>
+  <line x1="252" y1="358" x2="1176" y2="358" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="272" y="346" font-size="11" font-weight="700" fill="#475569">BILL #</text>
+    <text x="421" y="346" font-size="11" font-weight="700" fill="#475569">SUPPLIER</text>
+    <text x="570" y="346" font-size="11" font-weight="700" fill="#475569">DUE DATE</text>
+    <text x="719" y="346" font-size="11" font-weight="700" fill="#475569">MATCH</text>
+    <text x="868" y="346" font-size="11" font-weight="700" fill="#475569">TOTAL</text>
+    <text x="1017" y="346" font-size="11" font-weight="700" fill="#475569">STATUS</text>
+  <line x1="256" y1="410" x2="1164" y2="410" stroke="#E2E8F0" stroke-width="1"/>
+    <text x="272" y="392" font-size="13" font-weight="600" fill="#0F172A">BILL-401</text>
+    <text x="421" y="392" font-size="13" font-weight="400" fill="#0F172A">Apex Steel Pty Ltd</text>
+    <text x="570" y="392" font-size="13" font-weight="400" fill="#0F172A">05 Jan 2027</text>
+    <text x="719" y="392" font-size="13" font-weight="400" fill="#0F172A">3-Way OK</text>
+    <text x="868" y="392" font-size="13" font-weight="400" fill="#0F172A">$12,100.00</text>
+    <text x="1017" y="392" font-size="13" font-weight="400" fill="#0F172A">Approved</text>
+    <line x1="256" y1="464" x2="1164" y2="464" stroke="#E2E8F0" stroke-width="1"/>
+    <text x="272" y="446" font-size="13" font-weight="600" fill="#0F172A">BILL-402</text>
+    <text x="421" y="446" font-size="13" font-weight="400" fill="#0F172A">Harbour Logistics</text>
+    <text x="570" y="446" font-size="13" font-weight="400" fill="#0F172A">12 Jan 2027</text>
+    <text x="719" y="446" font-size="13" font-weight="400" fill="#0F172A">Price Var.</text>
+    <text x="868" y="446" font-size="13" font-weight="400" fill="#0F172A">$4,820.00</text>
+    <text x="1017" y="446" font-size="13" font-weight="400" fill="#0F172A">Hold</text>
+    <line x1="256" y1="518" x2="1164" y2="518" stroke="#E2E8F0" stroke-width="1"/>
+    <text x="272" y="500" font-size="13" font-weight="600" fill="#0F172A">BILL-403</text>
+    <text x="421" y="500" font-size="13" font-weight="400" fill="#0F172A">CloudHost AU</text>
+    <text x="570" y="500" font-size="13" font-weight="400" fill="#0F172A">15 Jan 2027</text>
+    <text x="719" y="500" font-size="13" font-weight="400" fill="#0F172A">2-Way OK</text>
+    <text x="868" y="500" font-size="13" font-weight="400" fill="#0F172A">$1,900.00</text>
+    <text x="1017" y="500" font-size="13" font-weight="400" fill="#0F172A">Pending</text>
+
+  <!-- SoD & Governance Banner -->
+  <rect x="252" y="636" width="924" height="60" rx="10" fill="#FFFBEB" stroke="#D97706" stroke-width="1.2"/>
+  <circle cx="274" cy="666" r="12" fill="#B45309"/>
+  <text x="274" y="670" text-anchor="middle" font-size="12" font-weight="700" fill="#FFFFFF">3</text>
+  <text x="298" y="661" font-size="13" font-weight="700" fill="#92400E">Governance &amp; Segregation of Duties Control</text>
+  <text x="298" y="681" font-size="12" fill="#78350F">3-Way SoD: Supplier Custodian, Bill Maker, Approver &amp; Batch Releaser separated.</text>
+</svg>

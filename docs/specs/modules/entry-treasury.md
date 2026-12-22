@@ -51,6 +51,9 @@ flowchart LR
 - **Shared CSV Parser (`ADR-0017`):** Uses the platform RFC-4180 tokenizer with deterministic overlap fingerprinting to prevent duplicate statement imports.
 - **Account Confidentiality:** Bank GL accounts may be tagged `access_tier = 'banking'` in `Entry.Books`.
 
+### 2.4 Design Decisions Grounded in Completed & Active Devdocs Plans
+- **Unified Treasury Architecture** ([2026-12-10-treasury_unified_implementation_architecture_plan.md](../../../devdocs/plans/completed/2026-12-10-treasury_unified_implementation_architecture_plan.md)): Establishes the **Three-Tier Balance Model & Value Dating** (Ledger Balance vs. Cleared Statement Balance vs. Available/Virtual-Bucket Balance) so `Entry.Loan` offset calculations consume exact end-of-day cleared balances while Personal and Business users share core reconciliation tools.
+
 ---
 
 ## 3. Jurisdictional & Legal Compliance Rules
@@ -196,6 +199,10 @@ Shared RFC-4180 CSV parser (`ADR-0017`), shared outbox dispatcher (`ADR-0018`), 
 
 ## 12. UI/UX Architecture, Wireframes & Role-to-UI Mapping (`/v2/#treasury`)
 
+![Entry.Treasury v2.0 Daintree Workbench Wireframe](wireframes/entry-treasury/workbench.svg)
+
+> **Wireframe Callouts:** **①** Role-gated primary CTAs (open full-page inline forms, never cramped modals) · **②** Concise 3-KPI headline strip · **③** Governance & Segregation of Duties control banner.
+
 ```text
 ┌────────────────────────────────────────────────────────────────────────────────────────┐
 │ Entry.Treasury  [v2.0 Daintree]         [+ Transfer] [+ Import Statement] [+ New Bucket]│
@@ -244,3 +251,4 @@ Shared RFC-4180 CSV parser (`ADR-0017`), shared outbox dispatcher (`ADR-0018`), 
 | `0.1` | `2026-12-14` | Initial canonical Level 4 module specification for Entry.Treasury. | `7f824254` |
 | `0.2` | `2026-12-20` | Audited cross-module posting rules and bank reconciliation boundaries. | `#227`, `6917cc96` |
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
+| `1.1` | `2026-12-22` | Embedded Daintree v2 SVG wireframe in Section 12 and enriched Section 2.4 with design decisions from completed/active `devdocs/plans/` blueprints. | `main` |

@@ -95,6 +95,9 @@ flowchart LR
 2. **Locked Periods Are Strictly Immutable:** Once a tax period transitions to `LOCKED` or `LODGED`, new assessments, loan-summary ingestions, or workpaper edits are rejected with `409 Conflict`.
 3. **Personal vs. Business Context:** Personal books focus on **Annual Income Tax, Deductible Loan Interest & CGT**; Business books surface **BAS / GST, PAYG, FBT & Employee-Vehicle Evidence**.
 
+### 2.4 Design Decisions Grounded in Completed & Active Devdocs Plans
+- **Entry.Tax Mini Specification** ([2026-11-20-entry_tax_mini_spec.md](../../../devdocs/plans/completed/2026-11-20-entry_tax_mini_spec.md)): Establishes loan interest deductibility and redraw-tainting classifications (`DEDUCTIBLE`, `PRIVATE`, `MIXED_APPORTIONED`) consumed from `Entry.Loan`, CGT parcel coordination with `Entry.Investments` & `Entry.Assets`, and FBT packaging records coordinated with `Entry.Lease` & `Entry.Pay`.
+
 ---
 
 ## 3. Jurisdictional & Legal Compliance Rules
@@ -328,6 +331,10 @@ Base path: `/tax/api/v1`.
 
 ## 12. UI/UX Architecture, ASCII Wireframes, Role-to-UI Mapping & Form Contracts
 
+![Entry.Tax v2.0 Daintree Workbench Wireframe](wireframes/entry-tax/workbench.svg)
+
+> **Wireframe Callouts:** **①** Role-gated primary CTAs (open full-page inline forms, never cramped modals) · **②** Concise 3-KPI headline strip · **③** Governance & Segregation of Duties control banner.
+
 ### 12.1 Workbench Layout (`/v2/#tax`)
 
 ```text
@@ -402,3 +409,4 @@ Base path: `/tax/api/v1`.
 | `0.2` | `2026-12-20` | Audited tax accounting boundary and BAS settlement rules. | `#227`, `6917cc96` |
 | `0.3` | `2026-12-22` | Added immutable employee-vehicle GST component and FBT/RFBA evidence assessment contracts. | `#535`, `02da2c34` |
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
+| `1.1` | `2026-12-22` | Embedded Daintree v2 SVG wireframe in Section 12 and enriched Section 2.4 with design decisions from completed/active `devdocs/plans/` blueprints. | `main` |

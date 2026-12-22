@@ -84,6 +84,9 @@ flowchart LR
 2. **Immutable Cost Layers:** FIFO cost layers and movement logs are append-only; corrections are recorded as explicit compensating movements.
 3. **Consumables vs. Resale Stock:** Resale SKUs post to `1300` Inventory Asset → `5000` COGS; internal consumables draw down from `stock_batches` by earliest expiry (FEFO) and expense on consumption.
 
+### 2.4 Design Decisions Grounded in Completed & Active Devdocs Plans
+- **Consumables & Supplies Implementation Plan** ([2026-12-10-consumables_and_supplies_implementation_plan.md](../../../devdocs/plans/completed/2026-12-10-consumables_and_supplies_implementation_plan.md)): Documents why expiry-tracked consumables belong inside `Entry.Stock` (not Fixed Assets or a separate module) with dual Business (retail/workshop/clinic) and Personal (household/pantry/gear) UX profiles and FEFO expiry-alert pipelines.
+
 ---
 
 ## 3. Jurisdictional & Legal Compliance Rules
@@ -310,6 +313,10 @@ Base path: `/stock/api/v1`.
 
 ## 12. UI/UX Architecture, ASCII Wireframes, Role-to-UI Mapping & Form Contracts
 
+![Entry.Stock v2.0 Daintree Workbench Wireframe](wireframes/entry-stock/workbench.svg)
+
+> **Wireframe Callouts:** **①** Role-gated primary CTAs (open full-page inline forms, never cramped modals) · **②** Concise 3-KPI headline strip · **③** Governance & Segregation of Duties control banner.
+
 ### 12.1 Workbench Layout (`/v2/#stock`)
 
 ```text
@@ -383,3 +390,4 @@ Base path: `/stock/api/v1`.
 | `0.1` | `2026-12-14` | Initial canonical Level 4 module specification for Entry.Stock. | `812b190c` |
 | `0.2` | `2026-12-20` | Audited cross-module inventory and COGS posting rules. | `#227`, `6917cc96` |
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
+| `1.1` | `2026-12-22` | Embedded Daintree v2 SVG wireframe in Section 12 and enriched Section 2.4 with design decisions from completed/active `devdocs/plans/` blueprints. | `main` |

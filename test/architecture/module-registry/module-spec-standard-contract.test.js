@@ -140,3 +140,30 @@ test('all 12 canonical module specs have zero broken relative markdown file link
     }
   }
 });
+
+test('all 12 canonical module specs embed a valid, GitHub-safe, accessible SVG wireframe', () => {
+  const svgImgPattern = /!\[[^\]]+\]\((wireframes\/[^)]+\.svg)\)/g;
+
+  for (const entry of SPEC_ENTRIES) {
+    const absPath = path.join(ROOT, entry.moduleSpecPath);
+    const dir = path.dirname(absPath);
+    const content = fs.readFileSync(absPath, 'utf8');
+
+    const matches = [...content.matchAll(svgImgPattern)];
+    assert.ok(
+      matches.length >= 1,
+      `${entry.moduleSpecPath} must embed at least one SVG wireframe under wireframes/`
+    );
+
+    for (const match of matches) {
+      const svgPath = path.resolve(dir, match[1]);
+      assert.ok(fs.existsSync(svgPath), `${entry.moduleSpecPath} references missing SVG: ${match[1]}`);
+      const svg = fs.readFileSync(svgPath, 'utf8');
+      assert.match(svg, /<svg\b[^>]*viewBox="0 0 1200 720"/, `${match[1]} must use canonical 1200x720 viewBox`);
+      assert.match(svg, /<title\b[^>]*>[\s\S]+?<\/title>/, `${match[1]} must include an accessible <title>`);
+      assert.match(svg, /<desc\b[^>]*>[\s\S]+?<\/desc>/, `${match[1]} must include an accessible <desc>`);
+      assert.doesNotMatch(svg, /<script\b/i, `${match[1]} must not contain forbidden <script> elements`);
+      assert.doesNotMatch(svg, /<foreignObject\b/i, `${match[1]} must not contain forbidden <foreignObject> elements`);
+    }
+  }
+});

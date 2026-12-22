@@ -100,6 +100,10 @@ flowchart LR
 2. **Contractual vs. Accounting vs. Cash Schedules:** Three distinct schedules exist and are never conflated — contractual obligations (what the contract says), accounting measurement (present-value interest/amortisation), and actual cash/pool movements (what was actually withheld or paid).
 3. **Personal vs. Business Visibility:** Personal tenants surface **Novated Leases** inside `Entry.Lease` (`#555`); Business tenants surface **Commercial & Equipment Leases** alongside **Employer Novated Packaging Administration** when enabled.
 
+### 2.4 Design Decisions Grounded in Completed & Active Devdocs Plans
+- **ERP Leasing Remediation Blueprint** ([2026-12-15-erp_leasing_remediation_plan.md](../../../devdocs/plans/completed/2026-12-15-erp_leasing_remediation_plan.md)): Codifies Tier 1 AASB 16 compliance (Current vs. Non-Current liability reclassification, full contract modification engine, complete initial ROU asset valuation formula, and statutory disclosure pack) alongside Tier 2 sublease/lessor accounting and AASB 121 foreign-currency lease remeasurement.
+- **Novated Mid-Term Onboarding** ([2026-12-09-novated_lease_ui_mid_term_onboarding_plan.md](../../../devdocs/plans/completed/2026-12-09-novated_lease_ui_mid_term_onboarding_plan.md)): Defines profile-scoped mid-term opening-balance migration workflows without fabricating historical payroll deductions.
+
 ---
 
 ## 3. Jurisdictional & Legal Compliance Rules
@@ -407,6 +411,10 @@ Base path: `/leasing/api/v1` (legacy `/leases/api/v1` redirects/adapts per `ADR-
 
 ## 12. UI/UX Architecture, ASCII Wireframes, Role-to-UI Mapping & Form Contracts
 
+![Entry.Lease v2.0 Daintree Workbench Wireframe](wireframes/entry-lease/workbench.svg)
+
+> **Wireframe Callouts:** **①** Role-gated primary CTAs (open full-page inline forms, never cramped modals) · **②** Concise 3-KPI headline strip · **③** Governance & Segregation of Duties control banner.
+
 ### 12.1 Workbench Layout (`/v2/#leasing`)
 
 Follows Entry v2 Daintree standards: 3 concise headline KPIs (no clutter cards), underline tab navigation, and full-page inline creation/editing forms (never cramped modals).
@@ -490,3 +498,4 @@ Follows Entry v2 Daintree standards: 3 concise headline KPIs (no clutter cards),
 | `0.2` | `2026-12-20` | Audited cross-module posting rules across commercial and novated leases. | `#227`, `6917cc96` |
 | `0.3` | `2026-12-22` | Consolidated leasing domain/tax companion specs and assigned employee-vehicle event contracts to #512. | `303a4f5e`, `7bba3f07`, `#512` |
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
+| `1.1` | `2026-12-22` | Embedded Daintree v2 SVG wireframe in Section 12 and enriched Section 2.4 with design decisions from completed/active `devdocs/plans/` blueprints. | `main` |

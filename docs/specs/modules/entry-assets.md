@@ -87,6 +87,9 @@ flowchart LR
 2. **Idempotent Period Depreciation:** Each `(asset_id, period_key)` depreciation run is uniquely keyed; re-running depreciation for the same month is a safe no-op.
 3. **Final-Period Rounding Absorption:** Any fractional-cent rounding residual over an asset's useful life is absorbed in its final depreciation period so ending WDV equals the exact salvage value.
 
+### 2.4 Design Decisions Grounded in Completed & Active Devdocs Plans
+- **Control-Account & CIP Commissioning Alignment** ([2026-11-08-control_account_enforcement_implementation_plan.md](../../../devdocs/plans/completed/2026-11-08-control_account_enforcement_implementation_plan.md), [2026-12-13-entry-projects-architecture-spec.md](../../../devdocs/plans/completed/2026-12-13-entry-projects-architecture-spec.md)): Locks `1500` PPE and `1550` Accumulated Depreciation as `entry.assets` control accounts and defines the handoff boundary for commissioning approved CapEx CIP balances from `Entry.Projects`.
+
 ---
 
 ## 3. Jurisdictional & Legal Compliance Rules
@@ -294,6 +297,10 @@ Base path: `/assets/api/v1`.
 
 ## 12. UI/UX Architecture, ASCII Wireframes, Role-to-UI Mapping & Form Contracts
 
+![Entry.Assets v2.0 Daintree Workbench Wireframe](wireframes/entry-assets/workbench.svg)
+
+> **Wireframe Callouts:** **①** Role-gated primary CTAs (open full-page inline forms, never cramped modals) · **②** Concise 3-KPI headline strip · **③** Governance & Segregation of Duties control banner.
+
 ### 12.1 Workbench Layout (`/v2/#assets`)
 
 ```text
@@ -366,3 +373,4 @@ Base path: `/assets/api/v1`.
 | `0.1` | `2026-12-14` | Initial canonical Level 4 module specification for Entry.Assets. | `59643c78` |
 | `0.2` | `2026-12-20` | Audited fixed-asset capitalisation, depreciation, and disposal posting rules. | `#227`, `6917cc96` |
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
+| `1.1` | `2026-12-22` | Embedded Daintree v2 SVG wireframe in Section 12 and enriched Section 2.4 with design decisions from completed/active `devdocs/plans/` blueprints. | `main` |

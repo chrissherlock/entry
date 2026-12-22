@@ -53,6 +53,9 @@ flowchart LR
 - **Durable Operational Audit (`#185`, `#194`):** Append-only `ar_operational_audit` table (trigger-protected) records receipt, cash application, and credit-hold changes with server-derived actor attribution.
 - **Functional Currency Boundary (`#126`, `#180`, `#188`):** Multi-currency FX support requires full transaction-currency + functional carrying value + realised/unrealised FX handling; unsupported foreign currencies are rejected until FX is enabled.
 
+### 2.4 Design Decisions Grounded in Completed & Active Devdocs Plans
+- **Accounts Receivable Target Blueprint** ([2026-12-17-accounts-receivable-module-plan.md](../../../devdocs/plans/2026-12-17-accounts-receivable-module-plan.md)): Defines full Order-to-Cash target capabilities including customer credit-limit controls & holds, auto-cash remittance matching, short-pay deductions & dispute tracking, collections dunning queues, and bad-debt allowance/write-off accounting.
+
 ---
 
 ## 3. Jurisdictional & Legal Compliance Rules
@@ -215,6 +218,10 @@ Shared outbox dispatcher (`ADR-0018`), durable idempotency key store (`#134`), a
 
 ## 12. UI/UX Architecture, Wireframes & Role-to-UI Mapping
 
+![Entry.Receivables v2.0 Daintree Workbench Wireframe](wireframes/entry-receivables/workbench.svg)
+
+> **Wireframe Callouts:** **①** Role-gated primary CTAs (open full-page inline forms, never cramped modals) · **②** Concise 3-KPI headline strip · **③** Governance & Segregation of Duties control banner.
+
 ### 12.1 Primary Workbench Wireframe (`/v2/#receivables`)
 
 ```text
@@ -270,3 +277,4 @@ Shared outbox dispatcher (`ADR-0018`), durable idempotency key store (`#134`), a
 | `0.1` | `2026-12-18` | Initial canonical Level 4 module specification for Entry.Receivables and Order-to-Cash workflows. | `85411baa`, `#166` |
 | `0.2` | `2026-12-19` | Added line-level mixed taxable/GST-free contract, credit memo composer, partial-credit tax reversal, and effective-dated tax provenance. | `#174`, `#176`, `#181`, `#182` |
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
+| `1.1` | `2026-12-22` | Embedded Daintree v2 SVG wireframe in Section 12 and enriched Section 2.4 with design decisions from completed/active `devdocs/plans/` blueprints. | `main` |

@@ -90,6 +90,9 @@ flowchart LR
 2. **Never Infer Provider Remittance from Payroll Posting:** Posting a pay run proves wages were earned and deductions were withheld — it does *not* prove cash reached the novated provider or super fund.
 3. **Personal vs. Business Context:** Personal books use `Entry.Pay` as an **Income & Payslip Tracker** (Discovery anchor `primary_net_income`); Business books run the full **Employer Pay Run, Approval & Clearing Workbench**.
 
+### 2.4 Design Decisions Grounded in Completed & Active Devdocs Plans
+- **Entry.Payroll Specification** ([2026-12-12-entry_payroll_module_specification.md](../../../devdocs/plans/completed/2026-12-12-entry_payroll_module_specification.md)): Codifies the deterministic 7-step Australian Gross-to-Net pipeline, strict `DRAFT → CALCULATED → APPROVED → POSTED` state machine, and the clearing-account boundary separating payroll posting (`Entry.Books`) from cash disbursement (`Entry.Treasury`).
+
 ---
 
 ## 3. Jurisdictional & Legal Compliance Rules
@@ -339,6 +342,10 @@ Base path: `/payroll/api/v1`.
 
 ## 12. UI/UX Architecture, ASCII Wireframes, Role-to-UI Mapping & Form Contracts
 
+![Entry.Pay v2.0 Daintree Workbench Wireframe](wireframes/entry-pay/workbench.svg)
+
+> **Wireframe Callouts:** **①** Role-gated primary CTAs (open full-page inline forms, never cramped modals) · **②** Concise 3-KPI headline strip · **③** Governance & Segregation of Duties control banner.
+
 ### 12.1 Workbench Layout (`/v2/#payroll`)
 
 ```text
@@ -414,3 +421,4 @@ Base path: `/payroll/api/v1`.
 | `0.2` | `2026-12-20` | Audited cross-module payroll posting rules and clearing accounts. | `#227`, `6917cc96` |
 | `0.3` | `2026-12-22` | Clarified Payroll source-of-truth, evidence-backed calculation snapshots, and Novated deduction acknowledgement contract. | `#529`, `#530`, `#541` |
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
+| `1.1` | `2026-12-22` | Embedded Daintree v2 SVG wireframe in Section 12 and enriched Section 2.4 with design decisions from completed/active `devdocs/plans/` blueprints. | `main` |

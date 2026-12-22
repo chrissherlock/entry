@@ -55,6 +55,9 @@ flowchart LR
 - **Account Decisions:** Owns the `ACCOUNTS_PAYABLE` liability control account (`owner_module_key = 'entry.books.ap'`, `is_control_account = 1`) in `Entry.Books`. Expense/asset debit accounts and Input Tax Credit (`GST Paid`) accounts are resolved via Books Posting Rules.
 - **Domain Decisions:** Normalized supplier names prevent duplicate vendor master records (`409 DUPLICATE_SUPPLIER`); normalized invoice numbers prevent double-billing (`409 DUPLICATE_INVOICE`); off-cycle rush payment batches require an explicit `rushReason` (`>= 5` chars).
 
+### 2.4 Design Decisions Grounded in Completed & Active Devdocs Plans
+- **Completed Payables Specification** ([2026-12-10-entry_payables_module_specification.md](../../../devdocs/plans/completed/2026-12-10-entry_payables_module_specification.md)): Codifies dual-profile (Business/Personal) scope, duplicate-invoice detection, supplier statement reconciliation, short-pay handling, early-payment settlement discounts, and P-Card / T&E expense-claim settlement workflows.
+
 ---
 
 ## 3. Jurisdictional & Legal Compliance Rules
@@ -239,6 +242,10 @@ Reuses shared outbox dispatcher (`ADR-0018`), `X-Requested-With: fetch` CSRF gua
 
 ## 12. UI/UX Architecture, Wireframes & Role-to-UI Mapping
 
+![Entry.Payables v2.0 Daintree Workbench Wireframe](wireframes/entry-payables/workbench.svg)
+
+> **Wireframe Callouts:** **①** Role-gated primary CTAs (open full-page inline forms, never cramped modals) · **②** Concise 3-KPI headline strip · **③** Governance & Segregation of Duties control banner.
+
 ### 12.1 Canonical Route & Primary Workbench Wireframe (`/v2/#payables`)
 
 ```text
@@ -300,3 +307,4 @@ All multi-field creation workflows render as **full-page inline views** with `�
 | `0.2` | `2026-12-20` | Audited cross-module posting rules and defined Books-native vs. satellite ownership boundary. | `#227`, `#127`, `#241` |
 | `0.3` | `2026-12-22` | Added invoice-backed payment item preparation contract. | `34aae121` |
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
+| `1.1` | `2026-12-22` | Embedded Daintree v2 SVG wireframe in Section 12 and enriched Section 2.4 with design decisions from completed/active `devdocs/plans/` blueprints. | `main` |

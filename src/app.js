@@ -1595,6 +1595,25 @@ export function createApp(dbOrCatalog, options = {}) {
     });
   });
 
+  app.post('/api/v1/erp/permission-tree/preview', requireAuth, requireErpAdminDuty, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const erpStore = req.ctx?.erpStore || null;
+    const entityContext = erpStore ? erpStore.getEntityContext() : null;
+    const governanceMode = entityContext?.governanceMode || 'DUAL_DUTY_MAKER_CHECKER';
+    const moduleGrants = req.body?.moduleGrants && typeof req.body.moduleGrants === 'object' ? req.body.moduleGrants : {};
+    const isTargetAdmin = Boolean(req.body?.isErpAdmin);
+    const tree = buildPermissionTree({
+      moduleGrants,
+      isErpAdmin: isTargetAdmin,
+      governanceMode,
+    });
+    res.json({
+      erpGuid: req.system?.erpGuid || '',
+      tree,
+      requestId: req.requestId || '',
+    });
+  });
+
   app.get('/api/v1/erp/audit-logs', requireAuth, requireErpAdminDuty, (req, res) => {
     const erpStore = req.ctx?.erpStore || null;
     const limit = Number(req.query.limit || 50);

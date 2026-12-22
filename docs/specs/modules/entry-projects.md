@@ -87,6 +87,9 @@ flowchart LR
 1. **Non-Retroactive CapEx Gate:** Costs incurred *before* a WBS element passes the CapEx Gate remain expensed (per AASB 138.71 — research/pre-feasibility costs cannot be retroactively capitalised).
 2. **Closed Project Guard:** Projects in `COMPLETED` or `CANCELLED` status reject new cost entries or milestone accruals.
 
+### 2.4 Design Decisions Grounded in Completed & Active Devdocs Plans
+- **Entry.Projects Architecture Spec** ([2026-12-13-entry-projects-architecture-spec.md](../../../devdocs/plans/completed/2026-12-13-entry-projects-architecture-spec.md)): Codifies the **Three-Track Project Accounting Taxonomy** (Internal OpEx, Internal CapEx/CIP, Client Billable) and the **Hybrid-Project Rule** requiring an approved WBS Control Account Capitalization Gate before costs capitalise to `1590` CIP.
+
 ---
 
 ## 3. Jurisdictional & Legal Compliance Rules
@@ -310,6 +313,10 @@ Base path: `/projects/api/v1`.
 
 ## 12. UI/UX Architecture, ASCII Wireframes, Role-to-UI Mapping & Form Contracts
 
+![Entry.Projects v2.0 Daintree Workbench Wireframe](wireframes/entry-projects/workbench.svg)
+
+> **Wireframe Callouts:** **①** Role-gated primary CTAs (open full-page inline forms, never cramped modals) · **②** Concise 3-KPI headline strip · **③** Governance & Segregation of Duties control banner.
+
 ### 12.1 Workbench Layout (`/v2/#projects`)
 
 ```text
@@ -382,3 +389,4 @@ Base path: `/projects/api/v1`.
 | `0.1` | `2026-12-14` | Initial canonical Level 4 module specification for Entry.Projects. | `59643c78` |
 | `0.2` | `2026-12-20` | Audited project cost allocation and PoC revenue recognition posting rules. | `#227`, `6917cc96` |
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
+| `1.1` | `2026-12-22` | Embedded Daintree v2 SVG wireframe in Section 12 and enriched Section 2.4 with design decisions from completed/active `devdocs/plans/` blueprints. | `main` |

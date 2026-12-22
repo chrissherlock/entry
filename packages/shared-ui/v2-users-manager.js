@@ -250,6 +250,9 @@ export async function renderV2UsersManager(container, capPayload, { onChanged } 
             <tbody>${modRows}</tbody>
           </table>
         </div>
+        <div id="v2-grants-live-preview" class="entry-control-evidence" style="margin-bottom:14px;" aria-live="polite">
+          <strong>Live Preview (Before Saving):</strong> <span class="v2-muted">Calculating effective permissions and Separation of Duties warnings&hellip;</span>
+        </div>
         <div class="v2-wb-actions">
           <button type="submit" class="v2-btn v2-btn--primary" ${busy || !editingGrants ? 'disabled' : ''}>${busy ? 'Saving…' : 'Save Roles & Grants'}</button>
         </div>
@@ -551,6 +554,120 @@ export async function renderV2UsersManager(container, capPayload, { onChanged } 
         render();
       }
     });
+
+    const previewMount = document.getElementById('v2-grants-live-preview');
+    const refreshLivePreview = async () => {
+      if (!previewMount || !editingGrants) return;
+      const draftModules = { ...(editingGrants.modules || {}) };
+      container.querySelectorAll('[data-grant-module]').forEach((sel) => {
+        const modKey = sel.getAttribute('data-grant-module');
+        const prev = draftModules[modKey] || {};
+        draftModules[modKey] = {
+          operationalRole: sel.value,
+          domainRole: prev.domainRole || '',
+          isModuleAdmin: Boolean(prev.isModuleAdmin),
+        };
+      });
+      try {
+        const res = await fetch('/api/v1/erp/permission-tree/preview', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+          credentials: 'same-origin',
+          body: JSON.stringify({
+            isErpAdmin: Boolean(editingGrants.isErpAdmin),
+            moduleGrants: draftModules,
+          }),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const tree = data?.tree;
+        if (!tree) return;
+        const s = tree.summary || { directCount: 0, inheritedCount: 0, effectiveCount: 0, conflictEdgeCount: 0 };
+        const govLabel =
+          tree.governanceMode === 'SINGLE_OWNER'
+            ? 'Single Owner'
+            : tree.governanceMode === 'TWO_PARTY_FOUR_EYES'
+              ? 'Two-Party (Four-Eyes)'
+              : 'Business (Maker / Checker)';
+
+        const uniqueConflictReasons = [];
+        const seen = new Set();
+        const inheritedItems = [];
+        for (const mod of tree.modules || []) {
+          for (const resNode of mod.resources || []) {
+            for (const cap of resNode.capabilities || []) {
+              if (cap.grantState === 'inherited') {
+                inheritedItems.push(`${mod.label}: ${cap.label}`);
+              }
+              for (const c of cap.conflicts || []) {
+                const k = `${c.severity}|${c.reason}`;
+                if (!seen.has(k)) {
+                  seen.add(k);
+                  uniqueConflictReasons.push(c);
+                }
+              }
+            }
+          }
+        }
+
+        const hasBlocking = uniqueConflictReasons.some((c) => c.severity === 'BLOCKING');
+        previewMount.className = `entry-control-evidence ${hasBlocking ? 'entry-control-evidence--warning' : ''}`;
+        previewMount.innerHTML = `
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+            <strong>Live Preview (Before Saving) &middot; ${esc(govLabel)}</strong>
+            <span style="font-size:var(--text-xs);display:inline-flex;gap:6px;flex-wrap:wrap;">
+              <span class="v2-ptree-badge v2-ptree-badge--direct">${esc(s.directCount)} direct</span>
+              <span class="v2-ptree-badge v2-ptree-badge--inherited">${esc(s.inheritedCount)} auto-included</span>
+              <span class="v2-ptree-badge ${uniqueConflictReasons.length ? 'v2-ptree-badge--conflict' : ''}">${
+                uniqueConflictReasons.length === 0
+                  ? '0 SoD warnings'
+                  : `&#9888; ${esc(uniqueConflictReasons.length)} ${hasBlocking ? 'blocking' : 'advisory'} ${uniqueConflictReasons.length === 1 ? 'warning' : 'warnings'}`
+              }</span>
+            </span>
+          </div>
+          ${
+            uniqueConflictReasons.length > 0
+              ? `<ul style="margin:6px 0 6px;padding-left:18px;font-size:var(--text-xs);">
+                  ${uniqueConflictReasons
+                    .slice(0, 4)
+                    .map((c) => `<li style="margin-bottom:3px;">${esc(c.reason)}</li>`)
+                    .join('')}
+                  ${uniqueConflictReasons.length > 4 ? `<li class="v2-muted">&hellip;and ${esc(uniqueConflictReasons.length - 4)} more warnings</li>` : ''}
+                </ul>`
+              : '<p class="v2-muted" style="margin:4px 0 0;font-size:var(--text-xs);">No Separation of Duties conflicts with these role selections.</p>'
+          }
+          ${
+            inheritedItems.length > 0
+              ? `<details style="margin-top:6px;">
+                  <summary style="cursor:pointer;font-size:var(--text-xs);font-weight:600;">View ${esc(inheritedItems.length)} auto-included dropdown/lookup permissions</summary>
+                  <ul style="margin:6px 0 0;padding-left:18px;font-size:var(--text-xs);">
+                    ${inheritedItems.map((item) => `<li>${esc(item)}</li>`).join('')}
+                  </ul>
+                </details>`
+              : ''
+          }
+        `;
+      } catch {
+        previewMount.innerHTML = '<strong>Live Preview:</strong> <span class="v2-muted">Preview will update after saving.</span>';
+      }
+    };
+
+    if (previewMount && editingGrants) {
+      container.querySelectorAll('[data-grant-module]').forEach((sel) => {
+        sel.addEventListener('change', () => {
+          const modKey = sel.getAttribute('data-grant-module');
+          if (!editingGrants.modules) editingGrants.modules = {};
+          const prev = editingGrants.modules[modKey] || {};
+          editingGrants.modules[modKey] = {
+            operationalRole: sel.value,
+            domainRole: prev.domainRole || '',
+            isModuleAdmin: Boolean(prev.isModuleAdmin),
+          };
+          refreshLivePreview();
+        });
+      });
+      refreshLivePreview();
+    }
 
     document.getElementById('v2-edit-grants-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();

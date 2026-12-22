@@ -87,6 +87,9 @@ flowchart LR
 2. **Brokerage Capitalisation:** Buy brokerage increases the tax-lot cost base (`1450` Investment Holdings); sell brokerage reduces net disposal proceeds (directly reducing realised gain or increasing realised loss), matching ATO CGT cost-base rules.
 3. **Immutable Tax Lots:** Once created, a lot's `original_units_e8` and `original_cost_base_cents` are never overwritten (except via auditable corporate-action adjustment records); disposals decrement `remaining_units_e8` via linked `investment_disposals` rows.
 
+### 2.4 Design Decisions Grounded in Completed & Active Devdocs Plans
+- **Enterprise Investment Management Plan** ([2026-12-13-enterprise_investment_management_erp_implementation_plan.md](../../../devdocs/plans/2026-12-13-enterprise_investment_management_erp_implementation_plan.md)): Defines the three-subsystem target architecture — Enterprise Master & Legal Agreements, Trade/Position/Cost-Lot/Settlement Sub-Ledger (BigInt 8-dp/6-dp precision boundary), and Corporate Actions & Securities Event Engine.
+
 ---
 
 ## 3. Jurisdictional & Legal Compliance Rules
@@ -326,6 +329,10 @@ Base path: `/investments/api/v1`.
 
 ## 12. UI/UX Architecture, ASCII Wireframes, Role-to-UI Mapping & Form Contracts
 
+![Entry.Investments v2.0 Daintree Workbench Wireframe](wireframes/entry-investments/workbench.svg)
+
+> **Wireframe Callouts:** **①** Role-gated primary CTAs (open full-page inline forms, never cramped modals) · **②** Concise 3-KPI headline strip · **③** Governance & Segregation of Duties control banner.
+
 ### 12.1 Workbench Layout (`/v2/#investments`)
 
 ```text
@@ -399,3 +406,4 @@ Base path: `/investments/api/v1`.
 | `0.1` | `2026-12-14` | Initial canonical Level 4 module specification for Entry.Investments. | `59643c78` |
 | `0.2` | `2026-12-20` | Audited investment trade, dividend, and realised CGT posting rules. | `#227`, `6917cc96` |
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
+| `1.1` | `2026-12-22` | Embedded Daintree v2 SVG wireframe in Section 12 and enriched Section 2.4 with design decisions from completed/active `devdocs/plans/` blueprints. | `main` |

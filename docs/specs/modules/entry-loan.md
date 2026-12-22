@@ -87,6 +87,10 @@ flowchart LR
 2. **Mixed-Purpose Proportion Tracking:** When a loan has both deductible (investment/business) and non-deductible (private) tranches or a private redraw occurs, `Entry.Loan` tracks the exact deductible percentage (`basis_points`) over time so `Entry.Tax` never over-claims interest deductions.
 3. **Personal vs. Business Context:** Personal books highlight **Home Loan & Offset Auditor** (tied to Discovery anchor `home_loan_mortgage`); Business books highlight **Corporate Debt Facilities, Covenants & AASB 7/107 Net Debt**.
 
+### 2.4 Design Decisions Grounded in Completed & Active Devdocs Plans
+- **Entry.Loan Remediation Blueprint** ([2026-12-15-entry_loan_remediation_plan.md](../../../devdocs/plans/completed/2026-12-15-entry_loan_remediation_plan.md)): Establishes AASB 101 Current vs. Non-Current debt reclassification, master facility & multi-tranche drawdowns, AASB 9 10% modification/refinancing engine, AASB 7/107 statutory disclosures, automated covenant monitoring, loan-to-hedge linkage with `Entry.Investments`, and the Collateral / PPSR Security & Guarantee register.
+- **Bank Interest Audit Engine Spec** ([2026-12-12-technical_specification_entry_loan_bank_interest_audit_engine.md](../../../devdocs/plans/completed/2026-12-12-technical_specification_entry_loan_bank_interest_audit_engine.md)): Specifies exact daily integer-cent offset interest verification and bank statement variance diagnostics.
+
 ---
 
 ## 3. Jurisdictional & Legal Compliance Rules
@@ -347,6 +351,10 @@ Base path: `/loans/api/v1`.
 
 ## 12. UI/UX Architecture, ASCII Wireframes, Role-to-UI Mapping & Form Contracts
 
+![Entry.Loan v2.0 Daintree Workbench Wireframe](wireframes/entry-loan/workbench.svg)
+
+> **Wireframe Callouts:** **①** Role-gated primary CTAs (open full-page inline forms, never cramped modals) · **②** Concise 3-KPI headline strip · **③** Governance & Segregation of Duties control banner.
+
 ### 12.1 Workbench Layout (`/v2/#loans`)
 
 ```text
@@ -421,3 +429,4 @@ Base path: `/loans/api/v1`.
 | `0.1` | `2026-12-14` | Initial canonical Level 4 module specification for Entry.Loan. | `7f824254` |
 | `0.2` | `2026-12-20` | Audited cross-module posting rules for loan interest accrual and repayments. | `#227`, `6917cc96` |
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
+| `1.1` | `2026-12-22` | Embedded Daintree v2 SVG wireframe in Section 12 and enriched Section 2.4 with design decisions from completed/active `devdocs/plans/` blueprints. | `main` |

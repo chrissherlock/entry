@@ -143,9 +143,10 @@ Every module specification **MUST** contain the following **16 sections in exact
 
 ### Section 12 — UI/UX Architecture, Wireframes & Role-to-UI Mapping *(Direct UI Implementation Blueprint)*
 - **Canonical Route & Shell Placement:** Exact `/v2/#<module>` route, sidebar group, icon (Personal vs. Business), and legacy route disposition.
-- **Screen Layout & Wireframes:** Clean ASCII/box wireframes and/or Mermaid UI flow diagrams for:
-  - Primary workbench screen (Header + CTAs, **2–3 high-signal headline metrics** on a single row, single-row classic underline tabs with `‹`/`›` overflow arrows, filter toolbar, data table/split-pane).
+- **Screen Layout & Wireframes:** Clean **SVG wireframes** stored under `docs/specs/modules/wireframes/<module-slug>/` (embedded via standard Markdown `![...](wireframes/<module-slug>/workbench.svg)`) alongside optional ASCII layout summaries for:
+  - Primary workbench screen (`1200×720` viewBox, explicit `#FFFFFF`/`#F8FAFC` canvas for GitHub Light & Dark readability, Header + CTAs, **2–3 high-signal headline metrics** on a single row, single-row classic underline tabs, filter toolbar, data table/split-pane, and numbered callout pins `① ② ③` mapped to §12 tables).
   - Full-page inline creation/editing views (preferred over cramped modals for multi-field workflows like invoices, bills, customers, POs) vs. lightweight slide-over drawers (for quick entries & read-only inspection).
+  - Strict GitHub SVG safety: pure SVG + inline attributes/styles only — zero `<script>`, zero `<foreignObject>`, zero external font URLs, and mandatory `<title>` + `<desc>` accessibility elements.
 - **Role-to-UI Mapping Matrix:** Table mapping each module tier / specialist role (`Viewer`, `Operator`, `Approver`, `Owner`, `Admin Duty`) to visible tabs, enabled CTAs, landing tab, and empty/zero-permission states.
 - **Personal vs. Business & Regular vs. Accountant View Differences:** Exact label swaps, hidden business-only controls, and presentation simplifications.
 - **Field-by-Field Form Contracts:** For every form/workflow in the module:
@@ -190,7 +191,7 @@ Every module specification **MUST** be grounded in a complete evidence sweep —
    - Capture the *why* behind non-obvious invariants, security fixes, retired legacy paths, and regression boundaries in **Section 2 (Historical Decisions)** and link the proving regression tests in **Section 14 (Test & Verification Matrix)**.
 2. **All-Levels Documentation Cross-Check:**
    - Audit existing repository documentation across **every level** before drafting:
-     - **Level 1 (Root & Governance):** `README.md`, `AGENTS.md`, `docs/plans/` (active & completed roadmaps).
+     - **Level 1 (Root, Governance & Devdocs Plans):** `README.md`, `AGENTS.md`, `devdocs/plans/` (active roadmaps), `devdocs/plans/completed/` (completed implementation & remediation plans), and `devdocs/architecture/`.
      - **Level 2 (ADRs):** `docs/adr/0001-*.md` through latest.
      - **Level 3 (Cross-Cutting Specs & APIs):** `docs/specs/*.md`, `docs/api/*.md`, `docs/architecture/*.md`, `docs/security/*.md`.
      - **Level 4 (Guides, Ops & Manuals):** `docs/guides/*.md`, `docs/operations/*.md`, `docs/manual/*.md`, and existing `docs/specs/modules/*.md`.
@@ -209,7 +210,7 @@ Every module specification **MUST** be grounded in a complete evidence sweep —
    - **Entity-Relationship / Domain Class Diagram** (`erDiagram` or `classDiagram`, §6) — Data entities, cardinalities, and foreign keys.
    - **Sequence Diagram** (`sequenceDiagram`, §7) — Time-ordered API, Outbox, `Entry.Books` Inbox, and idempotency/rejection message flows.
    - **Use-Case / Actor Diagram** (`flowchart LR`, §8/§9) — Human and system actors mapped to the workflows they can trigger and the SoD boundaries that block them.
-2. **ASCII Wireframes for Screens:** Use crisp monospace box wireframes inside fenced `text` blocks so every developer and designer can immediately read spatial hierarchy, button placement, metric strip count (2–3 max), and tab structure without external tools.
+2. **Standardised SVG Wireframes (`docs/specs/modules/wireframes/<module-slug>/*.svg`):** Every module specification **MUST** embed at least one clean, GitHub-safe SVG wireframe (`1200×720` viewBox, explicit light canvas, `<title>` + `<desc>`, zero `<script>`/`<foreignObject>`, numbered callout pins `① ② ③`) depicting its Daintree v2 workbench (2–3 headline KPIs, underline tabs, SoD badges, and primary layout). ASCII wireframes may be kept alongside as a lightweight text summary.
 3. **Plain-English & Zero-Assumed-Domain-Knowledge Rule:** Every technical/accounting term or acronym must be defined in plain English with a concrete example for programmers unfamiliar with the domain. All user-facing UI strings documented in specs must be plain English — never raw API paths, DB filenames, internal enum identifiers, or C-style `!=` operators.
 
 ---
@@ -221,6 +222,7 @@ Every module specification **MUST** be grounded in a complete evidence sweep —
 - Presence of all 16 mandatory top-level section headings (`## 1.` through `## 16.`) in exact ascending order.
 - Presence of the 6-diagram UML-informed Mermaid suite (`flowchart LR`, `flowchart TD`, `stateDiagram-v2`, `erDiagram`, `sequenceDiagram`).
 - Presence of the `## 16. Document History` Markdown table (`| Version | Date | Summary of Changes | Reference |`).
+- Presence of at least one embedded SVG wireframe under `docs/specs/modules/wireframes/` with valid `<title>` + `<desc>` tags and zero forbidden `<script>` or `<foreignObject>` elements.
 - Every relative file link inside `docs/specs/modules/*.md` resolves cleanly.
 
 ---
@@ -231,4 +233,5 @@ Every module specification **MUST** be grounded in a complete evidence sweep —
 | :--- | :--- | :--- | :--- |
 | `1.0` | `2026-12-22` | Created canonical Module Specification Standard (15-section blueprint). | `96569273` |
 | `1.1` | `2026-12-22` | Added GitHub issue/PR sweep, all-levels documentation audit, target-state contract philosophy, zero-assumed-domain-knowledge rule, explicit Module Scope, and 6-diagram UML-informed Mermaid suite. | `191d3109`, `d9eaa223`, `d77d4262`, `ea3467d4`, `b35d4ef9` |
-| `1.2` | `2026-12-22` | Standardized document metadata as a Markdown table and added mandatory Section 16 (`Document History`). | `318babf7` |
+| `1.2` | `2026-12-22` | Standardized document metadata as a Markdown table and added mandatory Section 16 (`Document History`). | `318babf7`, `5b784864` |
+| `1.3` | `2026-12-22` | Added the Entry SVG Wireframe Standard (§6, §7, §12) and added `devdocs/plans/` & `devdocs/plans/completed/` to the Provenance Protocol (§5). | `main` |
