@@ -83,7 +83,7 @@ test('installer performs existing-tree checks before Git and npm mutation', () =
   const modeCheck = source.indexOf('UNSAFE_MODE=');
   const linkCheck = source.indexOf('UNSAFE_LINK=');
   const gitPull = source.indexOf('git -C "$INSTALL_DIR" pull');
-  const npmInstall = source.indexOf('npm --prefix "$INSTALL_DIR" install');
+  const npmInstall = source.indexOf('"$NPM_BIN" --prefix "$INSTALL_DIR" install');
   assert.ok(ownerCheck >= 0 && modeCheck > ownerCheck && linkCheck > modeCheck);
   assert.ok(gitPull > linkCheck, 'Git update must happen after the preflight');
   assert.ok(npmInstall > linkCheck, 'npm install must happen after the preflight');
@@ -151,7 +151,7 @@ test('installer detects legacy default data before Git or npm mutation', () => {
   const source = fs.readFileSync(installerPath, 'utf8');
   const legacyDetection = source.indexOf('Legacy application data was found');
   const gitPull = source.indexOf('git -C "$INSTALL_DIR" pull');
-  const npmInstall = source.indexOf('npm --prefix "$INSTALL_DIR" install');
+  const npmInstall = source.indexOf('"$NPM_BIN" --prefix "$INSTALL_DIR" install');
   assert.ok(legacyDetection >= 0);
   assert.ok(gitPull > legacyDetection, 'legacy data detection must precede Git update');
   assert.ok(npmInstall > legacyDetection, 'legacy data detection must precede npm install');
@@ -175,7 +175,7 @@ test('installer validates existing deployment config before Git or npm mutation'
   const source = fs.readFileSync(installerPath, 'utf8');
   const configRead = source.indexOf('read-deployment-config.mjs');
   const gitPull = source.indexOf('git -C "$INSTALL_DIR" pull');
-  const npmInstall = source.indexOf('npm --prefix "$INSTALL_DIR" install');
+  const npmInstall = source.indexOf('"$NPM_BIN" --prefix "$INSTALL_DIR" install');
   assert.ok(configRead >= 0);
   assert.ok(gitPull > configRead, 'deployment config validation must precede Git update');
   assert.ok(npmInstall > configRead, 'deployment config validation must precede npm install');
@@ -189,7 +189,7 @@ test('installer bootstraps deployment config after clone and before npm install'
   const source = fs.readFileSync(installerPath, 'utf8');
   const clone = source.indexOf('git clone "$REPO_URL" "$INSTALL_DIR"');
   const writer = source.indexOf('write-deployment-config.mjs');
-  const npmInstall = source.indexOf('npm --prefix "$INSTALL_DIR" install');
+  const npmInstall = source.indexOf('"$NPM_BIN" --prefix "$INSTALL_DIR" install');
   assert.ok(clone >= 0 && writer > clone);
   assert.ok(npmInstall > writer, 'deployment config must be written before npm lifecycle scripts');
   assert.match(source, /--legacy-env-file "\$INSTALL_DIR\/\.env"/);
@@ -201,7 +201,8 @@ test('installer bootstraps deployment config after clone and before npm install'
 test('system-wide runtime environment is generated from deployment config values', () => {
   const source = fs.readFileSync(installerPath, 'utf8');
   assert.match(source, /ENV_FILE=.*storage\.environmentFile/);
-  assert.ok(source.includes('ENV_ARGS+=(--set "PORT=$PORT" --set "HOST=$HOST" --set "NODE_ENV=$NODE_ENV" --set "NODE_BIN=$NODE_BIN")'));
+  assert.ok(source.includes('ENV_ARGS+=(--set "PORT=$PORT" --set "HOST=$HOST" --set "NODE_ENV=$NODE_ENV")'));
+  assert.ok(source.includes('ENV_ARGS+=(--set "NODE_BIN=$NODE_BIN")'));
   assert.match(source, /--set "DATA_DIR=\$DATA_DIR"/);
   assert.match(source, /chown "root:\$SVC_GROUP" "\$ENV_FILE"/);
 });
@@ -281,7 +282,7 @@ test('installer runs ancestor preflight before mkdir, clone, Git pull and npm in
   const mkdir = source.indexOf('mkdir -p "$(dirname "$INSTALL_DIR")"');
   const clone = source.indexOf('git clone "$REPO_URL" "$INSTALL_DIR"');
   const pull = source.indexOf('git -C "$INSTALL_DIR" pull');
-  const npm = source.indexOf('npm --prefix "$INSTALL_DIR" install');
+  const npm = source.indexOf('"$NPM_BIN" --prefix "$INSTALL_DIR" install');
   assert.ok(preflight >= 0);
   assert.ok(mkdir > preflight && clone > preflight && pull > preflight && npm > preflight);
 });
