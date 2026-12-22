@@ -12,7 +12,7 @@
 
 ## 1. Executive summary
 
-The Catalog audit subsystem has been reviewed in nine batches, covering **176 review areas**. The scope was kept to Catalog audit behaviour and its direct boundaries: event creation and integrity, authentication and session lifecycle, request instrumentation, Catalog-wide versus tenant-local audit data, migration, backup/restore, package workflows, and de-identified cloning.
+The Catalog audit subsystem has been reviewed in ten batches, covering **208 review areas**. The scope was kept to Catalog audit behaviour and its direct boundaries: event creation and integrity, authentication and session lifecycle, request instrumentation, Catalog-wide versus tenant-local audit data, migration, backup/restore, package workflows, and de-identified cloning.
 
 The review produced or consolidated **26 open issue records (#715–#738 and #740–#741)**:
 
@@ -350,6 +350,51 @@ No application source or tests were changed and no tests were run in this audit 
 
 ---
 
+### Batch 10 — 32 areas: application authentication boundary, request instrumentation and test evidence
+
+This batch traced the Catalog audit boundary through the application-level middleware that runs before the Catalog router, then checked the route instrumentation, API response semantics and relevant integration/browser test evidence. The focus was on whether request identity, denials and outcomes survive the full HTTP lifecycle and whether existing gaps were already tracked.
+
+1. **Request ID creation and response correlation** — request IDs are generated before Catalog routing, returned in `X-Request-Id`, and reused by route-level audit context. No new defect confirmed.
+2. **Request-tracing middleware placement** — tracing is installed before Catalog authentication and routing, so early failures can still have request traces even when the structured audit event is missing. This distinction is documented; no new finding.
+3. **Optional durable trace-store configuration** — Catalog can disable the trace store for tests; trace persistence is separate from the structured Catalog audit event store. No conflation or new audit defect confirmed.
+4. **Trusted-proxy configuration and source IP** — proxy trust defaults to false and can be explicitly configured; Catalog audit context uses Express's resolved IP. No new source-IP defect established.
+5. **Security-header middleware ordering** — security headers are installed before the Catalog API path. No audit-specific issue confirmed.
+6. **JSON parser boundary** — request body parsing precedes Catalog authentication, with selected large/file-upload routes exempted. No new Catalog audit defect confirmed in this pass.
+7. **CSRF rejection before Catalog router** — mutating cookie-authenticated requests can be rejected before the Catalog router's request-outcome listener. Existing [#735](https://github.com/chrissherlock/entry/issues/735) covers this boundary.
+8. **Inventory bearer rate-limit rejection** — the inventory limiter runs before Catalog route instrumentation and can return 429 without a structured Catalog event. Existing #735; no duplicate.
+9. **Catalog inventory bearer recognition** — the `catinv_` path is scoped to the inventory endpoint, with `Cache-Control: no-store`; it does not grant audit API access. No new defect.
+10. **Invalid Catalog inventory bearer handling** — invalid/expired/revoked Catalog tokens append a denial event before returning 401. No new finding.
+11. **Malformed bearer format on Catalog routes** — malformed bearer credentials are represented as unverified principals and logged at the application authentication boundary. No new finding.
+12. **Unknown or archived tenant-token system** — syntactically valid tenant tokens referring to unavailable/archived systems produce a Catalog authentication denial event. No new finding.
+13. **Tenant-token rejection for an existing system** — invalid/expired/revoked tenant service credentials on ordinary Catalog routes can return 401 without the general Catalog denial event. Existing [#733](https://github.com/chrissherlock/entry/issues/733) covers this.
+14. **Tenant-token authentication exception path** — authentication exceptions are caught and mapped to 401; Catalog route denials are logged for the covered branch. Existing #733 remains the specific omission.
+15. **Non-Catalog tenant bearer authentication** — ordinary tenant API token failures outside Catalog routes do not write Catalog-wide audit events. This is an intentional boundary; no Catalog audit defect established.
+16. **Catalog-scoped cookie parsing** — Catalog cookies are distinguished from tenant/system cookies before session resolution. No new defect.
+17. **Invalid Catalog session cookie handling** — unresolved or invalid Catalog sessions continue as unauthenticated requests and are denied by Catalog route authentication; the router instrumentation records the denial. No new defect.
+18. **Observed session expiry and disablement** — lookup-time expiry/disablement events are distinct from opportunistic deletion of old sessions during later session creation. Existing #732 covers the latter; no duplicate.
+19. **Catalog Administrator route authentication** — read-token and audit endpoints require Catalog Admin authentication; inventory bearer credentials cannot access them. No new access-control finding.
+20. **Inventory route authentication modes** — Catalog Admin and scoped inventory bearer paths are separated; successful inventory access is recorded before returning the inventory projection. No new defect.
+21. **Audit request context propagation** — AsyncLocalStorage context supplies request ID, source IP, user-agent and authentication method to route-level events. Login/setup context omissions remain #734.
+22. **Route-level action classification** — inventory, audit-events, read-token and generic resource requests receive distinct action families. No new defect beyond existing outcome/filter semantics.
+23. **Route-level outcome classification** — only 401/403 map to denied; other 4xx responses are currently mapped to failure with `HTTP_SERVER_ERROR`. Existing [#716](https://github.com/chrissherlock/entry/issues/716) covers inaccurate reason classification.
+24. **Route target construction** — target uses the route path rather than the full query string, while audit search filters are separately recorded. No new query-string disclosure issue confirmed.
+25. **Response-finish listener semantics** — structured route outcome is appended on `finish`; early close without finish can omit evidence. Existing [#728](https://github.com/chrissherlock/entry/issues/728).
+26. **Post-response audit append failure handling** — append exceptions are caught and written to process stderr without altering the completed HTTP response. This matches the documented best-effort boundary; durable alerting/metrics would be an operational enhancement, not a proven defect against the current contract.
+27. **Audit list invalid-filter response** — malformed filter input returns a 400 response; route instrumentation records the completed request where the response finishes. Existing timestamp/filter validation remains #720.
+28. **NDJSON export iteration** — export follows the descending ID cursor in bounded 500-row pages. Existing response backpressure issue #718 and premature-close issue #728 remain.
+29. **NDJSON export failure after headers** — once streaming has begun, errors destroy the response rather than attempting to send a second JSON body. No new defect confirmed.
+30. **Integrity endpoint response** — verifier result is returned with no-store headers behind Catalog Admin authentication. Existing full-history memory, version and event-ID semantics remain #719, #722 and #729.
+31. **Integration-test evidence** — reviewed append-only/hash-chain, redaction, pagination, tamper detection, transaction rollback, HTTP access/export, admin-session and token/settings rollback tests. Existing gaps are tracked; no new test-only issue established.
+32. **Browser and test-inventory cross-check** — browser fixtures exercise inventory/audit access separation and secret non-disclosure; the test-suite inventory identifies the relevant rollback and authentication suites. No additional mismatch confirmed.
+
+**Existing issues referenced:** #716, #718–#720, #722, #728–#729, #732–#735. #735 covers pre-router CSRF/rate-limit rejection; #733 covers tenant-token rejection on ordinary Catalog routes; #734 covers login/setup request metadata.
+
+**New findings:** none. A possible enhancement for durable alerting/metrics when post-response audit appends fail was considered, but the current ADR and operations guide explicitly define this instrumentation as best-effort after the response has completed. No defect was opened without a stronger contract or concrete operational failure mode.
+
+No application source or tests were changed and no tests were run in this audit batch.
+
+---
+
 ## 4. Detailed issue register
 
 All issues below were open when this report was prepared. The issue tracker remains the source of truth for current state and acceptance criteria. The descriptions here summarise why each item was logged and the main remediation expected; follow the linked issue for the complete reproduction, source references and acceptance criteria.
@@ -417,11 +462,11 @@ When a fix is undertaken:
 
 ## 6. Current conclusions and next checkpoint
 
-- The nine completed batches cover 176 review areas.
+- The ten completed batches cover 208 review areas.
 - Issues #715–#738 and #740–#741 are open and have detailed issue records in GitHub.
 - #713 is an adjacent administrator password-change audit finding; #714 is an optional archival enhancement.
 - No audit finding is marked fixed in this report.
 - No application source or tests were modified during the audit batches, and no tests were run.
-- The Catalog audit is still in progress and is not yet declared exhausted. The next review batch should continue into remaining Catalog audit lifecycle, consumer, recovery and operational paths, preserving earlier entries and extending the issue-to-remediation table where necessary.
+- The Catalog audit is still in progress and is not yet declared exhausted. The next review batch should continue into remaining Catalog audit consumers, event-producing operations and operational recovery paths, preserving earlier entries and extending the issue-to-remediation table where necessary.
 
 **Next update:** append the next batch of reviewed areas and any new findings when the user requests continuation. Do not replace or rewrite the earlier batch history.
