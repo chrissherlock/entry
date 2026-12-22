@@ -379,13 +379,16 @@ export function createPayablesService(db) {
     });
   }
 
-  function addPaymentItem({ batchId, invoiceId, createdBy = 'ap.processor' } = {}) {
+  function addPaymentItem({ batchId, invoiceId, createdBy = 'ap.processor', ledgerId = 1 } = {}) {
     return withTransaction(db, () => {
       const batch = db.prepare(`
         SELECT id, book_id AS bookId, ledger_id AS ledgerId, currency, status
         FROM payables_payment_batches WHERE id = ?
       `).get(Number(batchId));
       if (!batch) throw new PayablesError(`Payment batch #${batchId} not found.`, 404, 'BATCH_NOT_FOUND');
+      if (Number(batch.ledgerId) !== Number(ledgerId)) {
+        throw new PayablesError('Payment batch is outside the authorized ledger context.', 403, 'PAYMENT_BATCH_LEDGER_SCOPE_MISMATCH');
+      }
       if (batch.status !== 'DRAFT') {
         throw new PayablesError('Payment items can only be added to a draft batch.', 409, 'BATCH_NOT_DRAFT');
       }
@@ -468,7 +471,12 @@ export function createPayablesService(db) {
     });
   }
 
-  function listPaymentBatchItems(batchId) {
+  function listPaymentBatchItems(batchId, ledgerId = null) {
+    if (ledgerId !== null) {
+      const batch = db.prepare('SELECT ledger_id AS ledgerId FROM payables_payment_batches WHERE id = ?').get(Number(batchId));
+      if (!batch) throw new PayablesError(`Payment batch #${batchId} not found.`, 404, 'BATCH_NOT_FOUND');
+      if (Number(batch.ledgerId) !== Number(ledgerId)) throw new PayablesError('Payment batch is outside the authorized ledger context.', 403, 'PAYMENT_BATCH_LEDGER_SCOPE_MISMATCH');
+    }
     return db.prepare(`
       SELECT pi.id, pi.batch_id AS batchId, pi.invoice_id AS invoiceId,
              pi.supplier_id AS supplierId, s.legal_name AS supplierName,
@@ -484,11 +492,12 @@ export function createPayablesService(db) {
     `).all(Number(batchId));
   }
 
-  function submitPaymentBatchForApproval({ batchId, actorId } = {}) {
+  function submitPaymentBatchForApproval({ batchId, actorId, ledgerId = 1 } = {}) {
     return withTransaction(db, () => {
       const batch = db.prepare('SELECT id, status, total_cents AS totalCents, prepared_by AS preparedBy FROM payables_payment_batches WHERE id = ?')
         .get(Number(batchId));
       if (!batch) throw new PayablesError(`Payment batch #${batchId} not found.`, 404, 'BATCH_NOT_FOUND');
+      if (Number(batch.ledgerId) !== Number(ledgerId)) throw new PayablesError('Payment batch is outside the authorized ledger context.', 403, 'PAYMENT_BATCH_LEDGER_SCOPE_MISMATCH');
       if (batch.status !== 'DRAFT') throw new PayablesError('Only a draft payment batch can be submitted for approval.', 409, 'BATCH_NOT_DRAFT');
       const submitActor = String(actorId || '').trim();
       if (!submitActor) throw new PayablesError('A stable actor identity is required to submit a payment batch.', 400, 'PAYMENT_BATCH_ACTOR_REQUIRED');
@@ -511,13 +520,14 @@ export function createPayablesService(db) {
     });
   }
 
-  function approvePaymentBatch({ batchId, approverId } = {}) {
+  function approvePaymentBatch({ batchId, approverId, ledgerId = 1 } = {}) {
     return withTransaction(db, () => {
       const batch = db.prepare(`
         SELECT id, status, total_cents AS totalCents, prepared_by AS preparedBy
         FROM payables_payment_batches WHERE id = ?
       `).get(Number(batchId));
       if (!batch) throw new PayablesError(`Payment batch #${batchId} not found.`, 404, 'BATCH_NOT_FOUND');
+      if (Number(batch.ledgerId) !== Number(ledgerId)) throw new PayablesError('Payment batch is outside the authorized ledger context.', 403, 'PAYMENT_BATCH_LEDGER_SCOPE_MISMATCH');
       if (batch.status !== 'PENDING_APPROVAL') {
         throw new PayablesError('Payment batch must be submitted for approval before it can be approved.', 409, 'BATCH_NOT_PENDING_APPROVAL');
       }
@@ -564,10 +574,11 @@ export function createPayablesService(db) {
     });
   }
 
-  function voidPaymentBatch({ batchId, actorId, reason } = {}) {
+  function voidPaymentBatch({ batchId, actorId, reason, ledgerId = 1 } = {}) {
     return withTransaction(db, () => {
       const batch = db.prepare('SELECT id, status FROM payables_payment_batches WHERE id = ?').get(Number(batchId));
       if (!batch) throw new PayablesError(`Payment batch #${batchId} not found.`, 404, 'BATCH_NOT_FOUND');
+      if (Number(batch.ledgerId) !== Number(ledgerId)) throw new PayablesError('Payment batch is outside the authorized ledger context.', 403, 'PAYMENT_BATCH_LEDGER_SCOPE_MISMATCH');
       if (!['DRAFT', 'PENDING_APPROVAL', 'APPROVED'].includes(batch.status)) {
         throw new PayablesError('A payment batch cannot be voided after Treasury hand-off.', 409, 'BATCH_CANNOT_BE_VOIDED');
       }
