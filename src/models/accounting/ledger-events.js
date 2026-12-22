@@ -1515,6 +1515,8 @@ export function createLedgerEventsService(db, ledger) {
         const hasFixedBooksPostingContract = [
           'LEASE_NOVATED_OPENING_RECORDED',
           'LEASE_NOVATED_OPENING_REVERSED',
+          'TREASURY_AR_RECEIPT_SETTLED',
+          'TREASURY_AP_PAYMENT_SETTLED',
         ].includes(String(rawType || '').toUpperCase());
         if (!matchedRule && (isReceivablesEvent || isPayablesInvoiceEvent || !matchedSupported || (strictPostingRules && !hasFixedBooksPostingContract))) {
           const err = new LedgerError(
