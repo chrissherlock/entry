@@ -102,6 +102,18 @@ test('Layer 3 Slice 1: 3-way PO+Receipt matching, duplicate invoice blocking, an
     assert.equal(svc.addPaymentItem({ batchId: batch.id, invoiceId: matched.invoice.id, createdBy: 'ap.jane' }).id, item.id);
     const batchWithItem = db.prepare('SELECT total_cents AS totalCents FROM payables_payment_batches WHERE id = ?').get(batch.id);
     assert.equal(batchWithItem.totalCents, 110000);
+    assert.throws(
+      () => db.prepare('UPDATE payables_payment_items SET amount_cents = 1 WHERE id = ?').run(item.id),
+      /PAYABLES_PAYMENT_ITEM_IMMUTABLE/
+    );
+    assert.throws(
+      () => db.prepare('UPDATE payables_payment_batches SET total_cents = 1 WHERE id = ?').run(batch.id),
+      /PAYABLES_PAYMENT_BATCH_TOTAL_DERIVED/
+    );
+    assert.throws(
+      () => db.prepare('DELETE FROM payables_payment_batch_events WHERE batch_id = ?').run(batch.id),
+      /PAYABLES_PAYMENT_BATCH_EVENT_APPEND_ONLY/
+    );
 
     const submitted = svc.submitPaymentBatchForApproval({ batchId: batch.id, actorId: 'ap.jane' });
     assert.equal(submitted.status, 'PENDING_APPROVAL');
