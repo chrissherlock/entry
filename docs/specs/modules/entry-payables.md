@@ -9,7 +9,7 @@
 | **Codebase Paths** | Backend `apps/payables/` (`app.js`, `db.js`, `service.js`) 路 v2 UI `apps/shell/public/v2/workbenches/payables-workbench.js`, `apps/shell/public/v2/workbenches/payables-views.js` 路 Legacy UI `apps/payables/public/` |
 | **Database File** | `data/apps/payables/<slug>.db` |
 | **Governing ADRs** | [ADR-0006](../../adr/0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0008](../../adr/0008-cross-module-domain-ownership-matrix.md), [ADR-0010](../../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0012](../../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md), [ADR-0018](../../adr/0018-shared-outbox-delivery-infrastructure.md) |
-| **Provenance Sources** | GitHub Issues/PRs `#71`, `#496`, `#562` 路 Commits `b5e1607e`, `6b9394f2`, `d158bed5`, `1d4b71af`, `34aae121` 路 Related Docs: [`docs/specs/accounting-posting-rules-register.md`](../accounting-posting-rules-register.md), [`docs/specs/erp-module-ownership-matrix.md`](../erp-module-ownership-matrix.md) |
+| **Provenance Sources** | GitHub Issues/PRs `#71`, `#496`, `#562`, `#563`, `#565`, `#567` 路 Commits `b5e1607e`, `6b9394f2`, `d158bed5`, `1d4b71af`, `34aae121` 路 Related Docs: [`docs/specs/accounting-posting-rules-register.md`](../accounting-posting-rules-register.md), [`docs/specs/erp-module-ownership-matrix.md`](../erp-module-ownership-matrix.md) |
 | **Last Source Audit** | `2026-12-22` against `main` |
 
 ---
@@ -317,3 +317,4 @@ All multi-field creation workflows render as **full-page inline views** with `鈫
 | `0.2` | `2026-12-20` | Audited cross-module posting rules and defined Books-native vs. satellite ownership boundary. | `#227`, `#127`, `#241` |
 | `0.3` | `2026-12-22` | Added invoice-backed payment item preparation contract. | `34aae121` |
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
+| `1.1` | `2026-12-22` | Replaced the premature Paid/dispatch accounting model with invoice-backed payment items, Treasury bank-evidence settlement, Books acknowledgement gating, and the separate operational settlement receipt to Payables. | `#563`, `#565`, `#567` |
