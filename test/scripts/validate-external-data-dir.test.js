@@ -61,7 +61,7 @@ test('rejects failed service access without changing external directory metadata
 });
 test('installer validates external paths before dependency installation and service activation', () => {
   const call = installer.indexOf('validate-external-data-dir.mjs');
-  const npmInstall = installer.indexOf('npm --prefix "$INSTALL_DIR" install');
+  const npmInstall = installer.indexOf('"$NPM_BIN" --prefix "$INSTALL_DIR" install');
   const activation = installer.indexOf('install-service.sh" --system --data-dir "$DATA_DIR"');
   assert.ok(call >= 0 && call < npmInstall && npmInstall < activation);
 });
