@@ -1022,6 +1022,18 @@ If first-run setup cannot complete:
 
 Do not post the setup token or initial password in a support issue or log excerpt.
 
+### OCR helper cache and temporary files
+
+The compiled Apple Vision helper is a disposable, source-versioned build artifact; it is not part of the accounting data directory or the application release. Entry stores it in the operating-system cache location:
+
+- macOS: `~/Library/Caches/Entry/ocr`
+- Linux: `${XDG_CACHE_HOME:-$HOME/.cache}/entry/ocr` (a relative `XDG_CACHE_HOME` is ignored)
+- Windows: `%LOCALAPPDATA%/Entry/Cache/ocr`
+
+The binary filename includes a digest of the Swift helper source, operating system and CPU architecture. A source change therefore gets a new cache entry rather than reusing a potentially incompatible binary. Old cache entries are disposable and can be removed while Entry is stopped; do not remove them while an OCR request is compiling or executing the helper. No OCR cache files are stored under `DATA_DIR` or the versioned release directory.
+
+Each receipt request uses a separate directory under the operating-system temporary directory. Entry removes it after success or failure, including a failure while initially writing the uploaded receipt. If the operating system prevents temporary-directory cleanup, investigate the relevant OS temporary storage and permissions; do not redirect OCR request files into the persistent accounting data directory.
+
 ### Optional OCR dependency missing
 
 Receipt OCR uses optional local tools. On macOS:
