@@ -190,8 +190,8 @@ sequenceDiagram
 | Capability Key | Kind | Control Role | Prerequisites (`G_dep`) | UI Slots |
 | :--- | :---: | :---: | :--- | :--- |
 | `payables:supplier:read` / `manage` | `read` / `write` | `observer` / `custodian` | `payables:supplier:lookup`; manage conflicts with batch release | `payables.tab.suppliers`, `payables.action.manage_supplier` |
-| `payables:purchase_order:read` / `create` | `read` / `write` | `observer` / `maker` | `payables:supplier:lookup` | `payables.tab.purchase_orders`, `payables.action.new_purchase_order` |
-| `payables:receipt:read` / `create` | `read` / `write` | `observer` / `maker` | `payables:purchase_order:lookup`, `payables:supplier:lookup` | `payables.tab.receipts`, `payables.action.record_receipt` |
+| `payables:purchase_order:read` / `create` | `read` / `write` | `observer` / `maker` | `payables:supplier:lookup` | `payables.tab.orders`, `payables.action.new_purchase_order` |
+| `payables:receipt:read` / `create` | `read` / `write` | `observer` / `maker` | `payables:purchase_order:lookup`, `payables:supplier:lookup` | `payables.tab.orders`, `payables.action.record_receipt` |
 | `payables:bill:read` / `create` / `edit` | `read` / `write` | `observer` / `maker` | `payables:supplier:lookup`, `books:tax_code:lookup`, `projects:project:lookup` | `payables.tab.bills`, `payables.action.new_bill` |
 | `payables:bill:approve` | `approve` | `checker` | `payables:bill:read` | `payables.action.approve_bill` |
 | `payables:batch:read` / `draft` | `read` / `write` | `observer` / `maker` | Batch read includes linked bill/supplier lookup; draft requires bill and Treasury account lookup | `payables.tab.batches`, `payables.action.draft_batch` |
