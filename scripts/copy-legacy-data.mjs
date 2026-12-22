@@ -235,7 +235,8 @@ function assertSafeDestinationParent(directory) {
     if (stat.isSymbolicLink() || !stat.isDirectory()) {
       throw new Error('Destination parent path must contain only real directories: ' + current);
     }
-    if ((stat.mode & 0o022) !== 0) {
+    const stickyRootTempDirectory = stat.uid === 0 && (stat.mode & 0o1000) !== 0;
+    if ((stat.mode & 0o022) !== 0 && !stickyRootTempDirectory) {
       throw new Error('Destination parent directory must not be group- or other-writable: ' + current);
     }
     const parent = path.dirname(current);
