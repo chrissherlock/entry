@@ -174,9 +174,7 @@ function verifyGeneratedUnit(unitText, config) {
     ['ReadWritePaths', config.storage.dataDirectory],
   ];
   for (const [key, value] of expected) {
-    const actual = key.startsWith('Environment=')
-      ? get(key.slice('Environment='.length))
-      : get(key);
+    const actual = get(key);
     if (actual !== value) {
       throw new Error('Generated systemd unit ' + key + ' does not match validated deployment config');
     }
