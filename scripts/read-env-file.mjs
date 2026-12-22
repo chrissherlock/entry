@@ -49,12 +49,12 @@ export function decodeEnvValue(source, key = 'value') {
  * Read only the path settings needed by the system-wide installer.
  * Unrelated .env entries are ignored; no shell is invoked.
  */
-export function parseEnvSettings(content) {
+export function parseEnvSettings(content, keys = ['DATA_DIR', 'DB_PATH', 'HOST', 'PORT', 'NODE_ENV']) {
   if (typeof content !== 'string' || content.includes('\0')) {
     throw new Error('Invalid environment file: expected text without NUL bytes');
   }
 
-  const accepted = new Set(['DATA_DIR', 'DB_PATH', 'HOST', 'PORT', 'NODE_ENV']);
+  const accepted = new Set(keys);
   const settings = {};
   const lines = content.split(/\r?\n/);
   for (let lineNumber = 0; lineNumber < lines.length; lineNumber += 1) {
@@ -70,8 +70,7 @@ export function parseEnvSettings(content) {
 }
 
 export function parseEnvPathSettings(content) {
-  const settings = parseEnvSettings(content);
-  return Object.fromEntries(Object.entries(settings).filter(([key]) => key === 'DATA_DIR' || key === 'DB_PATH'));
+  return parseEnvSettings(content, ['DATA_DIR', 'DB_PATH']);
 }
 
 export function readEnvSettings(filePath) {
