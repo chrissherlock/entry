@@ -31,7 +31,7 @@ function fixture(t) {
       return provisionSystemDataDirectory({
         dataDirectory: DEFAULT_SYSTEM_DATA_DIRECTORY, serviceUser: 'entry-test', serviceGroup: 'entry-test',
         serviceUid: uid, serviceGid: gid, fsApi: api, ownerUid: uid,
-        requireRoot: false, requireProtectedParents: false,
+        requireRoot: false, requireProtectedParents: false, verifyPathTrust: () => {},
         verifyWriteAccess: (...args) => verified.push(args), ...overrides,
       });
     },
