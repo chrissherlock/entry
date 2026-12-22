@@ -542,3 +542,28 @@ Focused tests:
 ```bash
 node --test test/scripts/system-service-access.test.js test/scripts/systemd-data-dir.test.js
 ```
+
+
+## Standalone Leasing service database
+
+The independently runnable Leasing HTTP service (`node apps/leasing/server.js`) owns a separate SQLite database. It is not the same file as the Catalog-mounted Leasing module database, and it does not automatically share or merge data with that database.
+
+The standalone entrypoint resolves its database in this order:
+
+1. An explicit non-empty `LEASING_DB_PATH` always wins. This preserves operator-managed external database locations exactly as configured.
+2. In production (`NODE_ENV=production` or `prod`) and system-wide mode (`ENTRY_SYSTEM_WIDE=1`), the default is `<DATA_DIR>/leasing/standalone.sqlite`; if `DATA_DIR` is not supplied, the default root is `/var/lib/entry`.
+3. In developer/non-production checkouts, the historical default remains `<checkout>/data/leasing.sqlite`.
+
+The production path is outside immutable release directories. SQLite WAL/SHM and journal sidecars are created alongside the database by SQLite. The service identity therefore needs write and traverse access to the selected database directory; for a system-wide deployment using the shared `DATA_DIR`, that directory must be included in the service manager's writable-state policy.
+
+### Existing production installations
+
+The default change is deliberately not an automatic migration. If the old release-relative `data/leasing.sqlite` exists and the new stable database does not, startup stops with an actionable error rather than creating an empty database and making existing lease records appear to have disappeared. If both paths exist, startup also stops because the authoritative database is ambiguous.
+
+Resolve this explicitly by either setting `LEASING_DB_PATH` to the verified existing database path, or performing a separately backed-up, stopped-service migration to the stable path and verifying the result before retiring the old file. The application never copies, moves, deletes, merges or rewrites the existing database automatically.
+
+The path resolver is `apps/leasing/database-path.js`. It has no filesystem side effects; `apps/leasing/db.js` creates the selected parent directory when the database is opened. Focused tests:
+
+```bash
+node --test test/unit/modules/leasing/standalone-database-path.test.js
+```
