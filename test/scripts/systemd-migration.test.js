@@ -64,7 +64,7 @@ function fixture(t, options = {}) {
     commandRunner(command, args) {
       calls.push([command, ...args]);
       if (options.commandRunner) return options.commandRunner(command, args, calls);
-      if (args[0] === 'show' && args.includes('MainPID')) return { status: 0, stdout: options.mainPid ?? '0' };
+      if (args[0] === 'show' && args.some((argument) => argument.includes('MainPID'))) return { status: 0, stdout: options.mainPid ?? '0' };
       if (args[0] === 'show') return { status: 0, stdout: options.activeState ?? 'inactive' };
       return { status: 0, stdout: '' };
     },
