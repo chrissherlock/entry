@@ -35,7 +35,12 @@ export function verifyLinuxDataPathTrust({
     if (fields.length < 4 || !fields[0] || !/^\d+$/.test(fields[2]) || !/^\d+$/.test(fields[3])) {
       throw new Error('Account database returned an incomplete passwd entry; refusing writable path.');
     }
-    const uid = Number(fields[2]);\n    const gid = Number(fields[3]);\n    if (!Number.isSafeInteger(uid) || !Number.isSafeInteger(gid)) {\n      throw new Error('Account database returned an out-of-range UID/GID; refusing writable path.');\n    }\n    return { name: fields[0], uid, gid };
+    const uid = Number(fields[2]);
+    const gid = Number(fields[3]);
+    if (!Number.isSafeInteger(uid) || !Number.isSafeInteger(gid)) {
+      throw new Error('Account database returned an out-of-range UID/GID; refusing writable path.');
+    }
+    return { name: fields[0], uid, gid };
   });
   if (accounts.length === 0 || !accounts.some((account) => account.name === serviceUser && account.uid === serviceUid)) {
     throw new Error('Account enumeration is empty or does not include the configured service user; refusing writable groups.');
