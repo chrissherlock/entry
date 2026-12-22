@@ -49,7 +49,7 @@ test('isolated diagnostics correctly quote the skip pattern and record passing t
 
 test('diagnostic failures are reported but do not replace the original shard failure', () => {
   const run = runDiagnostics({
-    'fail.test.js': "import test from 'node:test'; test('fixture fails', () => { throw new Error('expected diagnostic failure'); });"
+    'fail.test.js': "throw new Error('expected diagnostic failure');"
   });
   try {
     assert.equal(run.result.status, 0, run.result.stderr || run.result.stdout);
