@@ -113,12 +113,15 @@ function writeExclusiveAndSync(filePath, bytes, { mode, uid, gid, requireRootOwn
     else if (typeof uid === 'number' && typeof gid === 'number') fs.fchownSync(fd, uid, gid);
     fs.fchmodSync(fd, mode & 0o777);
     fs.fsyncSync(fd);
+  } catch (error) {
+    try { fs.unlinkSync(filePath); } catch {}
+    throw error;
   } finally {
     fs.closeSync(fd);
   }
 }
 
-function atomicRestore(filePath, backupBytes, stat, requireRootOwner) {
+function atomicRestore(filePath, backupBytes, stat, requireRootOwner, syncDirectoryFn) {
   const directory = path.dirname(filePath);
   const temp = path.join(directory, '.' + path.basename(filePath) + '.' + process.pid + '.restore.tmp');
   try {
@@ -199,7 +202,7 @@ export function migrateDeploymentConfig({
     try { fs.unlinkSync(tempPath); } catch {}
     if (committed) {
       try {
-        atomicRestore(filePath, source.bytes, source.stat, requireRootOwner);
+        atomicRestore(filePath, source.bytes, source.stat, requireRootOwner, syncDirectoryFn);
       } catch (restoreError) {
         throw new Error('Config migration failed and automatic rollback also failed. '
           + 'Restore from ' + backupPath + '. Migration error: ' + error.message
