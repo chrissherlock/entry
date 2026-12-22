@@ -12,9 +12,10 @@ export function createPayablesOutboxAdapter({
   erpTreasuryBaseUrl,
   permanentRejectionCodes = [],
 } = {}) {
-  if (!erpTreasuryBaseUrl) throw new Error('erpTreasuryBaseUrl is required for Payables payment hand-off delivery.');
   const books = createBooksOutboxAdapter({ erpBooksBaseUrl, permanentRejectionCodes });
-  const treasuryEndpoint = `${String(erpTreasuryBaseUrl).replace(/\\/+$/, '')}/api/v1/payables/payment-handoffs`;
+  const treasuryEndpoint = erpTreasuryBaseUrl
+    ? `${String(erpTreasuryBaseUrl).replace(/\\/+$/, '')}/api/v1/payables/payment-handoffs`
+    : null;
 
   return {
     name: 'payables-books-and-treasury',
@@ -23,6 +24,11 @@ export function createPayablesOutboxAdapter({
     async deliver(context) {
       if (context.event.event_type !== 'PAYABLES_PAYMENT_HANDOFF_REQUESTED') {
         return books.deliver(context);
+      }
+      if (!treasuryEndpoint) {
+        const error = new Error('Entry.Treasury base URL is not configured for Payables hand-off delivery.');
+        error.code = 'PAYABLES_TREASURY_URL_REQUIRED';
+        throw error;
       }
       const { fetchImpl, authHeaders, idempotencyKey, requestId, traceContext, sourceSystem, moduleGuid, entityId, ledgerId, payload, signal } = context;
       const envelope = { ...payload, idempotencyKey };
