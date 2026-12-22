@@ -71,6 +71,7 @@ export function writeDeploymentConfig({
   });
 
   atomicWriteConfig(filePath, proposed, { requireRootOwner });
+  ensureRuntimeEnvironmentFile(proposed.storage.environmentFile, legacyEnvFile, { requireRootOwner });
   return proposed;
 }
 
@@ -114,6 +115,61 @@ function ensureConfigDirectory(directory, { requireRootOwner }) {
     throw new Error('Creating or updating system-wide deployment config requires root privileges');
   }
   fs.chmodSync(directory, CONFIG_DIRECTORY_MODE);
+}
+
+
+function ensureRuntimeEnvironmentFile(environmentFile, legacyEnvFile, { requireRootOwner }) {
+  const directory = path.dirname(environmentFile);
+  fs.mkdirSync(directory, { recursive: true, mode: CONFIG_DIRECTORY_MODE });
+  const directoryStat = fs.lstatSync(directory);
+  if (directoryStat.isSymbolicLink() || !directoryStat.isDirectory()
+      || (directoryStat.mode & 0o022) !== 0
+      || (requireRootOwner && directoryStat.uid !== 0)) {
+    throw new Error('Runtime environment directory must be a protected, real directory');
+  }
+
+  try {
+    const existing = fs.lstatSync(environmentFile);
+    if (existing.isSymbolicLink() || !existing.isFile()) {
+      throw new Error('Runtime environment file must be a regular, non-symlink file');
+    }
+    if ((existing.mode & 0o022) !== 0 || (requireRootOwner && existing.uid !== 0)) {
+      throw new Error('Existing runtime environment file has unsafe ownership or permissions');
+    }
+    return;
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+
+  let content = '';
+  if (legacyEnvFile && path.resolve(legacyEnvFile) !== path.resolve(environmentFile)) {
+    try {
+      const sourceStat = fs.lstatSync(legacyEnvFile);
+      if (sourceStat.isSymbolicLink() || !sourceStat.isFile()) {
+        throw new Error('Legacy environment file must be a regular, non-symlink file');
+      }
+      content = fs.readFileSync(legacyEnvFile, 'utf8');
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+  }
+
+  const tempPath = path.join(directory, '.' + path.basename(environmentFile) + '.' + process.pid + '.' + Date.now() + '.tmp');
+  let fd;
+  try {
+    fd = fs.openSync(tempPath, 'wx', 0o600);
+    fs.writeFileSync(fd, content, 'utf8');
+    if (requireRootOwner) fs.fchownSync(fd, 0, 0);
+    fs.fchmodSync(fd, requireRootOwner ? CONFIG_FILE_MODE : 0o600);
+    fs.fsyncSync(fd);
+    fs.closeSync(fd);
+    fd = undefined;
+    fs.renameSync(tempPath, environmentFile);
+  } catch (error) {
+    if (fd !== undefined) fs.closeSync(fd);
+    try { fs.unlinkSync(tempPath); } catch {}
+    throw error;
+  }
 }
 
 function atomicWriteConfig(filePath, config, { requireRootOwner }) {
