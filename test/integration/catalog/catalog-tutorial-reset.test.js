@@ -103,7 +103,9 @@ test('tutorial self-service rejects archived and legacy-name-only tutorial candi
     const archived = catalog.createSystem({ name: 'Archived Tutorial', isTutorial: true, provisionModulesNow: false });
     catalog.setSystemArchived(archived.id, true, 'admin');
     const legacy = catalog.createSystem({ name: 'Mazo Resells legacy label', provisionModulesNow: false });
-    catalog.catalogDb.prepare('UPDATE systems SET slug = ? WHERE id = ?').run('tutorial-mazo-resells', legacy.id);
+    // The fixture must be legacy-name/slug-only: explicitly clear the persisted
+    // tutorial marker so this test proves that legacy metadata grants no authority.
+    catalog.catalogDb.prepare('UPDATE systems SET is_tutorial = 0, slug = ? WHERE id = ?').run('tutorial-mazo-resells', legacy.id);
     assert.throws(() => catalog.resetTutorialSystems('tutorial-user', {
       authority: 'tutorial-self-service',
       activeSystemId: archived.id,
