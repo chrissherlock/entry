@@ -701,6 +701,7 @@ This is an internal, Linux-only helper imported by `validate-external-data-dir.m
 
 ```bash
 node --test \
+  test/scripts/preflight-system-data-dir.test.js \
   test/scripts/verify-linux-data-path-trust.test.js \
   test/scripts/validate-external-data-dir.test.js \
   test/scripts/provision-system-data-dir.test.js
