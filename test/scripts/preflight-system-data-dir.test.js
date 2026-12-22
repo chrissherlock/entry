@@ -146,11 +146,12 @@ test('system installer stages and validates the exact release before mutating th
   const configWrite = installer.indexOf('write-deployment-config.mjs');
   const entryDirectoryChown = installer.indexOf('chown "root:$SVC_GROUP" /etc/entry');
   const ocrInstall = installer.indexOf('apt-get install -y -qq tesseract-ocr poppler-utils');
+  const brewOcrInstall = installer.indexOf('brew install tesseract poppler');
   const npmInstall = installer.indexOf('"$NPM_BIN" --prefix "$INSTALL_DIR" install');
   const serviceActivation = installer.indexOf('install-service.sh" --system --data-dir "$DATA_DIR"');
   assert.ok(stagedClone >= 0 && stagedFreshClone >= 0 && stagedClone < preflight && stagedFreshClone < preflight);
   assert.ok(installPathCheck >= 0 && installPathCheck < preflight);
-  for (const mutation of [updateFetch, updateMerge, installClone, configWrite, entryDirectoryChown, ocrInstall, npmInstall, serviceActivation]) {
+  for (const mutation of [updateFetch, updateMerge, installClone, configWrite, entryDirectoryChown, ocrInstall, brewOcrInstall, npmInstall, serviceActivation]) {
     assert.ok(mutation > preflight, 'preflight must precede every installation mutation');
   }
   assert.match(installer, /PREFLIGHT_SHA=.*rev-parse HEAD/);
