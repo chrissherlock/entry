@@ -200,7 +200,7 @@ test('Treasury marks an AP statement line settled only after Books acknowledges 
     const csvText = [
       'external_ref,posted_date,value_date,amount_cents,currency,txn_type,counterparty_name,description',
       'BANK-REF-1,2026-12-22,2026-12-22,-125500,AUD,TRANSFER_OUT,"Example Supplier Pty Ltd","Supplier payment"',
-    ].join('\\n');
+    ].join('\n');
     const imported = service.importStatementCsv({
       accountId: account.id,
       fileName: 'ap-settlement.csv',
