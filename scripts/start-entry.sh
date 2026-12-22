@@ -63,13 +63,39 @@ if ! command -v node >/dev/null 2>&1 && [[ -d "$HOME/.nvm/versions/node" ]]; the
   fi
 fi
 
-# Load optional environment file (.env in repo root or custom ENTRY_ENV_FILE)
+# Load the runtime environment file. System-wide systemd passes the path
+# from the validated deployment config; developer installs retain .env default.
 ENV_FILE="${ENTRY_ENV_FILE:-$REPO_DIR/.env}"
+if [[ "${ENTRY_SYSTEM_WIDE:-}" == "1" ]]; then
+  if [[ -z "${ENTRY_ENV_FILE:-}" || -L "$ENV_FILE" || ! -f "$ENV_FILE" ]]; then
+    echo "Error: configured system-wide runtime environment file is missing or unsafe: $ENV_FILE" >&2
+    exit 1
+  fi
+fi
+if [[ -L "$ENV_FILE" ]]; then
+  echo "Error: refusing to source a symbolic-link runtime environment file: $ENV_FILE" >&2
+  exit 1
+fi
 if [[ -f "$ENV_FILE" ]]; then
   set -a
   # shellcheck disable=SC1090
   source "$ENV_FILE"
   set +a
+fi
+
+# For system-wide services, deployment configuration is authoritative over
+# copied/edited runtime environment values for the deployment-owned settings.
+if [[ "${ENTRY_SYSTEM_WIDE:-}" == "1" ]]; then
+  for key in ENTRY_CONFIG_DATA_DIR ENTRY_CONFIG_HOST ENTRY_CONFIG_PORT ENTRY_CONFIG_NODE_ENV; do
+    if [[ -z "${!key:-}" ]]; then
+      echo "Error: system-wide service is missing $key from its generated unit." >&2
+      exit 1
+    fi
+  done
+  export DATA_DIR="$ENTRY_CONFIG_DATA_DIR"
+  export HOST="$ENTRY_CONFIG_HOST"
+  export PORT="$ENTRY_CONFIG_PORT"
+  export NODE_ENV="$ENTRY_CONFIG_NODE_ENV"
 fi
 
 # Allow explicit NODE_BIN override, otherwise resolve from PATH
@@ -176,10 +202,14 @@ if [[ "$ACTION" == "restart" ]]; then
   echo "Starting Entry on http://localhost:$PORT..."
 fi
 
-# Ensure data and attachments directories exist before startup
-DB_TARGET="${DB_PATH:-$REPO_DIR/data/ledger.db}"
-if [[ "$DB_TARGET" != ":memory:" ]]; then
-  mkdir -p "$(dirname "$DB_TARGET")"
+# Ensure configured persistent data and attachments directories exist before startup.
+# System-wide data storage is provisioned separately before service activation.
+if [[ -n "${DATA_DIR:-}" ]]; then
+  mkdir -p "$DATA_DIR"
+elif [[ -n "${DB_PATH:-}" && "$DB_PATH" != ":memory:" ]]; then
+  mkdir -p "$(dirname "$DB_PATH")"
+else
+  mkdir -p "$REPO_DIR/data"
 fi
 if [[ -n "${ATTACHMENTS_DIR:-}" ]]; then
   mkdir -p "$ATTACHMENTS_DIR"
@@ -188,7 +218,7 @@ fi
 # Apply explicit repository runtime mode (.entry-runtime-mode) so launchd/systemd
 # restarts respect `npm run mode:dev` and `npm run mode:production`.
 MODE_FILE="$REPO_DIR/.entry-runtime-mode"
-if [[ -f "$MODE_FILE" ]]; then
+if [[ "${ENTRY_SYSTEM_WIDE:-}" != "1" && -f "$MODE_FILE" ]]; then
   RUNTIME_MODE="$(tr -d '[:space:]' < "$MODE_FILE")"
   case "$RUNTIME_MODE" in
     development)
