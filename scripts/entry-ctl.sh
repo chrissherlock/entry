@@ -18,7 +18,17 @@ SERVICE_TARGET="${GUI_DOMAIN}/${LABEL}"
 PORT="${PORT:-3000}"
 HEALTH_URL="http://127.0.0.1:${PORT}/livez"
 PID_FILE="${REPO_DIR}/.entry.pid"
-LOG_DIR="${HOME}/Library/Logs"
+OS_NAME="$(uname -s)"
+if [[ "$OS_NAME" == "Darwin" ]]; then
+  LOG_DIR="${HOME}/Library/Logs"
+else
+  if [[ -n "${XDG_STATE_HOME:-}" && "$XDG_STATE_HOME" == /* ]]; then
+    STATE_HOME="$XDG_STATE_HOME"
+  else
+    STATE_HOME="${HOME}/.local/state"
+  fi
+  LOG_DIR="${STATE_HOME}/entry/logs"
+fi
 OUT_LOG="${LOG_DIR}/entry.out.log"
 ERR_LOG="${LOG_DIR}/entry.err.log"
 
@@ -106,7 +116,8 @@ cmd_start() {
   echo "Starting Entry in background (standalone mode)..."
   (
     cd "$REPO_DIR"
-    nohup bash "$SCRIPT_DIR/run-entry.sh" >>"$OUT_LOG" 2>>"$ERR_LOG" </dev/null &
+    ENTRY_LOG_MODE=file ENTRY_LOG_MANAGER=entry-ctl ENTRY_ERR_LOG="$ERR_LOG" ENTRY_OUT_LOG="$OUT_LOG" \
+      nohup bash "$SCRIPT_DIR/run-entry.sh" >>"$OUT_LOG" 2>>"$ERR_LOG" </dev/null &
     echo $! >"$PID_FILE"
   )
   wait_for_health
@@ -195,7 +206,33 @@ cmd_status() {
 }
 
 cmd_logs() {
-  echo "Tailing ${OUT_LOG} and ${ERR_LOG} (Ctrl+C to exit)..."
+  if is_macos_launchd; then
+    echo "Tailing launchd logs: $OUT_LOG and $ERR_LOG (Ctrl+C to exit)..."
+    tail -n 40 -f "$OUT_LOG" "$ERR_LOG"
+    return
+  fi
+
+  if command -v systemctl >/dev/null 2>&1 && systemctl --user is-active --quiet entry.service; then
+    if ! command -v journalctl >/dev/null 2>&1; then
+      echo "journalctl is required to read the active user systemd journal." >&2
+      return 1
+    fi
+    echo "Following user systemd journal: entry.service (Ctrl+C to exit)..."
+    journalctl --user -u entry.service -f
+    return
+  fi
+
+  if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet entry.service; then
+    if ! command -v journalctl >/dev/null 2>&1; then
+      echo "journalctl is required to read the active systemd journal." >&2
+      return 1
+    fi
+    echo "Following system systemd journal: entry.service (Ctrl+C to exit)..."
+    journalctl -u entry.service -f
+    return
+  fi
+
+  echo "Tailing standalone logs: $OUT_LOG and $ERR_LOG (Ctrl+C to exit)..."
   tail -n 40 -f "$OUT_LOG" "$ERR_LOG"
 }
 
