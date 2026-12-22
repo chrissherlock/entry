@@ -246,10 +246,10 @@ flowchart LR
 
 | Method & Path | Purpose | Auth / Role | Request / Response | Key Errors |
 | :--- | :--- | :--- | :--- | :--- |
-| `GET /suppliers` / `POST /suppliers` | List / create suppliers | `supplier:read` / `supplier:manage` (AP Clerk) | `200 { suppliers }` / `201 { supplier }` | `401`, `403`, `409 DUPLICATE_SUPPLIER` |
+| `GET /suppliers` / `POST /suppliers` | List / create suppliers | `supplier:read` (AP Clerk / AP Bill Approver) · `supplier:manage` (AP Clerk) | `200 { suppliers }` / `201 { supplier }` | `401`, `403`, `409 DUPLICATE_SUPPLIER` |
 | `GET /purchase-orders` / `POST /purchase-orders` | List / issue POs | `purchase_order:read/create` (AP Clerk) | `200 { purchaseOrders }` / `201 { purchaseOrder }` | `400`, `403`, `409` |
 | `GET /receipts` / `POST /receipts` | List / record GRN | `receipt:read/create` (AP Clerk) | `200 { receipts }` / `201 { receipt }` | `400`, `403`, `404` |
-| `GET /invoices` / `POST /invoices` | List / capture & 3-way match bill | `bill:read/create` (AP Clerk; AP Bill Approver can read/approve) | `200 { invoices }` / `201` | `400`, `403`, `409 DUPLICATE_INVOICE` |
+| `GET /invoices` / `POST /invoices` | List / capture & 3-way match bill | `bill:read` (AP Clerk / AP Bill Approver) · `bill:create` (AP Clerk) | `200 { invoices }` / `201` | `400`, `403`, `409 DUPLICATE_INVOICE` |
 | `GET /payment-batches` / `POST /payment-batches` | List / draft payment batch | `batch:read/draft` (AP Clerk, AP Bill Approver, AP Payment Releaser read; AP Clerk drafts) | `200 { batches }` / `201 { batch }` | `400`, `403 RUSH_REASON_REQUIRED` |
 | `GET /payment-batches/:id/items` | Inspect batch items and linked invoice/supplier details | `batch:read` (all AP specialists) | `200 { items }` | `403`, `404` |
 | `POST /payment-batches/:id/items`, `/submit`, `/void` | Add item, submit or void draft batch | `batch:draft` (AP Clerk) | `201` / `200` | `403`, `409`, `422` |
