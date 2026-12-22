@@ -155,17 +155,15 @@ grep -nF '<request-id>' ~/Library/Logs/entry.err.log
 
 ### Linux systemd logs
 
-For a user service, inspect the relevant unit name installed on the host:
+The Entry user and system-wide units are both named `entry.service`:
 
 ```bash
-systemctl --user status <entry-unit>
-journalctl --user -u <entry-unit> -n 200 --no-pager
-journalctl --user -u <entry-unit> -f
-```
+# User service
+systemctl --user status entry.service
+journalctl --user -u entry.service -n 200 --no-pager
+journalctl --user -u entry.service -f
 
-For a system-wide Entry installation, the unit is `entry.service`:
-
-```bash
+# System-wide service (use sudo if journal access requires it)
 sudo systemctl status entry.service
 sudo journalctl -u entry.service -n 200 --no-pager
 sudo journalctl -u entry.service -f
