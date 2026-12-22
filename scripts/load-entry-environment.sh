@@ -48,14 +48,22 @@ entry_load_environment() {
   fi
 
   if [[ -f "$env_file" && "${ENTRY_SYSTEM_WIDE:-}" != "1" ]]; then
-    local file_owner file_mode
+    local file_owner file_mode directory_owner directory_mode
+    local env_directory
+    env_directory="$(dirname "$env_file")"
     if [[ "$(uname -s)" == "Darwin" ]]; then
       read -r file_owner file_mode < <(stat -f '%u %Lp' "$env_file")
+      read -r directory_owner directory_mode < <(stat -f '%u %Lp' "$env_directory")
     else
       read -r file_owner file_mode < <(stat -c '%u %a' "$env_file")
+      read -r directory_owner directory_mode < <(stat -c '%u %a' "$env_directory")
     fi
     if [[ "$file_owner" != "$(id -u)" ]] || (( (8#$file_mode & 077) != 0 )); then
       echo "Error: user runtime environment file must be owned by the service user and private (mode 0600 or stricter): $env_file" >&2
+      return 1
+    fi
+    if [[ "$directory_owner" != "$(id -u)" ]] || (( (8#$directory_mode & 022) != 0 )); then
+      echo "Error: parent directory of the user runtime environment file must be service-user-owned and not group/other-writable: $env_directory" >&2
       return 1
     fi
   fi
