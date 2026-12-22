@@ -78,6 +78,15 @@ test('existing deployment config is preserved and only explicit overrides change
     },
     requireRootOwner: false,
   });
+  assert.throws(() => writeDeploymentConfig({
+    filePath: f.configFile,
+    installRoot: '/opt/entry',
+    serviceUser: 'entrysvc',
+    serviceGroup: 'entry',
+    overrides: { storage: { dataDirectory: '/srv/other-data' } },
+    requireRootOwner: false,
+  }), /explicit verified migration workflow/);
+
   const second = writeDeploymentConfig({
     filePath: f.configFile,
     installRoot: '/ignored/new-root',
