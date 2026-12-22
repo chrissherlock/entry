@@ -41,3 +41,40 @@ test('full-unmasked clone refuses attachment symlinks that target files outside 
     fs.rmSync(outsideDir, { recursive: true, force: true });
   }
 });
+
+test('full-unmasked clone preserves nested attachment files without following links', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-clone-nested-'));
+  let catalog = null;
+  try {
+    catalog = createCatalog(dataDir, { skipAutoSeed: true });
+    const source = catalog.createSystem({ name: 'Nested Attachment Source', provisionModulesNow: false });
+    const sourceAttachments = path.join(dataDir, 'systems', source.attachmentsDirname);
+    const nestedDir = path.join(sourceAttachments, 'receipts', '2026');
+    fs.mkdirSync(nestedDir, { recursive: true });
+    fs.writeFileSync(path.join(nestedDir, 'receipt.txt'), 'nested attachment content');
+
+    const cloned = catalog.cloneSystem(
+      source.id,
+      {
+        name: 'Nested Attachment Clone',
+        environment: 'dev',
+        cloneMode: 'full_unmasked',
+        confirmUnmaskedData: true,
+        devPassword: 'ClonePassword123!',
+      },
+      'admin'
+    );
+    const clonedFile = path.join(
+      dataDir,
+      'systems',
+      cloned.system.attachmentsDirname,
+      'receipts',
+      '2026',
+      'receipt.txt'
+    );
+    assert.equal(fs.readFileSync(clonedFile, 'utf8'), 'nested attachment content');
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
