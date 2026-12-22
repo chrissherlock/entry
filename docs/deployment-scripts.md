@@ -4,7 +4,7 @@ This page describes the operational responsibilities and security boundaries of 
 
 ## Deployment configuration
 
-System-wide deployment policy is being consolidated into the versioned, root-owned configuration at /etc/entry/entry.json. See [Entry Deployment Configuration](deployment-configuration.md) for the schema contract, precedence, ownership, lifecycle and migration design. The implementation is tracked by [#762](https://github.com/chrissherlock/entry/issues/762); the existing-installation data migration is tracked by [#761](https://github.com/chrissherlock/entry/issues/761). Do not add new independent deployment defaults to individual scripts: scripts must consume the shared validated configuration reader once #762 is implemented.
+System-wide deployment policy is stored in the versioned, root-owned configuration at `/etc/entry/entry.json`. The installer now validates an existing file before Git/npm updates and bootstraps or updates it before npm lifecycle scripts. See [Entry Deployment Configuration](deployment-configuration.md) for the schema contract, precedence, ownership, lifecycle and migration design. The implementation is tracked by [#762](https://github.com/chrissherlock/entry/issues/762); the existing-installation data migration is tracked by [#761](https://github.com/chrissherlock/entry/issues/761). Do not add new independent deployment defaults to individual scripts: scripts must consume the shared validated configuration reader.
 
 ## Script responsibilities
 
@@ -17,7 +17,8 @@ System-wide deployment policy is being consolidated into the versioned, root-own
 | [`update-env-file.mjs`](../scripts/update-env-file.mjs) | Updates selected `.env` keys while preserving unrelated operator configuration and using an atomic file replacement. | Invoked by `install-entry.sh`; normally not run directly. |
 | [`read-env-file.mjs`](../scripts/read-env-file.mjs) | Reads only `DATA_DIR` and legacy `DB_PATH` from `.env` using a non-executing parser for the installer's quoted-value format. | Internal helper for system-wide path resolution; never sources or evaluates `.env`. |
 | [`resolve-data-dir.mjs`](../scripts/resolve-data-dir.mjs) | Transitional resolver for the current installer path; the system-wide deployment-config integration in #764/#765 will make the validated deployment config authoritative. | Internal helper; writes the resolved absolute path to standard output. |
-| [`read-deployment-config.mjs`](../scripts/read-deployment-config.mjs) | Parses and validates versioned system-wide deployment JSON; rejects unknown keys, unsupported versions, unsafe paths, symlinks and writable config files. | Shared reader for system-wide installer/service/migration tooling; invoked as `node scripts/read-deployment-config.mjs --file /etc/entry/entry.json --require-root-owner`. |
+| [`read-deployment-config.mjs`](../scripts/read-deployment-config.mjs) | Parses and validates versioned system-wide deployment JSON; rejects unknown keys, unsupported versions, unsafe paths, symlinked config/parent paths and writable config files/directories. | Shared reader for system-wide installer/service/migration tooling; invoked as `node scripts/read-deployment-config.mjs --file /etc/entry/entry.json --require-root-owner`. |
+| [`write-deployment-config.mjs`](../scripts/write-deployment-config.mjs) | Creates or updates `/etc/entry/entry.json` atomically, imports legacy non-secret settings once, preserves existing operator values, and provisions the configured runtime environment file without copying secrets into deployment JSON. | Internal helper called by `install-entry.sh` before npm lifecycle scripts; direct invocation requires root and explicit service identity. |
 
 ## Safe reading of data-directory settings
 
@@ -28,7 +29,7 @@ System-wide deployment policy is being consolidated into the versioned, root-own
 - `DATA_DIR`: the configured application data directory.
 - `DB_PATH`: the legacy database-file setting. The caller is responsible for applying the application's documented legacy-path semantics.
 
-It deliberately reads only these keys. Other environment variables, comments, and unrelated lines are ignored.
+The `readEnvPathSettings`/CLI path-reading interface deliberately reads only these keys. The separate `readEnvSettings` interface additionally imports `HOST`, `PORT` and `NODE_ENV` for one-time deployment-config bootstrap; unrelated keys (including secrets) are ignored. Other environment variables, comments, and unrelated lines are ignored.
 
 **It must not be replaced with shell sourcing.** The installer may run with elevated privileges, so evaluating an operator-controlled `.env` file (for example with `source .env`) would allow shell commands and substitutions in that file to execute as the installer user.
 
@@ -172,6 +173,52 @@ node --test test/scripts/read-deployment-config.test.js
 
 Tests cover the checked-in example, default construction, schema shape/version, malformed/unknown/missing values, unsafe paths, file parsing, symlinks, writable permissions, root-owner enforcement and CLI behaviour.
 
+
+## Creating and updating deployment configuration
+
+### `write-deployment-config.mjs`
+
+This helper is the only installer path that creates or updates the persistent system-wide deployment JSON. It delegates validation to `read-deployment-config.mjs` and writes the complete validated object using a same-directory temporary file, restrictive permissions, fsync and atomic rename.
+
+On first creation it:
+
+- creates/protects the config directory and config file;
+- selects the supplied service user/group (it never guesses them);
+- imports legacy `DATA_DIR` first, otherwise the parent directory of legacy `DB_PATH`;
+- imports only `HOST`, `PORT` and `NODE_ENV` as non-secret runtime settings;
+- defaults storage to `/var/lib/entry` only when no legacy storage setting exists;
+- provisions the configured runtime environment file, copying the existing legacy `.env` as data when the target does not already exist.
+
+It does not import unrelated `.env` keys or secrets into deployment JSON. The runtime environment file remains the place for secrets and application-specific settings.
+
+On subsequent runs it reads the existing config and preserves all values except explicitly supplied overrides. The installer passes `--data-dir`, `--host` and `--port` only when the operator supplied those options. An existing data-directory change must be handled through the explicit migration workflow; it must not be treated as a harmless config override.
+
+CLI (system-wide; run as root):
+
+```bash
+sudo node scripts/write-deployment-config.mjs \
+  --file /etc/entry/entry.json \
+  --install-root /opt/entry \
+  --service-user entry --service-group entry \
+  --legacy-env-file /opt/entry/.env
+```
+
+The CLI writes the normalized configuration JSON to standard output for safe machine consumption. Diagnostics go to standard error. It exits nonzero on invalid config, unsafe file/directory ownership or permissions, symlinks, invalid legacy settings, or failed atomic writes. It never prints environment values or secrets.
+
+The installer invokes it after clone (for a first install) or after pre-update validation (for an existing installation), and before `npm install`. The configured runtime environment file is then updated atomically with the effective host, port and data directory, and made readable by the service group without granting write access.
+
+Focused tests:
+
+```bash
+node --test test/scripts/write-deployment-config.test.js test/scripts/read-env-file.test.js
+```
+
+The installer ordering and configuration-preservation checks are in:
+
+```bash
+node --test test/scripts/system-install-tree-permissions.test.js
+```
+
 ## System-wide installation lifecycle
 
 A system-wide installation is Linux-only and is invoked with root privileges through sudo:
@@ -186,9 +233,9 @@ The installer distinguishes a newly cloned tree from an existing checkout:
 
 1. **New clone:** the installer uses a restrictive umask while cloning, installs dependencies, then calls `secure-system-install-tree.sh` for that newly created tree only.
 2. **Existing checkout:** before Git or npm can modify it, the installer checks that the tree is root-owned, has no group/other-writable entries, contains no symlinks, and contains no unsupported special filesystem entries. It refuses an unsafe tree rather than trying to repair it.
-3. **Configuration:** the system-wide `.env` file is assigned to root and the service group with mode `0640`, allowing the service to read configuration without making it writable.
+3. **Configuration:** `/etc/entry/entry.json` is root-owned and not service-writable. The runtime environment file named by `storage.environmentFile` is kept separately, assigned to root and the service group with mode `0640`, allowing the service to read configuration without making it writable.
 4. **Service scripts:** shell scripts are made executable by the owner and service group. Other-user permissions are not broadened.
-5. **Service registration:** the installer invokes `install-service.sh --system --data-dir "$DATA_DIR"` so systemd receives the exact resolved data directory in both its application environment and `ReadWritePaths` sandbox. The service installer resolves the same configuration itself when run directly without an override. `install-service.sh --system --dry-run --data-dir "/var/lib/Entry Data"` prints the fully rendered unit without installing it.
+5. **Service registration:** the installer invokes `install-service.sh --system --data-dir "$DATA_DIR"` so the service generator receives the effective data directory. The service/runtime integration is completed in #765; until then the config and installer persistence work do not by themselves switch the running unit to the external environment file. The service installer resolves the same configuration itself when run directly without an override. `install-service.sh --system --dry-run --data-dir "/var/lib/Entry Data"` prints the fully rendered unit without installing it.
 
 ## Release-tree permission contract
 
