@@ -67,8 +67,8 @@ test('system-wide dry-run renders validated config values and identical data pat
   });
   const result = runSystemDryRun(configPath, ['--data-dir', dataDir]);
   assert.equal(result.status, 0, result.stderr);
-  const escapedData = dataDir.replace(/ /g, '\x20');
-  const escapedEnv = envFile.replace(/ /g, '\x20');
+  const escapedData = dataDir.replace(/ /g, '\\x20');
+  const escapedEnv = envFile.replace(/ /g, '\\x20');
   assert.ok(result.stdout.includes('Environment=ENTRY_CONFIG_DATA_DIR=' + escapedData));
   assert.ok(result.stdout.includes('ReadWritePaths=' + escapedData));
   assert.ok(result.stdout.includes('Environment=ENTRY_ENV_FILE=' + escapedEnv));
