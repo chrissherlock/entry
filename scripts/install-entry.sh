@@ -185,18 +185,70 @@ if [[ "$SYSTEM_WIDE" == "true" ]]; then
       }
     ' "$DATA_DIR" "$INSTALL_DIR"
   fi
-  if [[ -f "$INSTALL_DIR/.env" ]]; then
-    if [[ ! -f "$INSTALL_DIR/scripts/resolve-data-dir.mjs" ]]; then
-      echo "Error: cannot safely preflight the existing .env; scripts/resolve-data-dir.mjs is missing." >&2
-      echo "Update the installer files safely, then retry. The .env file will not be sourced." >&2
+  if [[ "$DATA_DIR_SET" == "true" ]]; then
+    if [[ -f "$INSTALL_DIR/.env" ]]; then
+      if [[ ! -f "$INSTALL_DIR/scripts/resolve-data-dir.mjs" ]]; then
+        echo "Error: cannot safely preflight the existing .env; scripts/resolve-data-dir.mjs is missing." >&2
+        exit 1
+      fi
+      DATA_DIR="$("$NODE_BIN" "$INSTALL_DIR/scripts/resolve-data-dir.mjs" --install-dir "$INSTALL_DIR" --env-file "$INSTALL_DIR/.env" --data-dir "$DATA_DIR")"
+      DATA_DIR_RESOLVED="true"
+    else
+      DATA_DIR="$( "$NODE_BIN" -e 'const path=require("node:path"); process.stdout.write(path.resolve(process.argv[1], process.argv[2])+"\\n")' "$INSTALL_DIR" "$DATA_DIR" )"
+      DATA_DIR_RESOLVED="true"
+    fi
+  else
+    # Inspect existing configuration without executing .env. An explicitly
+    # configured DATA_DIR/DB_PATH remains authoritative; otherwise the old
+    # application default is <install-root>/src/data. Detect meaningful legacy
+    # data before Git/npm can mutate the checkout, then resolve the new
+    # system-wide default only after the updated resolver has been pulled.
+    if [[ -f "$INSTALL_DIR/.env" && ! -f "$INSTALL_DIR/scripts/read-env-file.mjs" ]]; then
+      echo "Error: cannot safely inspect the existing .env; scripts/read-env-file.mjs is missing." >&2
+      echo "Refusing to update an installation whose data-path settings cannot be read safely." >&2
       exit 1
     fi
-    RESOLVE_ARGS=(--install-dir "$INSTALL_DIR" --env-file "$INSTALL_DIR/.env")
-    if [[ "$DATA_DIR_SET" == "true" ]]; then
-      RESOLVE_ARGS+=(--data-dir "$DATA_DIR")
+    if ! "$NODE_BIN" --input-type=module - "$INSTALL_DIR" <<'NODE'
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+const installDir = process.argv[2];
+const envPath = path.join(installDir, '.env');
+let settings = {};
+if (fs.existsSync(envPath)) {
+  const helper = pathToFileURL(path.join(installDir, 'scripts', 'read-env-file.mjs')).href;
+  ({ readEnvPathSettings: settingsReader } = await import(helper));
+  settings = settingsReader(envPath);
+}
+if (Object.hasOwn(settings, 'DATA_DIR') || Object.hasOwn(settings, 'DB_PATH')) process.exit(0);
+const legacy = path.join(installDir, 'src', 'data');
+function containsPersistentEntry(directory) {
+  if (!fs.existsSync(directory)) return false;
+  const stat = fs.lstatSync(directory);
+  if (stat.isSymbolicLink() || !stat.isDirectory()) return true;
+  for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+    const child = path.join(directory, entry.name);
+    if (entry.isSymbolicLink() || entry.isFile()) return true;
+    if (entry.isDirectory() && containsPersistentEntry(child)) return true;
+    if (!entry.isDirectory() && !entry.isFile()) return true;
+  }
+  return false;
+}
+if (containsPersistentEntry(legacy)) {
+  console.error('Legacy application data was found at ' + legacy + '.');
+  console.error('The system-wide default is changing to /var/lib/entry. Do not continue until you have completed the explicit migration described in the deployment guide, or supplied an intentional external --data-dir.');
+  process.exit(23);
+}
+NODE
+    then
+      status=$?
+      if [[ "$status" -eq 23 ]]; then
+        echo "Error: existing data requires an explicit, verified migration before this upgrade can continue." >&2
+      else
+        echo "Error: could not safely inspect legacy data/configuration; refusing the upgrade." >&2
+      fi
+      exit 1
     fi
-    DATA_DIR="$("$NODE_BIN" "$INSTALL_DIR/scripts/resolve-data-dir.mjs" "${RESOLVE_ARGS[@]}")"
-    DATA_DIR_RESOLVED="true"
   fi
 fi
 
@@ -220,7 +272,7 @@ fi
 # already resolved above, before git pull.
 ENV_FILE="$INSTALL_DIR/.env"
 if [[ "$SYSTEM_WIDE" == "true" && "$DATA_DIR_RESOLVED" != "true" ]]; then
-  RESOLVE_ARGS=(--install-dir "$INSTALL_DIR" --env-file "$ENV_FILE")
+  RESOLVE_ARGS=(--install-dir "$INSTALL_DIR" --env-file "$ENV_FILE" --system-wide)
   if [[ "$DATA_DIR_SET" == "true" ]]; then
     RESOLVE_ARGS+=(--data-dir "$DATA_DIR")
   fi
