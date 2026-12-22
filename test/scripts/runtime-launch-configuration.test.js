@@ -19,6 +19,11 @@ function fixture(t) {
 }
 
 function runLoader(f, env = {}) {
+  const envPath = env.ENTRY_ENV_FILE || path.join(f.root, '.env');
+  try {
+    const stat = fs.lstatSync(envPath);
+    if (stat.isFile() && !stat.isSymbolicLink()) fs.chmodSync(envPath, 0o600);
+  } catch {}
   const script = [
     'source "$LOADER"',
     'entry_load_environment "$ROOT"',
@@ -120,6 +125,8 @@ test('run-entry delegates to start-entry and loads the same runtime configuratio
     '',
   ].join('\n'));
   fs.chmodSync(nodeStub, 0o755);
+  fs.chmodSync(path.join(f.root, '.env'), 0o600);
+  fs.chmodSync(path.join(f.root, '.env'), 0o600);
   fs.writeFileSync(path.join(f.root, '.env'), [
     `NODE_BIN=${nodeStub}`,
     'HOST=127.0.0.1',
@@ -161,6 +168,7 @@ test('entry-ctl delegates to an installed systemd user unit instead of starting 
   fs.writeFileSync(curl, '#!/usr/bin/env bash\nexit 0\n');
   fs.chmodSync(curl, 0o755);
   fs.writeFileSync(path.join(f.root, '.env'), 'PORT=3901\nNODE_ENV=development');
+  fs.chmodSync(path.join(f.root, '.env'), 0o600);
   fs.writeFileSync(path.join(f.root, '.entry-runtime-mode'), 'development');
   const capture = path.join(f.root, 'systemctl-calls');
 
