@@ -71,6 +71,63 @@ Treasury must verify the authenticated Payables handoff before creating its cano
 
 Books must not query or depend on a live Payables database at settlement time. Cross-database consistency is established through the signed handoff and Treasury's immutable accepted-handoff record, with stable identifiers and payload digest carried through to the settlement event.
 
+#### Required version-1 event payload shape
+
+The following is the required semantic shape. The final transport envelope continues to supply the signed producer identity, idempotency key, request ID, entity and ledger context; those values must not be trusted from duplicate body fields.
+
+```json
+{
+  "contractVersion": 1,
+  "payables": {
+    "paymentBatchId": 0,
+    "paymentItemId": 0,
+    "invoiceId": 0,
+    "supplierId": 0,
+    "paymentItemIdempotencyKey": "string",
+    "handoffEventId": "string",
+    "handoffPayloadSha256": "64-character lowercase SHA-256"
+  },
+  "booksInvoice": {
+    "ledgerEventId": 0,
+    "journalEntryId": 0,
+    "amountCents": 0,
+    "currency": "AUD"
+  },
+  "treasuryPayment": {
+    "paymentId": 0,
+    "treasuryAccountId": 0,
+    "executionReference": "string",
+    "executionRecordedAt": "ISO-8601 timestamp"
+  },
+  "treasuryTransaction": {
+    "transactionId": 0,
+    "amountCents": 0,
+    "currency": "AUD",
+    "externalReference": "string",
+    "valueDate": "YYYY-MM-DD"
+  },
+  "statementEvidence": {
+    "statementImportId": 0,
+    "statementFileSha256": "64-character lowercase SHA-256",
+    "sourceFormat": "CSV",
+    "parserVersion": "string",
+    "statementLineId": 0,
+    "lineNumber": 0,
+    "parsedRecordSha256": "64-character lowercase SHA-256",
+    "signedAmountCents": 0,
+    "currency": "AUD",
+    "externalReference": "string",
+    "valueDate": "YYYY-MM-DD"
+  }
+}
+```
+
+All numeric IDs and cent values are positive safe integers except statementEvidence.signedAmountCents, which must be negative for an outgoing bank debit; its absolute value must equal the positive Payables, Books and Treasury payment amount. Currency and value date must agree across all applicable records. String IDs such as the Payables handoff event identity must be immutable source identifiers, not display labels.
+
+The Books invoice event ID and journal-entry ID are both required and must not be substituted for one another. The Books ledger-event inbox currently retains a payload hash rather than the full original payload. Therefore the Books implementation must persist a minimal immutable Payables invoice provenance record at invoice posting time (invoice ID, supplier ID, original event ID, journal ID, amount/currency, entity/ledger and Payables module GUID), or introduce an equivalently authoritative Books-owned source record. The settlement handler must validate the referenced invoice identity against that Books-owned provenance; it must not infer invoice identity from free text or rely solely on Treasury repeating an ID.
+
+
+
 ### 5. Initial accounting treatment and strict scope
 
 The initial journal is exactly:
@@ -135,7 +192,7 @@ Do not overload journal_entry_id with the Books event ID, Treasury transaction I
 - **Payment returned after settlement:** preserve the original settlement and journal. Treasury records the returned bank transaction and emits a separately typed, linked return/reversal fact only after bank evidence. Books posts a linked compensating journal restoring AP and reversing the bank effect, subject to the approved period policy.
 - **Correction:** never mutate or delete a posted journal or settlement register. Use linked compensating events/journals and preserve original evidence.
 
-The exact return event name, payload, posting date/period behaviour and whether the supplier liability is reopened automatically or through a Payables exception workflow must be specified before return/reversal implementation. This is a blocking design item for #591, not permission to invent an automatic reversal path.
+The exact return event name, payload, posting date/period behaviour and whether the supplier liability is reopened automatically or through a Payables exception workflow must be specified before return/reversal implementation. This is a separately tracked design dependency [#594](https://github.com/chrissherlock/entry/issues/594), nested under #591. The initial settlement contract must not be marked accepted until the return/reversal boundary and the non-settlement exception states are explicitly resolved.
 
 ### 9. Required implementation sequence
 
