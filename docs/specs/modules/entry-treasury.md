@@ -9,7 +9,7 @@
 | **Codebase Paths** | Backend `apps/treasury/` (`app.js`, `db.js`, `service.js`) · v2 UI `apps/shell/public/v2/workbenches/treasury-workbench.js` · Legacy UI `apps/treasury/public/` |
 | **Database File** | `data/apps/treasury/<slug>.db` |
 | **Governing ADRs** | [ADR-0006](../../adr/0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0008](../../adr/0008-cross-module-domain-ownership-matrix.md), [ADR-0010](../../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0012](../../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md), [ADR-0016](../../adr/0016-receivables-cash-settlement-across-treasury-and-books.md), [ADR-0017](../../adr/0017-shared-csv-parsing.md), [ADR-0018](../../adr/0018-shared-outbox-delivery-infrastructure.md) |
-| **Provenance Sources** | GitHub Issues/PRs `#196`, `#496` · Commits `b3d8e13e`, `579a7c50`, `cae0b70f` · Related Docs: [`docs/operations/treasury-bank-statement-import.md`](../../operations/treasury-bank-statement-import.md), [`docs/specs/accounting-posting-rules-register.md`](../accounting-posting-rules-register.md) |
+| **Provenance Sources** | GitHub Issues/PRs `#196`, `#496`, `#565`, `#566`, `#567` · Commits `b3d8e13e`, `579a7c50`, `cae0b70f` · Related Docs: [`docs/operations/treasury-bank-statement-import.md`](../../operations/treasury-bank-statement-import.md), [`docs/specs/accounting-posting-rules-register.md`](../accounting-posting-rules-register.md) |
 | **Last Source Audit** | `2026-12-22` against `main` |
 
 ---
@@ -254,3 +254,4 @@ Shared RFC-4180 CSV parser (`ADR-0017`), shared outbox dispatcher (`ADR-0018`), 
 | `0.1` | `2026-12-14` | Initial canonical Level 4 module specification for Entry.Treasury. | `7f824254` |
 | `0.2` | `2026-12-20` | Audited cross-module posting rules and bank reconciliation boundaries. | `#227`, `6917cc96` |
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
+| `1.1` | `2026-12-22` | Specified manual Payables execution, independent bank-statement match approval, fixed Books AP settlement, and post-Books operational Payables acknowledgement. | `#565`, `#566`, `#567` |
