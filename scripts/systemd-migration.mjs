@@ -62,6 +62,19 @@ export function createSystemdMigrationController({
   }
 
   return Object.freeze({
+    inspectCurrentUnit() {
+      return captureUnit(target, { requireRootOwner });
+    },
+
+    restoreInspectedUnit(snapshot) {
+      if (!snapshot || typeof snapshot.exists !== 'boolean') {
+        throw new Error('A unit snapshot returned by inspectCurrentUnit is required');
+      }
+      restoreSnapshot(target, snapshot, { requireRootOwner });
+      daemonReload();
+      return Object.freeze({ restored: true });
+    },
+
     stopAndVerifyInactive() {
       run('systemctl', ['stop', serviceName]);
       const activeState = run('systemctl', ['show', '--property=ActiveState', '--value', serviceName]).trim();
@@ -88,10 +101,14 @@ export function createSystemdMigrationController({
           snapshotRestorer(target, previous, { requireRootOwner });
           daemonReload();
         } catch (restoreError) {
-          throw new Error('Systemd unit installation failed and previous unit recovery was incomplete: '
+          const recoveryError = new Error('Systemd unit installation failed and previous unit recovery was incomplete: '
             + error.message + '; recovery: ' + restoreError.message + '; backup: ' + backup.path);
+          recoveryError.previousUnitRestored = false;
+          throw recoveryError;
         }
-        throw new Error('Systemd unit installation failed; previous unit was restored: ' + error.message);
+        const recoveryError = new Error('Systemd unit installation failed; previous unit was restored: ' + error.message);
+        recoveryError.previousUnitRestored = true;
+        throw recoveryError;
       }
       return Object.freeze({ installed: true, unitPath: target, backup, previous });
     },
