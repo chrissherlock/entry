@@ -65,7 +65,7 @@ describe('Per-Module RBAC & Cross-Module SoD Conflict Matrix — Unit Tests (ADR
 
   it('does not count inactive Payables specialist grants as creators or approvers in SoD', () => {
     for (const operationalRole of ['none', 'viewer']) {
-      for (const domainRole of ['ap_clerk', 'ap_approver']) {
+      for (const domainRole of ['ap_clerk', 'ap_approver', 'ap_payment_releaser']) {
         const result = evaluateSodConflicts({
           grants: {
             modules: {
@@ -89,6 +89,10 @@ describe('Per-Module RBAC & Cross-Module SoD Conflict Matrix — Unit Tests (ADR
     });
     assert.ok(!separatedClerk.conflicts.some((conflict) => conflict.ruleCode === 'SOD-HIGH-05'));
     assert.ok(!separatedApprover.conflicts.some((conflict) => conflict.ruleCode === 'SOD-HIGH-05'));
+    const separatedReleaser = evaluateSodConflicts({
+      grants: { modules: { payables: { operationalRole: 'approver', domainRole: 'ap_payment_releaser' } } },
+    });
+    assert.ok(!separatedReleaser.conflicts.some((conflict) => conflict.ruleCode === 'SOD-HIGH-05'));
   });
 
   it('lets specialist domain roles narrow higher tiers without inheriting other specialist duties', () => {
