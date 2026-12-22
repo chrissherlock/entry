@@ -104,6 +104,16 @@ test('#658: authenticated tutorial user can reset only the active tutorial syste
     assert.ok(catalog.getSystemById(own.id), 'active tutorial must survive a malformed-ID request');
     assert.ok(catalog.getSystemById(other.id), 'other tutorial must survive a malformed-ID request');
 
+    const emptyIdAttempt = await postJson(
+      baseUrl,
+      '/api/v1/catalog/tutorial/reset',
+      { systemId: '', signOut: false },
+      cookie
+    );
+    assert.equal(emptyIdAttempt.status, 403);
+    assert.ok(catalog.getSystemById(own.id), 'active tutorial must survive an empty-ID request');
+    assert.ok(catalog.getSystemById(other.id), 'other tutorial must survive an empty-ID request');
+
     const reset = await postJson(
       baseUrl,
       '/api/v1/catalog/tutorial/reset',
