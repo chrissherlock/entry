@@ -114,6 +114,60 @@ test('runtime configuration validates trace limits and returns one shared typed 
   }
 });
 
+test('runtime mode is explicit and production security opt-outs are parsed fail-closed', () => {
+  assert.equal(validateRuntimeConfig({}).config.nodeEnv, 'development');
+  for (const mode of ['development', 'test', 'production', ' PRODUCTION ']) {
+    const result = validateRuntimeConfig({ NODE_ENV: mode });
+    assert.equal(result.ok, true, `NODE_ENV=${mode} should be supported`);
+  }
+  for (const mode of ['', 'prod', 'staging', 'production-like']) {
+    const result = validateRuntimeConfig({ NODE_ENV: mode });
+    assert.equal(result.ok, false, `NODE_ENV=${JSON.stringify(mode)} should be rejected`);
+    assert.ok(result.errors.some((error) => error.includes('NODE_ENV')));
+  }
+
+  const enabledValues = ['1', 'true', 'TRUE', ' yes ', 'on'];
+  for (const value of enabledValues) {
+    const rate = validateRuntimeConfig({ NODE_ENV: 'production', ENTRY_DISABLE_RATE_LIMIT: value });
+    assert.equal(rate.ok, false, `rate-limit bypass ${JSON.stringify(value)} must be rejected in production`);
+    assert.equal(rate.config.disableRateLimit, true);
+
+    const lockout = validateRuntimeConfig({ NODE_ENV: 'production', ENTRY_DISABLE_AUTH_LOCKOUT: value });
+    assert.equal(lockout.ok, false, `auth-lockout bypass ${JSON.stringify(value)} must be rejected in production`);
+    assert.equal(lockout.config.disableAuthLockout, true);
+  }
+
+  const disabledValues = ['0', 'false', 'FALSE', ' no ', 'off'];
+  for (const value of disabledValues) {
+    const result = validateRuntimeConfig({
+      NODE_ENV: 'production',
+      ENTRY_DISABLE_RATE_LIMIT: value,
+      ENTRY_DISABLE_AUTH_LOCKOUT: value,
+    });
+    assert.equal(result.ok, true, `disabled value ${JSON.stringify(value)} should be safe in production`);
+    assert.equal(result.config.disableRateLimit, false);
+    assert.equal(result.config.disableAuthLockout, false);
+  }
+
+  for (const value of ['', 'maybe', '2', 'enabled']) {
+    const result = validateRuntimeConfig({
+      NODE_ENV: 'development',
+      ENTRY_DISABLE_RATE_LIMIT: value,
+    });
+    assert.equal(result.ok, false, `ambiguous opt-out ${JSON.stringify(value)} should be rejected`);
+    assert.ok(result.errors.some((error) => error.includes('ENTRY_DISABLE_RATE_LIMIT')));
+  }
+
+  const developmentOverride = validateRuntimeConfig({
+    NODE_ENV: 'development',
+    ENTRY_DISABLE_RATE_LIMIT: 'yes',
+    ENTRY_DISABLE_AUTH_LOCKOUT: 'on',
+  });
+  assert.equal(developmentOverride.ok, true);
+  assert.equal(developmentOverride.config.disableRateLimit, true);
+  assert.equal(developmentOverride.config.disableAuthLockout, true);
+});
+
 test('buildLivenessMiddleware returns 200 live status with Cache-Control: no-store', () => {
   const middleware = buildLivenessMiddleware();
   const headers = {};
