@@ -38,6 +38,10 @@ entry_load_environment() {
     echo "Error: runtime environment path is not a regular file: $env_file" >&2
     return 1
   fi
+  if [[ -n "${ENTRY_ENV_FILE:-}" && ! -f "$env_file" ]]; then
+    echo "Error: configured runtime environment file does not exist: $env_file" >&2
+    return 1
+  fi
   if [[ "${ENTRY_SYSTEM_WIDE:-}" == "1" && ( -z "${ENTRY_ENV_FILE:-}" || ! -f "$env_file" ) ]]; then
     echo "Error: configured system-wide runtime environment file is missing or unsafe: $env_file" >&2
     return 1
