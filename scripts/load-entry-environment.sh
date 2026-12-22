@@ -20,7 +20,7 @@ entry_load_environment() {
   local inherited_node_env=false
   local mode_file="$repo_dir/.entry-runtime-mode"
   local mode="production"
-  local marker="__ENTRY_ENV_LOAD_OK_${BASHPID}_${RANDOM}__"
+  local marker="__ENTRY_ENV_LOAD_OK_$_${RANDOM}__"
   local loaded_marker=false
   local assignment key
 
@@ -59,7 +59,7 @@ entry_load_environment() {
           continue
           ;;
       esac
-      if [[ ! -v "$key" ]]; then
+      if ! printenv "$key" >/dev/null 2>&1; then
         export "$assignment"
       fi
     done < <(
