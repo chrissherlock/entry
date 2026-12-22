@@ -9,6 +9,7 @@
 
 import crypto from 'node:crypto';
 import { dispatchSharedOutbox } from '../../packages/shared-outbox/index.js';
+import { createPayablesOutboxAdapter } from './treasury-handoff-dispatcher.js';
 import { withTransaction, utcNowIso } from '../../src/models/ledger/db.js';
 
 export class PayablesError extends Error {
@@ -566,6 +567,33 @@ export function createPayablesService(db) {
         INSERT INTO payables_payment_batch_events (batch_id, event_type, actor_id, payload_json)
         VALUES (?, 'APPROVED', ?, ?)
       `).run(Number(batchId), approver, JSON.stringify({ totalCents: Number(batch.totalCents), itemCount: items.length }));
+      const paymentItem = items[0];
+      const handoffIdempotencyKey = `ap_payment_handoff_${Number(paymentItem.id)}`;
+      db.prepare(`
+        INSERT INTO payables_events_outbox (
+          idempotency_key, event_type, aggregate_id, entity_id, ledger_id,
+          effective_date, external_ref, description, payload_json, status
+        ) VALUES (?, 'PAYABLES_PAYMENT_HANDOFF_REQUESTED', ?, ?, ?, ?, ?, ?, ?, 'pending')
+      `).run(
+        handoffIdempotencyKey,
+        Number(paymentItem.id),
+        String(batch.bookId),
+        Number(batch.ledgerId),
+        String(batch.paymentDate || utcNowIso().slice(0, 10)),
+        String(batch.batchNumber || `PAY-${Number(batchId)}`),
+        `Approved supplier payment hand-off ${batch.batchNumber || batchId}`,
+        JSON.stringify({
+          paymentItemId: Number(paymentItem.id),
+          paymentBatchId: Number(batchId),
+          invoiceId: Number(paymentItem.invoiceId),
+          sourceInvoiceEventId: Number(paymentItem.booksEventId),
+          sourceInvoiceJournalEntryId: Number(paymentItem.journalEntryId),
+          amountCents: Number(paymentItem.amountCents),
+          currency: String(paymentItem.currency),
+          preparedBy: String(batch.preparedBy),
+          approvedBy: approver,
+        })
+      );
       return db.prepare(`
         SELECT id, batch_number AS batchNumber, total_cents AS totalCents, currency,
                status, prepared_by AS preparedBy, approved_by AS approvedBy
@@ -622,12 +650,13 @@ export function createPayablesService(db) {
     });
   }
 
-  async function dispatchPayablesOutbox({ erpBooksBaseUrl, authHeaders = {}, moduleGuid = null, fetchImpl = globalThis.fetch, limit = 25, requestTracing = null, traceContext = null, ledgerId = null } = {}) {
+  async function dispatchPayablesOutbox({ erpBooksBaseUrl, erpTreasuryBaseUrl = null, authHeaders = {}, moduleGuid = null, fetchImpl = globalThis.fetch, limit = 25, requestTracing = null, traceContext = null, ledgerId = null } = {}) {
     return dispatchSharedOutbox(db, {
       tableName: 'payables_events_outbox',
       sourceSystem: 'entry.books.ap',
       requestPrefix: 'req_ap',
       erpBooksBaseUrl,
+      deliveryAdapter: createPayablesOutboxAdapter({ erpBooksBaseUrl, erpTreasuryBaseUrl }),
       authHeaders,
       moduleGuid,
       fetchImpl,
@@ -645,6 +674,30 @@ export function createPayablesService(db) {
           }
           db.prepare("UPDATE payables_invoices SET posting_status = 'POSTED', journal_entry_id = ?, books_event_id = ? WHERE id = ?")
             .run(journalEntryId, booksEventId, Number(payload.invoiceId));
+        }
+        if (evt.event_type === 'PAYABLES_PAYMENT_HANDOFF_REQUESTED') {
+          const handoffId = Number(acknowledgement?.receiptId);
+          const itemId = Number(payload?.paymentItemId);
+          const batchId = Number(payload?.paymentBatchId);
+          if (!Number.isSafeInteger(handoffId) || handoffId <= 0 ||
+              !Number.isSafeInteger(itemId) || itemId <= 0 ||
+              !Number.isSafeInteger(batchId) || batchId <= 0) {
+            throw new PayablesError('Treasury hand-off acknowledgement is missing valid identity values.', 502, 'INVALID_TREASURY_HANDOFF_ACKNOWLEDGEMENT');
+          }
+          withTransaction(db, () => {
+            const item = db.prepare("UPDATE payables_payment_items SET status = 'HANDED_TO_TREASURY' WHERE id = ? AND batch_id = ? AND status = 'RESERVED'")
+              .run(itemId, batchId);
+            const batch = db.prepare("UPDATE payables_payment_batches SET status = 'HANDED_TO_TREASURY' WHERE id = ? AND status = 'APPROVED'")
+              .run(batchId);
+            if (Number(item.changes || 0) !== 1 || Number(batch.changes || 0) !== 1) {
+              throw new PayablesError('Payables payment batch changed before Treasury hand-off acknowledgement could be committed.', 409, 'PAYMENT_HANDOFF_STATE_CHANGED');
+            }
+            db.prepare(`
+              INSERT INTO payables_payment_handoff_receipts (
+                payment_item_id, batch_id, treasury_handoff_id, idempotency_key
+              ) VALUES (?, ?, ?, ?)
+            `).run(itemId, batchId, handoffId, String(evt.idempotency_key));
+          });
         }
       },
     });
