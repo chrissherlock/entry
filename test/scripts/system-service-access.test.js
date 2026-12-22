@@ -77,8 +77,8 @@ test('service installer runs access preflight before unit write, daemon-reload a
   const daemonReload = source.indexOf('systemctl daemon-reload', preflight);
   const enable = source.indexOf('systemctl enable --now entry.service', preflight);
   assert.ok(preflight >= 0 && unitWrite > preflight && daemonReload > preflight && enable > preflight);
-  assert.match(source, /--service-user "\\$SVC_USER"/);
-  assert.match(source, /--service-group "\\$SVC_GROUP"/);
+  assert.ok(source.includes('--service-user "$SVC_USER"'));
+  assert.ok(source.includes('--service-group "$SVC_GROUP"'));
   assert.match(source, /verify-system-service-access\\.mjs/);
   assert.match(source, /--dry-run/);
 });
