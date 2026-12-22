@@ -27,7 +27,6 @@ export function updateEnvFile(filePath, updates, { defaults = {}, rename = fs.re
   }
 
   const values = existed ? { ...updates } : { ...defaults, ...updates };
-  if (output.length && !output.at(-1).endsWith('\n')) output[output.length - 1] += '\n';
   for (const [key, value] of Object.entries(values)) {
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) {
       throw new Error(`Invalid environment variable name: ${key}`);
@@ -48,6 +47,7 @@ export function updateEnvFile(filePath, updates, { defaults = {}, rename = fs.re
     present.add(key);
     return `${key}='${values[key].replace(/'/g, "'\\''")}'${newline}`;
   });
+  if (output.length && !output.at(-1).endsWith('\n')) output[output.length - 1] += '\n';
 
   for (const [key, value] of Object.entries(values)) {
     if (!present.has(key)) output.push(`${key}='${value.replace(/'/g, "'\\''")}'\n`);
