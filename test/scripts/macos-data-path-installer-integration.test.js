@@ -17,6 +17,8 @@ test('main macOS user installer verifies the resolved DATA_DIR before runtime mu
   assert.notEqual(platformGate, -1, 'macOS user-mode installer gate exists');
   assert.ok(resolver > platformGate, 'effective DATA_DIR is resolved inside the gate');
   assert.ok(verifier > resolver, 'trust verifier runs after path resolution');
+  assert.ok(installer.indexOf('--allow-missing-target', verifier) > verifier,
+    'only the exact absent default leaf receives the explicit missing-target option');
   assert.ok(runtimeDirectoryMutation > verifier, 'runtime environment directory is not created before verification');
   assert.ok(dependencyInstall > verifier, 'npm lifecycle scripts do not run before verification');
 });
@@ -29,6 +31,8 @@ test('direct macOS LaunchAgent install verifies DATA_DIR before app or launchd m
 
   assert.notEqual(platformGate, -1, 'macOS service branch exists');
   assert.ok(verifier > platformGate, 'direct service installer invokes the verifier');
+  assert.ok(serviceInstaller.indexOf('--allow-missing-target', verifier) > verifier,
+    'direct service installer has the same narrow default-leaf exception');
   assert.ok(appMutation > verifier, 'LaunchAgent directories are not created before verification');
   assert.ok(bootstrap > verifier, 'launchd is not activated before verification');
   assert.match(serviceInstaller, /DATA_DIR_OVERRIDE_SET.*OS_NAME.*Darwin/s,
