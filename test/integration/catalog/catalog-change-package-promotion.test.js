@@ -101,7 +101,7 @@ test('Signed Change Packages enforce DEV -> TEST -> PROD verification gate, tamp
     const originalDate = globalThis.Date;
     const backupStamp = '2026-12-24T12-34-56-789Z';
     const collisionBackupPath = path.join(
-      catalog.backupsDir,
+      path.join(tmpDir, 'backups'),
       `pre-promote-${testSys.slug}-${pkg.version}-${backupStamp}.zip`
     );
     fs.writeFileSync(collisionBackupPath, 'operator backup must survive');
