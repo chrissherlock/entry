@@ -531,3 +531,14 @@ A further review found that the recursive object limit was being applied indepen
 The auditor now validates positive object/depth bounds and target-count limits before traversal, uses set-based duplicate detection, applies one aggregate object budget across ancestors and every recursively audited root, and accounts for the target's DATA_DIR-relative depth when setting each recursive walk's remaining depth. Manifest ordering now uses deterministic code-point ordering rather than locale-sensitive comparison. Each entry is scoped as an inspected ancestor, requested target or recursive descendant, allowing Catalog to validate the relationship between extra manifest entries and the exact requested directory roots.
 
 New regression tests cover aggregate multi-root object exhaustion, excessive target path depth, and operation target lists exceeding the configured object budget. These tests are authored but not executed.
+
+### 2026-12-24 — Review correction: traversal order and aggregate budget enforcement
+
+A focused source review found two gaps in the first aggregate-bounds implementation:
+
+- The final manifest used code-point ordering, but the recursive directory walker still sorted child names with locale-sensitive `String.localeCompare()`. The traversal sequence could therefore vary with the host locale even though the final manifest array was sorted.
+- The top-level auditor checked the aggregate manifest size while adding results, but each recursive root still received the full `maxObjects` limit. A later root could be traversed beyond the remaining aggregate budget before the manifest insertion check rejected it.
+
+The follow-up now uses locale-independent code-unit ordering in the recursive walker and passes only the remaining aggregate object budget into each new recursive root. A regression test makes `String.prototype.localeCompare()` unusable during traversal; another asserts that the later root stops at the remaining aggregate budget rather than being fully inspected.
+
+These changes are source/test-authorship evidence only. The updated tests have not yet been executed; no CI or native macOS verification is claimed.
