@@ -1,5 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { inspectMacOSDataPathObject, verifyMacOSDataPathTrust } from '../../scripts/verify-macos-data-path-trust.mjs';
 
 const root = '/Users/chris/Entry Data';
@@ -384,10 +388,6 @@ test('does not allow callers to apply sticky exceptions to arbitrary macOS direc
 // and ACLs installed by `chmod +a`. The policy-unit tests above use injected
 // filesystem/command adapters; these tests ensure the parser also matches the
 // host OS rather than only its mocked fixtures.
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 
 function nativeAclFixture(t) {
   const created = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-macos-acl-policy-'));
