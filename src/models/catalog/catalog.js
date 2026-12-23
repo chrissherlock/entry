@@ -1950,7 +1950,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const { erpDir, erpDbPath } = getSystemPaths(sys);
     if (erpDbPath) {
       if (generation) {
-        assertSystemBaseReservation(sys, generation);
+        try {
+          assertSystemBaseReservation(sys, generation);
+        } catch (error) {
+          markGenerationManualRepair(generation);
+          throw error;
+        }
       } else if (!fs.existsSync(erpDbPath)) {
         throw new LedgerError('A legacy system without a path generation cannot create a missing ERP database.', 409);
       }
@@ -1994,7 +1999,14 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       throw new LedgerError(`Bookkeeping system "${slug}" not found.`, 404);
     }
     const generation = readSystemPathGeneration(sys);
-    if (generation) assertSystemBaseReservation(sys, generation);
+    if (generation) {
+      try {
+        assertSystemBaseReservation(sys, generation);
+      } catch (error) {
+        markGenerationManualRepair(generation);
+        throw error;
+      }
+    }
 
     const { dbPath, attachmentsDir } = getSystemPaths(sys);
     const systemDirectory = resolveSafePath(resolvedDataDir, `systems/${sys.slug}`);
