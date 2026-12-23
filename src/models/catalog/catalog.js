@@ -443,7 +443,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   if (options.requireStorageTrust === true && !hasStorageTrustAuditor) {
     throw new Error('Catalog storage trust is required but no storage trust auditor was supplied.');
   }
-  if (process.env.NODE_ENV === 'production'
+  const nodeEnvironment = String(process.env.NODE_ENV || 'development').trim().toLowerCase();
+  if (nodeEnvironment === 'production'
     && (options.requireStorageTrust !== true || !hasStorageTrustAuditor)) {
     throw new Error('Production Catalog creation requires a storage trust auditor and mandatory trust enforcement.');
   }
