@@ -2048,8 +2048,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         if (stat.isSymbolicLink() || !stat.isDirectory()) {
           throw new LedgerError('A Catalog directory parent changed filesystem type: ' + current, 409);
         }
-        if (verifiedDirectories && !verifiedDirectories.has(current)) {
-          throw new LedgerError('A Catalog directory was not present in the preflight trust manifest: ' + current, 409);
+        if (verifiedDirectories
+          && !verifiedDirectories.has(current)
+          && !createdDirectories.includes(current)) {
+          throw new LedgerError('A Catalog directory was neither present in the preflight trust manifest nor created by this operation: ' + current, 409);
         }
         continue;
       }
