@@ -378,3 +378,10 @@ This is an implementation checkpoint only. Production Catalog deletion/reset/res
 
 
 The #780 orchestration slice now also includes focused tests for target containment, symlinked ancestors, missing sidecar leaves, recursive target directories, frozen manifests and abort-before-mutation behaviour when a later target is unsafe. The tests are authored but have not yet been executed; no CI or native macOS verification is claimed.
+
+
+### Catalog operation preflight integration — 24 December 2026
+
+The #780 follow-on branch adds frozen cleanup plans and preflight hooks for system deletion, tutorial reset and restore-overwrite in `src/models/catalog/catalog.js`. Deletion preflight precedes the Catalog transaction; tutorial reset preflights all tutorial systems before executing the first cleanup; restore-overwrite preflights its destination set before context closure and writes. Integration tests assert that a failed deletion preflight preserves Catalog rows/files/listeners and that a late tutorial preflight failure leaves all tutorial targets untouched.
+
+The Catalog factory currently receives the auditor through `options.storageTrustAuditor`. Production bootstrap construction and mandatory default enforcement are not yet wired; `requireStorageTrust: true` is available as a fail-closed control but is not enabled by default in this branch. The new tests use injected faulting auditors and do not establish real platform ACL enforcement. Production wiring, full test execution and native macOS verification remain outstanding. See `devdocs/security/catalog-storage-hardening.md` for detailed design and limitations.
