@@ -199,6 +199,23 @@ export function ensureCatalogPathClaimsSchema(db) {
       THEN RAISE(ABORT, 'Catalog path claim overlaps another generation') END;
     END;
 
+    CREATE TRIGGER IF NOT EXISTS trg_catalog_path_prefix_fingerprint_immutable
+    BEFORE UPDATE ON catalog_path_claim_prefixes
+    BEGIN
+      SELECT RAISE(ABORT, 'Catalog path prefix fingerprints are immutable');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_catalog_path_prefix_tombstone_retained
+    BEFORE DELETE ON catalog_path_claim_prefixes
+    WHEN EXISTS (
+      SELECT 1 FROM catalog_path_claims claim
+      WHERE claim.claim_id = OLD.claim_id
+        AND claim.claim_state <> 'released'
+    )
+    BEGIN
+      SELECT RAISE(ABORT, 'Non-released Catalog path prefix fingerprints must be retained');
+    END;
+
     CREATE TRIGGER IF NOT EXISTS trg_catalog_path_claim_generations_immutable
     BEFORE UPDATE OF generation_id, erp_guid ON catalog_path_generations
     BEGIN
