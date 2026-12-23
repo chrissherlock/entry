@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import {
   createLinuxDataPathTrustContext,
   verifyLinuxDataPathTrust,
@@ -71,7 +72,7 @@ export function createCatalogStorageTrustAuditor({
       target: canonicalDataDir, fsApi, runner, platform, uid, username, groupNameForGid,
     });
     const currentUid = uid ?? (typeof process.getuid === 'function' ? process.getuid() : null);
-    const currentUsername = username ?? process.env.USER;
+    const currentUsername = username ?? os.userInfo().username;
     if (!Number.isSafeInteger(currentUid) || currentUid < 0 || !currentUsername) {
       throw new Error('Cannot establish the current macOS user identity for Catalog storage auditing.');
     }
@@ -86,6 +87,7 @@ export function createCatalogStorageTrustAuditor({
     if (!Array.isArray(targets) || targets.length === 0) {
       throw new Error('A non-empty complete Catalog destructive-target list is required.');
     }
+    const targetList = Object.freeze([...targets]);
 
     const manifestByPath = new Map();
     const inspectDirectoryAncestor = (target) => {
@@ -101,7 +103,7 @@ export function createCatalogStorageTrustAuditor({
       }));
     };
 
-    for (const suppliedTarget of targets) {
+    for (const suppliedTarget of targetList) {
       const target = assertContainedTarget(canonicalDataDir, suppliedTarget);
       const relative = path.relative(canonicalDataDir, target);
       const components = relative ? relative.split(path.sep) : [];
@@ -154,7 +156,7 @@ export function createCatalogStorageTrustAuditor({
     ));
     return Object.freeze({
       dataDir: canonicalDataDir,
-      targetCount: targets.length,
+      targetCount: targetList.length,
       inspectedObjectCount: manifest.length,
       manifest,
     });
