@@ -2203,15 +2203,24 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     }
     let fd = null;
     let created = false;
+    let writeError = null;
     try {
       fd = fs.openSync(target, 'wx', 0o600);
       created = true;
       fs.writeFileSync(fd, data);
     } catch (error) {
+      writeError = error;
+    }
+    if (fd !== null) {
+      try {
+        fs.closeSync(fd);
+      } catch (error) {
+        if (!writeError) writeError = error;
+      }
+    }
+    if (writeError) {
       if (created) fs.rmSync(target, { force: true });
-      throw error;
-    } finally {
-      if (fd !== null) fs.closeSync(fd);
+      throw writeError;
     }
   }
 
