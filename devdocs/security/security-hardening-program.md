@@ -594,3 +594,5 @@ The #780 branch adds an isolated child-process regression for direct mandatory-t
 ### Direct Catalog entrypoint umask coverage — 24 December 2026
 
 The #780 branch now protects non-mandatory-trust direct factory and migration-opener calls as well as the mandatory production path. Both non-mandatory branches apply umask `0077` before recursively creating DATA_DIR. New isolated child-process coverage runs both entrypoints under inherited umask `000` and inspects actual root, `systems/`, `backups/` and Catalog DB modes. The regression is authored but **not yet executed**; no runtime acceptance is claimed.
+
+The hostile-umask runtime regression now extends beyond the Catalog root: it creates a tenant and provisions Books, ERP, attachment and satellite-module storage, then checks actual directory and database modes. It expects `0700` directories and `0600` Catalog/tenant/ERP/satellite database files. The test remains unexecuted; no acceptance is inferred from authored coverage.
