@@ -587,9 +587,11 @@ export function createCatalogLegacyPathPlanner({ catalogDb }) {
         const a = plannedClaims[left];
         const b = plannedClaims[right];
         if (!pathsOverlap(a, b)) continue;
-        const sameErp = a.ownerKind === 'erp' && b.ownerKind === 'erp' && a.erpGuid === b.erpGuid;
+        const sameErpOwner = a.ownerKind === 'erp' && b.ownerKind === 'erp' && a.erpGuid === b.erpGuid && a.ownerRef === b.ownerRef;
         const sameUnresolvedOwner = a.ownerKind === 'unresolved' && b.ownerKind === 'unresolved' && a.ownerRef === b.ownerRef;
-        if (!sameErp && !sameUnresolvedOwner) {
+        const exactSameModule = a.comparisonKey === b.comparisonKey && a.moduleGuid === b.moduleGuid && a.moduleType === b.moduleType;
+        const compatibleSameOwner = (sameErpOwner && (a.comparisonKey !== b.comparisonKey || exactSameModule)) || sameUnresolvedOwner;
+        if (!compatibleSameOwner) {
           plannedConflicts.push({
             leftClaimId: a.claimId,
             rightClaimId: b.claimId,
