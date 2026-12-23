@@ -114,7 +114,10 @@ export function inspectMacOSDataPathObject({
   const isFile = typeof stat.isFile === 'function' && stat.isFile();
   if (stat.isSymbolicLink?.() || (objectType === 'directory' && !isDirectory)
     || (objectType === 'file' && !isFile)) {
-    throw new Error('DATA_DIR contains a symlink or unexpected filesystem object: ' + target);
+    const reason = objectType === 'directory'
+      ? 'DATA_DIR contains a symlink or non-directory component: '
+      : 'Catalog path contains a symlink or non-regular object: ';
+    throw new Error(reason + target);
   }
   if (stat.uid !== 0 && stat.uid !== uid) {
     throw new Error('DATA_DIR component is owned by an untrusted UID: ' + target);
