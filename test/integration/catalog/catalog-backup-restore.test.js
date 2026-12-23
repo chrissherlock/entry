@@ -301,3 +301,50 @@ test('Issue #780: restore-overwrite validates an exact manifest again after clos
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+
+test('Issue #780: restore-overwrite refuses an existing pre-restore backup destination without changing target data', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-backup-collision-'));
+  let cat = null;
+  const previousUmask = process.umask();
+  const originalNow = Date.now;
+  try {
+    cat = createCatalog(tmpDir, {
+      skipAutoSeed: true,
+      requireStorageTrust: true,
+      storageTrustAuditor: {
+        dataDir: tmpDir,
+        auditTargets(targets, { optionalTargets = [] } = {}) {
+          return auditCatalogStorageTargets({
+            dataDir: tmpDir,
+            targets,
+            optionalTargets,
+            inspectObject: () => Object.freeze({ verified: true }),
+          });
+        },
+      },
+    });
+    const source = cat.createSystem({ name: 'Backup Collision Source', provisionModulesNow: false });
+    const backup = cat.backupSystemDatabase(source.id, 'admin');
+    const target = cat.createSystem({ name: 'Backup Collision Target', provisionModulesNow: false });
+    const targetAttachments = path.join(cat.systemsDir, target.attachmentsDirname);
+    const attachmentSentinel = path.join(targetAttachments, 'keep-me.txt');
+    fs.writeFileSync(attachmentSentinel, 'target attachment must survive');
+
+    Date.now = () => 123456789;
+    const backupCollisionPath = path.join(cat.systemsDir, `${target.dbFilename}.pre-restore-123456789.bak`);
+    fs.writeFileSync(backupCollisionPath, 'operator backup must survive');
+
+    assert.throws(
+      () => cat.restoreSystemFromZip(backup.buffer, { overwriteSystemId: target.id }, 'admin'),
+      /Pre-restore backup destination already exists; refusing to overwrite/
+    );
+    assert.equal(fs.readFileSync(backupCollisionPath, 'utf8'), 'operator backup must survive');
+    assert.equal(fs.readFileSync(attachmentSentinel, 'utf8'), 'target attachment must survive');
+  } finally {
+    Date.now = originalNow;
+    await cat?.closeAll();
+    process.umask(previousUmask);
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
