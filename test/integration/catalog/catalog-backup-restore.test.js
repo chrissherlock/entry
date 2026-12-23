@@ -8,7 +8,7 @@ import { auditCatalogStorageTargets } from '../../../scripts/catalog-storage-tru
 import { openLeasingDatabase } from '../../../apps/leasing/db.js';
 
 test('Database-Per-System Catalog backup (.zip) and restoreSystemFromZip round-trip DB + attachments', async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-zip-restore-test-'));
+  const tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-zip-restore-test-')));
   let cat = null;
   const previousUmask = process.umask(0o027);
   try {
@@ -140,7 +140,7 @@ test('Database-Per-System Catalog backup (.zip) and restoreSystemFromZip round-t
 
 
 test('Issue #780: restore-as-new root preflight failure preserves the Catalog and filesystem', async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-new-preflight-'));
+  const tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-new-preflight-')));
   let cat = null;
   const unsafe = new Error('untrusted Catalog root before restore-as-new');
   const previousUmask = process.umask();
@@ -184,7 +184,7 @@ test('Issue #780: restore-as-new root preflight failure preserves the Catalog an
 
 
 test('Issue #780: restore-as-new refuses a stale destination without deleting its contents', async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-new-collision-'));
+  const tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-new-collision-')));
   let cat = null;
   const previousUmask = process.umask();
   try {
@@ -226,7 +226,7 @@ test('Issue #780: restore-as-new refuses a stale destination without deleting it
 
 
 test('Issue #780: restore-overwrite preflight failure preserves the target system', async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-preflight-'));
+  const tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-preflight-')));
   let cat = null;
   const unsafe = new Error('unsafe restore destination descendant');
   try {
@@ -266,7 +266,7 @@ test('Issue #780: restore-overwrite preflight failure preserves the target syste
 
 
 test('Issue #780: restore-overwrite validates an exact manifest again after closing the target context', async () => {
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-exact-revalidation-'));
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-exact-revalidation-')));
   let cat = null;
   let auditCalls = 0;
   const previousUmask = process.umask();
@@ -306,7 +306,7 @@ test('Issue #780: restore-overwrite validates an exact manifest again after clos
 
 
 test('Issue #780: restore-overwrite refuses an existing pre-restore backup destination without changing target data', async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-backup-collision-'));
+  const tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-backup-collision-')));
   let cat = null;
   const previousUmask = process.umask();
   const originalNow = Date.now;
