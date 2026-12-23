@@ -333,3 +333,8 @@ The first bounded implementation slice for #780 extracts a Linux object-level tr
 ### 2026-12-24 — macOS Catalog object inspection added
 
 The #780 implementation branch now includes a macOS object-level inspector alongside the Linux inspector. The macOS ACL policy distinguishes directory-child mutation rights from regular-file content/append/deletion/metadata rights, while preserving the existing DATA_DIR wrapper and sticky-ancestor boundary. Focused regular-file tests were added. Native macOS execution has not yet been evidenced; the change remains unverified pending CI and native platform testing. Recursive traversal and destructive-operation preflight are still outstanding.
+
+
+### 2026-12-24 — Shared Catalog descendant traversal added
+
+Added a platform-neutral, bounded recursive auditor that uses an injected platform object inspector, validates directories before descent, rejects symlinks and unsupported objects, fails closed on incomplete traversal, and returns a frozen metadata manifest. Focused traversal tests were added. This is not yet wired to the Linux/macOS inspectors or destructive Catalog operations; no end-to-end trust or preflight guarantee is claimed. Test execution remains pending.
