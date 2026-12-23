@@ -297,6 +297,30 @@ test('legacy planner represents unresolved owners explicitly and adds orphan fil
   assert.equal(ambiguousPlannedClaim.claimState, 'manual_repair');
 });
 
+test('legacy preflight reports conflicts with existing generation reservations', async (t) => {
+  const dataDir = tempDir();
+  let catalog;
+  t.after(async () => {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  catalog = createCatalog(dataDir, { skipAutoSeed: true, disableTraceStore: true });
+  catalog.createSystem({ name: 'Legacy Existing Reservation', provisionModulesNow: true });
+  const report = buildLegacyReport(catalog);
+  const systemDirectory = report.claims.find((claim) => claim.role === 'system-directory');
+  catalog.pathReservations.acquire({
+    operationKey: 'pre-existing-generation',
+    erpGuid: 'erp-pre-existing',
+    targets: [{ targetRole: 'system-directory', relativePath: systemDirectory.relativePath }],
+  });
+
+  const plan = catalog.pathReservations.planLegacyImport({ inventoryId: 'report-with-existing-reservation', report });
+  assert.ok(plan.existingReservationConflicts.some((conflict) => conflict.existingKind === 'generation'));
+  assert.equal(plan.importEnabled, false);
+  assert.equal(plan.requiresOperatorDisposition, true);
+});
+
 test('legacy claim tables fence new reservations across exact and ancestor/descendant paths', async (t) => {
   const dataDir = tempDir();
   let catalog;
