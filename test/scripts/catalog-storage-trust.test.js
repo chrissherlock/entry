@@ -135,6 +135,7 @@ test('manifest explicitly separates inspected targets from permitted missing lea
   });
   assert.deepEqual(result.targetPaths, [absent, present].sort());
   assert.deepEqual(result.missingTargets, [absent]);
+  assert.deepEqual(result.optionalTargets, [absent]);
   assert.ok(Object.isFrozen(result.targetPaths));
   assert.ok(Object.isFrozen(result.missingTargets));
 });
