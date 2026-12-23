@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { verifyLinuxDataPathTrust } from '../../scripts/verify-linux-data-path-trust.mjs';
+import { inspectLinuxDataPathObject, verifyLinuxDataPathTrust } from '../../scripts/verify-linux-data-path-trust.mjs';
 
 function fixture(t, { acl = 'user::rwx\ngroup::---\nother::---\n', outsiderGroups = '' } = {}) {
   const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-path-trust-'));
@@ -205,3 +205,89 @@ test('does not claim Linux policy verification on another platform', (t) => {
 function fallbackGid() {
   return typeof process.getgid === 'function' ? process.getgid() : 1000;
 }
+
+
+test('inspects a private regular file using file-object policy', (t) => {
+  const f = fixture(t);
+  const file = path.join(f.target, 'books.sqlite');
+  fs.writeFileSync(file, 'accounting data', { mode: 0o600 });
+  const result = inspectLinuxDataPathObject({
+    target: file,
+    stat: fs.lstatSync(file),
+    objectType: 'file',
+    serviceUid: f.uid,
+    serviceGid: f.gid,
+    assertTrustedGroup: () => { throw new Error('unexpected group check'); },
+    runner: f.runner,
+  });
+  assert.equal(result.objectType, 'file');
+  assert.equal(result.target, file);
+});
+
+test('rejects a regular file with group or other write permission', (t) => {
+  const f = fixture(t);
+  const file = path.join(f.target, 'books.sqlite');
+  fs.writeFileSync(file, 'accounting data', { mode: 0o600 });
+  fs.chmodSync(file, 0o666);
+  assert.throws(() => inspectLinuxDataPathObject({
+    target: file,
+    stat: fs.lstatSync(file),
+    objectType: 'file',
+    serviceUid: f.uid,
+    serviceGid: f.gid,
+    assertTrustedGroup: () => {},
+    runner: f.runner,
+  }), /writable by everyone/);
+});
+
+test('rejects a regular file owned by an untrusted UID', (t) => {
+  const f = fixture(t);
+  const file = path.join(f.target, 'books.sqlite');
+  fs.writeFileSync(file, 'accounting data', { mode: 0o600 });
+  const stat = fs.lstatSync(file);
+  const untrusted = Object.create(stat);
+  Object.defineProperty(untrusted, 'uid', { value: f.uid + 1000 });
+  assert.throws(() => inspectLinuxDataPathObject({
+    target: file,
+    stat: untrusted,
+    objectType: 'file',
+    serviceUid: f.uid,
+    serviceGid: f.gid,
+    assertTrustedGroup: () => {},
+    runner: f.runner,
+  }), /owned by an untrusted UID/);
+});
+
+test('rejects a regular-file ACL granting write access to an untrusted UID', (t) => {
+  const f = fixture(t, {
+    acl: 'user::rw-\\nuser:2002:rw-\\ngroup::---\\nmask::rw-\\nother::---\\n',
+  });
+  const file = path.join(f.target, 'books.sqlite');
+  fs.writeFileSync(file, 'accounting data', { mode: 0o600 });
+  assert.throws(() => inspectLinuxDataPathObject({
+    target: file,
+    stat: fs.lstatSync(file),
+    objectType: 'file',
+    serviceUid: f.uid,
+    serviceGid: f.gid,
+    assertTrustedGroup: () => {},
+    runner: f.runner,
+  }), /untrusted user/);
+});
+
+test('rejects default ACL entries on regular files', (t) => {
+  const f = fixture(t, {
+    acl: 'user::rw-\\ngroup::---\\nother::---\\ndefault:user::rw-\\ndefault:group::---\\ndefault:other::---\\n',
+  });
+  const file = path.join(f.target, 'books.sqlite');
+  fs.writeFileSync(file, 'accounting data', { mode: 0o600 });
+  assert.throws(() => inspectLinuxDataPathObject({
+    target: file,
+    stat: fs.lstatSync(file),
+    objectType: 'file',
+    serviceUid: f.uid,
+    serviceGid: f.gid,
+    assertTrustedGroup: () => {},
+    runner: f.runner,
+  }), /default ACL entry/);
+});
