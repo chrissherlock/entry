@@ -52,6 +52,8 @@ test('Catalog path inventory is deterministic and strictly read-only for a clean
     assert.deepEqual(first, second);
     assert.equal(first.status, 'clean', JSON.stringify(first.findings));
     assert.equal(first.counts.systems, 1);
+    assert.equal(first.systems.length, 1);
+    assert.equal(first.systems[0].isArchived, false);
     assert.ok(first.modules.length > 0);
     assert.ok(first.claims.some((claim) => claim.role === 'books-db' && claim.ownerRef));
     assert.ok(first.claims.some((claim) => claim.role === 'attachments-directory' && claim.ownerRef));
