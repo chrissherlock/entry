@@ -62,14 +62,16 @@ function demoteToLegacyFixture(catalog, system) {
   db.prepare('DELETE FROM catalog_path_generations WHERE generation_id = ?').run(generationId);
 }
 
-function buildLegacyReport(catalog) {
+function buildLegacyReport(catalog, { mutateModulePaths = true } = {}) {
   const system = catalog.catalogDb.prepare('SELECT * FROM systems ORDER BY id LIMIT 1').get();
   const initialModules = catalog.catalogDb.prepare('SELECT module_guid, erp_guid, module_type FROM erp_modules WHERE erp_guid = ? ORDER BY module_type')
     .all(system.erp_guid);
-  for (const module of initialModules) {
-    if (module.module_type !== 'books') {
-      catalog.catalogDb.prepare('UPDATE erp_modules SET db_filename = ? WHERE module_guid = ?')
-        .run('apps/' + module.module_type + '/default.db', module.module_guid);
+  if (mutateModulePaths) {
+    for (const module of initialModules) {
+      if (module.module_type !== 'books') {
+        catalog.catalogDb.prepare('UPDATE erp_modules SET db_filename = ? WHERE module_guid = ?')
+          .run('apps/' + module.module_type + '/default.db', module.module_guid);
+      }
     }
   }
   const modules = catalog.catalogDb.prepare('SELECT module_guid, erp_guid, module_type, status, db_filename FROM erp_modules WHERE erp_guid = ? ORDER BY module_type')
@@ -367,7 +369,7 @@ test('legacy preflight reports conflicts with existing generation reservations',
 
   catalog = createCatalog(dataDir, { skipAutoSeed: true, disableTraceStore: true });
   catalog.createSystem({ name: 'Legacy Existing Reservation', provisionModulesNow: true });
-  const report = buildLegacyReport(catalog);
+  const report = buildLegacyReport(catalog, { mutateModulePaths: false });
   const systemDirectory = report.claims.find((claim) => claim.role === 'system-directory');
   catalog.pathReservations.acquire({
     operationKey: 'pre-existing-generation',
