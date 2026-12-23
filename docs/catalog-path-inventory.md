@@ -32,7 +32,7 @@ The command does not create the output file itself; shell redirection is the ope
 - Does not call createCatalog(), run schema migrations, create directories, write markers, modify Catalog rows, open tenant databases, read tenant file contents, or change permissions/ACLs.
 - Uses lstat and non-following directory enumeration. A symlink is reported and never traversed.
 - Scans the systems/, erps/ and apps/ storage trees. It records path roles, type, size, mode, UID and GID, but not file contents.
-- Uses stable opaque identity references and SHA-256 path fingerprints. It does not emit system display names, module GUIDs or absolute tenant paths.
+- Uses stable opaque identity references and SHA-256 path fingerprints. It does not emit system display names, module GUIDs or absolute tenant paths. Descendant filenames beneath attachment roots are withheld and represented only by path fingerprints.
 - Sorts claims, filesystem objects and findings for repeatable output. No current timestamp or random identifier is included in the report.
 
 The inventory is a snapshot, not a filesystem lock. Run it while Catalog writes and migration/cleanup jobs are stopped. It does not prevent a concurrent same-UID process or privileged actor from changing files during or after the scan. The supported cross-UID deployment trust boundary is documented in deployment-scripts.md.
