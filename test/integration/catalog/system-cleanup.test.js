@@ -176,3 +176,101 @@ test('Issue #780: destructive cleanup rejects a trust manifest that omits planne
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+
+test('Issue #780: cleanup explicitly classifies only known optional targets and refreshes trust after closing context', async () => {
+  const dataDir = makeTempDir('entry-cleanup-optional-targets-');
+  let catalog = null;
+  let auditCalls = 0;
+  let capturedOptionalTargets = null;
+  let capturedTargets = null;
+  try {
+    catalog = createCatalog(dataDir, {
+      skipAutoSeed: true,
+      storageTrustAuditor: {
+        auditTargets(targets, { optionalTargets = [] } = {}) {
+          auditCalls += 1;
+          capturedTargets = targets;
+          capturedOptionalTargets = optionalTargets;
+          return Object.freeze({});
+        },
+      },
+    });
+    const sys = catalog.createSystem({ name: 'Optional Target Corp', provisionModulesNow: false }, 'admin');
+    const dbPath = path.join(dataDir, 'systems', sys.dbFilename);
+    catalog.deleteSystem(sys.id, 'admin');
+
+    assert.equal(auditCalls, 2, 'preflight and post-close execution revalidation must both run');
+    assert.ok(capturedTargets.includes(dbPath));
+    assert.ok(!capturedOptionalTargets.includes(dbPath), 'primary Books database is required');
+    assert.ok(!capturedOptionalTargets.includes(path.join(dataDir, 'systems', sys.slug)), 'system directory is required');
+    assert.ok(capturedOptionalTargets.includes(dbPath + '-wal'));
+    assert.ok(capturedOptionalTargets.includes(path.join(dataDir, 'apps', 'leasing', sys.slug + '.db')));
+    assert.ok(capturedOptionalTargets.every((target) => capturedTargets.includes(target)));
+    assert.equal(catalog.getSystemById(sys.id), null);
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('Issue #780: failed post-close trust refresh aborts deletion before Catalog rows or files change', async () => {
+  const dataDir = makeTempDir('entry-cleanup-refresh-failure-');
+  let catalog = null;
+  let calls = 0;
+  const unsafe = new Error('trust changed after closing context');
+  try {
+    catalog = createCatalog(dataDir, {
+      skipAutoSeed: true,
+      storageTrustAuditor: {
+        auditTargets() {
+          calls += 1;
+          if (calls === 2) throw unsafe;
+          return Object.freeze({});
+        },
+      },
+    });
+    const sys = catalog.createSystem({ name: 'Refresh Guard Corp', provisionModulesNow: false }, 'admin');
+    const dbPath = path.join(dataDir, 'systems', sys.dbFilename);
+    assert.throws(() => catalog.deleteSystem(sys.id, 'admin'), (error) => error === unsafe);
+    assert.equal(calls, 2);
+    assert.ok(catalog.getSystemById(sys.id), 'Catalog row must remain');
+    assert.ok(fs.existsSync(dbPath), 'Books database must remain');
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('Issue #780: tutorial reset refreshes every target before deleting the first system', async () => {
+  const dataDir = makeTempDir('entry-tutorial-refresh-failure-');
+  let catalog = null;
+  let calls = 0;
+  const unsafe = new Error('second tutorial became unsafe during refresh');
+  try {
+    catalog = createCatalog(dataDir, {
+      skipAutoSeed: true,
+      storageTrustAuditor: {
+        auditTargets() {
+          calls += 1;
+          if (calls === 4) throw unsafe;
+          return Object.freeze({});
+        },
+      },
+    });
+    const first = catalog.createSystem({ name: 'Refresh Tutorial One', isTutorial: true, provisionModulesNow: false }, 'admin');
+    const second = catalog.createSystem({ name: 'Refresh Tutorial Two', isTutorial: true, provisionModulesNow: false }, 'admin');
+    const firstDb = path.join(dataDir, 'systems', first.dbFilename);
+    const secondDb = path.join(dataDir, 'systems', second.dbFilename);
+
+    assert.throws(() => catalog.resetTutorialSystems('admin'), (error) => error === unsafe);
+    assert.equal(calls, 4, 'both initial preflights and both refreshes must complete before deletion');
+    assert.ok(catalog.getSystemById(first.id));
+    assert.ok(catalog.getSystemById(second.id));
+    assert.ok(fs.existsSync(firstDb));
+    assert.ok(fs.existsSync(secondDb));
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
