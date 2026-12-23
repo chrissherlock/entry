@@ -148,7 +148,7 @@ Cleanup must remain coordinated with the durable cleanup lifecycle tracked in #6
 | Delete/reset/restore-overwrite integration with recursive trust preflight | Implemented in the #801 work; latest full macOS suite passed on `e49062be22e2d89ee1073140afd775c761b821f7`; integrated Linux CI remains outstanding |
 | Native macOS live ACL ACE/inherited-ACE parser tests | Passed on macOS 27.2.1 on exact tested commit `e49062be22e2d89ee1073140afd775c761b821f7` (AC-02.4) |
 | Native macOS end-to-end hostile-umask and descendant tests | Outstanding |
-| Operator remediation documentation for unsafe descendants | Outstanding |
+| Operator remediation documentation for unsafe descendants | Documented in §5.8: exact path/reason, stop the blocked operation, inspect the owning component and apply only an explicitly reviewed operator change; no recursive chmod/chown or ACL rewrite |
 
 Passing CI for PR #675 is evidence for the changes covered by that CI run. It is not evidence that the outstanding recursive descendant and destructive-operation requirements are complete.
 
@@ -747,3 +747,20 @@ The user executed the focused Darwin-only ACL tests successfully on macOS, inclu
 ### 2026-12-24 — AC-03.4 object-type and traversal verification
 
 The recursive Catalog storage auditor in `scripts/catalog-storage-trust.mjs` performs `lstat`-based object classification, validates directory ancestors before descent, inspects regular files individually, rejects symlinks and unsupported/special objects, and fails closed on incomplete metadata, enumeration, or inspector results. Focused traversal/object-type regression coverage in `test/scripts/catalog-storage-trust.test.js` includes symlinked ancestors, missing intermediate directories, target containment, recursive roots and aggregate traversal limits. The full user-run macOS `npm test` passed on exact PR #801 code commit `e49062be22e2d89ee1073140afd775c761b821f7`: 1,032 tests / 11 suites, 1,001 passed, 0 failed, 0 cancelled, 31 skipped, 0 todo; 12,575.696958 ms. Environment: macOS 27.2.1, Node.js v26.15.0, npm 11.21.3. The focused Linux recursive-auditor regression suite is also represented by earlier CI run [#51420068451](https://github.com/chrissherlock/entry/actions/runs/51420068451) on snapshot `deac9cb84f775d6076a46991e93b19872593fe90`. The Catalog subsystem and global security programme now reflect the implemented traversal/object-type contract and distinguish it from outstanding integrated Linux CI and broader path-race work. AC-03.4 is VERIFIED. No general TOCTOU elimination is claimed.
+
+
+### 5.8 Unsafe existing data: diagnostics and operator remediation
+
+Trust inspection is read-only. The Linux and macOS object inspectors obtain filesystem metadata and ACL information; they do not call `chmod`, `chown`, `setfacl`, or any ACL-writing command. The recursive/target auditors use metadata and directory enumeration only. A failed inspection must stop the requested operation; Entry must not attempt to repair the object and retry.
+
+Errors identify the path/component and the failed policy class where available (untrusted owner UID, writable mode/group, ACL principal or permission, symlink, unsupported object type, malformed/incomplete ACL, missing inspection utility, unreadable metadata, or incomplete directory enumeration). The caller must preserve the original error and abort before destructive mutation. Preflight regressions verify that a later unsafe target aborts the complete plan and that earlier pre-existing file contents and metadata (mode, UID and GID) remain unchanged.
+
+Operator remediation is an explicit administrative decision, not an Entry side effect:
+
+1. Stop and retain the failed operation; do not retry with weaker trust settings.
+2. Use the reported path to identify the exact unsafe component and inspect its owner, group, mode and ACL using platform-native read-only tools.
+3. Confirm the intended service identity and any shared-user/group requirements with the system owner before changing access.
+4. Apply a narrowly scoped, reviewed ownership/mode/ACL change outside Entry, preserving required operator access and backups/audit records.
+5. Re-run the relevant trust check and then retry the original operation only after the path passes.
+
+Do not recommend blind recursive `chmod`, `chown`, or ACL replacement. A parent-directory issue and a regular-file issue have different permission semantics and must be remediated at the specific reported object. This policy does not eliminate path-based races or grant protection against same-UID/root/privileged actors.
