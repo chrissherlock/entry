@@ -285,8 +285,11 @@ function compatibleLegacyClaims(left, right, exact) {
     left.erpGuid === right.erpGuid && left.ownerRef === right.ownerRef;
   const sameUnresolvedOwner = left.ownerKind === 'unresolved' && right.ownerKind === 'unresolved' &&
     left.ownerRef === right.ownerRef;
-  const exactSameModule = exact && left.moduleGuid === right.moduleGuid && left.moduleType === right.moduleType;
-  return (sameErpOwner && (!exact || exactSameModule)) || sameUnresolvedOwner;
+  const exactSameIdentity = left.moduleGuid
+    ? left.moduleGuid === right.moduleGuid && left.moduleType === right.moduleType
+    : left.targetRole === right.targetRole && right.moduleGuid === null;
+  return (sameErpOwner && (!exact || exactSameIdentity)) ||
+    (sameUnresolvedOwner && (!exact || left.targetRole === right.targetRole));
 }
 
 function plannedNamespaceConflicts(plannedClaims) {
