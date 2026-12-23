@@ -291,6 +291,77 @@ test('failed registration removes every target and releases only after complete 
   }
 });
 
+
+test('failure after satellite provisioning releases the generation only after all target files are removed', async (t) => {
+  const dataDir = tempDir();
+  let catalog;
+  t.after(async () => {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  catalog = createCatalog(dataDir, { skipAutoSeed: true, disableTraceStore: true });
+  catalog.catalogDb.exec(`
+    CREATE TRIGGER force_catalog_create_audit_failure
+    BEFORE INSERT ON catalog_audit_events
+    WHEN NEW.action = 'system.create'
+    BEGIN
+      SELECT RAISE(ABORT, 'forced final provisioning audit failure');
+    END;
+  `);
+
+  assert.throws(
+    () => catalog.createSystem({ name: 'Late Rollback Candidate' }, 'admin'),
+    /forced final provisioning audit failure/i,
+  );
+  catalog.catalogDb.exec('DROP TRIGGER force_catalog_create_audit_failure');
+
+  const row = catalog.catalogDb.prepare(
+    'SELECT generation_id AS generationId, erp_guid AS erpGuid, lifecycle_state AS lifecycleState FROM catalog_path_generations ORDER BY rowid DESC LIMIT 1'
+  ).get();
+  assert.equal(row.lifecycleState, 'retired');
+  const generation = catalog.pathReservations.read({ generationId: row.generationId, erpGuid: row.erpGuid });
+  assert.ok(generation.claims.every((claim) => claim.state === 'released'));
+  for (const claim of generation.claims) {
+    assert.equal(
+      fs.existsSync(path.join(dataDir, ...claim.relativePath.split('/'))),
+      false,
+      `late rollback must remove ${claim.relativePath}`,
+    );
+  }
+  assert.equal(catalog.catalogDb.prepare('SELECT COUNT(*) AS count FROM systems WHERE path_generation_id = ?').get(row.generationId).count, 0);
+});
+
+test('lazy module provisioning failure fences the active generation for manual repair', async (t) => {
+  const dataDir = tempDir();
+  let catalog;
+  t.after(async () => {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  catalog = createCatalog(dataDir, { skipAutoSeed: true, disableTraceStore: true });
+  const system = catalog.createSystem({
+    name: 'Lazy Failure Candidate',
+    enabledModules: ['leases'],
+    provisionModulesNow: false,
+  }, 'admin');
+  const modulePath = path.join(dataDir, 'apps', 'leasing', `${system.slug}.db`);
+  fs.mkdirSync(path.dirname(modulePath), { recursive: true });
+  fs.mkdirSync(modulePath);
+
+  assert.throws(
+    () => catalog.provisionErpModules(system.id, ['leases'], 'admin'),
+  );
+  const generation = catalog.pathReservations.read({
+    generationId: system.pathGenerationId,
+    erpGuid: system.erpGuid,
+  });
+  assert.equal(generation.lifecycleState, 'manual_repair');
+  assert.ok(generation.claims.every((claim) => claim.state === 'manual_repair'));
+  assert.equal(fs.lstatSync(modulePath).isDirectory(), true, 'failed target remains visible for operator repair');
+});
+
 test('operational system and module rows cannot be inserted with a fabricated generation', async (t) => {
   const dataDir = tempDir();
   let catalog;
