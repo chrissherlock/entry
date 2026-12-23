@@ -2669,23 +2669,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     internalOptions = {}
   ) {
     const cleanName = typeof name === 'string' ? name.trim() : '';
-    const scopedOperationKey = internalOptions?.preScopedOperationKey
-      ? provisioningOperationKey
-      : scopeProvisioningOperationKey('create', provisioningOperationKey, cleanName);
-    const existingOperation = scopedOperationKey
-      ? pathReservations.readByOperationKey({ operationKey: scopedOperationKey })
-      : null;
-    const existingOperationSystem = existingOperation
-      ? catalogDb.prepare('SELECT id, name FROM systems WHERE path_generation_id = ? AND erp_guid = ?')
-        .get(existingOperation.generationId, existingOperation.erpGuid)
-      : null;
     const deferPathGenerationActivation = Boolean(internalOptions?.deferPathGenerationActivation);
     if (!cleanName || cleanName.length > 80) {
       throw new LedgerError('System name is required (1–80 characters).', 400);
-    }
-    const dup = catalogDb.prepare('SELECT id FROM systems WHERE name = ?').get(cleanName);
-    if (dup && (!existingOperationSystem || existingOperationSystem.id !== dup.id || existingOperationSystem.name !== cleanName)) {
-      throw new LedgerError(`A bookkeeping system named "${cleanName}" already exists.`, 409);
     }
 
     const catSettings = getCatalogSettings();
@@ -2760,6 +2746,52 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       }
     }
 
+    const adminFingerprint = adminSpec
+      ? (() => {
+          const { password, ...identity } = adminSpec;
+          return {
+            ...identity,
+            passwordDigest: crypto.createHash('sha256').update(password, 'utf8').digest('hex'),
+          };
+        })()
+      : null;
+    const requestFingerprint = internalOptions?.preScopedRequestFingerprint || {
+      operation: 'create',
+      name: cleanName,
+      currency: cleanCurrency,
+      accountingMethod: cleanMethod,
+      fiscalYearStart,
+      fiscalYearEnd,
+      fiscalYearStartMonth,
+      description: String(description || ''),
+      accounts,
+      openingDate,
+      openingDescription,
+      openingBalances,
+      initialAdmin: adminFingerprint,
+      isTutorial: Boolean(isTutorial),
+      environment: normalizeEnvironment(environment),
+      pipelineId: pipelineId ? Number(pipelineId) : null,
+      enabledModules: Array.isArray(enabledModules)
+        ? [...new Set(enabledModules.map((module) => String(module || '').trim().toLowerCase()))].sort()
+        : null,
+      provisionModulesNow: provisionModulesNow !== false,
+    };
+    const scopedOperationKey = internalOptions?.preScopedOperationKey
+      ? provisioningOperationKey
+      : scopeProvisioningOperationKey('create', provisioningOperationKey);
+    const existingOperation = scopedOperationKey
+      ? pathReservations.readByOperationKey({ operationKey: scopedOperationKey, requestFingerprint })
+      : null;
+    const existingOperationSystem = existingOperation
+      ? catalogDb.prepare('SELECT id, name FROM systems WHERE path_generation_id = ? AND erp_guid = ?')
+        .get(existingOperation.generationId, existingOperation.erpGuid)
+      : null;
+    const dup = catalogDb.prepare('SELECT id FROM systems WHERE name = ?').get(cleanName);
+    if (dup && (!existingOperationSystem || existingOperationSystem.id !== dup.id || existingOperationSystem.name !== cleanName)) {
+      throw new LedgerError(`A bookkeeping system named "${cleanName}" already exists.`, 409);
+    }
+
     let provisioningReservation = null;
     let slug = '';
     let dbFilename = '';
@@ -2769,7 +2801,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     let db = null;
     let registered = null;
     try {
-      provisioningReservation = reserveNewSystemPaths(cleanName, scopedOperationKey);
+      provisioningReservation = reserveNewSystemPaths(cleanName, scopedOperationKey, requestFingerprint);
       if (provisioningReservation.existing && provisioningReservation.lifecycleState === 'active') {
         const existingRow = catalogDb.prepare(
           'SELECT id FROM systems WHERE path_generation_id = ? AND erp_guid = ?'
