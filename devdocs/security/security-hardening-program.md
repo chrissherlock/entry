@@ -368,3 +368,10 @@ A source trace of the Catalog lifecycle refined the #780 integration order. \`de
 ### 2026-12-24 — Catalog object-inspector CI verified
 
 The corrected object-inspector and recursive-auditor source/test snapshot at \`deac9cb84f775d6076a46991e93b19872593fe90\` passed GitHub Actions run [#51420068451](https://github.com/chrissherlock/entry/actions/runs/51420068451): all four Node.js test shards, Playwright browser acceptance, PDF extraction, Tesseract OCR and dependency security audit succeeded. This is Linux CI evidence with mocked macOS policy tests, not native macOS verification. Production Catalog wiring, complete destructive-target preflight and no-partial-mutation tests remain outstanding.
+
+
+### Catalog descendant trust orchestration — 24 December 2026
+
+The #780 follow-on branch adds `scripts/catalog-storage-trust.mjs`, a platform-aware orchestration primitive that combines the existing Linux/macOS DATA_DIR ancestor verifiers, object inspectors and bounded recursive auditor. It accepts an operation's target list and returns a frozen metadata manifest after inspecting existing ancestors, target files and recursive target directories. Missing leaves are permitted for cleanup targets.
+
+This is an implementation checkpoint only. Production Catalog deletion/reset/restore callers are not wired to it, and complete preflight/no-partial-mutation behaviour is not established. Tests and native macOS verification remain pending. See the Catalog subsystem document for design details and caveats.
