@@ -4253,46 +4253,83 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
 
-    const buildRestoreFilePlan = (targetSlug, attachmentsDirname, targetErpDbPath) => ({
-      attachmentPaths: attachmentFiles.map((att) =>
+    const buildRestoreFilePlan = ({
+      targetSystemId = null,
+      targetSlug,
+      targetErpGuid = '',
+      booksDbPath,
+      attachmentsDir,
+      attachmentsDirname,
+      targetErpDbPath,
+      preRestoreBackupPath = null,
+    }) => {
+      const booksSidecars = Object.freeze([
+        `${booksDbPath}-wal`,
+        `${booksDbPath}-shm`,
+        `${booksDbPath}-journal`,
+      ]);
+      const erpSidecars = Object.freeze(targetErpDbPath ? [
+        `${targetErpDbPath}-wal`,
+        `${targetErpDbPath}-shm`,
+        `${targetErpDbPath}-journal`,
+      ] : []);
+      const attachmentPaths = Object.freeze(attachmentFiles.map((att) =>
         catalogStoragePath(
           `systems/${attachmentsDirname}/${att.relPath}`,
           'Restored attachment path'
         )
-      ),
-      erpDbPath: targetErpDbPath,
-      appTargets: appDbEntries.map(({ appDir, data }) => ({
-        appDir,
-        data,
-        destDir: catalogStoragePath(`apps/${appDir}`, 'Module storage directory'),
-        destPath: catalogDatabasePath(`apps/${appDir}/${targetSlug}.db`, 'Module database path'),
-      })),
-    });
+      ));
+      const appTargets = Object.freeze(appDbEntries.map(({ appDir, data }) => {
+        const destPath = catalogDatabasePath(`apps/${appDir}/${targetSlug}.db`, 'Module database path');
+        return Object.freeze({
+          appDir,
+          data,
+          destDir: catalogStoragePath(`apps/${appDir}`, 'Module storage directory'),
+          destPath,
+          sidecars: Object.freeze([
+            `${destPath}-wal`,
+            `${destPath}-shm`,
+            `${destPath}-journal`,
+          ]),
+        });
+      }));
+      return Object.freeze({
+        targetIdentity: Object.freeze({
+          systemId: targetSystemId,
+          slug: targetSlug,
+          erpGuid: targetErpGuid,
+        }),
+        booksDbPath,
+        booksSidecars,
+        preRestoreBackupPath,
+        attachmentsDir,
+        attachmentPaths,
+        erpDbPath: targetErpDbPath,
+        erpSidecars,
+        appTargets,
+      });
+    };
 
-    const writeAttachments = (targetAttachmentsDir, attachmentPaths) => {
-      fs.rmSync(targetAttachmentsDir, { recursive: true, force: true });
-      fs.mkdirSync(targetAttachmentsDir, { recursive: true });
+    const writeAttachments = (plan) => {
+      fs.rmSync(plan.attachmentsDir, { recursive: true, force: true });
+      fs.mkdirSync(plan.attachmentsDir, { recursive: true });
       for (let index = 0; index < attachmentFiles.length; index += 1) {
-        const dest = attachmentPaths[index];
+        const dest = plan.attachmentPaths[index];
         fs.mkdirSync(path.dirname(dest), { recursive: true });
         fs.writeFileSync(dest, attachmentFiles[index].data);
       }
     };
 
-    const writeErpAndAppDbs = (targetSlug, plan) => {
-      notifySystemDeleted(targetSlug);
+    const writeErpAndAppDbs = (plan) => {
+      notifySystemDeleted(plan.targetIdentity.slug);
       if (erpDbBytes && plan.erpDbPath) {
         fs.mkdirSync(path.dirname(plan.erpDbPath), { recursive: true });
-        fs.rmSync(`${plan.erpDbPath}-wal`, { force: true });
-        fs.rmSync(`${plan.erpDbPath}-shm`, { force: true });
-        fs.rmSync(`${plan.erpDbPath}-journal`, { force: true });
+        for (const sidecar of plan.erpSidecars) fs.rmSync(sidecar, { force: true });
         fs.writeFileSync(plan.erpDbPath, erpDbBytes);
       }
       for (const target of plan.appTargets) {
         fs.mkdirSync(target.destDir, { recursive: true });
-        fs.rmSync(`${target.destPath}-wal`, { force: true });
-        fs.rmSync(`${target.destPath}-shm`, { force: true });
-        fs.rmSync(`${target.destPath}-journal`, { force: true });
+        for (const sidecar of target.sidecars) fs.rmSync(sidecar, { force: true });
         fs.writeFileSync(target.destPath, target.data);
       }
     };
@@ -4304,22 +4341,31 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         throw new LedgerError('Target bookkeeping system to overwrite was not found.', 404);
       }
       const { dbPath, attachmentsDir, erpDbPath } = getSystemPaths(target);
-      const restorePlan = buildRestoreFilePlan(target.slug, target.attachmentsDirname, erpDbPath);
       const bakPath = fs.existsSync(dbPath)
         ? catalogStoragePath(
             `systems/${target.dbFilename}.pre-restore-${Date.now()}.bak`,
             'Pre-restore backup path'
           )
         : null;
+      const restorePlan = buildRestoreFilePlan({
+        targetSystemId: target.id,
+        targetSlug: target.slug,
+        targetErpGuid: target.erpGuid || '',
+        booksDbPath: dbPath,
+        attachmentsDir,
+        attachmentsDirname: target.attachmentsDirname,
+        targetErpDbPath: erpDbPath,
+        preRestoreBackupPath: bakPath,
+      });
 
-      closeSystemContext(target.slug);
-      if (bakPath) fs.copyFileSync(dbPath, bakPath);
-      fs.rmSync(`${dbPath}-wal`, { force: true });
-      fs.rmSync(`${dbPath}-shm`, { force: true });
-      fs.rmSync(`${dbPath}-journal`, { force: true });
-      fs.writeFileSync(dbPath, dbBytes);
-      writeAttachments(attachmentsDir, restorePlan.attachmentPaths);
-      writeErpAndAppDbs(target.slug, restorePlan);
+      closeSystemContext(restorePlan.targetIdentity.slug);
+      if (restorePlan.preRestoreBackupPath) {
+        fs.copyFileSync(restorePlan.booksDbPath, restorePlan.preRestoreBackupPath);
+      }
+      for (const sidecar of restorePlan.booksSidecars) fs.rmSync(sidecar, { force: true });
+      fs.writeFileSync(restorePlan.booksDbPath, dbBytes);
+      writeAttachments(restorePlan);
+      writeErpAndAppDbs(restorePlan);
 
       // Re-open to run any migrations & update catalog metadata
       const ctx = getSystemContext(target.slug);
@@ -4383,12 +4429,19 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const attachmentsDir = catalogStoragePath(`systems/${attachmentsDirname}`, 'Restored attachments directory');
     catalogStoragePath(`erps/${erpGuid}`, 'Restored ERP directory');
     const erpDbPath = catalogDatabasePath(erpDbFilename, 'Restored ERP database path');
-    const restorePlan = buildRestoreFilePlan(slug, attachmentsDirname, erpDbPath);
     catalogStoragePath(`systems/${slug}`, 'Restored system directory');
+    const restorePlan = buildRestoreFilePlan({
+      targetSlug: slug,
+      targetErpGuid: erpGuid,
+      booksDbPath: dbPath,
+      attachmentsDir,
+      attachmentsDirname,
+      targetErpDbPath: erpDbPath,
+    });
 
     try {
-      fs.writeFileSync(dbPath, dbBytes);
-      writeAttachments(attachmentsDir, restorePlan.attachmentPaths);
+      fs.writeFileSync(restorePlan.booksDbPath, dbBytes);
+      writeAttachments(restorePlan);
 
       // Open restored DB, ensure migrations, and sync ledger #1's name with finalName
       const db = createDatabase(dbPath, { attachmentsDir });
@@ -4416,7 +4469,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       });
 
       closeSystemContext(registered.slug);
-      writeErpAndAppDbs(registered.slug, restorePlan);
+      writeErpAndAppDbs(restorePlan);
 
       recordCatalogEvent(actorUsername, 'system.restore', registered.slug, registered.name, {
         attachmentsRestored: attachmentFiles.length,
