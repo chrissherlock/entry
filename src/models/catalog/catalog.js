@@ -2597,7 +2597,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     internalOptions = {}
   ) {
     const cleanName = typeof name === 'string' ? name.trim() : '';
-    const scopedOperationKey = scopeProvisioningOperationKey('create', provisioningOperationKey, cleanName);
+    const scopedOperationKey = internalOptions?.preScopedOperationKey
+      ? provisioningOperationKey
+      : scopeProvisioningOperationKey('create', provisioningOperationKey, cleanName);
     const existingOperation = scopedOperationKey
       ? pathReservations.readByOperationKey({ operationKey: scopedOperationKey })
       : null;
@@ -3854,11 +3856,20 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           provisioningOperationKey: scopedOperationKey,
         },
         actorUsername,
-        { deferPathGenerationActivation: true }
+        { deferPathGenerationActivation: true, preScopedOperationKey: true }
       );
-      const tgtCtx = getSystemContext(created.slug);
+      if (created.provisioningOperationReplayed) {
+        return {
+          system: created,
+          cloneMode: 'structure_only',
+          deidentifySummary: null,
+          userMigrationSummary: null,
+          operationAlreadyCompleted: true,
+        };
+      }
       let userMigrationSummary;
       try {
+        const tgtCtx = getSystemContext(created.slug);
         applyConfigPackage(snapshot, tgtCtx.db, {
           actorUsername,
           packageVersion: 'structure-clone',
@@ -3872,6 +3883,26 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
               bootstrapUsername: bootstrapUser,
             })
           : { migratedCount: 0, pendingConfirmationCount: 0 };
+        recordCatalogEvent(actorUsername, 'system.clone', created.slug, created.name, {
+          sourceSlug: source.slug,
+          cloneMode: 'structure_only',
+          environment: cleanEnv,
+          userPasswordMode: cleanPwMode,
+          disableMigratedUntilConfirmed: Boolean(disableMigratedUntilConfirmed),
+          ...userMigrationSummary,
+        });
+        const completedSystem = getSystemById(created.id);
+        pathReservations.transition({
+          generationId: created.pathGenerationId,
+          erpGuid: created.erpGuid,
+          action: 'activate',
+        });
+        return {
+          system: completedSystem,
+          cloneMode: 'structure_only',
+          deidentifySummary: null,
+          userMigrationSummary,
+        };
       } catch (error) {
         try {
           pathReservations.transition({
@@ -3884,20 +3915,6 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         }
         throw error;
       }
-      recordCatalogEvent(actorUsername, 'system.clone', created.slug, created.name, {
-        sourceSlug: source.slug,
-        cloneMode: 'structure_only',
-        environment: cleanEnv,
-        userPasswordMode: cleanPwMode,
-        disableMigratedUntilConfirmed: Boolean(disableMigratedUntilConfirmed),
-        ...userMigrationSummary,
-      });
-      return {
-        system: getSystemById(created.id),
-        cloneMode: 'structure_only',
-        deidentifySummary: null,
-        userMigrationSummary,
-      };
     }
 
     // Full data clone (de-identified by default, or full_unmasked when explicitly confirmed & audited)
