@@ -3704,8 +3704,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       let attachmentsCopied = 0;
       if (cleanMode === 'full_unmasked' && srcAttachmentsDir && fs.existsSync(srcAttachmentsDir)) {
         for (const entry of fs.readdirSync(srcAttachmentsDir)) {
-          const fromPath = path.join(srcAttachmentsDir, entry);
-          if (fs.statSync(fromPath).isFile()) {
+          const fromPath = resolveSafePath(srcAttachmentsDir, entry);
+          const sourceStat = fs.lstatSync(fromPath);
+          if (sourceStat.isSymbolicLink()) {
+            throw new LedgerError('Clone source attachments cannot contain symbolic links.', 409);
+          }
+          if (sourceStat.isFile()) {
             fs.copyFileSync(fromPath, resolveSafePath(tgtAttachmentsDir, entry), fs.constants.COPYFILE_EXCL);
             attachmentsCopied += 1;
           }
