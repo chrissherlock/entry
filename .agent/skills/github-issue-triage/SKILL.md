@@ -126,3 +126,6 @@ For every issue triage or execution workflow, also follow [devdocs/development/i
 - Maintain typed relationships, PR/commit register, concise dated update log, technical-document links and exact verification evidence.
 - Separate implementation from execution/verification; a checkbox is complete only when its stated evidence exists.
 - Before closure, reconcile parent criteria, child completion, merged PR state, documentation and test evidence. Never close solely because a checklist is checked.
+
+## Acceptance-criteria readability
+When writing or revising acceptance criteria, follow section 14 of the canonical issue standard. Keep each gate concise and independently testable. Put shared dependencies/constraints once under the parent acceptance group as a short bulleted reference list; group related issues by workstream, link each issue once, and state ownership boundaries once. Do not repeat long linked issue-title chains or identical criterion paragraphs in every sub-gate. Preserve stable IDs, all dependencies, and all acceptance obligations when simplifying wording. Update the live progress dashboard to match the revised gate descriptions.
