@@ -333,3 +333,31 @@ test('mandatory-trust getSystemContext refuses to recreate a missing Books datab
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+
+test('mandatory-trust getSystemContext audits before opening Books or creating sidecars', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-context-root-audit-'));
+  let catalog = null;
+  const unsafe = new Error('untrusted DATA_DIR before lazy context open');
+  const previousUmask = process.umask();
+  try {
+    const auditor = trustedAuditor(dataDir);
+    catalog = createCatalog(dataDir, { skipAutoSeed: true, requireStorageTrust: true, storageTrustAuditor: auditor });
+    const source = catalog.createSystem({ name: 'Context Audit Refusal', provisionModulesNow: false });
+    catalog.closeSystemContext(source.slug);
+    const booksPath = path.join(dataDir, 'systems', source.dbFilename);
+    const walPath = booksPath + '-wal';
+    const shmPath = booksPath + '-shm';
+    fs.rmSync(walPath, { force: true });
+    fs.rmSync(shmPath, { force: true });
+    auditor.auditTargets = () => { throw unsafe; };
+    assert.throws(() => catalog.getSystemContext(source.slug), (error) => error === unsafe);
+    assert.equal(fs.existsSync(booksPath), true);
+    assert.equal(fs.existsSync(walPath), false);
+    assert.equal(fs.existsSync(shmPath), false);
+  } finally {
+    await catalog?.closeAll();
+    process.umask(previousUmask);
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
