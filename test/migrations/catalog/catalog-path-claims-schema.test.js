@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createCatalog } from '../../../src/models/catalog/catalog.js';
+import { ensureCatalogPathClaimsSchema } from '../../../src/models/catalog/path-claims-schema.js';
 
 function tempDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'entry-catalog-path-claims-'));
@@ -119,9 +120,21 @@ test('different generations cannot claim exact, ancestor or descendant paths; sa
   }), /UNIQUE constraint failed|overlaps another generation/i);
 
   assert.throws(() => {
-    createClaim(db, { id: 'g2-child', generationId: 'g2', key: 'full-child', depth: 3 });
-    addPrefixes(db, 'g2-child', 'g2', ['prefix-systems', 'prefix-parent', 'full-child']);
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      createClaim(db, { id: 'g2-child', generationId: 'g2', key: 'full-child', depth: 3 });
+      addPrefixes(db, 'g2-child', 'g2', ['prefix-systems', 'prefix-parent', 'full-child']);
+      db.exec('COMMIT');
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
   }, /overlaps another generation/i);
+  assert.equal(
+    db.prepare("SELECT COUNT(*) AS count FROM catalog_path_claims WHERE claim_id = 'g2-child'").get().count,
+    0,
+    'failed claim plus prefix insertion must roll back atomically',
+  );
 
   createClaim(db, { id: 'g1-child', generationId: 'g1', key: 'full-child', depth: 3 });
   addPrefixes(db, 'g1-child', 'g1', ['prefix-systems', 'prefix-parent', 'full-child']);
@@ -129,9 +142,10 @@ test('different generations cannot claim exact, ancestor or descendant paths; sa
   createGeneration(db, 'g3');
   createClaim(db, { id: 'g3-child-existing', generationId: 'g3', key: 'full-child-2', depth: 3 });
   addPrefixes(db, 'g3-child-existing', 'g3', ['prefix-systems', 'prefix-child-dir', 'full-child-2']);
+  createGeneration(db, 'g4');
   assert.throws(() => createClaim(db, {
     id: 'g4-parent', generationId: 'g4', key: 'prefix-child-dir', depth: 2,
-  }), /FOREIGN KEY constraint failed|overlaps another generation/i);
+  }), /overlaps another generation/i);
 });
 
 test('tombstones retain blocking fingerprints and claim rows cannot be cascade-deleted', async (t) => {
@@ -153,6 +167,45 @@ test('tombstones retain blocking fingerprints and claim rows cannot be cascade-d
   createClaim(db, { id: 'new-claim', generationId: 'new-generation', key: 'prefix-new', depth: 3 });
   assert.throws(() => addPrefixes(db, 'new-claim', 'new-generation', ['prefix-old-root', 'prefix-old-root-dir', 'prefix-new']), /overlaps another generation/i);
   assert.throws(() => db.prepare('DELETE FROM catalog_path_generations WHERE generation_id = ?').run('old-generation'), /FOREIGN KEY constraint failed/i);
+});
+
+
+test('path-claim schema migration rolls back all DDL when interrupted inside the Catalog transaction', () => {
+  const db = new DatabaseSync(':memory:');
+  try {
+    db.exec(`
+      CREATE TABLE catalog_settings (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        path_claim_hmac_secret TEXT NOT NULL DEFAULT ''
+      );
+      INSERT INTO catalog_settings (id) VALUES (1);
+    `);
+    db.exec('BEGIN IMMEDIATE');
+    const failingDb = new Proxy(db, {
+      get(target, property) {
+        if (property === 'exec') {
+          return (sql) => {
+            if (sql.includes('CREATE TABLE IF NOT EXISTS catalog_path_claims')) {
+              return target.exec(`${sql}\\nCREATE TABL injected_path_schema_failure;`);
+            }
+            return target.exec(sql);
+          };
+        }
+        const value = Reflect.get(target, property, target);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+    assert.throws(() => ensureCatalogPathClaimsSchema(failingDb), /syntax error/i);
+    db.exec('ROLLBACK');
+    const tables = db.prepare(
+      "SELECT name FROM sqlite_schema WHERE type = 'table' AND name LIKE 'catalog_path_%'"
+    ).all();
+    assert.deepEqual(tables, [], 'all path schema DDL must roll back together');
+    assert.equal(db.prepare('SELECT path_claim_hmac_secret FROM catalog_settings WHERE id = 1').get().path_claim_hmac_secret, '');
+  } finally {
+    if (db.isTransaction) db.exec('ROLLBACK');
+    db.close();
+  }
 });
 
 test('legacy Catalog upgrades additively and repeated startup is idempotent', async (t) => {
