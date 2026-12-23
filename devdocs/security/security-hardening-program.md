@@ -404,3 +404,14 @@ The normal server bootstrap now has source-level wiring for the platform-aware C
 The #780 source review found that a frozen manifest and matching count did not prove that every planned destructive path was represented. It also identified ambiguous missing-parent handling and duplicate normalized targets. The #780 follow-on now rejects missing intermediate directories and duplicate normalized paths, records canonical target paths and absent leaves separately, and checks exact immutable target-set coverage at Catalog preflight and execution. Regression tests were added for these cases, including fail-closed behaviour when the cleanup manifest omits planned targets.
 
 This is implementation/test-authorship evidence only; no test execution or CI result is claimed. The absent-target policy remains too broad until callers explicitly distinguish optional sidecars from required DB/directory destinations. No general TOCTOU elimination is claimed.
+
+
+### 2026-12-24 — Catalog optional-target policy and refreshed preflight
+
+The #780 implementation now distinguishes required targets from explicitly optional paths. Missing final targets are accepted only when included in the caller-supplied optional-target allowlist; the allowlist must be a duplicate-free subset of the complete target set. Present optional targets remain subject to full inspection. The immutable manifest records the exact optional policy and per-entry scope.
+
+Catalog cleanup now treats the Books database and system directory as required, while allowing absent SQLite sidecars, an unprovisioned ERP directory and absent satellite application directories. Existing satellite directory contents are recursively inspected. Restore-overwrite uses equivalent destination-directory roots, avoiding unsafe assumptions about absent nested destination files.
+
+Catalog validation checks exact requested/optional path lists, missing-target subset membership, duplicate and overlap rejection, and scope of ancestor/target/descendant manifest entries. Destructive cleanup and tutorial reset re-audit after closing tenant contexts and before the first deletion; restore-overwrite re-audits after closing its target context and before writing. This is a narrower preflight-to-mutation interval, not a general TOCTOU solution.
+
+Focused unit and integration tests have been added, including an exact-manifest integration path and failure-preservation tests. They remain unexecuted; no test or CI success is asserted.
