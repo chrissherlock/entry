@@ -393,7 +393,7 @@ This is a source-grounded integration requirement, not a newly implemented contr
 
 ## 21. CI verification checkpoint — 24 December 2026
 
-The corrected object-inspector and recursive-auditor source/test snapshot at commit \`fbf3fd95e4d41f8e733a6424e7da8ef2da6dc5b5\` passed GitHub Actions CI run [#51420068451](https://github.com/chrissherlock/entry/actions/runs/51420068451):
+The corrected object-inspector and recursive-auditor source/test snapshot at commit \`deac9cb84f775d6076a46991e93b19872593fe90\` passed GitHub Actions CI run [#51420068451](https://github.com/chrissherlock/entry/actions/runs/51420068451):
 
 - Node.js test shards 1–4: passed.
 - Playwright browser acceptance: passed.
