@@ -203,7 +203,7 @@ export function ensureCatalogDataDirectory({
   verifyMacOS = verifyMacOSDataPathTrust,
 } = {}) {
   if (typeof dataDir !== 'string' || !path.isAbsolute(dataDir)
-    || /[\\r\\n\\0]/.test(dataDir) || path.resolve(dataDir) !== dataDir
+    || /[\r\n\0]/.test(dataDir) || path.resolve(dataDir) !== dataDir
     || dataDir === path.parse(dataDir).root) {
     throw new Error('Catalog DATA_DIR must be a canonical absolute non-root path.');
   }
