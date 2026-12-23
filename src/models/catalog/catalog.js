@@ -439,6 +439,14 @@ export function buildSystemContext(db, { taxOptions = {} } = {}) {
 }
 
 export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
+  const hasStorageTrustAuditor = typeof options.storageTrustAuditor?.auditTargets === 'function';
+  if (options.requireStorageTrust === true && !hasStorageTrustAuditor) {
+    throw new Error('Catalog storage trust is required but no storage trust auditor was supplied.');
+  }
+  if (process.env.NODE_ENV === 'production'
+    && (options.requireStorageTrust !== true || !hasStorageTrustAuditor)) {
+    throw new Error('Production Catalog creation requires a storage trust auditor and mandatory trust enforcement.');
+  }
   const taxOptions = options.taxOptions && typeof options.taxOptions === 'object' ? options.taxOptions : {};
   const resolvedDataDir = path.resolve(dataDir);
   fs.mkdirSync(resolvedDataDir, { recursive: true });
