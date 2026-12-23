@@ -57,6 +57,10 @@ test('a late unsafe target aborts the complete preflight without mutating earlie
   const late = path.join(systemDir, 'module.db');
   fs.writeFileSync(first, 'original-books');
   fs.writeFileSync(late, 'original-module');
+  const before = [first, late].map((target) => {
+    const stat = fs.statSync(target);
+    return { content: fs.readFileSync(target, 'utf8'), mode: stat.mode, uid: stat.uid, gid: stat.gid };
+  });
 
   assert.throws(() => auditCatalogStorageTargets({
     dataDir,
@@ -67,8 +71,15 @@ test('a late unsafe target aborts the complete preflight without mutating earlie
     },
   }), /unsafe late descendant/);
 
-  assert.equal(fs.readFileSync(first, 'utf8'), 'original-books');
-  assert.equal(fs.readFileSync(late, 'utf8'), 'original-module');
+  for (const [index, target] of [first, late].entries()) {
+    const stat = fs.statSync(target);
+    assert.deepEqual({
+      content: fs.readFileSync(target, 'utf8'),
+      mode: stat.mode,
+      uid: stat.uid,
+      gid: stat.gid,
+    }, before[index], 'pre-existing operator data and metadata must not be repaired or rewritten');
+  }
 });
 
 test('rejects targets outside DATA_DIR and symlinked target ancestors', (t) => {
