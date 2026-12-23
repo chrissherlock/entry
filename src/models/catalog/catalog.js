@@ -767,10 +767,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const erpGuid = sysRow.erpGuid || sysRow.erp_guid || '';
     const erpDbRel = sysRow.erpDbFilename || sysRow.erp_db_filename || (erpGuid ? `erps/${erpGuid}/erp.db` : '');
     return {
-      dbPath: path.join(systemsDir, sysRow.dbFilename),
-      attachmentsDir: path.join(systemsDir, sysRow.attachmentsDirname),
-      erpDir: erpGuid ? path.join(resolvedDataDir, 'erps', erpGuid) : '',
-      erpDbPath: erpDbRel ? path.join(resolvedDataDir, erpDbRel) : '',
+      dbPath: resolveSafePath(resolvedDataDir, `systems/${sysRow.dbFilename}`),
+      attachmentsDir: resolveSafePath(resolvedDataDir, `systems/${sysRow.attachmentsDirname}`),
+      erpDir: erpGuid ? resolveSafePath(resolvedDataDir, `erps/${erpGuid}`) : '',
+      erpDbPath: erpDbRel ? resolveSafePath(resolvedDataDir, erpDbRel) : '',
     };
   }
 
@@ -1728,6 +1728,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       .prepare(
         `SELECT id, module_guid AS moduleGuid, erp_guid AS erpGuid, module_type AS moduleType,
                 display_name AS displayName, status, db_filename AS dbFilename,
+                path_generation_id AS pathGenerationId,
                 created_at AS createdAt, updated_at AS updatedAt
          FROM erp_modules
          WHERE erp_guid = ?
@@ -1754,6 +1755,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         displayName: r.displayName,
         status: r.status,
         dbFilename: r.dbFilename,
+        pathGenerationId: r.pathGenerationId || '',
         createdAt: r.createdAt,
         updatedAt: r.updatedAt,
       }));
@@ -1767,6 +1769,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const base = {
       id: Number(row.id),
       erpGuid,
+      pathGenerationId: row.pathGenerationId || '',
       erpDbFilename: row.erpDbFilename || (erpGuid ? `erps/${erpGuid}/erp.db` : ''),
       erpMigrated: Boolean(row.erpMigrated),
       slug: row.slug,
@@ -1824,6 +1827,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
   const SYSTEM_SELECT_SQL = `
     SELECT s.id, s.erp_guid AS erpGuid, s.erp_db_filename AS erpDbFilename, s.erp_migrated AS erpMigrated,
+           s.path_generation_id AS pathGenerationId,
            s.slug, s.name, s.db_filename AS dbFilename, s.attachments_dirname AS attachmentsDirname,
            s.currency, s.accounting_method AS accountingMethod, s.fiscal_year_start AS fiscalYearStart,
            s.fiscal_year_end AS fiscalYearEnd, s.description, s.is_archived AS isArchived,
