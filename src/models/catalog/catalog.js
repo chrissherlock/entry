@@ -1913,6 +1913,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
       if (!fs.existsSync(erpDbPath)) {
         if (!generation || generation.lifecycleState !== 'provisioning') {
+          markGenerationManualRepair(generation);
           throw new LedgerError('An active system is missing its reserved ERP database; manual repair is required.', 409);
         }
         if (!fs.existsSync(erpDir)) fs.mkdirSync(erpDir, { recursive: true });
@@ -1920,8 +1921,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         fs.closeSync(erpDbFd);
       }
 
+      let erpDb = null;
       try {
-        const erpDb = openErpDatabase(erpDbPath);
+        erpDb = openErpDatabase(erpDbPath);
         ctx.erpStore = createErpStore(erpDb, {
           erpGuid: sys.erpGuid,
           systemSlug: sys.slug,
@@ -1934,17 +1936,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           sys.erpMigrated = true;
         }
       } catch (error) {
-        if (generation?.lifecycleState === 'active') {
-          try {
-            pathReservations.transition({
-              generationId: generation.generationId,
-              erpGuid: generation.erpGuid,
-              action: 'manual_repair',
-            });
-          } catch {
-            // The existing claims remain blocking if the diagnostic transition fails.
-          }
-        }
+        try { erpDb?.close(); } catch { /* preserve original error */ }
+        markGenerationManualRepair(generation);
         throw error;
       }
     }
@@ -1963,6 +1956,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const systemDirectory = resolveSafePath(resolvedDataDir, `systems/${sys.slug}`);
     if (!fs.existsSync(dbPath)) {
       if (!generation || generation.lifecycleState !== 'provisioning') {
+        markGenerationManualRepair(generation);
         throw new LedgerError('A system without a provisioning generation cannot create a missing Books database.', 409);
       }
       if (!fs.existsSync(systemDirectory)) fs.mkdirSync(systemDirectory);
@@ -1971,6 +1965,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     }
     if (!fs.existsSync(attachmentsDir)) {
       if (!generation || generation.lifecycleState !== 'provisioning') {
+        markGenerationManualRepair(generation);
         throw new LedgerError('A system without a provisioning generation cannot create a missing attachments directory.', 409);
       }
       if (!fs.existsSync(systemDirectory)) fs.mkdirSync(systemDirectory);
@@ -1988,11 +1983,16 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     }
     pruneContextCache();
     const db = createDatabase(dbPath, { attachmentsDir, writeSetupTokenFile: false });
-    const ctx = buildSystemContext(db, { taxOptions });
-    attachErpStoreToContext(ctx, sys);
-    ctx.system = sys;
-    contextCache.set(sys.slug, { ctx, lastAccess: Date.now() });
-    return ctx;
+    try {
+      const ctx = buildSystemContext(db, { taxOptions });
+      attachErpStoreToContext(ctx, sys);
+      ctx.system = sys;
+      contextCache.set(sys.slug, { ctx, lastAccess: Date.now() });
+      return ctx;
+    } catch (error) {
+      try { db.close(); } catch { /* preserve original error */ }
+      throw error;
+    }
   }
 
   function closeSystemContext(slug) {
@@ -2093,6 +2093,19 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       throw new LedgerError('The system path generation is missing or is not usable for provisioning.', 409);
     }
     return generation;
+  }
+
+  function markGenerationManualRepair(generation) {
+    if (!generation || generation.lifecycleState !== 'active') return;
+    try {
+      pathReservations.transition({
+        generationId: generation.generationId,
+        erpGuid: generation.erpGuid,
+        action: 'manual_repair',
+      });
+    } catch {
+      // Existing claims remain blocking if the diagnostic transition fails.
+    }
   }
 
   function assertReservedTarget(generation, { targetRole, relativePath, moduleGuid = null, moduleType = null }) {
