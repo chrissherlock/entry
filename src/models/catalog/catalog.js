@@ -7,6 +7,7 @@
 import crypto from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { createCatalogAuditEvents } from './audit-events.js';
+import { auditCatalogStorageTargets } from '../../../scripts/catalog-storage-trust.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -3961,32 +3962,78 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     }
   }
 
-  function cleanupSystemFilesAndModules(sys) {
-    if (!sys) return;
-
-    // Validate every target before the first mutation so an unsafe later path
-    // cannot leave an otherwise valid tenant only partially cleaned up.
+  function buildSystemCleanupPlan(sys) {
+    if (!sys) return null;
     const { dbPath, erpDir } = getSystemPaths(sys);
     const systemDir = catalogStoragePath(`systems/${sys.slug}`, 'System directory');
     const appDbPaths = SATELLITE_APP_DIRS.map((appDir) =>
       catalogDatabasePath(`apps/${appDir}/${sys.slug}.db`, 'Module database path')
     );
+    const fileTargets = [
+      dbPath,
+      `${dbPath}-wal`,
+      `${dbPath}-shm`,
+      `${dbPath}-journal`,
+      ...appDbPaths.flatMap((appDbPath) => [
+        appDbPath,
+        `${appDbPath}-wal`,
+        `${appDbPath}-shm`,
+        `${appDbPath}-journal`,
+      ]),
+    ];
+    const directoryTargets = [systemDir, ...(erpDir ? [erpDir] : [])];
+    return Object.freeze({
+      slug: sys.slug,
+      erpGuid: sys.erpGuid || '',
+      dbPath,
+      systemDir,
+      erpDir,
+      appDbPaths: Object.freeze(appDbPaths),
+      fileTargets: Object.freeze(fileTargets),
+      directoryTargets: Object.freeze(directoryTargets),
+      trustTargets: Object.freeze([...directoryTargets, ...fileTargets]),
+    });
+  }
 
-    closeSystemContext(sys.slug);
-    notifySystemDeleted(sys.slug, sys.erpGuid || '');
-    fs.rmSync(dbPath, { force: true });
-    fs.rmSync(`${dbPath}-wal`, { force: true });
-    fs.rmSync(`${dbPath}-shm`, { force: true });
-    fs.rmSync(`${dbPath}-journal`, { force: true });
-    fs.rmSync(systemDir, { recursive: true, force: true });
+  function preflightSystemCleanupPlan(plan) {
+    if (!plan) return null;
+    // The auditor is injected by the platform bootstrap. Until that wiring is
+    // supplied, retain the legacy path validation but do not claim descendant
+    // trust has been established.
+    if (typeof options.storageTrustAuditor?.auditTargets !== 'function') return null;
+    return auditCatalogStorageTargets({
+      dataDir: canonicalDataDir,
+      targets: plan.trustTargets,
+      inspectObject: (entry) => options.storageTrustAuditor.inspectObject(entry),
+    });
+  }
 
-    if (erpDir) fs.rmSync(erpDir, { recursive: true, force: true });
-    for (const appDbPath of appDbPaths) {
+  function executeSystemCleanupPlan(plan, trustManifest = null) {
+    if (!plan) return;
+    // The immutable plan and its completed trust manifest are created before
+    // this point. The same plan is used for every destructive operation.
+    closeSystemContext(plan.slug);
+    notifySystemDeleted(plan.slug, plan.erpGuid);
+    fs.rmSync(plan.dbPath, { force: true });
+    fs.rmSync(`${plan.dbPath}-wal`, { force: true });
+    fs.rmSync(`${plan.dbPath}-shm`, { force: true });
+    fs.rmSync(`${plan.dbPath}-journal`, { force: true });
+    fs.rmSync(plan.systemDir, { recursive: true, force: true });
+    if (plan.erpDir) fs.rmSync(plan.erpDir, { recursive: true, force: true });
+    for (const appDbPath of plan.appDbPaths) {
       fs.rmSync(appDbPath, { force: true });
       fs.rmSync(`${appDbPath}-wal`, { force: true });
       fs.rmSync(`${appDbPath}-shm`, { force: true });
       fs.rmSync(`${appDbPath}-journal`, { force: true });
     }
+    return trustManifest;
+  }
+
+  function cleanupSystemFilesAndModules(sys, prepared = null) {
+    if (!sys) return;
+    const plan = prepared?.plan || buildSystemCleanupPlan(sys);
+    const trustManifest = prepared?.trustManifest ?? preflightSystemCleanupPlan(plan);
+    executeSystemCleanupPlan(plan, trustManifest);
   }
 
   function deleteSystem(id, actorUsername = 'admin') {
