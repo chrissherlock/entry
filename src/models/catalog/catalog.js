@@ -2710,6 +2710,23 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         getSystemContext(existingSystem.slug);
         return { ...existingSystem, provisioningOperationReplayed: true };
       }
+      if (provisioningReservation.existing && provisioningReservation.lifecycleState === 'active') {
+        const existingRow = catalogDb.prepare(
+          'SELECT id, name FROM systems WHERE path_generation_id = ? AND erp_guid = ?'
+        ).get(provisioningReservation.generationId, provisioningReservation.erpGuid);
+        if (!existingRow || existingRow.name !== cleanName) {
+          throw new LedgerError('This idempotency key is already bound to a different completed clone.', 409, 'IDEMPOTENCY_KEY_REUSED');
+        }
+        const existingClone = getSystemById(existingRow.id);
+        getSystemContext(existingClone.slug);
+        return {
+          system: { ...existingClone, provisioningOperationReplayed: true },
+          cloneMode: cleanMode,
+          deidentifySummary: null,
+          userMigrationSummary: null,
+          operationAlreadyCompleted: true,
+        };
+      }
       ({ slug, dbFilename, attachmentsDirname } = provisioningReservation);
       dbPath = resolveSafePath(resolvedDataDir, `systems/${dbFilename}`);
       attachmentsDir = resolveSafePath(resolvedDataDir, `systems/${attachmentsDirname}`);
@@ -3731,6 +3748,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       pipelineId = undefined,
       devPassword = '',
       devAdminUsername = 'admin',
+      provisioningOperationKey = null,
     } = {},
     actorUsername = 'admin'
   ) {
@@ -3762,9 +3780,35 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     if (cleanName.length > 80) {
       throw new LedgerError('Cloned system name must be 1–80 characters.', 400);
     }
+    const scopedOperationKey = scopeProvisioningOperationKey(
+      'clone',
+      provisioningOperationKey,
+      `${sourceId}:${cleanMode}:${cleanName}`,
+    );
+    const existingOperation = scopedOperationKey
+      ? pathReservations.readByOperationKey({ operationKey: scopedOperationKey })
+      : null;
+    const existingOperationSystem = existingOperation
+      ? catalogDb.prepare('SELECT id, name FROM systems WHERE path_generation_id = ? AND erp_guid = ?')
+        .get(existingOperation.generationId, existingOperation.erpGuid)
+      : null;
     const dup = catalogDb.prepare('SELECT id FROM systems WHERE name = ?').get(cleanName);
-    if (dup) {
+    if (dup && (!existingOperationSystem || existingOperationSystem.id !== dup.id || existingOperationSystem.name !== cleanName)) {
       throw new LedgerError(`A bookkeeping system named "${cleanName}" already exists.`, 409);
+    }
+    if (existingOperation?.lifecycleState === 'active') {
+      if (!existingOperationSystem || existingOperationSystem.name !== cleanName) {
+        throw new LedgerError('This idempotency key is already bound to a different completed clone.', 409, 'IDEMPOTENCY_KEY_REUSED');
+      }
+      const existingClone = getSystemById(existingOperationSystem.id);
+      getSystemContext(existingClone.slug);
+      return {
+        system: { ...existingClone, provisioningOperationReplayed: true },
+        cloneMode: cleanMode,
+        deidentifySummary: null,
+        userMigrationSummary: null,
+        operationAlreadyCompleted: true,
+      };
     }
     const hasSelectedUsers = Array.isArray(selectedUserIds) && selectedUserIds.length > 0;
     const needsDevPassword =
@@ -3807,8 +3851,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
             adminRole: 'admin',
             password: effectiveDevPassword,
           },
+          provisioningOperationKey: scopedOperationKey,
         },
-        actorUsername
+        actorUsername,
+        { deferPathGenerationActivation: true }
       );
       const tgtCtx = getSystemContext(created.slug);
       let userMigrationSummary;
@@ -3873,7 +3919,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     let sourceUnmaskedAuditDetails = null;
     let sourceUnmaskedAuditAt = null;
     try {
-      provisioningReservation = reserveNewSystemPaths(cleanName);
+      provisioningReservation = reserveNewSystemPaths(cleanName, scopedOperationKey);
       ({ slug, dbFilename, attachmentsDirname } = provisioningReservation);
       tgtDbPath = resolveSafePath(resolvedDataDir, `systems/${dbFilename}`);
       tgtAttachmentsDir = resolveSafePath(resolvedDataDir, `systems/${attachmentsDirname}`);
