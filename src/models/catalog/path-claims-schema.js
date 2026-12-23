@@ -269,7 +269,7 @@ export function ensureCatalogPathClaimsSchema(db) {
   const currentVersion = Number(
     db.prepare('SELECT MAX(version) AS version FROM catalog_path_schema_migrations').get()?.version || 0
   );
-  if (currentVersion > 1) {
+  if (currentVersion > 2) {
     throw new Error(`Catalog path-claim schema version ${currentVersion} is newer than this application supports.`);
   }
   db.prepare('INSERT OR IGNORE INTO catalog_path_schema_migrations (version, applied_at) VALUES (1, ?)')
