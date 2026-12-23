@@ -504,3 +504,6 @@ Startup creation of `systems/` and `backups/` now uses non-recursive component c
 #### First-run setup-token removal assurance
 
 Before completing setup, the token path is checked against the DATA_DIR trust manifest and must be a regular non-symlink file. Root and file identity, ownership/mode and content digest are captured and rechecked before unlinking. A replaced or modified token is not deleted. A regression test proves a symlink replacement cannot cause deletion of its external target.
+### Restore-overwrite directory recreation assurance — 24 December 2026
+
+Restore-overwrite now recreates attachment, ERP and satellite directories component-by-component beneath the refreshed trust manifest instead of recursive mkdir. Existing attachment roots, files, DBs and sidecars are revalidated as non-symlink expected object types before replacement; missing destinations use exclusive creation. New-restore rollback is limited to tracked files and empty directories.
