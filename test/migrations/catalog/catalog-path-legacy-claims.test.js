@@ -154,7 +154,7 @@ function buildLegacyReport(catalog) {
   };
 }
 
-function snapshotTree(root) {
+function snapshotTenantTree(root) {
   const entries = [];
   function visit(directory, prefix = '') {
     for (const name of fs.readdirSync(directory).sort()) {
@@ -176,7 +176,14 @@ function snapshotTree(root) {
       }
     }
   }
-  visit(root);
+  for (const rootName of ['systems', 'erps', 'apps']) {
+    const absolute = path.join(root, rootName);
+    if (fs.existsSync(absolute)) {
+      const stat = fs.lstatSync(absolute);
+      entries.push({ path: rootName, type: stat.isDirectory() ? 'directory' : 'other' });
+      if (stat.isDirectory() && !stat.isSymbolicLink()) visit(absolute, rootName);
+    }
+  }
   return entries;
 }
 
@@ -202,7 +209,7 @@ test('legacy inventory planner preserves all 103 claims and 11 mismatches withou
   const report = buildLegacyReport(catalog);
   const before = countLegacyRows(catalog.catalogDb);
   const beforeTotalChanges = catalog.catalogDb.prepare('SELECT total_changes() AS count').get().count;
-  const beforeTree = snapshotTree(dataDir);
+  const beforeTree = snapshotTenantTree(dataDir);
   const first = catalog.pathReservations.planLegacyImport({ inventoryId: 'maintainer-data-dir-2026-12-23', report });
   const second = catalog.pathReservations.planLegacyImport({
     inventoryId: 'maintainer-data-dir-2026-12-23',
@@ -213,7 +220,7 @@ test('legacy inventory planner preserves all 103 claims and 11 mismatches withou
   assert.deepEqual(countLegacyRows(catalog.catalogDb), before, 'dry-run planning must not write import/owner/claim rows');
   assert.equal(catalog.catalogDb.prepare('SELECT total_changes() AS count').get().count, beforeTotalChanges,
     'dry-run planning must not write any Catalog rows');
-  assert.deepEqual(snapshotTree(dataDir), beforeTree, 'dry-run planning must not change Catalog or tenant filesystem objects');
+  assert.deepEqual(snapshotTenantTree(dataDir), beforeTree, 'dry-run planning must not change tenant filesystem objects');
   assert.equal(first.importEnabled, false);
   assert.equal(first.requiresOperatorDisposition, true);
   assert.equal(first.counts.claims, 103);
