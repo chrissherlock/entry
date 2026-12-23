@@ -10,7 +10,7 @@ import {
 } from '../../scripts/copy-legacy-data.mjs';
 
 function fixture(t) {
-  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-legacy-copy-'));
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-legacy-copy-')));
   const installRoot = path.join(base, 'opt', 'entry');
   const sourceDirectory = path.join(installRoot, 'src', 'data');
   const destinationDirectory = path.join(base, 'var', 'lib', 'entry');
