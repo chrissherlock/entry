@@ -146,11 +146,14 @@ test('manifest explicitly separates inspected targets from permitted missing lea
 test('requires explicit optional-target classification for absent leaves', (t) => {
   const dataDir = fixture(t);
   const required = path.join(dataDir, 'required.db');
+  const missingRequired = path.join(dataDir, 'missing-required.db');
   const optional = path.join(dataDir, 'optional.db-wal');
   fs.writeFileSync(required, 'required database');
 
+  // The first assertion must exercise an absent required leaf. Keep the
+  // separate required database present for the optional-sidecar case below.
   assert.throws(() => auditCatalogStorageTargets({
-    dataDir, targets: [required], inspectObject: accept,
+    dataDir, targets: [missingRequired], inspectObject: accept,
   }), /required destructive target is missing/);
 
   const result = auditCatalogStorageTargets({
