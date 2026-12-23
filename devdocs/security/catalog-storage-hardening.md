@@ -655,3 +655,8 @@ Regression tests now force deterministic promotion and restore backup-name colli
 `createCatalog()` now creates missing `systems/` and `backups/` directories one path component at a time beneath the previously audited DATA_DIR, rather than using recursive `mkdirSync()` after the root audit. Existing directories must be non-symlink directories represented in the root trust manifest when mandatory trust is enabled.
 
 The first-run setup token was another direct filesystem write. It now uses the same complete-root-manifest and verified-parent check as promotion backups, refuses an existing token path, and creates the token with exclusive `wx` semantics and owner-only mode. This prevents a stale or operator-owned token from being silently overwritten. A deterministic regression test preserves a pre-existing token sentinel.
+#### First-run setup-token removal
+
+`completeFirstRunSetup()` now preflights the setup-token file before committing the initial Catalog Administrator transaction. If the token file exists, it must be a regular non-symlink file under the canonical DATA_DIR; mandatory trust requires a complete root manifest covering that file. The code captures root and token device/inode, mode, owner/group and a SHA-256 content digest. After the transaction, it rechecks those values and unlinks only the same unchanged token file with `unlinkSync`; it never recursively removes the path. A replaced symlink or changed file is preserved and the removal is refused.
+
+Regression coverage replaces the token with a symlink to an external sentinel before setup completion and proves the sentinel and symlink remain untouched.
