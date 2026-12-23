@@ -210,10 +210,11 @@ export function inventoryCatalogPaths({
 
     const moduleInventory = [];
     for (const module of modules) {
-      const matchingSystems = systemsByErpGuid.get(String(module.erp_guid ?? '')) || [];
+      const moduleErpGuid = String(module.erp_guid ?? '');
+      const matchingSystems = moduleErpGuid ? (systemsByErpGuid.get(moduleErpGuid) || []) : [];
       const ownerRef = matchingSystems.length === 1
         ? matchingSystems[0]
-        : opaqueRef('orphan-erp', String(module.erp_guid ?? ''));
+        : opaqueRef('orphan-erp', moduleErpGuid);
       const moduleRef = opaqueRef('module', module.module_guid);
       const moduleType = String(module.module_type ?? '');
       const relativePath = String(module.db_filename ?? '');
@@ -235,7 +236,9 @@ export function inventoryCatalogPaths({
         addFinding(findings, 'missing-module-path', { moduleRef, ownerRef, moduleType });
       } else if (moduleType !== 'books') {
         addDatabaseClaims(relativePath, 'module-db:' + moduleType, ownerRef, false, moduleRef);
-        const system = systems.find((row) => String(row.erp_guid ?? '') === String(module.erp_guid ?? ''));
+        const system = matchingSystems.length === 1
+          ? systems.find((row) => String(row.erp_guid ?? '') === moduleErpGuid)
+          : null;
         if (system) {
           const expectedFolder = moduleType === 'leases' ? 'leasing' : moduleType;
           const canonicalPath = 'apps/' + expectedFolder + '/' + String(system.slug ?? '') + '.db';
