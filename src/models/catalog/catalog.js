@@ -441,65 +441,68 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   catalogDb.exec('PRAGMA busy_timeout = 5000;');
   catalogDb.exec('PRAGMA journal_mode = WAL;');
 
-  function ensureSystemErpRegistration(sysRow) {
+  function ensureSystemErpRegistration(sysRow, { pathGenerationId, moduleGuidsByType } = {}) {
     if (!sysRow || !sysRow.id) return;
-    runInTransaction(catalogDb, () => {
-      let erpGuid = String(sysRow.erp_guid || sysRow.erpGuid || '').trim();
-      let erpDbFilename = String(sysRow.erp_db_filename || sysRow.erpDbFilename || '').trim();
-      if (!erpGuid) {
-        erpGuid = crypto.randomUUID();
-        erpDbFilename = `erps/${erpGuid}/erp.db`;
-        catalogDb
-          .prepare('UPDATE systems SET erp_guid = ?, erp_db_filename = ? WHERE id = ?')
-          .run(erpGuid, erpDbFilename, sysRow.id);
-      } else if (!erpDbFilename) {
-        erpDbFilename = `erps/${erpGuid}/erp.db`;
-        catalogDb
-          .prepare('UPDATE systems SET erp_db_filename = ? WHERE id = ?')
-          .run(erpDbFilename, sysRow.id);
-      }
+    const erpGuid = String(sysRow.erp_guid || sysRow.erpGuid || '').trim();
+    const erpDbFilename = String(sysRow.erp_db_filename || sysRow.erpDbFilename || '').trim();
+    const slug = String(sysRow.slug || '').trim();
+    if (!pathGenerationId || !erpGuid || !erpDbFilename || !slug || !moduleGuidsByType) {
+      throw new LedgerError('ERP/module registration requires a complete path-generation identity.', 409);
+    }
+    catalogDb.prepare(
+      'UPDATE systems SET erp_guid = ?, erp_db_filename = ?, path_generation_id = ? WHERE id = ?'
+    ).run(erpGuid, erpDbFilename, pathGenerationId, sysRow.id);
 
-      let enabledSet;
-      try {
-        const parsed = JSON.parse(sysRow.enabled_modules_json || sysRow.enabledModulesJson || '["leases","loans","stock","payroll"]');
-        enabledSet = new Set(Array.isArray(parsed) ? parsed : ['leases', 'loans', 'stock', 'payroll']);
-      } catch {
-        enabledSet = new Set(['leases', 'loans', 'stock', 'payroll']);
-      }
+    let enabledSet;
+    try {
+      const parsed = JSON.parse(sysRow.enabled_modules_json || sysRow.enabledModulesJson || '["leases","loans","stock","payroll"]');
+      enabledSet = new Set(Array.isArray(parsed) ? parsed : ['leases', 'loans', 'stock', 'payroll']);
+    } catch {
+      enabledSet = new Set(['leases', 'loans', 'stock', 'payroll']);
+    }
 
-      const existingMods = new Set(
-        catalogDb
-          .prepare('SELECT module_type AS moduleType FROM erp_modules WHERE erp_guid = ?')
-          .all(erpGuid)
-          .map((r) => r.moduleType)
-      );
-      const nowTs = utcNowIso();
-      const insertMod = catalogDb.prepare(
-        `INSERT INTO erp_modules (module_guid, erp_guid, module_type, display_name, status, db_filename, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-      );
-      for (const modType of ERP_MODULE_TYPES) {
-        if (existingMods.has(modType)) continue;
-        const modGuid = crypto.randomUUID();
-        const status = modType === 'books' || enabledSet.has(modType) ? 'active' : 'disabled';
-        const appFolder = modType === 'leases' ? 'leasing' : modType;
-        const slugPart = String(sysRow.slug || 'default').trim();
-        const modDbFile =
-          modType === 'books'
-            ? String(sysRow.db_filename || sysRow.dbFilename || '')
-            : `apps/${appFolder}/${slugPart}.db`;
-        insertMod.run(
-          modGuid,
-          erpGuid,
-          modType,
-          ERP_MODULE_LABELS[modType] || modType,
-          status,
-          modDbFile,
-          nowTs,
-          nowTs
-        );
+    const existingMods = new Map(
+      catalogDb.prepare(
+        'SELECT module_guid AS moduleGuid, module_type AS moduleType, path_generation_id AS pathGenerationId FROM erp_modules WHERE erp_guid = ?'
+      ).all(erpGuid).map((row) => [row.moduleType, row])
+    );
+    const nowTs = utcNowIso();
+    const insertMod = catalogDb.prepare(
+      `INSERT INTO erp_modules (
+        module_guid, erp_guid, module_type, display_name, status, db_filename,
+        created_at, updated_at, path_generation_id
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    );
+
+    for (const modType of ERP_MODULE_TYPES) {
+      const modGuid = String(moduleGuidsByType[modType] || '').trim();
+      if (!modGuid) {
+        throw new LedgerError(`A reserved module GUID is missing for ${modType}.`, 409);
       }
-    });
+      const existing = existingMods.get(modType);
+      if (existing) {
+        if (existing.moduleGuid !== modGuid || existing.pathGenerationId !== pathGenerationId) {
+          throw new LedgerError(`Existing ${modType} module identity does not match the provisioning generation.`, 409);
+        }
+        continue;
+      }
+      const status = modType === 'books' || enabledSet.has(modType) ? 'active' : 'disabled';
+      const appFolder = modType === 'leases' ? 'leasing' : modType;
+      const modDbFile = modType === 'books'
+        ? String(sysRow.db_filename || sysRow.dbFilename || '')
+        : `apps/${appFolder}/${slug}.db`;
+      insertMod.run(
+        modGuid,
+        erpGuid,
+        modType,
+        ERP_MODULE_LABELS[modType] || modType,
+        status,
+        modDbFile,
+        nowTs,
+        nowTs,
+        pathGenerationId
+      );
+    }
   }
 
   runInTransaction(catalogDb, () => {
@@ -2212,18 +2215,30 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     isTutorial = false,
     environment = 'prod',
     pipelineId = null,
+    enabledModules = null,
+    provisioningReservation,
   }) {
+    const generation = assertProvisioningReservation(provisioningReservation);
+    if (slug !== provisioningReservation.slug ||
+        dbFilename !== provisioningReservation.dbFilename ||
+        attachmentsDirname !== provisioningReservation.attachmentsDirname) {
+      throw new LedgerError('System registration paths do not match the reserved target manifest.', 409);
+    }
     const cleanEnv = normalizeEnvironment(environment);
     const cleanPipelineId = pipelineId ? Number(pipelineId) : null;
-    const info = catalogDb
-      .prepare(
+    const enabledModulesJson = JSON.stringify(
+      Array.isArray(enabledModules) ? enabledModules : ['leases', 'loans', 'stock', 'payroll']
+    );
+
+    const newId = runInTransaction(catalogDb, () => {
+      const info = catalogDb.prepare(
         `INSERT INTO systems (
           slug, name, db_filename, attachments_dirname, currency, accounting_method,
           fiscal_year_start, fiscal_year_end, description, is_archived, is_tutorial,
-          environment, pipeline_id, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-      .run(
+          environment, pipeline_id, created_at, erp_guid, erp_db_filename,
+          path_generation_id, enabled_modules_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(
         slug,
         name,
         dbFilename,
@@ -2237,14 +2252,21 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         isTutorial ? 1 : 0,
         cleanEnv,
         cleanPipelineId,
-        utcNowIso()
+        utcNowIso(),
+        provisioningReservation.erpGuid,
+        provisioningReservation.erpDbFilename,
+        generation.generationId,
+        enabledModulesJson
       );
-    const newId = Number(info.lastInsertRowid);
-    ensureSystemErpRegistration({
-      id: newId,
-      db_filename: dbFilename,
-      enabled_modules_json: '["leases","loans","stock","payroll"]',
+      const id = Number(info.lastInsertRowid);
+      const sysRow = catalogDb.prepare('SELECT * FROM systems WHERE id = ?').get(id);
+      ensureSystemErpRegistration(sysRow, {
+        pathGenerationId: generation.generationId,
+        moduleGuidsByType: provisioningReservation.moduleGuidsByType,
+      });
+      return id;
     });
+
     return getSystemById(newId);
   }
 
