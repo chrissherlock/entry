@@ -71,9 +71,13 @@ test('Catalog path inventory reports missing, orphan and symlink paths without f
     const booksPath = path.join(dataDir, 'systems', system.dbFilename);
     const attachmentsDir = path.join(dataDir, 'systems', system.attachmentsDirname);
     fs.rmSync(booksPath, { force: true });
+    fs.writeFileSync(booksPath + '-wal', 'sidecar');
     fs.writeFileSync(path.join(dataDir, 'systems', 'orphan-books.db'), 'orphan');
+    fs.writeFileSync(path.join(dataDir, 'systems', '.migration-working.db'), 'partial-migration-artifact');
     fs.mkdirSync(path.join(dataDir, 'apps', 'loans'), { recursive: true });
     fs.writeFileSync(path.join(dataDir, 'apps', 'loans', 'orphan-module.db'), 'orphan');
+    fs.mkdirSync(path.join(dataDir, 'erps', 'orphan-guid'), { recursive: true });
+    fs.writeFileSync(path.join(dataDir, 'erps', 'orphan-guid', 'erp.db'), 'orphan-erp');
     const outsideFile = path.join(outsideDir, 'sentinel.txt');
     fs.writeFileSync(outsideFile, 'outside-sentinel');
     fs.symlinkSync(outsideFile, path.join(attachmentsDir, 'linked-sentinel.txt'));
@@ -83,6 +87,8 @@ test('Catalog path inventory reports missing, orphan and symlink paths without f
     assert.ok(findingTypes.includes('missing-required-path'));
     assert.ok(findingTypes.includes('orphan-path'));
     assert.ok(findingTypes.includes('symlink'));
+    assert.ok(report.claims.some((claim) => claim.role === 'books-db-wal' && claim.state === 'present'));
+    assert.ok(report.findings.filter((finding) => finding.type === 'orphan-path').length >= 3);
     const symlinkFinding = report.findings.find((finding) => finding.type === 'symlink');
     assert.equal(symlinkFinding.relativePath, undefined, 'attachment descendant names must be withheld');
     assert.equal(fs.readFileSync(outsideFile, 'utf8'), 'outside-sentinel');
