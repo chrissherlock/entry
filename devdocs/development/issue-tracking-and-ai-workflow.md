@@ -77,6 +77,26 @@ Use the granularity required by the work, not an arbitrary checkbox target. A sm
 
 For substantial work, retain stable high-level acceptance groups (for example AC-01 through AC-33) and give executable sub-gates hierarchical IDs (for example AC-01.1, AC-01.2). The high-level groups preserve the outcome contract; sub-gates are the normal implementation/verification work units. Agents must support bounded-batch instructions such as “implement at least 8 outstanding gates”, execute in dependency order, and continue beyond the minimum when the next gate is a natural continuation.
 
+### Standard AI progress command
+
+The default user command for resuming or advancing an issue is simply:
+
+> **Progress this issue.**
+
+This means: execute a batch of **at least 8 outstanding acceptance gates** (the default batch size). The user may override the number with a short form such as **“Progress this issue — 12 gates.”** The number is a minimum target, not a cap or a reason to stop at an arbitrary boundary.
+
+For every progress command, the agent must:
+1. Refresh the issue, parent/child hierarchy, progress dashboard, linked PRs, dependencies, current source and relevant domain/security documents; establish the real current state rather than trusting chat history.
+2. Select outstanding gates in dependency order, prioritising unblocking prerequisites and coherent work that can be implemented, reviewed and verified together.
+3. Split a gate when it combines independently implementable or verifiable outcomes. Preserve the original ID and record the split/disposition; add new stable sub-gate IDs to the issue and dashboard.
+4. Add genuinely new acceptance criteria discovered through investigation, implementation, code review, security analysis, testing or integration. Update the issue body and its single maintained progress dashboard in the same work session.
+5. Implement, review and execute the evidence required by each gate. A gate counts toward the requested batch only when its stated acceptance condition is met and its evidence is recorded; authored code or tests alone do not count.
+6. Continue until the requested minimum number of meaningful gates is accepted, unless fewer legitimate outstanding gates exist or a blocker prevents further progress. In those cases, complete all unblocked eligible gates and report the exact shortfall and blocker. Do not invent, artificially subdivide or weaken criteria to reach the number.
+7. Update relevant subsystem and global security-hardening documents whenever security findings, control changes, threat assumptions or design changes warrant it. This applies even when the security discovery is incidental to another issue.
+8. Synchronise parent/child registers, PR/commit references, acceptance checkboxes and progress statuses. Check acceptance boxes only when evidence meets the gate's requirement; keep implementation and verification statuses distinct.
+
+The batch count is a planning target, not permission to skip dependencies, reduce review depth, claim unverified work, or stop while a natural in-scope continuation is ready. If the user explicitly requests a different count or scope, that instruction overrides the default count only.
+
 The checklist is living, not frozen at issue creation. If source review, implementation, threat analysis, testing or integration uncovers a distinct requirement, add a gate. If a gate is too broad, split it; if gates overlap, consolidate with traceable ID disposition. Update the issue acceptance contract and its maintained progress comment in the same work session. Never remove or weaken a difficult gate merely to make the checklist shorter. Do not add speculative edge cases solely to inflate counts: each gate must protect a real invariant, behaviour, compatibility requirement or assurance outcome.
 
 ### Status vocabulary
