@@ -80,13 +80,13 @@ test('Catalog restart preserves the HMAC key, generation, live claim and tombsto
   const db = catalog.catalogDb;
   const key = db.prepare('SELECT path_claim_hmac_secret FROM catalog_settings WHERE id = 1').get().path_claim_hmac_secret;
   createGeneration(db, 'generation-one');
-  createClaim(db, { id: 'claim-live', generationId: 'generation-one', key: 'hmac-systems-acme' });
-  addPrefixes(db, 'claim-live', 'generation-one', ['hmac-systems', 'hmac-systems-acme']);
+  createClaim(db, { id: 'claim-live', generationId: 'generation-one', key: '1111111111111111111111111111111111111111111111111111111111111111' });
+  addPrefixes(db, 'claim-live', 'generation-one', ['2222222222222222222222222222222222222222222222222222222222222222', '1111111111111111111111111111111111111111111111111111111111111111']);
   createClaim(db, {
     id: 'claim-tombstone', generationId: 'generation-one', path: null,
-    key: 'hmac-old-target', state: 'tombstoned',
+    key: '3333333333333333333333333333333333333333333333333333333333333333', state: 'tombstoned',
   });
-  addPrefixes(db, 'claim-tombstone', 'generation-one', ['hmac-old', 'hmac-old-target']);
+  addPrefixes(db, 'claim-tombstone', 'generation-one', ['4444444444444444444444444444444444444444444444444444444444444444', '3333333333333333333333333333333333333333333333333333333333333333']);
 
   await catalog.closeAll();
   catalog = createCatalog(dataDir, { skipAutoSeed: true, disableTraceStore: true });
@@ -112,18 +112,18 @@ test('different generations cannot claim exact, ancestor or descendant paths; sa
   const db = catalog.catalogDb;
   createGeneration(db, 'g1');
   createGeneration(db, 'g2');
-  createClaim(db, { id: 'g1-parent', generationId: 'g1', key: 'prefix-parent' });
-  addPrefixes(db, 'g1-parent', 'g1', ['prefix-systems', 'prefix-parent']);
+  createClaim(db, { id: 'g1-parent', generationId: 'g1', key: '6666666666666666666666666666666666666666666666666666666666666666' });
+  addPrefixes(db, 'g1-parent', 'g1', ['5555555555555555555555555555555555555555555555555555555555555555', '6666666666666666666666666666666666666666666666666666666666666666']);
 
   assert.throws(() => createClaim(db, {
-    id: 'g2-exact', generationId: 'g2', key: 'prefix-parent',
+    id: 'g2-exact', generationId: 'g2', key: '6666666666666666666666666666666666666666666666666666666666666666',
   }), /UNIQUE constraint failed|overlaps another generation/i);
 
   assert.throws(() => {
     db.exec('BEGIN IMMEDIATE');
     try {
-      createClaim(db, { id: 'g2-child', generationId: 'g2', key: 'full-child', depth: 3 });
-      addPrefixes(db, 'g2-child', 'g2', ['prefix-systems', 'prefix-parent', 'full-child']);
+      createClaim(db, { id: 'g2-child', generationId: 'g2', key: '9999999999999999999999999999999999999999999999999999999999999999', depth: 3 });
+      addPrefixes(db, 'g2-child', 'g2', ['5555555555555555555555555555555555555555555555555555555555555555', '6666666666666666666666666666666666666666666666666666666666666666', '9999999999999999999999999999999999999999999999999999999999999999']);
       db.exec('COMMIT');
     } catch (error) {
       db.exec('ROLLBACK');
@@ -136,15 +136,15 @@ test('different generations cannot claim exact, ancestor or descendant paths; sa
     'failed claim plus prefix insertion must roll back atomically',
   );
 
-  createClaim(db, { id: 'g1-child', generationId: 'g1', key: 'full-child', depth: 3 });
-  addPrefixes(db, 'g1-child', 'g1', ['prefix-systems', 'prefix-parent', 'full-child']);
+  createClaim(db, { id: 'g1-child', generationId: 'g1', key: '9999999999999999999999999999999999999999999999999999999999999999', depth: 3 });
+  addPrefixes(db, 'g1-child', 'g1', ['5555555555555555555555555555555555555555555555555555555555555555', '6666666666666666666666666666666666666666666666666666666666666666', '9999999999999999999999999999999999999999999999999999999999999999']);
 
   createGeneration(db, 'g3');
-  createClaim(db, { id: 'g3-child-existing', generationId: 'g3', key: 'full-child-2', depth: 3 });
-  addPrefixes(db, 'g3-child-existing', 'g3', ['prefix-systems', 'prefix-child-dir', 'full-child-2']);
+  createClaim(db, { id: 'g3-child-existing', generationId: 'g3', key: '7777777777777777777777777777777777777777777777777777777777777777', depth: 3 });
+  addPrefixes(db, 'g3-child-existing', 'g3', ['5555555555555555555555555555555555555555555555555555555555555555', '8888888888888888888888888888888888888888888888888888888888888888', '7777777777777777777777777777777777777777777777777777777777777777']);
   createGeneration(db, 'g4');
   assert.throws(() => createClaim(db, {
-    id: 'g4-parent', generationId: 'g4', key: 'prefix-child-dir', depth: 2,
+    id: 'g4-parent', generationId: 'g4', key: '8888888888888888888888888888888888888888888888888888888888888888', depth: 2,
   }), /overlaps another generation/i);
 });
 
@@ -160,12 +160,12 @@ test('tombstones retain blocking fingerprints and claim rows cannot be cascade-d
   const db = catalog.catalogDb;
   createGeneration(db, 'old-generation');
   createGeneration(db, 'new-generation');
-  createClaim(db, { id: 'old-claim', generationId: 'old-generation', key: 'prefix-old-root-dir' });
-  addPrefixes(db, 'old-claim', 'old-generation', ['prefix-old-root', 'prefix-old-root-dir']);
+  createClaim(db, { id: 'old-claim', generationId: 'old-generation', key: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' });
+  addPrefixes(db, 'old-claim', 'old-generation', ['bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa']);
   db.prepare("UPDATE catalog_path_claims SET claim_state = 'tombstoned', canonical_relative_path = NULL WHERE claim_id = 'old-claim'").run();
 
-  createClaim(db, { id: 'new-claim', generationId: 'new-generation', key: 'prefix-new', depth: 3 });
-  assert.throws(() => addPrefixes(db, 'new-claim', 'new-generation', ['prefix-old-root', 'prefix-old-root-dir', 'prefix-new']), /overlaps another generation/i);
+  createClaim(db, { id: 'new-claim', generationId: 'new-generation', key: 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc', depth: 3 });
+  assert.throws(() => addPrefixes(db, 'new-claim', 'new-generation', ['bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc']), /overlaps another generation/i);
   assert.throws(() => db.prepare('DELETE FROM catalog_path_generations WHERE generation_id = ?').run('old-generation'), /FOREIGN KEY constraint failed/i);
 });
 
@@ -176,7 +176,6 @@ test('path-claim schema migration rolls back all DDL when interrupted inside the
     db.exec(`
       CREATE TABLE catalog_settings (
         id INTEGER PRIMARY KEY CHECK (id = 1),
-        path_claim_hmac_secret TEXT NOT NULL DEFAULT ''
       );
       INSERT INTO catalog_settings (id) VALUES (1);
     `);
@@ -201,7 +200,7 @@ test('path-claim schema migration rolls back all DDL when interrupted inside the
       "SELECT name FROM sqlite_schema WHERE type = 'table' AND name LIKE 'catalog_path_%'"
     ).all();
     assert.deepEqual(tables, [], 'all path schema DDL must roll back together');
-    assert.equal(db.prepare('SELECT path_claim_hmac_secret FROM catalog_settings WHERE id = 1').get().path_claim_hmac_secret, '');
+    assert.equal(db.prepare('PRAGMA table_info(catalog_settings)').all().some((column) => column.name === 'path_claim_hmac_secret'), false, 'the additive settings column must roll back too');
   } finally {
     if (db.isTransaction) db.exec('ROLLBACK');
     db.close();
