@@ -542,3 +542,9 @@ A focused source review found two gaps in the first aggregate-bounds implementat
 The follow-up now uses locale-independent code-unit ordering in the recursive walker and passes only the remaining aggregate object budget into each new recursive root. A regression test makes `String.prototype.localeCompare()` unusable during traversal; another asserts that the later root stops at the remaining aggregate budget rather than being fully inspected.
 
 These changes are source/test-authorship evidence only. The updated tests have not yet been executed; no CI or native macOS verification is claimed.
+
+### 2026-12-24 — Production factory fail-closed policy
+
+A direct-factory review found that normal \`src/index.js\` startup required the platform auditor, but \`createCatalog()\` itself could still be called from a production process without either an auditor or mandatory enforcement. The factory now rejects \`requireStorageTrust: true\` when no auditor is supplied, and rejects every \`NODE_ENV=production\` factory call unless both a storage trust auditor and \`requireStorageTrust: true\` are present. The guard runs before DATA_DIR creation or Catalog database opening. Non-production test/development factory use remains available; it is not evidence of production trust enforcement.
+
+A regression test asserts that an unguarded production factory call fails before creating DATA_DIR. The test is authored but not executed; production policy acceptance remains pending exact-head CI and runtime verification.
