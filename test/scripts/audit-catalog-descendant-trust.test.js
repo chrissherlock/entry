@@ -6,7 +6,7 @@ import path from 'node:path';
 import { auditCatalogDescendants } from '../../scripts/audit-catalog-descendant-trust.mjs';
 
 function fixture(t) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-descendant-audit-'));
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-descendant-audit-')));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   return root;
 }
