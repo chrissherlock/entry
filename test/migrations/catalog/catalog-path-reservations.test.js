@@ -76,6 +76,75 @@ test('Catalog path reservation API atomically acquires complete manifests and re
 });
 
 
+test('operation idempotency binds the key to a canonical keyed request fingerprint', async (t) => {
+  const dataDir = tempDir();
+  let catalog;
+  t.after(async () => {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  catalog = openCatalog(dataDir);
+  const api = catalog.pathReservations;
+  const request = {
+    operation: 'clone',
+    cloneMode: 'structure_only',
+    sourceErpGuid: 'erp-source',
+    selectedUserIds: [2, 7],
+    passwordDigest: 'a'.repeat(64),
+  };
+  const first = api.acquire({
+    operationKey: 'request-bound-operation',
+    erpGuid: 'erp-request-bound',
+    targets: targets('systems/request-bound/books.db'),
+    requestFingerprint: request,
+  });
+  const reorderedRetry = api.acquire({
+    operationKey: 'request-bound-operation',
+    erpGuid: 'erp-request-bound',
+    targets: targets('systems/request-bound/books.db'),
+    requestFingerprint: {
+      passwordDigest: 'a'.repeat(64),
+      selectedUserIds: [2, 7],
+      sourceErpGuid: 'erp-source',
+      cloneMode: 'structure_only',
+      operation: 'clone',
+    },
+  });
+  assert.equal(reorderedRetry.generationId, first.generationId);
+  assert.equal(
+    api.readByOperationKey({
+      operationKey: 'request-bound-operation',
+      requestFingerprint: request,
+    }).generationId,
+    first.generationId,
+  );
+
+  assert.throws(
+    () => api.acquire({
+      operationKey: 'request-bound-operation',
+      erpGuid: 'erp-request-bound',
+      targets: targets('systems/request-bound/books.db'),
+      requestFingerprint: { ...request, cloneMode: 'full_unmasked' },
+    }),
+    (error) => error.code === 'IDEMPOTENCY_KEY_REUSED',
+  );
+  assert.throws(
+    () => api.readByOperationKey({
+      operationKey: 'request-bound-operation',
+      requestFingerprint: { ...request, selectedUserIds: [2, 8] },
+    }),
+    (error) => error.code === 'IDEMPOTENCY_KEY_REUSED',
+  );
+
+  const stored = catalog.catalogDb.prepare(
+    'SELECT request_hmac FROM catalog_path_operations WHERE erp_guid = ?'
+  ).get('erp-request-bound');
+  assert.match(stored.request_hmac, /^[a-f0-9]{64}$/);
+  assert.equal(JSON.stringify(stored).includes('passwordDigest'), false);
+  assert.equal(JSON.stringify(stored).includes('a'.repeat(64)), false);
+});
+
 test('an idempotency key can acquire a fresh generation only after a verified provisioning rollback', async (t) => {
   const dataDir = tempDir();
   let catalog;
