@@ -505,3 +505,18 @@ test('mandatory-trust createCatalog audits DATA_DIR before creating any Catalog 
     assert.equal(fs.existsSync(path.join(dataDir, entry)), false, entry + ' must not be created before root trust passes');
   }
 });
+
+test('rejects inspector results that do not explicitly attest successful verification', (t) => {
+  const dataDir = fixture(t);
+  const target = path.join(dataDir, 'books.db');
+  fs.writeFileSync(target, 'db');
+
+  for (const result of [null, undefined, {}, { accepted: true }, { verified: false }]) {
+    assert.throws(() => auditCatalogStorageTargets({
+      dataDir,
+      targets: [target],
+      inspectObject: () => result,
+    }), /did not explicitly verify the object/);
+  }
+});
+
