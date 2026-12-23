@@ -328,3 +328,8 @@ A periodic programme review should check for stale links, closed issues whose ev
 ### 2026-12-24 — Catalog descendant trust implementation started
 
 The first bounded implementation slice for #780 extracts a Linux object-level trust inspector and routes the existing DATA_DIR directory checks through it. Regular-file ownership, mode and access-ACL checks are now represented in the inspector, with default ACLs restricted to directories. Focused regular-file regression tests have been added. The change is not yet verified by test execution or CI, and does not complete recursive traversal, macOS policy extraction, or destructive-operation preflight. See the Catalog subsystem design document and the #780 tracking issue.
+
+
+### 2026-12-24 — macOS Catalog object inspection added
+
+The #780 implementation branch now includes a macOS object-level inspector alongside the Linux inspector. The macOS ACL policy distinguishes directory-child mutation rights from regular-file content/append/deletion/metadata rights, while preserving the existing DATA_DIR wrapper and sticky-ancestor boundary. Focused regular-file tests were added. Native macOS execution has not yet been evidenced; the change remains unverified pending CI and native platform testing. Recursive traversal and destructive-operation preflight are still outstanding.
