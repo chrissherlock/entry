@@ -3364,11 +3364,19 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const attachmentsDirname = path.posix.join(slug, 'attachments');
     const tgtDbPath = catalogDatabasePath(`systems/${dbFilename}`, 'Cloned Books database path');
     const tgtAttachmentsDir = catalogStoragePath(`systems/${attachmentsDirname}`, 'Cloned attachments directory');
-    fs.mkdirSync(tgtAttachmentsDir, { recursive: true });
+    const clonePlan = preflightNewSystemDestinations({
+      slug,
+      dbPath: tgtDbPath,
+      attachmentsDir: tgtAttachmentsDir,
+      label: 'Full-data clone',
+    });
+    ensureNewCatalogDirectory(clonePlan.systemDir, clonePlan.verifiedDirectories, clonePlan.createdDirectories);
+    ensureNewCatalogDirectory(tgtAttachmentsDir, clonePlan.verifiedDirectories, clonePlan.createdDirectories);
 
     let tgtDb = null;
     try {
-      fs.copyFileSync(srcDbPath, tgtDbPath);
+      fs.copyFileSync(srcDbPath, tgtDbPath, fs.constants.COPYFILE_EXCL);
+      clonePlan.createdFiles.push(tgtDbPath);
       let attachmentsCopied = 0;
       if (cleanMode === 'full_unmasked' && srcAttachmentsDir && fs.existsSync(srcAttachmentsDir)) {
         const copyAttachmentDirectory = (relativeDir = '') => {
@@ -3393,10 +3401,17 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
               throw new LedgerError('Source attachments contain a symbolic link.', 409);
             }
             if (entryStat.isDirectory()) {
-              fs.mkdirSync(toPath, { recursive: true });
+              ensureNewCatalogDirectory(toPath, clonePlan.verifiedDirectories, clonePlan.createdDirectories);
               copyAttachmentDirectory(relativePath);
             } else if (entryStat.isFile()) {
-              fs.copyFileSync(fromPath, toPath);
+              // Recheck the source object immediately before copying and never
+              // replace a destination that appeared after the preflight.
+              const sourceStat = fs.lstatSync(fromPath);
+              if (sourceStat.isSymbolicLink() || !sourceStat.isFile()) {
+                throw new LedgerError('Source attachments changed to an unsafe filesystem object during cloning.', 409);
+              }
+              fs.copyFileSync(fromPath, toPath, fs.constants.COPYFILE_EXCL);
+              clonePlan.createdFiles.push(toPath);
               attachmentsCopied += 1;
             } else {
               throw new LedgerError('Source attachments contain an unsupported filesystem entry.', 409);
@@ -3618,11 +3633,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           // ignore
         }
       }
-      fs.rmSync(tgtDbPath, { force: true });
-      fs.rmSync(`${tgtDbPath}-wal`, { force: true });
-      fs.rmSync(`${tgtDbPath}-shm`, { force: true });
-      fs.rmSync(`${tgtDbPath}-journal`, { force: true });
-      fs.rmSync(catalogStoragePath(`systems/${slug}`, 'System directory'), { recursive: true, force: true });
+      for (const sidecar of clonePlan.sidecars) {
+        if (catalogPathExists(sidecar) && !clonePlan.createdFiles.includes(sidecar)) {
+          clonePlan.createdFiles.push(sidecar);
+        }
+      }
+      rollbackNewCatalogPaths(clonePlan.createdFiles, clonePlan.createdDirectories);
       throw err;
     }
   }
