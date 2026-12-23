@@ -467,3 +467,6 @@ The #780 caller audit found that restore-as-new was not covered by the restore-o
 The #780 branch now audits the existing DATA_DIR before restore-as-new, rejects all pre-existing target directories/files/sidecars, uses exclusive file creation, and creates missing directories non-recursively beneath previously audited parents. It no longer deletes attachment destinations or sidecars in new-restore mode. Mandatory-trust `createCatalog()` also strengthens the process umask to at least `0077` before creating Catalog directories.
 
 **Evidence status:** source, tests and subsystem/global documentation are authored on PR #801. Tests remain unexecuted; no CI or native macOS result is claimed. The new restore path must remain implemented/unverified until the integrated test suite passes.
+#### Restore-as-new rollback and publication ordering
+
+Follow-up review now tracks newly created files and directories during restore-as-new, so rollback removes only paths created by the current attempt. It does not remove a destination merely because that path was absent during preflight. ERP/satellite files are written before the Catalog system row is published. This is authored implementation with tests pending execution; path-based same-UID/privileged race limitations remain.
