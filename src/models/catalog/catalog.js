@@ -2009,17 +2009,6 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     }
   }
 
-  function generateUniqueSlug(name) {
-    const base = slugifySystemName(name);
-    let candidate = base;
-    let i = 2;
-    while (getSystemBySlug(candidate) || fs.existsSync(path.join(systemsDir, `${candidate}.db`))) {
-      candidate = `${base}-${i}`;
-      i++;
-    }
-    return candidate;
-  }
-
   function buildSystemReservationTargets({ slug, dbFilename, attachmentsDirname, erpGuid, erpDbFilename, moduleGuidsByType }) {
     const targets = [
       { targetRole: 'system-directory', relativePath: `systems/${slug}` },
