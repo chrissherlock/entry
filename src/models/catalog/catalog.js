@@ -2641,6 +2641,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
       return getSystemById(finalRegistered.id);
     } catch (err) {
+      if (contextCache.get(slug)?.ctx === ctx) contextCache.delete(slug);
       try {
         ctx?.erpStore?.close?.();
       } catch {
@@ -3788,6 +3789,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         unmaskedAuditRecorded: cleanMode === 'full_unmasked',
       };
     } catch (err) {
+      if (contextCache.get(slug)?.ctx === cloneCtx) contextCache.delete(slug);
       try {
         cloneCtx?.erpStore?.close?.();
       } catch {
