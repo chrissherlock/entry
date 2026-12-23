@@ -3546,19 +3546,33 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         actorUsername
       );
       const tgtCtx = getSystemContext(created.slug);
-      applyConfigPackage(snapshot, tgtCtx.db, {
-        actorUsername,
-        packageVersion: 'structure-clone',
-      });
-      const userMigrationSummary = hasSelectedUsers
-        ? applyMigratedUsersToStructureClone(srcCtx.db, tgtCtx.db, {
-            selectedUserIds,
-            userPasswordMode: cleanPwMode,
-            devPassword: effectiveDevPassword,
-            disableMigratedUntilConfirmed: Boolean(disableMigratedUntilConfirmed),
-            bootstrapUsername: bootstrapUser,
-          })
-        : { migratedCount: 0, pendingConfirmationCount: 0 };
+      let userMigrationSummary;
+      try {
+        applyConfigPackage(snapshot, tgtCtx.db, {
+          actorUsername,
+          packageVersion: 'structure-clone',
+        });
+        userMigrationSummary = hasSelectedUsers
+          ? applyMigratedUsersToStructureClone(srcCtx.db, tgtCtx.db, {
+              selectedUserIds,
+              userPasswordMode: cleanPwMode,
+              devPassword: effectiveDevPassword,
+              disableMigratedUntilConfirmed: Boolean(disableMigratedUntilConfirmed),
+              bootstrapUsername: bootstrapUser,
+            })
+          : { migratedCount: 0, pendingConfirmationCount: 0 };
+      } catch (error) {
+        try {
+          pathReservations.transition({
+            generationId: created.pathGenerationId,
+            erpGuid: created.erpGuid,
+            action: 'manual_repair',
+          });
+        } catch {
+          // The generation remains reserved if the diagnostic transition fails.
+        }
+        throw error;
+      }
       recordCatalogEvent(actorUsername, 'system.clone', created.slug, created.name, {
         sourceSlug: source.slug,
         cloneMode: 'structure_only',
@@ -3606,7 +3620,6 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       if (cleanMode === 'full_unmasked' && srcAttachmentsDir && fs.existsSync(srcAttachmentsDir)) {
         for (const entry of fs.readdirSync(srcAttachmentsDir)) {
           const fromPath = path.join(srcAttachmentsDir, entry);
-          const toPath = path.join(tgtAttachmentsDir, entry);
           if (fs.statSync(fromPath).isFile()) {
             fs.copyFileSync(fromPath, resolveSafePath(tgtAttachmentsDir, entry), fs.constants.COPYFILE_EXCL);
             attachmentsCopied += 1;
@@ -3791,6 +3804,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           deidentified: false,
           confirmUnmaskedData: true,
           attachmentsCopied,
+          pathGenerationId: registered.pathGenerationId,
         });
       } else {
         recordCatalogEvent(actorUsername, 'system.clone_deidentified', registered.slug, registered.name, {
