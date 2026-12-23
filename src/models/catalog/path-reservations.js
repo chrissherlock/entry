@@ -279,13 +279,18 @@ export function createCatalogPathReservations({ catalogDb, withCatalogTransactio
   function read({ generationId, erpGuid: rawErpGuid } = {}) {
     const cleanGenerationId = cleanIdentity(generationId, 'Generation ID');
     const erpGuid = cleanIdentity(rawErpGuid, 'ERP GUID');
-    catalogDb.exec('BEGIN;');
+    // A savepoint keeps the two SELECTs on one snapshot while remaining
+    // safe when the caller already owns an outer Catalog transaction.
+    catalogDb.exec('SAVEPOINT catalog_path_reservation_read;');
     try {
       const result = readGenerationInTransaction(catalogDb, cleanGenerationId, erpGuid);
-      catalogDb.exec('COMMIT;');
+      catalogDb.exec('RELEASE SAVEPOINT catalog_path_reservation_read;');
       return result;
     } catch (error) {
-      try { catalogDb.exec('ROLLBACK;'); } catch { /* preserve original error */ }
+      try {
+        catalogDb.exec('ROLLBACK TO SAVEPOINT catalog_path_reservation_read;');
+        catalogDb.exec('RELEASE SAVEPOINT catalog_path_reservation_read;');
+      } catch { /* preserve original error */ }
       throw error;
     }
   }
