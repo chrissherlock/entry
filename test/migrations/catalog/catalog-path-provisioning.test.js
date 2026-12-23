@@ -252,6 +252,8 @@ test('failed registration removes every target and releases only after complete 
   });
 
   catalog = createCatalog(dataDir, { skipAutoSeed: true, disableTraceStore: true });
+  const stableSystem = catalog.createSystem({ name: 'Stable Generation', provisionModulesNow: false }, 'admin');
+  const stableGenerationId = stableSystem.pathGenerationId;
   catalog.catalogDb.exec(`
     CREATE TRIGGER force_test_registration_failure
     BEFORE INSERT ON systems
@@ -289,6 +291,22 @@ test('failed registration removes every target and releases only after complete 
       `rollback must remove ${claim.relativePath}`,
     );
   }
+
+  const stableGeneration = catalog.pathReservations.read({
+    generationId: stableGenerationId,
+    erpGuid: stableSystem.erpGuid,
+  });
+  assert.equal(stableGeneration.lifecycleState, 'active');
+  assert.ok(stableGeneration.claims.every((claim) => claim.state === 'active'),
+    'rollback must not release or alter another generation’s claims');
+
+  const retry = catalog.createSystem({ name: 'Rollback Candidate', provisionModulesNow: false }, 'admin');
+  assert.equal(retry.slug, 'rollback-candidate', 'a fully cleaned reservation may be retried with the same slug');
+  assert.notEqual(retry.pathGenerationId, row.generationId);
+  assert.equal(catalog.pathReservations.read({
+    generationId: retry.pathGenerationId,
+    erpGuid: retry.erpGuid,
+  }).lifecycleState, 'active');
 });
 
 
