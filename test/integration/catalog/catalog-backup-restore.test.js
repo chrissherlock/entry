@@ -144,14 +144,22 @@ test('Issue #780: restore-as-new root preflight failure preserves the Catalog an
   let cat = null;
   const unsafe = new Error('untrusted Catalog root before restore-as-new');
   const previousUmask = process.umask();
+  let auditCalls = 0;
   try {
     cat = createCatalog(tmpDir, {
       requireStorageTrust: true,
       storageTrustAuditor: {
         dataDir: tmpDir,
-        auditTargets(targets) {
+        auditTargets(targets, { optionalTargets = [] } = {}) {
+          auditCalls += 1;
           assert.deepEqual(targets, [tmpDir]);
-          throw unsafe;
+          if (auditCalls === 2) throw unsafe;
+          return auditCatalogStorageTargets({
+            dataDir: tmpDir,
+            targets,
+            optionalTargets,
+            inspectObject: () => Object.freeze({ verified: true }),
+          });
         },
       },
     });
@@ -164,6 +172,7 @@ test('Issue #780: restore-as-new root preflight failure preserves the Catalog an
       () => cat.restoreSystemFromZip(backup.buffer, { nameOverride: 'New Restore Target' }, 'admin'),
       (error) => error === unsafe
     );
+    assert.equal(auditCalls, 2, 'factory root audit must pass before restore-as-new root preflight runs');
     assert.equal(cat.listSystems({ includeArchived: true }).length, beforeCount);
     assert.deepEqual(fs.readdirSync(cat.systemsDir).sort(), beforeSystems);
   } finally {
@@ -285,7 +294,7 @@ test('Issue #780: restore-overwrite validates an exact manifest again after clos
       'admin'
     );
     assert.equal(restored.mode, 'overwrite');
-    assert.equal(auditCalls, 2, 'pre-close preflight and post-close revalidation must both execute');
+    assert.equal(auditCalls, 3, 'factory root audit, pre-close preflight and post-close revalidation must all execute');
     assert.ok(cat.getSystemById(target.id));
   } finally {
     await cat?.closeAll();
