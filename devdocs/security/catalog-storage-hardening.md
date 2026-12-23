@@ -660,3 +660,8 @@ The first-run setup token was another direct filesystem write. It now uses the s
 `completeFirstRunSetup()` now preflights the setup-token file before committing the initial Catalog Administrator transaction. If the token file exists, it must be a regular non-symlink file under the canonical DATA_DIR; mandatory trust requires a complete root manifest covering that file. The code captures root and token device/inode, mode, owner/group and a SHA-256 content digest. After the transaction, it rechecks those values and unlinks only the same unchanged token file with `unlinkSync`; it never recursively removes the path. A replaced symlink or changed file is preserved and the removal is refused.
 
 Regression coverage replaces the token with a symlink to an external sentinel before setup completion and proves the sentinel and symlink remain untouched.
+### 2026-12-24 — Restore-overwrite directory recreation and target revalidation
+
+Restore-overwrite previously removed/recreated the attachment root and recursively created nested attachment, ERP and satellite directories after its trust preflight. The write helpers now use component-by-component directory creation under the refreshed manifest for both restore modes. A path that appears after preflight but is not in the manifest or owned by the current operation is rejected rather than adopted.
+
+Before overwrite, attachment roots must still be non-symlink directories; existing attachment files, Books/ERP/satellite databases and SQLite sidecars must still be regular non-symlink files. Missing files use exclusive creation. The new-restore rollback also removes only tracked files and then attempts to remove tracked directories when empty; it no longer recursively removes a newly created attachment root.
