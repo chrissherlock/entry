@@ -55,7 +55,7 @@ The inventory planner remains read-only. This implementation does not move, rena
 
 ## Shared path-hardening boundary
 
-Catalog provisioning uses the shared path-hardening resolver and path fingerprint implementation. It does not introduce a second canonicalizer. The provisioning integration must be rebased against the completed #672 containment implementation before merge so every target resolution inherits its final symlink/ancestor checks.
+Catalog provisioning uses the shared path-hardening resolver and path fingerprint implementation. It does not introduce a second canonicalizer. All path resolution uses `resolveCatalogStoragePath()` from `src/security/catalog-paths.js`, which inspects existing path components with `lstat` and rejects symlinks/junctions. This is a lexical and existing-object containment check, not a same-UID TOCTOU guarantee. The provisioning integration must be merged after the completed #672 containment implementation so the shared helper is supplied by the default branch.
 
 ## Related issues
 
