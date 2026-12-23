@@ -470,3 +470,8 @@ The #780 branch now audits the existing DATA_DIR before restore-as-new, rejects 
 #### Restore-as-new rollback and publication ordering
 
 Follow-up review now tracks newly created files and directories during restore-as-new, so rollback removes only paths created by the current attempt. It does not remove a destination merely because that path was absent during preflight. ERP/satellite files are written before the Catalog system row is published. This is authored implementation with tests pending execution; path-based same-UID/privileged race limitations remain.
+### Direct Catalog factory root-audit enforcement — 24 December 2026
+
+The direct `createCatalog()` entrypoint previously checked for a mandatory auditor and exact DATA_DIR binding but did not call the auditor before creating Catalog directories and databases. The #780 branch now requires a complete frozen DATA_DIR root manifest at factory entry before umask changes or any Catalog storage creation/opening. The migration opener still audits before legacy migration, and the factory re-audits after migration before opening the Catalog.
+
+A regression test verifies that a failed factory root audit leaves Catalog DBs, systems/backups directories and diagnostics storage absent. Existing trusted factory integration tests use a valid root manifest. Execution remains pending.
