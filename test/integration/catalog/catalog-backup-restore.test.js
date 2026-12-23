@@ -269,6 +269,7 @@ test('Issue #780: restore-overwrite validates an exact manifest again after clos
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-exact-revalidation-'));
   let cat = null;
   let auditCalls = 0;
+  const previousUmask = process.umask();
   try {
     cat = createCatalog(dataDir, {
       requireStorageTrust: true,
@@ -298,6 +299,7 @@ test('Issue #780: restore-overwrite validates an exact manifest again after clos
     assert.ok(cat.getSystemById(target.id));
   } finally {
     await cat?.closeAll();
+    process.umask(previousUmask);
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
