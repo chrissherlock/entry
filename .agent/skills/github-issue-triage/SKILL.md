@@ -85,3 +85,18 @@ When asked to audit or archive unused/stale GitHub labels:
    - **Superseded by the new taxonomy** (e.g., old ad-hoc wave or module tags)
    - **Zero-usage / retired tags**
 3. Present a dry-run table showing **Label**, **Open Issues**, **Closed Issues**, and **Proposed Action** (`Migrate to <replacement> & delete`, `Delete unused`, or `Rename to archived/<name>`), and wait for explicit user confirmation before mutating or deleting labels.
+
+
+---
+
+## Structured issue records are mandatory
+
+For every issue triage or execution workflow, also follow [devdocs/development/issue-tracking-and-ai-workflow.md](../../../devdocs/development/issue-tracking-and-ai-workflow.md).
+
+- Treat the issue as a concise control record, not a chronological transcript.
+- Use the repository structured-work-item template for new issues.
+- Search for duplicates before creating children; create children only for independent deliverables, distinct platform/domain work, blockers or work that benefits materially from parallel ownership.
+- Keep parent-level outcome gates in the parent and implementation-specific gates in the child. Maintain the parent's child register as children are created and resolved.
+- Maintain typed relationships, PR/commit register, concise dated update log, technical-document links and exact verification evidence.
+- Separate implementation from execution/verification; a checkbox is complete only when its stated evidence exists.
+- Before closure, reconcile parent criteria, child completion, merged PR state, documentation and test evidence. Never close solely because a checklist is checked.
