@@ -83,6 +83,8 @@ test('Catalog path inventory reports missing, orphan and symlink paths without f
     assert.ok(findingTypes.includes('missing-required-path'));
     assert.ok(findingTypes.includes('orphan-path'));
     assert.ok(findingTypes.includes('symlink'));
+    const symlinkFinding = report.findings.find((finding) => finding.type === 'symlink');
+    assert.equal(symlinkFinding.relativePath, undefined, 'attachment descendant names must be withheld');
     assert.equal(fs.readFileSync(outsideFile, 'utf8'), 'outside-sentinel');
   } finally {
     fs.rmSync(dataDir, { recursive: true, force: true });
