@@ -1,0 +1,176 @@
+# GitHub Issue Tracking & AI Work Execution Standard
+
+**Status:** Proposed repository standard  
+**Audience:** Maintainers, contributors, coding agents and issue-triage agents  
+**Applies to:** Bugs, defects, security findings, technical debt, feature work, investigations and parent/umbrella issues
+
+This standard defines how work is represented in GitHub so a human can understand it quickly and an AI agent can execute it safely, report progress truthfully and leave an auditable record.
+
+## 1. Distinct records, distinct responsibilities
+
+| Record | Authoritative responsibility | Must not become |
+|---|---|---|
+| **GitHub issue** | Problem, outcome, scope, acceptance criteria, status, relationships and concise history | A chronological transcript or enormous speculative test catalogue |
+| **Child issue** | One independently actionable work package with its own criteria and evidence | A vague task bucket or duplicate of the parent |
+| **Pull request** | Code/document changes, review discussion, CI and merge state | The only place where the problem or acceptance criteria exist |
+| **Technical/domain document** | Detailed domain model, architecture, threat model, design alternatives, decisions, sources and procedures | A substitute for a trackable GitHub issue |
+| **Commit** | Atomic, reviewable change linked to issue(s) | A substitute for test evidence or a closure explanation |
+
+The issue is the control record. The technical document is the explanation record. The PR is the change/evidence record. Link them explicitly.
+
+## 2. Choose the right issue shape
+
+### 2.1 Standalone issue
+Use one issue when a single contributor/agent can reasonably implement and verify the complete change as one coherent work package.
+
+### 2.2 Parent / umbrella issue
+Use a parent when the outcome spans multiple independently actionable work packages, technical domains, teams, platform-specific implementations or dependency stages.
+
+A parent states the overall problem, system-level outcome, scope boundaries, parent-level acceptance criteria, dependencies and sequencing. It maintains a child register, PR register and concise status roll-up. A parent is not complete merely because its children are closed: parent-level integration and outcome criteria must also pass.
+
+### 2.3 Child issue
+Create a child only when at least one condition is true:
+- it can be implemented, reviewed or released independently;
+- it has a distinct technical owner/domain or platform-specific verification requirement;
+- it is a prerequisite that can block other work;
+- it is large enough to need its own criteria, PR or evidence trail;
+- parallel execution materially reduces risk or elapsed time.
+
+Do **not** create a child merely to split a short checklist, a few files, or sequential steps one agent can complete coherently in the parent. Do not create a child for a question that can be answered during the current investigation unless the decision itself needs separate tracking.
+
+Before creating a child:
+1. Search open and closed issues for duplicates and existing coverage.
+2. Check whether an existing issue should be expanded or linked instead.
+3. Confirm a distinct deliverable and independently verifiable criteria.
+4. State parent, dependencies, scope and expected evidence.
+5. Add the child to the parent's register immediately.
+
+If the child cannot be described as a concrete deliverable, do not create it yet.
+
+## 3. Canonical issue body structure
+
+Use the companion template at .github/ISSUE_TEMPLATE/structured-work-item.md. Keep headings stable and in this order where applicable:
+
+1. **Purpose / problem** — observable problem, expected vs actual behaviour and impact.
+2. **Desired outcome** — what will be true when complete.
+3. **Scope** — included work and explicit exclusions.
+4. **Parent / hierarchy** — parent and why this is a parent or child.
+5. **Acceptance criteria** — numbered, testable outcome gates.
+6. **Current status** — concise snapshot separating implementation from verification.
+7. **Work plan / next actions** — next actionable steps, not a speculative diary.
+8. **Child issue register** — child links, dependency order, status and completion checkboxes; parent only.
+9. **PR / commit register** — linked PRs and contribution, not copied PR descriptions.
+10. **Related issues / dependencies** — typed relationships.
+11. **Technical/domain explanation** — orientation, canonical document and source references.
+12. **Evidence / verification** — exact commands, environment, commit, workflow/run, result and limitations.
+13. **Update log** — concise dated entries for material changes.
+
+Omit sections that genuinely do not apply; do not leave empty boilerplate. Keep the first screen useful: problem, outcome, status and next action should be immediately visible.
+
+## 4. Acceptance criteria design
+
+Acceptance criteria are the completion contract.
+
+Each criterion must express one observable outcome or invariant, be independently checkable, identify platform/workflow/evidence where necessary, have a clear pass/fail condition, and distinguish implementation from verification.
+
+Prefer 5–20 meaningful criteria for a normal issue. Larger parent issues may need more, grouped into named domains/workstreams. Split criteria when independent outcomes could pass or fail separately. Consolidate criteria that merely restate the same invariant.
+
+Do not add speculative edge cases just to increase checkbox counts. Add a gate when source review, testing, threat analysis or implementation reveals a distinct requirement affecting correctness, safety, compatibility or completion.
+
+### Status vocabulary
+- **Not started** — no implementation work begun.
+- **In progress** — work underway; outcome not yet complete.
+- **Implemented — unverified** — code/docs/tests authored, required execution/evidence not yet passed.
+- **Verified** — stated verification executed successfully against identified commit/environment.
+- **Blocked** — cannot proceed; name blocker and required action.
+- **Not applicable** — explain why; never use to hide incomplete work.
+
+A checkbox is checked only when its stated completion condition is met. Test code authored is not a passing test. An open PR is not merged implementation. Linux CI is not native macOS evidence. A static source assertion is not runtime verification.
+
+Where a criterion has implementation and runtime assurance dimensions, split it or show explicit sub-statuses. Never use one checked box to imply both.
+
+### Evidence format
+For each verified gate, record exact commit SHA, command/workflow and run URL, platform/runtime where relevant, result, relevant tests, and limitations/skips/residual risks. If not executed, say **authored, not executed**. If execution is unavailable, say so and leave the gate unverified.
+
+## 5. Child issue management
+
+Parent register example:
+
+| Child | Deliverable | Depends on | Status | Complete |
+|---|---|---|---|---|
+| #123 | Platform-specific verifier | — | Verified | [x] |
+
+Rules:
+- Link child by number and descriptive title.
+- Keep completion unchecked until the child is closed **and** its parent-relevant deliverable is reviewed/accepted.
+- Closing a child does not automatically complete a parent gate.
+- Reopen/update a child if evidence is invalidated.
+- Record dependency order explicitly; do not infer it from issue numbers.
+- Do not duplicate the child's full acceptance checklist in the parent.
+- If none are warranted, state: No child issues; work remains cohesive in this issue.
+
+When creating or discovering a child, update the parent register in the same work session.
+
+## 6. PR, commit and related-issue linkage
+
+Maintain a PR register with PR/title/link, branch/base relationship for stacked PRs, scope contributed, state, latest relevant head SHA, CI/review evidence and remaining acceptance gates.
+
+For stacked PRs, state merge order and base relationship. Never call code merged when it exists only on an open PR branch.
+
+Type relationships explicitly:
+- Parent of / child of
+- Blocks / blocked by
+- Depends on
+- Related to
+- Duplicate of
+- Supersedes / superseded by
+
+Avoid undifferentiated lists of issue numbers; explain why each relationship matters.
+
+## 7. Technical and domain explanation
+
+When substantial explanation is needed, create/update a canonical document in the appropriate devdocs domain (for example security, architecture, testing or plans). The issue contains a short orientation and link; it does not reproduce the whole document.
+
+The technical document should include, as applicable: domain concepts and invariants; architecture and trust boundaries; source paths/symbols and relevant line ranges/commit refs; data flows, lifecycle and failure modes; assumptions and constraints; alternatives and rationale; decisions and unresolved questions; test strategy and operational verification; primary sources/standards/upstream documentation; issue/PR links; residual risks and limitations.
+
+Cite sources precisely. Distinguish repository facts from assumptions, proposals and external claims. Keep the technical document synchronized when implementation invalidates its explanation.
+
+## 8. Update log: decisions, not every keystroke
+
+Each concise dated entry records what materially changed, why (finding, decision, implementation, review or test result), links to PR/commit/child/document, and whether acceptance status changed.
+
+Do not append a multi-page checkpoint after every tool call. Update the relevant section in place, then add one concise log entry. Preserve important historical decisions in the technical document or PR discussion, not repeated snapshots in the issue body.
+
+## 9. AI agent execution protocol
+
+1. **Read before acting:** Fetch the complete issue, parent, relevant children, linked PRs, technical documents and current source at exact refs. Do not rely on stale chat summaries when GitHub can be checked.
+2. **Classify:** Confirm standalone/parent/child role, scope, dependencies, risk and whether existing issues already cover the finding.
+3. **Baseline:** Record branch/PR state, source commit, relevant tests and known failures. Do not claim a clean baseline without checking.
+4. **Plan:** Keep next actions concise. Create children only under section 2.3.
+5. **Implement:** Work in coherent, reviewable slices. Separate unrelated fixes. Add tests for invariants and regressions.
+6. **Document:** Update canonical domain documents in the same workstream. For security findings, follow the security-hardening skill and update both subsystem and global security documents.
+7. **Verify:** Run focused tests first, then required integration/full/platform checks. Record exact evidence. If execution is unavailable, leave the gate unverified.
+8. **Synchronize GitHub:** Update acceptance status, child register, PR register and update log when material progress occurs. Update parent and child together when relationships/status change.
+9. **Review before closure:** Compare every criterion with code, docs and evidence. Resolve/disposition children and dependencies. Do not close on implementation alone.
+10. **Report:** State what changed, what actually passed, what remains, links/SHAs and next action. Do not narrate tool calls or claim failed actions succeeded.
+
+### Agent progress report
+- **Completed:** deliverable and paths/PR/commit.
+- **Verified:** exact tests/commands/environment and result.
+- **Not verified:** authored/implemented work awaiting execution/evidence.
+- **Blocked:** blocker and action needed.
+- **Next:** one to three concrete actions.
+
+## 10. Issue closure and reopening
+
+Close only when every issue-level criterion is verified or explicitly dispositioned with maintainer agreement; required children and parent integration criteria are complete; required PRs are merged (unless the issue explicitly tracks an external deliverable); documentation/cross-links are current; evidence is recorded; and residual limitations are accepted and stated.
+
+Closure comment summarizes root cause/problem, actual fix, tests and results, exact commit/PR links and residual risk. Reopen when new evidence invalidates a criterion or a regression returns.
+
+## 11. Anti-patterns
+
+Do not append unbounded ledgers/source transcripts/repeated snapshots; mark test-authoring as execution; tick a parent child-checkbox merely because a PR exists; create a child for every sub-step; duplicate existing issues; bury the outcome under history; put speculative implementation details in acceptance criteria; mix unrelated bugs without a dependency reason; claim platform assurance from mocked tests; or close because all visible boxes were mechanically checked.
+
+## 12. Maintenance
+
+Update this standard when workflow, agent capabilities or repository conventions change. Keep the companion template and github-issue-triage skill aligned. Issues should link here rather than duplicate this standard.
