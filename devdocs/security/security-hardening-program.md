@@ -375,3 +375,6 @@ The corrected object-inspector and recursive-auditor source/test snapshot at \`d
 The #780 follow-on branch adds `scripts/catalog-storage-trust.mjs`, a platform-aware orchestration primitive that combines the existing Linux/macOS DATA_DIR ancestor verifiers, object inspectors and bounded recursive auditor. It accepts an operation's target list and returns a frozen metadata manifest after inspecting existing ancestors, target files and recursive target directories. Missing leaves are permitted for cleanup targets.
 
 This is an implementation checkpoint only. Production Catalog deletion/reset/restore callers are not wired to it, and complete preflight/no-partial-mutation behaviour is not established. Tests and native macOS verification remain pending. See the Catalog subsystem document for design details and caveats.
+
+
+The #780 orchestration slice now also includes focused tests for target containment, symlinked ancestors, missing sidecar leaves, recursive target directories, frozen manifests and abort-before-mutation behaviour when a later target is unsafe. The tests are authored but have not yet been executed; no CI or native macOS verification is claimed.
