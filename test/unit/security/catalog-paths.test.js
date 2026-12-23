@@ -12,7 +12,7 @@ test('resolveCatalogStoragePath accepts safe paths and rejects lexical and Windo
     fs.mkdirSync(path.join(root, 'systems'));
     assert.equal(
       resolveCatalogStoragePath(root, 'systems/books.db'),
-      path.join(root, 'systems', 'books.db')
+      path.join(fs.realpathSync(root), 'systems', 'books.db')
     );
 
     const reservedDeviceNames = [
