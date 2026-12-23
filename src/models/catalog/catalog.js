@@ -2136,7 +2136,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         }
         plan.databasePaths.push(paths.erpDbPath);
       }
-  
+
       for (const moduleType of moduleTypes) {
         const storageDir = moduleType === 'leases' ? 'leasing' : moduleType;
         const dbFile = catalogDatabasePath(`apps/${storageDir}/${sys.slug}.db`, 'Module database path');
@@ -2146,7 +2146,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         }
         plan.databasePaths.push(dbFile);
       }
-  
+
       plan.databasePaths.unshift(paths.dbPath);
       const sidecarDatabasePaths = includeSystemDatabaseSidecars
         ? plan.databasePaths
@@ -2160,11 +2160,11 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         if (assertRegularFileOrAbsent(sidecar, 'SQLite sidecar')) continue;
         plan.sidecarsToClean.push(sidecar);
       }
-      return plan
+      return plan;
     } catch (error) {
       rollbackNewCatalogPaths(plan.createdFiles, plan.createdDirectories);
       throw error;
-    };
+    }
   }
 
   function generateUniqueSlug(name) {
