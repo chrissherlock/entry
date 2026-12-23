@@ -174,3 +174,35 @@ test('rejects inspector results without an explicit successful verification atte
   }
 });
 
+test('does not enumerate a descendant directory whose inspector does not attest verification', (t) => {
+  const root = fixture(t);
+  const unverified = path.join(root, 'unverified');
+  fs.mkdirSync(unverified);
+  fs.writeFileSync(path.join(unverified, 'sentinel'), 'untouched');
+  const enumerated = [];
+  const inspected = [];
+  const fsApi = {
+    ...fs,
+    readdirSync(target, options) {
+      enumerated.push(target);
+      return fs.readdirSync(target, options);
+    },
+  };
+
+  assert.throws(() => auditCatalogDescendants({
+    root,
+    fsApi,
+    inspectObject: ({ target, objectType }) => {
+      inspected.push({ target, objectType });
+      return target === unverified ? { verified: false } : { verified: true };
+    },
+  }), /did not explicitly verify the object/);
+
+  assert.deepEqual(inspected, [
+    { target: root, objectType: 'directory' },
+    { target: unverified, objectType: 'directory' },
+  ]);
+  assert.deepEqual(enumerated, [root],
+    'an unverified descendant directory must not be enumerated');
+  assert.equal(fs.readFileSync(path.join(unverified, 'sentinel'), 'utf8'), 'untouched');
+});
