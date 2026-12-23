@@ -258,3 +258,16 @@ Acceptance criteria must be easy to scan in GitHub's rendered issue view. Do not
 - **Preserve traceability:** Shortening wording must not remove a dependency, ownership boundary, exclusion, or acceptance obligation. If a reference is needed for navigation, retain the link in the shared reference list.
 
 When revising an existing issue, preserve stable AC IDs and evidence. Reformat the relevant parent group and its live progress dashboard together; do not rewrite unrelated acceptance groups merely to normalize style.
+
+
+## 15. Evidence-based completion progress meter
+
+For issues with a maintained acceptance-progress dashboard, show an overall completion meter prominently near the top of the issue and dashboard, and include the meter contract in the issue's acceptance criteria. For smaller issues without a separate dashboard, include a concise verified/total percentage in issue status when multiple acceptance gates exist.
+
+- **Numerator:** Count only granular execution gates marked VERIFIED with required evidence recorded. Authored code/tests, IMPLEMENTED / UNVERIFIED, VERIFICATION PENDING, BLOCKED and NOT STARTED do not count.
+- **Denominator:** Count all current eligible execution sub-gates. Recalculate whenever gates are added, split, merged or formally retired; preserve stable IDs and record dispositions.
+- **N/A:** Exclude a gate only after explicit maintainer-approved disposition; otherwise it remains incomplete.
+- **Self-reference:** Exclude the acceptance gates that define or maintain the reporting mechanism itself from its own numerator and denominator; state this explicitly in the issue.
+- **Display:** Show exact verified/total, percentage to one decimal place, and a 20-cell Unicode block meter that renders in GitHub Markdown. Also show verified/total and percentage for each parent AC group, including groups with zero verified gates.
+- **Consistency:** Keep acceptance criteria, dashboard, canonical standard, AI instructions, AGENTS.md, issue template and triage skill aligned. Reconcile displayed figures against the gate table whenever updating.
+- **No false progress:** A group is complete only when all eligible sub-gates are VERIFIED and its parent outcome is satisfied. The visual meter never replaces gate-level statuses/evidence or parent acceptance.
