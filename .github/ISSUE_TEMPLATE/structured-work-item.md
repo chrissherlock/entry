@@ -25,7 +25,7 @@ labels: []
 - **Issue role:** Standalone / Parent / Child
 - **Why this shape:** 
 
-<!-- AI progress shorthand: “Progress this issue.” means at least 8 outstanding acceptance gates by default. The user may override the batch size (e.g. “Progress this issue — 12 gates”). See the repository issue-tracking standard. -->
+<!-- When fixing an existing issue, first update it to the issue standard. If it is large but cannot be split into child issues, ask the user to authorise a batch with: “Progress this issue by at least 8 acceptance gates.” -->
 
 ## Acceptance criteria
 <!-- Testable outcome gates. Split implementation from verification where needed. -->
