@@ -231,7 +231,12 @@ export function createCatalogPathReservations({ catalogDb, withCatalogTransactio
           if (!existing) {
             throw new CatalogPathReservationError('RESERVATION_RECORD_INCONSISTENT', 'The idempotency record has no matching generation.', 500);
           }
-          return existing;
+          // A completed, evidence-backed provisioning rollback may be retried
+          // with the same idempotency key. In-progress, active, manual-repair,
+          // and terminally retired generations are never silently replaced.
+          if (!(existing.lifecycleState === 'retired' && existing.terminalMetadata.provisioningRollback)) {
+            return Object.freeze({ ...existing, operationReused: true });
+          }
         }
 
         const generationId = crypto.randomUUID();
@@ -251,10 +256,20 @@ export function createCatalogPathReservations({ catalogDb, withCatalogTransactio
           });
         }
 
-        catalogDb.prepare('INSERT INTO catalog_path_operations (operation_key_hmac, generation_id, erp_guid, manifest_hmac, created_at) VALUES (?, ?, ?, ?, ?)')
-          .run(operationKeyHmac, generationId, erpGuid, manifestHmac, now);
+        if (existingOperation) {
+          const operationUpdate = catalogDb.prepare(
+            'UPDATE catalog_path_operations SET generation_id = ?, erp_guid = ?, manifest_hmac = ?, created_at = ? WHERE operation_key_hmac = ?'
+          ).run(generationId, erpGuid, manifestHmac, now, operationKeyHmac);
+          if (Number(operationUpdate.changes) !== 1) {
+            throw new CatalogPathReservationError('IDEMPOTENCY_RECORD_STALE', 'The provisioning retry record changed during acquisition.', 409);
+          }
+        } else {
+          catalogDb.prepare('INSERT INTO catalog_path_operations (operation_key_hmac, generation_id, erp_guid, manifest_hmac, created_at) VALUES (?, ?, ?, ?, ?)')
+            .run(operationKeyHmac, generationId, erpGuid, manifestHmac, now);
+        }
 
-        return readGenerationInTransaction(catalogDb, generationId, erpGuid);
+        const acquired = readGenerationInTransaction(catalogDb, generationId, erpGuid);
+        return Object.freeze({ ...acquired, operationReused: false });
       });
     } catch (error) {
       throw mapDatabaseConflict(error);
@@ -273,6 +288,20 @@ export function createCatalogPathReservations({ catalogDb, withCatalogTransactio
       try { catalogDb.exec('ROLLBACK;'); } catch { /* preserve original error */ }
       throw error;
     }
+  }
+
+  function readByOperationKey({ operationKey } = {}) {
+    if (typeof operationKey !== 'string' || !operationKey.trim() || operationKey.length > MAX_OPERATION_KEY_LENGTH) {
+      throw validationError('Operation key must be a non-empty string of at most ' + MAX_OPERATION_KEY_LENGTH + ' characters.');
+    }
+    const secret = readSecret(catalogDb);
+    const operationKeyHmac = hmac(secret, 'catalog-path-operation-v1', operationKey.trim());
+    const row = catalogDb.prepare(
+      'SELECT generation_id AS generationId, erp_guid AS erpGuid FROM catalog_path_operations WHERE operation_key_hmac = ?'
+    ).get(operationKeyHmac);
+    if (!row) return null;
+    const generation = read({ generationId: row.generationId, erpGuid: row.erpGuid });
+    return generation ? Object.freeze({ ...generation, operationReused: true }) : null;
   }
 
   function transition({ generationId, erpGuid: rawErpGuid, action, cleanupProof } = {}) {
@@ -407,5 +436,5 @@ export function createCatalogPathReservations({ catalogDb, withCatalogTransactio
     });
   }
 
-  return Object.freeze({ acquire, read, transition, releaseProvisioning });
+  return Object.freeze({ acquire, read, readByOperationKey, transition, releaseProvisioning });
 }
