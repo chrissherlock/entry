@@ -344,6 +344,12 @@ export function ensureCatalogPathLegacySchema(db) {
         JOIN catalog_path_legacy_claims legacy ON legacy.claim_id = prefix.claim_id
         WHERE legacy.claim_state IN ('active', 'manual_repair')
           AND prefix.prefix_hmac = NEW.comparison_key
+      ) OR EXISTS (
+        SELECT 1 FROM catalog_path_claim_prefixes own_prefix
+        JOIN catalog_path_legacy_claims legacy
+          ON legacy.comparison_key = own_prefix.prefix_hmac
+        WHERE own_prefix.claim_id = NEW.claim_id
+          AND legacy.claim_state IN ('active', 'manual_repair')
       )
       THEN RAISE(ABORT, 'Catalog path claim overlaps a legacy reservation') END;
     END;
