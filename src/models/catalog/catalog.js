@@ -2285,9 +2285,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const validModuleTypes = ERP_MODULE_TYPES.filter((moduleType) => moduleType !== 'books');
     const modulesToProvision = provisionModulesNow === false
       ? []
-      : (Array.isArray(enabledModules)
+      : [...new Set(Array.isArray(enabledModules)
         ? enabledModules.map((moduleType) => String(moduleType || '').trim().toLowerCase()).filter((moduleType) => validModuleTypes.includes(moduleType))
-        : ['leases', 'loans', 'stock', 'payroll']);
+        : ['leases', 'loans', 'stock', 'payroll'])];
     const moduleDatabasePaths = modulesToProvision.map((moduleType) => {
       const storageDir = moduleType === 'leases' ? 'leasing' : moduleType;
       return catalogDatabasePath(`apps/${storageDir}/${slug}.db`, 'New satellite module database path');
