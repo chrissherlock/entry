@@ -169,6 +169,7 @@ test('Issue #780: restore-overwrite validates an exact manifest again after clos
     cat = createCatalog(dataDir, {
       requireStorageTrust: true,
       storageTrustAuditor: {
+        dataDir,
         auditTargets(targets, { optionalTargets = [] } = {}) {
           auditCalls += 1;
           return auditCatalogStorageTargets({
