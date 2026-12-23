@@ -4778,6 +4778,17 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       } finally {
         db.close();
       }
+      for (const sidecar of restorePlan.booksSidecars) {
+        if (fs.existsSync(sidecar) && !createdRestoreFiles.includes(sidecar)) createdRestoreFiles.push(sidecar);
+      }
+
+      // Finish all filesystem writes before publishing the Catalog system row.
+      writeErpAndAppDbs(restorePlan, {
+        replaceExisting: false,
+        verifiedDirectories,
+        createdDirectories: createdRestoreDirectories,
+        createdFiles: createdRestoreFiles,
+      });
 
       const registered = registerExistingSystemFile({
         slug,
@@ -4794,14 +4805,6 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         description: validatedLedgerMeta.description || '',
         isArchived: false,
         isTutorial: /mazo\s*resells|^tutorial:/i.test(finalName),
-      });
-
-      closeSystemContext(registered.slug);
-      writeErpAndAppDbs(restorePlan, {
-        replaceExisting: false,
-        verifiedDirectories,
-        createdDirectories: createdRestoreDirectories,
-        createdFiles: createdRestoreFiles,
       });
 
       recordCatalogEvent(actorUsername, 'system.restore', registered.slug, registered.name, {
