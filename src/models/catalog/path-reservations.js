@@ -61,11 +61,19 @@ function prepareTargets(rawTargets, secret) {
     }
     const moduleGuid = hasModuleGuid ? cleanIdentity(target.moduleGuid, 'Module GUID') : null;
     const moduleType = hasModuleType ? cleanIdentity(target.moduleType, 'Module type') : null;
+    if (moduleType && !/^[a-z][a-z0-9._-]{0,63}$/.test(moduleType)) {
+      throw validationError('Target ' + (index + 1) + ' has an invalid module type.');
+    }
     if (typeof target.relativePath !== 'string' || target.relativePath.length > 4096) {
       throw validationError('Target ' + (index + 1) + ' must have a bounded relative path.');
     }
 
-    const fingerprints = deriveCatalogPathFingerprints(target.relativePath, secret);
+    let fingerprints;
+    try {
+      fingerprints = deriveCatalogPathFingerprints(target.relativePath, secret);
+    } catch (error) {
+      throw new CatalogPathReservationError('INVALID_PATH', error.message, 400);
+    }
     return {
       targetRole,
       moduleGuid,
