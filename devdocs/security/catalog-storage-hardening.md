@@ -575,3 +575,10 @@ The opener now applies the production trust requirement at its own entry boundar
 The non-production legacy path retains its existing recursive directory-creation behaviour when mandatory trust is not requested. The normal `src/index.js` startup already establishes the directory and passes the auditor; this change closes the separate exported migration-opener entry point.
 
 Regression tests were added for refusal before creating a missing DATA_DIR and for rejection of an unsafe existing legacy database before migration marker, snapshot or backup creation. These changes are authored but **not yet executed**. They do not establish native macOS behaviour or eliminate path-based TOCTOU races.
+### 2026-12-24 — Deployment-scale limits require workload evidence
+
+The current recursive auditor defaults in `scripts/catalog-storage-trust.mjs` are `maxObjects = 100_000` and `maxDepth = 128`. These are safety bounds, not yet demonstrated deployment-capacity figures. The source review also identified Books attachment limits in `src/models/ledger/ledger.js`: 10 MiB per attachment and at most 20 attachments per journal entry. Those local caps do not, by themselves, establish a global per-tenant file/object ceiling.
+
+AC-15 is expanded to require an inventory of bounded and unbounded workload dimensions, approved baseline/large/boundary deployment profiles, Linux/macOS traversal benchmarks (duration and peak resource use), and an evidence-based limit/configuration policy with actionable fail-closed diagnostics and boundary tests.
+
+No deployment profile or benchmark evidence has yet been supplied. Do not claim that 100,000 objects or depth 128 accommodates a legitimate large deployment until those measurements and maintainer-approved workload assumptions exist. AC-15 remains not started.
