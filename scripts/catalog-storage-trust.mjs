@@ -16,7 +16,8 @@ function isMissing(error) {
 }
 
 function assertContainedTarget(dataDir, target) {
-  if (typeof target !== 'string' || !path.isAbsolute(target) || /[\r\n\0]/.test(target)) {
+  if (typeof target !== 'string' || !path.isAbsolute(target) || /[\r
+\0]/.test(target)) {
     throw new Error('Catalog trust targets must be absolute paths without control characters.');
   }
   const resolved = path.resolve(target);
@@ -110,6 +111,9 @@ export function auditCatalogStorageTargets({
       stat = fsApi.lstatSync(target);
     } catch (error) {
       if (isMissing(error)) {
+        if (!optionalTargetSet.has(target)) {
+          throw new Error('Catalog required destructive target is missing: ' + target);
+        }
         missingTargets.push(target);
         continue;
       }
