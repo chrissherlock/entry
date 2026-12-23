@@ -4005,11 +4005,20 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       }
       return null;
     }
-    return options.storageTrustAuditor.auditTargets(plan.trustTargets);
+    const manifest = options.storageTrustAuditor.auditTargets(plan.trustTargets);
+    if (options.requireStorageTrust === true
+      && (!manifest || manifest.targetCount !== plan.trustTargets.length || !Object.isFrozen(manifest))) {
+      throw new Error('Catalog storage trust auditor returned an incomplete or mutable cleanup manifest.');
+    }
+    return manifest;
   }
 
   function executeSystemCleanupPlan(plan, trustManifest = null) {
     if (!plan) return;
+    if (options.requireStorageTrust === true
+      && (!trustManifest || trustManifest.targetCount !== plan.trustTargets.length || !Object.isFrozen(trustManifest))) {
+      throw new Error('A complete immutable Catalog cleanup trust manifest is required before execution.');
+    }
     // The immutable plan and its completed trust manifest are created before
     // this point. The same plan is used for every destructive operation.
     closeSystemContext(plan.slug);
@@ -4027,13 +4036,6 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       fs.rmSync(`${appDbPath}-journal`, { force: true });
     }
     return trustManifest;
-  }
-
-  function cleanupSystemFilesAndModules(sys, prepared = null) {
-    if (!sys) return;
-    const plan = prepared?.plan || buildSystemCleanupPlan(sys);
-    const trustManifest = prepared?.trustManifest ?? preflightSystemCleanupPlan(plan);
-    executeSystemCleanupPlan(plan, trustManifest);
   }
 
   function deleteSystem(id, actorUsername = 'admin') {
@@ -4433,11 +4435,13 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       });
       // Preflight all existing destinations, sidecars and recursive attachment
       // content before closing the context or creating the safety backup.
+      const restoreTrustTargets = buildRestoreTrustTargets(restorePlan);
       const trustManifest = options.storageTrustAuditor?.auditTargets
-        ? options.storageTrustAuditor.auditTargets(buildRestoreTrustTargets(restorePlan))
+        ? options.storageTrustAuditor.auditTargets(restoreTrustTargets)
         : null;
-      if (options.requireStorageTrust === true && !trustManifest) {
-        throw new Error('Catalog storage trust auditor is required for restore-overwrite.');
+      if (options.requireStorageTrust === true
+        && (!trustManifest || trustManifest.targetCount !== restoreTrustTargets.length || !Object.isFrozen(trustManifest))) {
+        throw new Error('A complete immutable Catalog storage trust manifest is required for restore-overwrite.');
       }
 
       closeSystemContext(restorePlan.targetIdentity.slug);
