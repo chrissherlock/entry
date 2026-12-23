@@ -2,7 +2,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 
 const SATELLITE_APP_DIRS = [
@@ -117,7 +117,10 @@ export function inventoryCatalogPaths({
     throw new Error('catalog.db must be an existing, regular, non-symlink file.');
   }
 
-  const db = new DatabaseSyncClass(catalogDbPath, { readOnly: true });
+  const catalogDbUrl = pathToFileURL(catalogDbPath);
+  catalogDbUrl.searchParams.set('mode', 'ro');
+  catalogDbUrl.searchParams.set('immutable', '1');
+  const db = new DatabaseSyncClass(catalogDbUrl, { readOnly: true });
   try {
     db.exec('PRAGMA query_only = ON;');
     if (!tableExists(db, 'systems')) throw new Error('Catalog database does not contain the systems table.');
