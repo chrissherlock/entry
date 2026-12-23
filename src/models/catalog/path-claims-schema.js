@@ -161,6 +161,17 @@ export function ensureCatalogPathClaimsSchema(db) {
       ) THEN RAISE(ABORT, 'Catalog path prefix does not match its claim') END;
     END;
 
+    CREATE TRIGGER IF NOT EXISTS trg_catalog_path_prefixes_match_full_path
+    BEFORE INSERT ON catalog_path_claim_prefixes
+    WHEN NEW.component_depth = (
+      SELECT component_depth FROM catalog_path_claims WHERE claim_id = NEW.claim_id
+    )
+    BEGIN
+      SELECT CASE WHEN NEW.prefix_hmac <> (
+        SELECT comparison_key FROM catalog_path_claims WHERE claim_id = NEW.claim_id
+      ) THEN RAISE(ABORT, 'Final Catalog path prefix must match the full-path fingerprint') END;
+    END;
+
     CREATE TRIGGER IF NOT EXISTS trg_catalog_path_prefixes_no_overlap_insert
     BEFORE INSERT ON catalog_path_claim_prefixes
     BEGIN
