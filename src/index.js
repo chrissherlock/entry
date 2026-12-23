@@ -50,7 +50,7 @@ if (process.platform === 'linux') {
   const groupResult = spawnSync('getent', ['group', String(effectiveGid)], { encoding: 'utf8' });
   const groupFields = String(groupResult.stdout || '').trim().split(':');
   if (groupResult.status !== 0 || groupFields.length < 4
-    || !/^\\d+$/.test(groupFields[2] || '')
+    || !/^\d+$/.test(groupFields[2] || '')
     || Number(groupFields[2]) !== effectiveGid
     || !groupFields[0]) {
     throw new Error('Cannot resolve the Entry service primary group; refusing Catalog startup.');
