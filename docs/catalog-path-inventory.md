@@ -27,7 +27,7 @@ The command does not create the output file itself; shell redirection is the ope
 ## Read-only and safety contract
 
 - Requires an existing absolute DATA_DIR and regular catalog.db.
-- Rejects a symlinked/non-canonical DATA_DIR or symlinked/non-regular Catalog database before opening it.
+- Rejects a symlinked/non-canonical DATA_DIR or symlinked/non-regular Catalog database before opening it. It also refuses to run while catalog.db-wal, catalog.db-shm or catalog.db-journal exists; stop Catalog writers and close/checkpoint the database cleanly first.
 - Opens catalog.db through a SQLite file URI with mode=ro and immutable=1, also enables PRAGMA query_only=ON, and does not create WAL/shared-memory sidecars.
 - Does not call createCatalog(), run schema migrations, create directories, write markers, modify Catalog rows, open tenant databases, read tenant file contents, or change permissions/ACLs.
 - Uses lstat and non-following directory enumeration. A symlink is reported and never traversed.
