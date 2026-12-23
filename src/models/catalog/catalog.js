@@ -2102,10 +2102,11 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       moduleGuid: target.moduleGuid || null,
       moduleType: target.moduleType || null,
       relativePath: target.relativePath,
-    })).sort((left, right) =>
-      [left.targetRole, left.moduleGuid || '', left.moduleType || '', left.relativePath]
-        .join('|').localeCompare([right.targetRole, right.moduleGuid || '', right.moduleType || '', right.relativePath].join('|'))
-    );
+    })).sort((left, right) => {
+      const leftKey = [left.targetRole, left.moduleGuid || '', left.moduleType || '', left.relativePath].join('\\0');
+      const rightKey = [right.targetRole, right.moduleGuid || '', right.moduleType || '', right.relativePath].join('\\0');
+      return leftKey < rightKey ? -1 : leftKey > rightKey ? 1 : 0;
+    });
   }
 
   function assertProvisioningReservation(reservation) {
