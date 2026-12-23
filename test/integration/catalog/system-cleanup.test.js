@@ -307,3 +307,40 @@ test('Issue #780: production-required cleanup accepts only an exact auditor mani
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+
+test('Issue #780: production-required cleanup rejects a manifest that understates optional targets', async () => {
+  const dataDir = makeTempDir('entry-cleanup-optional-manifest-tamper-');
+  let catalog = null;
+  try {
+    catalog = createCatalog(dataDir, {
+      skipAutoSeed: true,
+      requireStorageTrust: true,
+      storageTrustAuditor: {
+        auditTargets(targets, { optionalTargets = [] } = {}) {
+          const valid = auditCatalogStorageTargets({
+            dataDir,
+            targets,
+            optionalTargets,
+            inspectObject: () => Object.freeze({ verified: true }),
+          });
+          return Object.freeze({
+            ...valid,
+            optionalTargets: Object.freeze([]),
+          });
+        },
+      },
+    });
+    const sys = catalog.createSystem({ name: 'Optional Manifest Tamper Corp', provisionModulesNow: false }, 'admin');
+    const dbPath = path.join(dataDir, 'systems', sys.dbFilename);
+    assert.throws(
+      () => catalog.deleteSystem(sys.id, 'admin'),
+      /does not exactly cover the immutable cleanup plan/
+    );
+    assert.ok(catalog.getSystemById(sys.id));
+    assert.ok(fs.existsSync(dbPath));
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
