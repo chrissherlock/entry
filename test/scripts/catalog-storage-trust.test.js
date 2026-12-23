@@ -29,6 +29,7 @@ test('preflights file targets, their directory ancestors and recursive target di
   const result = auditCatalogStorageTargets({
     dataDir,
     targets: [booksDb, systemDir, path.join(systemDir, 'books.db-wal')],
+    optionalTargets: [path.join(systemDir, 'books.db-wal')],
     inspectObject: (entry) => {
       inspected.push([entry.target, entry.objectType]);
       return accept(entry);
@@ -103,6 +104,7 @@ test('rejects a missing intermediate directory instead of treating it as an abse
   const result = auditCatalogStorageTargets({
     dataDir,
     targets: [missingLeaf],
+    optionalTargets: [missingLeaf],
     inspectObject: accept,
   });
   assert.deepEqual(result.missingTargets, [missingLeaf]);
@@ -128,6 +130,7 @@ test('manifest explicitly separates inspected targets from permitted missing lea
   const result = auditCatalogStorageTargets({
     dataDir,
     targets: [present, absent],
+    optionalTargets: [absent],
     inspectObject: accept,
   });
   assert.deepEqual(result.targetPaths, [absent, present].sort());
