@@ -34,7 +34,8 @@ function fixture({ overrides = {}, acl = {}, groupNames = {} } = {}) {
         gid: value.gid,
         mode: value.mode,
         isSymbolicLink: () => value.symlink === true,
-        isDirectory: () => value.directory !== false,\n        isFile: () => value.directory === false,
+        isDirectory: () => value.directory !== false,
+        isFile: () => value.directory === false,
       };
     },
     accessSync() {},
@@ -49,7 +50,7 @@ function fixture({ overrides = {}, acl = {}, groupNames = {} } = {}) {
       const marker = aclText ? '+' : '';
       return {
         status: 0,
-        stdout: 'drwxr-xr-x' + marker + '  2 user staff 64 Dec 23 00:00 ' + target + '\n' + aclText,
+        stdout: (stat.directory === false ? '-rw-------' : 'drwxr-xr-x') + marker + '  2 user staff 64 Dec 23 00:00 ' + target + '\n' + aclText,
         stderr: '',
       };
     }
@@ -317,7 +318,7 @@ test('rejects a regular-file ACL granting an untrusted user write or append acce
   const file = root + '/books.sqlite';
   const f = fixture({
     overrides: { [file]: { uid, gid: 20, mode: 0o100600, directory: false } },
-    acl: { [file]: ' 0: user:other inherited allow append,write\\n' },
+    acl: { [file]: ' 0: user:other inherited allow append,write\n' },
   });
   assert.throws(() => inspectMacOSDataPathObject({
     target: file,
@@ -333,7 +334,7 @@ test('does not apply directory-child ACL permissions as regular-file write grant
   const file = root + '/books.sqlite';
   const f = fixture({
     overrides: { [file]: { uid, gid: 20, mode: 0o100600, directory: false } },
-    acl: { [file]: ' 0: group:staff allow add_file,add_subdirectory,delete_child\\n' },
+    acl: { [file]: ' 0: group:staff allow add_file,add_subdirectory,delete_child\n' },
   });
   assert.doesNotThrow(() => inspectMacOSDataPathObject({
     target: file,
