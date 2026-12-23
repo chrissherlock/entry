@@ -30,7 +30,7 @@ function proof(generation, outcome = 'removed') {
 
 function runWorker(workerData) {
   return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL('./catalog-path-reservation-worker.js', import.meta.url), { workerData });
+    const worker = new Worker(new URL('../../../scripts/test-support/catalog-path-reservation-worker.js', import.meta.url), { workerData });
     worker.once('message', resolve);
     worker.once('error', reject);
     worker.once('exit', (code) => {
