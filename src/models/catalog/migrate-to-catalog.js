@@ -72,11 +72,19 @@ export function createCatalogMigrationOpener({
     const rootManifest = catalogOptions.storageTrustAuditor.auditTargets([canonicalDataDir]);
     if (!rootManifest || !Object.isFrozen(rootManifest)
       || rootManifest.dataDir !== canonicalDataDir
+      || rootManifest.targetCount !== 1
+      || rootManifest.inspectedObjectCount !== rootManifest.manifest?.length
       || !Array.isArray(rootManifest.targetPaths)
+      || !Object.isFrozen(rootManifest.targetPaths)
       || rootManifest.targetPaths.length !== 1
       || rootManifest.targetPaths[0] !== canonicalDataDir
+      || !Array.isArray(rootManifest.optionalTargets)
+      || rootManifest.optionalTargets.length !== 0
+      || !Array.isArray(rootManifest.missingTargets)
+      || rootManifest.missingTargets.length !== 0
       || !Array.isArray(rootManifest.manifest)
       || !Object.isFrozen(rootManifest.manifest)
+      || !rootManifest.manifest.every(Object.isFrozen)
       || !rootManifest.manifest.some((entry) =>
         entry?.path === canonicalDataDir && entry.objectType === 'directory' && entry.scope === 'target'
       )) {
