@@ -1,0 +1,219 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createCatalog } from '../../../src/models/catalog/catalog.js';
+
+function tempDir() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'entry-catalog-path-provisioning-'));
+}
+
+function assertDatabaseClaim(generation, role, relativePath, moduleGuid = null, moduleType = null) {
+  for (const [suffix, suffixRole] of [
+    ['', role],
+    ['-wal', role + '-wal'],
+    ['-shm', role + '-shm'],
+    ['-journal', role + '-journal'],
+  ]) {
+    assert.ok(
+      generation.claims.some((claim) =>
+        claim.targetRole === suffixRole &&
+        claim.relativePath === relativePath + suffix &&
+        (claim.moduleGuid || null) === moduleGuid &&
+        (claim.moduleType || null) === moduleType
+      ),
+      `missing ${suffixRole} claim for ${relativePath + suffix}`,
+    );
+  }
+}
+
+test('Catalog path-provisioning migration adds generation bindings to systems and modules', async (t) => {
+  const dataDir = tempDir();
+  let catalog;
+  t.after(async () => {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  catalog = createCatalog(dataDir, { skipAutoSeed: true, disableTraceStore: true });
+  const systemsColumns = new Set(catalog.catalogDb.prepare('PRAGMA table_info(systems)').all().map((row) => row.name));
+  const moduleColumns = new Set(catalog.catalogDb.prepare('PRAGMA table_info(erp_modules)').all().map((row) => row.name));
+  assert.equal(systemsColumns.has('path_generation_id'), true);
+  assert.equal(moduleColumns.has('path_generation_id'), true);
+  assert.equal(
+    catalog.catalogDb.prepare('SELECT MAX(version) AS version FROM catalog_path_schema_migrations').get().version,
+    4,
+  );
+});
+
+test('new system reserves the complete namespace and binds Books, ERP and every module identity before activation', async (t) => {
+  const dataDir = tempDir();
+  let catalog;
+  t.after(async () => {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  catalog = createCatalog(dataDir, { skipAutoSeed: true, disableTraceStore: true });
+  const system = catalog.createSystem({
+    name: 'Reservation Bound Company',
+    enabledModules: ['leases'],
+    provisionModulesNow: false,
+  }, 'admin');
+
+  assert.ok(system.pathGenerationId);
+  const generation = catalog.pathReservations.read({
+    generationId: system.pathGenerationId,
+    erpGuid: system.erpGuid,
+  });
+  assert.equal(generation.lifecycleState, 'active');
+  assert.equal(generation.claims.length, 59, 'all directories, databases, aliases and SQLite sidecars are reserved');
+
+  assert.ok(generation.claims.some((claim) =>
+    claim.targetRole === 'system-directory' && claim.relativePath === `systems/${system.slug}`
+  ));
+  assert.ok(generation.claims.some((claim) =>
+    claim.targetRole === 'attachments-directory' && claim.relativePath === `systems/${system.attachmentsDirname}`
+  ));
+  assertDatabaseClaim(generation, 'books-database', `systems/${system.dbFilename}`,
+    catalog.listErpModules(system.erpGuid).find((module) => module.moduleType === 'books').moduleGuid, 'books');
+  assertDatabaseClaim(generation, 'erp-database', system.erpDbFilename);
+
+  const modules = catalog.listErpModules(system.erpGuid);
+  assert.equal(modules.length, 12);
+  assert.ok(modules.every((module) => module.pathGenerationId === system.pathGenerationId));
+  for (const module of modules) {
+    assert.ok(!module.dbFilename.includes('/default.db'), `${module.moduleType} must use the reserved system slug`);
+    if (module.moduleType === 'books') continue;
+    assertDatabaseClaim(generation, 'module-database', module.dbFilename, module.moduleGuid, module.moduleType);
+  }
+  assertDatabaseClaim(
+    generation,
+    'module-database-legacy-alias',
+    `apps/leases/${system.slug}.db`,
+    modules.find((module) => module.moduleType === 'leases').moduleGuid,
+    'leases',
+  );
+
+  const systemRow = catalog.catalogDb.prepare(
+    'SELECT path_generation_id FROM systems WHERE id = ?'
+  ).get(system.id);
+  assert.equal(systemRow.path_generation_id, system.pathGenerationId);
+  assert.equal(fs.existsSync(path.join(dataDir, 'systems', system.dbFilename)), true);
+  assert.equal(fs.existsSync(path.join(dataDir, system.erpDbFilename)), true);
+});
+
+test('lazy satellite provisioning uses the bound module claim and blocks unbound legacy systems', async (t) => {
+  const dataDir = tempDir();
+  let catalog;
+  t.after(async () => {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  catalog = createCatalog(dataDir, { skipAutoSeed: true, disableTraceStore: true });
+  const system = catalog.createSystem({
+    name: 'Lazy Module Company',
+    enabledModules: ['leases'],
+    provisionModulesNow: false,
+  }, 'admin');
+
+  const result = catalog.provisionErpModules(system.id, ['leases'], 'admin');
+  assert.ok(result.provisionedModules.includes('leases'));
+  const canonicalLeasesDb = path.join(dataDir, 'apps', 'leasing', `${system.slug}.db`);
+  const legacyAliasDb = path.join(dataDir, 'apps', 'leases', `${system.slug}.db`);
+  assert.equal(fs.existsSync(canonicalLeasesDb), true);
+  assert.equal(fs.existsSync(legacyAliasDb), false, 'the legacy alias is reserved but is not the module's canonical database');
+
+  // Simulate a pre-migration operational row. Production legacy import is
+  // deliberately disabled; unbound rows must not provision or allocate paths.
+  catalog.catalogDb.exec(`
+    DROP TRIGGER trg_catalog_system_path_generation_immutable;
+    DROP TRIGGER trg_catalog_module_path_generation_immutable;
+  `);
+  catalog.catalogDb.prepare('UPDATE systems SET path_generation_id = ? WHERE id = ?').run('', system.id);
+  catalog.catalogDb.prepare('UPDATE erp_modules SET path_generation_id = ? WHERE erp_guid = ?').run('', system.erpGuid);
+
+  assert.throws(
+    () => catalog.provisionErpModules(system.id, ['loans'], 'admin'),
+    /no path-generation reservation/i,
+  );
+  const systemCount = Number(catalog.catalogDb.prepare('SELECT COUNT(*) AS count FROM systems').get().count);
+  assert.throws(
+    () => catalog.createSystem({ name: 'Must Wait For Legacy Disposition' }, 'admin'),
+    (error) => error.code === 'LEGACY_PATH_DISPOSITION_REQUIRED',
+  );
+  assert.equal(Number(catalog.catalogDb.prepare('SELECT COUNT(*) AS count FROM systems').get().count), systemCount);
+  assert.equal(fs.existsSync(path.join(dataDir, 'systems', 'must-wait-for-legacy-disposition.db')), false);
+});
+
+test('failed registration removes every target and releases only after complete cleanup verification', async (t) => {
+  const dataDir = tempDir();
+  let catalog;
+  t.after(async () => {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  catalog = createCatalog(dataDir, { skipAutoSeed: true, disableTraceStore: true });
+  catalog.catalogDb.exec(`
+    CREATE TRIGGER force_test_registration_failure
+    BEFORE INSERT ON systems
+    WHEN NEW.path_generation_id <> ''
+    BEGIN
+      SELECT RAISE(ABORT, 'forced provisioning registration failure');
+    END;
+  `);
+
+  assert.throws(
+    () => catalog.createSystem({ name: 'Rollback Candidate', provisionModulesNow: false }, 'admin'),
+    /forced provisioning registration failure/i,
+  );
+  catalog.catalogDb.exec('DROP TRIGGER force_test_registration_failure');
+
+  const row = catalog.catalogDb.prepare(
+    'SELECT generation_id AS generationId, erp_guid AS erpGuid, lifecycle_state AS lifecycleState FROM catalog_path_generations ORDER BY created_at DESC LIMIT 1'
+  ).get();
+  assert.ok(row);
+  assert.equal(row.lifecycleState, 'retired');
+  const generation = catalog.pathReservations.read({ generationId: row.generationId, erpGuid: row.erpGuid });
+  assert.ok(generation.claims.every((claim) => claim.state === 'released'));
+  assert.equal(
+    catalog.catalogDb.prepare('SELECT COUNT(*) AS count FROM systems WHERE path_generation_id = ?').get(row.generationId).count,
+    0,
+  );
+  assert.equal(
+    catalog.catalogDb.prepare('SELECT COUNT(*) AS count FROM erp_modules WHERE path_generation_id = ?').get(row.generationId).count,
+    0,
+  );
+  for (const claim of generation.claims) {
+    assert.equal(
+      fs.existsSync(path.join(dataDir, ...claim.relativePath.split('/'))),
+      false,
+      `rollback must remove ${claim.relativePath}`,
+    );
+  }
+});
+
+test('operational system and module rows cannot be inserted with a fabricated generation', async (t) => {
+  const dataDir = tempDir();
+  let catalog;
+  t.after(async () => {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  catalog = createCatalog(dataDir, { skipAutoSeed: true, disableTraceStore: true });
+  assert.throws(() => catalog.catalogDb.prepare(`
+    INSERT INTO systems (
+      slug, name, db_filename, attachments_dirname, erp_guid, erp_db_filename, path_generation_id
+    ) VALUES ('forged', 'Forged', 'forged.db', 'forged/attachments', 'erp-forged', 'erps/erp-forged/erp.db', 'missing-generation')
+  `).run(), /path generation does not match its ERP identity/i);
+
+  assert.throws(() => catalog.catalogDb.prepare(`
+    INSERT INTO erp_modules (
+      module_guid, erp_guid, module_type, display_name, status, db_filename, path_generation_id
+    ) VALUES ('module-forged', 'erp-forged', 'leases', 'Leases', 'active', 'apps/leasing/forged.db', 'missing-generation')
+  `).run(), /path generation does not match its ERP identity/i);
+});
