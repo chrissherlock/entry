@@ -377,11 +377,8 @@ test('legacy preflight reports conflicts with existing generation reservations',
   catalog.createSystem({ name: 'Legacy Existing Reservation', provisionModulesNow: true });
   const report = buildLegacyReport(catalog, { mutateModulePaths: false });
   const systemDirectory = report.claims.find((claim) => claim.role === 'system-directory');
-  catalog.pathReservations.acquire({
-    operationKey: 'pre-existing-generation',
-    erpGuid: 'erp-pre-existing',
-    targets: [{ targetRole: 'system-directory', relativePath: systemDirectory.relativePath }],
-  });
+  // createSystem() already owns this path through a real generation; the
+  // planner must report that existing reservation without trying to duplicate it.
 
   const plan = catalog.pathReservations.planLegacyImport({ inventoryId: 'report-with-existing-reservation', report });
   assert.ok(plan.existingReservationConflicts.some((conflict) => conflict.existingKind === 'generation'));
