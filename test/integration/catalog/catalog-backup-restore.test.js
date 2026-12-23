@@ -52,7 +52,8 @@ test('Database-Per-System Catalog backup (.zip) and restoreSystemFromZip round-t
     assert.ok(backup.buffer.length > 100);
 
     // 2. Restore as a brand-new system (auto-appends "(Restored)" when name collides)
-    const restoredNew = cat.restoreSystemFromZip(backup.buffer, {}, 'admin');
+    const restoreKey = 'restore-idempotency-key';
+    const restoredNew = cat.restoreSystemFromZip(backup.buffer, { provisioningOperationKey: restoreKey }, 'admin');
     assert.equal(restoredNew.mode, 'new');
     assert.equal(restoredNew.system.name, 'Coffee Cart (Restored)');
     assert.ok(restoredNew.system.pathGenerationId);
@@ -61,6 +62,26 @@ test('Database-Per-System Catalog backup (.zip) and restoreSystemFromZip round-t
     const restoredGeneration = cat.pathReservations.read({ generationId: restoredNew.system.pathGenerationId, erpGuid: restoredNew.system.erpGuid });
     assert.ok(restoredGeneration.claims.some((claim) => claim.relativePath === `apps/leasing/${restoredNew.system.slug}.db`));
     assert.equal(restoredNew.attachmentsRestored, 1);
+
+    const replayedRestore = cat.restoreSystemFromZip(
+      backup.buffer,
+      { provisioningOperationKey: restoreKey },
+      'admin'
+    );
+    assert.equal(replayedRestore.system.id, restoredNew.system.id);
+    assert.equal(replayedRestore.operationAlreadyCompleted, true);
+
+    const otherSource = cat.createSystem({ name: 'Different Backup Source', provisionModulesNow: false }, 'admin');
+    const otherBackup = cat.backupSystemDatabase(otherSource.id, 'admin');
+    assert.throws(
+      () => cat.restoreSystemFromZip(
+        otherBackup.buffer,
+        { provisioningOperationKey: restoreKey },
+        'admin'
+      ),
+      (error) => error.code === 'IDEMPOTENCY_KEY_REUSED',
+      'the same restore key cannot be reused for a different archive',
+    );
 
     const newCtx = cat.getSystemContext(restoredNew.system.slug);
     const newEntries = newCtx.ledger.listJournalEntries(1);
