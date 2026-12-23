@@ -6,11 +6,15 @@
  * to graceful shutdown.
  */
 
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { DEFAULT_DATA_DIR } from './models/catalog/catalog.js';
 import { openOrMigrateCatalog } from './models/catalog/migrate-to-catalog.js';
 import { createApp } from './app.js';
 import { createGracefulShutdown, validateRuntimeConfig } from './runtime.js';
+import { createCatalogStorageTrustAuditor } from '../scripts/catalog-storage-trust.mjs';
 
 // Enforce owner-only creation for Catalog data, SQLite files and attachments,
 // even when the server is launched directly rather than through start-entry.sh.
@@ -31,7 +35,36 @@ const DATA_DIR = process.env.DATA_DIR
   ? path.resolve(process.env.DATA_DIR)
   : DEFAULT_DATA_DIR;
 
-const catalog = await openOrMigrateCatalog(DATA_DIR, { traceConfig: runtimeCheck.config.tracing });
+// Establish the running service identity and verify Catalog storage trust
+// before opening/migrating the Catalog. Destructive lifecycle operations reuse
+// this platform-aware auditor and fail closed if it cannot be established.
+fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
+const serviceIdentity = os.userInfo();
+let serviceGroup;
+if (process.platform === 'linux') {
+  const groupResult = spawnSync('getent', ['group', String(serviceIdentity.gid)], { encoding: 'utf8' });
+  const groupFields = String(groupResult.stdout || '').trim().split(':');
+  if (groupResult.status !== 0 || groupFields.length < 4
+    || !/^\\d+$/.test(groupFields[2] || '')
+    || Number(groupFields[2]) !== serviceIdentity.gid
+    || !groupFields[0]) {
+    throw new Error('Cannot resolve the Entry service primary group; refusing Catalog startup.');
+  }
+  serviceGroup = groupFields[0];
+}
+const storageTrustAuditor = createCatalogStorageTrustAuditor({
+  dataDir: DATA_DIR,
+  platform: process.platform,
+  serviceUser: serviceIdentity.username,
+  serviceGroup,
+  uid: serviceIdentity.uid,
+  username: serviceIdentity.username,
+});
+const catalog = await openOrMigrateCatalog(DATA_DIR, {
+  traceConfig: runtimeCheck.config.tracing,
+  storageTrustAuditor,
+  requireStorageTrust: true,
+});
 const app = createApp(catalog, {
   nodeEnv: runtimeCheck.config.nodeEnv,
   disableRateLimit: runtimeCheck.config.disableRateLimit,
