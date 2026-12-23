@@ -3583,23 +3583,32 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       // ignore checkpoint error
     }
     const { dbPath: srcDbPath, attachmentsDir: srcAttachmentsDir } = getSystemPaths(source);
-    const slug = generateUniqueSlug(cleanName);
-    const dbFilename = `${slug}.db`;
-    const attachmentsDirname = path.join(slug, 'attachments');
-    const tgtDbPath = path.join(systemsDir, dbFilename);
-    const tgtAttachmentsDir = path.join(systemsDir, attachmentsDirname);
-    fs.mkdirSync(tgtAttachmentsDir, { recursive: true });
-
+    let provisioningReservation = null;
+    let slug = '';
+    let dbFilename = '';
+    let attachmentsDirname = '';
+    let tgtDbPath = '';
+    let tgtAttachmentsDir = '';
     let tgtDb = null;
+    let registered = null;
+    let sourceUnmaskedAuditDetails = null;
+    let sourceUnmaskedAuditAt = null;
     try {
-      fs.copyFileSync(srcDbPath, tgtDbPath);
+      provisioningReservation = reserveNewSystemPaths(cleanName);
+      ({ slug, dbFilename, attachmentsDirname } = provisioningReservation);
+      tgtDbPath = resolveSafePath(resolvedDataDir, `systems/${dbFilename}`);
+      tgtAttachmentsDir = resolveSafePath(resolvedDataDir, `systems/${attachmentsDirname}`);
+      const targetSystemDirectory = resolveSafePath(resolvedDataDir, `systems/${slug}`);
+      fs.mkdirSync(targetSystemDirectory);
+      fs.mkdirSync(tgtAttachmentsDir);
+      fs.copyFileSync(srcDbPath, tgtDbPath, fs.constants.COPYFILE_EXCL);
       let attachmentsCopied = 0;
       if (cleanMode === 'full_unmasked' && srcAttachmentsDir && fs.existsSync(srcAttachmentsDir)) {
         for (const entry of fs.readdirSync(srcAttachmentsDir)) {
           const fromPath = path.join(srcAttachmentsDir, entry);
           const toPath = path.join(tgtAttachmentsDir, entry);
           if (fs.statSync(fromPath).isFile()) {
-            fs.copyFileSync(fromPath, toPath);
+            fs.copyFileSync(fromPath, resolveSafePath(tgtAttachmentsDir, entry), fs.constants.COPYFILE_EXCL);
             attachmentsCopied += 1;
           }
         }
@@ -3703,30 +3712,16 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           tgtDb.exec('ROLLBACK;');
           throw err;
         }
-        // Also record an immutable audit trail entry on the source system DB
-        try {
-          srcCtx.db
-            .prepare(
-              `INSERT INTO audit_logs (actor_user_id, actor_username, actor_duty, actor_role, action, target_type, target_id, target_label, details_json, created_at)
-               VALUES (NULL, ?, 'system', 'catalog_admin', 'system.cloned_unmasked', 'system', '', ?, ?, ?)`
-            )
-            .run(
-              actorUsername,
-              `Unmasked data cloned to "${cleanName}" (${cleanEnv.toUpperCase()}) without de-identification`,
-              JSON.stringify({
-                targetSlug: slug,
-                targetName: cleanName,
-                targetEnvironment: cleanEnv,
-                cloneMode: 'full_unmasked',
-                deidentified: false,
-                confirmUnmaskedData: true,
-                attachmentsCopied,
-              }),
-              nowIso
-            );
-        } catch {
-          // non-fatal if source audit table unavailable
-        }
+        sourceUnmaskedAuditAt = nowIso;
+        sourceUnmaskedAuditDetails = {
+          targetSlug: slug,
+          targetName: cleanName,
+          targetEnvironment: cleanEnv,
+          cloneMode: 'full_unmasked',
+          deidentified: false,
+          confirmUnmaskedData: true,
+          attachmentsCopied,
+        };
       } else {
         deidentifySummary = deidentifySystemDatabase(tgtDb, {
           sourceName: source.name,
@@ -3763,7 +3758,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         }
       }
 
-      const registered = registerExistingSystemFile({
+      registered = registerExistingSystemFile({
         slug,
         name: cleanName,
         dbFilename,
@@ -3777,6 +3772,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         isTutorial: false,
         environment: cleanEnv,
         pipelineId: effectivePipelineId,
+        enabledModules: source.enabledModules,
+        provisioningReservation,
       });
 
       const ctx = buildSystemContext(tgtDb, { taxOptions });
@@ -3800,16 +3797,38 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           sourceSlug: source.slug,
           environment: cleanEnv,
           ...deidentifySummary,
+          pathGenerationId: registered.pathGenerationId,
         });
+      }
+      pathReservations.transition({
+        generationId: provisioningReservation.generationId,
+        erpGuid: provisioningReservation.erpGuid,
+        action: 'activate',
+      });
+      if (sourceUnmaskedAuditDetails) {
+        try {
+          srcCtx.db.prepare(
+            `INSERT INTO audit_logs (actor_user_id, actor_username, actor_duty, actor_role, action, target_type, target_id, target_label, details_json, created_at)
+             VALUES (NULL, ?, 'system', 'catalog_admin', 'system.cloned_unmasked', 'system', '', ?, ?, ?)`
+          ).run(
+            actorUsername,
+            `Unmasked data cloned to "${cleanName}" (${cleanEnv.toUpperCase()}) without de-identification`,
+            JSON.stringify(sourceUnmaskedAuditDetails),
+            sourceUnmaskedAuditAt
+          );
+        } catch {
+          // non-fatal if source audit table unavailable
+        }
       }
 
       return {
-        system: registered,
+        system: getSystemById(registered.id),
         cloneMode: cleanMode,
         deidentifySummary,
         unmaskedAuditRecorded: cleanMode === 'full_unmasked',
       };
     } catch (err) {
+      if (slug) closeSystemContext(slug);
       if (tgtDb) {
         try {
           tgtDb.close();
@@ -3817,10 +3836,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           // ignore
         }
       }
-      fs.rmSync(tgtDbPath, { force: true });
-      fs.rmSync(`${tgtDbPath}-wal`, { force: true });
-      fs.rmSync(`${tgtDbPath}-shm`, { force: true });
-      fs.rmSync(path.join(systemsDir, slug), { recursive: true, force: true });
+      cleanupProvisioningGeneration(provisioningReservation);
       throw err;
     }
   }
