@@ -2596,8 +2596,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const cleanSlug = String(slug || '').trim();
     const cleanDbFilename = String(dbFilename || '').trim();
     const cleanAttachmentsDirname = String(attachmentsDirname || '').trim();
-    if (!cleanSlug || !cleanDbFilename || !cleanAttachmentsDirname) {
-      throw new LedgerError('Legacy system registration requires explicit existing Catalog paths.', 400);
+    if (
+      !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(cleanSlug) ||
+      cleanDbFilename !== `${cleanSlug}.db` ||
+      cleanAttachmentsDirname.replace(/\\/g, '/') !== `${cleanSlug}/attachments`
+    ) {
+      throw new LedgerError('Legacy system registration paths must match the generated system slug.', 400);
     }
     const existingDbPath = resolveCatalogStoragePath(resolvedDataDir, `systems/${cleanDbFilename}`);
     const existingDbStat = lstatPathIfExists(existingDbPath);
@@ -2777,23 +2781,6 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         }
         getSystemContext(existingSystem.slug);
         return { ...existingSystem, provisioningOperationReplayed: true };
-      }
-      if (provisioningReservation.existing && provisioningReservation.lifecycleState === 'active') {
-        const existingRow = catalogDb.prepare(
-          'SELECT id, name FROM systems WHERE path_generation_id = ? AND erp_guid = ?'
-        ).get(provisioningReservation.generationId, provisioningReservation.erpGuid);
-        if (!existingRow || existingRow.name !== cleanName) {
-          throw new LedgerError('This idempotency key is already bound to a different completed clone.', 409, 'IDEMPOTENCY_KEY_REUSED');
-        }
-        const existingClone = getSystemById(existingRow.id);
-        getSystemContext(existingClone.slug);
-        return {
-          system: { ...existingClone, provisioningOperationReplayed: true },
-          cloneMode: cleanMode,
-          deidentifySummary: null,
-          userMigrationSummary: null,
-          operationAlreadyCompleted: true,
-        };
       }
       ({ slug, dbFilename, attachmentsDirname } = provisioningReservation);
       dbPath = resolveCatalogStoragePath(resolvedDataDir, `systems/${dbFilename}`);
