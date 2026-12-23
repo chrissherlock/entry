@@ -131,7 +131,7 @@ test('enforces explicit depth and object-count bounds', (t) => {
 
 test('rejects a non-canonical root', (t) => {
   const root = fixture(t);
-  const fsApi = { ...fs, realpathSync: () => path.join(root, '..', path.basename(root)) };
+  const fsApi = { ...fs, realpathSync: () => root + '/.' };
   assert.throws(() => auditCatalogDescendants({
     root,
     fsApi,
