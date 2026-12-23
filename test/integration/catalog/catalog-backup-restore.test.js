@@ -10,8 +10,25 @@ import { openLeasingDatabase } from '../../../apps/leasing/db.js';
 test('Database-Per-System Catalog backup (.zip) and restoreSystemFromZip round-trip DB + attachments', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-zip-restore-test-'));
   let cat = null;
+  const previousUmask = process.umask(0o027);
   try {
-    cat = createCatalog(tmpDir);
+    cat = createCatalog(tmpDir, {
+      requireStorageTrust: true,
+      storageTrustAuditor: {
+        dataDir: tmpDir,
+        auditTargets(targets, { optionalTargets = [] } = {}) {
+          return auditCatalogStorageTargets({
+            dataDir: tmpDir,
+            targets,
+            optionalTargets,
+            inspectObject: () => Object.freeze({ verified: true }),
+          });
+        },
+      },
+    });
+    assert.equal(process.umask(), 0o077, 'mandatory-trust Catalog creation must strengthen a permissive inherited umask');
+    assert.equal(fs.statSync(cat.systemsDir).mode & 0o077, 0);
+    assert.equal(fs.statSync(cat.backupsDir).mode & 0o077, 0);
     const srcSys = cat.createSystem({ name: 'Coffee Cart', currency: 'AUD', provisionModulesNow: false }, 'admin');
     const srcCtx = cat.getSystemContext(srcSys.slug);
     const srcAdmin = srcCtx.auth.listUsers()[0];
@@ -116,6 +133,84 @@ test('Database-Per-System Catalog backup (.zip) and restoreSystemFromZip round-t
 
   } finally {
     await cat?.closeAll();
+    process.umask(previousUmask);
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+
+test('Issue #780: restore-as-new root preflight failure preserves the Catalog and filesystem', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-new-preflight-'));
+  let cat = null;
+  const unsafe = new Error('untrusted Catalog root before restore-as-new');
+  const previousUmask = process.umask();
+  try {
+    cat = createCatalog(tmpDir, {
+      requireStorageTrust: true,
+      storageTrustAuditor: {
+        dataDir: tmpDir,
+        auditTargets(targets) {
+          assert.deepEqual(targets, [tmpDir]);
+          throw unsafe;
+        },
+      },
+    });
+    const source = cat.createSystem({ name: 'New Restore Source', provisionModulesNow: false }, 'admin');
+    const backup = cat.backupSystemDatabase(source.id, 'admin');
+    const beforeSystems = fs.readdirSync(cat.systemsDir).sort();
+    const beforeCount = cat.listSystems({ includeArchived: true }).length;
+
+    assert.throws(
+      () => cat.restoreSystemFromZip(backup.buffer, { nameOverride: 'New Restore Target' }, 'admin'),
+      (error) => error === unsafe
+    );
+    assert.equal(cat.listSystems({ includeArchived: true }).length, beforeCount);
+    assert.deepEqual(fs.readdirSync(cat.systemsDir).sort(), beforeSystems);
+  } finally {
+    await cat?.closeAll();
+    process.umask(previousUmask);
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+
+test('Issue #780: restore-as-new refuses a stale destination without deleting its contents', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-new-collision-'));
+  let cat = null;
+  const previousUmask = process.umask();
+  try {
+    cat = createCatalog(tmpDir, {
+      requireStorageTrust: true,
+      storageTrustAuditor: {
+        dataDir: tmpDir,
+        auditTargets(targets, { optionalTargets = [] } = {}) {
+          return auditCatalogStorageTargets({
+            dataDir: tmpDir,
+            targets,
+            optionalTargets,
+            inspectObject: () => Object.freeze({ verified: true }),
+          });
+        },
+      },
+    });
+    const source = cat.createSystem({ name: 'Collision Restore Source', provisionModulesNow: false }, 'admin');
+    const backup = cat.backupSystemDatabase(source.id, 'admin');
+    const staleDir = path.join(cat.systemsDir, 'stale-restore', 'attachments');
+    fs.mkdirSync(staleDir, { recursive: true, mode: 0o700 });
+    const sentinel = path.join(staleDir, 'operator-data.txt');
+    fs.writeFileSync(sentinel, 'must-not-be-deleted');
+    const beforeCount = cat.listSystems({ includeArchived: true }).length;
+
+    assert.throws(
+      () => cat.restoreSystemFromZip(backup.buffer, { nameOverride: 'Stale Restore' }, 'admin'),
+      /Restore-as-new destination already exists; refusing to overwrite Catalog storage/
+    );
+    assert.equal(cat.listSystems({ includeArchived: true }).length, beforeCount);
+    assert.equal(fs.readFileSync(sentinel, 'utf8'), 'must-not-be-deleted');
+    assert.equal(fs.existsSync(path.join(cat.systemsDir, 'stale-restore', 'stale-restore.db')), false);
+  } finally {
+    await cat?.closeAll();
+    process.umask(previousUmask);
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
