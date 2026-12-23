@@ -118,3 +118,43 @@ test('Database-Per-System Catalog backup (.zip) and restoreSystemFromZip round-t
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+
+test('Issue #780: restore-overwrite preflight failure preserves the target system', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-preflight-'));
+  let cat = null;
+  const unsafe = new Error('unsafe restore destination descendant');
+  try {
+    cat = createCatalog(tmpDir, {
+      storageTrustAuditor: {
+        auditTargets(targets) {
+          assert.ok(targets.length > 4, 'restore preflight must include all destinations and sidecars');
+          throw unsafe;
+        },
+      },
+    });
+    const source = cat.createSystem({ name: 'Restore Source', provisionModulesNow: false }, 'admin');
+    const target = cat.createSystem({ name: 'Restore Target', provisionModulesNow: false }, 'admin');
+    const backup = cat.backupSystemDatabase(source.id, 'admin');
+    const targetDbPath = path.join(tmpDir, 'systems', target.dbFilename);
+    const before = fs.readFileSync(targetDbPath);
+    let listenerCalled = false;
+    cat.onSystemDeleted(() => { listenerCalled = true; });
+
+    assert.throws(
+      () => cat.restoreSystemFromZip(backup.buffer, { overwriteSystemId: target.id }, 'admin'),
+      (error) => error === unsafe
+    );
+    assert.ok(cat.getSystemById(target.id), 'target Catalog row must remain');
+    assert.deepEqual(fs.readFileSync(targetDbPath), before, 'target database must remain unchanged');
+    assert.equal(listenerCalled, false, 'context/listener invalidation must not happen before preflight');
+    assert.equal(
+      fs.readdirSync(cat.systemsDir).some((name) => name.startsWith(`${target.dbFilename}.pre-restore-`)),
+      false,
+      'pre-restore backup must not be created before preflight succeeds'
+    );
+  } finally {
+    await cat?.closeAll();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
