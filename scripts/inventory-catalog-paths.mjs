@@ -116,6 +116,14 @@ export function inventoryCatalogPaths({
   if (catalogStat.isSymbolicLink() || !catalogStat.isFile()) {
     throw new Error('catalog.db must be an existing, regular, non-symlink file.');
   }
+  for (const suffix of ['-wal', '-shm', '-journal']) {
+    try {
+      fsApi.lstatSync(catalogDbPath + suffix);
+      throw new Error('Catalog database sidecar catalog.db' + suffix + ' exists; stop Catalog writers and close the database cleanly before inventory.');
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+  }
 
   const catalogDbUrl = pathToFileURL(catalogDbPath);
   catalogDbUrl.searchParams.set('mode', 'ro');
