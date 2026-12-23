@@ -5,6 +5,17 @@ import os from 'node:os';
 import path from 'node:path';
 import { createCatalog } from '../../../src/models/catalog/catalog.js';
 
+function assertActivePathGeneration(catalog, system) {
+  assert.ok(system.pathGenerationId, 'new systems must expose their immutable path-generation ID');
+  const generation = catalog.pathReservations.read({
+    generationId: system.pathGenerationId,
+    erpGuid: system.erpGuid,
+  });
+  assert.equal(generation.lifecycleState, 'active');
+  assert.ok(generation.claims.length > 0);
+  return generation;
+}
+
 test('DEV/TEST/PROD environments, default system selection, and De-Identified vs Structure-Only cloning', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-env-clone-'));
   let catalog = null;
@@ -24,6 +35,7 @@ test('DEV/TEST/PROD environments, default system selection, and De-Identified vs
       },
     });
     assert.equal(prod.environment, 'prod');
+    assertActivePathGeneration(catalog, prod);
 
     // Seed PROD with an operational user, sensitive contact PII, a balanced journal entry, and an attachment metadata row
     const prodCtx = catalog.getSystemContext(prod.slug);
@@ -69,6 +81,10 @@ test('DEV/TEST/PROD environments, default system selection, and De-Identified vs
       devPassword: 'SandboxDevPassword1',
     });
     assert.equal(devClone.system.environment, 'dev');
+    const devGeneration = assertActivePathGeneration(catalog, devClone.system);
+    assert.notEqual(devClone.system.pathGenerationId, prod.pathGenerationId);
+    assert.notEqual(devClone.system.erpGuid, prod.erpGuid);
+    assert.ok(devGeneration.claims.some((claim) => claim.relativePath === `apps/leasing/${devClone.system.slug}.db`));
     assert.equal(devClone.deidentifySummary.contactsScrubbed, 1);
     assert.equal(devClone.deidentifySummary.attachmentsStripped, 1);
 
@@ -101,6 +117,8 @@ test('DEV/TEST/PROD environments, default system selection, and De-Identified vs
       devPassword: 'SandboxTestPassword1',
     });
     assert.equal(testClone.system.environment, 'test');
+    assertActivePathGeneration(catalog, testClone.system);
+    assert.notEqual(testClone.system.pathGenerationId, prod.pathGenerationId);
     const testCtx = catalog.getSystemContext(testClone.system.slug);
     assert.equal(testCtx.db.prepare('SELECT COUNT(*) AS c FROM journal_entries').get().c, 0);
     assert.equal(testCtx.db.prepare('SELECT COUNT(*) AS c FROM contacts').get().c, 0);
