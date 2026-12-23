@@ -14,7 +14,7 @@ import { DEFAULT_DATA_DIR } from './models/catalog/catalog.js';
 import { openOrMigrateCatalog } from './models/catalog/migrate-to-catalog.js';
 import { createApp } from './app.js';
 import { createGracefulShutdown, validateRuntimeConfig } from './runtime.js';
-import { createCatalogStorageTrustAuditor } from '../scripts/catalog-storage-trust.mjs';
+import { createCatalogStorageTrustAuditor, ensureCatalogDataDirectory } from '../scripts/catalog-storage-trust.mjs';
 
 // Enforce owner-only creation for Catalog data, SQLite files and attachments,
 // even when the server is launched directly rather than through start-entry.sh.
@@ -36,9 +36,9 @@ const DATA_DIR = process.env.DATA_DIR
   : DEFAULT_DATA_DIR;
 
 // Establish the running service identity and verify Catalog storage trust
-// before opening/migrating the Catalog. Destructive lifecycle operations reuse
-// this platform-aware auditor and fail closed if it cannot be established.
-fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
+// before creating a missing DATA_DIR or opening/migrating the Catalog. Destructive
+// lifecycle operations reuse this platform-aware auditor and fail closed if it
+// cannot be established.
 const serviceIdentity = os.userInfo();
 let serviceGroup;
 if (process.platform === 'linux') {
@@ -57,6 +57,14 @@ if (process.platform === 'linux') {
   }
   serviceGroup = groupFields[0];
 }
+ensureCatalogDataDirectory({
+  dataDir: DATA_DIR,
+  platform: process.platform,
+  serviceUser: serviceIdentity.username,
+  serviceGroup,
+  uid: typeof process.geteuid === 'function' ? process.geteuid() : serviceIdentity.uid,
+  username: serviceIdentity.username,
+});
 const storageTrustAuditor = createCatalogStorageTrustAuditor({
   dataDir: DATA_DIR,
   platform: process.platform,
