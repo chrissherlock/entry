@@ -4954,7 +4954,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
   function restoreSystemFromZip(
     zipBuffer,
-    { nameOverride = '', overwriteSystemId = null } = {},
+    { nameOverride = '', overwriteSystemId = null, provisioningOperationKey = null } = {},
     actorUsername = 'admin'
   ) {
     const entries = parseZipBuffer(zipBuffer);
@@ -5220,6 +5220,38 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       String(validatedLedgerMeta.name || '').trim() ||
       'Restored System';
 
+    const scopedOperationKey = overwriteSystemId === null || overwriteSystemId === undefined
+      ? scopeProvisioningOperationKey('restore', provisioningOperationKey)
+      : null;
+    const requestFingerprint = {
+      operation: 'restore-as-new',
+      archiveSha256: crypto.createHash('sha256').update(zipBuffer).digest('hex'),
+      nameOverride: String(nameOverride || '').trim(),
+      archiveSystemName: String(manifest?.system?.name || '').trim(),
+      validatedLedgerName: String(validatedLedgerMeta.name || '').trim(),
+    };
+    const existingOperation = scopedOperationKey
+      ? pathReservations.readByOperationKey({ operationKey: scopedOperationKey, requestFingerprint })
+      : null;
+    if (existingOperation?.lifecycleState === 'active') {
+      const existingRow = catalogDb.prepare(
+        'SELECT id FROM systems WHERE path_generation_id = ? AND erp_guid = ?'
+      ).get(existingOperation.generationId, existingOperation.erpGuid);
+      if (!existingRow) {
+        throw new LedgerError('The completed restore operation has no matching Catalog system row.', 500, 'PROVISIONING_RESULT_MISSING');
+      }
+      const existingSystem = getSystemById(existingRow.id);
+      getSystemContext(existingSystem.slug);
+      return {
+        system: { ...existingSystem, provisioningOperationReplayed: true },
+        attachmentsRestored: 0,
+        erpRestored: false,
+        appDbsRestored: [],
+        mode: 'new',
+        operationAlreadyCompleted: true,
+      };
+    }
+
     let finalName = rawDesiredName.slice(0, 80);
     if (catalogDb.prepare('SELECT id FROM systems WHERE name = ?').get(finalName)) {
       const base = rawDesiredName.slice(0, 65);
@@ -5240,7 +5272,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     let registered = null;
 
     try {
-      provisioningReservation = reserveNewSystemPaths(finalName);
+      provisioningReservation = reserveNewSystemPaths(finalName, scopedOperationKey, requestFingerprint);
       ({ slug, dbFilename, attachmentsDirname } = provisioningReservation);
       dbPath = resolveCatalogStoragePath(resolvedDataDir, `systems/${dbFilename}`);
       attachmentsDir = resolveCatalogStoragePath(resolvedDataDir, `systems/${attachmentsDirname}`);
