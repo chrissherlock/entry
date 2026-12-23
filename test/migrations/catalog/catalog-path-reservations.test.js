@@ -206,6 +206,7 @@ test('generation transitions enforce identity, state and complete cleanup eviden
   const active = api.transition({ generationId: generation.generationId, erpGuid: 'erp-lifecycle', action: 'activate' });
   assert.equal(active.lifecycleState, 'active');
   assert.ok(active.claims.every((claim) => claim.state === 'active'));
+  assert.equal(api.transition({ generationId: generation.generationId, erpGuid: 'erp-lifecycle', action: 'activate' }).lifecycleState, 'active');
   assert.throws(
     () => api.transition({ generationId: generation.generationId, erpGuid: 'erp-lifecycle', action: 'activate' }),
     (error) => error.code === 'INVALID_GENERATION_TRANSITION',
@@ -233,6 +234,7 @@ test('generation transitions enforce identity, state and complete cleanup eviden
   });
   assert.equal(retired.lifecycleState, 'retired');
   assert.ok(retired.claims.every((claim) => claim.state === 'tombstoned' && claim.relativePath === null));
+  assert.equal(api.transition({ generationId: generation.generationId, erpGuid: 'erp-lifecycle', action: 'retire', cleanupProof: proof(repair, 'terminally_resolved') }).lifecycleState, 'retired');
   assert.throws(
     () => api.acquire({ operationKey: 'reuse-tombstone', erpGuid: 'erp-reuse', targets: targets('systems/lifecycle/books.db') }),
     (error) => error.code === 'PATH_NAMESPACE_CONFLICT',
@@ -255,12 +257,14 @@ test('provisioning release requires complete cleanup evidence and only then free
     (error) => error.code === 'CLEANUP_PROOF_REQUIRED',
   );
 
+  const cleanupProof = proof(generation, 'removed');
   const released = api.releaseProvisioning({
     generationId: generation.generationId,
     erpGuid: 'erp-rollback',
-    cleanupProof: proof(generation, 'removed'),
+    cleanupProof,
   });
   assert.equal(released.lifecycleState, 'retired');
+  assert.equal(api.releaseProvisioning({ generationId: generation.generationId, erpGuid: 'erp-rollback', cleanupProof }).lifecycleState, 'retired');
   assert.equal(released.claims[0].state, 'released');
 
   const replacement = api.acquire({
