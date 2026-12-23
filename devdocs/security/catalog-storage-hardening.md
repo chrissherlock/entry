@@ -317,3 +317,16 @@ A first implementation slice for #780 has been added on branch \`fix/780-linux-o
 Focused Linux tests were added for a private regular file, unsafe mode bits, untrusted ownership, an untrusted named-user ACL grant, and invalid default ACL entries on files. Existing DATA_DIR tests remain in place.
 
 **Evidence status:** source and tests have been changed, but no local test execution is claimed in this environment. The implementation is therefore \`implemented, unverified\` pending focused Linux tests and CI. This slice does not implement the macOS inspector, recursive traversal, complete manifests, or destructive-operation preflight. No #780 acceptance criterion is marked complete by this checkpoint.
+
+
+## 14. macOS object-level inspector implementation checkpoint — 24 December 2026
+
+The #780 implementation branch now also extracts \`inspectMacOSDataPathObject()\`:
+
+- The existing \`verifyMacOSDataPathTrust()\` DATA_DIR wrapper delegates directory-component mode, ownership and ACL checks to the object inspector while retaining its public result shape.
+- ACL policy is now explicit by object type. Directory checks include child-entry mutation permissions; regular-file checks include content, append, deletion and metadata/security modification permissions.
+- The approved sticky temporary-ancestor exception remains limited to directory ancestors and cannot be passed for a regular file.
+- The existing root/current-user ownership policy and admin/wheel group policy are retained for both object types.
+- Added tests for private files, unsafe file mode bits, untrusted file ownership, inherited file write/append ACEs, and the distinction between file and directory ACL permissions.
+
+**Evidence status:** these macOS tests are authored but have not been executed natively on macOS in this environment. They are not evidence of native platform verification. CI results must be recorded separately, and native macOS execution remains required. The shared recursive auditor, complete manifest and destructive-operation preflight remain outstanding. No #780 acceptance criterion is marked complete.
