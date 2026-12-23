@@ -489,3 +489,17 @@ Additional fault-injection tests cover restore-overwrite: when the destination a
 ### Documentation consistency note — 24 December 2026
 
 The production bootstrap wiring described in Section 23 supersedes the earlier pre-integration caveat in Section 23's first draft. The normal `src/index.js` startup path now constructs and injects the auditor with mandatory trust checks. Direct factory callers remain an explicit gap unless they inject an auditor and set `requireStorageTrust: true`. Runtime/test evidence remains pending.
+
+
+### 2026-12-24 — Exact destructive-target manifest enforcement
+
+A source review identified that the initial orchestration could treat a missing intermediate directory as an absent target leaf, silently collapse duplicate normalized target paths in its manifest, and return a manifest that recorded only inspected objects. The Catalog lifecycle also checked only manifest frozen-ness and target count; it did not prove that the manifest represented the exact immutable cleanup plan.
+
+The follow-on implementation now:
+- rejects a missing intermediate directory while continuing to represent an absent final target explicitly;
+- rejects duplicate target paths after normalization;
+- returns frozen, sorted `targetPaths` and `missingTargets` alongside inspected object metadata;
+- requires production cleanup preflight and execution to validate exact normalized target-set equality, complete per-target representation, unique paths and frozen manifest entries;
+- adds regression tests for the missing-parent/absent-leaf distinction, duplicate normalized paths, explicit absent-target recording and rejection of an incomplete cleanup manifest.
+
+These are source and test additions only. They have not yet been executed. Missing-target policy still needs a separate allowlist decision so that absence is accepted only for operation targets that are genuinely optional (for example SQLite sidecars), rather than every requested path. The metadata manifest is not a descriptor-relative capability and does not eliminate path races; the documented same-UID/privileged-actor limitation remains.
