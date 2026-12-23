@@ -1944,17 +1944,43 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     if (!ctx || !sys || ctx.erpStore) return ctx;
     const { erpDbPath } = getSystemPaths(sys);
     if (erpDbPath) {
-      const erpDb = openErpDatabase(erpDbPath);
-      ctx.erpStore = createErpStore(erpDb, {
-        erpGuid: sys.erpGuid,
-        systemSlug: sys.slug,
-        systemName: sys.name,
-        booksDb: ctx.db,
-        modules: sys.modules,
+      // This helper is reached by many Catalog callers, not only the explicit
+      // module-provisioning workflow. Protect every lazy ERP open/create path.
+      const trustPlan = preflightModuleProvisioningStorage(sys, [], {
+        includeSystemDatabaseSidecars: false,
       });
-      if (!sys.erpMigrated) {
-        catalogDb.prepare('UPDATE systems SET erp_migrated = 1 WHERE id = ?').run(sys.id);
-        sys.erpMigrated = true;
+      const erpSidecarsAbsentBeforeOpen = [
+        `${erpDbPath}-wal`,
+        `${erpDbPath}-shm`,
+        `${erpDbPath}-journal`,
+      ].filter((sidecar) => !catalogPathExists(sidecar));
+      let erpDb = null;
+      try {
+        erpDb = openErpDatabase(erpDbPath);
+        ctx.erpStore = createErpStore(erpDb, {
+          erpGuid: sys.erpGuid,
+          systemSlug: sys.slug,
+          systemName: sys.name,
+          booksDb: ctx.db,
+          modules: sys.modules,
+        });
+        if (!sys.erpMigrated) {
+          catalogDb.prepare('UPDATE systems SET erp_migrated = 1 WHERE id = ?').run(sys.id);
+          sys.erpMigrated = true;
+        }
+      } catch (error) {
+        try {
+          erpDb?.close();
+        } catch {
+          // Preserve the original ERP context-opening failure.
+        }
+        for (const sidecar of erpSidecarsAbsentBeforeOpen) {
+          if (catalogPathExists(sidecar) && !trustPlan.createdFiles.includes(sidecar)) {
+            trustPlan.createdFiles.push(sidecar);
+          }
+        }
+        rollbackNewCatalogPaths(trustPlan.createdFiles, trustPlan.createdDirectories);
+        throw error;
       }
     }
     return ctx;
