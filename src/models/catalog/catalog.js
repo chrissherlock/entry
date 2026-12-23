@@ -5244,9 +5244,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       getSystemContext(existingSystem.slug);
       return {
         system: { ...existingSystem, provisioningOperationReplayed: true },
-        attachmentsRestored: 0,
-        erpRestored: false,
-        appDbsRestored: [],
+        attachmentsRestored: attachmentFiles.length,
+        erpRestored: Boolean(erpDbBytes),
+        appDbsRestored: appDbEntries.map((entry) => entry.appDir),
         mode: 'new',
         operationAlreadyCompleted: true,
       };
