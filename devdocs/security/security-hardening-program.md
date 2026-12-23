@@ -438,3 +438,5 @@ A regression test covers fail-closed production factory behaviour and verifies n
 The #780 startup review found that \`src/index.js\` recursively created a missing DATA_DIR before checking the existing parent chain. The bootstrap now verifies the existing parent chain first (Linux system-wide or macOS user-mode policy), then creates only the DATA_DIR leaf with mode \`0700\`; it does not recursively create missing parents. The platform auditor subsequently verifies the new leaf before Catalog open/migration. Failed or incomplete parent verification leaves the requested DATA_DIR absent.
 
 Focused tests cover both platform verifier handoffs, restrictive leaf permissions and no-creation-on-failure. They are authored but not executed; no CI or native macOS result is claimed.
+
+The `createCatalog()` mandatory-trust path now also refuses a missing or non-directory/symlink DATA_DIR instead of recursively creating it. Only the preflight helper may create a missing leaf after verifying the existing parent chain. A regression test covers the no-creation behaviour; it remains unexecuted.
