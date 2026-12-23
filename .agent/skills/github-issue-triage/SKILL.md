@@ -89,17 +89,18 @@ When asked to audit or archive unused/stale GitHub labels:
 
 ---
 
-## Default issue-progress command
+## Existing-issue fixing and progression
 
-When the user says **“Progress this issue.”**, interpret it as a request to implement and verify **at least 8 outstanding acceptance gates**. The user can override the batch size with wording such as **“Progress this issue — 12 gates.”**
+When the user says **“Fix issue #N”**, first bring that existing issue up to the current issue standard before implementation: organise its acceptance criteria into stable hierarchical groups and granular sub-gates where warranted, add acceptance checkboxes, establish dependencies and separate implementation status from verification. Maintain one live progress dashboard for substantial issues. Preserve valid IDs/evidence and do not create artificial child issues.
 
-- Treat the count as a minimum, not a cap. Work in dependency order and continue through coherent in-scope work.
-- Split broad gates into independently verifiable sub-gates; preserve stable IDs and update the issue checklist and maintained progress dashboard.
-- Add real acceptance criteria discovered during source review, implementation, code review, security analysis, testing or integration. Do not create artificial gates merely to inflate the count.
-- Count only gates whose acceptance conditions are actually met and whose required evidence is recorded. Code/tests authored but not executed do not count as complete.
-- If fewer than 8 legitimate gates remain, complete all eligible remaining gates and report that fewer were available. If blocked, complete other eligible gates and state the blocker and shortfall.
-- Update relevant subsystem and global security-hardening documentation whenever security findings or material security design changes warrant it.
-- Keep acceptance checkboxes, progress statuses, parent/child registers and PR/evidence links synchronised. Never check a box on implementation progress alone.
+Assess whether the work can be split into independently deliverable child issues. If it is very large but cohesive and cannot reasonably be split, explain this and ask the user to authorise batched execution with the exact prompt:
+
+> **Progress this issue by at least 8 acceptance gates.**
+
+The user may specify another minimum, e.g. **“Progress this issue by at least 12 acceptance gates.”** Only this explicit progression instruction authorises the multi-gate batch; ordinary “fix issue” wording does not imply it.
+
+For an authorised batch, work in dependency order; split broad gates where genuinely needed; add newly discovered criteria to the issue and dashboard; update relevant subsystem and global security-hardening documents when warranted; and count only gates whose acceptance requirements are met with recorded evidence. Eight (or the user-specified count) is a minimum, not a cap. Do not manufacture gates. If fewer legitimate gates remain or blockers intervene, complete all eligible work and report the shortfall/blocker.
+
 
 ## Structured issue records are mandatory
 
