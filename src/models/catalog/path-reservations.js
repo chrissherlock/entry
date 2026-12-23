@@ -33,7 +33,7 @@ function hmac(secret, purpose, value) {
 
 function canonicalRequestJson(value, depth = 0) {
   if (depth > 32) throw validationError('Idempotency request data is nested too deeply.');
-  if (value === null) return 'null';
+  if (value === null || value === undefined) return 'null';
   if (typeof value === 'string' || typeof value === 'boolean') return JSON.stringify(value);
   if (typeof value === 'number') {
     if (!Number.isFinite(value)) throw validationError('Idempotency request data contains a non-finite number.');
@@ -47,7 +47,7 @@ function canonicalRequestJson(value, depth = 0) {
     if (prototype !== Object.prototype && prototype !== null) {
       throw validationError('Idempotency request data must contain only plain JSON objects.');
     }
-    const keys = Object.keys(value).sort();
+    const keys = Object.keys(value).filter((key) => value[key] !== undefined).sort();
     return '{' + keys.map((key) =>
       JSON.stringify(key) + ':' + canonicalRequestJson(value[key], depth + 1)
     ).join(',') + '}';
