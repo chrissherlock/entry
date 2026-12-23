@@ -177,3 +177,18 @@ test('Catalog path inventory detects case-insensitive collisions before cross-pl
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+
+test('Catalog path inventory refuses WAL/SHM/journal sidecars rather than opening a live or uncheckpointed database', async () => {
+  const { dataDir } = await createFixture();
+  try {
+    const walPath = path.join(dataDir, 'catalog.db-wal');
+    fs.writeFileSync(walPath, '');
+    const before = snapshotTree(dataDir);
+
+    assert.throws(() => inventoryCatalogPaths({ dataDir }), /sidecar catalog\.db-wal exists/i);
+    assert.deepEqual(snapshotTree(dataDir), before);
+  } finally {
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
