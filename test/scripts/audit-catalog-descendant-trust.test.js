@@ -138,3 +138,26 @@ test('rejects a non-canonical root', (t) => {
     inspectObject: () => ({ accepted: true }),
   }), /not canonical/);
 });
+
+
+test('uses locale-independent ordering for recursive directory entries', (t) => {
+  const root = fixture(t);
+  fs.writeFileSync(path.join(root, 'Z-file'), 'upper');
+  fs.writeFileSync(path.join(root, 'a-file'), 'lower');
+  const original = String.prototype.localeCompare;
+  String.prototype.localeCompare = function () {
+    throw new Error('localeCompare must not be used for security manifest traversal');
+  };
+  try {
+    const result = auditCatalogDescendants({
+      root,
+      inspectObject: () => ({ accepted: true }),
+    });
+    assert.deepEqual(
+      result.manifest.map((entry) => path.basename(entry.path)),
+      [path.basename(root), 'Z-file', 'a-file']
+    );
+  } finally {
+    String.prototype.localeCompare = original;
+  }
+});
