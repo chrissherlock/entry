@@ -45,7 +45,10 @@ export function auditCatalogStorageTargets({
   if (typeof dataDir !== 'string' || !path.isAbsolute(dataDir)
     || typeof inspectObject !== 'function'
     || !Array.isArray(targets) || targets.length === 0
-    || !Array.isArray(optionalTargets)) {
+    || !Array.isArray(optionalTargets)
+    || !Number.isSafeInteger(maxObjects) || maxObjects < 1
+    || !Number.isSafeInteger(maxDepth) || maxDepth < 0
+    || targets.length > maxObjects) {
     throw new Error('A canonical DATA_DIR, complete target list and object inspector are required.');
   }
   const canonicalDataDir = fsApi.realpathSync(dataDir);
@@ -70,6 +73,12 @@ export function auditCatalogStorageTargets({
   }
   const manifestByPath = new Map();
   const missingTargets = [];
+  const addManifestEntry = (entry) => {
+    if (!manifestByPath.has(entry.path) && manifestByPath.size >= maxObjects) {
+      throw new Error('Catalog storage trust audit exceeded the aggregate maximum object count at: ' + entry.path);
+    }
+    manifestByPath.set(entry.path, entry);
+  };
 
   const inspectDirectoryAncestor = (target) => {
     const stat = fsApi.lstatSync(target);
@@ -80,7 +89,7 @@ export function auditCatalogStorageTargets({
     if (!inspected || typeof inspected !== 'object') {
       throw new Error('Catalog directory inspector returned no verifiable result for: ' + target);
     }
-    manifestByPath.set(target, Object.freeze({
+    addManifestEntry(Object.freeze({
       path: target, objectType: 'directory', scope: 'ancestor', uid: stat.uid, gid: stat.gid,
       mode: stat.mode, dev: stat.dev, ino: stat.ino, size: stat.size,
       mtimeMs: stat.mtimeMs, ctimeMs: stat.ctimeMs,
@@ -91,6 +100,9 @@ export function auditCatalogStorageTargets({
     const target = assertContainedTarget(canonicalDataDir, suppliedTarget);
     const relative = path.relative(canonicalDataDir, target);
     const components = relative ? relative.split(path.sep) : [];
+    if (components.length > maxDepth) {
+      throw new Error('Catalog storage trust target exceeded maximum path depth: ' + target);
+    }
     let current = canonicalDataDir;
 
     for (const component of components.slice(0, -1)) {
@@ -125,17 +137,17 @@ export function auditCatalogStorageTargets({
     }
     if (stat.isDirectory()) {
       const audited = auditCatalogDescendants({
-        root: target, inspectObject, fsApi, maxObjects, maxDepth,
+        root: target, inspectObject, fsApi, maxObjects, maxDepth: maxDepth - components.length,
       });
       for (const item of audited.manifest) {
-        manifestByPath.set(item.path, Object.freeze({ ...item, scope: item.path === target ? 'target' : 'descendant' }));
+        addManifestEntry(Object.freeze({ ...item, scope: item.path === target ? 'target' : 'descendant' }));
       }
     } else if (stat.isFile()) {
       const inspected = inspectObject({ target, stat, objectType: 'file' });
       if (!inspected || typeof inspected !== 'object') {
         throw new Error('Catalog file inspector returned no verifiable result for: ' + target);
       }
-      manifestByPath.set(target, Object.freeze({
+      addManifestEntry(Object.freeze({
         path: target, objectType: 'file', scope: 'target', uid: stat.uid, gid: stat.gid,
         mode: stat.mode, dev: stat.dev, ino: stat.ino, size: stat.size,
         mtimeMs: stat.mtimeMs, ctimeMs: stat.ctimeMs,
