@@ -355,3 +355,10 @@ The Linux implementation now exports \`createLinuxDataPathTrustContext()\`. It r
 The DATA_DIR wrapper now uses this same context, preserving its public contract. A focused test verifies that a single context can inspect a regular-file descendant. This provides the adapter required for the shared recursive auditor without repeating NSS/group discovery per object.
 
 The recursive auditor is still not connected to the platform context by a production-facing orchestration function, and macOS context wiring plus destructive-operation preflight remain outstanding. No test execution is claimed by this document update.
+
+
+## 17. CI test-fixture correction — 24 December 2026
+
+The first full CI run for the object-inspector/recursive-auditor snapshot exposed a defect in the new non-canonical-root test fixture: the test constructed its supposed alias with \`path.join()\`, which normalised the path back to the canonical root before the assertion. The auditor correctly accepted the canonical value; the test therefore failed because it did not supply the case it claimed to test.
+
+The fixture now supplies an explicit \`/.\` suffix so that \`realpathSync()\` returning that value differs from the canonical root. This is a test correction, not a change to the auditor's trust policy. The initial run is recorded as failed; a rerun against the corrected source is required before verification status can be advanced.
