@@ -426,3 +426,9 @@ The auditor now enforces an aggregate object budget across all requested directo
 Review of the #780 implementation found that deterministic final manifest sorting did not guarantee deterministic recursive traversal: child names were still ordered with locale-sensitive String.localeCompare(). It also found that the aggregate object cap was enforced after a recursive root had already been walked with the full per-root limit.
 
 The current follow-up uses locale-independent code-unit ordering during recursive traversal and supplies each new root only the remaining aggregate object budget. Regression tests cover locale-independent traversal and early exhaustion of the aggregate budget. The changes are authored but not executed; acceptance remains pending exact-head CI and native macOS verification.
+
+### 2026-12-24 — Production Catalog factory enforcement
+
+The #780 review identified a direct-factory bypass: \`src/index.js\` required the platform auditor, but a separate production caller could invoke \`createCatalog()\` without that bootstrap and without mandatory trust enforcement. The factory now rejects production creation unless both \`storageTrustAuditor.auditTargets\` and \`requireStorageTrust: true\` are supplied, and rejects the inconsistent \`requireStorageTrust: true\`/missing-auditor combination in every environment. The guard precedes DATA_DIR creation and database opening. Test/development factory calls remain available outside \`NODE_ENV=production\`.
+
+A regression test covers fail-closed production factory behaviour and verifies no DATA_DIR is created. This is implementation/test-authorship evidence only; tests have not been executed.
