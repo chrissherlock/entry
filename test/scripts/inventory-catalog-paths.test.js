@@ -38,13 +38,18 @@ async function createFixture(names = ['Inventory Alpha']) {
   const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-path-inventory-')));
   const catalog = createCatalog(dataDir, { skipAutoSeed: true });
   const systems = names.map((name) => catalog.createSystem({ name, provisionModulesNow: true }));
+  const moduleRows = systems.flatMap((system) => catalog.listErpModules(system.erpGuid));
   await catalog.closeAll();
-  return { dataDir, systems };
+  return { dataDir, systems, moduleRows };
 }
 
 test('Catalog path inventory is deterministic and strictly read-only for a clean layout', async () => {
-  const { dataDir, systems } = await createFixture();
+  const { dataDir, systems, moduleRows } = await createFixture();
   try {
+    for (const module of moduleRows.filter((row) => row.moduleType !== 'books')) {
+      const expectedFolder = module.moduleType === 'leases' ? 'leasing' : module.moduleType;
+      assert.equal(module.dbFilename, 'apps/' + expectedFolder + '/' + systems[0].slug + '.db');
+    }
     const before = snapshotTree(dataDir);
     const first = inventoryCatalogPaths({ dataDir });
     const second = inventoryCatalogPaths({ dataDir });
