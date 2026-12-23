@@ -783,3 +783,8 @@ The creation contract also applies to direct non-production/test factory and mig
 A second isolated child-process regression now explicitly sets its own umask to `000` before dynamically importing the modules, then exercises both direct non-mandatory entrypoints, including creation of a previously absent DATA_DIR. It inspects DATA_DIR, `systems/`, `backups/` and `catalog.db` modes. This test is authored but **not yet executed**; no runtime acceptance is claimed.
 
 The mandatory-trust hostile-umask child test now creates a real tenant system and provisions its Books, ERP, attachment and satellite-module storage before inspecting effective modes. It checks `systems/`, `backups/`, the tenant and attachment directories, `erps/` and the tenant ERP directory, `apps/` and the leasing/loans/stock/payroll directories, plus the Catalog, Books, ERP and satellite database files. Directory expectations are `0700`; regular database expectations are `0600`. The test remains authored but unexecuted.
+
+
+### Verification provenance correction — 24 December 2026
+
+The previously recorded user confirmation that the focused runtime-umask test and full `npm test` passed was subsequently clarified: those commands were run from the `main` worktree, not the #801 feature-branch worktree. Main was at `f9e9e3731e4dcfd3dd80f02a36828ba11485b12c`; #801 was at `a692fc39fe3a60a1696b70db1b7649484e940e82`. The successful main-branch run is not evidence for the feature-branch hostile-umask regression or implementation. AC-05.6 and AC-06.3 remain IMPLEMENTED / UNVERIFIED pending execution from the #801 branch. No runtime verification is claimed by this record.
