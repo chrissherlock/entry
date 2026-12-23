@@ -2373,9 +2373,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       for (const moduleDirectory of createPlan.additionalDirectories) {
         ensureNewCatalogDirectory(moduleDirectory, createPlan.verifiedDirectories, createPlan.createdDirectories);
       }
-      for (const databasePath of createPlan.databasePaths) {
-        reserveNewCatalogDatabase(databasePath, createPlan.createdFiles);
-      }
+      reserveNewCatalogDatabase(dbPath, createPlan.createdFiles);
+      reserveNewCatalogDatabase(erpDbPath, createPlan.createdFiles);
       db = createDatabase(dbPath, { attachmentsDir, writeSetupTokenFile: false, skipEnvInitialAdmin: true });
       // Apply global catalog regional defaults to the new system's system_settings
       db.prepare(
