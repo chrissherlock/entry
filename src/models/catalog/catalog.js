@@ -8,6 +8,7 @@ import crypto from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { createCatalogAuditEvents } from './audit-events.js';
 import { ensureCatalogPathClaimsSchema } from './path-claims-schema.js';
+import { createCatalogPathReservations, ensureCatalogPathReservationApiSchema } from './path-reservations.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -710,6 +711,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
     // Additive Catalog-owned path-generation and claim migration.
     ensureCatalogPathClaimsSchema(catalogDb);
+    ensureCatalogPathReservationApiSchema(catalogDb);
 
     // Ensure persistent catalog HMAC signing secret exists for signed Change Packages
     const existingSecret = catalogDb
@@ -930,6 +932,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       throw error;
     }
   }
+
+  const pathReservations = createCatalogPathReservations({ catalogDb, withCatalogTransaction });
 
   function createCatalogReadToken({ name, expiresInDays = 90 } = {}, actor) {
     const cleanName = String(name || '').trim();
@@ -4380,6 +4384,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     catalogDbPath,
     catalogDb,
     traceStore,
+    pathReservations,
     getCatalogSettings,
     updateCatalogSettings,
     seedCatalogAdminFromHash,
