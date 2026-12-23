@@ -187,7 +187,7 @@ export function inventoryCatalogPaths({
         slugFingerprint: fingerprint(slug ?? ''),
         erpGuidFingerprint: systemErpGuid ? fingerprint(systemErpGuid) : null,
       });
-      const systemDir = addClaim('systems/' + String(slug ?? ''), 'system-directory', systemRef, 'directory', true);
+      addClaim('systems/' + String(slug ?? ''), 'system-directory', systemRef, 'directory', true);
       const booksPath = addClaim('systems/' + String(system.db_filename ?? ''), 'books-db', systemRef, 'file', true);
       if (booksPath) {
         for (const suffix of SQLITE_SIDECARS) addClaim(booksPath + suffix, 'books-db' + suffix, systemRef, 'file', false);
@@ -401,7 +401,8 @@ export function inventoryCatalogPaths({
       }
     }
 
-    findings.sort((a, b) => compareText(JSON.stringify(a), JSON.stringify(b)));
+    const uniqueFindings = [...new Map(findings.map((finding) => [JSON.stringify(finding), finding])).values()];
+    uniqueFindings.sort((a, b) => compareText(JSON.stringify(a), JSON.stringify(b)));
     claims.sort((a, b) => compareText(a.relativePath, b.relativePath) || compareText(a.role, b.role) || compareText(a.ownerRef, b.ownerRef));
     objects.sort((a, b) => compareText(a.relativePath || a.pathFingerprint, b.relativePath || b.pathFingerprint));
     moduleInventory.sort((a, b) => compareText(a.moduleRef, b.moduleRef));
@@ -409,19 +410,19 @@ export function inventoryCatalogPaths({
 
     return {
       formatVersion: 1,
-      status: findings.length ? 'conflicts' : 'clean',
+      status: uniqueFindings.length ? 'conflicts' : 'clean',
       counts: {
         systems: systems.length,
         modules: modules.length,
         pathClaims: claims.length,
         filesystemObjects: objects.length,
-        findings: findings.length,
+        findings: uniqueFindings.length,
       },
       systems: systemInventory,
       modules: moduleInventory,
       claims,
       objects,
-      findings,
+      findings: uniqueFindings,
     };
   } finally {
     db.close();
