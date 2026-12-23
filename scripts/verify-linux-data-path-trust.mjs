@@ -21,7 +21,10 @@ export function inspectLinuxDataPathObject({
   const isFile = typeof stat.isFile === 'function' && stat.isFile();
   if (stat.isSymbolicLink?.() || (objectType === 'directory' && !isDirectory)
     || (objectType === 'file' && !isFile)) {
-    throw new Error('Catalog path contains a symlink or unexpected filesystem object: ' + target);
+    const reason = objectType === 'directory'
+      ? 'Data path contains a symlink or non-directory component: '
+      : 'Catalog path contains a symlink or non-regular object: ';
+    throw new Error(reason + target);
   }
   if (stat.uid !== 0 && stat.uid !== serviceUid) {
     throw new Error('Data path object is owned by an untrusted UID: ' + target);
