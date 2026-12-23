@@ -28,7 +28,6 @@ import {
   runInTransaction,
   utcNowIso,
   verifySetupTokenHash,
-  writeFirstRunSetupTokenFile,
 } from '../ledger/db.js';
 import {
   validatePasswordPolicy,
@@ -450,6 +449,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   }
   const taxOptions = options.taxOptions && typeof options.taxOptions === 'object' ? options.taxOptions : {};
   const resolvedDataDir = path.resolve(dataDir);
+  let factoryRootManifest = null;
   if (options.requireStorageTrust === true) {
     let dataDirStat;
     try {
@@ -472,8 +472,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     throw new Error('Mandatory Catalog storage trust auditor must be bound to the exact canonical DATA_DIR.');
   }
   if (options.requireStorageTrust === true) {
-    const rootManifest = options.storageTrustAuditor.auditTargets([canonicalDataDir]);
-    if (!hasCompleteStorageTrustManifest([canonicalDataDir], [], rootManifest)) {
+    factoryRootManifest = options.storageTrustAuditor.auditTargets([canonicalDataDir]);
+    if (!hasCompleteStorageTrustManifest([canonicalDataDir], [], factoryRootManifest)) {
       throw new Error('A complete DATA_DIR trust manifest is required before createCatalog() can create or open Catalog storage.');
     }
   }
@@ -495,8 +495,14 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   const backupsDir = catalogStoragePath('backups', 'Catalog backups directory');
   const catalogDbPath = catalogDatabasePath('catalog.db', 'Catalog database path');
   catalogStoragePath('.first-run-setup-token', 'First-run setup token path');
-  fs.mkdirSync(systemsDir, { recursive: true });
-  fs.mkdirSync(backupsDir, { recursive: true });
+  const factoryVerifiedDirectories = factoryRootManifest
+    ? new Set(factoryRootManifest.manifest
+      .filter((entry) => entry.objectType === 'directory')
+      .map((entry) => entry.path))
+    : null;
+  const factoryCreatedDirectories = [];
+  ensureNewCatalogDirectory(systemsDir, factoryVerifiedDirectories, factoryCreatedDirectories);
+  ensureNewCatalogDirectory(backupsDir, factoryVerifiedDirectories, factoryCreatedDirectories);
   let traceStore = null;
   const traceConfig = resolveTraceConfig(options.traceConfig);
   // Keep durable diagnostics optional for focused fixtures that do not test persistence.
@@ -1279,7 +1285,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         initialSetupToken = rawToken;
         if (options.writeSetupTokenFile !== false) {
           catalogStoragePath('.first-run-setup-token', 'First-run setup token path');
-          setupTokenFilePath = writeFirstRunSetupTokenFile(canonicalDataDir, rawToken);
+          setupTokenFilePath = catalogStoragePath('.first-run-setup-token', 'First-run setup token path');
+          writeNewCatalogFile(setupTokenFilePath, Buffer.from(`${rawToken}\n`, 'utf8'), 'First-run setup token');
         }
       } else {
         const candidatePath = catalogStoragePath('.first-run-setup-token', 'First-run setup token path');
