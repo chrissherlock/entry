@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { verifyMacOSDataPathTrust } from '../../scripts/verify-macos-data-path-trust.mjs';
+import { inspectMacOSDataPathObject, verifyMacOSDataPathTrust } from '../../scripts/verify-macos-data-path-trust.mjs';
 
 const root = '/Users/chris/Entry Data';
 const uid = 501;
@@ -34,7 +34,7 @@ function fixture({ overrides = {}, acl = {}, groupNames = {} } = {}) {
         gid: value.gid,
         mode: value.mode,
         isSymbolicLink: () => value.symlink === true,
-        isDirectory: () => value.directory !== false,
+        isDirectory: () => value.directory !== false,\n        isFile: () => value.directory === false,
       };
     },
     accessSync() {},
@@ -278,4 +278,84 @@ test('rejects use outside macOS', () => {
     uid,
     username: 'chris',
   }), /only available on Darwin/);
+});
+
+
+test('inspects a private regular file using file-specific ACL policy', () => {
+  const f = fixture({
+    overrides: { [root + '/books.sqlite']: { uid, gid: 20, mode: 0o100600, directory: false } },
+  });
+  const file = root + '/books.sqlite';
+  const result = inspectMacOSDataPathObject({
+    target: file,
+    stat: f.fsApi.lstatSync(file),
+    objectType: 'file',
+    uid,
+    username: 'chris',
+    runner: f.runner,
+  });
+  assert.equal(result.objectType, 'file');
+  assert.equal(result.target, file);
+});
+
+test('rejects a regular file with untrusted POSIX write permissions', () => {
+  const file = root + '/books.sqlite';
+  const f = fixture({
+    overrides: { [file]: { uid, gid: 20, mode: 0o100606, directory: false } },
+  });
+  assert.throws(() => inspectMacOSDataPathObject({
+    target: file,
+    stat: f.fsApi.lstatSync(file),
+    objectType: 'file',
+    uid,
+    username: 'chris',
+    runner: f.runner,
+  }), /writable by everyone/);
+});
+
+test('rejects a regular-file ACL granting an untrusted user write or append access', () => {
+  const file = root + '/books.sqlite';
+  const f = fixture({
+    overrides: { [file]: { uid, gid: 20, mode: 0o100600, directory: false } },
+    acl: { [file]: ' 0: user:other inherited allow append,write\\n' },
+  });
+  assert.throws(() => inspectMacOSDataPathObject({
+    target: file,
+    stat: f.fsApi.lstatSync(file),
+    objectType: 'file',
+    uid,
+    username: 'chris',
+    runner: f.runner,
+  }), /file-modification rights/);
+});
+
+test('does not apply directory-child ACL permissions as regular-file write grants', () => {
+  const file = root + '/books.sqlite';
+  const f = fixture({
+    overrides: { [file]: { uid, gid: 20, mode: 0o100600, directory: false } },
+    acl: { [file]: ' 0: group:staff allow add_file,add_subdirectory,delete_child\\n' },
+  });
+  assert.doesNotThrow(() => inspectMacOSDataPathObject({
+    target: file,
+    stat: f.fsApi.lstatSync(file),
+    objectType: 'file',
+    uid,
+    username: 'chris',
+    runner: f.runner,
+  }));
+});
+
+test('rejects regular files owned by an untrusted UID', () => {
+  const file = root + '/books.sqlite';
+  const f = fixture({
+    overrides: { [file]: { uid: 502, gid: 20, mode: 0o100600, directory: false } },
+  });
+  assert.throws(() => inspectMacOSDataPathObject({
+    target: file,
+    stat: f.fsApi.lstatSync(file),
+    objectType: 'file',
+    uid,
+    username: 'chris',
+    runner: f.runner,
+  }), /owned by an untrusted UID/);
 });
