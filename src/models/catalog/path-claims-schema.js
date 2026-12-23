@@ -98,6 +98,17 @@ export function ensureCatalogPathClaimsSchema(db) {
       ) THEN RAISE(ABORT, 'Catalog path claim ERP identity does not match its generation') END;
     END;
 
+    CREATE TRIGGER IF NOT EXISTS trg_catalog_path_claims_module_identity_insert
+    BEFORE INSERT ON catalog_path_claims
+    WHEN NEW.module_guid IS NOT NULL
+    BEGIN
+      SELECT CASE WHEN EXISTS (
+        SELECT 1 FROM catalog_path_claims other
+        WHERE other.module_guid = NEW.module_guid
+          AND (other.erp_guid <> NEW.erp_guid OR other.module_type <> NEW.module_type)
+      ) THEN RAISE(ABORT, 'Catalog module GUID is already bound to a different ERP identity or module type') END;
+    END;
+
     CREATE TRIGGER IF NOT EXISTS trg_catalog_path_claims_no_overlap_insert
     BEFORE INSERT ON catalog_path_claims
     WHEN NEW.claim_state <> 'released'
