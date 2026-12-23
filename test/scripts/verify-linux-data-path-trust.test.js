@@ -260,7 +260,7 @@ test('rejects a regular file owned by an untrusted UID', (t) => {
 
 test('rejects a regular-file ACL granting write access to an untrusted UID', (t) => {
   const f = fixture(t, {
-    acl: 'user::rw-\\nuser:2002:rw-\\ngroup::---\\nmask::rw-\\nother::---\\n',
+    acl: 'user::rw-\nuser:2002:rw-\ngroup::---\nmask::rw-\nother::---\n',
   });
   const file = path.join(f.target, 'books.sqlite');
   fs.writeFileSync(file, 'accounting data', { mode: 0o600 });
@@ -277,7 +277,7 @@ test('rejects a regular-file ACL granting write access to an untrusted UID', (t)
 
 test('rejects default ACL entries on regular files', (t) => {
   const f = fixture(t, {
-    acl: 'user::rw-\\ngroup::---\\nother::---\\ndefault:user::rw-\\ndefault:group::---\\ndefault:other::---\\n',
+    acl: 'user::rw-\ngroup::---\nother::---\ndefault:user::rw-\ndefault:group::---\ndefault:other::---\n',
   });
   const file = path.join(f.target, 'books.sqlite');
   fs.writeFileSync(file, 'accounting data', { mode: 0o600 });
