@@ -612,3 +612,10 @@ Regression coverage now includes the trusted backup/restore round-trip, root-aud
 New-restore rollback now tracks each file successfully created with exclusive `wx` creation and removes only those tracked files. It removes the attachment root recursively only when that directory was created by the current restore attempt, then attempts to remove only the other directories recorded as created by that attempt and only when empty. ERP and satellite file creation now completes before the Catalog system row is published. The trusted round-trip integration fixture also exercises mandatory-trust factory umask enforcement under a permissive inherited mask.
 
 This narrows partial-state and collision risks; it does not claim descriptor-relative operations or complete protection from same-UID/privileged races.
+### 2026-12-24 — Mandatory-trust factory must audit DATA_DIR itself
+
+A further direct-caller review found that `createCatalog()` required an auditor and exact DATA_DIR binding but did not invoke the auditor before creating `systems/`, `backups/`, the Catalog database or diagnostics storage. A direct production caller could therefore satisfy the factory's dependency check while skipping the complete existing-tree audit performed by the normal migration opener.
+
+Mandatory-trust `createCatalog()` now calls `storageTrustAuditor.auditTargets([canonicalDataDir])` and validates the complete frozen root manifest before changing the process umask or creating/opening any Catalog-managed storage. This protects direct factory callers as well as the normal bootstrap. The migration opener retains its earlier audit because legacy migration must be protected before it reads or writes migration artifacts; the factory performs a second audit after migration and before opening Catalog storage.
+
+Regression coverage proves an auditor failure leaves `catalog.db`, `systems/`, `backups/` and diagnostics storage absent. Existing trusted restore and cleanup integration fixtures now supply a valid root manifest at factory construction. These tests are authored but not executed.
