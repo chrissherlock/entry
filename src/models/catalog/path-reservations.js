@@ -282,6 +282,22 @@ export function createCatalogPathReservations({ catalogDb, withCatalogTransactio
         throw new CatalogPathReservationError('GENERATION_NOT_FOUND', 'Catalog path generation was not found for this ERP identity.', 404);
       }
 
+      const idempotentTarget = {
+        activate: ['active', 'active'],
+        cleanup_pending: ['cleanup_pending', 'cleanup_pending'],
+        manual_repair: ['manual_repair', 'manual_repair'],
+      }[action];
+      if (idempotentTarget &&
+          generation.lifecycleState === idempotentTarget[0] &&
+          generation.claims.every((claim) => claim.state === idempotentTarget[1])) {
+        return generation;
+      }
+      if (action === 'retire' && generation.lifecycleState === 'retired' && generation.terminalMetadata.cleanupProof) {
+        const repeatedProof = validateCleanupProof(cleanupProof, generation, ['terminally_resolved']);
+        if (JSON.stringify(repeatedProof) === JSON.stringify(generation.terminalMetadata.cleanupProof)) return generation;
+        throw new CatalogPathReservationError('TRANSITION_PROOF_MISMATCH', 'This generation was already retired with different cleanup evidence.', 409);
+      }
+
       let fromStates;
       let nextState;
       let claimFromStates;
@@ -359,6 +375,11 @@ export function createCatalogPathReservations({ catalogDb, withCatalogTransactio
       const generation = readGenerationInTransaction(catalogDb, cleanGenerationId, erpGuid);
       if (!generation) {
         throw new CatalogPathReservationError('GENERATION_NOT_FOUND', 'Catalog path generation was not found for this ERP identity.', 404);
+      }
+      if (generation.lifecycleState === 'retired' && generation.terminalMetadata.provisioningRollback) {
+        const repeatedProof = validateCleanupProof(cleanupProof, generation, ['removed', 'quarantined']);
+        if (JSON.stringify(repeatedProof) === JSON.stringify(generation.terminalMetadata.provisioningRollback)) return generation;
+        throw new CatalogPathReservationError('RELEASE_PROOF_MISMATCH', 'This provisioning generation was already released with different cleanup evidence.', 409);
       }
       if (generation.lifecycleState !== 'provisioning') {
         throw new CatalogPathReservationError('INVALID_GENERATION_TRANSITION',
