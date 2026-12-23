@@ -716,9 +716,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     // Legacy rows remain deliberately unbound. This metadata-only backfill
     // does not create tenant files or claim path ownership.
     for (const row of catalogDb
-      .prepare('SELECT id, slug, erp_guid, erp_db_filename, db_filename, enabled_modules_json FROM systems')
+      .prepare('SELECT id, slug, erp_guid, erp_db_filename, db_filename, enabled_modules_json, path_generation_id FROM systems')
       .all()) {
-      ensureLegacySystemErpRegistration(row);
+      if (!row.path_generation_id) ensureLegacySystemErpRegistration(row);
     }
 
     // Ensure persistent catalog HMAC signing secret exists for signed Change Packages
