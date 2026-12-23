@@ -154,6 +154,32 @@ function buildLegacyReport(catalog) {
   };
 }
 
+function snapshotTree(root) {
+  const entries = [];
+  function visit(directory, prefix = '') {
+    for (const name of fs.readdirSync(directory).sort()) {
+      const absolute = path.join(directory, name);
+      const relative = prefix ? prefix + '/' + name : name;
+      const stat = fs.lstatSync(absolute);
+      if (stat.isSymbolicLink()) {
+        entries.push({ path: relative, type: 'symlink', target: fs.readlinkSync(absolute) });
+      } else if (stat.isDirectory()) {
+        entries.push({ path: relative, type: 'directory' });
+        visit(absolute, relative);
+      } else {
+        entries.push({
+          path: relative,
+          type: 'file',
+          size: stat.size,
+          sha256: crypto.createHash('sha256').update(fs.readFileSync(absolute)).digest('hex'),
+        });
+      }
+    }
+  }
+  visit(root);
+  return entries;
+}
+
 function countLegacyRows(db) {
   return {
     imports: db.prepare('SELECT COUNT(*) AS count FROM catalog_path_legacy_imports').get().count,
@@ -175,6 +201,8 @@ test('legacy inventory planner preserves all 103 claims and 11 mismatches withou
   catalog.createSystem({ name: 'Legacy Development System', provisionModulesNow: true });
   const report = buildLegacyReport(catalog);
   const before = countLegacyRows(catalog.catalogDb);
+  const beforeTotalChanges = catalog.catalogDb.prepare('SELECT total_changes() AS count').get().count;
+  const beforeTree = snapshotTree(dataDir);
   const first = catalog.pathReservations.planLegacyImport({ inventoryId: 'maintainer-data-dir-2026-12-23', report });
   const second = catalog.pathReservations.planLegacyImport({
     inventoryId: 'maintainer-data-dir-2026-12-23',
@@ -183,6 +211,9 @@ test('legacy inventory planner preserves all 103 claims and 11 mismatches withou
   });
 
   assert.deepEqual(countLegacyRows(catalog.catalogDb), before, 'dry-run planning must not write import/owner/claim rows');
+  assert.equal(catalog.catalogDb.prepare('SELECT total_changes() AS count').get().count, beforeTotalChanges,
+    'dry-run planning must not write any Catalog rows');
+  assert.deepEqual(snapshotTree(dataDir), beforeTree, 'dry-run planning must not change Catalog or tenant filesystem objects');
   assert.equal(first.importEnabled, false);
   assert.equal(first.requiresOperatorDisposition, true);
   assert.equal(first.counts.claims, 103);
