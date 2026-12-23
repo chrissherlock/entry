@@ -220,6 +220,7 @@ test('inspects a private regular file using file-object policy', (t) => {
     assertTrustedGroup: () => { throw new Error('unexpected group check'); },
     runner: f.runner,
   });
+  assert.equal(result.verified, true);
   assert.equal(result.objectType, 'file');
   assert.equal(result.target, file);
 });
