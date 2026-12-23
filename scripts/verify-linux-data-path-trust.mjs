@@ -26,8 +26,9 @@ export function inspectLinuxDataPathObject({
   if (stat.uid !== 0 && stat.uid !== serviceUid) {
     throw new Error('Data path object is owned by an untrusted UID: ' + target);
   }
-  if (objectType === 'file' && approvedStickyAncestor) {
-    throw new Error('Sticky shared-ancestor exceptions do not apply to regular files: ' + target);
+  if (approvedStickyAncestor && (objectType !== 'directory' || stat.uid !== 0
+    || (stat.mode & 0o1000) === 0 || !APPROVED_STICKY_SHARED_ANCESTORS.has(target))) {
+    throw new Error('Sticky shared-ancestor exception is not valid for this filesystem object: ' + target);
   }
   const otherWrite = (stat.mode & 0o002) !== 0;
   const groupWrite = (stat.mode & 0o020) !== 0;
