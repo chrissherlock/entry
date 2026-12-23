@@ -330,3 +330,19 @@ The #780 implementation branch now also extracts \`inspectMacOSDataPathObject()\
 - Added tests for private files, unsafe file mode bits, untrusted file ownership, inherited file write/append ACEs, and the distinction between file and directory ACL permissions.
 
 **Evidence status:** these macOS tests are authored but have not been executed natively on macOS in this environment. They are not evidence of native platform verification. CI results must be recorded separately, and native macOS execution remains required. The shared recursive auditor, complete manifest and destructive-operation preflight remain outstanding. No #780 acceptance criterion is marked complete.
+
+
+## 15. Shared recursive descendant auditor implementation checkpoint — 24 December 2026
+
+Added \`scripts/audit-catalog-descendant-trust.mjs\` as a platform-neutral traversal layer:
+
+- Requires a canonical absolute root and an injected platform object inspector.
+- Uses \`lstat\` and rejects symbolic links and unsupported filesystem object types.
+- Inspects each directory before enumerating its children; a rejected directory is never descended into.
+- Fails closed on enumeration errors, invalid entry names, incomplete inspector results, and configured depth/object-count limits.
+- Traverses entries in deterministic lexical order.
+- Returns a frozen manifest containing each path, object type, owner, group, mode and available filesystem identity/timestamp metadata.
+
+Focused tests cover nested traversal/order, unsafe-directory stop-before-descent, symlink rejection/outside sentinel preservation, unsupported objects, enumeration errors, bounds and non-canonical roots.
+
+**Important boundary:** this is a traversal primitive, not yet the complete #780 control. The platform-specific inspectors are not yet wired into a production caller; the caller must also verify the external ancestor chain, and destructive operations still need to validate the complete immutable target manifest before the first mutation. Path-based traversal does not claim same-UID or privileged-actor race protection. Tests have been authored but not yet executed. No acceptance criterion is marked complete.
