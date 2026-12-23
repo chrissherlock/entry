@@ -76,3 +76,5 @@ labels: []
 | Date | Change / decision / evidence | Links |
 |---|---|---|
 | YYYY-MM-DD | Issue created | — |
+
+<!-- Acceptance-criteria readability: keep each gate concise and independently testable. Put shared dependencies and ownership boundaries once beneath the parent acceptance group. Use a short bulleted list grouped by workstream, linking each related issue once; do not repeat long linked issue-title chains in every sub-gate. Preserve every dependency, exclusion and acceptance obligation when simplifying wording. See section 14 of the canonical issue standard. -->
