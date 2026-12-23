@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { auditCatalogStorageTargets, ensureCatalogDataDirectory } from '../../scripts/catalog-storage-trust.mjs';
+import { createCatalog } from '../../src/models/catalog/catalog.js';
 import { createCatalogMigrationOpener, openOrMigrateCatalog } from '../../src/models/catalog/migrate-to-catalog.js';
 
 function fixture(t) {
@@ -477,4 +478,30 @@ test('production Catalog migration validates the root manifest and applies owner
   assert.equal(result, 'opened');
   assert.equal(auditCalls, 1);
   assert.equal(process.umask(), 0o077, 'migration must preserve or strengthen the owner-only mask');
+});
+
+
+test('mandatory-trust createCatalog audits DATA_DIR before creating any Catalog storage', (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-catalog-root-audit-'));
+  const unsafe = new Error('untrusted pre-existing Catalog storage');
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+
+  assert.throws(
+    () => createCatalog(dataDir, {
+      requireStorageTrust: true,
+      disableTraceStore: true,
+      storageTrustAuditor: {
+        dataDir,
+        auditTargets(targets) {
+          assert.deepEqual(targets, [dataDir]);
+          throw unsafe;
+        },
+      },
+    }),
+    (error) => error === unsafe
+  );
+
+  for (const entry of ['catalog.db', 'systems', 'backups', 'traces.db']) {
+    assert.equal(fs.existsSync(path.join(dataDir, entry)), false, entry + ' must not be created before root trust passes');
+  }
 });
