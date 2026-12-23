@@ -440,3 +440,5 @@ The #780 startup review found that \`src/index.js\` recursively created a missin
 Focused tests cover both platform verifier handoffs, restrictive leaf permissions and no-creation-on-failure. They are authored but not executed; no CI or native macOS result is claimed.
 
 The `createCatalog()` mandatory-trust path now also refuses a missing or non-directory/symlink DATA_DIR instead of recursively creating it. Only the preflight helper may create a missing leaf after verifying the existing parent chain. A regression test covers the no-creation behaviour; it remains unexecuted.
+
+Mandatory-trust `createCatalog()` now also requires the injected auditor's `dataDir` to equal the exact canonical directory being opened. A mismatched auditor/root pair is rejected before the Catalog database is created; a regression test covers this. It remains unexecuted.
