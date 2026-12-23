@@ -7,6 +7,7 @@
 import crypto from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { createCatalogAuditEvents } from './audit-events.js';
+import { ensureCatalogPathClaimsSchema } from './path-claims-schema.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -706,6 +707,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
          VALUES (1, 'AU', 'Australia/Sydney', 'en-AU', 'DMY', '24h', 'AUD', ?)`
       )
       .run(utcNowIso());
+
+    // Additive Catalog-owned path-generation and claim migration.
+    ensureCatalogPathClaimsSchema(catalogDb);
 
     // Ensure persistent catalog HMAC signing secret exists for signed Change Packages
     const existingSecret = catalogDb
