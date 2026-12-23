@@ -255,3 +255,26 @@ test('rejects an operation target list larger than the configured object budget'
     maxObjects: 1,
   }), /complete target list/);
 });
+
+
+test('enforces the aggregate object budget before traversing a later target root', (t) => {
+  const dataDir = fixture(t);
+  const first = path.join(dataDir, 'first');
+  const second = path.join(dataDir, 'second');
+  fs.mkdirSync(first, { mode: 0o700 });
+  fs.mkdirSync(second, { mode: 0o700 });
+  fs.writeFileSync(path.join(first, 'one.db'), 'one');
+  fs.writeFileSync(path.join(second, 'two.db'), 'two');
+  let inspected = 0;
+
+  assert.throws(() => auditCatalogStorageTargets({
+    dataDir,
+    targets: [first, second],
+    inspectObject: () => {
+      inspected += 1;
+      return accept;
+    },
+    maxObjects: 3,
+  }), /maximum object count/);
+  assert.equal(inspected, 3, 'the second root must receive only the remaining aggregate budget');
+});
