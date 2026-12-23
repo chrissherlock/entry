@@ -283,7 +283,7 @@ test('legacy Catalog migration creates every new storage object privately under 
       0,
       `legacy migration must create private storage under umask 000; stderr: ${result.stderr}; stdout: ${result.stdout}`
     );
-    const evidence = JSON.parse(result.stdout.trim().split(/\\r?\\n/).at(-1));
+    const evidence = JSON.parse(result.stdout.trim().split(/\r?\n/).at(-1));
     assert.equal(evidence.inheritedUmask, 0o000);
     assert.equal(evidence.effectiveUmask, 0o077);
     assert.ok(evidence.entries.some((entry) => entry.path === 'systems' && entry.mode === 0o700));
