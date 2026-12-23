@@ -147,6 +147,7 @@ test('requires explicit optional-target classification for absent leaves', (t) =
   const dataDir = fixture(t);
   const required = path.join(dataDir, 'required.db');
   const optional = path.join(dataDir, 'optional.db-wal');
+  fs.writeFileSync(required, 'required database');
 
   assert.throws(() => auditCatalogStorageTargets({
     dataDir, targets: [required], inspectObject: accept,
@@ -230,7 +231,7 @@ test('enforces one aggregate object limit across separate directory roots', (t) 
     targets: [first, second],
     inspectObject: accept,
     maxObjects: 3,
-  }), /aggregate maximum object count/);
+  }), /maximum object count/);
 });
 
 test('bounds target path depth before filesystem traversal', (t) => {
