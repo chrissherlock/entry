@@ -4365,6 +4365,20 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       });
     };
 
+    const buildRestoreTrustTargets = (plan) => Object.freeze([
+      plan.booksDbPath,
+      ...plan.booksSidecars,
+      ...(plan.preRestoreBackupPath ? [plan.preRestoreBackupPath] : []),
+      plan.attachmentsDir,
+      ...plan.attachmentPaths,
+      ...(plan.erpDbPath ? [plan.erpDbPath, ...plan.erpSidecars] : []),
+      ...plan.appTargets.flatMap((target) => [
+        target.destDir,
+        target.destPath,
+        ...target.sidecars,
+      ]),
+    ]);
+
     const writeAttachments = (plan) => {
       fs.rmSync(plan.attachmentsDir, { recursive: true, force: true });
       fs.mkdirSync(plan.attachmentsDir, { recursive: true });
@@ -4412,6 +4426,14 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         targetErpDbPath: erpDbPath,
         preRestoreBackupPath: bakPath,
       });
+      // Preflight all existing destinations, sidecars and recursive attachment
+      // content before closing the context or creating the safety backup.
+      const trustManifest = options.storageTrustAuditor?.auditTargets
+        ? options.storageTrustAuditor.auditTargets(buildRestoreTrustTargets(restorePlan))
+        : null;
+      if (options.requireStorageTrust === true && !trustManifest) {
+        throw new Error('Catalog storage trust auditor is required for restore-overwrite.');
+      }
 
       closeSystemContext(restorePlan.targetIdentity.slug);
       if (restorePlan.preRestoreBackupPath) {
