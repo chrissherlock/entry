@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const temp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'entry-launch-config-'));
+const temp = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-launch-config-')));
 
 function fixture(t) {
   const root = temp();
