@@ -241,3 +241,20 @@ For a substantial issue with multiple acceptance gates, use one dedicated GitHub
 - For small/simple issues, do not create a separate progress comment; keep status directly in the issue body.
 
 The issue description is the acceptance contract; the maintained comment is the mutable status dashboard. There must be one authoritative copy of each: criterion definitions in the description, current statuses/evidence in the comment.
+
+## 14. Readable acceptance criteria and dependency references
+
+Acceptance criteria must be easy to scan in GitHub's rendered issue view. Do not repeat a long dependency explanation, a chain of linked issue titles, or the same reference block in every sub-gate.
+
+- **Keep each gate focused:** Give each acceptance gate a short, outcome-oriented title and a concise, testable criterion. Put detailed rationale and implementation context in the technical explanation or work plan, not in every gate.
+- **Separate cross-cutting context from gate wording:** When several gates share the same dependencies or constraints, state those once in a short context paragraph beneath the parent acceptance group.
+- **Use a bulleted dependency/reference list:** Group related issues by workstream. Use short descriptive labels and link each issue once, rather than embedding a long sequence of links in prose or repeating it across multiple criteria. For example:
+  - **Storage containment and race safety:** #672, #673.
+  - **Deletion cleanup lifecycle:** #656, #657, #659, #661.
+  - **Path-generation fencing:** #783.
+- **Make the boundary explicit once:** State what the active issue must review or integrate, and what guarantees remain owned by dependency issues. Do not create parallel mechanisms or claim another issue's guarantees.
+- **Keep sub-gates independent:** Each sub-gate should describe only its own implementation, failure handling, regression, or verification obligation. Refer back to the parent group's shared context instead of copying it into every sub-gate.
+- **Avoid link overload:** Prefer one link per issue in a compact reference list. Do not use raw URLs or repeat full issue titles when a short linked issue number is sufficient.
+- **Preserve traceability:** Shortening wording must not remove a dependency, ownership boundary, exclusion, or acceptance obligation. If a reference is needed for navigation, retain the link in the shared reference list.
+
+When revising an existing issue, preserve stable AC IDs and evidence. Reformat the relevant parent group and its live progress dashboard together; do not rewrite unrelated acceptance groups merely to normalize style.
