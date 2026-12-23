@@ -313,3 +313,24 @@ test('reuses one Linux trust context to inspect regular-file descendants', (t) =
   assert.equal(result.objectType, 'file');
   assert.equal(result.target, file);
 });
+
+
+test('does not allow callers to apply sticky exceptions to arbitrary Linux directories', (t) => {
+  const f = fixture(t);
+  const stat = {
+    uid: 0, gid: f.gid, mode: 0o041777,
+    isDirectory: () => true,
+    isFile: () => false,
+    isSymbolicLink: () => false,
+  };
+  assert.throws(() => inspectLinuxDataPathObject({
+    target: '/var/lib/entry',
+    stat,
+    objectType: 'directory',
+    serviceUid: f.uid,
+    serviceGid: f.gid,
+    assertTrustedGroup: () => {},
+    runner: f.runner,
+    approvedStickyAncestor: true,
+  }), /Sticky shared-ancestor exception is not valid/);
+});
