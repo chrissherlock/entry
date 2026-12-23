@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+// CI validation branch: rerun after preserving existing directory-verifier error messages.
 import { inspectMacOSDataPathObject, verifyMacOSDataPathTrust } from '../../scripts/verify-macos-data-path-trust.mjs';
 
 const root = '/Users/chris/Entry Data';
