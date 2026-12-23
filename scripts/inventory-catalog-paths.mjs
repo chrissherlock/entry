@@ -16,6 +16,10 @@ const APP_MODULE_TYPES = [
 const RESERVED_DEVICE_STEM = /^(?:con|prn|aux|nul|clock[$]|conin[$]|conout[$]|com[1-9¹²³]|lpt[1-9¹²³])$/i;
 const SQLITE_SIDECARS = ['-wal', '-shm', '-journal'];
 
+function compareText(left, right) {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
 function fingerprint(value) {
   return crypto.createHash('sha256').update(String(value)).digest('hex').slice(0, 24);
 }
@@ -296,7 +300,7 @@ export function inventoryCatalogPaths({
       const absoluteDir = relativeDir ? path.join(root, ...relativeDir.split('/')) : root;
       let entries;
       try {
-        entries = fsApi.readdirSync(absoluteDir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+        entries = fsApi.readdirSync(absoluteDir, { withFileTypes: true }).sort((a, b) => compareText(a.name, b.name));
       } catch (error) {
         if (error.code === 'ENOENT') return;
         addFinding(findings, 'uninspectable-directory', { relativePath: relativeDir || '.', pathFingerprint: fingerprint(relativeDir || '.') });
@@ -393,10 +397,10 @@ export function inventoryCatalogPaths({
       }
     }
 
-    findings.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
-    claims.sort((a, b) => a.relativePath.localeCompare(b.relativePath) || a.role.localeCompare(b.role) || a.ownerRef.localeCompare(b.ownerRef));
-    objects.sort((a, b) => (a.relativePath || a.pathFingerprint).localeCompare(b.relativePath || b.pathFingerprint));
-    moduleInventory.sort((a, b) => a.moduleRef.localeCompare(b.moduleRef));
+    findings.sort((a, b) => compareText(JSON.stringify(a), JSON.stringify(b)));
+    claims.sort((a, b) => compareText(a.relativePath, b.relativePath) || compareText(a.role, b.role) || compareText(a.ownerRef, b.ownerRef));
+    objects.sort((a, b) => compareText(a.relativePath || a.pathFingerprint, b.relativePath || b.pathFingerprint));
+    moduleInventory.sort((a, b) => compareText(a.moduleRef, b.moduleRef));
 
     return {
       formatVersion: 1,
