@@ -148,6 +148,7 @@ test('Issue #780: tutorial reset preflights every system before deleting the fir
 test('Issue #780: destructive cleanup rejects a trust manifest that omits planned targets', async () => {
   const dataDir = makeTempDir('entry-delete-incomplete-manifest-');
   let catalog = null;
+  let auditCalls = 0;
   try {
     catalog = createCatalog(dataDir, {
       skipAutoSeed: true,
@@ -155,10 +156,19 @@ test('Issue #780: destructive cleanup rejects a trust manifest that omits planne
       storageTrustAuditor: {
         dataDir,
         auditTargets(targets) {
+          auditCalls += 1;
+          if (auditCalls === 1) {
+            return auditCatalogStorageTargets({
+              dataDir,
+              targets,
+              inspectObject: () => Object.freeze({ verified: true }),
+            });
+          }
           return Object.freeze({
             dataDir,
             targetCount: targets.length,
             targetPaths: Object.freeze([]),
+            optionalTargets: Object.freeze([]),
             missingTargets: Object.freeze([]),
             inspectedObjectCount: 0,
             manifest: Object.freeze([]),
@@ -307,7 +317,7 @@ test('Issue #780: production-required cleanup accepts only an exact auditor mani
     const sys = catalog.createSystem({ name: 'Exact Manifest Corp', provisionModulesNow: false }, 'admin');
     const result = catalog.deleteSystem(sys.id, 'admin');
     assert.equal(result.deletedId, sys.id);
-    assert.equal(auditCalls, 2, 'preflight and post-close revalidation must both use the exact auditor');
+    assert.equal(auditCalls, 3, 'factory root audit, preflight and post-close revalidation must all use the exact auditor');
     assert.equal(catalog.getSystemById(sys.id), null);
   } finally {
     await catalog?.closeAll();
