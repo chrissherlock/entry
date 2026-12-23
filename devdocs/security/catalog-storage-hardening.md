@@ -442,3 +442,29 @@ Added `test/scripts/catalog-storage-trust.test.js` with focused cases for:
 - targets outside DATA_DIR and symlinked intermediate directories.
 
 These tests have been added but have **not yet been executed**. They do not exercise the platform-specific factory against native Linux/macOS ACL tooling, nor do they prove production Catalog callers consume the manifest. Verification status remains pending.
+
+
+## 23. Catalog destructive-operation integration checkpoint — 24 December 2026
+
+The #780 orchestration branch now contains an initial integration in `src/models/catalog/catalog.js`:
+
+- `buildSystemCleanupPlan()` creates a frozen plan containing the Books database and sidecars, the system directory, ERP directory, and all satellite database/sidecar targets.
+- `preflightSystemCleanupPlan()` invokes the injected `options.storageTrustAuditor.auditTargets()` against the complete plan before cleanup.
+- `deleteSystem()` now builds and preflights the plan before beginning the Catalog transaction. Context closure and deletion notifications occur only during execution after the transaction commits.
+- `resetTutorialSystems()` builds every tutorial cleanup plan and preflights every plan before executing the first deletion. A later unsafe tutorial therefore aborts before earlier tutorial files or rows are touched.
+- Restore-overwrite constructs a target set covering Books DB/sidecars, the pre-restore backup destination, attachments, ERP DB/sidecars and satellite destinations, and invokes the same injected auditor before context closure or the first write.
+- `requireStorageTrust: true` makes destructive cleanup fail closed when no auditor is injected.
+
+Tests added to `test/integration/catalog/system-cleanup.test.js` assert that failed deletion preflight leaves the Catalog row, database file and listeners unchanged, and that a failure on the second tutorial preflight leaves both tutorial systems untouched.
+
+**Critical deployment limitation:** the Catalog factory currently accepts the auditor through `options.storageTrustAuditor`; this branch has not yet wired construction of the platform auditor into the production bootstrap or enabled `requireStorageTrust` by default. Without that injection, legacy operation remains possible and descendant trust is not enforced. The integration tests use injected faulting auditors; they do not prove real Linux/macOS ACL policy execution. This is therefore not yet production security enforcement.
+
+**Remaining integration work:**
+
+1. Construct the platform auditor in the production bootstrap with an explicitly established service identity/group and pass it through `openOrMigrateCatalog()` to `createCatalog()`.
+2. Decide and enforce the deployment default for `requireStorageTrust`; production must not silently fall back to no auditor.
+3. Add real platform-policy tests and fault injection using an actual recursive auditor, not only injected throw stubs.
+4. Review restore-overwrite execution against the exact preflighted manifest and verify every destructive path, including directory creation and replacement, is covered.
+5. Run the focused integration tests and full CI; record native macOS evidence separately.
+
+No #780 completion claim is made. The current changes establish ordering hooks and testable preflight boundaries, but do not yet provide a production-enforced trust gate.
