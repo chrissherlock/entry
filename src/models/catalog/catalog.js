@@ -2137,7 +2137,24 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     }));
   }
 
+  function assertLegacyPathDispositionComplete() {
+    const unboundSystems = Number(
+      catalogDb.prepare("SELECT COUNT(*) AS count FROM systems WHERE COALESCE(path_generation_id, '') = ''").get().count
+    );
+    const unboundModules = Number(
+      catalogDb.prepare("SELECT COUNT(*) AS count FROM erp_modules WHERE COALESCE(path_generation_id, '') = ''").get().count
+    );
+    if (unboundSystems > 0 || unboundModules > 0) {
+      throw new LedgerError(
+        'New Catalog provisioning is blocked until existing legacy system and module paths have an approved disposition and are bound to path generations under #660.',
+        409,
+        { unboundSystems, unboundModules }
+      );
+    }
+  }
+
   function reserveNewSystemPaths(name) {
+    assertLegacyPathDispositionComplete();
     const base = slugifySystemName(name);
     for (let suffix = 1; suffix <= 1000; suffix += 1) {
       const slug = suffix === 1 ? base : `${base}-${suffix}`;
