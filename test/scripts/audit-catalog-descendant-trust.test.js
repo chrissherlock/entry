@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+// CI validation branch: runs the exact object-inspector and recursive-auditor test tree from PR #800.
 import { auditCatalogDescendants } from '../../scripts/audit-catalog-descendant-trust.mjs';
 
 function fixture(t) {
