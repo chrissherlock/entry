@@ -503,3 +503,22 @@ The follow-on implementation now:
 - adds regression tests for the missing-parent/absent-leaf distinction, duplicate normalized paths, explicit absent-target recording and rejection of an incomplete cleanup manifest.
 
 These are source and test additions only. They have not yet been executed. Missing-target policy still needs a separate allowlist decision so that absence is accepted only for operation targets that are genuinely optional (for example SQLite sidecars), rather than every requested path. The metadata manifest is not a descriptor-relative capability and does not eliminate path races; the documented same-UID/privileged-actor limitation remains.
+
+
+### 2026-12-24 — Explicit optional-target policy and execution-time revalidation
+
+The follow-on implementation closes the previously open missing-target policy gap. The auditor now accepts an explicit `optionalTargets` list, verifies that it is a duplicate-free subset of the complete operation target set, and rejects any absent final target not on that list. Existing optional targets are still inspected normally. The frozen manifest records the normalized optional-target policy as well as requested, missing and inspected paths.
+
+Catalog cleanup plans now classify only known optional storage roots and sidecars as optional:
+- the primary Books database and system directory remain required;
+- Books SQLite sidecars may be absent;
+- the ERP directory may be absent where that system has not provisioned ERP storage;
+- satellite application directories may be absent, but if present their complete contents are recursively inspected.
+
+Satellite databases are covered by their application directory tree rather than by separately listing files beneath potentially absent application directories. Restore-overwrite uses the same directory-root strategy for attachments, ERP and satellite destinations; new attachment paths are path-contained and are written only under the preflighted attachment root.
+
+The Catalog validator now checks the exact normalized requested and optional target lists, requires missing paths to be a subset of the explicit optional list, rejects duplicate/overlapping/unrepresented entries, and validates manifest entry scope. Entries distinguish inspected ancestors, requested targets and recursive descendants; an unrelated extra path cannot be smuggled in as a descendant of a merely inspected ancestor.
+
+For deletion and tutorial reset, Catalog contexts are closed and all target sets are re-audited before the first destructive action. Tutorial reset refreshes every plan before deleting the first system. Restore-overwrite similarly re-audits after closing the target context and before creating the safety backup or replacing files. This narrows the interval between inspection and mutation but does not eliminate path-based TOCTOU races.
+
+Regression tests have been authored for explicit optional classification, absent required targets, duplicate/out-of-plan optional paths, present optional targets, manifest scope, exact Catalog validation, post-close revalidation, failure preservation and restore-overwrite revalidation. These tests have not yet been executed; no runtime or CI pass is claimed.
