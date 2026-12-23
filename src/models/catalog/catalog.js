@@ -2304,12 +2304,6 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const catSettings = getCatalogSettings();
     const cleanCurrency = validateCurrencyCode(currency || catSettings.defaultCurrency);
     const cleanMethod = accountingMethod === 'cash' ? 'cash' : 'accrual';
-    const slug = generateUniqueSlug(cleanName);
-    const dbFilename = `${slug}.db`;
-    const attachmentsDirname = path.join(slug, 'attachments');
-    const dbPath = path.join(systemsDir, dbFilename);
-    const attachmentsDir = path.join(systemsDir, attachmentsDirname);
-
     // Validate initialAdmin (Master System Administrator with Admin Duties) before creating files on disk
     const ALLOWED_MASTER_ADMIN_ROLES = new Set(['admin', 'it_admin', 'security_admin']);
     let adminSpec = null;
@@ -2369,8 +2363,25 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       };
     }
 
-    const db = createDatabase(dbPath, { attachmentsDir, writeSetupTokenFile: false, skipEnvInitialAdmin: true });
+    let provisioningReservation = null;
+    let slug = '';
+    let dbFilename = '';
+    let attachmentsDirname = '';
+    let dbPath = '';
+    let attachmentsDir = '';
+    let db = null;
+    let registered = null;
     try {
+      provisioningReservation = reserveNewSystemPaths(cleanName);
+      ({ slug, dbFilename, attachmentsDirname } = provisioningReservation);
+      dbPath = resolveSafePath(resolvedDataDir, `systems/${dbFilename}`);
+      attachmentsDir = resolveSafePath(resolvedDataDir, `systems/${attachmentsDirname}`);
+      const systemDirectory = resolveSafePath(resolvedDataDir, `systems/${slug}`);
+      fs.mkdirSync(systemDirectory);
+      fs.mkdirSync(attachmentsDir);
+      const reservedDbFd = fs.openSync(dbPath, 'wx');
+      fs.closeSync(reservedDbFd);
+      db = createDatabase(dbPath, { attachmentsDir, writeSetupTokenFile: false, skipEnvInitialAdmin: true });
       // Apply global catalog regional defaults to the new system's system_settings
       db.prepare(
         `UPDATE system_settings
@@ -2578,7 +2589,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       }
 
       const ledgerMeta = ctx.ledger.resolveLedger(1);
-      const registered = registerExistingSystemFile({
+      registered = registerExistingSystemFile({
         slug,
         name: cleanName,
         dbFilename,
@@ -2592,6 +2603,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         isTutorial: Boolean(isTutorial) || /mazo\s*resells|^tutorial:/i.test(cleanName),
         environment: normalizeEnvironment(environment),
         pipelineId: pipelineId ? Number(pipelineId) : null,
+        enabledModules,
+        provisioningReservation,
       });
 
       attachErpStoreToContext(ctx, registered);
@@ -2604,11 +2617,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         finalRegistered = setSystemModules(registered.id, enabledModules, actorUsername);
       }
       if (provisionModulesNow !== false) {
-        try {
-          provisionErpModules(finalRegistered.id, null, actorUsername);
-        } catch {
-          // Non-fatal: module DBs can still be provisioned on demand
-        }
+        provisionErpModules(finalRegistered.id, null, actorUsername);
       }
 
       recordCatalogEvent(actorUsername, 'system.create', slug, cleanName, {
@@ -2616,19 +2625,23 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         currency: finalRegistered.currency,
         dbFilename,
         enabledModules: finalRegistered.enabledModules,
+        pathGenerationId: finalRegistered.pathGenerationId,
+      });
+      pathReservations.transition({
+        generationId: provisioningReservation.generationId,
+        erpGuid: provisioningReservation.erpGuid,
+        action: 'activate',
       });
 
       return getSystemById(finalRegistered.id);
     } catch (err) {
+      if (slug) closeSystemContext(slug);
       try {
-        db.close();
+        db?.close();
       } catch {
         // ignore
       }
-      fs.rmSync(dbPath, { force: true });
-      fs.rmSync(`${dbPath}-wal`, { force: true });
-      fs.rmSync(`${dbPath}-shm`, { force: true });
-      fs.rmSync(path.join(systemsDir, slug), { recursive: true, force: true });
+      cleanupProvisioningGeneration(provisioningReservation);
       throw err;
     }
   }
