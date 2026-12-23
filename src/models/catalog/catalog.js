@@ -2027,6 +2027,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const newId = Number(info.lastInsertRowid);
     ensureSystemErpRegistration({
       id: newId,
+      slug,
       erp_guid: erpGuid,
       erp_db_filename: erpDbFilename,
       db_filename: dbFilename,
