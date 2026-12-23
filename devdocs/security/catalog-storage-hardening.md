@@ -788,3 +788,8 @@ The mandatory-trust hostile-umask child test now creates a real tenant system an
 ### Verification provenance correction — 24 December 2026
 
 The previously recorded user confirmation that the focused runtime-umask test and full `npm test` passed was subsequently clarified: those commands were run from the `main` worktree, not the #801 feature-branch worktree. Main was at `f9e9e3731e4dcfd3dd80f02a36828ba11485b12c`; #801 was at `a692fc39fe3a60a1696b70db1b7649484e940e82`. The successful main-branch run is not evidence for the feature-branch hostile-umask regression or implementation. AC-05.6 and AC-06.3 remain IMPLEMENTED / UNVERIFIED pending execution from the #801 branch. No runtime verification is claimed by this record.
+
+
+### Hostile-umask test assertion correction — 24 December 2026
+
+The first feature-branch execution exposed a test-harness assertion error: `process.umask(0o000)` returns the *previous* process umask, which on the user's macOS host was decimal 18 (`0o022`), not the newly set value. The child scripts now call `process.umask(0o000)` and then read the active mask with `process.umask()` before importing Catalog modules. This verifies that the child actually runs with umask `000`. The two runtime regressions and full suite must be rerun on the updated branch head; no runtime acceptance gate is promoted by the correction.
