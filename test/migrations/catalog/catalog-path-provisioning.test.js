@@ -210,7 +210,7 @@ test('lazy satellite provisioning uses the bound module claim and blocks unbound
   }, 'admin');
 
   const result = catalog.provisionErpModules(system.id, ['leases'], 'admin');
-  assert.ok(result.provisionedModules.includes('leases'));
+  assert.ok(result.modules.some((module) => module.moduleType === 'leases' && module.provisioned));
   const canonicalLeasesDb = path.join(dataDir, 'apps', 'leasing', `${system.slug}.db`);
   const legacyAliasDb = path.join(dataDir, 'apps', 'leases', `${system.slug}.db`);
   assert.equal(fs.existsSync(canonicalLeasesDb), true);
