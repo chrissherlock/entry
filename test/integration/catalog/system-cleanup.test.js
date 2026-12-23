@@ -76,3 +76,67 @@ test('Issue #96: deleteSystem and resetTutorialSystems clean up erp.db, erp_modu
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+
+test('Issue #780: deleteSystem preflights before Catalog rows, listeners, or files change', async () => {
+  const dataDir = makeTempDir('entry-delete-preflight-');
+  let catalog = null;
+  let listenerCalled = false;
+  const unsafe = new Error('unsafe late Catalog descendant');
+  try {
+    catalog = createCatalog(dataDir, {
+      skipAutoSeed: true,
+      storageTrustAuditor: {
+        auditTargets(targets) {
+          assert.ok(targets.length > 1);
+          throw unsafe;
+        },
+      },
+    });
+    const sys = catalog.createSystem({ name: 'Preflight Protected Corp', provisionModulesNow: false }, 'admin');
+    const dbPath = path.join(dataDir, 'systems', sys.dbFilename);
+    assert.ok(fs.existsSync(dbPath));
+    catalog.onSystemDeleted(() => { listenerCalled = true; });
+
+    assert.throws(() => catalog.deleteSystem(sys.id, 'admin'), (error) => error === unsafe);
+    assert.ok(catalog.getSystemById(sys.id), 'Catalog row must remain after failed preflight');
+    assert.ok(fs.existsSync(dbPath), 'database must remain after failed preflight');
+    assert.equal(listenerCalled, false, 'deletion listener must not run before successful preflight');
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('Issue #780: tutorial reset preflights every system before deleting the first', async () => {
+  const dataDir = makeTempDir('entry-tutorial-preflight-');
+  let catalog = null;
+  let calls = 0;
+  const unsafe = new Error('unsafe second tutorial target');
+  try {
+    catalog = createCatalog(dataDir, {
+      skipAutoSeed: true,
+      storageTrustAuditor: {
+        auditTargets() {
+          calls += 1;
+          if (calls === 2) throw unsafe;
+          return Object.freeze({ manifest: Object.freeze([]) });
+        },
+      },
+    });
+    const first = catalog.createSystem({ name: 'Tutorial One', isTutorial: true, provisionModulesNow: false }, 'admin');
+    const second = catalog.createSystem({ name: 'Tutorial Two', isTutorial: true, provisionModulesNow: false }, 'admin');
+    const firstDb = path.join(dataDir, 'systems', first.dbFilename);
+    const secondDb = path.join(dataDir, 'systems', second.dbFilename);
+
+    assert.throws(() => catalog.resetTutorialSystems('admin'), (error) => error === unsafe);
+    assert.equal(calls, 2, 'both plans must be preflighted before execution');
+    assert.ok(catalog.getSystemById(first.id), 'first Catalog row must remain');
+    assert.ok(catalog.getSystemById(second.id), 'second Catalog row must remain');
+    assert.ok(fs.existsSync(firstDb), 'first database must remain');
+    assert.ok(fs.existsSync(secondDb), 'second database must remain');
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
