@@ -1,7 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+: "${DATA_DIR:?Playwright must provide DATA_DIR}"
 : "${ENTRY_E2E_ARTIFACT_DIR:?Playwright must provide ENTRY_E2E_ARTIFACT_DIR}"
+
+# Catalog bootstrap deliberately refuses to recursively create unverified
+# ancestors. Prepare only the disposable Playwright parent directory here;
+# Entry remains responsible for creating and auditing the DATA_DIR leaf.
+data_parent="$(dirname "$DATA_DIR")"
+mkdir -m 700 -p "$data_parent"
 mkdir -p "$ENTRY_E2E_ARTIFACT_DIR"
 log_file="$ENTRY_E2E_ARTIFACT_DIR/entry-server.log"
 
