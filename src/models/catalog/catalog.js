@@ -326,6 +326,34 @@ export function parseZipBuffer(buf, { maxTotalBytes = 250 * 1024 * 1024, maxEntr
   return files;
 }
 
+/**
+ * Create a SQLite snapshot under an opaque, generated temporary basename.
+ * Caller-provided labels and persisted Catalog fields must never shape this path.
+ */
+export function snapshotSqliteToBuffer(dbOrPath) {
+  const tmpFile = path.join(os.tmpdir(), `entry-backup-${crypto.randomUUID()}.db`);
+  let tempDb = null;
+  try {
+    const safePath = tmpFile.replace(/'/g, "''");
+    if (typeof dbOrPath === 'string') {
+      tempDb = new DatabaseSync(dbOrPath);
+      tempDb.exec(`VACUUM INTO '${safePath}';`);
+    } else {
+      dbOrPath.exec(`VACUUM INTO '${safePath}';`);
+    }
+    return fs.readFileSync(tmpFile);
+  } finally {
+    if (tempDb) {
+      try {
+        tempDb.close();
+      } catch {
+        // ignore
+      }
+    }
+    fs.rmSync(tmpFile, { force: true });
+  }
+}
+
 function collectDirectoryEntries(dirPath, zipPrefix) {
   const out = [];
   if (!fs.existsSync(dirPath)) return out;
@@ -3957,33 +3985,6 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       fs.rmSync(`${appDbPath}-wal`, { force: true });
       fs.rmSync(`${appDbPath}-shm`, { force: true });
       fs.rmSync(`${appDbPath}-journal`, { force: true });
-    }
-  }
-
-  function snapshotSqliteToBuffer(dbOrPath) {
-    const tmpFile = path.join(
-      os.tmpdir(),
-      `entry-backup-${crypto.randomUUID()}.db`
-    );
-    let tempDb = null;
-    try {
-      const safePath = tmpFile.replace(/'/g, "''");
-      if (typeof dbOrPath === 'string') {
-        tempDb = new DatabaseSync(dbOrPath);
-        tempDb.exec(`VACUUM INTO '${safePath}';`);
-      } else {
-        dbOrPath.exec(`VACUUM INTO '${safePath}';`);
-      }
-      return fs.readFileSync(tmpFile);
-    } finally {
-      if (tempDb) {
-        try {
-          tempDb.close();
-        } catch {
-          // ignore
-        }
-      }
-      fs.rmSync(tmpFile, { force: true });
     }
   }
 
