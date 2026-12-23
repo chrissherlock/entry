@@ -495,3 +495,6 @@ Full-data cloning now includes the new ERP GUID directory and `erp.db`/sidecars 
 #### Lazy tenant context-open enforcement
 
 `getSystemContext()` now audits tenant storage before opening Books databases or creating attachment directories. It rejects a missing Books DB instead of recreating it, and ensures the ERP DB path is trusted/reserved before lazy ERP opening. `attachErpStoreToContext()` also preflights its own lazy-open path for callers that already hold a Books context. Failure closes partial handles and rolls back operation-created ERP files/directories.
+### Promotion and restore safety-backup destination assurance — 24 December 2026
+
+Pre-promotion backup files now require a complete DATA_DIR trust manifest and verified backup parent, then use exclusive owner-only creation rather than a normal overwrite-capable write. Restore-overwrite rejects a colliding pre-restore backup before closing the target and copies with exclusive destination semantics. Deterministic collision tests preserve sentinel backup files; test execution remains pending.
