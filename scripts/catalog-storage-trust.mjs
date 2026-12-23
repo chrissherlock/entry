@@ -134,8 +134,16 @@ export function auditCatalogStorageTargets({
       throw new Error('Catalog destructive target is a symbolic link: ' + target);
     }
     if (stat.isDirectory()) {
+      const remainingObjectBudget = maxObjects - manifestByPath.size;
+      if (remainingObjectBudget < 1) {
+        throw new Error('Catalog storage trust audit exceeded the aggregate maximum object count at: ' + target);
+      }
       const audited = auditCatalogDescendants({
-        root: target, inspectObject, fsApi, maxObjects, maxDepth: maxDepth - components.length,
+        root: target,
+        inspectObject,
+        fsApi,
+        maxObjects: remainingObjectBudget,
+        maxDepth: maxDepth - components.length,
       });
       for (const item of audited.manifest) {
         addManifestEntry(Object.freeze({ ...item, scope: item.path === target ? 'target' : 'descendant' }));
