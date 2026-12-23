@@ -146,7 +146,7 @@ function validateCleanupProof(proof, generation, allowedOutcomes) {
   const proofId = typeof proof.proofId === 'string' ? proof.proofId.trim() : '';
   const evidenceRef = typeof proof.evidenceRef === 'string' ? proof.evidenceRef.trim() : '';
   const verifiedAt = typeof proof.verifiedAt === 'string' ? proof.verifiedAt.trim() : '';
-  if (!proofId || proofId.length > 200 || !evidenceRef || evidenceRef.length > 500 ||
+  if (!/^[A-Za-z0-9._:-]{1,200}$/.test(proofId) || !/^[A-Za-z0-9._:-]{1,200}$/.test(evidenceRef) ||
       !Number.isFinite(Date.parse(verifiedAt)) || !allowedOutcomes.includes(proof.outcome) ||
       !Array.isArray(proof.verifiedClaimIds)) {
     throw new CatalogPathReservationError('CLEANUP_PROOF_INVALID', 'Cleanup evidence must include a proof ID, evidence reference, timestamp, accepted outcome and verified claim IDs.', 400);
@@ -318,12 +318,18 @@ export function createCatalogPathReservations({ catalogDb, withCatalogTransactio
       }
 
       if (action === 'retire') {
-        catalogDb.prepare("UPDATE catalog_path_claims SET claim_state = 'tombstoned', canonical_relative_path = NULL, updated_at = ? WHERE generation_id = ? AND claim_state IN ('cleanup_pending', 'manual_repair')")
+        const claimUpdate = catalogDb.prepare("UPDATE catalog_path_claims SET claim_state = 'tombstoned', canonical_relative_path = NULL, updated_at = ? WHERE generation_id = ? AND claim_state IN ('cleanup_pending', 'manual_repair')")
           .run(now, cleanGenerationId);
+        if (Number(claimUpdate.changes) !== generation.claims.length) {
+          throw new CatalogPathReservationError('CLAIM_STATE_INCONSISTENT', 'Not every path claim was in a retireable state.', 409);
+        }
       } else {
         const placeholders = claimFromStates.map(() => '?').join(', ');
-        catalogDb.prepare('UPDATE catalog_path_claims SET claim_state = ?, updated_at = ? WHERE generation_id = ? AND claim_state IN (' + placeholders + ')')
+        const claimUpdate = catalogDb.prepare('UPDATE catalog_path_claims SET claim_state = ?, updated_at = ? WHERE generation_id = ? AND claim_state IN (' + placeholders + ')')
           .run(claimNextState, now, cleanGenerationId, ...claimFromStates);
+        if (Number(claimUpdate.changes) !== generation.claims.length) {
+          throw new CatalogPathReservationError('CLAIM_STATE_INCONSISTENT', 'Not every path claim matched the generation transition.', 409);
+        }
       }
 
       const metadataJson = JSON.stringify(terminalMetadata);
@@ -352,8 +358,11 @@ export function createCatalogPathReservations({ catalogDb, withCatalogTransactio
       }
 
       const proof = validateCleanupProof(cleanupProof, generation, ['removed', 'quarantined']);
-      catalogDb.prepare("UPDATE catalog_path_claims SET claim_state = 'released', updated_at = ? WHERE generation_id = ? AND claim_state = 'reserved'")
+      const claimUpdate = catalogDb.prepare("UPDATE catalog_path_claims SET claim_state = 'released', updated_at = ? WHERE generation_id = ? AND claim_state = 'reserved'")
         .run(now, cleanGenerationId);
+      if (Number(claimUpdate.changes) !== generation.claims.length) {
+        throw new CatalogPathReservationError('CLAIM_STATE_INCONSISTENT', 'Not every provisioning claim could be safely released.', 409);
+      }
 
       const terminalMetadata = JSON.stringify({ ...generation.terminalMetadata, provisioningRollback: proof });
       const update = catalogDb.prepare("UPDATE catalog_path_generations SET lifecycle_state = 'retired', updated_at = ?, terminal_metadata_json = ? WHERE generation_id = ? AND erp_guid = ? AND lifecycle_state = 'provisioning'")
