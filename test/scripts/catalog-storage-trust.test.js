@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { auditCatalogStorageTargets, ensureCatalogDataDirectory } from '../../scripts/catalog-storage-trust.mjs';
+import { openOrMigrateCatalog } from '../../src/models/catalog/migrate-to-catalog.js';
 
 function fixture(t) {
   const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-storage-trust-'));
@@ -343,4 +344,58 @@ test('macOS missing-leaf verification is delegated with allowMissingTarget befor
   assert.equal(verified.target, dataDir);
   assert.equal(verified.allowMissingTarget, true);
   assert.equal(fs.statSync(dataDir).mode & 0o077, 0);
+});
+
+
+test('production Catalog migration refuses a missing DATA_DIR before recursive creation', async (t) => {
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-migration-trust-missing-'));
+  const dataDir = path.join(parent, 'not-created', 'catalog');
+  const previousNodeEnv = process.env.NODE_ENV;
+  t.after(() => {
+    if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previousNodeEnv;
+    fs.rmSync(parent, { recursive: true, force: true });
+  });
+  process.env.NODE_ENV = ' Production ';
+
+  await assert.rejects(
+    () => openOrMigrateCatalog(dataDir),
+    /Production Catalog migration requires a storage trust auditor and mandatory trust enforcement/
+  );
+  assert.equal(fs.existsSync(dataDir), false);
+  assert.equal(fs.existsSync(path.dirname(dataDir)), false, 'unverified intermediate parents must not be created');
+});
+
+test('production Catalog migration audits the existing DATA_DIR before creating migration state or backups', async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-migration-trust-existing-'));
+  const legacyDbPath = path.join(dataDir, 'ledger.db');
+  fs.writeFileSync(legacyDbPath, 'legacy-db-bytes');
+  const previousNodeEnv = process.env.NODE_ENV;
+  t.after(() => {
+    if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previousNodeEnv;
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+  process.env.NODE_ENV = 'production';
+  const unsafe = new Error('DATA_DIR contains an untrusted legacy database');
+  let auditCalls = 0;
+
+  await assert.rejects(
+    () => openOrMigrateCatalog(dataDir, {
+      requireStorageTrust: true,
+      storageTrustAuditor: {
+        dataDir,
+        auditTargets(targets) {
+          auditCalls += 1;
+          assert.deepEqual(targets, [dataDir]);
+          throw unsafe;
+        },
+      },
+    }),
+    (error) => error === unsafe
+  );
+
+  assert.equal(auditCalls, 1);
+  assert.equal(fs.readFileSync(legacyDbPath, 'utf8'), 'legacy-db-bytes');
+  assert.deepEqual(fs.readdirSync(dataDir), ['ledger.db'], 'migration marker, snapshot and backup must not be created');
 });
