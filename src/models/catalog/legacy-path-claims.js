@@ -607,6 +607,9 @@ export function createCatalogLegacyPathPlanner({ catalogDb }) {
     }
 
     const reportIdHmac = keyed(secret, 'catalog-legacy-report-id-v1', inventoryIdHmac + ':' + reportHmac);
+    if (existingImport && existingImport.report_id_hmac !== reportIdHmac) {
+      throw plannerError('LEGACY_IMPORT_RECORD_INCONSISTENT', 'Legacy import identity does not match its inventory/report binding.', 500);
+    }
     const planIdHmac = keyed(secret, 'catalog-legacy-plan-v1', inventoryIdHmac + ':' + reportHmac);
     const maps = readCatalogIdentityMaps(catalogDb);
     validateReportMatchesCatalog(report, maps);
