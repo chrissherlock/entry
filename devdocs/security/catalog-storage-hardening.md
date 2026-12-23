@@ -607,3 +607,8 @@ Restore-as-new now performs a complete DATA_DIR trust audit before its first Cat
 `createCatalog()` now also strengthens the process umask to at least `0077` whenever mandatory storage trust is enabled, covering direct factory use outside `src/index.js` before it creates `systems/` and `backups/` or later runtime paths.
 
 Regression coverage now includes the trusted backup/restore round-trip, root-audit failure before restore-as-new mutation, stale destination preservation, and actual directory modes under a permissive inherited umask. These tests are authored but **not yet executed**. The implementation remains path-based and does not claim to eliminate same-UID or privileged-actor races.
+#### Restore-as-new rollback refinement
+
+New-restore rollback now tracks each file successfully created with exclusive `wx` creation and removes only those tracked files. It removes the attachment root recursively only when that directory was created by the current restore attempt, then attempts to remove only the other directories recorded as created by that attempt and only when empty. ERP and satellite file creation now completes before the Catalog system row is published. The trusted round-trip integration fixture also exercises mandatory-trust factory umask enforcement under a permissive inherited mask.
+
+This narrows partial-state and collision risks; it does not claim descriptor-relative operations or complete protection from same-UID/privileged races.
