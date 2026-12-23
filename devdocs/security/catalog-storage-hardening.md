@@ -362,3 +362,10 @@ The recursive auditor is still not connected to the platform context by a produc
 The first full CI run for the object-inspector/recursive-auditor snapshot exposed a defect in the new non-canonical-root test fixture: the test constructed its supposed alias with \`path.join()\`, which normalised the path back to the canonical root before the assertion. The auditor correctly accepted the canonical value; the test therefore failed because it did not supply the case it claimed to test.
 
 The fixture now supplies an explicit \`/.\` suffix so that \`realpathSync()\` returning that value differs from the canonical root. This is a test correction, not a change to the auditor's trust policy. The initial run is recorded as failed; a rerun against the corrected source is required before verification status can be advanced.
+
+
+## 18. Sticky-ancestor exception validation tightened — 24 December 2026
+
+Review of the newly reusable object-inspector API identified that its sticky-ancestor boolean could otherwise be supplied by a future caller without proving the path was one of the narrowly approved system temporary directories. Both Linux and macOS inspectors now independently validate the exception: it is accepted only for a root-owned directory with the sticky bit set and an exact path in that platform's approved ancestor set. It is rejected for regular files and arbitrary directories even if a caller passes the flag.
+
+Regression tests cover attempted use of the exception on arbitrary Linux and macOS directories. This is a defence-in-depth API-contract correction; existing DATA_DIR wrappers already calculated the exception from the approved path set. Verification is pending CI and native macOS testing.
