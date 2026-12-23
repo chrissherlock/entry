@@ -114,6 +114,8 @@ test('Catalog path inventory detects duplicate attachment ownership and unsafe p
         .run(systems[0].attachmentsDirname, '../outside-books.db', systems[1].id);
       db.prepare('UPDATE erp_modules SET erp_guid = ? WHERE erp_guid = ? AND module_type = ?')
         .run('orphan-erp-guid', systems[0].erpGuid, 'leases');
+      db.prepare('UPDATE erp_modules SET db_filename = ? WHERE erp_guid = ? AND module_type = ?')
+        .run('apps/loans/default.db', systems[0].erpGuid, 'loans');
     } finally {
       db.close();
     }
@@ -123,6 +125,13 @@ test('Catalog path inventory detects duplicate attachment ownership and unsafe p
     assert.ok(findingTypes.includes('path-collision'));
     assert.ok(findingTypes.includes('unsafe-path'));
     assert.ok(findingTypes.includes('ambiguous-module-owner'));
+    assert.ok(findingTypes.includes('module-path-mismatch'));
+    const verifyDb = new DatabaseSync(path.join(dataDir, 'catalog.db'), { readOnly: true });
+    try {
+      assert.equal(verifyDb.prepare('SELECT db_filename FROM erp_modules WHERE erp_guid = ? AND module_type = ?').get(systems[0].erpGuid, 'loans').db_filename, 'apps/loans/default.db');
+    } finally {
+      verifyDb.close();
+    }
     assert.equal(fs.existsSync(path.join(path.dirname(dataDir), 'outside-books.db')), false);
   } finally {
     fs.rmSync(dataDir, { recursive: true, force: true });
