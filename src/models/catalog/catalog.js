@@ -2591,15 +2591,26 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       pipelineId = null,
       enabledModules = null,
       provisionModulesNow = true,
+      provisioningOperationKey = null,
     } = {},
-    actorUsername = 'admin'
+    actorUsername = 'admin',
+    internalOptions = {}
   ) {
     const cleanName = typeof name === 'string' ? name.trim() : '';
+    const scopedOperationKey = scopeProvisioningOperationKey('create', provisioningOperationKey, cleanName);
+    const existingOperation = scopedOperationKey
+      ? pathReservations.readByOperationKey({ operationKey: scopedOperationKey })
+      : null;
+    const existingOperationSystem = existingOperation
+      ? catalogDb.prepare('SELECT id, name FROM systems WHERE path_generation_id = ? AND erp_guid = ?')
+        .get(existingOperation.generationId, existingOperation.erpGuid)
+      : null;
+    const deferPathGenerationActivation = Boolean(internalOptions?.deferPathGenerationActivation);
     if (!cleanName || cleanName.length > 80) {
       throw new LedgerError('System name is required (1–80 characters).', 400);
     }
     const dup = catalogDb.prepare('SELECT id FROM systems WHERE name = ?').get(cleanName);
-    if (dup) {
+    if (dup && (!existingOperationSystem || existingOperationSystem.id !== dup.id || existingOperationSystem.name !== cleanName)) {
       throw new LedgerError(`A bookkeeping system named "${cleanName}" already exists.`, 409);
     }
 
@@ -2684,7 +2695,21 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     let db = null;
     let registered = null;
     try {
-      provisioningReservation = reserveNewSystemPaths(cleanName);
+      provisioningReservation = reserveNewSystemPaths(cleanName, scopedOperationKey);
+      if (provisioningReservation.existing && provisioningReservation.lifecycleState === 'active') {
+        const existingRow = catalogDb.prepare(
+          'SELECT id FROM systems WHERE path_generation_id = ? AND erp_guid = ?'
+        ).get(provisioningReservation.generationId, provisioningReservation.erpGuid);
+        if (!existingRow) {
+          throw new LedgerError('The completed provisioning operation has no matching Catalog system row.', 500, 'PROVISIONING_RESULT_MISSING');
+        }
+        const existingSystem = getSystemById(existingRow.id);
+        if (!existingSystem || existingSystem.name !== cleanName) {
+          throw new LedgerError('This idempotency key is already bound to a different completed system request.', 409, 'IDEMPOTENCY_KEY_REUSED');
+        }
+        getSystemContext(existingSystem.slug);
+        return { ...existingSystem, provisioningOperationReplayed: true };
+      }
       ({ slug, dbFilename, attachmentsDirname } = provisioningReservation);
       dbPath = resolveSafePath(resolvedDataDir, `systems/${dbFilename}`);
       attachmentsDir = resolveSafePath(resolvedDataDir, `systems/${attachmentsDirname}`);
@@ -2940,11 +2965,13 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         pathGenerationId: finalRegistered.pathGenerationId,
       });
       const completedSystem = getSystemById(finalRegistered.id);
-      pathReservations.transition({
-        generationId: provisioningReservation.generationId,
-        erpGuid: provisioningReservation.erpGuid,
-        action: 'activate',
-      });
+      if (!deferPathGenerationActivation) {
+        pathReservations.transition({
+          generationId: provisioningReservation.generationId,
+          erpGuid: provisioningReservation.erpGuid,
+          action: 'activate',
+        });
+      }
 
       return completedSystem;
     } catch (err) {
