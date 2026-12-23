@@ -16,8 +16,7 @@ function isMissing(error) {
 }
 
 function assertContainedTarget(dataDir, target) {
-  if (typeof target !== 'string' || !path.isAbsolute(target) || /[\r
-\0]/.test(target)) {
+  if (typeof target !== 'string' || !path.isAbsolute(target) || /[\r\n\0]/.test(target)) {
     throw new Error('Catalog trust targets must be absolute paths without control characters.');
   }
   const resolved = path.resolve(target);
