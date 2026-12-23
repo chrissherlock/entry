@@ -4934,10 +4934,6 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     ]);
 
     const ensureRestoreDirectory = (target, verifiedDirectories, createdDirectories) => {
-      if (!(verifiedDirectories instanceof Set)) {
-        fs.mkdirSync(target, { recursive: true });
-        return;
-      }
       const relative = path.relative(canonicalDataDir, target);
       if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) {
         throw new LedgerError('Restore directory is outside the canonical Catalog DATA_DIR.', 409);
@@ -4945,18 +4941,28 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       let current = canonicalDataDir;
       for (const component of relative.split(path.sep).filter(Boolean)) {
         current = path.join(current, component);
-        if (verifiedDirectories.has(current)) {
-          const stat = fs.lstatSync(current);
+        let stat = null;
+        try {
+          stat = fs.lstatSync(current);
+        } catch (error) {
+          if (error.code !== 'ENOENT') throw error;
+        }
+        if (stat) {
           if (stat.isSymbolicLink() || !stat.isDirectory()) {
-            throw new LedgerError('A previously audited restore parent changed filesystem type: ' + current, 409);
+            throw new LedgerError('A restore directory changed filesystem type: ' + current, 409);
+          }
+          if (verifiedDirectories instanceof Set
+            && !verifiedDirectories.has(current)
+            && !createdDirectories.includes(current)) {
+            throw new LedgerError('A restore directory was not present in the preflight manifest or created by this operation: ' + current, 409);
           }
           continue;
         }
-        // Non-recursive creation is deliberate: if a path appears after the
-        // preflight, EEXIST aborts rather than adopting an unaudited directory.
+        // Create one component at a time. This also recreates intentionally
+        // removed restore-overwrite directories without recursive adoption.
         fs.mkdirSync(current, { mode: 0o700 });
-        verifiedDirectories.add(current);
         createdDirectories.push(current);
+        if (verifiedDirectories instanceof Set) verifiedDirectories.add(current);
       }
     };
 
