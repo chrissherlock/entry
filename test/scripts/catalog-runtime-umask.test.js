@@ -243,6 +243,7 @@ test('legacy Catalog migration creates every new storage object privately under 
       catalog = await openOrMigrateCatalog(dataDir, {
         skipAutoSeed: true,
         disableTraceStore: true,
+        writeSetupTokenFile: false,
       });
       const entries = [];
       const visit = (directory) => {
