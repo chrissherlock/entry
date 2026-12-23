@@ -65,3 +65,12 @@ Never let a satellite write Books tables or maintain an authoritative GL balance
 
 ## GitHub Issue Workflow
 - Follow `.agent/skills/github-issue-triage/SKILL.md` for all GitHub issue triage, wave scheduling, batched execution, and label cleanup tasks.
+
+
+## 8. Security Hardening & Living Documentation (Mandatory)
+- **Authoritative skill:** Follow [`.agent/skills/security-hardening/SKILL.md`](.agent/skills/security-hardening/SKILL.md) whenever auditing, implementing, reviewing, testing, or documenting security-relevant work—including security issues discovered incidentally during other tasks.
+- **Every security finding updates the document suite:** Whenever a security issue, weakness, vulnerability, design flaw, or material assurance gap is found, update [`devdocs/security/security-hardening-program.md`](devdocs/security/security-hardening-program.md) and the relevant subsystem security hardening document(s) in the same workstream. This is mandatory; an issue, PR, code fix, test, or chat report alone is not sufficient.
+- **Global record:** Update the global security-surface inventory, risk/workstream register, roadmap/dependencies, audit status, and change log. Record any changed threat assumptions, trust boundaries, architecture decisions, limitations, or residual risks.
+- **Subsystem record:** Add source-grounded technical detail, attack preconditions/scenario, impact/severity, existing controls and gaps, mitigation/design, regression tests, exact verification evidence, unresolved questions, and residual risk to the relevant subsystem document. Create a focused document under `devdocs/security/` when warranted; link it from the global programme.
+- **Cross-link and reconcile:** Link documents to GitHub issues/PRs and vice versa; reuse existing issues rather than duplicating them. Keep status and acceptance criteria consistent across all records and branches/PRs.
+- **No false assurance:** Mark uninspected areas as unaudited. Distinguish proposed, implemented, locally tested, CI-verified and platform-verified controls. Never claim tests or security guarantees without evidence. A security work item is not complete until its relevant document-suite updates and consistency review are complete.
