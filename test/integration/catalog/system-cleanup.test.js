@@ -140,3 +140,39 @@ test('Issue #780: tutorial reset preflights every system before deleting the fir
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+
+test('Issue #780: destructive cleanup rejects a trust manifest that omits planned targets', async () => {
+  const dataDir = makeTempDir('entry-delete-incomplete-manifest-');
+  let catalog = null;
+  try {
+    catalog = createCatalog(dataDir, {
+      skipAutoSeed: true,
+      requireStorageTrust: true,
+      storageTrustAuditor: {
+        auditTargets(targets) {
+          return Object.freeze({
+            dataDir,
+            targetCount: targets.length,
+            targetPaths: Object.freeze([]),
+            missingTargets: Object.freeze([]),
+            inspectedObjectCount: 0,
+            manifest: Object.freeze([]),
+          });
+        },
+      },
+    });
+    const sys = catalog.createSystem({ name: 'Manifest Coverage Corp', provisionModulesNow: false }, 'admin');
+    const dbPath = path.join(dataDir, 'systems', sys.dbFilename);
+
+    assert.throws(
+      () => catalog.deleteSystem(sys.id, 'admin'),
+      /does not exactly cover the immutable cleanup plan/
+    );
+    assert.ok(catalog.getSystemById(sys.id), 'Catalog row must remain after incomplete manifest rejection');
+    assert.ok(fs.existsSync(dbPath), 'database must remain after incomplete manifest rejection');
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
