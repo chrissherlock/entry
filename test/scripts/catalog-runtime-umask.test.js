@@ -62,12 +62,39 @@ test('mandatory-trust Catalog factory enforces private effective modes under inh
         requireStorageTrust: true,
         storageTrustAuditor,
       });
-      const modes = Object.fromEntries(['systems', 'backups', 'catalog.db'].map((name) => [
-        name,
-        fs.statSync(path.join(dataDir, name)).mode & 0o777,
+      const system = catalog.createSystem({
+        name: 'Hostile Umask Runtime System',
+        enabledModules: ['leases', 'loans', 'stock', 'payroll'],
+        provisionModulesNow: false,
+      });
+      catalog.provisionErpModules(system.slug);
+      const moduleStorageDirs = ['leasing', 'loans', 'stock', 'payroll'];
+      const directoryPaths = {
+        systems: path.join(dataDir, 'systems'),
+        backups: path.join(dataDir, 'backups'),
+        system: path.join(dataDir, 'systems', system.slug),
+        attachments: path.join(dataDir, 'systems', system.attachmentsDirname),
+        erps: path.join(dataDir, 'erps'),
+        erp: path.dirname(path.join(dataDir, system.erpDbFilename)),
+        apps: path.join(dataDir, 'apps'),
+        ...Object.fromEntries(moduleStorageDirs.map((name) => [name, path.join(dataDir, 'apps', name)])),
+      };
+      const filePaths = {
+        catalog: path.join(dataDir, 'catalog.db'),
+        books: path.join(dataDir, 'systems', system.dbFilename),
+        erp: path.join(dataDir, system.erpDbFilename),
+        ...Object.fromEntries(moduleStorageDirs.map((name) => [name, path.join(dataDir, 'apps', name, system.slug + '.db')])),
+      };
+      const directoryModes = Object.fromEntries(Object.entries(directoryPaths).map(([name, target]) => [
+        name, fs.statSync(target).mode & 0o777,
       ]));
-      process.stdout.write(JSON.stringify({ inheritedUmask, effectiveUmask: process.umask(), modes }));
-      if (Object.values(modes).some((mode) => (mode & 0o077) !== 0)) process.exitCode = 1;
+      const fileModes = Object.fromEntries(Object.entries(filePaths).map(([name, target]) => [
+        name, fs.statSync(target).mode & 0o777,
+      ]));
+      process.stdout.write(JSON.stringify({ inheritedUmask, effectiveUmask: process.umask(), directoryModes, fileModes }));
+      if ([...Object.values(directoryModes), ...Object.values(fileModes)].some((mode) => (mode & 0o077) !== 0)) {
+        process.exitCode = 1;
+      }
     } finally {
       await catalog?.closeAll();
     }
@@ -88,10 +115,27 @@ test('mandatory-trust Catalog factory enforces private effective modes under inh
     const evidence = JSON.parse(result.stdout.trim().split(/\r?\n/).at(-1));
     assert.equal(evidence.inheritedUmask, 0o000);
     assert.equal(evidence.effectiveUmask, 0o077);
-    assert.deepEqual(evidence.modes, {
+    assert.deepEqual(evidence.directoryModes, {
       systems: 0o700,
       backups: 0o700,
-      'catalog.db': 0o600,
+      system: 0o700,
+      attachments: 0o700,
+      erps: 0o700,
+      erp: 0o700,
+      apps: 0o700,
+      leasing: 0o700,
+      loans: 0o700,
+      stock: 0o700,
+      payroll: 0o700,
+    });
+    assert.deepEqual(evidence.fileModes, {
+      catalog: 0o600,
+      books: 0o600,
+      erp: 0o600,
+      leasing: 0o600,
+      loans: 0o600,
+      stock: 0o600,
+      payroll: 0o600,
     });
   } finally {
     fs.rmSync(dataDir, { recursive: true, force: true });
