@@ -1876,21 +1876,76 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     return mapSystemRow(row);
   }
 
+  function assertSystemBaseReservation(sys, generation) {
+    const booksModule = (sys.modules || []).find((module) => module.moduleType === 'books');
+    assertReservedTarget(generation, {
+      targetRole: 'system-directory',
+      relativePath: `systems/${sys.slug}`,
+    });
+    assertReservedTarget(generation, {
+      targetRole: 'attachments-directory',
+      relativePath: `systems/${sys.attachmentsDirname}`,
+    });
+    assertReservedDatabaseTargets(
+      generation,
+      'books-database',
+      `systems/${sys.dbFilename}`,
+      booksModule?.moduleGuid || null,
+      booksModule ? 'books' : null
+    );
+    assertReservedTarget(generation, {
+      targetRole: 'erp-directory',
+      relativePath: `erps/${sys.erpGuid}`,
+    });
+    assertReservedDatabaseTargets(generation, 'erp-database', sys.erpDbFilename);
+  }
+
   function attachErpStoreToContext(ctx, sys) {
     if (!ctx || !sys || ctx.erpStore) return ctx;
-    const { erpDbPath } = getSystemPaths(sys);
+    const generation = readSystemPathGeneration(sys);
+    const { erpDir, erpDbPath } = getSystemPaths(sys);
     if (erpDbPath) {
-      const erpDb = openErpDatabase(erpDbPath);
-      ctx.erpStore = createErpStore(erpDb, {
-        erpGuid: sys.erpGuid,
-        systemSlug: sys.slug,
-        systemName: sys.name,
-        booksDb: ctx.db,
-        modules: sys.modules,
-      });
-      if (!sys.erpMigrated) {
-        catalogDb.prepare('UPDATE systems SET erp_migrated = 1 WHERE id = ?').run(sys.id);
-        sys.erpMigrated = true;
+      if (generation) {
+        assertSystemBaseReservation(sys, generation);
+      } else if (!fs.existsSync(erpDbPath)) {
+        throw new LedgerError('A legacy system without a path generation cannot create a missing ERP database.', 409);
+      }
+
+      if (!fs.existsSync(erpDbPath)) {
+        if (!generation || generation.lifecycleState !== 'provisioning') {
+          throw new LedgerError('An active system is missing its reserved ERP database; manual repair is required.', 409);
+        }
+        if (!fs.existsSync(erpDir)) fs.mkdirSync(erpDir, { recursive: true });
+        const erpDbFd = fs.openSync(erpDbPath, 'wx');
+        fs.closeSync(erpDbFd);
+      }
+
+      try {
+        const erpDb = openErpDatabase(erpDbPath);
+        ctx.erpStore = createErpStore(erpDb, {
+          erpGuid: sys.erpGuid,
+          systemSlug: sys.slug,
+          systemName: sys.name,
+          booksDb: ctx.db,
+          modules: sys.modules,
+        });
+        if (!sys.erpMigrated) {
+          catalogDb.prepare('UPDATE systems SET erp_migrated = 1 WHERE id = ?').run(sys.id);
+          sys.erpMigrated = true;
+        }
+      } catch (error) {
+        if (generation?.lifecycleState === 'active') {
+          try {
+            pathReservations.transition({
+              generationId: generation.generationId,
+              erpGuid: generation.erpGuid,
+              action: 'manual_repair',
+            });
+          } catch {
+            // The existing claims remain blocking if the diagnostic transition fails.
+          }
+        }
+        throw error;
       }
     }
     return ctx;
@@ -1901,6 +1956,27 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     if (!sys) {
       throw new LedgerError(`Bookkeeping system "${slug}" not found.`, 404);
     }
+    const generation = readSystemPathGeneration(sys);
+    if (generation) assertSystemBaseReservation(sys, generation);
+
+    const { dbPath, attachmentsDir } = getSystemPaths(sys);
+    const systemDirectory = resolveSafePath(resolvedDataDir, `systems/${sys.slug}`);
+    if (!fs.existsSync(dbPath)) {
+      if (!generation || generation.lifecycleState !== 'provisioning') {
+        throw new LedgerError('A system without a provisioning generation cannot create a missing Books database.', 409);
+      }
+      if (!fs.existsSync(systemDirectory)) fs.mkdirSync(systemDirectory);
+      const booksDbFd = fs.openSync(dbPath, 'wx');
+      fs.closeSync(booksDbFd);
+    }
+    if (!fs.existsSync(attachmentsDir)) {
+      if (!generation || generation.lifecycleState !== 'provisioning') {
+        throw new LedgerError('A system without a provisioning generation cannot create a missing attachments directory.', 409);
+      }
+      if (!fs.existsSync(systemDirectory)) fs.mkdirSync(systemDirectory);
+      fs.mkdirSync(attachmentsDir);
+    }
+
     if (contextCache.has(sys.slug)) {
       const entry = contextCache.get(sys.slug);
       entry.lastAccess = Date.now();
@@ -1911,7 +1987,6 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       return entry.ctx;
     }
     pruneContextCache();
-    const { dbPath, attachmentsDir } = getSystemPaths(sys);
     const db = createDatabase(dbPath, { attachmentsDir, writeSetupTokenFile: false });
     const ctx = buildSystemContext(db, { taxOptions });
     attachErpStoreToContext(ctx, sys);
