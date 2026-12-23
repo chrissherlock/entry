@@ -282,3 +282,30 @@ test('mandatory-trust module provisioning exclusively creates a missing satellit
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+
+test('module provisioning preflight rolls back earlier reservations when a later target is not a regular file', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-module-provision-partial-preflight-'));
+  let catalog = null;
+  const previousUmask = process.umask();
+  try {
+    const auditor = trustedAuditor(dataDir);
+    catalog = createCatalog(dataDir, { skipAutoSeed: true, requireStorageTrust: true, storageTrustAuditor: auditor });
+    const source = catalog.createSystem({ name: 'Module Partial Preflight', provisionModulesNow: false });
+    const invalidTarget = path.join(dataDir, 'apps', 'loans', source.slug + '.db');
+    fs.mkdirSync(invalidTarget, { recursive: true, mode: 0o700 });
+    const firstTarget = path.join(dataDir, 'apps', 'leasing', source.slug + '.db');
+    assert.throws(
+      () => catalog.provisionErpModules(source.id, ['leases', 'loans']),
+      /not a regular non-symlink file/
+    );
+    assert.equal(fs.existsSync(firstTarget), false);
+    assert.equal(fs.existsSync(path.dirname(firstTarget)), false,
+      'the earlier empty module directory should be rolled back when the later target fails preflight');
+    assert.equal(fs.statSync(invalidTarget).isDirectory(), true);
+  } finally {
+    await catalog?.closeAll();
+    process.umask(previousUmask);
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
