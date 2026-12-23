@@ -2095,6 +2095,70 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     }
   }
 
+  function preflightModuleProvisioningStorage(sys, moduleTypes) {
+    let verifiedDirectories = null;
+    if (options.requireStorageTrust === true) {
+      const rootManifest = options.storageTrustAuditor.auditTargets([canonicalDataDir]);
+      if (!hasCompleteStorageTrustManifest([canonicalDataDir], [], rootManifest)) {
+        throw new Error('A complete DATA_DIR trust manifest is required before ERP module provisioning.');
+      }
+      verifiedDirectories = new Set(rootManifest.manifest
+        .filter((entry) => entry.objectType === 'directory')
+        .map((entry) => entry.path));
+    }
+
+    const paths = getSystemPaths(sys);
+    const plan = {
+      verifiedDirectories,
+      createdDirectories: [],
+      createdFiles: [],
+      sidecarsToClean: [],
+      databasePaths: [],
+    };
+    const assertRegularFileOrAbsent = (target, label, required = false) => {
+      if (!catalogPathExists(target)) {
+        if (required) throw new LedgerError(`${label} is missing; refusing to create or adopt a replacement during module provisioning: ${target}`, 409);
+        return false;
+      }
+      const stat = fs.lstatSync(target);
+      if (stat.isSymbolicLink() || !stat.isFile()) {
+        throw new LedgerError(`${label} is not a regular non-symlink file: ${target}`, 409);
+      }
+      return true;
+    };
+    assertRegularFileOrAbsent(paths.dbPath, 'Books database', true);
+    ensureNewCatalogDirectory(paths.attachmentsDir, verifiedDirectories, plan.createdDirectories);
+    if (paths.erpDbPath) {
+      ensureNewCatalogDirectory(paths.erpDir, verifiedDirectories, plan.createdDirectories);
+      if (!assertRegularFileOrAbsent(paths.erpDbPath, 'ERP database')) {
+        reserveNewCatalogDatabase(paths.erpDbPath, plan.createdFiles);
+      }
+      plan.databasePaths.push(paths.erpDbPath);
+    }
+
+    for (const moduleType of moduleTypes) {
+      const storageDir = moduleType === 'leases' ? 'leasing' : moduleType;
+      const dbFile = catalogDatabasePath(`apps/${storageDir}/${sys.slug}.db`, 'Module database path');
+      ensureNewCatalogDirectory(path.dirname(dbFile), verifiedDirectories, plan.createdDirectories);
+      if (!assertRegularFileOrAbsent(dbFile, 'Satellite module database')) {
+        reserveNewCatalogDatabase(dbFile, plan.createdFiles);
+      }
+      plan.databasePaths.push(dbFile);
+    }
+
+    plan.databasePaths.unshift(paths.dbPath);
+    const allSidecars = plan.databasePaths.flatMap((databasePath) => [
+      `${databasePath}-wal`,
+      `${databasePath}-shm`,
+      `${databasePath}-journal`,
+    ]);
+    for (const sidecar of allSidecars) {
+      if (assertRegularFileOrAbsent(sidecar, 'SQLite sidecar')) continue;
+      plan.sidecarsToClean.push(sidecar);
+    }
+    return plan;
+  }
+
   function generateUniqueSlug(name) {
     const base = slugifySystemName(name);
     let candidate = base;
