@@ -1,0 +1,330 @@
+# Entry application-wide security hardening programme
+
+**Status:** Programme established; application-wide audit not yet complete  
+**Umbrella issue:** [#796 — Establish application-wide security hardening and assurance](https://github.com/chrissherlock/entry/issues/796)  
+**Last reviewed:** 2026-12-24
+
+> This is the authoritative, living security programme document for Entry. It records the security model, audit coverage, evidence, decisions, risks and remediation roadmap across the application. A listed control or subsystem is not considered secure merely because it appears here. Status must be supported by current source and verification evidence.
+
+## 1. Purpose and programme rules
+
+Entry is an API-first accounting application intended to grow into a broad ERP. Security therefore has to be treated as a system property spanning shared platform services, modules, integrations, deployment and operations—not as a collection of isolated input-validation fixes.
+
+This programme coordinates focused security work without replacing it. Existing subsystem issues and design documents remain the source of detailed implementation requirements. The global document links and tracks them, prevents duplicated work, and makes unaudited areas visible.
+
+Programme rules:
+
+1. **Evidence before conclusions.** Every finding and completion claim must cite current source paths/symbols, relevant tests, and observed verification results.
+2. **Unknown is not safe.** Uninspected or insufficiently verified areas are marked *Not yet audited* or *Evidence incomplete*.
+3. **Separate implementation from assurance.** A control may exist without being tested; a test may exist without running in CI; a CI pass may not establish platform-specific operational behaviour.
+4. **Audit callers and data flows.** Reviewing a helper alone does not establish that every caller uses it correctly.
+5. **Check for existing work.** Search issues, PRs and subsystem documents before creating new findings. Link and update existing work where it already covers the problem.
+6. **Make fixes adversarially testable.** Acceptance criteria should describe attacker-controlled inputs, trust assumptions, expected denial/containment and regression evidence.
+7. **Record limits.** Document residual risks, unsupported platforms, privileged-actor assumptions and any accepted exceptions.
+8. **Revisit after change.** Security-relevant changes trigger review of the affected inventory, threat assumptions, tests and this document.
+
+## 2. Security objectives
+
+Entry's security objectives are to:
+
+- prevent unauthorised access to systems, books, legal entities, records and operations;
+- preserve confidentiality of employee, payroll, banking, customer, supplier and other sensitive information;
+- preserve integrity of accounting records, approvals, payments, tax data, inventory and configuration;
+- prevent cross-tenant and cross-entity data access or mutation;
+- ensure privileged and sensitive actions are authorised, attributable and auditable;
+- protect credentials, cryptographic material, backups and integration identities;
+- constrain untrusted input at API, browser, file, database, message and operating-system boundaries;
+- fail safely when security-critical inspection or authorisation cannot be completed;
+- support secure installation, upgrade, operation, recovery and incident investigation;
+- maintain security controls consistently across supported operating systems and deployment profiles.
+
+## 3. Initial threat model
+
+### 3.1 Assets
+
+The initial asset inventory includes, at minimum:
+
+| Asset class | Examples | Security properties |
+|---|---|---|
+| Identity material | Password hashes, sessions, tokens, API keys, service credentials | Confidentiality, integrity, revocation |
+| Tenant and accounting data | Systems, books, entities, journals, ledgers, balances, invoices | Tenant isolation, integrity, confidentiality |
+| High-sensitivity business data | Payroll, employee records, bank details, payment instructions, tax records | Strong confidentiality and integrity |
+| Authorisation state | Roles, grants, capabilities, SoD rules, approval state | Integrity, least privilege, traceability |
+| Files and exports | Attachments, imports, reports, backups, restore archives | Confidentiality, integrity, path containment |
+| Integration state | Webhook secrets, OAuth credentials, outbox events, inbound payloads | Authentication, integrity, replay resistance |
+| Security evidence | Audit events, logs, alerts, verification results | Integrity, confidentiality, availability |
+| Runtime and deployment | Configuration, database, filesystem, service processes, CI/release artifacts | Integrity, least privilege, availability |
+| Cryptographic material | Signing/encryption keys, certificates, random secrets | Confidentiality, lifecycle integrity |
+
+This is an initial taxonomy, not a completed data inventory. Exact storage locations, flows, retention and access paths must be established during subsystem audits.
+
+### 3.2 Principals and adversaries
+
+The audit must distinguish:
+
+- unauthenticated remote users;
+- authenticated users with ordinary, restricted or elevated roles;
+- malicious or compromised tenant users;
+- users attempting cross-system, cross-book or cross-entity access;
+- compromised integration identities and malicious webhook/API senders;
+- attackers controlling uploaded files, archive entries, filenames, payloads or other request data;
+- local users/processes with different operating-system identities;
+- compromised dependencies, build tooling or CI credentials;
+- operators and administrators, including accidental misuse;
+- same-UID, root or otherwise privileged local actors, where a subsystem explicitly excludes them.
+
+The threat model must not silently treat an authenticated user, tenant administrator, integration or local process as trustworthy for every operation. Each boundary needs an explicit authority and data-scope check.
+
+### 3.3 Trust boundaries
+
+The following boundaries are in scope and require source-level mapping:
+
+1. Browser/client to HTTP/API server.
+2. Authentication middleware to route/controller and service layers.
+3. User/service identity to system, book, entity and record scope.
+4. Module boundary to shared platform packages and shared persistence.
+5. Entry to databases, filesystem paths, temporary storage and backups.
+6. Entry to external services, payment/banking providers, tax services and other integrations.
+7. Webhook/event producers to consumers, queues and outbox dispatch.
+8. Application process to operating system, service manager and deployment environment.
+9. Developer workstation/CI to dependency, build, release and artifact pipelines.
+10. Operator/administrator to configuration, recovery and maintenance interfaces.
+
+Trust-boundary diagrams and concrete data flows are to be added as audits establish the actual implementation.
+
+### 3.4 Threat scenarios to test
+
+The audit should actively consider:
+
+- privilege escalation through missing, inconsistent or fail-open permission checks;
+- cross-tenant or cross-book object-reference substitution;
+- mass assignment or mutation of protected accounting/security fields;
+- replay, forged identity metadata, confused-deputy and webhook-authentication failures;
+- stored/reflected/DOM XSS and unsafe HTML/URL interpretation;
+- path traversal, symlink substitution, unsafe archive extraction and filesystem permission/ACL weaknesses;
+- SQL, command, template, parser and deserialisation injection;
+- secret disclosure through logs, errors, exports, backups or frontend state;
+- race conditions and partial failure in financial, approval, outbox and destructive workflows;
+- denial of service through uploads, expensive queries, retries, queues, locks or unbounded processing;
+- supply-chain compromise through dependencies, install scripts, CI permissions or release artifacts;
+- unsafe defaults or platform differences in installation, upgrade and runtime configuration.
+
+## 4. Security architecture and invariants
+
+This section is an architecture baseline to validate against source, not a claim that every invariant is currently implemented.
+
+### 4.1 Identity and authority
+
+- Authentication establishes a principal; it does not by itself authorise an operation.
+- Authorisation must be checked server-side at the operation and object/data-scope boundary.
+- Tenant/system/book/entity scope must be derived from trusted server-side context and validated against the target object.
+- Privileged actions should use explicit, narrowly scoped grants and enforce separation-of-duties requirements where applicable.
+- Missing, malformed, unknown or unresolvable security context must not silently grant access.
+- Capability information exposed to clients is advisory UI information; the server remains authoritative.
+
+### 4.2 Data and transaction integrity
+
+- Financial and security-sensitive mutations must preserve domain invariants inside the transaction boundary.
+- Approval, posting, payment and other consequential workflows must not rely solely on client-side state.
+- Retryable asynchronous work must define idempotency, replay handling and event identity semantics.
+- Audit records should capture who/what acted, scope, action, outcome and correlation context without leaking secrets.
+
+### 4.3 Input and output boundaries
+
+- Validate types, shape, size, encoding and semantic constraints at every untrusted boundary.
+- Use parameterised database operations and safe APIs for command, template and HTML contexts.
+- Encode output for its destination context; do not treat sanitisation as a substitute for contextual encoding.
+- Treat uploaded files, archive metadata, filenames, webhook payloads and integration responses as untrusted.
+- Fail closed when a security-critical validation or trust inspection cannot complete.
+
+### 4.4 Filesystem and deployment
+
+- Resolve and validate paths against an explicit trusted root; reject unexpected symlinks and special objects.
+- Define ownership, mode and ACL policy for directories and regular files separately.
+- Ensure destructive operations preflight all relevant targets before the first mutation.
+- Verify runtime-created paths as well as pre-existing paths.
+- Document platform-specific assumptions and test them on the supported deployment profiles.
+
+### 4.5 Secrets and cryptography
+
+- Secrets must not be committed, logged or exposed to clients.
+- Key generation, storage, access, rotation, revocation and backup must be documented.
+- Cryptographic choices must be reviewed for purpose and lifecycle, not merely algorithm presence.
+- Password storage, token signing, encryption and transport security require separate control and test evidence.
+
+## 5. Audit method and evidence standard
+
+Each audit batch should follow this sequence:
+
+1. Define the component, entry points, assets, principals and trust boundaries.
+2. Identify routes, middleware, models, services, jobs, scripts, configuration, tests and documentation involved.
+3. Trace data and authority from ingress through validation, authorisation, mutation and output.
+4. Inspect all relevant callers, error paths, fallback paths, retries and platform branches.
+5. Search existing issues and PRs for overlapping findings.
+6. Record each finding with source evidence and a concrete attack scenario.
+7. Define remediation and regression acceptance criteria before marking the finding resolved.
+8. Run focused tests, broader relevant tests and platform checks where required.
+9. Re-review adjacent paths and update this programme and subsystem documents.
+
+### 5.1 Required finding record
+
+Every material finding should include:
+
+- stable identifier and concise title;
+- affected subsystem, files and symbols (line numbers are useful but must be refreshed as source changes);
+- security property and trust boundary affected;
+- attacker principal, prerequisites and attacker-controlled input;
+- exploit path/reproduction or reason a proof of concept is inappropriate;
+- confidentiality, integrity and availability impact, including tenant/module reach;
+- severity and rationale;
+- existing mitigations and their limitations;
+- proposed change and dependencies;
+- regression tests and exact verification commands/results;
+- linked issue/PR and implementation status;
+- residual risk and review requirement.
+
+### 5.2 Evidence states
+
+Use these states consistently:
+
+| State | Meaning |
+|---|---|
+| Not yet audited | No adequate source-grounded review has been completed |
+| In audit | A bounded review is underway; findings may be incomplete |
+| Finding open | A concrete weakness is recorded and remediation is outstanding |
+| Design proposed | A mitigation/design exists but is not implemented |
+| Implemented, unverified | Source change exists; adequate verification evidence is absent |
+| Tested locally | Relevant tests passed in a stated environment |
+| CI verified | Relevant CI jobs passed; name the workflow/run and platform |
+| Platform verified | Required native/platform-specific evidence exists |
+| Residual risk | Mitigation is in place but a documented threat or limitation remains |
+| Re-audit required | A relevant change or new evidence invalidated prior assurance |
+
+Issue closure, a green unrelated CI run, or documentation alone does not establish a control as verified.
+
+## 6. Application security-surface inventory
+
+This inventory is deliberately conservative. Initial coverage reflects the existence of workstreams, not completion of their audits.
+
+| Area | Key surfaces to inventory | Initial status | Existing work / next action |
+|---|---|---|---|
+| Authentication and sessions | Login, password lifecycle, tokens, sessions, recovery, service identities | Not yet audited globally | Map auth routes, models, middleware and tests |
+| Authorisation and tenant isolation | Permission evaluation, role mapping, capabilities, system/book/entity scoping, SoD | Partial prior review; global audit incomplete | Check current RBAC/SoD issues; trace every sensitive route and object lookup |
+| API/request boundary | Router, middleware order, schemas, validation, CORS/CSRF, limits, error handling | Not yet audited | Build route-to-middleware inventory |
+| Database and accounting integrity | Models, repositories, transactions, migrations, posting and approval commands | Not yet audited globally | Map transaction and invariant boundaries |
+| Browser/frontend | Rendering, DOM sinks, navigation, CSP, storage, client permissions | Not yet audited globally | Map all rendering and unsafe sink patterns; link existing UX/security work |
+| Filesystem and Catalog | Path containment, symlinks, ownership, modes, ACLs, attachments, restore and cleanup | In progress; Catalog-specific | #672, #673, #780, #744; subsystem design in devdocs/security/catalog-storage-hardening.md |
+| Other file/import/export paths | Uploads, archives, reports, generated files, temporary files | Not yet audited | Inventory all filesystem call sites outside Catalog |
+| Secrets and cryptography | Secret storage, hashing, signing, encryption, TLS, rotation | Not yet audited | Inventory crypto APIs, config and secret flows |
+| Integrations and webhooks | Credentials, signature verification, inbound/outbound payloads, replay | Not yet audited | Map providers, routes and credential ownership |
+| Outbox and async processing | Producers, dispatcher, workers, retries, idempotency, event trust | Not yet audited | Map shared outbox and every consumer/producer |
+| Audit and privacy | Event coverage, logs, exports, retention, redaction, access to audit records | Not yet audited | Trace sensitive fields into logs/events/exports |
+| Deployment and OS | Installers, launchers, service accounts, environment, permissions, upgrades | Partial focused work; global audit incomplete | Relate #130 and Catalog platform trust work; inventory all deployment profiles |
+| Dependencies and supply chain | Package manifests, lockfiles, scripts, CI, release and artifact provenance | Not yet audited | Review dependency and workflow attack surface |
+| Abuse resistance and availability | Request/upload limits, query cost, queues, retries, locks, resource bounds | Not yet audited | Establish resource-control inventory and adversarial tests |
+| ERP modules | Payroll, banking, tax, FX, inventory, procurement, sales, reporting and all registered modules | Not yet audited module-by-module | Create module-to-control/route/data inventory; prioritise sensitive modules |
+| Operations and incident response | Monitoring, alerts, response, recovery, restore, vulnerability handling | Not yet audited | Define operational security review and runbooks |
+
+The table must be expanded with concrete source paths, responsible issues and evidence as each audit batch completes. “Partial” means only the explicitly linked area has received focused work; it must not be generalised to the whole row.
+
+## 7. Initial risk and workstream register
+
+This is a coordination index, not a replacement for detailed findings in the linked issues.
+
+| Workstream | Tracking | Current programme interpretation |
+|---|---|---|
+| Catalog subsystem audit | [#744](https://github.com/chrissherlock/entry/issues/744) | Existing Catalog audit/finding work; map each finding into this programme |
+| Catalog path containment | [#672](https://github.com/chrissherlock/entry/issues/672) | Reopened; completion requires current evidence |
+| Catalog descendant trust/race assurance | [#673](https://github.com/chrissherlock/entry/issues/673) | Reopened; do not claim general TOCTOU elimination |
+| Cross-UID trust for runtime-created Catalog descendants | [#780](https://github.com/chrissherlock/entry/issues/780) | Focused filesystem trust work; design document linked below |
+| Catalog storage design | [PR #795](https://github.com/chrissherlock/entry/pull/795) | Documentation PR; a design proposal is not implementation completion |
+| Production-readiness verification | [#130](https://github.com/chrissherlock/entry/issues/130) | Cross-platform release evidence gate; broader than security alone |
+| Hybrid test-suite reorganisation | [#250](https://github.com/chrissherlock/entry/issues/250) | Test infrastructure dependency; does not itself establish security coverage |
+| Application-wide security programme | [#796](https://github.com/chrissherlock/entry/issues/796) | Umbrella tracker for inventory, audit, roadmap and assurance |
+
+Before adding any other issue to this register, verify its current state and scope against GitHub. Do not infer current status from an old audit note.
+
+## 8. Remediation roadmap
+
+Priorities are provisional until the source inventory and risk assessment are complete. A newly discovered critical vulnerability supersedes this ordering.
+
+### Phase 0 — Establish programme controls
+- [x] Create umbrella issue #796.
+- [ ] Merge and review this global programme document.
+- [ ] Establish the source-path/component inventory and link current workstreams.
+- [ ] Define a repeatable audit log and evidence register.
+- [ ] Confirm supported deployment profiles and security support assumptions.
+
+### Phase 1 — Identity, authority and tenant boundaries
+- [ ] Map authentication, session and service-identity flows.
+- [ ] Audit permission evaluation, legacy role mapping, capability gating and SoD enforcement.
+- [ ] Trace system/book/entity scoping through all sensitive routes and object lookups.
+- [ ] Test privilege escalation, object-reference substitution and cross-tenant access.
+- [ ] Review bootstrap, recovery and administrator/break-glass paths.
+
+### Phase 2 — High-impact data and transaction paths
+- [ ] Audit accounting posting, payment, approval and other irreversible operations.
+- [ ] Verify transaction boundaries, idempotency, concurrency and replay behaviour.
+- [ ] Audit payroll, employee, banking and tax confidentiality/integrity paths.
+- [ ] Review database access, migrations, backups, restore and deletion lifecycle.
+
+### Phase 3 — Untrusted input and browser/API surfaces
+- [ ] Build route and middleware inventory.
+- [ ] Audit request validation, mass assignment, error handling and resource limits.
+- [ ] Audit XSS/HTML/URL sinks, CSP and client-side sensitive-data exposure.
+- [ ] Audit archive extraction, uploads, imports, exports and non-Catalog filesystem paths.
+- [ ] Audit SQL/command/template/parser/deserialisation boundaries.
+
+### Phase 4 — Platform, integration and operational controls
+- [ ] Complete Catalog descendant trust work and broaden filesystem review.
+- [ ] Audit secrets, cryptographic lifecycle and transport security.
+- [ ] Audit integrations, webhooks, outbox and async consumers.
+- [ ] Audit installers, launchers, service permissions, configuration and upgrade paths.
+- [ ] Review dependencies, CI permissions, release artifacts and supply-chain controls.
+- [ ] Establish monitoring, incident response and recovery runbooks.
+
+### Phase 5 — Module assurance and re-audit
+- [ ] Complete module-by-module security reviews using a common checklist.
+- [ ] Add adversarial regression coverage for accepted findings.
+- [ ] Re-audit changed code and adjacent call paths.
+- [ ] Review residual risks and exceptions on a defined cadence.
+- [ ] Publish an evidence-based security posture summary.
+
+## 9. Subsystem documents
+
+- Catalog storage hardening — focused filesystem trust and destructive-operation design, in devdocs/security/catalog-storage-hardening.md. Its proposals and evidence gaps must be kept current with #780.
+- Additional subsystem documents should be created when a workstream has enough architectural complexity to justify a dedicated specification. Each must link back to this programme and identify its owning issues.
+
+## 10. Architecture decisions and explicit limitations
+
+| ID | Decision / limitation | Rationale and consequence | Review trigger |
+|---|---|---|---|
+| SEC-ADR-001 | Maintain one global programme with focused subsystem specifications | Provides whole-application visibility without collapsing implementation work into one unmanageable issue | Revisit if programme tracking becomes fragmented |
+| SEC-ADR-002 | Separate implementation status from verification status | Prevents source changes or issue closure being mistaken for assurance | Revisit when evidence-state taxonomy changes |
+| SEC-LIMIT-001 | Do not claim universal filesystem race elimination from path checks | Path-based validation has limits against sufficiently privileged or same-identity actors; each operation's threat model must state assumptions | Revisit if descriptor-relative/OS-native primitives are introduced |
+| SEC-LIMIT-002 | Do not infer coverage from a passing test suite | Tests cover only exercised paths, configurations and platforms | Revisit after coverage mapping and platform evidence |
+
+New decisions must include context, alternatives considered, rationale, security impact, affected workstreams and review triggers. Accepted exceptions must additionally name an owner, expiry/review date and compensating controls.
+
+## 11. Programme maintenance and reporting
+
+For each completed audit batch:
+
+1. update the relevant inventory row and add exact source paths;
+2. add or update the finding/workstream register and link the GitHub issue/PR;
+3. update the risk ranking and roadmap dependencies;
+4. update subsystem design documents where architecture or assumptions changed;
+5. record exact tests, commands, platforms and CI run evidence;
+6. distinguish verified controls from residual or unverified risks;
+7. identify the next bounded audit batch.
+
+A periodic programme review should check for stale links, closed issues whose evidence is insufficient, newly introduced modules/routes/jobs, changed deployment profiles, unresolved high-risk findings and overdue exceptions.
+
+## 12. Change log
+
+- **2026-12-24:** Initial application-wide programme document created. Establishes the threat model, evidence standard, initial security-surface inventory, workstream map and provisional remediation roadmap. Most application areas remain explicitly unaudited; no application-wide security assurance is claimed.
+
+
+### 2026-12-24 — Catalog descendant trust implementation started
+
+The first bounded implementation slice for #780 extracts a Linux object-level trust inspector and routes the existing DATA_DIR directory checks through it. Regular-file ownership, mode and access-ACL checks are now represented in the inspector, with default ACLs restricted to directories. Focused regular-file regression tests have been added. The change is not yet verified by test execution or CI, and does not complete recursive traversal, macOS policy extraction, or destructive-operation preflight. See the Catalog subsystem design document and the #780 tracking issue.
