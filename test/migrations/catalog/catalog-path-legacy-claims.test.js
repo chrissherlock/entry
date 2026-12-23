@@ -48,6 +48,14 @@ function addDatabaseClaims(claims, relativePath, role, ownerRef, moduleRef = nul
 
 function buildLegacyReport(catalog) {
   const system = catalog.catalogDb.prepare('SELECT * FROM systems ORDER BY id LIMIT 1').get();
+  const initialModules = catalog.catalogDb.prepare('SELECT module_guid, erp_guid, module_type FROM erp_modules WHERE erp_guid = ? ORDER BY module_type')
+    .all(system.erp_guid);
+  for (const module of initialModules) {
+    if (module.module_type !== 'books') {
+      catalog.catalogDb.prepare('UPDATE erp_modules SET db_filename = ? WHERE module_guid = ?')
+        .run('apps/' + module.module_type + '/default.db', module.module_guid);
+    }
+  }
   const modules = catalog.catalogDb.prepare('SELECT module_guid, erp_guid, module_type, status, db_filename FROM erp_modules WHERE erp_guid = ? ORDER BY module_type')
     .all(system.erp_guid);
   const ownerRef = opaqueRef('system', system.id);
