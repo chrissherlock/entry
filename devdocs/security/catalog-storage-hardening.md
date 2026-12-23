@@ -374,3 +374,18 @@ Regression tests cover attempted use of the exception on arbitrary Linux and mac
 ## 19. Preserve DATA_DIR verifier error compatibility — 24 December 2026
 
 The first rerun after correcting the canonical-root fixture exposed two existing macOS verifier tests that assert the prior directory-path error wording. The extracted inspector had changed the message while preserving the fail-closed behaviour. Both platform inspectors now retain the original directory-path error contract for symlink/non-directory components, while using separate regular-file wording for invalid file objects. This avoids an unnecessary compatibility regression for existing callers/tests. The second CI run failed on the macOS message assertions; a further run is required after this correction.
+
+
+## 20. Destructive-operation ordering refinement — 24 December 2026
+
+A fresh source trace of \`src/models/catalog/catalog.js\` at the PR #675 base identified a required ordering constraint for #780:
+
+- \`cleanupSystemFilesAndModules(sys)\` validates path containment for its targets, then closes the system context and removes Books DB/sidecars, the system directory, ERP directory, and satellite module DBs/sidecars.
+- \`deleteSystem()\` currently closes/notifies and commits deletion of the Catalog \`systems\` and \`erp_modules\` rows **before** it calls \`cleanupSystemFilesAndModules()\`.
+- Therefore, adding a trust preflight only inside the cleanup helper would be too late for system deletion: a failed filesystem trust check could leave persistent tenant files without their Catalog identity/record.
+- \`resetTutorialSystems()\` invokes the cleanup helper before deleting the Catalog rows, but it still requires the complete trust preflight before the helper closes contexts or performs any filesystem mutation.
+- Restore-overwrite builds a restore plan, then closes the context and begins backup/sidecar/database/attachment/ERP/module writes. Its full trust preflight must occur after the immutable plan is built and before the close or first write/remove/copy operation.
+
+Implementation requirement: separate construction of the destructive target plan from execution. Build and trust-check the complete target manifest before closing contexts, notifying listeners, mutating Catalog rows, or changing filesystem contents. For \`deleteSystem()\`, the preflight must precede the Catalog transaction that deletes the system identity. The execution phase should consume the exact preflighted plan; it must not silently rebuild a different target set. Preserve the existing cleanup lifecycle and do not add a parallel queue.
+
+This is a source-grounded integration requirement, not a newly implemented control. No acceptance criterion is marked complete.
