@@ -450,7 +450,22 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   }
   const taxOptions = options.taxOptions && typeof options.taxOptions === 'object' ? options.taxOptions : {};
   const resolvedDataDir = path.resolve(dataDir);
-  fs.mkdirSync(resolvedDataDir, { recursive: true });
+  if (options.requireStorageTrust === true) {
+    let dataDirStat;
+    try {
+      dataDirStat = fs.lstatSync(resolvedDataDir);
+    } catch (error) {
+      if (error.code === 'ENOENT') {
+        throw new Error('Mandatory Catalog storage trust requires DATA_DIR to be verified and created before createCatalog().');
+      }
+      throw error;
+    }
+    if (dataDirStat.isSymbolicLink() || !dataDirStat.isDirectory()) {
+      throw new Error('Mandatory Catalog storage trust requires an existing, non-symlink DATA_DIR directory.');
+    }
+  } else {
+    fs.mkdirSync(resolvedDataDir, { recursive: true });
+  }
   const canonicalDataDir = fs.realpathSync(resolvedDataDir);
   const catalogStoragePath = (relativePath, label) =>
     resolveCatalogStoragePath(canonicalDataDir, relativePath, label);
