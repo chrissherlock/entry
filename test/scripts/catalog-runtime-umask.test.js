@@ -38,7 +38,8 @@ test('mandatory-trust Catalog factory enforces private effective modes under inh
 
     const repoRoot = ${JSON.stringify(repoRoot)};
     const dataDir = ${JSON.stringify(dataDir)};
-    const inheritedUmask = process.umask(0o000);
+    process.umask(0o000);
+    const inheritedUmask = process.umask();
     const { createCatalog } = await import(pathToFileURL(path.join(repoRoot, 'src/models/catalog/catalog.js')));
     const { auditCatalogStorageTargets } = await import(pathToFileURL(path.join(repoRoot, 'scripts/catalog-storage-trust.mjs')));
 
@@ -154,7 +155,8 @@ test('non-mandatory direct factory and migration opener protect storage under in
     const repoRoot = ${JSON.stringify(repoRoot)};
     const factoryDir = ${JSON.stringify(factoryDir)};
     const openerDir = ${JSON.stringify(openerDir)};
-    const inheritedUmask = process.umask(0o000);
+    process.umask(0o000);
+    const inheritedUmask = process.umask();
     const { createCatalog } = await import(pathToFileURL(path.join(repoRoot, 'src/models/catalog/catalog.js')));
     const { openOrMigrateCatalog } = await import(pathToFileURL(path.join(repoRoot, 'src/models/catalog/migrate-to-catalog.js')));
     const inspect = (root) => Object.fromEntries(['.', 'systems', 'backups', 'catalog.db'].map((name) => [
