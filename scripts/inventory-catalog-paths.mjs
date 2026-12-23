@@ -314,6 +314,8 @@ export function inventoryCatalogPaths({
         }
         const type = filesystemType(stat);
         const exactClaims = claimsByExactPath.get(relativePath) || [];
+        const foldedClaims = claimsByFoldedPath.get(relativePath.toLowerCase()) || [];
+        const effectiveClaims = exactClaims.length ? exactClaims : foldedClaims;
         const ownerRoot = ownedRoots
           .filter((candidate) => relativePath.startsWith(candidate.relativePath + '/'))
           .sort((a, b) => b.relativePath.length - a.relativePath.length)[0] || null;
@@ -326,9 +328,9 @@ export function inventoryCatalogPaths({
           && relativePath.startsWith('apps/')
           && SATELLITE_APP_DIRS.includes(relativePath.split('/')[1]);
         const structuralRoot = ['systems', 'erps', 'apps'].includes(relativePath);
-        let ownerRef = exactClaims[0]?.ownerRef || ownerRoot?.ownerRef || systemContainer?.ownerRef
+        let ownerRef = effectiveClaims[0]?.ownerRef || ownerRoot?.ownerRef || systemContainer?.ownerRef
           || erpContainer?.ownerRef || systemContainerRoot?.ownerRef || null;
-        let role = exactClaims[0]?.role || ownerRoot?.role
+        let role = exactClaims[0]?.role || (foldedClaims.length ? 'case-insensitive-path-alias' : null) || ownerRoot?.role
           || (systemContainer ? 'system-directory' : erpContainer ? 'erp-directory'
             : systemContainerRoot ? 'unclassified-system-entry'
               : structuralAppDirectory ? 'module-directory' : null);
@@ -359,7 +361,12 @@ export function inventoryCatalogPaths({
           });
           continue;
         }
-        if (!exactClaims.length && !ownerRoot && !systemContainer && !erpContainer
+        if (!exactClaims.length && foldedClaims.length) {
+          addFinding(findings, 'case-insensitive-path-collision', {
+            pathFingerprint: object.pathFingerprint,
+            ownerRefs: [...new Set(foldedClaims.map((claim) => claim.ownerRef))].sort(),
+          });
+        } else if (!exactClaims.length && !ownerRoot && !systemContainer && !erpContainer
           && !systemContainerRoot && !structuralRoot && !structuralAppDirectory) {
           addFinding(findings, 'orphan-path', { relativePath, pathFingerprint: object.pathFingerprint, actualType: type });
         } else if (!exactClaims.length && ((underSystemContainer && !ownerRoot) || underErpContainer)) {
