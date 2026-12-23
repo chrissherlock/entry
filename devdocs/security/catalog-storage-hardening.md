@@ -306,24 +306,24 @@ A checked item means the capability is evidenced by implementation and appropria
 
 ## 13. Linux object-level inspector implementation checkpoint — 24 December 2026
 
-A first implementation slice for #780 has been added on branch \`fix/780-linux-object-trust-inspector\`:
+A first implementation slice for #780 has been added on branch `fix/780-linux-object-trust-inspector`:
 
-- Extracted \`inspectLinuxDataPathObject()\` from the DATA_DIR verifier's inline component loop.
-- The existing \`verifyLinuxDataPathTrust()\` wrapper now delegates each ancestor/target directory to that inspector, preserving its public arguments and result shape.
-- The inspector accepts an already-\`lstat\`ed object and explicit \`directory\` or \`file\` type, plus the per-invocation service identity/group-trust context. This is intended to let the future recursive auditor reuse the policy without repeating NSS enumeration for every descendant.
+- Extracted `inspectLinuxDataPathObject()` from the DATA_DIR verifier's inline component loop.
+- The existing `verifyLinuxDataPathTrust()` wrapper now delegates each ancestor/target directory to that inspector, preserving its public arguments and result shape.
+- The inspector accepts an already-`lstat`ed object and explicit `directory` or `file` type, plus the per-invocation service identity/group-trust context. This is intended to let the future recursive auditor reuse the policy without repeating NSS enumeration for every descendant.
 - Regular-file inspection applies ownership, POSIX group/other-write and access-ACL checks. Default ACL entries are rejected on regular files; directory default-ACL handling remains in the directory path.
 - Sticky shared temporary-directory exceptions remain limited to approved directory ancestors and cannot be used for regular files.
 
 Focused Linux tests were added for a private regular file, unsafe mode bits, untrusted ownership, an untrusted named-user ACL grant, and invalid default ACL entries on files. Existing DATA_DIR tests remain in place.
 
-**Evidence status:** source and tests have been changed, but no local test execution is claimed in this environment. The implementation is therefore \`implemented, unverified\` pending focused Linux tests and CI. This slice does not implement the macOS inspector, recursive traversal, complete manifests, or destructive-operation preflight. No #780 acceptance criterion is marked complete by this checkpoint.
+**Evidence status:** source and tests have been changed, but no local test execution is claimed in this environment. The implementation is therefore `implemented, unverified` pending focused Linux tests and CI. This slice does not implement the macOS inspector, recursive traversal, complete manifests, or destructive-operation preflight. No #780 acceptance criterion is marked complete by this checkpoint.
 
 
 ## 14. macOS object-level inspector implementation checkpoint — 24 December 2026
 
-The #780 implementation branch now also extracts \`inspectMacOSDataPathObject()\`:
+The #780 implementation branch now also extracts `inspectMacOSDataPathObject()`:
 
-- The existing \`verifyMacOSDataPathTrust()\` DATA_DIR wrapper delegates directory-component mode, ownership and ACL checks to the object inspector while retaining its public result shape.
+- The existing `verifyMacOSDataPathTrust()` DATA_DIR wrapper delegates directory-component mode, ownership and ACL checks to the object inspector while retaining its public result shape.
 - ACL policy is now explicit by object type. Directory checks include child-entry mutation permissions; regular-file checks include content, append, deletion and metadata/security modification permissions.
 - The approved sticky temporary-ancestor exception remains limited to directory ancestors and cannot be passed for a regular file.
 - The existing root/current-user ownership policy and admin/wheel group policy are retained for both object types.
@@ -334,10 +334,10 @@ The #780 implementation branch now also extracts \`inspectMacOSDataPathObject()\
 
 ## 15. Shared recursive descendant auditor implementation checkpoint — 24 December 2026
 
-Added \`scripts/audit-catalog-descendant-trust.mjs\` as a platform-neutral traversal layer:
+Added `scripts/audit-catalog-descendant-trust.mjs` as a platform-neutral traversal layer:
 
 - Requires a canonical absolute root and an injected platform object inspector.
-- Uses \`lstat\` and rejects symbolic links and unsupported filesystem object types.
+- Uses `lstat` and rejects symbolic links and unsupported filesystem object types.
 - Inspects each directory before enumerating its children; a rejected directory is never descended into.
 - Fails closed on enumeration errors, invalid entry names, incomplete inspector results, and configured depth/object-count limits.
 - Traverses entries in deterministic lexical order.
@@ -350,7 +350,7 @@ Focused tests cover nested traversal/order, unsafe-directory stop-before-descent
 
 ## 16. Linux trust-context extraction — 24 December 2026
 
-The Linux implementation now exports \`createLinuxDataPathTrustContext()\`. It resolves the configured service UID/GID, enumerates local accounts and supplementary group memberships, and establishes the NSS completeness check once per audit invocation. The returned frozen context exposes an \`inspectObject()\` callback that reuses the existing object-level policy for each directory or regular file.
+The Linux implementation now exports `createLinuxDataPathTrustContext()`. It resolves the configured service UID/GID, enumerates local accounts and supplementary group memberships, and establishes the NSS completeness check once per audit invocation. The returned frozen context exposes an `inspectObject()` callback that reuses the existing object-level policy for each directory or regular file.
 
 The DATA_DIR wrapper now uses this same context, preserving its public contract. A focused test verifies that a single context can inspect a regular-file descendant. This provides the adapter required for the shared recursive auditor without repeating NSS/group discovery per object.
 
@@ -359,9 +359,9 @@ The recursive auditor is still not connected to the platform context by a produc
 
 ## 17. CI test-fixture correction — 24 December 2026
 
-The first full CI run for the object-inspector/recursive-auditor snapshot exposed a defect in the new non-canonical-root test fixture: the test constructed its supposed alias with \`path.join()\`, which normalised the path back to the canonical root before the assertion. The auditor correctly accepted the canonical value; the test therefore failed because it did not supply the case it claimed to test.
+The first full CI run for the object-inspector/recursive-auditor snapshot exposed a defect in the new non-canonical-root test fixture: the test constructed its supposed alias with `path.join()`, which normalised the path back to the canonical root before the assertion. The auditor correctly accepted the canonical value; the test therefore failed because it did not supply the case it claimed to test.
 
-The fixture now supplies an explicit \`/.\` suffix so that \`realpathSync()\` returning that value differs from the canonical root. This is a test correction, not a change to the auditor's trust policy. The initial run is recorded as failed; a rerun against the corrected source is required before verification status can be advanced.
+The fixture now supplies an explicit `/.` suffix so that `realpathSync()` returning that value differs from the canonical root. This is a test correction, not a change to the auditor's trust policy. The initial run is recorded as failed; a rerun against the corrected source is required before verification status can be advanced.
 
 
 ## 18. Sticky-ancestor exception validation tightened — 24 December 2026
@@ -378,22 +378,22 @@ The first rerun after correcting the canonical-root fixture exposed two existing
 
 ## 20. Destructive-operation ordering refinement — 24 December 2026
 
-A fresh source trace of \`src/models/catalog/catalog.js\` at the PR #675 base identified a required ordering constraint for #780:
+A fresh source trace of `src/models/catalog/catalog.js` at the PR #675 base identified a required ordering constraint for #780:
 
-- \`cleanupSystemFilesAndModules(sys)\` validates path containment for its targets, then closes the system context and removes Books DB/sidecars, the system directory, ERP directory, and satellite module DBs/sidecars.
-- \`deleteSystem()\` currently closes/notifies and commits deletion of the Catalog \`systems\` and \`erp_modules\` rows **before** it calls \`cleanupSystemFilesAndModules()\`.
+- `cleanupSystemFilesAndModules(sys)` validates path containment for its targets, then closes the system context and removes Books DB/sidecars, the system directory, ERP directory, and satellite module DBs/sidecars.
+- `deleteSystem()` currently closes/notifies and commits deletion of the Catalog `systems` and `erp_modules` rows **before** it calls `cleanupSystemFilesAndModules()`.
 - Therefore, adding a trust preflight only inside the cleanup helper would be too late for system deletion: a failed filesystem trust check could leave persistent tenant files without their Catalog identity/record.
-- \`resetTutorialSystems()\` invokes the cleanup helper before deleting the Catalog rows, but it still requires the complete trust preflight before the helper closes contexts or performs any filesystem mutation.
+- `resetTutorialSystems()` invokes the cleanup helper before deleting the Catalog rows, but it still requires the complete trust preflight before the helper closes contexts or performs any filesystem mutation.
 - Restore-overwrite builds a restore plan, then closes the context and begins backup/sidecar/database/attachment/ERP/module writes. Its full trust preflight must occur after the immutable plan is built and before the close or first write/remove/copy operation.
 
-Implementation requirement: separate construction of the destructive target plan from execution. Build and trust-check the complete target manifest before closing contexts, notifying listeners, mutating Catalog rows, or changing filesystem contents. For \`deleteSystem()\`, the preflight must precede the Catalog transaction that deletes the system identity. The execution phase should consume the exact preflighted plan; it must not silently rebuild a different target set. Preserve the existing cleanup lifecycle and do not add a parallel queue.
+Implementation requirement: separate construction of the destructive target plan from execution. Build and trust-check the complete target manifest before closing contexts, notifying listeners, mutating Catalog rows, or changing filesystem contents. For `deleteSystem()`, the preflight must precede the Catalog transaction that deletes the system identity. The execution phase should consume the exact preflighted plan; it must not silently rebuild a different target set. Preserve the existing cleanup lifecycle and do not add a parallel queue.
 
 This is a source-grounded integration requirement, not a newly implemented control. No acceptance criterion is marked complete.
 
 
 ## 21. CI verification checkpoint — 24 December 2026
 
-The corrected object-inspector and recursive-auditor source/test snapshot at commit \`deac9cb84f775d6076a46991e93b19872593fe90\` passed GitHub Actions CI run [#51420068451](https://github.com/chrissherlock/entry/actions/runs/51420068451):
+The corrected object-inspector and recursive-auditor source/test snapshot at commit `deac9cb84f775d6076a46991e93b19872593fe90` passed GitHub Actions CI run [#51420068451](https://github.com/chrissherlock/entry/actions/runs/51420068451):
 
 - Node.js test shards 1–4: passed.
 - Playwright browser acceptance: passed.
@@ -545,6 +545,6 @@ These changes are source/test-authorship evidence only. The updated tests have n
 
 ### 2026-12-24 — Production factory fail-closed policy
 
-A direct-factory review found that normal \`src/index.js\` startup required the platform auditor, but \`createCatalog()\` itself could still be called from a production process without either an auditor or mandatory enforcement. The factory now rejects \`requireStorageTrust: true\` when no auditor is supplied, and rejects every \`NODE_ENV=production\` factory call unless both a storage trust auditor and \`requireStorageTrust: true\` are present. The guard runs before DATA_DIR creation or Catalog database opening. Non-production test/development factory use remains available; it is not evidence of production trust enforcement.
+A direct-factory review found that normal `src/index.js` startup required the platform auditor, but `createCatalog()` itself could still be called from a production process without either an auditor or mandatory enforcement. The factory now rejects `requireStorageTrust: true` when no auditor is supplied, and rejects every production factory call unless both a storage trust auditor and `requireStorageTrust: true` are present. It trims and lowercases `NODE_ENV` before the production decision, matching runtime configuration parsing. The guard runs before DATA_DIR creation or Catalog database opening. Non-production test/development factory use remains available; it is not evidence of production trust enforcement.
 
 A regression test asserts that an unguarded production factory call fails before creating DATA_DIR. The test is authored but not executed; production policy acceptance remains pending exact-head CI and runtime verification.
