@@ -159,6 +159,8 @@ test('mandatory-trust full-data clone creates a new isolated target successfully
     const auditor = trustedAuditor(dataDir);
     catalog = createCatalog(dataDir, { skipAutoSeed: true, requireStorageTrust: true, storageTrustAuditor: auditor });
     const source = catalog.createSystem({ name: 'Trusted Clone Source', provisionModulesNow: false });
+    assert.equal(fs.statSync(path.join(dataDir, source.erpDbFilename)).isFile(), true,
+      'new system creation must reserve and initialize its ERP database');
     const sourceAttachments = path.join(catalog.systemsDir, source.attachmentsDirname);
     const attachmentBytes = Buffer.from('trusted-full-unmasked-clone-attachment');
     fs.writeFileSync(path.join(sourceAttachments, 'source-receipt.bin'), attachmentBytes);
@@ -181,6 +183,8 @@ test('mandatory-trust full-data clone creates a new isolated target successfully
       confirmUnmaskedData: true,
     });
     assert.equal(fullClone.cloneMode, 'full_unmasked');
+    assert.equal(fs.statSync(path.join(dataDir, fullClone.system.erpDbFilename)).isFile(), true,
+      'full-data cloning must reserve and initialize its ERP database');
     assert.deepEqual(
       fs.readFileSync(path.join(catalog.systemsDir, fullClone.system.slug, 'attachments', 'source-receipt.bin')),
       attachmentBytes
