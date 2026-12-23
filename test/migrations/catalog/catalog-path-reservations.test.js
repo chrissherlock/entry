@@ -207,13 +207,12 @@ test('generation transitions enforce identity, state and complete cleanup eviden
   assert.equal(active.lifecycleState, 'active');
   assert.ok(active.claims.every((claim) => claim.state === 'active'));
   assert.equal(api.transition({ generationId: generation.generationId, erpGuid: 'erp-lifecycle', action: 'activate' }).lifecycleState, 'active');
+  const pending = api.transition({ generationId: generation.generationId, erpGuid: 'erp-lifecycle', action: 'cleanup_pending' });
+  assert.equal(pending.lifecycleState, 'cleanup_pending');
   assert.throws(
     () => api.transition({ generationId: generation.generationId, erpGuid: 'erp-lifecycle', action: 'activate' }),
     (error) => error.code === 'INVALID_GENERATION_TRANSITION',
   );
-
-  const pending = api.transition({ generationId: generation.generationId, erpGuid: 'erp-lifecycle', action: 'cleanup_pending' });
-  assert.equal(pending.lifecycleState, 'cleanup_pending');
   const repair = api.transition({ generationId: generation.generationId, erpGuid: 'erp-lifecycle', action: 'manual_repair' });
   assert.equal(repair.lifecycleState, 'manual_repair');
 
