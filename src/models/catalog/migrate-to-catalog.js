@@ -95,6 +95,8 @@ export function createCatalogMigrationOpener({
     // the normal process entrypoint.
     process.umask(process.umask() | 0o077);
   } else {
+    // Direct non-production opener calls must not inherit permissive creation defaults.
+    process.umask(process.umask() | 0o077);
     fs.mkdirSync(resolvedDataDir, { recursive: true });
   }
   const catalogPath = (relativePath, label) =>
