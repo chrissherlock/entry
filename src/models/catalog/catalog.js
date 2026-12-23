@@ -3990,7 +3990,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       appDbPaths: Object.freeze(appDbPaths),
       fileTargets: Object.freeze(fileTargets),
       directoryTargets: Object.freeze(directoryTargets),
-      trustTargets: Object.freeze([...directoryTargets, ...fileTargets]),
+      trustTargets: Object.freeze([...directoryTargets, ...fileTargets]),\n      optionalTrustTargets: Object.freeze([\n        ...(erpDir ? [erpDir] : []),\n        `${dbPath}-wal`, `${dbPath}-shm`, `${dbPath}-journal`,\n        ...appDbPaths.flatMap((appDbPath) => [\n          appDbPath, `${appDbPath}-wal`, `${appDbPath}-shm`, `${appDbPath}-journal`,\n        ]),\n      ]),
     });
   }
 
@@ -4008,14 +4008,14 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       || expectedTargets.some((target, index) => target !== manifest.targetPaths[index])) {
       return false;
     }
-    const expectedPathSet = new Set(expectedTargets);
+    const expectedPathSet = new Set(expectedTargets);\n    const expectedOptionalTargets = (plan.optionalTrustTargets || []).map((target) => path.resolve(target)).sort();\n    if (new Set(expectedOptionalTargets).size !== expectedOptionalTargets.length\n      || expectedOptionalTargets.length !== manifest.optionalTargets.length\n      || expectedOptionalTargets.some((target, index) => target !== manifest.optionalTargets[index])) {\n      return false;\n    }\n    const optionalPathSet = new Set(expectedOptionalTargets);
     const inspectedPaths = new Set(manifest.manifest.map((entry) => entry?.path));
     const missingPaths = new Set(manifest.missingTargets);
     if (inspectedPaths.size !== manifest.manifest.length
       || missingPaths.size !== manifest.missingTargets.length
       || inspectedPaths.size + missingPaths.size !== expectedPathSet.size
       || [...inspectedPaths].some((target) => !expectedPathSet.has(target) || missingPaths.has(target))
-      || [...missingPaths].some((target) => !expectedPathSet.has(target))) {
+      || [...missingPaths].some((target) => !expectedPathSet.has(target) || !optionalPathSet.has(target))) {
       return false;
     }
     return expectedTargets.every((target) => inspectedPaths.has(target) || missingPaths.has(target))
@@ -4035,7 +4035,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       }
       return null;
     }
-    const manifest = options.storageTrustAuditor.auditTargets(plan.trustTargets);
+    const manifest = options.storageTrustAuditor.auditTargets(plan.trustTargets, {\n      optionalTargets: plan.optionalTrustTargets || [],\n    });
     if (options.requireStorageTrust === true && !hasCompleteCleanupTrustManifest(plan, manifest)) {
       throw new Error('Catalog storage trust auditor returned a manifest that does not exactly cover the immutable cleanup plan.');
     }
