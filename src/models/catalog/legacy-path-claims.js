@@ -139,8 +139,8 @@ function isStructuralSharedDirectory(relativePath) {
 }
 
 function readCatalogIdentityMaps(db) {
-  const systemRows = db.prepare('SELECT id, erp_guid FROM systems').all();
-  const moduleRows = db.prepare('SELECT module_guid, erp_guid, module_type FROM erp_modules').all();
+  const systemRows = db.prepare('SELECT id, erp_guid, slug, is_archived FROM systems').all();
+  const moduleRows = db.prepare('SELECT module_guid, erp_guid, module_type, status, db_filename FROM erp_modules').all();
   const systems = new Map();
   for (const row of systemRows) {
     const ref = opaqueRef('system', row.id);
@@ -153,7 +153,65 @@ function readCatalogIdentityMaps(db) {
     if (!modules.has(ref)) modules.set(ref, []);
     modules.get(ref).push(row);
   }
-  return { systems, modules };
+  return { systems, modules, systemRows, moduleRows };
+}
+
+function sameMultiset(left, right) {
+  if (left.length !== right.length) return false;
+  const counts = new Map();
+  for (const value of left) counts.set(value, (counts.get(value) || 0) + 1);
+  for (const value of right) {
+    const count = counts.get(value) || 0;
+    if (count === 0) return false;
+    if (count === 1) counts.delete(value);
+    else counts.set(value, count - 1);
+  }
+  return counts.size === 0;
+}
+
+function validateReportMatchesCatalog(report, maps) {
+  const systemSignatures = maps.systemRows.map((system) => JSON.stringify([
+    opaqueRef('system', system.id),
+    Boolean(system.is_archived),
+    shaFingerprint(system.slug ?? ''),
+    system.erp_guid ? shaFingerprint(String(system.erp_guid)) : null,
+  ]));
+  const reportedSystemSignatures = report.systems.map((system) => JSON.stringify([
+    system.systemRef,
+    system.isArchived,
+    system.slugFingerprint,
+    system.erpGuidFingerprint,
+  ]));
+  if (!sameMultiset(systemSignatures, reportedSystemSignatures)) {
+    throw plannerError('INVENTORY_CATALOG_SNAPSHOT_MISMATCH', 'Inventory system identities or path metadata no longer match the current Catalog.', 409);
+  }
+
+  const moduleSignatures = maps.moduleRows.map((module) => {
+    const erpGuid = String(module.erp_guid || '');
+    const matchingSystems = erpGuid
+      ? maps.systemRows.filter((system) => String(system.erp_guid || '') === erpGuid)
+      : [];
+    const ownerRef = matchingSystems.length === 1
+      ? opaqueRef('system', matchingSystems[0].id)
+      : opaqueRef('orphan-erp', erpGuid);
+    return JSON.stringify([
+      opaqueRef('module', module.module_guid),
+      ownerRef,
+      String(module.module_type ?? ''),
+      String(module.status ?? ''),
+      shaFingerprint(module.db_filename ?? ''),
+    ]);
+  });
+  const reportedModuleSignatures = report.modules.map((module) => JSON.stringify([
+    module.moduleRef,
+    module.ownerRef,
+    module.moduleType,
+    module.status,
+    module.pathFingerprint,
+  ]));
+  if (!sameMultiset(moduleSignatures, reportedModuleSignatures)) {
+    throw plannerError('INVENTORY_CATALOG_SNAPSHOT_MISMATCH', 'Inventory module identities or stored paths no longer match the current Catalog.', 409);
+  }
 }
 
 function resolveOwner(claim, maps) {
@@ -542,6 +600,7 @@ export function createCatalogLegacyPathPlanner({ catalogDb }) {
     const reportIdHmac = keyed(secret, 'catalog-legacy-report-id-v1', inventoryIdHmac + ':' + reportHmac);
     const planIdHmac = keyed(secret, 'catalog-legacy-plan-v1', inventoryIdHmac + ':' + reportHmac);
     const maps = readCatalogIdentityMaps(catalogDb);
+    validateReportMatchesCatalog(report, maps);
     const findingModuleRefs = new Set();
     const findingModuleTypes = new Set();
     const findingOwnerRefs = new Set();
