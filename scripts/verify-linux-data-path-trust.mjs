@@ -106,15 +106,18 @@ export function inspectLinuxDataPathObject({
  * Fail-closed Linux path trust check. Root and the configured service/operator
  * UID are trusted. The caller must supply an existing canonical absolute path.
  */
-export function verifyLinuxDataPathTrust({
-  target, serviceUser, serviceGroup, fsApi = fs, runner = spawnSync,
-  platform = process.platform,
+/**
+ * Build the Linux identity/group trust context once per audit invocation.
+ * The returned inspector can then be reused for every descendant without
+ * repeating passwd, supplementary-group and NSS enumeration.
+ */
+export function createLinuxDataPathTrustContext({
+  serviceUser, serviceGroup, fsApi = fs, runner = spawnSync, platform = process.platform,
 } = {}) {
   if (platform !== 'linux') throw new Error('Linux data-path trust verification is only available on Linux.');
-  if (typeof target !== 'string' || !target.startsWith('/') || !serviceUser || !serviceGroup) {
-    throw new Error('A canonical absolute target path, service user and service group are required.');
+  if (!serviceUser || !serviceGroup) {
+    throw new Error('A configured service user and service group are required.');
   }
-
   const uidResult = runner('id', ['-u', serviceUser], { encoding: 'utf8' });
   const gidResult = runner('getent', ['group', serviceGroup], { encoding: 'utf8' });
   if (uidResult.status !== 0 || gidResult.status !== 0) throw new Error('Cannot resolve the configured service UID and GID.');
@@ -201,6 +204,32 @@ export function verifyLinuxDataPathTrust({
       }
     }
   };
+  return Object.freeze({
+    serviceUid,
+    serviceGid,
+    inspectObject({ target, stat, objectType, approvedStickyAncestor = false } = {}) {
+      return inspectLinuxDataPathObject({
+        target, stat, objectType, serviceUid, serviceGid, assertTrustedGroup,
+        runner, approvedStickyAncestor,
+      });
+    },
+  });
+}
+
+export function verifyLinuxDataPathTrust({
+  target, serviceUser, serviceGroup, fsApi = fs, runner = spawnSync,
+  platform = process.platform,
+} = {}) {
+  if (platform !== 'linux') throw new Error('Linux data-path trust verification is only available on Linux.');
+  if (typeof target !== 'string' || !target.startsWith('/') || !serviceUser || !serviceGroup) {
+    throw new Error('A canonical absolute target path, service user and service group are required.');
+  }
+
+  const trustContext = createLinuxDataPathTrustContext({
+    serviceUser, serviceGroup, fsApi, runner, platform,
+  });
+  const { serviceUid, serviceGid } = trustContext;
+
 
   const root = fsApi.realpathSync('/');
   const absoluteTarget = fsApi.realpathSync(target);
@@ -223,14 +252,10 @@ export function verifyLinuxDataPathTrust({
     if (stickyRootAncestor && !approvedStickyAncestor) {
       throw new Error('Sticky shared ancestor is not an approved system temporary directory: ' + component);
     }
-    inspectLinuxDataPathObject({
+    trustContext.inspectObject({
       target: component,
       stat,
       objectType: 'directory',
-      serviceUid,
-      serviceGid,
-      assertTrustedGroup,
-      runner,
       approvedStickyAncestor,
     });
   }
