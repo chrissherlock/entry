@@ -4008,14 +4008,20 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       || expectedTargets.some((target, index) => target !== manifest.targetPaths[index])) {
       return false;
     }
+    const expectedPathSet = new Set(expectedTargets);
     const inspectedPaths = new Set(manifest.manifest.map((entry) => entry?.path));
     const missingPaths = new Set(manifest.missingTargets);
     if (inspectedPaths.size !== manifest.manifest.length
-      || missingPaths.size !== manifest.missingTargets.length) {
+      || missingPaths.size !== manifest.missingTargets.length
+      || inspectedPaths.size + missingPaths.size !== expectedPathSet.size
+      || [...inspectedPaths].some((target) => !expectedPathSet.has(target) || missingPaths.has(target))
+      || [...missingPaths].some((target) => !expectedPathSet.has(target))) {
       return false;
     }
     return expectedTargets.every((target) => inspectedPaths.has(target) || missingPaths.has(target))
-      && manifest.manifest.every((entry) => entry && Object.isFrozen(entry) && typeof entry.path === 'string')
+      && manifest.manifest.every((entry) => entry && Object.isFrozen(entry)
+        && typeof entry.path === 'string'
+        && (entry.objectType === 'file' || entry.objectType === 'directory'))
       && manifest.missingTargets.every((target) => typeof target === 'string');
   }
 
