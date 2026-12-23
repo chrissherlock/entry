@@ -643,3 +643,10 @@ Full-data clone also creates a per-system ERP database when `attachErpStoreToCon
 #### Lazy tenant context opening
 
 `getSystemContext()` is also a filesystem entrypoint: before `createDatabase()` opens Books storage or creates an attachment directory, it now audits the complete DATA_DIR and validates the existing Books DB plus its sidecars. A missing Books DB fails closed rather than being silently recreated. The same preflight ensures the attachment and ERP directories and reserves a missing ERP DB before `attachErpStoreToContext()` opens it. Cached contexts that need a lazy ERP attachment also pass through the ERP preflight. If opening fails, newly created ERP DBs/sidecars/directories are rolled back and partially opened Books/ERP handles are closed.
+### 2026-12-24 — Promotion and restore safety-backup destinations
+
+The promotion path writes a pre-promotion ZIP into `DATA_DIR/backups/`; this was a direct file write without a fresh DATA_DIR trust audit or exclusive-create semantics. It now validates a complete root manifest, confirms the backup parent is a non-symlink directory present in that manifest, rejects an existing destination, and writes through an exclusive `wx` file descriptor with owner-only mode. A failed write removes only the file created by that attempt.
+
+Restore-overwrite also creates a pre-restore Books DB safety backup. The path is now checked for collision during the initial preflight, before closing the target context, checked again immediately before copying, and copied with `COPYFILE_EXCL` so a path that appears after preflight is not overwritten.
+
+Regression tests now force deterministic promotion and restore backup-name collisions and assert that operator sentinel files survive. The existing promotion and restore round-trip tests continue to assert successful safety-backup creation. Tests are authored but not executed.
