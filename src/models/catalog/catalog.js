@@ -699,14 +699,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       `);
     }
 
-    // Backfill erp_guid + erp_modules for any existing systems on startup
-    for (const row of catalogDb
-      .prepare('SELECT id, slug, erp_guid, erp_db_filename, db_filename, enabled_modules_json FROM systems')
-      .all()) {
-      ensureSystemErpRegistration(row);
-    }
-
-    // Ensure default catalog settings row exists
+    // Ensure default Catalog settings exist before the path-claim key migration.
     catalogDb
       .prepare(
         `INSERT OR IGNORE INTO catalog_settings (id, country, timezone, locale, date_format, time_format, default_currency, updated_at)
@@ -714,11 +707,19 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       )
       .run(utcNowIso());
 
-    // Additive Catalog-owned path-generation and claim migration.
+    // Additive Catalog-owned path-generation and claim migrations.
     ensureCatalogPathClaimsSchema(catalogDb);
     ensureCatalogPathReservationApiSchema(catalogDb);
     ensureCatalogPathLegacySchema(catalogDb);
     ensureCatalogPathProvisioningSchema(catalogDb);
+
+    // Legacy rows remain deliberately unbound. This metadata-only backfill
+    // does not create tenant files or claim path ownership.
+    for (const row of catalogDb
+      .prepare('SELECT id, slug, erp_guid, erp_db_filename, db_filename, enabled_modules_json FROM systems')
+      .all()) {
+      ensureLegacySystemErpRegistration(row);
+    }
 
     // Ensure persistent catalog HMAC signing secret exists for signed Change Packages
     const existingSecret = catalogDb
@@ -802,6 +803,49 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       defaultCurrency: row?.defaultCurrency || 'AUD',
       updatedAt: row?.updatedAt || utcNowIso(),
     };
+  }
+
+  function ensureLegacySystemErpRegistration(sysRow) {
+    if (!sysRow || !sysRow.id) return;
+    const erpGuid = String(sysRow.erp_guid || sysRow.erpGuid || '').trim() || crypto.randomUUID();
+    const slug = String(sysRow.slug || '').trim() || 'default';
+    const erpDbFilename = String(sysRow.erp_db_filename || sysRow.erpDbFilename || '').trim() || `erps/${erpGuid}/erp.db`;
+    catalogDb.prepare('UPDATE systems SET erp_guid = ?, erp_db_filename = ? WHERE id = ?')
+      .run(erpGuid, erpDbFilename, sysRow.id);
+
+    const existing = catalogDb.prepare('SELECT module_type FROM erp_modules WHERE erp_guid = ?').all(erpGuid);
+    if (existing.length > 0) return;
+
+    let enabledSet;
+    try {
+      const parsed = JSON.parse(sysRow.enabled_modules_json || sysRow.enabledModulesJson || '["leases","loans","stock","payroll"]');
+      enabledSet = new Set(Array.isArray(parsed) ? parsed : ['leases', 'loans', 'stock', 'payroll']);
+    } catch {
+      enabledSet = new Set(['leases', 'loans', 'stock', 'payroll']);
+    }
+    const nowTs = utcNowIso();
+    const insertMod = catalogDb.prepare(
+      `INSERT INTO erp_modules (
+        module_guid, erp_guid, module_type, display_name, status, db_filename,
+        created_at, updated_at, path_generation_id
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, '')`
+    );
+    for (const moduleType of ERP_MODULE_TYPES) {
+      const appFolder = moduleType === 'leases' ? 'leasing' : moduleType;
+      const dbFilename = moduleType === 'books'
+        ? String(sysRow.db_filename || sysRow.dbFilename || '')
+        : `apps/${appFolder}/${slug}.db`;
+      insertMod.run(
+        crypto.randomUUID(),
+        erpGuid,
+        moduleType,
+        ERP_MODULE_LABELS[moduleType] || moduleType,
+        moduleType === 'books' || enabledSet.has(moduleType) ? 'active' : 'disabled',
+        dbFilename,
+        nowTs,
+        nowTs
+      );
+    }
   }
 
   function getCatalogSettings() {
