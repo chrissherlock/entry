@@ -9,7 +9,7 @@ import { auditCatalogStorageTargets } from '../../../scripts/catalog-storage-tru
 const RealDate = Date;
 
 test('Signed Change Packages enforce DEV -> TEST -> PROD verification gate, tamper checks, auto-backup, and preserve PROD entries', async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-pkg-promote-'));
+  const tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-pkg-promote-')));
   let catalog = null;
   const previousUmask = process.umask();
   try {
