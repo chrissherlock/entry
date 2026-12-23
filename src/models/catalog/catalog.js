@@ -471,6 +471,11 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     && options.storageTrustAuditor.dataDir !== canonicalDataDir) {
     throw new Error('Mandatory Catalog storage trust auditor must be bound to the exact canonical DATA_DIR.');
   }
+  if (options.requireStorageTrust === true) {
+    // Keep every runtime-created Catalog path private even when createCatalog()
+    // is called outside the normal process entrypoint.
+    process.umask(process.umask() | 0o077);
+  }
   const catalogStoragePath = (relativePath, label) =>
     resolveCatalogStoragePath(canonicalDataDir, relativePath, label);
   const catalogDatabasePath = (relativePath, label) => {
@@ -4514,27 +4519,72 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       ...plan.appTargets.map((target) => target.destDir),
     ]);
 
-    const writeAttachments = (plan) => {
-      fs.rmSync(plan.attachmentsDir, { recursive: true, force: true });
-      fs.mkdirSync(plan.attachmentsDir, { recursive: true });
-      for (let index = 0; index < attachmentFiles.length; index += 1) {
-        const dest = plan.attachmentPaths[index];
-        fs.mkdirSync(path.dirname(dest), { recursive: true });
-        fs.writeFileSync(dest, attachmentFiles[index].data);
+    const ensureRestoreDirectory = (target, verifiedDirectories, createdDirectories) => {
+      if (!(verifiedDirectories instanceof Set)) {
+        fs.mkdirSync(target, { recursive: true });
+        return;
+      }
+      const relative = path.relative(canonicalDataDir, target);
+      if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) {
+        throw new LedgerError('Restore directory is outside the canonical Catalog DATA_DIR.', 409);
+      }
+      let current = canonicalDataDir;
+      for (const component of relative.split(path.sep).filter(Boolean)) {
+        current = path.join(current, component);
+        if (verifiedDirectories.has(current)) continue;
+        // Non-recursive creation is deliberate: if a path appears after the
+        // preflight, EEXIST aborts rather than adopting an unaudited directory.
+        fs.mkdirSync(current, { mode: 0o700 });
+        verifiedDirectories.add(current);
+        createdDirectories.push(current);
       }
     };
 
-    const writeErpAndAppDbs = (plan) => {
+    const writeAttachments = (plan, {
+      replaceExisting = true,
+      verifiedDirectories = null,
+      createdDirectories = [],
+    } = {}) => {
+      if (replaceExisting) {
+        fs.rmSync(plan.attachmentsDir, { recursive: true, force: true });
+        fs.mkdirSync(plan.attachmentsDir, { recursive: true });
+      } else {
+        ensureRestoreDirectory(plan.attachmentsDir, verifiedDirectories, createdDirectories);
+      }
+      for (let index = 0; index < attachmentFiles.length; index += 1) {
+        const dest = plan.attachmentPaths[index];
+        if (replaceExisting) fs.mkdirSync(path.dirname(dest), { recursive: true });
+        else ensureRestoreDirectory(path.dirname(dest), verifiedDirectories, createdDirectories);
+        if (replaceExisting) fs.writeFileSync(dest, attachmentFiles[index].data);
+        else fs.writeFileSync(dest, attachmentFiles[index].data, { flag: 'wx' });
+      }
+    };
+
+    const writeErpAndAppDbs = (plan, {
+      replaceExisting = true,
+      verifiedDirectories = null,
+      createdDirectories = [],
+    } = {}) => {
       notifySystemDeleted(plan.targetIdentity.slug);
       if (erpDbBytes && plan.erpDbPath) {
-        fs.mkdirSync(path.dirname(plan.erpDbPath), { recursive: true });
-        for (const sidecar of plan.erpSidecars) fs.rmSync(sidecar, { force: true });
-        fs.writeFileSync(plan.erpDbPath, erpDbBytes);
+        if (replaceExisting) fs.mkdirSync(path.dirname(plan.erpDbPath), { recursive: true });
+        else ensureRestoreDirectory(path.dirname(plan.erpDbPath), verifiedDirectories, createdDirectories);
+        if (replaceExisting) {
+          for (const sidecar of plan.erpSidecars) fs.rmSync(sidecar, { force: true });
+          fs.writeFileSync(plan.erpDbPath, erpDbBytes);
+        } else {
+          fs.writeFileSync(plan.erpDbPath, erpDbBytes, { flag: 'wx' });
+        }
       }
       for (const target of plan.appTargets) {
-        fs.mkdirSync(target.destDir, { recursive: true });
-        for (const sidecar of target.sidecars) fs.rmSync(sidecar, { force: true });
-        fs.writeFileSync(target.destPath, target.data);
+        if (replaceExisting) fs.mkdirSync(target.destDir, { recursive: true });
+        else ensureRestoreDirectory(target.destDir, verifiedDirectories, createdDirectories);
+        if (replaceExisting) {
+          for (const sidecar of target.sidecars) fs.rmSync(sidecar, { force: true });
+          fs.writeFileSync(target.destPath, target.data);
+        } else {
+          fs.writeFileSync(target.destPath, target.data, { flag: 'wx' });
+        }
       }
     };
 
@@ -4662,9 +4712,48 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       targetErpDbPath: erpDbPath,
     });
 
+    const newSystemDir = catalogStoragePath(`systems/${slug}`, 'Restored system directory');
+    const newRestoreDestinations = [
+      newSystemDir,
+      restorePlan.booksDbPath,
+      ...restorePlan.booksSidecars,
+      restorePlan.attachmentsDir,
+      path.dirname(restorePlan.erpDbPath),
+      restorePlan.erpDbPath,
+      ...restorePlan.erpSidecars,
+      ...restorePlan.appTargets.flatMap((target) => [target.destPath, ...target.sidecars]),
+    ];
+    let verifiedDirectories = null;
+    if (options.requireStorageTrust === true) {
+      const rootManifest = options.storageTrustAuditor.auditTargets([canonicalDataDir]);
+      if (!hasCompleteStorageTrustManifest([canonicalDataDir], [], rootManifest)) {
+        throw new Error('A complete DATA_DIR trust manifest is required before restoring a new Catalog system.');
+      }
+      verifiedDirectories = new Set(rootManifest.manifest
+        .filter((entry) => entry.objectType === 'directory')
+        .map((entry) => entry.path));
+    }
+    // A new restore must never remove or overwrite stale filesystem objects
+    // left behind by an earlier failed operation or created outside Catalog.
+    for (const destination of newRestoreDestinations) {
+      try {
+        fs.lstatSync(destination);
+      } catch (error) {
+        if (error.code === 'ENOENT') continue;
+        throw error;
+      }
+      throw new LedgerError('Restore-as-new destination already exists; refusing to overwrite Catalog storage: ' + destination, 409);
+    }
+
+    const createdRestoreDirectories = [];
     try {
-      fs.writeFileSync(restorePlan.booksDbPath, dbBytes);
-      writeAttachments(restorePlan);
+      ensureRestoreDirectory(newSystemDir, verifiedDirectories, createdRestoreDirectories);
+      fs.writeFileSync(restorePlan.booksDbPath, dbBytes, { flag: 'wx' });
+      writeAttachments(restorePlan, {
+        replaceExisting: false,
+        verifiedDirectories,
+        createdDirectories: createdRestoreDirectories,
+      });
 
       // Open restored DB, ensure migrations, and sync ledger #1's name with finalName
       const db = createDatabase(dbPath, { attachmentsDir });
@@ -4692,7 +4781,11 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       });
 
       closeSystemContext(registered.slug);
-      writeErpAndAppDbs(restorePlan);
+      writeErpAndAppDbs(restorePlan, {
+        replaceExisting: false,
+        verifiedDirectories,
+        createdDirectories: createdRestoreDirectories,
+      });
 
       recordCatalogEvent(actorUsername, 'system.restore', registered.slug, registered.name, {
         attachmentsRestored: attachmentFiles.length,
@@ -4710,11 +4803,21 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       };
     } catch (err) {
       closeSystemContext(slug);
-      fs.rmSync(dbPath, { force: true });
-      fs.rmSync(`${dbPath}-wal`, { force: true });
-      fs.rmSync(`${dbPath}-shm`, { force: true });
-      fs.rmSync(`${dbPath}-journal`, { force: true });
-      fs.rmSync(catalogStoragePath(`systems/${slug}`, 'System directory'), { recursive: true, force: true });
+      const createdFiles = [
+        restorePlan.booksDbPath,
+        ...restorePlan.booksSidecars,
+        ...(restorePlan.erpDbPath ? [restorePlan.erpDbPath, ...restorePlan.erpSidecars] : []),
+        ...restorePlan.appTargets.flatMap((target) => [target.destPath, ...target.sidecars]),
+      ];
+      for (const target of createdFiles) fs.rmSync(target, { force: true });
+      fs.rmSync(restorePlan.attachmentsDir, { recursive: true, force: true });
+      for (const directory of [...createdRestoreDirectories].reverse()) {
+        try {
+          fs.rmdirSync(directory);
+        } catch {
+          // Only remove directories created by this attempt, and only when empty.
+        }
+      }
       throw err;
     }
   }
