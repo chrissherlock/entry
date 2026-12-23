@@ -507,3 +507,7 @@ Before completing setup, the token path is checked against the DATA_DIR trust ma
 ### Restore-overwrite directory recreation assurance — 24 December 2026
 
 Restore-overwrite now recreates attachment, ERP and satellite directories component-by-component beneath the refreshed trust manifest instead of recursive mkdir. Existing attachment roots, files, DBs and sidecars are revalidated as non-symlink expected object types before replacement; missing destinations use exclusive creation. New-restore rollback is limited to tracked files and empty directories.
+
+### Catalog object-inspection result integrity — 24 December 2026
+
+Catalog trust-manifest construction now fails closed unless each Linux/macOS object inspection returns an explicit `verified: true` attestation. Arbitrary objects or missing/malformed results can no longer be interpreted as successful security inspection. Both recursive descendant traversal and complete destructive-operation target auditing enforce this contract; regression tests cover null, undefined, empty, unrelated and negative attestation results. Execution evidence remains pending for the current PR head.
