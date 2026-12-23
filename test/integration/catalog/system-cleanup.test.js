@@ -88,6 +88,7 @@ test('Issue #780: deleteSystem preflights before Catalog rows, listeners, or fil
     catalog = createCatalog(dataDir, {
       skipAutoSeed: true,
       storageTrustAuditor: {
+        dataDir,
         auditTargets(targets) {
           assert.ok(targets.length > 1);
           throw unsafe;
@@ -118,6 +119,7 @@ test('Issue #780: tutorial reset preflights every system before deleting the fir
     catalog = createCatalog(dataDir, {
       skipAutoSeed: true,
       storageTrustAuditor: {
+        dataDir,
         auditTargets() {
           calls += 1;
           if (calls === 2) throw unsafe;
@@ -151,6 +153,7 @@ test('Issue #780: destructive cleanup rejects a trust manifest that omits planne
       skipAutoSeed: true,
       requireStorageTrust: true,
       storageTrustAuditor: {
+        dataDir,
         auditTargets(targets) {
           return Object.freeze({
             dataDir,
@@ -189,6 +192,7 @@ test('Issue #780: cleanup explicitly classifies only known optional targets and 
     catalog = createCatalog(dataDir, {
       skipAutoSeed: true,
       storageTrustAuditor: {
+        dataDir,
         auditTargets(targets, { optionalTargets = [] } = {}) {
           auditCalls += 1;
           capturedTargets = targets;
@@ -224,6 +228,7 @@ test('Issue #780: failed post-close trust refresh aborts deletion before Catalog
     catalog = createCatalog(dataDir, {
       skipAutoSeed: true,
       storageTrustAuditor: {
+        dataDir,
         auditTargets() {
           calls += 1;
           if (calls === 2) throw unsafe;
@@ -252,6 +257,7 @@ test('Issue #780: tutorial reset refreshes every target before deleting the firs
     catalog = createCatalog(dataDir, {
       skipAutoSeed: true,
       storageTrustAuditor: {
+        dataDir,
         auditTargets() {
           calls += 1;
           if (calls === 4) throw unsafe;
@@ -286,6 +292,7 @@ test('Issue #780: production-required cleanup accepts only an exact auditor mani
       skipAutoSeed: true,
       requireStorageTrust: true,
       storageTrustAuditor: {
+        dataDir,
         auditTargets(targets, { optionalTargets = [] } = {}) {
           auditCalls += 1;
           return auditCatalogStorageTargets({
@@ -317,6 +324,7 @@ test('Issue #780: production-required cleanup rejects a manifest that understate
       skipAutoSeed: true,
       requireStorageTrust: true,
       storageTrustAuditor: {
+        dataDir,
         auditTargets(targets, { optionalTargets = [] } = {}) {
           const valid = auditCatalogStorageTargets({
             dataDir,
@@ -375,4 +383,23 @@ test('Issue #780: mandatory-trust createCatalog cannot recursively create an unv
     /requires DATA_DIR to be verified and created before createCatalog/
   );
   assert.equal(fs.existsSync(dataDir), false, 'mandatory-trust factory must not create an unverified path');
+});
+
+
+test('Issue #780: mandatory-trust createCatalog requires an auditor bound to the exact DATA_DIR', (t) => {
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-auditor-binding-'));
+  const dataDir = path.join(parent, 'catalog');
+  const otherDataDir = path.join(parent, 'other');
+  fs.mkdirSync(dataDir, { mode: 0o700 });
+  fs.mkdirSync(otherDataDir, { mode: 0o700 });
+  t.after(() => fs.rmSync(parent, { recursive: true, force: true }));
+
+  assert.throws(
+    () => createCatalog(dataDir, {
+      requireStorageTrust: true,
+      storageTrustAuditor: { dataDir: otherDataDir, auditTargets: () => Object.freeze({}) },
+    }),
+    /must be bound to the exact canonical DATA_DIR/
+  );
+  assert.equal(fs.existsSync(path.join(dataDir, 'catalog.db')), false);
 });
