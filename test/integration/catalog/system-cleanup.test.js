@@ -8,7 +8,9 @@ import { createCatalog } from '../../../src/models/catalog/catalog.js';
 import { auditCatalogStorageTargets } from '../../../scripts/catalog-storage-trust.mjs';
 
 function makeTempDir(prefix) {
-  return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  // Catalog trust auditors are bound to the canonical DATA_DIR. macOS commonly
+  // exposes temporary paths through /var while realpath resolves /private/var.
+  return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
 }
 
 test('Issue #96: deleteSystem and resetTutorialSystems clean up erp.db, erp_modules, and satellite DBs', async () => {
