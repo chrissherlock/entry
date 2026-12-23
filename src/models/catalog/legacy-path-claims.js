@@ -167,34 +167,26 @@ function resolveOwner(claim, maps) {
   let moduleType = null;
   let identityConflict = systemRows.length > 1 || moduleRows.length > 1;
 
-  if (module && system) {
-    const moduleErpGuid = String(module.erp_guid || '');
-    const systemErpGuid = String(system.erp_guid || '');
-    if (moduleErpGuid && systemErpGuid && moduleErpGuid === systemErpGuid) {
-      erpGuid = moduleErpGuid;
-      moduleGuid = String(module.module_guid);
-      moduleType = String(module.module_type);
-    } else {
+  if (system && system.erp_guid) erpGuid = String(system.erp_guid);
+  if (module && module.erp_guid) {
+    const moduleErpGuid = String(module.erp_guid);
+    if (erpGuid && erpGuid !== moduleErpGuid) {
       identityConflict = true;
-    }
-  } else if (module && !system) {
-    const moduleErpGuid = String(module.erp_guid || '');
-    if (moduleErpGuid) {
+    } else {
       erpGuid = moduleErpGuid;
       moduleGuid = String(module.module_guid);
       moduleType = String(module.module_type);
     }
-  } else if (system && !claim.moduleRef) {
-    const systemErpGuid = String(system.erp_guid || '');
-    if (systemErpGuid) erpGuid = systemErpGuid;
-  } else if (system && claim.moduleRef) {
-    const systemErpGuid = String(system.erp_guid || '');
-    if (systemErpGuid) erpGuid = systemErpGuid;
+  } else if (claim.moduleRef) {
     identityConflict = true;
   }
 
-  if (identityConflict) {
+  if (systemRows.length > 1) {
     erpGuid = null;
+    moduleGuid = null;
+    moduleType = null;
+  }
+  if (identityConflict) {
     moduleGuid = null;
     moduleType = null;
   }
