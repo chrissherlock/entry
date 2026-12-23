@@ -582,7 +582,7 @@ export function ensureCatalogPathLegacySchema(db) {
   `);
 
   const currentVersion = Number(db.prepare('SELECT MAX(version) AS version FROM catalog_path_schema_migrations').get()?.version || 0);
-  if (currentVersion > 4) {
+  if (currentVersion > 5) {
     throw new Error('Catalog legacy path schema version ' + currentVersion + ' is newer than this application supports.');
   }
   db.prepare('INSERT OR IGNORE INTO catalog_path_schema_migrations (version, applied_at) VALUES (3, ?)')
