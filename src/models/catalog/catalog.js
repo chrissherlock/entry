@@ -4972,15 +4972,24 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       createdDirectories = [],
       createdFiles = [],
     } = {}) => {
-      if (replaceExisting) {
+      if (replaceExisting && catalogPathExists(plan.attachmentsDir)) {
+        const attachmentsStat = fs.lstatSync(plan.attachmentsDir);
+        if (attachmentsStat.isSymbolicLink() || !attachmentsStat.isDirectory()) {
+          throw new LedgerError('Restore attachment destination changed to an unsafe filesystem object.', 409);
+        }
         fs.rmSync(plan.attachmentsDir, { recursive: true, force: true });
       }
       ensureRestoreDirectory(plan.attachmentsDir, verifiedDirectories, createdDirectories);
       for (let index = 0; index < attachmentFiles.length; index += 1) {
         const dest = plan.attachmentPaths[index];
         ensureRestoreDirectory(path.dirname(dest), verifiedDirectories, createdDirectories);
-        if (replaceExisting) fs.writeFileSync(dest, attachmentFiles[index].data);
-        else {
+        if (replaceExisting && catalogPathExists(dest)) {
+          const destinationStat = fs.lstatSync(dest);
+          if (destinationStat.isSymbolicLink() || !destinationStat.isFile()) {
+            throw new LedgerError('Restore attachment file destination changed to an unsafe filesystem object: ' + dest, 409);
+          }
+          fs.writeFileSync(dest, attachmentFiles[index].data);
+        } else {
           fs.writeFileSync(dest, attachmentFiles[index].data, { flag: 'wx' });
           createdFiles.push(dest);
         }
@@ -4997,8 +5006,23 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       if (erpDbBytes && plan.erpDbPath) {
         ensureRestoreDirectory(path.dirname(plan.erpDbPath), verifiedDirectories, createdDirectories);
         if (replaceExisting) {
-          for (const sidecar of plan.erpSidecars) fs.rmSync(sidecar, { force: true });
-          fs.writeFileSync(plan.erpDbPath, erpDbBytes);
+          for (const sidecar of plan.erpSidecars) {
+            if (!catalogPathExists(sidecar)) continue;
+            const sidecarStat = fs.lstatSync(sidecar);
+            if (sidecarStat.isSymbolicLink() || !sidecarStat.isFile()) {
+              throw new LedgerError('ERP restore sidecar changed to an unsafe filesystem object: ' + sidecar, 409);
+            }
+            fs.rmSync(sidecar, { force: true });
+          }
+          if (catalogPathExists(plan.erpDbPath)) {
+            const erpStat = fs.lstatSync(plan.erpDbPath);
+            if (erpStat.isSymbolicLink() || !erpStat.isFile()) {
+              throw new LedgerError('ERP restore destination changed to an unsafe filesystem object.', 409);
+            }
+            fs.writeFileSync(plan.erpDbPath, erpDbBytes);
+          } else {
+            fs.writeFileSync(plan.erpDbPath, erpDbBytes, { flag: 'wx' });
+          }
         } else {
           fs.writeFileSync(plan.erpDbPath, erpDbBytes, { flag: 'wx' });
           createdFiles.push(plan.erpDbPath);
@@ -5007,8 +5031,23 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       for (const target of plan.appTargets) {
         ensureRestoreDirectory(target.destDir, verifiedDirectories, createdDirectories);
         if (replaceExisting) {
-          for (const sidecar of target.sidecars) fs.rmSync(sidecar, { force: true });
-          fs.writeFileSync(target.destPath, target.data);
+          for (const sidecar of target.sidecars) {
+            if (!catalogPathExists(sidecar)) continue;
+            const sidecarStat = fs.lstatSync(sidecar);
+            if (sidecarStat.isSymbolicLink() || !sidecarStat.isFile()) {
+              throw new LedgerError('Satellite restore sidecar changed to an unsafe filesystem object: ' + sidecar, 409);
+            }
+            fs.rmSync(sidecar, { force: true });
+          }
+          if (catalogPathExists(target.destPath)) {
+            const appStat = fs.lstatSync(target.destPath);
+            if (appStat.isSymbolicLink() || !appStat.isFile()) {
+              throw new LedgerError('Satellite restore destination changed to an unsafe filesystem object: ' + target.destPath, 409);
+            }
+            fs.writeFileSync(target.destPath, target.data);
+          } else {
+            fs.writeFileSync(target.destPath, target.data, { flag: 'wx' });
+          }
         } else {
           fs.writeFileSync(target.destPath, target.data, { flag: 'wx' });
           createdFiles.push(target.destPath);
