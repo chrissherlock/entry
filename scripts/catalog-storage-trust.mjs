@@ -35,6 +35,7 @@ function assertContainedTarget(dataDir, target) {
 export function auditCatalogStorageTargets({
   dataDir,
   targets,
+  optionalTargets = [],
   inspectObject,
   fsApi = fs,
   maxObjects = 100_000,
@@ -42,7 +43,8 @@ export function auditCatalogStorageTargets({
 } = {}) {
   if (typeof dataDir !== 'string' || !path.isAbsolute(dataDir)
     || typeof inspectObject !== 'function'
-    || !Array.isArray(targets) || targets.length === 0) {
+    || !Array.isArray(targets) || targets.length === 0
+    || !Array.isArray(optionalTargets)) {
     throw new Error('A canonical DATA_DIR, complete target list and object inspector are required.');
   }
   const canonicalDataDir = fsApi.realpathSync(dataDir);
@@ -51,6 +53,16 @@ export function auditCatalogStorageTargets({
   }
   const targetList = Object.freeze([...targets]);
   const canonicalTargets = targetList.map((target) => assertContainedTarget(canonicalDataDir, target));
+  const canonicalOptionalTargets = optionalTargets.map((target) => assertContainedTarget(canonicalDataDir, target));
+  const duplicateOptionalTargets = canonicalOptionalTargets.filter((target, index) => canonicalOptionalTargets.indexOf(target) !== index);
+  if (duplicateOptionalTargets.length) {
+    throw new Error('Catalog optional trust target list contains duplicate normalized paths.');
+  }
+  const targetSet = new Set(canonicalTargets);
+  if (canonicalOptionalTargets.some((target) => !targetSet.has(target))) {
+    throw new Error('Catalog optional trust targets must be included in the complete target list.');
+  }
+  const optionalTargetSet = new Set(canonicalOptionalTargets);
   const duplicateTargets = canonicalTargets.filter((target, index) => canonicalTargets.indexOf(target) !== index);
   if (duplicateTargets.length) {
     throw new Error('Catalog trust target list contains duplicate normalized paths: ' + [...new Set(duplicateTargets)].join(', '));
