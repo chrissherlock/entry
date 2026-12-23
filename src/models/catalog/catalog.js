@@ -4531,7 +4531,13 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       let current = canonicalDataDir;
       for (const component of relative.split(path.sep).filter(Boolean)) {
         current = path.join(current, component);
-        if (verifiedDirectories.has(current)) continue;
+        if (verifiedDirectories.has(current)) {
+          const stat = fs.lstatSync(current);
+          if (stat.isSymbolicLink() || !stat.isDirectory()) {
+            throw new LedgerError('A previously audited restore parent changed filesystem type: ' + current, 409);
+          }
+          continue;
+        }
         // Non-recursive creation is deliberate: if a path appears after the
         // preflight, EEXIST aborts rather than adopting an unaudited directory.
         fs.mkdirSync(current, { mode: 0o700 });
