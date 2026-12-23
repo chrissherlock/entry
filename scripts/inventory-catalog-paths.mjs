@@ -9,10 +9,6 @@ const SATELLITE_APP_DIRS = [
   'leasing', 'leases', 'loans', 'stock', 'payroll', 'treasury',
   'payables', 'receivables', 'tax', 'assets', 'projects', 'investments',
 ];
-const APP_MODULE_TYPES = [
-  'leases', 'loans', 'stock', 'payroll', 'treasury',
-  'payables', 'receivables', 'tax', 'assets', 'projects', 'investments',
-];
 const RESERVED_DEVICE_STEM = /^(?:con|prn|aux|nul|clock[$]|conin[$]|conout[$]|com[1-9¹²³]|lpt[1-9¹²³])$/i;
 const SQLITE_SIDECARS = ['-wal', '-shm', '-journal'];
 
