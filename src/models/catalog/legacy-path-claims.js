@@ -659,8 +659,7 @@ export function createCatalogLegacyPathPlanner({ catalogDb }) {
       if (!object.relativePath || isStructuralSharedDirectory(object.relativePath)) continue;
       const objectPath = deriveCatalogPathFingerprints(object.relativePath, secret);
       const covered = claimedPaths.some((claimPath) =>
-        objectPath.comparisonPath === claimPath.comparisonPath ||
-        objectPath.comparisonPath.startsWith(claimPath.comparisonPath + '/'));
+        objectPath.prefixFingerprints.includes(claimPath.comparisonKey));
       if (!covered) {
         sourceClaims.push({
           source: 'filesystem-object',
@@ -718,7 +717,6 @@ export function createCatalogLegacyPathPlanner({ catalogDb }) {
         moduleType: resolution.moduleType,
         targetRole: source.role,
         canonicalRelativePath: fingerprintSet.canonicalRelativePath,
-        comparisonPath: fingerprintSet.comparisonPath,
         comparisonKey: fingerprintSet.comparisonKey,
         componentDepth: fingerprintSet.componentDepth,
         prefixFingerprints: [...fingerprintSet.prefixFingerprints],
