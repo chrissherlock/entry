@@ -3968,6 +3968,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const appDbPaths = SATELLITE_APP_DIRS.map((appDir) =>
       catalogDatabasePath(`apps/${appDir}/${sys.slug}.db`, 'Module database path')
     );
+    const appDirectoryPaths = SATELLITE_APP_DIRS.map((appDir) =>
+      catalogStoragePath(`apps/${appDir}`, 'Module storage directory')
+    );
     const fileTargets = [
       dbPath,
       `${dbPath}-wal`,
@@ -3980,7 +3983,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         `${appDbPath}-journal`,
       ]),
     ];
-    const directoryTargets = [systemDir, ...(erpDir ? [erpDir] : [])];
+    const directoryTargets = [systemDir, ...(erpDir ? [erpDir] : []), ...appDirectoryPaths];
     return Object.freeze({
       slug: sys.slug,
       erpGuid: sys.erpGuid || '',
@@ -3989,14 +3992,13 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       erpDir,
       appDbPaths: Object.freeze(appDbPaths),
       fileTargets: Object.freeze(fileTargets),
+      appDirectoryPaths: Object.freeze(appDirectoryPaths),
       directoryTargets: Object.freeze(directoryTargets),
       trustTargets: Object.freeze([...directoryTargets, ...fileTargets]),
       optionalTrustTargets: Object.freeze([
         ...(erpDir ? [erpDir] : []),
         `${dbPath}-wal`, `${dbPath}-shm`, `${dbPath}-journal`,
-        ...appDbPaths.flatMap((appDbPath) => [
-          appDbPath, `${appDbPath}-wal`, `${appDbPath}-shm`, `${appDbPath}-journal`,
-        ]),
+        ...appDirectoryPaths,
       ]),
     });
   }
@@ -4486,12 +4488,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       ...plan.booksSidecars,
       ...(plan.preRestoreBackupPath ? [plan.preRestoreBackupPath] : []),
       plan.attachmentsDir,
-      ...(plan.erpDbPath ? [path.dirname(plan.erpDbPath), plan.erpDbPath, ...plan.erpSidecars] : []),
-      ...plan.appTargets.flatMap((target) => [
-        target.destDir,
-        target.destPath,
-        ...target.sidecars,
-      ]),
+      ...(plan.erpDbPath ? [path.dirname(plan.erpDbPath)] : []),
+      ...plan.appTargets.map((target) => target.destDir),
     ]);
 
     const writeAttachments = (plan) => {
