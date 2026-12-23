@@ -560,3 +560,18 @@ Regression tests cover Linux and macOS verifier invocation, owner-only leaf mode
 The factory's mandatory-trust path also now requires DATA_DIR to exist as a non-symlink directory before it proceeds; it does not recursively create DATA_DIR when `requireStorageTrust: true`. This prevents a direct caller from bypassing the pre-creation parent check by supplying an auditor and asking the factory to create an unverified path. A regression test asserts that a missing DATA_DIR remains absent. The test remains unexecuted.
 
 The mandatory-trust factory also binds the injected auditor to the exact canonical DATA_DIR: `storageTrustAuditor.dataDir` must equal the directory `createCatalog()` is opening. This prevents a correctly constructed auditor for one root from being reused while opening a different root. A regression test supplies a mismatched root and asserts rejection before the Catalog database is created. The test remains unexecuted.
+
+### 2026-12-24 — Guard the Catalog migration opener before filesystem mutation
+
+A source audit found that the exported `openOrMigrateCatalog()` path in `src/models/catalog/migrate-to-catalog.js` called `fs.mkdirSync(resolvedDataDir, { recursive: true })` before invoking the guarded Catalog factory. In production, a direct opener call without mandatory trust options could therefore create DATA_DIR before `createCatalog()` rejected the call. If a legacy `ledger.db` existed, the migration path could proceed to create a durable migration marker and working/backup artifacts before reaching the factory guard.
+
+The opener now applies the production trust requirement at its own entry boundary, before any filesystem mutation. With mandatory trust enabled it:
+- requires an existing, non-symlink DATA_DIR (the normal process bootstrap must verify/create it first);
+- requires the auditor to be bound to the exact canonical DATA_DIR;
+- audits the complete existing DATA_DIR tree before reading or migrating legacy data;
+- validates that the root audit returns a frozen manifest containing the DATA_DIR root; and
+- applies owner-only umask before creating migration working files.
+
+The non-production legacy path retains its existing recursive directory-creation behaviour when mandatory trust is not requested. The normal `src/index.js` startup already establishes the directory and passes the auditor; this change closes the separate exported migration-opener entry point.
+
+Regression tests were added for refusal before creating a missing DATA_DIR and for rejection of an unsafe existing legacy database before migration marker, snapshot or backup creation. These changes are authored but **not yet executed**. They do not establish native macOS behaviour or eliminate path-based TOCTOU races.
