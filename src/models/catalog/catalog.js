@@ -2148,6 +2148,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       throw new LedgerError(
         'New Catalog provisioning is blocked until existing legacy system and module paths have an approved disposition and are bound to path generations under #660.',
         409,
+        'LEGACY_PATH_DISPOSITION_REQUIRED',
         { unboundSystems, unboundModules }
       );
     }
