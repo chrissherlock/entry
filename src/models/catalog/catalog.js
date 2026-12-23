@@ -4469,7 +4469,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           ...booksSidecars,
           ...(preRestoreBackupPath ? [preRestoreBackupPath] : []),
           attachmentsDir,
-          ...(targetErpDbPath ? [targetErpDbPath, ...erpSidecars] : []),
+          ...(targetErpDbPath ? [path.dirname(targetErpDbPath), targetErpDbPath, ...erpSidecars] : []),
           ...appTargets.flatMap((target) => [target.destDir, target.destPath, ...target.sidecars]),
         ]),
       });
@@ -4480,7 +4480,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       ...plan.booksSidecars,
       ...(plan.preRestoreBackupPath ? [plan.preRestoreBackupPath] : []),
       plan.attachmentsDir,
-      ...(plan.erpDbPath ? [plan.erpDbPath, ...plan.erpSidecars] : []),
+      ...(plan.erpDbPath ? [path.dirname(plan.erpDbPath), plan.erpDbPath, ...plan.erpSidecars] : []),
       ...plan.appTargets.flatMap((target) => [
         target.destDir,
         target.destPath,
