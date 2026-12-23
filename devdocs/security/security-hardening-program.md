@@ -489,3 +489,6 @@ The #780 follow-up caller audit found additional Catalog writes beyond Books cre
 New system creation now includes the ERP DB/sidecars and initially provisioned satellite DBs/sidecars in its trust and collision preflight, and exclusively reserves each new database. Direct module provisioning audits DATA_DIR before opening contexts, validates existing database objects, safely reserves missing ERP/satellite DBs, and tracks created files/directories for rollback. Existing trusted module DBs remain reusable for idempotent repeat provisioning.
 
 Regression coverage has been added for stale satellite target refusal, root-audit failure, successful missing-DB provisioning and repeat provisioning data preservation. Execution remains pending; no CI or native macOS result is claimed.
+#### Full-data clone ERP storage
+
+Full-data cloning now includes the new ERP GUID directory and `erp.db`/sidecars in its destination trust and collision preflight. The ERP DB is reserved exclusively before `attachErpStoreToContext()` opens it; rollback closes the cloned ERP handle and removes only tracked files/empty directories. Integration coverage asserts that a trusted clone has its ERP DB.
