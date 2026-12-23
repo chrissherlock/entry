@@ -369,3 +369,8 @@ The fixture now supplies an explicit \`/.\` suffix so that \`realpathSync()\` re
 Review of the newly reusable object-inspector API identified that its sticky-ancestor boolean could otherwise be supplied by a future caller without proving the path was one of the narrowly approved system temporary directories. Both Linux and macOS inspectors now independently validate the exception: it is accepted only for a root-owned directory with the sticky bit set and an exact path in that platform's approved ancestor set. It is rejected for regular files and arbitrary directories even if a caller passes the flag.
 
 Regression tests cover attempted use of the exception on arbitrary Linux and macOS directories. This is a defence-in-depth API-contract correction; existing DATA_DIR wrappers already calculated the exception from the approved path set. Verification is pending CI and native macOS testing.
+
+
+## 19. Preserve DATA_DIR verifier error compatibility — 24 December 2026
+
+The first rerun after correcting the canonical-root fixture exposed two existing macOS verifier tests that assert the prior directory-path error wording. The extracted inspector had changed the message while preserving the fail-closed behaviour. Both platform inspectors now retain the original directory-path error contract for symlink/non-directory components, while using separate regular-file wording for invalid file objects. This avoids an unnecessary compatibility regression for existing callers/tests. The second CI run failed on the macOS message assertions; a further run is required after this correction.
