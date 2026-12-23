@@ -767,6 +767,15 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     }
   }
 
+  function lstatPathIfExists(absolutePath) {
+    try {
+      return fs.lstatSync(absolutePath);
+    } catch (error) {
+      if (error?.code === 'ENOENT') return null;
+      throw error;
+    }
+  }
+
   function getSystemPaths(sysRow) {
     const erpGuid = sysRow.erpGuid || sysRow.erp_guid || '';
     const erpDbRel = sysRow.erpDbFilename || sysRow.erp_db_filename || (erpGuid ? `erps/${erpGuid}/erp.db` : '');
@@ -2238,7 +2247,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       let targetExists = false;
       for (const target of targets) {
         const absolutePath = resolveSafePath(resolvedDataDir, target.relativePath);
-        if (fs.existsSync(absolutePath)) {
+        if (lstatPathIfExists(absolutePath)) {
           targetExists = true;
           break;
         }
@@ -2283,8 +2292,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       let absolutePath;
       try {
         absolutePath = resolveSafePath(resolvedDataDir, claim.relativePath);
-        if (!fs.existsSync(absolutePath)) continue;
-        const stat = fs.lstatSync(absolutePath);
+        const stat = lstatPathIfExists(absolutePath);
+        if (!stat) continue;
         if (stat.isSymbolicLink()) {
           cleanupSafe = false;
           continue;
@@ -2321,7 +2330,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     ).get(reservation.generationId, reservation.generationId).count) > 0;
     const targetsAbsent = generation.claims.every((claim) => {
       try {
-        return !fs.existsSync(resolveSafePath(resolvedDataDir, claim.relativePath));
+        return !lstatPathIfExists(resolveSafePath(resolvedDataDir, claim.relativePath));
       } catch {
         return false;
       }
