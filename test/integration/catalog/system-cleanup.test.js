@@ -413,3 +413,50 @@ test('Issue #780: mandatory-trust createCatalog requires an auditor bound to the
   );
   assert.equal(fs.existsSync(path.join(dataDir, 'catalog.db')), false);
 });
+
+
+test('Issue #780 AC-32: malformed object-inspector attestation aborts cleanup before Catalog mutation', async () => {
+  const dataDir = makeTempDir('entry-cleanup-inspector-attestation-');
+  let catalog = null;
+  let rejectedTarget = null;
+  let listenerCalled = false;
+  try {
+    catalog = createCatalog(dataDir, {
+      skipAutoSeed: true,
+      requireStorageTrust: true,
+      storageTrustAuditor: {
+        dataDir,
+        auditTargets(targets, { optionalTargets = [] } = {}) {
+          return auditCatalogStorageTargets({
+            dataDir,
+            targets,
+            optionalTargets,
+            inspectObject: ({ target }) => target === rejectedTarget
+              ? Object.freeze({ verified: false })
+              : Object.freeze({ verified: true }),
+          });
+        },
+      },
+    });
+    const sys = catalog.createSystem({
+      name: 'Inspector Attestation Guard Corp',
+      provisionModulesNow: false,
+    }, 'admin');
+    const dbPath = path.join(dataDir, 'systems', sys.dbFilename);
+    assert.ok(fs.existsSync(dbPath));
+    catalog.onSystemDeleted(() => { listenerCalled = true; });
+
+    rejectedTarget = dbPath;
+    assert.throws(
+      () => catalog.deleteSystem(sys.id, 'admin'),
+      /did not explicitly verify the object/
+    );
+    assert.ok(catalog.getSystemById(sys.id), 'Catalog row must remain after inspector rejection');
+    assert.ok(fs.existsSync(dbPath), 'Books database must remain after inspector rejection');
+    assert.equal(listenerCalled, false, 'deletion listeners must not run after failed trust preflight');
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
