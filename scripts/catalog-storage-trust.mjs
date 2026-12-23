@@ -185,6 +185,54 @@ export function auditCatalogStorageTargets({
  * Linux identity/NSS context and macOS object ACL policy are reused for each
  * target in subsequent operation preflights.
  */
+/**
+ * Create a missing DATA_DIR only after its existing parent chain has passed
+ * the platform trust policy. Deliberately do not recursively create missing
+ * parents: every ancestor must already exist and be verifiable.
+ */
+export function ensureCatalogDataDirectory({
+  dataDir,
+  platform = process.platform,
+  serviceUser,
+  serviceGroup,
+  uid,
+  username,
+  fsApi = fs,
+  runner,
+  verifyLinux = verifyLinuxDataPathTrust,
+  verifyMacOS = verifyMacOSDataPathTrust,
+} = {}) {
+  if (typeof dataDir !== 'string' || !path.isAbsolute(dataDir)
+    || /[\\r\\n\\0]/.test(dataDir) || path.resolve(dataDir) !== dataDir
+    || dataDir === path.parse(dataDir).root) {
+    throw new Error('Catalog DATA_DIR must be a canonical absolute non-root path.');
+  }
+
+  try {
+    fsApi.lstatSync(dataDir);
+    return Object.freeze({ path: dataDir, created: false });
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+
+  const parent = path.dirname(dataDir);
+  if (parent === dataDir) {
+    throw new Error('Catalog DATA_DIR parent cannot be verified.');
+  }
+  if (platform === 'linux') {
+    verifyLinux({ target: parent, serviceUser, serviceGroup, fsApi, runner, platform });
+  } else if (platform === 'darwin') {
+    verifyMacOS({ target: dataDir, allowMissingTarget: true, fsApi, runner, platform, uid, username });
+  } else {
+    throw new Error('Cannot create a missing Catalog DATA_DIR on an unsupported platform.');
+  }
+
+  // The immediate parent was verified and must already exist. No recursive
+  // creation is allowed before the new leaf itself is audited by the caller.
+  fsApi.mkdirSync(dataDir, { mode: 0o700 });
+  return Object.freeze({ path: dataDir, created: true });
+}
+
 export function createCatalogStorageTrustAuditor({
   dataDir,
   platform = process.platform,
