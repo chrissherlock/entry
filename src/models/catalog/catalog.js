@@ -2085,9 +2085,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     let i = 2;
     while (
       getSystemBySlug(candidate) ||
-      catalogPathExists(catalogDatabasePath(`systems/${candidate}.db`, 'Books database path')) ||
-      catalogPathExists(catalogStoragePath(`systems/${candidate}`, 'Books system directory')) ||
-      catalogPathExists(catalogStoragePath(`systems/${candidate}/attachments`, 'Books attachments directory'))
+      catalogPathExists(catalogDatabasePath(`systems/${candidate}.db`, 'Books database path'))
     ) {
       candidate = `${base}-${i}`;
       i++;
