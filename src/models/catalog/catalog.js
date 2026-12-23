@@ -464,6 +464,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       throw new Error('Mandatory Catalog storage trust requires an existing, non-symlink DATA_DIR directory.');
     }
   } else {
+    // Non-production direct factory callers still create private Catalog storage.
+    process.umask(process.umask() | 0o077);
     fs.mkdirSync(resolvedDataDir, { recursive: true });
   }
   const canonicalDataDir = fs.realpathSync(resolvedDataDir);
