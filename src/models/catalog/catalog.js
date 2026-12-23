@@ -3380,7 +3380,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       fs.copyFileSync(srcDbPath, tgtDbPath, fs.constants.COPYFILE_EXCL);
       clonePlan.createdFiles.push(tgtDbPath);
       let attachmentsCopied = 0;
-      if (cleanMode === 'full_unmasked' && srcAttachmentsDir && fs.existsSync(srcAttachmentsDir)) {
+      if (cleanMode === 'full_unmasked' && srcAttachmentsDir && catalogPathExists(srcAttachmentsDir)) {
         const copyAttachmentDirectory = (relativeDir = '') => {
           const sourceDir = relativeDir
             ? catalogStoragePath(
@@ -3388,6 +3388,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
                 'Source attachment directory'
               )
             : srcAttachmentsDir;
+          const sourceDirStat = fs.lstatSync(sourceDir);
+          if (sourceDirStat.isSymbolicLink() || !sourceDirStat.isDirectory()) {
+            throw new LedgerError('Source attachments changed to an unsafe directory during cloning.', 409);
+          }
           for (const entry of fs.readdirSync(sourceDir, { withFileTypes: true })) {
             const relativePath = relativeDir ? `${relativeDir}/${entry.name}` : entry.name;
             const fromPath = catalogStoragePath(
