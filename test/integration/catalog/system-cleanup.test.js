@@ -363,3 +363,16 @@ test('Issue #780: production createCatalog refuses unguarded factory calls befor
     else process.env.NODE_ENV = previousNodeEnv;
   }
 });
+
+
+test('Issue #780: mandatory-trust createCatalog cannot recursively create an unverified DATA_DIR', () => {
+  const dataDir = path.join(os.tmpdir(), 'entry-mandatory-trust-missing-' + process.pid + '-' + Date.now());
+  assert.throws(
+    () => createCatalog(dataDir, {
+      requireStorageTrust: true,
+      storageTrustAuditor: { auditTargets: () => Object.freeze({}) },
+    }),
+    /requires DATA_DIR to be verified and created before createCatalog/
+  );
+  assert.equal(fs.existsSync(dataDir), false, 'mandatory-trust factory must not create an unverified path');
+});
