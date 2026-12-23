@@ -511,3 +511,7 @@ Restore-overwrite now recreates attachment, ERP and satellite directories compon
 ### Catalog object-inspection result integrity — 24 December 2026
 
 Catalog trust-manifest construction now fails closed unless each Linux/macOS object inspection returns an explicit `verified: true` attestation. Arbitrary objects or missing/malformed results can no longer be interpreted as successful security inspection. Both recursive descendant traversal and complete destructive-operation target auditing enforce this contract; regression tests cover null, undefined, empty, unrelated and negative attestation results. Execution evidence remains pending for the current PR head.
+
+#### Destructive cleanup composition regression — 24 December 2026
+
+Added mandatory-trust integration coverage connecting the explicit inspector-attestation contract to the existing Catalog cleanup lifecycle. A negative attestation for a planned Books database must abort before Catalog metadata, the database file, or deletion listeners are changed. This is trust-preflight coverage only; durable cleanup jobs, retry/recovery, path reuse fencing and generation binding remain owned by their separate dependency issues. Test execution remains pending.
