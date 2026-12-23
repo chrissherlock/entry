@@ -137,7 +137,7 @@ test('DEV/TEST/PROD environments, default system selection, and De-Identified vs
         confirmUnmaskedData: true,
         devPassword: 'SandboxDevPassword1',
       }),
-      /symbolic links/i,
+      /symbolic link/i,
     );
     assert.equal(fs.readFileSync(outsideSentinel, 'utf8'), 'must remain untouched');
     const failedCloneGenerationRow = catalog.catalogDb.prepare(
