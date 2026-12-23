@@ -5114,8 +5114,23 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         }
         fs.copyFileSync(restorePlan.booksDbPath, restorePlan.preRestoreBackupPath, fs.constants.COPYFILE_EXCL);
       }
-      for (const sidecar of restorePlan.booksSidecars) fs.rmSync(sidecar, { force: true });
-      fs.writeFileSync(restorePlan.booksDbPath, dbBytes);
+      for (const sidecar of restorePlan.booksSidecars) {
+        if (!catalogPathExists(sidecar)) continue;
+        const sidecarStat = fs.lstatSync(sidecar);
+        if (sidecarStat.isSymbolicLink() || !sidecarStat.isFile()) {
+          throw new LedgerError('Books restore sidecar changed to an unsafe filesystem object: ' + sidecar, 409);
+        }
+        fs.rmSync(sidecar, { force: true });
+      }
+      if (catalogPathExists(restorePlan.booksDbPath)) {
+        const booksStat = fs.lstatSync(restorePlan.booksDbPath);
+        if (booksStat.isSymbolicLink() || !booksStat.isFile()) {
+          throw new LedgerError('Books restore destination changed to an unsafe filesystem object.', 409);
+        }
+        fs.writeFileSync(restorePlan.booksDbPath, dbBytes);
+      } else {
+        fs.writeFileSync(restorePlan.booksDbPath, dbBytes, { flag: 'wx' });
+      }
       writeAttachments(restorePlan, {
         verifiedDirectories: verifiedRestoreDirectories,
         createdDirectories: restoreCreatedDirectories,
