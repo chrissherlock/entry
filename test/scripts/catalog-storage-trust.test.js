@@ -189,3 +189,26 @@ test('inspects an optional target when it exists instead of treating it as absen
   assert.deepEqual(result.missingTargets, []);
   assert.ok(result.manifest.some((entry) => entry.path === optional && entry.objectType === 'file'));
 });
+
+
+test('labels requested roots, recursive descendants and inspected ancestors distinctly', (t) => {
+  const dataDir = fixture(t);
+  const systemsDir = path.join(dataDir, 'systems');
+  const systemDir = path.join(systemsDir, 'alpha');
+  fs.mkdirSync(path.join(systemDir, 'attachments'), { recursive: true, mode: 0o700 });
+  const nestedFile = path.join(systemDir, 'attachments', 'receipt.pdf');
+  const booksDb = path.join(systemsDir, 'alpha.db');
+  fs.writeFileSync(nestedFile, 'receipt');
+  fs.writeFileSync(booksDb, 'db');
+
+  const result = auditCatalogStorageTargets({
+    dataDir,
+    targets: [systemDir, booksDb],
+    inspectObject: accept,
+  });
+  const byPath = new Map(result.manifest.map((entry) => [entry.path, entry]));
+  assert.equal(byPath.get(systemsDir).scope, 'ancestor');
+  assert.equal(byPath.get(systemDir).scope, 'target');
+  assert.equal(byPath.get(nestedFile).scope, 'descendant');
+  assert.equal(byPath.get(booksDb).scope, 'target');
+});
