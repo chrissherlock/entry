@@ -353,3 +353,8 @@ The initial full CI run for the Catalog object-inspector and recursive-auditor c
 ### 2026-12-24 — Sticky-ancestor exception enforced inside inspectors
 
 A review of the extracted object-inspector APIs found that a future caller could otherwise pass the sticky-ancestor exception flag for an arbitrary directory. Linux and macOS inspectors now independently require a root-owned sticky directory at an exact approved temporary-ancestor path, and reject the exception for files or arbitrary directories. Regression tests were added; verification remains pending.
+
+
+### 2026-12-24 — Preserve existing verifier error contracts
+
+The second CI run found that extracting the macOS object inspector had changed the established error wording for invalid DATA_DIR directory components, causing two existing regression tests to fail. Linux and macOS inspectors now preserve the prior directory-path wording and use separate wording for invalid regular-file objects. The second CI run is failed evidence; rerun is required.
