@@ -347,7 +347,7 @@ The Linux object inspector is now backed by an exported per-invocation trust-con
 
 ### 2026-12-24 — CI found and corrected a recursive-auditor test fixture defect
 
-The initial full CI run for the Catalog object-inspector and recursive-auditor changes failed because the non-canonical-root test used \`path.join()\`, which normalised the alias to the canonical path. The fixture was corrected to use an explicit \`/.\` suffix. This was a test-fixture defect, not a security-policy change. The initial run remains failed evidence; rerun verification is required before advancing status.
+The initial full CI run for the Catalog object-inspector and recursive-auditor changes failed because the non-canonical-root test used `path.join()`, which normalised the alias to the canonical path. The fixture was corrected to use an explicit `/.` suffix. This was a test-fixture defect, not a security-policy change. The initial run remains failed evidence; rerun verification is required before advancing status.
 
 
 ### 2026-12-24 — Sticky-ancestor exception enforced inside inspectors
@@ -362,12 +362,12 @@ The second CI run found that extracting the macOS object inspector had changed t
 
 ### 2026-12-24 — Catalog destructive preflight must precede logical deletion
 
-A source trace of the Catalog lifecycle refined the #780 integration order. \`deleteSystem()\` currently commits deletion of the Catalog system/module rows before invoking \`cleanupSystemFilesAndModules()\`. A trust check added only inside cleanup would therefore be too late: failure could orphan tenant files. The complete filesystem target manifest must be built and trust-checked before the Catalog deletion transaction, context closure/listener notification, and first filesystem mutation. Restore-overwrite likewise requires preflight after its immutable restore plan is built but before context closure or any backup/write/remove operation. This is an outstanding implementation requirement, not an implemented control.
+A source trace of the Catalog lifecycle refined the #780 integration order. `deleteSystem()` currently commits deletion of the Catalog system/module rows before invoking `cleanupSystemFilesAndModules()`. A trust check added only inside cleanup would therefore be too late: failure could orphan tenant files. The complete filesystem target manifest must be built and trust-checked before the Catalog deletion transaction, context closure/listener notification, and first filesystem mutation. Restore-overwrite likewise requires preflight after its immutable restore plan is built but before context closure or any backup/write/remove operation. This is an outstanding implementation requirement, not an implemented control.
 
 
 ### 2026-12-24 — Catalog object-inspector CI verified
 
-The corrected object-inspector and recursive-auditor source/test snapshot at \`deac9cb84f775d6076a46991e93b19872593fe90\` passed GitHub Actions run [#51420068451](https://github.com/chrissherlock/entry/actions/runs/51420068451): all four Node.js test shards, Playwright browser acceptance, PDF extraction, Tesseract OCR and dependency security audit succeeded. This is Linux CI evidence with mocked macOS policy tests, not native macOS verification. Production Catalog wiring, complete destructive-target preflight and no-partial-mutation tests remain outstanding.
+The corrected object-inspector and recursive-auditor source/test snapshot at `deac9cb84f775d6076a46991e93b19872593fe90` passed GitHub Actions run [#51420068451](https://github.com/chrissherlock/entry/actions/runs/51420068451): all four Node.js test shards, Playwright browser acceptance, PDF extraction, Tesseract OCR and dependency security audit succeeded. This is Linux CI evidence with mocked macOS policy tests, not native macOS verification. Production Catalog wiring, complete destructive-target preflight and no-partial-mutation tests remain outstanding.
 
 
 ### Catalog descendant trust orchestration — 24 December 2026
@@ -429,6 +429,6 @@ The current follow-up uses locale-independent code-unit ordering during recursiv
 
 ### 2026-12-24 — Production Catalog factory enforcement
 
-The #780 review identified a direct-factory bypass: \`src/index.js\` required the platform auditor, but a separate production caller could invoke \`createCatalog()\` without that bootstrap and without mandatory trust enforcement. The factory now rejects production creation unless both \`storageTrustAuditor.auditTargets\` and \`requireStorageTrust: true\` are supplied, and rejects the inconsistent \`requireStorageTrust: true\`/missing-auditor combination in every environment. The guard precedes DATA_DIR creation and database opening. Test/development factory calls remain available outside \`NODE_ENV=production\`.
+The #780 review identified a direct-factory bypass: `src/index.js` required the platform auditor, but a separate production caller could invoke `createCatalog()` without that bootstrap and without mandatory trust enforcement. The factory now rejects production creation unless both `storageTrustAuditor.auditTargets` and `requireStorageTrust: true` are supplied, and rejects the inconsistent `requireStorageTrust: true`/missing-auditor combination in every environment. It trims and lowercases `NODE_ENV`, matching runtime configuration parsing and preventing case/whitespace variants from bypassing the guard. The guard precedes DATA_DIR creation and database opening. Test/development factory calls remain available outside `NODE_ENV=production`.
 
 A regression test covers fail-closed production factory behaviour and verifies no DATA_DIR is created. This is implementation/test-authorship evidence only; tests have not been executed.
