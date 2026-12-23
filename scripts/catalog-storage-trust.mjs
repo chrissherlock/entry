@@ -57,19 +57,17 @@ export function auditCatalogStorageTargets({
   }
   const targetList = Object.freeze([...targets]);
   const canonicalTargets = targetList.map((target) => assertContainedTarget(canonicalDataDir, target));
+  const targetSet = new Set(canonicalTargets);
+  if (targetSet.size !== canonicalTargets.length) {
+    throw new Error('Catalog trust target list contains duplicate normalized paths.');
+  }
   const canonicalOptionalTargets = optionalTargets.map((target) => assertContainedTarget(canonicalDataDir, target));
-  const duplicateOptionalTargets = canonicalOptionalTargets.filter((target, index) => canonicalOptionalTargets.indexOf(target) !== index);
-  if (duplicateOptionalTargets.length) {
+  const optionalTargetSet = new Set(canonicalOptionalTargets);
+  if (optionalTargetSet.size !== canonicalOptionalTargets.length) {
     throw new Error('Catalog optional trust target list contains duplicate normalized paths.');
   }
-  const targetSet = new Set(canonicalTargets);
   if (canonicalOptionalTargets.some((target) => !targetSet.has(target))) {
     throw new Error('Catalog optional trust targets must be included in the complete target list.');
-  }
-  const optionalTargetSet = new Set(canonicalOptionalTargets);
-  const duplicateTargets = canonicalTargets.filter((target, index) => canonicalTargets.indexOf(target) !== index);
-  if (duplicateTargets.length) {
-    throw new Error('Catalog trust target list contains duplicate normalized paths: ' + [...new Set(duplicateTargets)].join(', '));
   }
   const manifestByPath = new Map();
   const missingTargets = [];
@@ -158,9 +156,9 @@ export function auditCatalogStorageTargets({
   }
 
   const manifest = Object.freeze([...manifestByPath.values()].sort((a, b) =>
-    a.path.localeCompare(b.path)
+    a.path < b.path ? -1 : a.path > b.path ? 1 : 0
   ));
-  const frozenMissingTargets = Object.freeze(missingTargets.sort((a, b) => a.localeCompare(b)));
+  const frozenMissingTargets = Object.freeze(missingTargets.sort());
   const frozenTargetPaths = Object.freeze([...canonicalTargets].sort());
   return Object.freeze({
     dataDir: canonicalDataDir,
