@@ -78,3 +78,78 @@ test('full-unmasked clone preserves nested attachment files without following li
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+
+test('full-unmasked clone refuses directory symlinks that target directories outside the tenant root', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-clone-directory-symlink-'));
+  const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-clone-directory-outside-'));
+  let catalog = null;
+  try {
+    catalog = createCatalog(dataDir, { skipAutoSeed: true });
+    const source = catalog.createSystem({ name: 'Directory Symlink Source', provisionModulesNow: false });
+    const attachmentsDir = path.join(dataDir, 'systems', source.attachmentsDirname);
+    fs.mkdirSync(path.join(outsideDir, 'private'), { recursive: true });
+    fs.writeFileSync(path.join(outsideDir, 'private', 'secret.txt'), 'outside-directory-secret');
+    fs.symlinkSync(outsideDir, path.join(attachmentsDir, 'linked-directory'), 'dir');
+
+    assert.throws(
+      () =>
+        catalog.cloneSystem(
+          source.id,
+          {
+            name: 'Directory Symlink Clone',
+            environment: 'dev',
+            cloneMode: 'full_unmasked',
+            confirmUnmaskedData: true,
+            devPassword: 'ClonePassword123!',
+          },
+          'admin'
+        ),
+      /symbolic link|unsupported filesystem entry/i
+    );
+    assert.equal(fs.readFileSync(path.join(outsideDir, 'private', 'secret.txt'), 'utf8'), 'outside-directory-secret');
+    assert.equal(catalog.getSystemBySlug('directory-symlink-clone'), null);
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+    fs.rmSync(outsideDir, { recursive: true, force: true });
+  }
+});
+
+test('full-unmasked clone refuses nested directory symlinks without copying outside sentinels', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-clone-nested-symlink-'));
+  const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-clone-nested-outside-'));
+  let catalog = null;
+  try {
+    catalog = createCatalog(dataDir, { skipAutoSeed: true });
+    const source = catalog.createSystem({ name: 'Nested Symlink Source', provisionModulesNow: false });
+    const attachmentsDir = path.join(dataDir, 'systems', source.attachmentsDirname);
+    const nestedDir = path.join(attachmentsDir, 'receipts');
+    fs.mkdirSync(nestedDir, { recursive: true });
+    const outsideFile = path.join(outsideDir, 'nested-secret.txt');
+    fs.writeFileSync(outsideFile, 'outside-nested-secret');
+    fs.symlinkSync(outsideDir, path.join(nestedDir, 'linked-directory'), 'dir');
+
+    assert.throws(
+      () =>
+        catalog.cloneSystem(
+          source.id,
+          {
+            name: 'Nested Symlink Clone',
+            environment: 'dev',
+            cloneMode: 'full_unmasked',
+            confirmUnmaskedData: true,
+            devPassword: 'ClonePassword123!',
+          },
+          'admin'
+        ),
+      /symbolic link|unsupported filesystem entry/i
+    );
+    assert.equal(fs.readFileSync(outsideFile, 'utf8'), 'outside-nested-secret');
+    assert.equal(catalog.getSystemBySlug('nested-symlink-clone'), null);
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+    fs.rmSync(outsideDir, { recursive: true, force: true });
+  }
+});
