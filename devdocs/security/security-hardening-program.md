@@ -397,3 +397,10 @@ This is source-level implementation evidence only. The changes have not been exe
 ### Documentation consistency note — 24 December 2026
 
 The normal server bootstrap now has source-level wiring for the platform-aware Catalog storage auditor and mandatory destructive-operation preflight. This supersedes earlier notes that production bootstrap injection had not yet been added. The change remains unverified at runtime; direct factory callers without auditor injection are not covered by the production fail-closed setting.
+
+
+### 2026-12-24 — Catalog exact-manifest control added
+
+The #780 source review found that a frozen manifest and matching count did not prove that every planned destructive path was represented. It also identified ambiguous missing-parent handling and duplicate normalized targets. The #780 follow-on now rejects missing intermediate directories and duplicate normalized paths, records canonical target paths and absent leaves separately, and checks exact immutable target-set coverage at Catalog preflight and execution. Regression tests were added for these cases, including fail-closed behaviour when the cleanup manifest omits planned targets.
+
+This is implementation/test-authorship evidence only; no test execution or CI result is claimed. The absent-target policy remains too broad until callers explicitly distinguish optional sidecars from required DB/directory destinations. No general TOCTOU elimination is claimed.
