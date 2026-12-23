@@ -34,7 +34,7 @@ test('mandatory-trust createSystem refuses root-audit failure before creating te
   const previousUmask = process.umask();
   try {
     const auditor = trustedAuditor(dataDir);
-    catalog = createCatalog(dataDir, { requireStorageTrust: true, storageTrustAuditor: auditor });
+    catalog = createCatalog(dataDir, { skipAutoSeed: true, requireStorageTrust: true, storageTrustAuditor: auditor });
     auditor.auditTargets = (targets, options) => {
       if (auditor.calls >= 1) throw unsafe;
       return auditCatalogStorageTargets({
@@ -62,7 +62,7 @@ test('mandatory-trust createSystem preserves a stale destination instead of adop
   const previousUmask = process.umask();
   try {
     const auditor = trustedAuditor(dataDir);
-    catalog = createCatalog(dataDir, { requireStorageTrust: true, storageTrustAuditor: auditor });
+    catalog = createCatalog(dataDir, { skipAutoSeed: true, requireStorageTrust: true, storageTrustAuditor: auditor });
     const staleDir = path.join(catalog.systemsDir, 'stale-system', 'attachments');
     fs.mkdirSync(staleDir, { recursive: true, mode: 0o700 });
     const sentinel = path.join(staleDir, 'operator-data.txt');
@@ -100,7 +100,7 @@ test('mandatory-trust full-data clone refuses root-audit failure without creatin
         });
       },
     };
-    catalog = createCatalog(dataDir, { requireStorageTrust: true, storageTrustAuditor: auditor });
+    catalog = createCatalog(dataDir, { skipAutoSeed: true, requireStorageTrust: true, storageTrustAuditor: auditor });
     const source = catalog.createSystem({ name: 'Clone Source', provisionModulesNow: false });
     assert.throws(
       () => catalog.cloneSystem(source.id, {
@@ -126,7 +126,7 @@ test('mandatory-trust full-data clone preserves stale destination content', asyn
   const previousUmask = process.umask();
   try {
     const auditor = trustedAuditor(dataDir);
-    catalog = createCatalog(dataDir, { requireStorageTrust: true, storageTrustAuditor: auditor });
+    catalog = createCatalog(dataDir, { skipAutoSeed: true, requireStorageTrust: true, storageTrustAuditor: auditor });
     const source = catalog.createSystem({ name: 'Clone Source', provisionModulesNow: false });
     const staleDir = path.join(catalog.systemsDir, 'clone-collision', 'attachments');
     fs.mkdirSync(staleDir, { recursive: true, mode: 0o700 });
@@ -156,7 +156,7 @@ test('mandatory-trust full-data clone creates a new isolated target successfully
   const previousUmask = process.umask();
   try {
     const auditor = trustedAuditor(dataDir);
-    catalog = createCatalog(dataDir, { requireStorageTrust: true, storageTrustAuditor: auditor });
+    catalog = createCatalog(dataDir, { skipAutoSeed: true, requireStorageTrust: true, storageTrustAuditor: auditor });
     const source = catalog.createSystem({ name: 'Trusted Clone Source', provisionModulesNow: false });
     const sourceAttachments = path.join(catalog.systemsDir, source.attachmentsDirname);
     const attachmentBytes = Buffer.from('trusted-full-unmasked-clone-attachment');
