@@ -338,3 +338,8 @@ The #780 implementation branch now includes a macOS object-level inspector along
 ### 2026-12-24 — Shared Catalog descendant traversal added
 
 Added a platform-neutral, bounded recursive auditor that uses an injected platform object inspector, validates directories before descent, rejects symlinks and unsupported objects, fails closed on incomplete traversal, and returns a frozen metadata manifest. Focused traversal tests were added. This is not yet wired to the Linux/macOS inspectors or destructive Catalog operations; no end-to-end trust or preflight guarantee is claimed. Test execution remains pending.
+
+
+### 2026-12-24 — Reusable Linux trust context extracted
+
+The Linux object inspector is now backed by an exported per-invocation trust-context factory. It performs service identity, local account, supplementary-group and NSS completeness discovery once, then exposes a reusable object-inspection callback for descendant traversal. The existing DATA_DIR wrapper uses the same context. The generic auditor is not yet connected to a production caller, and destructive-operation preflight remains incomplete.
