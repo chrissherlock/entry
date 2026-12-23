@@ -420,3 +420,9 @@ Focused unit and integration tests have been added, including an exact-manifest 
 ### 2026-12-24 — Aggregate audit bounds
 
 The auditor now enforces an aggregate object budget across all requested directory roots and inspected ancestors, rather than resetting the budget for each root. It also validates target/depth bounds before traversal, uses linear set-based duplicate detection, and applies DATA_DIR-relative target depth to recursive traversal. Manifest ordering is locale-independent and manifest scope distinguishes ancestors, requested targets and recursive descendants. Tests for aggregate exhaustion and path-depth limits were added but remain unexecuted.
+
+### 2026-12-24 — Review correction: recursive traversal determinism and pre-traversal budget
+
+Review of the #780 implementation found that deterministic final manifest sorting did not guarantee deterministic recursive traversal: child names were still ordered with locale-sensitive String.localeCompare(). It also found that the aggregate object cap was enforced after a recursive root had already been walked with the full per-root limit.
+
+The current follow-up uses locale-independent code-unit ordering during recursive traversal and supplies each new root only the remaining aggregate object budget. Regression tests cover locale-independent traversal and early exhaustion of the aggregate budget. The changes are authored but not executed; acceptance remains pending exact-head CI and native macOS verification.
