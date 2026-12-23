@@ -371,7 +371,7 @@ function existingReservationConflicts(db, plannedClaims) {
  * This creates only empty schema; the planner below is strictly read-only.
  */
 export function ensureCatalogPathLegacySchema(db) {
-  db.exec(String.raw\`
+  db.exec(String.raw`
     CREATE TABLE IF NOT EXISTS catalog_path_legacy_imports (
       report_id_hmac TEXT PRIMARY KEY CHECK (length(report_id_hmac) = 64 AND report_id_hmac NOT GLOB '*[^0-9a-f]*'),
       inventory_id_hmac TEXT NOT NULL UNIQUE CHECK (length(inventory_id_hmac) = 64 AND inventory_id_hmac NOT GLOB '*[^0-9a-f]*'),
@@ -424,9 +424,9 @@ export function ensureCatalogPathLegacySchema(db) {
     );
     CREATE INDEX IF NOT EXISTS idx_catalog_path_legacy_prefix_fingerprint
       ON catalog_path_legacy_claim_prefixes(prefix_hmac, component_depth);
-  \`);
+  `);
 
-  db.exec(String.raw\`
+  db.exec(String.raw`
     CREATE TRIGGER IF NOT EXISTS trg_catalog_path_claims_no_legacy_overlap_insert
     BEFORE INSERT ON catalog_path_claims
     WHEN NEW.claim_state <> 'released'
@@ -576,7 +576,7 @@ export function ensureCatalogPathLegacySchema(db) {
     BEGIN
       SELECT RAISE(ABORT, 'Legacy path claims must be retained pending explicit disposition');
     END;
-  \`);
+  `);
 
   const currentVersion = Number(db.prepare('SELECT MAX(version) AS version FROM catalog_path_schema_migrations').get()?.version || 0);
   if (currentVersion > 3) {
