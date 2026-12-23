@@ -3999,7 +3999,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     // The auditor is injected by the platform bootstrap. Until that wiring is
     // supplied, retain the legacy path validation but do not claim descendant
     // trust has been established.
-    if (typeof options.storageTrustAuditor?.auditTargets !== 'function') return null;
+    if (typeof options.storageTrustAuditor?.auditTargets !== 'function') {
+      if (options.requireStorageTrust === true) {
+        throw new Error('Catalog storage trust auditor is required for destructive Catalog operations.');
+      }
+      return null;
+    }
     return options.storageTrustAuditor.auditTargets(plan.trustTargets);
   }
 
