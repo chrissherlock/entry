@@ -309,3 +309,27 @@ test('module provisioning preflight rolls back earlier reservations when a later
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+
+test('mandatory-trust getSystemContext refuses to recreate a missing Books database', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-missing-books-context-'));
+  let catalog = null;
+  const previousUmask = process.umask();
+  try {
+    const auditor = trustedAuditor(dataDir);
+    catalog = createCatalog(dataDir, { skipAutoSeed: true, requireStorageTrust: true, storageTrustAuditor: auditor });
+    const source = catalog.createSystem({ name: 'Missing Books Context', provisionModulesNow: false });
+    catalog.closeSystemContext(source.slug);
+    const booksPath = path.join(dataDir, 'systems', source.dbFilename);
+    fs.rmSync(booksPath, { force: true });
+    assert.throws(
+      () => catalog.getSystemContext(source.slug),
+      /Books database is missing; refusing to create or adopt a replacement/
+    );
+    assert.equal(fs.existsSync(booksPath), false);
+  } finally {
+    await catalog?.closeAll();
+    process.umask(previousUmask);
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
