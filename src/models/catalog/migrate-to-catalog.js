@@ -93,7 +93,7 @@ export function createCatalogMigrationOpener({
     // Migration creates private working databases, attachment trees and state
     // files. Enforce owner-only defaults even when the opener is called outside
     // the normal process entrypoint.
-    process.umask(0o077);
+    process.umask(process.umask() | 0o077);
   } else {
     fs.mkdirSync(resolvedDataDir, { recursive: true });
   }
