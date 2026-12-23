@@ -54,7 +54,8 @@ export function ensureCatalogPathClaimsSchema(db) {
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
       CHECK ((module_guid IS NULL) = (module_type IS NULL)),
-      CHECK (claim_state <> 'tombstoned' OR canonical_relative_path IS NULL)
+      CHECK ((claim_state = 'tombstoned' AND canonical_relative_path IS NULL) OR
+             (claim_state <> 'tombstoned' AND canonical_relative_path IS NOT NULL))
     );
 
     CREATE UNIQUE INDEX IF NOT EXISTS idx_catalog_path_claims_live_exact_key
@@ -87,6 +88,16 @@ export function ensureCatalogPathClaimsSchema(db) {
   // Catalog itself. The API still inserts a claim and all its prefix rows in
   // one BEGIN IMMEDIATE transaction; these triggers are the final DB guard.
   db.exec(`
+    CREATE TRIGGER IF NOT EXISTS trg_catalog_path_claims_identity_insert
+    BEFORE INSERT ON catalog_path_claims
+    BEGIN
+      SELECT CASE WHEN NOT EXISTS (
+        SELECT 1 FROM catalog_path_generations generation
+        WHERE generation.generation_id = NEW.generation_id
+          AND generation.erp_guid = NEW.erp_guid
+      ) THEN RAISE(ABORT, 'Catalog path claim ERP identity does not match its generation') END;
+    END;
+
     CREATE TRIGGER IF NOT EXISTS trg_catalog_path_claims_no_overlap_insert
     BEFORE INSERT ON catalog_path_claims
     WHEN NEW.claim_state <> 'released'
@@ -139,6 +150,17 @@ export function ensureCatalogPathClaimsSchema(db) {
       THEN RAISE(ABORT, 'Catalog path claim overlaps another generation') END;
     END;
 
+    CREATE TRIGGER IF NOT EXISTS trg_catalog_path_prefixes_validate_insert
+    BEFORE INSERT ON catalog_path_claim_prefixes
+    BEGIN
+      SELECT CASE WHEN NOT EXISTS (
+        SELECT 1 FROM catalog_path_claims candidate
+        WHERE candidate.claim_id = NEW.claim_id
+          AND candidate.generation_id = NEW.generation_id
+          AND NEW.component_depth <= candidate.component_depth
+      ) THEN RAISE(ABORT, 'Catalog path prefix does not match its claim') END;
+    END;
+
     CREATE TRIGGER IF NOT EXISTS trg_catalog_path_prefixes_no_overlap_insert
     BEFORE INSERT ON catalog_path_claim_prefixes
     BEGIN
@@ -170,6 +192,25 @@ export function ensureCatalogPathClaimsSchema(db) {
     BEFORE UPDATE OF generation_id, erp_guid ON catalog_path_generations
     BEGIN
       SELECT RAISE(ABORT, 'Catalog path generation identity is immutable');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_catalog_path_claim_path_immutable
+    BEFORE UPDATE OF canonical_relative_path ON catalog_path_claims
+    WHEN NEW.canonical_relative_path IS NOT OLD.canonical_relative_path
+      AND NOT (
+        OLD.claim_state <> 'tombstoned'
+        AND NEW.claim_state = 'tombstoned'
+        AND NEW.canonical_relative_path IS NULL
+      )
+    BEGIN
+      SELECT RAISE(ABORT, 'Catalog path claim path may only be cleared when tombstoned');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_catalog_path_claim_tombstone_retained
+    BEFORE DELETE ON catalog_path_claims
+    WHEN OLD.claim_state <> 'released'
+    BEGIN
+      SELECT RAISE(ABORT, 'Non-released Catalog path claims must be retained');
     END;
 
     CREATE TRIGGER IF NOT EXISTS trg_catalog_path_claim_identity_immutable
