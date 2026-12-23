@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { Worker } from 'node:worker_threads';
 import { createCatalog } from '../../../src/models/catalog/catalog.js';
 
@@ -143,6 +144,69 @@ test('operation idempotency binds the key to a canonical keyed request fingerpri
   assert.match(stored.request_hmac, /^[a-f0-9]{64}$/);
   assert.equal(JSON.stringify(stored).includes('passwordDigest'), false);
   assert.equal(JSON.stringify(stored).includes('a'.repeat(64)), false);
+});
+
+test('request fingerprint migration adds its column and backfills legacy operation rows', async (t) => {
+  const dataDir = tempDir();
+  let catalog;
+  t.after(async () => {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  catalog = openCatalog(dataDir);
+  const generation = catalog.pathReservations.acquire({
+    operationKey: 'legacy-operation-record',
+    erpGuid: 'erp-legacy-operation-record',
+    targets: targets('systems/legacy-operation/books.db'),
+  });
+  await catalog.closeAll();
+  catalog = null;
+
+  const legacyDb = new DatabaseSync(path.join(dataDir, 'catalog.db'));
+  try {
+    legacyDb.exec(`
+      DROP INDEX IF EXISTS idx_catalog_path_operations_erp_guid;
+      ALTER TABLE catalog_path_operations RENAME TO catalog_path_operations_with_request;
+      CREATE TABLE catalog_path_operations (
+        operation_key_hmac TEXT PRIMARY KEY,
+        generation_id TEXT NOT NULL UNIQUE REFERENCES catalog_path_generations(generation_id) ON DELETE RESTRICT,
+        erp_guid TEXT NOT NULL,
+        manifest_hmac TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      INSERT INTO catalog_path_operations
+        (operation_key_hmac, generation_id, erp_guid, manifest_hmac, created_at)
+      SELECT operation_key_hmac, generation_id, erp_guid, manifest_hmac, created_at
+      FROM catalog_path_operations_with_request;
+      DROP TABLE catalog_path_operations_with_request;
+      CREATE INDEX idx_catalog_path_operations_erp_guid ON catalog_path_operations(erp_guid);
+      DELETE FROM catalog_path_schema_migrations WHERE version = 5;
+    `);
+  } finally {
+    legacyDb.close();
+  }
+
+  catalog = openCatalog(dataDir);
+  const columns = new Set(
+    catalog.catalogDb.prepare('PRAGMA table_info(catalog_path_operations)').all().map((column) => column.name)
+  );
+  assert.equal(columns.has('request_hmac'), true);
+  const stored = catalog.catalogDb.prepare(
+    'SELECT request_hmac FROM catalog_path_operations WHERE erp_guid = ?'
+  ).get('erp-legacy-operation-record');
+  assert.match(stored.request_hmac, /^[a-f0-9]{64}$/);
+  assert.equal(
+    catalog.pathReservations.readByOperationKey({ operationKey: 'legacy-operation-record' }).generationId,
+    generation.generationId,
+  );
+  assert.throws(
+    () => catalog.pathReservations.readByOperationKey({
+      operationKey: 'legacy-operation-record',
+      requestFingerprint: { operation: 'different-semantics' },
+    }),
+    (error) => error.code === 'IDEMPOTENCY_KEY_REUSED',
+  );
 });
 
 test('an idempotency key can acquire a fresh generation only after a verified provisioning rollback', async (t) => {
