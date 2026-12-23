@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { createCatalog } from '../../../src/models/catalog/catalog.js';
+import { auditCatalogStorageTargets } from '../../../scripts/catalog-storage-trust.mjs';
 
 function makeTempDir(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -269,6 +270,38 @@ test('Issue #780: tutorial reset refreshes every target before deleting the firs
     assert.ok(catalog.getSystemById(second.id));
     assert.ok(fs.existsSync(firstDb));
     assert.ok(fs.existsSync(secondDb));
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+
+test('Issue #780: production-required cleanup accepts only an exact auditor manifest with explicit optional paths', async () => {
+  const dataDir = makeTempDir('entry-cleanup-exact-manifest-');
+  let catalog = null;
+  let auditCalls = 0;
+  try {
+    catalog = createCatalog(dataDir, {
+      skipAutoSeed: true,
+      requireStorageTrust: true,
+      storageTrustAuditor: {
+        auditTargets(targets, { optionalTargets = [] } = {}) {
+          auditCalls += 1;
+          return auditCatalogStorageTargets({
+            dataDir,
+            targets,
+            optionalTargets,
+            inspectObject: () => Object.freeze({ verified: true }),
+          });
+        },
+      },
+    });
+    const sys = catalog.createSystem({ name: 'Exact Manifest Corp', provisionModulesNow: false }, 'admin');
+    const result = catalog.deleteSystem(sys.id, 'admin');
+    assert.equal(result.deletedId, sys.id);
+    assert.equal(auditCalls, 2, 'preflight and post-close revalidation must both use the exact auditor');
+    assert.equal(catalog.getSystemById(sys.id), null);
   } finally {
     await catalog?.closeAll();
     fs.rmSync(dataDir, { recursive: true, force: true });
