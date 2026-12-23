@@ -234,9 +234,10 @@ test('legacy planner fails closed on changed, malformed and unsafe inventory rep
 
   const unsafe = structuredClone(report);
   unsafe.claims[0].relativePath = '../outside.db';
+  unsafe.claims[0].pathFingerprint = shaFingerprint('../outside.db');
   assert.throws(
     () => catalog.pathReservations.planLegacyImport({ inventoryId: 'unsafe-report', report: unsafe }),
-    (error) => error.code === 'INVENTORY_REPORT_INVALID',
+    (error) => error.code === 'INVENTORY_REPORT_UNSAFE_PATH',
   );
 });
 
