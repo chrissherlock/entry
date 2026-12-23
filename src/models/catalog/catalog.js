@@ -2308,9 +2308,13 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     }
     const cleanEnv = normalizeEnvironment(environment);
     const cleanPipelineId = pipelineId ? Number(pipelineId) : null;
-    const enabledModulesJson = JSON.stringify(
-      Array.isArray(enabledModules) ? enabledModules : ['leases', 'loans', 'stock', 'payroll']
+    const validOptionalModules = ERP_MODULE_TYPES.filter((moduleType) => moduleType !== 'books');
+    const enabledModuleSet = new Set(
+      (Array.isArray(enabledModules) ? enabledModules : ['leases', 'loans', 'stock', 'payroll'])
+        .map((moduleType) => String(moduleType || '').trim().toLowerCase())
+        .filter((moduleType) => validOptionalModules.includes(moduleType))
     );
+    const enabledModulesJson = JSON.stringify([...enabledModuleSet]);
 
     const newId = runInTransaction(catalogDb, () => {
       const info = catalogDb.prepare(
@@ -2443,6 +2447,16 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         theme,
         adminRole: rawRole,
       };
+    }
+
+    if (Array.isArray(enabledModules)) {
+      const validOptionalModules = ERP_MODULE_TYPES.filter((moduleType) => moduleType !== 'books');
+      for (const rawModule of enabledModules) {
+        const moduleType = String(rawModule || '').trim().toLowerCase();
+        if (!validOptionalModules.includes(moduleType)) {
+          throw new LedgerError(`Unknown optional module "${rawModule}". Allowed: ${validOptionalModules.join(', ')}.`, 400);
+        }
+      }
     }
 
     let provisioningReservation = null;
