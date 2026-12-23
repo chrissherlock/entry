@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { ensureCatalogPathProvisioningSchema } from '../../../src/models/catalog/path-provisioning.js';
 import { createCatalog } from '../../../src/models/catalog/catalog.js';
 
 function tempDir() {
@@ -27,6 +29,94 @@ function assertDatabaseClaim(generation, role, relativePath, moduleGuid = null, 
     );
   }
 }
+
+
+function legacyProvisioningSchemaDb() {
+  const db = new DatabaseSync(':memory:');
+  db.exec(`
+    CREATE TABLE systems (
+      id INTEGER PRIMARY KEY,
+      slug TEXT NOT NULL,
+      db_filename TEXT NOT NULL,
+      attachments_dirname TEXT NOT NULL,
+      erp_guid TEXT NOT NULL,
+      erp_db_filename TEXT NOT NULL
+    );
+    CREATE TABLE erp_modules (
+      id INTEGER PRIMARY KEY,
+      module_guid TEXT NOT NULL,
+      erp_guid TEXT NOT NULL,
+      module_type TEXT NOT NULL,
+      db_filename TEXT NOT NULL
+    );
+    CREATE TABLE catalog_path_schema_migrations (
+      version INTEGER PRIMARY KEY,
+      applied_at TEXT NOT NULL
+    );
+    CREATE TABLE catalog_path_generations (
+      generation_id TEXT PRIMARY KEY,
+      erp_guid TEXT NOT NULL,
+      lifecycle_state TEXT NOT NULL
+    );
+    CREATE TABLE catalog_path_claims (
+      claim_id TEXT PRIMARY KEY,
+      generation_id TEXT NOT NULL,
+      erp_guid TEXT NOT NULL,
+      module_guid TEXT,
+      module_type TEXT,
+      target_role TEXT NOT NULL,
+      canonical_relative_path TEXT,
+      claim_state TEXT NOT NULL
+    );
+  `);
+  return db;
+}
+
+test('Catalog provisioning schema migration is additive, idempotent and transactionally rollbackable', () => {
+  const db = legacyProvisioningSchemaDb();
+  try {
+    db.exec('BEGIN;');
+    ensureCatalogPathProvisioningSchema(db);
+    assert.equal(db.isTransaction, true, 'migration must participate in the caller transaction');
+    db.exec('COMMIT;');
+    assert.equal(db.prepare('PRAGMA table_info(systems)').all().some((column) => column.name === 'path_generation_id'), true);
+    assert.equal(db.prepare('PRAGMA table_info(erp_modules)').all().some((column) => column.name === 'path_generation_id'), true);
+    assert.equal(db.prepare('SELECT MAX(version) AS version FROM catalog_path_schema_migrations').get().version, 4);
+
+    db.exec('BEGIN;');
+    ensureCatalogPathProvisioningSchema(db);
+    db.exec('COMMIT;');
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM catalog_path_schema_migrations WHERE version = 4').get().count, 1);
+
+    const rollbackDb = legacyProvisioningSchemaDb();
+    try {
+      rollbackDb.exec('BEGIN;');
+      const failingDb = new Proxy(rollbackDb, {
+        get(target, property) {
+          if (property === 'exec') {
+            return (sql) => {
+              if (sql.includes('trg_catalog_module_path_generation_immutable')) {
+                return target.exec(`${sql}\\nCREATE TABL injected_path_provisioning_failure;`);
+              }
+              return target.exec(sql);
+            };
+          }
+          const value = Reflect.get(target, property, target);
+          return typeof value === 'function' ? value.bind(target) : value;
+        },
+      });
+      assert.throws(() => ensureCatalogPathProvisioningSchema(failingDb), /syntax error/i);
+      rollbackDb.exec('ROLLBACK;');
+      assert.equal(rollbackDb.prepare('PRAGMA table_info(systems)').all().some((column) => column.name === 'path_generation_id'), false);
+      assert.equal(rollbackDb.prepare('PRAGMA table_info(erp_modules)').all().some((column) => column.name === 'path_generation_id'), false);
+      assert.equal(rollbackDb.prepare('SELECT COUNT(*) AS count FROM catalog_path_schema_migrations').get().count, 0);
+    } finally {
+      rollbackDb.close();
+    }
+  } finally {
+    db.close();
+  }
+});
 
 test('Catalog path-provisioning migration adds generation bindings to systems and modules', async (t) => {
   const dataDir = tempDir();
