@@ -1343,6 +1343,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         rootIno: rootStat.ino,
         tokenDev: tokenStat.dev,
         tokenIno: tokenStat.ino,
+        tokenMode: tokenStat.mode,
+        tokenUid: tokenStat.uid,
+        tokenGid: tokenStat.gid,
+        tokenDigest: crypto.createHash('sha256').update(fs.readFileSync(tokenPath)).digest('hex'),
       };
     }
 
@@ -1379,7 +1383,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       if (rootStat.isSymbolicLink() || !rootStat.isDirectory()
         || rootStat.dev !== tokenIdentity.rootDev || rootStat.ino !== tokenIdentity.rootIno
         || tokenStat.isSymbolicLink() || !tokenStat.isFile()
-        || tokenStat.dev !== tokenIdentity.tokenDev || tokenStat.ino !== tokenIdentity.tokenIno) {
+        || tokenStat.dev !== tokenIdentity.tokenDev || tokenStat.ino !== tokenIdentity.tokenIno
+        || tokenStat.mode !== tokenIdentity.tokenMode
+        || tokenStat.uid !== tokenIdentity.tokenUid || tokenStat.gid !== tokenIdentity.tokenGid
+        || crypto.createHash('sha256').update(fs.readFileSync(tokenPath)).digest('hex') !== tokenIdentity.tokenDigest) {
         throw new LedgerError('First-run setup token changed after preflight; refusing to remove it.', 409);
       }
       fs.unlinkSync(tokenPath);
