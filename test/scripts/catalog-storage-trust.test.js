@@ -535,3 +535,25 @@ test('rejects inspector results that do not explicitly attest successful verific
   }
 });
 
+test('rejects a directory-ancestor inspector result without explicit verification attestation', (t) => {
+  const dataDir = fixture(t);
+  const systemsDir = path.join(dataDir, 'systems');
+  const tenantDir = path.join(systemsDir, 'alpha');
+  fs.mkdirSync(tenantDir, { recursive: true, mode: 0o700 });
+  const booksDb = path.join(tenantDir, 'books.db');
+  fs.writeFileSync(booksDb, 'db');
+
+  const inspected = [];
+  assert.throws(() => auditCatalogStorageTargets({
+    dataDir,
+    targets: [booksDb],
+    inspectObject: ({ target, objectType }) => {
+      inspected.push({ target, objectType });
+      return target === systemsDir ? { verified: false } : { verified: true };
+    },
+  }), /did not explicitly verify the object/);
+
+  assert.deepEqual(inspected, [{ target: systemsDir, objectType: 'directory' }],
+    'preflight must reject the first unverified ancestor before inspecting descendants or the target');
+});
+
