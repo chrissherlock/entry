@@ -130,7 +130,6 @@ export function inventoryCatalogPaths({
     const claims = [];
     const ownedRoots = [];
     const systemsByErpGuid = new Map();
-    const modulesBySystemAndType = new Map();
 
     function addClaim(rawRelativePath, role, ownerRef, expectedType, required, moduleRef = null) {
       const parsed = parseRelativePath(rawRelativePath);
@@ -209,7 +208,6 @@ export function inventoryCatalogPaths({
       }
     }
 
-    const systemRefs = new Map(systems.map((system) => [String(system.erp_guid ?? ''), opaqueRef('system', system.id)]));
     const moduleInventory = [];
     for (const module of modules) {
       const matchingSystems = systemsByErpGuid.get(String(module.erp_guid ?? '')) || [];
@@ -291,7 +289,6 @@ export function inventoryCatalogPaths({
     }
 
     const objects = [];
-    const objectPaths = new Set();
     function scanDirectory(relativeDir) {
       const absoluteDir = relativeDir ? path.join(root, ...relativeDir.split('/')) : root;
       let entries;
@@ -319,14 +316,21 @@ export function inventoryCatalogPaths({
           .sort((a, b) => b.relativePath.length - a.relativePath.length)[0] || null;
         const systemContainer = claims.find((claim) => claim.role === 'system-directory' && claim.relativePath === relativePath);
         const erpContainer = claims.find((claim) => claim.role === 'erp-directory' && claim.relativePath === relativePath);
+        const systemContainerRoot = claims
+          .filter((claim) => claim.role === 'system-directory' && relativePath.startsWith(claim.relativePath + '/'))
+          .sort((a, b) => b.relativePath.length - a.relativePath.length)[0] || null;
         const structuralAppDirectory = relativePath.split('/').length === 2
           && relativePath.startsWith('apps/')
           && SATELLITE_APP_DIRS.includes(relativePath.split('/')[1]);
         const structuralRoot = ['systems', 'erps', 'apps'].includes(relativePath);
-        let ownerRef = exactClaims[0]?.ownerRef || ownerRoot?.ownerRef || systemContainer?.ownerRef || erpContainer?.ownerRef || null;
-        let role = exactClaims[0]?.role || ownerRoot?.role || (systemContainer ? 'system-directory' : erpContainer ? 'erp-directory' : structuralAppDirectory ? 'module-directory' : null);
-        const underSystemContainer = claims.some((claim) => claim.role === 'system-directory' && relativePath.startsWith(claim.relativePath + '/'));
-        const underErpContainer = ownedRoots.some((candidate) => candidate.role === 'erp-content' && relativePath.startsWith(candidate.relativePath + '/'));
+        let ownerRef = exactClaims[0]?.ownerRef || ownerRoot?.ownerRef || systemContainer?.ownerRef
+          || erpContainer?.ownerRef || systemContainerRoot?.ownerRef || null;
+        let role = exactClaims[0]?.role || ownerRoot?.role
+          || (systemContainer ? 'system-directory' : erpContainer ? 'erp-directory'
+            : systemContainerRoot ? 'unclassified-system-entry'
+              : structuralAppDirectory ? 'module-directory' : null);
+        const underSystemContainer = Boolean(systemContainerRoot);
+        const underErpContainer = Boolean(ownerRoot && ownerRoot.role === 'erp-content');
         if (!role && underSystemContainer) role = 'unclassified-system-entry';
         if (!role && underErpContainer) role = 'unclassified-erp-entry';
         const object = {
@@ -341,7 +345,6 @@ export function inventoryCatalogPaths({
           role,
         };
         objects.push(object);
-        objectPaths.add(relativePath);
         if (type === 'symlink') {
           addFinding(findings, 'symlink', { relativePath, pathFingerprint: object.pathFingerprint, ownerRef, role });
           continue;
