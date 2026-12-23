@@ -79,11 +79,11 @@ test('Catalog restart preserves the HMAC key, generation, live claim and tombsto
   const db = catalog.catalogDb;
   const key = db.prepare('SELECT path_claim_hmac_secret FROM catalog_settings WHERE id = 1').get().path_claim_hmac_secret;
   createGeneration(db, 'generation-one');
-  createClaim(db, { id: 'claim-live', generationId: 'generation-one', key: 'hmac-full-live' });
+  createClaim(db, { id: 'claim-live', generationId: 'generation-one', key: 'hmac-systems-acme' });
   addPrefixes(db, 'claim-live', 'generation-one', ['hmac-systems', 'hmac-systems-acme']);
   createClaim(db, {
     id: 'claim-tombstone', generationId: 'generation-one', path: null,
-    key: 'hmac-full-tombstone', state: 'tombstoned',
+    key: 'hmac-old-target', state: 'tombstoned',
   });
   addPrefixes(db, 'claim-tombstone', 'generation-one', ['hmac-old', 'hmac-old-target']);
 
@@ -111,16 +111,16 @@ test('different generations cannot claim exact, ancestor or descendant paths; sa
   const db = catalog.catalogDb;
   createGeneration(db, 'g1');
   createGeneration(db, 'g2');
-  createClaim(db, { id: 'g1-parent', generationId: 'g1', key: 'full-parent' });
+  createClaim(db, { id: 'g1-parent', generationId: 'g1', key: 'prefix-parent' });
   addPrefixes(db, 'g1-parent', 'g1', ['prefix-systems', 'prefix-parent']);
 
   assert.throws(() => createClaim(db, {
-    id: 'g2-exact', generationId: 'g2', key: 'full-parent',
+    id: 'g2-exact', generationId: 'g2', key: 'prefix-parent',
   }), /UNIQUE constraint failed|overlaps another generation/i);
 
   assert.throws(() => {
     createClaim(db, { id: 'g2-child', generationId: 'g2', key: 'full-child', depth: 3 });
-    addPrefixes(db, 'g2-child', 'g2', ['prefix-systems', 'prefix-parent', 'prefix-child']);
+    addPrefixes(db, 'g2-child', 'g2', ['prefix-systems', 'prefix-parent', 'full-child']);
   }, /overlaps another generation/i);
 
   createClaim(db, { id: 'g1-child', generationId: 'g1', key: 'full-child', depth: 3 });
@@ -128,7 +128,7 @@ test('different generations cannot claim exact, ancestor or descendant paths; sa
 
   createGeneration(db, 'g3');
   createClaim(db, { id: 'g3-child-existing', generationId: 'g3', key: 'full-child-2', depth: 3 });
-  addPrefixes(db, 'g3-child-existing', 'g3', ['prefix-systems', 'prefix-parent', 'prefix-child-2']);
+  addPrefixes(db, 'g3-child-existing', 'g3', ['prefix-systems', 'prefix-parent', 'full-child-2']);
   assert.throws(() => createClaim(db, {
     id: 'g4-parent', generationId: 'g4', key: 'prefix-parent', depth: 2,
   }), /FOREIGN KEY constraint failed|overlaps another generation/i);
@@ -146,7 +146,7 @@ test('tombstones retain blocking fingerprints and claim rows cannot be cascade-d
   const db = catalog.catalogDb;
   createGeneration(db, 'old-generation');
   createGeneration(db, 'new-generation');
-  createClaim(db, { id: 'old-claim', generationId: 'old-generation', key: 'full-old' });
+  createClaim(db, { id: 'old-claim', generationId: 'old-generation', key: 'prefix-old-root-dir' });
   addPrefixes(db, 'old-claim', 'old-generation', ['prefix-old-root', 'prefix-old-root-dir']);
   db.prepare("UPDATE catalog_path_claims SET claim_state = 'tombstoned', canonical_relative_path = NULL WHERE claim_id = 'old-claim'").run();
 
