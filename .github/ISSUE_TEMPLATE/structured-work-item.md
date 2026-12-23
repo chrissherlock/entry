@@ -78,3 +78,8 @@ labels: []
 | YYYY-MM-DD | Issue created | — |
 
 <!-- Acceptance-criteria readability: keep each gate concise and independently testable. Put shared dependencies and ownership boundaries once beneath the parent acceptance group. Use a short bulleted list grouped by workstream, linking each related issue once; do not repeat long linked issue-title chains in every sub-gate. Preserve every dependency, exclusion and acceptance obligation when simplifying wording. See section 14 of the canonical issue standard. -->
+
+
+### Completion meter (substantial issues)
+<!-- Include this contract in acceptance criteria and the maintained dashboard. Count only VERIFIED granular execution gates with recorded evidence. Show verified/total, one-decimal percentage, a 20-cell Unicode meter and per-AC-group verified/total. Recalculate the denominator after gate changes. Exclude only explicitly approved N/A gates and reporting-governance gates that define the meter itself. -->
+- [ ] **AC-XX — Completion reporting:** Evidence-based overall and per-group progress is accurate and synchronized with the gate table; reporting-governance gates are excluded from their own calculation.
