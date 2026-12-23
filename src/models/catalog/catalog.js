@@ -2195,16 +2195,6 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const attachmentsDirname = path.posix.join(slug, 'attachments');
     const dbPath = catalogDatabasePath(`systems/${dbFilename}`, 'Books database path');
     const attachmentsDir = catalogStoragePath(`systems/${attachmentsDirname}`, 'Attachments directory');
-    const createPlan = preflightNewSystemDestinations({
-      slug,
-      dbPath,
-      attachmentsDir,
-      label: 'New system creation',
-    });
-    ensureNewCatalogDirectory(createPlan.systemDir, createPlan.verifiedDirectories, createPlan.createdDirectories);
-    ensureNewCatalogDirectory(attachmentsDir, createPlan.verifiedDirectories, createPlan.createdDirectories);
-    reserveNewCatalogDatabase(dbPath, createPlan.createdFiles);
-
     // Validate initialAdmin (Master System Administrator with Admin Duties) before creating files on disk
     const ALLOWED_MASTER_ADMIN_ROLES = new Set(['admin', 'it_admin', 'security_admin']);
     let adminSpec = null;
@@ -2263,6 +2253,16 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         adminRole: rawRole,
       };
     }
+
+    const createPlan = preflightNewSystemDestinations({
+      slug,
+      dbPath,
+      attachmentsDir,
+      label: 'New system creation',
+    });
+    ensureNewCatalogDirectory(createPlan.systemDir, createPlan.verifiedDirectories, createPlan.createdDirectories);
+    ensureNewCatalogDirectory(attachmentsDir, createPlan.verifiedDirectories, createPlan.createdDirectories);
+    reserveNewCatalogDatabase(dbPath, createPlan.createdFiles);
 
     let db = null;
     try {
