@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createLinuxDataPathTrustContext, inspectLinuxDataPathObject, verifyLinuxDataPathTrust } from '../../scripts/verify-linux-data-path-trust.mjs';
+const linuxTest = (name, fn) => test(name, { skip: process.platform !== 'linux' }, fn);
+
 
 function fixture(t, { acl = 'user::rwx\ngroup::---\nother::---\n', outsiderGroups = '' } = {}) {
   const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-path-trust-'));
@@ -197,8 +199,6 @@ linuxTest('fails closed when passwd enumeration omits the configured service acc
   assert.throws(() => verifyLinuxDataPathTrust({ target: f.target, serviceUser: 'service', serviceGroup: 'entry-test', runner }), /does not include the configured service user/);
 });
 
-
-const linuxTest = (name, fn) => test(name, { skip: process.platform !== 'linux' }, fn);
 
 test('does not claim Linux policy verification on another platform', (t) => {
   const f = fixture(t);
