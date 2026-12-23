@@ -442,3 +442,11 @@ Focused tests cover both platform verifier handoffs, restrictive leaf permission
 The `createCatalog()` mandatory-trust path now also refuses a missing or non-directory/symlink DATA_DIR instead of recursively creating it. Only the preflight helper may create a missing leaf after verifying the existing parent chain. A regression test covers the no-creation behaviour; it remains unexecuted.
 
 Mandatory-trust `createCatalog()` now also requires the injected auditor's `dataDir` to equal the exact canonical directory being opened. A mismatched auditor/root pair is rejected before the Catalog database is created; a regression test covers this. It remains unexecuted.
+
+## Catalog startup and migration entrypoint assurance — 24 December 2026
+
+A caller audit for #780 found that guarding `createCatalog()` and wiring the auditor into `src/index.js` did not cover the separately exported `openOrMigrateCatalog()` entry point. The migration opener previously created DATA_DIR recursively before invoking the guarded factory; on legacy migration paths it could create migration state and working/backup artifacts before the factory rejected missing production trust options.
+
+The #780 branch now adds an opener-level production guard before filesystem mutation, requires an already verified existing canonical DATA_DIR and matching auditor, audits the complete existing tree before migration, validates the root manifest, and applies restrictive umask for migration-created files. The normal application bootstrap supplies these prerequisites. Direct production opener calls without them fail closed.
+
+**Evidence status:** source and regression tests are authored on PR #801; no execution or CI evidence exists for this change yet. The production migration path must remain *implemented / unverified* until focused tests and final integrated CI pass. Native macOS verification remains separate. This is a Catalog storage assurance finding tracked under #780, not a separate duplicate issue.
