@@ -6,7 +6,7 @@ import path from 'node:path';
 import { switchDeploymentStorage, restoreDeploymentStorage } from '../../scripts/switch-deployment-storage.mjs';
 
 function fixture(t) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-storage-switch-'));
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-storage-switch-')));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const installRoot = path.join(root, 'opt', 'entry');
   const legacyData = path.join(installRoot, 'src', 'data');
