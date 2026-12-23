@@ -133,6 +133,11 @@ test('lazy satellite provisioning uses the bound module claim and blocks unbound
     DROP TRIGGER trg_catalog_module_path_generation_immutable;
   `);
   catalog.catalogDb.prepare('UPDATE systems SET path_generation_id = ? WHERE id = ?').run('', system.id);
+  assert.throws(
+    () => catalog.catalogDb.prepare('UPDATE systems SET path_generation_id = ? WHERE id = ?').run('missing-generation', system.id),
+    /path generation does not match its ERP identity/i,
+    'legacy binding updates must validate generation and claims',
+  );
   catalog.catalogDb.prepare('UPDATE erp_modules SET path_generation_id = ? WHERE erp_guid = ?').run('', system.erpGuid);
 
   assert.throws(
