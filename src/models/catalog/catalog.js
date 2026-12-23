@@ -2362,6 +2362,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
     let createPlan = null;
     let db = null;
+    let ctx = null;
     try {
       createPlan = preflightNewSystemDestinations({
         slug,
@@ -2555,7 +2556,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         }
       }
 
-      const ctx = buildSystemContext(db, { taxOptions });
+      ctx = buildSystemContext(db, { taxOptions });
       // Post opening balances if provided
       if (Array.isArray(openingBalances) && openingBalances.length > 0) {
         const sysAccounts = ctx.ledger.listAccounts(1);
@@ -2641,7 +2642,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       return getSystemById(finalRegistered.id);
     } catch (err) {
       try {
-        db.close();
+        ctx?.erpStore?.close?.();
+      } catch {
+        // ignore
+      }
+      try {
+        db?.close();
       } catch {
         // ignore
       }
