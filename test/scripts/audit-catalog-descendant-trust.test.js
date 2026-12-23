@@ -161,3 +161,16 @@ test('uses locale-independent ordering for recursive directory entries', (t) => 
     String.prototype.localeCompare = original;
   }
 });
+
+test('rejects inspector results without an explicit successful verification attestation', (t) => {
+  const root = fixture(t);
+  fs.writeFileSync(path.join(root, 'books.db'), 'db');
+
+  for (const result of [null, undefined, {}, { accepted: true }, { verified: false }]) {
+    assert.throws(() => auditCatalogDescendants({
+      root,
+      inspectObject: () => result,
+    }), /did not explicitly verify the object/);
+  }
+});
+
