@@ -91,7 +91,9 @@ function validateInventoryReport(report, secret) {
         typeof claim.ownerRef !== 'string' || !OPAQUE_REF.test(claim.ownerRef) ||
         (claim.moduleRef !== null && claim.moduleRef !== undefined &&
           (typeof claim.moduleRef !== 'string' || !OPAQUE_REF.test(claim.moduleRef))) ||
-        typeof claim.pathFingerprint !== 'string' || claim.pathFingerprint !== shaFingerprint(claim.relativePath)) {
+        typeof claim.pathFingerprint !== 'string' || claim.pathFingerprint !== shaFingerprint(claim.relativePath) ||
+        !['present', 'missing', 'symlink', 'unexpected-type', 'uninspectable'].includes(claim.state) ||
+        typeof claim.required !== 'boolean' || !['file', 'directory'].includes(claim.expectedType)) {
       throw plannerError('INVENTORY_REPORT_INVALID', 'Inventory report contains an invalid or mismatched path claim.');
     }
     try {
@@ -667,7 +669,7 @@ export function createCatalogLegacyPathPlanner({ catalogDb }) {
           moduleRef: null,
           expectedType: null,
           required: false,
-          filesystemState: 'present',
+          filesystemState: object.type === 'symlink' ? 'symlink' : 'present',
           actualType: object.type || null,
           metadata: {
             sizeBytes: object.sizeBytes ?? null,
@@ -698,6 +700,7 @@ export function createCatalogLegacyPathPlanner({ catalogDb }) {
         findingPathFingerprints.has(source.pathFingerprint) ||
         resolution.identityConflict ||
         resolution.ownerKind === 'unresolved' ||
+        ['symlink', 'unexpected-type', 'uninspectable'].includes(source.filesystemState) ||
         (source.required && source.filesystemState !== 'present');
       const claimState = relatedFinding ? 'manual_repair' : 'active';
       const claimId = keyed(secret, 'catalog-legacy-claim-id-v1',
