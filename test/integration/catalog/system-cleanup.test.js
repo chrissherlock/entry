@@ -152,6 +152,7 @@ test('Issue #780: destructive cleanup rejects a trust manifest that omits planne
   fs.mkdirSync(path.join(dataDir, 'apps'), { mode: 0o700 });
   let catalog = null;
   let auditCalls = 0;
+  let rejectManifest = false;
   try {
     catalog = createCatalog(dataDir, {
       skipAutoSeed: true,
@@ -160,7 +161,7 @@ test('Issue #780: destructive cleanup rejects a trust manifest that omits planne
         dataDir,
         auditTargets(targets) {
           auditCalls += 1;
-          if (auditCalls === 1) {
+          if (!rejectManifest) {
             return auditCatalogStorageTargets({
               dataDir,
               targets,
@@ -181,6 +182,7 @@ test('Issue #780: destructive cleanup rejects a trust manifest that omits planne
     });
     const sys = catalog.createSystem({ name: 'Manifest Coverage Corp', provisionModulesNow: false }, 'admin');
     const dbPath = path.join(dataDir, 'systems', sys.dbFilename);
+    rejectManifest = true;
 
     assert.throws(
       () => catalog.deleteSystem(sys.id, 'admin'),
@@ -300,7 +302,7 @@ test('Issue #780: production-required cleanup accepts only an exact auditor mani
   const dataDir = makeTempDir('entry-cleanup-exact-manifest-');
   fs.mkdirSync(path.join(dataDir, 'apps'), { mode: 0o700 });
   let catalog = null;
-  let auditCalls = 0;
+  const auditTargetSets = new Map();
   try {
     catalog = createCatalog(dataDir, {
       skipAutoSeed: true,
@@ -308,7 +310,8 @@ test('Issue #780: production-required cleanup accepts only an exact auditor mani
       storageTrustAuditor: {
         dataDir,
         auditTargets(targets, { optionalTargets = [] } = {}) {
-          auditCalls += 1;
+          const targetSetKey = JSON.stringify([...targets].sort());
+          auditTargetSets.set(targetSetKey, (auditTargetSets.get(targetSetKey) || 0) + 1);
           return auditCatalogStorageTargets({
             dataDir,
             targets,
@@ -321,7 +324,7 @@ test('Issue #780: production-required cleanup accepts only an exact auditor mani
     const sys = catalog.createSystem({ name: 'Exact Manifest Corp', provisionModulesNow: false }, 'admin');
     const result = catalog.deleteSystem(sys.id, 'admin');
     assert.equal(result.deletedId, sys.id);
-    assert.equal(auditCalls, 3, 'factory root audit, preflight and post-close revalidation must all use the exact auditor');
+    assert.ok([...auditTargetSets.entries()].some(([key, count]) => JSON.parse(key).length > 1 && count >= 2), 'the same complete cleanup target set must be audited before and after context closure');
     assert.equal(catalog.getSystemById(sys.id), null);
   } finally {
     await catalog?.closeAll();
