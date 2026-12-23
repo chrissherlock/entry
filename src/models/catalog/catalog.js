@@ -472,6 +472,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     throw new Error('Mandatory Catalog storage trust auditor must be bound to the exact canonical DATA_DIR.');
   }
   if (options.requireStorageTrust === true) {
+    const rootManifest = options.storageTrustAuditor.auditTargets([canonicalDataDir]);
+    if (!hasCompleteStorageTrustManifest([canonicalDataDir], [], rootManifest)) {
+      throw new Error('A complete DATA_DIR trust manifest is required before createCatalog() can create or open Catalog storage.');
+    }
+  }
+  if (options.requireStorageTrust === true) {
     // Keep every runtime-created Catalog path private even when createCatalog()
     // is called outside the normal process entrypoint.
     process.umask(process.umask() | 0o077);
