@@ -59,6 +59,7 @@ test('Catalog path reservation API atomically acquires complete manifests and re
   assert.equal(retry.generationId, first.generationId);
   assert.equal(first.lifecycleState, 'provisioning');
   assert.equal(first.claims.length, 2);
+  assert.equal(catalog.catalogDb.prepare('SELECT MAX(version) AS version FROM catalog_path_schema_migrations').get().version, 2);
   assert.ok(first.claims.every((claim) => claim.state === 'reserved'));
 
   const read = api.read({ generationId: first.generationId, erpGuid: 'erp-acme-001' });
@@ -71,6 +72,54 @@ test('Catalog path reservation API atomically acquires complete manifests and re
   assert.throws(
     () => api.acquire({ operationKey: 'create-acme-001', erpGuid: 'other-erp', targets: manifest }),
     (error) => error.code === 'IDEMPOTENCY_KEY_REUSED',
+  );
+});
+
+test('module claims cannot rebind an immutable module GUID to another ERP or module type', async (t) => {
+  const dataDir = tempDir();
+  let catalog;
+  t.after(async () => {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  catalog = openCatalog(dataDir);
+  const api = catalog.pathReservations;
+  api.acquire({
+    operationKey: 'module-owner',
+    erpGuid: 'erp-module-owner',
+    targets: [{
+      targetRole: 'module-database',
+      moduleGuid: 'module-guid-immutable',
+      moduleType: 'payroll',
+      relativePath: 'apps/payroll/owner.db',
+    }],
+  });
+  assert.throws(
+    () => api.acquire({
+      operationKey: 'module-rebind-erp',
+      erpGuid: 'erp-other-owner',
+      targets: [{
+        targetRole: 'module-database',
+        moduleGuid: 'module-guid-immutable',
+        moduleType: 'payroll',
+        relativePath: 'apps/payroll/other.db',
+      }],
+    }),
+    (error) => error.code === 'MODULE_IDENTITY_CONFLICT',
+  );
+  assert.throws(
+    () => api.acquire({
+      operationKey: 'module-rebind-type',
+      erpGuid: 'erp-module-owner',
+      targets: [{
+        targetRole: 'module-database',
+        moduleGuid: 'module-guid-immutable',
+        moduleType: 'loans',
+        relativePath: 'apps/loans/owner.db',
+      }],
+    }),
+    (error) => error.code === 'MODULE_IDENTITY_CONFLICT',
   );
 });
 
