@@ -161,6 +161,7 @@ export function createCatalogStorageTrustAuditor({
     });
     verifyLinuxDataPathTrust({
       target: canonicalDataDir, serviceUser, serviceGroup, fsApi, runner, platform,
+      trustContext: context,
     });
     inspectObject = ({ target, stat, objectType }) =>
       context.inspectObject({ target, stat, objectType });
