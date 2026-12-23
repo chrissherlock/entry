@@ -1,0 +1,278 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { Worker } from 'node:worker_threads';
+import { createCatalog } from '../../../src/models/catalog/catalog.js';
+
+function tempDir() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'entry-catalog-reservations-'));
+}
+
+function openCatalog(dataDir) {
+  return createCatalog(dataDir, { skipAutoSeed: true, disableTraceStore: true });
+}
+
+function targets(relativePath = 'systems/acme/books.db') {
+  return [{ targetRole: 'books-database', relativePath }];
+}
+
+function proof(generation, outcome = 'removed') {
+  return {
+    proofId: 'proof-' + generation.generationId,
+    evidenceRef: 'evidence-' + generation.generationId,
+    verifiedAt: '2026-12-23T00:00:00.000Z',
+    outcome,
+    verifiedClaimIds: generation.claims.map((claim) => claim.claimId),
+  };
+}
+
+function runWorker(workerData) {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(new URL('./catalog-path-reservation-worker.js', import.meta.url), { workerData });
+    worker.once('message', resolve);
+    worker.once('error', reject);
+    worker.once('exit', (code) => {
+      if (code !== 0) reject(new Error('Reservation worker exited with code ' + code));
+    });
+  });
+}
+
+test('Catalog path reservation API atomically acquires complete manifests and retries idempotently', async (t) => {
+  const dataDir = tempDir();
+  let catalog;
+  t.after(async () => {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  catalog = openCatalog(dataDir);
+  const api = catalog.pathReservations;
+  assert.ok(api);
+  const manifest = [
+    { targetRole: 'books-directory', relativePath: 'systems/acme' },
+    { targetRole: 'books-database', relativePath: 'systems/acme/books.db' },
+  ];
+  const first = api.acquire({ operationKey: 'create-acme-001', erpGuid: 'erp-acme-001', targets: manifest });
+  const retry = api.acquire({ operationKey: 'create-acme-001', erpGuid: 'erp-acme-001', targets: [...manifest].reverse() });
+  assert.equal(retry.generationId, first.generationId);
+  assert.equal(first.lifecycleState, 'provisioning');
+  assert.equal(first.claims.length, 2);
+  assert.ok(first.claims.every((claim) => claim.state === 'reserved'));
+
+  const read = api.read({ generationId: first.generationId, erpGuid: 'erp-acme-001' });
+  assert.equal(read.generationId, first.generationId);
+  assert.equal(api.read({ generationId: first.generationId, erpGuid: 'another-erp' }), null);
+  assert.throws(
+    () => api.acquire({ operationKey: 'create-acme-001', erpGuid: 'erp-acme-001', targets: targets('systems/other/books.db') }),
+    (error) => error.code === 'IDEMPOTENCY_KEY_REUSED',
+  );
+  assert.throws(
+    () => api.acquire({ operationKey: 'create-acme-001', erpGuid: 'other-erp', targets: manifest }),
+    (error) => error.code === 'IDEMPOTENCY_KEY_REUSED',
+  );
+});
+
+test('Catalog path reservation rejects exact and both directions of ancestor/descendant overlap', async (t) => {
+  const dataDir = tempDir();
+  let catalog;
+  t.after(async () => {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  catalog = openCatalog(dataDir);
+  const api = catalog.pathReservations;
+  api.acquire({ operationKey: 'parent', erpGuid: 'erp-parent', targets: targets('systems/team') });
+  assert.throws(
+    () => api.acquire({ operationKey: 'child', erpGuid: 'erp-child', targets: targets('systems/team/books.db') }),
+    (error) => error.code === 'PATH_NAMESPACE_CONFLICT',
+  );
+
+  api.acquire({ operationKey: 'other-child', erpGuid: 'erp-other-child', targets: targets('systems/other/books.db') });
+  assert.throws(
+    () => api.acquire({ operationKey: 'other-parent', erpGuid: 'erp-other-parent', targets: targets('systems/other') }),
+    (error) => error.code === 'PATH_NAMESPACE_CONFLICT',
+  );
+});
+
+test('late target conflict rolls back the whole generation, claim set and idempotency record', async (t) => {
+  const dataDir = tempDir();
+  let catalog;
+  t.after(async () => {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  catalog = openCatalog(dataDir);
+  const api = catalog.pathReservations;
+  api.acquire({ operationKey: 'existing-child', erpGuid: 'erp-existing', targets: targets('systems/blocked/child.db') });
+
+  assert.throws(
+    () => api.acquire({
+      operationKey: 'late-conflict',
+      erpGuid: 'erp-late',
+      targets: [
+        { targetRole: 'a-books', relativePath: 'systems/free/books.db' },
+        { targetRole: 'z-directory', relativePath: 'systems/blocked' },
+      ],
+    }),
+    (error) => error.code === 'PATH_NAMESPACE_CONFLICT',
+  );
+  assert.equal(
+    catalog.catalogDb.prepare("SELECT COUNT(*) AS count FROM catalog_path_generations WHERE erp_guid = 'erp-late'").get().count,
+    0,
+  );
+  assert.equal(
+    catalog.catalogDb.prepare("SELECT COUNT(*) AS count FROM catalog_path_claims WHERE erp_guid = 'erp-late'").get().count,
+    0,
+  );
+  assert.equal(catalog.catalogDb.prepare('SELECT COUNT(*) AS count FROM catalog_path_operations').get().count, 1);
+});
+
+test('generation transitions enforce identity, state and complete cleanup evidence', async (t) => {
+  const dataDir = tempDir();
+  let catalog;
+  t.after(async () => {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  catalog = openCatalog(dataDir);
+  const api = catalog.pathReservations;
+  const generation = api.acquire({
+    operationKey: 'lifecycle',
+    erpGuid: 'erp-lifecycle',
+    targets: [
+      { targetRole: 'books-database', relativePath: 'systems/lifecycle/books.db' },
+      { targetRole: 'erp-database', relativePath: 'erps/lifecycle/erp.db' },
+    ],
+  });
+
+  assert.throws(
+    () => api.transition({ generationId: generation.generationId, erpGuid: 'wrong-erp', action: 'activate' }),
+    (error) => error.code === 'GENERATION_NOT_FOUND',
+  );
+  const active = api.transition({ generationId: generation.generationId, erpGuid: 'erp-lifecycle', action: 'activate' });
+  assert.equal(active.lifecycleState, 'active');
+  assert.ok(active.claims.every((claim) => claim.state === 'active'));
+  assert.throws(
+    () => api.transition({ generationId: generation.generationId, erpGuid: 'erp-lifecycle', action: 'activate' }),
+    (error) => error.code === 'INVALID_GENERATION_TRANSITION',
+  );
+
+  const pending = api.transition({ generationId: generation.generationId, erpGuid: 'erp-lifecycle', action: 'cleanup_pending' });
+  assert.equal(pending.lifecycleState, 'cleanup_pending');
+  const repair = api.transition({ generationId: generation.generationId, erpGuid: 'erp-lifecycle', action: 'manual_repair' });
+  assert.equal(repair.lifecycleState, 'manual_repair');
+
+  assert.throws(
+    () => api.transition({
+      generationId: generation.generationId,
+      erpGuid: 'erp-lifecycle',
+      action: 'retire',
+      cleanupProof: { ...proof(repair, 'terminally_resolved'), verifiedClaimIds: repair.claims.slice(0, 1).map((claim) => claim.claimId) },
+    }),
+    (error) => error.code === 'CLEANUP_PROOF_INCOMPLETE',
+  );
+  const retired = api.transition({
+    generationId: generation.generationId,
+    erpGuid: 'erp-lifecycle',
+    action: 'retire',
+    cleanupProof: proof(repair, 'terminally_resolved'),
+  });
+  assert.equal(retired.lifecycleState, 'retired');
+  assert.ok(retired.claims.every((claim) => claim.state === 'tombstoned' && claim.relativePath === null));
+  assert.throws(
+    () => api.acquire({ operationKey: 'reuse-tombstone', erpGuid: 'erp-reuse', targets: targets('systems/lifecycle/books.db') }),
+    (error) => error.code === 'PATH_NAMESPACE_CONFLICT',
+  );
+});
+
+test('provisioning release requires complete cleanup evidence and only then frees its own claims', async (t) => {
+  const dataDir = tempDir();
+  let catalog;
+  t.after(async () => {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  catalog = openCatalog(dataDir);
+  const api = catalog.pathReservations;
+  const generation = api.acquire({ operationKey: 'rollback', erpGuid: 'erp-rollback', targets: targets('systems/rollback/books.db') });
+  assert.throws(
+    () => api.releaseProvisioning({ generationId: generation.generationId, erpGuid: 'erp-rollback' }),
+    (error) => error.code === 'CLEANUP_PROOF_REQUIRED',
+  );
+
+  const released = api.releaseProvisioning({
+    generationId: generation.generationId,
+    erpGuid: 'erp-rollback',
+    cleanupProof: proof(generation, 'removed'),
+  });
+  assert.equal(released.lifecycleState, 'retired');
+  assert.equal(released.claims[0].state, 'released');
+
+  const replacement = api.acquire({
+    operationKey: 'replacement',
+    erpGuid: 'erp-replacement',
+    targets: targets('systems/rollback/books.db'),
+  });
+  assert.equal(replacement.lifecycleState, 'provisioning');
+});
+
+test('independent Catalog connections racing for one namespace produce exactly one winner', async (t) => {
+  const dataDir = tempDir();
+  let catalog;
+  t.after(async () => {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  catalog = openCatalog(dataDir);
+  const catalogDbPath = catalog.catalogDbPath;
+  await catalog.closeAll();
+  catalog = null;
+
+  const barrier = new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT);
+  const results = await Promise.all([
+    runWorker({ catalogDbPath, barrier, operationKey: 'race-one', erpGuid: 'erp-race-one' }),
+    runWorker({ catalogDbPath, barrier, operationKey: 'race-two', erpGuid: 'erp-race-two' }),
+  ]);
+  assert.equal(results.filter((result) => result.status === 'success').length, 1);
+  assert.equal(results.filter((result) => result.status === 'error' && result.code === 'PATH_NAMESPACE_CONFLICT').length, 1);
+
+  catalog = openCatalog(dataDir);
+  assert.equal(catalog.catalogDb.prepare('SELECT COUNT(*) AS count FROM catalog_path_generations').get().count, 1);
+  assert.equal(catalog.catalogDb.prepare('SELECT COUNT(*) AS count FROM catalog_path_claims').get().count, 1);
+});
+
+test('operation records, generations and path claims survive Catalog restart', async (t) => {
+  const dataDir = tempDir();
+  let catalog;
+  t.after(async () => {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  catalog = openCatalog(dataDir);
+  const generation = catalog.pathReservations.acquire({
+    operationKey: 'restart-op',
+    erpGuid: 'erp-restart',
+    targets: targets('systems/restart/books.db'),
+  });
+  const secret = catalog.catalogDb.prepare('SELECT path_claim_hmac_secret FROM catalog_settings WHERE id = 1').get().path_claim_hmac_secret;
+  await catalog.closeAll();
+
+  catalog = openCatalog(dataDir);
+  assert.equal(catalog.catalogDb.prepare('SELECT path_claim_hmac_secret FROM catalog_settings WHERE id = 1').get().path_claim_hmac_secret, secret);
+  const read = catalog.pathReservations.read({ generationId: generation.generationId, erpGuid: 'erp-restart' });
+  assert.equal(read.generationId, generation.generationId);
+  const retry = catalog.pathReservations.acquire({
+    operationKey: 'restart-op',
+    erpGuid: 'erp-restart',
+    targets: targets('systems/restart/books.db'),
+  });
+  assert.equal(retry.generationId, generation.generationId);
+});
