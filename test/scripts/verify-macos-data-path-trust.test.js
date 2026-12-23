@@ -295,6 +295,7 @@ test('inspects a private regular file using file-specific ACL policy', () => {
     username: 'chris',
     runner: f.runner,
   });
+  assert.equal(result.verified, true);
   assert.equal(result.objectType, 'file');
   assert.equal(result.target, file);
 });
