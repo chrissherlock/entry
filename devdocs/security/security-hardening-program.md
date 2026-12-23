@@ -363,3 +363,8 @@ The second CI run found that extracting the macOS object inspector had changed t
 ### 2026-12-24 — Catalog destructive preflight must precede logical deletion
 
 A source trace of the Catalog lifecycle refined the #780 integration order. \`deleteSystem()\` currently commits deletion of the Catalog system/module rows before invoking \`cleanupSystemFilesAndModules()\`. A trust check added only inside cleanup would therefore be too late: failure could orphan tenant files. The complete filesystem target manifest must be built and trust-checked before the Catalog deletion transaction, context closure/listener notification, and first filesystem mutation. Restore-overwrite likewise requires preflight after its immutable restore plan is built but before context closure or any backup/write/remove operation. This is an outstanding implementation requirement, not an implemented control.
+
+
+### 2026-12-24 — Catalog object-inspector CI verified
+
+The corrected object-inspector and recursive-auditor source/test snapshot at \`fbf3fd95e4d41f8e733a6424e7da8ef2da6dc5b5\` passed GitHub Actions run [#51420068451](https://github.com/chrissherlock/entry/actions/runs/51420068451): all four Node.js test shards, Playwright browser acceptance, PDF extraction, Tesseract OCR and dependency security audit succeeded. This is Linux CI evidence with mocked macOS policy tests, not native macOS verification. Production Catalog wiring, complete destructive-target preflight and no-partial-mutation tests remain outstanding.
