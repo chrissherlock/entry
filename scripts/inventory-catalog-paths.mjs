@@ -333,8 +333,10 @@ export function inventoryCatalogPaths({
         const underErpContainer = Boolean(ownerRoot && ownerRoot.role === 'erp-content');
         if (!role && underSystemContainer) role = 'unclassified-system-entry';
         if (!role && underErpContainer) role = 'unclassified-erp-entry';
+        const isAttachmentEntry = Boolean(ownerRoot && ownerRoot.role === 'attachment-content'
+          && relativePath !== ownerRoot.relativePath);
         const object = {
-          relativePath,
+          ...(isAttachmentEntry ? {} : { relativePath }),
           pathFingerprint: fingerprint(relativePath),
           type,
           sizeBytes: Number(stat.size),
@@ -346,7 +348,12 @@ export function inventoryCatalogPaths({
         };
         objects.push(object);
         if (type === 'symlink') {
-          addFinding(findings, 'symlink', { relativePath, pathFingerprint: object.pathFingerprint, ownerRef, role });
+          addFinding(findings, 'symlink', {
+            ...(isAttachmentEntry ? {} : { relativePath }),
+            pathFingerprint: object.pathFingerprint,
+            ownerRef,
+            role,
+          });
           continue;
         }
         if (!exactClaims.length && !ownerRoot && !systemContainer && !erpContainer
@@ -379,7 +386,7 @@ export function inventoryCatalogPaths({
 
     findings.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
     claims.sort((a, b) => a.relativePath.localeCompare(b.relativePath) || a.role.localeCompare(b.role) || a.ownerRef.localeCompare(b.ownerRef));
-    objects.sort((a, b) => a.relativePath.localeCompare(b.relativePath));
+    objects.sort((a, b) => (a.relativePath || a.pathFingerprint).localeCompare(b.relativePath || b.pathFingerprint));
     moduleInventory.sort((a, b) => a.moduleRef.localeCompare(b.moduleRef));
 
     return {
