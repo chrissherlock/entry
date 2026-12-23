@@ -25,7 +25,7 @@ labels: []
 - **Issue role:** Standalone / Parent / Child
 - **Why this shape:** 
 
-<!-- When fixing an existing issue, first update it to the issue standard. If it is large but cannot be split into child issues, ask the user to authorise a batch with: “Progress this issue by at least 8 acceptance gates.” -->
+<!-- Existing-issue fixing follows the parent-first, depth-first workflow in the standard: assess/attempt parent-owned work first; create/reuse children only for independent remaining deliverables; resolve one child branch (descendants before siblings); after each child, update/reassess its parent, report, and wait for “continue” before the next sibling. Never auto-close a parent because children closed. If the active issue is large but cohesive and cannot be split into children, ask for: “Progress this issue by at least 8 acceptance gates.” -->
 
 ## Acceptance criteria
 <!-- Testable outcome gates. Split implementation from verification where needed. -->
