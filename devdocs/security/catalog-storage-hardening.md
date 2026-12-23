@@ -98,7 +98,7 @@ At the reviewed PR #675 head, be8ab801040148e1b8b3700a97cb010aa139c9fc:
 
 The restrictive umask is an important baseline safeguard.
 
-**Evidence limitation:** the existing runtime-umask regression test uses static source/order assertions. It does not itself launch the real entrypoint under a deliberately permissive inherited umask (for example 000), create representative nested Catalog paths, and inspect their effective modes. CI passed the source-level test, but native macOS execution of this specific test was not evidenced by the separate #778 native verifier run.
+**Evidence limitation (superseded by the runtime regression below):** the earlier runtime-umask test used static source/order assertions only. The current branch now adds isolated child-process runtime tests that explicitly set the child process umask to `000` before dynamically importing the Catalog modules, then inspect actual filesystem modes. These tests remain unexecuted; no runtime-mode verification is claimed.
 
 ### 4.3 Platform DATA_DIR verifiers
 
@@ -772,7 +772,7 @@ The user ran the focused `node --test test/scripts/catalog-storage-trust.test.js
 
 ### Mandatory-trust factory umask regression — 24 December 2026
 
-The dedicated runtime-umask regression now launches an isolated Node child process with an explicitly permissive inherited umask (`000`) using the child-process `umask` option. The child invokes the real mandatory-trust `createCatalog()` factory with a test auditor and inspects the resulting filesystem modes for `systems/`, `backups/` and `catalog.db`. Expected effective modes are `0700`, `0700` and `0600`, respectively; the factory must raise the child process umask to at least `0077`.
+The dedicated runtime-umask regression now launches an isolated Node child process and explicitly calls `process.umask(0o000)` at the start of its script, before dynamically importing the Catalog modules. It invokes the real mandatory-trust `createCatalog()` factory with a test auditor and inspects actual filesystem modes for `systems/`, `backups/` and `catalog.db`. Expected effective modes are `0700`, `0700` and `0600`, respectively; the factory must raise the child process umask to at least `0077`. The child-process spawn options do not configure umask; the child script establishes and asserts the hostile condition itself.
 
 This closes the prior static-only test-design gap in the authored regression. **Execution is pending**: do not treat the runtime-mode criterion as verified until the focused test and relevant full suite pass on the exact tested commit, with environment and totals recorded. The test exercises the factory directly, outside `src/index.js`; it does not replace native Linux service-manager or launchd integration verification.
 
@@ -780,6 +780,6 @@ This closes the prior static-only test-design gap in the authored regression. **
 
 The creation contract also applies to direct non-production/test factory and migration-opener calls. Both `createCatalog()`'s non-mandatory-trust branch and `openOrMigrateCatalog()`'s non-mandatory-trust branch now strengthen the process umask to at least `0077` before recursively creating DATA_DIR. This complements the mandatory-trust branch, which waits until the canonical root manifest has passed before changing process state or creating/opening Catalog storage.
 
-A second isolated child-process regression now exercises both direct non-mandatory entrypoints under inherited umask `000`, including creation of a previously absent DATA_DIR. It inspects DATA_DIR, `systems/`, `backups/` and `catalog.db` modes. This test is authored but **not yet executed**; no runtime acceptance is claimed.
+A second isolated child-process regression now explicitly sets its own umask to `000` before dynamically importing the modules, then exercises both direct non-mandatory entrypoints, including creation of a previously absent DATA_DIR. It inspects DATA_DIR, `systems/`, `backups/` and `catalog.db` modes. This test is authored but **not yet executed**; no runtime acceptance is claimed.
 
 The mandatory-trust hostile-umask child test now creates a real tenant system and provisions its Books, ERP, attachment and satellite-module storage before inspecting effective modes. It checks `systems/`, `backups/`, the tenant and attachment directories, `erps/` and the tenant ERP directory, `apps/` and the leasing/loans/stock/payroll directories, plus the Catalog, Books, ERP and satellite database files. Directory expectations are `0700`; regular database expectations are `0600`. The test remains authored but unexecuted.
