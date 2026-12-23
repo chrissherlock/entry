@@ -4645,21 +4645,84 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       }
     };
 
-    const writeErpAndAppDbs = (targetSlug, targetErpDbPath) => {
-      notifySystemDeleted(targetSlug);
-      if (erpDbBytes && targetErpDbPath) {
-        fs.mkdirSync(path.dirname(targetErpDbPath), { recursive: true });
-        fs.rmSync(`${targetErpDbPath}-wal`, { force: true });
-        fs.rmSync(`${targetErpDbPath}-shm`, { force: true });
-        fs.writeFileSync(targetErpDbPath, erpDbBytes);
+    const writeNewAttachments = (targetAttachmentsDir) => {
+      if (fs.existsSync(targetAttachmentsDir)) {
+        throw new LedgerError('The reserved attachments target already exists; refusing to overwrite it.', 409);
       }
-      for (const { appDir, data } of appDbEntries) {
-        const destDir = path.join(resolvedDataDir, 'apps', appDir);
-        fs.mkdirSync(destDir, { recursive: true });
-        const destPath = path.join(destDir, `${targetSlug}.db`);
-        fs.rmSync(`${destPath}-wal`, { force: true });
-        fs.rmSync(`${destPath}-shm`, { force: true });
-        fs.writeFileSync(destPath, data);
+      fs.mkdirSync(targetAttachmentsDir);
+      for (const att of attachmentFiles) {
+        const dest = resolveSafePath(targetAttachmentsDir, att.relPath);
+        fs.mkdirSync(path.dirname(dest), { recursive: true });
+        fs.writeFileSync(dest, att.data, { flag: 'wx' });
+      }
+    };
+
+    const writeErpAndAppDbs = (targetSlug, targetErpDbPath, provisioningReservation = null) => {
+      notifySystemDeleted(targetSlug);
+      if (!provisioningReservation) {
+        if (erpDbBytes && targetErpDbPath) {
+          fs.mkdirSync(path.dirname(targetErpDbPath), { recursive: true });
+          fs.rmSync(`${targetErpDbPath}-wal`, { force: true });
+          fs.rmSync(`${targetErpDbPath}-shm`, { force: true });
+          fs.writeFileSync(targetErpDbPath, erpDbBytes);
+        }
+        for (const { appDir, data } of appDbEntries) {
+          const destDir = path.join(resolvedDataDir, 'apps', appDir);
+          fs.mkdirSync(destDir, { recursive: true });
+          const destPath = path.join(destDir, `${targetSlug}.db`);
+          fs.rmSync(`${destPath}-wal`, { force: true });
+          fs.rmSync(`${destPath}-shm`, { force: true });
+          fs.writeFileSync(destPath, data);
+        }
+        return;
+      }
+
+      const generation = assertProvisioningReservation(provisioningReservation);
+      if (erpDbBytes) {
+        const erpPath = provisioningReservation.erpDbFilename;
+        assertReservedDatabaseTargets(generation, 'erp-database', erpPath);
+        const destPath = resolveSafePath(resolvedDataDir, erpPath);
+        fs.mkdirSync(path.dirname(destPath), { recursive: true });
+        fs.writeFileSync(destPath, erpDbBytes, { flag: 'wx' });
+      }
+
+      const byModuleType = new Map();
+      for (const entry of appDbEntries) {
+        const moduleType = entry.appDir === 'leases' || entry.appDir === 'leasing'
+          ? 'leases'
+          : entry.appDir;
+        const entriesForType = byModuleType.get(moduleType) || [];
+        entriesForType.push(entry);
+        byModuleType.set(moduleType, entriesForType);
+      }
+      for (const [moduleType, moduleEntries] of byModuleType) {
+        const moduleGuid = provisioningReservation.moduleGuidsByType[moduleType];
+        if (!moduleGuid) throw new LedgerError(`The backup contains an unreserved ${moduleType} module database.`, 409);
+        if (moduleType !== 'leases' && moduleEntries.length > 1) {
+          throw new LedgerError(`The backup contains duplicate ${moduleType} module databases.`, 400);
+        }
+        const canonicalAppDir = moduleType === 'leases' ? 'leasing' : moduleType;
+        const canonicalEntry = moduleEntries.find((entry) => entry.appDir === canonicalAppDir) || moduleEntries[0];
+        const canonicalPath = `apps/${canonicalAppDir}/${targetSlug}.db`;
+        assertReservedDatabaseTargets(generation, 'module-database', canonicalPath, moduleGuid, moduleType);
+        const canonicalDest = resolveSafePath(resolvedDataDir, canonicalPath);
+        fs.mkdirSync(path.dirname(canonicalDest), { recursive: true });
+        fs.writeFileSync(canonicalDest, canonicalEntry.data, { flag: 'wx' });
+
+        if (moduleType === 'leases' && moduleEntries.length > 1) {
+          const aliasEntry = moduleEntries.find((entry) => entry.appDir === 'leases');
+          const aliasPath = `apps/leases/${targetSlug}.db`;
+          assertReservedDatabaseTargets(
+            generation,
+            'module-database-legacy-alias',
+            aliasPath,
+            moduleGuid,
+            moduleType
+          );
+          const aliasDest = resolveSafePath(resolvedDataDir, aliasPath);
+          fs.mkdirSync(path.dirname(aliasDest), { recursive: true });
+          fs.writeFileSync(aliasDest, aliasEntry.data, { flag: 'wx' });
+        }
       }
     };
 
