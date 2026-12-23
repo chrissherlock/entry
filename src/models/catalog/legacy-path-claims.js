@@ -270,16 +270,16 @@ function existingReservationConflicts(db, plannedClaims) {
 
   const conflicts = [];
   for (const candidate of plannedClaims) {
-    const liveMatches = [
+    const liveMatches = [...new Map([
       ...(liveFullIndex.get(candidate.comparisonKey) || []),
       ...(livePrefixIndex.get(candidate.comparisonKey) || []),
       ...candidate.prefixFingerprints.flatMap((fingerprint) => liveFullIndex.get(fingerprint) || []),
-    ];
-    const legacyMatches = [
+    ].map((claim) => [claim.claim_id, claim])).values()];
+    const legacyMatches = [...new Map([
       ...(legacyFullIndex.get(candidate.comparisonKey) || []),
       ...(legacyPrefixIndex.get(candidate.comparisonKey) || []),
       ...candidate.prefixFingerprints.flatMap((fingerprint) => legacyFullIndex.get(fingerprint) || []),
-    ];
+    ].map((claim) => [claim.claim_id, claim])).values()];
     for (const claim of liveMatches) {
       conflicts.push({
         plannedClaimId: candidate.claimId,
