@@ -3976,12 +3976,6 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       `${dbPath}-wal`,
       `${dbPath}-shm`,
       `${dbPath}-journal`,
-      ...appDbPaths.flatMap((appDbPath) => [
-        appDbPath,
-        `${appDbPath}-wal`,
-        `${appDbPath}-shm`,
-        `${appDbPath}-journal`,
-      ]),
     ];
     const directoryTargets = [systemDir, ...(erpDir ? [erpDir] : []), ...appDirectoryPaths];
     return Object.freeze({
@@ -4477,8 +4471,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           ...booksSidecars,
           ...(preRestoreBackupPath ? [preRestoreBackupPath] : []),
           attachmentsDir,
-          ...(targetErpDbPath ? [path.dirname(targetErpDbPath), targetErpDbPath, ...erpSidecars] : []),
-          ...appTargets.flatMap((target) => [target.destDir, target.destPath, ...target.sidecars]),
+          ...(targetErpDbPath ? [path.dirname(targetErpDbPath)] : []),
+          ...appTargets.map((target) => target.destDir),
         ]),
       });
     };
