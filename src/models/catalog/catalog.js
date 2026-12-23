@@ -1978,10 +1978,24 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const { dbPath, attachmentsDir } = getSystemPaths(sys);
     const db = createDatabase(dbPath, { attachmentsDir, writeSetupTokenFile: false });
     const ctx = buildSystemContext(db, { taxOptions });
-    attachErpStoreToContext(ctx, sys);
-    ctx.system = sys;
-    contextCache.set(sys.slug, { ctx, lastAccess: Date.now() });
-    return ctx;
+    try {
+      attachErpStoreToContext(ctx, sys);
+      ctx.system = sys;
+      contextCache.set(sys.slug, { ctx, lastAccess: Date.now() });
+      return ctx;
+    } catch (error) {
+      try {
+        ctx.erpStore?.close?.();
+      } catch {
+        // Preserve the original context-opening failure.
+      }
+      try {
+        db.close();
+      } catch {
+        // Preserve the original context-opening failure.
+      }
+      throw error;
+    }
   }
 
   function closeSystemContext(slug) {
