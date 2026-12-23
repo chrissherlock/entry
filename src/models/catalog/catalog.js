@@ -2142,6 +2142,36 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     createdFiles.push(dbPath);
   }
 
+  function writeNewCatalogFile(target, data, label) {
+    const parent = path.dirname(target);
+    const parentStat = fs.lstatSync(parent);
+    if (parentStat.isSymbolicLink() || !parentStat.isDirectory()) {
+      throw new LedgerError(`${label} parent is not a trusted directory: ${parent}`, 409);
+    }
+    if (options.requireStorageTrust === true) {
+      const rootManifest = options.storageTrustAuditor.auditTargets([canonicalDataDir]);
+      if (!hasCompleteStorageTrustManifest([canonicalDataDir], [], rootManifest)
+        || !rootManifest.manifest.some((entry) => entry.path === parent && entry.objectType === 'directory')) {
+        throw new Error(`A complete DATA_DIR trust manifest covering the ${label.toLowerCase()} parent is required.`);
+      }
+    }
+    if (catalogPathExists(target)) {
+      throw new LedgerError(`${label} destination already exists; refusing to overwrite: ${target}`, 409);
+    }
+    let fd = null;
+    let created = false;
+    try {
+      fd = fs.openSync(target, 'wx', 0o600);
+      created = true;
+      fs.writeFileSync(fd, data);
+    } catch (error) {
+      if (created) fs.rmSync(target, { force: true });
+      throw error;
+    } finally {
+      if (fd !== null) fs.closeSync(fd);
+    }
+  }
+
   function rollbackNewCatalogPaths(createdFiles, createdDirectories) {
     for (const file of [...createdFiles].reverse()) fs.rmSync(file, { force: true });
     for (const directory of [...createdDirectories].reverse()) {
@@ -4162,7 +4192,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const safeVer = String(pkg.version || 'pkg').replace(/[^a-zA-Z0-9._-]/g, '_');
     const backupFilename = `pre-promote-${target.slug}-${safeVer}-${stamp}.zip`;
     const backupPath = catalogStoragePath(`backups/${backupFilename}`, 'Promotion backup path');
-    fs.writeFileSync(backupPath, backup.buffer);
+    writeNewCatalogFile(backupPath, backup.buffer, 'Promotion backup');
 
     // 4. Atomically apply configuration package with full consolidated migration audit metadata
     const pipelineRow = (pkg.pipelineId || target.pipelineId)
@@ -4987,7 +5017,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         throw new Error('Catalog restore destinations changed or became untrusted after closing the target context.');
       }
       if (restorePlan.preRestoreBackupPath) {
-        fs.copyFileSync(restorePlan.booksDbPath, restorePlan.preRestoreBackupPath);
+        if (catalogPathExists(restorePlan.preRestoreBackupPath)) {
+          throw new LedgerError('Pre-restore backup destination already exists; refusing to overwrite: ' + restorePlan.preRestoreBackupPath, 409);
+        }
+        fs.copyFileSync(restorePlan.booksDbPath, restorePlan.preRestoreBackupPath, fs.constants.COPYFILE_EXCL);
       }
       for (const sidecar of restorePlan.booksSidecars) fs.rmSync(sidecar, { force: true });
       fs.writeFileSync(restorePlan.booksDbPath, dbBytes);
