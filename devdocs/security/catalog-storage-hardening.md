@@ -430,3 +430,15 @@ The caller must supply all targets for the operation in one call and must not be
 6. Run native macOS tests separately from Linux CI.
 
 No destructive Catalog caller is wired to this orchestrator yet. No #780 acceptance criterion is marked complete by this addition, and no test execution is claimed here.
+
+
+### Orchestration test design added — 24 December 2026
+
+Added `test/scripts/catalog-storage-trust.test.js` with focused cases for:
+- a target file plus its existing directory ancestors and a recursively audited target directory;
+- absent sidecar leaves;
+- frozen, deterministically ordered manifests;
+- a late unsafe target aborting the complete preflight while earlier target contents remain unchanged;
+- targets outside DATA_DIR and symlinked intermediate directories.
+
+These tests have been added but have **not yet been executed**. They do not exercise the platform-specific factory against native Linux/macOS ACL tooling, nor do they prove production Catalog callers consume the manifest. Verification status remains pending.
