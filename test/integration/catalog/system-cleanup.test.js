@@ -346,16 +346,18 @@ test('Issue #780: production-required cleanup rejects a manifest that understate
 });
 
 
-test('Issue #780: production createCatalog refuses an unguarded factory call before filesystem creation', () => {
+test('Issue #780: production createCatalog refuses unguarded factory calls before filesystem creation', () => {
   const previousNodeEnv = process.env.NODE_ENV;
-  const dataDir = path.join(os.tmpdir(), 'entry-production-catalog-trust-' + process.pid + '-' + Date.now());
   try {
-    process.env.NODE_ENV = 'production';
-    assert.throws(
-      () => createCatalog(dataDir),
-      /Production Catalog creation requires a storage trust auditor and mandatory trust enforcement/
-    );
-    assert.equal(fs.existsSync(dataDir), false, 'refusal must precede DATA_DIR creation');
+    for (const environment of ['production', ' Production ', 'PRODUCTION']) {
+      const dataDir = path.join(os.tmpdir(), 'entry-production-catalog-trust-' + process.pid + '-' + environment.trim().toLowerCase().replace(/[^a-z]/g, '') + '-' + Date.now());
+      process.env.NODE_ENV = environment;
+      assert.throws(
+        () => createCatalog(dataDir),
+        /Production Catalog creation requires a storage trust auditor and mandatory trust enforcement/
+      );
+      assert.equal(fs.existsSync(dataDir), false, 'refusal must precede DATA_DIR creation for ' + environment);
+    }
   } finally {
     if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
     else process.env.NODE_ENV = previousNodeEnv;
