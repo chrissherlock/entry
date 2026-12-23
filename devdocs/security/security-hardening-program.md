@@ -348,3 +348,8 @@ The Linux object inspector is now backed by an exported per-invocation trust-con
 ### 2026-12-24 — CI found and corrected a recursive-auditor test fixture defect
 
 The initial full CI run for the Catalog object-inspector and recursive-auditor changes failed because the non-canonical-root test used \`path.join()\`, which normalised the alias to the canonical path. The fixture was corrected to use an explicit \`/.\` suffix. This was a test-fixture defect, not a security-policy change. The initial run remains failed evidence; rerun verification is required before advancing status.
+
+
+### 2026-12-24 — Sticky-ancestor exception enforced inside inspectors
+
+A review of the extracted object-inspector APIs found that a future caller could otherwise pass the sticky-ancestor exception flag for an arbitrary directory. Linux and macOS inspectors now independently require a root-owned sticky directory at an exact approved temporary-ancestor path, and reject the exception for files or arbitrary directories. Regression tests were added; verification remains pending.
