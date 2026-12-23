@@ -590,3 +590,7 @@ The user confirms successful execution of both the focused `node --test test/scr
 ### Catalog factory hostile-umask regression — 24 December 2026
 
 The #780 branch adds an isolated child-process regression for direct mandatory-trust `createCatalog()` use under an explicitly inherited umask of `000`. It inspects actual `systems/`, `backups/` and Catalog database modes and checks that the factory raises the effective process umask to at least `0077`. This is runtime filesystem evidence rather than a source-order assertion. The regression is authored but **not yet executed**; native Linux service-manager and macOS launchd integration remain separate platform/deployment verification requirements.
+
+### Direct Catalog entrypoint umask coverage — 24 December 2026
+
+The #780 branch now protects non-mandatory-trust direct factory and migration-opener calls as well as the mandatory production path. Both non-mandatory branches apply umask `0077` before recursively creating DATA_DIR. New isolated child-process coverage runs both entrypoints under inherited umask `000` and inspects actual root, `systems/`, `backups/` and Catalog DB modes. The regression is authored but **not yet executed**; no runtime acceptance is claimed.
