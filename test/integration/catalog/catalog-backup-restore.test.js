@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createCatalog } from '../../../src/models/catalog/catalog.js';
+import { auditCatalogStorageTargets } from '../../../scripts/catalog-storage-trust.mjs';
 import { openLeasingDatabase } from '../../../apps/leasing/db.js';
 
 test('Database-Per-System Catalog backup (.zip) and restoreSystemFromZip round-trip DB + attachments', async () => {
@@ -156,5 +157,42 @@ test('Issue #780: restore-overwrite preflight failure preserves the target syste
   } finally {
     await cat?.closeAll();
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+
+test('Issue #780: restore-overwrite validates an exact manifest again after closing the target context', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-exact-revalidation-'));
+  let cat = null;
+  let auditCalls = 0;
+  try {
+    cat = createCatalog(dataDir, {
+      requireStorageTrust: true,
+      storageTrustAuditor: {
+        auditTargets(targets, { optionalTargets = [] } = {}) {
+          auditCalls += 1;
+          return auditCatalogStorageTargets({
+            dataDir,
+            targets,
+            optionalTargets,
+            inspectObject: () => Object.freeze({ verified: true }),
+          });
+        },
+      },
+    });
+    const source = cat.createSystem({ name: 'Exact Restore Source', provisionModulesNow: false }, 'admin');
+    const target = cat.createSystem({ name: 'Exact Restore Target', provisionModulesNow: false }, 'admin');
+    const backup = cat.backupSystemDatabase(source.id, 'admin');
+    const restored = cat.restoreSystemFromZip(
+      backup.buffer,
+      { overwriteSystemId: target.id },
+      'admin'
+    );
+    assert.equal(restored.mode, 'overwrite');
+    assert.equal(auditCalls, 2, 'pre-close preflight and post-close revalidation must both execute');
+    assert.ok(cat.getSystemById(target.id));
+  } finally {
+    await cat?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
