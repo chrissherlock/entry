@@ -212,3 +212,46 @@ test('labels requested roots, recursive descendants and inspected ancestors dist
   assert.equal(byPath.get(nestedFile).scope, 'descendant');
   assert.equal(byPath.get(booksDb).scope, 'target');
 });
+
+
+test('enforces one aggregate object limit across separate directory roots', (t) => {
+  const dataDir = fixture(t);
+  const first = path.join(dataDir, 'first');
+  const second = path.join(dataDir, 'second');
+  fs.mkdirSync(first, { mode: 0o700 });
+  fs.mkdirSync(second, { mode: 0o700 });
+  fs.writeFileSync(path.join(first, 'one.db'), 'one');
+  fs.writeFileSync(path.join(second, 'two.db'), 'two');
+
+  assert.throws(() => auditCatalogStorageTargets({
+    dataDir,
+    targets: [first, second],
+    inspectObject: accept,
+    maxObjects: 3,
+  }), /aggregate maximum object count/);
+});
+
+test('bounds target path depth before filesystem traversal', (t) => {
+  const dataDir = fixture(t);
+  const deepDir = path.join(dataDir, 'one', 'two');
+  fs.mkdirSync(deepDir, { recursive: true, mode: 0o700 });
+  const target = path.join(deepDir, 'books.db');
+  fs.writeFileSync(target, 'db');
+
+  assert.throws(() => auditCatalogStorageTargets({
+    dataDir,
+    targets: [target],
+    inspectObject: accept,
+    maxDepth: 2,
+  }), /maximum path depth/);
+});
+
+test('rejects an operation target list larger than the configured object budget', (t) => {
+  const dataDir = fixture(t);
+  assert.throws(() => auditCatalogStorageTargets({
+    dataDir,
+    targets: [path.join(dataDir, 'one'), path.join(dataDir, 'two')],
+    inspectObject: accept,
+    maxObjects: 1,
+  }), /complete target list/);
+});
