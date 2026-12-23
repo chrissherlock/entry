@@ -272,7 +272,7 @@ test('enforces the aggregate object budget before traversing a later target root
     targets: [first, second],
     inspectObject: () => {
       inspected += 1;
-      return accept;
+      return { accepted: true };
     },
     maxObjects: 3,
   }), /maximum object count/);
