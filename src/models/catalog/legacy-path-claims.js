@@ -393,6 +393,26 @@ export function ensureCatalogPathLegacySchema(db) {
       SELECT RAISE(ABORT, 'Legacy path import identity must be retained');
     END;
 
+    CREATE TRIGGER IF NOT EXISTS trg_catalog_path_legacy_imports_identity_immutable
+    BEFORE UPDATE OF report_id_hmac, inventory_id_hmac, report_hmac, report_version, created_at
+    ON catalog_path_legacy_imports
+    BEGIN
+      SELECT RAISE(ABORT, 'Legacy path import identity is immutable');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_catalog_path_legacy_imports_state_guard
+    BEFORE UPDATE OF import_state ON catalog_path_legacy_imports
+    WHEN OLD.import_state <> 'planned' OR NEW.import_state <> 'applied'
+    BEGIN
+      SELECT RAISE(ABORT, 'Legacy path import state may only advance from planned to applied');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_catalog_path_legacy_prefixes_retained
+    BEFORE DELETE ON catalog_path_legacy_claim_prefixes
+    BEGIN
+      SELECT RAISE(ABORT, 'Legacy path prefix fingerprints must be retained');
+    END;
+
     CREATE TRIGGER IF NOT EXISTS trg_catalog_path_legacy_prefixes_validate_insert
     BEFORE INSERT ON catalog_path_legacy_claim_prefixes
     BEGIN
