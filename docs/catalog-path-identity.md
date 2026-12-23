@@ -1,13 +1,13 @@
 # Catalog path identity contract
 
 Catalog path reservations use a single shared lexical identity contract from
-\`src/security/file-hardening.js\`. Do not derive reservation keys with
-\`path.normalize()\`, SQLite \`LOWER()\`, locale-sensitive casing, raw string
+`src/security/file-hardening.js`. Do not derive reservation keys with
+`path.normalize()`, SQLite `LOWER()`, locale-sensitive casing, raw string
 prefixes, or a second caller-specific resolver.
 
 ## Canonical relative paths
 
-\`canonicalizeCatalogRelativePath(value)\` accepts a non-empty relative path
+`canonicalizeCatalogRelativePath(value)` accepts a non-empty relative path
 and returns an NFC display path, a deterministic comparison path, its
 components, and component depth.
 
@@ -29,9 +29,9 @@ filesystem and does not provide same-UID or privileged-actor TOCTOU protection.
 
 ## Keyed fingerprints
 
-\`deriveCatalogPathFingerprints(value, secret)\` canonicalizes the input itself
+`deriveCatalogPathFingerprints(value, secret)` canonicalizes the input itself
 and derives HMAC-SHA-256 fingerprints using the Catalog's stable 32-byte
-\`path_claim_hmac_secret\`.
+`path_claim_hmac_secret`.
 
 It returns the canonical display path, a full-path comparison key, component
 depth, and one HMAC fingerprint for every non-empty component prefix. The
