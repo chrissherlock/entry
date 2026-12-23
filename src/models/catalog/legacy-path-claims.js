@@ -70,7 +70,8 @@ function validateInventoryReport(report, secret) {
 
   for (const system of report.systems) {
     if (!system || typeof system.systemRef !== 'string' || !OPAQUE_REF.test(system.systemRef) ||
-        typeof system.isArchived !== 'boolean') {
+        typeof system.isArchived !== 'boolean' || !/^[a-f0-9]{24}$/.test(system.slugFingerprint) ||
+        (system.erpGuidFingerprint !== null && !/^[a-f0-9]{24}$/.test(system.erpGuidFingerprint))) {
       throw plannerError('INVENTORY_REPORT_INVALID', 'Inventory report contains an invalid system identity reference.');
     }
   }
@@ -78,7 +79,8 @@ function validateInventoryReport(report, secret) {
   for (const module of report.modules) {
     if (!module || typeof module.moduleRef !== 'string' || !OPAQUE_REF.test(module.moduleRef) ||
         typeof module.ownerRef !== 'string' || !OPAQUE_REF.test(module.ownerRef) ||
-        typeof module.moduleType !== 'string') {
+        typeof module.moduleType !== 'string' || typeof module.status !== 'string' ||
+        typeof module.pathFingerprint !== 'string' || !/^[a-f0-9]{24}$/.test(module.pathFingerprint)) {
       throw plannerError('INVENTORY_REPORT_INVALID', 'Inventory report contains an invalid module identity reference.');
     }
   }
@@ -100,7 +102,7 @@ function validateInventoryReport(report, secret) {
   }
 
   for (const object of report.objects) {
-    if (!object || typeof object.pathFingerprint !== 'string' ||
+    if (!object || typeof object.pathFingerprint !== 'string' || !/^[a-f0-9]{24}$/.test(object.pathFingerprint) ||
         (object.relativePath !== undefined &&
           (typeof object.relativePath !== 'string' || object.pathFingerprint !== shaFingerprint(object.relativePath)))) {
       throw plannerError('INVENTORY_REPORT_INVALID', 'Inventory report contains an invalid filesystem object record.');
@@ -115,7 +117,12 @@ function validateInventoryReport(report, secret) {
   }
 
   for (const finding of report.findings) {
-    if (!finding || typeof finding.type !== 'string' || !finding.type) {
+    if (!finding || typeof finding.type !== 'string' || !finding.type ||
+        (finding.moduleRef !== undefined && finding.moduleRef !== null && !OPAQUE_REF.test(finding.moduleRef)) ||
+        (finding.ownerRef !== undefined && finding.ownerRef !== null && !OPAQUE_REF.test(finding.ownerRef)) ||
+        (finding.ownerRefs !== undefined && (!Array.isArray(finding.ownerRefs) || finding.ownerRefs.some((ref) => !OPAQUE_REF.test(ref)))) ||
+        ['pathFingerprint', 'storedPathFingerprint', 'expectedPathFingerprint'].some((key) =>
+          finding[key] !== undefined && finding[key] !== null && !/^[a-f0-9]{24}$/.test(finding[key]))) {
       throw plannerError('INVENTORY_REPORT_INVALID', 'Inventory report contains an invalid finding record.');
     }
   }
