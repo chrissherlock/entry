@@ -75,6 +75,54 @@ test('Catalog path reservation API atomically acquires complete manifests and re
   );
 });
 
+
+test('an idempotency key can acquire a fresh generation only after a verified provisioning rollback', async (t) => {
+  const dataDir = tempDir();
+  let catalog;
+  t.after(async () => {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  catalog = openCatalog(dataDir);
+  const api = catalog.pathReservations;
+  const manifest = targets('systems/retry/books.db');
+  const first = api.acquire({
+    operationKey: 'same-operation-retry',
+    erpGuid: 'erp-same-operation-retry',
+    targets: manifest,
+  });
+  assert.equal(api.readByOperationKey({ operationKey: 'same-operation-retry' }).generationId, first.generationId);
+
+  const released = api.releaseProvisioning({
+    generationId: first.generationId,
+    erpGuid: first.erpGuid,
+    cleanupProof: proof(first, 'removed'),
+  });
+  assert.equal(released.lifecycleState, 'retired');
+
+  const second = api.acquire({
+    operationKey: 'same-operation-retry',
+    erpGuid: 'erp-same-operation-retry',
+    targets: manifest,
+  });
+  assert.notEqual(second.generationId, first.generationId);
+  assert.equal(second.lifecycleState, 'provisioning');
+  assert.equal(second.operationReused, false);
+  const concurrentRetry = api.acquire({
+    operationKey: 'same-operation-retry',
+    erpGuid: 'erp-same-operation-retry',
+    targets: manifest,
+  });
+  assert.equal(concurrentRetry.generationId, second.generationId);
+  assert.equal(concurrentRetry.operationReused, true);
+  assert.equal(api.readByOperationKey({ operationKey: 'same-operation-retry' }).generationId, second.generationId);
+
+  const oldGeneration = api.read({ generationId: first.generationId, erpGuid: first.erpGuid });
+  assert.equal(oldGeneration.lifecycleState, 'retired');
+  assert.ok(oldGeneration.claims.every((claim) => claim.state === 'released'));
+});
+
 test('module claims cannot rebind an immutable module GUID to another ERP or module type', async (t) => {
   const dataDir = tempDir();
   let catalog;
