@@ -714,6 +714,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     ensureCatalogPathClaimsSchema(catalogDb);
     ensureCatalogPathReservationApiSchema(catalogDb);
     ensureCatalogPathLegacySchema(catalogDb);
+    ensureCatalogPathProvisioningSchema(catalogDb);
 
     // Ensure persistent catalog HMAC signing secret exists for signed Change Packages
     const existingSecret = catalogDb
