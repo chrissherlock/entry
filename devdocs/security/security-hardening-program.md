@@ -589,10 +589,15 @@ The user confirms successful execution of both the focused `node --test test/scr
 
 ### Catalog factory hostile-umask regression — 24 December 2026
 
-The #780 branch adds an isolated child-process regression for direct mandatory-trust `createCatalog()` use under an explicitly inherited umask of `000`. It inspects actual `systems/`, `backups/` and Catalog database modes and checks that the factory raises the effective process umask to at least `0077`. This is runtime filesystem evidence rather than a source-order assertion. The regression is authored but **not yet executed**; native Linux service-manager and macOS launchd integration remain separate platform/deployment verification requirements.
+The #780 branch adds an isolated child-process regression for direct mandatory-trust `createCatalog()` use. The child script explicitly calls `process.umask(0o000)` before dynamically importing Catalog modules, then inspects actual `systems/`, `backups/` and Catalog database modes and checks that the factory raises the effective process umask to at least `0077`. This deliberately establishes the hostile umask inside the child rather than relying on an unsupported child-process spawn option. This is runtime filesystem evidence rather than a source-order assertion. The regression is authored but **not yet executed**; native Linux service-manager and macOS launchd integration remain separate platform/deployment verification requirements.
 
 ### Direct Catalog entrypoint umask coverage — 24 December 2026
 
-The #780 branch now protects non-mandatory-trust direct factory and migration-opener calls as well as the mandatory production path. Both non-mandatory branches apply umask `0077` before recursively creating DATA_DIR. New isolated child-process coverage runs both entrypoints under inherited umask `000` and inspects actual root, `systems/`, `backups/` and Catalog DB modes. The regression is authored but **not yet executed**; no runtime acceptance is claimed.
+The #780 branch now protects non-mandatory-trust direct factory and migration-opener calls as well as the mandatory production path. Both non-mandatory branches apply umask `0077` before recursively creating DATA_DIR. New isolated child-process coverage explicitly sets each child process umask to `000` before dynamically importing the modules, runs both entrypoints, and inspects actual root, `systems/`, `backups/` and Catalog DB modes. The regression is authored but **not yet executed**; no runtime acceptance is claimed.
 
 The hostile-umask runtime regression now extends beyond the Catalog root: it creates a tenant and provisions Books, ERP, attachment and satellite-module storage, then checks actual directory and database modes. It expects `0700` directories and `0600` Catalog/tenant/ERP/satellite database files. The test remains unexecuted; no acceptance is inferred from authored coverage.
+
+
+### Hostile-umask test harness correction — 24 December 2026
+
+Review found that the runtime regression had passed `umask: 0o000` to `spawnSync()`, which is not a supported way to configure a child process umask. The tests now explicitly call `process.umask(0o000)` inside each child script before dynamically importing the Catalog modules and assert the returned prior mask is zero. The tests remain unexecuted; this correction improves test validity but does not itself verify runtime modes.
