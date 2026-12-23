@@ -135,3 +135,53 @@ test('manifest explicitly separates inspected targets from permitted missing lea
   assert.ok(Object.isFrozen(result.targetPaths));
   assert.ok(Object.isFrozen(result.missingTargets));
 });
+
+
+test('requires explicit optional-target classification for absent leaves', (t) => {
+  const dataDir = fixture(t);
+  const required = path.join(dataDir, 'required.db');
+  const optional = path.join(dataDir, 'optional.db-wal');
+
+  assert.throws(() => auditCatalogStorageTargets({
+    dataDir, targets: [required], inspectObject: accept,
+  }), /required destructive target is missing/);
+
+  const result = auditCatalogStorageTargets({
+    dataDir, targets: [required, optional], optionalTargets: [optional], inspectObject: accept,
+  });
+  assert.deepEqual(result.missingTargets, [optional]);
+  assert.deepEqual(result.optionalTargets, [optional]);
+  assert.ok(Object.isFrozen(result.optionalTargets));
+});
+
+test('rejects optional targets that are not part of the complete operation plan', (t) => {
+  const dataDir = fixture(t);
+  assert.throws(() => auditCatalogStorageTargets({
+    dataDir,
+    targets: [path.join(dataDir, 'required.db')],
+    optionalTargets: [path.join(dataDir, 'other.db-wal')],
+    inspectObject: accept,
+  }), /must be included in the complete target list/);
+});
+
+test('rejects duplicate optional targets after normalization', (t) => {
+  const dataDir = fixture(t);
+  const optional = path.join(dataDir, 'sidecar-wal');
+  assert.throws(() => auditCatalogStorageTargets({
+    dataDir,
+    targets: [optional],
+    optionalTargets: [optional, path.join(dataDir, '.', 'sidecar-wal')],
+    inspectObject: accept,
+  }), /duplicate normalized paths/);
+});
+
+test('inspects an optional target when it exists instead of treating it as absent', (t) => {
+  const dataDir = fixture(t);
+  const optional = path.join(dataDir, 'books.db-wal');
+  fs.writeFileSync(optional, 'wal');
+  const result = auditCatalogStorageTargets({
+    dataDir, targets: [optional], optionalTargets: [optional], inspectObject: accept,
+  });
+  assert.deepEqual(result.missingTargets, []);
+  assert.ok(result.manifest.some((entry) => entry.path === optional && entry.objectType === 'file'));
+});
