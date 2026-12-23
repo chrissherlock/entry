@@ -98,7 +98,7 @@ At the reviewed PR #675 head, be8ab801040148e1b8b3700a97cb010aa139c9fc:
 
 The restrictive umask is an important baseline safeguard.
 
-**Evidence limitation (superseded by the runtime regression below):** the earlier runtime-umask test used static source/order assertions only. The current branch now adds isolated child-process runtime tests that explicitly set the child process umask to `000` before dynamically importing the Catalog modules, then inspect actual filesystem modes. These tests remain unexecuted; no runtime-mode verification is claimed.
+**Evidence limitation (superseded by the runtime regression below):** the earlier runtime-umask test used static source/order assertions only. The current branch adds isolated child-process runtime tests that explicitly set the child process umask to `000` before dynamically importing the Catalog modules, then inspect actual filesystem modes for direct factory and opener paths. A further regression now exercises legacy `ledger.db` migration and checks every resulting directory/file mode, including the published pre-split backup. The new migration regression is authored but has not yet been executed; no verification claim is made for it.
 
 ### 4.3 Platform DATA_DIR verifiers
 
@@ -141,7 +141,7 @@ Cleanup must remain coordinated with the durable cleanup lifecycle tracked in #6
 | Canonical path containment and existing symlink checks | Implemented; existing tests cover important path and restore cases |
 | Linux DATA_DIR ancestor trust policy | Implemented and tested at the DATA_DIR boundary |
 | macOS DATA_DIR ancestor trust policy | Implemented; wrapper delegates to reusable object policy; mocked regression tests exist |
-| Restrictive launcher and Node process umask | Implemented; current regression test is primarily static/source-order coverage |
+| Restrictive launcher and Node process umask | Implemented; static launcher/entrypoint ordering checks plus hostile-umask runtime coverage for direct factory/opener and tenant/module provisioning are present; legacy migration runtime coverage has been added and awaits execution |
 | Recursive audit of existing Catalog descendants | Implemented in `scripts/catalog-storage-trust.mjs`; bounded traversal inspects directories before descent and regular files individually, rejects symlinks/special objects, and fails closed on incomplete inspection; focused regression tests pass in Linux CI run [#51420068451](https://github.com/chrissherlock/entry/actions/runs/51420068451) |
 | Reusable macOS directory and regular-file owner/mode/ACL inspection | Implemented; mocked policy CI and native macOS ACL execution verified (AC-02.4); native Linux policy verification remains separate |
 | Complete immutable target manifest before destructive mutation | Implemented for Catalog operation plans; exact target/optional sets, frozen entries, scope and post-close revalidation are enforced; broader path-race guarantees remain outside this claim |
