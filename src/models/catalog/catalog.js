@@ -3994,11 +3994,35 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     });
   }
 
+  function hasCompleteCleanupTrustManifest(plan, manifest) {
+    if (!plan || !manifest || !Object.isFrozen(manifest)
+      || !Object.isFrozen(manifest.targetPaths)
+      || !Object.isFrozen(manifest.missingTargets)
+      || !Object.isFrozen(manifest.manifest)
+      || manifest.targetCount !== plan.trustTargets.length) {
+      return false;
+    }
+    const expectedTargets = plan.trustTargets.map((target) => path.resolve(target)).sort();
+    if (new Set(expectedTargets).size !== expectedTargets.length
+      || expectedTargets.length !== manifest.targetPaths.length
+      || expectedTargets.some((target, index) => target !== manifest.targetPaths[index])) {
+      return false;
+    }
+    const inspectedPaths = new Set(manifest.manifest.map((entry) => entry?.path));
+    const missingPaths = new Set(manifest.missingTargets);
+    if (inspectedPaths.size !== manifest.manifest.length
+      || missingPaths.size !== manifest.missingTargets.length) {
+      return false;
+    }
+    return expectedTargets.every((target) => inspectedPaths.has(target) || missingPaths.has(target))
+      && manifest.manifest.every((entry) => entry && Object.isFrozen(entry) && typeof entry.path === 'string')
+      && manifest.missingTargets.every((target) => typeof target === 'string');
+  }
+
   function preflightSystemCleanupPlan(plan) {
     if (!plan) return null;
     // The auditor is injected by the platform bootstrap. Until that wiring is
-    // supplied, retain the legacy path validation but do not claim descendant
-    // trust has been established.
+    // supplied, retain the legacy path validation only when trust is optional.
     if (typeof options.storageTrustAuditor?.auditTargets !== 'function') {
       if (options.requireStorageTrust === true) {
         throw new Error('Catalog storage trust auditor is required for destructive Catalog operations.');
@@ -4006,18 +4030,16 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       return null;
     }
     const manifest = options.storageTrustAuditor.auditTargets(plan.trustTargets);
-    if (options.requireStorageTrust === true
-      && (!manifest || manifest.targetCount !== plan.trustTargets.length || !Object.isFrozen(manifest))) {
-      throw new Error('Catalog storage trust auditor returned an incomplete or mutable cleanup manifest.');
+    if (options.requireStorageTrust === true && !hasCompleteCleanupTrustManifest(plan, manifest)) {
+      throw new Error('Catalog storage trust auditor returned a manifest that does not exactly cover the immutable cleanup plan.');
     }
     return manifest;
   }
 
   function executeSystemCleanupPlan(plan, trustManifest = null) {
     if (!plan) return;
-    if (options.requireStorageTrust === true
-      && (!trustManifest || trustManifest.targetCount !== plan.trustTargets.length || !Object.isFrozen(trustManifest))) {
-      throw new Error('A complete immutable Catalog cleanup trust manifest is required before execution.');
+    if (options.requireStorageTrust === true && !hasCompleteCleanupTrustManifest(plan, trustManifest)) {
+      throw new Error('An exact, complete immutable Catalog cleanup trust manifest is required before execution.');
     }
     // The immutable plan and its completed trust manifest are created before
     // this point. The same plan is used for every destructive operation.
