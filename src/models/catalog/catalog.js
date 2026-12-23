@@ -2820,7 +2820,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         : getSystemBySlug(String(idOrSlug || ''));
     if (!sys) throw new LedgerError('ERP system not found.', 404);
 
-    // Ensure erp.db is initialized as part of provisioning
+    const generation = readSystemPathGeneration(sys, { required: true });
+    if (!generation) throw new LedgerError('ERP module provisioning requires a path-generation reservation.', 409);
+
+    // Ensure erp.db is initialized under the same generation before satellite DBs are opened.
     getSystemContext(sys.slug);
 
     const VALID = ERP_MODULE_TYPES.filter((m) => m !== 'books');
@@ -2854,19 +2857,49 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     }
 
     const provisionedTypes = [];
-    for (const modType of targets) {
-      const opener = openers[modType];
-      if (!opener) continue;
-      const storageDir = modType === 'leases' ? 'leasing' : modType;
-      const dbFile = path.join(resolvedDataDir, 'apps', storageDir, `${sys.slug}.db`);
-      fs.mkdirSync(path.dirname(dbFile), { recursive: true });
-      const d = opener(dbFile);
-      try {
-        d.close();
-      } catch {
-        // ignore
+    try {
+      for (const modType of targets) {
+        const opener = openers[modType];
+        if (!opener) continue;
+        const module = (sys.modules || []).find((candidate) => candidate.moduleType === modType);
+        if (!module || module.pathGenerationId !== generation.generationId) {
+          throw new LedgerError(`The ${modType} module identity is not bound to this system's path generation.`, 409);
+        }
+        const relativePath = module.dbFilename;
+        assertReservedDatabaseTargets(
+          generation,
+          'module-database',
+          relativePath,
+          module.moduleGuid,
+          module.moduleType
+        );
+        const dbFile = resolveSafePath(resolvedDataDir, relativePath);
+        fs.mkdirSync(path.dirname(dbFile), { recursive: true });
+        if (!fs.existsSync(dbFile)) {
+          const moduleDbFd = fs.openSync(dbFile, 'wx');
+          fs.closeSync(moduleDbFd);
+        }
+        const d = opener(dbFile);
+        try {
+          d.close();
+        } catch {
+          // ignore
+        }
+        provisionedTypes.push(modType);
       }
-      provisionedTypes.push(modType);
+    } catch (error) {
+      if (generation.lifecycleState === 'active') {
+        try {
+          pathReservations.transition({
+            generationId: generation.generationId,
+            erpGuid: generation.erpGuid,
+            action: 'manual_repair',
+          });
+        } catch {
+          // Keep the active claims blocking even if the diagnostic transition fails.
+        }
+      }
+      throw error;
     }
 
     // Safely flag matching control accounts and seed default Posting Rules in books.db for provisioned modules
@@ -2902,6 +2935,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     recordCatalogEvent(actorUsername, 'system.modules_provision', sys.slug, sys.name, {
       erpGuid: sys.erpGuid,
       provisionedModules: provisionedTypes,
+      pathGenerationId: generation.generationId,
     });
 
     return inspectErpModuleDatabases(sys.id);
