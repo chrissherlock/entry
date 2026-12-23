@@ -158,6 +158,9 @@ test('mandatory-trust full-data clone creates a new isolated target successfully
     const auditor = trustedAuditor(dataDir);
     catalog = createCatalog(dataDir, { requireStorageTrust: true, storageTrustAuditor: auditor });
     const source = catalog.createSystem({ name: 'Trusted Clone Source', provisionModulesNow: false });
+    const sourceAttachments = path.join(catalog.systemsDir, source.attachmentsDirname);
+    const attachmentBytes = Buffer.from('trusted-full-unmasked-clone-attachment');
+    fs.writeFileSync(path.join(sourceAttachments, 'source-receipt.bin'), attachmentBytes);
     const cloned = catalog.cloneSystem(source.id, {
       name: 'Trusted Clone Target',
       environment: 'dev',
@@ -167,7 +170,21 @@ test('mandatory-trust full-data clone creates a new isolated target successfully
     assert.equal(cloned.system.name, 'Trusted Clone Target');
     assert.equal(fs.statSync(path.join(catalog.systemsDir, cloned.system.slug)).isDirectory(), true);
     assert.equal(fs.existsSync(path.join(catalog.systemsDir, cloned.system.slug, 'attachments')), true);
-    assert.equal(catalog.listSystems({ includeArchived: true }).length, 2);
+    assert.equal(fs.existsSync(path.join(catalog.systemsDir, cloned.system.slug, 'attachments', 'source-receipt.bin')), false,
+      'de-identified clones must not copy source attachments');
+
+    const fullClone = catalog.cloneSystem(source.id, {
+      name: 'Trusted Full Clone Target',
+      environment: 'test',
+      cloneMode: 'full_unmasked',
+      confirmUnmaskedData: true,
+    });
+    assert.equal(fullClone.cloneMode, 'full_unmasked');
+    assert.deepEqual(
+      fs.readFileSync(path.join(catalog.systemsDir, fullClone.system.slug, 'attachments', 'source-receipt.bin')),
+      attachmentBytes
+    );
+    assert.equal(catalog.listSystems({ includeArchived: true }).length, 3);
   } finally {
     await catalog?.closeAll();
     process.umask(previousUmask);
