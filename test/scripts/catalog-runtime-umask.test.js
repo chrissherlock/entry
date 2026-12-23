@@ -85,7 +85,7 @@ test('mandatory-trust Catalog factory enforces private effective modes under inh
       0,
       `child process must create private Catalog paths under umask 000; stderr: ${result.stderr}; stdout: ${result.stdout}`
     );
-    const evidence = JSON.parse(result.stdout.trim().split('\\n').at(-1));
+    const evidence = JSON.parse(result.stdout.trim().split(/\\r?\\n/).at(-1));
     assert.equal(evidence.inheritedUmask, 0o000);
     assert.equal(evidence.effectiveUmask, 0o077);
     assert.deepEqual(evidence.modes, {
