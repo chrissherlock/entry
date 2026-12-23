@@ -65,7 +65,7 @@ test('fresh Catalog creates path-generation schema and a separate persistent HMA
   ).get();
   assert.match(settings.path_claim_hmac_secret, /^[a-f0-9]{64}$/);
   assert.notEqual(settings.path_claim_hmac_secret, settings.package_signing_secret);
-  assert.equal(db.prepare('SELECT MAX(version) AS version FROM catalog_path_schema_migrations').get().version, 4);
+  assert.equal(db.prepare('SELECT MAX(version) AS version FROM catalog_path_schema_migrations').get().version, 5);
 });
 
 test('Catalog restart preserves the HMAC key, generation, live claim and tombstone fingerprints', async (t) => {
