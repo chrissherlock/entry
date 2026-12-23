@@ -415,3 +415,8 @@ Catalog cleanup now treats the Books database and system directory as required, 
 Catalog validation checks exact requested/optional path lists, missing-target subset membership, duplicate and overlap rejection, and scope of ancestor/target/descendant manifest entries. Destructive cleanup and tutorial reset re-audit after closing tenant contexts and before the first deletion; restore-overwrite re-audits after closing its target context and before writing. This is a narrower preflight-to-mutation interval, not a general TOCTOU solution.
 
 Focused unit and integration tests have been added, including an exact-manifest integration path and failure-preservation tests. They remain unexecuted; no test or CI success is asserted.
+
+
+### 2026-12-24 — Aggregate audit bounds
+
+The auditor now enforces an aggregate object budget across all requested directory roots and inspected ancestors, rather than resetting the budget for each root. It also validates target/depth bounds before traversal, uses linear set-based duplicate detection, and applies DATA_DIR-relative target depth to recursive traversal. Manifest ordering is locale-independent and manifest scope distinguishes ancestors, requested targets and recursive descendants. Tests for aggregate exhaustion and path-depth limits were added but remain unexecuted.
