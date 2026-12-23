@@ -619,6 +619,7 @@ export function createCatalogLegacyPathPlanner({ catalogDb }) {
     const findingModuleRefs = new Set();
     const findingModuleTypes = new Set();
     const findingOwnerRefs = new Set();
+    const findingOwnerRoleKeys = new Set();
     const findingPathFingerprints = new Set();
     let hasUnscopedFinding = false;
 
@@ -629,8 +630,16 @@ export function createCatalogLegacyPathPlanner({ catalogDb }) {
         if (matchedModule?.moduleType) findingModuleTypes.add(matchedModule.moduleType);
       }
       if (finding.moduleType) findingModuleTypes.add(finding.moduleType);
-      if (finding.ownerRef) findingOwnerRefs.add(finding.ownerRef);
-      for (const ownerRef of finding.ownerRefs || []) findingOwnerRefs.add(ownerRef);
+      if (finding.ownerRef && finding.role) {
+        const role = finding.role === 'attachment-content' ? 'attachments-directory'
+          : finding.role === 'erp-content' || finding.role === 'unclassified-erp-entry' ? 'erp-directory'
+            : finding.role === 'unclassified-system-entry' ? 'system-directory' : finding.role;
+        findingOwnerRoleKeys.add(finding.ownerRef + ':' + role);
+      }
+      if (finding.type === 'duplicate-erp-identity' || finding.type === 'case-insensitive-path-collision') {
+        if (finding.ownerRef) findingOwnerRefs.add(finding.ownerRef);
+        for (const ownerRef of finding.ownerRefs || []) findingOwnerRefs.add(ownerRef);
+      }
       for (const key of ['pathFingerprint', 'storedPathFingerprint', 'expectedPathFingerprint']) {
         if (finding[key]) findingPathFingerprints.add(finding[key]);
       }
@@ -702,6 +711,7 @@ export function createCatalogLegacyPathPlanner({ catalogDb }) {
         findingModuleRefs.has(source.moduleRef) ||
         (roleModuleType && findingModuleTypes.has(roleModuleType)) ||
         findingOwnerRefs.has(source.ownerRef) ||
+        findingOwnerRoleKeys.has(source.ownerRef + ':' + source.role) ||
         findingPathFingerprints.has(source.pathFingerprint) ||
         resolution.identityConflict ||
         resolution.ownerKind === 'unresolved' ||
