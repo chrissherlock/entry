@@ -103,7 +103,7 @@ export function inspectLinuxDataPathObject({
       if (!approvedStickyAncestor) assertTrustedGroup(stat.gid, target);
     }
   }
-  return Object.freeze({ target, objectType, uid: stat.uid, gid: stat.gid, mode: stat.mode });
+  return Object.freeze({ verified: true, target, objectType, uid: stat.uid, gid: stat.gid, mode: stat.mode });
 }
 
 /**
