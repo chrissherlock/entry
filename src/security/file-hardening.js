@@ -53,7 +53,7 @@ export function canonicalizeCatalogRelativePath(rawPath) {
   if (typeof rawPath !== 'string' || rawPath.length === 0 || !rawPath.trim()) {
     throw createValidationError('Catalog relative path is required.');
   }
-  if (rawPath.includes('\\0')) {
+  if (rawPath.includes('\0')) {
     throw createValidationError('Catalog relative path contains an illegal null byte.');
   }
 
@@ -89,7 +89,7 @@ export function canonicalizeCatalogRelativePath(rawPath) {
   const displayComponents = [];
   const comparisonComponents = [];
   for (const rawComponent of rawComponents) {
-    if (/[\\p{Cc}\\p{Cf}<>:"|?*]/u.test(rawComponent)) {
+    if (/[\p{Cc}\p{Cf}<>:"|?*]/u.test(rawComponent)) {
       throw createValidationError('Catalog relative path contains an invalid component character.');
     }
 
@@ -103,7 +103,7 @@ export function canonicalizeCatalogRelativePath(rawPath) {
       compatibility === '.' ||
       compatibility === '..' ||
       /[\\/]/u.test(compatibility) ||
-      /[\\p{Cc}\\p{Cf}<>:"|?*]/u.test(compatibility)
+      /[\p{Cc}\p{Cf}<>:"|?*]/u.test(compatibility)
     ) {
       throw createValidationError('Catalog relative path contains an invalid normalized component.');
     }
