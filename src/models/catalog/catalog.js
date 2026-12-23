@@ -2254,18 +2254,18 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       };
     }
 
-    const createPlan = preflightNewSystemDestinations({
-      slug,
-      dbPath,
-      attachmentsDir,
-      label: 'New system creation',
-    });
-    ensureNewCatalogDirectory(createPlan.systemDir, createPlan.verifiedDirectories, createPlan.createdDirectories);
-    ensureNewCatalogDirectory(attachmentsDir, createPlan.verifiedDirectories, createPlan.createdDirectories);
-    reserveNewCatalogDatabase(dbPath, createPlan.createdFiles);
-
+    let createPlan = null;
     let db = null;
     try {
+      createPlan = preflightNewSystemDestinations({
+        slug,
+        dbPath,
+        attachmentsDir,
+        label: 'New system creation',
+      });
+      ensureNewCatalogDirectory(createPlan.systemDir, createPlan.verifiedDirectories, createPlan.createdDirectories);
+      ensureNewCatalogDirectory(attachmentsDir, createPlan.verifiedDirectories, createPlan.createdDirectories);
+      reserveNewCatalogDatabase(dbPath, createPlan.createdFiles);
       db = createDatabase(dbPath, { attachmentsDir, writeSetupTokenFile: false, skipEnvInitialAdmin: true });
       // Apply global catalog regional defaults to the new system's system_settings
       db.prepare(
@@ -2521,12 +2521,14 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       } catch {
         // ignore
       }
-      for (const sidecar of createPlan.sidecars) {
-        if (catalogPathExists(sidecar) && !createPlan.createdFiles.includes(sidecar)) {
-          createPlan.createdFiles.push(sidecar);
+      if (createPlan) {
+        for (const sidecar of createPlan.sidecars) {
+          if (catalogPathExists(sidecar) && !createPlan.createdFiles.includes(sidecar)) {
+            createPlan.createdFiles.push(sidecar);
+          }
         }
+        rollbackNewCatalogPaths(createPlan.createdFiles, createPlan.createdDirectories);
       }
-      rollbackNewCatalogPaths(createPlan.createdFiles, createPlan.createdDirectories);
       throw err;
     }
   }
@@ -3364,17 +3366,17 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const attachmentsDirname = path.posix.join(slug, 'attachments');
     const tgtDbPath = catalogDatabasePath(`systems/${dbFilename}`, 'Cloned Books database path');
     const tgtAttachmentsDir = catalogStoragePath(`systems/${attachmentsDirname}`, 'Cloned attachments directory');
-    const clonePlan = preflightNewSystemDestinations({
-      slug,
-      dbPath: tgtDbPath,
-      attachmentsDir: tgtAttachmentsDir,
-      label: 'Full-data clone',
-    });
-    ensureNewCatalogDirectory(clonePlan.systemDir, clonePlan.verifiedDirectories, clonePlan.createdDirectories);
-    ensureNewCatalogDirectory(tgtAttachmentsDir, clonePlan.verifiedDirectories, clonePlan.createdDirectories);
-
+    let clonePlan = null;
     let tgtDb = null;
     try {
+      clonePlan = preflightNewSystemDestinations({
+        slug,
+        dbPath: tgtDbPath,
+        attachmentsDir: tgtAttachmentsDir,
+        label: 'Full-data clone',
+      });
+      ensureNewCatalogDirectory(clonePlan.systemDir, clonePlan.verifiedDirectories, clonePlan.createdDirectories);
+      ensureNewCatalogDirectory(tgtAttachmentsDir, clonePlan.verifiedDirectories, clonePlan.createdDirectories);
       fs.copyFileSync(srcDbPath, tgtDbPath, fs.constants.COPYFILE_EXCL);
       clonePlan.createdFiles.push(tgtDbPath);
       let attachmentsCopied = 0;
@@ -3633,12 +3635,14 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           // ignore
         }
       }
-      for (const sidecar of clonePlan.sidecars) {
-        if (catalogPathExists(sidecar) && !clonePlan.createdFiles.includes(sidecar)) {
-          clonePlan.createdFiles.push(sidecar);
+      if (clonePlan) {
+        for (const sidecar of clonePlan.sidecars) {
+          if (catalogPathExists(sidecar) && !clonePlan.createdFiles.includes(sidecar)) {
+            clonePlan.createdFiles.push(sidecar);
+          }
         }
+        rollbackNewCatalogPaths(clonePlan.createdFiles, clonePlan.createdDirectories);
       }
-      rollbackNewCatalogPaths(clonePlan.createdFiles, clonePlan.createdDirectories);
       throw err;
     }
   }
