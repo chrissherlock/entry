@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { inspectLinuxDataPathObject, verifyLinuxDataPathTrust } from '../../scripts/verify-linux-data-path-trust.mjs';
+import { createLinuxDataPathTrustContext, inspectLinuxDataPathObject, verifyLinuxDataPathTrust } from '../../scripts/verify-linux-data-path-trust.mjs';
 
 function fixture(t, { acl = 'user::rwx\ngroup::---\nother::---\n', outsiderGroups = '' } = {}) {
   const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-path-trust-'));
@@ -290,4 +290,26 @@ test('rejects default ACL entries on regular files', (t) => {
     assertTrustedGroup: () => {},
     runner: f.runner,
   }), /default ACL entry/);
+});
+
+
+test('reuses one Linux trust context to inspect regular-file descendants', (t) => {
+  const f = fixture(t);
+  const file = path.join(f.target, 'module.sqlite');
+  fs.writeFileSync(file, 'module data', { mode: 0o600 });
+  const context = createLinuxDataPathTrustContext({
+    serviceUser: 'service',
+    serviceGroup: 'entry-test',
+    fsApi: f.fsApi,
+    runner: f.runner,
+    platform: 'linux',
+  });
+  assert.equal(context.serviceUid, f.uid);
+  const result = context.inspectObject({
+    target: file,
+    stat: fs.lstatSync(file),
+    objectType: 'file',
+  });
+  assert.equal(result.objectType, 'file');
+  assert.equal(result.target, file);
 });
