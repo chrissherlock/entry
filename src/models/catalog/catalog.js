@@ -2008,9 +2008,21 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     }
   }
 
-  function preflightNewSystemDestinations({ slug, dbPath, attachmentsDir, label }) {
+  function preflightNewSystemDestinations({
+    slug,
+    dbPath,
+    attachmentsDir,
+    additionalDirectories = [],
+    additionalDatabasePaths = [],
+    label,
+  }) {
     const systemDir = catalogStoragePath(`systems/${slug}`, `${label} system directory`);
-    const sidecars = [`${dbPath}-wal`, `${dbPath}-shm`, `${dbPath}-journal`];
+    const databasePaths = [dbPath, ...additionalDatabasePaths];
+    const sidecars = databasePaths.flatMap((databasePath) => [
+      `${databasePath}-wal`,
+      `${databasePath}-shm`,
+      `${databasePath}-journal`,
+    ]);
     let verifiedDirectories = null;
     if (options.requireStorageTrust === true) {
       const rootManifest = options.storageTrustAuditor.auditTargets([canonicalDataDir]);
@@ -2021,13 +2033,15 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         .filter((entry) => entry.objectType === 'directory')
         .map((entry) => entry.path));
     }
-    for (const destination of [systemDir, dbPath, ...sidecars, attachmentsDir]) {
+    for (const destination of [systemDir, ...additionalDirectories, ...databasePaths, ...sidecars, attachmentsDir]) {
       if (catalogPathExists(destination)) {
         throw new LedgerError(`${label} destination already exists; refusing to adopt or overwrite Catalog storage: ${destination}`, 409);
       }
     }
     return {
       systemDir,
+      additionalDirectories,
+      databasePaths,
       sidecars,
       verifiedDirectories,
       createdDirectories: [],
@@ -2195,6 +2209,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const attachmentsDirname = path.posix.join(slug, 'attachments');
     const dbPath = catalogDatabasePath(`systems/${dbFilename}`, 'Books database path');
     const attachmentsDir = catalogStoragePath(`systems/${attachmentsDirname}`, 'Attachments directory');
+    const erpGuid = crypto.randomUUID();
+    const erpDbFilename = `erps/${erpGuid}/erp.db`;
+    const erpDir = catalogStoragePath(`erps/${erpGuid}`, 'New ERP directory');
+    const erpDbPath = catalogDatabasePath(erpDbFilename, 'New ERP database path');
     // Validate initialAdmin (Master System Administrator with Admin Duties) before creating files on disk
     const ALLOWED_MASTER_ADMIN_ROLES = new Set(['admin', 'it_admin', 'security_admin']);
     let adminSpec = null;
@@ -2261,11 +2279,15 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         slug,
         dbPath,
         attachmentsDir,
+        additionalDirectories: [erpDir],
+        additionalDatabasePaths: [erpDbPath],
         label: 'New system creation',
       });
       ensureNewCatalogDirectory(createPlan.systemDir, createPlan.verifiedDirectories, createPlan.createdDirectories);
       ensureNewCatalogDirectory(attachmentsDir, createPlan.verifiedDirectories, createPlan.createdDirectories);
+      ensureNewCatalogDirectory(erpDir, createPlan.verifiedDirectories, createPlan.createdDirectories);
       reserveNewCatalogDatabase(dbPath, createPlan.createdFiles);
+      reserveNewCatalogDatabase(erpDbPath, createPlan.createdFiles);
       db = createDatabase(dbPath, { attachmentsDir, writeSetupTokenFile: false, skipEnvInitialAdmin: true });
       // Apply global catalog regional defaults to the new system's system_settings
       db.prepare(
@@ -2479,6 +2501,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         name: cleanName,
         dbFilename,
         attachmentsDirname,
+        erpGuid,
+        erpDbFilename,
         currency: ledgerMeta.currency,
         accountingMethod: ledgerMeta.accountingMethod,
         fiscalYearStart: ledgerMeta.fiscalYearStart,
