@@ -10,6 +10,7 @@ import { createCatalogAuditEvents } from './audit-events.js';
 import { ensureCatalogPathClaimsSchema } from './path-claims-schema.js';
 import { createCatalogPathReservations, ensureCatalogPathReservationApiSchema } from './path-reservations.js';
 import { createCatalogLegacyPathPlanner, ensureCatalogPathLegacySchema } from './legacy-path-claims.js';
+import { ensureCatalogPathProvisioningSchema } from './path-provisioning.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
