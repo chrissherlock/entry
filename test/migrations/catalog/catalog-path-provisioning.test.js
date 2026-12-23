@@ -270,7 +270,7 @@ test('failed registration removes every target and releases only after complete 
   catalog.catalogDb.exec('DROP TRIGGER force_test_registration_failure');
 
   const row = catalog.catalogDb.prepare(
-    'SELECT generation_id AS generationId, erp_guid AS erpGuid, lifecycle_state AS lifecycleState FROM catalog_path_generations ORDER BY created_at DESC LIMIT 1'
+    'SELECT generation_id AS generationId, erp_guid AS erpGuid, lifecycle_state AS lifecycleState FROM catalog_path_generations ORDER BY rowid DESC LIMIT 1'
   ).get();
   assert.ok(row);
   assert.equal(row.lifecycleState, 'retired');
