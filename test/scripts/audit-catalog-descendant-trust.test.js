@@ -22,7 +22,7 @@ test('audits nested directories and regular files in deterministic order', (t) =
     root,
     inspectObject: ({ target, objectType }) => {
       inspected.push([path.relative(root, target) || '.', objectType]);
-      return { accepted: true };
+      return { verified: true };
     },
   });
   assert.deepEqual(inspected, [
@@ -57,7 +57,7 @@ test('does not enumerate an unsafe directory after its inspector rejects it', (t
     fsApi,
     inspectObject: ({ target, objectType }) => {
       if (target === unsafe && objectType === 'directory') throw new Error('unsafe directory');
-      return { accepted: true };
+      return { verified: true };
     },
   }), /unsafe directory/);
   assert.deepEqual(enumerated, [root]);
@@ -71,7 +71,7 @@ test('rejects symbolic links and does not follow their targets', (t) => {
   fs.symlinkSync(outside, path.join(root, 'linked'));
   assert.throws(() => auditCatalogDescendants({
     root,
-    inspectObject: () => ({ accepted: true }),
+    inspectObject: () => ({ verified: true }),
   }), /symbolic link/);
   assert.equal(fs.readFileSync(path.join(outside, 'sentinel'), 'utf8'), 'outside');
 });
@@ -96,7 +96,7 @@ test('rejects unsupported filesystem object types', (t) => {
   assert.throws(() => auditCatalogDescendants({
     root,
     fsApi,
-    inspectObject: () => ({ accepted: true }),
+    inspectObject: () => ({ verified: true }),
   }), /unsupported filesystem object/);
 });
 
@@ -109,7 +109,7 @@ test('fails closed when directory enumeration is incomplete', (t) => {
   assert.throws(() => auditCatalogDescendants({
     root,
     fsApi,
-    inspectObject: () => ({ accepted: true }),
+    inspectObject: () => ({ verified: true }),
   }), /permission denied/);
 });
 
@@ -120,12 +120,12 @@ test('enforces explicit depth and object-count bounds', (t) => {
   assert.throws(() => auditCatalogDescendants({
     root,
     maxDepth: 0,
-    inspectObject: () => ({ accepted: true }),
+    inspectObject: () => ({ verified: true }),
   }), /maximum depth/);
   assert.throws(() => auditCatalogDescendants({
     root,
     maxObjects: 2,
-    inspectObject: () => ({ accepted: true }),
+    inspectObject: () => ({ verified: true }),
   }), /maximum object count/);
 });
 
@@ -135,7 +135,7 @@ test('rejects a non-canonical root', (t) => {
   assert.throws(() => auditCatalogDescendants({
     root,
     fsApi,
-    inspectObject: () => ({ accepted: true }),
+    inspectObject: () => ({ verified: true }),
   }), /not canonical/);
 });
 
@@ -151,7 +151,7 @@ test('uses locale-independent ordering for recursive directory entries', (t) => 
   try {
     const result = auditCatalogDescendants({
       root,
-      inspectObject: () => ({ accepted: true }),
+      inspectObject: () => ({ verified: true }),
     });
     assert.deepEqual(
       result.manifest.map((entry) => path.basename(entry.path)),
