@@ -149,6 +149,7 @@ test('Issue #780: tutorial reset preflights every system before deleting the fir
 
 test('Issue #780: destructive cleanup rejects a trust manifest that omits planned targets', async () => {
   const dataDir = makeTempDir('entry-delete-incomplete-manifest-');
+  fs.mkdirSync(path.join(dataDir, 'apps'), { mode: 0o700 });
   let catalog = null;
   let auditCalls = 0;
   try {
@@ -297,6 +298,7 @@ test('Issue #780: tutorial reset refreshes every target before deleting the firs
 
 test('Issue #780: production-required cleanup accepts only an exact auditor manifest with explicit optional paths', async () => {
   const dataDir = makeTempDir('entry-cleanup-exact-manifest-');
+  fs.mkdirSync(path.join(dataDir, 'apps'), { mode: 0o700 });
   let catalog = null;
   let auditCalls = 0;
   try {
@@ -330,6 +332,7 @@ test('Issue #780: production-required cleanup accepts only an exact auditor mani
 
 test('Issue #780: production-required cleanup rejects a manifest that understates optional targets', async () => {
   const dataDir = makeTempDir('entry-cleanup-optional-manifest-tamper-');
+  fs.mkdirSync(path.join(dataDir, 'apps'), { mode: 0o700 });
   let catalog = null;
   try {
     catalog = createCatalog(dataDir, {
@@ -399,7 +402,7 @@ test('Issue #780: mandatory-trust createCatalog cannot recursively create an unv
 
 
 test('Issue #780: mandatory-trust createCatalog requires an auditor bound to the exact DATA_DIR', (t) => {
-  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-auditor-binding-'));
+  const parent = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-auditor-binding-')));
   const dataDir = path.join(parent, 'catalog');
   const otherDataDir = path.join(parent, 'other');
   fs.mkdirSync(dataDir, { mode: 0o700 });
@@ -419,6 +422,7 @@ test('Issue #780: mandatory-trust createCatalog requires an auditor bound to the
 
 test('Issue #780 AC-32: malformed object-inspector attestation aborts cleanup before Catalog mutation', async () => {
   const dataDir = makeTempDir('entry-cleanup-inspector-attestation-');
+  fs.mkdirSync(path.join(dataDir, 'apps'), { mode: 0o700 });
   let catalog = null;
   let rejectedTarget = null;
   let listenerCalled = false;
