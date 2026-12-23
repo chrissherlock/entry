@@ -793,3 +793,7 @@ The previously recorded user confirmation that the focused runtime-umask test an
 ### Hostile-umask test assertion correction — 24 December 2026
 
 The first feature-branch execution exposed a test-harness assertion error: `process.umask(0o000)` returns the *previous* process umask, which on the user's macOS host was decimal 18 (`0o022`), not the newly set value. The child scripts now call `process.umask(0o000)` and then read the active mask with `process.umask()` before importing Catalog modules. This verifies that the child actually runs with umask `000`. The two runtime regressions and full suite must be rerun on the updated branch head; no runtime acceptance gate is promoted by the correction.
+
+### Legacy migration hostile-umask regression fixture correction — 24 December 2026
+
+The first user-run execution of the new migration regression failed before reaching the mode assertions: the migration's first-run setup path attempted to create `.first-run-setup-token` when that destination already existed. This was a fixture/setup-token lifecycle collision, not evidence of an unsafe filesystem mode. The isolated migration test now passes `writeSetupTokenFile: false` to keep setup-token file creation outside this migration-mode test while still exercising the legacy database snapshot, backup publication, Catalog database, systems tree and tenant migration. The revised test is authored at branch commit `4cb78ec3d2b91e88953382fb57494926846b0f83`; focused and full-suite reruns are required. AC-05.3.3 remains unverified.
