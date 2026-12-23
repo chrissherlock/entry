@@ -142,11 +142,11 @@ Cleanup must remain coordinated with the durable cleanup lifecycle tracked in #6
 | Linux DATA_DIR ancestor trust policy | Implemented and tested at the DATA_DIR boundary |
 | macOS DATA_DIR ancestor trust policy | Implemented; wrapper delegates to reusable object policy; mocked regression tests exist |
 | Restrictive launcher and Node process umask | Implemented; current regression test is primarily static/source-order coverage |
-| Recursive audit of existing Catalog descendants | Not yet implemented |
-| Reusable macOS directory and regular-file owner/mode/ACL inspection | Implemented in `inspectMacOSDataPathObject()`; mocked policy tests exist; native host ACL checks added and await execution |
-| Complete immutable target manifest before destructive mutation | Required design; not yet implemented |
-| Delete/reset/restore-overwrite integration with recursive trust preflight | Not yet implemented |
-| Native macOS live ACL ACE/inherited-ACE parser tests | Added to `test/scripts/verify-macos-data-path-trust.test.js`; execution pending |
+| Recursive audit of existing Catalog descendants | Implemented in `scripts/catalog-storage-trust.mjs`; bounded traversal inspects directories before descent and regular files individually, rejects symlinks/special objects, and fails closed on incomplete inspection; focused regression tests pass in Linux CI run [#51420068451](https://github.com/chrissherlock/entry/actions/runs/51420068451) |
+| Reusable macOS directory and regular-file owner/mode/ACL inspection | Implemented; mocked policy CI and native macOS ACL execution verified (AC-02.4); native Linux policy verification remains separate |
+| Complete immutable target manifest before destructive mutation | Implemented for Catalog operation plans; exact target/optional sets, frozen entries, scope and post-close revalidation are enforced; broader path-race guarantees remain outside this claim |
+| Delete/reset/restore-overwrite integration with recursive trust preflight | Implemented in the #801 work; latest full macOS suite passed on `e49062be22e2d89ee1073140afd775c761b821f7`; integrated Linux CI remains outstanding |
+| Native macOS live ACL ACE/inherited-ACE parser tests | Passed on macOS 27.2.1 on exact tested commit `e49062be22e2d89ee1073140afd775c761b821f7` (AC-02.4) |
 | Native macOS end-to-end hostile-umask and descendant tests | Outstanding |
 | Operator remediation documentation for unsafe descendants | Outstanding |
 
@@ -742,3 +742,8 @@ Existing unit tests exercise policy through injected filesystem and command adap
 ### 2026-12-24 — AC-02.4 native macOS ACL and full-suite verification
 
 The user executed the focused Darwin-only ACL tests successfully on macOS, including real directory, regular-file and inherited regular-file ACEs created with `chmod +a` and inspected with `ls -le`. The full `npm test` suite passed on exact PR #801 commit `e49062be22e2d89ee1073140afd775c761b821f7`: 1,032 tests across 11 suites; 1,001 passed, 0 failed, 0 cancelled, 31 skipped, 0 todo; duration 12,575.696958 ms. Environment: macOS 27.2.1, Node.js v26.15.0, npm 11.21.3. This supersedes the preceding AC-02.4 note that native ACL execution and exact full-suite evidence were pending. AC-02.4.1–.4.4 are VERIFIED. The skipped tests are not treated as passing platform checks; Linux-native host-policy verification and integrated Linux CI remain outstanding. No general TOCTOU elimination is claimed.
+
+
+### 2026-12-24 — AC-03.4 object-type and traversal verification
+
+The recursive Catalog storage auditor in `scripts/catalog-storage-trust.mjs` performs `lstat`-based object classification, validates directory ancestors before descent, inspects regular files individually, rejects symlinks and unsupported/special objects, and fails closed on incomplete metadata, enumeration, or inspector results. Focused traversal/object-type regression coverage in `test/scripts/catalog-storage-trust.test.js` includes symlinked ancestors, missing intermediate directories, target containment, recursive roots and aggregate traversal limits. The full user-run macOS `npm test` passed on exact PR #801 code commit `e49062be22e2d89ee1073140afd775c761b821f7`: 1,032 tests / 11 suites, 1,001 passed, 0 failed, 0 cancelled, 31 skipped, 0 todo; 12,575.696958 ms. Environment: macOS 27.2.1, Node.js v26.15.0, npm 11.21.3. The focused Linux recursive-auditor regression suite is also represented by earlier CI run [#51420068451](https://github.com/chrissherlock/entry/actions/runs/51420068451) on snapshot `deac9cb84f775d6076a46991e93b19872593fe90`. The Catalog subsystem and global security programme now reflect the implemented traversal/object-type contract and distinguish it from outstanding integrated Linux CI and broader path-race work. AC-03.4 is VERIFIED. No general TOCTOU elimination is claimed.
