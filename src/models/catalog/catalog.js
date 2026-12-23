@@ -7,7 +7,6 @@
 import crypto from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { createCatalogAuditEvents } from './audit-events.js';
-import { auditCatalogStorageTargets } from '../../../scripts/catalog-storage-trust.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -4001,11 +4000,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     // supplied, retain the legacy path validation but do not claim descendant
     // trust has been established.
     if (typeof options.storageTrustAuditor?.auditTargets !== 'function') return null;
-    return auditCatalogStorageTargets({
-      dataDir: canonicalDataDir,
-      targets: plan.trustTargets,
-      inspectObject: (entry) => options.storageTrustAuditor.inspectObject(entry),
-    });
+    return options.storageTrustAuditor.auditTargets(plan.trustTargets);
   }
 
   function executeSystemCleanupPlan(plan, trustManifest = null) {
@@ -4040,8 +4035,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const sys = getSystemById(id);
     if (!sys) throw new LedgerError('Bookkeeping system not found.', 404);
 
-    closeSystemContext(sys.slug);
-    notifySystemDeleted(sys.slug, sys.erpGuid || '');
+    const cleanupPlan = buildSystemCleanupPlan(sys);
+    const trustManifest = preflightSystemCleanupPlan(cleanupPlan);
 
     catalogDb.exec('BEGIN');
     try {
@@ -4062,7 +4057,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       throw err;
     }
 
-    cleanupSystemFilesAndModules(sys);
+    executeSystemCleanupPlan(cleanupPlan, trustManifest);
     return { deletedId: sys.id, deletedSlug: sys.slug, deletedName: sys.name };
   }
 
@@ -4078,9 +4073,20 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         throw new LedgerError('Selected system is not a Tutorial System.', 400);
       }
     }
+    const cleanupPlans = tutorials.map((sys) => ({
+      sys,
+      plan: buildSystemCleanupPlan(sys),
+    }));
+    // Preflight every tutorial system before closing any context or deleting
+    // any Catalog row, so an unsafe later tenant cannot leave a partial reset.
+    const preparedPlans = cleanupPlans.map(({ sys, plan }) => ({
+      sys,
+      plan,
+      trustManifest: preflightSystemCleanupPlan(plan),
+    }));
     const deletedNames = [];
-    for (const sys of tutorials) {
-      cleanupSystemFilesAndModules(sys);
+    for (const { sys, plan, trustManifest } of preparedPlans) {
+      executeSystemCleanupPlan(plan, trustManifest);
       if (sys.erpGuid) {
         catalogDb.prepare('DELETE FROM erp_modules WHERE erp_guid = ?').run(sys.erpGuid);
       }
