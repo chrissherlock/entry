@@ -2691,13 +2691,14 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         enabledModules: finalRegistered.enabledModules,
         pathGenerationId: finalRegistered.pathGenerationId,
       });
+      const completedSystem = getSystemById(finalRegistered.id);
       pathReservations.transition({
         generationId: provisioningReservation.generationId,
         erpGuid: provisioningReservation.erpGuid,
         action: 'activate',
       });
 
-      return getSystemById(finalRegistered.id);
+      return completedSystem;
     } catch (err) {
       if (slug) closeSystemContext(slug);
       try {
@@ -3803,6 +3804,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           pathGenerationId: registered.pathGenerationId,
         });
       }
+      const completedSystem = getSystemById(registered.id);
       pathReservations.transition({
         generationId: provisioningReservation.generationId,
         erpGuid: provisioningReservation.erpGuid,
@@ -3825,7 +3827,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       }
 
       return {
-        system: getSystemById(registered.id),
+        system: completedSystem,
         cloneMode: cleanMode,
         deidentifySummary,
         unmaskedAuditRecorded: cleanMode === 'full_unmasked',
@@ -4841,6 +4843,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         sourceName: manifest?.system?.name || validatedLedgerMeta.name,
         pathGenerationId: registered.pathGenerationId,
       });
+      const completedSystem = getSystemById(registered.id);
       pathReservations.transition({
         generationId: provisioningReservation.generationId,
         erpGuid: provisioningReservation.erpGuid,
@@ -4848,7 +4851,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       });
 
       return {
-        system: getSystemById(registered.id),
+        system: completedSystem,
         attachmentsRestored: attachmentFiles.length,
         erpRestored: Boolean(erpDbBytes),
         appDbsRestored: appDbEntries.map((a) => a.appDir),
