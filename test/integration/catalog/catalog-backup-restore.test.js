@@ -12,6 +12,8 @@ test('Database-Per-System Catalog backup (.zip) and restoreSystemFromZip round-t
   try {
     cat = createCatalog(tmpDir);
     const srcSys = cat.createSystem({ name: 'Coffee Cart', currency: 'AUD', provisionModulesNow: false }, 'admin');
+    assert.ok(srcSys.pathGenerationId);
+    assert.equal(cat.pathReservations.read({ generationId: srcSys.pathGenerationId, erpGuid: srcSys.erpGuid }).lifecycleState, 'active');
     const srcCtx = cat.getSystemContext(srcSys.slug);
     const srcAdmin = srcCtx.auth.listUsers()[0];
     cat.provisionErpModules(srcSys.id, ['leases'], 'admin');
@@ -53,6 +55,11 @@ test('Database-Per-System Catalog backup (.zip) and restoreSystemFromZip round-t
     const restoredNew = cat.restoreSystemFromZip(backup.buffer, {}, 'admin');
     assert.equal(restoredNew.mode, 'new');
     assert.equal(restoredNew.system.name, 'Coffee Cart (Restored)');
+    assert.ok(restoredNew.system.pathGenerationId);
+    assert.notEqual(restoredNew.system.pathGenerationId, srcSys.pathGenerationId);
+    assert.equal(cat.pathReservations.read({ generationId: restoredNew.system.pathGenerationId, erpGuid: restoredNew.system.erpGuid }).lifecycleState, 'active');
+    const restoredGeneration = cat.pathReservations.read({ generationId: restoredNew.system.pathGenerationId, erpGuid: restoredNew.system.erpGuid });
+    assert.ok(restoredGeneration.claims.some((claim) => claim.relativePath === `apps/leasing/${restoredNew.system.slug}.db`));
     assert.equal(restoredNew.attachmentsRestored, 1);
 
     const newCtx = cat.getSystemContext(restoredNew.system.slug);
@@ -92,6 +99,7 @@ test('Database-Per-System Catalog backup (.zip) and restoreSystemFromZip round-t
     );
     assert.equal(overwritten.mode, 'overwrite');
     assert.equal(overwritten.system.id, targetSys.id);
+    assert.equal(overwritten.system.pathGenerationId, targetSys.pathGenerationId, 'restore-overwrite must retain the target generation for #783 fencing');
     const targetCtx = cat.getSystemContext(targetSys.slug);
     assert.equal(targetCtx.ledger.listJournalEntries(1).length, 1);
     const overwrittenLeasingDb = openLeasingDatabase(
