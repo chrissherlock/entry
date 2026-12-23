@@ -136,3 +136,22 @@ test('Catalog path inventory rejects a symlinked DATA_DIR or catalog database', 
     fs.rmSync(outsideDir, { recursive: true, force: true });
   }
 });
+
+
+test('Catalog path inventory detects case-insensitive collisions before cross-platform reservation', async () => {
+  const { dataDir, systems } = await createFixture(['Inventory Alpha', 'Inventory Beta']);
+  try {
+    const db = new DatabaseSync(path.join(dataDir, 'catalog.db'));
+    try {
+      db.prepare('UPDATE systems SET db_filename = ? WHERE id = ?')
+        .run(systems[0].dbFilename.toUpperCase(), systems[1].id);
+    } finally {
+      db.close();
+    }
+
+    const report = inventoryCatalogPaths({ dataDir });
+    assert.ok(report.findings.some((finding) => finding.type === 'case-insensitive-path-collision'));
+  } finally {
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
