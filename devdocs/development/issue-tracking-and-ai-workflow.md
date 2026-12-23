@@ -87,7 +87,7 @@ The checklist is living, not frozen at issue creation. If source review, impleme
 - **Blocked** — cannot proceed; name blocker and required action.
 - **Not applicable** — explain why; never use to hide incomplete work.
 
-A checkbox is checked only when its stated completion condition is met. Test code authored is not a passing test. An open PR is not merged implementation. Linux CI is not native macOS evidence. A static source assertion is not runtime verification.
+A checkbox is an acceptance/sign-off indicator, not an implementation-progress indicator. Keep it unchecked until the stated completion condition has been evidenced and accepted. For hierarchical criteria, provide a parent checkbox and child/sub-gate checkboxes: check a child only when that gate's own acceptance condition is satisfied; check the parent only when all children are accepted and the parent outcome is satisfied. Track intermediate states (Not started, Implemented / unverified, Verification pending, Blocked) separately in the live progress dashboard. Test code authored is not a passing test. An open PR is not merged implementation. Linux CI is not native macOS evidence. A static source assertion is not runtime verification.
 
 Where a criterion has implementation and runtime assurance dimensions, split it or show explicit sub-statuses. Never use one checked box to imply both.
 
