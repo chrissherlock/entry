@@ -1998,13 +1998,94 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     }
   }
 
+  function catalogPathExists(target) {
+    try {
+      fs.lstatSync(target);
+      return true;
+    } catch (error) {
+      if (error.code === 'ENOENT') return false;
+      throw error;
+    }
+  }
+
+  function preflightNewSystemDestinations({ slug, dbPath, attachmentsDir, label }) {
+    const systemDir = catalogStoragePath(`systems/${slug}`, `${label} system directory`);
+    const sidecars = [`${dbPath}-wal`, `${dbPath}-shm`, `${dbPath}-journal`];
+    let verifiedDirectories = null;
+    if (options.requireStorageTrust === true) {
+      const rootManifest = options.storageTrustAuditor.auditTargets([canonicalDataDir]);
+      if (!hasCompleteStorageTrustManifest([canonicalDataDir], [], rootManifest)) {
+        throw new Error(`A complete DATA_DIR trust manifest is required before ${label.toLowerCase()} can create Catalog storage.`);
+      }
+      verifiedDirectories = new Set(rootManifest.manifest
+        .filter((entry) => entry.objectType === 'directory')
+        .map((entry) => entry.path));
+    }
+    for (const destination of [systemDir, dbPath, ...sidecars, attachmentsDir]) {
+      if (catalogPathExists(destination)) {
+        throw new LedgerError(`${label} destination already exists; refusing to adopt or overwrite Catalog storage: ${destination}`, 409);
+      }
+    }
+    return {
+      systemDir,
+      sidecars,
+      verifiedDirectories,
+      createdDirectories: [],
+      createdFiles: [],
+    };
+  }
+
+  function ensureNewCatalogDirectory(target, verifiedDirectories, createdDirectories) {
+    const relative = path.relative(canonicalDataDir, target);
+    if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) {
+      throw new LedgerError('New Catalog directory is outside the canonical DATA_DIR.', 409);
+    }
+    let current = canonicalDataDir;
+    for (const component of relative.split(path.sep).filter(Boolean)) {
+      current = path.join(current, component);
+      if (catalogPathExists(current)) {
+        const stat = fs.lstatSync(current);
+        if (stat.isSymbolicLink() || !stat.isDirectory()) {
+          throw new LedgerError('A Catalog directory parent changed filesystem type: ' + current, 409);
+        }
+        if (verifiedDirectories && !verifiedDirectories.has(current)) {
+          throw new LedgerError('A Catalog directory was not present in the preflight trust manifest: ' + current, 409);
+        }
+        continue;
+      }
+      // Single-component creation prevents recursive mkdir from adopting a
+      // path that appeared after the trust preflight.
+      fs.mkdirSync(current, { mode: 0o700 });
+      createdDirectories.push(current);
+    }
+  }
+
+  function reserveNewCatalogDatabase(dbPath, createdFiles) {
+    const fd = fs.openSync(dbPath, 'wx', 0o600);
+    fs.closeSync(fd);
+    createdFiles.push(dbPath);
+  }
+
+  function rollbackNewCatalogPaths(createdFiles, createdDirectories) {
+    for (const file of [...createdFiles].reverse()) fs.rmSync(file, { force: true });
+    for (const directory of [...createdDirectories].reverse()) {
+      try {
+        fs.rmdirSync(directory);
+      } catch {
+        // Remove only directories created by this attempt, and only when empty.
+      }
+    }
+  }
+
   function generateUniqueSlug(name) {
     const base = slugifySystemName(name);
     let candidate = base;
     let i = 2;
     while (
       getSystemBySlug(candidate) ||
-      fs.existsSync(catalogDatabasePath(`systems/${candidate}.db`, 'Books database path'))
+      catalogPathExists(catalogDatabasePath(`systems/${candidate}.db`, 'Books database path')) ||
+      catalogPathExists(catalogStoragePath(`systems/${candidate}`, 'Books system directory')) ||
+      catalogPathExists(catalogStoragePath(`systems/${candidate}/attachments`, 'Books attachments directory'))
     ) {
       candidate = `${base}-${i}`;
       i++;
