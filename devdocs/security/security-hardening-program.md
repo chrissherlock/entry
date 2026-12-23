@@ -432,3 +432,9 @@ The current follow-up uses locale-independent code-unit ordering during recursiv
 The #780 review identified a direct-factory bypass: `src/index.js` required the platform auditor, but a separate production caller could invoke `createCatalog()` without that bootstrap and without mandatory trust enforcement. The factory now rejects production creation unless both `storageTrustAuditor.auditTargets` and `requireStorageTrust: true` are supplied, and rejects the inconsistent `requireStorageTrust: true`/missing-auditor combination in every environment. It trims and lowercases `NODE_ENV`, matching runtime configuration parsing and preventing case/whitespace variants from bypassing the guard. The guard precedes DATA_DIR creation and database opening. Test/development factory calls remain available outside `NODE_ENV=production`.
 
 A regression test covers fail-closed production factory behaviour and verifies no DATA_DIR is created. This is implementation/test-authorship evidence only; tests have not been executed.
+
+### 2026-12-24 — Pre-creation DATA_DIR ancestor verification
+
+The #780 startup review found that \`src/index.js\` recursively created a missing DATA_DIR before checking the existing parent chain. The bootstrap now verifies the existing parent chain first (Linux system-wide or macOS user-mode policy), then creates only the DATA_DIR leaf with mode \`0700\`; it does not recursively create missing parents. The platform auditor subsequently verifies the new leaf before Catalog open/migration. Failed or incomplete parent verification leaves the requested DATA_DIR absent.
+
+Focused tests cover both platform verifier handoffs, restrictive leaf permissions and no-creation-on-failure. They are authored but not executed; no CI or native macOS result is claimed.
