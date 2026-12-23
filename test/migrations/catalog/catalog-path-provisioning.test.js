@@ -214,7 +214,7 @@ test('lazy satellite provisioning uses the bound module claim and blocks unbound
   const canonicalLeasesDb = path.join(dataDir, 'apps', 'leasing', `${system.slug}.db`);
   const legacyAliasDb = path.join(dataDir, 'apps', 'leases', `${system.slug}.db`);
   assert.equal(fs.existsSync(canonicalLeasesDb), true);
-  assert.equal(fs.existsSync(legacyAliasDb), false, 'the legacy alias is reserved but is not the module's canonical database');
+  assert.equal(fs.existsSync(legacyAliasDb), false, "the legacy alias is reserved but is not the module's canonical database");
 
   // Simulate a pre-migration operational row. Production legacy import is
   // deliberately disabled; unbound rows must not provision or allocate paths.
