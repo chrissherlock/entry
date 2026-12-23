@@ -107,11 +107,19 @@ The current platform verifiers are:
 - scripts/verify-linux-data-path-trust.mjs
 - scripts/verify-macos-data-path-trust.mjs
 
-The Linux verifier considers ownership, group membership, POSIX modes, sticky ancestor policy, and ACL information obtained through getfacl. It fails closed when required identity/group or ACL inspection is incomplete.
+The Linux verifier considers ownership, group membership, POSIX modes, sticky ancestor policy, and ACL information obtained through `getfacl`. It fails closed when required identity/group or ACL inspection is incomplete.
 
-The macOS verifier considers ownership, group policy, POSIX modes, ACL ACEs (including inherited ACEs), and approved sticky temporary ancestors. Its current broad ACL permission set needs to be separated into directory and regular-file semantics before it can safely serve as an object-level inspector.
+The macOS verifier now exposes the reusable `inspectMacOSDataPathObject()` policy for both directories and regular files. The `verifyMacOSDataPathTrust()` DATA_DIR wrapper uses that same directory policy for each existing ancestor and the configured root. The object-level policy is:
 
-These verifiers are useful policy foundations, but they currently validate the configured DATA_DIR path and ancestor chain. They do not recursively inspect all Catalog descendants or independently validate regular-file permissions.
+- **Owner UID:** only root (UID 0) or the current Entry process UID is trusted. Symlinks and objects of the wrong type are rejected.
+- **POSIX mode bits:** other-writable objects are rejected. Group-writable objects are accepted only when the owning GID resolves to the explicitly trusted `admin` or `wheel` group; unresolved or other group names are rejected. The only other-write exception is a root-owned sticky directory at the explicitly approved `/private/tmp` or `/private/var/tmp` ancestor path. The exception cannot be applied to a leaf target or regular file.
+- **ACL principals:** the `owner` principal, the current user, and root are trusted for user ACEs. Only `admin` and `wheel` are trusted for group ACEs. Other named users/groups and `everyone` are treated as untrusted for mutation grants; unresolved named users do not become trusted.
+- **Directory ACEs:** untrusted `allow` ACEs granting directory mutation (including `write`, `append`, `delete`, `delete_child`, `add_file`, `add_subdirectory`, and security/metadata changes) are rejected.
+- **Regular-file ACEs:** untrusted `allow` ACEs granting content modification, append, deletion, or security/metadata changes are rejected. Directory-child permissions are not incorrectly treated as regular-file content-write grants.
+- **Inherited ACEs:** the parser accepts the macOS `inherited` marker and evaluates inherited grants using the same object-specific dangerous-permission policy as explicit ACEs. An inherited untrusted write grant is therefore rejected on the child object.
+- **Fail-closed inspection:** command failures, unrecognised `ls -lde` output, an ACL marker without parseable entries, malformed ACEs, empty/unknown permission sets, and unresolved group policy do not produce a verified result. Deny-only ACEs are not treated as grants; the implementation conservatively rejects any untrusted dangerous allow ACE rather than attempting to calculate a permissive effective ACL from ACE ordering.
+
+The DATA_DIR wrapper validates the configured root and its existing ancestor chain. The shared recursive auditor uses the object-level inspector for descendants; the completeness of each caller's target manifest and preflight remains a separate Catalog integration requirement. The verifier does not change existing ownership, modes, ACLs, or directory contents.
 
 ### 4.4 Catalog operation paths reviewed
 
@@ -132,12 +140,13 @@ Cleanup must remain coordinated with the durable cleanup lifecycle tracked in #6
 |---|---|
 | Canonical path containment and existing symlink checks | Implemented; existing tests cover important path and restore cases |
 | Linux DATA_DIR ancestor trust policy | Implemented and tested at the DATA_DIR boundary |
-| macOS DATA_DIR ancestor trust policy | Implemented and tested at the DATA_DIR boundary |
+| macOS DATA_DIR ancestor trust policy | Implemented; wrapper delegates to reusable object policy; mocked regression tests exist |
 | Restrictive launcher and Node process umask | Implemented; current regression test is primarily static/source-order coverage |
 | Recursive audit of existing Catalog descendants | Not yet implemented |
-| Regular-file owner/mode/ACL inspection | Not yet implemented as reusable platform policy |
+| Reusable macOS directory and regular-file owner/mode/ACL inspection | Implemented in `inspectMacOSDataPathObject()`; mocked policy tests exist; native host ACL checks added and await execution |
 | Complete immutable target manifest before destructive mutation | Required design; not yet implemented |
 | Delete/reset/restore-overwrite integration with recursive trust preflight | Not yet implemented |
+| Native macOS live ACL ACE/inherited-ACE parser tests | Added to `test/scripts/verify-macos-data-path-trust.test.js`; execution pending |
 | Native macOS end-to-end hostile-umask and descendant tests | Outstanding |
 | Operator remediation documentation for unsafe descendants | Outstanding |
 
@@ -719,3 +728,12 @@ Correction committed on PR #801 branch as `5a88b08c8bb608691e5badc848f71014c8f0f
 ### 2026-12-24 — Full macOS test suite passes after required-leaf fixture correction
 
 The user confirms that the subsequent full `npm test` run completed with all tests passing after commit `5a88b08c8bb608691e5badc848f71014c8f0fc96` corrected the required-missing-leaf regression fixture. This supersedes the prior 1,029-test result with one failure. The confirmation did not include the terminal summary (pass/skip counts) or an explicit tested SHA, so those details are not inferred. The branch head at the time of this record is `0dadf7c0e90ed9d43d8bc0927f6e74d2e5198c5c`; confirm the tested SHA against the local checkout before attributing exact evidence. This is user-run full-suite evidence, not Linux CI or independent native-platform review. No acceptance gates are promoted until the exact run summary/SHA/environment are recorded and integrated Linux CI is completed; verified progress remains 10/179 (5.6%).
+
+
+### 2026-12-24 — AC-02.4 macOS owner/group, mode and ACL evidence review
+
+The AC-02.4 review corrected the earlier §4.3 description, which predated the object-level macOS inspector. Current source `scripts/verify-macos-data-path-trust.mjs` (reviewed SHA `8fba973651d7a4233a8be35b7a6f37bdf3eddbde`) enforces root/current-UID ownership, rejects symlinks and wrong object types, rejects other-write and untrusted group-write mode bits, and permits group-write only for GIDs resolving to `admin` or `wheel`. The narrowly scoped sticky exception is limited to root-owned `/private/tmp` and `/private/var/tmp` directory ancestors.
+
+ACL policy is object-aware: directory ACEs are checked for directory mutation rights; regular-file ACEs are checked for file modification, append, deletion and metadata/security changes. The parser recognizes inherited ACEs and applies the same object-specific checks to inherited grants. Only current-user/root/owner user principals and `admin`/ `wheel` group principals are trusted for dangerous allow ACEs. Unknown permissions, malformed or incomplete ACL output, command failures and unresolved group policy fail closed. Deny-only ACEs do not create grants; untrusted dangerous allow ACEs are rejected conservatively without calculating an allow/deny ordering exception.
+
+Existing unit tests exercise policy through injected filesystem and command adapters. To close the gap between mocked output and actual macOS ACL formatting, three Darwin-only tests have now been added to `test/scripts/verify-macos-data-path-trust.test.js` (file SHA `ad3f8fe816f668bbd8985149cacf417636b283ef`): a real untrusted directory ACE, a real regular-file write ACE, and an inherited regular-file write ACE created using `chmod +a` and inspected using real `ls -le` output. These tests are authored but have **not yet been executed** on macOS. The previously confirmed full-suite macOS pass predates these three new host-ACL tests and lacks an exact tested SHA and terminal summary; it is not evidence for these new cases. AC-02.4 therefore remains IMPLEMENTED / UNVERIFIED pending the focused native tests, a full-suite result with exact SHA/OS/Node/npm metadata, and review of the resulting evidence. No live ACL behaviour or native ACL test pass is claimed here.
