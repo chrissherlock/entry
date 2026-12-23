@@ -1942,6 +1942,262 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     return candidate;
   }
 
+  function buildSystemReservationTargets({ slug, dbFilename, attachmentsDirname, erpGuid, erpDbFilename, moduleGuidsByType }) {
+    const targets = [
+      { targetRole: 'system-directory', relativePath: `systems/${slug}` },
+      { targetRole: 'attachments-directory', relativePath: `systems/${attachmentsDirname}` },
+      { targetRole: 'erp-directory', relativePath: `erps/${erpGuid}` },
+    ];
+
+    const addDatabaseTargets = (targetRole, relativePath, moduleGuid = null, moduleType = null) => {
+      targets.push({ targetRole, relativePath, moduleGuid, moduleType });
+      for (const suffix of ['-wal', '-shm', '-journal']) {
+        targets.push({
+          targetRole: targetRole + suffix,
+          relativePath: relativePath + suffix,
+          moduleGuid,
+          moduleType,
+        });
+      }
+    };
+
+    const booksGuid = moduleGuidsByType.books;
+    if (!booksGuid) throw new LedgerError('A reserved Books module identity is required.', 500);
+    addDatabaseTargets('books-database', `systems/${dbFilename}`, booksGuid, 'books');
+    addDatabaseTargets('erp-database', erpDbFilename);
+
+    for (const moduleType of ERP_MODULE_TYPES) {
+      if (moduleType === 'books') continue;
+      const moduleGuid = moduleGuidsByType[moduleType];
+      if (!moduleGuid) throw new LedgerError(`A reserved module identity is missing for ${moduleType}.`, 500);
+      const appDir = moduleType === 'leases' ? 'leasing' : moduleType;
+      addDatabaseTargets('module-database', `apps/${appDir}/${slug}.db`, moduleGuid, moduleType);
+      if (moduleType === 'leases') {
+        addDatabaseTargets('module-database-legacy-alias', `apps/leases/${slug}.db`, moduleGuid, moduleType);
+      }
+    }
+
+    return targets;
+  }
+
+  function sortReservationTargets(targets) {
+    return targets.map((target) => ({
+      targetRole: target.targetRole,
+      moduleGuid: target.moduleGuid || null,
+      moduleType: target.moduleType || null,
+      relativePath: target.relativePath,
+    })).sort((left, right) =>
+      [left.targetRole, left.moduleGuid || '', left.moduleType || '', left.relativePath]
+        .join('|').localeCompare([right.targetRole, right.moduleGuid || '', right.moduleType || '', right.relativePath].join('|'))
+    );
+  }
+
+  function assertProvisioningReservation(reservation) {
+    if (!reservation?.generationId || !reservation?.erpGuid || !reservation?.moduleGuidsByType) {
+      throw new LedgerError('A complete Catalog path-generation reservation is required before system registration.', 409);
+    }
+    const generation = pathReservations.read({
+      generationId: reservation.generationId,
+      erpGuid: reservation.erpGuid,
+    });
+    if (!generation || generation.lifecycleState !== 'provisioning') {
+      throw new LedgerError('The Catalog path generation is not in the provisioning state.', 409);
+    }
+    const expected = sortReservationTargets(buildSystemReservationTargets(reservation));
+    const actual = sortReservationTargets(generation.claims);
+    if (JSON.stringify(expected) !== JSON.stringify(actual) ||
+        generation.claims.some((claim) => claim.state !== 'reserved')) {
+      throw new LedgerError('The Catalog path-generation claims do not match the complete system target manifest.', 409);
+    }
+    return generation;
+  }
+
+  function readSystemPathGeneration(sys, { required = false } = {}) {
+    const generationId = String(sys?.pathGenerationId || sys?.path_generation_id || '').trim();
+    const erpGuid = String(sys?.erpGuid || sys?.erp_guid || '').trim();
+    if (!generationId) {
+      if (required) {
+        throw new LedgerError('This system has no path-generation reservation; new target provisioning is blocked pending legacy disposition.', 409);
+      }
+      return null;
+    }
+    const generation = pathReservations.read({ generationId, erpGuid });
+    if (!generation || !['provisioning', 'active'].includes(generation.lifecycleState)) {
+      throw new LedgerError('The system path generation is missing or is not usable for provisioning.', 409);
+    }
+    return generation;
+  }
+
+  function assertReservedTarget(generation, { targetRole, relativePath, moduleGuid = null, moduleType = null }) {
+    if (!generation) throw new LedgerError('A path-generation reservation is required for this target.', 409);
+    const claim = generation.claims.find((candidate) =>
+      candidate.targetRole === targetRole &&
+      (candidate.moduleGuid || null) === (moduleGuid || null) &&
+      (candidate.moduleType || null) === (moduleType || null) &&
+      candidate.relativePath === relativePath
+    );
+    if (!claim || !['reserved', 'active'].includes(claim.state)) {
+      throw new LedgerError(`The target ${targetRole} is not reserved by this system's active path generation.`, 409);
+    }
+    return claim;
+  }
+
+  function assertReservedDatabaseTargets(generation, targetRole, relativePath, moduleGuid = null, moduleType = null) {
+    const roles = [targetRole, targetRole + '-wal', targetRole + '-shm', targetRole + '-journal'];
+    return roles.map((role, index) => assertReservedTarget(generation, {
+      targetRole: role,
+      relativePath: relativePath + ['', '-wal', '-shm', '-journal'][index],
+      moduleGuid,
+      moduleType,
+    }));
+  }
+
+  function reserveNewSystemPaths(name) {
+    const base = slugifySystemName(name);
+    for (let suffix = 1; suffix <= 1000; suffix += 1) {
+      const slug = suffix === 1 ? base : `${base}-${suffix}`;
+      if (getSystemBySlug(slug)) continue;
+
+      const erpGuid = crypto.randomUUID();
+      const moduleGuidsByType = Object.fromEntries(
+        ERP_MODULE_TYPES.map((moduleType) => [moduleType, crypto.randomUUID()])
+      );
+      const dbFilename = `${slug}.db`;
+      const attachmentsDirname = `${slug}/attachments`;
+      const erpDbFilename = `erps/${erpGuid}/erp.db`;
+      const reservation = {
+        slug,
+        dbFilename,
+        attachmentsDirname,
+        erpGuid,
+        erpDbFilename,
+        moduleGuidsByType,
+      };
+      const targets = buildSystemReservationTargets(reservation);
+
+      let targetExists = false;
+      for (const target of targets) {
+        const absolutePath = resolveSafePath(resolvedDataDir, target.relativePath);
+        if (fs.existsSync(absolutePath)) {
+          targetExists = true;
+          break;
+        }
+      }
+      if (targetExists) continue;
+
+      try {
+        const generation = pathReservations.acquire({
+          operationKey: `catalog-provision:${crypto.randomUUID()}`,
+          erpGuid,
+          targets,
+        });
+        return {
+          ...reservation,
+          targets,
+          generationId: generation.generationId,
+        };
+      } catch (error) {
+        if (error?.code === 'PATH_NAMESPACE_CONFLICT') continue;
+        throw error;
+      }
+    }
+    throw new LedgerError('Unable to reserve a complete, conflict-free Catalog path manifest for this system.', 409);
+  }
+
+  function cleanupProvisioningGeneration(reservation, { systemId = null } = {}) {
+    if (!reservation?.generationId || !reservation?.erpGuid) return false;
+    let generation;
+    try {
+      generation = pathReservations.read({
+        generationId: reservation.generationId,
+        erpGuid: reservation.erpGuid,
+      });
+    } catch {
+      return false;
+    }
+    if (!generation || generation.lifecycleState !== 'provisioning') return false;
+
+    let cleanupSafe = true;
+    const directoryRoles = new Set(['system-directory', 'attachments-directory', 'erp-directory']);
+    for (const claim of generation.claims) {
+      let absolutePath;
+      try {
+        absolutePath = resolveSafePath(resolvedDataDir, claim.relativePath);
+        if (!fs.existsSync(absolutePath)) continue;
+        const stat = fs.lstatSync(absolutePath);
+        if (stat.isSymbolicLink()) {
+          cleanupSafe = false;
+          continue;
+        }
+        if (directoryRoles.has(claim.targetRole)) {
+          if (!stat.isDirectory()) {
+            cleanupSafe = false;
+            continue;
+          }
+          fs.rmSync(absolutePath, { recursive: true, force: false });
+        } else {
+          if (!stat.isFile()) {
+            cleanupSafe = false;
+            continue;
+          }
+          fs.rmSync(absolutePath, { force: false });
+        }
+      } catch {
+        cleanupSafe = false;
+      }
+    }
+
+    try {
+      runInTransaction(catalogDb, () => {
+        catalogDb.prepare('DELETE FROM erp_modules WHERE path_generation_id = ?').run(reservation.generationId);
+        catalogDb.prepare('DELETE FROM systems WHERE path_generation_id = ?').run(reservation.generationId);
+      });
+    } catch {
+      cleanupSafe = false;
+    }
+
+    const rowsRemain = Number(catalogDb.prepare(
+      'SELECT (SELECT COUNT(*) FROM systems WHERE path_generation_id = ?) + (SELECT COUNT(*) FROM erp_modules WHERE path_generation_id = ?) AS count'
+    ).get(reservation.generationId, reservation.generationId).count) > 0;
+    const targetsAbsent = generation.claims.every((claim) => {
+      try {
+        return !fs.existsSync(resolveSafePath(resolvedDataDir, claim.relativePath));
+      } catch {
+        return false;
+      }
+    });
+
+    if (cleanupSafe && !rowsRemain && targetsAbsent) {
+      try {
+        pathReservations.releaseProvisioning({
+          generationId: reservation.generationId,
+          erpGuid: reservation.erpGuid,
+          cleanupProof: {
+            proofId: `provision-rollback:${reservation.generationId}`,
+            evidenceRef: `catalog-provisioning-rollback:${reservation.generationId}`,
+            verifiedAt: new Date().toISOString(),
+            outcome: 'removed',
+            verifiedClaimIds: generation.claims.map((claim) => claim.claimId),
+          },
+        });
+        return true;
+      } catch {
+        // Keep the generation blocked if the release proof cannot be committed.
+      }
+    }
+
+    try {
+      pathReservations.transition({
+        generationId: reservation.generationId,
+        erpGuid: reservation.erpGuid,
+        action: 'manual_repair',
+      });
+    } catch {
+      // The provisioning claims remain blocking even if the diagnostic transition fails.
+    }
+    return false;
+  }
+
   function registerExistingSystemFile({
     slug,
     name,
