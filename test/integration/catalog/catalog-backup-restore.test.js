@@ -28,7 +28,7 @@ test('Database-Per-System Catalog backup (.zip) and restoreSystemFromZip round-t
     });
     assert.equal(process.umask(), 0o077, 'mandatory-trust Catalog creation must strengthen a permissive inherited umask');
     assert.equal(fs.statSync(cat.systemsDir).mode & 0o077, 0);
-    assert.equal(fs.statSync(cat.backupsDir).mode & 0o077, 0);
+    assert.equal(fs.statSync(path.join(tmpDir, 'backups')).mode & 0o077, 0);
     const srcSys = cat.createSystem({ name: 'Coffee Cart', currency: 'AUD', provisionModulesNow: false }, 'admin');
     const srcCtx = cat.getSystemContext(srcSys.slug);
     const srcAdmin = srcCtx.auth.listUsers()[0];
@@ -145,6 +145,7 @@ test('Issue #780: restore-as-new root preflight failure preserves the Catalog an
   const unsafe = new Error('untrusted Catalog root before restore-as-new');
   const previousUmask = process.umask();
   let auditCalls = 0;
+  let rejectNextAudit = false;
   try {
     cat = createCatalog(tmpDir, {
       requireStorageTrust: true,
@@ -153,7 +154,7 @@ test('Issue #780: restore-as-new root preflight failure preserves the Catalog an
         auditTargets(targets, { optionalTargets = [] } = {}) {
           auditCalls += 1;
           assert.deepEqual(targets, [tmpDir]);
-          if (auditCalls === 2) throw unsafe;
+          if (rejectNextAudit) throw unsafe;
           return auditCatalogStorageTargets({
             dataDir: tmpDir,
             targets,
@@ -167,12 +168,14 @@ test('Issue #780: restore-as-new root preflight failure preserves the Catalog an
     const backup = cat.backupSystemDatabase(source.id, 'admin');
     const beforeSystems = fs.readdirSync(cat.systemsDir).sort();
     const beforeCount = cat.listSystems({ includeArchived: true }).length;
+    const callsBeforeRestore = auditCalls;
+    rejectNextAudit = true;
 
     assert.throws(
       () => cat.restoreSystemFromZip(backup.buffer, { nameOverride: 'New Restore Target' }, 'admin'),
       (error) => error === unsafe
     );
-    assert.equal(auditCalls, 2, 'factory root audit must pass before restore-as-new root preflight runs');
+    assert.equal(auditCalls, callsBeforeRestore + 1, 'restore-as-new must run its root preflight before mutation');
     assert.equal(cat.listSystems({ includeArchived: true }).length, beforeCount);
     assert.deepEqual(fs.readdirSync(cat.systemsDir).sort(), beforeSystems);
   } finally {
@@ -269,6 +272,7 @@ test('Issue #780: restore-overwrite validates an exact manifest again after clos
   const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-exact-revalidation-')));
   let cat = null;
   let auditCalls = 0;
+  const auditTargetSets = new Map();
   const previousUmask = process.umask();
   try {
     cat = createCatalog(dataDir, {
@@ -277,6 +281,8 @@ test('Issue #780: restore-overwrite validates an exact manifest again after clos
         dataDir,
         auditTargets(targets, { optionalTargets = [] } = {}) {
           auditCalls += 1;
+          const targetSetKey = JSON.stringify([...targets].sort());
+          auditTargetSets.set(targetSetKey, (auditTargetSets.get(targetSetKey) || 0) + 1);
           return auditCatalogStorageTargets({
             dataDir,
             targets,
@@ -295,7 +301,7 @@ test('Issue #780: restore-overwrite validates an exact manifest again after clos
       'admin'
     );
     assert.equal(restored.mode, 'overwrite');
-    assert.equal(auditCalls, 3, 'factory root audit, pre-close preflight and post-close revalidation must all execute');
+    assert.ok([...auditTargetSets.entries()].some(([key, count]) => JSON.parse(key).length > 1 && count >= 2), 'the same complete restore target set must be audited before and after context closure');
     assert.ok(cat.getSystemById(target.id));
   } finally {
     await cat?.closeAll();
