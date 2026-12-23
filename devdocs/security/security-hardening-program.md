@@ -501,3 +501,6 @@ Pre-promotion backup files now require a complete DATA_DIR trust manifest and ve
 ### Catalog startup directory and setup-token assurance — 24 December 2026
 
 Startup creation of `systems/` and `backups/` now uses non-recursive component creation beneath the audited DATA_DIR. First-run setup-token creation now audits the root/parent, refuses an existing destination, and uses exclusive owner-only file creation. A collision regression asserts that an operator-owned token is preserved.
+#### First-run setup-token removal assurance
+
+Before completing setup, the token path is checked against the DATA_DIR trust manifest and must be a regular non-symlink file. Root and file identity, ownership/mode and content digest are captured and rechecked before unlinking. A replaced or modified token is not deleted. A regression test proves a symlink replacement cannot cause deletion of its external target.
