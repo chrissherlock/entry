@@ -170,7 +170,7 @@ test('tombstones retain blocking fingerprints and claim rows cannot be cascade-d
     () => db.prepare('DELETE FROM catalog_path_claim_prefixes WHERE claim_id = ?').run('old-claim'),
     /Non-released Catalog path prefix fingerprints must be retained/i,
   );
-    assert.throws(() => db.prepare('DELETE FROM catalog_path_generations WHERE generation_id = ?').run('old-generation'), /FOREIGN KEY constraint failed/i);
+  assert.throws(() => db.prepare('DELETE FROM catalog_path_generations WHERE generation_id = ?').run('old-generation'), /FOREIGN KEY constraint failed/i);
 });
 
 
@@ -179,7 +179,7 @@ test('path-claim schema migration rolls back all DDL when interrupted inside the
   try {
     db.exec(`
       CREATE TABLE catalog_settings (
-        id INTEGER PRIMARY KEY CHECK (id = 1),
+        id INTEGER PRIMARY KEY CHECK (id = 1)
       );
       INSERT INTO catalog_settings (id) VALUES (1);
     `);
@@ -189,7 +189,7 @@ test('path-claim schema migration rolls back all DDL when interrupted inside the
         if (property === 'exec') {
           return (sql) => {
             if (sql.includes('CREATE TABLE IF NOT EXISTS catalog_path_claims')) {
-              return target.exec(`${sql}\\nCREATE TABL injected_path_schema_failure;`);
+              return target.exec(`${sql}\nCREATE TABL injected_path_schema_failure;`);
             }
             return target.exec(sql);
           };
