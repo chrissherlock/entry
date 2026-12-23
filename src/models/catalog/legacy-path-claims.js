@@ -589,7 +589,7 @@ export function ensureCatalogPathLegacySchema(db) {
 export function createCatalogLegacyPathPlanner({ catalogDb }) {
   if (!catalogDb) throw new TypeError('Legacy path planner requires the Catalog database.');
 
-  function planLegacyImport({ inventoryId, report, expectedReportHmac } = {}) {
+  function planLegacyImportInSnapshot({ inventoryId, report, expectedReportHmac } = {}) {
     if (typeof inventoryId !== 'string' || !/^[A-Za-z0-9._:-]{1,200}$/.test(inventoryId)) {
       throw plannerError('INVENTORY_ID_INVALID', 'Inventory ID must be a bounded opaque identifier.');
     }
@@ -819,6 +819,18 @@ export function createCatalogLegacyPathPlanner({ catalogDb }) {
       plannedConflicts: Object.freeze(plannedConflicts),
       existingReservationConflicts: Object.freeze(existingConflicts),
     });
+  }
+
+  function planLegacyImport(args = {}) {
+    catalogDb.exec('BEGIN;');
+    try {
+      const plan = planLegacyImportInSnapshot(args);
+      catalogDb.exec('COMMIT;');
+      return plan;
+    } catch (error) {
+      try { catalogDb.exec('ROLLBACK;'); } catch { /* preserve the original error */ }
+      throw error;
+    }
   }
 
   return Object.freeze({ planLegacyImport });
