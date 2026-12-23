@@ -4028,15 +4028,20 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const optionalPathSet = new Set(expectedOptionalTargets);
     const missingPaths = new Set(manifest.missingTargets);
     const inspectedPaths = new Set();
-    const directoryRoots = new Set();
+    const entriesByPath = new Map();
+    const targetDirectoryRoots = new Set();
     for (const entry of manifest.manifest) {
       if (!entry || !Object.isFrozen(entry) || typeof entry.path !== 'string'
         || (entry.objectType !== 'file' && entry.objectType !== 'directory')
+        || !['ancestor', 'target', 'descendant'].includes(entry.scope)
         || inspectedPaths.has(entry.path)) {
         return false;
       }
       inspectedPaths.add(entry.path);
-      if (entry.objectType === 'directory') directoryRoots.add(entry.path);
+      entriesByPath.set(entry.path, entry);
+      if (entry.scope === 'target' && entry.objectType === 'directory') {
+        targetDirectoryRoots.add(entry.path);
+      }
     }
     if (missingPaths.size !== manifest.missingTargets.length
       || [...missingPaths].some((target) => !expectedPathSet.has(target)
@@ -4047,11 +4052,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       if (!missingPaths.has(target) && !inspectedPaths.has(target)) return false;
     }
     for (const inspectedPath of inspectedPaths) {
-      const isRequestedTarget = expectedPathSet.has(inspectedPath);
-      const isDescendantOfAuditedDirectory = [...directoryRoots].some((root) =>
-        inspectedPath !== root && inspectedPath.startsWith(root + path.sep)
-      );
-      if (!isRequestedTarget && !isDescendantOfAuditedDirectory) return false;
+      const entry = entriesByPath.get(inspectedPath);
+      if (entry.scope === 'target' && !expectedPathSet.has(inspectedPath)) return false;
+      if (entry.scope === 'ancestor'
+        && !expectedTargets.some((target) => target.startsWith(inspectedPath + path.sep))) return false;
+      if (entry.scope === 'descendant'
+        && ![...targetDirectoryRoots].some((root) => inspectedPath.startsWith(root + path.sep))) return false;
     }
     return true;
   }
