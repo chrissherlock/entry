@@ -5,6 +5,8 @@ import {
   assertBoundedTextInput,
   assertSafeZipEntry,
   buildSafeContentDisposition,
+  canonicalizeCatalogRelativePath,
+  deriveCatalogPathFingerprints,
   neutralizeCsvCell,
   resolveSafePath,
   sanitizeFilename,
@@ -20,6 +22,87 @@ test('Phase 10: sanitizeFilename and buildSafeContentDisposition block header an
   assert.ok(header.startsWith('attachment; filename="'));
   assert.equal(header.includes('\r'), false);
   assert.equal(header.includes('\n'), false);
+});
+
+
+test('Catalog path canonicalization normalizes separators, Unicode and case deterministically', () => {
+  const canonical = canonicalizeCatalogRelativePath('Systems\\ACME/Books.db');
+  assert.equal(canonical.canonicalRelativePath, 'Systems/ACME/Books.db');
+  assert.equal(canonical.comparisonPath, 'systems/acme/books.db');
+  assert.deepEqual(canonical.components, ['Systems', 'ACME', 'Books.db']);
+  assert.equal(canonical.componentDepth, 3);
+
+  const composed = canonicalizeCatalogRelativePath('systems/café.db');
+  const decomposed = canonicalizeCatalogRelativePath('SYSTEMS/café.db');
+  assert.equal(composed.comparisonPath, decomposed.comparisonPath);
+
+  assert.equal(
+    canonicalizeCatalogRelativePath('systems/Ａcme.db').comparisonPath,
+    canonicalizeCatalogRelativePath('systems/acme.db').comparisonPath,
+    'NFKC compatibility forms must not create a second namespace identity',
+  );
+  assert.equal(
+    canonicalizeCatalogRelativePath('systems/Straße.db').comparisonPath,
+    canonicalizeCatalogRelativePath('systems/STRASSE.db').comparisonPath,
+    'Unicode case expansions must be deterministic and locale-independent',
+  );
+});
+
+test('Catalog path canonicalization rejects traversal, absolute paths and cross-platform aliases', () => {
+  const invalidPaths = [
+    '',
+    '   ',
+    '/absolute/path',
+    '\\\\server\\share\\file.db',
+    'C:\\data\\file.db',
+    'a//b',
+    'a/./b',
+    'a/../b',
+    'a/',
+    './a',
+    'a\0b',
+    'a\nb',
+    'a‮b',
+    'name.',
+    'name ',
+    'CON',
+    'con.txt',
+    'NUL .txt',
+    'COM1.db',
+    'LPT³.log',
+    'a:b',
+    'a：b',
+    'a／b',
+    '\uD800',
+  ];
+  for (const candidate of invalidPaths) {
+    assert.throws(
+      () => canonicalizeCatalogRelativePath(candidate),
+      undefined,
+      'expected path to be rejected: ' + JSON.stringify(candidate),
+    );
+  }
+});
+
+test('Catalog path fingerprints derive keyed full-path and component-prefix HMACs internally', () => {
+  const secret = 'a'.repeat(64);
+  const fingerprints = deriveCatalogPathFingerprints('Systems\\ACME/Books.db', secret);
+  assert.equal(fingerprints.canonicalRelativePath, 'Systems/ACME/Books.db');
+  assert.equal(fingerprints.componentDepth, 3);
+  assert.equal(fingerprints.prefixFingerprints.length, 3);
+  assert.match(fingerprints.comparisonKey, /^[a-f0-9]{64}$/);
+  assert.equal(fingerprints.prefixFingerprints[2], fingerprints.comparisonKey);
+  assert.equal(
+    deriveCatalogPathFingerprints('systems/acme/books.db', secret).comparisonKey,
+    fingerprints.comparisonKey,
+  );
+  assert.notEqual(
+    deriveCatalogPathFingerprints('systems/acme/books.db', 'b'.repeat(64)).comparisonKey,
+    fingerprints.comparisonKey,
+    'fingerprints must be keyed',
+  );
+  assert.throws(() => deriveCatalogPathFingerprints('systems/acme/books.db', 'short'), /32 bytes/i);
+  assert.throws(() => deriveCatalogPathFingerprints('../outside.db', secret), /traversal/i);
 });
 
 test('Phase 10: resolveSafePath blocks path traversal, absolute paths, and null bytes', () => {
