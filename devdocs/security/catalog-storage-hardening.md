@@ -582,3 +582,19 @@ The current recursive auditor defaults in `scripts/catalog-storage-trust.mjs` ar
 AC-15 is expanded to require an inventory of bounded and unbounded workload dimensions, approved baseline/large/boundary deployment profiles, Linux/macOS traversal benchmarks (duration and peak resource use), and an evidence-based limit/configuration policy with actionable fail-closed diagnostics and boundary tests.
 
 No deployment profile or benchmark evidence has yet been supplied. Do not claim that 100,000 objects or depth 128 accommodates a legitimate large deployment until those measurements and maintainer-approved workload assumptions exist. AC-15 remains not started.
+### 2026-12-24 — Initial Catalog workload/object inventory (AC-15.5)
+
+The current #780 cleanup and restore paths touch or recursively inspect these storage classes:
+
+| Storage class | Current path shape / contents | Known workload bound |
+|---|---|---|
+| Catalog database | `DATA_DIR/catalog.db` and SQLite WAL/SHM/journal sidecars | No object-count bound established by this review. |
+| Books system database | `DATA_DIR/systems/<dbFilename>` and SQLite sidecars | One primary Books DB per Catalog system; Catalog system count is not capped in the reviewed `createSystem()` path. |
+| Books attachments | `DATA_DIR/systems/<slug>/attachments/**` (system metadata may supply the attachment directory name) | 10 MiB per file and 20 attachments per journal entry; no global per-system/per-Catalog attachment count was established. |
+| ERP storage | `DATA_DIR/erps/<erpGuid>/**`, including `erp.db` and sidecars | One ERP root may be associated with a system; no total descendant-object cap established. |
+| Satellite module storage | `DATA_DIR/apps/<module>/<systemSlug>.db` and sidecars across 12 module directory names | Per-system DB paths are bounded by the module registry list; total system count and files across each shared module directory are not bounded here. |
+| Backup and migration artifacts | Pre-restore backup destinations, legacy migration state, snapshots, working databases and working attachment trees | Operation-specific artifacts; no general object-count quota established. |
+
+The current cleanup plan recursively audits each existing system directory, ERP directory and each of the 12 shared satellite application directories. Consequently, a single system deletion preflight may inspect files belonging to other systems within shared application directories; capacity planning must model the full shared directory, not only the selected system's DB files.
+
+The auditor currently defaults to 100,000 inspected objects and depth 128. These are fixed implementation defaults, not operator-configured deployment quotas. This inventory is an initial source-grounded map; remaining Catalog write paths and backup/restore variants still require reconciliation before the inventory is considered complete.
