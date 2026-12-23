@@ -166,7 +166,11 @@ test('tombstones retain blocking fingerprints and claim rows cannot be cascade-d
 
   createClaim(db, { id: 'new-claim', generationId: 'new-generation', key: 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc', depth: 3 });
   assert.throws(() => addPrefixes(db, 'new-claim', 'new-generation', ['bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc']), /overlaps another generation/i);
-  assert.throws(() => db.prepare('DELETE FROM catalog_path_generations WHERE generation_id = ?').run('old-generation'), /FOREIGN KEY constraint failed/i);
+  assert.throws(
+    () => db.prepare('DELETE FROM catalog_path_claim_prefixes WHERE claim_id = ?').run('old-claim'),
+    /Non-released Catalog path prefix fingerprints must be retained/i,
+  );
+    assert.throws(() => db.prepare('DELETE FROM catalog_path_generations WHERE generation_id = ?').run('old-generation'), /FOREIGN KEY constraint failed/i);
 });
 
 
