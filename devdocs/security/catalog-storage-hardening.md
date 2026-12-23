@@ -461,10 +461,10 @@ Tests added to `test/integration/catalog/system-cleanup.test.js` assert that fai
 
 **Remaining integration work:**
 
-1. Construct the platform auditor in the production bootstrap with an explicitly established service identity/group and pass it through `openOrMigrateCatalog()` to `createCatalog()`.
-2. Decide and enforce the deployment default for `requireStorageTrust`; production must not silently fall back to no auditor.
-3. Add real platform-policy tests and fault injection using an actual recursive auditor, not only injected throw stubs.
-4. Review restore-overwrite execution against the exact preflighted manifest and verify every destructive path, including directory creation and replacement, is covered.
+1. Verify the production bootstrap's effective service identity/group handling on supported Linux and macOS service configurations.
+2. Add real platform-policy tests and fault injection using an actual recursive auditor, not only injected throw stubs.
+3. Review restore-overwrite execution against the exact preflighted manifest and verify every destructive path, including directory creation and replacement, is covered.
+4. Review and decide whether direct `createCatalog()` callers must also be required to inject an auditor, or are explicitly test/development-only.
 5. Run the focused integration tests and full CI; record native macOS evidence separately.
 
 No #780 completion claim is made. The current changes establish ordering hooks and testable preflight boundaries, but do not yet provide a production-enforced trust gate.
@@ -484,3 +484,8 @@ The Linux verifier now accepts a previously constructed trust context so startup
 Additional fault-injection tests cover restore-overwrite: when the destination auditor rejects the plan, the target Catalog row, database bytes, deletion listener state and pre-restore backup destination remain unchanged.
 
 **Verification remains pending.** The code has been written through the GitHub repository integration; no local test execution is available in this work session. The production path is now wired in source, but it is not yet verified on Linux or macOS. Confirm platform-specific runtime identity behaviour, ensure the app's supported deployment environments provide the expected identity tools, and run the full focused test set before treating the enforcement as established.
+
+
+### Documentation consistency note — 24 December 2026
+
+The production bootstrap wiring described in Section 23 supersedes the earlier pre-integration caveat in Section 23's first draft. The normal `src/index.js` startup path now constructs and injects the auditor with mandatory trust checks. Direct factory callers remain an explicit gap unless they inject an auditor and set `requireStorageTrust: true`. Runtime/test evidence remains pending.
