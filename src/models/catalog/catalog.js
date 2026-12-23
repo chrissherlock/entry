@@ -5005,6 +5005,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         && !hasCompleteStorageTrustManifest(restoreTrustTargets, restorePlan.optionalTrustTargets, trustManifest)) {
         throw new Error('A complete immutable Catalog storage trust manifest is required for restore-overwrite.');
       }
+      if (restorePlan.preRestoreBackupPath && catalogPathExists(restorePlan.preRestoreBackupPath)) {
+        throw new LedgerError('Pre-restore backup destination already exists; refusing to overwrite: ' + restorePlan.preRestoreBackupPath, 409);
+      }
 
       closeSystemContext(restorePlan.targetIdentity.slug);
       const refreshedRestoreManifest = options.storageTrustAuditor?.auditTargets
