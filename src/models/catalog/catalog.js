@@ -2148,17 +2148,15 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       }
 
       plan.databasePaths.unshift(paths.dbPath);
-      const sidecarDatabasePaths = includeSystemDatabaseSidecars
-        ? plan.databasePaths
-        : plan.databasePaths.filter((databasePath) => ![paths.dbPath, paths.erpDbPath].includes(databasePath));
-      const allSidecars = sidecarDatabasePaths.flatMap((databasePath) => [
-        `${databasePath}-wal`,
-        `${databasePath}-shm`,
-        `${databasePath}-journal`,
-      ]);
-      for (const sidecar of allSidecars) {
-        if (assertRegularFileOrAbsent(sidecar, 'SQLite sidecar')) continue;
-        plan.sidecarsToClean.push(sidecar);
+      for (const databasePath of plan.databasePaths) {
+        for (const suffix of ['-wal', '-shm', '-journal']) {
+          const sidecar = `${databasePath}${suffix}`;
+          if (assertRegularFileOrAbsent(sidecar, 'SQLite sidecar')) continue;
+          const systemDatabase = databasePath === paths.dbPath || databasePath === paths.erpDbPath;
+          if (includeSystemDatabaseSidecars || !systemDatabase) {
+            plan.sidecarsToClean.push(sidecar);
+          }
+        }
       }
       return plan;
     } catch (error) {
