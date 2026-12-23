@@ -515,3 +515,9 @@ Catalog trust-manifest construction now fails closed unless each Linux/macOS obj
 #### Destructive cleanup composition regression — 24 December 2026
 
 Added mandatory-trust integration coverage connecting the explicit inspector-attestation contract to the existing Catalog cleanup lifecycle. A negative attestation for a planned Books database must abort before Catalog metadata, the database file, or deletion listeners are changed. This is trust-preflight coverage only; durable cleanup jobs, retry/recovery, path reuse fencing and generation binding remain owned by their separate dependency issues. Test execution remains pending.
+
+### AC-32.4 — Catalog trust/lifecycle evidence boundary — 24 December 2026
+
+PR #801 head `c8c1adc2b24c025732e444cf3ec853014515434e` contains the explicit `verified: true` inspector-attestation enforcement and the negative-attestation cleanup-composition regression. This is source/test-authorship evidence only. The exact-head pull-request workflow query returned no runs and the combined commit status returned no statuses; no local test execution or native macOS environment was available in this review. The PR is stacked on a non-`main` base, for which the documented workflow triggers do not schedule CI. Missing CI is not a passing result.
+
+The #780 scope verifies its own trust-audit and destructive-operation preflight boundary only. #672/#673 retain tenant containment and symlink-race ownership; #656/#657/#661 retain durable cleanup/recovery and transactional deletion-intent ownership; #659/#783 retain path reuse and generation-fencing ownership. None of those dependency guarantees is promoted to verified by #780. Required evidence remains focused Linux tests, integrated CI on a CI-triggering branch, and native macOS tests. No general TOCTOU elimination is claimed.
