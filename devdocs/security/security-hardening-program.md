@@ -492,3 +492,6 @@ Regression coverage has been added for stale satellite target refusal, root-audi
 #### Full-data clone ERP storage
 
 Full-data cloning now includes the new ERP GUID directory and `erp.db`/sidecars in its destination trust and collision preflight. The ERP DB is reserved exclusively before `attachErpStoreToContext()` opens it; rollback closes the cloned ERP handle and removes only tracked files/empty directories. Integration coverage asserts that a trusted clone has its ERP DB.
+#### Lazy tenant context-open enforcement
+
+`getSystemContext()` now audits tenant storage before opening Books databases or creating attachment directories. It rejects a missing Books DB instead of recreating it, and ensures the ERP DB path is trusted/reserved before lazy ERP opening. `attachErpStoreToContext()` also preflights its own lazy-open path for callers that already hold a Books context. Failure closes partial handles and rolls back operation-created ERP files/directories.
