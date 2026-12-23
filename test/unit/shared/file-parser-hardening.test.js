@@ -26,18 +26,18 @@ test('Phase 10: sanitizeFilename and buildSafeContentDisposition block header an
 
 
 test('Catalog path canonicalization normalizes separators, Unicode and case deterministically', () => {
-  const canonical = canonicalizeCatalogRelativePath('Systems\\\\ACME/Books.db');
+  const canonical = canonicalizeCatalogRelativePath('Systems\\ACME/Books.db');
   assert.equal(canonical.canonicalRelativePath, 'Systems/ACME/Books.db');
   assert.equal(canonical.comparisonPath, 'systems/acme/books.db');
   assert.deepEqual(canonical.components, ['Systems', 'ACME', 'Books.db']);
   assert.equal(canonical.componentDepth, 3);
 
-  const composed = canonicalizeCatalogRelativePath('systems/caf\\u00e9.db');
-  const decomposed = canonicalizeCatalogRelativePath('SYSTEMS/cafe\\u0301.db');
+  const composed = canonicalizeCatalogRelativePath('systems/café.db');
+  const decomposed = canonicalizeCatalogRelativePath('SYSTEMS/café.db');
   assert.equal(composed.comparisonPath, decomposed.comparisonPath);
 
   assert.equal(
-    canonicalizeCatalogRelativePath('systems/\\uFF21cme.db').comparisonPath,
+    canonicalizeCatalogRelativePath('systems/Ａcme.db').comparisonPath,
     canonicalizeCatalogRelativePath('systems/acme.db').comparisonPath,
     'NFKC compatibility forms must not create a second namespace identity',
   );
@@ -54,39 +54,39 @@ test('Catalog path canonicalization rejects traversal, absolute paths and cross-
     '   ',
     '/absolute/path',
     '\\\\server\\share\\file.db',
-    'C:\\\\data\\file.db',
+    'C:\\data\\file.db',
     'a//b',
     'a/./b',
     'a/../b',
     'a/',
     './a',
-    'a\\0b',
-    'a\\nb',
-    'a\\u202Eb',
+    'a\0b',
+    'a\nb',
+    'a‮b',
     'name.',
     'name ',
     'CON',
     'con.txt',
     'NUL .txt',
     'COM1.db',
-    'LPT\\u00b3.log',
+    'LPT³.log',
     'a:b',
-    'a\\uFF1Ab',
-    'a\\uFF0Fb',
-    '\\uD800',
+    'a：b',
+    'a／b',
+    '\uD800',
   ];
   for (const candidate of invalidPaths) {
     assert.throws(
       () => canonicalizeCatalogRelativePath(candidate),
       undefined,
-      `expected path to be rejected: ${JSON.stringify(candidate)}`,
+      \`expected path to be rejected: \${JSON.stringify(candidate)}\`,
     );
   }
 });
 
 test('Catalog path fingerprints derive keyed full-path and component-prefix HMACs internally', () => {
   const secret = 'a'.repeat(64);
-  const fingerprints = deriveCatalogPathFingerprints('Systems\\\\ACME/Books.db', secret);
+  const fingerprints = deriveCatalogPathFingerprints('Systems\\ACME/Books.db', secret);
   assert.equal(fingerprints.canonicalRelativePath, 'Systems/ACME/Books.db');
   assert.equal(fingerprints.componentDepth, 3);
   assert.equal(fingerprints.prefixFingerprints.length, 3);
