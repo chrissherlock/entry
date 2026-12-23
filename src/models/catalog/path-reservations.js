@@ -173,7 +173,7 @@ function validateCleanupProof(proof, generation, allowedOutcomes) {
  * Must run inside createCatalog()'s existing startup write transaction.
  */
 export function ensureCatalogPathReservationApiSchema(db) {
-  db.exec('CREATE TABLE IF NOT EXISTS catalog_path_operations (operation_key_hmac TEXT PRIMARY KEY CHECK (length(operation_key_hmac) = 64 AND operation_key_hmac NOT GLOB ''*[^0-9a-f]*''), generation_id TEXT NOT NULL UNIQUE REFERENCES catalog_path_generations(generation_id) ON DELETE RESTRICT, erp_guid TEXT NOT NULL, manifest_hmac TEXT NOT NULL CHECK (length(manifest_hmac) = 64 AND manifest_hmac NOT GLOB ''*[^0-9a-f]*''), created_at TEXT NOT NULL); CREATE INDEX IF NOT EXISTS idx_catalog_path_operations_erp_guid ON catalog_path_operations(erp_guid);');
+  db.exec("CREATE TABLE IF NOT EXISTS catalog_path_operations (operation_key_hmac TEXT PRIMARY KEY CHECK (length(operation_key_hmac) = 64 AND operation_key_hmac NOT GLOB '*[^0-9a-f]*'), generation_id TEXT NOT NULL UNIQUE REFERENCES catalog_path_generations(generation_id) ON DELETE RESTRICT, erp_guid TEXT NOT NULL, manifest_hmac TEXT NOT NULL CHECK (length(manifest_hmac) = 64 AND manifest_hmac NOT GLOB '*[^0-9a-f]*'), created_at TEXT NOT NULL); CREATE INDEX IF NOT EXISTS idx_catalog_path_operations_erp_guid ON catalog_path_operations(erp_guid);");
 
   const currentVersion = Number(db.prepare('SELECT MAX(version) AS version FROM catalog_path_schema_migrations').get()?.version || 0);
   if (currentVersion > 2) {
@@ -224,10 +224,10 @@ export function createCatalogPathReservations({ catalogDb, withCatalogTransactio
 
         const generationId = crypto.randomUUID();
         const now = new Date().toISOString();
-        catalogDb.prepare('INSERT INTO catalog_path_generations (generation_id, erp_guid, lifecycle_state, schema_version, created_at, updated_at) VALUES (?, ?, ''provisioning'', 1, ?, ?)')
+        catalogDb.prepare("INSERT INTO catalog_path_generations (generation_id, erp_guid, lifecycle_state, schema_version, created_at, updated_at) VALUES (?, ?, 'provisioning', 1, ?, ?)")
           .run(generationId, erpGuid, now, now);
 
-        const insertClaim = catalogDb.prepare('INSERT INTO catalog_path_claims (claim_id, generation_id, erp_guid, module_guid, module_type, target_role, canonical_relative_path, comparison_key, component_depth, claim_state, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ''reserved'', ?, ?)');
+        const insertClaim = catalogDb.prepare("INSERT INTO catalog_path_claims (claim_id, generation_id, erp_guid, module_guid, module_type, target_role, canonical_relative_path, comparison_key, component_depth, claim_state, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'reserved', ?, ?)");
         const insertPrefix = catalogDb.prepare('INSERT INTO catalog_path_claim_prefixes (claim_id, generation_id, component_depth, prefix_hmac) VALUES (?, ?, ?, ?)');
 
         for (const target of targets) {
@@ -318,7 +318,7 @@ export function createCatalogPathReservations({ catalogDb, withCatalogTransactio
       }
 
       if (action === 'retire') {
-        catalogDb.prepare('UPDATE catalog_path_claims SET claim_state = ''tombstoned'', canonical_relative_path = NULL, updated_at = ? WHERE generation_id = ? AND claim_state IN (''cleanup_pending'', ''manual_repair'')')
+        catalogDb.prepare("UPDATE catalog_path_claims SET claim_state = 'tombstoned', canonical_relative_path = NULL, updated_at = ? WHERE generation_id = ? AND claim_state IN ('cleanup_pending', 'manual_repair')")
           .run(now, cleanGenerationId);
       } else {
         const placeholders = claimFromStates.map(() => '?').join(', ');
@@ -352,11 +352,11 @@ export function createCatalogPathReservations({ catalogDb, withCatalogTransactio
       }
 
       const proof = validateCleanupProof(cleanupProof, generation, ['removed', 'quarantined']);
-      catalogDb.prepare('UPDATE catalog_path_claims SET claim_state = ''released'', updated_at = ? WHERE generation_id = ? AND claim_state = ''reserved''')
+      catalogDb.prepare("UPDATE catalog_path_claims SET claim_state = 'released', updated_at = ? WHERE generation_id = ? AND claim_state = 'reserved'")
         .run(now, cleanGenerationId);
 
       const terminalMetadata = JSON.stringify({ ...generation.terminalMetadata, provisioningRollback: proof });
-      const update = catalogDb.prepare('UPDATE catalog_path_generations SET lifecycle_state = ''retired'', updated_at = ?, terminal_metadata_json = ? WHERE generation_id = ? AND erp_guid = ? AND lifecycle_state = ''provisioning''')
+      const update = catalogDb.prepare("UPDATE catalog_path_generations SET lifecycle_state = 'retired', updated_at = ?, terminal_metadata_json = ? WHERE generation_id = ? AND erp_guid = ? AND lifecycle_state = 'provisioning'")
         .run(now, terminalMetadata, cleanGenerationId, erpGuid);
       if (Number(update.changes) !== 1) {
         throw new CatalogPathReservationError('STALE_GENERATION_STATE', 'Catalog path generation changed during release.', 409);
