@@ -1322,6 +1322,30 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       throw new LedgerError(policy.error, 400);
     }
 
+    const tokenPath = setupTokenFilePath || catalogStoragePath('.first-run-setup-token', 'First-run setup token path');
+    let tokenIdentity = null;
+    if (catalogPathExists(tokenPath)) {
+      const rootStat = fs.lstatSync(canonicalDataDir);
+      const tokenStat = fs.lstatSync(tokenPath);
+      if (rootStat.isSymbolicLink() || !rootStat.isDirectory()
+        || tokenStat.isSymbolicLink() || !tokenStat.isFile()) {
+        throw new LedgerError('First-run setup token path changed to an unsafe filesystem object.', 409);
+      }
+      if (options.requireStorageTrust === true) {
+        const tokenManifest = options.storageTrustAuditor.auditTargets([canonicalDataDir]);
+        if (!hasCompleteStorageTrustManifest([canonicalDataDir], [], tokenManifest)
+          || !tokenManifest.manifest.some((entry) => entry.path === tokenPath && entry.objectType === 'file')) {
+          throw new Error('A complete DATA_DIR trust manifest covering the first-run setup token is required.');
+        }
+      }
+      tokenIdentity = {
+        rootDev: rootStat.dev,
+        rootIno: rootStat.ino,
+        tokenDev: tokenStat.dev,
+        tokenIno: tokenStat.ino,
+      };
+    }
+
     const nowIso = utcNowIso();
     let userId;
     catalogDb.exec('BEGIN IMMEDIATE;');
@@ -1349,11 +1373,16 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       throw err;
     }
 
-    const tokenPath = setupTokenFilePath || catalogStoragePath('.first-run-setup-token', 'First-run setup token path');
-    try {
-      fs.rmSync(tokenPath, { force: true });
-    } catch {
-      // ignore
+    if (tokenIdentity && catalogPathExists(tokenPath)) {
+      const rootStat = fs.lstatSync(canonicalDataDir);
+      const tokenStat = fs.lstatSync(tokenPath);
+      if (rootStat.isSymbolicLink() || !rootStat.isDirectory()
+        || rootStat.dev !== tokenIdentity.rootDev || rootStat.ino !== tokenIdentity.rootIno
+        || tokenStat.isSymbolicLink() || !tokenStat.isFile()
+        || tokenStat.dev !== tokenIdentity.tokenDev || tokenStat.ino !== tokenIdentity.tokenIno) {
+        throw new LedgerError('First-run setup token changed after preflight; refusing to remove it.', 409);
+      }
+      fs.unlinkSync(tokenPath);
     }
     setupTokenFilePath = null;
     initialSetupToken = null;
