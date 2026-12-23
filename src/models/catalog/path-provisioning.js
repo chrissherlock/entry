@@ -92,6 +92,63 @@ export function ensureCatalogPathProvisioningSchema(db) {
       ) THEN RAISE(ABORT, 'Catalog ERP database is not reserved') END;
     END;
 
+    CREATE TRIGGER IF NOT EXISTS trg_catalog_system_path_generation_bind_update
+    BEFORE UPDATE OF path_generation_id ON systems
+    WHEN OLD.path_generation_id = '' AND NEW.path_generation_id <> ''
+    BEGIN
+      SELECT CASE WHEN NOT EXISTS (
+        SELECT 1 FROM catalog_path_generations generation
+        WHERE generation.generation_id = NEW.path_generation_id
+          AND generation.erp_guid = NEW.erp_guid
+          AND generation.lifecycle_state IN ('provisioning', 'active', 'cleanup_pending', 'manual_repair')
+      ) THEN RAISE(ABORT, 'Catalog system path generation does not match its ERP identity') END;
+
+      SELECT CASE WHEN NOT EXISTS (
+        SELECT 1 FROM catalog_path_claims claim
+        WHERE claim.generation_id = NEW.path_generation_id
+          AND claim.erp_guid = NEW.erp_guid
+          AND claim.target_role = 'system-directory'
+          AND claim.canonical_relative_path = 'systems/' || NEW.slug
+          AND claim.claim_state NOT IN ('released', 'tombstoned')
+      ) THEN RAISE(ABORT, 'Catalog system directory is not reserved') END;
+
+      SELECT CASE WHEN NOT EXISTS (
+        SELECT 1 FROM catalog_path_claims claim
+        WHERE claim.generation_id = NEW.path_generation_id
+          AND claim.erp_guid = NEW.erp_guid
+          AND claim.target_role = 'attachments-directory'
+          AND claim.canonical_relative_path = 'systems/' || NEW.attachments_dirname
+          AND claim.claim_state NOT IN ('released', 'tombstoned')
+      ) THEN RAISE(ABORT, 'Catalog attachments directory is not reserved') END;
+
+      SELECT CASE WHEN NOT EXISTS (
+        SELECT 1 FROM catalog_path_claims claim
+        WHERE claim.generation_id = NEW.path_generation_id
+          AND claim.erp_guid = NEW.erp_guid
+          AND claim.target_role = 'books-database'
+          AND claim.canonical_relative_path = 'systems/' || NEW.db_filename
+          AND claim.claim_state NOT IN ('released', 'tombstoned')
+      ) THEN RAISE(ABORT, 'Catalog Books database is not reserved') END;
+
+      SELECT CASE WHEN NOT EXISTS (
+        SELECT 1 FROM catalog_path_claims claim
+        WHERE claim.generation_id = NEW.path_generation_id
+          AND claim.erp_guid = NEW.erp_guid
+          AND claim.target_role = 'erp-directory'
+          AND claim.canonical_relative_path = 'erps/' || NEW.erp_guid
+          AND claim.claim_state NOT IN ('released', 'tombstoned')
+      ) THEN RAISE(ABORT, 'Catalog ERP directory is not reserved') END;
+
+      SELECT CASE WHEN NOT EXISTS (
+        SELECT 1 FROM catalog_path_claims claim
+        WHERE claim.generation_id = NEW.path_generation_id
+          AND claim.erp_guid = NEW.erp_guid
+          AND claim.target_role = 'erp-database'
+          AND claim.canonical_relative_path = NEW.erp_db_filename
+          AND claim.claim_state NOT IN ('released', 'tombstoned')
+      ) THEN RAISE(ABORT, 'Catalog ERP database is not reserved') END;
+    END;
+
     CREATE TRIGGER IF NOT EXISTS trg_catalog_system_path_generation_immutable
     BEFORE UPDATE OF path_generation_id, erp_guid, slug, db_filename, attachments_dirname, erp_db_filename
     ON systems
@@ -133,6 +190,35 @@ export function ensureCatalogPathProvisioningSchema(db) {
             ELSE NEW.db_filename
           END
           AND claim.claim_state = 'reserved'
+      ) THEN RAISE(ABORT, 'Catalog module database is not reserved for its immutable identity') END;
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_catalog_module_path_generation_bind_update
+    BEFORE UPDATE OF path_generation_id ON erp_modules
+    WHEN OLD.path_generation_id = '' AND NEW.path_generation_id <> ''
+    BEGIN
+      SELECT CASE WHEN NOT EXISTS (
+        SELECT 1 FROM catalog_path_generations generation
+        WHERE generation.generation_id = NEW.path_generation_id
+          AND generation.erp_guid = NEW.erp_guid
+          AND generation.lifecycle_state IN ('provisioning', 'active', 'cleanup_pending', 'manual_repair')
+      ) THEN RAISE(ABORT, 'Catalog module path generation does not match its ERP identity') END;
+
+      SELECT CASE WHEN NOT EXISTS (
+        SELECT 1 FROM catalog_path_claims claim
+        WHERE claim.generation_id = NEW.path_generation_id
+          AND claim.erp_guid = NEW.erp_guid
+          AND claim.module_guid = NEW.module_guid
+          AND claim.module_type = NEW.module_type
+          AND claim.target_role = CASE
+            WHEN NEW.module_type = 'books' THEN 'books-database'
+            ELSE 'module-database'
+          END
+          AND claim.canonical_relative_path = CASE
+            WHEN NEW.module_type = 'books' THEN 'systems/' || NEW.db_filename
+            ELSE NEW.db_filename
+          END
+          AND claim.claim_state NOT IN ('released', 'tombstoned')
       ) THEN RAISE(ABORT, 'Catalog module database is not reserved for its immutable identity') END;
     END;
 
