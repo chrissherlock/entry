@@ -4,12 +4,29 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createCatalog } from '../../../src/models/catalog/catalog.js';
+import { auditCatalogStorageTargets } from '../../../scripts/catalog-storage-trust.mjs';
+
+const RealDate = Date;
 
 test('Signed Change Packages enforce DEV -> TEST -> PROD verification gate, tamper checks, auto-backup, and preserve PROD entries', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-pkg-promote-'));
   let catalog = null;
   try {
-    catalog = createCatalog(tmpDir);
+    catalog = createCatalog(tmpDir, {
+      skipAutoSeed: true,
+      requireStorageTrust: true,
+      storageTrustAuditor: {
+        dataDir: tmpDir,
+        auditTargets(targets, { optionalTargets = [] } = {}) {
+          return auditCatalogStorageTargets({
+            dataDir: tmpDir,
+            targets,
+            optionalTargets,
+            inspectObject: () => Object.freeze({ verified: true }),
+          });
+        },
+      },
+    });
     const prod = catalog.createSystem({ name: 'Books PROD', currency: 'AUD', environment: 'prod', provisionModulesNow: false });
     const testSys = catalog.createSystem({ name: 'Books TEST', currency: 'AUD', environment: 'test', provisionModulesNow: false });
     const devSys = catalog.createSystem({ name: 'Books DEV', currency: 'AUD', environment: 'dev', provisionModulesNow: false });
@@ -79,7 +96,35 @@ test('Signed Change Packages enforce DEV -> TEST -> PROD verification gate, tamp
       /must first be applied to TEST and signed off/i
     );
 
-    // 5. Promote DEV -> TEST (auto-backup + apply)
+    // 5. Promotion backup creation must reject an existing destination without overwriting it.
+    const fixedTimestamp = new RealDate('2026-12-24T12:34:56.789Z').getTime();
+    const originalDate = globalThis.Date;
+    const backupStamp = '2026-12-24T12-34-56-789Z';
+    const collisionBackupPath = path.join(
+      catalog.backupsDir,
+      `pre-promote-${testSys.slug}-${pkg.version}-${backupStamp}.zip`
+    );
+    fs.writeFileSync(collisionBackupPath, 'operator backup must survive');
+    globalThis.Date = class FixedDate extends originalDate {
+      constructor(...args) {
+        super(...(args.length ? args : [fixedTimestamp]));
+      }
+      static now() {
+        return fixedTimestamp;
+      }
+    };
+    try {
+      assert.throws(
+        () => catalog.applyChangePackageToStage(pkg.id, testSys.id, 'admin'),
+        /Promotion backup destination already exists; refusing to overwrite/
+      );
+    } finally {
+      globalThis.Date = originalDate;
+    }
+    assert.equal(fs.readFileSync(collisionBackupPath, 'utf8'), 'operator backup must survive');
+    fs.rmSync(collisionBackupPath, { force: true });
+
+    // 6. Promote DEV -> TEST (auto-backup + apply)
     const testPromo = catalog.applyChangePackageToStage(pkg.id, testSys.id, 'admin');
     assert.equal(testPromo.package.status, 'applied_test');
     assert.ok(fs.existsSync(testPromo.backupPath));
