@@ -86,13 +86,12 @@ test('mandatory-trust full-data clone refuses root-audit failure without creatin
   let catalog = null;
   const unsafe = new Error('untrusted DATA_DIR before clone');
   const previousUmask = process.umask();
-  let auditCalls = 0;
+  let rejectNextAudit = false;
   try {
     const auditor = {
       dataDir,
       auditTargets(targets, { optionalTargets = [] } = {}) {
-        auditCalls += 1;
-        if (auditCalls === 3) throw unsafe;
+        if (rejectNextAudit) throw unsafe;
         return auditCatalogStorageTargets({
           dataDir,
           targets,
@@ -103,6 +102,7 @@ test('mandatory-trust full-data clone refuses root-audit failure without creatin
     };
     catalog = createCatalog(dataDir, { skipAutoSeed: true, requireStorageTrust: true, storageTrustAuditor: auditor });
     const source = catalog.createSystem({ name: 'Clone Source', provisionModulesNow: false });
+    rejectNextAudit = true;
     assert.throws(
       () => catalog.cloneSystem(source.id, {
         name: 'Clone Refused',
@@ -363,36 +363,40 @@ test('mandatory-trust getSystemContext audits before opening Books or creating s
 });
 
 
-test('mandatory-trust Catalog startup refuses to overwrite an existing first-run setup token', () => {
+test('mandatory-trust Catalog startup refuses to overwrite an existing first-run setup token', async () => {
   const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-setup-token-collision-')));
   const previousUmask = process.umask();
+  let catalog = null;
   try {
     const tokenPath = path.join(dataDir, '.first-run-setup-token');
     fs.writeFileSync(tokenPath, 'operator-owned-token');
-    assert.throws(
-      () => createCatalog(dataDir, {
-        skipAutoSeed: true,
-        requireStorageTrust: true,
-        storageTrustAuditor: {
-          dataDir,
-          auditTargets(targets, { optionalTargets = [] } = {}) {
-            return auditCatalogStorageTargets({
-              dataDir,
-              targets,
-              optionalTargets,
-              inspectObject: () => Object.freeze({ verified: true }),
-            });
-          },
+    catalog = createCatalog(dataDir, {
+      skipAutoSeed: true,
+      requireStorageTrust: true,
+      storageTrustAuditor: {
+        dataDir,
+        auditTargets(targets, { optionalTargets = [] } = {}) {
+          return auditCatalogStorageTargets({
+            dataDir,
+            targets,
+            optionalTargets,
+            inspectObject: () => Object.freeze({ verified: true }),
+          });
         },
-      }),
+      },
+    });
+    assert.throws(
+      () => catalog.ensureDefaultCatalogAdmin(),
       /First-run setup token destination already exists; refusing to overwrite/
     );
     assert.equal(fs.readFileSync(tokenPath, 'utf8'), 'operator-owned-token');
   } finally {
+    await catalog?.closeAll();
     process.umask(previousUmask);
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
 
 
 test('mandatory-trust first-run setup refuses to unlink a replaced setup-token symlink', async () => {
@@ -418,6 +422,7 @@ test('mandatory-trust first-run setup refuses to unlink a replaced setup-token s
         },
       },
     });
+    catalog.ensureDefaultCatalogAdmin();
     const tokenPath = path.join(dataDir, '.first-run-setup-token');
     const externalSentinel = path.join(externalDir, 'operator-secret.txt');
     fs.writeFileSync(externalSentinel, 'must-survive');
