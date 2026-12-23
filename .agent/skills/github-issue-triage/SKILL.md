@@ -89,18 +89,31 @@ When asked to audit or archive unused/stale GitHub labels:
 
 ---
 
-## Existing-issue fixing and progression
+## Existing-issue fixing, recursive child handling and progression
 
-When the user says **“Fix issue #N”**, first bring that existing issue up to the current issue standard before implementation: organise its acceptance criteria into stable hierarchical groups and granular sub-gates where warranted, add acceptance checkboxes, establish dependencies and separate implementation status from verification. Maintain one live progress dashboard for substantial issues. Preserve valid IDs/evidence and do not create artificial child issues.
+When the user says **“Fix issue #N”**, first bring the active issue up to the current issue standard before implementation: organise acceptance criteria into stable hierarchical groups and granular sub-gates where warranted, add acceptance checkboxes, establish dependencies, separate implementation status from verification, and maintain one live progress dashboard for substantial work. Preserve valid IDs/evidence.
 
-Assess whether the work can be split into independently deliverable child issues. If it is very large but cohesive and cannot reasonably be split, explain this and ask the user to authorise batched execution with the exact prompt:
+### Parent-first, depth-first resolution
+
+1. **Assess the current parent first.** Inspect its ancestors, existing children, dependencies, linked PRs, acceptance criteria and current source.
+2. **Try to resolve the parent-owned work directly before descending.** Implement and verify the coherent work that belongs directly to the parent. If that satisfies the parent's own acceptance outcome and no independent child deliverables are required, update evidence/status, close only if closure criteria are met, report, and stop. Do not descend merely because child issues exist.
+3. **If independent deliverables remain, reuse or create children.** Search existing open/closed issues for coverage and duplicates. Reuse suitable children; create new children only when section 2.3 of the canonical standard is met. Give each child its own acceptance gates and dependencies, then update the parent's child register and linked acceptance checklist in the same work session.
+4. **Work one child branch at a time in dependency order.** Start with the first unblocked child and apply this same procedure recursively. Resolve that child's descendants before moving to its next sibling (depth-first).
+5. **After each child is completed, update its immediate parent.** Review the child's deliverable against the parent's outcome, update the parent checkbox/register/dashboard only when accepted, report the result and reassess the parent. Pause and wait for the user's **“continue”** before starting the next sibling/branch.
+6. **On return, reassess and close upward only when justified.** The parent may now be directly completable; implement/verify its remaining integration work. Otherwise proceed to the next unblocked child after the user's continuation. Never auto-close a parent because its children are closed; parent-level integration/outcome gates must pass.
+7. **Repeat up the hierarchy.** Once a parent is genuinely complete, return to its parent and apply the same reassessment. Keep every ancestor's child links, checkboxes and progress roll-up synchronized.
+
+Existing children do not override the parent-first assessment. Distinguish required child deliverables from optional adjacent follow-up work. Do not process siblings in parallel or continue past the pause point unless the user explicitly requests an uninterrupted run. The gate standard applies independently to each parent and child. A progression instruction applies only to the named active issue, not automatically to all descendants.
+
+### Large cohesive issues and explicit progression
+
+Assess whether the active issue can be split into independently deliverable child issues. If it is very large but cohesive and cannot reasonably be split, explain this and ask the user to authorise batched execution with the exact prompt:
 
 > **Progress this issue by at least 8 acceptance gates.**
 
-The user may specify another minimum, e.g. **“Progress this issue by at least 12 acceptance gates.”** Only this explicit progression instruction authorises the multi-gate batch; ordinary “fix issue” wording does not imply it.
+The user may specify another minimum, e.g. **“Progress this issue by at least 12 acceptance gates.”** Only this explicit progression instruction authorises a multi-gate batch for that active issue; ordinary “fix issue” wording does not imply it. If a child itself is too large and cohesive to split, request authorisation when that child becomes active.
 
 For an authorised batch, work in dependency order; split broad gates where genuinely needed; add newly discovered criteria to the issue and dashboard; update relevant subsystem and global security-hardening documents when warranted; and count only gates whose acceptance requirements are met with recorded evidence. Eight (or the user-specified count) is a minimum, not a cap. Do not manufacture gates. If fewer legitimate gates remain or blockers intervene, complete all eligible work and report the shortfall/blocker.
-
 
 ## Structured issue records are mandatory
 
