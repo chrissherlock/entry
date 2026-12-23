@@ -389,3 +389,16 @@ A fresh source trace of \`src/models/catalog/catalog.js\` at the PR #675 base id
 Implementation requirement: separate construction of the destructive target plan from execution. Build and trust-check the complete target manifest before closing contexts, notifying listeners, mutating Catalog rows, or changing filesystem contents. For \`deleteSystem()\`, the preflight must precede the Catalog transaction that deletes the system identity. The execution phase should consume the exact preflighted plan; it must not silently rebuild a different target set. Preserve the existing cleanup lifecycle and do not add a parallel queue.
 
 This is a source-grounded integration requirement, not a newly implemented control. No acceptance criterion is marked complete.
+
+
+## 21. CI verification checkpoint — 24 December 2026
+
+The corrected object-inspector and recursive-auditor source/test snapshot at commit \`fbf3fd95e4d41f8e733a6424e7da8ef2da6dc5b5\` passed GitHub Actions CI run [#51420068451](https://github.com/chrissherlock/entry/actions/runs/51420068451):
+
+- Node.js test shards 1–4: passed.
+- Playwright browser acceptance: passed.
+- PDF receipt text extraction integration: passed.
+- Tesseract receipt OCR integration: passed.
+- Dependency security audit: passed.
+
+The run exercised Linux CI and the macOS verifier's mocked/unit tests. It is **not** native macOS platform verification. No production Catalog integration, recursive trust-preflight integration, immutable destructive-target manifest, or no-partial-mutation proof is included in this slice. Those remain outstanding; the green CI result must not be interpreted as completion of #780.
