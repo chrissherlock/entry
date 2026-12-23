@@ -1997,8 +1997,13 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       contextCache.delete(sys.slug);
       contextCache.set(sys.slug, entry);
       entry.ctx.system = sys;
-      attachErpStoreToContext(entry.ctx, sys);
-      return entry.ctx;
+      try {
+        attachErpStoreToContext(entry.ctx, sys);
+        return entry.ctx;
+      } catch (error) {
+        closeSystemContext(sys.slug);
+        throw error;
+      }
     }
     pruneContextCache();
     const { dbPath, attachmentsDir } = getSystemPaths(sys);
