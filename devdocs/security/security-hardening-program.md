@@ -615,3 +615,7 @@ The first feature-branch execution exposed a test-harness assertion error: `proc
 ### 2026-12-24 — Hostile-umask coverage extended to legacy migration
 
 A new child-process regression in `test/scripts/catalog-runtime-umask.test.js` creates a legacy `ledger.db` fixture, deliberately starts with umask `000`, invokes `openOrMigrateCatalog()`, and inspects the resulting Catalog tree. It asserts owner-only modes for directories and regular files, including the Catalog database and published pre-split backup. The test is authored on the #801 feature branch but has not yet been executed; no runtime verification is claimed. The subsystem hardening document now distinguishes the existing direct-factory/opener evidence from this pending migration test.
+
+### 2026-12-24 — Legacy migration umask regression fixture correction
+
+The first feature-branch run of the legacy migration hostile-umask test failed in the first-run setup-token path because the token destination already existed. The failure occurred before filesystem-mode assertions and does not establish a permissions defect. The test now disables setup-token file creation for this isolated migration-mode scenario (`writeSetupTokenFile: false`) so it can verify the migration's own Catalog/backup/tenant filesystem outputs without coupling to the separate setup-token lifecycle. The corrected regression at `4cb78ec3d2b91e88953382fb57494926846b0f83` awaits focused and full-suite reruns; no acceptance gate is promoted.
