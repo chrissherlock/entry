@@ -97,3 +97,78 @@ test('mandatory-trust Catalog factory enforces private effective modes under inh
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+
+test('non-mandatory direct factory and migration opener protect storage under inherited umask 000', () => {
+  const tempRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-runtime-umask-development-')));
+  const factoryDir = path.join(tempRoot, 'factory-data');
+  const openerDir = path.join(tempRoot, 'opener-data');
+  const script = `
+    import fs from 'node:fs';
+    import path from 'node:path';
+    import { pathToFileURL } from 'node:url';
+
+    const repoRoot = ${JSON.stringify(repoRoot)};
+    const factoryDir = ${JSON.stringify(factoryDir)};
+    const openerDir = ${JSON.stringify(openerDir)};
+    const { createCatalog } = await import(pathToFileURL(path.join(repoRoot, 'src/models/catalog/catalog.js')));
+    const { openOrMigrateCatalog } = await import(pathToFileURL(path.join(repoRoot, 'src/models/catalog/migrate-to-catalog.js')));
+    const inheritedUmask = process.umask();
+    const inspect = (root) => Object.fromEntries(['.', 'systems', 'backups', 'catalog.db'].map((name) => [
+      name,
+      fs.statSync(name === '.' ? root : path.join(root, name)).mode & 0o777,
+    ]));
+
+    let factoryCatalog;
+    let openerCatalog;
+    try {
+      factoryCatalog = createCatalog(factoryDir, { skipAutoSeed: true, disableTraceStore: true });
+      const factoryModes = inspect(factoryDir);
+      await factoryCatalog.closeAll();
+      factoryCatalog = null;
+
+      openerCatalog = await openOrMigrateCatalog(openerDir, { skipAutoSeed: true, disableTraceStore: true });
+      const openerModes = inspect(openerDir);
+      await openerCatalog.closeAll();
+      openerCatalog = null;
+
+      process.stdout.write(JSON.stringify({
+        inheritedUmask,
+        effectiveUmask: process.umask(),
+        factoryModes,
+        openerModes,
+      }));
+    } finally {
+      await factoryCatalog?.closeAll();
+      await openerCatalog?.closeAll();
+    }
+  `;
+
+  try {
+    const result = spawnSync(process.execPath, ['--input-type=module', '--eval', script], {
+      cwd: repoRoot,
+      encoding: 'utf8',
+      timeout: 30_000,
+      umask: 0o000,
+      env: { ...process.env, NODE_ENV: 'test' },
+    });
+    assert.equal(
+      result.status,
+      0,
+      `non-mandatory Catalog creation must remain private under umask 000; stderr: ${result.stderr}; stdout: ${result.stdout}`
+    );
+    const evidence = JSON.parse(result.stdout.trim().split(/\\r?\\n/).at(-1));
+    assert.equal(evidence.inheritedUmask, 0o000);
+    assert.equal(evidence.effectiveUmask, 0o077);
+    const expectedModes = {
+      '.': 0o700,
+      systems: 0o700,
+      backups: 0o700,
+      'catalog.db': 0o600,
+    };
+    assert.deepEqual(evidence.factoryModes, expectedModes);
+    assert.deepEqual(evidence.openerModes, expectedModes);
+  } finally {
+    fs.rmSync(tempRoot, { recursive: true, force: true });
+  }
+});
