@@ -59,7 +59,7 @@ test('Catalog path reservation API atomically acquires complete manifests and re
   assert.equal(retry.generationId, first.generationId);
   assert.equal(first.lifecycleState, 'provisioning');
   assert.equal(first.claims.length, 2);
-  assert.equal(catalog.catalogDb.prepare('SELECT MAX(version) AS version FROM catalog_path_schema_migrations').get().version, 3);
+  assert.equal(catalog.catalogDb.prepare('SELECT MAX(version) AS version FROM catalog_path_schema_migrations').get().version, 4);
   assert.ok(first.claims.every((claim) => claim.state === 'reserved'));
 
   const read = api.read({ generationId: first.generationId, erpGuid: 'erp-acme-001' });
