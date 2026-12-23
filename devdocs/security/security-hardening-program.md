@@ -586,3 +586,7 @@ The #780 Linux/macOS object inspectors and Catalog trust auditors are read-only:
 ### 2026-12-24 — Catalog no-repair regression verification (AC-04.3)
 
 The user confirms successful execution of both the focused `node --test test/scripts/catalog-storage-trust.test.js` regression and full `npm test` suite in a detached worktree pinned to PR #801 commit `04365c3f50914bd154113d984f1d0e422367bb0a`. The new regression verifies that pre-existing file contents and mode/UID/GID remain unchanged when a later unsafe target causes preflight rejection. Exact terminal totals, duration and OS/Node/npm versions were not provided and are not inferred. This is user-run macOS evidence, not native Linux host-policy verification or integrated Linux CI. It does not establish general TOCTOU elimination or protection against same-UID/root/privileged actors.
+
+### Catalog factory hostile-umask regression — 24 December 2026
+
+The #780 branch adds an isolated child-process regression for direct mandatory-trust `createCatalog()` use under an explicitly inherited umask of `000`. It inspects actual `systems/`, `backups/` and Catalog database modes and checks that the factory raises the effective process umask to at least `0077`. This is runtime filesystem evidence rather than a source-order assertion. The regression is authored but **not yet executed**; native Linux service-manager and macOS launchd integration remain separate platform/deployment verification requirements.
