@@ -393,3 +393,52 @@ test('mandatory-trust Catalog startup refuses to overwrite an existing first-run
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+
+test('mandatory-trust first-run setup refuses to unlink a replaced setup-token symlink', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-setup-token-unlink-race-'));
+  const externalDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-setup-token-external-'));
+  let catalog = null;
+  const previousUmask = process.umask();
+  try {
+    const setupToken = 'KnownFirstRunSetupToken-2026';
+    catalog = createCatalog(dataDir, {
+      skipAutoSeed: true,
+      setupToken,
+      requireStorageTrust: true,
+      storageTrustAuditor: {
+        dataDir,
+        auditTargets(targets, { optionalTargets = [] } = {}) {
+          return auditCatalogStorageTargets({
+            dataDir,
+            targets,
+            optionalTargets,
+            inspectObject: () => Object.freeze({ verified: true }),
+          });
+        },
+      },
+    });
+    const tokenPath = path.join(dataDir, '.first-run-setup-token');
+    const externalSentinel = path.join(externalDir, 'operator-secret.txt');
+    fs.writeFileSync(externalSentinel, 'must-survive');
+    fs.rmSync(tokenPath, { force: true });
+    fs.symlinkSync(externalSentinel, tokenPath);
+
+    assert.throws(
+      () => catalog.completeFirstRunSetup({
+        setupToken,
+        username: 'firstadmin',
+        displayName: 'First Admin',
+        password: 'VeryStrongSetupPassword!2026',
+      }),
+      /First-run setup token path changed to an unsafe filesystem object/
+    );
+    assert.equal(fs.readFileSync(externalSentinel, 'utf8'), 'must-survive');
+    assert.equal(fs.lstatSync(tokenPath).isSymbolicLink(), true);
+  } finally {
+    await catalog?.closeAll();
+    process.umask(previousUmask);
+    fs.rmSync(dataDir, { recursive: true, force: true });
+    fs.rmSync(externalDir, { recursive: true, force: true });
+  }
+});
