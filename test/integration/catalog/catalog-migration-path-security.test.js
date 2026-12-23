@@ -58,3 +58,34 @@ test('legacy Catalog migration preflights existing tenant destinations before ba
   }
 });
 
+
+
+test('legacy Catalog migration rejects a symlinked attachment source without reading its outside target', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-migration-attachment-symlink-'));
+  const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-migration-attachment-outside-'));
+  try {
+    const legacyAttachmentsDir = path.join(dataDir, 'attachments');
+    fs.mkdirSync(legacyAttachmentsDir, { recursive: true });
+    const legacyDbPath = path.join(dataDir, 'ledger.db');
+    const legacyDb = createDatabase(legacyDbPath, { attachmentsDir: legacyAttachmentsDir });
+    legacyDb.exec('PRAGMA foreign_keys = OFF;');
+    legacyDb.prepare(
+      `INSERT INTO entry_attachments
+        (ledger_id, entry_id, filename, mime_type, size_bytes, sha256, storage_key)
+       VALUES (1, 1, 'linked-secret.txt', 'text/plain', 20, 'test-hash', 'linked-secret.txt')`
+    ).run();
+    legacyDb.close();
+
+    const outsideFile = path.join(outsideDir, 'secret.txt');
+    fs.writeFileSync(outsideFile, 'outside-migration-secret');
+    fs.symlinkSync(outsideFile, path.join(legacyAttachmentsDir, 'linked-secret.txt'));
+
+    await assert.rejects(openOrMigrateCatalog(dataDir), /symbolic link|unsupported filesystem entry/i);
+    assert.equal(fs.readFileSync(outsideFile, 'utf8'), 'outside-migration-secret');
+    assert.equal(fs.existsSync(path.join(dataDir, 'catalog.db')), false);
+    assert.equal(fs.existsSync(path.join(dataDir, 'ledger.db.pre-split.bak')), false);
+  } finally {
+    fs.rmSync(dataDir, { recursive: true, force: true });
+    fs.rmSync(outsideDir, { recursive: true, force: true });
+  }
+});
