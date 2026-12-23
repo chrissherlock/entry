@@ -2095,7 +2095,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     }
   }
 
-  function preflightModuleProvisioningStorage(sys, moduleTypes) {
+  function preflightModuleProvisioningStorage(sys, moduleTypes, { includeSystemDatabaseSidecars = true } = {}) {
     let verifiedDirectories = null;
     if (options.requireStorageTrust === true) {
       const rootManifest = options.storageTrustAuditor.auditTargets([canonicalDataDir]);
@@ -2147,7 +2147,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     }
 
     plan.databasePaths.unshift(paths.dbPath);
-    const allSidecars = plan.databasePaths.flatMap((databasePath) => [
+    const sidecarDatabasePaths = includeSystemDatabaseSidecars
+      ? plan.databasePaths
+      : plan.databasePaths.filter((databasePath) => ![paths.dbPath, paths.erpDbPath].includes(databasePath));
+    const allSidecars = sidecarDatabasePaths.flatMap((databasePath) => [
       `${databasePath}-wal`,
       `${databasePath}-shm`,
       `${databasePath}-journal`,
@@ -2741,9 +2744,6 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         : getSystemBySlug(String(idOrSlug || ''));
     if (!sys) throw new LedgerError('ERP system not found.', 404);
 
-    // Ensure erp.db is initialized as part of provisioning
-    getSystemContext(sys.slug);
-
     const VALID = ERP_MODULE_TYPES.filter((m) => m !== 'books');
     const openers = {
       // ADR-0011: apps/leasing is the single canonical Lease persistence model
@@ -2760,47 +2760,65 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       investments: openInvestmentsDatabase,
     };
 
-    let targets;
-    if (Array.isArray(moduleTypes) && moduleTypes.length > 0) {
-      targets = moduleTypes
-        .map((m) => String(m || '').trim().toLowerCase())
-        .filter((m) => VALID.includes(m));
-      // Ensure explicitly provisioned modules are also marked enabled
-      const merged = [...new Set([...(sys.enabledModules || []), ...targets])];
-      if (merged.length !== (sys.enabledModules || []).length) {
-        setSystemModules(sys.id, merged, actorUsername);
-      }
-    } else {
-      targets = (sys.enabledModules || []).filter((m) => VALID.includes(m));
-    }
+    const explicitModuleProvision = Array.isArray(moduleTypes) && moduleTypes.length > 0;
+    const targets = explicitModuleProvision
+      ? moduleTypes
+          .map((m) => String(m || '').trim().toLowerCase())
+          .filter((m) => VALID.includes(m))
+      : (sys.enabledModules || []).filter((m) => VALID.includes(m));
 
+    // Audit the complete existing Catalog tree before getSystemContext() or any
+    // module opener can create/open tenant databases or attachment directories.
+    const hadContext = contextCache.has(sys.slug);
+    const provisioningPlan = preflightModuleProvisioningStorage(sys, targets, {
+      includeSystemDatabaseSidecars: !hadContext,
+    });
     const provisionedTypes = [];
-    for (const modType of targets) {
-      const opener = openers[modType];
-      if (!opener) continue;
-      const storageDir = modType === 'leases' ? 'leasing' : modType;
-      const dbFile = catalogDatabasePath(`apps/${storageDir}/${sys.slug}.db`, 'Module database path');
-      fs.mkdirSync(path.dirname(dbFile), { recursive: true });
-      const d = opener(dbFile);
-      try {
-        d.close();
-      } catch {
-        // ignore
+    let ctx = null;
+    try {
+      ctx = getSystemContext(sys.slug);
+      for (const modType of targets) {
+        const opener = openers[modType];
+        if (!opener) continue;
+        const storageDir = modType === 'leases' ? 'leasing' : modType;
+        const dbFile = catalogDatabasePath(`apps/${storageDir}/${sys.slug}.db`, 'Module database path');
+        // The path is already audited and either verified as a regular file or
+        // exclusively reserved by the preflight. No recursive mkdir here.
+        const d = opener(dbFile);
+        try {
+          d.close();
+        } catch {
+          // ignore
+        }
+        provisionedTypes.push(modType);
       }
-      provisionedTypes.push(modType);
+
+      if (explicitModuleProvision) {
+        const merged = [...new Set([...(sys.enabledModules || []), ...targets])];
+        if (merged.length !== (sys.enabledModules || []).length) {
+          setSystemModules(sys.id, merged, actorUsername);
+        }
+      }
+    } catch (error) {
+      if (!hadContext) closeSystemContext(sys.slug);
+      for (const sidecar of provisioningPlan.sidecarsToClean) {
+        if (catalogPathExists(sidecar) && !provisioningPlan.createdFiles.includes(sidecar)) {
+          provisioningPlan.createdFiles.push(sidecar);
+        }
+      }
+      rollbackNewCatalogPaths(provisioningPlan.createdFiles, provisioningPlan.createdDirectories);
+      throw error;
     }
 
-    // Safely flag matching control accounts and seed default Posting Rules in books.db for provisioned modules
+    const currentSys = getSystemById(sys.id);
     if (provisionedTypes.length > 0) {
       try {
-        const ctx = getSystemContext(sys.slug);
-        const modMap = new Map((sys.modules || []).map((m) => [m.moduleType, m.moduleGuid]));
+        const modMap = new Map((currentSys.modules || []).map((m) => [m.moduleType, m.moduleGuid]));
         const ledgers = ctx.db.prepare('SELECT id FROM ledgers').all();
-        const explicitModuleProvision = Array.isArray(moduleTypes) && moduleTypes.length > 0;
-        for (const l of ledgers) {
+        for (const ledger of ledgers) {
           if (explicitModuleProvision) {
             for (const modType of provisionedTypes) {
-              seedModuleControlAccounts(ctx.db, l.id, modType, {
+              seedModuleControlAccounts(ctx.db, ledger.id, modType, {
                 moduleGuid: modMap.get(modType) || null,
                 createMissing: false,
               });
@@ -2808,7 +2826,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           }
           const gstRegistered = Boolean(ctx.erpStore?.getEntityContext?.()?.taxRegistrations?.gstRegistered);
           seedDefaultPostingRulesForModules(ctx.db, {
-            ledgerId: l.id,
+            ledgerId: ledger.id,
             modules: provisionedTypes,
             gstRegistered,
             createMissingAccounts: explicitModuleProvision,
