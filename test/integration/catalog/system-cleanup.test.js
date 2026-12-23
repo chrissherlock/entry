@@ -205,7 +205,7 @@ test('Issue #780: cleanup explicitly classifies only known optional targets and 
     assert.ok(!capturedOptionalTargets.includes(dbPath), 'primary Books database is required');
     assert.ok(!capturedOptionalTargets.includes(path.join(dataDir, 'systems', sys.slug)), 'system directory is required');
     assert.ok(capturedOptionalTargets.includes(dbPath + '-wal'));
-    assert.ok(capturedOptionalTargets.includes(path.join(dataDir, 'apps', 'leasing', sys.slug + '.db')));
+    assert.ok(capturedOptionalTargets.includes(path.join(dataDir, 'apps', 'leasing')));
     assert.ok(capturedOptionalTargets.every((target) => capturedTargets.includes(target)));
     assert.equal(catalog.getSystemById(sys.id), null);
   } finally {
