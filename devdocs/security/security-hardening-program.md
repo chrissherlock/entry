@@ -498,3 +498,6 @@ Full-data cloning now includes the new ERP GUID directory and `erp.db`/sidecars 
 ### Promotion and restore safety-backup destination assurance — 24 December 2026
 
 Pre-promotion backup files now require a complete DATA_DIR trust manifest and verified backup parent, then use exclusive owner-only creation rather than a normal overwrite-capable write. Restore-overwrite rejects a colliding pre-restore backup before closing the target and copies with exclusive destination semantics. Deterministic collision tests preserve sentinel backup files; test execution remains pending.
+### Catalog startup directory and setup-token assurance — 24 December 2026
+
+Startup creation of `systems/` and `backups/` now uses non-recursive component creation beneath the audited DATA_DIR. First-run setup-token creation now audits the root/parent, refuses an existing destination, and uses exclusive owner-only file creation. A collision regression asserts that an operator-owned token is preserved.
