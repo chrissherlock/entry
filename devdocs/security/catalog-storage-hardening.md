@@ -548,3 +548,11 @@ These changes are source/test-authorship evidence only. The updated tests have n
 A direct-factory review found that normal `src/index.js` startup required the platform auditor, but `createCatalog()` itself could still be called from a production process without either an auditor or mandatory enforcement. The factory now rejects `requireStorageTrust: true` when no auditor is supplied, and rejects every production factory call unless both a storage trust auditor and `requireStorageTrust: true` are present. It trims and lowercases `NODE_ENV` before the production decision, matching runtime configuration parsing. The guard runs before DATA_DIR creation or Catalog database opening. Non-production test/development factory use remains available; it is not evidence of production trust enforcement.
 
 A regression test asserts that an unguarded production factory call fails before creating DATA_DIR. The test is authored but not executed; production policy acceptance remains pending exact-head CI and runtime verification.
+
+### 2026-12-24 — Verify the parent before creating a missing DATA_DIR
+
+A startup-order review found that \`src/index.js\` created a missing DATA_DIR recursively before the platform trust auditor checked its ancestors. Although the restrictive umask and new leaf mode limited access to the created directory, this still performed a persistent filesystem mutation beneath a parent whose trust had not yet been established.
+
+The bootstrap now calls \`ensureCatalogDataDirectory()\` before creating the leaf. For Linux it verifies the existing immediate parent and its ancestor chain with the Linux trust policy; for macOS it invokes the existing missing-target verifier with \`allowMissingTarget: true\`. Only after that check succeeds does it create the DATA_DIR leaf with mode \`0700\`, without recursive parent creation. The normal auditor then verifies the newly created DATA_DIR itself before Catalog open/migration. Missing or uninspectable parent paths fail closed without creating the leaf.
+
+Regression tests cover Linux and macOS verifier invocation, owner-only leaf mode, and preservation of the absent leaf when parent verification fails. These tests are authored but not executed; exact-head CI and native macOS verification remain outstanding.
