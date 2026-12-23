@@ -3895,14 +3895,14 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       environment: cleanEnv,
       name: cleanName,
       confirmUnmaskedData: Boolean(confirmUnmaskedData),
-      selectedUserIds: Array.isArray(selectedUserIds)
+      selectedUserIds: hasSelectedUsers
         ? [...new Set(selectedUserIds.map((id) => Number(id)).filter((id) => Number.isInteger(id) && id > 0))].sort((a, b) => a - b)
         : null,
       userPasswordMode: cleanPwMode,
       disableMigratedUntilConfirmed: Boolean(disableMigratedUntilConfirmed),
       pipelineId: effectivePipelineId,
       devAdminUsername: String(devAdminUsername || 'admin').trim() || 'admin',
-      devPasswordDigest: typeof devPassword === 'string' && devPassword
+      devPasswordDigest: typeof devPassword === 'string' && devPassword.length >= 8
         ? crypto.createHash('sha256').update(devPassword, 'utf8').digest('hex')
         : null,
     };
