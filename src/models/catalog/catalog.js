@@ -2013,6 +2013,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     dbPath,
     attachmentsDir,
     additionalDirectories = [],
+    additionalAbsentDirectories = [],
     additionalDatabasePaths = [],
     label,
   }) {
@@ -2033,7 +2034,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         .filter((entry) => entry.objectType === 'directory')
         .map((entry) => entry.path));
     }
-    for (const destination of [systemDir, ...additionalDirectories, ...databasePaths, ...sidecars, attachmentsDir]) {
+    for (const destination of [systemDir, ...additionalAbsentDirectories, ...databasePaths, ...sidecars, attachmentsDir]) {
       if (catalogPathExists(destination)) {
         throw new LedgerError(`${label} destination already exists; refusing to adopt or overwrite Catalog storage: ${destination}`, 409);
       }
@@ -2041,6 +2042,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     return {
       systemDir,
       additionalDirectories,
+      additionalAbsentDirectories,
       databasePaths,
       sidecars,
       verifiedDirectories,
@@ -2213,6 +2215,20 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const erpDbFilename = `erps/${erpGuid}/erp.db`;
     const erpDir = catalogStoragePath(`erps/${erpGuid}`, 'New ERP directory');
     const erpDbPath = catalogDatabasePath(erpDbFilename, 'New ERP database path');
+    const validModuleTypes = ERP_MODULE_TYPES.filter((moduleType) => moduleType !== 'books');
+    const modulesToProvision = provisionModulesNow === false
+      ? []
+      : (Array.isArray(enabledModules)
+        ? enabledModules.map((moduleType) => String(moduleType || '').trim().toLowerCase()).filter((moduleType) => validModuleTypes.includes(moduleType))
+        : ['leases', 'loans', 'stock', 'payroll']);
+    const moduleDatabasePaths = modulesToProvision.map((moduleType) => {
+      const storageDir = moduleType === 'leases' ? 'leasing' : moduleType;
+      return catalogDatabasePath(`apps/${storageDir}/${slug}.db`, 'New satellite module database path');
+    });
+    const moduleDirectories = modulesToProvision.map((moduleType) => {
+      const storageDir = moduleType === 'leases' ? 'leasing' : moduleType;
+      return catalogStoragePath(`apps/${storageDir}`, 'Satellite module storage directory');
+    });
     // Validate initialAdmin (Master System Administrator with Admin Duties) before creating files on disk
     const ALLOWED_MASTER_ADMIN_ROLES = new Set(['admin', 'it_admin', 'security_admin']);
     let adminSpec = null;
@@ -2279,15 +2295,20 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         slug,
         dbPath,
         attachmentsDir,
-        additionalDirectories: [erpDir],
-        additionalDatabasePaths: [erpDbPath],
+        additionalDirectories: moduleDirectories,
+        additionalAbsentDirectories: [erpDir],
+        additionalDatabasePaths: [erpDbPath, ...moduleDatabasePaths],
         label: 'New system creation',
       });
       ensureNewCatalogDirectory(createPlan.systemDir, createPlan.verifiedDirectories, createPlan.createdDirectories);
       ensureNewCatalogDirectory(attachmentsDir, createPlan.verifiedDirectories, createPlan.createdDirectories);
       ensureNewCatalogDirectory(erpDir, createPlan.verifiedDirectories, createPlan.createdDirectories);
-      reserveNewCatalogDatabase(dbPath, createPlan.createdFiles);
-      reserveNewCatalogDatabase(erpDbPath, createPlan.createdFiles);
+      for (const moduleDirectory of createPlan.additionalDirectories) {
+        ensureNewCatalogDirectory(moduleDirectory, createPlan.verifiedDirectories, createPlan.createdDirectories);
+      }
+      for (const databasePath of createPlan.databasePaths) {
+        reserveNewCatalogDatabase(databasePath, createPlan.createdFiles);
+      }
       db = createDatabase(dbPath, { attachmentsDir, writeSetupTokenFile: false, skipEnvInitialAdmin: true });
       // Apply global catalog regional defaults to the new system's system_settings
       db.prepare(
