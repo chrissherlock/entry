@@ -216,3 +216,82 @@ test('non-mandatory direct factory and migration opener protect storage under in
     fs.rmSync(tempRoot, { recursive: true, force: true });
   }
 });
+
+test('legacy Catalog migration creates every new storage object privately under inherited umask 000', () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-runtime-umask-migration-'));
+  const script = `
+    import fs from 'node:fs';
+    import path from 'node:path';
+    import { pathToFileURL } from 'node:url';
+
+    const repoRoot = ${JSON.stringify(repoRoot)};
+    const dataDir = ${JSON.stringify(dataDir)};
+    process.umask(0o000);
+    const inheritedUmask = process.umask();
+    const { createDatabase } = await import(pathToFileURL(path.join(repoRoot, 'src/models/ledger/db.js')));
+    const { openOrMigrateCatalog } = await import(pathToFileURL(path.join(repoRoot, 'src/models/catalog/migrate-to-catalog.js')));
+
+    const legacyDbPath = path.join(dataDir, 'ledger.db');
+    const legacyAttachments = path.join(dataDir, 'attachments');
+    const legacyDb = createDatabase(legacyDbPath, { attachmentsDir: legacyAttachments });
+    legacyDb.close();
+    fs.chmodSync(legacyDbPath, 0o600);
+    fs.chmodSync(legacyAttachments, 0o700);
+
+    let catalog;
+    try {
+      catalog = await openOrMigrateCatalog(dataDir, {
+        skipAutoSeed: true,
+        disableTraceStore: true,
+      });
+      const entries = [];
+      const visit = (directory) => {
+        for (const name of fs.readdirSync(directory)) {
+          const target = path.join(directory, name);
+          const stat = fs.lstatSync(target);
+          const relative = path.relative(dataDir, target);
+          entries.push({
+            path: relative,
+            type: stat.isDirectory() ? 'directory' : stat.isFile() ? 'file' : 'unsupported',
+            mode: stat.mode & 0o777,
+          });
+          if (stat.isDirectory()) visit(target);
+        }
+      };
+      visit(dataDir);
+      process.stdout.write(JSON.stringify({ inheritedUmask, effectiveUmask: process.umask(), entries }));
+      if (entries.some((entry) => entry.type === 'unsupported'
+        || (entry.mode & 0o077) !== 0
+        || (entry.type === 'directory' && entry.mode !== 0o700)
+        || (entry.type === 'file' && entry.mode !== 0o600))) {
+        process.exitCode = 1;
+      }
+    } finally {
+      await catalog?.closeAll();
+    }
+  `;
+
+  try {
+    const result = spawnSync(process.execPath, ['--input-type=module', '--eval', script], {
+      cwd: repoRoot,
+      encoding: 'utf8',
+      timeout: 45_000,
+      env: { ...process.env, NODE_ENV: 'test' },
+    });
+    assert.equal(
+      result.status,
+      0,
+      `legacy migration must create private storage under umask 000; stderr: ${result.stderr}; stdout: ${result.stdout}`
+    );
+    const evidence = JSON.parse(result.stdout.trim().split(/\\r?\\n/).at(-1));
+    assert.equal(evidence.inheritedUmask, 0o000);
+    assert.equal(evidence.effectiveUmask, 0o077);
+    assert.ok(evidence.entries.some((entry) => entry.path === 'systems' && entry.mode === 0o700));
+    assert.ok(evidence.entries.some((entry) => entry.path === 'ledger.db.pre-split.bak' && entry.mode === 0o600));
+    assert.ok(evidence.entries.some((entry) => entry.path === 'catalog.db' && entry.mode === 0o600));
+    assert.ok(evidence.entries.some((entry) => entry.type === 'file' && entry.mode === 0o600));
+    assert.ok(evidence.entries.some((entry) => entry.type === 'directory' && entry.mode === 0o700));
+  } finally {
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
