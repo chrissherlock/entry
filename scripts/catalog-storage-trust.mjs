@@ -81,7 +81,7 @@ export function auditCatalogStorageTargets({
       throw new Error('Catalog directory inspector returned no verifiable result for: ' + target);
     }
     manifestByPath.set(target, Object.freeze({
-      path: target, objectType: 'directory', uid: stat.uid, gid: stat.gid,
+      path: target, objectType: 'directory', scope: 'ancestor', uid: stat.uid, gid: stat.gid,
       mode: stat.mode, dev: stat.dev, ino: stat.ino, size: stat.size,
       mtimeMs: stat.mtimeMs, ctimeMs: stat.ctimeMs,
     }));
@@ -127,14 +127,16 @@ export function auditCatalogStorageTargets({
       const audited = auditCatalogDescendants({
         root: target, inspectObject, fsApi, maxObjects, maxDepth,
       });
-      for (const item of audited.manifest) manifestByPath.set(item.path, item);
+      for (const item of audited.manifest) {
+        manifestByPath.set(item.path, Object.freeze({ ...item, scope: item.path === target ? 'target' : 'descendant' }));
+      }
     } else if (stat.isFile()) {
       const inspected = inspectObject({ target, stat, objectType: 'file' });
       if (!inspected || typeof inspected !== 'object') {
         throw new Error('Catalog file inspector returned no verifiable result for: ' + target);
       }
       manifestByPath.set(target, Object.freeze({
-        path: target, objectType: 'file', uid: stat.uid, gid: stat.gid,
+        path: target, objectType: 'file', scope: 'target', uid: stat.uid, gid: stat.gid,
         mode: stat.mode, dev: stat.dev, ino: stat.ino, size: stat.size,
         mtimeMs: stat.mtimeMs, ctimeMs: stat.ctimeMs,
       }));
@@ -215,9 +217,9 @@ export function createCatalogStorageTrustAuditor({
 
   return Object.freeze({
     dataDir: canonicalDataDir,
-    auditTargets(targets) {
+    auditTargets(targets, { optionalTargets = [] } = {}) {
       return auditCatalogStorageTargets({
-        dataDir: canonicalDataDir, targets, inspectObject, fsApi, maxObjects, maxDepth,
+        dataDir: canonicalDataDir, targets, optionalTargets, inspectObject, fsApi, maxObjects, maxDepth,
       });
     },
   });
