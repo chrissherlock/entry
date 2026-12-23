@@ -49,8 +49,8 @@ export function auditCatalogDescendants({
     }
     const objectType = isDirectory ? 'directory' : 'file';
     const inspected = inspectObject({ target, stat, objectType });
-    if (!inspected || typeof inspected !== 'object') {
-      throw new Error('Catalog object inspector returned no verifiable result for: ' + target);
+    if (!inspected || typeof inspected !== 'object' || inspected.verified !== true) {
+      throw new Error('Catalog object inspector did not explicitly verify the object for: ' + target);
     }
 
     manifest.push(Object.freeze({
