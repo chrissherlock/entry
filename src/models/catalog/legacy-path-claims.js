@@ -166,6 +166,7 @@ function resolveOwner(claim, maps) {
   const moduleRows = claim.moduleRef ? (maps.modules.get(claim.moduleRef) || []) : [];
   const system = systemRows.length === 1 ? systemRows[0] : null;
   const module = moduleRows.length === 1 ? moduleRows[0] : null;
+  let ownerRef = claim.ownerRef;
   let erpGuid = null;
   let moduleGuid = null;
   let moduleType = null;
@@ -176,6 +177,8 @@ function resolveOwner(claim, maps) {
     const moduleErpGuid = String(module.erp_guid);
     if (erpGuid && erpGuid !== moduleErpGuid) {
       identityConflict = true;
+      ownerRef = 'legacy-identity-' + shaFingerprint(claim.ownerRef + ':' + claim.moduleRef);
+      erpGuid = null;
     } else {
       erpGuid = moduleErpGuid;
       moduleGuid = String(module.module_guid);
@@ -186,6 +189,7 @@ function resolveOwner(claim, maps) {
   }
 
   if (systemRows.length > 1) {
+    ownerRef = 'legacy-identity-' + shaFingerprint(claim.ownerRef + ':ambiguous-system');
     erpGuid = null;
     moduleGuid = null;
     moduleType = null;
@@ -195,7 +199,7 @@ function resolveOwner(claim, maps) {
     moduleType = null;
   }
   return {
-    ownerRef: claim.ownerRef,
+    ownerRef,
     ownerKind: erpGuid ? 'erp' : 'unresolved',
     erpGuid,
     moduleGuid,
@@ -352,6 +356,41 @@ export function ensureCatalogPathLegacySchema(db) {
           AND legacy.claim_state IN ('active', 'manual_repair')
       )
       THEN RAISE(ABORT, 'Catalog path claim overlaps a legacy reservation') END;
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_catalog_path_legacy_claims_owner_identity_insert
+    BEFORE INSERT ON catalog_path_legacy_claims
+    BEGIN
+      SELECT CASE WHEN NOT EXISTS (
+        SELECT 1 FROM catalog_path_legacy_owners owner
+        WHERE owner.owner_id = NEW.owner_id
+          AND owner.report_id_hmac = NEW.report_id_hmac
+          AND owner.owner_ref = NEW.owner_ref
+      ) THEN RAISE(ABORT, 'Legacy path claim owner identity does not match its report') END;
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_catalog_path_legacy_claims_immutable
+    BEFORE UPDATE ON catalog_path_legacy_claims
+    BEGIN
+      SELECT RAISE(ABORT, 'Legacy path claims are immutable pending explicit disposition');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_catalog_path_legacy_owners_immutable
+    BEFORE UPDATE ON catalog_path_legacy_owners
+    BEGIN
+      SELECT RAISE(ABORT, 'Legacy path owner identity is immutable');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_catalog_path_legacy_owners_retained
+    BEFORE DELETE ON catalog_path_legacy_owners
+    BEGIN
+      SELECT RAISE(ABORT, 'Legacy path owners must be retained');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_catalog_path_legacy_imports_retained
+    BEFORE DELETE ON catalog_path_legacy_imports
+    BEGIN
+      SELECT RAISE(ABORT, 'Legacy path import identity must be retained');
     END;
 
     CREATE TRIGGER IF NOT EXISTS trg_catalog_path_legacy_prefixes_validate_insert
