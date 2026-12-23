@@ -459,12 +459,18 @@ export function createCatalogLegacyPathPlanner({ catalogDb }) {
     const planIdHmac = keyed(secret, 'catalog-legacy-plan-v1', inventoryIdHmac + ':' + reportHmac);
     const maps = readCatalogIdentityMaps(catalogDb);
     const findingModuleRefs = new Set();
+    const findingModuleTypes = new Set();
     const findingOwnerRefs = new Set();
     const findingPathFingerprints = new Set();
     let hasUnscopedFinding = false;
 
     for (const finding of report.findings) {
-      if (finding.moduleRef) findingModuleRefs.add(finding.moduleRef);
+      if (finding.moduleRef) {
+        findingModuleRefs.add(finding.moduleRef);
+        const matchedModule = report.modules.find((module) => module.moduleRef === finding.moduleRef);
+        if (matchedModule?.moduleType) findingModuleTypes.add(matchedModule.moduleType);
+      }
+      if (finding.moduleType) findingModuleTypes.add(finding.moduleType);
       if (finding.ownerRef) findingOwnerRefs.add(finding.ownerRef);
       for (const ownerRef of finding.ownerRefs || []) findingOwnerRefs.add(ownerRef);
       for (const key of ['pathFingerprint', 'storedPathFingerprint', 'expectedPathFingerprint']) {
@@ -532,8 +538,12 @@ export function createCatalogLegacyPathPlanner({ catalogDb }) {
       if (!ownerCandidates.has(resolution.ownerRef)) ownerCandidates.set(resolution.ownerRef, new Set());
       if (resolution.erpGuid) ownerCandidates.get(resolution.ownerRef).add(resolution.erpGuid);
 
+      const roleModuleType = source.role.startsWith('module-db:') || source.role.startsWith('module-cleanup-candidate:')
+        ? source.role.slice(source.role.indexOf(':') + 1)
+        : null;
       const relatedFinding = hasUnscopedFinding ||
         findingModuleRefs.has(source.moduleRef) ||
+        (roleModuleType && findingModuleTypes.has(roleModuleType)) ||
         findingOwnerRefs.has(source.ownerRef) ||
         findingPathFingerprints.has(source.pathFingerprint) ||
         resolution.identityConflict ||
