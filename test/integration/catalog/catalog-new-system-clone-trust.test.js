@@ -1,0 +1,176 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+import { createCatalog } from '../../../src/models/catalog/catalog.js';
+import { auditCatalogStorageTargets } from '../../../scripts/catalog-storage-trust.mjs';
+
+function trustedAuditor(dataDir, { failOnCall = 0, failure = null } = {}) {
+  let calls = 0;
+  return {
+    get calls() {
+      return calls;
+    },
+    dataDir,
+    auditTargets(targets, { optionalTargets = [] } = {}) {
+      calls += 1;
+      if (failOnCall === calls) throw failure;
+      return auditCatalogStorageTargets({
+        dataDir,
+        targets,
+        optionalTargets,
+        inspectObject: () => Object.freeze({ verified: true }),
+      });
+    },
+  };
+}
+
+test('mandatory-trust createSystem refuses root-audit failure before creating tenant destinations', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-create-system-root-audit-'));
+  let catalog = null;
+  const unsafe = new Error('untrusted DATA_DIR before createSystem');
+  const previousUmask = process.umask();
+  try {
+    const auditor = trustedAuditor(dataDir);
+    catalog = createCatalog(dataDir, { requireStorageTrust: true, storageTrustAuditor: auditor });
+    auditor.auditTargets = (targets, options) => {
+      if (auditor.calls >= 1) throw unsafe;
+      return auditCatalogStorageTargets({
+        dataDir,
+        targets,
+        optionalTargets: options?.optionalTargets || [],
+        inspectObject: () => Object.freeze({ verified: true }),
+      });
+    };
+    assert.throws(
+      () => catalog.createSystem({ name: 'Audit Refused', provisionModulesNow: false }),
+      (error) => error === unsafe
+    );
+    assert.deepEqual(fs.readdirSync(catalog.systemsDir), []);
+  } finally {
+    await catalog?.closeAll();
+    process.umask(previousUmask);
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('mandatory-trust createSystem preserves a stale destination instead of adopting it', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-create-system-collision-'));
+  let catalog = null;
+  const previousUmask = process.umask();
+  try {
+    const auditor = trustedAuditor(dataDir);
+    catalog = createCatalog(dataDir, { requireStorageTrust: true, storageTrustAuditor: auditor });
+    const staleDir = path.join(catalog.systemsDir, 'stale-system', 'attachments');
+    fs.mkdirSync(staleDir, { recursive: true, mode: 0o700 });
+    const sentinel = path.join(staleDir, 'operator-data.txt');
+    fs.writeFileSync(sentinel, 'must-survive');
+    assert.throws(
+      () => catalog.createSystem({ name: 'Stale System', provisionModulesNow: false }),
+      /New system creation destination already exists/
+    );
+    assert.equal(fs.readFileSync(sentinel, 'utf8'), 'must-survive');
+    assert.deepEqual(fs.readdirSync(path.join(catalog.systemsDir, 'stale-system')), ['attachments']);
+  } finally {
+    await catalog?.closeAll();
+    process.umask(previousUmask);
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('mandatory-trust full-data clone refuses root-audit failure without creating clone destinations', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-clone-root-audit-'));
+  let catalog = null;
+  const unsafe = new Error('untrusted DATA_DIR before clone');
+  const previousUmask = process.umask();
+  let auditCalls = 0;
+  try {
+    const auditor = {
+      dataDir,
+      auditTargets(targets, { optionalTargets = [] } = {}) {
+        auditCalls += 1;
+        if (auditCalls === 3) throw unsafe;
+        return auditCatalogStorageTargets({
+          dataDir,
+          targets,
+          optionalTargets,
+          inspectObject: () => Object.freeze({ verified: true }),
+        });
+      },
+    };
+    catalog = createCatalog(dataDir, { requireStorageTrust: true, storageTrustAuditor: auditor });
+    const source = catalog.createSystem({ name: 'Clone Source', provisionModulesNow: false });
+    assert.throws(
+      () => catalog.cloneSystem(source.id, {
+        name: 'Clone Refused',
+        environment: 'dev',
+        cloneMode: 'deidentified',
+        devPassword: 'CloneDevPassword123',
+      }),
+      (error) => error === unsafe
+    );
+    assert.equal(fs.existsSync(path.join(catalog.systemsDir, 'clone-refused')), false);
+    assert.equal(catalog.listSystems({ includeArchived: true }).length, 1);
+  } finally {
+    await catalog?.closeAll();
+    process.umask(previousUmask);
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('mandatory-trust full-data clone preserves stale destination content', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-clone-collision-'));
+  let catalog = null;
+  const previousUmask = process.umask();
+  try {
+    const auditor = trustedAuditor(dataDir);
+    catalog = createCatalog(dataDir, { requireStorageTrust: true, storageTrustAuditor: auditor });
+    const source = catalog.createSystem({ name: 'Clone Source', provisionModulesNow: false });
+    const staleDir = path.join(catalog.systemsDir, 'clone-collision', 'attachments');
+    fs.mkdirSync(staleDir, { recursive: true, mode: 0o700 });
+    const sentinel = path.join(staleDir, 'operator-data.txt');
+    fs.writeFileSync(sentinel, 'must-survive');
+    assert.throws(
+      () => catalog.cloneSystem(source.id, {
+        name: 'Clone Collision',
+        environment: 'dev',
+        cloneMode: 'deidentified',
+        devPassword: 'CloneDevPassword123',
+      }),
+      /Full-data clone destination already exists/
+    );
+    assert.equal(fs.readFileSync(sentinel, 'utf8'), 'must-survive');
+    assert.equal(catalog.listSystems({ includeArchived: true }).length, 1);
+  } finally {
+    await catalog?.closeAll();
+    process.umask(previousUmask);
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('mandatory-trust full-data clone creates a new isolated target successfully', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-clone-success-'));
+  let catalog = null;
+  const previousUmask = process.umask();
+  try {
+    const auditor = trustedAuditor(dataDir);
+    catalog = createCatalog(dataDir, { requireStorageTrust: true, storageTrustAuditor: auditor });
+    const source = catalog.createSystem({ name: 'Trusted Clone Source', provisionModulesNow: false });
+    const cloned = catalog.cloneSystem(source.id, {
+      name: 'Trusted Clone Target',
+      environment: 'dev',
+      cloneMode: 'deidentified',
+      devPassword: 'CloneDevPassword123',
+    });
+    assert.equal(cloned.system.name, 'Trusted Clone Target');
+    assert.equal(fs.statSync(path.join(catalog.systemsDir, cloned.system.slug)).isDirectory(), true);
+    assert.equal(fs.existsSync(path.join(catalog.systemsDir, cloned.system.slug, 'attachments')), true);
+    assert.equal(catalog.listSystems({ includeArchived: true }).length, 2);
+  } finally {
+    await catalog?.closeAll();
+    process.umask(previousUmask);
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
