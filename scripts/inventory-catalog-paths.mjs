@@ -128,6 +128,7 @@ export function inventoryCatalogPaths({
     if (!hasModules) addFinding(findings, 'schema-table-missing', { table: 'erp_modules' });
 
     const claims = [];
+    const systemInventory = [];
     const ownedRoots = [];
     const systemsByErpGuid = new Map();
 
@@ -179,6 +180,13 @@ export function inventoryCatalogPaths({
     for (const system of systems) {
       const systemRef = opaqueRef('system', system.id);
       const slug = system.slug;
+      const systemErpGuid = String(system.erp_guid ?? '');
+      systemInventory.push({
+        systemRef,
+        isArchived: Boolean(system.is_archived),
+        slugFingerprint: fingerprint(slug ?? ''),
+        erpGuidFingerprint: systemErpGuid ? fingerprint(systemErpGuid) : null,
+      });
       const systemDir = addClaim('systems/' + String(slug ?? ''), 'system-directory', systemRef, 'directory', true);
       const booksPath = addClaim('systems/' + String(system.db_filename ?? ''), 'books-db', systemRef, 'file', true);
       if (booksPath) {
@@ -187,7 +195,7 @@ export function inventoryCatalogPaths({
       const attachmentsPath = addClaim('systems/' + String(system.attachments_dirname ?? ''), 'attachments-directory', systemRef, 'directory', true);
       if (attachmentsPath) ownedRoots.push({ relativePath: attachmentsPath, ownerRef: systemRef, role: 'attachment-content' });
 
-      const erpGuid = String(system.erp_guid ?? '');
+      const erpGuid = systemErpGuid;
       if (erpGuid) {
         if (!systemsByErpGuid.has(erpGuid)) systemsByErpGuid.set(erpGuid, []);
         systemsByErpGuid.get(erpGuid).push(systemRef);
@@ -397,6 +405,7 @@ export function inventoryCatalogPaths({
     claims.sort((a, b) => compareText(a.relativePath, b.relativePath) || compareText(a.role, b.role) || compareText(a.ownerRef, b.ownerRef));
     objects.sort((a, b) => compareText(a.relativePath || a.pathFingerprint, b.relativePath || b.pathFingerprint));
     moduleInventory.sort((a, b) => compareText(a.moduleRef, b.moduleRef));
+    systemInventory.sort((a, b) => compareText(a.systemRef, b.systemRef));
 
     return {
       formatVersion: 1,
@@ -408,6 +417,7 @@ export function inventoryCatalogPaths({
         filesystemObjects: objects.length,
         findings: findings.length,
       },
+      systems: systemInventory,
       modules: moduleInventory,
       claims,
       objects,
