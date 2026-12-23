@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { auditCatalogStorageTargets, ensureCatalogDataDirectory } from '../../scripts/catalog-storage-trust.mjs';
-import { openOrMigrateCatalog } from '../../src/models/catalog/migrate-to-catalog.js';
+import { createCatalogMigrationOpener, openOrMigrateCatalog } from '../../src/models/catalog/migrate-to-catalog.js';
 
 function fixture(t) {
   const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-storage-trust-'));
@@ -398,4 +398,83 @@ test('production Catalog migration audits the existing DATA_DIR before creating 
   assert.equal(auditCalls, 1);
   assert.equal(fs.readFileSync(legacyDbPath, 'utf8'), 'legacy-db-bytes');
   assert.deepEqual(fs.readdirSync(dataDir), ['ledger.db'], 'migration marker, snapshot and backup must not be created');
+});
+
+
+test('production Catalog migration rejects an auditor bound to a different DATA_DIR before migration writes', async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-migration-wrong-auditor-'));
+  const legacyDbPath = path.join(dataDir, 'ledger.db');
+  fs.writeFileSync(legacyDbPath, 'legacy-db-bytes');
+  const previousNodeEnv = process.env.NODE_ENV;
+  t.after(() => {
+    if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previousNodeEnv;
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+  process.env.NODE_ENV = 'production';
+  let auditCalls = 0;
+
+  await assert.rejects(
+    () => openOrMigrateCatalog(dataDir, {
+      requireStorageTrust: true,
+      storageTrustAuditor: {
+        dataDir: path.join(dataDir, 'other'),
+        auditTargets() {
+          auditCalls += 1;
+          return Object.freeze({});
+        },
+      },
+    }),
+    /must be bound to the exact canonical DATA_DIR/
+  );
+
+  assert.equal(auditCalls, 0);
+  assert.deepEqual(fs.readdirSync(dataDir), ['ledger.db']);
+});
+
+test('production Catalog migration validates the root manifest and applies owner-only umask before opening', async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-migration-root-manifest-'));
+  fs.writeFileSync(path.join(dataDir, 'catalog.db'), 'catalog');
+  fs.writeFileSync(path.join(dataDir, '.legacy-catalog-migration.json'), JSON.stringify({
+    version: 1, status: 'completed', migrationId: 'test-migration',
+  }));
+  const previousNodeEnv = process.env.NODE_ENV;
+  const previousUmask = process.umask(0o027);
+  t.after(() => {
+    process.umask(previousUmask);
+    if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previousNodeEnv;
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+  process.env.NODE_ENV = 'production';
+  const rootEntry = Object.freeze({ path: dataDir, objectType: 'directory', scope: 'target' });
+  const rootManifest = Object.freeze({
+    dataDir,
+    targetCount: 1,
+    targetPaths: Object.freeze([dataDir]),
+    optionalTargets: Object.freeze([]),
+    missingTargets: Object.freeze([]),
+    inspectedObjectCount: 1,
+    manifest: Object.freeze([rootEntry]),
+  });
+  let auditCalls = 0;
+  const open = createCatalogMigrationOpener({
+    createCatalogInstance: () => 'opened',
+  });
+
+  const result = await open(dataDir, {
+    requireStorageTrust: true,
+    storageTrustAuditor: {
+      dataDir,
+      auditTargets(targets) {
+        auditCalls += 1;
+        assert.deepEqual(targets, [dataDir]);
+        return rootManifest;
+      },
+    },
+  });
+
+  assert.equal(result, 'opened');
+  assert.equal(auditCalls, 1);
+  assert.equal(process.umask(), 0o077, 'migration must preserve or strengthen the owner-only mask');
 });
