@@ -120,6 +120,10 @@ function validateInventoryReport(report, secret) {
     }
   }
 
+  if ((report.findings.length === 0) !== (report.status === 'clean')) {
+    throw plannerError('INVENTORY_REPORT_INVALID', 'Inventory report status does not agree with its finding count.');
+  }
+
   const serialized = stableJson(report);
   if (Buffer.byteLength(serialized, 'utf8') > MAX_REPORT_BYTES) {
     throw plannerError('INVENTORY_REPORT_TOO_LARGE', 'Inventory report exceeds the supported size limit.', 413);
@@ -471,6 +475,7 @@ export function createCatalogLegacyPathPlanner({ catalogDb }) {
             gid: object.gid ?? null,
           },
         });
+        claimedPaths.push(objectPath);
       }
     }
 
@@ -558,6 +563,16 @@ export function createCatalogLegacyPathPlanner({ catalogDb }) {
         if (claim.claimState === 'manual_repair') owner.ownerState = 'manual_repair';
       }
       claim.ownerId = ownerMap.get(claim.ownerRef).ownerId;
+    }
+    for (const claim of plannedClaims) {
+      const owner = ownerMap.get(claim.ownerRef);
+      if (owner.ownerKind === 'unresolved') {
+        claim.ownerKind = 'unresolved';
+        claim.erpGuid = null;
+        claim.moduleGuid = null;
+        claim.moduleType = null;
+        claim.claimState = 'manual_repair';
+      }
     }
 
     const plannedConflicts = [];
