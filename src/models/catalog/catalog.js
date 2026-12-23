@@ -3505,6 +3505,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const attachmentsDirname = path.posix.join(slug, 'attachments');
     const tgtDbPath = catalogDatabasePath(`systems/${dbFilename}`, 'Cloned Books database path');
     const tgtAttachmentsDir = catalogStoragePath(`systems/${attachmentsDirname}`, 'Cloned attachments directory');
+    const erpGuid = crypto.randomUUID();
+    const erpDbFilename = `erps/${erpGuid}/erp.db`;
+    const erpDir = catalogStoragePath(`erps/${erpGuid}`, 'Cloned ERP directory');
+    const erpDbPath = catalogDatabasePath(erpDbFilename, 'Cloned ERP database path');
     let clonePlan = null;
     let tgtDb = null;
     try {
@@ -3512,12 +3516,16 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         slug,
         dbPath: tgtDbPath,
         attachmentsDir: tgtAttachmentsDir,
+        additionalAbsentDirectories: [erpDir],
+        additionalDatabasePaths: [erpDbPath],
         label: 'Full-data clone',
       });
       ensureNewCatalogDirectory(clonePlan.systemDir, clonePlan.verifiedDirectories, clonePlan.createdDirectories);
       ensureNewCatalogDirectory(tgtAttachmentsDir, clonePlan.verifiedDirectories, clonePlan.createdDirectories);
+      ensureNewCatalogDirectory(erpDir, clonePlan.verifiedDirectories, clonePlan.createdDirectories);
       fs.copyFileSync(srcDbPath, tgtDbPath, fs.constants.COPYFILE_EXCL);
       clonePlan.createdFiles.push(tgtDbPath);
+      reserveNewCatalogDatabase(erpDbPath, clonePlan.createdFiles);
       let attachmentsCopied = 0;
       if (cleanMode === 'full_unmasked' && srcAttachmentsDir && catalogPathExists(srcAttachmentsDir)) {
         const copyAttachmentDirectory = (relativeDir = '') => {
@@ -3729,6 +3737,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         name: cleanName,
         dbFilename,
         attachmentsDirname,
+        erpGuid,
+        erpDbFilename,
         currency: source.currency,
         accountingMethod: source.accountingMethod,
         fiscalYearStart: source.fiscalYearStart,
