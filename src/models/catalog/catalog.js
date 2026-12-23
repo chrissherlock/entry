@@ -2616,6 +2616,14 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         } catch {
           // Non-fatal: module DBs can still be provisioned on demand
         }
+        // The initial preflight proved these paths absent. Track any DB files
+        // now present so a later createSystem failure can clean only this
+        // attempt's satellite destinations as well as Books/ERP storage.
+        for (const moduleDbPath of moduleDatabasePaths) {
+          if (catalogPathExists(moduleDbPath) && !createPlan.createdFiles.includes(moduleDbPath)) {
+            createPlan.createdFiles.push(moduleDbPath);
+          }
+        }
       }
 
       recordCatalogEvent(actorUsername, 'system.create', slug, cleanName, {
