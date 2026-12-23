@@ -332,7 +332,7 @@ The first bounded implementation slice for #780 extracts a Linux object-level tr
 
 ### 2026-12-24 — macOS Catalog object inspection added
 
-The #780 implementation branch now includes a macOS object-level inspector alongside the Linux inspector. The macOS ACL policy distinguishes directory-child mutation rights from regular-file content/append/deletion/metadata rights, while preserving the existing DATA_DIR wrapper and sticky-ancestor boundary. Focused regular-file tests were added. Native macOS execution has not yet been evidenced; the change remains unverified pending CI and native platform testing. Recursive traversal and destructive-operation preflight are still outstanding.
+The #780 implementation branch includes a macOS object-level inspector alongside the Linux inspector. The macOS ACL policy distinguishes directory-child mutation rights from regular-file content/append/deletion/metadata rights, while preserving the DATA_DIR wrapper and sticky-ancestor boundary. Native macOS ACL execution is now verified under AC-02.4; see the exact environment and full-suite evidence below. Recursive traversal and destructive-operation preflight are implemented; integrated Linux CI remains outstanding.
 
 
 ### 2026-12-24 — Shared Catalog descendant traversal added
@@ -352,7 +352,7 @@ The initial full CI run for the Catalog object-inspector and recursive-auditor c
 
 ### 2026-12-24 — Sticky-ancestor exception enforced inside inspectors
 
-A review of the extracted object-inspector APIs found that a future caller could otherwise pass the sticky-ancestor exception flag for an arbitrary directory. Linux and macOS inspectors now independently require a root-owned sticky directory at an exact approved temporary-ancestor path, and reject the exception for files or arbitrary directories. Regression tests were added; verification remains pending.
+A review of the extracted object-inspector APIs found that a future caller could otherwise pass the sticky-ancestor exception flag for an arbitrary directory. Linux and macOS inspectors now independently require a root-owned sticky directory at an exact approved temporary-ancestor path, and reject the exception for files or arbitrary directories. Regression tests were added; Linux CI evidence exists for the earlier policy snapshot, while latest integrated Linux CI remains outstanding.
 
 
 ### 2026-12-24 — Preserve existing verifier error contracts
@@ -571,3 +571,8 @@ The subsystem record `devdocs/security/catalog-storage-hardening.md` now documen
 ### 2026-12-24 — AC-02.4 native macOS ACL verification evidence
 
 The user-run focused Darwin ACL tests passed on macOS, exercising actual directory, regular-file and inherited regular-file ACEs with `chmod +a` and `ls -le`. The full `npm test` suite passed on exact PR #801 commit `e49062be22e2d89ee1073140afd775c761b821f7`: 1,032 tests / 11 suites, 1,001 passed, 0 failed, 0 cancelled, 31 skipped, 0 todo; 12,575.696958 ms. Environment: macOS 27.2.1, Node.js v26.15.0, npm 11.21.3. AC-02.4.1–.4.4 are VERIFIED and the macOS AC-02 policy acceptance is complete. This is native macOS evidence only; it does not establish Linux-native host-policy verification, integrated Linux CI, or general TOCTOU elimination.
+
+
+### 2026-12-24 — AC-03.4 recursive object-type and fail-closed verification
+
+The shared Catalog storage auditor uses `lstat` object classification, validates each directory before enumerating descendants, inspects regular files individually, rejects symlinks and unsupported/special objects, and treats metadata, enumeration, traversal-budget and inspector-attestation failures as failed preflight rather than partial success. Focused recursive-auditor regressions are in `test/scripts/catalog-storage-trust.test.js`; the Linux focused regression snapshot passed in CI run [#51420068451](https://github.com/chrissherlock/entry/actions/runs/51420068451). The full macOS suite also passed on exact PR #801 code commit `e49062be22e2d89ee1073140afd775c761b821f7`: 1,032 tests / 11 suites, 1,001 passed, 0 failed, 0 cancelled, 31 skipped, 0 todo; 12,575.696958 ms, on macOS 27.2.1 / Node.js v26.15.0 / npm 11.21.3. The subsystem document's previously stale implementation-status rows have been reconciled. AC-03.4 is VERIFIED. Integrated Linux CI against the final combined branch and broader path-race dependencies remain outstanding; no general TOCTOU elimination is claimed.
