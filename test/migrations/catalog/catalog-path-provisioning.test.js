@@ -178,7 +178,15 @@ test('clone Idempotency-Key binds source, mode and selected-user policy', async 
   });
 
   catalog = createCatalog(dataDir, { skipAutoSeed: true, disableTraceStore: true });
-  const source = catalog.createSystem({ name: 'Clone Idempotency Source' }, 'admin');
+  const source = catalog.createSystem({
+    name: 'Clone Idempotency Source',
+    initialAdmin: {
+      username: 'source-admin',
+      password: 'SourceAdminPass123!',
+      givenName: 'Source',
+      familyName: 'Admin',
+    },
+  }, 'admin');
   const sourceUser = catalog.getSystemContext(source.slug).auth.listUsers()[0];
   const request = {
     name: 'Idempotent Clone',
