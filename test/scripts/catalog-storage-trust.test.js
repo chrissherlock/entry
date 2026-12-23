@@ -8,7 +8,7 @@ import { createCatalog } from '../../src/models/catalog/catalog.js';
 import { createCatalogMigrationOpener, openOrMigrateCatalog } from '../../src/models/catalog/migrate-to-catalog.js';
 
 function fixture(t) {
-  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-storage-trust-'));
+  const parent = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-storage-trust-')));
   const dataDir = path.join(parent, 'data');
   fs.mkdirSync(dataDir, { mode: 0o700 });
   t.after(() => fs.rmSync(parent, { recursive: true, force: true }));
@@ -283,7 +283,7 @@ test('enforces the aggregate object budget before traversing a later target root
 
 
 test('verifies the existing Linux DATA_DIR parent before creating a missing leaf', (t) => {
-  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-data-dir-parent-'));
+  const parent = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-data-dir-parent-')));
   const dataDir = path.join(parent, 'catalog');
   t.after(() => fs.rmSync(parent, { recursive: true, force: true }));
   const calls = [];
@@ -307,7 +307,7 @@ test('verifies the existing Linux DATA_DIR parent before creating a missing leaf
 });
 
 test('a failed parent trust check leaves a missing DATA_DIR uncreated', (t) => {
-  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-data-dir-reject-'));
+  const parent = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-data-dir-reject-')));
   const dataDir = path.join(parent, 'catalog');
   t.after(() => fs.rmSync(parent, { recursive: true, force: true }));
   const unsafe = new Error('untrusted DATA_DIR parent');
@@ -326,7 +326,7 @@ test('a failed parent trust check leaves a missing DATA_DIR uncreated', (t) => {
 });
 
 test('macOS missing-leaf verification is delegated with allowMissingTarget before creation', (t) => {
-  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-data-dir-macos-'));
+  const parent = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-data-dir-macos-')));
   const dataDir = path.join(parent, 'catalog');
   t.after(() => fs.rmSync(parent, { recursive: true, force: true }));
   let verified = null;
@@ -349,7 +349,7 @@ test('macOS missing-leaf verification is delegated with allowMissingTarget befor
 
 
 test('production Catalog migration refuses a missing DATA_DIR before recursive creation', async (t) => {
-  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-migration-trust-missing-'));
+  const parent = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-migration-trust-missing-')));
   const dataDir = path.join(parent, 'not-created', 'catalog');
   const previousNodeEnv = process.env.NODE_ENV;
   t.after(() => {
@@ -368,7 +368,7 @@ test('production Catalog migration refuses a missing DATA_DIR before recursive c
 });
 
 test('production Catalog migration audits the existing DATA_DIR before creating migration state or backups', async (t) => {
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-migration-trust-existing-'));
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-migration-trust-existing-')));
   const legacyDbPath = path.join(dataDir, 'ledger.db');
   fs.writeFileSync(legacyDbPath, 'legacy-db-bytes');
   const previousNodeEnv = process.env.NODE_ENV;
@@ -403,7 +403,7 @@ test('production Catalog migration audits the existing DATA_DIR before creating 
 
 
 test('production Catalog migration rejects an auditor bound to a different DATA_DIR before migration writes', async (t) => {
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-migration-wrong-auditor-'));
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-migration-wrong-auditor-')));
   const legacyDbPath = path.join(dataDir, 'ledger.db');
   fs.writeFileSync(legacyDbPath, 'legacy-db-bytes');
   const previousNodeEnv = process.env.NODE_ENV;
@@ -434,7 +434,7 @@ test('production Catalog migration rejects an auditor bound to a different DATA_
 });
 
 test('production Catalog migration validates the root manifest and applies owner-only umask before opening', async (t) => {
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-migration-root-manifest-'));
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-migration-root-manifest-')));
   fs.writeFileSync(path.join(dataDir, 'catalog.db'), 'catalog');
   fs.writeFileSync(path.join(dataDir, '.legacy-catalog-migration.json'), JSON.stringify({
     version: 1, status: 'completed', migrationId: 'test-migration',
@@ -482,7 +482,7 @@ test('production Catalog migration validates the root manifest and applies owner
 
 
 test('mandatory-trust createCatalog audits DATA_DIR before creating any Catalog storage', (t) => {
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-catalog-root-audit-'));
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-catalog-root-audit-')));
   const unsafe = new Error('untrusted pre-existing Catalog storage');
   t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
 
