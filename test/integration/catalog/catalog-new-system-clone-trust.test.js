@@ -191,3 +191,70 @@ test('mandatory-trust full-data clone creates a new isolated target successfully
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+
+test('mandatory-trust createSystem refuses stale satellite database destinations before creating a system', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-create-system-module-collision-'));
+  let catalog = null;
+  const previousUmask = process.umask();
+  try {
+    const auditor = trustedAuditor(dataDir);
+    catalog = createCatalog(dataDir, { skipAutoSeed: true, requireStorageTrust: true, storageTrustAuditor: auditor });
+    const moduleDir = path.join(dataDir, 'apps', 'leasing');
+    fs.mkdirSync(moduleDir, { recursive: true, mode: 0o700 });
+    const sentinel = path.join(moduleDir, 'stale-module.db');
+    fs.writeFileSync(sentinel, 'must-survive');
+    assert.throws(
+      () => catalog.createSystem({ name: 'Stale Module', provisionModulesNow: true }),
+      /New system creation destination already exists/
+    );
+    assert.equal(fs.readFileSync(sentinel, 'utf8'), 'must-survive');
+    assert.equal(catalog.getSystemBySlug('stale-module'), null);
+  } finally {
+    await catalog?.closeAll();
+    process.umask(previousUmask);
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('mandatory-trust module provisioning audits before creating satellite database destinations', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-module-provision-audit-'));
+  let catalog = null;
+  const unsafe = new Error('untrusted DATA_DIR before satellite module provisioning');
+  const previousUmask = process.umask();
+  try {
+    const auditor = trustedAuditor(dataDir);
+    catalog = createCatalog(dataDir, { skipAutoSeed: true, requireStorageTrust: true, storageTrustAuditor: auditor });
+    const source = catalog.createSystem({ name: 'Module Provision Source', provisionModulesNow: false });
+    const modulePath = path.join(dataDir, 'apps', 'leasing', source.slug + '.db');
+    auditor.auditTargets = () => { throw unsafe; };
+    assert.throws(
+      () => catalog.provisionErpModules(source.id, ['leases']),
+      (error) => error === unsafe
+    );
+    assert.equal(fs.existsSync(modulePath), false);
+  } finally {
+    await catalog?.closeAll();
+    process.umask(previousUmask);
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('mandatory-trust module provisioning exclusively creates a missing satellite database', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-module-provision-success-'));
+  let catalog = null;
+  const previousUmask = process.umask();
+  try {
+    const auditor = trustedAuditor(dataDir);
+    catalog = createCatalog(dataDir, { skipAutoSeed: true, requireStorageTrust: true, storageTrustAuditor: auditor });
+    const source = catalog.createSystem({ name: 'Module Provision Success', provisionModulesNow: false });
+    const modulePath = path.join(dataDir, 'apps', 'leasing', source.slug + '.db');
+    const result = catalog.provisionErpModules(source.id, ['leases']);
+    assert.equal(fs.statSync(modulePath).isFile(), true);
+    assert.equal(result.modules.find((module) => module.moduleType === 'leases').provisioned, true);
+  } finally {
+    await catalog?.closeAll();
+    process.umask(previousUmask);
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
