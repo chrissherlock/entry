@@ -455,3 +455,8 @@ The #780 branch now adds an opener-level production guard before filesystem muta
 The #780 source review identified a fixed recursive-audit budget of 100,000 objects and maximum depth of 128. Books attachments are capped at 10 MiB each and 20 per journal entry, but those local limits do not establish a global Catalog storage-object ceiling. No approved deployment workload profile or Linux/macOS traversal benchmark currently supports the selected audit bounds.
 
 AC-15 now tracks workload inventory, approved baseline/large/boundary profiles, cross-platform duration/resource benchmarks, and an evidence-based default/configuration policy with boundary tests. Until this evidence exists, the configured traversal bounds are resource-protection defaults only; they are not a claim of adequate capacity for every legitimate deployment.
+#### Initial Catalog storage workload inventory
+
+The initial #780 inventory maps the Catalog DB and sidecars, per-system Books DBs, nested Books attachments, per-system ERP roots, 12 shared satellite application directories, and backup/legacy-migration artifacts. Books attachments are limited to 10 MiB per file and 20 per journal entry; the reviewed `createSystem()` path does not impose a Catalog system-count limit. The cleanup auditor recursively inspects shared satellite directories, so one system operation may scan files belonging to other systems.
+
+This inventory is partial and does not establish a global Catalog object/file ceiling. The current 100,000-object and depth-128 audit defaults remain unvalidated against approved deployment profiles. AC-15 owns completion of the inventory, workload approval, cross-platform benchmarking and evidence-based limit selection.
