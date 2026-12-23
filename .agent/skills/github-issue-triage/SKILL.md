@@ -129,3 +129,8 @@ For every issue triage or execution workflow, also follow [devdocs/development/i
 
 ## Acceptance-criteria readability
 When writing or revising acceptance criteria, follow section 14 of the canonical issue standard. Keep each gate concise and independently testable. Put shared dependencies/constraints once under the parent acceptance group as a short bulleted reference list; group related issues by workstream, link each issue once, and state ownership boundaries once. Do not repeat long linked issue-title chains or identical criterion paragraphs in every sub-gate. Preserve stable IDs, all dependencies, and all acceptance obligations when simplifying wording. Update the live progress dashboard to match the revised gate descriptions.
+
+
+## Evidence-based completion meter
+
+For every substantial issue with granular acceptance gates, include a completion-meter acceptance criterion and display an overall meter near the top of the issue and its single maintained dashboard. Count only granular execution gates marked VERIFIED with the required evidence recorded. IMPLEMENTED / UNVERIFIED, VERIFICATION PENDING, BLOCKED and NOT STARTED are incomplete. Exclude N/A only after explicit maintainer approval. Recalculate the denominator whenever gates are added, split, merged or formally retired. Show exact verified/total, percentage to one decimal place, a 20-cell Unicode block meter (20 cells, 5% each), and a per-parent-AC verified/total table including zero-progress groups. Exclude the reporting-governance gates that define the meter itself from its numerator and denominator; state this self-reference rule in the issue. Validate totals against gate rows whenever updating the dashboard. A visual bar never substitutes for evidence or gate-level status.
