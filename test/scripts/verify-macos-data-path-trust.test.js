@@ -360,3 +360,20 @@ test('rejects regular files owned by an untrusted UID', () => {
     runner: f.runner,
   }), /owned by an untrusted UID/);
 });
+
+
+test('does not allow callers to apply sticky exceptions to arbitrary macOS directories', () => {
+  const target = '/Users/chris/unsafe';
+  const f = fixture({
+    overrides: { [target]: { uid: 0, gid: 20, mode: 0o041777 } },
+  });
+  assert.throws(() => inspectMacOSDataPathObject({
+    target,
+    stat: f.fsApi.lstatSync(target),
+    objectType: 'directory',
+    uid,
+    username: 'chris',
+    runner: f.runner,
+    stickyAncestor: true,
+  }), /Sticky shared-ancestor exception is not valid/);
+});
