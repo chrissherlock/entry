@@ -349,9 +349,11 @@ export function inventoryCatalogPaths({
           addFinding(findings, 'symlink', { relativePath, pathFingerprint: object.pathFingerprint, ownerRef, role });
           continue;
         }
-        if (!exactClaims.length && !ownerRoot && !systemContainer && !erpContainer && !structuralRoot && !structuralAppDirectory) {
+        if (!exactClaims.length && !ownerRoot && !systemContainer && !erpContainer
+          && !systemContainerRoot && !structuralRoot && !structuralAppDirectory) {
           addFinding(findings, 'orphan-path', { relativePath, pathFingerprint: object.pathFingerprint, actualType: type });
-        } else if (!exactClaims.length && (underSystemContainer || underErpContainer) && type !== 'directory') {
+        } else if (!exactClaims.length && ((underSystemContainer && !ownerRoot) || underErpContainer)
+          && type !== 'directory') {
           addFinding(findings, 'unclassified-owned-entry', { relativePath, pathFingerprint: object.pathFingerprint, ownerRef, role, actualType: type });
         }
         if (type === 'directory') scanDirectory(relativePath);
