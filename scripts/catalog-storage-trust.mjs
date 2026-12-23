@@ -152,6 +152,7 @@ export function auditCatalogStorageTargets({
     dataDir: canonicalDataDir,
     targetCount: frozenTargetPaths.length,
     targetPaths: frozenTargetPaths,
+    optionalTargets: Object.freeze([...canonicalOptionalTargets].sort()),
     missingTargets: frozenMissingTargets,
     inspectedObjectCount: manifest.length,
     manifest,
