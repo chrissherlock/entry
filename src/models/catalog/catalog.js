@@ -2220,17 +2220,135 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     }
   }
 
-  function reserveNewSystemPaths(name) {
+  function scopeProvisioningOperationKey(scope, rawKey, context = '') {
+    const cleanKey = String(rawKey || '').trim();
+    if (!cleanKey) return null;
+    if (cleanKey.length > 256) {
+      throw new LedgerError('Idempotency-Key must not exceed 256 characters.', 400, 'INVALID_IDEMPOTENCY_KEY');
+    }
+    const digest = crypto.createHash('sha256')
+      .update(String(scope) + '\\0' + String(context) + '\\0' + cleanKey)
+      .digest('hex');
+    return `catalog-${scope}:${digest}`;
+  }
+
+  function deterministicProvisioningUuid(operationKey, purpose) {
+    const bytes = crypto.createHash('sha256')
+      .update('entry-catalog-provisioning-v1\\0' + purpose + '\\0' + operationKey)
+      .digest()
+      .subarray(0, 16);
+    bytes[6] = (bytes[6] & 0x0f) | 0x50;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = bytes.toString('hex');
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  }
+
+  function reservationFromGeneration(generation, operationKey, existing = true) {
+    const findClaim = (role) => generation.claims.find((claim) => claim.targetRole === role);
+    const systemDirectory = findClaim('system-directory');
+    const booksDatabase = findClaim('books-database');
+    const attachmentsDirectory = findClaim('attachments-directory');
+    const erpDatabase = findClaim('erp-database');
+    if (!systemDirectory || !booksDatabase || !attachmentsDirectory || !erpDatabase) {
+      throw new LedgerError('The stored provisioning generation has an incomplete system target manifest.', 500, 'RESERVATION_MANIFEST_INCOMPLETE');
+    }
+    const moduleGuidsByType = {};
+    for (const claim of generation.claims) {
+      if (claim.moduleGuid && claim.moduleType) moduleGuidsByType[claim.moduleType] = claim.moduleGuid;
+    }
+    return {
+      slug: systemDirectory.relativePath.slice('systems/'.length),
+      dbFilename: booksDatabase.relativePath.slice('systems/'.length),
+      attachmentsDirname: attachmentsDirectory.relativePath.slice('systems/'.length),
+      erpGuid: generation.erpGuid,
+      erpDbFilename: erpDatabase.relativePath,
+      moduleGuidsByType,
+      targets: generation.claims.map((claim) => ({
+        targetRole: claim.targetRole,
+        relativePath: claim.relativePath,
+        moduleGuid: claim.moduleGuid || null,
+        moduleType: claim.moduleType || null,
+      })),
+      generationId: generation.generationId,
+      lifecycleState: generation.lifecycleState,
+      operationKey,
+      existing,
+    };
+  }
+
+  function reserveNewSystemPaths(name, operationKey = null) {
+    const cleanOperationKey = operationKey || `catalog-provision:${crypto.randomUUID()}`;
+    const existingGeneration = operationKey
+      ? pathReservations.readByOperationKey({ operationKey: cleanOperationKey })
+      : null;
+
+    if (existingGeneration) {
+      const existingReservation = reservationFromGeneration(existingGeneration, cleanOperationKey, true);
+      if (existingGeneration.lifecycleState === 'active') return existingReservation;
+      if (existingGeneration.lifecycleState === 'provisioning') {
+        throw new LedgerError(
+          'A provisioning operation with this idempotency key is already in progress.',
+          409,
+          'PROVISIONING_OPERATION_IN_PROGRESS',
+          { generationId: existingGeneration.generationId },
+        );
+      }
+      if (!(existingGeneration.lifecycleState === 'retired' && existingGeneration.terminalMetadata.provisioningRollback)) {
+        throw new LedgerError(
+          'This provisioning idempotency key is bound to a generation that requires manual or terminal disposition.',
+          409,
+          'PROVISIONING_OPERATION_NOT_RETRYABLE',
+          { generationId: existingGeneration.generationId, lifecycleState: existingGeneration.lifecycleState },
+        );
+      }
+
+      assertLegacyPathDispositionComplete();
+      for (const target of existingReservation.targets) {
+        const absolutePath = resolveSafePath(resolvedDataDir, target.relativePath);
+        if (lstatPathIfExists(absolutePath)) {
+          throw new LedgerError(
+            'A target from the previously rolled-back operation has reappeared; refusing to reuse its idempotency key.',
+            409,
+            'PROVISIONING_RETRY_TARGET_REAPPEARED',
+            { relativePath: target.relativePath },
+          );
+        }
+      }
+      const retried = pathReservations.acquire({
+        operationKey: cleanOperationKey,
+        erpGuid: existingReservation.erpGuid,
+        targets: existingReservation.targets,
+      });
+      if (retried.operationReused) {
+        if (retried.lifecycleState === 'active') {
+          return reservationFromGeneration(retried, cleanOperationKey, true);
+        }
+        throw new LedgerError(
+          'A provisioning operation with this idempotency key is already in progress.',
+          409,
+          'PROVISIONING_OPERATION_IN_PROGRESS',
+          { generationId: retried.generationId },
+        );
+      }
+      return reservationFromGeneration(retried, cleanOperationKey, false);
+    }
+
     assertLegacyPathDispositionComplete();
     const base = slugifySystemName(name);
+    const erpGuid = operationKey
+      ? deterministicProvisioningUuid(cleanOperationKey, 'erp')
+      : crypto.randomUUID();
+    const moduleGuidsByType = Object.fromEntries(
+      ERP_MODULE_TYPES.map((moduleType) => [
+        moduleType,
+        operationKey ? deterministicProvisioningUuid(cleanOperationKey, 'module:' + moduleType) : crypto.randomUUID(),
+      ])
+    );
+
     for (let suffix = 1; suffix <= 1000; suffix += 1) {
       const slug = suffix === 1 ? base : `${base}-${suffix}`;
       if (getSystemBySlug(slug)) continue;
 
-      const erpGuid = crypto.randomUUID();
-      const moduleGuidsByType = Object.fromEntries(
-        ERP_MODULE_TYPES.map((moduleType) => [moduleType, crypto.randomUUID()])
-      );
       const dbFilename = `${slug}.db`;
       const attachmentsDirname = `${slug}/attachments`;
       const erpDbFilename = `erps/${erpGuid}/erp.db`;
@@ -2256,17 +2374,31 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
       try {
         const generation = pathReservations.acquire({
-          operationKey: `catalog-provision:${crypto.randomUUID()}`,
+          operationKey: cleanOperationKey,
           erpGuid,
           targets,
         });
+        if (generation.operationReused) {
+          if (generation.lifecycleState === 'active') {
+            return reservationFromGeneration(generation, cleanOperationKey, true);
+          }
+          throw new LedgerError(
+            'A provisioning operation with this idempotency key is already in progress.',
+            409,
+            'PROVISIONING_OPERATION_IN_PROGRESS',
+            { generationId: generation.generationId },
+          );
+        }
         return {
           ...reservation,
           targets,
           generationId: generation.generationId,
+          lifecycleState: generation.lifecycleState,
+          operationKey: cleanOperationKey,
+          existing: false,
         };
       } catch (error) {
-        if (error?.code === 'PATH_NAMESPACE_CONFLICT') continue;
+        if (error?.code === 'PATH_NAMESPACE_CONFLICT' && !operationKey) continue;
         throw error;
       }
     }
