@@ -2572,6 +2572,71 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     return getSystemById(newId);
   }
 
+  /**
+   * Import-only registration for a pre-existing Books database during the
+   * one-time legacy ledger split. This records an unbound legacy system; it
+   * does not allocate, create, or claim tenant filesystem targets.
+   */
+  function registerLegacySystemFile({
+    slug,
+    name,
+    dbFilename,
+    attachmentsDirname,
+    currency = DEFAULT_CURRENCY,
+    accountingMethod = DEFAULT_ACCOUNTING_METHOD,
+    fiscalYearStart = '',
+    fiscalYearEnd = '',
+    description = '',
+    isArchived = false,
+    isTutorial = false,
+    environment = 'prod',
+    pipelineId = null,
+  }) {
+    const cleanSlug = String(slug || '').trim();
+    const cleanDbFilename = String(dbFilename || '').trim();
+    const cleanAttachmentsDirname = String(attachmentsDirname || '').trim();
+    if (!cleanSlug || !cleanDbFilename || !cleanAttachmentsDirname) {
+      throw new LedgerError('Legacy system registration requires explicit existing Catalog paths.', 400);
+    }
+    const existingDbPath = resolveSafePath(resolvedDataDir, `systems/${cleanDbFilename}`);
+    const existingDbStat = lstatPathIfExists(existingDbPath);
+    if (!existingDbStat || !existingDbStat.isFile() || existingDbStat.isSymbolicLink()) {
+      throw new LedgerError('Legacy system registration requires an existing regular Books database file.', 409);
+    }
+
+    const cleanEnv = normalizeEnvironment(environment);
+    const cleanPipelineId = pipelineId ? Number(pipelineId) : null;
+    const newId = runInTransaction(catalogDb, () => {
+      const info = catalogDb.prepare(
+        `INSERT INTO systems (
+          slug, name, db_filename, attachments_dirname, currency, accounting_method,
+          fiscal_year_start, fiscal_year_end, description, is_archived, is_tutorial,
+          environment, pipeline_id, created_at, path_generation_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '')`
+      ).run(
+        cleanSlug,
+        name,
+        cleanDbFilename,
+        cleanAttachmentsDirname,
+        currency,
+        accountingMethod,
+        fiscalYearStart,
+        fiscalYearEnd,
+        description,
+        isArchived ? 1 : 0,
+        isTutorial ? 1 : 0,
+        cleanEnv,
+        cleanPipelineId,
+        utcNowIso()
+      );
+      const id = Number(info.lastInsertRowid);
+      const sysRow = catalogDb.prepare('SELECT * FROM systems WHERE id = ?').get(id);
+      ensureLegacySystemErpRegistration(sysRow);
+      return id;
+    });
+    return getSystemById(newId);
+  }
+
   function createSystem(
     {
       name,
@@ -5273,6 +5338,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     getSystemContext,
     closeSystemContext,
     registerExistingSystemFile,
+    registerLegacySystemFile,
     createSystem,
     setSystemModules,
     inspectErpModuleDatabases,
