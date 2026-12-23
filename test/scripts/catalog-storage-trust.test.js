@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { auditCatalogStorageTargets } from '../../scripts/catalog-storage-trust.mjs';
+import { auditCatalogStorageTargets, ensureCatalogDataDirectory } from '../../scripts/catalog-storage-trust.mjs';
 
 function fixture(t) {
   const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-storage-trust-'));
@@ -277,4 +277,70 @@ test('enforces the aggregate object budget before traversing a later target root
     maxObjects: 3,
   }), /maximum object count/);
   assert.equal(inspected, 3, 'the second root must receive only the remaining aggregate budget');
+});
+
+
+test('verifies the existing Linux DATA_DIR parent before creating a missing leaf', (t) => {
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-data-dir-parent-'));
+  const dataDir = path.join(parent, 'catalog');
+  t.after(() => fs.rmSync(parent, { recursive: true, force: true }));
+  const calls = [];
+
+  const result = ensureCatalogDataDirectory({
+    dataDir,
+    platform: 'linux',
+    serviceUser: 'entry',
+    serviceGroup: 'entry',
+    verifyLinux(args) {
+      calls.push(args.target);
+      assert.equal(args.target, parent);
+      assert.equal(fs.existsSync(dataDir), false, 'DATA_DIR must not exist before parent verification');
+    },
+  });
+
+  assert.deepEqual(calls, [parent]);
+  assert.deepEqual(result, { path: dataDir, created: true });
+  assert.equal(fs.statSync(dataDir).isDirectory(), true);
+  assert.equal(fs.statSync(dataDir).mode & 0o077, 0, 'new DATA_DIR must be owner-only');
+});
+
+test('a failed parent trust check leaves a missing DATA_DIR uncreated', (t) => {
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-data-dir-reject-'));
+  const dataDir = path.join(parent, 'catalog');
+  t.after(() => fs.rmSync(parent, { recursive: true, force: true }));
+  const unsafe = new Error('untrusted DATA_DIR parent');
+
+  assert.throws(() => ensureCatalogDataDirectory({
+    dataDir,
+    platform: 'linux',
+    serviceUser: 'entry',
+    serviceGroup: 'entry',
+    verifyLinux() {
+      assert.equal(fs.existsSync(dataDir), false);
+      throw unsafe;
+    },
+  }), (error) => error === unsafe);
+  assert.equal(fs.existsSync(dataDir), false);
+});
+
+test('macOS missing-leaf verification is delegated with allowMissingTarget before creation', (t) => {
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-data-dir-macos-'));
+  const dataDir = path.join(parent, 'catalog');
+  t.after(() => fs.rmSync(parent, { recursive: true, force: true }));
+  let verified = null;
+
+  ensureCatalogDataDirectory({
+    dataDir,
+    platform: 'darwin',
+    uid: 501,
+    username: 'entry',
+    verifyMacOS(args) {
+      verified = args;
+      assert.equal(fs.existsSync(dataDir), false);
+    },
+  });
+
+  assert.equal(verified.target, dataDir);
+  assert.equal(verified.allowMissingTarget, true);
+  assert.equal(fs.statSync(dataDir).mode & 0o077, 0);
 });
