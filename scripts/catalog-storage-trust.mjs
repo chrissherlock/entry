@@ -84,8 +84,8 @@ export function auditCatalogStorageTargets({
       throw new Error('Catalog destructive target has an unsafe directory ancestor: ' + target);
     }
     const inspected = inspectObject({ target, stat, objectType: 'directory' });
-    if (!inspected || typeof inspected !== 'object') {
-      throw new Error('Catalog directory inspector returned no verifiable result for: ' + target);
+    if (!inspected || typeof inspected !== 'object' || inspected.verified !== true) {
+      throw new Error('Catalog directory inspector did not explicitly verify the object for: ' + target);
     }
     addManifestEntry(Object.freeze({
       path: target, objectType: 'directory', scope: 'ancestor', uid: stat.uid, gid: stat.gid,
@@ -150,8 +150,8 @@ export function auditCatalogStorageTargets({
       }
     } else if (stat.isFile()) {
       const inspected = inspectObject({ target, stat, objectType: 'file' });
-      if (!inspected || typeof inspected !== 'object') {
-        throw new Error('Catalog file inspector returned no verifiable result for: ' + target);
+      if (!inspected || typeof inspected !== 'object' || inspected.verified !== true) {
+        throw new Error('Catalog file inspector did not explicitly verify the object for: ' + target);
       }
       addManifestEntry(Object.freeze({
         path: target, objectType: 'file', scope: 'target', uid: stat.uid, gid: stat.gid,
