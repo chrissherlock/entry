@@ -318,14 +318,14 @@ export function createCatalogPathReservations({ catalogDb, withCatalogTransactio
 
         if (existingOperation) {
           const operationUpdate = catalogDb.prepare(
-            'UPDATE catalog_path_operations SET generation_id = ?, erp_guid = ?, manifest_hmac = ?, created_at = ? WHERE operation_key_hmac = ?'
-          ).run(generationId, erpGuid, manifestHmac, now, operationKeyHmac);
+            'UPDATE catalog_path_operations SET generation_id = ?, erp_guid = ?, manifest_hmac = ?, request_hmac = ?, created_at = ? WHERE operation_key_hmac = ?'
+          ).run(generationId, erpGuid, manifestHmac, requestHmac, now, operationKeyHmac);
           if (Number(operationUpdate.changes) !== 1) {
             throw new CatalogPathReservationError('IDEMPOTENCY_RECORD_STALE', 'The provisioning retry record changed during acquisition.', 409);
           }
         } else {
-          catalogDb.prepare('INSERT INTO catalog_path_operations (operation_key_hmac, generation_id, erp_guid, manifest_hmac, created_at) VALUES (?, ?, ?, ?, ?)')
-            .run(operationKeyHmac, generationId, erpGuid, manifestHmac, now);
+          catalogDb.prepare('INSERT INTO catalog_path_operations (operation_key_hmac, generation_id, erp_guid, manifest_hmac, request_hmac, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+            .run(operationKeyHmac, generationId, erpGuid, manifestHmac, requestHmac, now);
         }
 
         const acquired = readGenerationInTransaction(catalogDb, generationId, erpGuid);
