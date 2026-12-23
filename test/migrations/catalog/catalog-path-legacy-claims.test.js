@@ -46,6 +46,22 @@ function addDatabaseClaims(claims, relativePath, role, ownerRef, moduleRef = nul
   }
 }
 
+function demoteToLegacyFixture(catalog, system) {
+  const db = catalog.catalogDb;
+  const generationId = system.pathGenerationId;
+  db.exec(`
+    DROP TRIGGER IF EXISTS trg_catalog_system_path_generation_immutable;
+    DROP TRIGGER IF EXISTS trg_catalog_module_path_generation_immutable;
+  `);
+  db.prepare('UPDATE systems SET path_generation_id = ? WHERE id = ?').run('', system.id);
+  db.prepare('UPDATE erp_modules SET path_generation_id = ? WHERE erp_guid = ?').run('', system.erpGuid);
+  db.prepare("UPDATE catalog_path_claims SET claim_state = 'released' WHERE generation_id = ?").run(generationId);
+  db.prepare('DELETE FROM catalog_path_operations WHERE generation_id = ?').run(generationId);
+  db.prepare('DELETE FROM catalog_path_claim_prefixes WHERE claim_id IN (SELECT claim_id FROM catalog_path_claims WHERE generation_id = ?)').run(generationId);
+  db.prepare('DELETE FROM catalog_path_claims WHERE generation_id = ?').run(generationId);
+  db.prepare('DELETE FROM catalog_path_generations WHERE generation_id = ?').run(generationId);
+}
+
 function buildLegacyReport(catalog) {
   const system = catalog.catalogDb.prepare('SELECT * FROM systems ORDER BY id LIMIT 1').get();
   const initialModules = catalog.catalogDb.prepare('SELECT module_guid, erp_guid, module_type FROM erp_modules WHERE erp_guid = ? ORDER BY module_type')
@@ -205,7 +221,8 @@ test('legacy inventory planner preserves all 103 claims and 11 mismatches withou
   });
 
   catalog = createCatalog(dataDir, { skipAutoSeed: true, disableTraceStore: true });
-  catalog.createSystem({ name: 'Legacy Development System', provisionModulesNow: true });
+  const legacySystem = catalog.createSystem({ name: 'Legacy Development System', provisionModulesNow: true });
+  demoteToLegacyFixture(catalog, legacySystem);
   const report = buildLegacyReport(catalog);
   const before = countLegacyRows(catalog.catalogDb);
   const beforeTotalChanges = catalog.catalogDb.prepare('SELECT total_changes() AS count').get().count;
@@ -256,7 +273,8 @@ test('legacy planner fails closed on changed, malformed and unsafe inventory rep
   });
 
   catalog = createCatalog(dataDir, { skipAutoSeed: true, disableTraceStore: true });
-  catalog.createSystem({ name: 'Legacy Report Validation', provisionModulesNow: true });
+  const legacySystem = catalog.createSystem({ name: 'Legacy Report Validation', provisionModulesNow: true });
+  demoteToLegacyFixture(catalog, legacySystem);
   const report = buildLegacyReport(catalog);
   const first = catalog.pathReservations.planLegacyImport({ inventoryId: 'validation-report', report });
 
@@ -304,7 +322,8 @@ test('legacy planner represents unresolved owners explicitly and adds orphan fil
   });
 
   catalog = createCatalog(dataDir, { skipAutoSeed: true, disableTraceStore: true });
-  catalog.createSystem({ name: 'Legacy Ambiguous Owner', provisionModulesNow: true });
+  const legacySystem = catalog.createSystem({ name: 'Legacy Ambiguous Owner', provisionModulesNow: true });
+  demoteToLegacyFixture(catalog, legacySystem);
   const report = buildLegacyReport(catalog);
   report.claims[0].ownerRef = 'orphan-erp-' + 'a'.repeat(24);
   const systemId = catalog.catalogDb.prepare('SELECT id FROM systems LIMIT 1').get().id;
