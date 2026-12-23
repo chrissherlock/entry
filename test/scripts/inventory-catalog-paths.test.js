@@ -1,0 +1,133 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+
+import { createCatalog } from '../../src/models/catalog/catalog.js';
+import { inventoryCatalogPaths } from '../../scripts/inventory-catalog-paths.mjs';
+
+function snapshotTree(root) {
+  const entries = [];
+  function walk(directory, relativeDirectory = '') {
+    for (const name of fs.readdirSync(directory).sort()) {
+      const absolutePath = path.join(directory, name);
+      const relativePath = relativeDirectory ? relativeDirectory + '/' + name : name;
+      const stat = fs.lstatSync(absolutePath);
+      const entry = {
+        relativePath,
+        type: stat.isSymbolicLink() ? 'symlink' : stat.isDirectory() ? 'directory' : stat.isFile() ? 'file' : 'other',
+        mode: (stat.mode & 0o7777).toString(8),
+        size: Number(stat.size),
+      };
+      if (stat.isFile()) {
+        entry.contentHash = Buffer.from(fs.readFileSync(absolutePath)).toString('base64');
+      } else if (stat.isSymbolicLink()) {
+        entry.linkTarget = fs.readlinkSync(absolutePath);
+      }
+      entries.push(entry);
+      if (stat.isDirectory()) walk(absolutePath, relativePath);
+    }
+  }
+  walk(root);
+  return entries;
+}
+
+async function createFixture(names = ['Inventory Alpha']) {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-path-inventory-'));
+  const catalog = createCatalog(dataDir, { skipAutoSeed: true });
+  const systems = names.map((name) => catalog.createSystem({ name, provisionModulesNow: true }));
+  await catalog.closeAll();
+  return { dataDir, systems };
+}
+
+test('Catalog path inventory is deterministic and strictly read-only for a clean layout', async () => {
+  const { dataDir, systems } = await createFixture();
+  try {
+    const before = snapshotTree(dataDir);
+    const first = inventoryCatalogPaths({ dataDir });
+    const second = inventoryCatalogPaths({ dataDir });
+
+    assert.deepEqual(first, second);
+    assert.equal(first.status, 'clean', JSON.stringify(first.findings));
+    assert.equal(first.counts.systems, 1);
+    assert.ok(first.modules.length > 0);
+    assert.ok(first.claims.some((claim) => claim.role === 'books-db' && claim.ownerRef));
+    assert.ok(first.claims.some((claim) => claim.role === 'attachments-directory' && claim.ownerRef));
+    assert.ok(first.claims.some((claim) => claim.role === 'erp-db' && claim.ownerRef));
+    assert.deepEqual(snapshotTree(dataDir), before);
+    assert.ok(systems[0].slug);
+  } finally {
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('Catalog path inventory reports missing, orphan and symlink paths without following outside targets', async () => {
+  const { dataDir, systems } = await createFixture();
+  const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-path-inventory-outside-'));
+  try {
+    const system = systems[0];
+    const booksPath = path.join(dataDir, 'systems', system.dbFilename);
+    const attachmentsDir = path.join(dataDir, 'systems', system.attachmentsDirname);
+    fs.rmSync(booksPath, { force: true });
+    fs.writeFileSync(path.join(dataDir, 'systems', 'orphan-books.db'), 'orphan');
+    fs.mkdirSync(path.join(dataDir, 'apps', 'loans'), { recursive: true });
+    fs.writeFileSync(path.join(dataDir, 'apps', 'loans', 'orphan-module.db'), 'orphan');
+    const outsideFile = path.join(outsideDir, 'sentinel.txt');
+    fs.writeFileSync(outsideFile, 'outside-sentinel');
+    fs.symlinkSync(outsideFile, path.join(attachmentsDir, 'linked-sentinel.txt'));
+
+    const report = inventoryCatalogPaths({ dataDir });
+    const findingTypes = report.findings.map((finding) => finding.type);
+    assert.ok(findingTypes.includes('missing-required-path'));
+    assert.ok(findingTypes.includes('orphan-path'));
+    assert.ok(findingTypes.includes('symlink'));
+    assert.equal(fs.readFileSync(outsideFile, 'utf8'), 'outside-sentinel');
+  } finally {
+    fs.rmSync(dataDir, { recursive: true, force: true });
+    fs.rmSync(outsideDir, { recursive: true, force: true });
+  }
+});
+
+test('Catalog path inventory detects duplicate attachment ownership and unsafe persisted paths', async () => {
+  const { dataDir, systems } = await createFixture(['Inventory Alpha', 'Inventory Beta']);
+  try {
+    const db = new DatabaseSync(path.join(dataDir, 'catalog.db'));
+    try {
+      db.prepare('UPDATE systems SET attachments_dirname = ?, db_filename = ? WHERE id = ?')
+        .run(systems[0].attachmentsDirname, '../outside-books.db', systems[1].id);
+    } finally {
+      db.close();
+    }
+
+    const report = inventoryCatalogPaths({ dataDir });
+    const findingTypes = report.findings.map((finding) => finding.type);
+    assert.ok(findingTypes.includes('path-collision'));
+    assert.ok(findingTypes.includes('unsafe-path'));
+    assert.equal(fs.existsSync(path.join(path.dirname(dataDir), 'outside-books.db')), false);
+  } finally {
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('Catalog path inventory rejects a symlinked DATA_DIR or catalog database', async () => {
+  const { dataDir } = await createFixture();
+  const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-path-inventory-root-outside-'));
+  const linkedRoot = path.join(path.dirname(dataDir), path.basename(dataDir) + '-linked');
+  const linkedCatalog = path.join(outsideDir, 'catalog-link');
+  try {
+    fs.symlinkSync(dataDir, linkedRoot, 'dir');
+    assert.throws(() => inventoryCatalogPaths({ dataDir: linkedRoot }), /non-symlink|symlink|canonical/i);
+
+    fs.symlinkSync(path.join(dataDir, 'catalog.db'), linkedCatalog);
+    const dataDirWithLinkedCatalog = path.join(outsideDir, 'data');
+    fs.mkdirSync(dataDirWithLinkedCatalog);
+    fs.symlinkSync(path.join(dataDir, 'catalog.db'), path.join(dataDirWithLinkedCatalog, 'catalog.db'));
+    assert.throws(() => inventoryCatalogPaths({ dataDir: dataDirWithLinkedCatalog }), /regular, non-symlink/i);
+  } finally {
+    fs.rmSync(linkedRoot, { force: true });
+    fs.rmSync(dataDir, { recursive: true, force: true });
+    fs.rmSync(outsideDir, { recursive: true, force: true });
+  }
+});
