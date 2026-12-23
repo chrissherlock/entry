@@ -133,7 +133,8 @@ test('DEV/TEST/PROD environments, default system selection, and De-Identified vs
       () => catalog.cloneSystem(prod.id, {
         name: 'Acme Pty Ltd (SYMLINK FAIL)',
         environment: 'dev',
-        cloneMode: 'deidentified',
+        cloneMode: 'full_unmasked',
+        confirmUnmaskedData: true,
         devPassword: 'SandboxDevPassword1',
       }),
       /symbolic links/i,
