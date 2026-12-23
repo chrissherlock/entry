@@ -71,7 +71,10 @@ export function auditCatalogDescendants({
     if (!Array.isArray(names)) {
       throw new Error('Catalog descendant audit could not enumerate directory entries: ' + target);
     }
-    const ordered = [...names].sort((left, right) => String(left).localeCompare(String(right)));
+    // Use UTF-16 code-unit ordering so traversal is stable across host locales.
+    const ordered = [...names].sort((left, right) =>
+      left < right ? -1 : left > right ? 1 : 0
+    );
     for (const name of ordered) {
       if (typeof name !== 'string' || !name || name === '.' || name === '..'
         || name !== path.basename(name) || /[\0/\\]/.test(name)) {
