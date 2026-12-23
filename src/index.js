@@ -42,11 +42,16 @@ fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
 const serviceIdentity = os.userInfo();
 let serviceGroup;
 if (process.platform === 'linux') {
-  const groupResult = spawnSync('getent', ['group', String(serviceIdentity.gid)], { encoding: 'utf8' });
+  const effectiveUid = process.geteuid();
+  const effectiveGid = process.getegid();
+  if (effectiveUid !== serviceIdentity.uid) {
+    throw new Error('Entry real and effective user identities differ; refusing Catalog startup.');
+  }
+  const groupResult = spawnSync('getent', ['group', String(effectiveGid)], { encoding: 'utf8' });
   const groupFields = String(groupResult.stdout || '').trim().split(':');
   if (groupResult.status !== 0 || groupFields.length < 4
     || !/^\\d+$/.test(groupFields[2] || '')
-    || Number(groupFields[2]) !== serviceIdentity.gid
+    || Number(groupFields[2]) !== effectiveGid
     || !groupFields[0]) {
     throw new Error('Cannot resolve the Entry service primary group; refusing Catalog startup.');
   }
@@ -57,7 +62,7 @@ const storageTrustAuditor = createCatalogStorageTrustAuditor({
   platform: process.platform,
   serviceUser: serviceIdentity.username,
   serviceGroup,
-  uid: serviceIdentity.uid,
+  uid: typeof process.geteuid === 'function' ? process.geteuid() : serviceIdentity.uid,
   username: serviceIdentity.username,
 });
 const catalog = await openOrMigrateCatalog(DATA_DIR, {
