@@ -86,3 +86,52 @@ test('rejects targets outside DATA_DIR and symlinked target ancestors', (t) => {
     inspectObject: accept,
   }), /unsafe directory ancestor/);
 });
+
+
+test('rejects a missing intermediate directory instead of treating it as an absent leaf', (t) => {
+  const dataDir = fixture(t);
+  const missingParent = path.join(dataDir, 'systems', 'not-created');
+  const missingLeaf = path.join(dataDir, 'systems', 'books.db-wal');
+  fs.mkdirSync(path.dirname(missingLeaf), { recursive: true, mode: 0o700 });
+
+  assert.throws(() => auditCatalogStorageTargets({
+    dataDir,
+    targets: [path.join(missingParent, 'books.db-wal')],
+    inspectObject: accept,
+  }), /missing intermediate directory/);
+
+  const result = auditCatalogStorageTargets({
+    dataDir,
+    targets: [missingLeaf],
+    inspectObject: accept,
+  });
+  assert.deepEqual(result.missingTargets, [missingLeaf]);
+  assert.ok(Object.isFrozen(result.missingTargets));
+});
+
+test('rejects duplicate target paths after normalization', (t) => {
+  const dataDir = fixture(t);
+  const target = path.join(dataDir, 'books.db');
+  fs.writeFileSync(target, 'db');
+  assert.throws(() => auditCatalogStorageTargets({
+    dataDir,
+    targets: [target, path.join(dataDir, '.', 'books.db')],
+    inspectObject: accept,
+  }), /duplicate normalized paths/);
+});
+
+test('manifest explicitly separates inspected targets from permitted missing leaves', (t) => {
+  const dataDir = fixture(t);
+  const present = path.join(dataDir, 'present.db');
+  const absent = path.join(dataDir, 'absent.db-wal');
+  fs.writeFileSync(present, 'db');
+  const result = auditCatalogStorageTargets({
+    dataDir,
+    targets: [present, absent],
+    inspectObject: accept,
+  });
+  assert.deepEqual(result.targetPaths, [absent, present].sort());
+  assert.deepEqual(result.missingTargets, [absent]);
+  assert.ok(Object.isFrozen(result.targetPaths));
+  assert.ok(Object.isFrozen(result.missingTargets));
+});
