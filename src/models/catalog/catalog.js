@@ -3517,6 +3517,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const erpDbPath = catalogDatabasePath(erpDbFilename, 'Cloned ERP database path');
     let clonePlan = null;
     let tgtDb = null;
+    let cloneCtx = null;
     try {
       clonePlan = preflightNewSystemDestinations({
         slug,
@@ -3756,11 +3757,11 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         pipelineId: effectivePipelineId,
       });
 
-      const ctx = buildSystemContext(tgtDb, { taxOptions });
-      attachErpStoreToContext(ctx, registered);
-      ctx.system = registered;
+      cloneCtx = buildSystemContext(tgtDb, { taxOptions });
+      attachErpStoreToContext(cloneCtx, registered);
+      cloneCtx.system = registered;
       pruneContextCache();
-      contextCache.set(slug, { ctx, lastAccess: Date.now() });
+      contextCache.set(slug, { ctx: cloneCtx, lastAccess: Date.now() });
 
       if (cleanMode === 'full_unmasked') {
         recordCatalogEvent(actorUsername, 'system.clone_unmasked', registered.slug, registered.name, {
@@ -3787,6 +3788,11 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         unmaskedAuditRecorded: cleanMode === 'full_unmasked',
       };
     } catch (err) {
+      try {
+        cloneCtx?.erpStore?.close?.();
+      } catch {
+        // ignore
+      }
       if (tgtDb) {
         try {
           tgtDb.close();
