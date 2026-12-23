@@ -522,3 +522,12 @@ The Catalog validator now checks the exact normalized requested and optional tar
 For deletion and tutorial reset, Catalog contexts are closed and all target sets are re-audited before the first destructive action. Tutorial reset refreshes every plan before deleting the first system. Restore-overwrite similarly re-audits after closing the target context and before creating the safety backup or replacing files. This narrows the interval between inspection and mutation but does not eliminate path-based TOCTOU races.
 
 Regression tests have been authored for explicit optional classification, absent required targets, duplicate/out-of-plan optional paths, present optional targets, manifest scope, exact Catalog validation, post-close revalidation, failure preservation and restore-overwrite revalidation. These tests have not yet been executed; no runtime or CI pass is claimed.
+
+
+### 2026-12-24 — Aggregate traversal resource bounds and manifest scope
+
+A further review found that the recursive object limit was being applied independently to each directory root, allowing a multi-root operation to exceed the intended total object budget. Target-list duplicate detection also used quadratic scans, and the path-depth limit did not include the requested root's depth below DATA_DIR.
+
+The auditor now validates positive object/depth bounds and target-count limits before traversal, uses set-based duplicate detection, applies one aggregate object budget across ancestors and every recursively audited root, and accounts for the target's DATA_DIR-relative depth when setting each recursive walk's remaining depth. Manifest ordering now uses deterministic code-point ordering rather than locale-sensitive comparison. Each entry is scoped as an inspected ancestor, requested target or recursive descendant, allowing Catalog to validate the relationship between extra manifest entries and the exact requested directory roots.
+
+New regression tests cover aggregate multi-root object exhaustion, excessive target path depth, and operation target lists exceeding the configured object budget. These tests are authored but not executed.
