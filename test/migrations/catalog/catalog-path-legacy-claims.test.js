@@ -247,6 +247,14 @@ test('legacy planner fails closed on changed, malformed and unsafe inventory rep
     () => catalog.pathReservations.planLegacyImport({ inventoryId: 'unsafe-report', report: unsafe }),
     (error) => error.code === 'INVENTORY_REPORT_UNSAFE_PATH',
   );
+
+  const payables = catalog.catalogDb.prepare("SELECT module_guid FROM erp_modules WHERE module_type = 'payables' LIMIT 1").get();
+  catalog.catalogDb.prepare('UPDATE erp_modules SET db_filename = ? WHERE module_guid = ?')
+    .run('apps/payables/changed-after-inventory.db', payables.module_guid);
+  assert.throws(
+    () => catalog.pathReservations.planLegacyImport({ inventoryId: 'stale-report', report }),
+    (error) => error.code === 'INVENTORY_CATALOG_SNAPSHOT_MISMATCH',
+  );
 });
 
 test('legacy planner represents unresolved owners explicitly and adds orphan filesystem objects as blocking claims', async (t) => {
