@@ -157,7 +157,7 @@ test('non-mandatory direct factory and migration opener protect storage under in
       0,
       `non-mandatory Catalog creation must remain private under umask 000; stderr: ${result.stderr}; stdout: ${result.stdout}`
     );
-    const evidence = JSON.parse(result.stdout.trim().split(/\\r?\\n/).at(-1));
+    const evidence = JSON.parse(result.stdout.trim().split(/\r?\n/).at(-1));
     assert.equal(evidence.inheritedUmask, 0o000);
     assert.equal(evidence.effectiveUmask, 0o077);
     const expectedModes = {
