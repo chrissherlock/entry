@@ -650,3 +650,8 @@ The promotion path writes a pre-promotion ZIP into `DATA_DIR/backups/`; this was
 Restore-overwrite also creates a pre-restore Books DB safety backup. The path is now checked for collision during the initial preflight, before closing the target context, checked again immediately before copying, and copied with `COPYFILE_EXCL` so a path that appears after preflight is not overwritten.
 
 Regression tests now force deterministic promotion and restore backup-name collisions and assert that operator sentinel files survive. The existing promotion and restore round-trip tests continue to assert successful safety-backup creation. Tests are authored but not executed.
+### 2026-12-24 — Catalog startup directories and first-run setup token
+
+`createCatalog()` now creates missing `systems/` and `backups/` directories one path component at a time beneath the previously audited DATA_DIR, rather than using recursive `mkdirSync()` after the root audit. Existing directories must be non-symlink directories represented in the root trust manifest when mandatory trust is enabled.
+
+The first-run setup token was another direct filesystem write. It now uses the same complete-root-manifest and verified-parent check as promotion backups, refuses an existing token path, and creates the token with exclusive `wx` semantics and owner-only mode. This prevents a stale or operator-owned token from being silently overwritten. A deterministic regression test preserves a pre-existing token sentinel.
