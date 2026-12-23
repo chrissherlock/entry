@@ -100,7 +100,11 @@ function buildLegacyReport(catalog, { mutateModulePaths = true } = {}) {
     );
   }
 
-  const mismatchModules = modules.filter((module) => module.module_type !== 'books');
+  const mismatchModules = modules.filter((module) => {
+    if (module.module_type === 'books') return false;
+    const expectedFolder = module.module_type === 'leases' ? 'leasing' : module.module_type;
+    return module.db_filename !== 'apps/' + expectedFolder + '/' + system.slug + '.db';
+  });
   for (const module of mismatchModules) {
     addDatabaseClaims(
       reportClaims,
@@ -145,9 +149,11 @@ function buildLegacyReport(catalog, { mutateModulePaths = true } = {}) {
     };
   });
 
-  assert.equal(reportClaims.length, 103, 'fixture must match the reviewed 103-claim inventory shape');
+  assert.equal(reportClaims.length, mutateModulePaths ? 103 : 59,
+    'legacy fixture includes all canonical targets plus any stored-path mismatch targets');
   assert.equal(moduleInventory.length, 12, 'fixture must include Books plus eleven active modules');
-  assert.equal(findings.length, 11, 'fixture must retain all eleven module-path mismatches');
+  assert.equal(findings.length, mutateModulePaths ? 11 : 0,
+    'stored-path mismatch findings must reflect the Catalog snapshot');
 
   return {
     formatVersion: 1,
