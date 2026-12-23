@@ -89,6 +89,18 @@ When asked to audit or archive unused/stale GitHub labels:
 
 ---
 
+## Default issue-progress command
+
+When the user says **“Progress this issue.”**, interpret it as a request to implement and verify **at least 8 outstanding acceptance gates**. The user can override the batch size with wording such as **“Progress this issue — 12 gates.”**
+
+- Treat the count as a minimum, not a cap. Work in dependency order and continue through coherent in-scope work.
+- Split broad gates into independently verifiable sub-gates; preserve stable IDs and update the issue checklist and maintained progress dashboard.
+- Add real acceptance criteria discovered during source review, implementation, code review, security analysis, testing or integration. Do not create artificial gates merely to inflate the count.
+- Count only gates whose acceptance conditions are actually met and whose required evidence is recorded. Code/tests authored but not executed do not count as complete.
+- If fewer than 8 legitimate gates remain, complete all eligible remaining gates and report that fewer were available. If blocked, complete other eligible gates and state the blocker and shortfall.
+- Update relevant subsystem and global security-hardening documentation whenever security findings or material security design changes warrant it.
+- Keep acceptance checkboxes, progress statuses, parent/child registers and PR/evidence links synchronised. Never check a box on implementation progress alone.
+
 ## Structured issue records are mandatory
 
 For every issue triage or execution workflow, also follow [devdocs/development/issue-tracking-and-ai-workflow.md](../../../devdocs/development/issue-tracking-and-ai-workflow.md).
