@@ -79,7 +79,7 @@ test('Catalog path canonicalization rejects traversal, absolute paths and cross-
     assert.throws(
       () => canonicalizeCatalogRelativePath(candidate),
       undefined,
-      \`expected path to be rejected: \${JSON.stringify(candidate)}\`,
+      'expected path to be rejected: ' + JSON.stringify(candidate),
     );
   }
 });
