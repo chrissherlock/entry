@@ -665,3 +665,7 @@ Regression coverage replaces the token with a symlink to an external sentinel be
 Restore-overwrite previously removed/recreated the attachment root and recursively created nested attachment, ERP and satellite directories after its trust preflight. The write helpers now use component-by-component directory creation under the refreshed manifest for both restore modes. A path that appears after preflight but is not in the manifest or owned by the current operation is rejected rather than adopted.
 
 Before overwrite, attachment roots must still be non-symlink directories; existing attachment files, Books/ERP/satellite databases and SQLite sidecars must still be regular non-symlink files. Missing files use exclusive creation. The new-restore rollback also removes only tracked files and then attempts to remove tracked directories when empty; it no longer recursively removes a newly created attachment root.
+
+### 2026-12-24 — Explicit object-inspection attestation
+
+The shared descendant and operation-target auditors now require every platform object inspector to return an explicit `verified: true` attestation. A non-null object, empty object, unrelated result, false attestation or missing result is not evidence of a successful trust inspection and aborts the audit. Linux and macOS object inspectors return the attestation only after their ownership, mode and ACL checks complete. Regression tests cover malformed and absent inspector results at both traversal layers. The tests are authored but remain unexecuted on the current PR head.
