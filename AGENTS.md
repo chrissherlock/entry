@@ -74,3 +74,13 @@ Never let a satellite write Books tables or maintain an authoritative GL balance
 - **Subsystem record:** Add source-grounded technical detail, attack preconditions/scenario, impact/severity, existing controls and gaps, mitigation/design, regression tests, exact verification evidence, unresolved questions, and residual risk to the relevant subsystem document. Create a focused document under `devdocs/security/` when warranted; link it from the global programme.
 - **Cross-link and reconcile:** Link documents to GitHub issues/PRs and vice versa; reuse existing issues rather than duplicating them. Keep status and acceptance criteria consistent across all records and branches/PRs.
 - **No false assurance:** Mark uninspected areas as unaudited. Distinguish proposed, implemented, locally tested, CI-verified and platform-verified controls. Never claim tests or security guarantees without evidence. A security work item is not complete until its relevant document-suite updates and consistency review are complete.
+
+
+## 9. Structured GitHub Issue Tracking & AI Execution (Mandatory)
+- Follow [devdocs/development/issue-tracking-and-ai-workflow.md](devdocs/development/issue-tracking-and-ai-workflow.md) for every issue creation, restructuring, triage, implementation, progress update and closure.
+- Use the companion [.github/ISSUE_TEMPLATE/structured-work-item.md](.github/ISSUE_TEMPLATE/structured-work-item.md) for new work items.
+- Keep issues as concise control records; do not append unbounded implementation diaries or speculative acceptance ledgers. Put detailed domain/technical explanation in the canonical document and link it.
+- Create child issues only when the independent-deliverable/dependency criteria in the standard are met. Search for duplicates first and update the parent child register in the same work session.
+- Keep parent acceptance criteria focused on system outcomes; keep child criteria on independently actionable deliverables. Never tick a child completion checkbox merely because a PR exists or a child was closed without reviewing its deliverable.
+- Distinguish implemented from verified. Record exact commit, command, environment, workflow and result; never mark authored-but-unexecuted tests as passing.
+- Keep PR/commit links, typed issue relationships, concise update log and next action current. Review the complete issue against its acceptance criteria before closure.
