@@ -601,3 +601,8 @@ The hostile-umask runtime regression now extends beyond the Catalog root: it cre
 ### Hostile-umask test harness correction — 24 December 2026
 
 Review found that the runtime regression had passed `umask: 0o000` to `spawnSync()`, which is not a supported way to configure a child process umask. The tests now explicitly call `process.umask(0o000)` inside each child script before dynamically importing the Catalog modules and assert the returned prior mask is zero. The tests remain unexecuted; this correction improves test validity but does not itself verify runtime modes.
+
+
+### Verification provenance correction — 24 December 2026
+
+The previously recorded user confirmation that the focused runtime-umask test and full `npm test` passed was subsequently clarified: those commands were run from the `main` worktree, not the #801 feature-branch worktree. Main was at `f9e9e3731e4dcfd3dd80f02a36828ba11485b12c`; #801 was at `a692fc39fe3a60a1696b70db1b7649484e940e82`. The successful main-branch run is not evidence for the feature-branch hostile-umask regression or implementation. AC-05.6 and AC-06.3 remain IMPLEMENTED / UNVERIFIED pending execution from the #801 branch. No runtime verification is claimed by this record.
