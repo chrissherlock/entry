@@ -124,13 +124,13 @@ test('different generations cannot claim exact, ancestor or descendant paths; sa
   }, /overlaps another generation/i);
 
   createClaim(db, { id: 'g1-child', generationId: 'g1', key: 'full-child', depth: 3 });
-  addPrefixes(db, 'g1-child', 'g1', ['prefix-systems', 'prefix-parent', 'prefix-child']);
+  addPrefixes(db, 'g1-child', 'g1', ['prefix-systems', 'prefix-parent', 'full-child']);
 
   createGeneration(db, 'g3');
   createClaim(db, { id: 'g3-child-existing', generationId: 'g3', key: 'full-child-2', depth: 3 });
-  addPrefixes(db, 'g3-child-existing', 'g3', ['prefix-systems', 'prefix-parent', 'full-child-2']);
+  addPrefixes(db, 'g3-child-existing', 'g3', ['prefix-systems', 'prefix-child-dir', 'full-child-2']);
   assert.throws(() => createClaim(db, {
-    id: 'g4-parent', generationId: 'g4', key: 'prefix-parent', depth: 2,
+    id: 'g4-parent', generationId: 'g4', key: 'prefix-child-dir', depth: 2,
   }), /FOREIGN KEY constraint failed|overlaps another generation/i);
 });
 
@@ -150,7 +150,7 @@ test('tombstones retain blocking fingerprints and claim rows cannot be cascade-d
   addPrefixes(db, 'old-claim', 'old-generation', ['prefix-old-root', 'prefix-old-root-dir']);
   db.prepare("UPDATE catalog_path_claims SET claim_state = 'tombstoned', canonical_relative_path = NULL WHERE claim_id = 'old-claim'").run();
 
-  createClaim(db, { id: 'new-claim', generationId: 'new-generation', key: 'full-new' });
+  createClaim(db, { id: 'new-claim', generationId: 'new-generation', key: 'prefix-new', depth: 3 });
   assert.throws(() => addPrefixes(db, 'new-claim', 'new-generation', ['prefix-old-root', 'prefix-old-root-dir', 'prefix-new']), /overlaps another generation/i);
   assert.throws(() => db.prepare('DELETE FROM catalog_path_generations WHERE generation_id = ?').run('old-generation'), /FOREIGN KEY constraint failed/i);
 });
