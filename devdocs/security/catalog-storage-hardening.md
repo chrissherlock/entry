@@ -775,3 +775,9 @@ The user ran the focused `node --test test/scripts/catalog-storage-trust.test.js
 The dedicated runtime-umask regression now launches an isolated Node child process with an explicitly permissive inherited umask (`000`) using the child-process `umask` option. The child invokes the real mandatory-trust `createCatalog()` factory with a test auditor and inspects the resulting filesystem modes for `systems/`, `backups/` and `catalog.db`. Expected effective modes are `0700`, `0700` and `0600`, respectively; the factory must raise the child process umask to at least `0077`.
 
 This closes the prior static-only test-design gap in the authored regression. **Execution is pending**: do not treat the runtime-mode criterion as verified until the focused test and relevant full suite pass on the exact tested commit, with environment and totals recorded. The test exercises the factory directly, outside `src/index.js`; it does not replace native Linux service-manager or launchd integration verification.
+
+### Direct non-production entrypoint umask coverage — 24 December 2026
+
+The creation contract also applies to direct non-production/test factory and migration-opener calls. Both `createCatalog()`'s non-mandatory-trust branch and `openOrMigrateCatalog()`'s non-mandatory-trust branch now strengthen the process umask to at least `0077` before recursively creating DATA_DIR. This complements the mandatory-trust branch, which waits until the canonical root manifest has passed before changing process state or creating/opening Catalog storage.
+
+A second isolated child-process regression now exercises both direct non-mandatory entrypoints under inherited umask `000`, including creation of a previously absent DATA_DIR. It inspects DATA_DIR, `systems/`, `backups/` and `catalog.db` modes. This test is authored but **not yet executed**; no runtime acceptance is claimed.
