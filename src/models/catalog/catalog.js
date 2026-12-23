@@ -4001,42 +4001,67 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     });
   }
 
-  function hasCompleteCleanupTrustManifest(plan, manifest) {
-    if (!plan || !manifest || !Object.isFrozen(manifest)
+  function hasCompleteStorageTrustManifest(targets, optionalTargets, manifest) {
+    if (!Array.isArray(targets) || !Array.isArray(optionalTargets)
+      || !manifest || !Object.isFrozen(manifest)
       || !Object.isFrozen(manifest.targetPaths)
+      || !Object.isFrozen(manifest.optionalTargets)
       || !Object.isFrozen(manifest.missingTargets)
       || !Object.isFrozen(manifest.manifest)
-      || manifest.targetCount !== plan.trustTargets.length) {
+      || manifest.targetCount !== targets.length
+      || manifest.inspectedObjectCount !== manifest.manifest.length) {
       return false;
     }
-    const expectedTargets = plan.trustTargets.map((target) => path.resolve(target)).sort();
+    const expectedTargets = targets.map((target) => path.resolve(target)).sort();
+    const expectedOptionalTargets = optionalTargets.map((target) => path.resolve(target)).sort();
     if (new Set(expectedTargets).size !== expectedTargets.length
+      || new Set(expectedOptionalTargets).size !== expectedOptionalTargets.length
+      || expectedOptionalTargets.some((target) => !expectedTargets.includes(target))
       || expectedTargets.length !== manifest.targetPaths.length
-      || expectedTargets.some((target, index) => target !== manifest.targetPaths[index])) {
-      return false;
-    }
-    const expectedPathSet = new Set(expectedTargets);
-    const expectedOptionalTargets = (plan.optionalTrustTargets || []).map((target) => path.resolve(target)).sort();
-    if (new Set(expectedOptionalTargets).size !== expectedOptionalTargets.length
+      || expectedTargets.some((target, index) => target !== manifest.targetPaths[index])
       || expectedOptionalTargets.length !== manifest.optionalTargets.length
       || expectedOptionalTargets.some((target, index) => target !== manifest.optionalTargets[index])) {
       return false;
     }
+
+    const expectedPathSet = new Set(expectedTargets);
     const optionalPathSet = new Set(expectedOptionalTargets);
-    const inspectedPaths = new Set(manifest.manifest.map((entry) => entry?.path));
     const missingPaths = new Set(manifest.missingTargets);
-    if (inspectedPaths.size !== manifest.manifest.length
-      || missingPaths.size !== manifest.missingTargets.length
-      || inspectedPaths.size + missingPaths.size !== expectedPathSet.size
-      || [...inspectedPaths].some((target) => !expectedPathSet.has(target) || missingPaths.has(target))
-      || [...missingPaths].some((target) => !expectedPathSet.has(target) || !optionalPathSet.has(target))) {
+    const inspectedPaths = new Set();
+    const directoryRoots = new Set();
+    for (const entry of manifest.manifest) {
+      if (!entry || !Object.isFrozen(entry) || typeof entry.path !== 'string'
+        || (entry.objectType !== 'file' && entry.objectType !== 'directory')
+        || inspectedPaths.has(entry.path)) {
+        return false;
+      }
+      inspectedPaths.add(entry.path);
+      if (entry.objectType === 'directory') directoryRoots.add(entry.path);
+    }
+    if (missingPaths.size !== manifest.missingTargets.length
+      || [...missingPaths].some((target) => !expectedPathSet.has(target)
+        || !optionalPathSet.has(target) || inspectedPaths.has(target))) {
       return false;
     }
-    return expectedTargets.every((target) => inspectedPaths.has(target) || missingPaths.has(target))
-      && manifest.manifest.every((entry) => entry && Object.isFrozen(entry)
-        && typeof entry.path === 'string'
-        && (entry.objectType === 'file' || entry.objectType === 'directory'))
-      && manifest.missingTargets.every((target) => typeof target === 'string');
+    for (const target of expectedTargets) {
+      if (!missingPaths.has(target) && !inspectedPaths.has(target)) return false;
+    }
+    for (const inspectedPath of inspectedPaths) {
+      const isRequestedTarget = expectedPathSet.has(inspectedPath);
+      const isDescendantOfAuditedDirectory = [...directoryRoots].some((root) =>
+        inspectedPath !== root && inspectedPath.startsWith(root + path.sep)
+      );
+      if (!isRequestedTarget && !isDescendantOfAuditedDirectory) return false;
+    }
+    return true;
+  }
+
+  function hasCompleteCleanupTrustManifest(plan, manifest) {
+    return Boolean(plan && hasCompleteStorageTrustManifest(
+      plan.trustTargets,
+      plan.optionalTrustTargets || [],
+      manifest
+    ));
   }
 
   function preflightSystemCleanupPlan(plan) {
@@ -4413,6 +4438,13 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         erpDbPath: targetErpDbPath,
         erpSidecars,
         appTargets,
+        optionalTrustTargets: Object.freeze([
+          ...booksSidecars,
+          ...(preRestoreBackupPath ? [preRestoreBackupPath] : []),
+          attachmentsDir,
+          ...(targetErpDbPath ? [targetErpDbPath, ...erpSidecars] : []),
+          ...appTargets.flatMap((target) => [target.destDir, target.destPath, ...target.sidecars]),
+        ]),
       });
     };
 
@@ -4421,7 +4453,6 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       ...plan.booksSidecars,
       ...(plan.preRestoreBackupPath ? [plan.preRestoreBackupPath] : []),
       plan.attachmentsDir,
-      ...plan.attachmentPaths,
       ...(plan.erpDbPath ? [plan.erpDbPath, ...plan.erpSidecars] : []),
       ...plan.appTargets.flatMap((target) => [
         target.destDir,
@@ -4481,10 +4512,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       // content before closing the context or creating the safety backup.
       const restoreTrustTargets = buildRestoreTrustTargets(restorePlan);
       const trustManifest = options.storageTrustAuditor?.auditTargets
-        ? options.storageTrustAuditor.auditTargets(restoreTrustTargets)
+        ? options.storageTrustAuditor.auditTargets(restoreTrustTargets, { optionalTargets: restorePlan.optionalTrustTargets })
         : null;
       if (options.requireStorageTrust === true
-        && (!trustManifest || trustManifest.targetCount !== restoreTrustTargets.length || !Object.isFrozen(trustManifest))) {
+        && !hasCompleteStorageTrustManifest(restoreTrustTargets, restorePlan.optionalTrustTargets, trustManifest)) {
         throw new Error('A complete immutable Catalog storage trust manifest is required for restore-overwrite.');
       }
 
