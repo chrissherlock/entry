@@ -4797,17 +4797,25 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       }
     }
 
-    const slug = generateUniqueSlug(finalName);
-    const dbFilename = `${slug}.db`;
-    const attachmentsDirname = path.join(slug, 'attachments');
-    const dbPath = path.join(systemsDir, dbFilename);
-    const attachmentsDir = path.join(systemsDir, attachmentsDirname);
+    let provisioningReservation = null;
+    let slug = '';
+    let dbFilename = '';
+    let attachmentsDirname = '';
+    let dbPath = '';
+    let attachmentsDir = '';
+    let registered = null;
 
     try {
-      fs.writeFileSync(dbPath, dbBytes);
-      writeAttachments(attachmentsDir);
+      provisioningReservation = reserveNewSystemPaths(finalName);
+      ({ slug, dbFilename, attachmentsDirname } = provisioningReservation);
+      dbPath = resolveSafePath(resolvedDataDir, `systems/${dbFilename}`);
+      attachmentsDir = resolveSafePath(resolvedDataDir, `systems/${attachmentsDirname}`);
+      const systemDirectory = resolveSafePath(resolvedDataDir, `systems/${slug}`);
+      fs.mkdirSync(systemDirectory);
+      fs.writeFileSync(dbPath, dbBytes, { flag: 'wx' });
+      writeNewAttachments(attachmentsDir);
 
-      // Open restored DB, ensure migrations, and sync ledger #1's name with finalName
+      // Open restored DB, ensure migrations, and sync ledger #1's name with finalName.
       const db = createDatabase(dbPath, { attachmentsDir });
       try {
         db.prepare('UPDATE ledgers SET name = ? WHERE id = 1').run(finalName);
@@ -4815,7 +4823,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         db.close();
       }
 
-      const registered = registerExistingSystemFile({
+      registered = registerExistingSystemFile({
         slug,
         name: finalName,
         dbFilename,
@@ -4828,32 +4836,38 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         description: validatedLedgerMeta.description || '',
         isArchived: false,
         isTutorial: /mazo\s*resells|^tutorial:/i.test(finalName),
+        enabledModules: Array.isArray(manifest?.system?.enabledModules) ? manifest.system.enabledModules : null,
+        provisioningReservation,
       });
 
       const { erpDbPath: newErpDbPath } = getSystemPaths(registered);
       closeSystemContext(registered.slug);
-      writeErpAndAppDbs(registered.slug, newErpDbPath);
+      writeErpAndAppDbs(registered.slug, newErpDbPath, provisioningReservation);
+      getSystemContext(registered.slug);
 
       recordCatalogEvent(actorUsername, 'system.restore', registered.slug, registered.name, {
         attachmentsRestored: attachmentFiles.length,
         erpRestored: Boolean(erpDbBytes),
         appDbsRestored: appDbEntries.map((a) => a.appDir),
         sourceName: manifest?.system?.name || validatedLedgerMeta.name,
+        pathGenerationId: registered.pathGenerationId,
+      });
+      pathReservations.transition({
+        generationId: provisioningReservation.generationId,
+        erpGuid: provisioningReservation.erpGuid,
+        action: 'activate',
       });
 
       return {
-        system: registered,
+        system: getSystemById(registered.id),
         attachmentsRestored: attachmentFiles.length,
         erpRestored: Boolean(erpDbBytes),
         appDbsRestored: appDbEntries.map((a) => a.appDir),
         mode: 'new',
       };
     } catch (err) {
-      closeSystemContext(slug);
-      fs.rmSync(dbPath, { force: true });
-      fs.rmSync(`${dbPath}-wal`, { force: true });
-      fs.rmSync(`${dbPath}-shm`, { force: true });
-      fs.rmSync(path.join(systemsDir, slug), { recursive: true, force: true });
+      if (slug) closeSystemContext(slug);
+      cleanupProvisioningGeneration(provisioningReservation);
       throw err;
     }
   }
