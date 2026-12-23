@@ -50,7 +50,13 @@ export function auditCatalogStorageTargets({
     throw new Error('DATA_DIR must be canonical before Catalog storage trust auditing: ' + dataDir);
   }
   const targetList = Object.freeze([...targets]);
+  const canonicalTargets = targetList.map((target) => assertContainedTarget(canonicalDataDir, target));
+  const duplicateTargets = canonicalTargets.filter((target, index) => canonicalTargets.indexOf(target) !== index);
+  if (duplicateTargets.length) {
+    throw new Error('Catalog trust target list contains duplicate normalized paths: ' + [...new Set(duplicateTargets)].join(', '));
+  }
   const manifestByPath = new Map();
+  const missingTargets = [];
 
   const inspectDirectoryAncestor = (target) => {
     const stat = fsApi.lstatSync(target);
@@ -80,7 +86,9 @@ export function auditCatalogStorageTargets({
       try {
         inspectDirectoryAncestor(current);
       } catch (error) {
-        if (isMissing(error)) break;
+        if (isMissing(error)) {
+          throw new Error('Catalog destructive target has a missing intermediate directory: ' + current);
+        }
         throw error;
       }
     }
@@ -89,7 +97,10 @@ export function auditCatalogStorageTargets({
     try {
       stat = fsApi.lstatSync(target);
     } catch (error) {
-      if (isMissing(error)) continue;
+      if (isMissing(error)) {
+        missingTargets.push(target);
+        continue;
+      }
       throw error;
     }
 
@@ -119,9 +130,13 @@ export function auditCatalogStorageTargets({
   const manifest = Object.freeze([...manifestByPath.values()].sort((a, b) =>
     a.path.localeCompare(b.path)
   ));
+  const frozenMissingTargets = Object.freeze(missingTargets.sort((a, b) => a.localeCompare(b)));
+  const frozenTargetPaths = Object.freeze([...canonicalTargets].sort((a, b) => a.localeCompare(b)));
   return Object.freeze({
     dataDir: canonicalDataDir,
-    targetCount: targetList.length,
+    targetCount: frozenTargetPaths.length,
+    targetPaths: frozenTargetPaths,
+    missingTargets: frozenMissingTargets,
     inspectedObjectCount: manifest.length,
     manifest,
   });
