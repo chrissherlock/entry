@@ -358,3 +358,8 @@ A review of the extracted object-inspector APIs found that a future caller could
 ### 2026-12-24 — Preserve existing verifier error contracts
 
 The second CI run found that extracting the macOS object inspector had changed the established error wording for invalid DATA_DIR directory components, causing two existing regression tests to fail. Linux and macOS inspectors now preserve the prior directory-path wording and use separate wording for invalid regular-file objects. The second CI run is failed evidence; rerun is required.
+
+
+### 2026-12-24 — Catalog destructive preflight must precede logical deletion
+
+A source trace of the Catalog lifecycle refined the #780 integration order. \`deleteSystem()\` currently commits deletion of the Catalog system/module rows before invoking \`cleanupSystemFilesAndModules()\`. A trust check added only inside cleanup would therefore be too late: failure could orphan tenant files. The complete filesystem target manifest must be built and trust-checked before the Catalog deletion transaction, context closure/listener notification, and first filesystem mutation. Restore-overwrite likewise requires preflight after its immutable restore plan is built but before context closure or any backup/write/remove operation. This is an outstanding implementation requirement, not an implemented control.
