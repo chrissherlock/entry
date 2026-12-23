@@ -2221,14 +2221,14 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     }
   }
 
-  function scopeProvisioningOperationKey(scope, rawKey, context = '') {
+  function scopeProvisioningOperationKey(scope, rawKey) {
     const cleanKey = String(rawKey || '').trim();
     if (!cleanKey) return null;
     if (cleanKey.length > 256) {
       throw new LedgerError('Idempotency-Key must not exceed 256 characters.', 400, 'INVALID_IDEMPOTENCY_KEY');
     }
     const digest = crypto.createHash('sha256')
-      .update(String(scope) + '\\0' + String(context) + '\\0' + cleanKey)
+      .update(String(scope) + '\\0' + cleanKey)
       .digest('hex');
     return `catalog-${scope}:${digest}`;
   }
@@ -2277,10 +2277,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     };
   }
 
-  function reserveNewSystemPaths(name, operationKey = null) {
+  function reserveNewSystemPaths(name, operationKey = null, requestFingerprint = null) {
     const cleanOperationKey = operationKey || `catalog-provision:${crypto.randomUUID()}`;
     const existingGeneration = operationKey
-      ? pathReservations.readByOperationKey({ operationKey: cleanOperationKey })
+      ? pathReservations.readByOperationKey({ operationKey: cleanOperationKey, requestFingerprint })
       : null;
 
     if (existingGeneration) {
@@ -2319,6 +2319,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         operationKey: cleanOperationKey,
         erpGuid: existingReservation.erpGuid,
         targets: existingReservation.targets,
+        requestFingerprint,
       });
       if (retried.operationReused) {
         if (retried.lifecycleState === 'active') {
@@ -2378,6 +2379,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           operationKey: cleanOperationKey,
           erpGuid,
           targets,
+          requestFingerprint,
         });
         if (generation.operationReused) {
           if (generation.lifecycleState === 'active') {
@@ -2667,23 +2669,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     internalOptions = {}
   ) {
     const cleanName = typeof name === 'string' ? name.trim() : '';
-    const scopedOperationKey = internalOptions?.preScopedOperationKey
-      ? provisioningOperationKey
-      : scopeProvisioningOperationKey('create', provisioningOperationKey, cleanName);
-    const existingOperation = scopedOperationKey
-      ? pathReservations.readByOperationKey({ operationKey: scopedOperationKey })
-      : null;
-    const existingOperationSystem = existingOperation
-      ? catalogDb.prepare('SELECT id, name FROM systems WHERE path_generation_id = ? AND erp_guid = ?')
-        .get(existingOperation.generationId, existingOperation.erpGuid)
-      : null;
     const deferPathGenerationActivation = Boolean(internalOptions?.deferPathGenerationActivation);
     if (!cleanName || cleanName.length > 80) {
       throw new LedgerError('System name is required (1–80 characters).', 400);
-    }
-    const dup = catalogDb.prepare('SELECT id FROM systems WHERE name = ?').get(cleanName);
-    if (dup && (!existingOperationSystem || existingOperationSystem.id !== dup.id || existingOperationSystem.name !== cleanName)) {
-      throw new LedgerError(`A bookkeeping system named "${cleanName}" already exists.`, 409);
     }
 
     const catSettings = getCatalogSettings();
@@ -2758,6 +2746,52 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       }
     }
 
+    const adminFingerprint = adminSpec
+      ? (() => {
+          const { password, ...identity } = adminSpec;
+          return {
+            ...identity,
+            passwordDigest: crypto.createHash('sha256').update(password, 'utf8').digest('hex'),
+          };
+        })()
+      : null;
+    const requestFingerprint = internalOptions?.preScopedRequestFingerprint || {
+      operation: 'create',
+      name: cleanName,
+      currency: cleanCurrency,
+      accountingMethod: cleanMethod,
+      fiscalYearStart,
+      fiscalYearEnd,
+      fiscalYearStartMonth,
+      description: String(description || ''),
+      accounts,
+      openingDate,
+      openingDescription,
+      openingBalances,
+      initialAdmin: adminFingerprint,
+      isTutorial: Boolean(isTutorial),
+      environment: normalizeEnvironment(environment),
+      pipelineId: pipelineId ? Number(pipelineId) : null,
+      enabledModules: Array.isArray(enabledModules)
+        ? [...new Set(enabledModules.map((module) => String(module || '').trim().toLowerCase()))].sort()
+        : null,
+      provisionModulesNow: provisionModulesNow !== false,
+    };
+    const scopedOperationKey = internalOptions?.preScopedOperationKey
+      ? provisioningOperationKey
+      : scopeProvisioningOperationKey('create', provisioningOperationKey);
+    const existingOperation = scopedOperationKey
+      ? pathReservations.readByOperationKey({ operationKey: scopedOperationKey, requestFingerprint })
+      : null;
+    const existingOperationSystem = existingOperation
+      ? catalogDb.prepare('SELECT id, name FROM systems WHERE path_generation_id = ? AND erp_guid = ?')
+        .get(existingOperation.generationId, existingOperation.erpGuid)
+      : null;
+    const dup = catalogDb.prepare('SELECT id FROM systems WHERE name = ?').get(cleanName);
+    if (dup && (!existingOperationSystem || existingOperationSystem.id !== dup.id || existingOperationSystem.name !== cleanName)) {
+      throw new LedgerError(`A bookkeeping system named "${cleanName}" already exists.`, 409);
+    }
+
     let provisioningReservation = null;
     let slug = '';
     let dbFilename = '';
@@ -2767,7 +2801,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     let db = null;
     let registered = null;
     try {
-      provisioningReservation = reserveNewSystemPaths(cleanName, scopedOperationKey);
+      provisioningReservation = reserveNewSystemPaths(cleanName, scopedOperationKey, requestFingerprint);
       if (provisioningReservation.existing && provisioningReservation.lifecycleState === 'active') {
         const existingRow = catalogDb.prepare(
           'SELECT id FROM systems WHERE path_generation_id = ? AND erp_guid = ?'
@@ -3835,13 +3869,45 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     if (cleanName.length > 80) {
       throw new LedgerError('Cloned system name must be 1–80 characters.', 400);
     }
-    const scopedOperationKey = scopeProvisioningOperationKey(
-      'clone',
-      provisioningOperationKey,
-      `${sourceId}:${cleanMode}:${cleanName}`,
-    );
+    const hasSelectedUsers = Array.isArray(selectedUserIds) && selectedUserIds.length > 0;
+    const needsDevPassword =
+      cleanMode === 'deidentified' ||
+      cleanPwMode === 'temp_password_force_change' ||
+      (cleanMode === 'structure_only' && (!hasSelectedUsers || Boolean(disableMigratedUntilConfirmed)));
+    const effectiveDevPassword =
+      typeof devPassword === 'string' && devPassword.length >= 8
+        ? devPassword
+        : !needsDevPassword
+          ? crypto.randomBytes(16).toString('hex')
+          : '';
+    const minDevPwLen = getEffectiveMinPasswordLength(8);
+    if (!effectiveDevPassword || effectiveDevPassword.length < minDevPwLen || effectiveDevPassword.length > 128) {
+      throw new LedgerError(`Password must be ${minDevPwLen}–128 characters long.`, 400);
+    }
+
+    const effectivePipelineId =
+      pipelineId !== undefined ? (pipelineId ? Number(pipelineId) : null) : source.pipelineId;
+    const scopedOperationKey = scopeProvisioningOperationKey('clone', provisioningOperationKey);
+    const requestFingerprint = {
+      operation: 'clone',
+      sourceErpGuid: source.erpGuid,
+      cloneMode: cleanMode,
+      environment: cleanEnv,
+      name: cleanName,
+      confirmUnmaskedData: Boolean(confirmUnmaskedData),
+      selectedUserIds: hasSelectedUsers
+        ? [...new Set(selectedUserIds.map((id) => Number(id)).filter((id) => Number.isInteger(id) && id > 0))].sort((a, b) => a - b)
+        : null,
+      userPasswordMode: cleanPwMode,
+      disableMigratedUntilConfirmed: Boolean(disableMigratedUntilConfirmed),
+      pipelineId: effectivePipelineId,
+      devAdminUsername: String(devAdminUsername || 'admin').trim() || 'admin',
+      devPasswordDigest: typeof devPassword === 'string' && devPassword.length >= 8
+        ? crypto.createHash('sha256').update(devPassword, 'utf8').digest('hex')
+        : null,
+    };
     const existingOperation = scopedOperationKey
-      ? pathReservations.readByOperationKey({ operationKey: scopedOperationKey })
+      ? pathReservations.readByOperationKey({ operationKey: scopedOperationKey, requestFingerprint })
       : null;
     const existingOperationSystem = existingOperation
       ? catalogDb.prepare('SELECT id, name FROM systems WHERE path_generation_id = ? AND erp_guid = ?')
@@ -3865,24 +3931,6 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         operationAlreadyCompleted: true,
       };
     }
-    const hasSelectedUsers = Array.isArray(selectedUserIds) && selectedUserIds.length > 0;
-    const needsDevPassword =
-      cleanMode === 'deidentified' ||
-      cleanPwMode === 'temp_password_force_change' ||
-      (cleanMode === 'structure_only' && (!hasSelectedUsers || Boolean(disableMigratedUntilConfirmed)));
-    const effectiveDevPassword =
-      typeof devPassword === 'string' && devPassword.length >= 8
-        ? devPassword
-        : !needsDevPassword
-          ? crypto.randomBytes(16).toString('hex')
-          : '';
-    const minDevPwLen = getEffectiveMinPasswordLength(8);
-    if (!effectiveDevPassword || effectiveDevPassword.length < minDevPwLen || effectiveDevPassword.length > 128) {
-      throw new LedgerError(`Password must be ${minDevPwLen}–128 characters long.`, 400);
-    }
-
-    const effectivePipelineId =
-      pipelineId !== undefined ? (pipelineId ? Number(pipelineId) : null) : source.pipelineId;
 
     if (cleanMode === 'structure_only') {
       // Extract clean configuration snapshot and apply to a brand-new empty DB
@@ -3909,7 +3957,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           provisioningOperationKey: scopedOperationKey,
         },
         actorUsername,
-        { deferPathGenerationActivation: true, preScopedOperationKey: true }
+        { deferPathGenerationActivation: true, preScopedOperationKey: true, preScopedRequestFingerprint: requestFingerprint }
       );
       if (created.provisioningOperationReplayed) {
         return {
@@ -3989,7 +4037,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     let sourceUnmaskedAuditDetails = null;
     let sourceUnmaskedAuditAt = null;
     try {
-      provisioningReservation = reserveNewSystemPaths(cleanName, scopedOperationKey);
+      provisioningReservation = reserveNewSystemPaths(cleanName, scopedOperationKey, requestFingerprint);
       ({ slug, dbFilename, attachmentsDirname } = provisioningReservation);
       tgtDbPath = resolveCatalogStoragePath(resolvedDataDir, `systems/${dbFilename}`);
       tgtAttachmentsDir = resolveCatalogStoragePath(resolvedDataDir, `systems/${attachmentsDirname}`);
@@ -4906,7 +4954,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
   function restoreSystemFromZip(
     zipBuffer,
-    { nameOverride = '', overwriteSystemId = null } = {},
+    { nameOverride = '', overwriteSystemId = null, provisioningOperationKey = null } = {},
     actorUsername = 'admin'
   ) {
     const entries = parseZipBuffer(zipBuffer);
@@ -5172,6 +5220,38 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       String(validatedLedgerMeta.name || '').trim() ||
       'Restored System';
 
+    const scopedOperationKey = overwriteSystemId === null || overwriteSystemId === undefined
+      ? scopeProvisioningOperationKey('restore', provisioningOperationKey)
+      : null;
+    const requestFingerprint = {
+      operation: 'restore-as-new',
+      archiveSha256: crypto.createHash('sha256').update(zipBuffer).digest('hex'),
+      nameOverride: String(nameOverride || '').trim(),
+      archiveSystemName: String(manifest?.system?.name || '').trim(),
+      validatedLedgerName: String(validatedLedgerMeta.name || '').trim(),
+    };
+    const existingOperation = scopedOperationKey
+      ? pathReservations.readByOperationKey({ operationKey: scopedOperationKey, requestFingerprint })
+      : null;
+    if (existingOperation?.lifecycleState === 'active') {
+      const existingRow = catalogDb.prepare(
+        'SELECT id FROM systems WHERE path_generation_id = ? AND erp_guid = ?'
+      ).get(existingOperation.generationId, existingOperation.erpGuid);
+      if (!existingRow) {
+        throw new LedgerError('The completed restore operation has no matching Catalog system row.', 500, 'PROVISIONING_RESULT_MISSING');
+      }
+      const existingSystem = getSystemById(existingRow.id);
+      getSystemContext(existingSystem.slug);
+      return {
+        system: { ...existingSystem, provisioningOperationReplayed: true },
+        attachmentsRestored: attachmentFiles.length,
+        erpRestored: Boolean(erpDbBytes),
+        appDbsRestored: appDbEntries.map((entry) => entry.appDir),
+        mode: 'new',
+        operationAlreadyCompleted: true,
+      };
+    }
+
     let finalName = rawDesiredName.slice(0, 80);
     if (catalogDb.prepare('SELECT id FROM systems WHERE name = ?').get(finalName)) {
       const base = rawDesiredName.slice(0, 65);
@@ -5192,7 +5272,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     let registered = null;
 
     try {
-      provisioningReservation = reserveNewSystemPaths(finalName);
+      provisioningReservation = reserveNewSystemPaths(finalName, scopedOperationKey, requestFingerprint);
       ({ slug, dbFilename, attachmentsDirname } = provisioningReservation);
       dbPath = resolveCatalogStoragePath(resolvedDataDir, `systems/${dbFilename}`);
       attachmentsDir = resolveCatalogStoragePath(resolvedDataDir, `systems/${attachmentsDirname}`);

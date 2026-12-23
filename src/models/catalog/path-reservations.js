@@ -31,6 +31,40 @@ function hmac(secret, purpose, value) {
     .update(purpose, 'utf8').update('\0').update(value, 'utf8').digest('hex');
 }
 
+function canonicalRequestJson(value, depth = 0) {
+  if (depth > 32) throw validationError('Idempotency request data is nested too deeply.');
+  if (value === null || value === undefined) return 'null';
+  if (typeof value === 'string' || typeof value === 'boolean') return JSON.stringify(value);
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) throw validationError('Idempotency request data contains a non-finite number.');
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return '[' + value.map((item) => canonicalRequestJson(item, depth + 1)).join(',') + ']';
+  }
+  if (typeof value === 'object') {
+    const prototype = Object.getPrototypeOf(value);
+    if (prototype !== Object.prototype && prototype !== null) {
+      throw validationError('Idempotency request data must contain only plain JSON objects.');
+    }
+    const keys = Object.keys(value).filter((key) => value[key] !== undefined).sort();
+    return '{' + keys.map((key) =>
+      JSON.stringify(key) + ':' + canonicalRequestJson(value[key], depth + 1)
+    ).join(',') + '}';
+  }
+  throw validationError('Idempotency request data must be JSON-compatible.');
+}
+
+function deriveRequestHmac(secret, requestFingerprint, manifestHmac) {
+  const canonical = requestFingerprint === undefined || requestFingerprint === null
+    ? 'manifest:' + manifestHmac
+    : canonicalRequestJson(requestFingerprint);
+  if (Buffer.byteLength(canonical, 'utf8') > 1024 * 1024) {
+    throw validationError('Idempotency request data exceeds the 1 MiB limit.');
+  }
+  return hmac(secret, 'catalog-path-request-v1', canonical);
+}
+
 function cleanIdentity(value, label) {
   if (typeof value !== 'string') throw validationError(label + ' is required.');
   const clean = value.trim();
@@ -185,14 +219,39 @@ function validateCleanupProof(proof, generation, allowedOutcomes) {
  * Must run inside createCatalog()'s existing startup write transaction.
  */
 export function ensureCatalogPathReservationApiSchema(db) {
-  db.exec("CREATE TABLE IF NOT EXISTS catalog_path_operations (operation_key_hmac TEXT PRIMARY KEY CHECK (length(operation_key_hmac) = 64 AND operation_key_hmac NOT GLOB '*[^0-9a-f]*'), generation_id TEXT NOT NULL UNIQUE REFERENCES catalog_path_generations(generation_id) ON DELETE RESTRICT, erp_guid TEXT NOT NULL, manifest_hmac TEXT NOT NULL CHECK (length(manifest_hmac) = 64 AND manifest_hmac NOT GLOB '*[^0-9a-f]*'), created_at TEXT NOT NULL); CREATE INDEX IF NOT EXISTS idx_catalog_path_operations_erp_guid ON catalog_path_operations(erp_guid);");
+  db.exec("CREATE TABLE IF NOT EXISTS catalog_path_operations (operation_key_hmac TEXT PRIMARY KEY CHECK (length(operation_key_hmac) = 64 AND operation_key_hmac NOT GLOB '*[^0-9a-f]*'), generation_id TEXT NOT NULL UNIQUE REFERENCES catalog_path_generations(generation_id) ON DELETE RESTRICT, erp_guid TEXT NOT NULL, manifest_hmac TEXT NOT NULL CHECK (length(manifest_hmac) = 64 AND manifest_hmac NOT GLOB '*[^0-9a-f]*'), request_hmac TEXT NOT NULL DEFAULT '' CHECK (request_hmac = '' OR (length(request_hmac) = 64 AND request_hmac NOT GLOB '*[^0-9a-f]*')), created_at TEXT NOT NULL); CREATE INDEX IF NOT EXISTS idx_catalog_path_operations_erp_guid ON catalog_path_operations(erp_guid);");
+
+  const operationColumns = new Set(
+    db.prepare('PRAGMA table_info(catalog_path_operations)').all().map((column) => column.name)
+  );
+  if (!operationColumns.has('request_hmac')) {
+    db.exec("ALTER TABLE catalog_path_operations ADD COLUMN request_hmac TEXT NOT NULL DEFAULT ''");
+  }
+
+  // Existing records predate request fingerprints. Bind them to their existing
+  // manifest fingerprint, so legacy API callers can still retry the exact
+  // manifest while new route callers fail closed if semantic request data
+  // cannot be verified.
+  const secret = readSecret(db);
+  const legacyOperations = db.prepare(
+    "SELECT operation_key_hmac, manifest_hmac FROM catalog_path_operations WHERE request_hmac = ''"
+  ).all();
+  const updateLegacyRequest = db.prepare(
+    'UPDATE catalog_path_operations SET request_hmac = ? WHERE operation_key_hmac = ?'
+  );
+  for (const operation of legacyOperations) {
+    updateLegacyRequest.run(
+      deriveRequestHmac(secret, null, operation.manifest_hmac),
+      operation.operation_key_hmac
+    );
+  }
 
   const currentVersion = Number(db.prepare('SELECT MAX(version) AS version FROM catalog_path_schema_migrations').get()?.version || 0);
-  if (currentVersion > 4) {
+  if (currentVersion > 5) {
     throw new Error('Catalog path-reservation schema version ' + currentVersion + ' is newer than this application supports.');
   }
-  db.prepare('INSERT OR IGNORE INTO catalog_path_schema_migrations (version, applied_at) VALUES (2, ?)')
-    .run(new Date().toISOString());
+  db.prepare('INSERT OR IGNORE INTO catalog_path_schema_migrations (version, applied_at) VALUES (2, ?)').run(new Date().toISOString());
+  db.prepare('INSERT OR IGNORE INTO catalog_path_schema_migrations (version, applied_at) VALUES (5, ?)').run(new Date().toISOString());
 }
 
 export function createCatalogPathReservations({ catalogDb, withCatalogTransaction }) {
@@ -200,7 +259,7 @@ export function createCatalogPathReservations({ catalogDb, withCatalogTransactio
     throw new TypeError('Catalog path reservations require a Catalog database and transaction wrapper.');
   }
 
-  function acquire({ operationKey, erpGuid: rawErpGuid, targets: rawTargets } = {}) {
+  function acquire({ operationKey, erpGuid: rawErpGuid, targets: rawTargets, requestFingerprint = null } = {}) {
     if (typeof operationKey !== 'string' || !operationKey.trim() || operationKey.length > MAX_OPERATION_KEY_LENGTH) {
       throw validationError('Operation key must be a non-empty string of at most ' + MAX_OPERATION_KEY_LENGTH + ' characters.');
     }
@@ -220,11 +279,12 @@ export function createCatalogPathReservations({ catalogDb, withCatalogTransactio
         }));
         const manifestHmac = hmac(secret, 'catalog-path-manifest-v1', JSON.stringify(manifest));
         const operationKeyHmac = hmac(secret, 'catalog-path-operation-v1', cleanOperationKey);
+        const requestHmac = deriveRequestHmac(secret, requestFingerprint, manifestHmac);
 
-        const existingOperation = catalogDb.prepare('SELECT generation_id, erp_guid, manifest_hmac FROM catalog_path_operations WHERE operation_key_hmac = ?')
+        const existingOperation = catalogDb.prepare('SELECT generation_id, erp_guid, manifest_hmac, request_hmac FROM catalog_path_operations WHERE operation_key_hmac = ?')
           .get(operationKeyHmac);
         if (existingOperation) {
-          if (existingOperation.erp_guid !== erpGuid || existingOperation.manifest_hmac !== manifestHmac) {
+          if (existingOperation.erp_guid !== erpGuid || existingOperation.manifest_hmac !== manifestHmac || existingOperation.request_hmac !== requestHmac) {
             throw new CatalogPathReservationError('IDEMPOTENCY_KEY_REUSED', 'This operation key is already bound to a different ERP identity or target manifest.', 409);
           }
           const existing = readGenerationInTransaction(catalogDb, existingOperation.generation_id, erpGuid);
@@ -258,14 +318,14 @@ export function createCatalogPathReservations({ catalogDb, withCatalogTransactio
 
         if (existingOperation) {
           const operationUpdate = catalogDb.prepare(
-            'UPDATE catalog_path_operations SET generation_id = ?, erp_guid = ?, manifest_hmac = ?, created_at = ? WHERE operation_key_hmac = ?'
-          ).run(generationId, erpGuid, manifestHmac, now, operationKeyHmac);
+            'UPDATE catalog_path_operations SET generation_id = ?, erp_guid = ?, manifest_hmac = ?, request_hmac = ?, created_at = ? WHERE operation_key_hmac = ?'
+          ).run(generationId, erpGuid, manifestHmac, requestHmac, now, operationKeyHmac);
           if (Number(operationUpdate.changes) !== 1) {
             throw new CatalogPathReservationError('IDEMPOTENCY_RECORD_STALE', 'The provisioning retry record changed during acquisition.', 409);
           }
         } else {
-          catalogDb.prepare('INSERT INTO catalog_path_operations (operation_key_hmac, generation_id, erp_guid, manifest_hmac, created_at) VALUES (?, ?, ?, ?, ?)')
-            .run(operationKeyHmac, generationId, erpGuid, manifestHmac, now);
+          catalogDb.prepare('INSERT INTO catalog_path_operations (operation_key_hmac, generation_id, erp_guid, manifest_hmac, request_hmac, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+            .run(operationKeyHmac, generationId, erpGuid, manifestHmac, requestHmac, now);
         }
 
         const acquired = readGenerationInTransaction(catalogDb, generationId, erpGuid);
@@ -295,16 +355,22 @@ export function createCatalogPathReservations({ catalogDb, withCatalogTransactio
     }
   }
 
-  function readByOperationKey({ operationKey } = {}) {
+  function readByOperationKey({ operationKey, requestFingerprint } = {}) {
     if (typeof operationKey !== 'string' || !operationKey.trim() || operationKey.length > MAX_OPERATION_KEY_LENGTH) {
       throw validationError('Operation key must be a non-empty string of at most ' + MAX_OPERATION_KEY_LENGTH + ' characters.');
     }
     const secret = readSecret(catalogDb);
     const operationKeyHmac = hmac(secret, 'catalog-path-operation-v1', operationKey.trim());
     const row = catalogDb.prepare(
-      'SELECT generation_id AS generationId, erp_guid AS erpGuid FROM catalog_path_operations WHERE operation_key_hmac = ?'
+      'SELECT generation_id AS generationId, erp_guid AS erpGuid, manifest_hmac AS manifestHmac, request_hmac AS requestHmac FROM catalog_path_operations WHERE operation_key_hmac = ?'
     ).get(operationKeyHmac);
     if (!row) return null;
+    if (requestFingerprint !== undefined && requestFingerprint !== null) {
+      const expectedRequestHmac = deriveRequestHmac(secret, requestFingerprint, row.manifestHmac);
+      if (row.requestHmac !== expectedRequestHmac) {
+        throw new CatalogPathReservationError('IDEMPOTENCY_KEY_REUSED', 'This Idempotency-Key is already bound to a different request.', 409);
+      }
+    }
     const generation = read({ generationId: row.generationId, erpGuid: row.erpGuid });
     return generation ? Object.freeze({ ...generation, operationReused: true }) : null;
   }
