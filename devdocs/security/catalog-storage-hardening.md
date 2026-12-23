@@ -346,3 +346,12 @@ Added \`scripts/audit-catalog-descendant-trust.mjs\` as a platform-neutral trave
 Focused tests cover nested traversal/order, unsafe-directory stop-before-descent, symlink rejection/outside sentinel preservation, unsupported objects, enumeration errors, bounds and non-canonical roots.
 
 **Important boundary:** this is a traversal primitive, not yet the complete #780 control. The platform-specific inspectors are not yet wired into a production caller; the caller must also verify the external ancestor chain, and destructive operations still need to validate the complete immutable target manifest before the first mutation. Path-based traversal does not claim same-UID or privileged-actor race protection. Tests have been authored but not yet executed. No acceptance criterion is marked complete.
+
+
+## 16. Linux trust-context extraction — 24 December 2026
+
+The Linux implementation now exports \`createLinuxDataPathTrustContext()\`. It resolves the configured service UID/GID, enumerates local accounts and supplementary group memberships, and establishes the NSS completeness check once per audit invocation. The returned frozen context exposes an \`inspectObject()\` callback that reuses the existing object-level policy for each directory or regular file.
+
+The DATA_DIR wrapper now uses this same context, preserving its public contract. A focused test verifies that a single context can inspect a regular-file descendant. This provides the adapter required for the shared recursive auditor without repeating NSS/group discovery per object.
+
+The recursive auditor is still not connected to the platform context by a production-facing orchestration function, and macOS context wiring plus destructive-operation preflight remain outstanding. No test execution is claimed by this document update.
