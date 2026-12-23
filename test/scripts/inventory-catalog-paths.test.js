@@ -99,6 +99,8 @@ test('Catalog path inventory detects duplicate attachment ownership and unsafe p
     try {
       db.prepare('UPDATE systems SET attachments_dirname = ?, db_filename = ? WHERE id = ?')
         .run(systems[0].attachmentsDirname, '../outside-books.db', systems[1].id);
+      db.prepare('UPDATE erp_modules SET erp_guid = ? WHERE erp_guid = ? AND module_type = ?')
+        .run('orphan-erp-guid', systems[0].erpGuid, 'leases');
     } finally {
       db.close();
     }
@@ -107,6 +109,7 @@ test('Catalog path inventory detects duplicate attachment ownership and unsafe p
     const findingTypes = report.findings.map((finding) => finding.type);
     assert.ok(findingTypes.includes('path-collision'));
     assert.ok(findingTypes.includes('unsafe-path'));
+    assert.ok(findingTypes.includes('ambiguous-module-owner'));
     assert.equal(fs.existsSync(path.join(path.dirname(dataDir), 'outside-books.db')), false);
   } finally {
     fs.rmSync(dataDir, { recursive: true, force: true });
