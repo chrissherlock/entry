@@ -47,6 +47,22 @@ Before creating a child:
 
 If the child cannot be described as a concrete deliverable, do not create it yet.
 
+## 2.4 Parent-first, depth-first issue-resolution workflow
+
+The issue hierarchy is an execution order, not merely a reporting structure. When asked to fix an issue, use this parent-first, depth-first sequence:
+
+1. **Reassess the current parent first.** Fetch the issue, its ancestors, existing children, linked PRs and dependencies. Confirm the current parent-level outcome and what work belongs directly to the parent.
+2. **Attempt the parent-owned work directly before descending.** Fix and verify the coherent work that can be completed in the current parent. If this satisfies the parent's own acceptance criteria and no independent child deliverables are required for that outcome, update the issue/evidence, close it only if the closure rules are met, report the result, and stop. Do not descend into unrelated or optional children merely because they exist.
+3. **Decompose only when necessary.** If the parent cannot be completed directly because distinct, independently actionable deliverables remain, first reuse suitable existing child issues; search for duplicates before creating any new ones. Create children only under section 2.3. Give each child a concrete outcome, its own hierarchical acceptance gates, dependencies and verification evidence. Add every child to the parent's register and link it from the parent's acceptance criteria/checklist in the same work session.
+4. **Select the next child in dependency order.** Work on the first unblocked child only. Apply this same parent-first assessment recursively to that child. If it needs its own children, resolve those descendants before moving to the next sibling. This is depth-first traversal: finish the current child branch before starting another sibling.
+5. **After a child is completed, return to its immediate parent.** Review the child's actual deliverable against the parent's relevant outcome; update the parent child register and checkbox only when that deliverable is accepted. Update the parent's progress dashboard and report the completed child and the parent's reassessed state. Pause for the user's **“continue”** before starting the next sibling or further branch.
+6. **Reassess the parent on return.** Determine whether the newly completed child, together with work already done, now allows the parent to be completed directly. If so, implement/verify the remaining parent-owned integration work and close only when all parent-level criteria pass. Otherwise select the next unblocked child and repeat.
+7. **Close upward, never by assumption.** A child's closure does not automatically close its parent. A parent closes only after all required child deliverables are reviewed, all child links/checklists are reconciled, and the parent's own integration/system-outcome acceptance criteria are verified. Then return to the parent's parent and repeat the same reassessment.
+
+Existing children do not automatically mean the agent should skip the parent-first assessment. Conversely, completing parent-owned work does not authorise silently ignoring required child deliverables: distinguish required children from optional/adjacent follow-up work and preserve the latter as separate tracked work. Do not process siblings in parallel or continue past the user pause point unless the user explicitly asks for a broader uninterrupted run.
+
+The acceptance-gate standard applies independently at every level: parent issues carry system outcomes and child-register checkboxes; each child carries its own deliverable and hierarchical acceptance gates. A progression instruction applies to the specifically named current issue only; it does not silently authorise batched execution of every descendant. If a child itself is too large and cohesive to split, request the same explicit progression authorisation when that child becomes the active issue.
+
 ## 3. Canonical issue body structure
 
 Use the companion template at .github/ISSUE_TEMPLATE/structured-work-item.md. Keep headings stable and in this order where applicable:
@@ -81,7 +97,7 @@ For substantial work, retain stable high-level acceptance groups (for example AC
 
 The ordinary user instruction **“Fix issue #N”** authorises the agent to begin fixing that issue. Before changing code, the agent must bring the existing issue up to this standard: inspect its current scope and dependencies; organise its acceptance criteria into stable, hierarchical outcome groups with granular sub-gates where warranted; add visible acceptance checkboxes; and create or refresh one maintained progress dashboard for substantial work. Preserve valid existing criteria and IDs where possible, and retain useful history and evidence.
 
-The agent must assess whether the work can be divided into independently deliverable child issues under section 2.3. Create children when that genuinely improves ownership, sequencing or verification; do not create artificial children merely to avoid a large but cohesive issue.
+The agent must follow the parent-first, depth-first workflow in section 2.4: assess and attempt the current parent's own work first; only then reuse/create justified children for independent deliverables; resolve one child branch at a time; update and reassess the immediate parent after each completed child; and pause for the user's “continue” before the next sibling. Apply the acceptance-gate standard separately at every level.
 
 If the issue is very large but cannot reasonably be divided into child issues, explain that the work is cohesive but substantial, ensure the issue has been converted to the hierarchical acceptance-gate format, and ask the user to authorise batched progression using this prompt:
 
@@ -176,7 +192,7 @@ Do not append a multi-page checkpoint after every tool call. Update the relevant
 
 ## 9. AI agent execution protocol
 
-1. **Read before acting:** Fetch the complete issue, parent, relevant children, linked PRs, technical documents and current source at exact refs. Do not rely on stale chat summaries when GitHub can be checked.
+1. **Read before acting:** Fetch the complete issue, its ancestors, relevant children, linked PRs, technical documents and current source at exact refs. Do not rely on stale chat summaries when GitHub can be checked. Follow section 2.4's parent-first, depth-first sequence; after each completed child, update/reassess its immediate parent, report, and wait for “continue” before the next sibling.
 2. **Classify:** Confirm standalone/parent/child role, scope, dependencies, risk and whether existing issues already cover the finding.
 3. **Baseline:** Record branch/PR state, source commit, relevant tests and known failures. Do not claim a clean baseline without checking.
 4. **Plan:** Keep next actions concise. Create children only under section 2.3.
