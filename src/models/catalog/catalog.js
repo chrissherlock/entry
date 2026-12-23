@@ -4550,6 +4550,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       replaceExisting = true,
       verifiedDirectories = null,
       createdDirectories = [],
+      createdFiles = [],
     } = {}) => {
       if (replaceExisting) {
         fs.rmSync(plan.attachmentsDir, { recursive: true, force: true });
@@ -4562,7 +4563,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         if (replaceExisting) fs.mkdirSync(path.dirname(dest), { recursive: true });
         else ensureRestoreDirectory(path.dirname(dest), verifiedDirectories, createdDirectories);
         if (replaceExisting) fs.writeFileSync(dest, attachmentFiles[index].data);
-        else fs.writeFileSync(dest, attachmentFiles[index].data, { flag: 'wx' });
+        else {
+          fs.writeFileSync(dest, attachmentFiles[index].data, { flag: 'wx' });
+          createdFiles.push(dest);
+        }
       }
     };
 
@@ -4570,6 +4574,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       replaceExisting = true,
       verifiedDirectories = null,
       createdDirectories = [],
+      createdFiles = [],
     } = {}) => {
       notifySystemDeleted(plan.targetIdentity.slug);
       if (erpDbBytes && plan.erpDbPath) {
@@ -4580,6 +4585,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           fs.writeFileSync(plan.erpDbPath, erpDbBytes);
         } else {
           fs.writeFileSync(plan.erpDbPath, erpDbBytes, { flag: 'wx' });
+          createdFiles.push(plan.erpDbPath);
         }
       }
       for (const target of plan.appTargets) {
@@ -4590,6 +4596,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           fs.writeFileSync(target.destPath, target.data);
         } else {
           fs.writeFileSync(target.destPath, target.data, { flag: 'wx' });
+          createdFiles.push(target.destPath);
         }
       }
     };
@@ -4752,13 +4759,16 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     }
 
     const createdRestoreDirectories = [];
+    const createdRestoreFiles = [];
     try {
       ensureRestoreDirectory(newSystemDir, verifiedDirectories, createdRestoreDirectories);
       fs.writeFileSync(restorePlan.booksDbPath, dbBytes, { flag: 'wx' });
+      createdRestoreFiles.push(restorePlan.booksDbPath);
       writeAttachments(restorePlan, {
         replaceExisting: false,
         verifiedDirectories,
         createdDirectories: createdRestoreDirectories,
+        createdFiles: createdRestoreFiles,
       });
 
       // Open restored DB, ensure migrations, and sync ledger #1's name with finalName
@@ -4791,6 +4801,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         replaceExisting: false,
         verifiedDirectories,
         createdDirectories: createdRestoreDirectories,
+        createdFiles: createdRestoreFiles,
       });
 
       recordCatalogEvent(actorUsername, 'system.restore', registered.slug, registered.name, {
@@ -4809,14 +4820,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       };
     } catch (err) {
       closeSystemContext(slug);
-      const createdFiles = [
-        restorePlan.booksDbPath,
-        ...restorePlan.booksSidecars,
-        ...(restorePlan.erpDbPath ? [restorePlan.erpDbPath, ...restorePlan.erpSidecars] : []),
-        ...restorePlan.appTargets.flatMap((target) => [target.destPath, ...target.sidecars]),
-      ];
-      for (const target of createdFiles) fs.rmSync(target, { force: true });
-      fs.rmSync(restorePlan.attachmentsDir, { recursive: true, force: true });
+      // Roll back only files/directories this restore attempt actually created.
+      // In particular, never remove a path merely because it was absent at preflight.
+      for (const target of [...createdRestoreFiles].reverse()) fs.rmSync(target, { force: true });
+      if (createdRestoreDirectories.includes(restorePlan.attachmentsDir)) {
+        fs.rmSync(restorePlan.attachmentsDir, { recursive: true, force: true });
+      }
       for (const directory of [...createdRestoreDirectories].reverse()) {
         try {
           fs.rmdirSync(directory);
