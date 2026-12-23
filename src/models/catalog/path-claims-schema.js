@@ -46,7 +46,7 @@ export function ensureCatalogPathClaimsSchema(db) {
       module_type TEXT,
       target_role TEXT NOT NULL,
       canonical_relative_path TEXT,
-      comparison_key TEXT NOT NULL,
+      comparison_key TEXT NOT NULL CHECK (length(comparison_key) = 64 AND comparison_key NOT GLOB '*[^0-9a-f]*'),
       component_depth INTEGER NOT NULL CHECK (component_depth > 0),
       claim_state TEXT NOT NULL CHECK (
         claim_state IN ('reserved', 'active', 'cleanup_pending', 'manual_repair', 'tombstoned', 'released')
@@ -73,7 +73,7 @@ export function ensureCatalogPathClaimsSchema(db) {
         REFERENCES catalog_path_claims(claim_id) ON DELETE RESTRICT,
       generation_id TEXT NOT NULL,
       component_depth INTEGER NOT NULL CHECK (component_depth > 0),
-      prefix_hmac TEXT NOT NULL,
+      prefix_hmac TEXT NOT NULL CHECK (length(prefix_hmac) = 64 AND prefix_hmac NOT GLOB '*[^0-9a-f]*'),
       PRIMARY KEY (claim_id, component_depth)
     );
 
