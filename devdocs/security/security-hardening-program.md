@@ -460,3 +460,10 @@ AC-15 now tracks workload inventory, approved baseline/large/boundary profiles, 
 The initial #780 inventory maps the Catalog DB and sidecars, per-system Books DBs, nested Books attachments, per-system ERP roots, 12 shared satellite application directories, and backup/legacy-migration artifacts. Books attachments are limited to 10 MiB per file and 20 per journal entry; the reviewed `createSystem()` path does not impose a Catalog system-count limit. The cleanup auditor recursively inspects shared satellite directories, so one system operation may scan files belonging to other systems.
 
 This inventory is partial and does not establish a global Catalog object/file ceiling. The current 100,000-object and depth-128 audit defaults remain unvalidated against approved deployment profiles. AC-15 owns completion of the inventory, workload approval, cross-platform benchmarking and evidence-based limit selection.
+### Restore-as-new filesystem destination assurance — 24 December 2026
+
+The #780 caller audit found that restore-as-new was not covered by the restore-overwrite preflight. Its previous implementation could recursively remove an existing attachment destination and remove sidecars before writing the new system's ERP/satellite files, without first auditing the existing Catalog storage tree or rejecting stale target collisions.
+
+The #780 branch now audits the existing DATA_DIR before restore-as-new, rejects all pre-existing target directories/files/sidecars, uses exclusive file creation, and creates missing directories non-recursively beneath previously audited parents. It no longer deletes attachment destinations or sidecars in new-restore mode. Mandatory-trust `createCatalog()` also strengthens the process umask to at least `0077` before creating Catalog directories.
+
+**Evidence status:** source, tests and subsystem/global documentation are authored on PR #801. Tests remain unexecuted; no CI or native macOS result is claimed. The new restore path must remain implemented/unverified until the integrated test suite passes.
