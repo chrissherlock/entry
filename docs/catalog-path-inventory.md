@@ -28,7 +28,7 @@ The command does not create the output file itself; shell redirection is the ope
 
 - Requires an existing absolute DATA_DIR and regular catalog.db.
 - Rejects a symlinked/non-canonical DATA_DIR or symlinked/non-regular Catalog database before opening it.
-- Opens catalog.db with SQLite read-only mode and PRAGMA query_only=ON.
+- Opens catalog.db through a SQLite file URI with mode=ro and immutable=1, also enables PRAGMA query_only=ON, and does not create WAL/shared-memory sidecars.
 - Does not call createCatalog(), run schema migrations, create directories, write markers, modify Catalog rows, open tenant databases, read tenant file contents, or change permissions/ACLs.
 - Uses lstat and non-following directory enumeration. A symlink is reported and never traversed.
 - Scans the systems/, erps/ and apps/ storage trees. It records path roles, type, size, mode, UID and GID, but not file contents.
