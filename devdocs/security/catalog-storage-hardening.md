@@ -468,3 +468,19 @@ Tests added to `test/integration/catalog/system-cleanup.test.js` assert that fai
 5. Run the focused integration tests and full CI; record native macOS evidence separately.
 
 No #780 completion claim is made. The current changes establish ordering hooks and testable preflight boundaries, but do not yet provide a production-enforced trust gate.
+
+
+### Production bootstrap wiring and remaining assurance — 24 December 2026
+
+The #780 branch now wires `createCatalogStorageTrustAuditor()` into `src/index.js` before Catalog migration/open. The bootstrap:
+- creates the DATA_DIR leaf under the process's restrictive umask;
+- establishes the current service username and effective UID;
+- on Linux, resolves the effective primary GID through `getent group` and rejects unresolved/mismatched identity data;
+- constructs the Linux/macOS auditor and passes it through `openOrMigrateCatalog()` to `createCatalog()`;
+- sets `requireStorageTrust: true`, so destructive cleanup and restore-overwrite cannot silently proceed without an immutable complete manifest.
+
+The Linux verifier now accepts a previously constructed trust context so startup does not repeat the expensive account/group enumeration when verifying the external DATA_DIR ancestor chain.
+
+Additional fault-injection tests cover restore-overwrite: when the destination auditor rejects the plan, the target Catalog row, database bytes, deletion listener state and pre-restore backup destination remain unchanged.
+
+**Verification remains pending.** The code has been written through the GitHub repository integration; no local test execution is available in this work session. The production path is now wired in source, but it is not yet verified on Linux or macOS. Confirm platform-specific runtime identity behaviour, ensure the app's supported deployment environments provide the expected identity tools, and run the full focused test set before treating the enforcement as established.
