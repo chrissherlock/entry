@@ -450,3 +450,8 @@ A caller audit for #780 found that guarding `createCatalog()` and wiring the aud
 The #780 branch now adds an opener-level production guard before filesystem mutation, requires an already verified existing canonical DATA_DIR and matching auditor, audits the complete existing tree before migration, validates the root manifest, and applies restrictive umask for migration-created files. The normal application bootstrap supplies these prerequisites. Direct production opener calls without them fail closed.
 
 **Evidence status:** source and regression tests are authored on PR #801; no execution or CI evidence exists for this change yet. The production migration path must remain *implemented / unverified* until focused tests and final integrated CI pass. Native macOS verification remains separate. This is a Catalog storage assurance finding tracked under #780, not a separate duplicate issue.
+### Catalog storage audit capacity assurance — 24 December 2026
+
+The #780 source review identified a fixed recursive-audit budget of 100,000 objects and maximum depth of 128. Books attachments are capped at 10 MiB each and 20 per journal entry, but those local limits do not establish a global Catalog storage-object ceiling. No approved deployment workload profile or Linux/macOS traversal benchmark currently supports the selected audit bounds.
+
+AC-15 now tracks workload inventory, approved baseline/large/boundary profiles, cross-platform duration/resource benchmarks, and an evidence-based default/configuration policy with boundary tests. Until this evidence exists, the configured traversal bounds are resource-protection defaults only; they are not a claim of adequate capacity for every legitimate deployment.
