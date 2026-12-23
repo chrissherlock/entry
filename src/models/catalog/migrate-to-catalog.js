@@ -176,7 +176,7 @@ export function openOrMigrateCatalog(dataDir = DEFAULT_DATA_DIR) {
     }
 
     const isTutorial = /^tutorial:/i.test(led.name);
-    catalog.registerExistingSystemFile({
+    catalog.registerLegacySystemFile({
       slug,
       name: led.name,
       dbFilename,
