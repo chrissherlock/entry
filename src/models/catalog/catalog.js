@@ -467,6 +467,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     fs.mkdirSync(resolvedDataDir, { recursive: true });
   }
   const canonicalDataDir = fs.realpathSync(resolvedDataDir);
+  if (options.requireStorageTrust === true
+    && options.storageTrustAuditor.dataDir !== canonicalDataDir) {
+    throw new Error('Mandatory Catalog storage trust auditor must be bound to the exact canonical DATA_DIR.');
+  }
   const catalogStoragePath = (relativePath, label) =>
     resolveCatalogStoragePath(canonicalDataDir, relativePath, label);
   const catalogDatabasePath = (relativePath, label) => {
