@@ -131,11 +131,6 @@ function validateInventoryReport(report, secret) {
   return serialized;
 }
 
-function pathsOverlap(left, right) {
-  return left.comparisonPath === right.comparisonPath ||
-    left.comparisonPath.startsWith(right.comparisonPath + '/') ||
-    right.comparisonPath.startsWith(left.comparisonPath + '/');
-}
 
 function isStructuralSharedDirectory(relativePath) {
   if (['systems', 'erps', 'apps'].includes(relativePath)) return true;
@@ -208,28 +203,97 @@ function resolveOwner(claim, maps) {
   };
 }
 
+function indexBy(items, keyName) {
+  const index = new Map();
+  for (const item of items) {
+    const key = item[keyName];
+    if (!index.has(key)) index.set(key, []);
+    index.get(key).push(item);
+  }
+  return index;
+}
+
+function compatibleLegacyClaims(left, right, exact) {
+  const sameErpOwner = left.ownerKind === 'erp' && right.ownerKind === 'erp' &&
+    left.erpGuid === right.erpGuid && left.ownerRef === right.ownerRef;
+  const sameUnresolvedOwner = left.ownerKind === 'unresolved' && right.ownerKind === 'unresolved' &&
+    left.ownerRef === right.ownerRef;
+  const exactSameModule = exact && left.moduleGuid === right.moduleGuid && left.moduleType === right.moduleType;
+  return (sameErpOwner && (!exact || exactSameModule)) || sameUnresolvedOwner;
+}
+
+function plannedNamespaceConflicts(plannedClaims) {
+  const fullPaths = new Map();
+  const prefixes = new Map();
+  const conflicts = [];
+  const seen = new Set();
+
+  function record(left, right, exact) {
+    if (compatibleLegacyClaims(left, right, exact)) return;
+    const pair = [left.claimId, right.claimId].sort();
+    const key = pair.join(':');
+    if (seen.has(key)) return;
+    seen.add(key);
+    conflicts.push({
+      leftClaimId: pair[0],
+      rightClaimId: pair[1],
+      reason: exact ? 'exact-path' : 'ancestor-descendant',
+    });
+  }
+
+  for (const claim of plannedClaims) {
+    for (const other of fullPaths.get(claim.comparisonKey) || []) record(claim, other, true);
+    for (const other of prefixes.get(claim.comparisonKey) || []) record(claim, other, false);
+    for (const fingerprint of claim.prefixFingerprints) {
+      for (const other of fullPaths.get(fingerprint) || []) record(claim, other, fingerprint === claim.comparisonKey);
+    }
+
+    if (!fullPaths.has(claim.comparisonKey)) fullPaths.set(claim.comparisonKey, []);
+    fullPaths.get(claim.comparisonKey).push(claim);
+    for (const fingerprint of claim.prefixFingerprints) {
+      if (!prefixes.has(fingerprint)) prefixes.set(fingerprint, []);
+      prefixes.get(fingerprint).push(claim);
+    }
+  }
+  return conflicts;
+}
+
 function existingReservationConflicts(db, plannedClaims) {
   const liveClaims = db.prepare("SELECT claim_id, generation_id, erp_guid, comparison_key FROM catalog_path_claims WHERE claim_state <> 'released'").all();
   const livePrefixes = db.prepare("SELECT prefix.claim_id, prefix.prefix_hmac FROM catalog_path_claim_prefixes prefix JOIN catalog_path_claims claim ON claim.claim_id = prefix.claim_id WHERE claim.claim_state <> 'released'").all();
   const legacyClaims = db.prepare("SELECT claim_id, owner_ref, comparison_key FROM catalog_path_legacy_claims WHERE claim_state IN ('active', 'manual_repair')").all();
   const legacyPrefixes = db.prepare("SELECT prefix.claim_id, prefix.prefix_hmac FROM catalog_path_legacy_claim_prefixes prefix JOIN catalog_path_legacy_claims claim ON claim.claim_id = prefix.claim_id WHERE claim.claim_state IN ('active', 'manual_repair')").all();
+  const liveFullIndex = indexBy(liveClaims, 'comparison_key');
+  const livePrefixIndex = indexBy(livePrefixes, 'prefix_hmac');
+  const legacyFullIndex = indexBy(legacyClaims, 'comparison_key');
+  const legacyPrefixIndex = indexBy(legacyPrefixes, 'prefix_hmac');
 
   const conflicts = [];
   for (const candidate of plannedClaims) {
-    const existingExact = liveClaims.filter((claim) => claim.comparison_key === candidate.comparisonKey);
-    const existingAncestor = livePrefixes.filter((prefix) => prefix.prefix_hmac === candidate.comparisonKey);
-    const existingDescendant = candidate.prefixFingerprints.flatMap((fingerprint) =>
-      liveClaims.filter((claim) => claim.comparison_key === fingerprint));
-    const legacyExact = legacyClaims.filter((claim) => claim.comparison_key === candidate.comparisonKey);
-    const legacyAncestor = legacyPrefixes.filter((prefix) => prefix.prefix_hmac === candidate.comparisonKey);
-    const legacyDescendant = candidate.prefixFingerprints.flatMap((fingerprint) =>
-      legacyClaims.filter((claim) => claim.comparison_key === fingerprint));
-
-    for (const claim of [...existingExact, ...existingAncestor, ...existingDescendant]) {
-      conflicts.push({ plannedClaimId: candidate.claimId, existingKind: 'generation', existingClaimId: claim.claim_id, existingGenerationId: claim.generation_id });
+    const liveMatches = [
+      ...(liveFullIndex.get(candidate.comparisonKey) || []),
+      ...(livePrefixIndex.get(candidate.comparisonKey) || []),
+      ...candidate.prefixFingerprints.flatMap((fingerprint) => liveFullIndex.get(fingerprint) || []),
+    ];
+    const legacyMatches = [
+      ...(legacyFullIndex.get(candidate.comparisonKey) || []),
+      ...(legacyPrefixIndex.get(candidate.comparisonKey) || []),
+      ...candidate.prefixFingerprints.flatMap((fingerprint) => legacyFullIndex.get(fingerprint) || []),
+    ];
+    for (const claim of liveMatches) {
+      conflicts.push({
+        plannedClaimId: candidate.claimId,
+        existingKind: 'generation',
+        existingClaimId: claim.claim_id,
+        existingGenerationId: claim.generation_id,
+      });
     }
-    for (const claim of [...legacyExact, ...legacyAncestor, ...legacyDescendant]) {
-      conflicts.push({ plannedClaimId: candidate.claimId, existingKind: 'legacy', existingClaimId: claim.claim_id });
+    for (const claim of legacyMatches) {
+      conflicts.push({
+        plannedClaimId: candidate.claimId,
+        existingKind: 'legacy',
+        existingClaimId: claim.claim_id,
+      });
     }
   }
   return conflicts;
@@ -650,25 +714,7 @@ export function createCatalogLegacyPathPlanner({ catalogDb }) {
       }
     }
 
-    const plannedConflicts = [];
-    for (let left = 0; left < plannedClaims.length; left += 1) {
-      for (let right = left + 1; right < plannedClaims.length; right += 1) {
-        const a = plannedClaims[left];
-        const b = plannedClaims[right];
-        if (!pathsOverlap(a, b)) continue;
-        const sameErpOwner = a.ownerKind === 'erp' && b.ownerKind === 'erp' && a.erpGuid === b.erpGuid && a.ownerRef === b.ownerRef;
-        const sameUnresolvedOwner = a.ownerKind === 'unresolved' && b.ownerKind === 'unresolved' && a.ownerRef === b.ownerRef;
-        const exactSameModule = a.comparisonKey === b.comparisonKey && a.moduleGuid === b.moduleGuid && a.moduleType === b.moduleType;
-        const compatibleSameOwner = (sameErpOwner && (a.comparisonKey !== b.comparisonKey || exactSameModule)) || sameUnresolvedOwner;
-        if (!compatibleSameOwner) {
-          plannedConflicts.push({
-            leftClaimId: a.claimId,
-            rightClaimId: b.claimId,
-            reason: a.comparisonKey === b.comparisonKey ? 'exact-path' : 'ancestor-descendant',
-          });
-        }
-      }
-    }
+    const plannedConflicts = plannedNamespaceConflicts(plannedClaims);
 
     const existingConflicts = existingReservationConflicts(catalogDb, plannedClaims);
     const unresolvedOwnerCount = [...ownerMap.values()].filter((owner) => owner.ownerKind === 'unresolved').length;
