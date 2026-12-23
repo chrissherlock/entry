@@ -2221,14 +2221,14 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     }
   }
 
-  function scopeProvisioningOperationKey(scope, rawKey, context = '') {
+  function scopeProvisioningOperationKey(scope, rawKey) {
     const cleanKey = String(rawKey || '').trim();
     if (!cleanKey) return null;
     if (cleanKey.length > 256) {
       throw new LedgerError('Idempotency-Key must not exceed 256 characters.', 400, 'INVALID_IDEMPOTENCY_KEY');
     }
     const digest = crypto.createHash('sha256')
-      .update(String(scope) + '\\0' + String(context) + '\\0' + cleanKey)
+      .update(String(scope) + '\\0' + cleanKey)
       .digest('hex');
     return `catalog-${scope}:${digest}`;
   }
@@ -2277,10 +2277,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     };
   }
 
-  function reserveNewSystemPaths(name, operationKey = null) {
+  function reserveNewSystemPaths(name, operationKey = null, requestFingerprint = null) {
     const cleanOperationKey = operationKey || `catalog-provision:${crypto.randomUUID()}`;
     const existingGeneration = operationKey
-      ? pathReservations.readByOperationKey({ operationKey: cleanOperationKey })
+      ? pathReservations.readByOperationKey({ operationKey: cleanOperationKey, requestFingerprint })
       : null;
 
     if (existingGeneration) {
@@ -2319,6 +2319,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         operationKey: cleanOperationKey,
         erpGuid: existingReservation.erpGuid,
         targets: existingReservation.targets,
+        requestFingerprint,
       });
       if (retried.operationReused) {
         if (retried.lifecycleState === 'active') {
@@ -2378,6 +2379,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           operationKey: cleanOperationKey,
           erpGuid,
           targets,
+          requestFingerprint,
         });
         if (generation.operationReused) {
           if (generation.lifecycleState === 'active') {
