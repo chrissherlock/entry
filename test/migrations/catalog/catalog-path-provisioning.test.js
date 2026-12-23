@@ -133,7 +133,72 @@ test('Catalog path-provisioning migration adds generation bindings to systems an
   assert.equal(moduleColumns.has('path_generation_id'), true);
   assert.equal(
     catalog.catalogDb.prepare('SELECT MAX(version) AS version FROM catalog_path_schema_migrations').get().version,
-    4,
+    5,
+  );
+});
+
+test('create Idempotency-Key replays only the same canonical request', async (t) => {
+  const dataDir = tempDir();
+  let catalog;
+  t.after(async () => {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  catalog = createCatalog(dataDir, { skipAutoSeed: true, disableTraceStore: true });
+  const request = {
+    name: 'Idempotent Create',
+    description: 'Original description',
+    enabledModules: ['leases'],
+    provisionModulesNow: false,
+    provisioningOperationKey: 'create-request-key',
+  };
+  const first = catalog.createSystem(request, 'admin');
+  const replay = catalog.createSystem({ ...request, enabledModules: ['leases'] }, 'admin');
+  assert.equal(replay.id, first.id);
+  assert.equal(replay.provisioningOperationReplayed, true);
+
+  assert.throws(
+    () => catalog.createSystem({ ...request, name: 'Changed Name' }, 'admin'),
+    (error) => error.code === 'IDEMPOTENCY_KEY_REUSED',
+  );
+  assert.throws(
+    () => catalog.createSystem({ ...request, description: 'Changed description' }, 'admin'),
+    (error) => error.code === 'IDEMPOTENCY_KEY_REUSED',
+  );
+  assert.equal(catalog.listSystems().filter((system) => system.name === 'Idempotent Create').length, 1);
+});
+
+test('clone Idempotency-Key binds source, mode and selected-user policy', async (t) => {
+  const dataDir = tempDir();
+  let catalog;
+  t.after(async () => {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  catalog = createCatalog(dataDir, { skipAutoSeed: true, disableTraceStore: true });
+  const source = catalog.createSystem({ name: 'Clone Idempotency Source' }, 'admin');
+  const sourceUser = catalog.getSystemContext(source.slug).auth.listUsers()[0];
+  const request = {
+    name: 'Idempotent Clone',
+    cloneMode: 'structure_only',
+    selectedUserIds: [sourceUser.id],
+    devPassword: 'StructureClonePass123!',
+    provisioningOperationKey: 'clone-request-key',
+  };
+  const first = catalog.cloneSystem(source.id, request, 'admin');
+  const replay = catalog.cloneSystem(source.id, { ...request, selectedUserIds: [sourceUser.id] }, 'admin');
+  assert.equal(replay.system.id, first.system.id);
+  assert.equal(replay.operationAlreadyCompleted, true);
+
+  assert.throws(
+    () => catalog.cloneSystem(source.id, { ...request, cloneMode: 'deidentified' }, 'admin'),
+    (error) => error.code === 'IDEMPOTENCY_KEY_REUSED',
+  );
+  assert.throws(
+    () => catalog.cloneSystem(source.id, { ...request, selectedUserIds: [] }, 'admin'),
+    (error) => error.code === 'IDEMPOTENCY_KEY_REUSED',
   );
 });
 
