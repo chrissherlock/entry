@@ -38,10 +38,10 @@ test('mandatory-trust Catalog factory enforces private effective modes under inh
 
     const repoRoot = ${JSON.stringify(repoRoot)};
     const dataDir = ${JSON.stringify(dataDir)};
+    const inheritedUmask = process.umask(0o000);
     const { createCatalog } = await import(pathToFileURL(path.join(repoRoot, 'src/models/catalog/catalog.js')));
     const { auditCatalogStorageTargets } = await import(pathToFileURL(path.join(repoRoot, 'scripts/catalog-storage-trust.mjs')));
 
-    const inheritedUmask = process.umask();
     const storageTrustAuditor = {
       dataDir,
       auditTargets(targets, { optionalTargets = [] } = {}) {
@@ -105,7 +105,6 @@ test('mandatory-trust Catalog factory enforces private effective modes under inh
       cwd: repoRoot,
       encoding: 'utf8',
       timeout: 30_000,
-      umask: 0o000,
     });
     assert.equal(
       result.status,
@@ -155,9 +154,9 @@ test('non-mandatory direct factory and migration opener protect storage under in
     const repoRoot = ${JSON.stringify(repoRoot)};
     const factoryDir = ${JSON.stringify(factoryDir)};
     const openerDir = ${JSON.stringify(openerDir)};
+    const inheritedUmask = process.umask(0o000);
     const { createCatalog } = await import(pathToFileURL(path.join(repoRoot, 'src/models/catalog/catalog.js')));
     const { openOrMigrateCatalog } = await import(pathToFileURL(path.join(repoRoot, 'src/models/catalog/migrate-to-catalog.js')));
-    const inheritedUmask = process.umask();
     const inspect = (root) => Object.fromEntries(['.', 'systems', 'backups', 'catalog.db'].map((name) => [
       name,
       fs.statSync(name === '.' ? root : path.join(root, name)).mode & 0o777,
@@ -193,7 +192,6 @@ test('non-mandatory direct factory and migration opener protect storage under in
       cwd: repoRoot,
       encoding: 'utf8',
       timeout: 30_000,
-      umask: 0o000,
       env: { ...process.env, NODE_ENV: 'test' },
     });
     assert.equal(
