@@ -287,10 +287,13 @@ test('legacy planner represents unresolved owners explicitly and adds orphan fil
   report.counts.filesystemObjects = report.objects.length;
 
   const plan = catalog.pathReservations.planLegacyImport({ inventoryId: 'ambiguous-legacy-report', report });
-  assert.ok(plan.counts.unresolvedOwners >= 2);
-  assert.ok(plan.owners.some((owner) => owner.ownerKind === 'unresolved' && owner.erpGuid === null));
-  assert.ok(plan.claims.some((claim) => claim.targetRole === 'legacy-orphan-object' &&
-    claim.canonicalRelativePath === 'apps/payables/unclaimed.db' && claim.claimState === 'manual_repair'));
+  const unresolvedOwners = plan.owners.filter((owner) => owner.ownerKind === 'unresolved');
+  assert.ok(unresolvedOwners.some((owner) => owner.ownerRef === 'orphan-erp-' + 'a'.repeat(24) && owner.erpGuid === null));
+  const orphanObjectClaim = plan.claims.find((claim) => claim.targetRole === 'legacy-orphan-object' &&
+    claim.canonicalRelativePath === 'apps/payables/unclaimed.db' && claim.claimState === 'manual_repair');
+  assert.ok(orphanObjectClaim);
+  assert.ok(unresolvedOwners.some((owner) => owner.ownerId === orphanObjectClaim.ownerId));
+  assert.equal(plan.counts.unresolvedOwners, unresolvedOwners.length);
   const ambiguousPlannedClaim = plan.claims.find((claim) => claim.evidence.reportedRelativePath === ambiguousCandidate.relativePath);
   assert.equal(ambiguousPlannedClaim.ownerKind, 'erp', 'known ERP identity is retained without inventing a module identity');
   assert.equal(ambiguousPlannedClaim.moduleGuid, null);
