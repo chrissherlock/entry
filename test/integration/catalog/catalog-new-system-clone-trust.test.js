@@ -361,3 +361,35 @@ test('mandatory-trust getSystemContext audits before opening Books or creating s
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+
+test('mandatory-trust Catalog startup refuses to overwrite an existing first-run setup token', () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-setup-token-collision-'));
+  const previousUmask = process.umask();
+  try {
+    const tokenPath = path.join(dataDir, '.first-run-setup-token');
+    fs.writeFileSync(tokenPath, 'operator-owned-token');
+    assert.throws(
+      () => createCatalog(dataDir, {
+        skipAutoSeed: true,
+        requireStorageTrust: true,
+        storageTrustAuditor: {
+          dataDir,
+          auditTargets(targets, { optionalTargets = [] } = {}) {
+            return auditCatalogStorageTargets({
+              dataDir,
+              targets,
+              optionalTargets,
+              inspectObject: () => Object.freeze({ verified: true }),
+            });
+          },
+        },
+      }),
+      /First-run setup token destination already exists; refusing to overwrite/
+    );
+    assert.equal(fs.readFileSync(tokenPath, 'utf8'), 'operator-owned-token');
+  } finally {
+    process.umask(previousUmask);
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
