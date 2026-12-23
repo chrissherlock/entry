@@ -2252,7 +2252,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     throw new LedgerError('Unable to reserve a complete, conflict-free Catalog path manifest for this system.', 409);
   }
 
-  function cleanupProvisioningGeneration(reservation, { systemId = null } = {}) {
+  function cleanupProvisioningGeneration(reservation) {
     if (!reservation?.generationId || !reservation?.erpGuid) return false;
     let generation;
     try {
