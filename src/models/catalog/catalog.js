@@ -4083,6 +4083,25 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     return manifest;
   }
 
+  function refreshSystemCleanupTrustManifest(plan) {
+    if (!plan || typeof options.storageTrustAuditor?.auditTargets !== 'function') {
+      if (options.requireStorageTrust === true) {
+        throw new Error('Catalog storage trust auditor is required immediately before destructive execution.');
+      }
+      return null;
+    }
+    // Close tenant DB handles first so SQLite can checkpoint/update sidecars,
+    // then repeat platform trust inspection immediately before any deletion.
+    closeSystemContext(plan.slug);
+    const manifest = options.storageTrustAuditor.auditTargets(plan.trustTargets, {
+      optionalTargets: plan.optionalTrustTargets || [],
+    });
+    if (options.requireStorageTrust === true && !hasCompleteCleanupTrustManifest(plan, manifest)) {
+      throw new Error('Catalog storage trust changed or became incomplete after closing the system context.');
+    }
+    return manifest;
+  }
+
   function executeSystemCleanupPlan(plan, trustManifest = null) {
     if (!plan) return;
     if (options.requireStorageTrust === true && !hasCompleteCleanupTrustManifest(plan, trustManifest)) {
@@ -4112,7 +4131,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     if (!sys) throw new LedgerError('Bookkeeping system not found.', 404);
 
     const cleanupPlan = buildSystemCleanupPlan(sys);
-    const trustManifest = preflightSystemCleanupPlan(cleanupPlan);
+    const initialTrustManifest = preflightSystemCleanupPlan(cleanupPlan);
+    const trustManifest = refreshSystemCleanupTrustManifest(cleanupPlan) || initialTrustManifest;
 
     catalogDb.exec('BEGIN');
     try {
@@ -4160,8 +4180,15 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       plan,
       trustManifest: preflightSystemCleanupPlan(plan),
     }));
+    // Close all target contexts, then refresh every trust snapshot before the
+    // first tutorial system is deleted, preventing partial reset on late failure.
+    const executionPlans = preparedPlans.map(({ sys, plan, trustManifest }) => ({
+      sys,
+      plan,
+      trustManifest: refreshSystemCleanupTrustManifest(plan) || trustManifest,
+    }));
     const deletedNames = [];
-    for (const { sys, plan, trustManifest } of preparedPlans) {
+    for (const { sys, plan, trustManifest } of executionPlans) {
       executeSystemCleanupPlan(plan, trustManifest);
       if (sys.erpGuid) {
         catalogDb.prepare('DELETE FROM erp_modules WHERE erp_guid = ?').run(sys.erpGuid);
@@ -4520,6 +4547,15 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       }
 
       closeSystemContext(restorePlan.targetIdentity.slug);
+      const refreshedRestoreManifest = options.storageTrustAuditor?.auditTargets
+        ? options.storageTrustAuditor.auditTargets(restoreTrustTargets, {
+          optionalTargets: restorePlan.optionalTrustTargets,
+        })
+        : null;
+      if (options.requireStorageTrust === true
+        && !hasCompleteStorageTrustManifest(restoreTrustTargets, restorePlan.optionalTrustTargets, refreshedRestoreManifest)) {
+        throw new Error('Catalog restore destinations changed or became untrusted after closing the target context.');
+      }
       if (restorePlan.preRestoreBackupPath) {
         fs.copyFileSync(restorePlan.booksDbPath, restorePlan.preRestoreBackupPath);
       }
