@@ -669,3 +669,7 @@ Before overwrite, attachment roots must still be non-symlink directories; existi
 ### 2026-12-24 — Explicit object-inspection attestation
 
 The shared descendant and operation-target auditors now require every platform object inspector to return an explicit `verified: true` attestation. A non-null object, empty object, unrelated result, false attestation or missing result is not evidence of a successful trust inspection and aborts the audit. Linux and macOS object inspectors return the attestation only after their ownership, mode and ACL checks complete. Regression tests cover malformed and absent inspector results at both traversal layers. The tests are authored but remain unexecuted on the current PR head.
+
+#### Destructive-cleanup composition regression
+
+Added an integration regression that uses the production-shaped operation-target auditor during mandatory-trust Catalog cleanup, then makes the platform inspector return `verified: false` for the planned Books database. The deletion must abort before Catalog rows, the database file, or deletion listeners change. This demonstrates that malformed object-inspection results are rejected at the shared audit boundary and remain fail-closed when composed with the existing cleanup preflight. The test is authored; execution remains pending.
