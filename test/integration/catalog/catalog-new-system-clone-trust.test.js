@@ -29,7 +29,7 @@ function trustedAuditor(dataDir, { failOnCall = 0, failure = null } = {}) {
 }
 
 test('mandatory-trust createSystem refuses root-audit failure before creating tenant destinations', async () => {
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-create-system-root-audit-'));
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-create-system-root-audit-')));
   let catalog = null;
   const unsafe = new Error('untrusted DATA_DIR before createSystem');
   const previousUmask = process.umask();
@@ -58,7 +58,7 @@ test('mandatory-trust createSystem refuses root-audit failure before creating te
 });
 
 test('mandatory-trust createSystem preserves a stale destination instead of adopting it', async () => {
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-create-system-collision-'));
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-create-system-collision-')));
   let catalog = null;
   const previousUmask = process.umask();
   try {
@@ -82,7 +82,7 @@ test('mandatory-trust createSystem preserves a stale destination instead of adop
 });
 
 test('mandatory-trust full-data clone refuses root-audit failure without creating clone destinations', async () => {
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-clone-root-audit-'));
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-clone-root-audit-')));
   let catalog = null;
   const unsafe = new Error('untrusted DATA_DIR before clone');
   const previousUmask = process.umask();
@@ -122,7 +122,7 @@ test('mandatory-trust full-data clone refuses root-audit failure without creatin
 });
 
 test('mandatory-trust full-data clone preserves stale destination content', async () => {
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-clone-collision-'));
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-clone-collision-')));
   let catalog = null;
   const previousUmask = process.umask();
   try {
@@ -152,7 +152,7 @@ test('mandatory-trust full-data clone preserves stale destination content', asyn
 });
 
 test('mandatory-trust full-data clone creates a new isolated target successfully', async () => {
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-clone-success-'));
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-clone-success-')));
   let catalog = null;
   const previousUmask = process.umask();
   try {
@@ -199,7 +199,7 @@ test('mandatory-trust full-data clone creates a new isolated target successfully
 
 
 test('mandatory-trust createSystem refuses stale satellite database destinations before creating a system', async () => {
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-create-system-module-collision-'));
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-create-system-module-collision-')));
   let catalog = null;
   const previousUmask = process.umask();
   try {
@@ -223,7 +223,7 @@ test('mandatory-trust createSystem refuses stale satellite database destinations
 });
 
 test('mandatory-trust module provisioning audits before creating satellite database destinations', async () => {
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-module-provision-audit-'));
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-module-provision-audit-')));
   let catalog = null;
   const unsafe = new Error('untrusted DATA_DIR before satellite module provisioning');
   const previousUmask = process.umask();
@@ -246,7 +246,7 @@ test('mandatory-trust module provisioning audits before creating satellite datab
 });
 
 test('mandatory-trust module provisioning exclusively creates a missing satellite database', async () => {
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-module-provision-success-'));
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-module-provision-success-')));
   let catalog = null;
   const previousUmask = process.umask();
   try {
@@ -285,7 +285,7 @@ test('mandatory-trust module provisioning exclusively creates a missing satellit
 
 
 test('module provisioning preflight rolls back earlier reservations when a later target is not a regular file', async () => {
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-module-provision-partial-preflight-'));
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-module-provision-partial-preflight-')));
   let catalog = null;
   const previousUmask = process.umask();
   try {
@@ -312,7 +312,7 @@ test('module provisioning preflight rolls back earlier reservations when a later
 
 
 test('mandatory-trust getSystemContext refuses to recreate a missing Books database', async () => {
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-missing-books-context-'));
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-missing-books-context-')));
   let catalog = null;
   const previousUmask = process.umask();
   try {
@@ -336,7 +336,7 @@ test('mandatory-trust getSystemContext refuses to recreate a missing Books datab
 
 
 test('mandatory-trust getSystemContext audits before opening Books or creating sidecars', async () => {
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-context-root-audit-'));
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-context-root-audit-')));
   let catalog = null;
   const unsafe = new Error('untrusted DATA_DIR before lazy context open');
   const previousUmask = process.umask();
@@ -364,7 +364,7 @@ test('mandatory-trust getSystemContext audits before opening Books or creating s
 
 
 test('mandatory-trust Catalog startup refuses to overwrite an existing first-run setup token', () => {
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-setup-token-collision-'));
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-setup-token-collision-')));
   const previousUmask = process.umask();
   try {
     const tokenPath = path.join(dataDir, '.first-run-setup-token');
@@ -396,8 +396,8 @@ test('mandatory-trust Catalog startup refuses to overwrite an existing first-run
 
 
 test('mandatory-trust first-run setup refuses to unlink a replaced setup-token symlink', async () => {
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-setup-token-unlink-race-'));
-  const externalDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-setup-token-external-'));
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-setup-token-unlink-race-')));
+  const externalDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-setup-token-external-')));
   let catalog = null;
   const previousUmask = process.umask();
   try {
