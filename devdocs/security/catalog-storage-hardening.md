@@ -402,3 +402,31 @@ The corrected object-inspector and recursive-auditor source/test snapshot at com
 - Dependency security audit: passed.
 
 The run exercised Linux CI and the macOS verifier's mocked/unit tests. It is **not** native macOS platform verification. No production Catalog integration, recursive trust-preflight integration, immutable destructive-target manifest, or no-partial-mutation proof is included in this slice. Those remain outstanding; the green CI result must not be interpreted as completion of #780.
+
+
+## 22. Platform-aware target orchestration — 24 December 2026
+
+A first orchestration layer has been added in `scripts/catalog-storage-trust.mjs` on the #780 follow-on branch.
+
+The new `createCatalogStorageTrustAuditor()` factory:
+
+- Verifies the canonical DATA_DIR and its external ancestor chain with the existing Linux or macOS verifier.
+- Selects the matching platform object inspector (Linux reuses a per-invocation identity/group trust context; macOS uses the existing object-level ACL and POSIX policy).
+- Accepts the complete set of absolute destructive targets for one operation.
+- Rejects targets outside DATA_DIR, symlinked or special targets, and unsafe existing intermediate directories.
+- Recursively audits existing directory targets and inspects existing regular-file targets, including explicit database/sidecar paths.
+- Permits missing target leaves because cleanup manifests can legitimately contain absent database files or sidecars.
+- Returns a frozen, deterministically ordered metadata manifest; it does not mutate the filesystem.
+
+The caller must supply all targets for the operation in one call and must not begin any mutation unless the call returns successfully. This is a preflight primitive, not yet production integration. It does not close handles, execute cleanup, or protect against same-UID/root actors or path races by privileged actors.
+
+**Review caveats / next steps:**
+
+1. Add focused tests for target containment, nested parent checks, missing leaves, recursive target directories, unsafe late targets and frozen manifest behaviour.
+2. Review the Linux context construction cost and ensure identity/NSS discovery is not repeated unnecessarily.
+3. Connect the orchestrator to the existing cleanup plan without duplicating #656/#657/#661 lifecycle handling.
+4. Ensure delete preflight runs before the Catalog transaction; reset and restore-overwrite preflight must run before context closure or any filesystem mutation.
+5. Add fault-injection tests proving that an unsafe late target leaves all earlier targets and Catalog rows unchanged.
+6. Run native macOS tests separately from Linux CI.
+
+No destructive Catalog caller is wired to this orchestrator yet. No #780 acceptance criterion is marked complete by this addition, and no test execution is claimed here.
