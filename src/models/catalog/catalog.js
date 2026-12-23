@@ -2006,25 +2006,38 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       }
     }
     pruneContextCache();
+    // Validate the complete Books/ERP/attachment storage set before
+    // createDatabase() can create or open any tenant path.
+    const storagePlan = preflightModuleProvisioningStorage(sys, [], {
+      includeSystemDatabaseSidecars: true,
+    });
     const { dbPath, attachmentsDir } = getSystemPaths(sys);
-    const db = createDatabase(dbPath, { attachmentsDir, writeSetupTokenFile: false });
-    const ctx = buildSystemContext(db, { taxOptions });
+    let db = null;
+    let ctx = null;
     try {
+      db = createDatabase(dbPath, { attachmentsDir, writeSetupTokenFile: false });
+      ctx = buildSystemContext(db, { taxOptions });
       attachErpStoreToContext(ctx, sys);
       ctx.system = sys;
       contextCache.set(sys.slug, { ctx, lastAccess: Date.now() });
       return ctx;
     } catch (error) {
       try {
-        ctx.erpStore?.close?.();
+        ctx?.erpStore?.close?.();
       } catch {
         // Preserve the original context-opening failure.
       }
       try {
-        db.close();
+        db?.close();
       } catch {
         // Preserve the original context-opening failure.
       }
+      for (const sidecar of storagePlan.sidecarsToClean) {
+        if (catalogPathExists(sidecar) && !storagePlan.createdFiles.includes(sidecar)) {
+          storagePlan.createdFiles.push(sidecar);
+        }
+      }
+      rollbackNewCatalogPaths(storagePlan.createdFiles, storagePlan.createdDirectories);
       throw error;
     }
   }
