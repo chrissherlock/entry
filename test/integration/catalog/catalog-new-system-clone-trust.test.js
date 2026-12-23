@@ -6,6 +6,7 @@ import path from 'node:path';
 
 import { createCatalog } from '../../../src/models/catalog/catalog.js';
 import { auditCatalogStorageTargets } from '../../../scripts/catalog-storage-trust.mjs';
+import { openLeasingDatabase } from '../../../apps/leasing/db.js';
 
 function trustedAuditor(dataDir, { failOnCall = 0, failure = null } = {}) {
   let calls = 0;
@@ -252,6 +253,25 @@ test('mandatory-trust module provisioning exclusively creates a missing satellit
     const result = catalog.provisionErpModules(source.id, ['leases']);
     assert.equal(fs.statSync(modulePath).isFile(), true);
     assert.equal(result.modules.find((module) => module.moduleType === 'leases').provisioned, true);
+    const leasingDb = openLeasingDatabase(modulePath);
+    try {
+      leasingDb.prepare(
+        "INSERT INTO novated_packaging_profiles (entity_id, ledger_id, employee_name, employer_name, provider_name, account_reference, pay_frequency) VALUES ('default', 1, 'Provisioned employee', 'Provisioned employer', 'FleetCo', 'PROVISION-KEEP-001', 'FORTNIGHTLY')"
+      ).run();
+    } finally {
+      leasingDb.close();
+    }
+    const repeated = catalog.provisionErpModules(source.id, ['leases']);
+    assert.equal(repeated.modules.find((module) => module.moduleType === 'leases').provisioned, true);
+    const verifyDb = openLeasingDatabase(modulePath);
+    try {
+      assert.equal(
+        verifyDb.prepare("SELECT employee_name FROM novated_packaging_profiles WHERE account_reference = 'PROVISION-KEEP-001'").get().employee_name,
+        'Provisioned employee'
+      );
+    } finally {
+      verifyDb.close();
+    }
   } finally {
     await catalog?.closeAll();
     process.umask(previousUmask);
