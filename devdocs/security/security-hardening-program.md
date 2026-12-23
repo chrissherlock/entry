@@ -385,3 +385,10 @@ The #780 orchestration slice now also includes focused tests for target containm
 The #780 follow-on branch adds frozen cleanup plans and preflight hooks for system deletion, tutorial reset and restore-overwrite in `src/models/catalog/catalog.js`. Deletion preflight precedes the Catalog transaction; tutorial reset preflights all tutorial systems before executing the first cleanup; restore-overwrite preflights its destination set before context closure and writes. Integration tests assert that a failed deletion preflight preserves Catalog rows/files/listeners and that a late tutorial preflight failure leaves all tutorial targets untouched.
 
 The Catalog factory currently receives the auditor through `options.storageTrustAuditor`. Production bootstrap construction and mandatory default enforcement are not yet wired; `requireStorageTrust: true` is available as a fail-closed control but is not enabled by default in this branch. The new tests use injected faulting auditors and do not establish real platform ACL enforcement. Production wiring, full test execution and native macOS verification remain outstanding. See `devdocs/security/catalog-storage-hardening.md` for detailed design and limitations.
+
+
+### Production Catalog trust wiring — 24 December 2026
+
+The #780 implementation branch now constructs the platform-aware storage auditor in `src/index.js` before Catalog open/migration and passes it to `createCatalog()` with `requireStorageTrust: true`. Linux bootstrap resolves the effective primary group and checks the service UID; the Linux DATA_DIR verifier reuses the same per-invocation trust context rather than repeating identity enumeration. Fault-injection coverage now includes restore-overwrite in addition to system deletion and multi-system tutorial reset.
+
+This is source-level implementation evidence only. The changes have not been executed in a local runtime, and no CI or native macOS result is claimed. Linux/macOS startup identity compatibility and all affected tests must be verified before security acceptance.
