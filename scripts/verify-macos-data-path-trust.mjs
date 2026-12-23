@@ -119,8 +119,9 @@ export function inspectMacOSDataPathObject({
   if (stat.uid !== 0 && stat.uid !== uid) {
     throw new Error('DATA_DIR component is owned by an untrusted UID: ' + target);
   }
-  if (objectType === 'file' && stickyAncestor) {
-    throw new Error('Sticky shared-ancestor exceptions do not apply to regular files: ' + target);
+  if (stickyAncestor && (objectType !== 'directory' || stat.uid !== 0
+    || (stat.mode & 0o1000) === 0 || !APPROVED_STICKY_ANCESTORS.has(target))) {
+    throw new Error('Sticky shared-ancestor exception is not valid for this filesystem object: ' + target);
   }
   if ((stat.mode & 0o002) !== 0 && !stickyAncestor) {
     throw new Error('DATA_DIR component is writable by everyone: ' + target);
