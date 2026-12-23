@@ -103,6 +103,9 @@ function prepareTargets(rawTargets, secret) {
 
 function mapDatabaseConflict(error) {
   const message = String(error?.message || '');
+  if (/Catalog module GUID is already bound to a different ERP identity or module type/i.test(message)) {
+    return new CatalogPathReservationError('MODULE_IDENTITY_CONFLICT', 'The module GUID is already bound to a different immutable ERP/module identity.', 409);
+  }
   if (/Catalog path claim overlaps another generation/i.test(message) ||
       /UNIQUE constraint failed: catalog_path_claims\.comparison_key/i.test(message)) {
     return new CatalogPathReservationError('PATH_NAMESPACE_CONFLICT', 'One or more requested Catalog paths conflict with an existing generation.', 409);
