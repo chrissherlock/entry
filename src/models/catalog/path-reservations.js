@@ -187,7 +187,7 @@ export function ensureCatalogPathReservationApiSchema(db) {
   db.exec("CREATE TABLE IF NOT EXISTS catalog_path_operations (operation_key_hmac TEXT PRIMARY KEY CHECK (length(operation_key_hmac) = 64 AND operation_key_hmac NOT GLOB '*[^0-9a-f]*'), generation_id TEXT NOT NULL UNIQUE REFERENCES catalog_path_generations(generation_id) ON DELETE RESTRICT, erp_guid TEXT NOT NULL, manifest_hmac TEXT NOT NULL CHECK (length(manifest_hmac) = 64 AND manifest_hmac NOT GLOB '*[^0-9a-f]*'), created_at TEXT NOT NULL); CREATE INDEX IF NOT EXISTS idx_catalog_path_operations_erp_guid ON catalog_path_operations(erp_guid);");
 
   const currentVersion = Number(db.prepare('SELECT MAX(version) AS version FROM catalog_path_schema_migrations').get()?.version || 0);
-  if (currentVersion > 2) {
+  if (currentVersion > 3) {
     throw new Error('Catalog path-reservation schema version ' + currentVersion + ' is newer than this application supports.');
   }
   db.prepare('INSERT OR IGNORE INTO catalog_path_schema_migrations (version, applied_at) VALUES (2, ?)')
