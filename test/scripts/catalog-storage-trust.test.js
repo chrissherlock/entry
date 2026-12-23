@@ -15,7 +15,7 @@ function fixture(t) {
   return dataDir;
 }
 
-const accept = ({ target, objectType }) => ({ target, objectType, accepted: true });
+const accept = ({ target, objectType }) => ({ target, objectType, verified: true });
 
 test('preflights file targets, their directory ancestors and recursive target directories', (t) => {
   const dataDir = fixture(t);
@@ -274,7 +274,7 @@ test('enforces the aggregate object budget before traversing a later target root
     targets: [first, second],
     inspectObject: () => {
       inspected += 1;
-      return { accepted: true };
+      return { verified: true };
     },
     maxObjects: 3,
   }), /maximum object count/);
