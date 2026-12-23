@@ -41,7 +41,7 @@ test('mandatory-trust Catalog factory enforces private effective modes under inh
     const { createCatalog } = await import(pathToFileURL(path.join(repoRoot, 'src/models/catalog/catalog.js')));
     const { auditCatalogStorageTargets } = await import(pathToFileURL(path.join(repoRoot, 'scripts/catalog-storage-trust.mjs')));
 
-    process.umask(0o000);
+    const inheritedUmask = process.umask();
     const storageTrustAuditor = {
       dataDir,
       auditTargets(targets, { optionalTargets = [] } = {}) {
@@ -66,7 +66,7 @@ test('mandatory-trust Catalog factory enforces private effective modes under inh
         name,
         fs.statSync(path.join(dataDir, name)).mode & 0o777,
       ]));
-      process.stdout.write(JSON.stringify({ inheritedUmask: '000', effectiveUmask: process.umask(), modes }));
+      process.stdout.write(JSON.stringify({ inheritedUmask, effectiveUmask: process.umask(), modes }));
       if (Object.values(modes).some((mode) => (mode & 0o077) !== 0)) process.exitCode = 1;
     } finally {
       await catalog?.closeAll();
@@ -78,14 +78,15 @@ test('mandatory-trust Catalog factory enforces private effective modes under inh
       cwd: repoRoot,
       encoding: 'utf8',
       timeout: 30_000,
+      umask: 0o000,
     });
     assert.equal(
       result.status,
       0,
       `child process must create private Catalog paths under umask 000; stderr: ${result.stderr}; stdout: ${result.stdout}`
     );
-    const evidence = JSON.parse(result.stdout);
-    assert.equal(evidence.inheritedUmask, '000');
+    const evidence = JSON.parse(result.stdout.trim().split('\\n').at(-1));
+    assert.equal(evidence.inheritedUmask, 0o000);
     assert.equal(evidence.effectiveUmask, 0o077);
     assert.deepEqual(evidence.modes, {
       systems: 0o700,
