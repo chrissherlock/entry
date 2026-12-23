@@ -475,3 +475,10 @@ Follow-up review now tracks newly created files and directories during restore-a
 The direct `createCatalog()` entrypoint previously checked for a mandatory auditor and exact DATA_DIR binding but did not call the auditor before creating Catalog directories and databases. The #780 branch now requires a complete frozen DATA_DIR root manifest at factory entry before umask changes or any Catalog storage creation/opening. The migration opener still audits before legacy migration, and the factory re-audits after migration before opening the Catalog.
 
 A regression test verifies that a failed factory root audit leaves Catalog DBs, systems/backups directories and diagnostics storage absent. Existing trusted factory integration tests use a valid root manifest. Execution remains pending.
+### Catalog system creation and full-data clone destination assurance — 24 December 2026
+
+The #780 source audit found that new system creation did not reject stale system directories/attachment roots before `createDatabase()` recursively created/opened destinations. Full-data cloning similarly used recursive directory creation and non-exclusive file copies, then recursively removed the selected target tree on failure.
+
+Mandatory-trust `createSystem()` and full-data `cloneSystem()` now audit the existing DATA_DIR tree before destination writes, reject existing target directories/databases/sidecars/attachment roots, create directories one component at a time beneath verified parents, and use exclusive DB/file creation. Rollback is limited to tracked files and directories created by the current operation. Structure-only cloning inherits the new-system path; de-identified clones omit source attachments and full-unmasked clones copy validated attachment trees.
+
+Regression coverage has been added for failed root audit, stale target preservation, and successful trusted de-identified/full-unmasked clones. Existing tests cover attachment symlink rejection. Execution remains pending; no CI or native macOS result is claimed. Path-based operations do not eliminate same-UID or privileged-actor races.
