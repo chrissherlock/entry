@@ -96,7 +96,7 @@ test('Catalog provisioning schema migration is additive, idempotent and transact
           if (property === 'exec') {
             return (sql) => {
               if (sql.includes('trg_catalog_module_path_generation_immutable')) {
-                return target.exec(`${sql}\\nCREATE TABL injected_path_provisioning_failure;`);
+                return target.exec(`${sql}\nCREATE TABL injected_path_provisioning_failure;`);
               }
               return target.exec(sql);
             };
