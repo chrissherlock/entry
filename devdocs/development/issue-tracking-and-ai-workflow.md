@@ -174,3 +174,22 @@ Do not append unbounded ledgers/source transcripts/repeated snapshots; mark test
 ## 12. Maintenance
 
 Update this standard when workflow, agent capabilities or repository conventions change. Keep the companion template and github-issue-triage skill aligned. Issues should link here rather than duplicate this standard.
+
+
+## 13. Maintained acceptance-progress comment
+
+For a substantial issue with multiple acceptance gates, use one dedicated GitHub issue comment as the **live progress update**.
+
+- Keep the full, stable acceptance-criterion wording in the issue description.
+- Create one clearly titled comment such as "Live acceptance-gate progress".
+- In that comment, list every gate by stable ID, a concise description, current status, and evidence or remaining action.
+- Link the comment prominently from the issue's Current status section.
+- Edit that same comment in place as implementation, review, tests, CI, platform evidence and dependencies progress. Do not append a new comment for every work session.
+- Keep a short dated update history inside the maintained comment.
+- Use stable status vocabulary: Not started, Implemented / unverified, Verification pending, Verified, Blocked, and N/A (approved).
+- Mark a gate Verified only when its criterion's required evidence is recorded. A code change, authored test, open PR, or unrelated/older workflow run is not verification.
+- If criterion wording or scope changes, update the issue description first and synchronize the progress comment in the same work session.
+- If a gate is split, merged or removed, preserve traceability: record the old ID and its disposition in the update history.
+- For small/simple issues, do not create a separate progress comment; keep status directly in the issue body.
+
+The issue description is the acceptance contract; the maintained comment is the mutable status dashboard. There must be one authoritative copy of each: criterion definitions in the description, current statuses/evidence in the comment.
