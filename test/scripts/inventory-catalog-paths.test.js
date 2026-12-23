@@ -35,7 +35,7 @@ function snapshotTree(root) {
 }
 
 async function createFixture(names = ['Inventory Alpha']) {
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-path-inventory-'));
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-path-inventory-')));
   const catalog = createCatalog(dataDir, { skipAutoSeed: true });
   const systems = names.map((name) => catalog.createSystem({ name, provisionModulesNow: true }));
   await catalog.closeAll();
@@ -65,7 +65,7 @@ test('Catalog path inventory is deterministic and strictly read-only for a clean
 
 test('Catalog path inventory reports missing, orphan and symlink paths without following outside targets', async () => {
   const { dataDir, systems } = await createFixture();
-  const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-path-inventory-outside-'));
+  const outsideDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-path-inventory-outside-')));
   try {
     const system = systems[0];
     const booksPath = path.join(dataDir, 'systems', system.dbFilename);
@@ -124,7 +124,7 @@ test('Catalog path inventory detects duplicate attachment ownership and unsafe p
 
 test('Catalog path inventory rejects a symlinked DATA_DIR or catalog database', async () => {
   const { dataDir } = await createFixture();
-  const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-path-inventory-root-outside-'));
+  const outsideDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-path-inventory-root-outside-')));
   const linkedRoot = path.join(path.dirname(dataDir), path.basename(dataDir) + '-linked');
   const linkedCatalog = path.join(outsideDir, 'catalog-link');
   try {
