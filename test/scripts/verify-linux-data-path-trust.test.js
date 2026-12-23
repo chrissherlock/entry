@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+// CI validation branch: same object-inspector source and regression tests as PR #800.
 import { inspectLinuxDataPathObject, verifyLinuxDataPathTrust } from '../../scripts/verify-linux-data-path-trust.mjs';
 
 function fixture(t, { acl = 'user::rwx\ngroup::---\nother::---\n', outsiderGroups = '' } = {}) {
