@@ -131,7 +131,7 @@ export function auditCatalogStorageTargets({
     a.path.localeCompare(b.path)
   ));
   const frozenMissingTargets = Object.freeze(missingTargets.sort((a, b) => a.localeCompare(b)));
-  const frozenTargetPaths = Object.freeze([...canonicalTargets].sort((a, b) => a.localeCompare(b)));
+  const frozenTargetPaths = Object.freeze([...canonicalTargets].sort());
   return Object.freeze({
     dataDir: canonicalDataDir,
     targetCount: frozenTargetPaths.length,
