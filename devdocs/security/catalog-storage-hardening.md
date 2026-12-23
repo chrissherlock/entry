@@ -764,3 +764,8 @@ Operator remediation is an explicit administrative decision, not an Entry side e
 5. Re-run the relevant trust check and then retry the original operation only after the path passes.
 
 Do not recommend blind recursive `chmod`, `chown`, or ACL replacement. A parent-directory issue and a regular-file issue have different permission semantics and must be remediated at the specific reported object. This policy does not eliminate path-based races or grant protection against same-UID/root/privileged actors.
+
+
+### 2026-12-24 — AC-04.3 no-repair metadata-preservation regression verification
+
+The user ran the focused `node --test test/scripts/catalog-storage-trust.test.js` test and the full `npm test` suite successfully in a detached worktree pinned to PR #801 commit `04365c3f50914bd154113d984f1d0e422367bb0a`. The strengthened later-target preflight regression snapshots pre-existing file contents, mode, UID and GID, then confirms all remain unchanged when the complete preflight rejects a later unsafe target. This verifies the no-automatic-repair/preservation behaviour under the tested scenario. Exact terminal pass/skip totals, duration and OS/Node/npm versions were not supplied and are not inferred. This is user-run macOS evidence only; it does not establish native Linux host-policy verification, integrated Linux CI, protection against same-UID/root/privileged actors, or general elimination of path-based TOCTOU races. AC-04.3.2 and AC-04.3 are VERIFIED.
