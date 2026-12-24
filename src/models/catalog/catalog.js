@@ -6014,11 +6014,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           ? sidecarPaths(erpClaim, 'erp-database')
           : sidecarPaths(resolvedErpDbPath, 'erp-database'))
         : []);
+      const attachmentRootRelative = attachmentsClaim?.relativePath ||
+        `systems/${attachmentsDirname || path.relative(canonicalDataDir, resolvedAttachmentsDir).split(path.sep).join('/')}`;
       const attachmentPaths = Object.freeze(attachmentFiles.map((att) =>
-        catalogStoragePath(
-          `systems/${attachmentsDirname || path.relative(canonicalDataDir, resolvedAttachmentsDir).split(path.sep).join('/')}/${att.relPath}`,
-          'Restored attachment path'
-        )
+        catalogStoragePath(`${attachmentRootRelative}/${att.relPath}`, 'Restored attachment path')
       ));
       const appTargets = Object.freeze(appDbEntries.map(({ appDir, data }) => {
         const moduleType = appDir === 'leases' || appDir === 'leasing' ? 'leases' : appDir;
@@ -6082,7 +6081,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       ...plan.appTargets.map((target) => target.destDir),
     ]);
 
-    const ensureRestoreDirectory = (target, verifiedDirectories, createdDirectories) => {
+    const ensureRestoreDirectory = (target, verifiedDirectories, createdDirectories, fencedMutation = null) => {
       const relative = path.relative(canonicalDataDir, target);
       if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) {
         throw new LedgerError('Restore directory is outside the canonical Catalog DATA_DIR.', 409);
@@ -6109,7 +6108,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         }
         // Create one component at a time. This also recreates intentionally
         // removed restore-overwrite directories without recursive adoption.
-        fs.mkdirSync(current, { mode: 0o700 });
+        const createDirectory = () => fs.mkdirSync(current, { mode: 0o700 });
+        if (fencedMutation) fencedMutation(createDirectory);
+        else createDirectory();
         createdDirectories.push(current);
         if (verifiedDirectories instanceof Set) verifiedDirectories.add(current);
       }
@@ -6120,26 +6121,28 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       verifiedDirectories = null,
       createdDirectories = [],
       createdFiles = [],
+      fencedMutation = null,
     } = {}) => {
+      const mutate = (callback) => fencedMutation ? fencedMutation(callback) : callback();
       if (replaceExisting && catalogPathExists(plan.attachmentsDir)) {
         const attachmentsStat = fs.lstatSync(plan.attachmentsDir);
         if (attachmentsStat.isSymbolicLink() || !attachmentsStat.isDirectory()) {
           throw new LedgerError('Restore attachment destination changed to an unsafe filesystem object.', 409);
         }
-        fs.rmSync(plan.attachmentsDir, { recursive: true, force: true });
+        mutate(() => fs.rmSync(plan.attachmentsDir, { recursive: true, force: true }));
       }
-      ensureRestoreDirectory(plan.attachmentsDir, verifiedDirectories, createdDirectories);
+      ensureRestoreDirectory(plan.attachmentsDir, verifiedDirectories, createdDirectories, fencedMutation);
       for (let index = 0; index < attachmentFiles.length; index += 1) {
         const dest = plan.attachmentPaths[index];
-        ensureRestoreDirectory(path.dirname(dest), verifiedDirectories, createdDirectories);
+        ensureRestoreDirectory(path.dirname(dest), verifiedDirectories, createdDirectories, fencedMutation);
         if (replaceExisting && catalogPathExists(dest)) {
           const destinationStat = fs.lstatSync(dest);
           if (destinationStat.isSymbolicLink() || !destinationStat.isFile()) {
             throw new LedgerError('Restore attachment file destination changed to an unsafe filesystem object: ' + dest, 409);
           }
-          fs.writeFileSync(dest, attachmentFiles[index].data);
+          mutate(() => fs.writeFileSync(dest, attachmentFiles[index].data));
         } else {
-          fs.writeFileSync(dest, attachmentFiles[index].data, { flag: 'wx' });
+          mutate(() => fs.writeFileSync(dest, attachmentFiles[index].data, { flag: 'wx' }));
           createdFiles.push(dest);
         }
       }
@@ -6150,7 +6153,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       verifiedDirectories = null,
       createdDirectories = [],
       createdFiles = [],
+      fencedMutation = null,
     } = {}) => {
+      const mutate = (callback) => fencedMutation ? fencedMutation(callback) : callback();
       notifySystemDeleted(plan.targetIdentity.slug);
       if (!replaceExisting) {
         const generation = assertProvisioningReservation(provisioningReservation);
@@ -6158,8 +6163,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           assertReservedDatabaseTargets(
             generation, 'erp-database', provisioningReservation.erpDbFilename
           );
-          ensureRestoreDirectory(path.dirname(plan.erpDbPath), verifiedDirectories, createdDirectories);
-          fs.writeFileSync(plan.erpDbPath, erpDbBytes, { flag: 'wx' });
+          ensureRestoreDirectory(path.dirname(plan.erpDbPath), verifiedDirectories, createdDirectories, fencedMutation);
+          mutate(() => fs.writeFileSync(plan.erpDbPath, erpDbBytes, { flag: 'wx' }));
           createdFiles.push(plan.erpDbPath);
         }
         const groupedModules = new Map();
@@ -6186,8 +6191,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
             generation, 'module-database', canonicalRelative, moduleGuid, moduleType
           );
           const canonicalDest = catalogDatabasePath(canonicalRelative, 'Reserved restored module database path');
-          ensureRestoreDirectory(path.dirname(canonicalDest), verifiedDirectories, createdDirectories);
-          fs.writeFileSync(canonicalDest, canonicalTarget.data, { flag: 'wx' });
+          ensureRestoreDirectory(path.dirname(canonicalDest), verifiedDirectories, createdDirectories, fencedMutation);
+          mutate(() => fs.writeFileSync(canonicalDest, canonicalTarget.data, { flag: 'wx' }));
           createdFiles.push(canonicalDest);
           if (moduleType === 'leases' && targets.length > 1) {
             const aliasTarget = targets.find((target) => target.appDir === 'leases');
@@ -6195,8 +6200,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
             assertReservedDatabaseTargets(
               generation, 'module-database-legacy-alias', aliasRelative, moduleGuid, moduleType
             );
-            ensureRestoreDirectory(path.dirname(aliasTarget.destPath), verifiedDirectories, createdDirectories);
-            fs.writeFileSync(aliasTarget.destPath, aliasTarget.data, { flag: 'wx' });
+            ensureRestoreDirectory(path.dirname(aliasTarget.destPath), verifiedDirectories, createdDirectories, fencedMutation);
+            mutate(() => fs.writeFileSync(aliasTarget.destPath, aliasTarget.data, { flag: 'wx' }));
             createdFiles.push(aliasTarget.destPath);
           }
         }
@@ -6204,27 +6209,27 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       }
 
       if (erpDbBytes && plan.erpDbPath) {
-        ensureRestoreDirectory(path.dirname(plan.erpDbPath), verifiedDirectories, createdDirectories);
+        ensureRestoreDirectory(path.dirname(plan.erpDbPath), verifiedDirectories, createdDirectories, fencedMutation);
         for (const sidecar of plan.erpSidecars) {
           if (!catalogPathExists(sidecar)) continue;
           const stat = fs.lstatSync(sidecar);
           if (stat.isSymbolicLink() || !stat.isFile()) {
             throw new LedgerError('ERP restore sidecar changed to an unsafe filesystem object: ' + sidecar, 409);
           }
-          fs.rmSync(sidecar, { force: true });
+          mutate(() => fs.rmSync(sidecar, { force: true }));
         }
         if (catalogPathExists(plan.erpDbPath)) {
           const stat = fs.lstatSync(plan.erpDbPath);
           if (stat.isSymbolicLink() || !stat.isFile()) {
             throw new LedgerError('ERP restore destination changed to an unsafe filesystem object.', 409);
           }
-          fs.writeFileSync(plan.erpDbPath, erpDbBytes);
+          mutate(() => fs.writeFileSync(plan.erpDbPath, erpDbBytes));
         } else {
-          fs.writeFileSync(plan.erpDbPath, erpDbBytes, { flag: 'wx' });
+          mutate(() => fs.writeFileSync(plan.erpDbPath, erpDbBytes, { flag: 'wx' }));
         }
       }
       for (const target of plan.appTargets) {
-        ensureRestoreDirectory(target.destDir, verifiedDirectories, createdDirectories);
+        ensureRestoreDirectory(target.destDir, verifiedDirectories, createdDirectories, fencedMutation);
         for (const sidecar of target.sidecars) {
           if (!catalogPathExists(sidecar)) continue;
           const stat = fs.lstatSync(sidecar);
@@ -6238,9 +6243,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           if (stat.isSymbolicLink() || !stat.isFile()) {
             throw new LedgerError('Satellite restore destination changed to an unsafe filesystem object: ' + target.destPath, 409);
           }
-          fs.writeFileSync(target.destPath, target.data);
+          mutate(() => fs.writeFileSync(target.destPath, target.data));
         } else {
-          fs.writeFileSync(target.destPath, target.data, { flag: 'wx' });
+          mutate(() => fs.writeFileSync(target.destPath, target.data, { flag: 'wx' }));
         }
       }
     };
