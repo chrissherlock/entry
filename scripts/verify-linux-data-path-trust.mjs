@@ -106,6 +106,123 @@ export function inspectLinuxDataPathObject({
   return Object.freeze({ verified: true, target, objectType, uid: stat.uid, gid: stat.gid, mode: stat.mode });
 }
 
+
+const LINUX_ACL_BATCH_SIZE = 32;
+const LINUX_ACL_BATCH_ARGUMENT_BYTES = 24 * 1024;
+
+function parseLinuxAclBatch(stdout, targets) {
+  const blocks = new Map();
+  let currentTarget = null;
+  let currentLines = [];
+  const finish = () => {
+    if (currentTarget === null) return;
+    if (blocks.has(currentTarget)) {
+      throw new Error('Linux ACL batch returned duplicate file headers for: ' + currentTarget);
+    }
+    blocks.set(currentTarget, currentLines.join('\\n'));
+  };
+
+  for (const line of stdout.split(/\\r?\\n/)) {
+    const header = /^# file: (.*)$/.exec(line);
+    if (header) {
+      finish();
+      currentTarget = header[1];
+      currentLines = [];
+    } else if (currentTarget !== null) {
+      currentLines.push(line);
+    } else if (line.trim()) {
+      throw new Error('Linux ACL batch output is missing its file header.');
+    }
+  }
+  finish();
+
+  if (blocks.size !== targets.length) {
+    throw new Error('Linux ACL batch output did not contain exactly one result for every requested path.');
+  }
+  for (const target of targets) {
+    if (!blocks.has(target)) {
+      throw new Error('Linux ACL batch output omitted a requested path: ' + target);
+    }
+  }
+  return blocks;
+}
+
+/**
+ * Inspect a bounded group of already-lstat'ed sibling objects with one getfacl
+ * process. File headers bind each ACL block to its exact requested path; missing,
+ * duplicate, malformed or extra blocks fail closed. The ordinary single-object
+ * inspector remains available for root/ancestor checks.
+ */
+export function inspectLinuxDataPathObjects({
+  objects, serviceUid, serviceGid, assertTrustedGroup,
+  runner = spawnSync,
+} = {}) {
+  if (!Array.isArray(objects) || objects.length === 0
+    || !Number.isSafeInteger(serviceUid) || !Number.isSafeInteger(serviceGid)
+    || typeof assertTrustedGroup !== 'function') {
+    throw new Error('A non-empty Linux object batch and trust context are required.');
+  }
+  const seen = new Set();
+  for (const object of objects) {
+    const { target, stat, objectType } = object || {};
+    if (typeof target !== 'string' || !target.startsWith('/') || /[\\r\\n\\0]/.test(target)
+      || !stat || !['directory', 'file'].includes(objectType)) {
+      throw new Error('A Linux ACL batch contains an invalid target object.');
+    }
+    if (seen.has(target)) throw new Error('A Linux ACL batch contains a duplicate target path: ' + target);
+    seen.add(target);
+    const isDirectory = typeof stat.isDirectory === 'function' && stat.isDirectory();
+    const isFile = typeof stat.isFile === 'function' && stat.isFile();
+    if (stat.isSymbolicLink?.() || (objectType === 'directory' && !isDirectory)
+      || (objectType === 'file' && !isFile)) {
+      throw new Error('Linux ACL batch contains a symlink or unsupported object: ' + target);
+    }
+  }
+
+  const results = [];
+  let batch = [];
+  let argumentBytes = 0;
+  const inspectBatch = (items) => {
+    const targets = items.map((item) => item.target);
+    const acl = runner('getfacl', ['-p', '-n', '-E', '--', ...targets], {
+      encoding: 'utf8',
+      maxBuffer: 4 * 1024 * 1024,
+    });
+    if (acl.error || acl.status !== 0 || typeof acl.stdout !== 'string') {
+      throw new Error('Linux ACL inspection is required; getfacl failed for a batch containing: '
+        + targets[0] + (targets.length > 1 ? ' and ' + (targets.length - 1) + ' other path(s).' : '.'));
+    }
+    const blocks = parseLinuxAclBatch(acl.stdout, targets);
+    for (const item of items) {
+      const cachedRunner = () => ({ status: 0, stdout: blocks.get(item.target) });
+      results.push(inspectLinuxDataPathObject({
+        ...item,
+        serviceUid,
+        serviceGid,
+        assertTrustedGroup,
+        runner: cachedRunner,
+      }));
+    }
+  };
+
+  for (const object of objects) {
+    const bytes = Buffer.byteLength(object.target) + 1;
+    if (bytes > LINUX_ACL_BATCH_ARGUMENT_BYTES) {
+      throw new Error('Linux ACL batch path exceeds the safe argument budget: ' + object.target);
+    }
+    if (batch.length > 0 && (batch.length >= LINUX_ACL_BATCH_SIZE
+      || argumentBytes + bytes > LINUX_ACL_BATCH_ARGUMENT_BYTES)) {
+      inspectBatch(batch);
+      batch = [];
+      argumentBytes = 0;
+    }
+    batch.push(object);
+    argumentBytes += bytes;
+  }
+  if (batch.length > 0) inspectBatch(batch);
+  return Object.freeze(results);
+}
+
 /**
  * Fail-closed Linux path trust check. Root and the configured service/operator
  * UID are trusted. The caller must supply an existing canonical absolute path.
@@ -215,6 +332,11 @@ export function createLinuxDataPathTrustContext({
       return inspectLinuxDataPathObject({
         target, stat, objectType, serviceUid, serviceGid, assertTrustedGroup,
         runner, approvedStickyAncestor,
+      });
+    },
+    inspectObjects(objects) {
+      return inspectLinuxDataPathObjects({
+        objects, serviceUid, serviceGid, assertTrustedGroup, runner,
       });
     },
   });
