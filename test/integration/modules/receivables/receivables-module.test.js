@@ -2297,10 +2297,17 @@ test('Receivables approval-required preparation persists immutable request witho
     role: 'credit_exception_preparer', duty: 'operational',
   };
   try {
-    service.createCreditLimitPolicy(1, {
-      mode: 'APPROVAL_REQUIRED', effectiveFrom: today,
-      reason: 'Enable approval-required preparation for lifecycle regression tests',
-    }, manager);
+    // Seed the policy row directly for this service-level fixture. The
+    // production policy-management API intentionally keeps APPROVAL_REQUIRED
+    // disabled until the complete independent-checker lifecycle ships.
+    db.prepare(`
+      INSERT INTO ar_credit_limit_policies (
+        ledger_id, version, mode, effective_from, changed_by, change_reason
+      ) VALUES (?, ?, ?, ?, ?, ?)
+    `).run(
+      1, 1, 'APPROVAL_REQUIRED', today, manager.id,
+      'Service test fixture for the maker-side preparation path'
+    );
     const customer = service.createCustomer({
       customerCode: 'EXCEPTION-PREPARE', legalName: 'Exception Preparation Customer',
       creditLimitCents: 1000,
