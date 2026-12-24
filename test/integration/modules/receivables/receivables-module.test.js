@@ -2035,6 +2035,18 @@ test('Receivables warning acknowledgement atomically commits invoice, Books outb
     assert.equal(audit[0].after.creditLimitBreaches[0].projectedExposureCents, 1500);
     assert.equal(audit[0].after.acknowledgedAt, clock);
 
+    const parent = service.createCustomer({
+      customerCode: 'WARN-GROUP', legalName: 'Warning Group Parent', creditLimitCents: 1000,
+    });
+    const child = service.createCustomer({
+      customerCode: 'WARN-GROUP-CHILD', legalName: 'Warning Group Child', parentCustomerId: parent.id,
+    });
+    const groupInvoice = service.createInvoice(invoiceInput('WARN-GROUP-001', { customerId: child.id }));
+    const groupAudit = service.listOperationalAudit(1, { subjectType: 'invoice', subjectId: groupInvoice.invoice.id });
+    assert.equal(groupAudit[0].after.creditLimitBreaches.length, 1);
+    assert.equal(groupAudit[0].after.creditLimitBreaches[0].customerId, parent.id);
+    assert.equal(groupAudit[0].after.creditLimitBreaches[0].projectedExposureCents, 1500);
+
     const held = service.createCustomer({
       customerCode: 'WARN-HOLD', legalName: 'Held Warning Customer', creditLimitCents: 1,
     });
@@ -2044,7 +2056,25 @@ test('Receivables warning acknowledgement atomically commits invoice, Books outb
       (err) => err instanceof ReceivablesError && err.code === 'CUSTOMER_ON_CREDIT_HOLD'
     );
     assert.equal(service.listInvoices(1, { customerId: held.id }).length, 0);
-    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ar_events_outbox WHERE event_type = 'AR_INVOICE_POSTED'").get().n, 1);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ar_events_outbox WHERE event_type = 'AR_INVOICE_POSTED'").get().n, 2);
+
+    const blocked = service.createCustomer({
+      customerCode: 'WARN-BLOCKED', legalName: 'Blocked Warning Customer', creditLimitCents: 1,
+    });
+    db.prepare("UPDATE ar_customers SET status = 'BLOCKED' WHERE ledger_id = 1 AND id = ?").run(blocked.id);
+    assert.throws(
+      () => service.createInvoice({ ...invoiceInput('WARN-BLOCKED-001'), customerId: blocked.id }),
+      (err) => err instanceof ReceivablesError && err.code === 'CUSTOMER_NOT_BILLABLE'
+    );
+    const inactive = service.createCustomer({
+      customerCode: 'WARN-INACTIVE', legalName: 'Inactive Warning Customer', creditLimitCents: 1,
+    });
+    db.prepare("UPDATE ar_customers SET status = 'INACTIVE' WHERE ledger_id = 1 AND id = ?").run(inactive.id);
+    assert.throws(
+      () => service.createInvoice({ ...invoiceInput('WARN-INACTIVE-001'), customerId: inactive.id }),
+      (err) => err instanceof ReceivablesError && err.code === 'CUSTOMER_NOT_BILLABLE'
+    );
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ar_events_outbox WHERE event_type = 'AR_INVOICE_POSTED'").get().n, 2);
 
     // The invoice issue date is not authority to select an obsolete, weaker
     // policy. A policy change effective today governs every invoice committed
@@ -2060,7 +2090,7 @@ test('Receivables warning acknowledgement atomically commits invoice, Books outb
       (err) => err instanceof ReceivablesError && err.code === 'CREDIT_LIMIT_EXCEEDED'
     );
     assert.equal(service.listInvoices(1, { customerId: customer.id }).length, 1);
-    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ar_events_outbox WHERE event_type = 'AR_INVOICE_POSTED'").get().n, 1);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ar_events_outbox WHERE event_type = 'AR_INVOICE_POSTED'").get().n, 2);
   } finally {
     service.close();
   }
