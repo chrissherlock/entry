@@ -283,6 +283,11 @@ export function createCatalogStorageTrustAuditor({
     inspectObject = ({ target, stat, objectType }) => inspectMacOSDataPathObject({
       target, stat, objectType, uid: currentUid, username: currentUsername, runner, groupNameForGid,
     });
+    if (batchInspection) {
+      inspectObjects = (objects) => inspectMacOSDataPathObjects({
+        objects, uid: currentUid, username: currentUsername, runner, groupNameForGid,
+      });
+    }
   } else {
     throw new Error('Catalog storage trust auditing is supported only on Linux and macOS.');
   }
