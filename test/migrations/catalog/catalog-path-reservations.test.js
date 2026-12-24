@@ -784,3 +784,61 @@ test('a current mutation owner can fence an ambiguous generation for manual repa
     (error) => error.code === 'MUTATION_GENERATION_STATE_INVALID',
   );
 });
+
+
+test('an overwrite mutation fences a concurrent deletion-intent transition', async (t) => {
+  const dataDir = tempDir();
+  let catalog;
+  t.after(async () => {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  catalog = openCatalog(dataDir);
+  const generation = catalog.pathReservations.acquire({
+    operationKey: 'overwrite-vs-delete-intent-race',
+    erpGuid: 'erp-overwrite-vs-delete-intent-race',
+    targets: targets('systems/overwrite-vs-delete/books.db'),
+  });
+  catalog.pathReservations.transition({
+    generationId: generation.generationId,
+    erpGuid: generation.erpGuid,
+    action: 'activate',
+  });
+  const overwriteClaim = catalog.pathReservations.acquireMutationClaim({
+    generationId: generation.generationId,
+    erpGuid: generation.erpGuid,
+    ownerId: 'restore-overwrite-race-owner',
+    mutationKind: 'restore_overwrite',
+  });
+
+  const barrier = new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT);
+  const barrierState = new Int32Array(barrier);
+  const competingDelete = runWorker({
+    catalogDbPath: path.join(dataDir, 'catalog.db'),
+    barrier,
+    action: 'transition_cleanup',
+    generationId: generation.generationId,
+    erpGuid: generation.erpGuid,
+  });
+  // Wait until the worker is at the barrier, then release it from inside the
+  // fenced mutation transaction. Its deletion-intent transition therefore
+  // contends with an in-flight overwrite critical section.
+  while (Atomics.load(barrierState, 0) === 0) {
+    await new Promise((resolve) => setTimeout(resolve, 1));
+  }
+  catalog.pathReservations.runFencedMutation(overwriteClaim, () => {
+    Atomics.add(barrierState, 0, 1);
+    Atomics.notify(barrierState, 0);
+  });
+
+  const result = await competingDelete;
+  assert.equal(result.status, 'error');
+  assert.equal(result.code, 'MUTATION_CLAIM_BUSY');
+  assert.equal(
+    catalog.pathReservations.read({ generationId: generation.generationId, erpGuid: generation.erpGuid }).lifecycleState,
+    'active',
+    'the competing deletion intent must not move the generation while overwrite owns it',
+  );
+  catalog.pathReservations.releaseMutationClaim(overwriteClaim);
+});
