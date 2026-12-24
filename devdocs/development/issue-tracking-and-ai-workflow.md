@@ -492,7 +492,7 @@ Do not append a multi-page checkpoint after every tool call. Update the relevant
 5. **Implement:** Work in coherent, reviewable slices. Separate unrelated fixes. Add tests for invariants and regressions.
 6. **Document:** Update canonical domain documents in the same workstream. For security findings, follow the security-hardening skill and update both subsystem and global security documents.
 7. **Verify:** Run focused tests first, then required integration/full/platform checks. Record exact evidence. If execution is unavailable, leave the gate unverified.
-8. **Synchronize GitHub:** Update acceptance status, child register, PR register and update log when material progress occurs. Update parent and child together when relationships/status change.
+8. **Synchronize GitHub:** Update acceptance status, child-issues checklist, PR register and update log when material progress occurs. Update parent and child together when relationships/status change.
 9. **Review before closure:** Compare every criterion with code, docs and evidence. Resolve/disposition children and dependencies. Do not close on implementation alone.
 10. **Report:** State what changed, what actually passed, what remains, links/SHAs and next action. Do not narrate tool calls or claim failed actions succeeded.
 
