@@ -968,7 +968,16 @@ test('Receivables checker decision API is attributable, idempotent and non-posti
   const databasePath = path.join(dataDir, 'apps', 'receivables', 'default.db');
   mkdirSync(path.dirname(databasePath), { recursive: true });
   const seedDb = openReceivablesDatabase(databasePath);
-  const seedService = createReceivablesService(seedDb);
+  const resolveTax = () => ({
+    getTaxCodeVersion: (_ledgerId, code, effectiveDate) => code === 'GST_FREE' ? ({
+      taxCodeId: 7, versionId: 1, code: 'GST_FREE', effectiveFrom: effectiveDate,
+      rateBps: 0, appliesTo: 'sales', isRecoverable: false,
+      reportCategory: 'tax_free', isActive: true, provenance: 'execution_http_fixture',
+    }) : null,
+  });
+  const seedService = createReceivablesService(seedDb, {
+    getTaxCodeVersion: resolveTax().getTaxCodeVersion,
+  });
   const today = new Date().toISOString().slice(0, 10);
   const maker = { type: 'human', id: 'user:101', label: 'Request Maker' };
   let user = { id: 102, username: 'credit.checker', displayName: 'Credit Checker', role: 'ar_specialist' };
@@ -985,6 +994,8 @@ test('Receivables checker decision API is attributable, idempotent and non-posti
     },
     requireAppAccess: () => (_req, _res, next) => next(),
     getLedgerId: () => ledgerId,
+    resolveEntryLedger: () => ({ resolveLedger: () => ({ currency: 'AUD' }) }),
+    resolveEntryTax: resolveTax,
   });
   app.use('/receivables', receivables);
   const server = app.listen(0);
