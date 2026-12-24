@@ -2528,7 +2528,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     return generation;
   }
 
-  function readSystemPathGeneration(sys, { required = false } = {}) {
+  function readSystemPathGeneration(sys, {
+    required = false,
+    allowedStates = ['provisioning', 'active'],
+  } = {}) {
     const generationId = String(sys?.pathGenerationId || sys?.path_generation_id || '').trim();
     const erpGuid = String(sys?.erpGuid || sys?.erp_guid || '').trim();
     if (!generationId) {
@@ -2538,8 +2541,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       return null;
     }
     const generation = pathReservations.read({ generationId, erpGuid });
-    if (!generation || !['provisioning', 'active'].includes(generation.lifecycleState)) {
-      throw new LedgerError('The system path generation is missing or is not usable for provisioning.', 409);
+    if (!generation || !allowedStates.includes(generation.lifecycleState)) {
+      throw new LedgerError('The system path generation is missing or is not in an allowed lifecycle state.', 409);
     }
     return generation;
   }
@@ -5316,7 +5319,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
   function buildSystemCleanupPlan(sys, generationOverride = null) {
     if (!sys) return null;
-    const generation = generationOverride || readSystemPathGeneration(sys, { required: true });
+    const generation = generationOverride || readSystemPathGeneration(sys, { required: true, allowedStates: ['active', 'cleanup_pending'] });
     const expectedClaimState = generation.lifecycleState === 'active'
       ? 'active'
       : generation.lifecycleState === 'cleanup_pending'
