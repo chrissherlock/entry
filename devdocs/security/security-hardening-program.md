@@ -15,13 +15,16 @@ Use this consistent shape (omit rows that genuinely do not apply): The column he
 | **Issue attribute** | **Details** |
 |---|---|
 | **Scope** | `scope:module:catalog` |
+| **Parent** | #NNN — parent/umbrella issue (mandatory for child issues; omit only for top-level issues) |
 | **Priority** | P0 |
 | **Wave** | 1 |
-| **Depends on** | #NNN — prerequisite description |
+| **Depends on** | #NNN — active blocking prerequisite description |
 | **Resolved prerequisites** | #NNN, #NNN — completed implementation/security prerequisites |
 | **Related work** | #NNN — separately owned work that is not a blocking dependency |
 
 Rules:
+- Include **Parent** whenever an issue belongs to a parent/umbrella issue. Parent expresses hierarchy and ownership; it is not a blocking dependency.
+- Omit **Parent** only for a genuinely top-level issue.
 - Distinguish active blocking dependencies from completed/resolved prerequisites.
 - Put separately owned adjacent work under **Related work**, not under **Depends on**.
 - Link issue numbers and add a short ownership/context phrase where it helps.
