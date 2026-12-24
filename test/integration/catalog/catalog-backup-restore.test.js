@@ -452,3 +452,51 @@ test('Issue #780 AC-16.9: restore-overwrite recreates removed attachment and sat
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+test('Catalog backup restore preserves only the explicit tutorial marker, never a name-derived marker', async () => {
+  const tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-tutorial-marker-')));
+  let cat = null;
+  try {
+    cat = createCatalog(tmpDir);
+
+    const ordinary = cat.createSystem({
+      name: 'Ordinary Restore Source',
+      provisionModulesNow: false,
+    }, 'admin');
+    assert.equal(ordinary.isTutorial, false);
+    const ordinaryBackup = cat.backupSystemDatabase(ordinary.id, 'admin');
+
+    const tutorialPrefixRestore = cat.restoreSystemFromZip(
+      ordinaryBackup.buffer,
+      { nameOverride: 'Tutorial: Name-Only Restore' },
+      'admin'
+    );
+    assert.equal(tutorialPrefixRestore.system.isTutorial, false,
+      'a Tutorial: restore name must not create tutorial authority');
+
+    const mazoNameRestore = cat.restoreSystemFromZip(
+      ordinaryBackup.buffer,
+      { nameOverride: 'Mazo Resells Name-Only Restore' },
+      'admin'
+    );
+    assert.equal(mazoNameRestore.system.isTutorial, false,
+      'a Mazo Resells restore name must not create tutorial authority');
+
+    const tutorial = cat.createSystem({
+      name: 'Explicit Tutorial Source',
+      isTutorial: true,
+      provisionModulesNow: false,
+    }, 'admin');
+    const tutorialBackup = cat.backupSystemDatabase(tutorial.id, 'admin');
+    const restoredTutorial = cat.restoreSystemFromZip(
+      tutorialBackup.buffer,
+      { nameOverride: 'Ordinary-Looking Restored Tutorial' },
+      'admin'
+    );
+    assert.equal(restoredTutorial.system.isTutorial, true,
+      'an explicit tutorial marker must survive backup and restore even when the restored name is ordinary');
+  } finally {
+    await cat?.closeAll();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

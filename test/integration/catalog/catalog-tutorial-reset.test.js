@@ -32,7 +32,7 @@ test('Catalog resetTutorialSystems deletes only tutorial databases and preserves
     const unmarked = catalog.setSystemTutorial(realSys.id, false, 'admin');
     assert.equal(unmarked.isTutorial, false);
 
-    const res = catalog.resetTutorialSystems('admin');
+    const res = catalog.resetTutorialSystems('admin', { authority: 'catalog-admin', allTutorials: true });
     assert.equal(res.ok, true);
     assert.equal(res.deletedCount, 1);
     assert.deepEqual(res.deletedNames, ['Tutorial: Mazo Resells (Year 1)']);
@@ -40,6 +40,171 @@ test('Catalog resetTutorialSystems deletes only tutorial databases and preserves
     // Tutorial DB is completely gone; real business DB is untouched
     assert.equal(catalog.getSystemById(tutSys.id), null);
     assert.ok(catalog.getSystemById(realSys.id));
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+
+test('tutorial self-service reset is limited to the exact active marked tutorial system', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-tut-self-service-'));
+  let catalog = null;
+  try {
+    catalog = createCatalog(tmpDir);
+    const first = catalog.createSystem({ name: 'Tutorial One', isTutorial: true, provisionModulesNow: false });
+    const second = catalog.createSystem({ name: 'Tutorial Two', isTutorial: true, provisionModulesNow: false });
+    const result = catalog.resetTutorialSystems('tutorial-user', {
+      authority: 'tutorial-self-service',
+      activeSystemId: first.id,
+    });
+    assert.equal(result.deletedCount, 1);
+    assert.deepEqual(result.deletedNames, ['Tutorial One']);
+    assert.equal(catalog.getSystemById(first.id), null);
+    assert.ok(catalog.getSystemById(second.id));
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('tutorial self-service rejects missing, mismatched, missing-row and non-tutorial identities', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-tut-self-deny-'));
+  let catalog = null;
+  try {
+    catalog = createCatalog(tmpDir);
+    const tutorial = catalog.createSystem({ name: 'Marked Tutorial', isTutorial: true, provisionModulesNow: false });
+    const business = catalog.createSystem({ name: 'Ordinary Business', provisionModulesNow: false });
+    const attempt = (activeSystemId, systemId) => catalog.resetTutorialSystems('tutorial-user', {
+      authority: 'tutorial-self-service',
+      activeSystemId,
+      ...(systemId === undefined ? {} : { systemId }),
+    });
+    assert.throws(() => attempt(undefined), /active tutorial system/i);
+    assert.throws(() => attempt(tutorial.id, business.id), /only their active tutorial/i);
+    assert.throws(() => attempt(business.id), /not an eligible Tutorial System/i);
+    assert.throws(() => attempt(999999), /not an eligible Tutorial System/i);
+    assert.ok(catalog.getSystemById(tutorial.id));
+    assert.ok(catalog.getSystemById(business.id));
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('tutorial self-service rejects archived and legacy-name-only tutorial candidates', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-tut-self-legacy-'));
+  let catalog = null;
+  try {
+    catalog = createCatalog(tmpDir);
+    // Keep an ordinary active bookkeeping system so the Catalog's archive
+    // invariant is satisfied while exercising the archived-tutorial guard.
+    catalog.createSystem({ name: 'Ordinary Business', provisionModulesNow: false });
+    const archived = catalog.createSystem({ name: 'Archived Tutorial', isTutorial: true, provisionModulesNow: false });
+    catalog.setSystemArchived(archived.id, true, 'admin');
+    const legacy = catalog.createSystem({ name: 'Mazo Resells legacy label', provisionModulesNow: false });
+    const legacyPrefix = catalog.createSystem({ name: 'Tutorial: Legacy Prefix', provisionModulesNow: false });
+    assert.equal(legacy.isTutorial, false, 'a Mazo Resells name must not set tutorial authority');
+    assert.equal(legacyPrefix.isTutorial, false, 'a Tutorial: prefix must not set tutorial authority');
+    // Names are descriptive only; tutorial authority comes from the explicit marker.
+    assert.throws(() => catalog.resetTutorialSystems('tutorial-user', {
+      authority: 'tutorial-self-service',
+      activeSystemId: archived.id,
+    }), /not an eligible Tutorial System/i);
+    assert.throws(() => catalog.resetTutorialSystems('tutorial-user', {
+      authority: 'tutorial-self-service',
+      activeSystemId: legacy.id,
+    }), /not an eligible Tutorial System/i);
+    assert.throws(() => catalog.resetTutorialSystems('tutorial-user', {
+      authority: 'tutorial-self-service',
+      activeSystemId: legacyPrefix.id,
+    }), /not an eligible Tutorial System/i);
+    assert.ok(catalog.getSystemById(archived.id));
+    assert.ok(catalog.getSystemById(legacy.id));
+    assert.ok(catalog.getSystemById(legacyPrefix.id));
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+
+test('tutorial reset rejects empty, whitespace-only and non-string trusted audit actors', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-tut-invalid-actor-'));
+  let catalog = null;
+  try {
+    catalog = createCatalog(tmpDir);
+    const tutorial = catalog.createSystem({
+      name: 'Actor Validation Tutorial',
+      isTutorial: true,
+      provisionModulesNow: false,
+    });
+
+    for (const actor of ['', '   ', null, 42]) {
+      assert.throws(
+        () => catalog.resetTutorialSystems(actor, {
+          authority: 'catalog-admin',
+          systemId: tutorial.id,
+        }),
+        /trusted audit actor/i,
+        `actor ${String(actor)} must be rejected before reset`
+      );
+      assert.ok(
+        catalog.getSystemById(tutorial.id),
+        `tutorial must remain intact when actor ${String(actor)} is invalid`
+      );
+    }
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('tutorial reset requires explicit authority and Catalog admin batch confirmation', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-tut-explicit-authority-'));
+  let catalog = null;
+  try {
+    catalog = createCatalog(tmpDir);
+    const tutorial = catalog.createSystem({ name: 'Admin Tutorial', isTutorial: true, provisionModulesNow: false });
+    assert.throws(() => catalog.resetTutorialSystems('admin'), /explicit tutorial reset authority/i);
+    assert.throws(() => catalog.resetTutorialSystems('admin', { authority: 'catalog-admin' }), /explicit system ID or allTutorials confirmation/i);
+    assert.ok(catalog.getSystemById(tutorial.id));
+    const result = catalog.resetTutorialSystems('admin', {
+      authority: 'catalog-admin',
+      allTutorials: true,
+    });
+    assert.equal(result.deletedCount, 1);
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+
+test('Catalog Administrator must explicitly opt in before resetting archived tutorials', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-tut-reset-archived-'));
+  let catalog = null;
+  try {
+    catalog = createCatalog(tmpDir);
+    const active = catalog.createSystem({ name: 'Active Tutorial', isTutorial: true, provisionModulesNow: false });
+    const archived = catalog.createSystem({ name: 'Archived Tutorial', isTutorial: true, provisionModulesNow: false });
+    catalog.setSystemArchived(archived.id, true, 'admin');
+
+    const defaultBatch = catalog.resetTutorialSystems('admin', {
+      authority: 'catalog-admin',
+      allTutorials: true,
+    });
+    assert.equal(defaultBatch.deletedCount, 1);
+    assert.equal(catalog.getSystemById(active.id), null);
+    assert.ok(catalog.getSystemById(archived.id), 'archived tutorial must be excluded by default');
+
+    const optedInBatch = catalog.resetTutorialSystems('admin', {
+      authority: 'catalog-admin',
+      allTutorials: true,
+      includeArchived: true,
+    });
+    assert.equal(optedInBatch.deletedCount, 1);
+    assert.equal(catalog.getSystemById(archived.id), null);
   } finally {
     await catalog?.closeAll();
     fs.rmSync(tmpDir, { recursive: true, force: true });

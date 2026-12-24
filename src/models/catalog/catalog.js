@@ -3473,7 +3473,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         fiscalYearEnd: ledgerMeta.fiscalYearEnd,
         description: ledgerMeta.description,
         isArchived: false,
-        isTutorial: Boolean(isTutorial) || /mazo\s*resells|^tutorial:/i.test(cleanName),
+        isTutorial: Boolean(isTutorial),
         environment: normalizeEnvironment(environment),
         pipelineId: pipelineId ? Number(pipelineId) : null,
         enabledModules,
@@ -5843,18 +5843,64 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     return { deletedId: sys.id, deletedSlug: sys.slug, deletedName: sys.name };
   }
 
-  function resetTutorialSystems(actorUsername = 'admin', { systemId = null } = {}) {
-    const all = listSystems({ includeArchived: true });
-    let tutorials = all.filter(
-      (s) => s.isTutorial || s.slug === 'tutorial-mazo-resells' || /mazo\s*resells/i.test(s.name)
-    );
-    if (systemId !== null && systemId !== undefined && systemId !== '') {
-      const targetId = Number(systemId);
-      tutorials = tutorials.filter((s) => Number(s.id) === targetId);
-      if (!tutorials.length) {
-        throw new LedgerError('Selected system is not a Tutorial System.', 400);
-      }
+  function resetTutorialSystems(actorUsername, options = {}) {
+    const {
+      authority,
+      systemId = null,
+      activeSystemId = null,
+      allTutorials = false,
+      includeArchived = false,
+    } = options || {};
+
+    if (typeof actorUsername !== 'string' || !actorUsername.trim()) {
+      throw new LedgerError('A trusted audit actor is required to reset tutorial systems.', 403);
     }
+
+    let tutorials = [];
+    if (authority === 'tutorial-self-service') {
+      const activeId = Number(activeSystemId);
+      if (!Number.isSafeInteger(activeId) || activeId <= 0) {
+        throw new LedgerError('An authenticated active tutorial system is required.', 403);
+      }
+      if (systemId !== null && systemId !== undefined) {
+        const requestedId = Number(systemId);
+        if (!Number.isSafeInteger(requestedId) || requestedId !== activeId) {
+          throw new LedgerError('Tutorial users may reset only their active tutorial system.', 403);
+        }
+      }
+      const target = getSystemById(activeId);
+      if (!target || target.isArchived || target.isTutorial !== true) {
+        throw new LedgerError('The active system is not an eligible Tutorial System.', 403);
+      }
+      tutorials = [target];
+    } else if (authority === 'catalog-admin') {
+      if (allTutorials === true) {
+        if (systemId !== null && systemId !== undefined && systemId !== '') {
+          throw new LedgerError('Choose either one Tutorial System or an all-tutorials batch, not both.', 400);
+        }
+        tutorials = listSystems({ includeArchived: includeArchived === true })
+          .filter((system) => system.isTutorial === true);
+      } else if (systemId !== null && systemId !== undefined && systemId !== '') {
+        const targetId = Number(systemId);
+        if (!Number.isSafeInteger(targetId) || targetId <= 0) {
+          throw new LedgerError('A valid Tutorial System ID is required.', 400);
+        }
+        const target = getSystemById(targetId);
+        if (
+          !target ||
+          target.isTutorial !== true ||
+          (target.isArchived && includeArchived !== true)
+        ) {
+          throw new LedgerError('Selected system is not an eligible Tutorial System.', 400);
+        }
+        tutorials = [target];
+      } else {
+        throw new LedgerError('Catalog Administrator reset requires an explicit system ID or allTutorials confirmation.', 400);
+      }
+    } else {
+      throw new LedgerError('An explicit tutorial reset authority is required.', 403);
+    }
+
     const cleanupPlans = tutorials.map((sys) => ({
       sys,
       plan: buildSystemCleanupPlan(sys),
@@ -5974,6 +6020,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         accountingMethod: sys.accountingMethod,
         fiscalYearStart: sys.fiscalYearStart,
         fiscalYearEnd: sys.fiscalYearEnd,
+        isTutorial: sys.isTutorial === true,
       },
       attachmentCount: attachmentEntries.length,
     };
@@ -6754,7 +6801,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         fiscalYearEnd: validatedLedgerMeta.fiscalYearEnd || manifest?.system?.fiscalYearEnd || '',
         description: validatedLedgerMeta.description || '',
         isArchived: false,
-        isTutorial: /mazo\s*resells|^tutorial:/i.test(finalName),
+        isTutorial: manifest?.system?.isTutorial === true,
         enabledModules: Array.isArray(manifest?.system?.enabledModules) ? manifest.system.enabledModules : null,
         provisioningReservation,
       });
