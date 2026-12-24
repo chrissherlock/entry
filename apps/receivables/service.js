@@ -676,7 +676,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     if (principal.type !== 'human') {
       throw new ReceivablesError('Credit exception decisions require an authenticated human checker.', 403, 'CREDIT_EXCEPTION_CHECKER_HUMAN_REQUIRED');
     }
-    const cleanReason = String(reason || '').trim().slice(0, 500);
+    const cleanReason = typeof reason === 'string' ? reason.trim().slice(0, 500) : '';
     if (cleanReason.length < 10) {
       throw new ReceivablesError('A meaningful decision reason of at least 10 characters is required.', 400, 'CREDIT_EXCEPTION_DECISION_REASON_REQUIRED');
     }
@@ -1026,7 +1026,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
           if (maker.type !== 'human') {
             throw new ReceivablesError('Credit exception requests require an authenticated human maker.', 403, 'CREDIT_EXCEPTION_MAKER_HUMAN_REQUIRED');
           }
-          const requestReason = String(creditExceptionRequest.reason || '').trim().slice(0, 500);
+          const requestReason = typeof creditExceptionRequest.reason === 'string' ? creditExceptionRequest.reason.trim().slice(0, 500) : '';
           if (requestReason.length < 10) {
             throw new ReceivablesError('A meaningful exception request reason of at least 10 characters is required.', 400, 'CREDIT_EXCEPTION_REQUEST_REASON_REQUIRED');
           }
@@ -1075,7 +1075,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
           if (checker.type !== 'human') {
             throw new ReceivablesError('Credit exception decisions require an authenticated human checker.', 403, 'CREDIT_EXCEPTION_CHECKER_HUMAN_REQUIRED');
           }
-          const decisionReason = String(creditExceptionApproval.reason || '').trim().slice(0, 500);
+          const decisionReason = typeof creditExceptionApproval.reason === 'string' ? creditExceptionApproval.reason.trim().slice(0, 500) : '';
           if (decisionReason.length < 10) {
             throw new ReceivablesError('A meaningful decision reason of at least 10 characters is required.', 400, 'CREDIT_EXCEPTION_DECISION_REASON_REQUIRED');
           }
@@ -1098,11 +1098,17 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
           }
           const storedSnapshot = JSON.parse(requestRow.invoiceSnapshotJson);
           const staleReasons = [];
+          if (Number(requestRow.customerId) !== Number(customerId) ||
+              String(requestRow.invoiceNumber) !== number) {
+            staleReasons.push('request customer or invoice identity does not match');
+          }
           if (customerBlocked) staleReasons.push('customer is now blocked or inactive');
           if (customerOnHold) staleReasons.push('customer is now on manual credit hold');
           if (policy?.mode !== 'APPROVAL_REQUIRED' ||
               Number(policy?.id) !== Number(requestRow.policyId) ||
-              Number(policy?.version) !== Number(requestRow.policyVersion)) {
+              Number(policy?.version) !== Number(requestRow.policyVersion) ||
+              String(policy?.effectiveFrom || '') !== String(storedSnapshot.policy?.effectiveFrom || '') ||
+              String(policy?.effectiveTo || '') !== String(storedSnapshot.policy?.effectiveTo || '')) {
             staleReasons.push('effective approval policy or policy version changed');
           }
           if (!creditLimitBreaches.length ||
