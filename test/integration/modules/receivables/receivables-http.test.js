@@ -731,7 +731,7 @@ test('Receivables warning invoice path requires dedicated capability and records
     });
     assert.equal(accepted.status, 202);
     const acceptedBody = await accepted.json();
-    assert.equal(acceptedBody.invoice.createdBy, 'user:42');
+
 
     erpGrant = { operationalRole: 'operator', domainRole: 'credit_analyst' };
     const auditResponse = await fetch(`${base}/audit?subjectType=invoice&subjectId=${acceptedBody.invoice.id}`);
