@@ -304,7 +304,7 @@ test('Receivables HTTP API enforces role gates and queues invoices for Books pos
     const outboxResponse = await fetch(`${base}/api/v1/outbox`);
     assert.equal(outboxResponse.status, 200);
     const outbox = await outboxResponse.json();
-    assert.equal(outbox.events.length, 1);
+    assert.equal(outbox.events.length, 3);
     assert.equal(outbox.events[0].eventType, 'AR_INVOICE_POSTED');
     
     const foreignCurrencyInvoice = await fetch(`${base}/api/v1/invoices`, {
@@ -331,6 +331,7 @@ test('Receivables HTTP API enforces role gates and queues invoices for Books pos
 test('Receivables audit API exposes authorised human and service-principal attribution', async () => {
   let user = { id: 42, username: 'credit.operator', displayName: 'Credit Operator', role: 'ar_specialist', activeDuty: 'operator' };
   let erpGrant = { operationalRole: 'operator', domainRole: 'ar_billing_clerk' };
+  let ledgerId = 7;
   const app = express();
   app.use(express.json());
   const receivables = createReceivablesApp({
@@ -659,7 +660,7 @@ test('Receivables invoice API requires server-derived warning capability and rep
       next();
     },
     requireAppAccess: () => (_req, _res, next) => next(),
-    getLedgerId: () => 7,
+    getLedgerId: () => ledgerId,
   });
   app.use('/receivables', receivables);
   const server = app.listen(0);
@@ -705,6 +706,33 @@ test('Receivables invoice API requires server-derived warning capability and rep
     });
     assert.equal(policyResponse.status, 201);
     assert.equal((await policyResponse.json()).policy.mode, 'WARN_AND_ACKNOWLEDGE');
+
+    // A warning policy in ledger 7 must not affect another ledger.
+    ledgerId = 8;
+    const otherCustomerResponse = await fetch(`${base}/customers`, {
+      method: 'POST', headers: headers(),
+      body: JSON.stringify({
+        customerCode: 'WARN-HTTP-OTHER-LEDGER', legalName: 'Other Ledger Customer',
+        creditLimitCents: 10000,
+      }),
+    });
+    assert.equal(otherCustomerResponse.status, 201);
+    const otherCustomer = (await otherCustomerResponse.json()).customer;
+    erpGrant = { operationalRole: 'operator', domainRole: 'credit_warning_acknowledger' };
+    const noPolicyInOtherLedger = await fetch(`${base}/invoices`, {
+      method: 'POST', headers: headers('warning-http-no-cross-ledger-policy'),
+      body: JSON.stringify({
+        customerId: otherCustomer.id, invoiceNumber: 'WARN-HTTP-OTHER-LEDGER',
+        issueDate: today,
+        lines: [{ description: 'Other ledger must retain hard stop', quantityMilli: 1000, unitPriceCents: 15000, taxCode: 'GST_FREE' }],
+        creditLimitWarningReason: 'No policy may be inherited from another ledger',
+        creditLimitWarningAuthorized: true,
+      }),
+    });
+    assert.equal(noPolicyInOtherLedger.status, 409);
+    assert.equal((await noPolicyInOtherLedger.json()).code, 'CREDIT_LIMIT_EXCEEDED');
+    assert.equal((await (await fetch(`${base}/outbox`)).json()).events.length, 0);
+    ledgerId = 7;
 
     erpGrant = { operationalRole: 'operator', domainRole: 'ar_billing_clerk' };
     const billingCapabilities = await (await fetch(`${base}/workbench/capabilities`)).json();
@@ -760,6 +788,24 @@ test('Receivables invoice API requires server-derived warning capability and rep
     assert.equal(replay.headers.get('idempotent-replayed'), 'true');
     assert.deepEqual((await replay.json()).invoice, accepted.invoice);
 
+    const concurrentBodyA = {
+      ...invoiceBody('WARN-HTTP-CONCURRENT-A', 'First concurrent warning reviewed', false),
+      lines: [{ description: 'Concurrent invoice A', quantityMilli: 1000, unitPriceCents: 1000, taxCode: 'GST_FREE' }],
+    };
+    const concurrentBodyB = {
+      ...invoiceBody('WARN-HTTP-CONCURRENT-B', 'Second concurrent warning reviewed', false),
+      lines: [{ description: 'Concurrent invoice B', quantityMilli: 1000, unitPriceCents: 1000, taxCode: 'GST_FREE' }],
+    };
+    const concurrentResponses = await Promise.all([
+      fetch(`${base}/invoices`, { method: 'POST', headers: headers('warning-http-concurrent-a'), body: JSON.stringify(concurrentBodyA) }),
+      fetch(`${base}/invoices`, { method: 'POST', headers: headers('warning-http-concurrent-b'), body: JSON.stringify(concurrentBodyB) }),
+    ]);
+    assert.deepEqual(concurrentResponses.map((response) => response.status), [202, 202]);
+    const concurrentInvoices = await Promise.all(concurrentResponses.map((response) => response.json()));
+    assert.deepEqual(concurrentInvoices.map((result) => result.invoice.invoiceNumber).sort(), [
+      'WARN-HTTP-CONCURRENT-A', 'WARN-HTTP-CONCURRENT-B',
+    ]);
+
     const changedReasonReplay = await fetch(`${base}/invoices`, {
       method: 'POST', headers: headers('warning-http-accepted'),
       body: JSON.stringify({
@@ -773,7 +819,7 @@ test('Receivables invoice API requires server-derived warning capability and rep
     assert.equal(outbox.events.length, 1);
     assert.equal(outbox.events[0].eventType, 'AR_INVOICE_POSTED');
     const invoices = await (await fetch(`${base}/invoices`)).json();
-    assert.equal(invoices.invoices.length, 1);
+    assert.equal(invoices.invoices.length, 3);
 
     erpGrant = { operationalRole: 'operator', domainRole: 'credit_analyst' };
     const auditResponse = await fetch(`${base}/audit?subjectType=invoice&subjectId=${accepted.invoice.id}`);
@@ -786,6 +832,15 @@ test('Receivables invoice API requires server-derived warning capability and rep
     assert.equal(audit[0].after.invoice.invoiceNumber, 'WARN-HTTP-ACCEPTED');
     assert.equal(audit[0].after.creditLimitBreaches[0].creditLimitCents, 10000);
     assert.equal(audit[0].after.policy.mode, 'WARN_AND_ACKNOWLEDGE');
+
+    const allWarningAudits = await (await fetch(`${base}/audit?subjectType=invoice`)).json();
+    assert.equal(allWarningAudits.audit.length, 3);
+    const concurrentExposureSnapshots = allWarningAudits.audit
+      .filter((row) => row.after.invoice.invoiceNumber.startsWith('WARN-HTTP-CONCURRENT-'))
+      .map((row) => row.after.creditLimitBreaches[0].currentExposureCents)
+      .sort((a, b) => a - b);
+    assert.deepEqual(concurrentExposureSnapshots, [15000, 16000],
+      'BEGIN IMMEDIATE must serialize concurrent warning snapshots against the current exposure');
   } finally {
     await new Promise((resolve) => server.close(resolve));
     receivables.closeAll();
