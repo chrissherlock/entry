@@ -861,3 +861,17 @@ Full GitHub Actions CI passed on hosted Linux against PR #801 executable/documen
 ## Final PR-head Linux CI rerun — 2026-12-24
 
 Full GitHub Actions CI run [#51481697508](https://github.com/chrissherlock/entry/actions/runs/51481697508) passed against exact PR #801 head `83bd9b0f70ced4db1ec41f1cad5fb438392b68a4`. All eight jobs succeeded: four Node.js shards (1,043 tests: 1,036 passed, 0 failed, 7 skipped), Playwright (6 passed), Tesseract OCR (2 passed), PDF extraction (1 passed), and dependency audit (0 vulnerabilities). The final evidence was captured from the hosted Linux workflow. Any later commits for this evidence record are documentation-only; executable source and test blobs are unchanged.
+
+
+## AC-29 — Native macOS Catalog integration verification (2026-12-24)
+
+Native macOS focused Catalog integration command at executable/test HEAD `bf261745f03a6afa4c44e81a775e92f552b4ae79`:
+
+```sh
+node --test \
+  test/integration/catalog/catalog-backup-restore.test.js \
+  test/integration/catalog/catalog-tutorial-reset.test.js \
+  test/integration/catalog/system-cleanup.test.js
+```
+
+Result: 24/24 passed, 0 failed/cancelled/skipped/todo; 1,058.348458 ms. User's native macOS session reported macOS 27.2.1, Node.js v26.15.0 and npm 11.21.3. A separate native macOS trust/auditor batch at `b3cf716f536b8a40e004be962dc00f5154d704d0` passed 41/41 with no failures or skips. The later PR #801 commits through the current head changed only the two security documents, not source or tests. Native macOS evidence remains distinct from hosted Linux CI and mocked platform tests.
