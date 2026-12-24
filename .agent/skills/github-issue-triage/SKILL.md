@@ -52,6 +52,7 @@ When asked to triage issues or generate/refresh waves:
    - Build a dependency DAG from explicit `Depends on #N` / `Blocks #N` links and technical prerequisites (e.g., `Entry.Books` posting-rule/control-account fixes must precede `erp.leasing` ledger-sync fixes; module merges must precede module UI refactors).
 3. **Group into Sequential Waves:**
    - Assign `wave:1` through `wave:4` (or `wave:<N>`) according to the definitions above and dependency order.
+3. **Write the issue title:** Apply [§2.5 of the canonical issue-tracking standard](../../../devdocs/development/issue-tracking-and-ai-workflow.md#25-issue-title-standard). Use a concise, standalone, outcome-oriented title that names the affected subject and important boundary. Prefer an action verb, use sentence case, and do not encode labels, priority, wave, status or parent/child hierarchy in the title. Inspect scope and acceptance criteria before renaming; preserve the agreed scope.
 4. **Annotate GitHub Issues:**
    - Apply `scope:*`, `priority:P*`, and `wave:<N>` labels via `gh issue edit`.
    - Begin every issue body with the canonical two-column metadata table headed `Issue attribute` / `Details`; the table must be the first rendered content, with no title, heading, prose or status element before it. Do not use a third column or the legacy inline metadata line.
