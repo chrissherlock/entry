@@ -249,8 +249,9 @@ export function createCatalogStorageTrustAuditor({
   maxDepth = 128,
   batchInspection = true,
 } = {}) {
-  if (typeof dataDir !== 'string' || !path.isAbsolute(dataDir)) {
-    throw new Error('Catalog storage trust auditing requires an absolute DATA_DIR.');
+  if (typeof dataDir !== 'string' || !path.isAbsolute(dataDir)
+    || typeof batchInspection !== 'boolean') {
+    throw new Error('Catalog storage trust auditing requires an absolute DATA_DIR and a boolean batch-inspection policy.');
   }
   const canonicalDataDir = fsApi.realpathSync(dataDir);
   if (canonicalDataDir !== path.resolve(dataDir)) {
