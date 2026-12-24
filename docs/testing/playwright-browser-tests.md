@@ -294,13 +294,28 @@ normal first-run setup flow and deleted by Entry. The fixture does not seed
 identity tables directly, mint synthetic sessions, add test-only authentication
 routes, disable authorization, or use a service-token shortcut.
 
-The fixture is worker-scoped because the current Playwright configuration uses
-one worker and one disposable catalog per run. It receives the runner's exact
+The fixture is worker-scoped and receives the runner's exact
 `entryDataDir` project option; it does not derive a directory from the worker
-process ID. It must not be changed to a
-shared cross-run fixture. The test environment is created once per worker and
-is removed by the existing runner-scoped global teardown, using the same
-runner-owned directory path.
+process ID. The Entry server and data directory are runner-scoped, so a worker
+replacement would otherwise see the same Catalog state.
+
+Before the first mutating setup request, the fixture atomically creates a
+mode-0600, non-secret `.entry-e2e-provisioning-state.json` marker in that
+directory. It records the current provisioning stage and remains
+`in_progress` if the worker is interrupted. The marker becomes `complete`
+only after all principals, grants and credentials have been provisioned and
+verified. An exception records `failed`. Any later worker attempt—whether the
+first attempt failed, was interrupted, or completed but lost its in-memory
+credentials—fails closed before making another HTTP request. It does not infer
+freshness from `setupRequired`, retry against partial state, or attempt to
+delete live SQLite files. The stateful browser spec runs serially so a failed
+journey does not continue in a replacement worker with lost credentials.
+
+The marker contains no passwords, session cookies, bearer tokens or setup
+tokens. The runner's existing global teardown remains responsible for removing
+the disposable runner-owned directory at the end of the run. A failed
+provisioning attempt therefore fails the browser run rather than attempting an
+unsafe in-process rollback; the next run receives a new runner data directory.
 
 #### Identity provisioning sequence
 
