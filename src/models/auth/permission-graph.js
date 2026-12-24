@@ -128,6 +128,30 @@ export const CAPABILITY_REGISTRY = Object.freeze({
   'receivables:receipt:read': node('receivables:receipt:read', { kind: 'read', controlRole: 'observer', uiSlots: ['receivables.tab.receipts'] }),
   'receivables:receipt:create': node('receivables:receipt:create', { kind: 'write', controlRole: 'releaser', uiSlots: ['receivables.action.record_receipt'], sodConflicts: ['treasury:statement:manage'] }),
 
+  // Credit-limit exception authority is explicit and never inherited from a
+  // broad Receivables operational tier or the generic invoice/approval roles.
+  'receivables:credit_limit:read_policy': node('receivables:credit_limit:read_policy', { kind: 'read', controlRole: 'observer', backendOnly: true }),
+  'receivables:credit_limit:manage_policy': node('receivables:credit_limit:manage_policy', {
+    kind: 'admin', controlRole: 'custodian', requires: ['receivables:credit_limit:read_policy'],
+    backendOnly: true,
+    sodConflicts: ['receivables:credit_limit:acknowledge_warning', 'receivables:credit_limit:prepare_exception', 'receivables:credit_limit:approve_override'],
+  }),
+  'receivables:credit_limit:acknowledge_warning': node('receivables:credit_limit:acknowledge_warning', {
+    kind: 'write', controlRole: 'maker',
+    requires: ['receivables:invoice:create', 'receivables:credit_limit:read_policy'],
+    backendOnly: true, sodConflicts: ['receivables:credit_limit:manage_policy'],
+  }),
+  'receivables:credit_limit:prepare_exception': node('receivables:credit_limit:prepare_exception', {
+    kind: 'write', controlRole: 'maker',
+    requires: ['receivables:invoice:create', 'receivables:credit_limit:read_policy'],
+    backendOnly: true, sodConflicts: ['receivables:credit_limit:manage_policy'],
+  }),
+  'receivables:credit_limit:approve_override': node('receivables:credit_limit:approve_override', {
+    kind: 'approve', controlRole: 'checker',
+    requires: ['receivables:invoice:read', 'receivables:credit_limit:read_policy'],
+    backendOnly: true, sodConflicts: ['receivables:credit_limit:manage_policy'],
+  }),
+
   // ── Entry.Stock ──────────────────────────────────────────────────────────
   'stock:item:lookup': node('stock:item:lookup', { kind: 'lookup', controlRole: 'observer', backendOnly: true }),
   'stock:item:read': node('stock:item:read', { kind: 'read', controlRole: 'observer', uiSlots: ['stock.tab.items'] }),
@@ -497,6 +521,22 @@ function mapModuleGrantToDirectCapabilities(moduleKey, grant = {}) {
     ['receivables:invoice:approve', 'receivables:receipt:read', 'receivables:customer:read'].forEach((k) => keys.add(k));
     return [...keys];
   }
+  if (moduleKey === 'receivables' && domainRole === 'credit_analyst') {
+    ['receivables:credit_limit:manage_policy', 'receivables:customer:read'].forEach((k) => keys.add(k));
+    return [...keys];
+  }
+  if (moduleKey === 'receivables' && domainRole === 'credit_warning_acknowledger') {
+    ['receivables:credit_limit:acknowledge_warning'].forEach((k) => keys.add(k));
+    return [...keys];
+  }
+  if (moduleKey === 'receivables' && domainRole === 'credit_exception_preparer') {
+    ['receivables:credit_limit:prepare_exception'].forEach((k) => keys.add(k));
+    return [...keys];
+  }
+  if (moduleKey === 'receivables' && domainRole === 'credit_exception_approver') {
+    ['receivables:credit_limit:approve_override'].forEach((k) => keys.add(k));
+    return [...keys];
+  }
   if (moduleKey === 'books' && domainRole === 'journal_preparer') {
     ['books:account:read', 'books:journal:create'].forEach((k) => keys.add(k));
     return [...keys];
@@ -506,8 +546,14 @@ function mapModuleGrantToDirectCapabilities(moduleKey, grant = {}) {
     return [...keys];
   }
 
+  // Credit-limit policy and exception capabilities require their explicit
+  // domain-role assignments; even an operational owner receives none by tier.
+  const tierModuleNodes = moduleKey === 'receivables'
+    ? moduleNodes.filter((cap) => cap.resource !== 'credit_limit')
+    : moduleNodes;
+
   // Standard tier fallback mappings
-  for (const cap of moduleNodes) {
+  for (const cap of tierModuleNodes) {
     if (tier === 'viewer' && cap.kind === 'read') keys.add(cap.key);
     else if (tier === 'operator' && (cap.kind === 'read' || (cap.kind === 'write' && cap.controlRole !== 'checker' && cap.controlRole !== 'releaser'))) {
       keys.add(cap.key);
