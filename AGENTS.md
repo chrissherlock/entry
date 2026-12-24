@@ -23,11 +23,14 @@ These rules are mandatory for all coding, UI, API, and documentation work in thi
   1. **True Issue / Root Cause** — what the underlying problem actually was and why it happened,
   2. **Fix** — what was changed and where, and
   3. **Tests & Verification** — what automated tests were written/updated (file paths and scenarios covered) and the test run results.
+- **Consolidated GitHub issue closure wrap-up (mandatory):** Before closing an issue, update the issue body with a clearly titled `## Closure summary — YYYY-MM-DD` section. A closure comment alone is not sufficient. The consolidated wrap-up must record the disposition and completed scope/acceptance criteria; **True Issue / Root Cause**; **What Was Delivered**; **What Was Tested / Verification Evidence** (exact commands or CI runs, environment/platform, results, and verified commit SHA(s)); merged PRs and dependencies; and all deferred or excluded criteria, residual risks, limitations, and follow-up issue links. State explicitly why deferred work does not prevent closure of the current issue's defined scope. Do not claim deferred work as complete.
+- **Reconcile the issue before closure:** Update current status, progress meters, acceptance summaries, work plans/next actions, child-issue/dependency registers, and PR/commit registers so the live sections agree with the closure summary. Retain earlier snapshots only when clearly labelled as historical.
 - **Structured GitHub issue closure comments:** Every GitHub issue closure comment (never a one-liner or bare SHA) must be clear and human-readable and explicitly cover all four items:
   1. **True Issue / Root Cause** — what the actual underlying issue was,
   2. **What Was Fixed** — the concrete changes made,
   3. **What Was Tested** — the tests written/updated and verification results, and
   4. **Commit(s)** — the exact commit SHA(s) that did the work.
+  The comment should point readers to the consolidated closure section in the issue body; it supplements and never substitutes for that durable wrap-up.
 
 ## 5. Entry as Financial Authority (Ecosystem & Integration Boundary Rule)
 - **Single Financial Authority:** Follow [devdocs/architecture/entry-financial-authority.md](devdocs/architecture/entry-financial-authority.md) for all roadmap planning, issue triage, and module design. Operational systems (Sales, Purchasing, Inventory, Payroll, Projects, Banking, CRM, Leasing, or other specialised apps) may own their operational records, but **Entry owns all financial consequences** (double-entry posting, sub-ledgers, tax, periods, controls, and audit trails).
