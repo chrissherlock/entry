@@ -194,10 +194,6 @@ test('Receivables credit policy management versions, audits and rolls back atomi
       mode: 'UNKNOWN', effectiveFrom: today, reason: 'Invalid policy mode',
     }, actor), (err) => err instanceof ReceivablesError && err.code === 'INVALID_CREDIT_LIMIT_POLICY_MODE');
     assert.throws(() => service.createCreditLimitPolicy(1, {
-      mode: 'WARN_AND_ACKNOWLEDGE', effectiveFrom: today,
-      reason: 'Warning mode is not released yet',
-    }, actor), (err) => err instanceof ReceivablesError && err.code === 'CREDIT_LIMIT_POLICY_MODE_NOT_AVAILABLE');
-    assert.throws(() => service.createCreditLimitPolicy(1, {
       mode: 'APPROVAL_REQUIRED', effectiveFrom: today,
       reason: 'Approval mode is not released yet',
     }, actor), (err) => err instanceof ReceivablesError && err.code === 'CREDIT_LIMIT_POLICY_MODE_NOT_AVAILABLE');
@@ -1967,3 +1963,90 @@ test('multiple source-invoice adjustments reconcile with partial credits, cash a
     service.close();
   }
 });
+
+test('Receivables warning acknowledgement atomically commits invoice, Books outbox and immutable actor evidence', () => {
+  const db = openReceivablesDatabase(':memory:');
+  const clock = '2026-12-24T12:00:00.000Z';
+  const service = createReceivablesService(db, { now: () => clock });
+  const manager = { type: 'human', id: 'user:credit.manager', label: 'Credit Manager', role: 'credit_analyst', duty: 'operational' };
+  const warningActor = { type: 'human', id: 'user:warning.actor', label: 'Warning Actor', role: 'credit_warning_acknowledger', duty: 'operational' };
+  const today = clock.slice(0, 10);
+  let customer;
+  const invoiceInput = (invoiceNumber, extra = {}) => ({
+    customerId: customer.id, invoiceNumber, issueDate: today,
+    lines: [{ description: 'Acknowledged credit sale', quantityMilli: 1000, unitPriceCents: 1500, taxCode: 'GST_FREE' }],
+    actor: warningActor, canAcknowledgeCreditLimitWarning: true,
+    creditLimitWarningAcknowledgement: { reason: 'Credit committee reviewed current group exposure and accepted this invoice risk.' },
+    ...extra,
+  });
+  try {
+    service.createCreditLimitPolicy(1, {
+      mode: 'WARN_AND_ACKNOWLEDGE', effectiveFrom: today,
+      reason: 'Enable warning acknowledgement after the atomic runtime has shipped',
+    }, manager);
+    customer = service.createCustomer({
+      customerCode: 'WARN-ACK', legalName: 'Warning Acknowledgement Customer', creditLimitCents: 1000,
+    });
+
+    assert.throws(
+      () => service.createInvoice(invoiceInput('WARN-NO-CAPABILITY', { canAcknowledgeCreditLimitWarning: false })),
+      (err) => err instanceof ReceivablesError && err.status === 403 &&
+        err.code === 'CREDIT_LIMIT_WARNING_CAPABILITY_REQUIRED'
+    );
+    assert.throws(
+      () => service.createInvoice(invoiceInput('WARN-NO-REASON', { creditLimitWarningAcknowledgement: { reason: 'too short' } })),
+      (err) => err instanceof ReceivablesError && err.status === 400 &&
+        err.code === 'CREDIT_LIMIT_WARNING_REASON_REQUIRED'
+    );
+    assert.equal(service.listInvoices(1, { customerId: customer.id }).length, 0);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_events_outbox').get().n, 0);
+
+    db.exec(`
+      CREATE TRIGGER fail_credit_warning_audit
+      BEFORE INSERT ON ar_operational_audit
+      WHEN NEW.action = 'credit_limit.warning_acknowledged'
+      BEGIN SELECT RAISE(ABORT, 'forced credit warning audit failure'); END;
+    `);
+    assert.throws(() => service.createInvoice(invoiceInput('WARN-AUDIT-FAILURE')), /forced credit warning audit failure/);
+    assert.equal(service.listInvoices(1, { customerId: customer.id }).length, 0,
+      'audit failure must roll back invoice and invoice lines');
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_events_outbox').get().n, 0,
+      'audit failure must roll back the Books outbox event');
+    assert.equal(service.listOperationalAudit(1, { subjectType: 'invoice' }).length, 0);
+    db.exec('DROP TRIGGER fail_credit_warning_audit');
+
+    const created = service.createInvoice(invoiceInput('WARN-ACK-001'));
+    assert.equal(created.invoice.totalCents, 1500);
+    assert.equal(created.invoice.status, 'PENDING_POSTING');
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ar_events_outbox WHERE event_type = 'AR_INVOICE_POSTED'").get().n, 1);
+    assert.equal(created.invoice.createdBy, warningActor.id);
+
+    const audit = service.listOperationalAudit(1, { subjectType: 'invoice', subjectId: created.invoice.id });
+    assert.equal(audit.length, 1);
+    assert.equal(audit[0].action, 'credit_limit.warning_acknowledged');
+    assert.equal(audit[0].actorType, 'human');
+    assert.equal(audit[0].actorId, warningActor.id);
+    assert.equal(audit[0].reason, 'Credit committee reviewed current group exposure and accepted this invoice risk.');
+    assert.equal(audit[0].outboxId, Number(db.prepare("SELECT id FROM ar_events_outbox WHERE event_type = 'AR_INVOICE_POSTED'").get().id));
+    assert.equal(audit[0].after.policy.mode, 'WARN_AND_ACKNOWLEDGE');
+    assert.equal(audit[0].after.policy.version, 1);
+    assert.equal(audit[0].after.invoiceIntent.totalCents, 1500);
+    assert.equal(audit[0].after.creditLimitBreaches[0].creditLimitCents, 1000);
+    assert.equal(audit[0].after.creditLimitBreaches[0].projectedExposureCents, 1500);
+    assert.equal(audit[0].after.acknowledgedAt, clock);
+
+    const held = service.createCustomer({
+      customerCode: 'WARN-HOLD', legalName: 'Held Warning Customer', creditLimitCents: 1,
+    });
+    service.setCreditHold(1, held.id, { held: true, reason: 'Manual review required' }, warningActor);
+    assert.throws(
+      () => service.createInvoice({ ...invoiceInput('WARN-HOLD-BLOCKED'), customerId: held.id }),
+      (err) => err instanceof ReceivablesError && err.code === 'CUSTOMER_ON_CREDIT_HOLD'
+    );
+    assert.equal(service.listInvoices(1, { customerId: held.id }).length, 0);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ar_events_outbox WHERE event_type = 'AR_INVOICE_POSTED'").get().n, 1);
+  } finally {
+    service.close();
+  }
+});
+
