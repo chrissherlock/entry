@@ -71,7 +71,16 @@ When asked to fix/execute a wave (e.g., *"Execute Wave 1"*):
 4. Add or update focused tests covering every bug fix and acceptance criterion.
 5. Run the relevant `node --test` suites and confirm clean `git status` / `git diff --stat`.
 6. Commit each bug fix individually with a structured commit message explaining **True Issue / Root Cause**, **Fix**, and **Tests & Verification** (tests written + results), per `AGENTS.md` §4.
-7. Close each completed issue (`gh issue close <num> --comment "..."`) with a structured closure comment explaining **True Issue / Root Cause**, **What Was Fixed**, **What Was Tested**, and the exact **Commit(s)** SHA(s) that did the work, then report the updated status of the next wave.
+7. **Prepare the consolidated issue wrap-up before closing.** Update the issue body itself with a clearly titled `## Closure summary — YYYY-MM-DD` section (or update the existing closure section rather than adding a duplicate). This is mandatory; a closure comment alone is not sufficient. The consolidated wrap-up must state:
+   - **Disposition and scope:** why the issue is complete, what acceptance criteria/in-scope work were satisfied, and the final acceptance/progress count where one is maintained.
+   - **True issue / root cause:** the actual underlying problem and relevant boundary conditions.
+   - **What was delivered:** concrete implementation, documentation, test and operational changes, with important files/components or PRs.
+   - **Verification evidence:** exact test/CI commands or workflow runs, platform/environment, results, and the commit SHA(s) actually verified. Distinguish local, CI, and platform-specific evidence; do not imply broader coverage than was demonstrated.
+   - **Deferred or excluded work:** explicitly identify unchecked criteria, limitations, residual risks, and follow-up issue numbers/links. State why these do not prevent closure of the present issue's defined scope. Never silently mark deferred work complete.
+   - **Dependencies and ownership:** record relevant merged PRs/commits and identify work that remains owned by separate issues.
+   - **Final state:** no remaining work owned by this issue, or a precise explanation of any intentionally retained follow-up.
+   Reconcile the current-status, work-plan, acceptance, child-issue and PR/commit-register sections so they do not contradict the closure summary. Preserve older progress notes only when clearly historical.
+8. **Close the issue with a structured closure comment** (`gh issue close <num> --comment "..."`) that briefly points to the consolidated closure section and restates **True Issue / Root Cause**, **What Was Fixed**, **What Was Tested**, and exact **Commit(s)** SHA(s). The comment supplements the issue-body wrap-up; it does not replace it. Then report the updated status of the next wave.
 
 ---
 
