@@ -112,6 +112,48 @@ test('Issue #780: deleteSystem preflights before Catalog rows, listeners, or fil
   }
 });
 
+test('Issue #780 AC-20: failed cleanup preflight preserves an outside-root sentinel', async () => {
+  const dataDir = makeTempDir('entry-delete-outside-root-sentinel-');
+  const outsideSentinel = path.join(path.dirname(dataDir), `${path.basename(dataDir)}-sentinel.txt`);
+  const sentinelContents = 'must remain untouched outside DATA_DIR';
+  let catalog = null;
+  const unsafe = new Error('unsafe late target');
+  try {
+    fs.writeFileSync(outsideSentinel, sentinelContents, { mode: 0o600 });
+    catalog = createCatalog(dataDir, {
+      skipAutoSeed: true,
+      storageTrustAuditor: {
+        dataDir,
+        auditTargets(targets) {
+          assert.ok(targets.length > 1);
+          for (const target of targets) {
+            const relative = path.relative(dataDir, target);
+            assert.ok(
+              relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative),
+              `cleanup target must remain beneath DATA_DIR: ${target}`
+            );
+          }
+          throw unsafe;
+        },
+      },
+    });
+    const sys = catalog.createSystem(
+      { name: 'Outside Root Sentinel Corp', provisionModulesNow: false },
+      'admin'
+    );
+    const dbPath = path.join(dataDir, 'systems', sys.dbFilename);
+
+    assert.throws(() => catalog.deleteSystem(sys.id, 'admin'), (error) => error === unsafe);
+    assert.ok(catalog.getSystemById(sys.id), 'Catalog row must remain after failed preflight');
+    assert.ok(fs.existsSync(dbPath), 'Books database must remain after failed preflight');
+    assert.equal(fs.readFileSync(outsideSentinel, 'utf8'), sentinelContents);
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+    fs.rmSync(outsideSentinel, { force: true });
+  }
+});
+
 test('Issue #780: tutorial reset preflights every system before deleting the first', async () => {
   const dataDir = makeTempDir('entry-tutorial-preflight-');
   let catalog = null;
