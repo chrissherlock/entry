@@ -1125,7 +1125,8 @@ test('Receivables credit exception API enforces maker/checker capabilities, ledg
     });
     assert.equal(spoofed.status, 409);
     assert.equal((await spoofed.json()).code, 'CREDIT_LIMIT_APPROVAL_REQUIRED');
-    assert.equal((await (await fetch(`${base}/credit-limit-exception-requests`)).json()).requests, undefined,
+    const billingClerkListDenied = await fetch(`${base}/credit-limit-exception-requests`);
+    assert.equal(billingClerkListDenied.status, 403,
       'checker listing is not available to a billing clerk');
 
     userId = 10;
