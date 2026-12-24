@@ -100,6 +100,7 @@ export function calculateInvoiceLineTotalCents(quantityMilli, unitPriceCents) {
 export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', getTaxCodeVersion = null, now = utcNowIso } = {}) {
   // Only the dedicated service operation can mint this unforgeable preparation context.
   const CREDIT_EXCEPTION_INTERNAL_TOKEN = Symbol('receivables-credit-exception-preparation');
+  const CREDIT_EXCEPTION_APPROVAL_INTERNAL_TOKEN = Symbol('receivables-credit-exception-approval');
   function appendOperationalAudit({
     ledgerId, entityId = 'default', actor, action, subjectType, subjectId,
     customerId = null, outboxId = null, requestId = '', traceId = '', reason = '',
@@ -313,12 +314,6 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     const cleanMode = String(mode || '').trim().toUpperCase();
     if (!['HARD_STOP', 'WARN_AND_ACKNOWLEDGE', 'APPROVAL_REQUIRED'].includes(cleanMode)) {
       throw new ReceivablesError('mode must be HARD_STOP, WARN_AND_ACKNOWLEDGE or APPROVAL_REQUIRED.', 400, 'INVALID_CREDIT_LIMIT_POLICY_MODE');
-    }
-    // Warning acknowledgement is available only after the complete invoice,
-    // outbox and immutable audit transaction is implemented. Approval remains
-    // disabled until the independent-checker lifecycle in #814 ships.
-    if (cleanMode === 'APPROVAL_REQUIRED') {
-      throw new ReceivablesError('The approval-required credit-limit policy mode is not enabled until its complete independent-checker workflow is delivered.', 409, 'CREDIT_LIMIT_POLICY_MODE_NOT_AVAILABLE');
     }
     const starts = dateOnly(effectiveFrom, 'effectiveFrom');
     const today = dateOnly(String(now()).slice(0, 10), 'today');
@@ -819,14 +814,18 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     creditLimitWarningAcknowledgement = null,
     canAcknowledgeCreditLimitWarning = false,
     creditLimitExceptionPreparation = null,
+    creditExceptionApproval = null,
+    canDecideCreditLimitException = false,
     traceId = '',
   } = {}) {
+    const isCreditExceptionApproval =
+      creditExceptionApproval?.token === CREDIT_EXCEPTION_APPROVAL_INTERNAL_TOKEN;
     const customer = getCustomer(ledgerId, customerId);
     if (!customer) throw new ReceivablesError('Customer not found.', 404, 'CUSTOMER_NOT_FOUND');
-    if (customer.status === 'INACTIVE' || customer.status === 'BLOCKED') {
+    if (!isCreditExceptionApproval && (customer.status === 'INACTIVE' || customer.status === 'BLOCKED')) {
       throw new ReceivablesError('Invoices cannot be issued to an inactive or blocked customer.', 409, 'CUSTOMER_NOT_BILLABLE');
     }
-    if (customer.creditHoldFlag || customer.status === 'ON_HOLD') {
+    if (!isCreditExceptionApproval && (customer.creditHoldFlag || customer.status === 'ON_HOLD')) {
       throw new ReceivablesError('Invoices cannot be issued while the customer is on credit hold.', 409, 'CUSTOMER_ON_CREDIT_HOLD');
     }
     const number = String(invoiceNumber || '').trim().toUpperCase().slice(0, 60);
@@ -919,17 +918,20 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
         // authoritative check protected by the tenant database write lock.
         const currentCustomer = getCustomer(ledgerId, customerId);
         if (!currentCustomer) throw new ReceivablesError('Customer not found.', 404, 'CUSTOMER_NOT_FOUND');
-        if (currentCustomer.status === 'INACTIVE' || currentCustomer.status === 'BLOCKED') {
+        const customerBlocked = currentCustomer.status === 'INACTIVE' || currentCustomer.status === 'BLOCKED';
+        const customerOnHold = Boolean(currentCustomer.creditHoldFlag || currentCustomer.status === 'ON_HOLD');
+        if (!isCreditExceptionApproval && customerBlocked) {
           throw new ReceivablesError('Invoices cannot be issued to an inactive or blocked customer.', 409, 'CUSTOMER_NOT_BILLABLE');
         }
-        if (currentCustomer.creditHoldFlag || currentCustomer.status === 'ON_HOLD') {
+        if (!isCreditExceptionApproval && customerOnHold) {
           throw new ReceivablesError('Invoices cannot be issued while the customer is on credit hold.', 409, 'CUSTOMER_ON_CREDIT_HOLD');
         }
         const pendingException = db.prepare(`
           SELECT id FROM ar_credit_exception_requests
           WHERE ledger_id = ? AND invoice_number = ? AND status = 'PENDING_APPROVAL'
         `).get(Number(ledgerId || 1), number);
-        if (pendingException && !isCreditExceptionPreparation) {
+        if (pendingException && !isCreditExceptionPreparation &&
+            (!isCreditExceptionApproval || Number(pendingException.id) !== Number(creditExceptionApproval.requestId))) {
           throw new ReceivablesError(
             'This invoice number is reserved by a pending credit-exception request.',
             409, 'CREDIT_EXCEPTION_INVOICE_RESERVED'
