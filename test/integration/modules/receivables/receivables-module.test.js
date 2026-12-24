@@ -194,10 +194,6 @@ test('Receivables credit policy management versions, audits and rolls back atomi
       mode: 'UNKNOWN', effectiveFrom: today, reason: 'Invalid policy mode',
     }, actor), (err) => err instanceof ReceivablesError && err.code === 'INVALID_CREDIT_LIMIT_POLICY_MODE');
     assert.throws(() => service.createCreditLimitPolicy(1, {
-      mode: 'APPROVAL_REQUIRED', effectiveFrom: today,
-      reason: 'Approval mode is not released yet',
-    }, actor), (err) => err instanceof ReceivablesError && err.code === 'CREDIT_LIMIT_POLICY_MODE_NOT_AVAILABLE');
-    assert.throws(() => service.createCreditLimitPolicy(1, {
       mode: 'HARD_STOP', effectiveFrom: today, reason: 'short',
     }, actor), (err) => err instanceof ReceivablesError && err.code === 'CREDIT_LIMIT_POLICY_REASON_REQUIRED');
     assert.throws(() => service.createCreditLimitPolicy(1, {
@@ -237,15 +233,15 @@ test('Receivables credit policy management versions, audits and rolls back atomi
     db.exec('DROP TRIGGER fail_credit_policy_audit');
 
     const second = service.createCreditLimitPolicy(1, {
-      mode: 'HARD_STOP', effectiveFrom: tomorrow,
-      reason: 'Keep hard-stop policy active until approval workflow is released',
+      mode: 'APPROVAL_REQUIRED', effectiveFrom: tomorrow,
+      reason: 'Enable independent credit exception decisions after policy and runtime controls are verified',
     }, actor, { requestId: 'policy-create-2', traceId: 'trace-policy-2' });
     assert.equal(second.policy.version, 2);
     assert.equal(second.closedPreviousVersion, first.policy.id);
     assert.equal(service.listCreditLimitPolicies(1).length, 2);
     assert.equal(service.listCreditLimitPolicies(1).find((row) => row.id === first.policy.id).effectiveTo, tomorrow);
     assert.equal(service.getEffectiveCreditLimitPolicy(1, today).mode, 'HARD_STOP');
-    assert.equal(service.getEffectiveCreditLimitPolicy(1, tomorrow).mode, 'HARD_STOP');
+    assert.equal(service.getEffectiveCreditLimitPolicy(1, tomorrow).mode, 'APPROVAL_REQUIRED');
 
     assert.throws(() => service.createCreditLimitPolicy(1, {
       mode: 'HARD_STOP', effectiveFrom: tomorrow,
