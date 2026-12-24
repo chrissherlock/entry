@@ -3473,7 +3473,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         fiscalYearEnd: ledgerMeta.fiscalYearEnd,
         description: ledgerMeta.description,
         isArchived: false,
-        isTutorial: Boolean(isTutorial) || /mazo\s*resells|^tutorial:/i.test(cleanName),
+        isTutorial: Boolean(isTutorial),
         environment: normalizeEnvironment(environment),
         pipelineId: pipelineId ? Number(pipelineId) : null,
         enabledModules,
@@ -6020,6 +6020,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         accountingMethod: sys.accountingMethod,
         fiscalYearStart: sys.fiscalYearStart,
         fiscalYearEnd: sys.fiscalYearEnd,
+        isTutorial: sys.isTutorial === true,
       },
       attachmentCount: attachmentEntries.length,
     };
@@ -6800,7 +6801,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         fiscalYearEnd: validatedLedgerMeta.fiscalYearEnd || manifest?.system?.fiscalYearEnd || '',
         description: validatedLedgerMeta.description || '',
         isArchived: false,
-        isTutorial: /mazo\s*resells|^tutorial:/i.test(finalName),
+        isTutorial: manifest?.system?.isTutorial === true,
         enabledModules: Array.isArray(manifest?.system?.enabledModules) ? manifest.system.enabledModules : null,
         provisioningReservation,
       });
