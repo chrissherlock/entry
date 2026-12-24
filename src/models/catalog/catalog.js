@@ -5714,8 +5714,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     // worker from racing the synchronous delete/reset path between
     // cleanup_pending and its Catalog-row deletion commit.
     const remainingSystem = catalogDb.prepare(
-      'SELECT id FROM systems WHERE path_generation_id = ? LIMIT 1'
-    ).get(generationId);
+      'SELECT id FROM systems WHERE path_generation_id = ? OR erp_guid = ? LIMIT 1'
+    ).get(generationId, erpGuid);
     const remainingModules = Number(catalogDb.prepare(
       'SELECT COUNT(*) AS count FROM erp_modules WHERE erp_guid = ?'
     ).get(erpGuid)?.count || 0);
