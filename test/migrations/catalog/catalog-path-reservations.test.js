@@ -668,6 +668,17 @@ test('expired mutation claims can be taken over after Catalog restart and fence 
   await new Promise((resolve) => setTimeout(resolve, 1_100));
   catalog = openCatalog(dataDir);
   const api = catalog.pathReservations;
+  assert.throws(
+    () => api.acquireMutationClaim({
+      generationId: generation.generationId,
+      erpGuid: generation.erpGuid,
+      ownerId: previousOwner.ownerId,
+      mutationKind: 'restore_overwrite',
+      leaseMs: 1_000,
+    }),
+    (error) => error.code === 'MUTATION_CLAIM_EXPIRED',
+    'an expired owner identity must not resurrect its old claim',
+  );
   const recovered = api.acquireMutationClaim({
     generationId: generation.generationId,
     erpGuid: generation.erpGuid,
