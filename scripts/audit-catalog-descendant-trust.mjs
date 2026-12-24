@@ -17,6 +17,7 @@ export function auditCatalogDescendants({
   root,
   inspectObject,
   inspectObjects,
+  onTiming,
   fsApi = fs,
   maxObjects = 100_000,
   maxDepth = 128,
@@ -24,6 +25,7 @@ export function auditCatalogDescendants({
   if (typeof root !== 'string' || !path.isAbsolute(root) || /[\r\n\0]/.test(root)
     || typeof inspectObject !== 'function'
     || (inspectObjects !== undefined && typeof inspectObjects !== 'function')
+    || (onTiming !== undefined && typeof onTiming !== 'function')
     || !Number.isSafeInteger(maxObjects) || maxObjects < 1
     || !Number.isSafeInteger(maxDepth) || maxDepth < 0) {
     throw new Error('A canonical absolute root, object inspector and valid traversal bounds are required.');
@@ -114,9 +116,15 @@ export function auditCatalogDescendants({
       if (!Array.isArray(names)) {
         throw new Error('Catalog descendant audit could not enumerate directory entries: ' + parent.target);
       }
+      const sortStartedAt = process.hrtime.bigint();
       const ordered = [...names].sort((left, right) =>
         left < right ? -1 : left > right ? 1 : 0
       );
+      onTiming?.({
+        phase: 'directory-entry-sort',
+        durationMs: Number(process.hrtime.bigint() - sortStartedAt) / 1e6,
+        entryCount: names.length,
+      });
       for (const name of ordered) {
         if (typeof name !== 'string' || !name || name === '.' || name === '..'
           || name !== path.basename(name) || /[\0-\x1f\x7f/\\]/.test(name)) {
