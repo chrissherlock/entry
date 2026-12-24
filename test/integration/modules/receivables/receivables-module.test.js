@@ -251,12 +251,23 @@ test('Receivables credit policy management versions, audits and rolls back atomi
     assert.equal(service.getEffectiveCreditLimitPolicy(1, today).mode, 'HARD_STOP');
     assert.equal(service.getEffectiveCreditLimitPolicy(1, tomorrow).mode, 'HARD_STOP');
 
+    assert.throws(() => service.createCreditLimitPolicy(1, {
+      mode: 'HARD_STOP', effectiveFrom: tomorrow,
+      reason: 'Stale policy version must not be accepted',
+    }, actor), (err) => err instanceof ReceivablesError && err.code === 'CREDIT_LIMIT_POLICY_EFFECTIVE_ORDER');
+    assert.throws(() => service.closeCreditLimitPolicy(1, second.policy.id, {
+      effectiveTo: today, reason: 'Retroactive policy closure is not permitted',
+    }, actor), (err) => err instanceof ReceivablesError && err.code === 'CREDIT_LIMIT_POLICY_RETROACTIVE');
+
     const closed = service.closeCreditLimitPolicy(1, second.policy.id, {
       effectiveTo: dayAfter, reason: 'Credit committee has withdrawn exception approval authority',
     }, actor, { requestId: 'policy-close-2', traceId: 'trace-policy-close-2' });
     assert.equal(closed.policy.effectiveTo, dayAfter);
     assert.equal(closed.policy.closedBy, actor.id);
     assert.equal(service.getEffectiveCreditLimitPolicy(1, dayAfter).mode, 'HARD_STOP');
+    assert.throws(() => service.closeCreditLimitPolicy(1, second.policy.id, {
+      effectiveTo: dayAfter, reason: 'A closed policy version cannot be closed again',
+    }, actor), (err) => err instanceof ReceivablesError && err.code === 'CREDIT_LIMIT_POLICY_ALREADY_CLOSED');
     assert.equal(service.listCreditLimitPolicies(2).length, 0);
 
     const audit = service.listOperationalAudit(1, { subjectType: 'credit_limit_policy', limit: 20 });
