@@ -647,7 +647,13 @@ test('#658: denied reset audit is actor-bound and does not disclose the requeste
     const denied = await postJson(
       baseUrl,
       '/api/v1/catalog/tutorial/reset',
-      { systemId: other.id, signOut: false },
+      {
+        systemId: other.id,
+        username: 'spoofed.denial.username',
+        actor: 'spoofed.denial.actor',
+        actorUsername: 'spoofed.denial.actorUsername',
+        signOut: false,
+      },
       cookie
     );
     const deniedBody = await denied.text();
