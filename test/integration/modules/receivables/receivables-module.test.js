@@ -2282,3 +2282,173 @@ test('Receivables warning acknowledgement snapshots pending and partially paid d
     service.close();
   }
 });
+
+
+test('Receivables approval-required credit exceptions are independent, current and atomic', () => {
+  const db = openReceivablesDatabase(':memory:');
+  let clock = '2026-12-24T12:00:00.000Z';
+  const service = createReceivablesService(db, { now: () => clock });
+  const today = clock.slice(0, 10);
+  const tomorrow = new Date(Date.parse(`${today}T00:00:00.000Z`) + 86400000).toISOString().slice(0, 10);
+  const manager = { type: 'human', id: 'user:exception.policy.manager', label: 'Policy Manager' };
+  const maker = { type: 'human', id: 'user:exception.maker', label: 'Exception Maker' };
+  const checker = { type: 'human', id: 'user:exception.checker', label: 'Independent Checker' };
+  const invoiceInput = (customerId, invoiceNumber, amountCents = 1500) => ({
+    customerId, invoiceNumber, issueDate: today,
+    lines: [{
+      description: 'Proposed credit exception sale',
+      quantityMilli: 1000, unitPriceCents: amountCents, taxCode: 'GST_FREE',
+    }],
+  });
+  const prepare = (customerId, invoiceNumber, amountCents = 1500) =>
+    service.prepareCreditLimitException(7, invoiceInput(customerId, invoiceNumber, amountCents),
+      'Customer order requires an independently reviewed exception to the current credit ceiling.',
+      maker, { entityId: 'entity-seven', requestId: `prepare-${invoiceNumber}`, canPrepare: true });
+  try {
+    service.createCreditLimitPolicy(7, {
+      mode: 'APPROVAL_REQUIRED', effectiveFrom: today,
+      reason: 'Enable independent credit exception decisions for the controlled test ledger',
+    }, manager);
+
+    const customer = service.createCustomer({
+      ledgerId: 7, customerCode: 'EX-APPROVE-1',
+      legalName: 'Approval Exception Customer', creditLimitCents: 1000,
+    });
+    const prepared = prepare(customer.id, 'EX-APPROVE-001');
+    const requestId = prepared.exceptionRequest.id;
+    assert.equal(prepared.exceptionRequest.status, 'PENDING_APPROVAL');
+    assert.equal(prepared.exceptionRequest.preparedBy, maker.id);
+    assert.equal(prepared.exceptionRequest.policyVersion, 1);
+    assert.equal(prepared.exceptionRequest.invoiceSnapshot.totalCents, 1500);
+    assert.equal(prepared.exceptionRequest.breachSnapshot[0].projectedExposureCents, 1500);
+    assert.equal(service.listInvoices(7, { customerId: customer.id }).length, 0,
+      'preparing an exception must not create an invoice');
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_events_outbox WHERE ledger_id = 7').get().n, 0,
+      'preparing an exception must not create a Books event');
+    assert.equal(service.listPendingCreditLimitExceptions(7).length, 1);
+    assert.equal(service.getCreditLimitException(8, requestId), null,
+      'request details must be ledger-scoped');
+    assert.throws(
+      () => service.createInvoice({
+        ...invoiceInput(customer.id, 'EX-APPROVE-001'), ledgerId: 7, actor: maker,
+      }),
+      (err) => err instanceof ReceivablesError && err.code === 'CREDIT_LIMIT_EXCEPTION_INVOICE_RESERVED'
+    );
+    assert.throws(
+      () => service.approveCreditLimitException(7, requestId,
+        'The preparer must not approve their own request.', maker),
+      (err) => err instanceof ReceivablesError && err.code === 'SOD_SELF_APPROVAL_FORBIDDEN'
+    );
+
+    db.exec(`
+      CREATE TRIGGER fail_credit_exception_approval_audit
+      BEFORE INSERT ON ar_operational_audit
+      WHEN NEW.action = 'credit_limit.exception.approved'
+      BEGIN SELECT RAISE(ABORT, 'forced credit exception audit failure'); END;
+    `);
+    assert.throws(
+      () => service.approveCreditLimitException(7, requestId,
+        'Independent checker reviewed the invoice and supporting evidence.', checker),
+      /forced credit exception audit failure/
+    );
+    assert.equal(service.getCreditLimitException(7, requestId).status, 'PENDING_APPROVAL');
+    assert.equal(service.listInvoices(7, { customerId: customer.id }).length, 0);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_events_outbox WHERE ledger_id = 7').get().n, 0);
+    db.exec('DROP TRIGGER fail_credit_exception_approval_audit');
+
+    db.exec(`
+      CREATE TRIGGER fail_credit_exception_approval_outbox
+      BEFORE INSERT ON ar_events_outbox
+      WHEN NEW.event_type = 'AR_INVOICE_POSTED'
+      BEGIN SELECT RAISE(ABORT, 'forced credit exception outbox failure'); END;
+    `);
+    assert.throws(
+      () => service.approveCreditLimitException(7, requestId,
+        'Independent checker reviewed the invoice and supporting evidence.', checker),
+      /forced credit exception outbox failure/
+    );
+    assert.equal(service.getCreditLimitException(7, requestId).status, 'PENDING_APPROVAL');
+    assert.equal(service.listInvoices(7, { customerId: customer.id }).length, 0);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_events_outbox WHERE ledger_id = 7').get().n, 0);
+    db.exec('DROP TRIGGER fail_credit_exception_approval_outbox');
+
+    const approved = service.approveCreditLimitException(7, requestId,
+      'Independent checker reviewed the exact invoice and current credit exposure.', checker,
+      { requestId: 'approve-EX-APPROVE-001', traceId: 'trace-approve-001' });
+    assert.equal(approved.stale, false);
+    assert.equal(approved.request.status, 'APPROVED');
+    assert.equal(approved.request.decidedBy, checker.id);
+    assert.equal(approved.request.invoiceId, approved.invoice.id);
+    assert.equal(approved.invoice.invoiceNumber, 'EX-APPROVE-001');
+    assert.equal(approved.invoice.totalCents, 1500);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_events_outbox WHERE ledger_id = 7 AND event_type = \'AR_INVOICE_POSTED\'').get().n, 1);
+    const approvalAudit = service.listOperationalAudit(7, {
+      subjectType: 'credit_exception_request', subjectId: requestId,
+    });
+    assert.deepEqual(approvalAudit.map((row) => row.action).sort(), [
+      'credit_limit.exception.approved', 'credit_limit.exception.prepared',
+    ]);
+    assert.ok(approvalAudit.every((row) => row.actorType === 'human'));
+    assert.ok(approvalAudit.some((row) => row.actorId === maker.id));
+    assert.ok(approvalAudit.some((row) => row.actorId === checker.id && row.outboxId !== null));
+
+    const rejectCustomer = service.createCustomer({
+      ledgerId: 7, customerCode: 'EX-REJECT-1',
+      legalName: 'Rejected Exception Customer', creditLimitCents: 1000,
+    });
+    const rejectedRequest = prepare(rejectCustomer.id, 'EX-REJECT-001').exceptionRequest;
+    const rejected = service.rejectCreditLimitException(7, rejectedRequest.id,
+      'Credit committee declines this exception based on current customer risk.', checker);
+    assert.equal(rejected.request.status, 'REJECTED');
+    assert.equal(service.listInvoices(7, { customerId: rejectCustomer.id }).length, 0);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_events_outbox WHERE ledger_id = 7').get().n, 1);
+
+    const group = service.createCustomer({
+      ledgerId: 7, customerCode: 'EX-STALE-GROUP',
+      legalName: 'Exposure Change Parent', creditLimitCents: 10000,
+    });
+    const existingChild = service.createCustomer({
+      ledgerId: 7, customerCode: 'EX-STALE-EXISTING',
+      legalName: 'Existing Exposure Child', parentCustomerId: group.id,
+    });
+    const targetChild = service.createCustomer({
+      ledgerId: 7, customerCode: 'EX-STALE-TARGET',
+      legalName: 'Target Exposure Child', parentCustomerId: group.id,
+    });
+    service.createInvoice({
+      ledgerId: 7, ...invoiceInput(existingChild.id, 'EX-EXPOSURE-BASE', 6000), actor: maker,
+    });
+    const exposureRequest = prepare(targetChild.id, 'EX-EXPOSURE-REQUEST', 5000).exceptionRequest;
+    service.createInvoice({
+      ledgerId: 7, ...invoiceInput(existingChild.id, 'EX-EXPOSURE-CHANGE', 1000), actor: maker,
+    });
+    const staleExposure = service.approveCreditLimitException(7, exposureRequest.id,
+      'Checker reviewed the request but the group exposure changed before decision.', checker);
+    assert.equal(staleExposure.stale, true);
+    assert.equal(staleExposure.request.status, 'STALE');
+    assert.match(staleExposure.staleReason, /exposure|hierarchy/i);
+    assert.equal(service.listInvoices(7, { customerId: targetChild.id }).length, 0);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_events_outbox WHERE ledger_id = 7 AND external_ref = \'EX-EXPOSURE-REQUEST\'').get().n, 0);
+
+    const policyCustomer = service.createCustomer({
+      ledgerId: 7, customerCode: 'EX-STALE-POLICY',
+      legalName: 'Policy Version Stale Customer', creditLimitCents: 1000,
+    });
+    const policyRequest = prepare(policyCustomer.id, 'EX-POLICY-REQUEST').exceptionRequest;
+    service.createCreditLimitPolicy(7, {
+      mode: 'HARD_STOP', effectiveFrom: tomorrow,
+      reason: 'Credit committee suspends approval mode pending renewed risk review',
+    }, manager);
+    clock = `${tomorrow}T12:00:00.000Z`;
+    const stalePolicy = service.approveCreditLimitException(7, policyRequest.id,
+      'Checker reviewed the request after the policy version changed.', checker);
+    assert.equal(stalePolicy.stale, true);
+    assert.equal(stalePolicy.request.status, 'STALE');
+    assert.match(stalePolicy.staleReason, /policy version/i);
+    assert.equal(service.listInvoices(7, { customerId: policyCustomer.id }).length, 0);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_events_outbox WHERE ledger_id = 7').get().n, 3,
+      'only the approved invoice and two non-exception base invoices may have emitted events');
+  } finally {
+    service.close();
+  }
+});
