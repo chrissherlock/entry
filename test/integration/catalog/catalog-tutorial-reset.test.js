@@ -128,6 +128,38 @@ test('tutorial self-service rejects archived and legacy-name-only tutorial candi
   }
 });
 
+
+test('tutorial reset rejects empty, whitespace-only and non-string trusted audit actors', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-tut-invalid-actor-'));
+  let catalog = null;
+  try {
+    catalog = createCatalog(tmpDir);
+    const tutorial = catalog.createSystem({
+      name: 'Actor Validation Tutorial',
+      isTutorial: true,
+      provisionModulesNow: false,
+    });
+
+    for (const actor of ['', '   ', null, 42]) {
+      assert.throws(
+        () => catalog.resetTutorialSystems(actor, {
+          authority: 'catalog-admin',
+          systemId: tutorial.id,
+        }),
+        /trusted audit actor/i,
+        `actor ${String(actor)} must be rejected before reset`
+      );
+      assert.ok(
+        catalog.getSystemById(tutorial.id),
+        `tutorial must remain intact when actor ${String(actor)} is invalid`
+      );
+    }
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
 test('tutorial reset requires explicit authority and Catalog admin batch confirmation', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-tut-explicit-authority-'));
   let catalog = null;
