@@ -194,10 +194,6 @@ test('Receivables credit policy management versions, audits and rolls back atomi
       mode: 'UNKNOWN', effectiveFrom: today, reason: 'Invalid policy mode',
     }, actor), (err) => err instanceof ReceivablesError && err.code === 'INVALID_CREDIT_LIMIT_POLICY_MODE');
     assert.throws(() => service.createCreditLimitPolicy(1, {
-      mode: 'WARN_AND_ACKNOWLEDGE', effectiveFrom: today,
-      reason: 'Warning mode is not released yet',
-    }, actor), (err) => err instanceof ReceivablesError && err.code === 'CREDIT_LIMIT_POLICY_MODE_NOT_AVAILABLE');
-    assert.throws(() => service.createCreditLimitPolicy(1, {
       mode: 'APPROVAL_REQUIRED', effectiveFrom: today,
       reason: 'Approval mode is not released yet',
     }, actor), (err) => err instanceof ReceivablesError && err.code === 'CREDIT_LIMIT_POLICY_MODE_NOT_AVAILABLE');
