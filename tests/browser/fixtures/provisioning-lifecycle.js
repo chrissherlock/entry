@@ -56,7 +56,7 @@ function describeExistingState(state) {
   const stage = state.stage ? ` during stage "${state.stage}"` : '';
   const failure = state.failureType ? ` (original error type: ${state.failureType})` : '';
   return new Error(
-    `Playwright Entry environment provisioning was already attempted (state: ${state.status})${stage}${failure}. ` +
+    `Playwright Entry environment provisioning has already been attempted (state: ${state.status})${stage}${failure}. ` +
     'This runner data directory is poisoned; refusing to reuse or mutate it. ' +
     'See the first worker\'s fixture error for the original failure. The runner must finish and a new run must use a fresh data directory.'
   );
