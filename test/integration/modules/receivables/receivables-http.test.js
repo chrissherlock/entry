@@ -1216,8 +1216,8 @@ test('Receivables approved credit exception execution API is capability-gated, i
       method: 'POST', headers: headers('http-execution-001'),
       body: JSON.stringify(executeBody),
     });
-    assert.equal(response.status, 200);
     const executed = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(executed));
     assert.equal(executed.request.status, 'APPROVED');
     assert.equal(executed.request.decidedBy, checker.id);
     assert.equal(executed.request.invoiceId, executed.invoice.id);
