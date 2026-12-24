@@ -52,14 +52,17 @@ When asked to triage issues or generate/refresh waves:
    - Build a dependency DAG from explicit `Depends on #N` / `Blocks #N` links and technical prerequisites (e.g., `Entry.Books` posting-rule/control-account fixes must precede `erp.leasing` ledger-sync fixes; module merges must precede module UI refactors).
 3. **Group into Sequential Waves:**
    - Assign `wave:1` through `wave:4` (or `wave:<N>`) according to the definitions above and dependency order.
-4. **Annotate GitHub Issues:**
+4. **Write the issue title:** Apply [§2.5 of the canonical issue-tracking standard](../../../devdocs/development/issue-tracking-and-ai-workflow.md#25-issue-title-standard). Use a concise, standalone, outcome-oriented title naming the affected subject and important boundary. Prefer an action verb, use sentence case, generally aim for 8–16 words, and do not encode priority, scope, impact, urgency, wave, status or parent/child hierarchy. Inspect the actual scope and acceptance criteria before renaming; preserve agreed scope.
+5. **Annotate GitHub Issues:**
    - Apply `scope:*`, `priority:P*`, and `wave:<N>` labels via `gh issue edit`.
-   - Begin the issue body with the canonical compact Markdown table headed `Issue attribute` / `Details`; include applicable Scope, Parent, Priority, Wave, Depends on, Resolved prerequisites and Related work rows.
-   - **Parent is mandatory for every child issue or issue nested under an umbrella/parent issue.** Link the parent and briefly identify it. Omit Parent only for a genuinely top-level issue.
-   - **Child issues section (mandatory when children exist):** Every parent/umbrella issue with children must include a `## Child issues` section. List each child as a linked GitHub task-list item: `- [ ] [#123 — Child issue title](...)` while open and `- [x] ...` only when closed/completed in GitHub. Preserve and indent the real parent/child hierarchy. Derive checked state from live GitHub issue state, not merged PRs, progress comments or partial acceptance. Reconcile the section when children are created, closed, reopened or reparented. Never substitute plain bullets or decorative badges. Omit the section when no children exist.
+   - Begin every issue body with the canonical two-column metadata table headed `Issue attribute` / `Details`; it must be the first rendered content, with no title, heading, prose or status element before it. Do not use a third column, a separate Metadata heading or the legacy inline metadata line.
+   - Immediately after the table, use the exact section order defined in [§3 of the canonical issue-tracking standard](../../../devdocs/development/issue-tracking-and-ai-workflow.md#3-canonical-issue-body-structure) and the [structured issue template](../../../.github/ISSUE_TEMPLATE/structured-work-item.md). Do not reorder applicable sections; omit only genuinely inapplicable sections.
+   - Include applicable Issue type, Scope, Impact, Urgency, Priority, Wave, Parent, Depends on, Resolved prerequisites and Related work rows. Parent is mandatory for every child/nested issue.
    - Parent describes hierarchy/ownership; Depends on describes active blocking prerequisites. Do not conflate them. Resolved prerequisites are complete; Related work is separately owned and non-blocking.
-   - Omit genuinely inapplicable rows, replace legacy inline metadata rather than duplicating it, and preserve the table when closing the issue.
-5. **Present Wave Plan:**
+   - **Child issues section (mandatory when children exist):** Every parent/umbrella issue with children must include a `## Child issue register` section. List each direct child as a linked GitHub task-list item with a live completion checkbox, preserve/indent nested descendants, and derive checked state from live GitHub state plus parent-deliverable acceptance. Never substitute plain bullets or decorative badges.
+   - Omit genuinely inapplicable metadata rows; preserve the table when closing the issue.
+6. **Present Wave Plan:**
+
    - Output a compact Markdown table listing **Wave**, **Issue #**, **Scope**, **Priority**, **Depends On**, and **Target Files**, then ask the user whether to execute Wave 1.
 
 ---
