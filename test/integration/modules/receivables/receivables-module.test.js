@@ -157,6 +157,18 @@ test('Receivables credit exception schema enforces policy history, ledger owners
       "UPDATE ar_credit_exception_requests SET status = 'STALE', decided_by = 'system.credit-policy', decided_at = '2026-12-23T00:00:00Z', decision_reason = 'Policy changed before decision' WHERE id = ?"
     ).run(staleRequest);
     assert.equal(db.prepare('SELECT status FROM ar_credit_exception_requests WHERE id = ?').get(staleRequest).status, 'STALE');
+
+    const customerThree = Number(insertCustomer.run(3, 'CREDIT-THREE', 'Credit Three', 'CREDIT THREE').lastInsertRowid);
+    const policyThree = Number(insertPolicy.run(
+      3, 1, 'APPROVAL_REQUIRED', '2026-12-22', 'credit.admin.three', 'Third ledger policy'
+    ).lastInsertRowid);
+    insertRequest.run(
+      3, customerThree, 'EX-RETROACTIVE-CLOSE', policyThree, 1, snapshot, breach,
+      'Request already relies on this policy period', 'maker.four', '2026-12-23T00:00:00Z'
+    );
+    assert.throws(() => db.prepare(
+      "UPDATE ar_credit_limit_policies SET effective_to = '2026-12-23', closed_by = 'credit.admin.three', close_reason = 'Attempt retroactive close' WHERE id = ?"
+    ).run(policyThree), /immutable/);
   } finally {
     db.close();
   }
