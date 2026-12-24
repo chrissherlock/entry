@@ -6,9 +6,12 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const APPROVED_STICKY_ANCESTORS = new Set(['/private/tmp', '/private/var/tmp']);
-const WRITE_PERMISSIONS = new Set([
+const DIRECTORY_WRITE_PERMISSIONS = new Set([
   'write', 'append', 'delete', 'delete_child', 'add_file', 'add_subdirectory',
   'writeattr', 'writeextattr', 'writesecurity', 'chown',
+]);
+const FILE_WRITE_PERMISSIONS = new Set([
+  'write', 'append', 'delete', 'writeattr', 'writeextattr', 'writesecurity', 'chown',
 ]);
 const KNOWN_PERMISSIONS = new Set([
   'list', 'search', 'read', 'write', 'append', 'execute', 'delete',
@@ -48,7 +51,7 @@ function principalIsTrusted(principal, { uid, username, runner }) {
   return false;
 }
 
-function inspectAcl(target, { runner, uid, username, stickyAncestor }) {
+function inspectAcl(target, { runner, uid, username, stickyAncestor, objectType }) {
   const output = run(runner, 'ls', ['-lde', target]);
   const lines = output.split('\n');
   const header = lines.shift() || '';
@@ -66,7 +69,6 @@ function inspectAcl(target, { runner, uid, username, stickyAncestor }) {
   for (const line of entries) {
     const entry = /^\s*\d+:\s+(.+?)\s+(?:inherited\s+)?(allow|deny)\s+(.+?)\s*$/.exec(line);
     if (!entry) {
-      // Some macOS releases include owner/group summary lines; these are not ACEs.
       if (/^\s*(owner|group):\s+.+$/.test(line)) continue;
       throw new Error('Unrecognised macOS ACL entry for ' + target + ': ' + line.trim());
     }
@@ -77,22 +79,69 @@ function inspectAcl(target, { runner, uid, username, stickyAncestor }) {
       throw new Error('Incomplete or unknown macOS ACL permissions for ' + target + ': ' + line.trim());
     }
     if (disposition !== 'allow') continue;
-    const dangerous = permissions.filter(value => WRITE_PERMISSIONS.has(value));
+    const policy = objectType === 'directory' ? DIRECTORY_WRITE_PERMISSIONS : FILE_WRITE_PERMISSIONS;
+    const dangerous = permissions.filter(value => policy.has(value));
     if (dangerous.length === 0 || principalIsTrusted(principal, { uid, username, runner })) continue;
 
-    // A root-owned sticky shared temporary ancestor protects existing entries
-    // against unlink/rename by other UIDs. It does not make arbitrary writable
-    // ancestors or the DATA_DIR target safe.
-    const stickySafeAdd = stickyAncestor
+    const stickySafeAdd = objectType === 'directory' && stickyAncestor
       && dangerous.every(value => value === 'add_file' || value === 'add_subdirectory');
     if (!stickySafeAdd) {
-      throw new Error('macOS ACL grants an untrusted principal (' + principal + ') path-mutation rights ('
-        + dangerous.join(', ') + ') on ' + target + '. Remove or narrow that ACL explicitly; Entry will not change it.');
+      throw new Error('macOS ACL grants an untrusted principal (' + principal + ') '
+        + (objectType === 'directory' ? 'directory-mutation' : 'file-modification')
+        + ' rights (' + dangerous.join(', ') + ') on ' + target
+        + '. Remove or narrow that ACL explicitly; Entry will not change it.');
     }
   }
   if (aclPresent && parsedEntries === 0) {
     throw new Error('macOS reports an ACL but no access-control entries were parsed for ' + target + '.');
   }
+}
+
+/**
+ * Inspect one already-lstat'ed macOS filesystem object. Directory and regular
+ * file ACL permissions are deliberately distinct; callers must verify the
+ * parent directory separately because it governs replacement and unlink rights.
+ */
+export function inspectMacOSDataPathObject({
+  target, stat, objectType, uid, username, runner = spawnSync,
+  groupNameForGid, stickyAncestor = false,
+} = {}) {
+  if (typeof target !== 'string' || !stat || !['directory', 'file'].includes(objectType)
+    || !Number.isSafeInteger(uid) || uid < 0 || typeof username !== 'string' || !username) {
+    throw new Error('A path, filesystem stat, object type and macOS trust context are required.');
+  }
+  const isDirectory = typeof stat.isDirectory === 'function' && stat.isDirectory();
+  const isFile = typeof stat.isFile === 'function' && stat.isFile();
+  if (stat.isSymbolicLink?.() || (objectType === 'directory' && !isDirectory)
+    || (objectType === 'file' && !isFile)) {
+    const reason = objectType === 'directory'
+      ? 'DATA_DIR contains a symlink or non-directory component: '
+      : 'Catalog path contains a symlink or non-regular object: ';
+    throw new Error(reason + target);
+  }
+  if (stat.uid !== 0 && stat.uid !== uid) {
+    throw new Error('DATA_DIR component is owned by an untrusted UID: ' + target);
+  }
+  if (stickyAncestor && (objectType !== 'directory' || stat.uid !== 0
+    || (stat.mode & 0o1000) === 0 || !APPROVED_STICKY_ANCESTORS.has(target))) {
+    throw new Error('Sticky shared-ancestor exception is not valid for this filesystem object: ' + target);
+  }
+  if ((stat.mode & 0o002) !== 0 && !stickyAncestor) {
+    throw new Error('DATA_DIR component is writable by everyone: ' + target);
+  }
+  if ((stat.mode & 0o020) !== 0 && !stickyAncestor) {
+    let groupName = groupNameForGid?.(stat.gid);
+    if (!groupName) {
+      const output = run(runner, 'dscacheutil', ['-q', 'group', '-a', 'gid', String(stat.gid)]);
+      groupName = /^name:\s*(.+)$/m.exec(output)?.[1]?.trim();
+    }
+    if (!['admin', 'wheel'].includes(groupName)) {
+      throw new Error('DATA_DIR component is group-writable by a potentially shared group ('
+        + (groupName || 'unresolved GID ' + stat.gid) + '): ' + target);
+    }
+  }
+  inspectAcl(target, { runner, uid, username, stickyAncestor, objectType });
+  return Object.freeze({ target, objectType, uid: stat.uid, gid: stat.gid, mode: stat.mode });
 }
 
 /**
@@ -148,34 +197,22 @@ export function verifyMacOSDataPathTrust({
   for (let index = 0; index < components.length; index += 1) {
     const component = components[index];
     const stat = fsApi.lstatSync(component);
-    if (stat.isSymbolicLink() || !stat.isDirectory()) {
-      throw new Error('DATA_DIR contains a symlink or non-directory component: ' + component);
-    }
-    if (stat.uid !== 0 && stat.uid !== uid) {
-      throw new Error('DATA_DIR component is owned by an untrusted UID: ' + component);
-    }
-
     const isTarget = index === components.length - 1;
     const stickyAncestor = !isTarget && stat.uid === 0
       && (stat.mode & 0o1000) !== 0 && APPROVED_STICKY_ANCESTORS.has(component);
     if (!isTarget && stat.uid === 0 && (stat.mode & 0o1000) !== 0 && !stickyAncestor) {
       throw new Error('Unrecognised sticky shared ancestor in DATA_DIR: ' + component);
     }
-    if ((stat.mode & 0o002) !== 0 && !stickyAncestor) {
-      throw new Error('DATA_DIR component is writable by everyone: ' + component);
-    }
-    if ((stat.mode & 0o020) !== 0 && !stickyAncestor) {
-      let groupName = groupNameForGid?.(stat.gid);
-      if (!groupName) {
-        const output = run(runner, 'dscacheutil', ['-q', 'group', '-a', 'gid', String(stat.gid)]);
-        groupName = /^name:\s*(.+)$/m.exec(output)?.[1]?.trim();
-      }
-      if (!['admin', 'wheel'].includes(groupName)) {
-        throw new Error('DATA_DIR component is group-writable by a potentially shared group ('
-          + (groupName || 'unresolved GID ' + stat.gid) + '): ' + component);
-      }
-    }
-    inspectAcl(component, { runner, uid, username, stickyAncestor });
+    inspectMacOSDataPathObject({
+      target: component,
+      stat,
+      objectType: 'directory',
+      uid,
+      username,
+      runner,
+      groupNameForGid,
+      stickyAncestor,
+    });
     if (!isTarget) {
       fsApi.accessSync(component, fs.constants.X_OK);
     } else {

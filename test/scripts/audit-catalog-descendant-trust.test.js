@@ -1,0 +1,140 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { auditCatalogDescendants } from '../../scripts/audit-catalog-descendant-trust.mjs';
+
+function fixture(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-descendant-audit-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  return root;
+}
+
+test('audits nested directories and regular files in deterministic order', (t) => {
+  const root = fixture(t);
+  fs.mkdirSync(path.join(root, 'z-dir'));
+  fs.mkdirSync(path.join(root, 'a-dir'));
+  fs.writeFileSync(path.join(root, 'z-dir', 'ledger.sqlite'), 'db');
+  fs.writeFileSync(path.join(root, 'a-dir', 'attachment.bin'), 'attachment');
+  const inspected = [];
+  const result = auditCatalogDescendants({
+    root,
+    inspectObject: ({ target, objectType }) => {
+      inspected.push([path.relative(root, target) || '.', objectType]);
+      return { accepted: true };
+    },
+  });
+  assert.deepEqual(inspected, [
+    ['.', 'directory'],
+    ['a-dir', 'directory'],
+    [path.join('a-dir', 'attachment.bin'), 'file'],
+    ['z-dir', 'directory'],
+    [path.join('z-dir', 'ledger.sqlite'), 'file'],
+  ]);
+  assert.equal(result.count, 5);
+  assert.equal(result.manifest.length, 5);
+  assert.ok(Object.isFrozen(result));
+  assert.ok(Object.isFrozen(result.manifest));
+  assert.ok(result.manifest.every(Object.isFrozen));
+});
+
+test('does not enumerate an unsafe directory after its inspector rejects it', (t) => {
+  const root = fixture(t);
+  const unsafe = path.join(root, 'unsafe');
+  fs.mkdirSync(unsafe);
+  fs.writeFileSync(path.join(unsafe, 'sentinel'), 'untouched');
+  const enumerated = [];
+  const fsApi = {
+    ...fs,
+    readdirSync(target, options) {
+      enumerated.push(target);
+      return fs.readdirSync(target, options);
+    },
+  };
+  assert.throws(() => auditCatalogDescendants({
+    root,
+    fsApi,
+    inspectObject: ({ target, objectType }) => {
+      if (target === unsafe && objectType === 'directory') throw new Error('unsafe directory');
+      return { accepted: true };
+    },
+  }), /unsafe directory/);
+  assert.deepEqual(enumerated, [root]);
+  assert.equal(fs.readFileSync(path.join(unsafe, 'sentinel'), 'utf8'), 'untouched');
+});
+
+test('rejects symbolic links and does not follow their targets', (t) => {
+  const root = fixture(t);
+  const outside = fixture(t);
+  fs.writeFileSync(path.join(outside, 'sentinel'), 'outside');
+  fs.symlinkSync(outside, path.join(root, 'linked'));
+  assert.throws(() => auditCatalogDescendants({
+    root,
+    inspectObject: () => ({ accepted: true }),
+  }), /symbolic link/);
+  assert.equal(fs.readFileSync(path.join(outside, 'sentinel'), 'utf8'), 'outside');
+});
+
+test('rejects unsupported filesystem object types', (t) => {
+  const root = fixture(t);
+  const target = path.join(root, 'special');
+  fs.writeFileSync(target, 'placeholder');
+  const fsApi = {
+    ...fs,
+    lstatSync(value) {
+      const stat = fs.lstatSync(value);
+      if (value !== target) return stat;
+      return {
+        ...stat,
+        isDirectory: () => false,
+        isFile: () => false,
+        isSymbolicLink: () => false,
+      };
+    },
+  };
+  assert.throws(() => auditCatalogDescendants({
+    root,
+    fsApi,
+    inspectObject: () => ({ accepted: true }),
+  }), /unsupported filesystem object/);
+});
+
+test('fails closed when directory enumeration is incomplete', (t) => {
+  const root = fixture(t);
+  const fsApi = {
+    ...fs,
+    readdirSync() { throw new Error('permission denied'); },
+  };
+  assert.throws(() => auditCatalogDescendants({
+    root,
+    fsApi,
+    inspectObject: () => ({ accepted: true }),
+  }), /permission denied/);
+});
+
+test('enforces explicit depth and object-count bounds', (t) => {
+  const root = fixture(t);
+  fs.mkdirSync(path.join(root, 'nested'));
+  fs.writeFileSync(path.join(root, 'nested', 'file'), 'data');
+  assert.throws(() => auditCatalogDescendants({
+    root,
+    maxDepth: 0,
+    inspectObject: () => ({ accepted: true }),
+  }), /maximum depth/);
+  assert.throws(() => auditCatalogDescendants({
+    root,
+    maxObjects: 2,
+    inspectObject: () => ({ accepted: true }),
+  }), /maximum object count/);
+});
+
+test('rejects a non-canonical root', (t) => {
+  const root = fixture(t);
+  const fsApi = { ...fs, realpathSync: () => root + '/.' };
+  assert.throws(() => auditCatalogDescendants({
+    root,
+    fsApi,
+    inspectObject: () => ({ accepted: true }),
+  }), /not canonical/);
+});

@@ -1,0 +1,404 @@
+# Catalog Storage Security Hardening
+
+> **Document type:** Living security design and implementation record  
+> **Status:** In progress — design baseline; implementation and verification tracked separately  
+> **Last updated:** 2026-12-24  
+> **Primary tracking:** [#780 — Enforce cross-UID trust across runtime-created Catalog directories](https://github.com/chrissherlock/entry/issues/780)  
+> **Related:** [#672](https://github.com/chrissherlock/entry/issues/672), [#673](https://github.com/chrissherlock/entry/issues/673), [PR #675](https://github.com/chrissherlock/entry/pull/675), and Catalog lifecycle work [#656](https://github.com/chrissherlock/entry/issues/656), [#657](https://github.com/chrissherlock/entry/issues/657), [#659](https://github.com/chrissherlock/entry/issues/659), [#661](https://github.com/chrissherlock/entry/issues/661).
+
+This is the durable design record for hardening Entry's Catalog-managed storage against path substitution and cross-UID interference. It should be updated as implementation, testing, review, and threat-model decisions expose new requirements. It is not a claim that the controls described here are already implemented.
+
+---
+
+## 1. Purpose
+
+Entry stores tenant accounting data and related files beneath a configured data root. Catalog operations create, clone, restore, reset, and delete parts of this storage. A path that is lexically inside the data root is not necessarily safe: a descendant may be a symlink, a writable directory, an object owned by an untrusted account, or an object with ACL permissions that allow another UID to interfere.
+
+The hardening work must establish more than string/path containment. It must establish that the filesystem objects Entry is about to trust or mutate are protected by an appropriate cross-UID trust boundary, and that this boundary is checked before destructive work begins.
+
+Goals:
+
+1. Prevent a different, untrusted UID from substituting or modifying Catalog storage paths.
+2. Reject unsafe existing descendants rather than silently changing their ownership, modes, or ACLs.
+3. Apply restrictive permissions to newly created runtime storage.
+4. Ensure destructive operations preflight their complete target set before the first mutation.
+5. Preserve clear, testable platform-specific policy for Linux and macOS.
+6. Document the limits of the guarantee, especially same-UID and privileged actors.
+
+This complements canonical path containment; it does not replace it.
+
+## 2. Scope and non-goals
+
+### In scope
+
+- Configured Catalog data root and its existing ancestor chain.
+- Runtime-created Catalog directories and files.
+- Existing Books databases, SQLite sidecars, module databases, ERP storage, attachments, and other Catalog-managed descendants.
+- Destructive or replacing operations: system deletion, tutorial reset, restore-overwrite, and recursive removal/recreation of attachment or ERP storage.
+- Linux ownership, POSIX mode, access/default ACL policy.
+- macOS ownership, POSIX mode, ACL ACE policy.
+- Fail-closed behaviour when filesystem, identity, group, or ACL information is unavailable or incomplete.
+- Tests and operator documentation for both supported platform policies.
+
+### Out of scope
+
+- A malicious process running as the same effective UID as Entry.
+- Root, administrators with equivalent privilege, kernel compromise, or other privileged actors.
+- A claim of complete race-free filesystem access while ordinary path-based filesystem APIs are used. A check followed by later path-based use can retain a time-of-check/time-of-use race against actors outside the stated threat model.
+- Automatic repair, recursive chmod/chown, or ACL rewriting of existing operator data.
+- Replacing the existing durable cleanup-job lifecycle with a second cleanup queue.
+
+## 3. Threat model and invariants
+
+### 3.1 Protected adversary
+
+The primary adversary is a different, untrusted local UID that can interact with filesystem locations through permissions or ACLs available to that UID. Examples include another local service account or a user able to write to a shared ancestor or descendant.
+
+Policy must account for:
+
+- ownership by the service account, root, and other local accounts;
+- primary and supplementary group membership;
+- group- and other-writable POSIX modes;
+- named-user and named-group ACL grants;
+- inherited ACL entries on macOS;
+- Linux access ACLs on files and directories and default ACLs on directories;
+- symlinks, non-directory ancestors, special files, and incomplete inspection.
+
+### 3.2 Required invariants
+
+1. **Containment:** every target is resolved under the canonical configured data root using existing path-containment rules.
+2. **Trusted ancestry:** every existing ancestor from the trusted root through the target's parent is inspected and accepted before traversal or mutation.
+3. **No unsafe descent:** the auditor never enumerates children of an untrusted or uninspectable directory.
+4. **Object-aware checks:** directories and regular files are checked according to their distinct permission semantics.
+5. **Complete preflight:** destructive operations build and validate the complete relevant target manifest before the first destructive mutation.
+6. **No silent repair:** an unsafe existing object causes a clear failure with path-specific remediation. Entry does not silently chmod, chown, or rewrite ACLs.
+7. **Fail closed:** missing tools, malformed output, unknown principals, incomplete NSS/group data, unreadable objects, unsupported types, and ambiguous inspection results are not treated as safe.
+8. **Restrictive creation:** Entry establishes a restrictive process umask before persistent writes and verifies effective permissions where required.
+9. **Consistent lifecycle:** cleanup and restore use the same trust and ownership model as provisioning; this work does not create a parallel cleanup-job system.
+10. **Honest boundary:** documentation does not claim same-UID protection or general TOCTOU elimination.
+
+## 4. Existing implementation and evidence
+
+This section records evidence observed during the 23–24 December 2026 review. Update it when implementation changes.
+
+### 4.1 Path containment
+
+The existing Catalog path-security helper provides canonical/lexical containment and checks existing components for symlinks and unexpected types. Its implementation explicitly does not claim to eliminate check/use races.
+
+Containment is necessary but does not establish that an existing directory or regular file is protected from another UID through ownership, POSIX mode, or ACL policy.
+
+### 4.2 Restrictive process umask
+
+At the reviewed PR #675 head, be8ab801040148e1b8b3700a97cb010aa139c9fc:
+
+- The direct Node entrypoint sets process umask 077 before normal application startup.
+- The start-entry launcher sets shell umask 077 before creating managed data directories.
+- systemd service templates and launchd configuration route startup through the launcher.
+- Catalog code has recursive directory-creation sites that rely on the process umask rather than specifying a mode at every call site.
+
+The restrictive umask is an important baseline safeguard.
+
+**Evidence limitation:** the existing runtime-umask regression test uses static source/order assertions. It does not itself launch the real entrypoint under a deliberately permissive inherited umask (for example 000), create representative nested Catalog paths, and inspect their effective modes. CI passed the source-level test, but native macOS execution of this specific test was not evidenced by the separate #778 native verifier run.
+
+### 4.3 Platform DATA_DIR verifiers
+
+The current platform verifiers are:
+
+- scripts/verify-linux-data-path-trust.mjs
+- scripts/verify-macos-data-path-trust.mjs
+
+The Linux verifier considers ownership, group membership, POSIX modes, sticky ancestor policy, and ACL information obtained through getfacl. It fails closed when required identity/group or ACL inspection is incomplete.
+
+The macOS verifier considers ownership, group policy, POSIX modes, ACL ACEs (including inherited ACEs), and approved sticky temporary ancestors. Its current broad ACL permission set needs to be separated into directory and regular-file semantics before it can safely serve as an object-level inspector.
+
+These verifiers are useful policy foundations, but they currently validate the configured DATA_DIR path and ancestor chain. They do not recursively inspect all Catalog descendants or independently validate regular-file permissions.
+
+### 4.4 Catalog operation paths reviewed
+
+The source review identified relevant operation paths in the Catalog model:
+
+- startup and storage provisioning directory creation;
+- clone target attachment and nested directory creation;
+- cleanupSystemFilesAndModules and its callers, including system deletion and tutorial reset;
+- restore planning and restore-overwrite writes/removals, including Books DB, SQLite sidecars, attachments, ERP and module DB paths.
+
+The current destructive flows use path containment and symlink/path preflight in relevant places, but the review did not find a shared recursive descendant trust audit that validates all relevant existing objects before the first mutation.
+
+Cleanup must remain coordinated with the durable cleanup lifecycle tracked in #656 and related issues.
+
+### 4.5 Current implementation status
+
+| Area | Evidence/status |
+|---|---|
+| Canonical path containment and existing symlink checks | Implemented; existing tests cover important path and restore cases |
+| Linux DATA_DIR ancestor trust policy | Implemented and tested at the DATA_DIR boundary |
+| macOS DATA_DIR ancestor trust policy | Implemented and tested at the DATA_DIR boundary |
+| Restrictive launcher and Node process umask | Implemented; current regression test is primarily static/source-order coverage |
+| Recursive audit of existing Catalog descendants | Not yet implemented |
+| Regular-file owner/mode/ACL inspection | Not yet implemented as reusable platform policy |
+| Complete immutable target manifest before destructive mutation | Required design; not yet implemented |
+| Delete/reset/restore-overwrite integration with recursive trust preflight | Not yet implemented |
+| Native macOS end-to-end hostile-umask and descendant tests | Outstanding |
+| Operator remediation documentation for unsafe descendants | Outstanding |
+
+Passing CI for PR #675 is evidence for the changes covered by that CI run. It is not evidence that the outstanding recursive descendant and destructive-operation requirements are complete.
+
+## 5. Proposed architecture
+
+Separate platform-specific object policy from shared Catalog traversal and operation orchestration.
+
+### 5.1 Platform trust context
+
+Each platform verifier should build a per-invocation trust context once. It should contain the service identity, trusted UID/GID information, relevant group membership data, filesystem/command adapters, and platform-specific inspection dependencies.
+
+Do not repeat expensive NSS or group enumeration for every descendant.
+
+### 5.2 Object-level inspectors
+
+Extract reusable inspectors that accept an lstat result and an explicit object kind. Preserve existing public DATA_DIR verifier entrypoints and their result shapes for current callers.
+
+The inspectors should return structured decisions (or structured failures), including at least path, object kind, owner, mode, and ACL decision. Reject symlinks and unsupported object types before treating an object as trusted.
+
+**Linux**
+
+- Preserve the existing DATA_DIR ancestor policy and approved sticky-ancestor handling.
+- Inspect directory POSIX mode and ownership, and validate access and default ACL policy.
+- Inspect regular-file POSIX mode and ownership, and validate access ACL policy. Default ACLs are directory inheritance policy and should not be treated as regular-file ACL entries.
+- Preserve fail-closed handling for incomplete NSS/group membership and malformed or unavailable getfacl output.
+- Prefer conservative policy over silently interpreting ambiguous ACL masks or named entries as safe. Any relaxation requires a documented decision and tests.
+
+**macOS**
+
+- Split directory mutation permissions from regular-file content/metadata permissions.
+- Directory policy must account for permissions such as adding files/subdirectories and deleting children.
+- Regular-file policy must account for content write/append and relevant metadata/security mutation permissions.
+- Preserve inherited ACE handling and fail closed on malformed or unknown ACL output.
+- Keep the approved sticky-ancestor exception restricted to the existing directory-ancestor use case. It must not apply to a regular file or the DATA_DIR target.
+- Preserve current group trust policy unless a separately reviewed change explicitly revises it. Define and test regular-file group policy rather than silently broadening trusted groups.
+
+### 5.3 Shared recursive descendant auditor
+
+The shared auditor should consume platform object-inspection callbacks. It should not contain Linux NSS or macOS ACL parsing logic.
+
+Expected behaviour:
+
+1. Validate the canonical trusted root and its existing ancestor chain.
+2. Use lstat for each object; reject symlinks, special files, unexpected types, and incomplete inspection.
+3. Inspect a directory before enumerating its children.
+4. Never descend through an untrusted or uninspectable directory.
+5. Inspect regular files individually; do not infer file safety solely from a trusted parent.
+6. Bound traversal and handle errors deterministically. An unreadable directory or incomplete walk is a failed preflight, not a partial success.
+7. Return a complete, frozen inventory/manifest containing paths and metadata needed by validation and execution.
+8. Require the caller to validate the complete manifest before any destructive mutation.
+
+The manifest should be operation-specific. Delete/recursive removal must cover the full subtree it will remove. Restore-overwrite must cover every existing target it may replace, truncate, rename, or remove, including relevant SQLite sidecars and attachment descendants.
+
+### 5.4 Important distinction: file permissions versus directory permissions
+
+Permission checks must reflect the operation:
+
+- Creating, replacing, renaming, or unlinking a directory entry is governed primarily by the containing directory's permissions and ACLs.
+- Writing or truncating an existing regular file is governed by the file's own permissions and ACLs as well as the safety of its parent path.
+- Recursive deletion requires trusted parent directories throughout traversal. File mode alone does not prevent an actor with sufficient parent-directory rights from unlinking or replacing that file.
+- A regular file's ownership/mode/ACL still matters when Entry opens it for content or metadata mutation, and when determining whether an untrusted actor can alter its contents.
+
+Therefore inspect both directory chains and file objects relevant to the operation. A file-only check is not a substitute for parent-directory trust; a parent-only check is not a substitute for file-object checks.
+
+### 5.5 Destructive-operation protocol
+
+For each destructive or replacing operation:
+
+1. Resolve the target set from trusted Catalog state and validated immutable identifiers/manifests.
+2. Apply canonical path containment to every target.
+3. Build the complete existing-object inventory without following symlinks.
+4. Apply platform object trust checks to every relevant ancestor, directory, and regular file.
+5. Confirm that the inventory is complete and matches the operation's expected target set.
+6. Only then begin the first destructive mutation.
+7. If any check fails, abort without partial deletion or overwrite and retain the state/reservation required by the existing lifecycle protocol.
+8. Keep cleanup retries and durable job state within the existing cleanup architecture; do not create a second queue as part of this hardening.
+
+This protocol narrows cross-UID substitution opportunities but does not eliminate every path-based TOCTOU race. If a later threat-model revision requires protection against same-UID or stronger concurrent actors, revisit descriptor-relative/no-follow operations and stable object identity.
+
+## 6. Runtime creation policy
+
+- Set restrictive umask before persistent storage creation in every supported startup path.
+- Keep launcher and direct Node entrypoint safeguards aligned.
+- Audit all Catalog directory/file creation paths, including nested attachment, ERP and module paths.
+- Where practical, pass explicit restrictive creation modes rather than relying solely on ambient umask.
+- Verify effective modes after creation when required by the platform contract.
+- Never chmod/chown or rewrite ACLs on pre-existing operator-owned data as an implicit side effect.
+- Add an adversarial regression test that launches the real relevant entrypoint path with permissive inherited umask (for example 000), creates representative nested Catalog paths, and inspects resulting directory and file modes.
+
+## 7. Testing and verification strategy
+
+### Layer A — platform object policy
+
+Linux and macOS tests for trusted/untrusted owners; group and other write modes; regular files and directories; named-user/group ACL grants; inherited macOS ACEs; malformed, missing, or incomplete ACL inspection; sticky temporary ancestors; symlink and special-object rejection; incomplete account/group identity data.
+
+### Layer B — shared recursive auditor
+
+Tests for nested safe trees; unsafe directories at multiple depths; unsafe regular files; symlinks and special files; unreadable/uninspectable directories; late-discovered unsafe descendants; traversal interruption and incomplete inventory; bounded traversal; deterministic failure reporting; frozen complete manifest output.
+
+### Layer C — Catalog integration
+
+For delete, reset and restore-overwrite:
+
+- Put an unsafe descendant late in the target traversal.
+- Verify preflight rejects the operation before any earlier target is mutated.
+- Verify Books DB, WAL/SHM/journal files, attachments, ERP/module files and outside-root sentinels remain unchanged.
+- Verify Catalog state is not incorrectly advanced to completed cleanup/restore.
+- Verify reservations and durable cleanup state remain consistent with the existing lifecycle contract.
+
+### Layer D — platform execution
+
+- Run relevant unit and integration suites in Linux CI.
+- Run platform-specific ACL and filesystem tests natively on supported macOS.
+- Record exact commands, OS version, architecture, Node version, and pass/fail counts for native results.
+- Do not infer native macOS coverage from Linux CI or from a different macOS test suite.
+
+## 8. Operator experience
+
+A failed trust check should identify the exact path/component, reason (owner, mode, ACL principal/permission, symlink, object type, unreadable state, or incomplete inspection), blocked operation, and safe remediation path.
+
+Messages must not recommend blindly applying recursive chmod/chown. Existing data may intentionally have operator-specific ownership or access policy. The operator must review and explicitly remediate it.
+
+## 9. Architectural decisions and open questions
+
+| ID | Decision/question | Current position |
+|---|---|---|
+| D-01 | Separate platform object inspection from shared traversal? | Yes. Preserve public DATA_DIR wrappers and extract reusable object inspectors. |
+| D-02 | Inspect regular files as well as directories? | Yes. Parent-directory and file-object checks protect different operations. |
+| D-03 | What does partial traversal mean? | Failure. Partial inventory must never authorize mutation. |
+| D-04 | Automatically repair unsafe existing descendants? | No. Fail closed with path-specific operator remediation. |
+| D-05 | Does this eliminate TOCTOU races? | No. Path-based check/use races remain outside the stated cross-UID guarantee. |
+| D-06 | Create a new cleanup queue? | No. Integrate with the existing durable cleanup lifecycle. |
+| D-07 | Relax conservative ACL interpretation? | Only after explicit review, platform semantics analysis, and adversarial tests. |
+| D-08 | Require descriptor-relative operations? | Not in current cross-UID scope. Revisit if the threat model expands. |
+
+Add newly discovered questions here, then resolve them with a dated decision and supporting source evidence or tests.
+
+## 10. Acceptance status
+
+The detailed implementation acceptance criteria remain in [issue #780](https://github.com/chrissherlock/entry/issues/780).
+
+- [x] Canonical path containment and existing symlink/path-type checks exist.
+- [x] Restrictive umask safeguards exist in launcher and direct Node entrypoint.
+- [ ] Runtime-created Catalog paths have explicit/effectively verified safe modes across relevant creation paths.
+- [ ] Reusable Linux and macOS object-level trust inspectors cover directories and regular files.
+- [ ] Shared recursive auditor validates relevant descendants and produces a complete manifest.
+- [ ] Delete/reset/restore-overwrite preflight the complete manifest before first mutation.
+- [ ] Adversarial Linux and native macOS tests cover unsafe descendants, files, ACLs, ownership and inherited permissions.
+- [ ] Operator documentation explains failures and safe remediation without silently modifying existing data.
+- [ ] Final threat-model and residual-risk review is complete.
+
+A checked item means the capability is evidenced by implementation and appropriate tests, not merely proposed here. The two checked items describe existing source-level controls; they do not imply the overall hardening effort is complete.
+
+## 11. Change log
+
+### 2026-12-24 — Initial living design
+
+- Consolidated path-containment, DATA_DIR trust, restrictive-umask, recursive-descendant, object-level ACL and destructive-operation findings from the #672/#673/#675/#780 review.
+- Recorded the separation between platform-specific object inspection and shared recursive traversal.
+- Added the distinction between parent-directory permissions (entry creation/removal) and regular-file permissions (content/metadata mutation).
+- Recorded the complete-manifest-before-first-mutation requirement and same-UID/privileged-actor/TOCTOU limitations.
+- No additional implementation or test completion is claimed by this document.
+
+
+## 13. Linux object-level inspector implementation checkpoint — 24 December 2026
+
+A first implementation slice for #780 has been added on branch \`fix/780-linux-object-trust-inspector\`:
+
+- Extracted \`inspectLinuxDataPathObject()\` from the DATA_DIR verifier's inline component loop.
+- The existing \`verifyLinuxDataPathTrust()\` wrapper now delegates each ancestor/target directory to that inspector, preserving its public arguments and result shape.
+- The inspector accepts an already-\`lstat\`ed object and explicit \`directory\` or \`file\` type, plus the per-invocation service identity/group-trust context. This is intended to let the future recursive auditor reuse the policy without repeating NSS enumeration for every descendant.
+- Regular-file inspection applies ownership, POSIX group/other-write and access-ACL checks. Default ACL entries are rejected on regular files; directory default-ACL handling remains in the directory path.
+- Sticky shared temporary-directory exceptions remain limited to approved directory ancestors and cannot be used for regular files.
+
+Focused Linux tests were added for a private regular file, unsafe mode bits, untrusted ownership, an untrusted named-user ACL grant, and invalid default ACL entries on files. Existing DATA_DIR tests remain in place.
+
+**Evidence status:** source and tests have been changed, but no local test execution is claimed in this environment. The implementation is therefore \`implemented, unverified\` pending focused Linux tests and CI. This slice does not implement the macOS inspector, recursive traversal, complete manifests, or destructive-operation preflight. No #780 acceptance criterion is marked complete by this checkpoint.
+
+
+## 14. macOS object-level inspector implementation checkpoint — 24 December 2026
+
+The #780 implementation branch now also extracts \`inspectMacOSDataPathObject()\`:
+
+- The existing \`verifyMacOSDataPathTrust()\` DATA_DIR wrapper delegates directory-component mode, ownership and ACL checks to the object inspector while retaining its public result shape.
+- ACL policy is now explicit by object type. Directory checks include child-entry mutation permissions; regular-file checks include content, append, deletion and metadata/security modification permissions.
+- The approved sticky temporary-ancestor exception remains limited to directory ancestors and cannot be passed for a regular file.
+- The existing root/current-user ownership policy and admin/wheel group policy are retained for both object types.
+- Added tests for private files, unsafe file mode bits, untrusted file ownership, inherited file write/append ACEs, and the distinction between file and directory ACL permissions.
+
+**Evidence status:** these macOS tests are authored but have not been executed natively on macOS in this environment. They are not evidence of native platform verification. CI results must be recorded separately, and native macOS execution remains required. The shared recursive auditor, complete manifest and destructive-operation preflight remain outstanding. No #780 acceptance criterion is marked complete.
+
+
+## 15. Shared recursive descendant auditor implementation checkpoint — 24 December 2026
+
+Added \`scripts/audit-catalog-descendant-trust.mjs\` as a platform-neutral traversal layer:
+
+- Requires a canonical absolute root and an injected platform object inspector.
+- Uses \`lstat\` and rejects symbolic links and unsupported filesystem object types.
+- Inspects each directory before enumerating its children; a rejected directory is never descended into.
+- Fails closed on enumeration errors, invalid entry names, incomplete inspector results, and configured depth/object-count limits.
+- Traverses entries in deterministic lexical order.
+- Returns a frozen manifest containing each path, object type, owner, group, mode and available filesystem identity/timestamp metadata.
+
+Focused tests cover nested traversal/order, unsafe-directory stop-before-descent, symlink rejection/outside sentinel preservation, unsupported objects, enumeration errors, bounds and non-canonical roots.
+
+**Important boundary:** this is a traversal primitive, not yet the complete #780 control. The platform-specific inspectors are not yet wired into a production caller; the caller must also verify the external ancestor chain, and destructive operations still need to validate the complete immutable target manifest before the first mutation. Path-based traversal does not claim same-UID or privileged-actor race protection. Tests have been authored but not yet executed. No acceptance criterion is marked complete.
+
+
+## 16. Linux trust-context extraction — 24 December 2026
+
+The Linux implementation now exports \`createLinuxDataPathTrustContext()\`. It resolves the configured service UID/GID, enumerates local accounts and supplementary group memberships, and establishes the NSS completeness check once per audit invocation. The returned frozen context exposes an \`inspectObject()\` callback that reuses the existing object-level policy for each directory or regular file.
+
+The DATA_DIR wrapper now uses this same context, preserving its public contract. A focused test verifies that a single context can inspect a regular-file descendant. This provides the adapter required for the shared recursive auditor without repeating NSS/group discovery per object.
+
+The recursive auditor is still not connected to the platform context by a production-facing orchestration function, and macOS context wiring plus destructive-operation preflight remain outstanding. No test execution is claimed by this document update.
+
+
+## 17. CI test-fixture correction — 24 December 2026
+
+The first full CI run for the object-inspector/recursive-auditor snapshot exposed a defect in the new non-canonical-root test fixture: the test constructed its supposed alias with \`path.join()\`, which normalised the path back to the canonical root before the assertion. The auditor correctly accepted the canonical value; the test therefore failed because it did not supply the case it claimed to test.
+
+The fixture now supplies an explicit \`/.\` suffix so that \`realpathSync()\` returning that value differs from the canonical root. This is a test correction, not a change to the auditor's trust policy. The initial run is recorded as failed; a rerun against the corrected source is required before verification status can be advanced.
+
+
+## 18. Sticky-ancestor exception validation tightened — 24 December 2026
+
+Review of the newly reusable object-inspector API identified that its sticky-ancestor boolean could otherwise be supplied by a future caller without proving the path was one of the narrowly approved system temporary directories. Both Linux and macOS inspectors now independently validate the exception: it is accepted only for a root-owned directory with the sticky bit set and an exact path in that platform's approved ancestor set. It is rejected for regular files and arbitrary directories even if a caller passes the flag.
+
+Regression tests cover attempted use of the exception on arbitrary Linux and macOS directories. This is a defence-in-depth API-contract correction; existing DATA_DIR wrappers already calculated the exception from the approved path set. Verification is pending CI and native macOS testing.
+
+
+## 19. Preserve DATA_DIR verifier error compatibility — 24 December 2026
+
+The first rerun after correcting the canonical-root fixture exposed two existing macOS verifier tests that assert the prior directory-path error wording. The extracted inspector had changed the message while preserving the fail-closed behaviour. Both platform inspectors now retain the original directory-path error contract for symlink/non-directory components, while using separate regular-file wording for invalid file objects. This avoids an unnecessary compatibility regression for existing callers/tests. The second CI run failed on the macOS message assertions; a further run is required after this correction.
+
+
+## 20. Destructive-operation ordering refinement — 24 December 2026
+
+A fresh source trace of \`src/models/catalog/catalog.js\` at the PR #675 base identified a required ordering constraint for #780:
+
+- \`cleanupSystemFilesAndModules(sys)\` validates path containment for its targets, then closes the system context and removes Books DB/sidecars, the system directory, ERP directory, and satellite module DBs/sidecars.
+- \`deleteSystem()\` currently closes/notifies and commits deletion of the Catalog \`systems\` and \`erp_modules\` rows **before** it calls \`cleanupSystemFilesAndModules()\`.
+- Therefore, adding a trust preflight only inside the cleanup helper would be too late for system deletion: a failed filesystem trust check could leave persistent tenant files without their Catalog identity/record.
+- \`resetTutorialSystems()\` invokes the cleanup helper before deleting the Catalog rows, but it still requires the complete trust preflight before the helper closes contexts or performs any filesystem mutation.
+- Restore-overwrite builds a restore plan, then closes the context and begins backup/sidecar/database/attachment/ERP/module writes. Its full trust preflight must occur after the immutable plan is built and before the close or first write/remove/copy operation.
+
+Implementation requirement: separate construction of the destructive target plan from execution. Build and trust-check the complete target manifest before closing contexts, notifying listeners, mutating Catalog rows, or changing filesystem contents. For \`deleteSystem()\`, the preflight must precede the Catalog transaction that deletes the system identity. The execution phase should consume the exact preflighted plan; it must not silently rebuild a different target set. Preserve the existing cleanup lifecycle and do not add a parallel queue.
+
+This is a source-grounded integration requirement, not a newly implemented control. No acceptance criterion is marked complete.
+
+
+## 21. CI verification checkpoint — 24 December 2026
+
+The corrected object-inspector and recursive-auditor source/test snapshot at commit \`deac9cb84f775d6076a46991e93b19872593fe90\` passed GitHub Actions CI run [#51420068451](https://github.com/chrissherlock/entry/actions/runs/51420068451):
+
+- Node.js test shards 1–4: passed.
+- Playwright browser acceptance: passed.
+- PDF receipt text extraction integration: passed.
+- Tesseract receipt OCR integration: passed.
+- Dependency security audit: passed.
+
+The run exercised Linux CI and the macOS verifier's mocked/unit tests. It is **not** native macOS platform verification. No production Catalog integration, recursive trust-preflight integration, immutable destructive-target manifest, or no-partial-mutation proof is included in this slice. Those remain outstanding; the green CI result must not be interpreted as completion of #780.
