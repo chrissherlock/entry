@@ -167,7 +167,7 @@ test('Receivables tenant isolation, module toggling, deletion/recreation and per
     assert.ok((await tenantBStillWorks.json()).customers.some((customer) => customer.customerCode === 'CUST-B'), 'tenant B original customer must remain after tenant A deletion');
 
     const recreatedA = catalog.createSystem({ name: 'Receivables Tenant A' }, 'catalog.admin');
-    assert.equal(recreatedA.slug, tenantA.slug);
+    assert.notEqual(recreatedA.slug, tenantA.slug, 'retained path-generation claims prevent reusing a deleted tenant path');
     catalog.setSystemModules(recreatedA.id, enabledModules);
     const recreatedOwner = { username: 'owner.a2', password: 'TenantA2-Password123!', slug: recreatedA.slug };
     catalog.getSystemContext(recreatedA.slug).auth.createUser({

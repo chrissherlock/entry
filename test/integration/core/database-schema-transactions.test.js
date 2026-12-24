@@ -626,7 +626,20 @@ test('createCatalog upgrades legacy catalog schema losslessly and prepared audit
       const upgradedSys = catalog.getSystemBySlug('legacy-sys');
       assert.ok(upgradedSys, 'existing legacy system row must survive catalog upgrade');
       assert.ok(upgradedSys.erpGuid, 'erp_guid must be backfilled');
-      assert.equal(catalog.listErpModules(upgradedSys.erpGuid).length, 12, 'all 12 module definitions must be registered');
+      assert.equal(upgradedSys.pathGenerationId, '', 'legacy systems remain unbound until reviewed import is authorised');
+      const legacyModules = catalog.listErpModules(upgradedSys.erpGuid);
+      assert.equal(legacyModules.length, 12, 'all 12 module definitions must be registered');
+      assert.ok(legacyModules.every((module) => module.pathGenerationId === ''), 'legacy module identities remain unbound');
+      assert.equal(
+        legacyModules.find((module) => module.moduleType === 'leases').dbFilename,
+        'apps/leasing/legacy-sys.db',
+        'new legacy backfill metadata must use the actual system slug rather than default.db',
+      );
+      assert.throws(
+        () => catalog.createSystem({ name: 'Must Wait For Legacy Import' }, 'admin'),
+        (error) => error.code === 'LEGACY_PATH_DISPOSITION_REQUIRED',
+        'new path allocation must fail closed while legacy identities are unbound',
+      );
     } finally {
       await catalog.closeAll();
     }

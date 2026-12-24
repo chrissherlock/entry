@@ -46,14 +46,32 @@ function addDatabaseClaims(claims, relativePath, role, ownerRef, moduleRef = nul
   }
 }
 
-function buildLegacyReport(catalog) {
+function demoteToLegacyFixture(catalog, system) {
+  const db = catalog.catalogDb;
+  const generationId = system.pathGenerationId;
+  db.exec(`
+    DROP TRIGGER IF EXISTS trg_catalog_system_path_generation_immutable;
+    DROP TRIGGER IF EXISTS trg_catalog_module_path_generation_immutable;
+  `);
+  db.prepare('UPDATE systems SET path_generation_id = ? WHERE id = ?').run('', system.id);
+  db.prepare('UPDATE erp_modules SET path_generation_id = ? WHERE erp_guid = ?').run('', system.erpGuid);
+  db.prepare("UPDATE catalog_path_claims SET claim_state = 'released' WHERE generation_id = ?").run(generationId);
+  db.prepare('DELETE FROM catalog_path_operations WHERE generation_id = ?').run(generationId);
+  db.prepare('DELETE FROM catalog_path_claim_prefixes WHERE claim_id IN (SELECT claim_id FROM catalog_path_claims WHERE generation_id = ?)').run(generationId);
+  db.prepare('DELETE FROM catalog_path_claims WHERE generation_id = ?').run(generationId);
+  db.prepare('DELETE FROM catalog_path_generations WHERE generation_id = ?').run(generationId);
+}
+
+function buildLegacyReport(catalog, { mutateModulePaths = true } = {}) {
   const system = catalog.catalogDb.prepare('SELECT * FROM systems ORDER BY id LIMIT 1').get();
   const initialModules = catalog.catalogDb.prepare('SELECT module_guid, erp_guid, module_type FROM erp_modules WHERE erp_guid = ? ORDER BY module_type')
     .all(system.erp_guid);
-  for (const module of initialModules) {
-    if (module.module_type !== 'books') {
-      catalog.catalogDb.prepare('UPDATE erp_modules SET db_filename = ? WHERE module_guid = ?')
-        .run('apps/' + module.module_type + '/default.db', module.module_guid);
+  if (mutateModulePaths) {
+    for (const module of initialModules) {
+      if (module.module_type !== 'books') {
+        catalog.catalogDb.prepare('UPDATE erp_modules SET db_filename = ? WHERE module_guid = ?')
+          .run('apps/' + module.module_type + '/default.db', module.module_guid);
+      }
     }
   }
   const modules = catalog.catalogDb.prepare('SELECT module_guid, erp_guid, module_type, status, db_filename FROM erp_modules WHERE erp_guid = ? ORDER BY module_type')
@@ -82,7 +100,11 @@ function buildLegacyReport(catalog) {
     );
   }
 
-  const mismatchModules = modules.filter((module) => module.module_type !== 'books');
+  const mismatchModules = modules.filter((module) => {
+    if (module.module_type === 'books') return false;
+    const expectedFolder = module.module_type === 'leases' ? 'leasing' : module.module_type;
+    return module.db_filename !== 'apps/' + expectedFolder + '/' + system.slug + '.db';
+  });
   for (const module of mismatchModules) {
     addDatabaseClaims(
       reportClaims,
@@ -127,9 +149,11 @@ function buildLegacyReport(catalog) {
     };
   });
 
-  assert.equal(reportClaims.length, 103, 'fixture must match the reviewed 103-claim inventory shape');
+  assert.equal(reportClaims.length, mutateModulePaths ? 103 : 59,
+    'legacy fixture includes all canonical targets plus any stored-path mismatch targets');
   assert.equal(moduleInventory.length, 12, 'fixture must include Books plus eleven active modules');
-  assert.equal(findings.length, 11, 'fixture must retain all eleven module-path mismatches');
+  assert.equal(findings.length, mutateModulePaths ? 11 : 0,
+    'stored-path mismatch findings must reflect the Catalog snapshot');
 
   return {
     formatVersion: 1,
@@ -205,7 +229,8 @@ test('legacy inventory planner preserves all 103 claims and 11 mismatches withou
   });
 
   catalog = createCatalog(dataDir, { skipAutoSeed: true, disableTraceStore: true });
-  catalog.createSystem({ name: 'Legacy Development System', provisionModulesNow: true });
+  const legacySystem = catalog.createSystem({ name: 'Legacy Development System', provisionModulesNow: true });
+  demoteToLegacyFixture(catalog, legacySystem);
   const report = buildLegacyReport(catalog);
   const before = countLegacyRows(catalog.catalogDb);
   const beforeTotalChanges = catalog.catalogDb.prepare('SELECT total_changes() AS count').get().count;
@@ -256,7 +281,8 @@ test('legacy planner fails closed on changed, malformed and unsafe inventory rep
   });
 
   catalog = createCatalog(dataDir, { skipAutoSeed: true, disableTraceStore: true });
-  catalog.createSystem({ name: 'Legacy Report Validation', provisionModulesNow: true });
+  const legacySystem = catalog.createSystem({ name: 'Legacy Report Validation', provisionModulesNow: true });
+  demoteToLegacyFixture(catalog, legacySystem);
   const report = buildLegacyReport(catalog);
   const first = catalog.pathReservations.planLegacyImport({ inventoryId: 'validation-report', report });
 
@@ -304,7 +330,8 @@ test('legacy planner represents unresolved owners explicitly and adds orphan fil
   });
 
   catalog = createCatalog(dataDir, { skipAutoSeed: true, disableTraceStore: true });
-  catalog.createSystem({ name: 'Legacy Ambiguous Owner', provisionModulesNow: true });
+  const legacySystem = catalog.createSystem({ name: 'Legacy Ambiguous Owner', provisionModulesNow: true });
+  demoteToLegacyFixture(catalog, legacySystem);
   const report = buildLegacyReport(catalog);
   report.claims[0].ownerRef = 'orphan-erp-' + 'a'.repeat(24);
   const systemId = catalog.catalogDb.prepare('SELECT id FROM systems LIMIT 1').get().id;
@@ -347,7 +374,8 @@ test('legacy preflight reports conflicts with existing generation reservations',
   });
 
   catalog = createCatalog(dataDir, { skipAutoSeed: true, disableTraceStore: true });
-  catalog.createSystem({ name: 'Legacy Existing Reservation', provisionModulesNow: true });
+  const legacySystem = catalog.createSystem({ name: 'Legacy Existing Reservation', provisionModulesNow: true });
+  demoteToLegacyFixture(catalog, legacySystem);
   const report = buildLegacyReport(catalog);
   const systemDirectory = report.claims.find((claim) => claim.role === 'system-directory');
   catalog.pathReservations.acquire({

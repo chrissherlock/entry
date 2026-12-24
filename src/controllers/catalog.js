@@ -201,7 +201,7 @@ export function createCatalogRouter(deps) {
   });
 
   router.post('/catalog/systems', requireCatalogAuth, (req, res) => {
-    const created = catalog.createSystem(req.body ?? {}, req.catalogUser.username);
+    const created = catalog.createSystem({ ...(req.body ?? {}), provisioningOperationKey: req.get('Idempotency-Key') || null }, req.catalogUser.username);
     res.status(201).json({
       system: created,
       systems: catalog.listSystems({ includeArchived: true, includeStats: true }),
@@ -332,7 +332,7 @@ export function createCatalogRouter(deps) {
   });
 
   router.post('/catalog/systems/:id/clone', requireCatalogAuth, (req, res) => {
-    const result = catalog.cloneSystem(req.params.id, req.body ?? {}, req.catalogUser.username);
+    const result = catalog.cloneSystem(req.params.id, { ...(req.body ?? {}), provisioningOperationKey: req.get('Idempotency-Key') || null }, req.catalogUser.username);
     res.status(201).json({
       ...result,
       systems: catalog.listSystems({ includeArchived: true, includeStats: true }),
@@ -480,7 +480,7 @@ export function createCatalogRouter(deps) {
           : null;
       const result = catalog.restoreSystemFromZip(
         req.body,
-        { nameOverride, overwriteSystemId },
+        { nameOverride, overwriteSystemId, provisioningOperationKey: req.get('Idempotency-Key') || null },
         req.catalogUser.username
       );
       res.status(201).json({

@@ -389,7 +389,7 @@ export function createCatalogMigrationOpener({
       onCheckpoint('after-tenant-pruning', { migrationId, ledgerId: Number(led.id), slug });
 
       const isTutorial = /^tutorial:/i.test(led.name);
-      catalog.registerExistingSystemFile({
+      catalog.registerLegacySystemFile({
         slug,
         name: led.name,
         dbFilename,
