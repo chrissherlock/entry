@@ -457,8 +457,8 @@ test('mandatory-trust createSystem refuses stale Books database and sidecar dest
     const auditor = trustedAuditor(dataDir);
     catalog = createCatalog(dataDir, { skipAutoSeed: true, requireStorageTrust: true, storageTrustAuditor: auditor });
     for (const collision of [
-      { name: 'Books File Collision', filename: 'books-file-collision.db' },
-      { name: 'Books WAL Collision', filename: 'books-wal-collision.db-wal' },
+      { name: 'Books File Collision', slug: 'books-file-collision', filename: 'books-file-collision.db' },
+      { name: 'Books WAL Collision', slug: 'books-wal-collision', filename: 'books-wal-collision.db-wal' },
     ]) {
       const target = path.join(catalog.systemsDir, collision.filename);
       fs.writeFileSync(target, 'operator-owned-destination');
@@ -467,7 +467,7 @@ test('mandatory-trust createSystem refuses stale Books database and sidecar dest
         /New system creation destination already exists/
       );
       assert.equal(fs.readFileSync(target, 'utf8'), 'operator-owned-destination');
-      assert.equal(catalog.getSystemBySlug(collision.filename.replace(/(?:-wal)?\\.db(?:-wal)?$/, '')), null);
+      assert.equal(catalog.getSystemBySlug(collision.slug), null);
     }
   } finally {
     await catalog?.closeAll();
