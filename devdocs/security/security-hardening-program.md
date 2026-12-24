@@ -6,6 +6,30 @@
 
 > This is the authoritative, living security programme document for Entry. It records the security model, audit coverage, evidence, decisions, risks and remediation roadmap across the application. A listed control or subsystem is not considered secure merely because it appears here. Status must be supported by current source and verification evidence.
 
+## Issue metadata and dependency presentation
+
+Every maintained GitHub issue in this security programme must begin with a compact Markdown metadata table immediately after any title/introductory sentence. Do not compress scope, priority, wave, dependencies and related work into a single bold inline paragraph.
+
+Use this consistent shape (omit rows that genuinely do not apply):
+
+| Field | Value |
+|---|---|
+| **Scope** | `scope:module:catalog` |
+| **Priority** | P0 |
+| **Wave** | 1 |
+| **Depends on** | #NNN — prerequisite description |
+| **Resolved prerequisites** | #NNN, #NNN — completed implementation/security prerequisites |
+| **Related work** | #NNN — separately owned work that is not a blocking dependency |
+
+Rules:
+- Distinguish active blocking dependencies from completed/resolved prerequisites.
+- Put separately owned adjacent work under **Related work**, not under **Depends on**.
+- Link issue numbers and add a short ownership/context phrase where it helps.
+- Keep labels and metadata consistent, but do not invent repository labels or imply that a prose scope value is an applied GitHub label.
+- Keep the table concise; detailed dependency rationale belongs in the body.
+- When cleaning an existing issue, replace the old inline metadata rather than leaving both representations.
+- Apply the same convention to parent and child issues so dependency graphs are quickly scannable.
+
 ## 1. Purpose and programme rules
 
 Entry is an API-first accounting application intended to grow into a broad ERP. Security therefore has to be treated as a system property spanning shared platform services, modules, integrations, deployment and operations—not as a collection of isolated input-validation fixes.
