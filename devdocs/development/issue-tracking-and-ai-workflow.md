@@ -83,6 +83,168 @@ Use the companion template at .github/ISSUE_TEMPLATE/structured-work-item.md. Ke
 
 Omit sections that genuinely do not apply; do not leave empty boilerplate. Keep the first screen useful: problem, outcome, status and next action should be immediately visible.
 
+## 3.1 Issue metadata: purpose, meaning and correct use
+
+Metadata is the classification and scheduling layer of an issue. It lets QA, developers and maintainers answer different questions without having to infer intent from the title:
+
+- **What part of the product is affected?** Scope.
+- **How serious is the consequence?** Impact.
+- **How quickly must we respond?** Urgency.
+- **What overall order should the work receive?** Priority.
+- **Where does it sit in the planned execution sequence?** Wave.
+- **What must happen first?** Dependencies.
+- **What has already been satisfied?** Resolved prerequisites.
+- **What is connected but not a blocker?** Related work.
+- **Where does this issue sit in the work hierarchy?** Parent / child relationship.
+
+These fields are deliberately separate. Do not use one field as a substitute for another. For example, a P0 issue is not automatically Wave 1 if it is blocked by a prerequisite; a high-impact issue is not automatically urgent if the consequence is remote; and a related issue is not a dependency merely because the topics are similar.
+
+### Scope
+
+**Question answered:** What is the smallest product or engineering boundary that contains the change?
+
+Scope is used to route work to the right domain, identify shared ownership and group issues that touch the same subsystem. It is not a measure of importance, size or difficulty.
+
+Use exactly one scope label per issue:
+
+- `scope:module:<name>` — the issue is contained within one named ERP module. Use the canonical module key, for example `scope:module:books`, `scope:module:leasing`, `scope:module:catalog` or `scope:module:tutorials`.
+- `scope:cross-cutting` — the issue crosses two or more modules or a shared integration seam, such as module-to-ledger events, shared outbox behaviour or a cross-module workflow.
+- `scope:global` — the issue affects shared platform capabilities or repository-wide conventions, such as authentication, RBAC, audit infrastructure, the application shell, system settings or common developer workflow.
+
+Choose the narrowest scope that truthfully contains all affected behaviour. Do not choose a module merely because that is where the first symptom appeared if the cause or required fix belongs to shared infrastructure. If the boundary is uncertain, investigate before assigning the label and explain the decision in the issue.
+
+### Impact
+
+**Question answered:** How much harm or loss can occur if the issue remains unresolved?
+
+Impact describes the consequence to users, the business, data, security, operations or maintainability. It is about the magnitude and reach of the outcome, not how soon it must be fixed.
+
+Use one impact value in the metadata table:
+
+- **Critical** — credible potential for catastrophic or system-wide harm: unauthorised access to highly sensitive data or control boundaries, irreversible or widespread financial/data corruption, systemic ledger-integrity failure, or a production outage that prevents essential business operation.
+- **High** — substantial harm to an important workflow or control: material financial misstatement risk, significant security/privacy exposure, loss or corruption of important records, or a major workflow unavailable to a meaningful user group.
+- **Moderate** — bounded but real harm: a non-trivial workflow is degraded, a recoverable data or validation problem affects a limited area, or users need a material workaround.
+- **Low** — limited inconvenience or quality degradation: cosmetic defects, minor usability friction, low-risk documentation gaps or maintenance issues with no material current user/control consequence.
+
+Assess the credible consequence if the defect is exercised, not merely the number of lines changed or the apparent size of the code change. State the affected users/systems and the concrete consequence in the issue's problem/impact description. If consequences differ, record the highest credible impact and explain the conditions.
+
+### Urgency
+
+**Question answered:** How soon does action need to begin to prevent the impact, contain exposure or meet a real deadline?
+
+Urgency describes time sensitivity. Consider active exploitation, whether harm is ongoing, exposure duration, whether a workaround exists, deadlines, operational windows and how quickly the risk can worsen.
+
+Use one urgency value:
+
+- **Immediate** — harm is occurring now or a credible imminent threat requires containment; examples include active exploitation, ongoing unauthorised access, active data corruption or a production-critical outage.
+- **High** — action is needed in the current work cycle because delay materially increases exposure or risks missing a near-term operational, regulatory or release deadline.
+- **Normal** — should be scheduled through the ordinary prioritised backlog; there is no evidence that a short scheduling delay materially increases harm.
+- **Low** — timing is flexible; work can be planned around higher-value or prerequisite work without meaningful additional harm.
+
+Do not label an issue Immediate simply because it is important, frustrating or old. Record the event, deadline or worsening condition that makes it time-sensitive. If no such condition exists, use Normal or Low.
+
+### Priority
+
+**Question answered:** Given impact, urgency, dependencies and strategic importance, how high should this issue rank against other work?
+
+Priority is the triage decision used to compare issues and allocate engineering/QA attention. It is informed by impact and urgency, but is not a synonym for either. It also considers whether the issue blocks foundational work, compromises a control/invariant, or prevents other committed work.
+
+Use exactly one priority label:
+
+- **P0 — Critical / must address before ordinary work.** A severe security or ownership bypass; credible risk to ledger/accounting integrity or irreversible data; a foundational defect that makes essential downstream work unsafe; active production-critical failure; or similarly exceptional risk. P0 work normally receives immediate triage and containment. Do not use P0 for ordinary feature gaps or merely because many issues depend on it.
+- **P1 — High / next planned priority.** A major core-workflow failure, significant validation or audit/control gap, important integration defect, or issue with substantial user/business impact that does not meet the P0 threshold. Schedule ahead of routine improvements.
+- **P2 — Normal / planned improvement.** Bounded workflow gaps, moderate defects, UX refinements, maintainability and documentation improvements that do not create a material immediate control or integrity risk.
+
+Priority is a judgement, not a mathematical formula. Use this decision sequence:
+
+1. Establish the credible impact and document it.
+2. Establish urgency and the evidence for time sensitivity.
+3. Check for security, privacy, accounting, data-integrity, safety or irreversible-operation invariants; a credible breach can elevate priority.
+4. Identify whether the issue is a prerequisite that blocks other work and whether that blocked work is genuinely dependent on it.
+5. Assign P0, P1 or P2 and explain any non-obvious judgement in the issue body.
+
+As a consistency guide: Critical impact plus Immediate urgency will normally be P0; High impact plus High urgency will normally be P1 and may be P0 where a critical control/invariant is threatened; Moderate or Low impact with Normal/Low urgency will normally be P2. This guide does not replace engineering judgement or the P0 criteria. Never lower a priority simply because the fix is difficult, and never raise it solely because implementation is easy or politically visible.
+
+### Wave
+
+**Question answered:** In what staged execution cohort should this issue be worked?
+
+A wave is a group of issues intended to be made ready for execution in the same stage of the roadmap. The term *wave* is intentional: work is released in successive cohorts, like waves moving through a system. Each cohort can be prepared, executed and verified; the next cohort follows when its prerequisites and integration points are ready. The metaphor describes sequencing and flow, not severity, team size, sprint duration or a fixed calendar commitment.
+
+Waves are used to:
+- make dependencies visible and prevent downstream work starting on unstable foundations;
+- group compatible work so shared files, modules and test suites can be examined together;
+- separate foundational safety/integrity work from dependent integration, workflow and polish;
+- give QA a meaningful order for test planning and regression coverage;
+- let maintainers see what is ready, what is blocked and what becomes ready next.
+
+Wave numbers are **relative execution order**, not priority labels. A Wave 3 P0 issue can be valid if a Wave 1 prerequisite must land first; it remains P0 and should be treated as a blocker to the dependent work. Conversely, a Wave 1 issue is not automatically P0: it may be a low-priority prerequisite deliberately scheduled early for sequencing reasons.
+
+Assign a wave only after examining the dependency graph and readiness:
+
+1. Identify prerequisites and shared technical foundations.
+2. Put unblocked foundational work in the earliest suitable wave.
+3. Put dependent integration and core workflow work in a later wave.
+4. Put module-specific refinement, UX and lower-risk improvements after the foundations they rely on.
+5. Group issues with overlapping files or test surfaces where doing so reduces repeated setup or integration risk, without obscuring independent acceptance.
+6. Re-evaluate wave assignments when prerequisites close, new blockers are discovered or the plan changes.
+
+The existing four-wave taxonomy is a starting scheduling model, not a permanent law:
+
+- **Wave 1 — Foundations and critical controls:** unblocked P0 ledger/accounting integrity, security/RBAC/SoD guards and foundational plumbing.
+- **Wave 2 — Integration and core workflows:** cross-module integration, module consolidation/merges and core workflow fixes that rely on Wave 1 foundations.
+- **Wave 3 — Module workflows and assurance:** single-module workflow/UX improvements, validation and mutation audit trails that rely on the earlier foundations.
+- **Wave 4 — Refinement and hygiene:** P2 polish, tutorial refinements, draft-preview convenience, documentation and code hygiene.
+
+Use additional sequential waves or re-index remaining open work when the active plan changes. Do not force an issue into a wave whose prerequisites are not met. A wave is not a sprint, does not promise a delivery date and does not authorise executing every issue in it without the user's agreed scope.
+
+### Parent
+
+**Question answered:** Which larger outcome owns this independently actionable work package?
+
+Use Parent for the issue hierarchy: link the immediate parent issue and briefly state the deliverable this issue contributes. Every child issue must identify its immediate parent. A top-level issue omits Parent. Parentage describes ownership and roll-up; it does not, by itself, mean the parent blocks the child or vice versa. Preserve the real hierarchy rather than linking every descendant directly to the top-level umbrella.
+
+### Depends on
+
+**Question answered:** Which issue(s) must be completed before this issue can be implemented or accepted safely?
+
+List only genuine blocking prerequisites. Explain what deliverable is needed and why this issue cannot proceed without it. Dependencies should represent a directed relationship: if A must be completed before B, B is blocked by A. Do not add dependencies for shared topics, convenient ordering, review preference or work that can proceed in parallel. Verify the dependency's current state before scheduling; an open prerequisite keeps the dependent issue blocked unless a documented partial path is safe.
+
+### Resolved prerequisites
+
+**Question answered:** Which former blockers have been completed, and what evidence shows that the dependency is no longer active?
+
+Move a prerequisite here when its required deliverable has been completed and verified sufficiently for this issue to proceed. Link the prerequisite and record the relevant PR/commit or verification evidence where useful. This is historical dependency context, not a claim that every aspect of the other issue is universally complete. Do not leave the same issue listed as both an active dependency and a resolved prerequisite.
+
+### Related work
+
+**Question answered:** What other work is relevant but does not block this issue?
+
+Use Related work for context, coordination, shared design decisions, possible future integration or neighbouring defects that have separate ownership. Explain the relationship. Related work may be open or closed and does not imply sequencing. If it becomes a true prerequisite, move it to Depends on and explain why; if it is independent, keep it Related.
+
+### Issue type and labels
+
+Issue type describes **what kind of work is being tracked**, not its priority or execution order. Use the repository's available issue types or established labels consistently (for example bug/defect, security, feature/enhancement, documentation, investigation, technical debt). Apply multiple descriptive labels only where they add useful classification; avoid creating near-duplicates or using labels as free-form commentary.
+
+The taxonomy labels have distinct cardinality rules:
+- exactly one `scope:*` label;
+- exactly one `priority:P*` label;
+- exactly one `wave:<N>` label while the issue is scheduled into a wave.
+
+Labels such as `bug`, `security`, `architecture`, `area:core`, `impact:high` or `urgency:high` are descriptive facets if those labels exist in the repository. Do not assume a descriptive label replaces the corresponding metadata row. Keep the canonical metadata table authoritative and consistent with labels. Where a repository has not established a controlled label vocabulary for Impact or Urgency, record those values in the metadata table rather than inventing ad-hoc labels.
+
+### Metadata table: canonical meaning and consistency
+
+Use the compact table headed `Issue attribute` / `Details` at the beginning of the issue body. Include applicable rows for **Scope, Impact, Urgency, Priority, Wave, Parent, Depends on, Resolved prerequisites and Related work**. Include issue type when the repository's issue-type mechanism supports it. Each value should be concise, linked where appropriate, and explain non-obvious choices. The detailed problem, impact and acceptance sections provide the fuller explanation; the table is the quick-reference index, not a substitute for those sections.
+
+Before saving an issue, check that:
+- metadata values agree with the issue body, labels and actual dependency/parent links;
+- the priority is justified by impact, urgency and control/integrity risk;
+- the wave reflects readiness and dependency order, not simply priority;
+- every listed dependency is genuinely blocking and every related item is explicitly non-blocking;
+- the scope is the narrowest truthful boundary;
+- no contradictory, duplicate or stale metadata remains.
+
 ## 4. Acceptance criteria design
 
 Acceptance criteria are the completion contract.
