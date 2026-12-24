@@ -166,7 +166,7 @@ function createMacOSPathSuffixMatcher(targets) {
     for (let index = line.length - 1; index >= 0; index -= 1) {
       node = node.get(line[index]);
       if (!node) break;
-      if (node.target && (index === 0 || /\\s/.test(line[index - 1]))) {
+      if (node.target && (index === 0 || /\s/.test(line[index - 1]))) {
         match = node.target;
       }
     }
