@@ -2829,6 +2829,8 @@ test('Receivables approved credit exceptions revalidate and execute atomically',
     seedPolicy(7);
     const customer = createCustomer(7, 'EXECUTION-SUCCESS');
     const request = prepare(7, customer.id, 'EXECUTION-SUCCESS-001');
+    assert.equal(request.policyEffectiveFrom, today);
+    assert.equal(request.policyEffectiveTo, null);
     approve(7, request);
     assert.throws(
       () => service.executeApprovedCreditLimitException(7, request.id, { type: 'service_token', id: 'token:executor' }),
@@ -2941,7 +2943,11 @@ test('Receivables approved credit exceptions revalidate and execute atomically',
       mode: 'HARD_STOP', effectiveFrom: '2026-12-25',
       reason: 'Credit policy changed after checker approval.',
     }, policyManager);
-    today = '2026-12-25';
+    assert.equal(
+      service.getCreditLimitExceptionRequest(8, policyRequest.id).policyEffectiveTo,
+      null,
+      'the request must retain the originally reviewed open-ended policy interval'
+    );
     const policyStale = service.executeApprovedCreditLimitException(8, policyRequest.id, executor);
     assert.equal(policyStale.stale, true);
     assert.equal(policyStale.request.status, 'STALE');
@@ -2949,7 +2955,6 @@ test('Receivables approved credit exceptions revalidate and execute atomically',
     assert.equal(policyStale.request.decisionReason, policyRequest.decision.reason);
     assert.equal(invoiceCount(8), 0);
     assert.equal(outboxCount(8), 0);
-    today = '2026-12-24';
 
     seedPolicy(9);
     const exposureCustomer = createCustomer(9, 'EXECUTION-EXPOSURE-STALE');
