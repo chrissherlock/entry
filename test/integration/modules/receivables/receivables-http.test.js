@@ -876,11 +876,11 @@ test('Receivables ordinary invoice route ignores forged internal credit-exceptio
     assert.equal(invoiceResponse.status, 202);
     assert.equal((await invoiceResponse.json()).invoice.invoiceNumber, 'HTTP-FORGED-PREPARE-001');
 
-    user = { id: 72, username: 'credit.checker', displayName: 'Credit Checker', role: 'ar_specialist' };
-    erpGrant = { operationalRole: 'approver', domainRole: 'credit_exception_approver' };
-    const pending = await (await fetch(`${base}/credit-limit-exceptions/pending`)).json();
-    assert.deepEqual(pending.requests, [],
-      'ordinary invoice JSON must not create a pending credit-exception request');
+    user = { id: 72, username: 'credit.audit', displayName: 'Credit Auditor', role: 'ar_specialist' };
+    erpGrant = { operationalRole: 'approver', domainRole: 'credit_analyst' };
+    const audit = await (await fetch(`${base}/audit?subjectType=credit_limit_exception_request`)).json();
+    assert.deepEqual(audit.audit, [],
+      'ordinary invoice JSON must not create a pending credit-exception request or maker audit');
     assert.equal((await (await fetch(`${base}/invoices?customerId=${customer.id}`)).json()).invoices.length, 1);
     assert.equal((await (await fetch(`${base}/outbox`)).json()).events.length, 1);
   } finally {
