@@ -856,3 +856,8 @@ This is focused user-run native macOS evidence on the exact branch HEAD above; i
 ## AC-28 — Final Linux CI verification (2026-12-24)
 
 Full GitHub Actions CI passed on hosted Linux against PR #801 executable/documentation snapshot `db826c8248d59375a42f813d6f9d95e9b0f7c5c4`: [workflow run #51481502709](https://github.com/chrissherlock/entry/actions/runs/51481502709). All eight jobs succeeded: four Node.js test shards (1,043 tests: 1,036 passed, 0 failed, 7 skipped), Playwright browser acceptance smoke tests, Tesseract OCR integration (2 tests), PDF extraction integration (1 test), and dependency security audit (0 vulnerabilities). This validates the hosted Linux CI matrix only; it does not establish native macOS execution or native Linux service-manager behaviour, and it does not eliminate TOCTOU races.
+
+
+## Final PR-head Linux CI rerun — 2026-12-24
+
+Full GitHub Actions CI run [#51481697508](https://github.com/chrissherlock/entry/actions/runs/51481697508) passed against exact PR #801 head `83bd9b0f70ced4db1ec41f1cad5fb438392b68a4`. All eight jobs succeeded: four Node.js shards (1,043 tests: 1,036 passed, 0 failed, 7 skipped), Playwright (6 passed), Tesseract OCR (2 passed), PDF extraction (1 passed), and dependency audit (0 vulnerabilities). The final evidence was captured from the hosted Linux workflow. Any later commits for this evidence record are documentation-only; executable source and test blobs are unchanged.
