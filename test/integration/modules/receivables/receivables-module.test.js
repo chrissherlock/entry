@@ -2310,6 +2310,34 @@ test('Receivables approval-required credit exceptions are independent, current a
       ledgerId: 7, customerCode: 'EX-APPROVE-1',
       legalName: 'Approval Exception Customer', creditLimitCents: 1000,
     });
+    assert.throws(
+      () => service.prepareCreditLimitException(7, invoiceInput(customer.id, 'EX-NO-CAPABILITY'),
+        'This request has no preparation capability.', maker, { canPrepare: false }),
+      (err) => err instanceof ReceivablesError && err.code === 'CREDIT_LIMIT_EXCEPTION_PREPARATION_FORBIDDEN'
+    );
+    assert.throws(
+      () => service.prepareCreditLimitException(7, invoiceInput(customer.id, 'EX-SERVICE-TOKEN'),
+        'A service token cannot prepare a credit exception.', {
+          type: 'service_token', id: 'token:exception.maker',
+        }, { canPrepare: true }),
+      (err) => err instanceof ReceivablesError && err.code === 'CREDIT_LIMIT_EXCEPTION_HUMAN_REQUIRED'
+    );
+
+    db.exec(`
+      CREATE TRIGGER fail_credit_exception_prepare_audit
+      BEFORE INSERT ON ar_operational_audit
+      WHEN NEW.action = 'credit_limit.exception.prepared'
+      BEGIN SELECT RAISE(ABORT, 'forced credit exception preparation audit failure'); END;
+    `);
+    assert.throws(
+      () => prepare(customer.id, 'EX-PREPARE-AUDIT-FAILURE'),
+      /forced credit exception preparation audit failure/
+    );
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_credit_exception_requests').get().n, 0);
+    assert.equal(service.listInvoices(7, { customerId: customer.id }).length, 0);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_events_outbox WHERE ledger_id = 7').get().n, 0);
+    db.exec('DROP TRIGGER fail_credit_exception_prepare_audit');
+
     const prepared = prepare(customer.id, 'EX-APPROVE-001');
     const requestId = prepared.exceptionRequest.id;
     assert.equal(prepared.exceptionRequest.status, 'PENDING_APPROVAL');
@@ -2333,6 +2361,11 @@ test('Receivables approval-required credit exceptions are independent, current a
     assert.throws(
       () => service.approveCreditLimitException(7, requestId,
         'The preparer must not approve their own request.', maker),
+      (err) => err instanceof ReceivablesError && err.code === 'SOD_SELF_APPROVAL_FORBIDDEN'
+    );
+    assert.throws(
+      () => service.rejectCreditLimitException(7, requestId,
+        'The preparer must not reject their own request.', maker),
       (err) => err instanceof ReceivablesError && err.code === 'SOD_SELF_APPROVAL_FORBIDDEN'
     );
 
@@ -2387,6 +2420,29 @@ test('Receivables approval-required credit exceptions are independent, current a
     assert.ok(approvalAudit.every((row) => row.actorType === 'human'));
     assert.ok(approvalAudit.some((row) => row.actorId === maker.id));
     assert.ok(approvalAudit.some((row) => row.actorId === checker.id && row.outboxId !== null));
+    assert.throws(
+      () => service.approveCreditLimitException(7, requestId,
+        'A second decision cannot be applied to an already approved request.', checker),
+      (err) => err instanceof ReceivablesError && err.code === 'CREDIT_LIMIT_EXCEPTION_NOT_PENDING'
+    );
+
+    const concurrentCustomer = service.createCustomer({
+      ledgerId: 7, customerCode: 'EX-CONCURRENT-1',
+      legalName: 'Concurrent Decision Customer', creditLimitCents: 1000,
+    });
+    const concurrentRequest = prepare(concurrentCustomer.id, 'EX-CONCURRENT-001').exceptionRequest;
+    const concurrentResults = await Promise.allSettled([
+      Promise.resolve().then(() => service.approveCreditLimitException(7, concurrentRequest.id,
+        'First checker decision wins under the tenant write transaction.', checker)),
+      Promise.resolve().then(() => service.approveCreditLimitException(7, concurrentRequest.id,
+        'Second concurrent decision must observe the terminal request state.', {
+          ...checker, id: 'user:exception.checker.two',
+        })),
+    ]);
+    assert.equal(concurrentResults.filter((result) => result.status === 'fulfilled').length, 1);
+    assert.equal(concurrentResults.filter((result) => result.status === 'rejected').length, 1);
+    assert.equal(service.getCreditLimitException(7, concurrentRequest.id).status, 'APPROVED');
+    assert.equal(service.listInvoices(7, { customerId: concurrentCustomer.id }).length, 1);
 
     const rejectCustomer = service.createCustomer({
       ledgerId: 7, customerCode: 'EX-REJECT-1',
@@ -2426,6 +2482,44 @@ test('Receivables approval-required credit exceptions are independent, current a
     assert.equal(service.listInvoices(7, { customerId: targetChild.id }).length, 0);
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_events_outbox WHERE ledger_id = 7 AND external_ref = \'EX-EXPOSURE-REQUEST\'').get().n, 0);
 
+    const heldCustomer = service.createCustomer({
+      ledgerId: 7, customerCode: 'EX-STALE-HOLD',
+      legalName: 'Held Exception Customer', creditLimitCents: 1000,
+    });
+    const heldRequest = prepare(heldCustomer.id, 'EX-HOLD-REQUEST').exceptionRequest;
+    service.setCreditHold(7, heldCustomer.id, {
+      held: true, reason: 'Manual credit hold applied while the exception was pending',
+    }, manager);
+    const staleHold = service.approveCreditLimitException(7, heldRequest.id,
+      'Checker confirms the manual hold prevents this exception.', checker);
+    assert.equal(staleHold.request.status, 'STALE');
+    assert.match(staleHold.staleReason, /credit hold/i);
+    assert.equal(service.listInvoices(7, { customerId: heldCustomer.id }).length, 0);
+
+    const blockedCustomer = service.createCustomer({
+      ledgerId: 7, customerCode: 'EX-STALE-BLOCKED',
+      legalName: 'Blocked Exception Customer', creditLimitCents: 1000,
+    });
+    const blockedRequest = prepare(blockedCustomer.id, 'EX-BLOCKED-REQUEST').exceptionRequest;
+    db.prepare("UPDATE ar_customers SET status = 'BLOCKED' WHERE ledger_id = 7 AND id = ?").run(blockedCustomer.id);
+    const staleBlocked = service.approveCreditLimitException(7, blockedRequest.id,
+      'Checker confirms blocked customer status prevents approval.', checker);
+    assert.equal(staleBlocked.request.status, 'STALE');
+    assert.match(staleBlocked.staleReason, /blocked/i);
+    assert.equal(service.listInvoices(7, { customerId: blockedCustomer.id }).length, 0);
+
+    const inactiveCustomer = service.createCustomer({
+      ledgerId: 7, customerCode: 'EX-STALE-INACTIVE',
+      legalName: 'Inactive Exception Customer', creditLimitCents: 1000,
+    });
+    const inactiveRequest = prepare(inactiveCustomer.id, 'EX-INACTIVE-REQUEST').exceptionRequest;
+    db.prepare("UPDATE ar_customers SET status = 'INACTIVE' WHERE ledger_id = 7 AND id = ?").run(inactiveCustomer.id);
+    const staleInactive = service.approveCreditLimitException(7, inactiveRequest.id,
+      'Checker confirms inactive customer status prevents approval.', checker);
+    assert.equal(staleInactive.request.status, 'STALE');
+    assert.match(staleInactive.staleReason, /inactive/i);
+    assert.equal(service.listInvoices(7, { customerId: inactiveCustomer.id }).length, 0);
+
     const policyCustomer = service.createCustomer({
       ledgerId: 7, customerCode: 'EX-STALE-POLICY',
       legalName: 'Policy Version Stale Customer', creditLimitCents: 1000,
@@ -2442,8 +2536,8 @@ test('Receivables approval-required credit exceptions are independent, current a
     assert.equal(stalePolicy.request.status, 'STALE');
     assert.match(stalePolicy.staleReason, /policy version/i);
     assert.equal(service.listInvoices(7, { customerId: policyCustomer.id }).length, 0);
-    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_events_outbox WHERE ledger_id = 7').get().n, 3,
-      'only the approved invoice and two non-exception base invoices may have emitted events');
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_events_outbox WHERE ledger_id = 7').get().n, 4,
+      'only the approved invoices and two non-exception base invoices may have emitted events');
   } finally {
     service.close();
   }
