@@ -26,7 +26,7 @@ Use one issue when a single contributor/agent can reasonably implement and verif
 ### 2.2 Parent / umbrella issue
 Use a parent when the outcome spans multiple independently actionable work packages, technical domains, teams, platform-specific implementations or dependency stages.
 
-A parent states the overall problem, system-level outcome, scope boundaries, parent-level acceptance criteria, dependencies and sequencing. It maintains a child register, PR register and concise status roll-up. A parent is not complete merely because its children are closed: parent-level integration and outcome criteria must also pass.
+A parent states the overall problem, system-level outcome, scope boundaries, parent-level acceptance criteria, dependencies and sequencing. It maintains an early, nested child-issues checklist, PR register and concise status roll-up. A parent is not complete merely because its children are closed: parent-level integration and outcome criteria must also pass.
 
 ### 2.3 Child issue
 Create a child only when at least one condition is true:
@@ -53,15 +53,15 @@ The issue hierarchy is an execution order, not merely a reporting structure. Whe
 
 1. **Reassess the current parent first.** Fetch the issue, its ancestors, existing children, linked PRs and dependencies. Confirm the current parent-level outcome and what work belongs directly to the parent.
 2. **Attempt the parent-owned work directly before descending.** Fix and verify the coherent work that can be completed in the current parent. If this satisfies the parent's own acceptance criteria, update the issue/evidence, close it only if the closure rules are met, report the result, and stop. Do not descend into child issues during this fixing pass merely because they exist; leave separately tracked child work for a later explicit continuation.
-3. **Decompose only when necessary.** If the parent cannot be completed directly because distinct, independently actionable deliverables remain, first reuse suitable existing child issues; search for duplicates before creating any new ones. Create children only under section 2.3. Give each child a concrete outcome, its own hierarchical acceptance gates, dependencies and verification evidence. Add every child to the parent's register and link it from the parent's acceptance criteria/checklist in the same work session.
+3. **Decompose only when necessary.** If the parent cannot be completed directly because distinct, independently actionable deliverables remain, first reuse suitable existing child issues; search for duplicates before creating any new ones. Create children only under section 2.3. Give each child a concrete outcome, its own hierarchical acceptance gates, dependencies and verification evidence. Add every child to the parent's early child-issues checklist and link it from the parent's acceptance criteria/checklist in the same work session.
 4. **Select the next child in dependency order.** Work on the first unblocked child only. Apply this same parent-first assessment recursively to that child. If it needs its own children, resolve those descendants before moving to the next sibling. This is depth-first traversal: finish the current child branch before starting another sibling.
-5. **After a child is completed, return to its immediate parent.** Review the child's actual deliverable against the parent's relevant outcome; update the parent child register and checkbox only when that deliverable is accepted. Update the parent's progress dashboard, report the completed child and current parent status, then pause for the user's **“continue”**.
+5. **After a child is completed, return to its immediate parent.** Review the child's actual deliverable against the parent's relevant outcome; update the parent's child-issues checklist and checkbox only when that deliverable is accepted. Update the parent's progress dashboard, report the completed child and current parent status, then pause for the user's **“continue”**.
 6. **On continuation, reassess the parent.** Determine whether the newly completed child, together with work already done, now allows the parent to be completed directly. If so, implement/verify the remaining parent-owned integration work and close only when all parent-level criteria pass. Otherwise select the next unblocked child and repeat.
 7. **Close upward, never by assumption.** A child's closure does not automatically close its parent. A parent closes only after all required child deliverables are reviewed, all child links/checklists are reconciled, and the parent's own integration/system-outcome acceptance criteria are verified. Then return to the parent's parent and repeat the same reassessment.
 
 Existing children do not automatically mean the agent should skip the parent-first assessment. Conversely, completing parent-owned work does not authorise silently ignoring required child deliverables: distinguish required children from optional/adjacent follow-up work and preserve the latter as separate tracked work. Do not process siblings in parallel or continue past the user pause point unless the user explicitly asks for a broader uninterrupted run.
 
-The acceptance-gate standard applies independently at every level: parent issues carry system outcomes and child-register checkboxes; each child carries its own deliverable and hierarchical acceptance gates. A progression instruction applies to the specifically named current issue only; it does not silently authorise batched execution of every descendant. If a child itself is too large and cohesive to split, request the same explicit progression authorisation when that child becomes the active issue.
+The acceptance-gate standard applies independently at every level: parent issues carry system outcomes and a complete nested child-issues checklist; each child carries its own deliverable and hierarchical acceptance gates. A progression instruction applies to the specifically named current issue only; it does not silently authorise batched execution of every descendant. If a child itself is too large and cohesive to split, request the same explicit progression authorisation when that child becomes the active issue.
 
 ## 2.5 Issue title standard
 
@@ -93,7 +93,7 @@ Examples:
 4. **Be specific and standalone:** A reader should understand the title without relying on a parent title, issue number or surrounding conversation. Use domain terms consistently with the code and canonical documentation.
 5. **Keep it concise:** Prefer one short line, generally about 8–16 words. Retain necessary technical specificity rather than truncating into ambiguity. Avoid trailing punctuation.
 6. **Do not encode metadata in the title:** Do not add priority, impact, urgency, wave, scope labels, status, dates, assignee, milestone or progress percentages.
-7. **Do not encode hierarchy in the title:** Do not prefix titles with `[Child of #N]`, `[Parent]`, `[P0]` or similar tags. Parent/child relationships belong in the metadata table, issue links and child register.
+7. **Do not encode hierarchy in the title:** Do not prefix titles with `[Child of #N]`, `[Parent]`, `[P0]` or similar tags. Parent/child relationships belong in the metadata table, issue links and the early child-issues checklist.
 8. **Avoid generic or activity-only wording:** Avoid titles such as `Fix bug`, `Investigate issue`, `Code cleanup`, `Update tests` or `Improve security` unless the subject and intended outcome are made explicit.
 9. **Use consistent casing:** Use sentence case; capitalize proper nouns, product/domain names, acronyms and code identifiers as required. Do not use all caps for emphasis.
 10. **Preserve identity when revising:** Improve clarity without silently broadening or narrowing the issue's agreed scope. Update linked references only when a title is repeated as prose; GitHub issue links themselves remain stable.
@@ -114,22 +114,36 @@ After the metadata table, use the following section order. This sequence is norm
 1. **Purpose / problem** — observable problem, expected versus actual behaviour, affected users/systems and credible impact.
 2. **Desired outcome** — the observable state that will be true when the issue is complete.
 3. **Scope** — included work and explicit exclusions. Use `### Included` and `### Excluded` subsections where useful.
-4. **Parent / hierarchy** — parent link, issue role, ownership boundary and reason for the hierarchy. Keep this distinct from blocking dependencies.
-5. **Acceptance criteria** — stable outcome groups and independently verifiable granular gates where the work warrants them. Keep the acceptance contract here; do not mix mutable gate status/evidence tables into the criteria themselves.
-6. **Live granular acceptance-gate progress** — required for substantial issues with hierarchical/multiple granular gates. This first-class issue-description section contains the live meter, group summary, per-gate statuses, exact evidence, blockers, approved N/A/deferred dispositions and concise update history. It must immediately follow Acceptance criteria and precede Current status. Do not put this dashboard in a comment.
-7. **Current status** — concise current snapshot separating implementation from verification, blockers and next action.
-8. **Work plan / next actions** — ordered, actionable next steps; do not turn this into a speculative diary.
-9. **Child issue register** — required for a parent/umbrella issue that has children; list direct children as linked task-list items with live GitHub completion state and indent nested descendants. Omit this entire section when the issue has no children or is not a parent.
+4. **Child issues** — required immediately after Scope when the issue has direct children. Show every direct child and every descendant in one nested GitHub task list, with each descendant indented beneath its immediate parent. Use linked issue numbers/titles and a checkbox for every issue. This places the complete work breakdown near the top, after the reader has seen the issue's scope and before hierarchy/acceptance detail. Omit the entire section when there are no children.
+5. **Parent / hierarchy** — parent link, issue role, ownership boundary and reason for the hierarchy. Keep this distinct from blocking dependencies.
+6. **Acceptance criteria** — stable outcome groups and independently verifiable granular gates where the work warrants them. Keep the acceptance contract here; do not mix mutable gate status/evidence tables into the criteria themselves.
+7. **Live granular acceptance-gate progress** — required for substantial issues with hierarchical/multiple granular gates. This first-class issue-description section contains the live meter, group summary, per-gate statuses, exact evidence, blockers, approved N/A/deferred dispositions and concise update history. It must immediately follow Acceptance criteria and precede Current status. Do not put this dashboard in a comment.
+8. **Current status** — concise current snapshot separating implementation from verification, blockers and next action.
+9. **Work plan / next actions** — ordered, actionable next steps; do not turn this into a speculative diary.
 10. **PR / commit register** — relevant linked PRs/commits, their contribution and current state/evidence. Omit only when genuinely inapplicable.
 11. **Related issues / dependencies** — typed blocking, blocked-by, resolved-prerequisite, related and supersession relationships. Do not duplicate the metadata table verbatim.
 12. **Technical / domain explanation** — domain orientation, ownership boundaries, canonical documents, source paths/symbols, assumptions and primary references.
 13. **Evidence / verification** — exact commit, environment, commands or workflow runs, results and limitations. Keep historical/superseded evidence clearly labelled.
 14. **Update log** — concise dated entries for material decisions, scope changes and evidence changes.
 
+### Child checklist rules
+
+- **Show the complete descendant tree.** A parent issue lists its direct children and all deeper descendants, not just the first level. Indent each descendant beneath its immediate parent so the real hierarchy is visible without opening every issue.
+- **One checkbox per issue.** Use GitHub task-list syntax, for example:
+  ```markdown
+  ## Child issues
+  - [ ] [#120 — Parent child](https://github.com/example/repo/issues/120)
+    - [ ] [#124 — Nested child](https://github.com/example/repo/issues/124)
+      - [x] [#129 — Completed grandchild](https://github.com/example/repo/issues/129)
+  ```
+- **Derive every checkbox from live state and acceptance.** Check an issue only when it is closed in GitHub **and** its immediate parent has reviewed and accepted the child deliverable. A merged PR, high progress percentage, passing CI on its own, or closure without parent acceptance is not enough. If closed but awaiting parent acceptance, leave it unchecked and explain the state briefly beside the link.
+- **Keep descendant states independently visible.** A completed grandchild may be checked even while its parent remains open, provided the grandchild is closed and its immediate parent's acceptance is recorded. Do not automatically check descendants when an ancestor closes, or check an ancestor merely because its descendants are complete.
+- **Synchronise the tree.** Update the affected parent and ancestor checklists whenever an issue is created, closed, reopened, reparented or its parent acceptance changes. Preserve the actual hierarchy; do not flatten descendants into sibling items.
+- **Do not duplicate the tree later in the issue.** This early `## Child issues` section is the authoritative checklist. Other sections may explain dependencies or ownership, but must not maintain a second child-status table.
+
 These are the canonical section headings and order. Do not insert a separate Metadata heading. Do not move the metadata table below Purpose / problem. Do not reorder sections to suit an agent's preferred writing style. Omit only sections that genuinely do not apply, and never leave empty boilerplate or placeholder rows in a live issue. Where a section contains subsections, keep them within that section and do not promote them to peers of the canonical headings.
 
 The issue template must begin with the same metadata table and follow this same sequence. The agent directive and issue-triage skill must point to this section rather than maintaining competing copies of the section order.
-
 ## 3.1 Issue metadata: purpose, meaning and correct use
 
 Metadata is the classification and scheduling layer of an issue. It lets QA, developers and maintainers answer different questions without having to infer intent from the title:
@@ -381,7 +395,7 @@ For every explicitly authorised progression batch, the agent must:
 5. Implement, review and execute the evidence required by each gate. A gate counts toward the requested batch only when its stated acceptance condition is met and its evidence is recorded; authored code or tests alone do not count.
 6. Continue until the requested minimum number of meaningful gates is accepted, unless fewer legitimate outstanding gates exist or a blocker prevents further progress. In those cases, complete all unblocked eligible gates and report the exact shortfall and blocker. Do not invent, artificially subdivide or weaken criteria to reach the number.
 7. Update relevant subsystem and global security-hardening documents whenever security findings, control changes, threat assumptions or design changes warrant it, including incidental discoveries.
-8. Synchronise parent/child registers, PR/commit references, acceptance checkboxes and progress statuses. Check acceptance boxes only when evidence meets the gate's requirement; keep implementation and verification statuses distinct.
+8. Synchronise parent/child checklists, PR/commit references, acceptance checkboxes and progress statuses. Check acceptance boxes only when evidence meets the gate's requirement; keep implementation and verification statuses distinct.
 
 The batch count is a planning target, not permission to skip dependencies, reduce review depth, claim unverified work or stop while a natural in-scope continuation is ready. A user-specified count overrides the default of 8.
 The checklist is living, not frozen at issue creation. If source review, implementation, threat analysis, testing or integration uncovers a distinct requirement, add a gate. If a gate is too broad, split it; if gates overlap, consolidate with traceable ID disposition. Update the issue acceptance contract and its `## Live granular acceptance-gate progress` section in the same work session. Never remove or weaken a difficult gate merely to make the checklist shorter. Do not add speculative edge cases solely to inflate counts: each gate must protect a real invariant, behaviour, compatibility requirement or assurance outcome.
@@ -406,7 +420,7 @@ A hierarchical acceptance contract has exactly two distinct checkbox levels in t
 1. **Acceptance-group checkbox** — the parent outcome gate (for example `AC-01`). It represents acceptance of the complete outcome described by that group.
 2. **Granular sub-gate checkboxes** — the individually executable/verifiable requirements beneath that group (for example `AC-01.1`, `AC-01.2`). Each has its own pass condition and evidence requirement.
 
-These checkboxes are not interchangeable with child-issue status checkboxes. Child issue status belongs only in the separate child register. Closing a child or merging its PR does not, by itself, accept a granular gate.
+These checkboxes are not interchangeable with child-issue status checkboxes. Child issue status belongs only in the separate `## Child issues` checklist. Closing a child or merging its PR does not, by itself, accept a granular gate.
 
 **Gateway rule:** a granular sub-gate is checked only when its acceptance condition is met and its required evidence is recorded as `VERIFIED` in the issue description's `## Live granular acceptance-gate progress` section. The group checkbox is checked only when every required in-scope sub-gate beneath it is VERIFIED and the group-level outcome has itself been reviewed and accepted. If any required sub-gate is unverified, blocked, pending, or not started, the group remains unchecked. A specification being written or implementation being authored is not acceptance.
 
@@ -434,7 +448,7 @@ Rules:
 - Do not duplicate the child's full acceptance checklist in the parent.
 - If none are warranted, state: No child issues; work remains cohesive in this issue.
 
-When creating or discovering a child, update the parent register in the same work session.
+When creating or discovering a child, update the parent's complete nested `## Child issues` checklist in the same work session.
 
 ## 6. PR, commit and related-issue linkage
 
@@ -478,7 +492,7 @@ Do not append a multi-page checkpoint after every tool call. Update the relevant
 5. **Implement:** Work in coherent, reviewable slices. Separate unrelated fixes. Add tests for invariants and regressions.
 6. **Document:** Update canonical domain documents in the same workstream. For security findings, follow the security-hardening skill and update both subsystem and global security documents.
 7. **Verify:** Run focused tests first, then required integration/full/platform checks. Record exact evidence. If execution is unavailable, leave the gate unverified.
-8. **Synchronize GitHub:** Update acceptance status, child register, PR register and update log when material progress occurs. Update parent and child together when relationships/status change.
+8. **Synchronize GitHub:** Update acceptance status, child-issues checklist, PR register and update log when material progress occurs. Update parent and child together when relationships/status change.
 9. **Review before closure:** Compare every criterion with code, docs and evidence. Resolve/disposition children and dependencies. Do not close on implementation alone.
 10. **Report:** State what changed, what actually passed, what remains, links/SHAs and next action. Do not narrate tool calls or claim failed actions succeeded.
 

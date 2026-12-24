@@ -33,6 +33,11 @@ labels: []
 ### Excluded
 - 
 
+<!-- Include this section only when the issue has children. List every descendant and indent it beneath its immediate parent. A checkbox is checked only when that issue is closed and its immediate parent has reviewed and accepted its deliverable. -->
+## Child issues
+- [ ] [#N — Direct child issue title](URL)
+  - [ ] [#M — Nested descendant title](URL)
+
 ## Parent / hierarchy
 - **Parent:** None / linked parent issue
 - **Issue role:** Standalone / Parent / Child
@@ -79,12 +84,6 @@ labels: []
 
 ## Work plan / next actions
 1. 
-
-<!-- Include this section only on a parent/umbrella issue that has children. Omit it entirely otherwise. -->
-## Child issue register
-| Child | Deliverable | Depends on | Status | Complete |
-|---|---|---|---|---|
-| [ ] [#N — Child issue title](URL) | [Independent deliverable] | [Prerequisites] | [Live GitHub state and evidence] | [ ] |
 
 ## PR / commit register
 | PR / commit | Scope contributed | State / evidence |
