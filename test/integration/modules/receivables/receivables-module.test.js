@@ -18,6 +18,123 @@ function waitForTestSignal(signal, label, timeoutMs = 5000) {
   ]).finally(() => clearTimeout(timeout));
 }
 
+test('Receivables credit exception schema enforces policy history, ledger ownership and one-way decisions', () => {
+  const db = openReceivablesDatabase(':memory:');
+  try {
+    const insertCustomer = db.prepare(
+      'INSERT INTO ar_customers (ledger_id, customer_code, legal_name, normalized_name) VALUES (?, ?, ?, ?)'
+    );
+    const customerOne = Number(insertCustomer.run(1, 'CREDIT-ONE', 'Credit One', 'CREDIT ONE').lastInsertRowid);
+    const customerTwo = Number(insertCustomer.run(2, 'CREDIT-TWO', 'Credit Two', 'CREDIT TWO').lastInsertRowid);
+
+    const insertPolicy = db.prepare(
+      'INSERT INTO ar_credit_limit_policies (ledger_id, version, mode, effective_from, changed_by, change_reason) VALUES (?, ?, ?, ?, ?, ?)'
+    );
+    const policyOne = Number(insertPolicy.run(
+      1, 1, 'APPROVAL_REQUIRED', '2026-12-22', 'credit.admin', 'Initial approval policy'
+    ).lastInsertRowid);
+    const policyTwo = Number(insertPolicy.run(
+      2, 1, 'APPROVAL_REQUIRED', '2026-12-22', 'credit.admin.two', 'Tenant two policy'
+    ).lastInsertRowid);
+
+    assert.throws(() => db.prepare(
+      "UPDATE ar_credit_limit_policies SET mode = 'HARD_STOP' WHERE id = ?"
+    ).run(policyOne), /immutable/);
+    assert.throws(() => db.prepare(
+      'DELETE FROM ar_credit_limit_policies WHERE id = ?'
+    ).run(policyOne), /cannot be deleted/);
+
+    db.prepare(
+      "UPDATE ar_credit_limit_policies SET effective_to = '2026-12-23' WHERE id = ?"
+    ).run(policyOne);
+    const policyOneV2 = Number(insertPolicy.run(
+      1, 2, 'HARD_STOP', '2026-12-23', 'credit.admin', 'Return to hard stop'
+    ).lastInsertRowid);
+    assert.ok(policyOneV2 > policyOne);
+    assert.throws(() => db.prepare(
+      "UPDATE ar_credit_limit_policies SET effective_to = '2026-12-24' WHERE id = ?"
+    ).run(policyOne), /immutable/);
+    assert.throws(() => insertPolicy.run(
+      1, 4, 'HARD_STOP', '2026-12-24', 'credit.admin', 'Skipped version'
+    ), /monotonically/);
+
+    const insertRequest = db.prepare(
+      'INSERT INTO ar_credit_exception_requests (ledger_id, customer_id, invoice_number, policy_id, policy_version, invoice_snapshot_json, breach_snapshot_json, request_reason, prepared_by, prepared_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    );
+    const snapshot = JSON.stringify({ totalCents: 12500, lines: [{ amountCents: 12500 }] });
+    const breach = JSON.stringify([{ limitCents: 10000, projectedExposureCents: 12500, excessCents: 2500 }]);
+
+    assert.throws(() => insertRequest.run(
+      1, customerOne, 'EX-CROSS-LEDGER', policyTwo, 1, snapshot, breach,
+      'Cross-ledger policy', 'maker.one', '2026-12-22T00:00:00Z'
+    ), /request ledger and version/);
+    assert.throws(() => insertRequest.run(
+      1, customerTwo, 'EX-CROSS-CUSTOMER', policyOne, 1, snapshot, breach,
+      'Cross-ledger customer', 'maker.one', '2026-12-22T00:00:00Z'
+    ), /customer must belong/);
+
+    const requestOne = Number(insertRequest.run(
+      1, customerOne, 'EX-001', policyOne, 1, snapshot, breach,
+      'Contract-backed exception', 'maker.one', '2026-12-22T00:00:00Z'
+    ).lastInsertRowid);
+    assert.throws(() => db.prepare(
+      "UPDATE ar_credit_exception_requests SET invoice_snapshot_json = '{}' WHERE id = ?"
+    ).run(requestOne), /immutable/);
+    assert.throws(() => db.prepare(
+      "UPDATE ar_credit_exception_requests SET status = 'APPROVED', decided_by = 'maker.one', decided_at = '2026-12-22T01:00:00Z', decision_reason = 'Self approval', invoice_id = 1 WHERE id = ?"
+    ).run(requestOne), /one-way independent decision/);
+    assert.throws(() => db.prepare(
+      "UPDATE ar_credit_exception_requests SET status = 'APPROVED', decided_by = 'checker.one', decided_at = '2026-12-22T01:00:00Z', decision_reason = 'Approved without invoice', invoice_id = 1 WHERE id = ?"
+    ).run(requestOne), /one-way independent decision/);
+
+    const insertInvoice = db.prepare(
+      "INSERT INTO ar_invoices (ledger_id, customer_id, invoice_number, issue_date, due_date, subtotal_cents, tax_cents, total_cents, balance_cents, status, posting_status) VALUES (?, ?, ?, '2026-12-22', '2027-01-21', 12500, 0, 12500, 12500, 'PENDING_POSTING', 'PENDING')"
+    );
+    const wrongLedgerInvoice = Number(insertInvoice.run(2, customerTwo, 'EX-001').lastInsertRowid);
+    assert.throws(() => db.prepare(
+      "UPDATE ar_credit_exception_requests SET status = 'APPROVED', decided_by = 'checker.one', decided_at = '2026-12-22T01:00:00Z', decision_reason = 'Wrong tenant invoice', invoice_id = ? WHERE id = ?"
+    ).run(wrongLedgerInvoice, requestOne), /one-way independent decision/);
+
+    const invoiceOne = Number(insertInvoice.run(1, customerOne, 'EX-001').lastInsertRowid);
+    db.prepare(
+      "UPDATE ar_credit_exception_requests SET status = 'APPROVED', decided_by = 'checker.one', decided_at = '2026-12-22T01:00:00Z', decision_reason = 'Approved after independent review', invoice_id = ? WHERE id = ?"
+    ).run(invoiceOne, requestOne);
+    assert.equal(db.prepare('SELECT status FROM ar_credit_exception_requests WHERE id = ?').get(requestOne).status, 'APPROVED');
+    assert.throws(() => db.prepare(
+      "UPDATE ar_credit_exception_requests SET decision_reason = 'Rewritten decision' WHERE id = ?"
+    ).run(requestOne), /one-way independent decision/);
+    assert.throws(() => db.prepare(
+      'UPDATE ar_invoices SET invoice_number = ? WHERE id = ?'
+    ).run('RENAMED-AFTER-APPROVAL', invoiceOne), /identity is immutable/);
+    assert.throws(() => db.prepare(
+      'UPDATE ar_customers SET ledger_id = 3 WHERE id = ?'
+    ).run(customerOne), /ledger cannot change/);
+    assert.throws(() => db.prepare(
+      'DELETE FROM ar_credit_exception_requests WHERE id = ?'
+    ).run(requestOne), /cannot be deleted/);
+
+    const rejectedRequest = Number(insertRequest.run(
+      1, customerOne, 'EX-002', policyOne, 1, snapshot, breach,
+      'Request should be rejected', 'maker.two', '2026-12-22T00:00:00Z'
+    ).lastInsertRowid);
+    db.prepare(
+      "UPDATE ar_credit_exception_requests SET status = 'REJECTED', decided_by = 'checker.two', decided_at = '2026-12-22T02:00:00Z', decision_reason = 'Insufficient supporting evidence' WHERE id = ?"
+    ).run(rejectedRequest);
+    assert.equal(db.prepare('SELECT status FROM ar_credit_exception_requests WHERE id = ?').get(rejectedRequest).status, 'REJECTED');
+
+    const staleRequest = Number(insertRequest.run(
+      1, customerOne, 'EX-003', policyOne, 1, snapshot, breach,
+      'Request should become stale', 'maker.three', '2026-12-22T00:00:00Z'
+    ).lastInsertRowid);
+    db.prepare(
+      "UPDATE ar_credit_exception_requests SET status = 'STALE', decided_by = 'system.credit-policy', decided_at = '2026-12-23T00:00:00Z', decision_reason = 'Policy changed before decision' WHERE id = ?"
+    ).run(staleRequest);
+    assert.equal(db.prepare('SELECT status FROM ar_credit_exception_requests WHERE id = ?').get(staleRequest).status, 'STALE');
+  } finally {
+    db.close();
+  }
+});
+
 test('Receivables outbox schema exposes a durable Books ledger event acknowledgement ID', () => {
   const db = openReceivablesDatabase(':memory:');
   try {
