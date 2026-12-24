@@ -39,7 +39,7 @@ The finding must be reflected in the durable security documentation before the w
    - regression tests, exact verification evidence and platform scope;
    - unresolved questions, dependencies and residual risk;
    - dated change-log entry.
-4. **Update GitHub tracking.** Link the issue and PR from the documents and link the documents from the issue/PR. Reuse an existing issue when it already tracks the finding; do not create duplicates.
+4. **Update GitHub tracking.** Link the issue and PR from the documents and link the documents from the issue/PR. Reuse an existing issue when it already tracks the finding; do not create duplicates. Every issue create/update must follow `AGENTS.md` and §3 of `devdocs/development/issue-tracking-and-ai-workflow.md`. For parent issues, place the complete nested `## Child issues` task list immediately after `## Scope`, include every descendant beneath its immediate parent, and check an item only when the issue is closed and its immediate parent has reviewed and accepted its deliverable. Synchronise the full tree in affected ancestors; do not duplicate child-status checkboxes in later sections.
 5. **Keep status truthful.** Distinguish discovered, design proposed, implemented, locally tested, CI verified, platform verified and residual-risk states. Do not mark a control complete based on a proposed design, documentation-only change, issue closure, or unrelated green CI.
 6. **Review document consistency.** Ensure the global inventory/register, subsystem document, issue and PR agree on scope, status, terminology and acceptance criteria.
 

@@ -55,6 +55,8 @@ Choose the smallest coherent change that satisfies the agreed outcome. Avoid opp
 
 ## 6. Completion and reporting
 
+When the task includes creating or updating GitHub issues, follow the canonical issue-body structure in `AGENTS.md` and `devdocs/development/issue-tracking-and-ai-workflow.md` §3. In particular, parent issues must show the complete nested `## Child issues` checklist immediately after `## Scope`; include every descendant beneath its immediate parent and derive each checkbox from live issue closure plus immediate-parent deliverable acceptance. Keep ancestor checklists synchronised and do not duplicate child-status checkboxes elsewhere in the issue. This skill does not define a competing issue format.
+
 When acceptance conditions and required verification are complete:
 
 - perform only the close-out work already required for the task;
