@@ -72,6 +72,11 @@ test('#658: authenticated tutorial user can reset only the active tutorial syste
     isTutorial: true,
     provisionModulesNow: false,
   });
+  const business = catalog.createSystem({
+    name: 'Ordinary Business Target',
+    currency: 'AUD',
+    provisionModulesNow: false,
+  });
   const app = createApp(catalog, { disableRateLimit: true, disableAuthLockout: true });
   const { server, baseUrl } = await startServer(app);
   try {
@@ -114,16 +119,56 @@ test('#658: authenticated tutorial user can reset only the active tutorial syste
     assert.ok(catalog.getSystemById(own.id), 'active tutorial must survive an empty-ID request');
     assert.ok(catalog.getSystemById(other.id), 'other tutorial must survive an empty-ID request');
 
+    const businessTargetAttempt = await postJson(
+      baseUrl,
+      '/api/v1/catalog/tutorial/reset',
+      { systemId: business.id, signOut: false },
+      cookie
+    );
+    assert.equal(businessTargetAttempt.status, 403);
+    assert.ok(catalog.getSystemById(own.id), 'active tutorial must survive a business-target request');
+    assert.ok(catalog.getSystemById(business.id), 'business target must survive a tutorial-user request');
+
+    const spoofedAuthorityAttempt = await postJson(
+      baseUrl,
+      '/api/v1/catalog/tutorial/reset',
+      {
+        systemId: other.id,
+        activeSystemId: other.id,
+        authority: 'catalog-admin',
+        allTutorials: true,
+        username: 'attacker',
+        actor: 'attacker',
+        actorUsername: 'attacker',
+        signOut: false,
+      },
+      cookie
+    );
+    assert.equal(spoofedAuthorityAttempt.status, 403);
+    assert.ok(catalog.getSystemById(own.id), 'body-supplied authority and active ID must not retarget the session');
+    assert.ok(catalog.getSystemById(other.id), 'body-supplied Catalog-admin authority must not reset another tutorial');
+
     const reset = await postJson(
       baseUrl,
       '/api/v1/catalog/tutorial/reset',
-      { signOut: false },
+      {
+        systemId: own.id,
+        activeSystemId: other.id,
+        authority: 'catalog-admin',
+        allTutorials: true,
+        username: 'spoofed.username',
+        actor: 'spoofed.actor',
+        actorUsername: 'spoofed.actorUsername',
+        signOut: false,
+      },
       cookie
     );
     const resetBody = await reset.text();
     assert.equal(reset.status, 200, `Reset endpoint response: ${resetBody}`);
     const result = JSON.parse(resetBody);
     assert.equal(result.deletedCount, 1);
+    assert.equal(result.signedOut, true, 'successful self-service reset must invalidate the tutorial session');
+    assert.match(reset.headers.get('set-cookie') || '', /Max-Age=0/i, 'successful self-service reset must clear the session cookie');
     assert.equal(Object.hasOwn(result, 'systems'), false, 'tutorial self-service must not receive the Catalog systems inventory');
     assert.ok(!resetBody.includes(other.slug), 'the response must not disclose another tutorial system identity');
     assert.equal(catalog.getSystemById(own.id), null);
@@ -185,6 +230,16 @@ test('#658: authenticated non-tutorial system user cannot reset a tutorial syste
     assert.equal(denied.status, 403);
     assert.ok(catalog.getSystemById(business.id), 'the business system must remain');
     assert.ok(catalog.getSystemById(tutorial.id), 'the tutorial target must remain');
+
+    const unmarkedSelfTarget = await postJson(
+      baseUrl,
+      '/api/v1/catalog/tutorial/reset',
+      { systemId: business.id, signOut: false },
+      cookie
+    );
+    assert.equal(unmarkedSelfTarget.status, 403, 'an unmarked active system cannot use tutorial self-service');
+    assert.ok(catalog.getSystemById(business.id), 'unmarked active system must remain after self-service denial');
+    assert.ok(catalog.getSystemById(tutorial.id), 'tutorial target must remain after unmarked-session denial');
   } finally {
     await new Promise((resolve) => server.close(resolve));
     await catalog.closeAll();
@@ -235,10 +290,48 @@ test('#658: Catalog Administrator can reset one explicitly selected tutorial sys
     currency: 'AUD',
     provisionModulesNow: false,
   });
+  const archived = catalog.createSystem({
+    name: 'Admin Archived Single Target',
+    currency: 'AUD',
+    isTutorial: true,
+    provisionModulesNow: false,
+  });
+  catalog.setSystemArchived(archived.id, true, 'catalog.admin');
   const app = createApp(catalog, { disableRateLimit: true, disableAuthLockout: true });
   const { server, baseUrl } = await startServer(app);
   try {
     const cookie = await loginCatalogAdmin(baseUrl);
+    for (const invalidId of ['not-a-system-id', '0', '-1', '1.5', 999999999, business.id]) {
+      const denied = await postJson(
+        baseUrl,
+        '/api/v1/catalog/tutorial/reset',
+        { systemId: invalidId, signOut: false },
+        cookie
+      );
+      assert.equal(denied.status, 400, `invalid/non-tutorial admin target ${invalidId} must be rejected`);
+      assert.ok(catalog.getSystemById(selected.id), 'selected tutorial must survive invalid admin target');
+      assert.ok(catalog.getSystemById(business.id), 'business system must survive invalid admin target');
+    }
+
+    const archivedWithoutOptIn = await postJson(
+      baseUrl,
+      '/api/v1/catalog/tutorial/reset',
+      { systemId: archived.id, signOut: false },
+      cookie
+    );
+    assert.equal(archivedWithoutOptIn.status, 400, 'single archived target requires explicit opt-in');
+    assert.ok(catalog.getSystemById(archived.id), 'archived tutorial must survive a request without opt-in');
+
+    const archivedWithOptIn = await postJson(
+      baseUrl,
+      '/api/v1/catalog/tutorial/reset',
+      { systemId: archived.id, includeArchived: true, signOut: false },
+      cookie
+    );
+    assert.equal(archivedWithOptIn.status, 200);
+    assert.equal((await archivedWithOptIn.json()).deletedCount, 1);
+    assert.equal(catalog.getSystemById(archived.id), null, 'explicit single-target archived opt-in permits reset');
+
     const response = await postJson(
       baseUrl,
       '/api/v1/catalog/tutorial/reset',
@@ -282,6 +375,19 @@ test('#658: Catalog Administrator batch reset requires explicit allTutorials con
   const { server, baseUrl } = await startServer(app);
   try {
     const cookie = await loginCatalogAdmin(baseUrl);
+    for (const confirmation of ['true', 1, {}, []]) {
+      const denied = await postJson(
+        baseUrl,
+        '/api/v1/catalog/tutorial/reset',
+        { allTutorials: confirmation, signOut: false },
+        cookie
+      );
+      assert.equal(denied.status, 400, `non-boolean batch confirmation ${JSON.stringify(confirmation)} must be rejected`);
+      assert.ok(catalog.getSystemById(first.id), 'first tutorial must survive non-boolean batch confirmation');
+      assert.ok(catalog.getSystemById(second.id), 'second tutorial must survive non-boolean batch confirmation');
+      assert.ok(catalog.getSystemById(business.id), 'business system must survive non-boolean batch confirmation');
+    }
+
     for (const body of [{ signOut: false }, { allTutorials: false, signOut: false }]) {
       const denied = await postJson(baseUrl, '/api/v1/catalog/tutorial/reset', body, cookie);
       assert.equal(denied.status, 400);
@@ -541,7 +647,13 @@ test('#658: denied reset audit is actor-bound and does not disclose the requeste
     const denied = await postJson(
       baseUrl,
       '/api/v1/catalog/tutorial/reset',
-      { systemId: other.id, signOut: false },
+      {
+        systemId: other.id,
+        username: 'spoofed.denial.username',
+        actor: 'spoofed.denial.actor',
+        actorUsername: 'spoofed.denial.actorUsername',
+        signOut: false,
+      },
       cookie
     );
     const deniedBody = await denied.text();
