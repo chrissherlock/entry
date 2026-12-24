@@ -710,6 +710,7 @@ test('Receivables invoice API requires server-derived warning capability and rep
 
     // A warning policy in ledger 7 must not affect another ledger.
     ledgerId = 8;
+    erpGrant = { operationalRole: 'operator', domainRole: 'ar_billing_clerk' };
     const otherCustomerResponse = await fetch(`${base}/customers`, {
       method: 'POST', headers: headers(),
       body: JSON.stringify({
