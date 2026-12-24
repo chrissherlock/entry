@@ -5344,8 +5344,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       const moduleClaim = generation.claims.find((claim) =>
         claim.targetRole === 'module-database' && claim.moduleType === moduleType
       );
-      if (!moduleClaim?.moduleGuid) {
-        throw new LedgerError('The ' + moduleType + ' module identity is missing from the path-generation manifest.', 409);
+      const systemModule = (sys.modules || []).find((module) => module.moduleType === moduleType);
+      if (!moduleClaim?.moduleGuid || !systemModule?.moduleGuid ||
+          moduleClaim.moduleGuid !== systemModule.moduleGuid) {
+        throw new LedgerError('The ' + moduleType + ' module identity does not match its immutable path-generation claim.', 409);
       }
       const appDir = moduleType === 'leases' ? 'leasing' : moduleType;
       addDatabaseTargets('module-database', `apps/${appDir}/${sys.slug}.db`, moduleClaim.moduleGuid, moduleType);
@@ -6236,7 +6238,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           if (stat.isSymbolicLink() || !stat.isFile()) {
             throw new LedgerError('Satellite restore sidecar changed to an unsafe filesystem object: ' + sidecar, 409);
           }
-          fs.rmSync(sidecar, { force: true });
+          mutate(() => fs.rmSync(sidecar, { force: true }));
         }
         if (catalogPathExists(target.destPath)) {
           const stat = fs.lstatSync(target.destPath);
