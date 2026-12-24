@@ -42,14 +42,9 @@ function writeState(dataDir, state, { exclusive = false } = {}) {
     return;
   }
 
-  const temporary = `${filename}.tmp-${process.pid}`;
-  fs.writeFileSync(temporary, serialized, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
-  try {
-    fs.renameSync(temporary, filename);
-  } catch (error) {
-    fs.rmSync(temporary, { force: true });
-    throw error;
-  }
+  // Updating in place is portable across POSIX and Windows. If the process
+  // is interrupted during a write, the malformed marker is still fail-closed.
+  fs.writeFileSync(filename, serialized, { encoding: 'utf8', mode: 0o600 });
 }
 
 function describeExistingState(state) {
@@ -112,7 +107,7 @@ export async function runProvisioningLifecycle(dataDir, provision) {
     } catch (stateError) {
       // Preserve the original provisioning error; the in-progress marker
       // remains fail-closed if the failure record itself cannot be written.
-      error.provisioningStateWriteError = stateError;
+      if (error && typeof error === 'object') error.provisioningStateWriteError = stateError;
     }
     throw error;
   }
