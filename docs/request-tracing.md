@@ -123,11 +123,13 @@ The diagnostic API reads from this shared store, so traces remain available afte
 
 Configure retention with:
 
-- `ENTRY_TRACE_MAX_TRACES` (in-process fallback cache; default 1000)
-- `ENTRY_TRACE_MAX_EVENTS` (maximum persisted and in-memory events per trace; default 250)
-- `ENTRY_TRACE_STORE_MAX_TRACES` (maximum persisted traces; default 10000)
-- `ENTRY_TRACE_RETENTION_DAYS` (age-based expiry; default 30 days)
-- `ENTRY_TRACE_MAX_QUEUED_EVENTS` (maximum queued plus in-flight durable writes; default 5000)
+- `ENTRY_TRACE_MAX_TRACES` (in-process fallback cache; default 1000; range 1–100000)
+- `ENTRY_TRACE_MAX_EVENTS` (maximum persisted and in-memory events per trace; default 250; range 1–10000)
+- `ENTRY_TRACE_STORE_MAX_TRACES` (maximum persisted traces; default 10000; range 1–1000000)
+- `ENTRY_TRACE_RETENTION_DAYS` (age-based expiry; default 30 days; range 1–3650)
+- `ENTRY_TRACE_MAX_QUEUED_EVENTS` (maximum queued plus in-flight durable writes; default 5000; range 1–100000)
+
+All five settings are parsed once during startup and the resulting typed values are passed to both the in-memory tracer and durable trace store. Values must be positive whole numbers within the documented range. **Zero is invalid for every setting**; it does not mean “use the default” or silently disable tracing. Unset variables use the defaults above. Empty, fractional, negative, non-numeric and out-of-range values fail startup with the offending variable and its permitted range. `ENTRY_TRACE_MAX_EVENTS` is shared by persisted and in-memory tracing so the two stores cannot retain different event counts.
 
 Expired traces and traces beyond the persisted count limit are pruned periodically and at store startup. Deleting a trace also deletes its associated event rows. The persisted trace store is initialized with the multi-database catalog and closed through the catalog's normal shutdown lifecycle. Single-database deployments can supply a trace store through the `createApp` `traceStore` option; otherwise they retain the bounded in-process fallback.
 

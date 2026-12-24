@@ -15,7 +15,7 @@ From the repository root:
 npm run mode:dev
 ```
 
-This stops the managed Entry service, records `development` in `.entry-runtime-mode`, and configures the managed macOS LaunchAgent environment when applicable. Starting Entry through `npm run app:start` then runs with:
+This stops the managed Entry service, records `development` in `.entry-runtime-mode`, and configures the effective managed macOS LaunchAgent environment when applicable. If the service manager does not explicitly set `NODE_ENV`, the shared launcher applies the mode file after loading `.env`. Starting Entry through `npm run app:start` then runs with:
 
 - `NODE_ENV=development`
 - `ENTRY_RELEASE_CHANNEL=alpha`
@@ -49,9 +49,15 @@ The first reports the selected local runtime mode and environment flags. The sec
 
 ## Starting Entry
 
-Use `npm run app:start` for the managed service. It applies the selected mode before starting via launchd or standalone process management. `npm start` also reads the local mode file.
+Use `npm run app:start` for the managed service. It uses the same shared environment loader as `scripts/start-entry.sh`. `npm start` and `scripts/run-entry.sh` delegate to that launcher, so they now load the selected `ENTRY_ENV_FILE` (or repository `.env`) and apply the same mode rules.
 
 For interactive watch-mode development, `npm run dev` explicitly starts Node with development/alpha flags. Stop it with Ctrl+C. Mode-switch commands manage the background service; they do not control an independently started foreground `npm run dev` process.
+
+## Precedence with service-manager settings
+
+For ordinary settings, explicitly inherited/service-manager values take precedence over the runtime environment file; the file takes precedence over launcher defaults. The runtime-mode file is a deliberate exception for `NODE_ENV` and the local reset/release flags: it overrides `NODE_ENV` from `.env` when the service manager has not explicitly supplied `NODE_ENV`. An explicit service-manager `NODE_ENV` wins. Production always forces `ENTRY_ALLOW_DESTRUCTIVE_RESET=0`.
+
+The generated user LaunchAgent and systemd templates omit default `HOST`, `PORT` and `NODE_ENV` values so they do not mask the local configuration file or runtime-mode switch. If an operator adds explicit values to the service definition, those inherited values take precedence. System-wide systemd deployments do not use this local mode file; `/etc/entry/entry.json` owns their deployment settings and destructive reset remains disabled.
 
 ## Safety and deployment rules
 

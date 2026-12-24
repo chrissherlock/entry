@@ -79,6 +79,7 @@ import { extractTextFromReceiptBuffer } from './models/ocr/ocr.js';
 import { parseReceiptOcr } from './models/ocr/receipt-parser.js';
 import { buildSystemContext } from './models/catalog/catalog.js';
 import { buildLivenessMiddleware, buildReadinessMiddleware } from './runtime.js';
+import { resolveTraceConfig } from './models/diagnostics/trace-config.js';
 import {
   getTutorialCurriculumById,
   listAvailableTutorials,
@@ -96,9 +97,10 @@ export function createApp(dbOrCatalog, options = {}) {
   const app = express();
   const systemLogger = createSystemLogger({ service: 'entry' });
   const traceStore = options.traceStore || (dbOrCatalog?.isCatalog ? dbOrCatalog.traceStore : null);
+  const traceConfig = resolveTraceConfig(options.traceConfig);
   const requestTracing = createRequestTracing({
-    maxTraces: Number(process.env.ENTRY_TRACE_MAX_TRACES) || 1000,
-    maxEventsPerTrace: Number(process.env.ENTRY_TRACE_MAX_EVENTS) || 250,
+    maxTraces: traceConfig.maxTraces,
+    maxEventsPerTrace: traceConfig.maxEventsPerTrace,
     store: traceStore,
     onEvent: (event) => {
       try { systemLogger.writeLogRecord(event.level, 'trace.event', event); } catch { /* logging must remain non-blocking for domain work */ }
@@ -135,21 +137,9 @@ export function createApp(dbOrCatalog, options = {}) {
   });
   app.use(requestTracing.middleware);
   app.disable('x-powered-by');
-  const rawTrustProxy =
-    options.trustProxy !== undefined ? options.trustProxy : process.env.ENTRY_TRUST_PROXY;
-  if (rawTrustProxy !== undefined && rawTrustProxy !== '') {
-    if (rawTrustProxy === true || rawTrustProxy === 'true') {
-      app.set('trust proxy', true);
-    } else if (rawTrustProxy === false || rawTrustProxy === 'false') {
-      app.set('trust proxy', false);
-    } else if (/^\d+$/.test(String(rawTrustProxy))) {
-      app.set('trust proxy', Number(rawTrustProxy));
-    } else {
-      app.set('trust proxy', String(rawTrustProxy));
-    }
-  } else {
-    app.set('trust proxy', false);
-  }
+  // Runtime validation owns parsing and normalization; the application
+  // consumes only the typed value supplied by the process entrypoint.
+  app.set('trust proxy', options.trustProxy ?? false);
   app.use(createSecurityHeadersMiddleware(options.securityHeaders));
   const isMultiDb = Boolean(dbOrCatalog?.isCatalog);
   const catalog = isMultiDb ? dbOrCatalog : null;
@@ -963,8 +953,7 @@ export function createApp(dbOrCatalog, options = {}) {
     },
   });
 
-  const rateLimitDisabled =
-    options.disableRateLimit === true || process.env.ENTRY_DISABLE_RATE_LIMIT === '1';
+  const rateLimitDisabled = options.disableRateLimit === true;
 
   const authRateLimiter = createSlidingWindowRateLimiter({
     windowMs: options.rateLimit?.authWindowMs ?? 15 * 60 * 1000,
@@ -990,8 +979,7 @@ export function createApp(dbOrCatalog, options = {}) {
     skip: (req) => rateLimitDisabled || (req.method !== 'GET' && req.method !== 'HEAD'),
   });
 
-  const authLockoutDisabled =
-    options.disableAuthLockout === true || process.env.ENTRY_DISABLE_AUTH_LOCKOUT === '1';
+  const authLockoutDisabled = options.disableAuthLockout === true;
 
   function shouldSkipAuthLockout(req) {
     if (authLockoutDisabled) return true;
@@ -1851,10 +1839,7 @@ export function createApp(dbOrCatalog, options = {}) {
     res.json({
       service: 'Entry.ERP',
       requestId: req.requestId || '',
-      logLocations: {
-        errorLog: '~/Library/Logs/entry.err.log',
-        outputLog: '~/Library/Logs/entry.out.log',
-      },
+      logging: systemLogger.getLogDestination(),
       modules: DIAGNOSTIC_MODULES,
       recentErrors: filteredErrors.slice(0, 50),
       recentTraces: requestTracing.search({ requestId: searchRequestId, tenantSlug: activeSlug, limit: 50 }),
@@ -2138,7 +2123,7 @@ export function createApp(dbOrCatalog, options = {}) {
       code: err?.code || (Number.isInteger(err?.status) ? `HTTP_${err.status}` : 'INTERNAL_SERVER_ERROR'),
       statusCode: err?.status || 500,
     }, 'error');
-    const isDev = process.env.NODE_ENV === 'development';
+    const isDev = (options.nodeEnv ?? process.env.NODE_ENV) === 'development';
     const sanitizeMessage = (msg) => (isDev ? String(msg) : stripFilePathsFromText(String(msg)));
 
     if (err instanceof LedgerError) {

@@ -155,15 +155,28 @@ grep -nF '<request-id>' ~/Library/Logs/entry.err.log
 
 ### Linux systemd logs
 
-For a user service, inspect the relevant unit name installed on the host:
+The Entry user and system-wide units are both named `entry.service`:
 
 ```bash
-systemctl --user status <entry-unit>
-journalctl --user -u <entry-unit> -n 200 --no-pager
-journalctl --user -u <entry-unit> -f
+# User service
+systemctl --user status entry.service
+journalctl --user -u entry.service -n 200 --no-pager
+journalctl --user -u entry.service -f
+
+# System-wide service (use sudo if journal access requires it)
+sudo systemctl status entry.service
+sudo journalctl -u entry.service -n 200 --no-pager
+sudo journalctl -u entry.service -f
 ```
 
-For a system-wide service, use `sudo systemctl status <entry-unit>` and `sudo journalctl -u <entry-unit>`. The installed unit name is deployment-specific; inspect the service installation output rather than guessing it.
+For a standalone Linux process started by `scripts/entry-ctl.sh`, stdout and stderr are written under `${XDG_STATE_HOME:-$HOME/.local/state}/entry/logs/` (when `XDG_STATE_HOME` is set it must be an absolute path). Use:
+
+```bash
+tail -n 100 "${XDG_STATE_HOME:-$HOME/.local/state}/entry/logs/entry.err.log"
+tail -f "${XDG_STATE_HOME:-$HOME/.local/state}/entry/logs/entry.out.log" "${XDG_STATE_HOME:-$HOME/.local/state}/entry/logs/entry.err.log"
+```
+
+The `entry-ctl.sh logs` command selects the active launchd files, systemd journal, or standalone files automatically.
 
 ### Foreground development logs
 
@@ -1008,6 +1021,19 @@ If first-run setup cannot complete:
 - For automated setup, verify the required `ENTRY_INITIAL_ADMIN_USERNAME`, `ENTRY_INITIAL_ADMIN_NAME` and `ENTRY_INITIAL_ADMIN_PASSWORD` values are present in the service environment at first boot.
 
 Do not post the setup token or initial password in a support issue or log excerpt.
+
+### OCR helper cache and temporary files
+
+The compiled Apple Vision helper is a disposable, source-versioned build artifact; it is not part of the accounting data directory or the application release. Entry stores it in the operating-system cache location:
+
+- macOS: `~/Library/Caches/Entry/ocr`
+- Linux standalone: `${XDG_CACHE_HOME:-$HOME/.cache}/entry/ocr` (a relative `XDG_CACHE_HOME` is ignored)
+- Linux systemd: `${CACHE_DIRECTORY}/ocr`; the Entry units allocate `CacheDirectory=entry` so the helper cache remains writable even with `ProtectSystem=strict`.
+- Windows: `%LOCALAPPDATA%/Entry/Cache/ocr`
+
+The binary filename includes a digest of the Swift helper source, operating system and CPU architecture. A source change therefore gets a new cache entry rather than reusing a potentially incompatible binary. Old cache entries are disposable and can be removed while Entry is stopped; do not remove them while an OCR request is compiling or executing the helper. No OCR cache files are stored under `DATA_DIR` or the versioned release directory.
+
+Each receipt request uses a separate directory under the operating-system temporary directory. Entry removes it after success or failure, including a failure while initially writing the uploaded receipt. If the operating system prevents temporary-directory cleanup, investigate the relevant OS temporary storage and permissions; do not redirect OCR request files into the persistent accounting data directory.
 
 ### Optional OCR dependency missing
 

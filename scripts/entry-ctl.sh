@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # Entry.ERP process control script (start | stop | restart | status | logs)
 #
-# Automatically uses macOS launchd (`com.entry.bookkeeping`) when the
-# LaunchAgent plist is installed, and falls back to standalone PID-file
-# management (`node src/index.js`) otherwise.
+# Uses the installed macOS launchd LaunchAgent or Linux systemd user/system
+# unit when present, and falls back to standalone PID-file management.
 
 set -euo pipefail
 
@@ -14,37 +13,113 @@ LABEL="com.entry.bookkeeping"
 PLIST="$HOME/Library/LaunchAgents/${LABEL}.plist"
 GUI_DOMAIN="gui/$(id -u)"
 SERVICE_TARGET="${GUI_DOMAIN}/${LABEL}"
+OS_NAME="$(uname -s)"
 
+systemd_user_unit_loaded() {
+  [[ "$(systemctl --user show entry.service --property=LoadState --value 2>/dev/null || true)" == "loaded" ]]
+}
+
+systemd_system_unit_loaded() {
+  [[ "$(systemctl show entry.service --property=LoadState --value 2>/dev/null || true)" == "loaded" ]]
+}
+
+systemd_environment_value() {
+  local environment="$1"
+  local key="$2"
+  if [[ "$environment" =~ (^|[[:space:]])${key}=([^[:space:]]+) ]]; then
+    local value="${BASH_REMATCH[2]}"
+    value="${value//\\x20/ }"
+    printf '%s' "$value"
+  fi
+}
+
+SYSTEMD_MODE=""
+if [[ "$OS_NAME" == "Linux" ]] && command -v systemctl >/dev/null 2>&1; then
+  if systemd_user_unit_loaded; then
+    SYSTEMD_MODE="user"
+  elif systemd_system_unit_loaded; then
+    SYSTEMD_MODE="system"
+  fi
+fi
+
+ACTION="${1:-}"
+if [[ "$OS_NAME" == "Darwin" && -f "$PLIST" && ( "$ACTION" == "start" || "$ACTION" == "restart" || "$ACTION" == "status" ) ]]; then
+  for key in HOST PORT NODE_ENV NODE_BIN DATA_DIR ENTRY_RELEASE_CHANNEL ENTRY_ALLOW_DESTRUCTIVE_RESET; do
+    if value="$(/usr/libexec/PlistBuddy -c "Print :EnvironmentVariables:$key" "$PLIST" 2>/dev/null)"; then
+      export "$key=$value"
+    else
+      unset "$key"
+    fi
+  done
+  if PLIST_ENV_FILE="$(/usr/libexec/PlistBuddy -c 'Print :EnvironmentVariables:ENTRY_ENV_FILE' "$PLIST" 2>/dev/null)"; then
+    ENTRY_ENV_FILE="$PLIST_ENV_FILE"
+    export ENTRY_ENV_FILE
+  fi
+fi
+if [[ "$ACTION" == "start" || "$ACTION" == "restart" || "$ACTION" == "status" ]]; then
+  if [[ "$SYSTEMD_MODE" == "system" ]]; then
+    SYSTEMD_ENVIRONMENT="$(systemctl show entry.service --property=Environment --value 2>/dev/null || true)"
+    PORT="$(systemd_environment_value "$SYSTEMD_ENVIRONMENT" ENTRY_CONFIG_PORT)"
+    if [[ -z "$PORT" ]]; then
+      echo "Error: cannot read ENTRY_CONFIG_PORT from the installed systemd unit." >&2
+      exit 1
+    fi
+  else
+    if [[ "$SYSTEMD_MODE" == "user" ]]; then
+      # A systemd user service receives the user-manager environment and its
+      # own unit Environment= values, not the caller shell's private exports.
+      unset HOST PORT NODE_ENV NODE_BIN DATA_DIR ENTRY_ENV_FILE ENTRY_RELEASE_CHANNEL ENTRY_ALLOW_DESTRUCTIVE_RESET
+      MANAGER_ENVIRONMENT="$(systemctl --user show-environment 2>/dev/null || true)"
+      while IFS= read -r assignment; do
+        key="${assignment%%=*}"
+        if [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then export "$assignment"; fi
+      done <<< "$MANAGER_ENVIRONMENT"
+      UNIT_ENVIRONMENT="$(systemctl --user show entry.service --property=Environment --value 2>/dev/null || true)"
+      for assignment in $UNIT_ENVIRONMENT; do
+        key="${assignment%%=*}"
+        if [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+          value="${assignment#*=}"
+          value="${value//\\x20/ }"
+          export "$key=$value"
+        fi
+      done
+    fi
+    # shellcheck disable=SC1091
+    source "$SCRIPT_DIR/load-entry-environment.sh"
+    entry_load_environment "$REPO_DIR"
+  fi
+fi
 PORT="${PORT:-3000}"
 HEALTH_URL="http://127.0.0.1:${PORT}/livez"
 PID_FILE="${REPO_DIR}/.entry.pid"
-LOG_DIR="${HOME}/Library/Logs"
+if [[ "$OS_NAME" == "Darwin" ]]; then
+  LOG_DIR="${HOME}/Library/Logs"
+else
+  if [[ -n "${XDG_STATE_HOME:-}" && "$XDG_STATE_HOME" == /* ]]; then
+    STATE_HOME="$XDG_STATE_HOME"
+  else
+    STATE_HOME="${HOME}/.local/state"
+  fi
+  LOG_DIR="${STATE_HOME}/entry/logs"
+fi
 OUT_LOG="${LOG_DIR}/entry.out.log"
 ERR_LOG="${LOG_DIR}/entry.err.log"
 
-apply_runtime_mode() {
-  local mode="production"
-  local mode_file="${REPO_DIR}/.entry-runtime-mode"
-  if [[ -f "$mode_file" ]]; then
-    mode="$(tr -d '[:space:]' < "$mode_file")"
-  fi
-  case "$mode" in
-    development)
-      export NODE_ENV=development ENTRY_RELEASE_CHANNEL=alpha ENTRY_ALLOW_DESTRUCTIVE_RESET=1
-      ;;
-    production)
-      export NODE_ENV=production ENTRY_ALLOW_DESTRUCTIVE_RESET=0
-      export ENTRY_RELEASE_CHANNEL="${ENTRY_RELEASE_CHANNEL:-alpha}"
-      ;;
-    *)
-      echo "Invalid runtime mode in $mode_file: $mode" >&2
-      return 1
-      ;;
-  esac
+prepare_launchd_environment() {
+  # A LaunchAgent receives its explicit plist values plus the selected env
+  # file. Do not leak the caller shell's values into every process launched by
+  # launchd, and clear mode values left by older entry-ctl versions.
   if [[ "$(uname -s)" == "Darwin" ]] && command -v launchctl >/dev/null 2>&1; then
-    launchctl setenv NODE_ENV "$NODE_ENV"
-    launchctl setenv ENTRY_RELEASE_CHANNEL "$ENTRY_RELEASE_CHANNEL"
-    launchctl setenv ENTRY_ALLOW_DESTRUCTIVE_RESET "$ENTRY_ALLOW_DESTRUCTIVE_RESET"
+    for key in NODE_ENV ENTRY_RELEASE_CHANNEL ENTRY_ALLOW_DESTRUCTIVE_RESET HOST PORT DATA_DIR NODE_BIN; do
+      launchctl unsetenv "$key" 2>/dev/null || true
+    done
+    if /usr/libexec/PlistBuddy -c 'Print :EnvironmentVariables:ENTRY_ENV_FILE' "$PLIST" >/dev/null 2>&1; then
+      launchctl unsetenv ENTRY_ENV_FILE 2>/dev/null || true
+    elif [[ -n "${ENTRY_ENV_FILE:-}" ]]; then
+      launchctl setenv ENTRY_ENV_FILE "$ENTRY_ENV_FILE"
+    else
+      launchctl unsetenv ENTRY_ENV_FILE 2>/dev/null || true
+    fi
   fi
 }
 
@@ -82,7 +157,17 @@ wait_for_health() {
 }
 
 cmd_start() {
-  apply_runtime_mode
+  if [[ "$SYSTEMD_MODE" == "user" ]]; then
+    systemctl --user start entry.service
+    wait_for_health
+    return
+  elif [[ "$SYSTEMD_MODE" == "system" ]]; then
+    systemctl start entry.service
+    wait_for_health
+    return
+  fi
+
+  prepare_launchd_environment
   if is_macos_launchd; then
     if is_launchd_loaded; then
       echo "Entry LaunchAgent (${LABEL}) is already loaded."
@@ -106,13 +191,24 @@ cmd_start() {
   echo "Starting Entry in background (standalone mode)..."
   (
     cd "$REPO_DIR"
-    nohup bash "$SCRIPT_DIR/run-entry.sh" >>"$OUT_LOG" 2>>"$ERR_LOG" </dev/null &
+    ENTRY_LOG_MODE=file ENTRY_LOG_MANAGER=entry-ctl ENTRY_ERR_LOG="$ERR_LOG" ENTRY_OUT_LOG="$OUT_LOG" \
+      nohup bash "$SCRIPT_DIR/run-entry.sh" >>"$OUT_LOG" 2>>"$ERR_LOG" </dev/null &
     echo $! >"$PID_FILE"
   )
   wait_for_health
 }
 
 cmd_stop() {
+  if [[ "$SYSTEMD_MODE" == "user" ]]; then
+    systemctl --user stop entry.service
+    echo "Stopped user systemd unit entry.service."
+    return
+  elif [[ "$SYSTEMD_MODE" == "system" ]]; then
+    systemctl stop entry.service
+    echo "Stopped system-wide systemd unit entry.service."
+    return
+  fi
+
   if is_macos_launchd; then
     if is_launchd_loaded; then
       echo "Stopping Entry via launchd (${LABEL})..."
@@ -151,7 +247,17 @@ cmd_stop() {
 }
 
 cmd_restart() {
-  apply_runtime_mode
+  if [[ "$SYSTEMD_MODE" == "user" ]]; then
+    systemctl --user restart entry.service
+    wait_for_health
+    return
+  elif [[ "$SYSTEMD_MODE" == "system" ]]; then
+    systemctl restart entry.service
+    wait_for_health
+    return
+  fi
+
+  prepare_launchd_environment
   if is_macos_launchd; then
     if is_launchd_loaded; then
       echo "Restarting Entry via launchd (${LABEL})..."
@@ -170,14 +276,17 @@ cmd_restart() {
 
 cmd_status() {
   local mode="standalone"
-  if is_macos_launchd; then
+  if [[ "$SYSTEMD_MODE" == "user" ]]; then
+    mode="systemd user (entry.service)"
+  elif [[ "$SYSTEMD_MODE" == "system" ]]; then
+    mode="systemd system (entry.service)"
+  elif is_macos_launchd; then
     mode="launchd (${LABEL})"
   fi
   local pid
   pid="$(get_running_pid)"
 
-  local runtime_mode="production"
-  [[ -f "${REPO_DIR}/.entry-runtime-mode" ]] && runtime_mode="$(tr -d '[:space:]' < "${REPO_DIR}/.entry-runtime-mode")"
+  local runtime_mode="${NODE_ENV:-production}"
   echo "Service: ${mode}"
   echo "Runtime: ${runtime_mode}"
   if [[ -n "$pid" ]]; then
@@ -194,8 +303,42 @@ cmd_status() {
   fi
 }
 
+systemd_user_unit_loaded() {
+  [[ "$(systemctl --user show entry.service --property=LoadState --value 2>/dev/null || true)" == "loaded" ]]
+}
+
+systemd_system_unit_loaded() {
+  [[ "$(systemctl show entry.service --property=LoadState --value 2>/dev/null || true)" == "loaded" ]]
+}
+
 cmd_logs() {
-  echo "Tailing ${OUT_LOG} and ${ERR_LOG} (Ctrl+C to exit)..."
+  if is_macos_launchd; then
+    echo "Tailing launchd logs: $OUT_LOG and $ERR_LOG (Ctrl+C to exit)..."
+    tail -n 40 -f "$OUT_LOG" "$ERR_LOG"
+    return
+  fi
+
+  if command -v systemctl >/dev/null 2>&1 && systemd_user_unit_loaded; then
+    if ! command -v journalctl >/dev/null 2>&1; then
+      echo "journalctl is required to read the user systemd journal." >&2
+      return 1
+    fi
+    echo "Following user systemd journal: entry.service (Ctrl+C to exit)..."
+    journalctl --user -u entry.service -f
+    return
+  fi
+
+  if command -v systemctl >/dev/null 2>&1 && systemd_system_unit_loaded; then
+    if ! command -v journalctl >/dev/null 2>&1; then
+      echo "journalctl is required to read the system systemd journal." >&2
+      return 1
+    fi
+    echo "Following system systemd journal: entry.service (Ctrl+C to exit)..."
+    journalctl -u entry.service -f
+    return
+  fi
+
+  echo "Tailing standalone logs: $OUT_LOG and $ERR_LOG (Ctrl+C to exit)..."
   tail -n 40 -f "$OUT_LOG" "$ERR_LOG"
 }
 
@@ -204,11 +347,11 @@ usage() {
 Usage: $(basename "$0") <start|stop|restart|status|logs>
 
 Commands:
-  start    Start Entry (launchd if installed, otherwise standalone background Node)
-  stop     Gracefully stop Entry
+  start    Start Entry via launchd/systemd when installed, otherwise standalone
+  stop     Gracefully stop Entry via its active service manager or PID
   restart  Restart Entry and wait until /livez responds healthy
   status   Show service mode, PID, and live health check
-  logs     Tail stdout and stderr logs
+  logs     Follow launchd files, systemd journal or standalone log files
 EOF
 }
 

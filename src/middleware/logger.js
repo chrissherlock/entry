@@ -56,15 +56,46 @@ function sanitizeValue(value, depth = 0, seen = new WeakSet()) {
   return value;
 }
 
-export function resolveLogPaths() {
-  const home = os.homedir();
-  const defaultDir =
-    process.platform === 'darwin'
+export function resolveLogDestination({
+  env = process.env,
+  platform = process.platform,
+  home = os.homedir(),
+} = {}) {
+  const mode = env.ENTRY_LOG_MODE
+    || (env.JOURNAL_STREAM || env.INVOCATION_ID ? 'journald' : 'console');
+
+  if (mode === 'journald') {
+    const scope = env.ENTRY_LOG_SCOPE === 'user' ? 'user' : 'system';
+    const unit = env.ENTRY_LOG_UNIT || 'entry.service';
+    return {
+      manager: 'systemd',
+      destination: 'journald',
+      scope,
+      unit,
+      command: `journalctl ${scope === 'user' ? '--user ' : ''}-u ${unit} -f`,
+    };
+  }
+
+  if (mode === 'file') {
+    const xdgStateHome = typeof env.XDG_STATE_HOME === 'string' && path.isAbsolute(env.XDG_STATE_HOME)
+      ? env.XDG_STATE_HOME
+      : path.join(home, '.local', 'state');
+    const defaultDir = platform === 'darwin'
       ? path.join(home, 'Library', 'Logs')
-      : path.join(home, '.local', 'state', 'entry', 'logs');
+      : path.join(xdgStateHome, 'entry', 'logs');
+    return {
+      manager: env.ENTRY_LOG_MANAGER || 'entry-ctl',
+      destination: 'files',
+      errorLog: env.ENTRY_ERR_LOG || path.join(defaultDir, 'entry.err.log'),
+      outputLog: env.ENTRY_OUT_LOG || path.join(defaultDir, 'entry.out.log'),
+    };
+  }
+
   return {
-    errLog: process.env.ENTRY_ERR_LOG || path.join(defaultDir, 'entry.err.log'),
-    outLog: process.env.ENTRY_OUT_LOG || path.join(defaultDir, 'entry.out.log'),
+    manager: 'foreground',
+    destination: 'console',
+    stdout: 'process stdout',
+    stderr: 'process stderr',
   };
 }
 
@@ -124,8 +155,8 @@ export function createSystemLogger({ service = 'entry', maxRecentEntries = MAX_R
         ...extra,
       });
     },
-    getLogPaths() {
-      return resolveLogPaths();
+    getLogDestination() {
+      return resolveLogDestination();
     },
     getRecentErrors({ requestId = '', level = '', limit = 50 } = {}) {
       const max = Math.min(Math.max(Number(limit) || 50, 1), maxRecentEntries);
@@ -167,7 +198,7 @@ export function createSystemLogger({ service = 'entry', maxRecentEntries = MAX_R
           mode: isMultiDb ? 'multi-db-catalog' : 'single-db',
           activeSystem: system ? { slug: system.slug, name: system.name, environment: system.environment } : null,
         },
-        logPaths: resolveLogPaths(),
+        logging: resolveLogDestination(),
         recentErrors: this.getRecentErrors({ requestId, limit }),
       };
     },

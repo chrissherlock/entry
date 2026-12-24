@@ -14,10 +14,13 @@ Wants=network-online.target
 
 [Service]
 Type=simple
+CacheDirectory=entry
 WorkingDirectory=__REPO_DIR__
-Environment=NODE_ENV=production
-Environment=PORT=3000
-Environment=HOST=127.0.0.1
+Environment=ENTRY_ENV_FILE=__ENV_FILE__
+Environment=ENTRY_LOG_MODE=journald
+Environment=ENTRY_LOG_MANAGER=systemd
+Environment=ENTRY_LOG_SCOPE=user
+Environment=ENTRY_LOG_UNIT=entry.service
 ExecStart=/usr/bin/env bash __REPO_DIR__/scripts/start-entry.sh
 Restart=on-failure
 RestartSec=3

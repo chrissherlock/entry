@@ -1,0 +1,228 @@
+#!/usr/bin/env node
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const APPROVED_STICKY_ANCESTORS = new Set(['/private/tmp', '/private/var/tmp']);
+const WRITE_PERMISSIONS = new Set([
+  'write', 'append', 'delete', 'delete_child', 'add_file', 'add_subdirectory',
+  'writeattr', 'writeextattr', 'writesecurity', 'chown',
+]);
+const KNOWN_PERMISSIONS = new Set([
+  'list', 'search', 'read', 'write', 'append', 'execute', 'delete',
+  'readattr', 'writeattr', 'readextattr', 'writeextattr', 'readsecurity',
+  'writesecurity', 'chown', 'add_file', 'add_subdirectory', 'delete_child',
+  'file_inherit', 'directory_inherit', 'limit_inherit', 'only_inherit',
+]);
+
+function run(runner, command, args) {
+  const result = runner(command, args, { encoding: 'utf8' });
+  if (result.error || result.status !== 0 || typeof result.stdout !== 'string') {
+    throw new Error('Cannot inspect macOS path security with ' + command + ' for ' + args.at(-1)
+      + (result.stderr ? ': ' + String(result.stderr).trim() : result.error ? ': ' + result.error.message : '.'));
+  }
+  return result.stdout;
+}
+
+function principalIsTrusted(principal, { uid, username, runner }) {
+  if (principal === 'owner') return true;
+  if (principal === 'everyone') return false;
+  const userMatch = /^user:(.+)$/.exec(principal);
+  if (userMatch) {
+    const name = userMatch[1];
+    if (name === username || name === 'root') return true;
+    if (/^\d+$/.test(name)) return Number(name) === uid || Number(name) === 0;
+    const result = runner('id', ['-u', name], { encoding: 'utf8' });
+    if (result.status !== 0) return false;
+    const resolvedUid = Number(String(result.stdout).trim());
+    return Number.isSafeInteger(resolvedUid) && (resolvedUid === uid || resolvedUid === 0);
+  }
+  const groupMatch = /^group:(.+)$/.exec(principal);
+  if (groupMatch) {
+    // These are privileged macOS groups. Other group ACEs are treated as
+    // potentially shared with untrusted local accounts and fail closed.
+    return ['admin', 'wheel'].includes(groupMatch[1]);
+  }
+  return false;
+}
+
+function inspectAcl(target, { runner, uid, username, stickyAncestor }) {
+  const output = run(runner, 'ls', ['-lde', target]);
+  const lines = output.split('\n');
+  const header = lines.shift() || '';
+  if (!/^[bcdlps-][rwxStTs-]{9}[+@]*\s/.test(header)) {
+    throw new Error('Unrecognised ls -lde output while inspecting ACLs: ' + target);
+  }
+  const aclPresent = /^[bcdlps-][rwxStTs-]{9}[^\s]*\+/.test(header);
+  const entries = lines.filter(line => line.trim().length > 0);
+  if (!aclPresent && entries.length === 0) return;
+  if (aclPresent && entries.length === 0) {
+    throw new Error('macOS reports an ACL but did not provide parseable ACL entries for ' + target + '.');
+  }
+
+  let parsedEntries = 0;
+  for (const line of entries) {
+    const entry = /^\s*\d+:\s+(.+?)\s+(?:inherited\s+)?(allow|deny)\s+(.+?)\s*$/.exec(line);
+    if (!entry) {
+      // Some macOS releases include owner/group summary lines; these are not ACEs.
+      if (/^\s*(owner|group):\s+.+$/.test(line)) continue;
+      throw new Error('Unrecognised macOS ACL entry for ' + target + ': ' + line.trim());
+    }
+    parsedEntries += 1;
+    const [, principal, disposition, permissionText] = entry;
+    const permissions = permissionText.split(',').map(value => value.trim()).filter(Boolean);
+    if (permissions.length === 0 || permissions.some(value => !KNOWN_PERMISSIONS.has(value))) {
+      throw new Error('Incomplete or unknown macOS ACL permissions for ' + target + ': ' + line.trim());
+    }
+    if (disposition !== 'allow') continue;
+    const dangerous = permissions.filter(value => WRITE_PERMISSIONS.has(value));
+    if (dangerous.length === 0 || principalIsTrusted(principal, { uid, username, runner })) continue;
+
+    // A root-owned sticky shared temporary ancestor protects existing entries
+    // against unlink/rename by other UIDs. It does not make arbitrary writable
+    // ancestors or the DATA_DIR target safe.
+    const stickySafeAdd = stickyAncestor
+      && dangerous.every(value => value === 'add_file' || value === 'add_subdirectory');
+    if (!stickySafeAdd) {
+      throw new Error('macOS ACL grants an untrusted principal (' + principal + ') path-mutation rights ('
+        + dangerous.join(', ') + ') on ' + target + '. Remove or narrow that ACL explicitly; Entry will not change it.');
+    }
+  }
+  if (aclPresent && parsedEntries === 0) {
+    throw new Error('macOS reports an ACL but no access-control entries were parsed for ' + target + '.');
+  }
+}
+
+/**
+ * Verify the macOS user-mode cross-UID trust boundary. Every existing component
+ * must be root- or current-user-owned, and must not grant untrusted users/groups
+ * directory mutation rights through POSIX mode bits or macOS ACLs.
+ *
+ * This does not protect against another process running as the same UID or a
+ * privileged actor. It never changes ownership, modes, ACLs, or directory contents.
+ */
+export function verifyMacOSDataPathTrust({
+  target,
+  allowMissingTarget = false,
+  fsApi = fs,
+  runner = spawnSync,
+  platform = process.platform,
+  uid = typeof process.getuid === 'function' ? process.getuid() : null,
+  username = os.userInfo().username,
+  groupNameForGid,
+} = {}) {
+  if (platform !== 'darwin') throw new Error('macOS user-mode data-path trust verification is only available on Darwin.');
+  if (!Number.isSafeInteger(uid) || uid < 0) throw new Error('Cannot determine the current macOS user UID.');
+  if (typeof target !== 'string' || !path.isAbsolute(target) || /[\r\n\0]/.test(target)) {
+    throw new Error('DATA_DIR must be an absolute path without control characters.');
+  }
+  const absolute = path.resolve(target);
+  if (absolute === path.parse(absolute).root) throw new Error('DATA_DIR must not be a filesystem root.');
+
+  let targetExists = true;
+  try {
+    const canonical = fsApi.realpathSync(absolute);
+    if (canonical !== absolute) {
+      throw new Error('DATA_DIR is not canonical; symlinked path components are not permitted: ' + absolute);
+    }
+  } catch (error) {
+    if (error.code !== 'ENOENT' || !allowMissingTarget) throw error;
+    targetExists = false;
+    const parent = path.dirname(absolute);
+    const canonicalParent = fsApi.realpathSync(parent);
+    if (canonicalParent !== parent) {
+      throw new Error('DATA_DIR parent is not canonical; symlinked path components are not permitted: ' + parent);
+    }
+  }
+
+  const inspectedPath = targetExists ? absolute : path.dirname(absolute);
+  const components = ['/'];
+  let current = '/';
+  for (const part of inspectedPath.slice(1).split('/').filter(Boolean)) {
+    current = path.join(current, part);
+    components.push(current);
+  }
+
+  for (let index = 0; index < components.length; index += 1) {
+    const component = components[index];
+    const stat = fsApi.lstatSync(component);
+    if (stat.isSymbolicLink() || !stat.isDirectory()) {
+      throw new Error('DATA_DIR contains a symlink or non-directory component: ' + component);
+    }
+    if (stat.uid !== 0 && stat.uid !== uid) {
+      throw new Error('DATA_DIR component is owned by an untrusted UID: ' + component);
+    }
+
+    const isTarget = index === components.length - 1;
+    const stickyAncestor = !isTarget && stat.uid === 0
+      && (stat.mode & 0o1000) !== 0 && APPROVED_STICKY_ANCESTORS.has(component);
+    if (!isTarget && stat.uid === 0 && (stat.mode & 0o1000) !== 0 && !stickyAncestor) {
+      throw new Error('Unrecognised sticky shared ancestor in DATA_DIR: ' + component);
+    }
+    if ((stat.mode & 0o002) !== 0 && !stickyAncestor) {
+      throw new Error('DATA_DIR component is writable by everyone: ' + component);
+    }
+    if ((stat.mode & 0o020) !== 0 && !stickyAncestor) {
+      let groupName = groupNameForGid?.(stat.gid);
+      if (!groupName) {
+        const output = run(runner, 'dscacheutil', ['-q', 'group', '-a', 'gid', String(stat.gid)]);
+        groupName = /^name:\s*(.+)$/m.exec(output)?.[1]?.trim();
+      }
+      if (!['admin', 'wheel'].includes(groupName)) {
+        throw new Error('DATA_DIR component is group-writable by a potentially shared group ('
+          + (groupName || 'unresolved GID ' + stat.gid) + '): ' + component);
+      }
+    }
+    inspectAcl(component, { runner, uid, username, stickyAncestor });
+    if (!isTarget) {
+      fsApi.accessSync(component, fs.constants.X_OK);
+    } else {
+      fsApi.accessSync(component, fs.constants.R_OK | fs.constants.W_OK | fs.constants.X_OK);
+    }
+  }
+
+  if (!targetExists) {
+    const parent = components.at(-1);
+    const parentStat = fsApi.lstatSync(parent);
+    if (parentStat.uid !== uid || (parentStat.mode & 0o1000) !== 0) {
+      throw new Error('A missing DATA_DIR leaf is permitted only beneath a private, user-owned, non-sticky parent: ' + parent);
+    }
+    fsApi.accessSync(parent, fs.constants.R_OK | fs.constants.W_OK | fs.constants.X_OK);
+  }
+
+  return Object.freeze({ directory: absolute, uid, components: components.length, targetExists });
+}
+
+function parseArgs(args) {
+  const options = {};
+  for (let index = 0; index < args.length; index += 1) {
+    const option = args[index];
+    if (option === '--allow-missing-target') {
+      if (Object.hasOwn(options, 'allowMissingTarget')) throw new Error('Duplicate option: ' + option);
+      options.allowMissingTarget = true;
+      continue;
+    }
+    if (option !== '--data-dir' || !args[index + 1] || args[index + 1].startsWith('--')) {
+      throw new Error('Usage: node verify-macos-data-path-trust.mjs --data-dir <absolute-path> [--allow-missing-target]');
+    }
+    if (Object.hasOwn(options, 'target')) throw new Error('Duplicate option: ' + option);
+    options.target = args[++index];
+  }
+  if (!options.target) throw new Error('Usage: node verify-macos-data-path-trust.mjs --data-dir <absolute-path> [--allow-missing-target]');
+  return options;
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    const options = parseArgs(process.argv.slice(2));
+    const result = verifyMacOSDataPathTrust(options);
+    process.stdout.write('Verified macOS user-mode DATA_DIR trust: ' + result.directory
+      + ' (uid ' + result.uid + '; target ' + (result.targetExists ? 'exists' : 'default leaf absent; parent verified')
+      + '; no persistent filesystem changes made).\n');
+  } catch (error) {
+    process.stderr.write('Error: ' + error.message + '\n');
+    process.exit(1);
+  }
+}

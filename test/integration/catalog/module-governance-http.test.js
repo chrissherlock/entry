@@ -121,7 +121,8 @@ test('Catalog Admin Module Governance & Diagnostics: enable/disable per-system m
     assert.equal(diagRes.status, 200);
     const diagBody = await diagRes.json();
     assert.equal(diagBody.debugLogging, true);
-    assert.ok(diagBody.logLocations?.errorLog);
+    assert.ok(diagBody.logging);
+    assert.ok(['journald', 'files', 'console'].includes(diagBody.logging.destination));
     assert.ok(Array.isArray(diagBody.modules));
     assert.equal(diagBody.modules.length, 12);
     assert.deepEqual(

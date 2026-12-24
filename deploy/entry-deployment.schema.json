@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:entry:deployment-config:v1",
+  "title": "Entry system-wide deployment configuration",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "installation", "service", "storage", "runtime"],
+  "properties": {
+    "version": { "const": 1 },
+    "installation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "root", "releaseStrategy"],
+      "properties": {
+        "mode": { "const": "system" },
+        "root": { "$ref": "#/$defs/absolutePath" },
+        "releaseStrategy": { "const": "in-place" }
+      }
+    },
+    "service": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["user", "group", "manager"],
+      "properties": {
+        "user": { "type": "string", "minLength": 1, "maxLength": 32, "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*[$]?$", "not": { "pattern": "[\\\\s\\\\u0000]" } },
+        "group": { "type": "string", "minLength": 1, "maxLength": 32, "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*[$]?$", "not": { "pattern": "[\\\\s\\\\u0000]" } },
+        "manager": { "const": "systemd" }
+      }
+    },
+    "storage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["dataDirectory", "environmentFile", "backupDirectory"],
+      "properties": {
+        "dataDirectory": { "$ref": "#/$defs/absolutePath" },
+        "environmentFile": { "$ref": "#/$defs/absolutePath" },
+        "backupDirectory": { "$ref": "#/$defs/absolutePath" }
+      }
+    },
+    "runtime": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["host", "port", "nodeEnvironment"],
+      "properties": {
+        "host": { "type": "string", "minLength": 1, "maxLength": 255, "pattern": "^[^\\s\\u0000]+$" },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "nodeEnvironment": { "enum": ["production", "development", "test"] }
+      }
+    }
+  },
+  "$defs": {
+    "absolutePath": {
+      "type": "string",
+      "minLength": 2,
+      "pattern": "^/",
+      "not": { "anyOf": [{ "pattern": "[\\r\\n\\u0000]" }, { "pattern": "^/+$" }] }
+    }
+  }
+}

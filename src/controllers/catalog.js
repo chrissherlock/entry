@@ -253,9 +253,11 @@ export function createCatalogRouter(deps) {
       service: 'Entry.ERP Catalog',
       debugLogging: Boolean(settings.debugLogging),
       disableTutorialAccountLockout: Boolean(settings.disableTutorialAccountLockout),
-      logLocations: {
-        errorLog: '~/Library/Logs/entry.err.log',
-        outputLog: '~/Library/Logs/entry.out.log',
+      logging: deps.systemLogger?.getLogDestination?.() || {
+        manager: 'foreground',
+        destination: 'console',
+        stdout: 'process stdout',
+        stderr: 'process stderr',
       },
       compatibility: evaluateCompatibilityMatrix(),
       modules: DIAGNOSTIC_MODULES,

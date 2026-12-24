@@ -6,8 +6,22 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
+import { backup, DatabaseSync } from 'node:sqlite';
 import { createDatabase } from '../ledger/db.js';
 import { createCatalog, DEFAULT_DATA_DIR, slugifySystemName } from './catalog.js';
+import { resolveCatalogStoragePath } from '../../security/catalog-paths.js';
+import { withAsyncResourceScope } from '../../utils/async-resource-scope.js';
+
+function filesystemEntryExists(targetPath) {
+  try {
+    fs.lstatSync(targetPath);
+    return true;
+  } catch (error) {
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return false;
+    throw error;
+  }
+}
 
 /**
  * Opens the Catalog manager for `dataDir`.
@@ -15,30 +29,119 @@ import { createCatalog, DEFAULT_DATA_DIR, slugifySystemName } from './catalog.js
  * automatically splits every ledger in `ledger.db` into its own `systems/<slug>.db`
  * while preserving `ledger.db.pre-split.bak` untouched as a safety backup.
  */
-export function openOrMigrateCatalog(dataDir = DEFAULT_DATA_DIR) {
+export function createCatalogMigrationOpener({
+  onCheckpoint = () => {},
+  createCatalogInstance = createCatalog,
+} = {}) {
+  if (typeof onCheckpoint !== 'function') {
+    throw new TypeError('Catalog migration checkpoint must be a function.');
+  }
+  if (typeof createCatalogInstance !== 'function') {
+    throw new TypeError('Catalog migration factory must be a function.');
+  }
+
+  return async function openOrMigrateCatalog(dataDir = DEFAULT_DATA_DIR, catalogOptions = {}) {
   const resolvedDataDir = path.resolve(dataDir);
-  const catalogDbPath = path.join(resolvedDataDir, 'catalog.db');
-  const legacyDbPath = path.join(resolvedDataDir, 'ledger.db');
-  const legacyAttachmentsDir = path.join(resolvedDataDir, 'attachments');
-
-  if (fs.existsSync(catalogDbPath) || !fs.existsSync(legacyDbPath)) {
-    return createCatalog(resolvedDataDir);
+  fs.mkdirSync(resolvedDataDir, { recursive: true });
+  const catalogPath = (relativePath, label) =>
+    resolveCatalogStoragePath(resolvedDataDir, relativePath, label);
+  const catalogDatabasePath = (relativePath, label) => {
+    const databasePath = catalogPath(relativePath, label);
+    catalogPath(relativePath + '-wal', label + ' WAL sidecar');
+    catalogPath(relativePath + '-shm', label + ' SHM sidecar');
+    catalogPath(relativePath + '-journal', label + ' journal sidecar');
+    return databasePath;
+  };
+  const catalogDbPath = catalogDatabasePath('catalog.db', 'Catalog database path');
+  const migrationStateRelativePath = '.legacy-catalog-migration.json';
+  const migrationStatePath = catalogPath(migrationStateRelativePath, 'Legacy Catalog migration state path');
+  if (filesystemEntryExists(migrationStatePath)) {
+    let migrationState;
+    try {
+      migrationState = JSON.parse(fs.readFileSync(migrationStatePath, 'utf8'));
+    } catch {
+      throw new Error('Legacy Catalog migration state is unreadable; refusing normal Catalog startup.');
+    }
+    if (
+      migrationState?.version !== 1 ||
+      migrationState?.status !== 'completed' ||
+      typeof migrationState.migrationId !== 'string' ||
+      !migrationState.migrationId
+    ) {
+      throw new Error('Legacy Catalog migration is incomplete or invalid; recovery is required before startup.');
+    }
+    if (!fs.existsSync(catalogDbPath)) {
+      throw new Error('Legacy Catalog migration is marked completed but catalog.db is missing.');
+    }
+    return createCatalogInstance(resolvedDataDir, catalogOptions);
+  }
+  if (fs.existsSync(catalogDbPath)) {
+    return createCatalog(resolvedDataDir, catalogOptions);
   }
 
-  fs.mkdirSync(path.join(resolvedDataDir, 'systems'), { recursive: true });
+  const legacyDbPath = catalogDatabasePath('ledger.db', 'Legacy database path');
+  if (!fs.existsSync(legacyDbPath)) {
+    return createCatalog(resolvedDataDir, catalogOptions);
+  }
+  const legacyAttachmentsDir = catalogPath('attachments', 'Legacy attachments directory');
+  const systemsDir = catalogPath('systems', 'Catalog systems directory');
+  const backupPath = catalogPath('ledger.db.pre-split.bak', 'Legacy database backup path');
 
-  // 1. Preserve a clean backup of the legacy database
-  const backupPath = path.join(resolvedDataDir, 'ledger.db.pre-split.bak');
-  if (!fs.existsSync(backupPath)) {
-    fs.copyFileSync(legacyDbPath, backupPath);
+  if (fs.existsSync(backupPath)) {
+    throw new Error('Legacy database backup destination already exists; refusing migration.');
   }
 
-  // 2. Open legacy DB (also runs any pending schema migrations cleanly)
-  const legacyDb = createDatabase(legacyDbPath, { attachmentsDir: legacyAttachmentsDir });
+  // Take a SQLite-consistent online snapshot before createDatabase() can change
+  // journal mode or apply schema migrations to the legacy source.
+  const migrationId = crypto.randomUUID();
+  const snapshotRelativePath = `.${migrationId}.legacy-snapshot.db`;
+  const workingDbRelativePath = `.${migrationId}.migration-work.db`;
+  const workingAttachmentsRelativePath = `.${migrationId}.migration-work-attachments`;
+  const snapshotPath = catalogPath(snapshotRelativePath, 'Legacy migration snapshot path');
+  const workingDbPath = catalogDatabasePath(workingDbRelativePath, 'Legacy migration working database path');
+  const workingAttachmentsDir = catalogPath(
+    workingAttachmentsRelativePath,
+    'Legacy migration working attachments directory'
+  );
+  const workingArtifacts = [
+    snapshotPath,
+    ...['', '-wal', '-shm', '-journal', '.pre-v6.bak'].map((suffix) =>
+      catalogPath(workingDbRelativePath + suffix, 'Legacy migration working database artifact path')
+    ),
+    workingAttachmentsDir,
+  ];
+  if (workingArtifacts.some(filesystemEntryExists)) {
+    throw new Error('Legacy migration working path already exists; refusing to reuse an existing artifact.');
+  }
+  // Claim this migration attempt durably before creating any working artifacts
+  // or publishing the legacy backup. An existing marker is never overwritten.
+  const migrationStartedAt = new Date().toISOString();
+  const migrationStateFd = fs.openSync(migrationStatePath, 'wx', 0o600);
+  try {
+    fs.writeFileSync(
+      migrationStateFd,
+      JSON.stringify({ version: 1, status: 'in_progress', migrationId, startedAt: migrationStartedAt }) + '\n'
+    );
+    fs.fsyncSync(migrationStateFd);
+  } finally {
+    fs.closeSync(migrationStateFd);
+  }
+
+  const sourceDb = new DatabaseSync(legacyDbPath, { readOnly: true });
+  try {
+    await backup(sourceDb, snapshotPath);
+  } finally {
+    sourceDb.close();
+  }
+  fs.copyFileSync(snapshotPath, workingDbPath, fs.constants.COPYFILE_EXCL);
+
+  // Schema setup/migrations run only against the private working copy.
+  const legacyDb = createDatabase(workingDbPath, { attachmentsDir: workingAttachmentsDir });
   let legacyLedgers = [];
   let legacyAdmins = [];
   let legacySysSettings = null;
   let legacyUserAccess = new Map();
+  const legacyAttachmentKeys = new Map();
 
   try {
     legacyLedgers = legacyDb
@@ -49,6 +152,17 @@ export function openOrMigrateCatalog(dataDir = DEFAULT_DATA_DIR) {
          FROM ledgers ORDER BY id ASC`
       )
       .all();
+
+    for (const ledger of legacyLedgers) {
+      const ledgerId = Number(ledger.id);
+      legacyAttachmentKeys.set(
+        ledgerId,
+        legacyDb
+          .prepare('SELECT DISTINCT storage_key AS storageKey FROM entry_attachments WHERE ledger_id = ?')
+          .all(ledgerId)
+          .map((row) => row.storageKey)
+      );
+    }
 
     legacyAdmins = legacyDb
       .prepare(
@@ -85,112 +199,201 @@ export function openOrMigrateCatalog(dataDir = DEFAULT_DATA_DIR) {
     legacyDb.close();
   }
 
-  // 3. Create catalog.db without auto-seeding default system yet
-  const catalog = createCatalog(resolvedDataDir, { skipAutoSeed: true });
-
-  // Carry over existing admin user(s) into catalog_users so current passwords work immediately
-  for (const adm of legacyAdmins) {
-    catalog.seedCatalogAdminFromHash(adm);
+  // Preflight every migration destination before creating Catalog or copying any tenant data.
+  // Existing destinations are treated as conflicts: this migration is not a resume/overwrite
+  // operation, and silently merging with a partial prior attempt could mix tenant data.
+  if (fs.existsSync(systemsDir) && !fs.lstatSync(systemsDir).isDirectory()) {
+    throw new Error('Catalog systems destination is not a directory.');
   }
-  catalog.ensureDefaultCatalogAdmin();
-
-  if (legacySysSettings) {
-    try {
-      catalog.updateCatalogSettings(legacySysSettings, 'migration');
-    } catch {
-      // keep AU defaults if legacy had INTL
-    }
-  }
-
   const usedSlugs = new Set();
-  for (const led of legacyLedgers) {
-    const baseSlug = slugifySystemName(led.name);
+  const migrationPlan = legacyLedgers.map((ledger) => {
+    const baseSlug = slugifySystemName(ledger.name);
     let slug = baseSlug;
     let suffix = 2;
     while (usedSlugs.has(slug)) {
       slug = `${baseSlug}-${suffix}`;
-      suffix++;
+      suffix += 1;
     }
     usedSlugs.add(slug);
 
     const dbFilename = `${slug}.db`;
-    const attachmentsDirname = path.join(slug, 'attachments');
-    const targetDbPath = path.join(catalog.systemsDir, dbFilename);
-    const targetAttDir = path.join(catalog.systemsDir, attachmentsDirname);
-    fs.mkdirSync(targetAttDir, { recursive: true });
-
-    // Clone legacy DB and prune everything belonging to other ledgers
-    fs.copyFileSync(legacyDbPath, targetDbPath);
-    const sysDb = createDatabase(targetDbPath, { attachmentsDir: targetAttDir });
-    try {
-      const keepId = Number(led.id);
-      const otherIds = legacyLedgers
-        .map((l) => Number(l.id))
-        .filter((id) => id !== keepId);
-
-      // Copy matching attachment files for this ledger
-      const attKeys = sysDb
-        .prepare('SELECT DISTINCT storage_key AS storageKey FROM entry_attachments WHERE ledger_id = ?')
-        .all(keepId)
-        .map((r) => r.storageKey);
-      for (const key of attKeys) {
-        const src = path.join(legacyAttachmentsDir, key);
-        const dst = path.join(targetAttDir, key);
-        if (fs.existsSync(src) && !fs.existsSync(dst)) {
-          fs.copyFileSync(src, dst);
-        }
-      }
-
-      sysDb.exec('BEGIN IMMEDIATE;');
-      try {
-        for (const oid of otherIds) {
-          sysDb.prepare('DELETE FROM journal_entries WHERE ledger_id = ?').run(oid);
-          sysDb.prepare('DELETE FROM accounts WHERE ledger_id = ?').run(oid);
-          sysDb.prepare('DELETE FROM ledgers WHERE id = ?').run(oid);
-        }
-
-        // Prune users who did not have access to this ledger
-        const allUsers = sysDb
-          .prepare('SELECT id, role, all_systems_access AS allSystemsAccess FROM users')
-          .all();
-        for (const u of allUsers) {
-          const uid = Number(u.id);
-          const allowed =
-            u.role === 'admin' ||
-            Boolean(u.allSystemsAccess) ||
-            (legacyUserAccess.get(uid)?.has(keepId) ?? false);
-          if (!allowed) {
-            sysDb.prepare('DELETE FROM users WHERE id = ?').run(uid);
-          }
-        }
-        sysDb.prepare('DELETE FROM sessions').run();
-        sysDb.prepare('UPDATE users SET all_systems_access = 1').run();
-        sysDb.prepare('DELETE FROM user_ledger_access').run();
-        sysDb.exec('COMMIT;');
-      } catch (err) {
-        sysDb.exec('ROLLBACK;');
-        throw err;
-      }
-    } finally {
-      sysDb.close();
+    const attachmentsDirname = path.posix.join(slug, 'attachments');
+    const targetDbPath = catalogDatabasePath(`systems/${dbFilename}`, 'Migrated Books database path');
+    const targetAttDir = catalogPath(`systems/${attachmentsDirname}`, 'Migrated attachments directory');
+    if (fs.existsSync(targetDbPath) || fs.existsSync(targetDbPath + '-wal') ||
+        fs.existsSync(targetDbPath + '-shm') || fs.existsSync(targetDbPath + '-journal') ||
+        fs.existsSync(targetAttDir)) {
+      throw new Error(`Migration destination already exists for ledger ${Number(ledger.id)}; refusing partial migration.`);
     }
 
-    const isTutorial = /^tutorial:/i.test(led.name);
-    catalog.registerExistingSystemFile({
-      slug,
-      name: led.name,
-      dbFilename,
-      attachmentsDirname,
-      currency: led.currency || 'AUD',
-      accountingMethod: led.accountingMethod || 'accrual',
-      fiscalYearStart: led.fiscalYearStart || '',
-      fiscalYearEnd: led.fiscalYearEnd || '',
-      description: led.description || '',
-      isArchived: Boolean(led.isArchived),
-      isTutorial,
-    });
-  }
+    const attachmentCopies = [];
+    for (const key of legacyAttachmentKeys.get(Number(ledger.id)) || []) {
+      const sourcePath = fs.existsSync(legacyAttachmentsDir)
+        ? resolveCatalogStoragePath(legacyAttachmentsDir, key, 'Legacy attachment source path')
+        : null;
+      const destinationPath = catalogPath(
+        `systems/${attachmentsDirname}/${key}`,
+        'Migrated attachment destination path'
+      );
+      if (sourcePath && fs.existsSync(sourcePath)) {
+        const sourceStat = fs.lstatSync(sourcePath);
+        if (sourceStat.isSymbolicLink() || !sourceStat.isFile()) {
+          throw new Error('Legacy attachment is a symbolic link or unsupported filesystem entry.');
+        }
+      }
+      attachmentCopies.push({ sourcePath, destinationPath });
+    }
+    return { ledger, slug, dbFilename, attachmentsDirname, targetDbPath, targetAttDir, attachmentCopies };
+  });
 
-  catalog.ensureDefaultSystemExists();
-  return catalog;
+  // Publish the immutable online snapshot only after all tenant destinations pass preflight.
+  // Hard-link publication is atomic and fails if an operator backup appeared
+  // after preflight; unlike rename(), it cannot silently replace that file.
+  fs.linkSync(snapshotPath, backupPath);
+  fs.unlinkSync(snapshotPath);
+  onCheckpoint('after-backup-publication', { migrationId });
+  fs.mkdirSync(systemsDir, { recursive: true });
+
+  // Create catalog.db without auto-seeding default system yet.
+  return withAsyncResourceScope(async (resources) => {
+    const catalog = createCatalogInstance(resolvedDataDir, { ...catalogOptions, skipAutoSeed: true });
+    const catalogOwnership = resources.defer(() => catalog.closeAll());
+    onCheckpoint('after-catalog-creation', { migrationId });
+
+    // Carry over existing admin user(s) into catalog_users so current passwords work immediately
+    for (const adm of legacyAdmins) {
+      catalog.seedCatalogAdminFromHash(adm);
+    }
+    catalog.ensureDefaultCatalogAdmin();
+
+    if (legacySysSettings) {
+      try {
+        catalog.updateCatalogSettings(legacySysSettings, 'migration');
+      } catch {
+        // keep AU defaults if legacy had INTL
+      }
+    }
+
+    for (const plan of migrationPlan) {
+      const { ledger: led, slug, dbFilename, attachmentsDirname, targetDbPath, targetAttDir, attachmentCopies } = plan;
+      fs.mkdirSync(targetAttDir, { recursive: true });
+
+      // Clone legacy DB and prune everything belonging to other ledgers
+      fs.copyFileSync(workingDbPath, targetDbPath);
+      onCheckpoint('after-tenant-database-copy', { migrationId, ledgerId: Number(led.id), slug });
+      const sysDb = createDatabase(targetDbPath, { attachmentsDir: targetAttDir });
+      try {
+        const keepId = Number(led.id);
+        const otherIds = legacyLedgers
+          .map((l) => Number(l.id))
+          .filter((id) => id !== keepId);
+
+        // Copy matching attachment files for this ledger
+        for (const { sourcePath, destinationPath } of attachmentCopies) {
+          if (sourcePath && fs.existsSync(sourcePath) && !fs.existsSync(destinationPath)) {
+            fs.mkdirSync(path.dirname(destinationPath), { recursive: true });
+            fs.copyFileSync(sourcePath, destinationPath);
+          }
+        }
+        onCheckpoint('after-tenant-attachment-copy', { migrationId, ledgerId: Number(led.id), slug });
+
+        sysDb.exec('BEGIN IMMEDIATE;');
+        try {
+          for (const oid of otherIds) {
+            sysDb.prepare('DELETE FROM journal_entries WHERE ledger_id = ?').run(oid);
+            sysDb.prepare('DELETE FROM accounts WHERE ledger_id = ?').run(oid);
+            sysDb.prepare('DELETE FROM ledgers WHERE id = ?').run(oid);
+          }
+
+          // Prune users who did not have access to this ledger
+          const allUsers = sysDb
+            .prepare('SELECT id, role, all_systems_access AS allSystemsAccess FROM users')
+            .all();
+          for (const u of allUsers) {
+            const uid = Number(u.id);
+            const allowed =
+              u.role === 'admin' ||
+              Boolean(u.allSystemsAccess) ||
+              (legacyUserAccess.get(uid)?.has(keepId) ?? false);
+            if (!allowed) {
+              sysDb.prepare('DELETE FROM users WHERE id = ?').run(uid);
+            }
+          }
+          sysDb.prepare('DELETE FROM sessions').run();
+          sysDb.prepare('UPDATE users SET all_systems_access = 1').run();
+          sysDb.prepare('DELETE FROM user_ledger_access').run();
+          sysDb.exec('COMMIT;');
+        } catch (err) {
+          sysDb.exec('ROLLBACK;');
+          throw err;
+        }
+      } finally {
+        sysDb.close();
+      }
+      onCheckpoint('after-tenant-pruning', { migrationId, ledgerId: Number(led.id), slug });
+
+      const isTutorial = /^tutorial:/i.test(led.name);
+      catalog.registerExistingSystemFile({
+        slug,
+        name: led.name,
+        dbFilename,
+        attachmentsDirname,
+        currency: led.currency || 'AUD',
+        accountingMethod: led.accountingMethod || 'accrual',
+        fiscalYearStart: led.fiscalYearStart || '',
+        fiscalYearEnd: led.fiscalYearEnd || '',
+        description: led.description || '',
+        isArchived: Boolean(led.isArchived),
+        isTutorial,
+      });
+      onCheckpoint('after-tenant-registration', { migrationId, ledgerId: Number(led.id), slug });
+    }
+
+    catalog.ensureDefaultSystemExists();
+    // createDatabase() may create this private pre-v6 snapshot while upgrading
+    // an older working copy. It is owned by this attempt because all UUID paths
+    // were verified absent before any migration artifacts were created.
+    for (const suffix of ['', '-wal', '-shm', '-journal', '.pre-v6.bak']) {
+      fs.rmSync(workingDbPath + suffix, { force: true });
+    }
+    fs.rmSync(snapshotPath, { force: true });
+    fs.rmSync(workingAttachmentsDir, { recursive: true, force: true });
+    onCheckpoint('after-working-artifact-cleanup', { migrationId });
+
+    // Atomically publish completion only after tenant registration and owned
+    // working-artifact cleanup have succeeded. A crash before rename leaves the
+    // durable in_progress marker, so restart fails closed.
+    const completedStateRelativePath = `.${migrationId}.migration-state.tmp`;
+    const completedStatePath = catalogPath(completedStateRelativePath, 'Legacy Catalog migration completion state path');
+    const completedStateFd = fs.openSync(completedStatePath, 'wx', 0o600);
+    try {
+      fs.writeFileSync(
+        completedStateFd,
+        JSON.stringify({
+          version: 1,
+          status: 'completed',
+          migrationId,
+          startedAt: migrationStartedAt,
+          completedAt: new Date().toISOString(),
+        }) + '\n'
+      );
+      fs.fsyncSync(completedStateFd);
+    } finally {
+      fs.closeSync(completedStateFd);
+    }
+    onCheckpoint('before-completion-publication', { migrationId });
+    fs.renameSync(completedStatePath, migrationStatePath);
+    onCheckpoint('after-completion-publication', { migrationId });
+    const dataDirFd = fs.openSync(resolvedDataDir, 'r');
+    try {
+      fs.fsyncSync(dataDirFd);
+    } finally {
+      fs.closeSync(dataDirFd);
+    }
+      resources.release(catalogOwnership);
+      return catalog;
+  });
+  };
 }
+
+export const openOrMigrateCatalog = createCatalogMigrationOpener();

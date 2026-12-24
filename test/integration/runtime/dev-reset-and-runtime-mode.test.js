@@ -47,10 +47,18 @@ test('mode status rejects corrupt saved values', (t) => {
 test('run-entry maps saved development/production modes and defaults safely to production', (t) => {
   const f = fixture(t);
   fs.copyFileSync(path.join(repoRoot, 'scripts/run-entry.sh'), path.join(f.scripts, 'run-entry.sh'));
+  fs.copyFileSync(path.join(repoRoot, 'scripts/start-entry.sh'), path.join(f.scripts, 'start-entry.sh'));
+  fs.copyFileSync(path.join(repoRoot, 'scripts/load-entry-environment.sh'), path.join(f.scripts, 'load-entry-environment.sh'));
+  fs.mkdirSync(path.join(f.root, 'node_modules'));
+  fs.mkdirSync(path.join(f.root, 'src'));
   const stub = path.join(f.bin, 'node');
   fs.writeFileSync(stub, '#!/usr/bin/env bash\nprintf "%s|%s|%s" "$NODE_ENV" "$ENTRY_RELEASE_CHANNEL" "$ENTRY_ALLOW_DESTRUCTIVE_RESET" > "$MODE_CAPTURE"\n');
   fs.chmodSync(stub, 0o755);
   const env = { ...process.env, PATH: `${f.bin}:${process.env.PATH}`, MODE_CAPTURE: path.join(f.root, 'capture') };
+  delete env.NODE_ENV;
+  delete env.ENTRY_RELEASE_CHANNEL;
+  delete env.ENTRY_ALLOW_DESTRUCTIVE_RESET;
+  delete env.ENTRY_ENV_FILE;
   let result = spawnSync('bash', [path.join(f.scripts, 'run-entry.sh')], { cwd: f.root, env, encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr); assert.equal(fs.readFileSync(env.MODE_CAPTURE, 'utf8'), 'production|alpha|0');
   fs.writeFileSync(path.join(f.root, '.entry-runtime-mode'), 'development');

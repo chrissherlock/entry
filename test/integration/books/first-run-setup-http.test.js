@@ -55,14 +55,15 @@ test('#7 + #11: Express API enforces first-run setup, returns X-Request-Id, and 
     assert.equal(setupRes.status, 201);
     const adminCookie = setupRes.headers.get('set-cookie').split(';')[0];
 
-    // 4. Admin diagnostics endpoint returns logPaths and recent errors filtered by requestId
+    // 4. Admin diagnostics endpoint returns the active logging destination and recent errors filtered by requestId
     const diagRes = await fetch(
       `${baseUrl}/api/v1/diagnostics?requestId=${encodeURIComponent(blockedBody.requestId)}`,
       { headers: { Cookie: adminCookie } }
     );
     assert.equal(diagRes.status, 200);
     const diagBody = await diagRes.json();
-    assert.ok(diagBody.logPaths?.errLog);
+    assert.ok(diagBody.logging);
+    assert.ok(['journald', 'files', 'console'].includes(diagBody.logging.destination));
     assert.ok(diagBody.recentErrors.some((e) => e.requestId === blockedBody.requestId));
 
     // 5. Sign in with operational duty to exercise idempotent fiscal-period task creation + replay + payload conflict

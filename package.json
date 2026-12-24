@@ -5,7 +5,7 @@
   "main": "src/index.js",
   "scripts": {
     "start": "bash scripts/run-entry.sh",
-    "dev": "NODE_ENV=development ENTRY_RELEASE_CHANNEL=alpha ENTRY_ALLOW_DESTRUCTIVE_RESET=1 node --watch src/index.js",
+    "dev": "bash scripts/dev-entry.sh",
     "app:start": "bash scripts/entry-ctl.sh start",
     "app:stop": "bash scripts/entry-ctl.sh stop",
     "app:restart": "bash scripts/entry-ctl.sh restart",

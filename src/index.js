@@ -12,6 +12,10 @@ import { openOrMigrateCatalog } from './models/catalog/migrate-to-catalog.js';
 import { createApp } from './app.js';
 import { createGracefulShutdown, validateRuntimeConfig } from './runtime.js';
 
+// Enforce owner-only creation for Catalog data, SQLite files and attachments,
+// even when the server is launched directly rather than through start-entry.sh.
+process.umask(0o077);
+
 const runtimeCheck = validateRuntimeConfig(process.env);
 for (const warning of runtimeCheck.warnings) {
   console.warn(`[config warning] ${warning}`);
@@ -21,28 +25,33 @@ if (!runtimeCheck.ok) {
   process.exit(1);
 }
 
-const PORT = Number(process.env.PORT) || 3000;
-const HOST = process.env.HOST || undefined;
+const PORT = runtimeCheck.config.port;
+const HOST = runtimeCheck.config.host;
 const DATA_DIR = process.env.DATA_DIR
   ? path.resolve(process.env.DATA_DIR)
-  : process.env.DB_PATH
-    ? path.dirname(path.resolve(process.env.DB_PATH))
-    : DEFAULT_DATA_DIR;
+  : DEFAULT_DATA_DIR;
 
-const catalog = openOrMigrateCatalog(DATA_DIR);
-const app = createApp(catalog);
+const catalog = await openOrMigrateCatalog(DATA_DIR, { traceConfig: runtimeCheck.config.tracing });
+const app = createApp(catalog, {
+  nodeEnv: runtimeCheck.config.nodeEnv,
+  disableRateLimit: runtimeCheck.config.disableRateLimit,
+  disableAuthLockout: runtimeCheck.config.disableAuthLockout,
+  trustProxy: runtimeCheck.config.trustProxy,
+  traceConfig: runtimeCheck.config.tracing,
+});
 
 const onListen = () => {
   const displayHost = HOST && HOST !== '0.0.0.0' && HOST !== '::' ? HOST : 'localhost';
   const sysCount = catalog.listSystems({ includeArchived: true }).length;
-  console.log(`Entry bookkeeping server running at http://${displayHost}:${PORT}`);
+  const effectivePort = server.address()?.port ?? PORT;
+  console.log(`Entry bookkeeping server running at http://${displayHost}:${effectivePort}`);
   console.log(`Catalog database: ${catalog.catalogDbPath} (${sysCount} bookkeeping system${sysCount === 1 ? '' : 's'})`);
   console.log(`System databases folder: ${catalog.systemsDir}`);
   if (typeof catalog.isSetupRequired === 'function' && catalog.isSetupRequired()) {
     const tokenFile = catalog.getSetupTokenFilePath?.() || path.join(DATA_DIR, '.first-run-setup-token');
     console.log('');
     console.log('=== FIRST-RUN ADMINISTRATOR SETUP REQUIRED ===');
-    console.log(`Open http://${displayHost}:${PORT} to create your initial named Administrator account.`);
+    console.log(`Open http://${displayHost}:${effectivePort} to create your initial named Administrator account.`);
     console.log(`One-time setup token file (0600): ${tokenFile}`);
     console.log('The token file is deleted automatically as soon as first-run setup completes.');
     console.log('==============================================');

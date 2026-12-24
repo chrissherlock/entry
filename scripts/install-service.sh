@@ -3,7 +3,7 @@
 #
 # Usage:
 #   ./scripts/install-service.sh              # Install & start user service (launchd on macOS, systemd --user on Linux)
-#   sudo ./scripts/install-service.sh --system  # Install & start system-wide systemd service (Linux)
+#   sudo ./scripts/install-service.sh --system --data-dir <path>  # System-wide service (Linux)
 #   ./scripts/install-service.sh --dry-run    # Print rendered config without installing
 #   ./scripts/install-service.sh --status     # Check service status
 #   ./scripts/install-service.sh --restart    # Restart installed startup service
@@ -15,30 +15,96 @@ SCRIPT_DIR="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd -P "$SCRIPT_DIR/.." && pwd)"
 OS_NAME="$(uname -s)"
 
+# Honour an explicitly selected Node runtime for config parsing and service
+# generation. Prepending its directory keeps child tools and service helpers
+# aligned with the selected executable.
+NODE_BIN="${NODE_BIN:-$(command -v node || true)}"
+if [[ -n "$NODE_BIN" ]]; then
+  if [[ ! -x "$NODE_BIN" ]]; then
+    echo "Error: selected Node.js executable is not executable: $NODE_BIN" >&2
+    exit 1
+  fi
+  NODE_BIN_DIR="$(cd -P "$(dirname "$NODE_BIN")" && pwd)"
+  PATH="$NODE_BIN_DIR:$PATH"
+  export NODE_BIN PATH
+fi
+
 MODE="install"
 SYSTEM_WIDE="false"
 DRY_RUN="false"
+DATA_DIR_OVERRIDE=""
+DATA_DIR_OVERRIDE_SET="false"
+DEPLOYMENT_CONFIG="${ENTRY_DEPLOYMENT_CONFIG:-/etc/entry/entry.json}"
 
-for arg in "$@"; do
-  case "$arg" in
-    --system) SYSTEM_WIDE="true" ;;
-    --uninstall) MODE="uninstall" ;;
-    --status) MODE="status" ;;
-    --restart) MODE="restart" ;;
-    --dry-run) DRY_RUN="true" ;;
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --system) SYSTEM_WIDE="true"; shift ;;
+    --data-dir)
+      if [[ $# -lt 2 ]]; then echo "Error: --data-dir requires a path." >&2; exit 2; fi
+      DATA_DIR_OVERRIDE="$2"; DATA_DIR_OVERRIDE_SET="true"; shift 2 ;;
+    --uninstall) MODE="uninstall"; shift ;;
+    --status) MODE="status"; shift ;;
+    --restart) MODE="restart"; shift ;;
+    --dry-run) DRY_RUN="true"; shift ;;
     -h|--help)
       sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
-    *)
-      echo "Unknown argument: $arg" >&2
-      exit 2
-      ;;
+    *) echo "Unknown argument: $1" >&2; exit 2 ;;
   esac
 done
 
+if [[ "$DATA_DIR_OVERRIDE_SET" == "true" && "$SYSTEM_WIDE" != "true" && "$OS_NAME" != "Darwin" ]]; then
+  echo "Error: --data-dir is supported only for macOS user-mode or Linux system-wide installations." >&2
+  exit 2
+fi
+
+USER_ENV_FILE=""
+if [[ "$SYSTEM_WIDE" != "true" ]]; then
+  if [[ -n "${ENTRY_ENV_FILE:-}" ]]; then
+    USER_ENV_FILE="$ENTRY_ENV_FILE"
+    if [[ "$USER_ENV_FILE" != /* ]]; then USER_ENV_FILE="$REPO_DIR/$USER_ENV_FILE"; fi
+    if [[ -L "$USER_ENV_FILE" || ( -e "$USER_ENV_FILE" && ! -f "$USER_ENV_FILE" ) || ! -f "$USER_ENV_FILE" ]]; then
+      echo "Error: configured runtime environment file is missing or unsafe: $USER_ENV_FILE" >&2
+      exit 1
+    fi
+  elif [[ -L "$REPO_DIR/.env" ]]; then
+    echo "Error: refusing to install a service with a symlinked .env file." >&2
+    exit 1
+  elif [[ -f "$REPO_DIR/.env" ]]; then
+    USER_ENV_FILE="$REPO_DIR/.env"
+  fi
+  if [[ -n "$USER_ENV_FILE" ]]; then
+    env_directory="$(dirname "$USER_ENV_FILE")"
+    if [[ "$OS_NAME" == "Darwin" ]]; then
+      read -r file_owner file_mode < <(stat -f '%u %Lp' "$USER_ENV_FILE")
+      read -r directory_owner directory_mode < <(stat -f '%u %Lp' "$env_directory")
+    else
+      read -r file_owner file_mode < <(stat -c '%u %a' "$USER_ENV_FILE")
+      read -r directory_owner directory_mode < <(stat -c '%u %a' "$env_directory")
+    fi
+    if [[ "$file_owner" != "$(id -u)" ]] || (( (8#$file_mode & 077) != 0 )); then
+      echo "Error: user runtime environment file must be service-user-owned and private (0600 or stricter): $USER_ENV_FILE" >&2
+      exit 1
+    fi
+    if [[ "$directory_owner" != "$(id -u)" ]] || (( (8#$directory_mode & 022) != 0 )); then
+      echo "Error: user runtime environment directory must be service-user-owned and not group/other-writable: $env_directory" >&2
+      exit 1
+    fi
+  fi
+fi
+
 escape_sed() {
-  printf '%s' "$1" | sed 's/[&|]/\\&/g'
+  printf '%s' "$1" | sed 's/[\\&|]/\\&/g'
+}
+
+escape_systemd_value() {
+  # Encode systemd-sensitive path characters as C-style escapes.
+  printf '%s' "$1" | sed -e 's,[\\],\\x5c,g' -e 's, ,\\x20,g' -e 's,",\\x22,g' -e 's,%,%%,g'
+}
+
+escape_plist_value() {
+  printf '%s' "$1" | sed -e 's/&/\\&amp;/g' -e 's/</\\&lt;/g' -e 's/>/\\&gt;/g'
 }
 
 render_template() {
@@ -46,13 +112,41 @@ render_template() {
   local log_dir="$2"
   local svc_user="$3"
   local svc_group="$4"
-  local app_exec="${5:-$REPO_DIR/scripts/start-entry.sh}"
+  local app_exec="${5:-}"
+  if [[ -z "$app_exec" ]]; then app_exec="$REPO_DIR/scripts/start-entry.sh"; fi
+  local data_dir="${6:-}"
+  local env_file="${7:-}"
+  local host="${8:-127.0.0.1}"
+  local port="${9:-3000}"
+  local node_env="${10:-production}"
+  local encoded_repo_dir="$REPO_DIR"
+  local encoded_app_exec="$app_exec"
+  if [[ "$OS_NAME" == "Linux" ]]; then
+    encoded_repo_dir="$(escape_systemd_value "$REPO_DIR")"
+    encoded_app_exec="$(escape_systemd_value "$app_exec")"
+  fi
+  local encoded_data_dir
+  encoded_data_dir="$(escape_systemd_value "$data_dir")"
+  local encoded_env_file="$env_file"
+  if [[ "$OS_NAME" == "Linux" ]]; then
+    encoded_env_file="$(escape_systemd_value "$env_file")"
+  else
+    encoded_env_file="$(escape_plist_value "$env_file")"
+  fi
+  local encoded_host="$(escape_systemd_value "$host")"
+  local encoded_port="$(escape_systemd_value "$port")"
+  local encoded_node_env="$(escape_systemd_value "$node_env")"
   sed \
-    -e "s|__REPO_DIR__|$(escape_sed "$REPO_DIR")|g" \
+    -e "s|__REPO_DIR__|$(escape_sed "$encoded_repo_dir")|g" \
     -e "s|__LOG_DIR__|$(escape_sed "$log_dir")|g" \
     -e "s|__USER__|$(escape_sed "$svc_user")|g" \
     -e "s|__GROUP__|$(escape_sed "$svc_group")|g" \
-    -e "s|__APP_EXEC__|$(escape_sed "$app_exec")|g" \
+    -e "s|__APP_EXEC__|$(escape_sed "$encoded_app_exec")|g" \
+    -e "s|__DATA_DIR__|$(escape_sed "$encoded_data_dir")|g" \
+    -e "s|__ENV_FILE__|$(escape_sed "$encoded_env_file")|g" \
+    -e "s|__HOST__|$(escape_sed "$encoded_host")|g" \
+    -e "s|__PORT__|$(escape_sed "$encoded_port")|g" \
+    -e "s|__NODE_ENV__|$(escape_sed "$encoded_node_env")|g" \
     "$tpl"
 }
 
@@ -64,6 +158,25 @@ if [[ "$OS_NAME" == "Darwin" ]]; then
   APP_EXEC="$APP_BUNDLE/Contents/MacOS/Entry"
   LOG_DIR="$HOME/Library/Logs"
   DOMAIN="gui/$(id -u)"
+
+  # The LaunchAgent runs as this user. Validate its effective DATA_DIR before
+  # creating/chmodding the app wrapper, writing the plist or activating launchd.
+  if [[ "$MODE" == "install" ]]; then
+    if [[ -z "$NODE_BIN" || ! -f "$REPO_DIR/scripts/resolve-data-dir.mjs" || ! -f "$REPO_DIR/scripts/verify-macos-data-path-trust.mjs" ]]; then
+      echo "Error: Node.js and the macOS DATA_DIR trust verifier are required; refusing LaunchAgent installation." >&2
+      exit 1
+    fi
+    DATA_DIR_ARGS=(--install-dir "$REPO_DIR" --environment-file "${USER_ENV_FILE:-/dev/null}")
+    if [[ "$DATA_DIR_OVERRIDE_SET" == "true" ]]; then DATA_DIR_ARGS+=(--data-dir "$DATA_DIR_OVERRIDE"); fi
+    DATA_DIR="$("$NODE_BIN" "$REPO_DIR/scripts/resolve-data-dir.mjs" "${DATA_DIR_ARGS[@]}")"
+    VERIFY_DATA_DIR_ARGS=(--data-dir "$DATA_DIR")
+    DEFAULT_DATA_DIR="$REPO_DIR/src/data"
+    if [[ "$DATA_DIR" == "$DEFAULT_DATA_DIR" && ! -e "$DATA_DIR" && ! -L "$DATA_DIR" ]]; then
+      VERIFY_DATA_DIR_ARGS+=(--allow-missing-target)
+    fi
+    echo "==> Verifying macOS user-mode DATA_DIR trust before LaunchAgent changes..."
+    "$NODE_BIN" "$REPO_DIR/scripts/verify-macos-data-path-trust.mjs" "${VERIFY_DATA_DIR_ARGS[@]}"
+  fi
 
   build_macos_app_wrapper() {
     mkdir -p "$APP_BUNDLE/Contents/MacOS"
@@ -122,15 +235,20 @@ EOF
       ;;
     install)
       if [[ "$DRY_RUN" == "true" ]]; then
-        render_template "$PLIST_TPL" "$LOG_DIR" "$USER" "$(id -gn)" "$APP_EXEC"
+        render_template "$PLIST_TPL" "$LOG_DIR" "$USER" "$(id -gn)" "$APP_EXEC" "" "$USER_ENV_FILE"
         exit 0
       fi
       mkdir -p "$HOME/Library/LaunchAgents" "$LOG_DIR"
       chmod +x "$REPO_DIR/scripts/start-entry.sh"
       build_macos_app_wrapper
-      render_template "$PLIST_TPL" "$LOG_DIR" "$USER" "$(id -gn)" "$APP_EXEC" > "$PLIST_DEST"
+      render_template "$PLIST_TPL" "$LOG_DIR" "$USER" "$(id -gn)" "$APP_EXEC" "" "$USER_ENV_FILE" > "$PLIST_DEST"
       plutil -lint "$PLIST_DEST" >/dev/null
       launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
+      # Clear stale global values from older entry-ctl releases. The plist and
+      # shared environment loader now own the service configuration.
+      for key in NODE_ENV ENTRY_RELEASE_CHANNEL ENTRY_ALLOW_DESTRUCTIVE_RESET HOST PORT DATA_DIR NODE_BIN ENTRY_ENV_FILE; do
+        launchctl unsetenv "$key" 2>/dev/null || true
+      done
       launchctl bootstrap "$DOMAIN" "$PLIST_DEST"
       launchctl kickstart -k "$DOMAIN/$LABEL"
       echo "Installed and started macOS LaunchAgent: $PLIST_DEST (App bundle: $APP_BUNDLE)"
@@ -144,6 +262,140 @@ elif [[ "$OS_NAME" == "Linux" ]]; then
     UNIT_DEST="/etc/systemd/system/entry.service"
     SVC_USER="${SUDO_USER:-$USER}"
     SVC_GROUP="$(id -gn "$SVC_USER")"
+
+    if [[ "$MODE" == "install" ]]; then
+      if [[ -n "$NODE_BIN" ]] && "$NODE_BIN" -e 'process.exit(process.argv[1].includes(String.fromCharCode(92)) ? 0 : 1)' "$REPO_DIR"; then
+        echo "Error: the installation root cannot contain backslashes because Node.js ESM cannot load scripts from such file URLs." >&2
+        exit 1
+      fi
+      CONFIG_READER="$REPO_DIR/scripts/read-deployment-config.mjs"
+      if [[ -z "$NODE_BIN" || ! -f "$CONFIG_READER" ]]; then
+        echo "Error: Node.js and the shared deployment config reader are required for system-wide service installation." >&2
+        exit 1
+      fi
+      if [[ ! "$DEPLOYMENT_CONFIG" = /* ]]; then
+        echo "Error: deployment config path must be absolute: $DEPLOYMENT_CONFIG" >&2
+        exit 1
+      fi
+      CONFIG_READ_ARGS=(--file "$DEPLOYMENT_CONFIG")
+      # A dry-run may inspect a protected temporary fixture; actual activation
+      # requires root and the canonical root-owned system configuration.
+      if [[ "$DRY_RUN" != "true" ]]; then
+        if [[ "$EUID" -ne 0 ]]; then
+          echo "Error: system-wide service installation requires root privileges." >&2
+          exit 1
+        fi
+        CONFIG_READ_ARGS+=(--require-root-owner)
+      fi
+      if ! CONFIG_JSON="$("$NODE_BIN" "$CONFIG_READER" "${CONFIG_READ_ARGS[@]}")"; then
+        echo "Error: invalid or unsafe deployment configuration; refusing service generation." >&2
+        exit 1
+      fi
+      config_value() {
+        printf '%s' "$CONFIG_JSON" | "$NODE_BIN" -e '
+          let source = "";
+          process.stdin.on("data", (chunk) => source += chunk).on("end", () => {
+            const config = JSON.parse(source);
+            const [section, key] = process.argv.slice(1);
+            const value = config[section][key];
+            process.stdout.write(String(value));
+          });
+        ' "$1" "$2"
+      }
+      CONFIG_ROOT="$(config_value installation root)"
+      if [[ ! -d "$CONFIG_ROOT" ]]; then
+        echo "Error: configured installation root does not exist: $CONFIG_ROOT" >&2
+        exit 1
+      fi
+      CONFIG_ROOT_REAL="$(cd -P "$CONFIG_ROOT" && pwd)"
+      if [[ "$CONFIG_ROOT_REAL" != "$REPO_DIR" ]]; then
+        echo "Error: deployment config installation.root does not match this checkout ($REPO_DIR)." >&2
+        exit 1
+      fi
+      SVC_USER="$(config_value service user)"
+      SVC_GROUP="$(config_value service group)"
+      SYSTEMD_DATA_DIR="$(config_value storage dataDirectory)"
+      SYSTEMD_ENV_FILE="$(config_value storage environmentFile)"
+      SYSTEMD_HOST="$(config_value runtime host)"
+      SYSTEMD_PORT="$(config_value runtime port)"
+      SYSTEMD_NODE_ENV="$(config_value runtime nodeEnvironment)"
+      if [[ "$DATA_DIR_OVERRIDE_SET" == "true" ]]; then
+        REQUESTED_DATA_DIR="$("$NODE_BIN" -e 'const path=require("node:path");process.stdout.write(path.resolve(process.argv[1],process.argv[2]))' "$REPO_DIR" "$DATA_DIR_OVERRIDE")"
+        if [[ "$REQUESTED_DATA_DIR" != "$SYSTEMD_DATA_DIR" ]]; then
+          echo "Error: --data-dir must match the persisted deployment config. Use the verified data migration workflow to change storage." >&2
+          exit 1
+        fi
+      fi
+      if [[ "$SVC_USER" == "root" || "$SVC_GROUP" == "root" ]]; then
+        echo "Error: system-wide Entry must run under the configured non-root service user and group." >&2
+        exit 1
+      fi
+      if ! id "$SVC_USER" >/dev/null 2>&1 || ! getent group "$SVC_GROUP" >/dev/null 2>&1; then
+        echo "Error: configured service user/group do not exist." >&2
+        exit 1
+      fi
+      # Direct service-manager invocation must not bypass storage preflight.
+      if [[ "$MODE" == "install" && "$DRY_RUN" != "true" ]]; then
+        if [[ "$SYSTEMD_DATA_DIR" == "/var/lib/entry" ]]; then
+          "$NODE_BIN" "$REPO_DIR/scripts/provision-system-data-dir.mjs" \
+            --data-dir "$SYSTEMD_DATA_DIR" --service-user "$SVC_USER" --service-group "$SVC_GROUP"
+        else
+          "$NODE_BIN" "$REPO_DIR/scripts/validate-external-data-dir.mjs" \
+            --data-dir "$SYSTEMD_DATA_DIR" --service-user "$SVC_USER" --service-group "$SVC_GROUP"
+        fi
+      fi
+      if [[ "$DRY_RUN" != "true" ]]; then
+        if [[ -L "$SYSTEMD_ENV_FILE" || ! -f "$SYSTEMD_ENV_FILE" ]]; then
+          echo "Error: configured runtime environment file is missing or is not a regular file: $SYSTEMD_ENV_FILE" >&2
+          exit 1
+        fi
+        if ! "$NODE_BIN" --input-type=module - "$SYSTEMD_ENV_FILE" "$SVC_GROUP" <<'NODE'
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+const file = process.argv[2];
+const groupName = process.argv[3];
+const group = execFileSync('getent', ['group', groupName], { encoding: 'utf8' }).trim().split(':');
+const groupId = Number(group[2]);
+const fileStat = fs.lstatSync(file);
+if (fileStat.isSymbolicLink() || !fileStat.isFile() || fileStat.uid !== 0
+    || fileStat.gid !== groupId || (fileStat.mode & 0o022) !== 0
+    || (fileStat.mode & 0o007) !== 0 || (fileStat.mode & 0o040) === 0) {
+  console.error('Runtime environment file must be a root-owned, service-group-readable, non-writable regular file with no other-user access.');
+  process.exit(1);
+}
+let directory = path.dirname(file);
+while (true) {
+  const stat = fs.lstatSync(directory);
+  if (stat.isSymbolicLink() || !stat.isDirectory() || stat.uid !== 0 || (stat.mode & 0o022) !== 0) {
+    console.error('Runtime environment parent directories must be root-owned real directories and not group/other-writable.');
+    process.exit(1);
+  }
+  const parent = path.dirname(directory);
+  if (parent === directory) break;
+  directory = parent;
+}
+NODE
+        then
+          echo "Error: configured runtime environment file has unsafe ownership or permissions." >&2
+          exit 1
+        fi
+        if command -v runuser >/dev/null 2>&1; then
+          if ! runuser -u "$SVC_USER" -g "$SVC_GROUP" -- test -r "$SYSTEMD_ENV_FILE"; then
+            echo "Error: configured service user cannot read runtime environment file: $SYSTEMD_ENV_FILE" >&2
+            exit 1
+          fi
+        elif command -v sudo >/dev/null 2>&1; then
+          if ! sudo -n -u "$SVC_USER" -g "$SVC_GROUP" -- test -r "$SYSTEMD_ENV_FILE"; then
+            echo "Error: configured service user cannot read runtime environment file: $SYSTEMD_ENV_FILE" >&2
+            exit 1
+          fi
+        else
+          echo "Error: cannot verify runtime environment file access for the configured service user." >&2
+          exit 1
+        fi
+      fi
+    fi
 
     case "$MODE" in
       status)
@@ -163,12 +415,24 @@ elif [[ "$OS_NAME" == "Linux" ]]; then
         exit 0
         ;;
       install)
+        ACCESS_PREFLIGHT_ARGS=(
+          --install-root "$REPO_DIR"
+          --launcher "$REPO_DIR/scripts/start-entry.sh"
+          --package-json "$REPO_DIR/package.json"
+          --dependencies "$REPO_DIR/node_modules"
+          --environment-file "$SYSTEMD_ENV_FILE"
+          --data-directory "$SYSTEMD_DATA_DIR"
+          --service-user "$SVC_USER"
+          --service-group "$SVC_GROUP"
+        )
         if [[ "$DRY_RUN" == "true" ]]; then
-          render_template "$UNIT_TPL" "" "$SVC_USER" "$SVC_GROUP"
+          "$NODE_BIN" "$REPO_DIR/scripts/verify-system-service-access.mjs" "${ACCESS_PREFLIGHT_ARGS[@]}" --dry-run
+          render_template "$UNIT_TPL" "" "$SVC_USER" "$SVC_GROUP" "" "$SYSTEMD_DATA_DIR" "$SYSTEMD_ENV_FILE" "$SYSTEMD_HOST" "$SYSTEMD_PORT" "$SYSTEMD_NODE_ENV"
           exit 0
         fi
+        "$NODE_BIN" "$REPO_DIR/scripts/verify-system-service-access.mjs" "${ACCESS_PREFLIGHT_ARGS[@]}"
         chmod +x "$REPO_DIR/scripts/start-entry.sh"
-        render_template "$UNIT_TPL" "" "$SVC_USER" "$SVC_GROUP" > "$UNIT_DEST"
+        render_template "$UNIT_TPL" "" "$SVC_USER" "$SVC_GROUP" "" "$SYSTEMD_DATA_DIR" "$SYSTEMD_ENV_FILE" "$SYSTEMD_HOST" "$SYSTEMD_PORT" "$SYSTEMD_NODE_ENV" > "$UNIT_DEST"
         systemctl daemon-reload
         systemctl enable --now entry.service
         echo "Installed and started system-wide systemd unit: $UNIT_DEST"
@@ -199,12 +463,12 @@ elif [[ "$OS_NAME" == "Linux" ]]; then
         ;;
       install)
         if [[ "$DRY_RUN" == "true" ]]; then
-          render_template "$UNIT_TPL" "" "$USER" "$(id -gn)"
+          render_template "$UNIT_TPL" "" "$USER" "$(id -gn)" "" "" "$USER_ENV_FILE"
           exit 0
         fi
         mkdir -p "$UNIT_DIR"
         chmod +x "$REPO_DIR/scripts/start-entry.sh"
-        render_template "$UNIT_TPL" "" "$USER" "$(id -gn)" > "$UNIT_DEST"
+        render_template "$UNIT_TPL" "" "$USER" "$(id -gn)" "" "" "$USER_ENV_FILE" > "$UNIT_DEST"
         systemctl --user daemon-reload
         systemctl --user enable --now entry.service
         echo "Installed and started user systemd unit: $UNIT_DEST"

@@ -39,7 +39,7 @@ test('Phase 12: GET /readyz through createApp supports raw DB and catalog with s
 
   // 2. Multi-system catalog mode
   const catDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-readyz-cat-'));
-  const catalog = openOrMigrateCatalog(catDir);
+  const catalog = await openOrMigrateCatalog(catDir);
   const catServer = await startServer(createApp(catalog));
   try {
     const { port } = catServer.address();

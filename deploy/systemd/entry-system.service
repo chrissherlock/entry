@@ -1,3 +1,4 @@
+
 # System-wide systemd service for Entry (Linux)
 # Install to: /etc/systemd/system/entry.service
 # Replace __USER__, __GROUP__, and __REPO_DIR__ with your values (or run: sudo scripts/install-service.sh --system).
@@ -13,12 +14,21 @@ Wants=network-online.target
 
 [Service]
 Type=simple
+CacheDirectory=entry
 User=__USER__
 Group=__GROUP__
 WorkingDirectory=__REPO_DIR__
-Environment=NODE_ENV=production
-Environment=PORT=3000
-Environment=HOST=127.0.0.1
+Environment=ENTRY_SYSTEM_WIDE=1
+Environment=ENTRY_ENV_FILE=__ENV_FILE__
+Environment=ENTRY_CONFIG_DATA_DIR=__DATA_DIR__
+Environment=DATA_DIR=__DATA_DIR__
+Environment=ENTRY_CONFIG_HOST=__HOST__
+Environment=ENTRY_CONFIG_PORT=__PORT__
+Environment=ENTRY_CONFIG_NODE_ENV=__NODE_ENV__
+Environment=ENTRY_LOG_MODE=journald
+Environment=ENTRY_LOG_MANAGER=systemd
+Environment=ENTRY_LOG_SCOPE=system
+Environment=ENTRY_LOG_UNIT=entry.service
 ExecStart=/usr/bin/env bash __REPO_DIR__/scripts/start-entry.sh
 Restart=on-failure
 RestartSec=3
@@ -31,7 +41,7 @@ StandardError=journal
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
-ReadWritePaths=__REPO_DIR__/data
+ReadWritePaths=__DATA_DIR__
 
 [Install]
 WantedBy=multi-user.target

@@ -1,3 +1,6 @@
+import { isIP } from 'node:net';
+import { parseTraceConfig } from './models/diagnostics/trace-config.js';
+
 /**
  * Process lifecycle and operational resilience utilities shared by `index.js`
  * and `app.js`.
@@ -10,37 +13,105 @@ export function validateRuntimeConfig(env = process.env) {
   const errors = [];
   const warnings = [];
 
-  const nodeEnv = String(env.NODE_ENV || 'development').trim().toLowerCase();
+  const nodeEnvProvided = env.NODE_ENV !== undefined;
+  const nodeEnv = String(nodeEnvProvided ? env.NODE_ENV : 'development').trim().toLowerCase();
+  const supportedNodeEnvs = new Set(['development', 'test', 'production']);
+  if (!nodeEnv) {
+    errors.push('NODE_ENV must be one of development, test, or production when explicitly set; omit it to use development.');
+  } else if (!supportedNodeEnvs.has(nodeEnv)) {
+    errors.push(`NODE_ENV must be one of development, test, or production (got "${env.NODE_ENV}").`);
+  }
   const isProd = nodeEnv === 'production';
 
-  const rawPort = env.PORT !== undefined && env.PORT !== '' ? Number(env.PORT) : 3000;
+  const parseBooleanSetting = (name, defaultValue = false) => {
+    if (env[name] === undefined) return defaultValue;
+    const value = String(env[name]).trim().toLowerCase();
+    if (['1', 'true', 'yes', 'on'].includes(value)) return true;
+    if (['0', 'false', 'no', 'off'].includes(value)) return false;
+    errors.push(`${name} must be one of 1/0, true/false, yes/no, or on/off (got "${env[name]}").`);
+    return defaultValue;
+  };
+  const disableRateLimit = parseBooleanSetting('ENTRY_DISABLE_RATE_LIMIT');
+  const disableAuthLockout = parseBooleanSetting('ENTRY_DISABLE_AUTH_LOCKOUT');
+
+  const portText = env.PORT === undefined ? '3000' : String(env.PORT).trim();
+  const rawPort = /^\d+$/.test(portText) ? Number(portText) : Number.NaN;
   if (!Number.isInteger(rawPort) || rawPort < 0 || rawPort > 65535) {
     errors.push(`PORT must be an integer between 0 and 65535 (got "${env.PORT}").`);
   }
 
-  const rawMinPw =
-    env.ENTRY_MIN_PASSWORD_LENGTH !== undefined && env.ENTRY_MIN_PASSWORD_LENGTH !== ''
-      ? Number(env.ENTRY_MIN_PASSWORD_LENGTH)
-      : 8;
-  if (!Number.isInteger(rawMinPw) || rawMinPw < 8 || rawMinPw > 64) {
-    errors.push(
-      `ENTRY_MIN_PASSWORD_LENGTH must be an integer between 8 and 64 (got "${env.ENTRY_MIN_PASSWORD_LENGTH}").`
-    );
+  const host = env.HOST === undefined ? null : String(env.HOST).trim();
+  if (host !== null && (
+    !host ||
+    host.length > 253 ||
+    /[\s/\\?#]/.test(host) ||
+    (!isIP(host) && !/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\.(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?))*$/i.test(host))
+  )) {
+    errors.push(`HOST must be a valid IP address or DNS hostname without a scheme or port (got "${env.HOST}").`);
   }
 
   const trustProxyRaw = String(env.ENTRY_TRUST_PROXY ?? 'false').trim().toLowerCase();
-  if (trustProxyRaw === 'true' || trustProxyRaw === '*') {
+  let trustProxy = false;
+  if (trustProxyRaw === 'true') {
+    trustProxy = true;
     warnings.push(
-      'ENTRY_TRUST_PROXY is set to a wildcard/boolean true; prefer an explicit hop count (e.g. "1") or loopback subnet.'
+      'ENTRY_TRUST_PROXY=true trusts forwarded headers from any source; configure a specific hop count or trusted proxy IP/subnet whenever possible.'
     );
+  } else if (trustProxyRaw === 'false') {
+    trustProxy = false;
+  } else if (/^\d+$/.test(trustProxyRaw)) {
+    const hops = Number(trustProxyRaw);
+    if (!Number.isSafeInteger(hops) || hops < 0 || hops > 255) {
+      errors.push('ENTRY_TRUST_PROXY hop count must be an integer between 0 and 255.');
+    } else {
+      trustProxy = hops;
+    }
+  } else if (trustProxyRaw) {
+    const entries = trustProxyRaw.split(',').map((entry) => entry.trim());
+    const validAliases = new Set(['loopback', 'linklocal', 'uniquelocal']);
+    const invalidEntries = entries.filter((entry) => {
+      if (!entry) return true;
+      if (validAliases.has(entry)) return false;
+      const slash = entry.lastIndexOf('/');
+      const address = slash === -1 ? entry : entry.slice(0, slash);
+      const prefixText = slash === -1 ? null : entry.slice(slash + 1);
+      const family = isIP(address);
+      if (!family) return true;
+      if (prefixText === null) return false;
+      if (!/^\d+$/.test(prefixText)) return true;
+      const prefix = Number(prefixText);
+      return prefix < 0 || prefix > (family === 4 ? 32 : 128);
+    });
+    if (invalidEntries.length > 0 || entries.length === 0) {
+      errors.push(
+        `ENTRY_TRUST_PROXY must be false/true, a hop count from 0 to 255, or a comma-separated list of IP addresses, CIDRs, loopback, linklocal, or uniquelocal (invalid: "${invalidEntries.join(', ') || trustProxyRaw}").`
+      );
+    } else {
+      trustProxy = entries.join(',');
+      const includesBroadNetwork = entries.some((entry) => {
+        if (entry === 'uniquelocal' || entry === 'linklocal') return true;
+        const slash = entry.lastIndexOf('/');
+        if (slash === -1) return false;
+        const family = isIP(entry.slice(0, slash));
+        const prefix = Number(entry.slice(slash + 1));
+        return (family === 4 && prefix <= 16) || (family === 6 && prefix <= 32);
+      });
+      if (includesBroadNetwork) {
+        warnings.push('ENTRY_TRUST_PROXY includes a broad trusted network; ensure only controlled reverse proxies can reach the application.');
+      }
+    }
+  } else {
+    errors.push('ENTRY_TRUST_PROXY must not be empty; use false to disable proxy trust.');
   }
 
-  if (isProd && env.ENTRY_DISABLE_RATE_LIMIT === '1') {
-    errors.push('ENTRY_DISABLE_RATE_LIMIT=1 is not permitted when NODE_ENV=production.');
+  if (isProd && disableRateLimit) {
+    errors.push('ENTRY_DISABLE_RATE_LIMIT cannot enable a rate-limit bypass when NODE_ENV=production.');
   }
-  if (isProd && env.ENTRY_DISABLE_AUTH_LOCKOUT === '1') {
-    errors.push('ENTRY_DISABLE_AUTH_LOCKOUT=1 is not permitted when NODE_ENV=production.');
+  if (isProd && disableAuthLockout) {
+    errors.push('ENTRY_DISABLE_AUTH_LOCKOUT cannot enable an authentication-lockout bypass when NODE_ENV=production.');
   }
+
+  const tracing = parseTraceConfig(env, errors);
 
   return {
     ok: errors.length === 0,
@@ -48,9 +119,12 @@ export function validateRuntimeConfig(env = process.env) {
     warnings,
     config: {
       nodeEnv,
+      disableRateLimit,
+      disableAuthLockout,
       port: Number.isInteger(rawPort) ? rawPort : 3000,
-      minPasswordLength: Number.isInteger(rawMinPw) ? rawMinPw : 8,
-      trustProxy: trustProxyRaw,
+      host,
+      trustProxy,
+      tracing,
     },
   };
 }
