@@ -2326,6 +2326,25 @@ test('Receivables approval-required preparation persists immutable request witho
 
     const result = service.prepareCreditLimitException(input);
     assert.equal(result.request.status, 'PENDING_APPROVAL');
+    assert.throws(
+      () => service.createInvoice({
+        ...input,
+        creditLimitExceptionPreparation: { reason: input.reason },
+        canPrepareCreditLimitException: true,
+      }),
+      (err) => err instanceof ReceivablesError && err.status === 403 &&
+        err.code === 'CREDIT_EXCEPTION_PREPARATION_CONTEXT_INVALID'
+    );
+    assert.throws(
+      () => service.createInvoice({
+        ...input,
+        lines: [{ description: 'Below the credit limit', quantityMilli: 1000, unitPriceCents: 500, taxCode: 'GST_FREE' }],
+        creditLimitExceptionPreparation: null,
+        canPrepareCreditLimitException: false,
+      }),
+      (err) => err instanceof ReceivablesError && err.status === 409 &&
+        err.code === 'CREDIT_EXCEPTION_REQUEST_PENDING'
+    );
     assert.equal(result.request.preparedBy, preparer.id);
     assert.equal(result.request.policyVersion, 1);
     assert.equal(result.request.invoiceSnapshot.totalCents, 1500);
