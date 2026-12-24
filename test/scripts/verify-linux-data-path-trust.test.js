@@ -378,7 +378,7 @@ linuxTest('batches Linux ACL inspection and binds every ACL block to its exact p
 linuxTest('chunks large Linux ACL batches within the bounded path and argument budget', (t) => {
   const f = fixture(t);
   const objects = [];
-  for (let index = 0; index < 70; index += 1) {
+  for (let index = 0; index < 2100; index += 1) {
     const target = path.join(f.target, 'file-' + String(index).padStart(3, '0'));
     fs.writeFileSync(target, 'db', { mode: 0o600 });
     objects.push({ target, stat: fs.lstatSync(target), objectType: 'file' });
@@ -397,8 +397,8 @@ linuxTest('chunks large Linux ACL batches within the bounded path and argument b
     objects, serviceUid: f.uid, serviceGid: f.gid,
     assertTrustedGroup: () => {}, runner,
   });
-  assert.equal(result.length, 70);
-  assert.equal(calls, 3, '70 objects should be split into 32/32/6 bounded subprocess batches');
+  assert.equal(result.length, 2100);
+  assert.equal(calls, 3, '2,100 objects should be split into 1,024/1,024/52 bounded subprocess batches');
 });
 
 linuxTest('fails closed when a Linux ACL batch omits a requested file header', (t) => {
