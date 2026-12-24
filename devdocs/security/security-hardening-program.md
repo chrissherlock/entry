@@ -893,3 +893,12 @@ Full-unmasked clone now builds a complete inventory of nested attachment source 
 Regression tests cover root-audit failure, stale target preservation, de-identified and full-unmasked success, nested attachment copying, file/directory/nested symlink refusal, and a forced attachment-copy failure after clone storage creation. The rollback test injects a concurrent operator-owned Books WAL sidecar after preflight and confirms that it, a shared operator sentinel and the source system survive while clone-owned paths are removed.
 
 Full hosted Linux CI [#51483237108](https://github.com/chrissherlock/entry/actions/runs/51483237108) passed on source/test commit `26ce54702a047cd257cb5d8a34321b775f4f27fe`: all eight jobs; 1,046 Node tests (1,039 passed, 0 failed, 7 skipped); Playwright 6/6; OCR 2/2; PDF 1/1; dependency audit 0 vulnerabilities.
+
+
+## AC-34 — Direct satellite module provisioning assurance (2026-12-24)
+
+Direct module provisioning audits the complete DATA_DIR before lazy Books/ERP context opening or module openers; validates existing Books, ERP, satellite DB and SQLite sidecar objects as regular non-symlink files; exclusively reserves missing ERP/satellite DBs; and creates missing directories beneath verified parents. Failure rollback is restricted to explicitly tracked DB reservations and directories. Sidecar ownership is not inferred from existence after preflight, preventing deletion of a concurrently created operator-owned sidecar.
+
+Regression coverage verifies audit-before-open, missing Books refusal, partial-preflight rollback, exclusive missing satellite DB creation, repeat-provision preservation of existing business data, invalid Books/ERP/satellite/sidecar object rejection, and a forced module opener failure with a concurrent operator-owned WAL sidecar introduced after preflight. The sidecar and its non-empty parent survive while the attempt-owned DB reservation is removed.
+
+Full hosted Linux CI [#51483870699](https://github.com/chrissherlock/entry/actions/runs/51483870699) passed on source/test commit `ad8502c9f7a18c4f31b9caccd7485edf2fa66941`: all eight jobs; 1,048 Node tests (1,041 passed, 0 failed, 7 skipped); Playwright 6/6; OCR 2/2; PDF 1/1; dependency audit 0 vulnerabilities.
