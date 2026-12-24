@@ -187,8 +187,31 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     `).all(ledger).map(creditLimitPolicyRow);
   }
 
+  function creditExceptionDecisionRow(row) {
+    if (!row || !row.decisionId) return null;
+    return {
+      id: Number(row.decisionId),
+      value: String(row.decision),
+      actor: {
+        type: String(row.decisionActorType),
+        id: String(row.decisionActorId),
+        label: String(row.decisionActorLabel || ''),
+        role: String(row.decisionActorRole || ''),
+        duty: String(row.decisionActorDuty || ''),
+      },
+      reason: String(row.decisionReasonText),
+      decidedAt: String(row.decisionAt),
+      requestId: String(row.decisionRequestId || ''),
+      traceId: String(row.decisionTraceId || ''),
+    };
+  }
+
   function creditExceptionRequestRow(row) {
     if (!row) return null;
+    const decision = creditExceptionDecisionRow(row);
+    const decisionStatus = decision?.value === 'APPROVE'
+      ? (row.status === 'PENDING_APPROVAL' ? 'APPROVED_PENDING_EXECUTION' : String(row.status))
+      : decision?.value === 'REJECT' ? 'REJECTED' : String(row.status);
     return {
       id: Number(row.id),
       ledgerId: Number(row.ledgerId),
@@ -206,6 +229,8 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
       breachSnapshot: JSON.parse(String(row.breachSnapshotJson)),
       reason: String(row.requestReason),
       status: String(row.status),
+      decisionStatus,
+      decision,
       preparedBy: String(row.preparedBy),
       preparedAt: String(row.preparedAt),
       decidedBy: String(row.decidedBy || ''),
@@ -230,11 +255,19 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
       r.prepared_by AS preparedBy, r.prepared_at AS preparedAt,
       r.decided_by AS decidedBy, r.decided_at AS decidedAt,
       r.decision_reason AS decisionReason, r.invoice_id AS invoiceId,
-      r.request_id AS requestId, r.trace_id AS traceId, r.created_at AS createdAt
+      r.request_id AS requestId, r.trace_id AS traceId, r.created_at AS createdAt,
+      d.id AS decisionId, d.decision AS decision,
+      d.actor_type AS decisionActorType, d.actor_id AS decisionActorId,
+      d.actor_label AS decisionActorLabel, d.actor_role AS decisionActorRole,
+      d.actor_duty AS decisionActorDuty, d.reason AS decisionReasonText,
+      d.decided_at AS decisionAt, d.operation_request_id AS decisionRequestId,
+      d.trace_id AS decisionTraceId
     FROM ar_credit_exception_requests r
     JOIN ar_credit_limit_policies p
       ON p.id = r.policy_id AND p.ledger_id = r.ledger_id
       AND p.version = r.policy_version
+    LEFT JOIN ar_credit_exception_decisions d
+      ON d.request_id = r.id AND d.ledger_id = r.ledger_id
   `;
 
   function listCreditLimitExceptionRequests(ledgerId = 1, {
@@ -242,9 +275,9 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
   } = {}) {
     const ledger = positiveInteger(ledgerId, 'ledgerId', { min: 1, max: Number.MAX_SAFE_INTEGER });
     const cleanStatus = String(status || 'PENDING_APPROVAL').trim().toUpperCase();
-    if (!['PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'STALE', 'ALL'].includes(cleanStatus)) {
+    if (!['PENDING_APPROVAL', 'APPROVED_PENDING_EXECUTION', 'APPROVED', 'REJECTED', 'STALE', 'ALL'].includes(cleanStatus)) {
       throw new ReceivablesError(
-        'status must be PENDING_APPROVAL, APPROVED, REJECTED, STALE or ALL.',
+        'status must be PENDING_APPROVAL, APPROVED_PENDING_EXECUTION, APPROVED, REJECTED, STALE or ALL.',
         400,
         'INVALID_CREDIT_EXCEPTION_STATUS'
       );
@@ -256,7 +289,12 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     const rows = db.prepare(`
       ${CREDIT_EXCEPTION_REQUEST_SELECT}
       WHERE r.ledger_id = ?
-        AND (? = 'ALL' OR r.status = ?)
+        AND (? = 'ALL' OR
+          CASE
+            WHEN r.status = 'PENDING_APPROVAL' AND d.decision = 'APPROVE' THEN 'APPROVED_PENDING_EXECUTION'
+            WHEN r.status = 'PENDING_APPROVAL' AND d.id IS NULL THEN 'PENDING_APPROVAL'
+            ELSE r.status
+          END = ?)
         AND (? IS NULL OR r.id < ?)
       ORDER BY r.id DESC
       LIMIT ?
