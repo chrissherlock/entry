@@ -129,6 +129,7 @@ test('Signed Change Packages enforce DEV -> TEST -> PROD verification gate, tamp
     const testPromo = catalog.applyChangePackageToStage(pkg.id, testSys.id, 'admin');
     assert.equal(testPromo.package.status, 'applied_test');
     assert.ok(fs.existsSync(testPromo.backupPath));
+    assert.equal(fs.statSync(testPromo.backupPath).mode & 0o777, 0o600);
     const testCtx = catalog.getSystemContext(testSys.slug);
     assert.ok(testCtx.ledger.listAccounts(1).some((a) => a.code === '6120'));
 
@@ -145,6 +146,7 @@ test('Signed Change Packages enforce DEV -> TEST -> PROD verification gate, tamp
     const prodPromo = catalog.applyChangePackageToStage(pkg.id, prod.id, 'admin');
     assert.equal(prodPromo.package.status, 'applied_prod');
     assert.ok(fs.existsSync(prodPromo.backupPath));
+    assert.equal(fs.statSync(prodPromo.backupPath).mode & 0o777, 0o600);
     assert.ok(prodCtx.ledger.listAccounts(1).some((a) => a.code === '6120'));
 
     // Verify PROD's live journal entry was 100% preserved!
