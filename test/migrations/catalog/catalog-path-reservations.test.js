@@ -843,3 +843,62 @@ test('an overwrite mutation fences a concurrent deletion-intent transition', asy
   );
   catalog.pathReservations.releaseMutationClaim(overwriteClaim);
 });
+
+
+test('a cleanup mutation fences a concurrent provisioning attempt against its claimed namespace', async (t) => {
+  const dataDir = tempDir();
+  let catalog;
+  t.after(async () => {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  catalog = openCatalog(dataDir);
+  const api = catalog.pathReservations;
+  const generation = api.acquire({
+    operationKey: 'cleanup-vs-provisioning-race',
+    erpGuid: 'erp-cleanup-vs-provisioning-race',
+    targets: targets('systems/race/books.db'),
+  });
+  api.transition({
+    generationId: generation.generationId,
+    erpGuid: generation.erpGuid,
+    action: 'activate',
+  });
+  api.transition({
+    generationId: generation.generationId,
+    erpGuid: generation.erpGuid,
+    action: 'cleanup_pending',
+  });
+  const cleanupClaim = api.acquireMutationClaim({
+    generationId: generation.generationId,
+    erpGuid: generation.erpGuid,
+    ownerId: 'cleanup-race-owner',
+    mutationKind: 'cleanup',
+  });
+
+  const barrier = new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT);
+  const barrierState = new Int32Array(barrier);
+  const competingProvision = runWorker({
+    catalogDbPath: catalog.catalogDbPath,
+    barrier,
+    operationKey: 'provision-during-cleanup',
+    erpGuid: 'erp-provision-during-cleanup',
+  });
+  while (Atomics.load(barrierState, 0) === 0) {
+    await new Promise((resolve) => setTimeout(resolve, 1));
+  }
+  api.runFencedMutation(cleanupClaim, () => {
+    Atomics.add(barrierState, 0, 1);
+    Atomics.notify(barrierState, 0);
+  });
+
+  const result = await competingProvision;
+  assert.equal(result.status, 'error');
+  assert.equal(result.code, 'PATH_NAMESPACE_CONFLICT');
+  assert.equal(
+    api.read({ generationId: generation.generationId, erpGuid: generation.erpGuid }).lifecycleState,
+    'cleanup_pending',
+  );
+  api.releaseMutationClaim(cleanupClaim);
+});
