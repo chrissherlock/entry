@@ -34,7 +34,7 @@ export function calculateFixturePlan(profile) {
 }
 
 export function parseBenchmarkArgs(args) {
-  const options = { profileName: 'baseline', keep: false, help: false };
+  const options = { profileName: 'baseline', inspectionMode: 'batch', keep: false, help: false };
   for (let index = 0; index < args.length; index += 1) {
     const option = args[index];
     if (option === '--help' || option === '-h') {
@@ -43,6 +43,13 @@ export function parseBenchmarkArgs(args) {
     }
     if (option === '--keep') {
       options.keep = true;
+      continue;
+    }
+    if (option === '--inspection-mode') {
+      const value = args[index + 1];
+      if (!['single', 'batch'].includes(value)) throw new Error('--inspection-mode requires single or batch.');
+      options.inspectionMode = value;
+      index += 1;
       continue;
     }
     if (option === '--profile') {
@@ -147,9 +154,10 @@ function resolveLinuxServiceIdentity() {
   return { serviceUser: username, serviceGroup: String(group.stdout).trim() };
 }
 
-export function runCatalogStorageTrustBenchmark({ profileName = 'baseline', keep = false } = {}) {
+export function runCatalogStorageTrustBenchmark({ profileName = 'baseline', inspectionMode = 'batch', keep = false } = {}) {
   const profile = BENCHMARK_PROFILES[profileName];
   if (!profile) throw new Error('Unknown benchmark profile: ' + profileName);
+  if (!['single', 'batch'].includes(inspectionMode)) throw new Error('Unknown inspection mode: ' + inspectionMode);
   const plan = calculateFixturePlan(profile);
   const previousUmask = process.umask(0o077);
   const startedAt = performance.now();
@@ -172,6 +180,7 @@ export function runCatalogStorageTrustBenchmark({ profileName = 'baseline', keep
         runner,
         maxObjects: plan.totalObjects,
         maxDepth: plan.depth,
+        batchInspection: inspectionMode === 'batch',
       });
     } else if (platform === 'darwin') {
       auditor = createCatalogStorageTrustAuditor({
@@ -203,6 +212,7 @@ export function runCatalogStorageTrustBenchmark({ profileName = 'baseline', keep
       commitSha: process.env.GITHUB_SHA || process.env.GIT_COMMIT || null,
       runnerName: process.env.RUNNER_NAME || process.env.GITHUB_RUNNER_NAME || 'local',
       profile: profileName,
+      inspectionMode,
       platform,
       osType: os.type(),
       osRelease: os.release(),
@@ -226,7 +236,7 @@ export function runCatalogStorageTrustBenchmark({ profileName = 'baseline', keep
       rssBytesAfterAudit: process.memoryUsage().rss,
       fixtureRetained: keep,
       dataDir,
-      notes: 'Uses the production createCatalogStorageTrustAuditor and real platform ACL inspector. The benchmark explicitly raises maxObjects only for this measurement; it does not change the production default of 100,000.',
+      notes: 'Uses the production createCatalogStorageTrustAuditor and real platform ACL inspector. Linux single mode invokes getfacl once per object; batch mode batches already-lstat-ed siblings after each parent directory has been inspected. The benchmark explicitly raises maxObjects only for this measurement; it does not change the production default of 100,000.',
     });
     return report;
   } finally {
