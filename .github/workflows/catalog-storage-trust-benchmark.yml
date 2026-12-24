@@ -54,13 +54,20 @@ jobs:
           BENCHMARK_PROFILE: ${{ inputs.profile || (github.ref_name == 'feature/803-catalog-storage-trust-large' && 'large') || (github.ref_name == 'feature/803-catalog-storage-trust-boundary' && 'boundary') || 'baseline' }}
         run: |
           set -euo pipefail
-          node scripts/benchmark-catalog-storage-trust.mjs --profile "$BENCHMARK_PROFILE" \
-            | tee "catalog-storage-trust-linux-$BENCHMARK_PROFILE.json"
+          if [ "$BENCHMARK_PROFILE" = "baseline" ]; then
+            for mode in single batch; do
+              node scripts/benchmark-catalog-storage-trust.mjs --profile "$BENCHMARK_PROFILE" --inspection-mode "$mode" \
+                | tee "catalog-storage-trust-linux-$BENCHMARK_PROFILE-$mode.json"
+            done
+          else
+            node scripts/benchmark-catalog-storage-trust.mjs --profile "$BENCHMARK_PROFILE" --inspection-mode batch \
+              | tee "catalog-storage-trust-linux-$BENCHMARK_PROFILE-batch.json"
+          fi
 
       - name: Upload benchmark report
         uses: actions/upload-artifact@v6
         with:
           name: catalog-storage-trust-linux-${{ inputs.profile || (github.ref_name == 'feature/803-catalog-storage-trust-large' && 'large') || (github.ref_name == 'feature/803-catalog-storage-trust-boundary' && 'boundary') || 'baseline' }}
-          path: catalog-storage-trust-linux-${{ inputs.profile || (github.ref_name == 'feature/803-catalog-storage-trust-large' && 'large') || (github.ref_name == 'feature/803-catalog-storage-trust-boundary' && 'boundary') || 'baseline' }}.json
+          path: catalog-storage-trust-linux-${{ inputs.profile || (github.ref_name == 'feature/803-catalog-storage-trust-large' && 'large') || (github.ref_name == 'feature/803-catalog-storage-trust-boundary' && 'boundary') || 'baseline' }}-*.json
           if-no-files-found: error
           retention-days: 30
