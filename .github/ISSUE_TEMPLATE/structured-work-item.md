@@ -41,7 +41,7 @@ labels: []
 <!-- Existing-issue fixing follows the parent-first, depth-first workflow in the standard. -->
 
 ## Acceptance criteria
-<!-- Testable outcome gates. For substantial work, put the live completion meter at the top of this section and use stable hierarchical group/sub-gate IDs. -->
+<!-- Stable outcome gates and pass conditions only. Put the live completion meter and changing status/evidence in the immediately following Live granular acceptance-gate progress section. -->
 - [ ] **AC-01 —** 
   - [ ] AC-01.1 — 
 - [ ] **AC-02 —** 
