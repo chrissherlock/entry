@@ -364,13 +364,16 @@ export function ensureReceivablesSchema(db) {
       CREATE TABLE IF NOT EXISTS ar_credit_exception_requests (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         ledger_id INTEGER NOT NULL,
-        entity_id TEXT NOT NULL DEFAULT 'default',
+        entity_id TEXT NOT NULL DEFAULT 'default' CHECK (length(trim(entity_id)) > 0),
         customer_id INTEGER NOT NULL REFERENCES ar_customers(id) ON DELETE RESTRICT,
-        invoice_number TEXT NOT NULL,
+        invoice_number TEXT NOT NULL CHECK (length(trim(invoice_number)) > 0),
         policy_id INTEGER NOT NULL REFERENCES ar_credit_limit_policies(id) ON DELETE RESTRICT,
         policy_version INTEGER NOT NULL CHECK (policy_version > 0),
-        invoice_snapshot_json TEXT NOT NULL CHECK (json_valid(invoice_snapshot_json)),
-        breach_snapshot_json TEXT NOT NULL CHECK (json_valid(breach_snapshot_json)),
+        invoice_snapshot_json TEXT NOT NULL
+          CHECK (json_valid(invoice_snapshot_json) AND json_type(invoice_snapshot_json) = 'object'),
+        breach_snapshot_json TEXT NOT NULL
+          CHECK (json_valid(breach_snapshot_json) AND json_type(breach_snapshot_json) = 'array'
+            AND json_array_length(breach_snapshot_json) > 0),
         request_reason TEXT NOT NULL CHECK (length(trim(request_reason)) > 0),
         status TEXT NOT NULL DEFAULT 'PENDING_APPROVAL'
           CHECK (status IN ('PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'STALE')),
