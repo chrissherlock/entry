@@ -186,7 +186,7 @@ test('Issue #780: tutorial reset preflights every system before deleting the fir
     const firstDb = path.join(dataDir, 'systems', first.dbFilename);
     const secondDb = path.join(dataDir, 'systems', second.dbFilename);
 
-    assert.throws(() => catalog.resetTutorialSystems('admin'), (error) => error === unsafe);
+    assert.throws(() => catalog.resetTutorialSystems('admin', { authority: 'catalog-admin', allTutorials: true }), (error) => error === unsafe);
     assert.equal(calls, 2, 'both plans must be preflighted before execution');
     assert.ok(catalog.getSystemById(first.id), 'first Catalog row must remain');
     assert.ok(catalog.getSystemById(second.id), 'second Catalog row must remain');
@@ -337,7 +337,7 @@ test('Issue #780: tutorial reset refreshes every target before deleting the firs
     const firstDb = path.join(dataDir, 'systems', first.dbFilename);
     const secondDb = path.join(dataDir, 'systems', second.dbFilename);
 
-    assert.throws(() => catalog.resetTutorialSystems('admin'), (error) => error === unsafe);
+    assert.throws(() => catalog.resetTutorialSystems('admin', { authority: 'catalog-admin', allTutorials: true }), (error) => error === unsafe);
     assert.equal(calls, 4, 'both initial preflights and both refreshes must complete before deletion');
     assert.ok(catalog.getSystemById(first.id));
     assert.ok(catalog.getSystemById(second.id));
@@ -376,7 +376,7 @@ test('Issue #780: successful multi-system tutorial reset completes every preflig
     const firstDb = path.join(dataDir, 'systems', first.dbFilename);
     const secondDb = path.join(dataDir, 'systems', second.dbFilename);
 
-    const result = catalog.resetTutorialSystems('admin');
+    const result = catalog.resetTutorialSystems('admin', { authority: 'catalog-admin', allTutorials: true });
 
     assert.equal(auditCalls, 6, 'both initial preflights, both pre-delete refreshes and both fenced post-close revalidations must run');
     assert.equal(result.deletedCount, 2);
@@ -730,7 +730,7 @@ test('Issue #783: cleanup quarantines an unexpected target object without deleti
     fs.mkdirSync(dbPath, { mode: 0o700 });
 
     assert.throws(
-      () => catalog.resetTutorialSystems('admin', { systemId: system.id }),
+      () => catalog.resetTutorialSystems('admin', { authority: 'catalog-admin', systemId: system.id }),
       /unsafe symlink or unexpected filesystem object/,
     );
     assert.ok(catalog.getSystemById(system.id), 'tutorial row must remain for operator repair');
@@ -775,7 +775,7 @@ test('Issue #783: tutorial reset keeps cleanup retryable when registration-row d
     `);
 
     assert.throws(
-      () => catalog.resetTutorialSystems('admin', { systemId: system.id }),
+      () => catalog.resetTutorialSystems('admin', { authority: 'catalog-admin', systemId: system.id }),
       /simulated tutorial reset registration deletion failure/,
     );
     assert.ok(catalog.getSystemById(system.id), 'system registration must remain after the failed row deletion');
@@ -787,7 +787,7 @@ test('Issue #783: tutorial reset keeps cleanup retryable when registration-row d
     assert.equal(catalog.pathReservations.readMutationClaim({ generationId }).ownerId, null);
 
     catalog.catalogDb.exec(`DROP TRIGGER ${triggerName}`);
-    const retried = catalog.resetTutorialSystems('admin', { systemId: system.id });
+    const retried = catalog.resetTutorialSystems('admin', { authority: 'catalog-admin', systemId: system.id });
     assert.equal(retried.deletedCount, 1);
     const retired = catalog.pathReservations.read({ generationId, erpGuid });
     assert.equal(retired.lifecycleState, 'retired');
