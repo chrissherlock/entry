@@ -2327,6 +2327,44 @@ test('Receivables approval-required preparation persists immutable request witho
     assert.equal(service.listInvoices(1, { customerId: customer.id }).length, 0);
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_events_outbox').get().n, 0);
 
+    assert.throws(
+      () => service.prepareCreditLimitException({ ...input, invoiceNumber: 'EXCEPTION-NO-CAPABILITY', canPrepareCreditLimitException: false }),
+      (err) => err instanceof ReceivablesError && err.status === 403 &&
+        err.code === 'CREDIT_EXCEPTION_PREPARATION_CAPABILITY_REQUIRED'
+    );
+    assert.throws(
+      () => service.prepareCreditLimitException({
+        ...input, invoiceNumber: 'EXCEPTION-NON-HUMAN',
+        actor: { type: 'service_token', id: 'token:exception.preparer' },
+      }),
+      (err) => err instanceof ReceivablesError && err.status === 403 &&
+        err.code === 'CREDIT_EXCEPTION_HUMAN_REQUIRED'
+    );
+    assert.throws(
+      () => service.prepareCreditLimitException({
+        ...input, invoiceNumber: 'EXCEPTION-NO-BREACH',
+        lines: [{ description: 'Within limit', quantityMilli: 1000, unitPriceCents: 500, taxCode: 'GST_FREE' }],
+      }),
+      (err) => err instanceof ReceivablesError && err.status === 409 &&
+        err.code === 'CREDIT_EXCEPTION_NOT_REQUIRED'
+    );
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_credit_exception_requests').get().n, 1);
+
+    db.exec(`
+      CREATE TRIGGER fail_credit_exception_prepare_audit
+      BEFORE INSERT ON ar_operational_audit
+      WHEN NEW.action = 'credit_limit.exception.prepared'
+      BEGIN SELECT RAISE(ABORT, 'forced credit exception preparation audit failure'); END;
+    `);
+    assert.throws(
+      () => service.prepareCreditLimitException({ ...input, invoiceNumber: 'EXCEPTION-AUDIT-FAILURE' }),
+      /forced credit exception preparation audit failure/
+    );
+    db.exec('DROP TRIGGER fail_credit_exception_prepare_audit');
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_credit_exception_requests').get().n, 1,
+      'request insert must roll back if its audit evidence cannot be committed');
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_events_outbox').get().n, 0);
+
     const audit = service.listOperationalAudit(1, {
       subjectType: 'credit_limit_exception_request', subjectId: result.request.id,
     });
