@@ -5557,9 +5557,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       }
       return null;
     }
-    // Close tenant DB handles first so SQLite can checkpoint/update sidecars,
-    // then repeat platform trust inspection immediately before any deletion.
-    closeSystemContext(plan.slug);
+    // This is the preliminary trust snapshot. Context closure/checkpointing is
+    // deferred until executeSystemCleanupPlan holds the generation mutation claim.
     const manifest = options.storageTrustAuditor.auditTargets(plan.trustTargets, {
       optionalTargets: plan.optionalTrustTargets || [],
     });
@@ -5603,7 +5602,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     });
 
     try {
-      closeSystemContext(plan.slug);
+      pathReservations.runFencedMutation(mutationClaim, () => closeSystemContext(plan.slug));
       // Repeat the complete platform trust audit only after the generation
       // mutation claim is current. The immutable generation plan remains the
       // authority for which paths are eligible for deletion.
@@ -5613,7 +5612,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         throw new Error('The final storage-trust manifest does not exactly cover the generation-owned cleanup plan.');
       }
 
-      notifySystemDeleted(plan.slug, plan.erpGuid);
+      pathReservations.runFencedMutation(mutationClaim, () => notifySystemDeleted(plan.slug, plan.erpGuid));
       const removeFenced = (target, optionsForRemove = {}) =>
         pathReservations.runFencedMutation(mutationClaim, () => fs.rmSync(target, optionsForRemove));
 
@@ -6158,7 +6157,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       fencedMutation = null,
     } = {}) => {
       const mutate = (callback) => fencedMutation ? fencedMutation(callback) : callback();
-      notifySystemDeleted(plan.targetIdentity.slug);
+      if (fencedMutation) fencedMutation(() => notifySystemDeleted(plan.targetIdentity.slug));
+      else notifySystemDeleted(plan.targetIdentity.slug);
       if (!replaceExisting) {
         const generation = assertProvisioningReservation(provisioningReservation);
         if (erpDbBytes && plan.erpDbPath) {
@@ -6314,7 +6314,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       };
 
       try {
-        closeSystemContext(restorePlan.targetIdentity.slug);
+        fencedMutation(() => closeSystemContext(restorePlan.targetIdentity.slug));
         const refreshedRestoreManifest = options.storageTrustAuditor?.auditTargets
           ? options.storageTrustAuditor.auditTargets(restoreTrustTargets, {
             optionalTargets: restorePlan.optionalTrustTargets,
