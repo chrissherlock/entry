@@ -617,6 +617,15 @@ test('generation mutation claims serialize cleanup and restore-overwrite with fe
     generationId: generation.generationId,
     erpGuid: generation.erpGuid,
   });
+  assert.throws(
+    () => api.transition({
+      generationId: generation.generationId,
+      erpGuid: generation.erpGuid,
+      action: 'retire',
+      cleanupProof: proof(terminalGeneration, 'terminally_resolved'),
+    }),
+    (error) => error.code === 'MUTATION_CLAIM_REQUIRED',
+  );
   const retired = api.completeCleanupMutationClaim(
     cleanupClaim,
     proof(terminalGeneration, 'terminally_resolved'),
