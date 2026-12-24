@@ -833,6 +833,24 @@ test('an expired mutation owner cannot commit manual-repair lifecycle state', as
     api.read({ generationId: generation.generationId, erpGuid: generation.erpGuid }).lifecycleState,
     'active',
   );
+
+  const recoveryClaim = api.acquireMutationClaim({
+    generationId: generation.generationId,
+    erpGuid: generation.erpGuid,
+    ownerId: 'manual-repair-recovery-worker',
+    mutationKind: 'restore_overwrite',
+  });
+  assert.equal(recoveryClaim.fencingToken, claim.fencingToken + 1);
+  assert.throws(
+    () => api.markMutationManualRepair(claim, 'RESTORE_PARTIAL_WRITE'),
+    (error) => error.code === 'STALE_MUTATION_CLAIM',
+    'the expired owner must remain fenced after a recovery owner takes over',
+  );
+  api.markMutationManualRepair(recoveryClaim, 'RESTORE_PARTIAL_WRITE');
+  assert.equal(
+    api.read({ generationId: generation.generationId, erpGuid: generation.erpGuid }).lifecycleState,
+    'manual_repair',
+  );
 });
 
 test('an overwrite mutation fences a concurrent deletion-intent transition', async (t) => {
