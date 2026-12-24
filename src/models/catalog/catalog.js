@@ -5843,7 +5843,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     return { deletedId: sys.id, deletedSlug: sys.slug, deletedName: sys.name };
   }
 
-  function resetTutorialSystems(actorUsername = 'admin', options = {}) {
+  function resetTutorialSystems(actorUsername, options = {}) {
     const {
       authority,
       systemId = null,
