@@ -2910,7 +2910,7 @@ test('Receivables approved credit exceptions revalidate and execute atomically',
     const postedLine = db.prepare(
       'SELECT description, quantity_milli AS quantityMilli, unit_price_cents AS unitPriceCents, line_total_cents AS lineTotalCents, tax_code AS taxCode, tax_code_version_id AS taxCodeVersionId FROM ar_invoice_lines WHERE invoice_id = ?'
     ).get(executed.invoice.id);
-    assert.deepEqual(postedLine, {
+    assert.deepEqual({ ...postedLine }, {
       description: request.invoiceSnapshot.lines[0].description,
       quantityMilli: request.invoiceSnapshot.lines[0].quantityMilli,
       unitPriceCents: request.invoiceSnapshot.lines[0].unitPriceCents,
