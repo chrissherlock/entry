@@ -346,6 +346,48 @@ export function createReceivablesApp({
       } catch (err) { handleError(res, req, err); }
     });
 
+  router.post('/api/v1/credit-limit-exception-requests/:id/approve',
+    requireCapability('receivables:credit_limit:approve_override'),
+    requireFinancialIdempotencyKey,
+    (req, res) => {
+      try {
+        const { service } = getContext(req);
+        const result = service.approveCreditLimitExceptionRequest(
+          ledgerIdFor(req),
+          req.params.id,
+          { reason: req.body?.reason },
+          auditActorFor(req),
+          {
+            canDecideCreditLimitException: hasCapability(req, 'receivables:credit_limit:approve_override'),
+            requestId: req.requestId || '',
+            traceId: auditTraceId(),
+          }
+        );
+        res.status(result.stale ? 200 : 202).json({ ...result, requestId: req.requestId || null });
+      } catch (err) { handleError(res, req, err); }
+    });
+
+  router.post('/api/v1/credit-limit-exception-requests/:id/reject',
+    requireCapability('receivables:credit_limit:approve_override'),
+    requireFinancialIdempotencyKey,
+    (req, res) => {
+      try {
+        const { service } = getContext(req);
+        const result = service.rejectCreditLimitExceptionRequest(
+          ledgerIdFor(req),
+          req.params.id,
+          { reason: req.body?.reason },
+          auditActorFor(req),
+          {
+            canDecideCreditLimitException: hasCapability(req, 'receivables:credit_limit:approve_override'),
+            requestId: req.requestId || '',
+            traceId: auditTraceId(),
+          }
+        );
+        res.json({ ...result, requestId: req.requestId || null });
+      } catch (err) { handleError(res, req, err); }
+    });
+
   router.get('/api/v1/customers', (req, res) => {
     try {
       const { service } = getContext(req);
@@ -422,8 +464,10 @@ export function createReceivablesApp({
         requestId: req.requestId || '',
         actor: auditActorFor(req),
         traceId: auditTraceId(),
-        // Internal preparation context is accepted only from the dedicated route.
+        // Internal exception contexts are accepted only from their dedicated routes.
         creditLimitExceptionPreparation: null,
+        creditExceptionApproval: null,
+        canDecideCreditLimitException: false,
         creditLimitWarningAcknowledgement: { reason: req.body?.creditLimitWarningReason },
         canAcknowledgeCreditLimitWarning: hasCapability(req, 'receivables:credit_limit:acknowledge_warning'),
       });
