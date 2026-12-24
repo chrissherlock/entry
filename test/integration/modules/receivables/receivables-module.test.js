@@ -58,6 +58,12 @@ test('Receivables credit exception schema enforces policy history, ledger owners
       1, 4, 'HARD_STOP', '2026-12-24', 'credit.admin', 'Skipped version'
     ), /monotonically/);
 
+    db.prepare(
+      "UPDATE ar_credit_limit_policies SET effective_to = '2026-12-27', closed_by = 'credit.admin', close_reason = 'End test policy interval' WHERE id = ?"
+    ).run(policyOneV2);
+    assert.throws(() => insertPolicy.run(
+      1, 3, 'APPROVAL_REQUIRED', '2026-12-26', 'credit.admin', 'Overlapping policy interval'
+    ), /effective periods cannot overlap/);
     const insertRequest = db.prepare(
       'INSERT INTO ar_credit_exception_requests (ledger_id, customer_id, invoice_number, policy_id, policy_version, invoice_snapshot_json, breach_snapshot_json, request_reason, prepared_by, prepared_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
     );
@@ -76,6 +82,19 @@ test('Receivables credit exception schema enforces policy history, ledger owners
       1, customerTwo, 'EX-CROSS-CUSTOMER', policyOne, 1, snapshot, breach,
       'Cross-ledger customer', 'maker.one', '2026-12-22T00:00:00Z'
     ), /customer must belong/);
+
+    assert.throws(() => insertRequest.run(
+      1, customerOne, 'EX-WRONG-POLICY-VERSION', policyOne, 2, snapshot, breach,
+      'Mismatched policy version', 'maker.one', '2026-12-22T00:00:00Z'
+    ), /request ledger and version/);
+    assert.throws(() => insertRequest.run(
+      1, customerOne, 'EX-WRONG-POLICY-MODE', policyOneV2, 2, snapshot, breach,
+      'Hard-stop policy cannot create exception', 'maker.one', '2026-12-22T00:00:00Z'
+    ), /approval policy/);
+    assert.throws(() => insertRequest.run(
+      1, customerOne, '', policyOne, 1, snapshot, breach,
+      'Missing invoice number', 'maker.one', '2026-12-22T00:00:00Z'
+    ), /CHECK constraint failed/);
 
     const requestOne = Number(insertRequest.run(
       1, customerOne, 'EX-001', policyOne, 1, snapshot, breach,
