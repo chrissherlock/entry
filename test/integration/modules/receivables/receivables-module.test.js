@@ -502,6 +502,12 @@ test('Receivables warning acknowledgement atomically records exact group breache
       creditLimitWarningReason: '', creditLimitWarningAuthorized: true,
     }), (err) => err instanceof ReceivablesError &&
       err.code === 'CREDIT_LIMIT_WARNING_REASON_REQUIRED' && err.status === 400);
+    assert.throws(() => service.createInvoice({
+      ...invoiceInput, invoiceNumber: 'WARN-OBJECT-REASON',
+      creditLimitWarningReason: { text: 'A caller object is not a reason string' },
+      creditLimitWarningAuthorized: true,
+    }), (err) => err instanceof ReceivablesError &&
+      err.code === 'CREDIT_LIMIT_WARNING_REASON_REQUIRED' && err.status === 400);
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ar_invoices WHERE invoice_number LIKE 'WARN-%'").get().n, 2);
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_events_outbox WHERE ledger_id = 7').get().n, 2);
     assert.equal(service.listOperationalAudit(7, { subjectType: 'invoice' }).length, 0);
