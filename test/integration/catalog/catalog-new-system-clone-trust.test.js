@@ -622,3 +622,26 @@ test('mandatory-trust module provisioning failure preserves a sidecar that appea
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+
+test('mandatory-trust first-run setup token is audited and created exclusively with owner-only mode', async () => {
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-setup-token-private-')));
+  let catalog = null;
+  const previousUmask = process.umask();
+  try {
+    const auditor = trustedAuditor(dataDir);
+    catalog = createCatalog(dataDir, { skipAutoSeed: true, requireStorageTrust: true, storageTrustAuditor: auditor });
+    catalog.ensureDefaultCatalogAdmin();
+    const tokenPath = path.join(dataDir, '.first-run-setup-token');
+    const stat = fs.lstatSync(tokenPath);
+    assert.equal(stat.isFile(), true);
+    assert.equal(stat.isSymbolicLink(), false);
+    assert.equal(stat.mode & 0o777, 0o600);
+    assert.ok(auditor.calls >= 2,
+      'factory and setup-token write must both audit the complete DATA_DIR');
+  } finally {
+    await catalog?.closeAll();
+    process.umask(previousUmask);
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
