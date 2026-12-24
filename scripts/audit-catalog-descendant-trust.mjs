@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const INSPECT_BATCH_SIZE = 32;
+const INSPECT_BATCH_SIZE = 1024;
 
 /**
  * Recursively audit a Catalog storage subtree. The platform-specific inspector
