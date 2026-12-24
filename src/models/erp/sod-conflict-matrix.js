@@ -308,6 +308,9 @@ export const DOMAIN_ROLE_TIER_COMPATIBILITY = Object.freeze({
     credit_analyst: Object.freeze(['operator', 'approver', 'owner']),
     collections_specialist: Object.freeze(['operator', 'approver', 'owner']),
     ar_approver: Object.freeze(['approver', 'owner']),
+    credit_warning_acknowledger: Object.freeze(['operator', 'approver', 'owner']),
+    credit_exception_preparer: Object.freeze(['operator', 'approver', 'owner']),
+    credit_exception_approver: Object.freeze(['approver', 'owner']),
   }),
 });
 
