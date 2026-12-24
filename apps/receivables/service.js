@@ -1291,12 +1291,12 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
             throw new ReceivablesError('The credit exception request was already decided; reload and retry.', 409, 'CREDIT_EXCEPTION_REQUEST_NOT_PENDING');
           }
           appendOperationalAudit({
-            ledgerId, entityId: requestRow.entityId, actor: approvalContext.checker,
+            ledgerId, entityId: approvalContext.requestRow.entityId, actor: approvalContext.checker,
             action: 'credit_limit.exception.approved', subjectType: 'credit_exception_request',
             subjectId: approvalContext.requestId, customerId: Number(customerId),
             outboxId: Number(outboxInfo.lastInsertRowid),
             requestId, traceId, reason: approvalContext.decisionReason,
-            before: { status: 'PENDING_APPROVAL', preparedBy: String(requestRow.preparedBy) },
+            before: { status: 'PENDING_APPROVAL', preparedBy: String(approvalContext.requestRow.preparedBy) },
             after: {
               status: 'APPROVED', decidedBy: approvalContext.checker.id, decidedAt,
               invoiceId, invoiceIntent: approvalContext.invoiceIntent,
