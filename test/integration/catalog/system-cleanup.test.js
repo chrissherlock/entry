@@ -21,6 +21,7 @@ test('Issue #96: deleteSystem and resetTutorialSystems clean up erp.db, erp_modu
     const sys = catalog.createSystem({ name: 'Disposable Corp' }, 'admin');
     catalog.getSystemContext(sys.slug);
 
+    const originalGenerationId = sys.pathGenerationId;
     const erpDir = path.join(dataDir, 'erps', sys.erpGuid);
     assert.ok(fs.existsSync(erpDir), 'erpDir should exist before delete');
 
@@ -57,6 +58,10 @@ test('Issue #96: deleteSystem and resetTutorialSystems clean up erp.db, erp_modu
       .prepare('SELECT COUNT(*) AS cnt FROM erp_modules WHERE erp_guid = ?')
       .get(sys.erpGuid).cnt;
     assert.equal(Number(modsAfter), 0, 'erp_modules rows must be deleted');
+    const deletedGeneration = catalog.pathReservations.read({ generationId: originalGenerationId, erpGuid: sys.erpGuid });
+    assert.equal(deletedGeneration.lifecycleState, 'retired');
+    assert.ok(deletedGeneration.claims.every((claim) => claim.state === 'tombstoned'));
+
 
     // Now test resetTutorialSystems cleanup as well
     const tut = catalog.createSystem(
@@ -64,6 +69,7 @@ test('Issue #96: deleteSystem and resetTutorialSystems clean up erp.db, erp_modu
       'admin'
     );
     catalog.getSystemContext(tut.slug);
+    const tutorialGenerationId = tut.pathGenerationId;
     const tutErpDir = path.join(dataDir, 'erps', tut.erpGuid);
     const tutLoanDir = path.join(dataDir, 'apps', 'loans');
     fs.mkdirSync(tutLoanDir, { recursive: true });
@@ -74,6 +80,10 @@ test('Issue #96: deleteSystem and resetTutorialSystems clean up erp.db, erp_modu
     assert.equal(resetRes.deletedCount, 1);
     assert.equal(fs.existsSync(tutErpDir), false, 'tutorial erpDir must be deleted');
     assert.equal(fs.existsSync(tutLoanDb), false, 'tutorial satellite DB must be deleted');
+    const tutorialGeneration = catalog.pathReservations.read({ generationId: tutorialGenerationId, erpGuid: tut.erpGuid });
+    assert.equal(tutorialGeneration.lifecycleState, 'retired');
+    assert.ok(tutorialGeneration.claims.every((claim) => claim.state === 'tombstoned'));
+
   } finally {
     await catalog?.closeAll();
     fs.rmSync(dataDir, { recursive: true, force: true });
@@ -581,3 +591,50 @@ test('Issue #780 AC-17: deleting one system preserves other systems in shared sa
   }
 });
 
+
+
+test('Issue #783: deleteSystem cannot overtake an active restore-overwrite generation claim', async () => {
+  const dataDir = makeTempDir('entry-delete-vs-restore-claim-');
+  let catalog = null;
+  try {
+    catalog = createCatalog(dataDir, { skipAutoSeed: true });
+    const system = catalog.createSystem({
+      name: 'Restore Claim Protected System',
+      provisionModulesNow: false,
+    }, 'admin');
+    const generation = catalog.pathReservations.read({
+      generationId: system.pathGenerationId,
+      erpGuid: system.erpGuid,
+    });
+    const dbPath = path.join(dataDir, 'systems', system.dbFilename);
+    const originalDb = fs.readFileSync(dbPath);
+    const restoreClaim = catalog.pathReservations.acquireMutationClaim({
+      generationId: generation.generationId,
+      erpGuid: generation.erpGuid,
+      ownerId: 'restore-overwrite-integration-owner',
+      mutationKind: 'restore_overwrite',
+    });
+
+    assert.throws(
+      () => catalog.deleteSystem(system.id, 'admin'),
+      (error) => error.code === 'MUTATION_CLAIM_BUSY',
+    );
+    assert.ok(catalog.getSystemById(system.id), 'system row must remain when a restore claim is live');
+    assert.deepEqual(fs.readFileSync(dbPath), originalDb, 'Books database must remain unchanged');
+    assert.equal(
+      catalog.pathReservations.read({ generationId: generation.generationId, erpGuid: generation.erpGuid }).lifecycleState,
+      'active',
+    );
+
+    catalog.pathReservations.releaseMutationClaim(restoreClaim);
+    catalog.deleteSystem(system.id, 'admin');
+    assert.equal(catalog.getSystemById(system.id), null);
+    assert.equal(
+      catalog.pathReservations.read({ generationId: generation.generationId, erpGuid: generation.erpGuid }).lifecycleState,
+      'retired',
+    );
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
