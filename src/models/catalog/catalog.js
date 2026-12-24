@@ -5630,10 +5630,6 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         throw new LedgerError('One or more generation-owned cleanup targets remain after removal; namespace claims are retained.', 409);
       }
 
-      const currentGeneration = pathReservations.read({
-        generationId: plan.generationId,
-        erpGuid: plan.erpGuid,
-      });
       const cleanupProof = {
         proofId: 'cleanup-' + plan.generationId + '-' + mutationClaim.fencingToken,
         evidenceRef: 'catalog-cleanup:' + plan.generationId,
@@ -5667,7 +5663,16 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const initialTrustManifest = preflightSystemCleanupPlan(cleanupPlan);
     const trustManifest = refreshSystemCleanupTrustManifest(cleanupPlan) || initialTrustManifest;
 
-    catalogDb.exec('BEGIN');
+    // Fence the generation before removing its operational row. A live
+    // restore-overwrite claim must finish (or expire) before deletion intent
+    // can make the generation unavailable.
+    pathReservations.transition({
+      generationId: cleanupPlan.generationId,
+      erpGuid: cleanupPlan.erpGuid,
+      action: 'cleanup_pending',
+    });
+
+    catalogDb.exec('BEGIN IMMEDIATE');
     try {
       catalogDb
         .prepare('UPDATE catalog_settings SET default_system_id = NULL, updated_at = ? WHERE id = 1 AND default_system_id = ?')
@@ -5683,6 +5688,15 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       catalogDb.exec('COMMIT');
     } catch (err) {
       catalogDb.exec('ROLLBACK');
+      try {
+        pathReservations.transition({
+          generationId: cleanupPlan.generationId,
+          erpGuid: cleanupPlan.erpGuid,
+          action: 'manual_repair',
+        });
+      } catch {
+        // The generation remains reserved even if the diagnostic transition fails.
+      }
       throw err;
     }
 
