@@ -103,8 +103,10 @@ test('tutorial self-service rejects archived and legacy-name-only tutorial candi
     const archived = catalog.createSystem({ name: 'Archived Tutorial', isTutorial: true, provisionModulesNow: false });
     catalog.setSystemArchived(archived.id, true, 'admin');
     const legacy = catalog.createSystem({ name: 'Mazo Resells legacy label', provisionModulesNow: false });
-    // createSystem leaves the tutorial marker false. The legacy name alone
-    // must not grant self-service authority.
+    const legacyPrefix = catalog.createSystem({ name: 'Tutorial: Legacy Prefix', provisionModulesNow: false });
+    assert.equal(legacy.isTutorial, false, 'a Mazo Resells name must not set tutorial authority');
+    assert.equal(legacyPrefix.isTutorial, false, 'a Tutorial: prefix must not set tutorial authority');
+    // Names are descriptive only; tutorial authority comes from the explicit marker.
     assert.throws(() => catalog.resetTutorialSystems('tutorial-user', {
       authority: 'tutorial-self-service',
       activeSystemId: archived.id,
@@ -113,8 +115,13 @@ test('tutorial self-service rejects archived and legacy-name-only tutorial candi
       authority: 'tutorial-self-service',
       activeSystemId: legacy.id,
     }), /not an eligible Tutorial System/i);
+    assert.throws(() => catalog.resetTutorialSystems('tutorial-user', {
+      authority: 'tutorial-self-service',
+      activeSystemId: legacyPrefix.id,
+    }), /not an eligible Tutorial System/i);
     assert.ok(catalog.getSystemById(archived.id));
     assert.ok(catalog.getSystemById(legacy.id));
+    assert.ok(catalog.getSystemById(legacyPrefix.id));
   } finally {
     await catalog?.closeAll();
     fs.rmSync(tmpDir, { recursive: true, force: true });
