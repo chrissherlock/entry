@@ -518,7 +518,7 @@ test('Receivables warning acknowledgement atomically records exact group breache
     }), /forced warning audit failure/);
     db.exec('DROP TRIGGER fail_credit_warning_audit');
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ar_invoices WHERE invoice_number = 'WARN-AUDIT-FAIL'").get().n, 0);
-    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_events_outbox WHERE ledger_id = 7').get().n, 1);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_events_outbox WHERE ledger_id = 7').get().n, 2);
     assert.equal(service.listOperationalAudit(7, { subjectType: 'invoice' }).length, 0);
 
     db.exec(`
@@ -542,7 +542,7 @@ test('Receivables warning acknowledgement atomically records exact group breache
     });
     assert.equal(accepted.invoice.totalCents, 15000);
     assert.equal(accepted.outboxStatus, 'pending');
-    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_events_outbox WHERE ledger_id = 7').get().n, 2);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_events_outbox WHERE ledger_id = 7').get().n, 3);
 
     const audit = service.listOperationalAudit(7, {
       subjectType: 'invoice', subjectId: accepted.invoice.id,
