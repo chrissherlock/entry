@@ -810,3 +810,71 @@ test('Receivables warning invoice path requires dedicated capability and records
     receivables.closeAll();
   }
 });
+
+
+test('Receivables exception review routes require the dedicated checker capability and derive ledger scope', async () => {
+  let user = { id: 91, username: 'review.operator', role: 'ar_specialist' };
+  let erpGrant = { operationalRole: 'approver', domainRole: 'ar_approver' };
+  const app = express();
+  app.use(express.json());
+  const receivables = createReceivablesApp({
+    express,
+    inMemory: true,
+    requireAuth: (req, _res, next) => {
+      req.user = user;
+      if (erpGrant) {
+        req.ctx = { erpStore: { getUserGrants: () => ({ modules: { receivables: erpGrant } }) } };
+      }
+      next();
+    },
+    requireAppAccess: () => (_req, _res, next) => next(),
+    getLedgerId: () => 7,
+  });
+  app.use('/receivables', receivables);
+  const server = app.listen(0);
+  await new Promise((resolve) => server.once('listening', resolve));
+  const base = `http://127.0.0.1:${server.address().port}/receivables/api/v1/credit-limit-exception-requests`;
+  try {
+    const genericApprover = await fetch(base);
+    assert.equal(genericApprover.status, 403);
+    assert.equal((await genericApprover.json()).code, 'RECEIVABLES_CAPABILITY_REQUIRED');
+
+    erpGrant = { operationalRole: 'operator', domainRole: 'credit_analyst' };
+    const policyManager = await fetch(base);
+    assert.equal(policyManager.status, 403);
+
+    erpGrant = { operationalRole: 'operator', domainRole: 'credit_warning_acknowledger' };
+    const warningActor = await fetch(base);
+    assert.equal(warningActor.status, 403);
+
+    erpGrant = { operationalRole: 'operator', domainRole: 'credit_exception_preparer' };
+    const maker = await fetch(base);
+    assert.equal(maker.status, 403);
+
+    erpGrant = { operationalRole: 'approver', domainRole: 'credit_exception_approver' };
+    const checkerList = await fetch(base);
+    assert.equal(checkerList.status, 200);
+    assert.deepEqual(await checkerList.json(), {
+      requests: [], nextCursor: null, hasMore: false,
+    });
+    const guessedId = await fetch(`${base}/999999`);
+    assert.equal(guessedId.status, 404);
+    assert.equal((await guessedId.json()).code, 'CREDIT_EXCEPTION_REQUEST_NOT_FOUND');
+
+    const invalidStatus = await fetch(`${base}?status=UNRECOGNISED`);
+    assert.equal(invalidStatus.status, 400);
+    assert.equal((await invalidStatus.json()).code, 'INVALID_CREDIT_EXCEPTION_STATUS');
+
+    user = {
+      id: 92, username: 'review.service-token', role: 'service',
+      isServiceToken: true, principalType: 'service_token', tokenId: 92,
+      permissions: ['ar.post', 'journal.approve', 'audit.view'],
+    };
+    erpGrant = null;
+    const serviceToken = await fetch(base);
+    assert.equal(serviceToken.status, 403);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    receivables.closeAll();
+  }
+});
