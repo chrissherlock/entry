@@ -13,8 +13,11 @@ function invalid(message) {
  * is trusted and canonicalized; every existing descendant is inspected with
  * lstat so symlinks and Windows junctions are rejected, not followed.
  *
- * This check does not eliminate check/use races. See issue #673 for the
- * separate race-resistant destructive-operation contract.
+ * This check does not eliminate check/use races or pin filesystem object
+ * identity. Cross-UID protection is supplied by the platform-specific Catalog
+ * storage trust audit and destructive-target preflight. Same-UID, root and
+ * privileged actors remain outside the supported threat model; see
+ * devdocs/security/catalog-storage-hardening.md for the accepted boundary.
  */
 export function resolveCatalogStoragePath(rootDir, relativePath, label = 'Catalog storage path') {
   if (typeof relativePath !== 'string' || !relativePath.trim() || relativePath.includes('\0')) {
