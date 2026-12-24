@@ -192,6 +192,7 @@ export function runCatalogStorageTrustBenchmark({ profileName = 'baseline', insp
         runner,
         maxObjects: plan.totalObjects,
         maxDepth: plan.depth,
+        batchInspection: inspectionMode === 'batch',
       });
     } else {
       throw new Error('The production Catalog storage trust benchmark supports Linux and macOS only.');
