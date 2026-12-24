@@ -547,6 +547,11 @@ export function createCatalogPathReservations({ catalogDb, withCatalogTransactio
     return leaseMs;
   }
 
+  function mutationClaimSnapshot(generationId, leaseMs) {
+    const claim = readMutationClaimInTransaction(generationId);
+    return claim ? Object.freeze({ ...claim, leaseMs }) : null;
+  }
+
   function readMutationClaimInTransaction(generationId) {
     const row = catalogDb.prepare(
       'SELECT generation_id, erp_guid, owner_id, mutation_kind, fencing_token, lease_expires_at, created_at, updated_at FROM catalog_path_mutation_claims WHERE generation_id = ?'
@@ -606,7 +611,7 @@ export function createCatalogPathReservations({ catalogDb, withCatalogTransactio
         catalogDb.prepare(
           'INSERT INTO catalog_path_mutation_claims (generation_id, erp_guid, owner_id, mutation_kind, fencing_token, lease_expires_at, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?, ?)'
         ).run(cleanGenerationId, erpGuid, ownerId, mutationKind, leaseExpiresAt, nowIso, nowIso);
-        return Object.freeze({ ...readMutationClaimInTransaction(cleanGenerationId), leaseMs });
+        return mutationClaimSnapshot(cleanGenerationId, leaseMs);
       }
 
       if (existing.erpGuid !== erpGuid) {
@@ -621,7 +626,7 @@ export function createCatalogPathReservations({ catalogDb, withCatalogTransactio
         catalogDb.prepare(
           'UPDATE catalog_path_mutation_claims SET lease_expires_at = ?, updated_at = ? WHERE generation_id = ? AND owner_id = ? AND fencing_token = ?'
         ).run(leaseExpiresAt, nowIso, cleanGenerationId, ownerId, existing.fencingToken);
-        return readMutationClaimInTransaction(cleanGenerationId);
+        return mutationClaimSnapshot(cleanGenerationId, leaseMs);
       }
 
       const nextToken = existing.fencingToken + 1;
@@ -631,7 +636,7 @@ export function createCatalogPathReservations({ catalogDb, withCatalogTransactio
       if (Number(updated.changes) !== 1) {
         throw new CatalogPathReservationError('MUTATION_CLAIM_STALE', 'The expired mutation claim changed before takeover.', 409);
       }
-      return readMutationClaimInTransaction(cleanGenerationId);
+      return mutationClaimSnapshot(cleanGenerationId, leaseMs);
     });
   }
 
