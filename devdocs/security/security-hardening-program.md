@@ -835,3 +835,19 @@ AC-22 source/test verification was executed as part of the user-run full native 
 The user executed the focused native macOS Catalog trust and cleanup regression batch against PR #801 executable source/test HEAD `b3cf716f536b8a40e004be962dc00f5154d704d0`. The combined run reported 41 tests, 41 passed, 0 failed, 0 cancelled, 0 skipped and 0 todo (976.660417 ms). Coverage includes exact target manifests, optional/missing leaves, normalized duplicates, ancestor/target/descendant scope, outside-root and symlink rejection, aggregate multi-root object budgets, target/depth bounds, explicit inspector attestation, Catalog cleanup ordering, and direct-factory production-mode normalization, missing-root refusal, auditor-root binding and root-audit-before-storage-creation.
 
 This is user-run native macOS focused evidence, not a full-suite or GitHub Actions CI result. Mocked Linux/macOS handoff tests do not establish native Linux host-policy verification. The current 100,000-object/depth-128 defaults remain defensive rather than measured deployment capacity; benchmark and evidence-based limit policy remain tracked under AC-15.7/.8 and issue #803. The path-based approach does not claim general TOCTOU elimination.
+
+
+### 2026-12-24 — Native macOS Catalog destructive-operation integration verification
+
+The user ran the combined Catalog integration batch on exact PR #801 HEAD `bf261745f03a6afa4c44e81a775e92f552b4ae79`:
+
+```sh
+node --test \
+  test/integration/catalog/system-cleanup.test.js \
+  test/integration/catalog/catalog-tutorial-reset.test.js \
+  test/integration/catalog/catalog-backup-restore.test.js
+```
+
+Result: 24 tests, 24 passed, 0 failed, 0 cancelled, 0 skipped, 0 todo; 1,058.348458 ms. The run covered system cleanup and tutorial reset, including complete preflight before mutation, outside-root sentinel preservation, failed post-close refresh, all-targets-before-first-delete ordering, exact/optional manifest enforcement and preservation of unrelated business systems. Backup/restore coverage included round-trip DB/attachments, restore-as-new root-preflight and stale-destination preservation, restore-overwrite preflight preservation, post-close exact-manifest revalidation, pre-restore backup collision preservation, and component-by-component recreation of removed attachment/satellite directories. The standalone tutorial-reset suite also verified that only tutorial databases are removed and real business systems are preserved.
+
+This is focused user-run native macOS evidence on the exact branch HEAD above; it is not a full `npm test` run, GitHub Actions CI, or native Linux host-policy verification. Path-based revalidation narrows the preflight-to-mutation interval but does not eliminate general TOCTOU races. Durable cleanup/recovery, deletion-intent and generation/path-reuse fencing remain with their separately tracked dependency issues.
