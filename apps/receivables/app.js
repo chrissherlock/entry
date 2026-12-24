@@ -422,6 +422,8 @@ export function createReceivablesApp({
         requestId: req.requestId || '',
         actor: auditActorFor(req),
         traceId: auditTraceId(),
+        // Internal preparation context is accepted only from the dedicated route.
+        creditLimitExceptionPreparation: null,
         creditLimitWarningAcknowledgement: { reason: req.body?.creditLimitWarningReason },
         canAcknowledgeCreditLimitWarning: hasCapability(req, 'receivables:credit_limit:acknowledge_warning'),
       });
