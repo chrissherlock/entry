@@ -5605,16 +5605,14 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
     try {
       pathReservations.runFencedMutation(mutationClaim, () => closeSystemContext(plan.slug));
-      // Repeat the complete platform trust audit only after the generation
-      // mutation claim is current. The immutable generation plan remains the
-      // authority for which paths are eligible for deletion.
+      pathReservations.runFencedMutation(mutationClaim, () => notifySystemDeleted(plan.slug, plan.erpGuid));
+      // Repeat the complete platform trust audit after all tenant DB handles
+      // and listeners have closed, while the generation claim is current.
       const finalTrustManifest = preflightSystemCleanupPlan(plan);
       if (options.requireStorageTrust === true &&
           !hasCompleteCleanupTrustManifest(plan, finalTrustManifest)) {
         throw new Error('The final storage-trust manifest does not exactly cover the generation-owned cleanup plan.');
       }
-
-      pathReservations.runFencedMutation(mutationClaim, () => notifySystemDeleted(plan.slug, plan.erpGuid));
       const removeFenced = (target, optionsForRemove = {}) =>
         pathReservations.runFencedMutation(mutationClaim, () => fs.rmSync(target, optionsForRemove));
 
@@ -6160,10 +6158,13 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       createdDirectories = [],
       createdFiles = [],
       fencedMutation = null,
+      notify = true,
     } = {}) => {
       const mutate = (callback) => fencedMutation ? fencedMutation(callback) : callback();
-      if (fencedMutation) fencedMutation(() => notifySystemDeleted(plan.targetIdentity.slug));
-      else notifySystemDeleted(plan.targetIdentity.slug);
+      if (notify) {
+        if (fencedMutation) fencedMutation(() => notifySystemDeleted(plan.targetIdentity.slug));
+        else notifySystemDeleted(plan.targetIdentity.slug);
+      }
       if (!replaceExisting) {
         const generation = assertProvisioningReservation(provisioningReservation);
         if (erpDbBytes && plan.erpDbPath) {
@@ -6320,6 +6321,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
       try {
         fencedMutation(() => closeSystemContext(restorePlan.targetIdentity.slug));
+        fencedMutation(() => notifySystemDeleted(restorePlan.targetIdentity.slug, targetGenerationPlan.erpGuid));
         const refreshedRestoreManifest = options.storageTrustAuditor?.auditTargets
           ? options.storageTrustAuditor.auditTargets(restoreTrustTargets, {
             optionalTargets: restorePlan.optionalTrustTargets,
@@ -6367,6 +6369,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           verifiedDirectories: verifiedRestoreDirectories,
           createdDirectories: restoreCreatedDirectories,
           fencedMutation,
+          notify: false,
         });
 
         // Re-open under the current fencing token, then commit metadata and
