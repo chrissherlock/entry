@@ -7,6 +7,8 @@ on:
       - feature/803-catalog-storage-trust-benchmark
       - feature/803-catalog-storage-trust-large
       - feature/803-catalog-storage-trust-boundary
+      - feature/803-catalog-storage-trust-large-batch
+      - feature/803-catalog-storage-trust-boundary-batch
   workflow_dispatch:
     inputs:
       profile:
@@ -28,7 +30,7 @@ concurrency:
 
 jobs:
   linux-full-path-benchmark:
-    name: Linux full-path trust benchmark (${{ inputs.profile || (github.ref_name == 'feature/803-catalog-storage-trust-large' && 'large') || (github.ref_name == 'feature/803-catalog-storage-trust-boundary' && 'boundary') || 'baseline' }})
+    name: Linux full-path trust benchmark (${{ inputs.profile || (github.ref_name == 'feature/803-catalog-storage-trust-large' && 'large') || (github.ref_name == 'feature/803-catalog-storage-trust-large-batch' && 'large') || (github.ref_name == 'feature/803-catalog-storage-trust-boundary' && 'boundary') || (github.ref_name == 'feature/803-catalog-storage-trust-boundary-batch' && 'boundary') || 'baseline' }})
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -51,7 +53,7 @@ jobs:
 
       - name: Run production-path benchmark
         env:
-          BENCHMARK_PROFILE: ${{ inputs.profile || (github.ref_name == 'feature/803-catalog-storage-trust-large' && 'large') || (github.ref_name == 'feature/803-catalog-storage-trust-boundary' && 'boundary') || 'baseline' }}
+          BENCHMARK_PROFILE: ${{ inputs.profile || (github.ref_name == 'feature/803-catalog-storage-trust-large' && 'large') || (github.ref_name == 'feature/803-catalog-storage-trust-large-batch' && 'large') || (github.ref_name == 'feature/803-catalog-storage-trust-boundary' && 'boundary') || (github.ref_name == 'feature/803-catalog-storage-trust-boundary-batch' && 'boundary') || 'baseline' }}
         run: |
           set -euo pipefail
           if [ "$BENCHMARK_PROFILE" = "baseline" ]; then
@@ -67,8 +69,8 @@ jobs:
       - name: Upload benchmark report
         uses: actions/upload-artifact@v6
         with:
-          name: catalog-storage-trust-linux-${{ inputs.profile || (github.ref_name == 'feature/803-catalog-storage-trust-large' && 'large') || (github.ref_name == 'feature/803-catalog-storage-trust-boundary' && 'boundary') || 'baseline' }}
-          path: catalog-storage-trust-linux-${{ inputs.profile || (github.ref_name == 'feature/803-catalog-storage-trust-large' && 'large') || (github.ref_name == 'feature/803-catalog-storage-trust-boundary' && 'boundary') || 'baseline' }}-*.json
+          name: catalog-storage-trust-linux-${{ inputs.profile || (github.ref_name == 'feature/803-catalog-storage-trust-large' && 'large') || (github.ref_name == 'feature/803-catalog-storage-trust-large-batch' && 'large') || (github.ref_name == 'feature/803-catalog-storage-trust-boundary' && 'boundary') || (github.ref_name == 'feature/803-catalog-storage-trust-boundary-batch' && 'boundary') || 'baseline' }}
+          path: catalog-storage-trust-linux-${{ inputs.profile || (github.ref_name == 'feature/803-catalog-storage-trust-large' && 'large') || (github.ref_name == 'feature/803-catalog-storage-trust-large-batch' && 'large') || (github.ref_name == 'feature/803-catalog-storage-trust-boundary' && 'boundary') || (github.ref_name == 'feature/803-catalog-storage-trust-boundary-batch' && 'boundary') || 'baseline' }}-*.json
           if-no-files-found: error
           retention-days: 30
 
@@ -89,7 +91,7 @@ jobs:
 
       - name: Run production-path benchmark
         env:
-          BENCHMARK_PROFILE: ${{ inputs.profile || (github.ref_name == 'feature/803-catalog-storage-trust-large' && 'large') || (github.ref_name == 'feature/803-catalog-storage-trust-boundary' && 'boundary') || 'baseline' }}
+          BENCHMARK_PROFILE: ${{ inputs.profile || (github.ref_name == 'feature/803-catalog-storage-trust-large' && 'large') || (github.ref_name == 'feature/803-catalog-storage-trust-large-batch' && 'large') || (github.ref_name == 'feature/803-catalog-storage-trust-boundary' && 'boundary') || (github.ref_name == 'feature/803-catalog-storage-trust-boundary-batch' && 'boundary') || 'baseline' }}
         run: |
           set -euo pipefail
           if [ "$BENCHMARK_PROFILE" = "baseline" ]; then
@@ -105,7 +107,7 @@ jobs:
       - name: Upload benchmark report
         uses: actions/upload-artifact@v6
         with:
-          name: catalog-storage-trust-macos-${{ inputs.profile || (github.ref_name == 'feature/803-catalog-storage-trust-large' && 'large') || (github.ref_name == 'feature/803-catalog-storage-trust-boundary' && 'boundary') || 'baseline' }}
-          path: catalog-storage-trust-macos-${{ inputs.profile || (github.ref_name == 'feature/803-catalog-storage-trust-large' && 'large') || (github.ref_name == 'feature/803-catalog-storage-trust-boundary' && 'boundary') || 'baseline' }}-*.json
+          name: catalog-storage-trust-macos-${{ inputs.profile || (github.ref_name == 'feature/803-catalog-storage-trust-large' && 'large') || (github.ref_name == 'feature/803-catalog-storage-trust-large-batch' && 'large') || (github.ref_name == 'feature/803-catalog-storage-trust-boundary' && 'boundary') || (github.ref_name == 'feature/803-catalog-storage-trust-boundary-batch' && 'boundary') || 'baseline' }}
+          path: catalog-storage-trust-macos-${{ inputs.profile || (github.ref_name == 'feature/803-catalog-storage-trust-large' && 'large') || (github.ref_name == 'feature/803-catalog-storage-trust-large-batch' && 'large') || (github.ref_name == 'feature/803-catalog-storage-trust-boundary' && 'boundary') || (github.ref_name == 'feature/803-catalog-storage-trust-boundary-batch' && 'boundary') || 'baseline' }}-*.json
           if-no-files-found: error
           retention-days: 30
