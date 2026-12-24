@@ -37,12 +37,14 @@ export function auditCatalogStorageTargets({
   targets,
   optionalTargets = [],
   inspectObject,
+  inspectObjects,
   fsApi = fs,
   maxObjects = 100_000,
   maxDepth = 128,
 } = {}) {
   if (typeof dataDir !== 'string' || !path.isAbsolute(dataDir)
     || typeof inspectObject !== 'function'
+    || (inspectObjects !== undefined && typeof inspectObjects !== 'function')
     || !Array.isArray(targets) || targets.length === 0
     || !Array.isArray(optionalTargets)
     || !Number.isSafeInteger(maxObjects) || maxObjects < 1
@@ -140,6 +142,7 @@ export function auditCatalogStorageTargets({
       const audited = auditCatalogDescendants({
         root: target,
         inspectObject,
+        inspectObjects,
         fsApi,
         maxObjects: remainingObjectBudget,
         maxDepth: maxDepth - components.length,
@@ -254,6 +257,7 @@ export function createCatalogStorageTrustAuditor({
   }
 
   let inspectObject;
+  let inspectObjects;
   if (platform === 'linux') {
     const context = createLinuxDataPathTrustContext({
       serviceUser, serviceGroup, fsApi, runner, platform,
@@ -264,6 +268,7 @@ export function createCatalogStorageTrustAuditor({
     });
     inspectObject = ({ target, stat, objectType }) =>
       context.inspectObject({ target, stat, objectType });
+    inspectObjects = (objects) => context.inspectObjects(objects);
   } else if (platform === 'darwin') {
     verifyMacOSDataPathTrust({
       target: canonicalDataDir, fsApi, runner, platform, uid, username, groupNameForGid,
@@ -284,7 +289,7 @@ export function createCatalogStorageTrustAuditor({
     dataDir: canonicalDataDir,
     auditTargets(targets, { optionalTargets = [] } = {}) {
       return auditCatalogStorageTargets({
-        dataDir: canonicalDataDir, targets, optionalTargets, inspectObject, fsApi, maxObjects, maxDepth,
+        dataDir: canonicalDataDir, targets, optionalTargets, inspectObject, inspectObjects, fsApi, maxObjects, maxDepth,
       });
     },
   });
