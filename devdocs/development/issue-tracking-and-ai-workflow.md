@@ -284,7 +284,15 @@ For issues with a maintained acceptance-progress dashboard, show an overall comp
 - **Denominator:** Count all current eligible execution sub-gates. Recalculate whenever gates are added, split, merged or formally retired; preserve stable IDs and record dispositions.
 - **N/A:** Exclude a gate only after explicit maintainer-approved disposition; otherwise it remains incomplete.
 - **Self-reference:** Exclude the acceptance gates that define or maintain the reporting mechanism itself from its own numerator and denominator; state this explicitly in the issue.
-- **Display:** Show exact verified/total, percentage to one decimal place, and a 20-cell Unicode block meter that renders in GitHub Markdown. Also show verified/total and percentage for each parent AC group, including groups with zero verified gates.
+- **Display:** Show exact verified/eligible-total, percentage to one decimal place, and a 20-cell Unicode block meter on its own line near the top of the dashboard. Put the exact count and percentage immediately adjacent to the bar. Also show accepted-groups/total-groups and verified/eligible-total plus percentage for every parent AC group, including groups with zero verified gates. Recalculate all figures from the current gate table on every update; do not estimate.
+
+Example (illustrative only; calculate the actual bar and figures from live gate states):
+
+```text
+5 / 102 VERIFIED · 4.9%
+`█░░░░░░░░░░░░░░░░░░░`
+Accepted groups: 1 / 14
+```
 
 - **GitHub rendering limitation / best available presentation:** GitHub issue descriptions and comments support Markdown, not arbitrary HTML/CSS or a native progress-bar widget. Do not promise a coloured, proportional, graphical progress bar. The best reliable presentation available directly in an issue is a plain Unicode block meter (for example, `█░░░░░░░░░░░░░░░░░░░`) displayed on its own line in inline code or a fenced code block, followed by a clearly formatted verified/total count and percentage. Put this presentation near the top of **Acceptance criteria** and near the top of the maintained dashboard. Keep the per-group table in the dashboard. This is the canonical GitHub-native format; do not introduce image-generated bars, external widgets or fragile HTML solely to imitate a graphical meter.
 - **Consistency:** Keep acceptance criteria, dashboard, canonical standard, AI instructions, AGENTS.md, issue template and triage skill aligned. Reconcile displayed figures against the gate table whenever updating.
