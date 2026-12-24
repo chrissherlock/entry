@@ -36,17 +36,22 @@ test('Issue #783: restore-overwrite fences a failed post-close trust revalidatio
         },
       },
     });
+    console.error('[#783 revalidation] before source create');
     const source = cat.createSystem({ name: 'Revalidation Source', provisionModulesNow: false }, 'admin');
+    console.error('[#783 revalidation] before target create');
     const target = cat.createSystem({ name: 'Revalidation Target', provisionModulesNow: false }, 'admin');
+    console.error('[#783 revalidation] before backup');
     const backup = cat.backupSystemDatabase(source.id, 'admin');
     const targetDbPath = path.join(dataDir, 'systems', target.dbFilename);
     const original = fs.readFileSync(targetDbPath);
     rejectRevalidation = true;
 
+    console.error('[#783 revalidation] before restore-overwrite');
     assert.throws(
       () => cat.restoreSystemFromZip(backup.buffer, { overwriteSystemId: target.id }, 'admin'),
       (error) => error === unsafe,
     );
+    console.error('[#783 revalidation] after restore-overwrite');
     assert.deepEqual(fs.readFileSync(targetDbPath), original);
     const generation = cat.pathReservations.read({
       generationId: target.pathGenerationId,
@@ -54,9 +59,14 @@ test('Issue #783: restore-overwrite fences a failed post-close trust revalidatio
     });
     assert.equal(generation.lifecycleState, 'manual_repair');
     assert.ok(generation.claims.every((claim) => claim.state === 'manual_repair'));
+    console.error('[#783 revalidation] before mutation-claim read');
     assert.equal(cat.pathReservations.readMutationClaim({ generationId: target.pathGenerationId }).ownerId, null);
   } finally {
+    console.error('[#783 revalidation] before closeAll');
     await cat?.closeAll();
+    console.error('[#783 revalidation] after closeAll');
+    console.error('[#783 revalidation] before temp cleanup');
     fs.rmSync(dataDir, { recursive: true, force: true });
+    console.error('[#783 revalidation] after temp cleanup');
   }
 });
