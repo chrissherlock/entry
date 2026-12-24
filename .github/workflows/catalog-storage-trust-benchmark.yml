@@ -1,0 +1,72 @@
+name: Catalog storage trust capacity benchmark
+
+on:
+  push:
+    branches:
+      - work/803-catalog-storage-trust-capacity
+      - feature/803-catalog-storage-trust-benchmark
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: Approved synthetic workload profile
+        required: true
+        type: choice
+        default: baseline
+        options:
+          - baseline
+          - large
+          - boundary
+
+permissions:
+  contents: read
+
+concurrency:
+  group: catalog-storage-trust-benchmark-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  linux-full-path-benchmark:
+    name: Linux full-path trust benchmark (${{ inputs.profile || 'baseline' }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Select pinned Node.js
+        run: |
+          set -euo pipefail
+          node_version="$(tr -d '[:space:]' < .nvmrc)"
+          node_version="${node_version#v}"
+          node_bin="$RUNNER_TOOL_CACHE/node/$node_version/x64/bin"
+          if [ ! -x "$node_bin/node" ]; then
+            echo "::error::Pinned Node.js $node_version is not preinstalled at $node_bin"
+            exit 1
+          fi
+          echo "$node_bin" >> "$GITHUB_PATH"
+          echo "$node_bin/node" > "$RUNNER_TEMP/entry-node-path"
+          "$node_bin/node" --version
+
+      - name: Install real Linux ACL inspection utility
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends acl
+          command -v getfacl
+          getfacl --version
+
+      - name: Run production-path benchmark
+        env:
+          BENCHMARK_PROFILE: ${{ inputs.profile || 'baseline' }}
+        run: |
+          set -euo pipefail
+          node scripts/benchmark-catalog-storage-trust.mjs --profile "$BENCHMARK_PROFILE" \
+            | tee "catalog-storage-trust-linux-$BENCHMARK_PROFILE.json"
+
+      - name: Upload benchmark report
+        uses: actions/upload-artifact@v6
+        with:
+          name: catalog-storage-trust-linux-${{ inputs.profile || 'baseline' }}
+          path: catalog-storage-trust-linux-${{ inputs.profile || 'baseline' }}.json
+          if-no-files-found: error
+          retention-days: 30
