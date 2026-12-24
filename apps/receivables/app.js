@@ -380,6 +380,22 @@ export function createReceivablesApp({
       } catch (err) { handleError(res, req, err); }
     });
 
+  router.post('/api/v1/credit-limit-exception-requests/:id/execute',
+    requireCapability('receivables:credit_limit:approve_override'),
+    requireFinancialIdempotencyKey,
+    (req, res) => {
+      try {
+        const { service } = getContext(req);
+        const result = service.executeApprovedCreditLimitException(
+          ledgerIdFor(req), req.params.id, auditActorFor(req), {
+            requestId: req.requestId || '',
+            traceId: auditTraceId(),
+          }
+        );
+        res.status(result.stale ? 409 : 200).json({ ...result, requestId: req.requestId || null });
+      } catch (err) { handleError(res, req, err); }
+    });
+
   router.get('/api/v1/customers', (req, res) => {
     try {
       const { service } = getContext(req);
