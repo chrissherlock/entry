@@ -942,10 +942,9 @@ test('Receivables approval-required exception API enforces maker-checker, tenant
     });
     assert.equal(spoofedPreparation.status, 409);
     assert.equal((await spoofedPreparation.json()).code, 'CREDIT_LIMIT_EXCEEDED');
-    assert.equal((await (await fetch(`${base}/credit-limit-exceptions/pending`, {
-      headers: headers(),
-    })).json().requests.length, 0,
-    'billing-only role must not create exception requests');
+    const billingCannotListExceptions = await fetch(`${base}/credit-limit-exceptions/pending`);
+    assert.equal(billingCannotListExceptions.status, 403,
+      'billing-only role must not inspect checker exception requests');
 
     const preparerCannotList = await fetch(`${base}/credit-limit-exceptions/pending`);
     assert.equal(preparerCannotList.status, 403);
