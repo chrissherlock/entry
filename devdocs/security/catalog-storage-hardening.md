@@ -1047,3 +1047,21 @@ This is hosted Linux CI evidence for the repository's CI workflow and exact test
 ### 2026-12-24 — Final documented PR-head CI rerun
 
 After the CI result above was documented, the final PR #801 head `83bd9b0f70ced4db1ec41f1cad5fb438392b68a4` was independently tested by full hosted Linux workflow [#51481697508](https://github.com/chrissherlock/entry/actions/runs/51481697508). All eight jobs succeeded. Four Node.js shards: 1,043 tests, 1,036 passed, 0 failed, 7 skipped (234/234; 255/258 with 3 skipped; 260/261 with 1 skipped; 287/290 with 3 skipped). Playwright: 6 passed. Tesseract OCR: 2 passed. PDF extraction: 1 passed. Dependency security audit: 0 vulnerabilities. The final CI run was triggered against the exact then-current PR head; subsequent changes to these documents are documentation-only and do not alter executable source or tests.
+
+
+### 2026-12-24 — Native macOS Catalog integration verification
+
+The user executed the following focused integration batch on native macOS in worktree `entry-macos-trust-test-latest`, branch `fix/780-catalog-storage-trust-orchestration`, against executable/test HEAD `bf261745f03a6afa4c44e81a775e92f552b4ae79`:
+
+```sh
+node --test \
+  test/integration/catalog/catalog-backup-restore.test.js \
+  test/integration/catalog/catalog-tutorial-reset.test.js \
+  test/integration/catalog/system-cleanup.test.js
+```
+
+Result: 24 tests, 24 passed, 0 failed, 0 cancelled, 0 skipped, 0 todo; 1,058.348458 ms. Coverage included backup/restore round-trip and failure preservation, stale/colliding restore destinations, exact manifest revalidation after target close, tutorial-only reset and real-system preservation, complete multi-target cleanup preflight before mutation, outside-root sentinel preservation, post-close refresh failure, and shared satellite-directory preservation. The native macOS environment was identified by the user's macOS terminal session; the same session's reported runtime was macOS 27.2.1, Node.js v26.15.0 and npm 11.21.3.
+
+A separate focused native macOS trust/auditor regression batch at executable/test HEAD `b3cf716f536b8a40e004be962dc00f5154d704d0` reported 41/41 passed (0 failed/cancelled/skipped/todo; 976.660417 ms), covering exact target manifests, optional/missing leaves, normalized duplicates, scope boundaries, outside-root and symlink rejection, aggregate object budgets, depth bounds, inspector attestation, startup parent verification and direct-factory production guards.
+
+The current PR #801 head is later than the tested executable snapshots only because of documentation commits: comparing `bf261745f03a6afa4c44e81a775e92f552b4ae79` to the current head shows changes only to `devdocs/security/catalog-storage-hardening.md` and `devdocs/security/security-hardening-program.md`; no source or test files changed. This is native macOS evidence and is separate from the hosted Linux CI runs. It does not establish native Linux service-manager behaviour or eliminate filesystem TOCTOU races.
