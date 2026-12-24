@@ -115,15 +115,16 @@ After the metadata table, use the following section order. This sequence is norm
 2. **Desired outcome** — the observable state that will be true when the issue is complete.
 3. **Scope** — included work and explicit exclusions. Use `### Included` and `### Excluded` subsections where useful.
 4. **Parent / hierarchy** — parent link, issue role, ownership boundary and reason for the hierarchy. Keep this distinct from blocking dependencies.
-5. **Acceptance criteria** — stable outcome groups and independently verifiable granular gates where the work warrants them. Put the live completion meter at the top of this section for substantial issues.
-6. **Current status** — concise current snapshot separating implementation from verification, blockers and next action.
-7. **Work plan / next actions** — ordered, actionable next steps; do not turn this into a speculative diary.
-8. **Child issue register** — required for a parent/umbrella issue that has children; list direct children as linked task-list items with live GitHub completion state and indent nested descendants. Omit this entire section when the issue has no children or is not a parent.
-9. **PR / commit register** — relevant linked PRs/commits, their contribution and current state/evidence. Omit only when genuinely inapplicable.
-10. **Related issues / dependencies** — typed blocking, blocked-by, resolved-prerequisite, related and supersession relationships. Do not duplicate the metadata table verbatim.
-11. **Technical / domain explanation** — domain orientation, ownership boundaries, canonical documents, source paths/symbols, assumptions and primary references.
-12. **Evidence / verification** — exact commit, environment, commands or workflow runs, results and limitations. Keep historical/superseded evidence clearly labelled.
-13. **Update log** — concise dated entries for material decisions, scope changes and evidence changes.
+5. **Acceptance criteria** — stable outcome groups and independently verifiable granular gates where the work warrants them. Keep the acceptance contract here; do not mix mutable gate status/evidence tables into the criteria themselves.
+6. **Live granular acceptance-gate progress** — required for substantial issues with hierarchical/multiple granular gates. This first-class issue-description section contains the live meter, group summary, per-gate statuses, exact evidence, blockers, approved N/A/deferred dispositions and concise update history. It must immediately follow Acceptance criteria and precede Current status. Do not put this dashboard in a comment.
+7. **Current status** — concise current snapshot separating implementation from verification, blockers and next action.
+8. **Work plan / next actions** — ordered, actionable next steps; do not turn this into a speculative diary.
+9. **Child issue register** — required for a parent/umbrella issue that has children; list direct children as linked task-list items with live GitHub completion state and indent nested descendants. Omit this entire section when the issue has no children or is not a parent.
+10. **PR / commit register** — relevant linked PRs/commits, their contribution and current state/evidence. Omit only when genuinely inapplicable.
+11. **Related issues / dependencies** — typed blocking, blocked-by, resolved-prerequisite, related and supersession relationships. Do not duplicate the metadata table verbatim.
+12. **Technical / domain explanation** — domain orientation, ownership boundaries, canonical documents, source paths/symbols, assumptions and primary references.
+13. **Evidence / verification** — exact commit, environment, commands or workflow runs, results and limitations. Keep historical/superseded evidence clearly labelled.
+14. **Update log** — concise dated entries for material decisions, scope changes and evidence changes.
 
 These are the canonical section headings and order. Do not insert a separate Metadata heading. Do not move the metadata table below Purpose / problem. Do not reorder sections to suit an agent's preferred writing style. Omit only sections that genuinely do not apply, and never leave empty boilerplate or placeholder rows in a live issue. Where a section contains subsections, keep them within that section and do not promote them to peers of the canonical headings.
 
@@ -358,7 +359,7 @@ For substantial work, retain stable high-level acceptance groups (for example AC
 
 ### Standard AI progress command
 
-The ordinary user instruction **“Fix issue #N”** authorises the agent to begin fixing that issue. Before changing code, the agent must bring the existing issue up to this standard: inspect its current scope and dependencies; organise its acceptance criteria into stable, hierarchical outcome groups with granular sub-gates where warranted; add visible acceptance checkboxes; and create or refresh one maintained progress dashboard for substantial work. Preserve valid existing criteria and IDs where possible, and retain useful history and evidence.
+The ordinary user instruction **“Fix issue #N”** authorises the agent to begin fixing that issue. Before changing code, the agent must bring the existing issue up to this standard: inspect its current scope and dependencies; organise its acceptance criteria into stable, hierarchical outcome groups with granular sub-gates where warranted; add visible acceptance checkboxes; and create or refresh the `## Live granular acceptance-gate progress` section in the issue description for substantial work. Preserve valid existing criteria and IDs where possible, and retain useful history and evidence.
 
 The agent must follow the parent-first, depth-first workflow in section 2.4: assess and attempt the current parent's own work first; only then reuse/create justified children for independent deliverables; resolve one child branch at a time; update and reassess the immediate parent after each completed child; and pause for the user's “continue” before the next sibling. Apply the acceptance-gate standard separately at every level.
 
@@ -376,14 +377,14 @@ For every explicitly authorised progression batch, the agent must:
 1. Refresh the issue, parent/child hierarchy, progress dashboard, linked PRs, dependencies, current source and relevant domain/security documents; establish the real current state rather than trusting chat history.
 2. Select outstanding gates in dependency order, prioritising prerequisites and coherent work that can be implemented, reviewed and verified together.
 3. Split a gate when it combines independently implementable or verifiable outcomes. Preserve the original ID and record the split/disposition; add new stable sub-gate IDs to the issue and dashboard.
-4. Add genuinely new acceptance criteria discovered through investigation, implementation, code review, security analysis, testing or integration. Update the issue body and its single maintained progress dashboard in the same work session.
+4. Add genuinely new acceptance criteria discovered through investigation, implementation, code review, security analysis, testing or integration. Update the issue body and its in-description progress section in the same work session.
 5. Implement, review and execute the evidence required by each gate. A gate counts toward the requested batch only when its stated acceptance condition is met and its evidence is recorded; authored code or tests alone do not count.
 6. Continue until the requested minimum number of meaningful gates is accepted, unless fewer legitimate outstanding gates exist or a blocker prevents further progress. In those cases, complete all unblocked eligible gates and report the exact shortfall and blocker. Do not invent, artificially subdivide or weaken criteria to reach the number.
 7. Update relevant subsystem and global security-hardening documents whenever security findings, control changes, threat assumptions or design changes warrant it, including incidental discoveries.
 8. Synchronise parent/child registers, PR/commit references, acceptance checkboxes and progress statuses. Check acceptance boxes only when evidence meets the gate's requirement; keep implementation and verification statuses distinct.
 
 The batch count is a planning target, not permission to skip dependencies, reduce review depth, claim unverified work or stop while a natural in-scope continuation is ready. A user-specified count overrides the default of 8.
-The checklist is living, not frozen at issue creation. If source review, implementation, threat analysis, testing or integration uncovers a distinct requirement, add a gate. If a gate is too broad, split it; if gates overlap, consolidate with traceable ID disposition. Update the issue acceptance contract and its maintained progress comment in the same work session. Never remove or weaken a difficult gate merely to make the checklist shorter. Do not add speculative edge cases solely to inflate counts: each gate must protect a real invariant, behaviour, compatibility requirement or assurance outcome.
+The checklist is living, not frozen at issue creation. If source review, implementation, threat analysis, testing or integration uncovers a distinct requirement, add a gate. If a gate is too broad, split it; if gates overlap, consolidate with traceable ID disposition. Update the issue acceptance contract and its `## Live granular acceptance-gate progress` section in the same work session. Never remove or weaken a difficult gate merely to make the checklist shorter. Do not add speculative edge cases solely to inflate counts: each gate must protect a real invariant, behaviour, compatibility requirement or assurance outcome.
 
 ### Status vocabulary
 - **Not started** — no implementation work begun.
@@ -393,7 +394,7 @@ The checklist is living, not frozen at issue creation. If source review, impleme
 - **Blocked** — cannot proceed; name blocker and required action.
 - **Not applicable** — explain why; never use to hide incomplete work.
 
-A checkbox is an acceptance/sign-off indicator, not an implementation-progress indicator. Keep it unchecked until the stated completion condition has been evidenced and accepted. For hierarchical criteria, provide a parent checkbox and child/sub-gate checkboxes: check a child only when that gate's own acceptance condition is satisfied; check the parent only when all children are accepted and the parent outcome is satisfied. Track intermediate states (Not started, Implemented / unverified, Verification pending, Blocked) separately in the live progress dashboard. Test code authored is not a passing test. An open PR is not merged implementation. Linux CI is not native macOS evidence. A static source assertion is not runtime verification.
+A checkbox is an acceptance/sign-off indicator, not an implementation-progress indicator. Keep it unchecked until the stated completion condition has been evidenced and accepted. For hierarchical criteria, provide a parent checkbox and child/sub-gate checkboxes: check a child only when that gate's own acceptance condition is satisfied; check the parent only when all children are accepted and the parent outcome is satisfied. Track intermediate states (Not started, Implemented / unverified, Verification pending, Blocked) separately in the `## Live granular acceptance-gate progress` section. Test code authored is not a passing test. An open PR is not merged implementation. Linux CI is not native macOS evidence. A static source assertion is not runtime verification.
 
 Where a criterion has implementation and runtime assurance dimensions, split it or show explicit sub-statuses. Never use one checked box to imply both.
 
@@ -407,9 +408,9 @@ A hierarchical acceptance contract has exactly two distinct checkbox levels in t
 
 These checkboxes are not interchangeable with child-issue status checkboxes. Child issue status belongs only in the separate child register. Closing a child or merging its PR does not, by itself, accept a granular gate.
 
-**Gateway rule:** a granular sub-gate is checked only when its acceptance condition is met and its required evidence is recorded as `VERIFIED` in the maintained `## Live granular acceptance-gate progress` comment. The group checkbox is checked only when every required in-scope sub-gate beneath it is VERIFIED and the group-level outcome has itself been reviewed and accepted. If any required sub-gate is unverified, blocked, pending, or not started, the group remains unchecked. A specification being written or implementation being authored is not acceptance.
+**Gateway rule:** a granular sub-gate is checked only when its acceptance condition is met and its required evidence is recorded as `VERIFIED` in the issue description's `## Live granular acceptance-gate progress` section. The group checkbox is checked only when every required in-scope sub-gate beneath it is VERIFIED and the group-level outcome has itself been reviewed and accepted. If any required sub-gate is unverified, blocked, pending, or not started, the group remains unchecked. A specification being written or implementation being authored is not acceptance.
 
-**Record ownership:** the issue body is the stable acceptance contract (group/sub-gate IDs, wording and pass conditions); one maintained progress comment is the mutable execution record (status, exact evidence, blockers, approved N/A/deferred dispositions, overall meter and per-group totals). Keep them synchronized in the same work session. Do not create duplicate progress comments. Only VERIFIED granular execution gates with required evidence count toward completion; recalculate the denominator whenever gates are added, split, merged or formally retired. Exclude reporting-governance gates from their own meter.
+**Record ownership:** the issue body contains both the stable acceptance contract (group/sub-gate IDs, wording and pass conditions) and the mutable execution record in its `## Live granular acceptance-gate progress` section (status, exact evidence, blockers, approved N/A/deferred dispositions, overall meter and per-group totals). Keep the Acceptance criteria and progress sections synchronized in the same work session. Do not create a separate progress comment for gate status or evidence. Only VERIFIED granular execution gates with required evidence count toward completion; recalculate the denominator whenever gates are added, split, merged or formally retired. Exclude reporting-governance gates from their own meter.
 
 **Status/checkbox separation:** statuses such as NOT STARTED, IN PROGRESS, IMPLEMENTED / UNVERIFIED, VERIFICATION PENDING and BLOCKED belong in the dashboard. They do not create partially checked acceptance boxes. Where implementation and runtime assurance differ, use separate granular gates. A gate is not VERIFIED merely because code or tests were authored, a PR was reviewed/merged, or a child issue was closed.
 
@@ -503,23 +504,20 @@ Do not append unbounded ledgers/source transcripts/repeated snapshots; mark test
 Update this standard when workflow, agent capabilities or repository conventions change. Keep the companion template and github-issue-triage skill aligned. Issues should link here rather than duplicate this standard.
 
 
-## 13. Maintained acceptance-progress comment
+## 13. Live granular acceptance-gate progress section
 
-For a substantial issue with multiple acceptance gates, use one dedicated GitHub issue comment as the **live progress update**.
+For a substantial issue with hierarchical or multiple granular acceptance gates, the **live progress dashboard is a first-class section in the main issue description**, not a GitHub comment.
 
-- Keep the full, stable acceptance-criterion wording in the issue description.
-- Create one clearly titled comment such as "Live acceptance-gate progress".
-- In that comment, list every gate by stable ID, a concise description, current status, and evidence or remaining action.
-- Link the comment prominently from the issue's Current status section.
-- Edit that same comment in place as implementation, review, tests, CI, platform evidence and dependencies progress. Do not append a new comment for every work session.
-- Keep a short dated update history inside the maintained comment.
-- Use stable status vocabulary: Not started, Implemented / unverified, Verification pending, Verified, Blocked, and N/A (approved).
-- Mark a gate Verified only when its criterion's required evidence is recorded. A code change, authored test, open PR, or unrelated/older workflow run is not verification.
-- If criterion wording or scope changes, update the issue description first and synchronize the progress comment in the same work session.
-- If a gate is split, merged or removed, preserve traceability: record the old ID and its disposition in the update history.
-- For small/simple issues, do not create a separate progress comment; keep status directly in the issue body.
+- Place `## Live granular acceptance-gate progress` immediately after `## Acceptance criteria` and before `## Current status`. This placement is mandatory in the canonical issue-section order.
+- Keep stable group/sub-gate IDs, wording and pass conditions in Acceptance criteria. Keep mutable execution state in this progress section: every gate's current status, exact evidence or remaining action, blockers, approved N/A/deferred dispositions, overall meter, accepted-group count, per-group totals and concise dated update history.
+- Update this section in place as implementation, review, tests, CI, platform evidence and dependencies progress. Do not append repeated snapshots or create a separate progress comment for the same information.
+- Use stable status vocabulary: Not started, In progress, Implemented / unverified, Verification pending, Verified, Blocked, and N/A (approved).
+- Mark a gate Verified only when its criterion's required evidence is recorded here. A code change, authored test, open PR, merged PR without required validation, or unrelated/older workflow run is not verification.
+- If criterion wording or scope changes, update Acceptance criteria and this progress section in the same work session. If a gate is split, merged or removed, preserve traceability by recording the old ID and its disposition in the update history.
+- Keep Current status concise and refer readers to this section rather than duplicating its gate table or evidence.
+- For small/simple issues without a substantial granular dashboard, keep concise progress in the appropriate existing issue-description section; do not create a progress comment as a substitute.
 
-The issue description is the acceptance contract; the maintained comment is the mutable status dashboard. There must be one authoritative copy of each: criterion definitions in the description, current statuses/evidence in the comment.
+The issue description is the single authoritative record for both the acceptance contract and its live execution status/evidence. Comments may be used for discussion or milestone announcements, but never as the canonical gate dashboard.
 
 ## 14. Readable acceptance criteria and dependency references
 
@@ -541,7 +539,7 @@ When revising an existing issue, preserve stable AC IDs and evidence. Reformat t
 
 ## 15. Evidence-based completion progress meter
 
-For issues with a maintained acceptance-progress dashboard, show an overall completion meter prominently near the top of the issue and dashboard, and include the meter contract in the issue's acceptance criteria. For smaller issues without a separate dashboard, include a concise verified/total percentage in issue status when multiple acceptance gates exist.
+For issues with a `## Live granular acceptance-gate progress` section, show the overall completion meter prominently at the top of that section, and include the meter contract in the issue's acceptance criteria. For smaller issues without a separate progress section, include a concise verified/total percentage in Current status when multiple acceptance gates exist.
 
 - **Numerator:** Count only granular execution gates marked VERIFIED with required evidence recorded. Authored code/tests, IMPLEMENTED / UNVERIFIED, VERIFICATION PENDING, BLOCKED and NOT STARTED do not count.
 - **Denominator:** Count all current eligible execution sub-gates. Recalculate whenever gates are added, split, merged or formally retired; preserve stable IDs and record dispositions.
@@ -557,6 +555,6 @@ Example (illustrative only; calculate the actual bar and figures from live gate 
 Accepted groups: 1 / 14
 ```
 
-- **GitHub rendering limitation / best available presentation:** GitHub issue descriptions and comments support Markdown, not arbitrary HTML/CSS or a native progress-bar widget. Do not promise a coloured, proportional, graphical progress bar. The best reliable presentation available directly in an issue is a plain Unicode block meter (for example, `█░░░░░░░░░░░░░░░░░░░`) displayed on its own line in inline code or a fenced code block, followed by a clearly formatted verified/total count and percentage. Put this presentation near the top of **Acceptance criteria** and near the top of the maintained dashboard. Keep the per-group table in the dashboard. This is the canonical GitHub-native format; do not introduce image-generated bars, external widgets or fragile HTML solely to imitate a graphical meter.
+- **GitHub rendering limitation / best available presentation:** GitHub issue descriptions and comments support Markdown, not arbitrary HTML/CSS or a native progress-bar widget. Do not promise a coloured, proportional, graphical progress bar. The best reliable presentation available directly in an issue description is a plain Unicode block meter (for example, `█░░░░░░░░░░░░░░░░░░░`) displayed on its own line in inline code or a fenced code block, followed by a clearly formatted verified/total count and percentage. Put this presentation near the top of the **Live granular acceptance-gate progress** section. Keep the per-group and per-gate evidence tables in that section. This is the canonical GitHub-native format; do not introduce image-generated bars, external widgets or fragile HTML solely to imitate a graphical meter.
 - **Consistency:** Keep acceptance criteria, dashboard, canonical standard, AI instructions, AGENTS.md, issue template and triage skill aligned. Reconcile displayed figures against the gate table whenever updating.
 - **No false progress:** A group is complete only when all eligible sub-gates are VERIFIED and its parent outcome is satisfied. The visual meter never replaces gate-level statuses/evidence or parent acceptance.
