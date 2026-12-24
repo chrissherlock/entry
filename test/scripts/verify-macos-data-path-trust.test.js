@@ -530,7 +530,7 @@ test('chunks large native macOS ACL batches within the bounded argument budget',
     const requested = args.slice(1);
     return {
       status: 0,
-      stdout: requested.map((target) => '-rw-------  1 user staff 2 Dec 24 00:00 ' + target + '\\n').join(''),
+      stdout: requested.map((target) => '-rw-------  1 user staff 2 Dec 24 00:00 ' + target + '\n').join(''),
       stderr: '',
     };
   };
