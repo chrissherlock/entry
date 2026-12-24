@@ -254,6 +254,75 @@ export function createReceivablesApp({
     });
   });
 
+  router.post('/api/v1/credit-limit-exceptions',
+    requireCapability('receivables:credit_limit:prepare_exception'),
+    requireFinancialIdempotencyKey,
+    (req, res) => {
+      try {
+        const { service } = getContext(req);
+        const result = service.prepareCreditLimitException(
+          ledgerIdFor(req), req.body?.invoice, req.body?.reason, auditActorFor(req), {
+            entityId: req.headers['x-entity-id'] || 'default',
+            requestId: req.requestId || '',
+            traceId: auditTraceId(),
+            canPrepare: hasCapability(req, 'receivables:credit_limit:prepare_exception'),
+          }
+        );
+        res.status(201).json({ ...result, requestId: req.requestId || null });
+      } catch (err) { handleError(res, req, err); }
+    });
+
+  router.get('/api/v1/credit-limit-exceptions/pending',
+    requireCapability('receivables:credit_limit:approve_override'),
+    (req, res) => {
+      try {
+        const { service } = getContext(req);
+        res.json({ requests: service.listPendingCreditLimitExceptions(ledgerIdFor(req)) });
+      } catch (err) { handleError(res, req, err); }
+    });
+
+  router.get('/api/v1/credit-limit-exceptions/:id',
+    requireCapability('receivables:credit_limit:approve_override'),
+    (req, res) => {
+      try {
+        const request = getContext(req).service.getCreditLimitException(ledgerIdFor(req), req.params.id);
+        if (!request) throw new ReceivablesError('Credit-exception request not found.', 404, 'CREDIT_LIMIT_EXCEPTION_NOT_FOUND');
+        res.json({ request });
+      } catch (err) { handleError(res, req, err); }
+    });
+
+  router.post('/api/v1/credit-limit-exceptions/:id/approve',
+    requireCapability('receivables:credit_limit:approve_override'),
+    requireFinancialIdempotencyKey,
+    (req, res) => {
+      try {
+        const result = getContext(req).service.approveCreditLimitException(
+          ledgerIdFor(req), req.params.id, req.body?.reason, auditActorFor(req), {
+            entityId: req.headers['x-entity-id'] || 'default',
+            requestId: req.requestId || '',
+            traceId: auditTraceId(),
+          }
+        );
+        res.status(result.stale ? 409 : 202).json({ ...result, requestId: req.requestId || null });
+      } catch (err) { handleError(res, req, err); }
+    });
+
+  router.post('/api/v1/credit-limit-exceptions/:id/reject',
+    requireCapability('receivables:credit_limit:approve_override'),
+    requireFinancialIdempotencyKey,
+    (req, res) => {
+      try {
+        const result = getContext(req).service.rejectCreditLimitException(
+          ledgerIdFor(req), req.params.id, req.body?.reason, auditActorFor(req), {
+            entityId: req.headers['x-entity-id'] || 'default',
+            requestId: req.requestId || '',
+            traceId: auditTraceId(),
+          }
+        );
+        res.json({ ...result, requestId: req.requestId || null });
+      } catch (err) { handleError(res, req, err); }
+    });
+
   router.get('/api/v1/credit-limit-policies', requireCapability('receivables:credit_limit:read_policy'), (req, res) => {
     try {
       const { service } = getContext(req);
