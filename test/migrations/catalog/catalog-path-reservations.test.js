@@ -812,10 +812,11 @@ test('an overwrite mutation fences a concurrent deletion-intent transition', asy
     mutationKind: 'restore_overwrite',
   });
 
+  const catalogDbPath = catalog.catalogDbPath;
   const barrier = new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT);
   const barrierState = new Int32Array(barrier);
   const competingDelete = runWorker({
-    catalogDbPath: path.join(dataDir, 'catalog.db'),
+    catalogDbPath,
     barrier,
     action: 'transition_cleanup',
     generationId: generation.generationId,
