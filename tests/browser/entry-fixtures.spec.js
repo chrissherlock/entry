@@ -51,6 +51,11 @@ const test = base.extend({
   }, { scope: 'worker' }],
 });
 
+// These tests share one worker-scoped, stateful ERP environment. If a test or
+// provisioning step fails, skip the remaining journey rather than starting a
+// replacement worker against a Catalog whose in-memory credentials were lost.
+test.describe.configure({ mode: 'serial' });
+
 // This file provisions and handles ephemeral credentials. Do not retain
 // browser traces, screenshots or video that could capture sessions or secrets.
 test.use({ trace: 'off', screenshot: 'off', video: 'off' });

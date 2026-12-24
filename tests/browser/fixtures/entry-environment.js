@@ -1,6 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import {
+  assertProvisioningNotAttempted,
+  runProvisioningLifecycle,
+} from './provisioning-lifecycle.js';
 
 const provisioningRequestMetrics = new Map();
 
@@ -98,6 +102,10 @@ export async function provisionEntryEnvironment({ baseURL, dataDir }) {
     throw new Error(`Refusing to provision Entry fixtures in an unexpected data directory: ${resolvedDataDir}`);
   }
 
+  // A replacement Playwright worker must never treat a prior attempt's
+  // partially-created Catalog as a fresh environment.
+  assertProvisioningNotAttempted(resolvedDataDir);
+
   const setupStatus = await jsonRequest(baseURL, '/api/v1/auth/setup-status');
   if (setupStatus.payload.setupRequired !== true) {
     throw new Error('Fresh Playwright catalog did not require first-run setup; refusing to reuse existing identity data.');
@@ -137,10 +145,12 @@ export async function provisionEntryEnvironment({ baseURL, dataDir }) {
     throw new Error('Entry created an invalid first-run setup token in the isolated data directory.');
   }
 
+  return runProvisioningLifecycle(resolvedDataDir, async (setStage) => {
   const catalogAdmin = {
     username: 'playwright.catalog.admin',
     password: randomPassword(),
   };
+  setStage('catalog-first-run-setup');
   const setup = await jsonRequest(baseURL, '/api/v1/auth/setup', {
     method: 'POST',
     body: {
@@ -151,6 +161,7 @@ export async function provisionEntryEnvironment({ baseURL, dataDir }) {
     },
   });
   const catalogCookie = sessionCookie(setup.response);
+  setStage('catalog-read-token-creation');
   const catalogReadTokenResult = await jsonRequest(baseURL, '/api/v1/catalog/read-tokens', {
     method: 'POST',
     cookie: catalogCookie,
@@ -168,6 +179,7 @@ export async function provisionEntryEnvironment({ baseURL, dataDir }) {
     username: 'playwright.system.admin',
     password: randomPassword(),
   };
+  setStage('erp-system-creation');
   const createdSystem = await jsonRequest(baseURL, '/api/v1/catalog/systems', {
     method: 'POST',
     cookie: catalogCookie,
@@ -202,6 +214,7 @@ export async function provisionEntryEnvironment({ baseURL, dataDir }) {
   });
   const systemAdminCookie = sessionCookie(adminLogin.response);
 
+  setStage('tenant-service-token-creation');
   const tenantServiceTokenResult = await jsonRequest(baseURL, '/api/v1/tokens', {
     method: 'POST',
     cookie: systemAdminCookie,
@@ -242,6 +255,7 @@ export async function provisionEntryEnvironment({ baseURL, dataDir }) {
   ];
 
   const principals = {};
+  setStage('receivables-principal-creation');
   for (const spec of principalSpecs) {
     const principal = {
       username: spec.username,
@@ -289,6 +303,7 @@ export async function provisionEntryEnvironment({ baseURL, dataDir }) {
     username: 'playwright.books.setup',
     password: randomPassword(),
   };
+  setStage('books-setup-principal-creation');
   const createdBooksSetup = await jsonRequest(baseURL, '/api/v1/users', {
     method: 'POST',
     cookie: systemAdminCookie,
@@ -321,6 +336,7 @@ export async function provisionEntryEnvironment({ baseURL, dataDir }) {
   });
   const booksSetupCookie = sessionCookie(booksSetupLogin.response);
 
+  setStage('principal-grant-verification');
   const adminUsers = await jsonRequest(baseURL, '/api/v1/users', {
     cookie: systemAdminCookie,
   });
@@ -330,6 +346,13 @@ export async function provisionEntryEnvironment({ baseURL, dataDir }) {
     if (!listed || grant?.operationalRole !== principal.operationalRole || grant?.domainRole !== principal.domainRole) {
       throw new Error(`System administrator could not verify the expected Receivables grant for the ${key} principal.`);
     }
+  }
+  const listedBooksSetup = (adminUsers.payload.users || []).find(
+    (user) => Number(user.id) === Number(createdBooksSetup.payload.user.id)
+  );
+  const booksGrant = listedBooksSetup?.erpGrants?.modules?.books;
+  if (!listedBooksSetup || booksGrant?.operationalRole !== 'owner' || (booksGrant?.domainRole || '') !== '') {
+    throw new Error('System administrator could not verify the expected Books owner grant for the Books setup principal.');
   }
 
   const fixtureElapsedMs = performance.now() - fixtureStartedAt;
@@ -353,4 +376,5 @@ export async function provisionEntryEnvironment({ baseURL, dataDir }) {
     tenantServiceToken,
     principals,
   };
+  });
 }
