@@ -2311,10 +2311,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const base = slugifySystemName(name);
     let candidate = base;
     let i = 2;
-    while (
-      getSystemBySlug(candidate) ||
-      catalogPathExists(catalogDatabasePath(`systems/${candidate}.db`, 'Books database path'))
-    ) {
+    // Filesystem collisions are rejected by preflightNewSystemDestinations().
+    // Do not silently choose a different slug when an unregistered stale DB
+    // already occupies the requested destination.
+    while (getSystemBySlug(candidate)) {
       candidate = `${base}-${i}`;
       i++;
     }
