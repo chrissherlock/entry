@@ -4640,8 +4640,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       plan,
       trustManifest: preflightSystemCleanupPlan(plan),
     }));
-    // Close all target contexts, then refresh every trust snapshot before the
-    // first tutorial system is deleted, preventing partial reset on late failure.
+    // Close each target context and refresh its trust snapshot while building
+    // the complete execution list. The full list is prepared before the first
+    // tutorial system is deleted, preventing partial reset on late failure.
     const executionPlans = preparedPlans.map(({ sys, plan, trustManifest }) => ({
       sys,
       plan,
