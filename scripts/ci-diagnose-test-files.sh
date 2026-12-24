@@ -2,8 +2,8 @@
 set -uo pipefail
 
 # Run each Node test file in an isolated process for failure diagnostics.
-diagnostics_dir="\${DIAGNOSTICS_DIR_OVERRIDE:-\${RUNNER_TEMP:-\${TMPDIR:-/tmp}}/entry-test-diagnostics}"
-test_root="\${DIAGNOSTIC_TEST_ROOT:-test}"
+diagnostics_dir="${DIAGNOSTICS_DIR_OVERRIDE:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}/entry-test-diagnostics}"
+test_root="${DIAGNOSTIC_TEST_ROOT:-test}"
 rm -rf "$diagnostics_dir"
 mkdir -p "$diagnostics_dir/results"
 export DIAGNOSTICS_DIR="$diagnostics_dir"
