@@ -2070,6 +2070,18 @@ test('Receivables warning acknowledgement atomically commits invoice, Books outb
     assert.equal(groupAudit[0].after.creditLimitBreaches[0].customerId, parent.id);
     assert.equal(groupAudit[0].after.creditLimitBreaches[0].projectedExposureCents, 1500);
 
+    const otherLedgerCustomer = service.createCustomer({
+      ledgerId: 2, customerCode: 'WARN-CROSS-LEDGER',
+      legalName: 'Other Ledger Warning Customer', creditLimitCents: 1000,
+    });
+    assert.throws(
+      () => service.createInvoice(invoiceInput('WARN-CROSS-LEDGER-001', {
+        ledgerId: 2, customerId: otherLedgerCustomer.id,
+      })),
+      (err) => err instanceof ReceivablesError && err.code === 'CREDIT_LIMIT_EXCEEDED'
+    );
+    assert.equal(service.listInvoices(2, { customerId: otherLedgerCustomer.id }).length, 0);
+
     const held = service.createCustomer({
       customerCode: 'WARN-HOLD', legalName: 'Held Warning Customer', creditLimitCents: 1,
     });
