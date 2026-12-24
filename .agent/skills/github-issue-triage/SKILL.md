@@ -100,6 +100,21 @@ When asked to audit or archive unused/stale GitHub labels:
 3. Present a dry-run table showing **Label**, **Open Issues**, **Closed Issues**, and **Proposed Action** (`Migrate to <replacement> & delete`, `Delete unused`, or `Rename to archived/<name>`), and wait for explicit user confirmation before mutating or deleting labels.
 
 
+## Acceptance gateway: group and granular checkboxes (mandatory)
+
+Every issue with hierarchical acceptance criteria must expose **two distinct acceptance checkbox levels** in the issue body:
+
+1. **Acceptance-group checkbox** (for example `- [ ] **AC-01 — Durable cleanup contract**`): the parent outcome gate. Check it only after every required in-scope granular sub-gate beneath it is VERIFIED with evidence and the group outcome has been reviewed and accepted.
+2. **Granular sub-gate checkboxes** (for example `- [ ] AC-01.1 — Persist the immutable target manifest`): individually executable/verifiable requirements. Check each only when its own acceptance condition has passed and its required evidence is recorded.
+
+These are acceptance gates, **not child-issue status checkboxes**. Keep child issue state in the separate `## Child issues` register, derived from live GitHub state and parent-deliverable review. A closed child does not automatically pass a sub-gate or its parent acceptance group; a merged PR, authored code/test, source review alone, or implementation without required execution does not count as VERIFIED.
+
+For substantial issues, maintain exactly one comment titled `## Live granular acceptance-gate progress`. The issue body owns stable AC group/sub-gate IDs, wording and acceptance conditions. The maintained comment records every sub-gate's live status, exact evidence, blockers, deferred/approved-N/A disposition, overall meter and per-group counts. Use statuses such as NOT STARTED, IN PROGRESS, IMPLEMENTED / UNVERIFIED, VERIFICATION PENDING, BLOCKED and VERIFIED. Only VERIFIED execution gates with their required evidence count in the numerator. Recalculate the denominator after additions, splits, merges or approved retirement; exclude reporting-governance gates from their own meter. A group checkbox remains unchecked until all required sub-gates are VERIFIED and the group outcome is accepted. Update the issue body and existing dashboard together whenever the acceptance contract or evidence changes; never create duplicate dashboard comments.
+
+Before editing an issue, inspect whether it already has these two checkbox levels. Convert flat acceptance lists into stable hierarchical groups and granular sub-gates where the work warrants it, preserving valid criteria, IDs, evidence and scope. Do not manufacture or artificially subdivide gates to inflate progress.
+
+---
+
 ## Scope control (mandatory)
 
 All triage and wave-execution workflows are subordinate to the repository's [Agent Scope Control standard](../agent-scope-control/SKILL.md) and `AGENTS.md` §9.
