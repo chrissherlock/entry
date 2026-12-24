@@ -52,11 +52,17 @@ test('Issue #783: restore-overwrite fences a failed post-close trust revalidatio
       (error) => error === unsafe,
     );
     console.error('[#783 revalidation] after restore-overwrite');
-    assert.deepEqual(fs.readFileSync(targetDbPath), original);
+    console.error('[#783 revalidation] before target bytes read');
+    const restoredBytes = fs.readFileSync(targetDbPath);
+    console.error('[#783 revalidation] after target bytes read');
+    assert.deepEqual(restoredBytes, original);
+    console.error('[#783 revalidation] after target bytes assertion');
+    console.error('[#783 revalidation] before generation read');
     const generation = cat.pathReservations.read({
       generationId: target.pathGenerationId,
       erpGuid: target.erpGuid,
     });
+    console.error('[#783 revalidation] after generation read');
     assert.equal(generation.lifecycleState, 'manual_repair');
     assert.ok(generation.claims.every((claim) => claim.state === 'manual_repair'));
     console.error('[#783 revalidation] before mutation-claim read');
