@@ -7,6 +7,7 @@ import { openReceivablesDatabase } from './db.js';
 import { createReceivablesService, ReceivablesError } from './service.js';
 import { createIdempotencyMiddleware } from '../../src/middleware/idempotency.js';
 import { getCurrentTraceContext } from '../../src/middleware/request-tracing.js';
+import { mapModuleGrantToCapabilities } from '../../src/models/auth/permission-graph.js';
 import {
   resolveTrustedErpBooksBaseUrl,
   UntrustedServiceUrlError,
@@ -150,6 +151,25 @@ export function createReceivablesApp({
     return allowedRoles.includes(domainRole) || (!erpStore && legacyRoles.includes(globalRole));
   }
 
+  function hasCapability(req, capability) {
+    if (!req.user || req.user.isServiceToken || req.user.activeDuty === 'admin') return false;
+    const grant = getModuleGrant(req);
+    if (!grant) return false;
+    return mapModuleGrantToCapabilities('receivables', grant).includes(capability);
+  }
+
+  function requireCapability(capability) {
+    return (req, res, next) => {
+      if (hasCapability(req, capability)) return next();
+      return res.status(403).json({
+        error: 'A dedicated Receivables capability is required for this credit-policy operation.',
+        code: 'RECEIVABLES_CAPABILITY_REQUIRED',
+        capability,
+        requestId: req.requestId || null,
+      });
+    };
+  }
+
   function requireDomainRole(allowedRoles, { legacyRoles = [] } = {}) {
     return (req, res, next) => {
       if (hasDomainRole(req, allowedRoles, { legacyRoles })) return next();
@@ -226,8 +246,61 @@ export function createReceivablesApp({
       canAssessLateFees: hasDomainRole(req, ['ar_billing_clerk'], { legacyRoles: ['ar_specialist'] }),
       canManageLateFeePolicies: hasDomainRole(req, ['ar_approver']),
       canApproveAdjustments: hasDomainRole(req, ['ar_approver']),
+      canViewCreditLimitPolicies: hasCapability(req, 'receivables:credit_limit:read_policy'),
+      canManageCreditLimitPolicies: hasCapability(req, 'receivables:credit_limit:manage_policy'),
+      canAcknowledgeCreditLimitWarnings: hasCapability(req, 'receivables:credit_limit:acknowledge_warning'),
+      canPrepareCreditLimitExceptions: hasCapability(req, 'receivables:credit_limit:prepare_exception'),
+      canDecideCreditLimitExceptions: hasCapability(req, 'receivables:credit_limit:approve_override'),
     });
   });
+
+  router.get('/api/v1/credit-limit-policies', requireCapability('receivables:credit_limit:read_policy'), (req, res) => {
+    try {
+      const { service } = getContext(req);
+      const ledgerId = ledgerIdFor(req);
+      res.json({
+        policies: service.listCreditLimitPolicies(ledgerId),
+        effectivePolicy: service.getEffectiveCreditLimitPolicy(ledgerId),
+      });
+    } catch (err) { handleError(res, req, err); }
+  });
+
+  router.post('/api/v1/credit-limit-policies',
+    requireCapability('receivables:credit_limit:manage_policy'),
+    requireFinancialIdempotencyKey,
+    (req, res) => {
+      try {
+        const { service } = getContext(req);
+        const result = service.createCreditLimitPolicy(ledgerIdFor(req), {
+          mode: req.body?.mode,
+          effectiveFrom: req.body?.effectiveFrom,
+          reason: req.body?.reason,
+        }, auditActorFor(req), {
+          entityId: req.headers['x-entity-id'] || 'default',
+          requestId: req.requestId || '',
+          traceId: auditTraceId(),
+        });
+        res.status(201).json({ ...result, requestId: req.requestId || null });
+      } catch (err) { handleError(res, req, err); }
+    });
+
+  router.post('/api/v1/credit-limit-policies/:id/close',
+    requireCapability('receivables:credit_limit:manage_policy'),
+    requireFinancialIdempotencyKey,
+    (req, res) => {
+      try {
+        const { service } = getContext(req);
+        const result = service.closeCreditLimitPolicy(ledgerIdFor(req), req.params.id, {
+          effectiveTo: req.body?.effectiveTo,
+          reason: req.body?.reason,
+        }, auditActorFor(req), {
+          entityId: req.headers['x-entity-id'] || 'default',
+          requestId: req.requestId || '',
+          traceId: auditTraceId(),
+        });
+        res.json({ ...result, requestId: req.requestId || null });
+      } catch (err) { handleError(res, req, err); }
+    });
 
   router.get('/api/v1/customers', (req, res) => {
     try {
