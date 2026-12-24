@@ -654,11 +654,16 @@ test('expired mutation claims can be taken over after Catalog restart and fence 
     erpGuid: generation.erpGuid,
     action: 'activate',
   });
+  catalog.pathReservations.transition({
+    generationId: generation.generationId,
+    erpGuid: generation.erpGuid,
+    action: 'cleanup_pending',
+  });
   const previousOwner = catalog.pathReservations.acquireMutationClaim({
     generationId: generation.generationId,
     erpGuid: generation.erpGuid,
-    ownerId: 'restore-worker-before-restart',
-    mutationKind: 'restore_overwrite',
+    ownerId: 'cleanup-worker-before-restart',
+    mutationKind: 'cleanup',
     leaseMs: 1_000,
   });
   assert.equal(previousOwner.fencingToken, 1);
@@ -673,7 +678,7 @@ test('expired mutation claims can be taken over after Catalog restart and fence 
       generationId: generation.generationId,
       erpGuid: generation.erpGuid,
       ownerId: previousOwner.ownerId,
-      mutationKind: 'restore_overwrite',
+      mutationKind: 'cleanup',
       leaseMs: 1_000,
     }),
     (error) => error.code === 'MUTATION_CLAIM_EXPIRED',
@@ -682,12 +687,12 @@ test('expired mutation claims can be taken over after Catalog restart and fence 
   const recovered = api.acquireMutationClaim({
     generationId: generation.generationId,
     erpGuid: generation.erpGuid,
-    ownerId: 'restore-worker-after-restart',
-    mutationKind: 'restore_overwrite',
+    ownerId: 'cleanup-worker-after-restart',
+    mutationKind: 'cleanup',
     leaseMs: 1_000,
   });
   assert.equal(recovered.fencingToken, previousOwner.fencingToken + 1);
-  assert.equal(api.readMutationClaim({ generationId: generation.generationId }).ownerId, 'restore-worker-after-restart');
+  assert.equal(api.readMutationClaim({ generationId: generation.generationId }).ownerId, 'cleanup-worker-after-restart');
 
   let staleCallbackRan = false;
   assert.throws(
