@@ -115,6 +115,20 @@ Before editing an issue, inspect whether it already has these two checkbox level
 
 ---
 
+
+### Mandatory visual completion bar
+
+Every substantial issue's single maintained progress/dashboard comment must show a **20-cell Unicode completion bar**, not only a numeric percentage or a textual count. Put the exact VERIFIED/eligible-total count and percentage to one decimal place immediately adjacent to the bar near the top of the dashboard. Also show accepted groups/total groups and per-group verified/total counts.
+
+Example (the bar must be recalculated from the live gate table; this is illustrative only):
+
+```text
+5 / 102 VERIFIED · 4.9%
+`█░░░░░░░░░░░░░░░░░░░`
+Accepted groups: 1 / 14
+```
+
+Use `█` for the completed proportion and `░` for the remainder. GitHub issue comments do not have a native graphical progress-bar component; the Unicode block bar is the required GitHub-renderable presentation. Do not substitute HTML/CSS, an image, an external widget, or a percentage without the bar. Recompute all figures whenever gate status or the eligible denominator changes. The bar is a summary only: it never replaces per-gate status/evidence or group acceptance rules.
 ## Scope control (mandatory)
 
 All triage and wave-execution workflows are subordinate to the repository's [Agent Scope Control standard](../agent-scope-control/SKILL.md) and `AGENTS.md` §9.
