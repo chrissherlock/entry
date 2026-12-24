@@ -145,8 +145,8 @@ export function inspectMacOSDataPathObject({
 }
 
 
-const MACOS_ACL_BATCH_SIZE = 32;
-const MACOS_ACL_BATCH_ARGUMENT_BYTES = 24 * 1024;
+const MACOS_ACL_BATCH_SIZE = 1024;
+const MACOS_ACL_BATCH_ARGUMENT_BYTES = 128 * 1024;
 const MACOS_LS_OBJECT_HEADER = /^[bcdlps-][rwxStTs-]{9}[+@]*\s/;
 
 function parseMacOSAclBatch(stdout, targets) {
@@ -226,7 +226,7 @@ export function inspectMacOSDataPathObjects({
     const targets = items.map((item) => item.target);
     const output = runner('ls', ['-lde', ...targets], {
       encoding: 'utf8',
-      maxBuffer: 4 * 1024 * 1024,
+      maxBuffer: 16 * 1024 * 1024,
     });
     if (output.error || output.status !== 0 || typeof output.stdout !== 'string') {
       throw new Error('Cannot inspect macOS path security with ls -lde for a batch containing: '
