@@ -2280,7 +2280,7 @@ test('Receivables warning acknowledgement snapshots pending and partially paid d
 });
 
 
-test('Receivables approval-required credit exceptions are independent, current and atomic', () => {
+test('Receivables approval-required credit exceptions are independent, current and atomic', async () => {
   const db = openReceivablesDatabase(':memory:');
   let clock = '2026-12-24T12:00:00.000Z';
   const service = createReceivablesService(db, { now: () => clock });
