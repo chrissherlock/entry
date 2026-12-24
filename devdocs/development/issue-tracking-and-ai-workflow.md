@@ -198,6 +198,61 @@ The existing four-wave taxonomy is a starting scheduling model, not a permanent 
 
 Use additional sequential waves or re-index remaining open work when the active plan changes. Do not force an issue into a wave whose prerequisites are not met. A wave is not a sprint, does not promise a delivery date and does not authorise executing every issue in it without the user's agreed scope.
 
+
+### Worked examples: applying waves, dependencies and QA planning
+
+The examples below are illustrative. Use the repository's actual issue relationships, risk and evidence when classifying real work; do not copy example labels without checking the facts.
+
+#### Example A — a foundational prerequisite and a dependent workflow
+
+Suppose the backlog contains these issues:
+
+| Issue | Work | Relationship | Classification |
+|---|---|---|---|
+| A | Correct a shared permission check that can allow an unauthorised posting action | Foundational; no prerequisite | Impact: Critical; Urgency: Immediate; Priority: P0; Wave 1 |
+| B | Repair the Books posting workflow that relies on the shared permission check | Depends on A | Impact: High; Urgency: High; Priority: P1; Wave 2 |
+| C | Improve the Books posting screen's explanatory text | Related to B, but does not block it | Impact: Low; Urgency: Low; Priority: P2; Wave 4 |
+
+**Why these assignments differ:** A addresses the control that makes the downstream workflow safe, so it belongs in the earliest suitable wave. B cannot be safely completed or accepted until A's permission guarantee exists; its later wave reflects that sequencing, not lesser importance. C is related to the same workflow but is not a prerequisite and can be scheduled independently. Do not mark C as a dependency just because it touches the same screen.
+
+If A is not yet verified, B remains blocked by A even if a developer could begin unrelated investigation or preparation. Record that distinction: preparatory work may be possible, but the dependent acceptance outcome is not ready. Once A is implemented and its required evidence passes, update B's dependency status and reassess whether B is ready to proceed. Do not silently change B's priority or wave merely because A has closed.
+
+#### Example B — why a high-priority issue may be in a later wave
+
+Suppose an issue describes a serious integration failure with High impact and High urgency. It is correctly classified P1, but it depends on a Wave 1 database-transaction invariant and a Wave 2 shared outbox capability. The issue may therefore be assigned Wave 3.
+
+This is not a contradiction:
+- **Priority P1** says the issue deserves high attention relative to other backlog work.
+- **Wave 3** says its safe implementation and acceptance belong after the required foundations.
+- **Depends on** identifies the specific work that blocks the dependent outcome.
+- **Urgency High** records why the team should prepare, monitor or escalate it rather than leave it unattended.
+
+The issue must not be pulled forward in a way that bypasses the prerequisite guarantees. Teams can investigate, prepare a test plan or reduce exposure where safe, while keeping the blocked implementation/acceptance status explicit. If the dependency is found not to be real, correct the relationship based on evidence and then reconsider the wave.
+
+#### Example C — how QA uses waves
+
+QA uses waves as a test-planning and readiness sequence, not as a substitute for acceptance criteria:
+
+1. **Before a wave starts:** Review the issues in the wave, their acceptance gates, dependencies, affected modules, shared code and required test environments. Identify prerequisite evidence and prepare test data or fixtures where appropriate.
+2. **During the wave:** Verify each issue against its own acceptance gates. Test the changed behaviour and relevant regressions. For shared foundations, include the dependent paths that demonstrate the guarantee is effective; do not accept a foundation solely because its unit tests pass if its contract requires integration evidence.
+3. **At the wave boundary:** Report which issues and gates are VERIFIED, which are implemented but unverified, and which are blocked. Record exact commands, environments, commits and results. A wave is not complete merely because its code has merged.
+4. **Before dependent work proceeds:** Confirm that required upstream guarantees have passed their specified gates. Communicate residual limitations to developers and maintainers so the next wave does not inherit an assumed guarantee.
+5. **When a failure crosses wave boundaries:** Record the defect against the correct owning issue or create a separately scoped issue only when warranted by the issue standard and authorised scope. Link the dependency/related work accurately; do not inflate the current issue's scope to absorb unrelated defects.
+
+A QA plan may prepare tests for a later wave in advance, but execution and acceptance must respect the dependency order. QA should challenge a wave assignment when its prerequisites are missing, stale or insufficiently evidenced.
+
+#### Example D — reassessing a wave when the plan changes
+
+A prerequisite issue may be closed, a new blocker may be discovered, or an architectural decision may change the dependency graph. In that case:
+
+- Recheck the actual dependency and evidence, rather than assuming closure means the guarantee is satisfied.
+- Move an issue earlier only if its prerequisites are genuinely met and doing so does not bypass another required control.
+- Move an issue later if a newly discovered prerequisite blocks safe implementation or acceptance.
+- Keep impact, urgency and priority independently justified; changing a wave does not automatically change them.
+- Update the issue's dependency relationships, wave label and concise rationale together, and update the relevant parent/roadmap register where applicable.
+
+**Practical rule:** priority answers *how important is this compared with other work?*; urgency answers *how soon must we act?*; impact answers *how bad is the consequence?*; wave answers *when is this work safely sequenced to execute?*; dependencies answer *what must be true first?* QA and developers should be able to explain each answer independently from the issue record.
+
 ### Parent
 
 **Question answered:** Which larger outcome owns this independently actionable work package?
