@@ -1141,3 +1141,133 @@ test('Receivables checker decision API is attributable, idempotent and non-posti
     rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+
+
+test('Receivables approved credit exception execution API is capability-gated, idempotent and attributable', async () => {
+  const dataDir = mkdtempSync(path.join(tmpdir(), 'entry-receivables-execution-'));
+  const databasePath = path.join(dataDir, 'apps', 'receivables', 'default.db');
+  mkdirSync(path.dirname(databasePath), { recursive: true });
+  const seedDb = openReceivablesDatabase(databasePath);
+  const resolveTax = () => ({
+    getTaxCodeVersion: (_ledgerId, code, effectiveDate) => code === 'GST_FREE' ? ({
+      taxCodeId: 7, versionId: 1, code: 'GST_FREE', effectiveFrom: effectiveDate,
+      rateBps: 0, appliesTo: 'sales', isRecoverable: false,
+      reportCategory: 'tax_free', isActive: true, provenance: 'execution_http_fixture',
+    }) : null,
+  });
+  const seedService = createReceivablesService(seedDb, {
+    getTaxCodeVersion: resolveTax().getTaxCodeVersion,
+  });
+  const today = new Date().toISOString().slice(0, 10);
+  const maker = { type: 'human', id: 'user:201', label: 'Request Maker' };
+  const checker = { type: 'human', id: 'user:202', label: 'Independent Checker' };
+  let user = { id: 202, username: 'credit.executor', displayName: 'Credit Executor', role: 'ar_specialist' };
+  let erpGrant = { operationalRole: 'approver', domainRole: 'credit_exception_approver' };
+  let ledgerId = 7;
+  const app = express();
+  app.use(express.json());
+  const receivables = createReceivablesApp({
+    express, dataDir,
+    requireAuth: (req, _res, next) => {
+      req.user = user;
+      req.ctx = { erpStore: { getUserGrants: () => ({ modules: { receivables: erpGrant } }) } };
+      next();
+    },
+    requireAppAccess: () => (_req, _res, next) => next(),
+    getLedgerId: () => ledgerId,
+    resolveEntryLedger: () => ({ resolveLedger: () => ({ currency: 'AUD' }) }),
+    resolveEntryTax: resolveTax,
+  });
+  app.use('/receivables', receivables);
+  const server = app.listen(0);
+  await new Promise((resolve) => server.once('listening', resolve));
+  const base = `http://127.0.0.1:${server.address().port}/receivables/api/v1`;
+  const headers = (key) => ({
+    'Content-Type': 'application/json',
+    'X-Requested-With': 'fetch',
+    ...(key ? { 'Idempotency-Key': key } : {}),
+  });
+  try {
+    seedDb.prepare(`
+      INSERT INTO ar_credit_limit_policies (
+        ledger_id, version, mode, effective_from, changed_by, change_reason
+      ) VALUES (7, 1, 'APPROVAL_REQUIRED', ?, ?, ?)
+    `).run(today, 'user:policy.manager', 'Seed the isolated HTTP execution fixture');
+    const customer = seedService.createCustomer({
+      ledgerId: 7, customerCode: 'HTTP-EXECUTION-CUSTOMER',
+      legalName: 'HTTP Execution Customer', creditLimitCents: 1000,
+    });
+    const prepared = seedService.prepareCreditLimitException({
+      ledgerId: 7, customerId: customer.id, invoiceNumber: 'HTTP-EXECUTION-001',
+      issueDate: today,
+      lines: [{ description: 'Approved HTTP execution line', quantityMilli: 1000, unitPriceCents: 1500, taxCode: 'GST_FREE' }],
+      reason: 'Maker documented the customer order and current credit exposure.',
+      actor: maker, canPrepareCreditLimitException: true,
+    }).request;
+    seedService.decideCreditLimitException(7, prepared.id, 'APPROVE',
+      'Independent checker reviewed the exact invoice intent and current exposure.', checker);
+    seedService.close();
+
+    erpGrant = { operationalRole: 'approver', domainRole: 'ar_approver' };
+    const genericApprover = await fetch(`${base}/credit-limit-exception-requests/${prepared.id}/execute`, {
+      method: 'POST', headers: headers('http-execution-generic-approver'),
+    });
+    assert.equal(genericApprover.status, 403);
+
+    erpGrant = { operationalRole: 'approver', domainRole: 'credit_exception_approver' };
+    const missingKey = await fetch(`${base}/credit-limit-exception-requests/${prepared.id}/execute`, {
+      method: 'POST', headers: headers(),
+    });
+    assert.equal(missingKey.status, 400);
+    assert.equal((await missingKey.json()).code, 'IDEMPOTENCY_KEY_REQUIRED');
+
+    const executeBody = { actor: { type: 'human', id: maker.id }, decidedBy: maker.id };
+    const response = await fetch(`${base}/credit-limit-exception-requests/${prepared.id}/execute`, {
+      method: 'POST', headers: headers('http-execution-001'),
+      body: JSON.stringify(executeBody),
+    });
+    const executed = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(executed));
+    assert.equal(executed.request.status, 'APPROVED');
+    assert.equal(executed.request.decidedBy, checker.id);
+    assert.equal(executed.request.invoiceId, executed.invoice.id);
+    const verifyDb = openReceivablesDatabase(databasePath);
+    try {
+      assert.equal(verifyDb.prepare('SELECT created_by AS createdBy FROM ar_invoices WHERE id = ?').get(executed.invoice.id).createdBy, checker.id,
+        'execution attribution must come from the authenticated principal, not body actor claims');
+    } finally {
+      verifyDb.close();
+    }
+
+    const replay = await fetch(`${base}/credit-limit-exception-requests/${prepared.id}/execute`, {
+      method: 'POST', headers: headers('http-execution-001'),
+      body: JSON.stringify(executeBody),
+    });
+    assert.equal(replay.status, 200);
+    assert.equal(replay.headers.get('idempotent-replayed'), 'true');
+    assert.equal((await replay.json()).invoice.id, executed.invoice.id);
+
+    const newKeyReplay = await fetch(`${base}/credit-limit-exception-requests/${prepared.id}/execute`, {
+      method: 'POST', headers: headers('http-execution-replay'),
+    });
+    assert.equal(newKeyReplay.status, 200);
+    assert.equal((await newKeyReplay.json()).replayed, true);
+
+    const invoices = await (await fetch(`${base}/invoices`)).json();
+    const outbox = await (await fetch(`${base}/outbox`)).json();
+    assert.equal(invoices.invoices.length, 1);
+    assert.equal(outbox.events.length, 1);
+
+    ledgerId = 8;
+    const crossLedger = await fetch(`${base}/credit-limit-exception-requests/${prepared.id}/execute`, {
+      method: 'POST', headers: headers('http-execution-cross-ledger'),
+    });
+    assert.equal(crossLedger.status, 404);
+    ledgerId = 7;
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    receivables.closeAll();
+    rmSync(dataDir, { recursive: true, force: true });
+  }
+});

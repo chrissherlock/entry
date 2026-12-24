@@ -374,6 +374,8 @@ export function ensureReceivablesSchema(db) {
         invoice_number TEXT NOT NULL CHECK (length(trim(invoice_number)) > 0),
         policy_id INTEGER NOT NULL REFERENCES ar_credit_limit_policies(id) ON DELETE RESTRICT,
         policy_version INTEGER NOT NULL CHECK (policy_version > 0),
+        policy_effective_from TEXT NOT NULL DEFAULT '',
+        policy_effective_to TEXT,
         invoice_snapshot_json TEXT NOT NULL
           CHECK (json_valid(invoice_snapshot_json) AND json_type(invoice_snapshot_json) = 'object'),
         breach_snapshot_json TEXT NOT NULL
@@ -714,6 +716,43 @@ export function ensureReceivablesSchema(db) {
     for (const [column, declaration] of [['gl_event_id', 'INTEGER'], ['journal_entry_id', 'INTEGER'], ['posted_at', 'TEXT']]) {
       if (!applicationColumns.has(column)) db.exec(`ALTER TABLE ar_receipt_applications ADD COLUMN ${column} ${declaration};`);
     }
+    const creditExceptionRequestColumns = new Set(
+      db.prepare('PRAGMA table_info(ar_credit_exception_requests)').all().map((column) => column.name)
+    );
+    if (!creditExceptionRequestColumns.has('policy_effective_from')) {
+      db.exec("ALTER TABLE ar_credit_exception_requests ADD COLUMN policy_effective_from TEXT NOT NULL DEFAULT '';");
+    }
+    if (!creditExceptionRequestColumns.has('policy_effective_to')) {
+      db.exec('ALTER TABLE ar_credit_exception_requests ADD COLUMN policy_effective_to TEXT;');
+    }
+    // Policy effective_to can be closed when a later version is scheduled.
+    // The request must retain the exact effectivity reviewed by its maker.
+    db.exec(`
+      CREATE TRIGGER IF NOT EXISTS ar_credit_exception_policy_effectivity_insert_guard
+      BEFORE INSERT ON ar_credit_exception_requests
+      WHEN EXISTS (
+        SELECT 1 FROM ar_credit_limit_policies p
+        WHERE p.id = NEW.policy_id AND p.ledger_id = NEW.ledger_id
+          AND p.version = NEW.policy_version AND p.mode = 'APPROVAL_REQUIRED'
+          AND p.effective_from <= substr(NEW.prepared_at, 1, 10)
+          AND (p.effective_to IS NULL OR p.effective_to > substr(NEW.prepared_at, 1, 10))
+      ) AND NOT EXISTS (
+        SELECT 1 FROM ar_credit_limit_policies p
+        WHERE p.id = NEW.policy_id AND p.ledger_id = NEW.ledger_id
+          AND p.version = NEW.policy_version
+          AND p.effective_from = NEW.policy_effective_from
+          AND p.effective_to IS NEW.policy_effective_to
+      )
+      BEGIN
+        SELECT RAISE(ABORT, 'Credit exception policy effectivity snapshot must match the active approval-required policy');
+      END;
+      CREATE TRIGGER IF NOT EXISTS ar_credit_exception_policy_effectivity_immutable
+      BEFORE UPDATE OF policy_effective_from, policy_effective_to
+      ON ar_credit_exception_requests
+      BEGIN
+        SELECT RAISE(ABORT, 'Credit exception policy effectivity snapshot is immutable');
+      END;
+    `);
   });
 }
 
