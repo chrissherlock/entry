@@ -41,11 +41,34 @@ labels: []
 <!-- Existing-issue fixing follows the parent-first, depth-first workflow in the standard. -->
 
 ## Acceptance criteria
-<!-- Testable outcome gates. For substantial work, put the live completion meter at the top of this section and use stable hierarchical group/sub-gate IDs. -->
+<!-- Stable outcome gates and pass conditions only. Put the live completion meter and changing status/evidence in the immediately following Live granular acceptance-gate progress section. -->
 - [ ] **AC-01 —** 
   - [ ] AC-01.1 — 
 - [ ] **AC-02 —** 
   - [ ] AC-02.1 — 
+
+## Live granular acceptance-gate progress
+<!-- For substantial issues, this is the one live dashboard in the main issue description. Keep it immediately after Acceptance criteria and before Current status. Do not create a separate progress comment. Update this section in place. -->
+**[VERIFIED] / [eligible total] · [percentage to one decimal place]**
+
+`[20-cell Unicode completion bar]`
+
+**Accepted groups:** [accepted groups] / [total groups]
+
+| Group | Verified / eligible | Progress | Status |
+|---|---:|---:|---|
+| AC-01 — [Group outcome] | [n] / [n] | [percentage] | [ACCEPTED / IN PROGRESS / BLOCKED] |
+
+### Gate evidence
+| Gate | Current status | Exact evidence / remaining action |
+|---|---|---|
+| AC-01.1 — [Gate] | [VERIFIED / IMPLEMENTED—UNVERIFIED / VERIFICATION PENDING / BLOCKED / NOT STARTED] | [Commit, command/workflow, run URL, result, limitations or next action] |
+
+### Blockers and deferred dispositions
+- [Named blocker, approved N/A/deferred decision, owner and next action; or None]
+
+### Update history
+- **YYYY-MM-DD:** [Material status/evidence/decision change]
 
 ## Current status
 - **Overall:** Not started / In progress / Implemented—unverified / Verified / Blocked
@@ -93,7 +116,3 @@ labels: []
 | YYYY-MM-DD | Issue created / material update | — |
 
 <!-- Acceptance-criteria readability: keep each gate concise and independently testable. Put shared dependencies and ownership boundaries once beneath the parent acceptance group. Use a short bulleted list grouped by workstream, linking each related issue once; do not repeat long linked issue-title chains in every sub-gate. Preserve every dependency, exclusion and acceptance obligation when simplifying wording. See section 14 of the canonical issue standard. -->
-
-### Completion meter (substantial issues)
-<!-- Include this contract in acceptance criteria and the maintained dashboard. Count only VERIFIED granular execution gates with recorded evidence. Show verified/total, one-decimal percentage, a 20-cell Unicode meter and per-AC-group verified/total. Recalculate the denominator after gate changes. Exclude only explicitly approved N/A gates and reporting-governance gates that define the meter itself. -->
-- [ ] **AC-XX — Completion reporting:** Evidence-based overall and per-group progress is accurate and synchronized with the gate table; reporting-governance gates are excluded from their own calculation.
