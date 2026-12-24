@@ -514,7 +514,7 @@ export function ensureReceivablesSchema(db) {
               OR (NEW.status IN ('APPROVED', 'STALE') AND d.decision = 'APPROVE'))
         )
       BEGIN
-        SELECT RAISE(ABORT, 'Credit exception terminal status requires an immutable checker decision');
+        SELECT RAISE(ABORT, 'Credit exception decision must be a valid one-way independent decision and require an immutable checker decision');
       END;
 
       CREATE TRIGGER IF NOT EXISTS ar_credit_exception_no_delete
