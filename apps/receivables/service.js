@@ -172,6 +172,79 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     };
   }
 
+  function creditExceptionRequestRow(row) {
+    if (!row) return null;
+    return {
+      id: Number(row.id), ledgerId: Number(row.ledgerId), entityId: String(row.entityId),
+      customerId: Number(row.customerId), invoiceNumber: String(row.invoiceNumber),
+      policyId: Number(row.policyId), policyVersion: Number(row.policyVersion),
+      invoiceSnapshot: JSON.parse(row.invoiceSnapshotJson),
+      breachSnapshot: JSON.parse(row.breachSnapshotJson),
+      requestReason: String(row.requestReason), status: String(row.status),
+      preparedBy: String(row.preparedBy), preparedAt: String(row.preparedAt),
+      decidedBy: String(row.decidedBy || ''), decidedAt: row.decidedAt || null,
+      decisionReason: String(row.decisionReason || ''),
+      invoiceId: row.invoiceId === null ? null : Number(row.invoiceId),
+      requestId: String(row.requestId || ''), traceId: String(row.traceId || ''),
+      createdAt: String(row.createdAt),
+    };
+  }
+
+  function getCreditLimitExceptionRequest(ledgerId = 1, requestId) {
+    const ledger = positiveInteger(ledgerId, 'ledgerId', { min: 1, max: Number.MAX_SAFE_INTEGER });
+    const id = positiveInteger(requestId, 'requestId', { min: 1, max: Number.MAX_SAFE_INTEGER });
+    const row = db.prepare(`
+      SELECT id, ledger_id AS ledgerId, entity_id AS entityId,
+        customer_id AS customerId, invoice_number AS invoiceNumber,
+        policy_id AS policyId, policy_version AS policyVersion,
+        invoice_snapshot_json AS invoiceSnapshotJson, breach_snapshot_json AS breachSnapshotJson,
+        request_reason AS requestReason, status, prepared_by AS preparedBy,
+        prepared_at AS preparedAt, decided_by AS decidedBy, decided_at AS decidedAt,
+        decision_reason AS decisionReason, invoice_id AS invoiceId,
+        request_id AS requestId, trace_id AS traceId, created_at AS createdAt
+      FROM ar_credit_exception_requests WHERE ledger_id = ? AND id = ?
+    `).get(ledger, id);
+    if (!row) throw new ReceivablesError('Credit exception request not found in this ledger.', 404, 'CREDIT_EXCEPTION_REQUEST_NOT_FOUND');
+    return creditExceptionRequestRow(row);
+  }
+
+  function listCreditLimitExceptionRequests(ledgerId = 1, {
+    status = 'PENDING_APPROVAL', customerId = null, limit = 100, offset = 0,
+  } = {}) {
+    const ledger = positiveInteger(ledgerId, 'ledgerId', { min: 1, max: Number.MAX_SAFE_INTEGER });
+    const clauses = ['ledger_id = ?'];
+    const params = [ledger];
+    const cleanStatus = status === null || status === undefined || String(status).toUpperCase() === 'ALL'
+      ? null : String(status).trim().toUpperCase();
+    if (cleanStatus && !['PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'STALE'].includes(cleanStatus)) {
+      throw new ReceivablesError('Unsupported credit exception request status.', 400, 'INVALID_CREDIT_EXCEPTION_STATUS');
+    }
+    if (cleanStatus) { clauses.push('status = ?'); params.push(cleanStatus); }
+    if (customerId !== null && customerId !== '') {
+      clauses.push('customer_id = ?');
+      params.push(positiveInteger(customerId, 'customerId', { min: 1, max: Number.MAX_SAFE_INTEGER }));
+    }
+    const cleanLimit = positiveInteger(limit || 100, 'limit', { min: 1, max: 200 });
+    const cleanOffset = Number(offset || 0);
+    if (!Number.isSafeInteger(cleanOffset) || cleanOffset < 0) {
+      throw new ReceivablesError('offset must be a non-negative integer.', 400, 'INVALID_CREDIT_EXCEPTION_OFFSET');
+    }
+    params.push(cleanLimit, cleanOffset);
+    return db.prepare(`
+      SELECT id, ledger_id AS ledgerId, entity_id AS entityId,
+        customer_id AS customerId, invoice_number AS invoiceNumber,
+        policy_id AS policyId, policy_version AS policyVersion,
+        invoice_snapshot_json AS invoiceSnapshotJson, breach_snapshot_json AS breachSnapshotJson,
+        request_reason AS requestReason, status, prepared_by AS preparedBy,
+        prepared_at AS preparedAt, decided_by AS decidedBy, decided_at AS decidedAt,
+        decision_reason AS decisionReason, invoice_id AS invoiceId,
+        request_id AS requestId, trace_id AS traceId, created_at AS createdAt
+      FROM ar_credit_exception_requests
+      WHERE ${clauses.join(' AND ')}
+      ORDER BY prepared_at DESC, id DESC LIMIT ? OFFSET ?
+    `).all(...params).map(creditExceptionRequestRow);
+  }
+
   function listCreditLimitPolicies(ledgerId = 1) {
     const ledger = positiveInteger(ledgerId, 'ledgerId', { min: 1, max: Number.MAX_SAFE_INTEGER });
     return db.prepare(`
@@ -183,103 +256,6 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
       WHERE ledger_id = ?
       ORDER BY version DESC
     `).all(ledger).map(creditLimitPolicyRow);
-  }
-
-  function creditExceptionRequestRow(row) {
-    if (!row) return null;
-    return {
-      id: Number(row.id),
-      ledgerId: Number(row.ledgerId),
-      entityId: String(row.entityId),
-      customerId: Number(row.customerId),
-      invoiceNumber: String(row.invoiceNumber),
-      policy: {
-        id: Number(row.policyId),
-        version: Number(row.policyVersion),
-        mode: String(row.policyMode),
-        effectiveFrom: String(row.policyEffectiveFrom),
-        effectiveTo: row.policyEffectiveTo || null,
-      },
-      invoiceSnapshot: JSON.parse(String(row.invoiceSnapshotJson)),
-      breachSnapshot: JSON.parse(String(row.breachSnapshotJson)),
-      reason: String(row.requestReason),
-      status: String(row.status),
-      preparedBy: String(row.preparedBy),
-      preparedAt: String(row.preparedAt),
-      decidedBy: String(row.decidedBy || ''),
-      decidedAt: row.decidedAt || null,
-      decisionReason: String(row.decisionReason || ''),
-      invoiceId: row.invoiceId === null || row.invoiceId === undefined ? null : Number(row.invoiceId),
-      requestId: String(row.requestId || ''),
-      traceId: String(row.traceId || ''),
-      createdAt: String(row.createdAt),
-    };
-  }
-
-  const CREDIT_EXCEPTION_REQUEST_SELECT = `
-    SELECT r.id, r.ledger_id AS ledgerId, r.entity_id AS entityId,
-      r.customer_id AS customerId, r.invoice_number AS invoiceNumber,
-      r.policy_id AS policyId, r.policy_version AS policyVersion,
-      p.mode AS policyMode, p.effective_from AS policyEffectiveFrom,
-      p.effective_to AS policyEffectiveTo,
-      r.invoice_snapshot_json AS invoiceSnapshotJson,
-      r.breach_snapshot_json AS breachSnapshotJson,
-      r.request_reason AS requestReason, r.status,
-      r.prepared_by AS preparedBy, r.prepared_at AS preparedAt,
-      r.decided_by AS decidedBy, r.decided_at AS decidedAt,
-      r.decision_reason AS decisionReason, r.invoice_id AS invoiceId,
-      r.request_id AS requestId, r.trace_id AS traceId, r.created_at AS createdAt
-    FROM ar_credit_exception_requests r
-    JOIN ar_credit_limit_policies p
-      ON p.id = r.policy_id AND p.ledger_id = r.ledger_id
-      AND p.version = r.policy_version
-  `;
-
-  function listCreditLimitExceptionRequests(ledgerId = 1, {
-    status = 'PENDING_APPROVAL', limit = 50, beforeId = null,
-  } = {}) {
-    const ledger = positiveInteger(ledgerId, 'ledgerId', { min: 1, max: Number.MAX_SAFE_INTEGER });
-    const cleanStatus = String(status || 'PENDING_APPROVAL').trim().toUpperCase();
-    if (!['PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'STALE', 'ALL'].includes(cleanStatus)) {
-      throw new ReceivablesError(
-        'status must be PENDING_APPROVAL, APPROVED, REJECTED, STALE or ALL.',
-        400,
-        'INVALID_CREDIT_EXCEPTION_STATUS'
-      );
-    }
-    const pageSize = positiveInteger(limit, 'limit', { min: 1, max: 100 });
-    const cursor = beforeId === null || beforeId === undefined || beforeId === ''
-      ? null
-      : positiveInteger(beforeId, 'beforeId', { min: 1, max: Number.MAX_SAFE_INTEGER });
-    const rows = db.prepare(`
-      ${CREDIT_EXCEPTION_REQUEST_SELECT}
-      WHERE r.ledger_id = ?
-        AND (? = 'ALL' OR r.status = ?)
-        AND (? IS NULL OR r.id < ?)
-      ORDER BY r.id DESC
-      LIMIT ?
-    `).all(ledger, cleanStatus, cleanStatus, cursor, cursor, pageSize + 1);
-    const hasMore = rows.length > pageSize;
-    const page = rows.slice(0, pageSize).map(creditExceptionRequestRow);
-    return {
-      requests: page,
-      nextCursor: hasMore && page.length ? String(page[page.length - 1].id) : null,
-      hasMore,
-    };
-  }
-
-  function getCreditLimitExceptionRequest(ledgerId = 1, requestId) {
-    const ledger = positiveInteger(ledgerId, 'ledgerId', { min: 1, max: Number.MAX_SAFE_INTEGER });
-    const id = positiveInteger(requestId, 'requestId', { min: 1, max: Number.MAX_SAFE_INTEGER });
-    const row = db.prepare(`
-      ${CREDIT_EXCEPTION_REQUEST_SELECT}
-      WHERE r.ledger_id = ? AND r.id = ?
-      LIMIT 1
-    `).get(ledger, id);
-    if (!row) {
-      throw new ReceivablesError('Credit-exception request not found.', 404, 'CREDIT_EXCEPTION_REQUEST_NOT_FOUND');
-    }
-    return creditExceptionRequestRow(row);
   }
 
   function getEffectiveCreditLimitPolicy(ledgerId = 1, asOfDate = String(now()).slice(0, 10)) {
@@ -311,12 +287,6 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     const cleanMode = String(mode || '').trim().toUpperCase();
     if (!['HARD_STOP', 'WARN_AND_ACKNOWLEDGE', 'APPROVAL_REQUIRED'].includes(cleanMode)) {
       throw new ReceivablesError('mode must be HARD_STOP, WARN_AND_ACKNOWLEDGE or APPROVAL_REQUIRED.', 400, 'INVALID_CREDIT_LIMIT_POLICY_MODE');
-    }
-    // Warning acknowledgement is available only after the complete invoice,
-    // outbox and immutable audit transaction is implemented. Approval remains
-    // disabled until the independent-checker lifecycle in #814 ships.
-    if (cleanMode === 'APPROVAL_REQUIRED') {
-      throw new ReceivablesError('The approval-required credit-limit policy mode is not enabled until its complete independent-checker workflow is delivered.', 409, 'CREDIT_LIMIT_POLICY_MODE_NOT_AVAILABLE');
     }
     const starts = dateOnly(effectiveFrom, 'effectiveFrom');
     const today = dateOnly(String(now()).slice(0, 10), 'today');
@@ -668,6 +638,96 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     return breaches;
   }
 
+  function createCreditLimitExceptionRequest({
+    ledgerId = 1, customerId, invoiceNumber, issueDate, dueDate = null,
+    discountDueDate = null, poNumber = '', description = '', lines = [],
+    taxCents = 0, currency = 'AUD', entityId = 'default', requestId = '',
+    traceId = '', actor = '', reason = '', canPrepareCreditLimitException = false,
+  } = {}) {
+    return createInvoice({
+      ledgerId, customerId, invoiceNumber, issueDate, dueDate, discountDueDate,
+      poNumber, description, lines, taxCents, currency, entityId, requestId, traceId, actor,
+      creditExceptionRequest: { reason },
+      canPrepareCreditLimitException,
+    });
+  }
+
+  // Backwards-compatible service name retained from the maker-side preparation slice.
+  function prepareCreditLimitException(input = {}) {
+    return createCreditLimitExceptionRequest(input);
+  }
+
+  function approveCreditLimitExceptionRequest(ledgerId, requestId, { reason = '' } = {}, actor, {
+    canDecideCreditLimitException = false, entityId = 'default', requestId: decisionRequestId = '', traceId = '',
+  } = {}) {
+    const request = getCreditLimitExceptionRequest(ledgerId, requestId);
+    if (request.status !== 'PENDING_APPROVAL') {
+      throw new ReceivablesError('Only a pending credit exception request can be approved.', 409, 'CREDIT_EXCEPTION_REQUEST_NOT_PENDING');
+    }
+    return createInvoice({
+      ...request.invoiceSnapshot.invoiceIntent,
+      ledgerId: Number(ledgerId || 1),
+      entityId: request.entityId,
+      requestId: decisionRequestId,
+      traceId,
+      actor,
+      creditExceptionApproval: { requestId: request.id, reason },
+      canDecideCreditLimitException,
+    });
+  }
+
+  function rejectCreditLimitExceptionRequest(ledgerId, requestId, { reason = '' } = {}, actor, {
+    canDecideCreditLimitException = false, entityId = 'default', requestId: decisionRequestId = '', traceId = '',
+  } = {}) {
+    if (!canDecideCreditLimitException) {
+      throw new ReceivablesError('A dedicated independent-checker capability is required to decide credit exceptions.', 403, 'CREDIT_EXCEPTION_DECISION_CAPABILITY_REQUIRED');
+    }
+    const principal = normalizeAuditActor(actor);
+    if (principal.type !== 'human') {
+      throw new ReceivablesError('Credit exception decisions require an authenticated human checker.', 403, 'CREDIT_EXCEPTION_CHECKER_HUMAN_REQUIRED');
+    }
+    const cleanReason = typeof reason === 'string' ? reason.trim().slice(0, 500) : '';
+    if (cleanReason.length < 10) {
+      throw new ReceivablesError('A meaningful decision reason of at least 10 characters is required.', 400, 'CREDIT_EXCEPTION_DECISION_REASON_REQUIRED');
+    }
+    const ledger = positiveInteger(ledgerId, 'ledgerId', { min: 1, max: Number.MAX_SAFE_INTEGER });
+    const id = positiveInteger(requestId, 'requestId', { min: 1, max: Number.MAX_SAFE_INTEGER });
+    return withTransaction(db, () => {
+      const request = db.prepare(`
+        SELECT id, entity_id AS entityId, customer_id AS customerId, prepared_by AS preparedBy,
+          status, invoice_number AS invoiceNumber, policy_id AS policyId,
+          policy_version AS policyVersion, invoice_snapshot_json AS invoiceSnapshotJson,
+          breach_snapshot_json AS breachSnapshotJson
+        FROM ar_credit_exception_requests WHERE ledger_id = ? AND id = ?
+      `).get(ledger, id);
+      if (!request) throw new ReceivablesError('Credit exception request not found in this ledger.', 404, 'CREDIT_EXCEPTION_REQUEST_NOT_FOUND');
+      if (request.status !== 'PENDING_APPROVAL') {
+        throw new ReceivablesError('Only a pending credit exception request can be rejected.', 409, 'CREDIT_EXCEPTION_REQUEST_NOT_PENDING');
+      }
+      if (String(request.preparedBy) === principal.id) {
+        throw new ReceivablesError('The request maker cannot reject their own credit exception request.', 403, 'CREDIT_EXCEPTION_MAKER_CHECKER_CONFLICT');
+      }
+      const decidedAt = String(now());
+      const updated = db.prepare(`
+        UPDATE ar_credit_exception_requests
+        SET status = 'REJECTED', decided_by = ?, decided_at = ?, decision_reason = ?
+        WHERE ledger_id = ? AND id = ? AND status = 'PENDING_APPROVAL'
+      `).run(principal.id, decidedAt, cleanReason, ledger, id);
+      if (Number(updated.changes) !== 1) {
+        throw new ReceivablesError('The credit exception request was already decided; reload and retry.', 409, 'CREDIT_EXCEPTION_REQUEST_NOT_PENDING');
+      }
+      appendOperationalAudit({
+        ledgerId: ledger, entityId: String(request.entityId || entityId || 'default'), actor: principal,
+        action: 'credit_limit.exception.rejected', subjectType: 'credit_exception_request',
+        subjectId: id, customerId: Number(request.customerId),
+        requestId: decisionRequestId, traceId, reason: cleanReason,
+        before: { status: 'PENDING_APPROVAL', preparedBy: String(request.preparedBy) },
+        after: { status: 'REJECTED', decidedBy: principal.id, decidedAt, decisionReason: cleanReason },
+      });
+      return { request: getCreditLimitExceptionRequest(ledger, id) };
+    });
+  }
+
   function setCreditHold(ledgerId, customerId, { held, reason = '' } = {}, actor = '', {
     entityId = 'default', requestId = '', traceId = '',
   } = {}) {
@@ -816,16 +876,18 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     actor = '',
     creditLimitWarningAcknowledgement = null,
     canAcknowledgeCreditLimitWarning = false,
-    creditLimitExceptionPreparation = null,
+    creditExceptionRequest = null,
     canPrepareCreditLimitException = false,
+    creditExceptionApproval = null,
+    canDecideCreditLimitException = false,
     traceId = '',
   } = {}) {
     const customer = getCustomer(ledgerId, customerId);
     if (!customer) throw new ReceivablesError('Customer not found.', 404, 'CUSTOMER_NOT_FOUND');
-    if (customer.status === 'INACTIVE' || customer.status === 'BLOCKED') {
+    if (!creditExceptionApproval && (customer.status === 'INACTIVE' || customer.status === 'BLOCKED')) {
       throw new ReceivablesError('Invoices cannot be issued to an inactive or blocked customer.', 409, 'CUSTOMER_NOT_BILLABLE');
     }
-    if (customer.creditHoldFlag || customer.status === 'ON_HOLD') {
+    if (!creditExceptionApproval && (customer.creditHoldFlag || customer.status === 'ON_HOLD')) {
       throw new ReceivablesError('Invoices cannot be issued while the customer is on credit hold.', 409, 'CUSTOMER_ON_CREDIT_HOLD');
     }
     const number = String(invoiceNumber || '').trim().toUpperCase().slice(0, 60);
@@ -908,6 +970,23 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     }
     const cleanEntity = String(entityId || 'default').trim().slice(0, 80);
     const idemKey = `ar-invoice:${Number(ledgerId || 1)}:${number}:posted:v1`;
+    const invoiceIntent = {
+      ledgerId: Number(ledgerId || 1), entityId: cleanEntity, customerId: Number(customerId),
+      invoiceNumber: number, issueDate: issue, dueDate: due, discountDueDate: discountDue,
+      subtotalCents: subtotal, taxCents: tax, totalCents: total, currency: cleanCurrency,
+      poNumber: String(poNumber || '').trim().slice(0, 100),
+      description: String(description || '').trim().slice(0, 500),
+      lines: cleanLines.map((line) => ({
+        lineNumber: line.lineNumber, sku: line.sku, description: line.description,
+        quantityMilli: line.quantityMilli, unitPriceCents: line.unitPriceCents,
+        lineTotalCents: line.lineTotalCents, taxCode: line.taxCode,
+        revenueAccountCode: line.revenueAccountCode,
+        taxCodeId: line.taxCodeId ?? null, taxCodeVersionId: line.taxCodeVersionId ?? null,
+        taxRateBps: line.taxRateBps ?? null, taxAppliesTo: line.taxAppliesTo ?? null,
+        taxIsRecoverable: line.taxIsRecoverable === undefined ? null : Boolean(line.taxIsRecoverable),
+        taxReportCategory: line.taxReportCategory ?? null,
+      })),
+    };
 
     try {
       return withTransaction(db, () => {
@@ -916,140 +995,188 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
         // authoritative check protected by the tenant database write lock.
         const currentCustomer = getCustomer(ledgerId, customerId);
         if (!currentCustomer) throw new ReceivablesError('Customer not found.', 404, 'CUSTOMER_NOT_FOUND');
-        if (currentCustomer.status === 'INACTIVE' || currentCustomer.status === 'BLOCKED') {
+        const customerBlocked = currentCustomer.status === 'INACTIVE' || currentCustomer.status === 'BLOCKED';
+        const customerOnHold = Boolean(currentCustomer.creditHoldFlag) || currentCustomer.status === 'ON_HOLD';
+        if (!creditExceptionApproval && customerBlocked) {
           throw new ReceivablesError('Invoices cannot be issued to an inactive or blocked customer.', 409, 'CUSTOMER_NOT_BILLABLE');
         }
-        if (currentCustomer.creditHoldFlag || currentCustomer.status === 'ON_HOLD') {
+        if (!creditExceptionApproval && customerOnHold) {
           throw new ReceivablesError('Invoices cannot be issued while the customer is on credit hold.', 409, 'CUSTOMER_ON_CREDIT_HOLD');
         }
         const creditLimitBreaches = getApplicableCreditLimitBreaches(ledgerId, customerId, total);
-        let warningAcknowledgement = null;
-        if (creditLimitExceptionPreparation && creditLimitBreaches.length === 0) {
+        const policy = (creditLimitBreaches.length || creditExceptionRequest || creditExceptionApproval)
+          ? getEffectiveCreditLimitPolicy(ledgerId) : null;
+        const existingExceptionRequest = db.prepare(`
+          SELECT id, status FROM ar_credit_exception_requests
+          WHERE ledger_id = ? AND invoice_number = ?
+        `).get(Number(ledgerId || 1), number);
+        if (existingExceptionRequest &&
+            (!creditExceptionApproval || Number(existingExceptionRequest.id) !== Number(creditExceptionApproval.requestId))) {
           throw new ReceivablesError(
-            'An approval-required exception can only be prepared for a current credit-limit breach.',
-            409,
-            'CREDIT_EXCEPTION_NOT_REQUIRED'
+            'An exception request already exists for this invoice number; it cannot be bypassed or reused.',
+            409, 'CREDIT_EXCEPTION_REQUEST_EXISTS',
+            { requestId: Number(existingExceptionRequest.id), status: String(existingExceptionRequest.status) }
           );
         }
-        if (creditLimitBreaches.length) {
-          const policy = getEffectiveCreditLimitPolicy(ledgerId);
-          if (creditLimitExceptionPreparation) {
-            if (policy.mode !== 'APPROVAL_REQUIRED') {
-              throw new ReceivablesError(
-                'The effective credit policy does not permit approval-required exception preparation.',
-                409,
-                'CREDIT_LIMIT_POLICY_MODE_NOT_AVAILABLE',
-                { policyMode: policy.mode, policyVersion: policy.version }
-              );
-            }
-            if (!canPrepareCreditLimitException) {
-              throw new ReceivablesError(
-                'A dedicated credit-exception preparation capability is required.',
-                403,
-                'CREDIT_EXCEPTION_PREPARATION_CAPABILITY_REQUIRED'
-              );
-            }
-            const rawReason = creditLimitExceptionPreparation?.reason;
-            const reason = typeof rawReason === 'string' ? rawReason.trim().slice(0, 500) : '';
-            if (reason.length < 10) {
-              throw new ReceivablesError(
-                'A meaningful credit-exception preparation reason of at least 10 characters is required.',
-                400,
-                'CREDIT_EXCEPTION_REASON_REQUIRED'
-              );
-            }
-            const principal = normalizeAuditActor(actor);
-            if (principal.type !== 'human') {
-              throw new ReceivablesError(
-                'Credit-exception preparation requires an authenticated human actor.',
-                403,
-                'CREDIT_EXCEPTION_HUMAN_REQUIRED'
-              );
-            }
-            const invoiceIntent = {
-              ledgerId: Number(ledgerId || 1),
-              entityId: cleanEntity,
-              customerId: Number(customerId),
-              invoiceNumber: number,
-              issueDate: issue,
-              dueDate: due,
-              discountDueDate: discountDue,
-              subtotalCents: subtotal,
-              taxCents: tax,
-              totalCents: total,
-              currency: cleanCurrency,
-              poNumber: String(poNumber || '').trim().slice(0, 100),
-              description: String(description || '').trim().slice(0, 500),
-              lines: cleanLines.map((line) => ({
-                lineNumber: line.lineNumber,
-                sku: line.sku,
-                description: line.description,
-                quantityMilli: line.quantityMilli,
-                unitPriceCents: line.unitPriceCents,
-                lineTotalCents: line.lineTotalCents,
-                taxCode: line.taxCode,
-                revenueAccountCode: line.revenueAccountCode,
-                taxCodeId: line.taxCodeId ?? null,
-                taxCodeVersionId: line.taxCodeVersionId ?? null,
-                taxRateBps: line.taxRateBps ?? null,
-                taxAppliesTo: line.taxAppliesTo ?? null,
-                taxIsRecoverable: line.taxIsRecoverable ?? null,
-                taxReportCategory: line.taxReportCategory ?? null,
-              })),
-            };
-            const preparedAt = String(now());
-            const inserted = db.prepare(`
-              INSERT INTO ar_credit_exception_requests (
-                ledger_id, entity_id, customer_id, invoice_number, policy_id, policy_version,
-                invoice_snapshot_json, breach_snapshot_json, request_reason,
-                prepared_by, prepared_at, request_id, trace_id
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            `).run(
-              Number(ledgerId || 1), cleanEntity, Number(customerId), number,
-              Number(policy.id), Number(policy.version),
-              JSON.stringify(invoiceIntent), JSON.stringify(creditLimitBreaches),
-              reason, principal.id, preparedAt,
-              String(requestId || '').slice(0, 120), String(traceId || '').slice(0, 120)
-            );
-            const requestIdValue = Number(inserted.lastInsertRowid);
-            const request = {
-              id: requestIdValue,
-              ledgerId: Number(ledgerId || 1),
-              entityId: cleanEntity,
-              customerId: Number(customerId),
-              invoiceNumber: number,
-              policyId: Number(policy.id),
-              policyVersion: Number(policy.version),
-              invoiceSnapshot: invoiceIntent,
-              breachSnapshot: creditLimitBreaches,
-              reason,
-              status: 'PENDING_APPROVAL',
-              preparedBy: principal.id,
-              preparedAt,
-              requestId: String(requestId || '').slice(0, 120),
-              traceId: String(traceId || '').slice(0, 120),
-            };
-            appendOperationalAudit({
-              ledgerId, entityId: cleanEntity, actor: principal,
-              action: 'credit_limit.exception.prepared',
-              subjectType: 'credit_limit_exception_request',
-              subjectId: requestIdValue,
-              customerId: Number(customerId),
-              requestId, traceId, reason,
-              after: request,
-            });
-            return { request };
+
+        let warningAcknowledgement = null;
+        let approvalContext = null;
+
+        if (creditExceptionRequest) {
+          if (policy?.mode !== 'APPROVAL_REQUIRED') {
+            throw new ReceivablesError('An exception request can only be prepared under an effective APPROVAL_REQUIRED policy.', 409, 'CREDIT_EXCEPTION_POLICY_NOT_APPROVAL_REQUIRED');
           }
-          if (policy.mode !== 'WARN_AND_ACKNOWLEDGE') {
+          if (!creditLimitBreaches.length) {
+            throw new ReceivablesError('The invoice intent does not breach a configured credit limit and does not require an exception request.', 409, 'CREDIT_EXCEPTION_NOT_REQUIRED');
+          }
+          if (!canPrepareCreditLimitException) {
+            throw new ReceivablesError('A dedicated credit-exception preparation capability is required.', 403, 'CREDIT_EXCEPTION_PREPARATION_CAPABILITY_REQUIRED');
+          }
+          const maker = normalizeAuditActor(actor);
+          if (maker.type !== 'human') {
+            throw new ReceivablesError('Credit exception requests require an authenticated human maker.', 403, 'CREDIT_EXCEPTION_MAKER_HUMAN_REQUIRED');
+          }
+          const requestReason = typeof creditExceptionRequest.reason === 'string' ? creditExceptionRequest.reason.trim().slice(0, 500) : '';
+          if (requestReason.length < 10) {
+            throw new ReceivablesError('A meaningful exception request reason of at least 10 characters is required.', 400, 'CREDIT_EXCEPTION_REQUEST_REASON_REQUIRED');
+          }
+          const preparedAt = String(now());
+          const invoiceSnapshot = {
+            policy: {
+              id: policy.id, version: policy.version, mode: policy.mode,
+              effectiveFrom: policy.effectiveFrom, effectiveTo: policy.effectiveTo,
+            },
+            invoiceIntent,
+            preparedBy: maker.id,
+            preparedAt,
+          };
+          const inserted = db.prepare(`
+            INSERT INTO ar_credit_exception_requests (
+              ledger_id, entity_id, customer_id, invoice_number, policy_id, policy_version,
+              invoice_snapshot_json, breach_snapshot_json, request_reason,
+              prepared_by, prepared_at, request_id, trace_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `).run(
+            Number(ledgerId || 1), cleanEntity, Number(customerId), number,
+            Number(policy.id), Number(policy.version),
+            JSON.stringify(invoiceSnapshot), JSON.stringify(creditLimitBreaches),
+            requestReason, maker.id, preparedAt,
+            String(requestId || '').slice(0, 120), String(traceId || '').slice(0, 128)
+          );
+          const requestRecord = getCreditLimitExceptionRequest(ledgerId, Number(inserted.lastInsertRowid));
+          appendOperationalAudit({
+            ledgerId, entityId: cleanEntity, actor: maker,
+            action: 'credit_limit.exception.requested', subjectType: 'credit_exception_request',
+            subjectId: requestRecord.id, customerId: Number(customerId),
+            requestId, traceId, reason: requestReason,
+            after: {
+              status: requestRecord.status, policy: invoiceSnapshot.policy,
+              invoiceIntent, creditLimitBreaches,
+            },
+          });
+          return { request: requestRecord, invoice: null, outboxStatus: 'none' };
+        }
+
+        if (creditExceptionApproval) {
+          if (!canDecideCreditLimitException) {
+            throw new ReceivablesError('A dedicated independent-checker capability is required to approve credit exceptions.', 403, 'CREDIT_EXCEPTION_DECISION_CAPABILITY_REQUIRED');
+          }
+          const checker = normalizeAuditActor(actor);
+          if (checker.type !== 'human') {
+            throw new ReceivablesError('Credit exception decisions require an authenticated human checker.', 403, 'CREDIT_EXCEPTION_CHECKER_HUMAN_REQUIRED');
+          }
+          const decisionReason = typeof creditExceptionApproval.reason === 'string' ? creditExceptionApproval.reason.trim().slice(0, 500) : '';
+          if (decisionReason.length < 10) {
+            throw new ReceivablesError('A meaningful decision reason of at least 10 characters is required.', 400, 'CREDIT_EXCEPTION_DECISION_REASON_REQUIRED');
+          }
+          const requestIdToApprove = positiveInteger(creditExceptionApproval.requestId, 'requestId', { min: 1, max: Number.MAX_SAFE_INTEGER });
+          const requestRow = db.prepare(`
+            SELECT id, ledger_id AS ledgerId, entity_id AS entityId,
+              customer_id AS customerId, invoice_number AS invoiceNumber,
+              policy_id AS policyId, policy_version AS policyVersion,
+              invoice_snapshot_json AS invoiceSnapshotJson, breach_snapshot_json AS breachSnapshotJson,
+              request_reason AS requestReason, status, prepared_by AS preparedBy,
+              prepared_at AS preparedAt
+            FROM ar_credit_exception_requests WHERE ledger_id = ? AND id = ?
+          `).get(Number(ledgerId || 1), requestIdToApprove);
+          if (!requestRow) throw new ReceivablesError('Credit exception request not found in this ledger.', 404, 'CREDIT_EXCEPTION_REQUEST_NOT_FOUND');
+          if (requestRow.status !== 'PENDING_APPROVAL') {
+            throw new ReceivablesError('Only a pending credit exception request can be approved.', 409, 'CREDIT_EXCEPTION_REQUEST_NOT_PENDING');
+          }
+          if (String(requestRow.preparedBy) === checker.id) {
+            throw new ReceivablesError('The request maker cannot approve their own credit exception request.', 403, 'CREDIT_EXCEPTION_MAKER_CHECKER_CONFLICT');
+          }
+          const storedSnapshot = JSON.parse(requestRow.invoiceSnapshotJson);
+          const staleReasons = [];
+          if (Number(requestRow.customerId) !== Number(customerId) ||
+              String(requestRow.invoiceNumber) !== number) {
+            staleReasons.push('request customer or invoice identity does not match');
+          }
+          if (customerBlocked) staleReasons.push('customer is now blocked or inactive');
+          if (customerOnHold) staleReasons.push('customer is now on manual credit hold');
+          if (policy?.mode !== 'APPROVAL_REQUIRED' ||
+              Number(policy?.id) !== Number(requestRow.policyId) ||
+              Number(policy?.version) !== Number(requestRow.policyVersion) ||
+              String(policy?.effectiveFrom || '') !== String(storedSnapshot.policy?.effectiveFrom || '') ||
+              String(policy?.effectiveTo || '') !== String(storedSnapshot.policy?.effectiveTo || '')) {
+            staleReasons.push('effective approval policy or policy version changed');
+          }
+          if (!creditLimitBreaches.length ||
+              JSON.stringify(creditLimitBreaches) !== String(requestRow.breachSnapshotJson)) {
+            staleReasons.push('current credit exposure or breach snapshot changed');
+          }
+          if (JSON.stringify(invoiceIntent) !== JSON.stringify(storedSnapshot.invoiceIntent)) {
+            staleReasons.push('invoice or tax intent no longer matches the prepared snapshot');
+          }
+          const existingInvoice = db.prepare(
+            'SELECT id FROM ar_invoices WHERE ledger_id = ? AND invoice_number = ?'
+          ).get(Number(ledgerId || 1), number);
+          if (existingInvoice) staleReasons.push('invoice number is already in use');
+          if (staleReasons.length) {
+            const decidedAt = String(now());
+            const staleReason = `${decisionReason} — not approved: ${staleReasons.join('; ')}`.slice(0, 500);
+            const updated = db.prepare(`
+              UPDATE ar_credit_exception_requests
+              SET status = 'STALE', decided_by = ?, decided_at = ?, decision_reason = ?
+              WHERE ledger_id = ? AND id = ? AND status = 'PENDING_APPROVAL'
+            `).run(checker.id, decidedAt, staleReason, Number(ledgerId || 1), requestIdToApprove);
+            if (Number(updated.changes) !== 1) {
+              throw new ReceivablesError('The credit exception request was already decided; reload and retry.', 409, 'CREDIT_EXCEPTION_REQUEST_NOT_PENDING');
+            }
+            appendOperationalAudit({
+              ledgerId, entityId: requestRow.entityId, actor: checker,
+              action: 'credit_limit.exception.staled', subjectType: 'credit_exception_request',
+              subjectId: requestIdToApprove, customerId: Number(requestRow.customerId),
+              requestId, traceId, reason: staleReason,
+              before: { status: 'PENDING_APPROVAL', policyId: Number(requestRow.policyId), policyVersion: Number(requestRow.policyVersion) },
+              after: {
+                status: 'STALE', decidedBy: checker.id, decidedAt, staleReasons,
+                currentPolicy: policy, currentBreaches: creditLimitBreaches,
+              },
+            });
+            return { request: getCreditLimitExceptionRequest(ledgerId, requestIdToApprove), invoice: null, outboxStatus: 'none', stale: true };
+          }
+          approvalContext = {
+            requestId: requestIdToApprove, requestRow, checker, decisionReason,
+            policy, creditLimitBreaches, invoiceIntent,
+          };
+        } else if (creditLimitBreaches.length) {
+          if (policy?.mode === 'APPROVAL_REQUIRED') {
+            throw new ReceivablesError(
+              'Invoice breaches a configured credit limit and requires an independent approval request.',
+              409, 'CREDIT_LIMIT_APPROVAL_REQUIRED',
+              { policyVersion: policy.version, creditLimitBreaches, requestEndpoint: '/api/v1/credit-limit-exception-requests' }
+            );
+          }
+          if (policy?.mode !== 'WARN_AND_ACKNOWLEDGE') {
             throw new ReceivablesError(
               'Invoice would exceed a configured customer or customer-group credit limit.',
               409,
               'CREDIT_LIMIT_EXCEEDED',
               {
                 ledgerId: Number(ledgerId || 1), customerId: Number(customerId),
-                policyMode: policy.mode, policyVersion: policy.version,
-                requiredAction: policy.mode === 'APPROVAL_REQUIRED' ? 'APPROVAL_REQUIRED' : 'HARD_STOP',
-                creditLimitBreaches,
+                policyMode: policy?.mode || 'HARD_STOP', policyVersion: policy?.version || 0,
+                requiredAction: 'HARD_STOP', creditLimitBreaches,
               }
             );
           }
@@ -1084,31 +1211,8 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
               id: policy.id, version: policy.version, mode: policy.mode,
               effectiveFrom: policy.effectiveFrom, effectiveTo: policy.effectiveTo,
             },
-            actor: principal,
-            reason,
-            acknowledgedAt: String(now()),
-            creditLimitBreaches,
-            invoiceIntent: {
-              ledgerId: Number(ledgerId || 1),
-              customerId: Number(customerId),
-              invoiceNumber: number,
-              issueDate: issue,
-              dueDate: due,
-              discountDueDate: discountDue,
-              subtotalCents: subtotal,
-              taxCents: tax,
-              totalCents: total,
-              currency: cleanCurrency,
-              poNumber: String(poNumber || '').trim().slice(0, 100),
-              description: String(description || '').trim().slice(0, 500),
-              lines: cleanLines.map((line) => ({
-                lineNumber: line.lineNumber, sku: line.sku, description: line.description,
-                quantityMilli: line.quantityMilli, unitPriceCents: line.unitPriceCents,
-                lineTotalCents: line.lineTotalCents, taxCode: line.taxCode,
-                taxCodeId: line.taxCodeId ?? null, taxCodeVersionId: line.taxCodeVersionId ?? null,
-                taxRateBps: line.taxRateBps ?? null,
-              })),
-            },
+            actor: principal, reason, acknowledgedAt: String(now()),
+            creditLimitBreaches, invoiceIntent,
           };
         }
 
@@ -1189,30 +1293,45 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
             },
           });
         }
-        return { invoice: listInvoices(ledgerId, { customerId }).find((row) => row.id === invoiceId), outboxStatus: 'pending' };
+        if (approvalContext) {
+          const decidedAt = String(now());
+          const updated = db.prepare(`
+            UPDATE ar_credit_exception_requests
+            SET status = 'APPROVED', decided_by = ?, decided_at = ?, decision_reason = ?, invoice_id = ?
+            WHERE ledger_id = ? AND id = ? AND status = 'PENDING_APPROVAL'
+          `).run(
+            approvalContext.checker.id, decidedAt, approvalContext.decisionReason, invoiceId,
+            Number(ledgerId || 1), approvalContext.requestId
+          );
+          if (Number(updated.changes) !== 1) {
+            throw new ReceivablesError('The credit exception request was already decided; reload and retry.', 409, 'CREDIT_EXCEPTION_REQUEST_NOT_PENDING');
+          }
+          appendOperationalAudit({
+            ledgerId, entityId: approvalContext.requestRow.entityId, actor: approvalContext.checker,
+            action: 'credit_limit.exception.approved', subjectType: 'credit_exception_request',
+            subjectId: approvalContext.requestId, customerId: Number(customerId),
+            outboxId: Number(outboxInfo.lastInsertRowid),
+            requestId, traceId, reason: approvalContext.decisionReason,
+            before: { status: 'PENDING_APPROVAL', preparedBy: String(approvalContext.requestRow.preparedBy) },
+            after: {
+              status: 'APPROVED', decidedBy: approvalContext.checker.id, decidedAt,
+              invoiceId, invoiceIntent: approvalContext.invoiceIntent,
+              policy: approvalContext.policy, creditLimitBreaches: approvalContext.creditLimitBreaches,
+            },
+          });
+        }
+        const invoice = listInvoices(ledgerId, { customerId }).find((row) => row.id === invoiceId);
+        if (approvalContext) {
+          return { request: getCreditLimitExceptionRequest(ledgerId, approvalContext.requestId), invoice, outboxStatus: 'pending' };
+        }
+        return { invoice, outboxStatus: 'pending' };
       });
     } catch (err) {
-      if (/UNIQUE constraint failed: ar_credit_exception_requests\.ledger_id, ar_credit_exception_requests\.invoice_number/i.test(String(err?.message))) {
-        throw new ReceivablesError(
-          `An approval-required credit-exception request already exists for invoice "${number}" in this ledger.`,
-          409,
-          'CREDIT_EXCEPTION_ALREADY_EXISTS'
-        );
-      }
       if (/UNIQUE constraint failed/i.test(String(err?.message))) {
         throw new ReceivablesError(`Invoice number "${number}" already exists in this ledger.`, 409, 'DUPLICATE_INVOICE');
       }
       throw err;
     }
-  }
-
-  function prepareCreditLimitException(input = {}) {
-    const { reason, ...invoiceIntent } = input;
-    return createInvoice({
-      ...invoiceIntent,
-      creditLimitExceptionPreparation: { reason },
-      canPrepareCreditLimitException: invoiceIntent.canPrepareCreditLimitException === true,
-    });
   }
 
   function createCreditMemo({
@@ -2942,9 +3061,12 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     closeCreditLimitPolicy,
     listCreditLimitExceptionRequests,
     getCreditLimitExceptionRequest,
+    createCreditLimitExceptionRequest,
+    prepareCreditLimitException,
+    approveCreditLimitExceptionRequest,
+    rejectCreditLimitExceptionRequest,
     setCreditHold,
     createInvoice,
-    prepareCreditLimitException,
     createCreditMemo,
     createDebitMemo,
     listAdjustments,
