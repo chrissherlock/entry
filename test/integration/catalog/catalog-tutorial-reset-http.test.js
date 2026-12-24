@@ -543,8 +543,17 @@ test('#658: denied reset audit is actor-bound and does not disclose the requeste
     );
     const deniedBody = await denied.text();
     assert.equal(denied.status, 403);
-    assert.ok(!deniedBody.includes(other.slug));
-    assert.ok(!deniedBody.includes(String(other.id)));
+    const deniedPayload = JSON.parse(deniedBody);
+    // Correlation IDs are opaque metadata and may coincidentally contain the
+    // same digits as a Catalog ID. Inspect only disclosure-bearing fields.
+    const denialDisclosure = JSON.stringify({
+      error: deniedPayload.error,
+      details: deniedPayload.details,
+      message: deniedPayload.errorDetails?.message,
+      errorDetails: deniedPayload.errorDetails?.details,
+    });
+    assert.ok(!denialDisclosure.includes(other.slug));
+    assert.ok(!new RegExp('\\\\b' + other.id + '\\\\b').test(denialDisclosure));
     assert.ok(catalog.getSystemById(own.id));
     assert.ok(catalog.getSystemById(other.id));
 
