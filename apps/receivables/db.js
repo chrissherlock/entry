@@ -512,6 +512,11 @@ export function ensureReceivablesSchema(db) {
           WHERE d.request_id = OLD.id AND d.ledger_id = OLD.ledger_id
             AND ((NEW.status = 'REJECTED' AND d.decision = 'REJECT')
               OR (NEW.status IN ('APPROVED', 'STALE') AND d.decision = 'APPROVE'))
+            AND d.actor_id = NEW.decided_by
+            AND d.decided_at = NEW.decided_at
+            AND (CASE WHEN NEW.status = 'STALE'
+              THEN substr(NEW.decision_reason, 1, length(d.reason)) = d.reason
+              ELSE NEW.decision_reason = d.reason END)
         )
       BEGIN
         SELECT RAISE(ABORT, 'Credit exception decision must be a valid one-way independent decision and require an immutable checker decision');
