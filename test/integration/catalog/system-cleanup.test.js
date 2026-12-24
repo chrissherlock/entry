@@ -378,7 +378,7 @@ test('Issue #780: successful multi-system tutorial reset completes every preflig
 
     const result = catalog.resetTutorialSystems('admin');
 
-    assert.equal(auditCalls, 4, 'both initial preflights and both post-close refreshes must finish before deletion');
+    assert.equal(auditCalls, 6, 'both initial preflights, both pre-delete refreshes and both fenced post-close revalidations must run');
     assert.equal(result.deletedCount, 2);
     assert.deepEqual(new Set(result.deletedNames), new Set([first.name, second.name]));
     assert.equal(catalog.getSystemById(first.id), null);
