@@ -115,7 +115,8 @@ export function createBenchmarkFixture(dataDir, profile) {
 
     const attachmentCount = distributedCount(plan.attachments, index, plan.systems);
     for (let item = 0; item < attachmentCount; item += 1) {
-      const filename = 'attachment-' + String(item + 1).padStart(6, '0') + '.bin';
+      const filename = (item === 0 ? 'attachment with spaces-' : 'attachment-')
+        + String(item + 1).padStart(6, '0') + '.bin';
       createEmptyFile(path.join(attachmentLeaf, filename));
       attachmentsCreated += 1;
     }
