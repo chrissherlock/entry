@@ -110,6 +110,14 @@ test('Catalog path inventory detects duplicate attachment ownership and unsafe p
   try {
     const db = new DatabaseSync(path.join(dataDir, 'catalog.db'));
     try {
+      // This fixture intentionally models a previously persisted/corrupted
+      // Catalog whose path identities predate the current immutable guards.
+      // Drop only the update guards in this disposable fixture so the
+      // read-only inventory can prove it detects unsafe legacy state.
+      db.exec(`
+        DROP TRIGGER IF EXISTS trg_catalog_system_path_generation_immutable;
+        DROP TRIGGER IF EXISTS trg_catalog_module_path_generation_immutable;
+      `);
       db.prepare('UPDATE systems SET attachments_dirname = ?, db_filename = ? WHERE id = ?')
         .run(systems[0].attachmentsDirname, '../outside-books.db', systems[1].id);
       db.prepare('UPDATE erp_modules SET erp_guid = ? WHERE erp_guid = ? AND module_type = ?')
@@ -165,6 +173,10 @@ test('Catalog path inventory detects case-insensitive collisions before cross-pl
   try {
     const db = new DatabaseSync(path.join(dataDir, 'catalog.db'));
     try {
+      // Simulate a legacy/corrupt persisted identity in this disposable test
+      // database; normal Catalog writes remain protected by the immutable
+      // generation trigger.
+      db.exec('DROP TRIGGER IF EXISTS trg_catalog_system_path_generation_immutable');
       db.prepare('UPDATE systems SET db_filename = ? WHERE id = ?')
         .run(systems[0].dbFilename.toUpperCase(), systems[1].id);
     } finally {

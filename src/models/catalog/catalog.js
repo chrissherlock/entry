@@ -2780,6 +2780,13 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           existing: false,
         };
       } catch (error) {
+        // A deleted system's generation retains its path claims as tombstones,
+        // so its old slug remains unavailable even though no active systems row
+        // exists. Try the next deterministic slug candidate; do not release or
+        // rewrite the old generation's claims. Other reservation errors are
+        // meaningful (including idempotency and legacy-disposition failures)
+        // and must remain fail-closed.
+        if (error?.code === 'PATH_NAMESPACE_CONFLICT') continue;
         throw error;
       }
     }
