@@ -723,6 +723,19 @@ test('Receivables warning invoice path requires dedicated capability and records
     assert.equal(noReason.status, 400);
     assert.equal((await noReason.json()).code, 'CREDIT_LIMIT_WARNING_REASON_REQUIRED');
 
+    const objectReason = await fetch(`${base}/invoices`, {
+      method: 'POST', headers: headers('http-warning-object-reason'),
+      body: JSON.stringify({
+        customerId: customer.id, invoiceNumber: 'HTTP-WARN-OBJECT-REASON', issueDate: today,
+        lines: [{ description: 'Object reason must not be coerced', quantityMilli: 1000, unitPriceCents: 1500, taxCode: 'GST_FREE' }],
+        creditLimitWarningReason: { text: 'This object must not become an audit reason through String coercion.' },
+      }),
+    });
+    assert.equal(objectReason.status, 400);
+    assert.equal((await objectReason.json()).code, 'CREDIT_LIMIT_WARNING_REASON_REQUIRED');
+    assert.equal((await (await fetch(`${base}/outbox`)).json()).events.length, 0,
+      'invalid warning reason must not create a Books outbox event');
+
     const accepted = await fetch(`${base}/invoices`, {
       method: 'POST', headers: headers('http-warning-accepted'),
       body: JSON.stringify({

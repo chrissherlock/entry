@@ -848,7 +848,8 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
               { policyVersion: policy.version, creditLimitBreaches }
             );
           }
-          const reason = String(creditLimitWarningAcknowledgement?.reason || '').trim().slice(0, 500);
+          const rawReason = creditLimitWarningAcknowledgement?.reason;
+          const reason = typeof rawReason === 'string' ? rawReason.trim().slice(0, 500) : '';
           if (reason.length < 10) {
             throw new ReceivablesError(
               'A meaningful credit-warning acknowledgement reason of at least 10 characters is required.',

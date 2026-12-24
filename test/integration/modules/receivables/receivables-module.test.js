@@ -2119,3 +2119,166 @@ test('Receivables warning acknowledgement atomically commits invoice, Books outb
   }
 });
 
+
+
+test('Receivables warning acknowledgement rejects non-string reasons and non-human actors', () => {
+  const db = openReceivablesDatabase(':memory:');
+  const today = '2026-12-24';
+  const service = createReceivablesService(db, { now: () => `${today}T12:00:00.000Z` });
+  const manager = {
+    type: 'human', id: 'user:warning.policy.manager',
+    label: 'Warning Policy Manager', role: 'credit_analyst', duty: 'operational',
+  };
+  const actor = {
+    type: 'human', id: 'user:warning.actor',
+    label: 'Warning Actor', role: 'credit_warning_acknowledger', duty: 'operational',
+  };
+  try {
+    service.createCreditLimitPolicy(1, {
+      mode: 'WARN_AND_ACKNOWLEDGE', effectiveFrom: today,
+      reason: 'Enable warning mode for reason-type validation',
+    }, manager);
+    const customer = service.createCustomer({
+      customerCode: 'WARN-REASON-TYPE', legalName: 'Warning Reason Type Customer',
+      creditLimitCents: 1000,
+    });
+    const create = (invoiceNumber, reason, invoiceActor = actor) => service.createInvoice({
+      customerId: customer.id,
+      invoiceNumber,
+      issueDate: today,
+      lines: [{
+        description: 'Reason validation invoice',
+        quantityMilli: 1000,
+        unitPriceCents: 1500,
+        taxCode: 'GST_FREE',
+      }],
+      actor: invoiceActor,
+      canAcknowledgeCreditLimitWarning: true,
+      creditLimitWarningAcknowledgement: { reason },
+    });
+
+    for (const [invoiceNumber, reason] of [
+      ['WARN-REASON-OBJECT', { text: 'An object is not an acknowledgement reason' }],
+      ['WARN-REASON-NUMBER', 1234567890],
+      ['WARN-REASON-ARRAY', ['A', 'long', 'array', 'is', 'not', 'a', 'reason']],
+      ['WARN-REASON-NULL', null],
+    ]) {
+      assert.throws(
+        () => create(invoiceNumber, reason),
+        (err) => err instanceof ReceivablesError && err.status === 400 &&
+          err.code === 'CREDIT_LIMIT_WARNING_REASON_REQUIRED'
+      );
+    }
+
+    assert.throws(
+      () => create('WARN-NON-HUMAN-ACTOR', 'A sufficiently long decision reason.', {
+        type: 'service_token', id: 'token:warning.actor', label: 'Service Token',
+      }),
+      (err) => err instanceof ReceivablesError && err.status === 403 &&
+        err.code === 'CREDIT_LIMIT_WARNING_HUMAN_REQUIRED'
+    );
+    assert.equal(service.listInvoices(1, { customerId: customer.id }).length, 0);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_events_outbox').get().n, 0);
+    assert.equal(service.listOperationalAudit(1, { subjectType: 'invoice' }).length, 0);
+
+    const accepted = create(
+      'WARN-STRING-REASON',
+      'Credit committee reviewed the exact invoice and accepted the documented exposure.'
+    );
+    assert.equal(accepted.invoice.status, 'PENDING_POSTING');
+    const audit = service.listOperationalAudit(1, {
+      subjectType: 'invoice', subjectId: accepted.invoice.id,
+    });
+    assert.equal(audit.length, 1);
+    assert.equal(audit[0].reason, 'Credit committee reviewed the exact invoice and accepted the documented exposure.');
+  } finally {
+    service.close();
+  }
+});
+
+
+test('Receivables warning acknowledgement snapshots pending and partially paid disputed ancestor exposure', () => {
+  const db = openReceivablesDatabase(':memory:');
+  const today = '2026-12-24';
+  const service = createReceivablesService(db, { now: () => `${today}T12:00:00.000Z` });
+  const actor = {
+    type: 'human', id: 'user:warning.group.actor', label: 'Group Warning Actor',
+    role: 'credit_warning_acknowledger', duty: 'operational',
+  };
+  const manager = {
+    type: 'human', id: 'user:warning.group.manager', label: 'Group Policy Manager',
+    role: 'credit_analyst', duty: 'operational',
+  };
+  try {
+    const group = service.createCustomer({
+      ledgerId: 7, customerCode: 'WARN-EXPOSURE-GROUP',
+      legalName: 'Warning Exposure Group', creditLimitCents: 18000,
+    });
+    const existingChild = service.createCustomer({
+      ledgerId: 7, customerCode: 'WARN-EXPOSURE-EXISTING',
+      legalName: 'Existing Exposure Child', parentCustomerId: group.id,
+    });
+    const targetChild = service.createCustomer({
+      ledgerId: 7, customerCode: 'WARN-EXPOSURE-TARGET',
+      legalName: 'Target Exposure Child', parentCustomerId: group.id,
+    });
+    service.createCreditLimitPolicy(7, {
+      mode: 'WARN_AND_ACKNOWLEDGE', effectiveFrom: today,
+      reason: 'Enable warning acknowledgement for exposure snapshot regression',
+    }, manager);
+
+    const pending = service.createInvoice({
+      ledgerId: 7, customerId: existingChild.id, invoiceNumber: 'WARN-EXPOSURE-PENDING',
+      issueDate: today, actor,
+      lines: [{
+        description: 'Existing pending group exposure',
+        quantityMilli: 1000, unitPriceCents: 3000, taxCode: 'GST_FREE',
+      }],
+    });
+    const partialDisputed = service.createInvoice({
+      ledgerId: 7, customerId: existingChild.id, invoiceNumber: 'WARN-EXPOSURE-PARTIAL',
+      issueDate: today, actor,
+      lines: [{
+        description: 'Partially paid disputed group exposure',
+        quantityMilli: 1000, unitPriceCents: 5000, taxCode: 'GST_FREE',
+      }],
+    });
+    assert.equal(pending.invoice.totalCents, 3000);
+    assert.equal(partialDisputed.invoice.totalCents, 5000);
+    db.prepare(`
+      UPDATE ar_invoices
+      SET balance_cents = 1000, status = 'PARTIAL',
+          posting_status = 'POSTED', is_disputed = 1
+      WHERE ledger_id = 7 AND id = ?
+    `).run(partialDisputed.invoice.id);
+    assert.equal(service.getCreditExposure(7, group.id).exposureCents, 4000);
+
+    const accepted = service.createInvoice({
+      ledgerId: 7, customerId: targetChild.id, invoiceNumber: 'WARN-EXPOSURE-ACK',
+      issueDate: today, actor, canAcknowledgeCreditLimitWarning: true,
+      creditLimitWarningAcknowledgement: {
+        reason: 'Customer contract and purchase order reviewed against group exposure',
+      },
+      lines: [{
+        description: 'Invoice exceeding parent group limit',
+        quantityMilli: 1000, unitPriceCents: 15000, taxCode: 'GST_FREE',
+      }],
+    });
+    assert.equal(accepted.invoice.totalCents, 15000);
+    const audit = service.listOperationalAudit(7, {
+      subjectType: 'invoice', subjectId: accepted.invoice.id,
+    });
+    assert.equal(audit.length, 1);
+    assert.equal(audit[0].after.policy.mode, 'WARN_AND_ACKNOWLEDGE');
+    assert.equal(audit[0].after.invoiceIntent.invoiceNumber, 'WARN-EXPOSURE-ACK');
+    assert.equal(audit[0].after.creditLimitBreaches.length, 1);
+    assert.equal(audit[0].after.creditLimitBreaches[0].customerId, group.id);
+    assert.equal(audit[0].after.creditLimitBreaches[0].creditLimitCents, 18000);
+    assert.equal(audit[0].after.creditLimitBreaches[0].currentExposureCents, 4000);
+    assert.equal(audit[0].after.creditLimitBreaches[0].projectedExposureCents, 19000);
+    assert.equal(audit[0].after.creditLimitBreaches[0].excessCents, 1000);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_events_outbox WHERE ledger_id = 7').get().n, 3);
+  } finally {
+    service.close();
+  }
+});
