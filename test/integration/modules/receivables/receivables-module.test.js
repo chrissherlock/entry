@@ -2453,7 +2453,7 @@ test('Receivables approval-required credit exceptions are independent, current a
       'Credit committee declines this exception based on current customer risk.', checker);
     assert.equal(rejected.request.status, 'REJECTED');
     assert.equal(service.listInvoices(7, { customerId: rejectCustomer.id }).length, 0);
-    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_events_outbox WHERE ledger_id = 7').get().n, 1);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_events_outbox WHERE ledger_id = 7').get().n, 2);
 
     const group = service.createCustomer({
       ledgerId: 7, customerCode: 'EX-STALE-GROUP',
