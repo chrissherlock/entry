@@ -572,3 +572,53 @@ test('mandatory-trust module provisioning rejects non-regular existing Books, ER
     }
   }
 });
+
+
+test('mandatory-trust module provisioning failure preserves a sidecar that appears after preflight', async () => {
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-module-sidecar-owner-')));
+  let catalog = null;
+  const originalOpenSync = fs.openSync;
+  const originalCloseSync = fs.closeSync;
+  let reservedModuleFd = null;
+  let injected = false;
+  try {
+    const auditor = trustedAuditor(dataDir);
+    catalog = createCatalog(dataDir, { skipAutoSeed: true, requireStorageTrust: true, storageTrustAuditor: auditor });
+    const source = catalog.createSystem({ name: 'Module Sidecar Ownership', provisionModulesNow: false });
+    const moduleDir = path.join(dataDir, 'apps', 'leasing');
+    const modulePath = path.join(moduleDir, source.slug + '.db');
+    const sidecarPath = modulePath + '-wal';
+
+    fs.openSync = (target, ...args) => {
+      const fd = originalOpenSync(target, ...args);
+      if (target === modulePath) reservedModuleFd = fd;
+      return fd;
+    };
+    fs.closeSync = (fd) => {
+      const result = originalCloseSync(fd);
+      if (fd === reservedModuleFd) {
+        reservedModuleFd = null;
+        fs.writeFileSync(modulePath, 'not a SQLite database');
+        fs.writeFileSync(sidecarPath, 'operator-owned-sidecar-created-after-preflight');
+        injected = true;
+      }
+      return result;
+    };
+
+    assert.throws(
+      () => catalog.provisionErpModules(source.id, ['leases']),
+      /not a database|database disk image is malformed|SQLITE_NOTADB/i
+    );
+    assert.equal(injected, true);
+    assert.equal(fs.existsSync(modulePath), false,
+      'the exclusively reserved database created by this failed attempt should be rolled back');
+    assert.equal(fs.readFileSync(sidecarPath, 'utf8'), 'operator-owned-sidecar-created-after-preflight');
+    assert.equal(fs.existsSync(moduleDir), true,
+      'the non-empty directory containing the operator-owned sidecar must not be removed');
+  } finally {
+    fs.openSync = originalOpenSync;
+    fs.closeSync = originalCloseSync;
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
