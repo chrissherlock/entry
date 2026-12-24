@@ -81,7 +81,7 @@ When asked to fix/execute a wave (e.g., *"Execute Wave 1"*):
    - **Dependencies and ownership:** record relevant merged PRs/commits and identify work that remains owned by separate issues.
    - **Final state:** no remaining work owned by this issue, or a precise explanation of any intentionally retained follow-up.
    Reconcile the current-status, work-plan, acceptance, child-issue and PR/commit-register sections so they do not contradict the closure summary. Preserve older progress notes only when clearly historical.
-8. **Close the issue with a structured closure comment** (`gh issue close <num> --comment "..."`) that briefly points to the consolidated closure section and restates **True Issue / Root Cause**, **What Was Fixed**, **What Was Tested**, and exact **Commit(s)** SHA(s). The comment supplements the issue-body wrap-up; it does not replace it. Then report the updated status of the next wave.
+9. **Close the issue with a structured closure comment** (`gh issue close <num> --comment "..."`) that briefly points to the consolidated closure section and restates **True Issue / Root Cause**, **What Was Fixed**, **What Was Tested**, and exact **Commit(s)** SHA(s). The comment supplements the issue-body wrap-up; it does not replace it. Then report the updated status of the next wave.
 
 ---
 
