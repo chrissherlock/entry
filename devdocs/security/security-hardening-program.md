@@ -10,6 +10,10 @@
 
 Entry is an API-first accounting application intended to grow into a broad ERP. Security therefore has to be treated as a system property spanning shared platform services, modules, integrations, deployment and operations—not as a collection of isolated input-validation fixes.
 
+### Current Catalog filesystem disposition — 24 December 2026
+
+The cross-UID Catalog storage trust and destructive-operation preflight work in #780 is complete and merged through PRs #675, #800 and #801. Linux and macOS policies inspect existing path components and descendants, reject unsafe or uninspectable objects, and require complete target preflight/revalidation before destructive operations. [#673](https://github.com/chrissherlock/entry/issues/673) is closed as **not planned**: a native directory-handle adapter was not justified for the supported deployment threat model. This is not a claim of atomic or general TOCTOU elimination. The trusted Entry process UID, root and privileged administrators remain outside the protection boundary. [#672](https://github.com/chrissherlock/entry/issues/672) remains the parent path-containment issue and must be assessed against its own remaining acceptance criteria.
+
 This programme coordinates focused security work without replacing it. Existing subsystem issues and design documents remain the source of detailed implementation requirements. The global document links and tracks them, prevents duplicated work, and makes unaudited areas visible.
 
 Programme rules:
@@ -213,7 +217,7 @@ This inventory is deliberately conservative. Initial coverage reflects the exist
 | API/request boundary | Router, middleware order, schemas, validation, CORS/CSRF, limits, error handling | Not yet audited | Build route-to-middleware inventory |
 | Database and accounting integrity | Models, repositories, transactions, migrations, posting and approval commands | Not yet audited globally | Map transaction and invariant boundaries |
 | Browser/frontend | Rendering, DOM sinks, navigation, CSP, storage, client permissions | Not yet audited globally | Map all rendering and unsafe sink patterns; link existing UX/security work |
-| Filesystem and Catalog | Path containment, symlinks, ownership, modes, ACLs, attachments, restore and cleanup | In progress; Catalog-specific | #672, #673, #780, #744; subsystem design in devdocs/security/catalog-storage-hardening.md |
+| Filesystem and Catalog | Path containment, symlinks, ownership, modes, ACLs, attachments, restore and cleanup | Focused Catalog controls implemented; broader filesystem audit remains incomplete | #672 remains open; #673 closed as not planned under the supported threat model; #780 completed; #744 and subsystem design in devdocs/security/catalog-storage-hardening.md |
 | Other file/import/export paths | Uploads, archives, reports, generated files, temporary files | Not yet audited | Inventory all filesystem call sites outside Catalog |
 | Secrets and cryptography | Secret storage, hashing, signing, encryption, TLS, rotation | Not yet audited | Inventory crypto APIs, config and secret flows |
 | Integrations and webhooks | Credentials, signature verification, inbound/outbound payloads, replay | Not yet audited | Map providers, routes and credential ownership |
@@ -235,8 +239,8 @@ This is a coordination index, not a replacement for detailed findings in the lin
 |---|---|---|
 | Catalog subsystem audit | [#744](https://github.com/chrissherlock/entry/issues/744) | Existing Catalog audit/finding work; map each finding into this programme |
 | Catalog path containment | [#672](https://github.com/chrissherlock/entry/issues/672) | Reopened; completion requires current evidence |
-| Catalog descendant trust/race assurance | [#673](https://github.com/chrissherlock/entry/issues/673) | Reopened; do not claim general TOCTOU elimination |
-| Cross-UID trust for runtime-created Catalog descendants | [#780](https://github.com/chrissherlock/entry/issues/780) | Focused filesystem trust work; design document linked below |
+| Catalog descendant trust/race assurance | [#673](https://github.com/chrissherlock/entry/issues/673) | Closed as not planned after #780 completed the supported cross-UID boundary; no general TOCTOU or same-UID/privileged-actor guarantee is claimed |
+| Cross-UID trust for runtime-created Catalog descendants | [#780](https://github.com/chrissherlock/entry/issues/780) | Completed and closed; Linux/macOS descendant inspection and destructive-operation preflight are merged |
 | Catalog storage design | [PR #795](https://github.com/chrissherlock/entry/pull/795) | Documentation PR; a design proposal is not implementation completion |
 | Production-readiness verification | [#130](https://github.com/chrissherlock/entry/issues/130) | Cross-platform release evidence gate; broader than security alone |
 | Hybrid test-suite reorganisation | [#250](https://github.com/chrissherlock/entry/issues/250) | Test infrastructure dependency; does not itself establish security coverage |
@@ -292,7 +296,7 @@ Priorities are provisional until the source inventory and risk assessment are co
 
 ## 9. Subsystem documents
 
-- Catalog storage hardening — focused filesystem trust and destructive-operation design, in devdocs/security/catalog-storage-hardening.md. Its proposals and evidence gaps must be kept current with #780.
+- Catalog storage hardening — focused filesystem trust and destructive-operation design, in devdocs/security/catalog-storage-hardening.md. The implementation and evidence are recorded under #780; the current residual threat boundary and #673 disposition are summarised at the top of that document.
 - Additional subsystem documents should be created when a workstream has enough architectural complexity to justify a dedicated specification. Each must link back to this programme and identify its owning issues.
 
 ## 10. Architecture decisions and explicit limitations

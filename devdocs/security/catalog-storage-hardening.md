@@ -1,14 +1,22 @@
 # Catalog Storage Security Hardening
 
 > **Document type:** Living security design and implementation record  
-> **Status:** In progress — design baseline; implementation and verification tracked separately  
+> **Status:** Implemented for the supported cross-UID threat model; same-UID and privileged-actor races remain explicitly out of scope  
 > **Last updated:** 2026-12-24  
-> **Primary tracking:** [#780 — Enforce cross-UID trust across runtime-created Catalog directories](https://github.com/chrissherlock/entry/issues/780)  
+> **Primary tracking:** [#672 — Enforce tenant storage-root containment for Catalog filesystem paths](https://github.com/chrissherlock/entry/issues/672)  
 > **Related:** [#672](https://github.com/chrissherlock/entry/issues/672), [#673](https://github.com/chrissherlock/entry/issues/673), [PR #675](https://github.com/chrissherlock/entry/pull/675), and Catalog lifecycle work [#656](https://github.com/chrissherlock/entry/issues/656), [#657](https://github.com/chrissherlock/entry/issues/657), [#659](https://github.com/chrissherlock/entry/issues/659), [#661](https://github.com/chrissherlock/entry/issues/661).
 
-This is the durable design record for hardening Entry's Catalog-managed storage against path substitution and cross-UID interference. It should be updated as implementation, testing, review, and threat-model decisions expose new requirements. It is not a claim that the controls described here are already implemented.
+This is the durable design and evidence record for hardening Entry's Catalog-managed storage against path substitution and cross-UID interference. Implementation and verification are now recorded below and in the linked issues. This document deliberately does not claim atomic filesystem-object identity or general TOCTOU elimination.
 
 ---
+
+## Current disposition — 24 December 2026
+
+[#780](https://github.com/chrissherlock/entry/issues/780) is complete and closed. Its Linux/macOS object-trust inspectors, bounded recursive descendant audit, restrictive runtime creation policy, complete destructive-target manifests, fail-closed preflight and post-close revalidation are merged through [PR #675](https://github.com/chrissherlock/entry/pull/675), [PR #800](https://github.com/chrissherlock/entry/pull/800) and [PR #801](https://github.com/chrissherlock/entry/pull/801).
+
+[#673](https://github.com/chrissherlock/entry/issues/673) is closed as **not planned** under the current supported deployment threat model. The permission and descendant-trust controls prevent a different, untrusted UID from replacing protected path components or inserting symlinks within the verified boundary. A native directory-handle adapter was not introduced because it would add a native build/distribution surface without protecting against the trusted Entry process UID, root or privileged administrators, all of whom are explicitly outside the supported threat model. The existing resolver and operation preflight remain path-based; they narrow race windows but do not provide atomic object-identity binding or general TOCTOU elimination.
+
+[#672](https://github.com/chrissherlock/entry/issues/672) remains open as the parent path-containment issue. This document does not close it or promote its remaining acceptance criteria. Reopen #673 only if Entry adopts a supported requirement to defend against hostile same-UID/privileged actors or a materially stronger process-isolation model.
 
 ## 1. Purpose
 
@@ -130,7 +138,7 @@ The source review identified relevant operation paths in the Catalog model:
 - cleanupSystemFilesAndModules and its callers, including system deletion and tutorial reset;
 - restore planning and restore-overwrite writes/removals, including Books DB, SQLite sidecars, attachments, ERP and module DB paths.
 
-The current destructive flows use path containment and symlink/path preflight in relevant places, but the review did not find a shared recursive descendant trust audit that validates all relevant existing objects before the first mutation.
+The current implementation includes a shared recursive descendant trust audit and operation-target preflight. `scripts/catalog-storage-trust.mjs` composes the platform-specific inspectors with bounded traversal and immutable manifests; Catalog destructive operations use complete target plans and revalidate after closing relevant contexts before the first mutation. This is permission-boundary assurance for the supported different-UID attacker class, not a kernel-level race-free filesystem API.
 
 Cleanup must remain coordinated with the durable cleanup lifecycle tracked in #656 and related issues.
 
@@ -139,18 +147,18 @@ Cleanup must remain coordinated with the durable cleanup lifecycle tracked in #6
 | Area | Evidence/status |
 |---|---|
 | Canonical path containment and existing symlink checks | Implemented; existing tests cover important path and restore cases |
-| Linux DATA_DIR ancestor trust policy | Implemented and tested at the DATA_DIR boundary |
-| macOS DATA_DIR ancestor trust policy | Implemented; wrapper delegates to reusable object policy; mocked regression tests exist |
-| Restrictive launcher, Node process and Catalog factory/opener umask | Implemented; source-order checks cover launcher/server boundaries; hostile-umask runtime tests cover mandatory/non-mandatory factory/opener, tenant/module provisioning and legacy migration including pre-split backup. Focused and full macOS suite passed locally on exact #801 head `ffe7e9fd350e1f14d7bf8b524a8ff83fbfdc64de`; Linux-native deployment verification remains outstanding |
-| Recursive audit of existing Catalog descendants | Implemented in `scripts/catalog-storage-trust.mjs`; bounded traversal inspects directories before descent and regular files individually, rejects symlinks/special objects, and fails closed on incomplete inspection; focused regression tests pass in Linux CI run [#51420068451](https://github.com/chrissherlock/entry/actions/runs/51420068451) |
+| Linux DATA_DIR ancestor and descendant object trust policy | Implemented; Linux policy, ACL parsing, recursive traversal and destructive-operation integration covered by CI runs recorded in #780 |
+| macOS DATA_DIR ancestor and descendant object trust policy | Implemented; native macOS ACL ACE tests and full native macOS suite verified as recorded in #780 |
+| Restrictive launcher, Node process and Catalog factory/opener umask | Implemented; hostile-umask runtime tests cover mandatory/non-mandatory factory/opener, tenant/module provisioning and legacy migration including pre-split backup. Focused and full native macOS suite passed; integrated Linux CI passed on the merged #801 stack |
+| Recursive audit of existing Catalog descendants | Implemented in `scripts/catalog-storage-trust.mjs`; bounded traversal inspects directories before descent and regular files individually, rejects symlinks/special objects, and fails closed on incomplete inspection; merged-stack Linux CI and native macOS verification are recorded in #780 |
 | Reusable macOS directory and regular-file owner/mode/ACL inspection | Implemented; mocked policy CI and native macOS ACL execution verified (AC-02.4); native Linux policy verification remains separate |
 | Complete immutable target manifest before destructive mutation | Implemented for Catalog operation plans; exact target/optional sets, frozen entries, scope and post-close revalidation are enforced; broader path-race guarantees remain outside this claim |
-| Delete/reset/restore-overwrite integration with recursive trust preflight | Implemented in the #801 work; latest full macOS suite passed on `e49062be22e2d89ee1073140afd775c761b821f7`; integrated Linux CI remains outstanding |
+| Delete/reset/restore-overwrite integration with recursive trust preflight | Implemented in #801; merged-stack Linux CI and native macOS focused/full-suite evidence are recorded in #780 |
 | Native macOS live ACL ACE/inherited-ACE parser tests | Passed on macOS 27.2.1 on exact tested commit `e49062be22e2d89ee1073140afd775c761b821f7` (AC-02.4) |
-| Native macOS end-to-end hostile-umask and descendant tests | Outstanding |
+| Native macOS end-to-end hostile-umask and descendant tests | Verified in the user-confirmed native full-suite run recorded in #780 |
 | Operator remediation documentation for unsafe descendants | Documented in §5.8: exact path/reason, stop the blocked operation, inspect the owning component and apply only an explicitly reviewed operator change; no recursive chmod/chown or ACL rewrite |
 
-Passing CI for PR #675 is evidence for the changes covered by that CI run. It is not evidence that the outstanding recursive descendant and destructive-operation requirements are complete.
+Verification is recorded in the consolidated #780 closure summary and progress dashboard. The current supported cross-UID trust/preflight scope is complete; the residual same-UID and privileged-actor race limitation remains explicit and is not represented as fixed.
 
 ## 5. Proposed architecture
 
