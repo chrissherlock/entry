@@ -298,6 +298,48 @@ test('Issue #780: tutorial reset refreshes every target before deleting the firs
 });
 
 
+test('Issue #780: successful multi-system tutorial reset completes every preflight and refresh before deletion', async () => {
+  const dataDir = makeTempDir('entry-tutorial-reset-success-');
+  let catalog = null;
+  let auditCalls = 0;
+  try {
+    catalog = createCatalog(dataDir, {
+      skipAutoSeed: true,
+      storageTrustAuditor: {
+        dataDir,
+        auditTargets() {
+          auditCalls += 1;
+          if (auditCalls === 4) {
+            assert.ok(catalog.getSystemById(first.id), 'first row must remain through the final refresh');
+            assert.ok(catalog.getSystemById(second.id), 'second row must remain through the final refresh');
+            assert.ok(fs.existsSync(firstDb), 'first database must remain through the final refresh');
+            assert.ok(fs.existsSync(secondDb), 'second database must remain through the final refresh');
+          }
+          return Object.freeze({});
+        },
+      },
+    });
+    const first = catalog.createSystem({ name: 'Successful Tutorial One', isTutorial: true, provisionModulesNow: false }, 'admin');
+    const second = catalog.createSystem({ name: 'Successful Tutorial Two', isTutorial: true, provisionModulesNow: false }, 'admin');
+    const firstDb = path.join(dataDir, 'systems', first.dbFilename);
+    const secondDb = path.join(dataDir, 'systems', second.dbFilename);
+
+    const result = catalog.resetTutorialSystems('admin');
+
+    assert.equal(auditCalls, 4, 'both initial preflights and both post-close refreshes must finish before deletion');
+    assert.equal(result.deletedCount, 2);
+    assert.deepEqual(new Set(result.deletedNames), new Set([first.name, second.name]));
+    assert.equal(catalog.getSystemById(first.id), null);
+    assert.equal(catalog.getSystemById(second.id), null);
+    assert.equal(fs.existsSync(firstDb), false);
+    assert.equal(fs.existsSync(secondDb), false);
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+
 test('Issue #780: production-required cleanup accepts only an exact auditor manifest with explicit optional paths', async () => {
   const dataDir = makeTempDir('entry-cleanup-exact-manifest-');
   fs.mkdirSync(path.join(dataDir, 'apps'), { mode: 0o700 });
