@@ -660,6 +660,16 @@ test('Issue #783: generation-only cleanup completes after operational system and
       erpGuid,
       action: 'cleanup_pending',
     });
+    assert.throws(
+      () => catalog.cleanupSystemGeneration({
+        generationId,
+        erpGuid,
+        ownerId: 'too-early-cleanup-worker',
+      }),
+      (error) => error.code === 'CLEANUP_REGISTRATION_PRESENT',
+    );
+    assert.ok(catalog.getSystemById(system.id), 'worker must wait until the deletion-intent transaction removes the system row');
+    assert.equal(fs.existsSync(booksDbPath), true, 'worker must not touch files while registration rows remain');
     catalog.catalogDb.exec('BEGIN IMMEDIATE');
     try {
       catalog.catalogDb.prepare('DELETE FROM erp_modules WHERE erp_guid = ?').run(erpGuid);
