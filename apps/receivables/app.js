@@ -316,6 +316,7 @@ export function createReceivablesApp({
           actor: auditActorFor(req),
           traceId: auditTraceId(),
           reason: req.body?.reason,
+          canPrepareCreditLimitException: hasCapability(req, 'receivables:credit_limit:prepare_exception'),
         });
         res.status(202).json({ ...result, requestId: req.requestId || null });
       } catch (err) { handleError(res, req, err); }
