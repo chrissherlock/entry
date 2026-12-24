@@ -3982,11 +3982,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         }
       }
       if (clonePlan) {
-        for (const sidecar of clonePlan.sidecars) {
-          if (catalogPathExists(sidecar) && !clonePlan.createdFiles.includes(sidecar)) {
-            clonePlan.createdFiles.push(sidecar);
-          }
-        }
+        // Do not infer ownership from post-failure existence. A sidecar may
+        // have appeared after preflight through an external actor; only paths
+        // explicitly created and recorded by this clone are eligible for rollback.
         rollbackNewCatalogPaths(clonePlan.createdFiles, clonePlan.createdDirectories);
       }
       throw err;
