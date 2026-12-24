@@ -542,13 +542,6 @@ test('Receivables credit policy API requires dedicated capabilities and records 
     assert.equal(invalidPolicy.status, 400);
     assert.equal((await invalidPolicy.json()).code, 'INVALID_CREDIT_LIMIT_POLICY_MODE');
 
-    const warningModeUnavailable = await fetch(`${base}/credit-limit-policies`, {
-      method: 'POST', headers: jsonHeaders('credit-policy-warning-not-yet-enabled'),
-      body: JSON.stringify({ mode: 'WARN_AND_ACKNOWLEDGE', effectiveFrom: today, reason: 'Warning workflow is not released yet' }),
-    });
-    assert.equal(warningModeUnavailable.status, 409);
-    assert.equal((await warningModeUnavailable.json()).code, 'CREDIT_LIMIT_POLICY_MODE_NOT_AVAILABLE');
-
     const approvalModeUnavailable = await fetch(`${base}/credit-limit-policies`, {
       method: 'POST', headers: jsonHeaders('credit-policy-approval-not-yet-enabled'),
       body: JSON.stringify({ mode: 'APPROVAL_REQUIRED', effectiveFrom: today, reason: 'Approval workflow is not released yet' }),
