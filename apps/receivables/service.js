@@ -7,6 +7,8 @@
 import { dispatchSharedOutbox } from '../../packages/shared-outbox/index.js';
 import { withTransaction, utcNowIso } from '../../src/models/ledger/db.js';
 
+const CREDIT_LIMIT_EXCEPTION_PREPARATION_TOKEN = Symbol('credit-limit-exception-preparation');
+
 export class ReceivablesError extends Error {
   constructor(message, status = 400, code = 'RECEIVABLES_ERROR', details = null) {
     super(message);
@@ -721,8 +723,17 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     canAcknowledgeCreditLimitWarning = false,
     creditLimitExceptionPreparation = null,
     canPrepareCreditLimitException = false,
+    creditLimitExceptionPreparationToken = null,
     traceId = '',
   } = {}) {
+    if (creditLimitExceptionPreparation &&
+        creditLimitExceptionPreparationToken !== CREDIT_LIMIT_EXCEPTION_PREPARATION_TOKEN) {
+      throw new ReceivablesError(
+        'Credit exception preparation context can only be created by the dedicated preparation service operation.',
+        403,
+        'CREDIT_EXCEPTION_PREPARATION_CONTEXT_INVALID'
+      );
+    }
     const customer = getCustomer(ledgerId, customerId);
     if (!customer) throw new ReceivablesError('Customer not found.', 404, 'CUSTOMER_NOT_FOUND');
     if (customer.status === 'INACTIVE' || customer.status === 'BLOCKED') {
@@ -824,6 +835,20 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
         }
         if (currentCustomer.creditHoldFlag || currentCustomer.status === 'ON_HOLD') {
           throw new ReceivablesError('Invoices cannot be issued while the customer is on credit hold.', 409, 'CUSTOMER_ON_CREDIT_HOLD');
+        }
+        if (!creditLimitExceptionPreparation) {
+          const pendingRequest = db.prepare(`
+            SELECT id FROM ar_credit_exception_requests
+            WHERE ledger_id = ? AND invoice_number = ? AND status = 'PENDING_APPROVAL'
+          `).get(Number(ledgerId || 1), number);
+          if (pendingRequest) {
+            throw new ReceivablesError(
+              'This invoice number is reserved by a pending credit exception request and cannot be used by the ordinary invoice route.',
+              409,
+              'CREDIT_EXCEPTION_REQUEST_PENDING',
+              { requestId: Number(pendingRequest.id) }
+            );
+          }
         }
         const creditLimitBreaches = getApplicableCreditLimitBreaches(ledgerId, customerId, total);
         let warningAcknowledgement = null;
@@ -1115,6 +1140,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
       ...invoiceIntent,
       creditLimitExceptionPreparation: { reason },
       canPrepareCreditLimitException: invoiceIntent.canPrepareCreditLimitException === true,
+      creditLimitExceptionPreparationToken: CREDIT_LIMIT_EXCEPTION_PREPARATION_TOKEN,
     });
   }
 
