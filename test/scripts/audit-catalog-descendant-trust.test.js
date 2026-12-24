@@ -39,6 +39,32 @@ test('audits nested directories and regular files in deterministic order', (t) =
   assert.ok(result.manifest.every(Object.isFrozen));
 });
 
+test('does not enumerate the canonical root unless its own trust inspector explicitly accepts it', (t) => {
+  const root = fixture(t);
+  fs.writeFileSync(path.join(root, 'sentinel'), 'untouched');
+  const enumerated = [];
+  const fsApi = {
+    ...fs,
+    readdirSync(target, options) {
+      enumerated.push(target);
+      return fs.readdirSync(target, options);
+    },
+  };
+
+  assert.throws(() => auditCatalogDescendants({
+    root,
+    fsApi,
+    inspectObject: ({ target, objectType }) => {
+      assert.equal(target, root);
+      assert.equal(objectType, 'directory');
+      return { verified: false };
+    },
+  }), /did not explicitly verify the object/);
+
+  assert.deepEqual(enumerated, [], 'the root must be accepted before its entries are enumerated');
+  assert.equal(fs.readFileSync(path.join(root, 'sentinel'), 'utf8'), 'untouched');
+});
+
 test('does not enumerate an unsafe directory after its inspector rejects it', (t) => {
   const root = fixture(t);
   const unsafe = path.join(root, 'unsafe');
