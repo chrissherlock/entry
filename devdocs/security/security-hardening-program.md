@@ -737,3 +737,8 @@ The proposed large-profile audit objective is 10 seconds or less on reference ha
 ### 2026-12-24 — Catalog deployment benchmark must include ACL subprocesses
 
 AC-15.7 source review found that production trust auditing is not merely a filesystem walk: Linux invokes `getfacl` per inspected object and macOS invokes `ls -lde` per inspected object. Benchmarking must exercise the actual platform inspector and include subprocess count, elapsed time and peak RSS. Mocked-inspector or walker-only measurements are not representative. The approved one-million-object large profile and two-million-object boundary profile have not yet been benchmarked on either platform; the 10-second large-profile objective is not an achieved result. Preserve fail-closed policy while investigating performance, and select/raise limits only after recorded Linux/macOS measurements.
+
+
+### 2026-12-24 — Catalog workload inventory (AC-15.5)
+
+The Catalog storage inventory includes the Catalog DB and SQLite sidecars, per-system directories and Books DBs/sidecars, attachment trees, ERP roots/DBs/sidecars, 12 satellite app directory names and their per-system databases, backup/promotion/pre-restore artifacts, the first-run setup-token file, and SQLite snapshots staged under the OS temporary directory. Books attachments are limited to 10 MiB per file and 20 per journal entry. The shared trust auditor defaults to 100,000 inspected objects and depth 128. No global system count, per-system or aggregate attachment count, ERP/module descendant count, backup count or total DATA_DIR object quota was identified. These limits are not a validated deployment-capacity envelope; AC-15.7/15.8 benchmark and policy work is tracked in #803.
