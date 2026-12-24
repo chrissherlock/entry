@@ -5418,7 +5418,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const appDbPaths = moduleDatabaseClaims
       .filter((claim) => claim.targetRole === 'module-database' || claim.targetRole === 'module-database-legacy-alias')
       .map((claim) => claim.absolutePath);
-    const appDbMutationPaths = moduleDatabaseClaims.map((claim) => claim.absolutePath);
+    const appDbMutationPaths = resolvedClaims
+      .filter((claim) => claim.targetRole.startsWith('module-database'))
+      .map((claim) => claim.absolutePath);
     const appDirectoryPaths = [...new Set(moduleDatabaseClaims.map((claim) =>
       catalogStoragePath(path.posix.dirname(claim.relativePath), 'Shared module storage directory')
     ))].sort();
