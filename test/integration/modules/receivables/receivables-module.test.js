@@ -2817,6 +2817,14 @@ test('Receivables approved credit exceptions revalidate and execute atomically',
     const customer = createCustomer(7, 'EXECUTION-SUCCESS');
     const request = prepare(7, customer.id, 'EXECUTION-SUCCESS-001');
     approve(7, request);
+    assert.throws(
+      () => service.executeApprovedCreditLimitException(7, request.id, { type: 'service_token', id: 'token:executor' }),
+      (err) => err instanceof ReceivablesError && err.code === 'CREDIT_EXCEPTION_EXECUTOR_HUMAN_REQUIRED'
+    );
+    assert.throws(
+      () => service.executeApprovedCreditLimitException(99, request.id, executor),
+      (err) => err instanceof ReceivablesError && err.status === 404
+    );
 
     db.exec(`
       CREATE TRIGGER fail_credit_exception_invoice_insert
@@ -2970,6 +2978,17 @@ test('Receivables approved credit exceptions revalidate and execute atomically',
     assert.equal(blockedStale.request.status, 'STALE');
     assert.equal(invoiceCount(11), 0);
     assert.equal(outboxCount(11), 0);
+
+    seedPolicy(13);
+    const inactiveCustomer = createCustomer(13, 'EXECUTION-INACTIVE-STALE');
+    const inactiveRequest = prepare(13, inactiveCustomer.id, 'EXECUTION-INACTIVE-STALE-001');
+    approve(13, inactiveRequest);
+    db.prepare("UPDATE ar_customers SET status = 'INACTIVE' WHERE ledger_id = 13 AND id = ?").run(inactiveCustomer.id);
+    const inactiveStale = service.executeApprovedCreditLimitException(13, inactiveRequest.id, executor);
+    assert.equal(inactiveStale.stale, true);
+    assert.equal(inactiveStale.request.status, 'STALE');
+    assert.equal(invoiceCount(13), 0);
+    assert.equal(outboxCount(13), 0);
 
     seedPolicy(12);
     const taxCustomer = createCustomer(12, 'EXECUTION-TAX-STALE');
