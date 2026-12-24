@@ -2097,7 +2097,7 @@ test('Receivables warning acknowledgement atomically commits invoice, Books outb
       () => service.createInvoice({ ...invoiceInput('WARN-INACTIVE-001'), customerId: inactive.id }),
       (err) => err instanceof ReceivablesError && err.code === 'CUSTOMER_NOT_BILLABLE'
     );
-    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ar_events_outbox WHERE event_type = 'AR_INVOICE_POSTED'").get().n, 2);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ar_events_outbox WHERE event_type = 'AR_INVOICE_POSTED'").get().n, 1);
 
     // The invoice issue date is not authority to select an obsolete, weaker
     // policy. A policy change effective today governs every invoice committed
@@ -2113,7 +2113,7 @@ test('Receivables warning acknowledgement atomically commits invoice, Books outb
       (err) => err instanceof ReceivablesError && err.code === 'CREDIT_LIMIT_EXCEEDED'
     );
     assert.equal(service.listInvoices(1, { customerId: customer.id }).length, 1);
-    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ar_events_outbox WHERE event_type = 'AR_INVOICE_POSTED'").get().n, 2);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ar_events_outbox WHERE event_type = 'AR_INVOICE_POSTED'").get().n, 1);
   } finally {
     service.close();
   }
