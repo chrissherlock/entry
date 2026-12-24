@@ -826,7 +826,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
         const creditLimitBreaches = getApplicableCreditLimitBreaches(ledgerId, customerId, total);
         let warningAcknowledgement = null;
         if (creditLimitBreaches.length) {
-          const policy = getEffectiveCreditLimitPolicy(ledgerId, issue);
+          const policy = getEffectiveCreditLimitPolicy(ledgerId);
           if (policy.mode !== 'WARN_AND_ACKNOWLEDGE') {
             throw new ReceivablesError(
               'Invoice would exceed a configured customer or customer-group credit limit.',
