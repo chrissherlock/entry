@@ -356,8 +356,8 @@ linuxTest('batches Linux ACL inspection and binds every ACL block to its exact p
     return {
       status: 0,
       stdout: requested.map((target) => '# file: ' + target
-        + '\\n# owner: ' + f.uid + '\\n# group: ' + f.gid
-        + '\\nuser::rw-\\ngroup::---\\nother::---\\n').join('\\n'),
+        + '\n# owner: ' + f.uid + '\n# group: ' + f.gid
+        + '\nuser::rw-\ngroup::---\nother::---\n').join('\n'),
     };
   };
   const result = inspectLinuxDataPathObjects({
@@ -390,7 +390,7 @@ linuxTest('chunks large Linux ACL batches within the bounded path and argument b
     return {
       status: 0,
       stdout: requested.map((target) => '# file: ' + target
-        + '\\nuser::rw-\\ngroup::---\\nother::---\\n').join('\\n'),
+        + '\nuser::rw-\ngroup::---\nother::---\n').join('\n'),
     };
   };
   const result = inspectLinuxDataPathObjects({
@@ -408,7 +408,7 @@ linuxTest('fails closed when a Linux ACL batch omits a requested file header', (
   const objects = targets.map((target) => ({ target, stat: fs.lstatSync(target), objectType: 'file' }));
   const runner = () => ({
     status: 0,
-    stdout: '# file: ' + targets[0] + '\\nuser::rw-\\ngroup::---\\nother::---\\n',
+    stdout: '# file: ' + targets[0] + '\nuser::rw-\ngroup::---\nother::---\n',
   });
   assert.throws(() => inspectLinuxDataPathObjects({
     objects, serviceUid: f.uid, serviceGid: f.gid,
@@ -422,7 +422,7 @@ linuxTest('fails closed when a batched Linux ACL grants write to an untrusted UI
   fs.writeFileSync(target, 'db', { mode: 0o600 });
   const runner = () => ({
     status: 0,
-    stdout: '# file: ' + target + '\\nuser::rw-\\nuser:2002:rw-\\ngroup::---\\nmask::rw-\\nother::---\\n',
+    stdout: '# file: ' + target + '\nuser::rw-\nuser:2002:rw-\ngroup::---\nmask::rw-\nother::---\n',
   });
   assert.throws(() => inspectLinuxDataPathObjects({
     objects: [{ target, stat: fs.lstatSync(target), objectType: 'file' }],
