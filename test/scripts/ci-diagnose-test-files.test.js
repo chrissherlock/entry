@@ -46,7 +46,7 @@ test('isolated diagnostics correctly quote the skip pattern and record passing t
   try {
     assert.equal(run.result.status, 0, run.result.stderr || run.result.stdout);
     assert.match(run.summary, /^PASS\t0\t\d+\ttest\/pass\.test\.js$/m);
-    assert.match(run.result.stdout, /Diagnostic totals: 1 passed, 0 failed, 0 timed out/);
+    assert.match(run.result.stdout, /Diagnostic totals: 1 passed, 0 skipped, 0 failed, 0 timed out/);
   } finally {
     run.cleanup();
   }
