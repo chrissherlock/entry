@@ -810,3 +810,81 @@ test('Receivables warning invoice path requires dedicated capability and records
     receivables.closeAll();
   }
 });
+
+
+test('Receivables ordinary invoice route ignores forged internal credit-exception preparation fields', async () => {
+  let user = { id: 71, username: 'billing.operator', displayName: 'Billing Operator', role: 'ar_specialist' };
+  let erpGrant = { operationalRole: 'operator', domainRole: 'ar_billing_clerk' };
+  const app = express();
+  app.use(express.json());
+  const receivables = createReceivablesApp({
+    express, inMemory: true,
+    requireAuth: (req, _res, next) => {
+      req.user = user;
+      req.ctx = { erpStore: { getUserGrants: () => ({ modules: { receivables: erpGrant } }) } };
+      next();
+    },
+    requireAppAccess: () => (_req, _res, next) => next(),
+    getLedgerId: () => 7,
+    resolveEntryLedger: () => ({ resolveLedger: () => ({ currency: 'AUD' }) }),
+    resolveEntryTax: () => ({
+      getTaxCodeVersion: (_ledger, code, effectiveDate) => code === 'GST_FREE' ? ({
+        taxCodeId: 7, versionId: 1, code, effectiveFrom: effectiveDate,
+        rateBps: 0, appliesTo: 'sales', isRecoverable: false,
+        reportCategory: 'tax_free', isActive: true,
+      }) : null,
+    }),
+  });
+  app.use('/receivables', receivables);
+  const server = app.listen(0);
+  await new Promise((resolve) => server.once('listening', resolve));
+  const base = `http://127.0.0.1:${server.address().port}/receivables/api/v1`;
+  const headers = (key) => ({
+    'Content-Type': 'application/json',
+    'X-Requested-With': 'fetch',
+    ...(key ? { 'Idempotency-Key': key } : {}),
+  });
+  try {
+    const customerResponse = await fetch(`${base}/customers`, {
+      method: 'POST', headers: headers(),
+      body: JSON.stringify({
+        customerCode: 'HTTP-FORGED-PREPARE', legalName: 'Forged Preparation Customer',
+        creditLimitCents: 1000,
+      }),
+    });
+    assert.equal(customerResponse.status, 201);
+    const customer = (await customerResponse.json()).customer;
+
+    const invoiceResponse = await fetch(`${base}/invoices`, {
+      method: 'POST', headers: headers('http-forged-exception-preparation'),
+      body: JSON.stringify({
+        customerId: customer.id,
+        invoiceNumber: 'HTTP-FORGED-PREPARE-001',
+        issueDate: new Date().toISOString().slice(0, 10),
+        lines: [{
+          description: 'Ordinary invoice below credit limit',
+          quantityMilli: 1000, unitPriceCents: 500, taxCode: 'GST_FREE',
+        }],
+        creditLimitExceptionPreparation: {
+          reason: 'Caller attempts to forge the internal preparation context.',
+          canPrepare: true,
+          token: 'not-a-service-token',
+        },
+        canPrepareCreditLimitException: true,
+      }),
+    });
+    assert.equal(invoiceResponse.status, 202);
+    assert.equal((await invoiceResponse.json()).invoice.invoiceNumber, 'HTTP-FORGED-PREPARE-001');
+
+    user = { id: 72, username: 'credit.checker', displayName: 'Credit Checker', role: 'ar_specialist' };
+    erpGrant = { operationalRole: 'approver', domainRole: 'credit_exception_approver' };
+    const pending = await (await fetch(`${base}/credit-limit-exceptions/pending`)).json();
+    assert.deepEqual(pending.requests, [],
+      'ordinary invoice JSON must not create a pending credit-exception request');
+    assert.equal((await (await fetch(`${base}/invoices?customerId=${customer.id}`)).json()).invoices.length, 1);
+    assert.equal((await (await fetch(`${base}/outbox`)).json()).events.length, 1);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    receivables.closeAll();
+  }
+});
