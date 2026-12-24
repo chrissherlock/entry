@@ -427,6 +427,17 @@ export function createCatalogPathReservations({ catalogDb, withCatalogTransactio
         throw new CatalogPathReservationError('TRANSITION_PROOF_MISMATCH', 'This generation was already retired with different cleanup evidence.', 409);
       }
 
+      if (action === 'retire') {
+        const mutationHistory = readMutationClaimInTransaction(cleanGenerationId);
+        if (mutationHistory && mutationHistory.fencingToken > 0) {
+          throw new CatalogPathReservationError(
+            'MUTATION_CLAIM_REQUIRED',
+            'A generation with mutation-claim history must be retired by its current cleanup fencing owner.',
+            409,
+          );
+        }
+      }
+
       if (action === 'cleanup_pending') {
         const activeMutation = readMutationClaimInTransaction(cleanGenerationId);
         if (activeMutation?.ownerId && activeMutation.leaseExpiresAt &&
