@@ -290,7 +290,7 @@ export function ensureReceivablesSchema(db) {
       -- HARD_STOP; versions are immutable except for closing their effective interval.
       CREATE TABLE IF NOT EXISTS ar_credit_limit_policies (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        ledger_id INTEGER NOT NULL,
+        ledger_id INTEGER NOT NULL CHECK (ledger_id > 0),
         version INTEGER NOT NULL CHECK (version > 0),
         mode TEXT NOT NULL CHECK (mode IN ('HARD_STOP', 'WARN_AND_ACKNOWLEDGE', 'APPROVAL_REQUIRED')),
         effective_from TEXT NOT NULL,
@@ -363,7 +363,7 @@ export function ensureReceivablesSchema(db) {
       -- event exists until an independent checker approves the exact request.
       CREATE TABLE IF NOT EXISTS ar_credit_exception_requests (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        ledger_id INTEGER NOT NULL,
+        ledger_id INTEGER NOT NULL CHECK (ledger_id > 0),
         entity_id TEXT NOT NULL DEFAULT 'default' CHECK (length(trim(entity_id)) > 0),
         customer_id INTEGER NOT NULL REFERENCES ar_customers(id) ON DELETE RESTRICT,
         invoice_number TEXT NOT NULL CHECK (length(trim(invoice_number)) > 0),
