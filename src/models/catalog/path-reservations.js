@@ -648,6 +648,16 @@ export function createCatalogPathReservations({ catalogDb, withCatalogTransactio
         return mutationClaimSnapshot(cleanGenerationId, leaseMs);
       }
 
+      if (existing.ownerId === ownerId) {
+        throw new CatalogPathReservationError(
+          'MUTATION_CLAIM_EXPIRED',
+          'An expired mutation owner cannot reacquire its own claim; takeover requires a new owner identity.',
+          409,
+        );
+      }
+      if (!Number.isSafeInteger(existing.fencingToken) || existing.fencingToken >= Number.MAX_SAFE_INTEGER) {
+        throw new CatalogPathReservationError('MUTATION_FENCING_TOKEN_EXHAUSTED', 'The generation mutation fencing token cannot be incremented safely.', 409);
+      }
       const nextToken = existing.fencingToken + 1;
       const updated = catalogDb.prepare(
         'UPDATE catalog_path_mutation_claims SET owner_id = ?, mutation_kind = ?, fencing_token = ?, lease_expires_at = ?, updated_at = ? WHERE generation_id = ? AND fencing_token = ?'
