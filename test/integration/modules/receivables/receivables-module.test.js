@@ -3066,6 +3066,7 @@ test('Receivables approved credit exception execution serializes competing worke
   const maker = { type: 'human', id: 'user:race.maker', label: 'Race Maker' };
   const checker = { type: 'human', id: 'user:race.checker', label: 'Race Checker' };
   let workers = [];
+  let mainServiceClosed = false;
   try {
     db.prepare(`
       INSERT INTO ar_credit_limit_policies (
@@ -3086,6 +3087,7 @@ test('Receivables approved credit exception execution serializes competing worke
     service.decideCreditLimitException(17, request.id, 'APPROVE',
       'Independent checker reviewed the exact invoice intent and current exposure.', checker);
     service.close();
+    mainServiceClosed = true;
 
     const workerSource = `
       const { parentPort, workerData } = require('node:worker_threads');
@@ -3164,12 +3166,12 @@ test('Receivables approved credit exception execution serializes competing worke
       assert.equal(verifyDb.prepare(
         "SELECT COUNT(*) AS n FROM ar_events_outbox WHERE ledger_id = 17 AND event_type = 'AR_INVOICE_POSTED'"
       ).get().n, 1);
-      assert.equal(service.getCreditLimitExceptionRequest(17, request.id).status, 'APPROVED');
+      assert.equal(verifyDb.prepare('SELECT status FROM ar_credit_exception_requests WHERE ledger_id = 17 AND id = ?').get(request.id).status, 'APPROVED');
     } finally {
       verifyDb.close();
     }
   } finally {
-    service.close();
+    if (!mainServiceClosed) service.close();
     await Promise.all(workers.map((worker) => worker.terminate()));
     rmSync(dataDir, { recursive: true, force: true });
   }
