@@ -63,6 +63,43 @@ Existing children do not automatically mean the agent should skip the parent-fir
 
 The acceptance-gate standard applies independently at every level: parent issues carry system outcomes and child-register checkboxes; each child carries its own deliverable and hierarchical acceptance gates. A progression instruction applies to the specifically named current issue only; it does not silently authorise batched execution of every descendant. If a child itself is too large and cohesive to split, request the same explicit progression authorisation when that child becomes the active issue.
 
+## 2.5 Issue title standard
+
+The issue title is the short, searchable statement of the work item. It must let a reader understand the affected subject and the intended change or problem without opening the body. Write titles consistently; do not use the title as a substitute for metadata, hierarchy or acceptance criteria.
+
+### Required construction
+
+Use a concise, specific, outcome-oriented phrase in this form:
+
+`<strong action or problem> <affected subject> [<important boundary/context>]`
+
+Prefer an active verb that states what must change or what invariant must be enforced. For defects where the desired change is not yet known, state the observable failure precisely rather than inventing a solution.
+
+Examples:
+- **Good:** `Enforce authenticated-system ownership in Catalog tutorial reset API`
+- **Good:** `Prevent path reuse while Catalog deletion cleanup is pending`
+- **Good:** `Reject unmapped legacy roles when deriving module grants`
+- **Good:** `Preserve single-rounding semantics in Logic-to-device width conversion`
+- **Weak:** `Fix tutorial reset` — does not identify the failure or boundary.
+- **Weak:** `Catalog security issue` — names a topic, not the work.
+- **Weak:** `Update model and tests` — describes implementation activity, not the required outcome.
+- **Weak:** `P0 Catalog reset bug` — puts triage metadata in the title instead of the metadata table.
+
+### Mandatory rules
+
+1. **Lead with the work:** Start with a meaningful action verb (for example Enforce, Prevent, Reject, Preserve, Ensure, Define, Document, Remove, Support) or a precise problem statement when the fix is not established.
+2. **Name the subject:** Identify the relevant domain, component, API, data or invariant. Include a boundary such as authenticated-system ownership when it distinguishes the issue from adjacent work.
+3. **Be outcome-oriented:** Describe the behaviour or condition to achieve, not merely the files to edit, tests to add, or process to perform.
+4. **Be specific and standalone:** A reader should understand the title without relying on a parent title, issue number or surrounding conversation. Use domain terms consistently with the code and canonical documentation.
+5. **Keep it concise:** Prefer one short line, generally about 8–16 words. Retain necessary technical specificity rather than truncating into ambiguity. Avoid trailing punctuation.
+6. **Do not encode metadata in the title:** Do not add priority, impact, urgency, wave, scope labels, status, dates, assignee, milestone or progress percentages.
+7. **Do not encode hierarchy in the title:** Do not prefix titles with `[Child of #N]`, `[Parent]`, `[P0]` or similar tags. Parent/child relationships belong in the metadata table, issue links and child register.
+8. **Avoid generic or activity-only wording:** Avoid titles such as `Fix bug`, `Investigate issue`, `Code cleanup`, `Update tests` or `Improve security` unless the subject and intended outcome are made explicit.
+9. **Use consistent casing:** Use sentence case; capitalize proper nouns, product/domain names, acronyms and code identifiers as required. Do not use all caps for emphasis.
+10. **Preserve identity when revising:** Improve clarity without silently broadening or narrowing the issue's agreed scope. Update linked references only when a title is repeated as prose; GitHub issue links themselves remain stable.
+
+The issue template and all agent workflows must use this title standard. Agents must inspect the issue's actual scope and acceptance criteria before proposing a title; they must not mechanically derive it from labels or parent titles.
+
 ## 3. Canonical issue body structure
 
 Every maintained issue body **must begin with the canonical metadata table**. The table is the first rendered content: do not put a title, introductory paragraph, quote, heading such as `## Metadata`, status badge or other prose before it. Use exactly these two column headings:
