@@ -5413,7 +5413,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const moduleDatabaseClaims = resolvedClaims.filter((claim) =>
       claim.targetRole === 'module-database' || claim.targetRole === 'module-database-legacy-alias'
     );
-    const appDbPaths = moduleDatabaseClaims.map((claim) => claim.absolutePath);
+    const appDbPaths = moduleDatabaseClaims
+      .filter((claim) => claim.targetRole === 'module-database' || claim.targetRole === 'module-database-legacy-alias')
+      .map((claim) => claim.absolutePath);
+    const appDbMutationPaths = moduleDatabaseClaims.map((claim) => claim.absolutePath);
     const appDirectoryPaths = [...new Set(moduleDatabaseClaims.map((claim) =>
       catalogStoragePath(path.posix.dirname(claim.relativePath), 'Shared module storage directory')
     ))].sort();
@@ -5448,6 +5451,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       attachmentsDir: attachmentsDirectory.absolutePath,
       erpDir: erpDirectory.absolutePath,
       appDbPaths: Object.freeze(appDbPaths),
+      appDbMutationPaths: Object.freeze(appDbMutationPaths),
       fileTargets: Object.freeze(fileTargets),
       appDirectoryPaths: Object.freeze(appDirectoryPaths),
       directoryTargets: Object.freeze(directoryTargets),
@@ -5568,23 +5572,91 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     if (options.requireStorageTrust === true && !hasCompleteCleanupTrustManifest(plan, trustManifest)) {
       throw new Error('An exact, complete immutable Catalog cleanup trust manifest is required before execution.');
     }
-    // The immutable plan and its completed trust manifest are created before
-    // this point. The same plan is used for every destructive operation.
-    closeSystemContext(plan.slug);
-    notifySystemDeleted(plan.slug, plan.erpGuid);
-    fs.rmSync(plan.dbPath, { force: true });
-    fs.rmSync(`${plan.dbPath}-wal`, { force: true });
-    fs.rmSync(`${plan.dbPath}-shm`, { force: true });
-    fs.rmSync(`${plan.dbPath}-journal`, { force: true });
-    fs.rmSync(plan.systemDir, { recursive: true, force: true });
-    if (plan.erpDir) fs.rmSync(plan.erpDir, { recursive: true, force: true });
-    for (const appDbPath of plan.appDbPaths) {
-      fs.rmSync(appDbPath, { force: true });
-      fs.rmSync(`${appDbPath}-wal`, { force: true });
-      fs.rmSync(`${appDbPath}-shm`, { force: true });
-      fs.rmSync(`${appDbPath}-journal`, { force: true });
+
+    let generation = pathReservations.read({
+      generationId: plan.generationId,
+      erpGuid: plan.erpGuid,
+    });
+    if (!generation) {
+      throw new LedgerError('The cleanup path generation no longer exists for this ERP identity.', 409);
     }
-    return trustManifest;
+    if (generation.lifecycleState === 'active') {
+      generation = pathReservations.transition({
+        generationId: plan.generationId,
+        erpGuid: plan.erpGuid,
+        action: 'cleanup_pending',
+      });
+    }
+    if (generation.lifecycleState !== 'cleanup_pending' ||
+        generation.claims.length !== plan.claimIds.length ||
+        generation.claims.some((claim) => !plan.claimIds.includes(claim.claimId) || claim.state !== 'cleanup_pending')) {
+      throw new LedgerError('The cleanup generation no longer matches the immutable cleanup plan.', 409);
+    }
+
+    const mutationClaim = pathReservations.acquireMutationClaim({
+      generationId: plan.generationId,
+      erpGuid: plan.erpGuid,
+      ownerId: crypto.randomUUID(),
+      mutationKind: 'cleanup',
+    });
+
+    try {
+      closeSystemContext(plan.slug);
+      // Repeat the complete platform trust audit only after the generation
+      // mutation claim is current. The immutable generation plan remains the
+      // authority for which paths are eligible for deletion.
+      const finalTrustManifest = preflightSystemCleanupPlan(plan);
+      if (options.requireStorageTrust === true &&
+          !hasCompleteCleanupTrustManifest(plan, finalTrustManifest)) {
+        throw new Error('The final storage-trust manifest does not exactly cover the generation-owned cleanup plan.');
+      }
+
+      notifySystemDeleted(plan.slug, plan.erpGuid);
+      const removeFenced = (target, optionsForRemove = {}) =>
+        pathReservations.runFencedMutation(mutationClaim, () => fs.rmSync(target, optionsForRemove));
+
+      removeFenced(plan.dbPath, { force: true });
+      for (const sidecar of plan.fileTargets.slice(1)) {
+        removeFenced(sidecar, { force: true });
+      }
+      removeFenced(plan.systemDir, { recursive: true, force: true });
+      removeFenced(plan.erpDir, { recursive: true, force: true });
+      for (const appDbPath of plan.appDbMutationPaths) {
+        removeFenced(appDbPath, { force: true });
+      }
+
+      const remainingTargets = plan.claimPaths.filter((target) => catalogPathExists(target));
+      if (remainingTargets.length > 0) {
+        throw new LedgerError('One or more generation-owned cleanup targets remain after removal; namespace claims are retained.', 409);
+      }
+
+      const currentGeneration = pathReservations.read({
+        generationId: plan.generationId,
+        erpGuid: plan.erpGuid,
+      });
+      const cleanupProof = {
+        proofId: 'cleanup-' + plan.generationId + '-' + mutationClaim.fencingToken,
+        evidenceRef: 'catalog-cleanup:' + plan.generationId,
+        verifiedAt: utcNowIso(),
+        outcome: 'terminally_resolved',
+        verifiedClaimIds: plan.claimIds,
+      };
+      pathReservations.completeCleanupMutationClaim(mutationClaim, cleanupProof);
+      return finalTrustManifest || trustManifest;
+    } catch (error) {
+      try {
+        const unsafeFailure = /unsafe|symlink|outside|untrusted|mismatch|does not exactly cover|unexpected object|not a regular/i
+          .test(String(error?.message || ''));
+        if (unsafeFailure) {
+          pathReservations.markMutationManualRepair(mutationClaim, 'CLEANUP_TARGET_UNSAFE');
+        } else {
+          pathReservations.releaseMutationClaim(mutationClaim);
+        }
+      } catch {
+        // If the claim expired or was taken over, the newer fencing token wins.
+      }
+      throw error;
+    }
   }
 
   function deleteSystem(id, actorUsername = 'admin') {
