@@ -747,3 +747,54 @@ test('Issue #783: cleanup quarantines an unexpected target object without deleti
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+
+test('Issue #783: tutorial reset keeps cleanup retryable when registration-row deletion fails', async () => {
+  const dataDir = makeTempDir('entry-tutorial-reset-row-delete-retry-');
+  let catalog = null;
+  try {
+    catalog = createCatalog(dataDir, { skipAutoSeed: true });
+    const system = catalog.createSystem({
+      name: 'Tutorial: Retry After Row Delete Failure',
+      isTutorial: true,
+      provisionModulesNow: false,
+    }, 'admin');
+    const generationId = system.pathGenerationId;
+    const erpGuid = system.erpGuid;
+    const booksDbPath = path.join(dataDir, 'systems', system.dbFilename);
+    const systemDir = path.join(dataDir, 'systems', system.slug);
+    const triggerName = 'fail_tutorial_reset_module_delete_for_783';
+
+    catalog.catalogDb.exec(`
+      CREATE TRIGGER ${triggerName}
+      BEFORE DELETE ON erp_modules
+      WHEN OLD.erp_guid = '${erpGuid}'
+      BEGIN
+        SELECT RAISE(ABORT, 'simulated tutorial reset registration deletion failure');
+      END;
+    `);
+
+    assert.throws(
+      () => catalog.resetTutorialSystems('admin', { systemId: system.id }),
+      /simulated tutorial reset registration deletion failure/,
+    );
+    assert.ok(catalog.getSystemById(system.id), 'system registration must remain after the failed row deletion');
+    assert.equal(fs.existsSync(booksDbPath), false, 'filesystem cleanup may already have completed');
+    assert.equal(fs.existsSync(systemDir), false);
+    const pending = catalog.pathReservations.read({ generationId, erpGuid });
+    assert.equal(pending.lifecycleState, 'cleanup_pending', 'the generation must not be retired before row deletion');
+    assert.ok(pending.claims.every((claim) => claim.state === 'cleanup_pending'));
+    assert.equal(catalog.pathReservations.readMutationClaim({ generationId }).ownerId, null);
+
+    catalog.catalogDb.exec(`DROP TRIGGER ${triggerName}`);
+    const retried = catalog.resetTutorialSystems('admin', { systemId: system.id });
+    assert.equal(retried.deletedCount, 1);
+    const retired = catalog.pathReservations.read({ generationId, erpGuid });
+    assert.equal(retired.lifecycleState, 'retired');
+    assert.ok(retired.claims.every((claim) => claim.state === 'tombstoned'));
+    assert.equal(catalog.getSystemById(system.id), null);
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
