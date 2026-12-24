@@ -512,3 +512,63 @@ test('mandatory-trust createSystem late failure rolls back only attempt-owned pa
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+
+test('mandatory-trust module provisioning rejects non-regular existing Books, ERP, satellite and sidecar targets', async () => {
+  const scenarios = [
+    {
+      label: 'Books database directory',
+      mutate: ({ booksPath }) => {
+        fs.rmSync(booksPath, { force: true });
+        fs.mkdirSync(booksPath, { mode: 0o700 });
+      },
+    },
+    {
+      label: 'ERP database symlink',
+      mutate: ({ erpPath, outsideFile }) => {
+        fs.rmSync(erpPath, { force: true });
+        fs.symlinkSync(outsideFile, erpPath);
+      },
+    },
+    {
+      label: 'satellite database directory',
+      mutate: ({ dataDir, slug }) => {
+        fs.mkdirSync(path.join(dataDir, 'apps', 'stock', slug + '.db'), { recursive: true, mode: 0o700 });
+      },
+    },
+    {
+      label: 'Books WAL sidecar symlink',
+      mutate: ({ booksPath, outsideFile }) => {
+        fs.symlinkSync(outsideFile, booksPath + '-wal');
+      },
+    },
+  ];
+
+  for (const scenario of scenarios) {
+    const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-module-existing-object-')));
+    const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-module-existing-outside-'));
+    let catalog = null;
+    try {
+      const auditor = trustedAuditor(dataDir);
+      catalog = createCatalog(dataDir, { skipAutoSeed: true, requireStorageTrust: true, storageTrustAuditor: auditor });
+      const source = catalog.createSystem({ name: 'Existing Object ' + scenario.label, provisionModulesNow: false });
+      catalog.closeSystemContext(source.slug);
+      const booksPath = path.join(dataDir, 'systems', source.dbFilename);
+      const erpPath = path.join(dataDir, source.erpDbFilename);
+      const outsideFile = path.join(outsideDir, 'operator-sentinel.txt');
+      fs.writeFileSync(outsideFile, 'must-survive');
+      scenario.mutate({ dataDir, slug: source.slug, booksPath, erpPath, outsideFile });
+
+      assert.throws(
+        () => catalog.provisionErpModules(source.id, ['stock']),
+        /regular non-symlink file|symbolic link|unsupported filesystem object|untrusted/i,
+        scenario.label
+      );
+      assert.equal(fs.readFileSync(outsideFile, 'utf8'), 'must-survive');
+    } finally {
+      await catalog?.closeAll();
+      fs.rmSync(dataDir, { recursive: true, force: true });
+      fs.rmSync(outsideDir, { recursive: true, force: true });
+    }
+  }
+});
