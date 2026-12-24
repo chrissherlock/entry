@@ -1,7 +1,7 @@
 ---
 name: Structured work item
 about: Track a bug, security finding, technical debt item, investigation or feature using the repository issue standard.
-title: "[TYPE] Short outcome-oriented title"
+title: "Enforce <required outcome> in <affected subject>"
 labels: []
 ---
 
