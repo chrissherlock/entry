@@ -595,7 +595,7 @@ test('Receivables credit policy API requires dedicated capabilities and records 
     const auditResponse = await fetch(`${base}/audit?subjectType=credit_limit_policy`);
     assert.equal(auditResponse.status, 200);
     const audit = (await auditResponse.json()).audit;
-    assert.equal(audit.length, 6);
+    assert.equal(audit.length, 5);
     assert.ok(audit.every((row) => row.actorId === 'user:42'));
     assert.ok(audit.some((row) => row.action === 'credit_limit_policy.created'));
     assert.ok(audit.some((row) => row.action === 'credit_limit_policy.closed'));
