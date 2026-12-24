@@ -41,11 +41,13 @@ test('Issue #783: restore-overwrite fences a failed post-close trust revalidatio
     const targetDbPath = path.join(dataDir, 'systems', target.dbFilename);
     const original = fs.readFileSync(targetDbPath);
     rejectRevalidation = true;
+    console.log('783 restore revalidation: before restore');
 
     assert.throws(
       () => cat.restoreSystemFromZip(backup.buffer, { overwriteSystemId: target.id }, 'admin'),
       (error) => error === unsafe,
     );
+    console.log('783 restore revalidation: after restore rejection');
     assert.deepEqual(fs.readFileSync(targetDbPath), original);
     const generation = cat.pathReservations.read({
       generationId: target.pathGenerationId,
@@ -54,8 +56,11 @@ test('Issue #783: restore-overwrite fences a failed post-close trust revalidatio
     assert.equal(generation.lifecycleState, 'manual_repair');
     assert.ok(generation.claims.every((claim) => claim.state === 'manual_repair'));
     assert.equal(cat.pathReservations.readMutationClaim({ generationId: target.pathGenerationId }).ownerId, null);
+    console.log('783 restore revalidation: assertions complete');
   } finally {
+    console.log('783 restore revalidation: before closeAll');
     await cat?.closeAll();
+    console.log('783 restore revalidation: after closeAll');
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
