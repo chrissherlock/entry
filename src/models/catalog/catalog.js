@@ -5613,6 +5613,39 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     return manifest;
   }
 
+  function markMutationManualRepairWithRecovery(claim, reasonCode) {
+    try {
+      return pathReservations.markMutationManualRepair(claim, reasonCode);
+    } catch (error) {
+      if (error?.code !== 'STALE_MUTATION_CLAIM') throw error;
+
+      // A synchronous filesystem operation can outlast its lease. Never let
+      // that expired owner commit repair state; take over with a fresh identity
+      // only if its token is still current, then fence the repair commit.
+      const current = pathReservations.readMutationClaim({ generationId: claim.generationId });
+      if (!current || current.ownerId !== claim.ownerId ||
+          current.fencingToken !== claim.fencingToken ||
+          !current.leaseExpiresAt || Date.parse(current.leaseExpiresAt) > Date.now()) {
+        throw error;
+      }
+
+      const recoveryClaim = pathReservations.acquireMutationClaim({
+        generationId: claim.generationId,
+        erpGuid: claim.erpGuid,
+        ownerId: crypto.randomUUID(),
+        mutationKind: claim.mutationKind,
+        leaseMs: claim.leaseMs,
+      });
+      if (recoveryClaim.fencingToken !== claim.fencingToken + 1) {
+        try {
+          pathReservations.releaseMutationClaim(recoveryClaim);
+        } catch { /* preserve the original stale-owner result */ }
+        throw error;
+      }
+      return pathReservations.markMutationManualRepair(recoveryClaim, reasonCode);
+    }
+  }
+
   function executeSystemCleanupPlan(plan, trustManifest = null, { ownerId = crypto.randomUUID(), deferRetirement = false } = {}) {
     if (!plan) return;
     if (options.requireStorageTrust === true && !hasCompleteCleanupTrustManifest(plan, trustManifest)) {
@@ -5706,7 +5739,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         const unsafeFailure = /unsafe|symlink|outside|untrusted|mismatch|does not exactly cover|unexpected object|not a regular/i
           .test(String(error?.message || ''));
         if (unsafeFailure) {
-          pathReservations.markMutationManualRepair(mutationClaim, 'CLEANUP_TARGET_UNSAFE');
+          markMutationManualRepairWithRecovery(mutationClaim, 'CLEANUP_TARGET_UNSAFE');
         } else {
           pathReservations.releaseMutationClaim(mutationClaim);
         }
@@ -6537,7 +6570,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       } catch (error) {
         try {
           if (restoreMutationStarted) {
-            pathReservations.markMutationManualRepair(mutationClaim, 'RESTORE_OVERWRITE_PARTIAL_OR_AMBIGUOUS');
+            markMutationManualRepairWithRecovery(mutationClaim, 'RESTORE_OVERWRITE_PARTIAL_OR_AMBIGUOUS');
           } else {
             pathReservations.releaseMutationClaim(mutationClaim);
           }
