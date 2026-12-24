@@ -599,6 +599,15 @@ test('generation mutation claims serialize cleanup and restore-overwrite with fe
     ownerId: 'cleanup-worker-a',
     mutationKind: 'cleanup',
   });
+  assert.throws(
+    () => api.transition({
+      generationId: generation.generationId,
+      erpGuid: generation.erpGuid,
+      action: 'cleanup_pending',
+    }),
+    (error) => error.code === 'MUTATION_CLAIM_BUSY',
+    'an idempotent cleanup-pending transition must not bypass an active cleanup owner',
+  );
   assert.equal(cleanupClaim.fencingToken, overwriteClaim.fencingToken + 1);
   assert.throws(
     () => api.acquireMutationClaim({
@@ -785,6 +794,46 @@ test('a current mutation owner can fence an ambiguous generation for manual repa
   );
 });
 
+
+test('an expired mutation owner cannot commit manual-repair lifecycle state', async (t) => {
+  const dataDir = tempDir();
+  let catalog;
+  t.after(async () => {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  catalog = openCatalog(dataDir);
+  const api = catalog.pathReservations;
+  const generation = api.acquire({
+    operationKey: 'expired-mutation-manual-repair',
+    erpGuid: 'erp-expired-mutation-manual-repair',
+    targets: targets('systems/expired-mutation-repair/books.db'),
+  });
+  api.transition({
+    generationId: generation.generationId,
+    erpGuid: generation.erpGuid,
+    action: 'activate',
+  });
+  const claim = api.acquireMutationClaim({
+    generationId: generation.generationId,
+    erpGuid: generation.erpGuid,
+    ownerId: 'expired-restore-worker',
+    mutationKind: 'restore_overwrite',
+    leaseMs: 5,
+  });
+  await new Promise((resolve) => setTimeout(resolve, 15));
+
+  assert.throws(
+    () => api.markMutationManualRepair(claim, 'RESTORE_PARTIAL_WRITE'),
+    (error) => error.code === 'STALE_MUTATION_CLAIM',
+    'an expired owner must not commit manual-repair state before takeover',
+  );
+  assert.equal(
+    api.read({ generationId: generation.generationId, erpGuid: generation.erpGuid }).lifecycleState,
+    'active',
+  );
+});
 
 test('an overwrite mutation fences a concurrent deletion-intent transition', async (t) => {
   const dataDir = tempDir();
