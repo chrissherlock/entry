@@ -2060,28 +2060,32 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     return mapSystemRow(row);
   }
 
-  function assertSystemBaseReservation(sys, generation) {
+  function assertSystemBaseReservation(sys, generation, allowedStates = ['reserved', 'active']) {
     const booksModule = (sys.modules || []).find((module) => module.moduleType === 'books');
     assertReservedTarget(generation, {
       targetRole: 'system-directory',
       relativePath: `systems/${sys.slug}`,
+      allowedStates,
     });
     assertReservedTarget(generation, {
       targetRole: 'attachments-directory',
       relativePath: `systems/${sys.attachmentsDirname}`,
+      allowedStates,
     });
     assertReservedDatabaseTargets(
       generation,
       'books-database',
       `systems/${sys.dbFilename}`,
       booksModule?.moduleGuid || null,
-      booksModule ? 'books' : null
+      booksModule ? 'books' : null,
+      allowedStates
     );
     assertReservedTarget(generation, {
       targetRole: 'erp-directory',
       relativePath: `erps/${sys.erpGuid}`,
+      allowedStates,
     });
-    assertReservedDatabaseTargets(generation, 'erp-database', sys.erpDbFilename);
+    assertReservedDatabaseTargets(generation, 'erp-database', sys.erpDbFilename, null, null, allowedStates);
   }
 
   function attachErpStoreToContext(ctx, sys) {
@@ -2553,7 +2557,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     }
   }
 
-  function assertReservedTarget(generation, { targetRole, relativePath, moduleGuid = null, moduleType = null }) {
+  function assertReservedTarget(generation, { targetRole, relativePath, moduleGuid = null, moduleType = null, allowedStates = ['reserved', 'active'] }) {
     if (!generation) throw new LedgerError('A path-generation reservation is required for this target.', 409);
     const claim = generation.claims.find((candidate) =>
       candidate.targetRole === targetRole &&
@@ -2561,19 +2565,20 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       (candidate.moduleType || null) === (moduleType || null) &&
       candidate.relativePath === relativePath
     );
-    if (!claim || !['reserved', 'active'].includes(claim.state)) {
+    if (!claim || !allowedStates.includes(claim.state)) {
       throw new LedgerError(`The target ${targetRole} is not reserved by this system's active path generation.`, 409);
     }
     return claim;
   }
 
-  function assertReservedDatabaseTargets(generation, targetRole, relativePath, moduleGuid = null, moduleType = null) {
+  function assertReservedDatabaseTargets(generation, targetRole, relativePath, moduleGuid = null, moduleType = null, allowedStates = ['reserved', 'active']) {
     const roles = [targetRole, targetRole + '-wal', targetRole + '-shm', targetRole + '-journal'];
     return roles.map((role, index) => assertReservedTarget(generation, {
       targetRole: role,
       relativePath: relativePath + ['', '-wal', '-shm', '-journal'][index],
       moduleGuid,
       moduleType,
+      allowedStates,
     }));
   }
 
