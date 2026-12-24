@@ -810,3 +810,190 @@ test('Receivables warning invoice path requires dedicated capability and records
     receivables.closeAll();
   }
 });
+
+
+test('Receivables approval-required exception API enforces maker-checker, tenant scope and idempotent atomic decisions', async () => {
+  let user = { id: 11, username: 'ar.billing', displayName: 'AR Billing', role: 'ar_specialist' };
+  let erpGrant = { operationalRole: 'operator', domainRole: 'ar_billing_clerk' };
+  let ledgerId = 7;
+  const app = express();
+  app.use(express.json());
+  const receivables = createReceivablesApp({
+    express, inMemory: true,
+    requireAuth: (req, _res, next) => {
+      req.user = user;
+      req.ctx = { erpStore: { getUserGrants: () => ({ modules: { receivables: erpGrant } }) } };
+      next();
+    },
+    requireAppAccess: () => (_req, _res, next) => next(),
+    getLedgerId: () => ledgerId,
+    resolveEntryLedger: () => ({ resolveLedger: () => ({ currency: 'AUD' }) }),
+    resolveEntryTax: () => ({
+      getTaxCodeVersion: (_ledger, code, effectiveDate) => code === 'GST_FREE' ? ({
+        taxCodeId: 7, versionId: 1, code, effectiveFrom: effectiveDate,
+        rateBps: 0, appliesTo: 'sales', isRecoverable: false,
+        reportCategory: 'tax_free', isActive: true,
+      }) : null,
+    }),
+  });
+  app.use('/receivables', receivables);
+  const server = app.listen(0);
+  await new Promise((resolve) => server.once('listening', resolve));
+  const base = `http://127.0.0.1:${server.address().port}/receivables/api/v1`;
+  const today = new Date().toISOString().slice(0, 10);
+  const headers = (key) => ({
+    'Content-Type': 'application/json',
+    'X-Requested-With': 'fetch',
+    ...(key ? { 'Idempotency-Key': key } : {}),
+  });
+  const identity = (id, domainRole, operationalRole = 'operator') => {
+    user = { id, username: `credit.user.${id}`, displayName: `Credit User ${id}`, role: 'ar_specialist' };
+    erpGrant = { operationalRole, domainRole };
+  };
+  const invoice = (customerId, invoiceNumber) => ({
+    customerId, invoiceNumber, issueDate: today,
+    lines: [{
+      description: 'Approval-required customer order',
+      quantityMilli: 1000, unitPriceCents: 1500, taxCode: 'GST_FREE',
+    }],
+  });
+  try {
+    const customerResponse = await fetch(`${base}/customers`, {
+      method: 'POST', headers: headers(),
+      body: JSON.stringify({
+        customerCode: 'HTTP-EXCEPTION-1', legalName: 'HTTP Exception Customer',
+        creditLimitCents: 1000,
+      }),
+    });
+    assert.equal(customerResponse.status, 201);
+    const customer = (await customerResponse.json()).customer;
+
+    identity(12, 'credit_analyst');
+    const policyResponse = await fetch(`${base}/credit-limit-policies`, {
+      method: 'POST', headers: headers('http-exception-policy'),
+      body: JSON.stringify({
+        mode: 'APPROVAL_REQUIRED', effectiveFrom: today,
+        reason: 'Enable independent checker approval for the controlled HTTP test',
+      }),
+    });
+    assert.equal(policyResponse.status, 201);
+    assert.equal((await policyResponse.json()).policy.mode, 'APPROVAL_REQUIRED');
+
+    identity(13, 'credit_exception_preparer');
+    const requestBody = {
+      invoice: invoice(customer.id, 'HTTP-EXCEPTION-001'),
+      reason: 'Customer order requires independent credit committee review.',
+    };
+    const noKey = await fetch(`${base}/credit-limit-exceptions`, {
+      method: 'POST', headers: headers(), body: JSON.stringify(requestBody),
+    });
+    assert.equal(noKey.status, 400);
+    assert.equal((await noKey.json()).code, 'IDEMPOTENCY_KEY_REQUIRED');
+
+    const preparedResponse = await fetch(`${base}/credit-limit-exceptions`, {
+      method: 'POST', headers: headers('http-exception-prepare-001'),
+      body: JSON.stringify(requestBody),
+    });
+    assert.equal(preparedResponse.status, 201);
+    const prepared = (await preparedResponse.json()).exceptionRequest;
+    assert.equal(prepared.status, 'PENDING_APPROVAL');
+    assert.equal(prepared.preparedBy, 'user:13');
+    assert.equal(prepared.invoiceSnapshot.invoiceNumber, 'HTTP-EXCEPTION-001');
+    const replay = await fetch(`${base}/credit-limit-exceptions`, {
+      method: 'POST', headers: headers('http-exception-prepare-001'),
+      body: JSON.stringify(requestBody),
+    });
+    assert.equal(replay.status, 201);
+    assert.equal(replay.headers.get('idempotent-replayed'), 'true');
+    assert.deepEqual((await replay.json()).exceptionRequest, prepared);
+    const changedReplay = await fetch(`${base}/credit-limit-exceptions`, {
+      method: 'POST', headers: headers('http-exception-prepare-001'),
+      body: JSON.stringify({ ...requestBody, reason: 'Changed payload must not reuse the original preparation key.' }),
+    });
+    assert.equal(changedReplay.status, 422);
+
+    assert.equal((await (await fetch(`${base}/invoices?customerId=${customer.id}`)).json()).invoices.length, 0);
+    assert.equal((await (await fetch(`${base}/outbox`)).json()).events.length, 0);
+
+    const preparerCannotList = await fetch(`${base}/credit-limit-exceptions/pending`);
+    assert.equal(preparerCannotList.status, 403);
+    identity(14, 'ar_approver', 'approver');
+    const genericApproverCannotList = await fetch(`${base}/credit-limit-exceptions/pending`);
+    assert.equal(genericApproverCannotList.status, 403);
+
+    identity(15, 'credit_exception_approver', 'approver');
+    const pending = await (await fetch(`${base}/credit-limit-exceptions/pending`)).json();
+    assert.equal(pending.requests.length, 1);
+    assert.equal(pending.requests[0].id, prepared.id);
+    const detail = await (await fetch(`${base}/credit-limit-exceptions/${prepared.id}`)).json();
+    assert.equal(detail.request.invoiceSnapshot.totalCents, 1500);
+
+    ledgerId = 8;
+    const otherLedgerPending = await (await fetch(`${base}/credit-limit-exceptions/pending`)).json();
+    assert.deepEqual(otherLedgerPending.requests, []);
+    const crossLedgerDetail = await fetch(`${base}/credit-limit-exceptions/${prepared.id}`);
+    assert.equal(crossLedgerDetail.status, 404);
+    ledgerId = 7;
+
+    const decisionBody = { reason: 'Independent checker reviewed the exact invoice and current customer exposure.' };
+    const approvedResponse = await fetch(`${base}/credit-limit-exceptions/${prepared.id}/approve`, {
+      method: 'POST', headers: headers('http-exception-approve-001'),
+      body: JSON.stringify(decisionBody),
+    });
+    assert.equal(approvedResponse.status, 202);
+    const approved = await approvedResponse.json();
+    assert.equal(approved.request.status, 'APPROVED');
+    assert.equal(approved.request.decidedBy, 'user:15');
+    assert.equal(approved.invoice.invoiceNumber, 'HTTP-EXCEPTION-001');
+    const approvedReplay = await fetch(`${base}/credit-limit-exceptions/${prepared.id}/approve`, {
+      method: 'POST', headers: headers('http-exception-approve-001'),
+      body: JSON.stringify(decisionBody),
+    });
+    assert.equal(approvedReplay.status, 202);
+    assert.equal(approvedReplay.headers.get('idempotent-replayed'), 'true');
+    const changedDecisionReplay = await fetch(`${base}/credit-limit-exceptions/${prepared.id}/approve`, {
+      method: 'POST', headers: headers('http-exception-approve-001'),
+      body: JSON.stringify({ reason: 'Different checker rationale must not reuse the approval key.' }),
+    });
+    assert.equal(changedDecisionReplay.status, 422);
+
+    const invoicesAfterApproval = await (await fetch(`${base}/invoices?customerId=${customer.id}`)).json();
+    assert.equal(invoicesAfterApproval.invoices.length, 1);
+    const outboxAfterApproval = await (await fetch(`${base}/outbox`)).json();
+    assert.equal(outboxAfterApproval.events.length, 1);
+    assert.equal(outboxAfterApproval.events[0].eventType, 'AR_INVOICE_POSTED');
+
+    identity(13, 'credit_exception_preparer');
+    const secondPreparedResponse = await fetch(`${base}/credit-limit-exceptions`, {
+      method: 'POST', headers: headers('http-exception-prepare-002'),
+      body: JSON.stringify({
+        invoice: invoice(customer.id, 'HTTP-EXCEPTION-002'),
+        reason: 'Second customer order requires independent credit committee review.',
+      }),
+    });
+    assert.equal(secondPreparedResponse.status, 201);
+    const secondRequest = (await secondPreparedResponse.json()).exceptionRequest;
+
+    identity(15, 'credit_exception_approver', 'approver');
+    const rejectedResponse = await fetch(`${base}/credit-limit-exceptions/${secondRequest.id}/reject`, {
+      method: 'POST', headers: headers('http-exception-reject-002'),
+      body: JSON.stringify({ reason: 'Credit committee declines the second proposed order on risk grounds.' }),
+    });
+    assert.equal(rejectedResponse.status, 200);
+    assert.equal((await rejectedResponse.json()).request.status, 'REJECTED');
+    assert.equal((await (await fetch(`${base}/invoices?customerId=${customer.id}`)).json()).invoices.length, 1);
+    assert.equal((await (await fetch(`${base}/outbox`)).json()).events.length, 1);
+
+    user = {
+      id: 99, username: 'credit.service', role: 'service',
+      isServiceToken: true, principalType: 'service_token', tokenId: 99,
+      permissions: ['ar.post', 'journal.approve', 'audit.view'],
+    };
+    erpGrant = null;
+    const serviceTokenDenied = await fetch(`${base}/credit-limit-exceptions/pending`);
+    assert.equal(serviceTokenDenied.status, 403);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    receivables.closeAll();
+  }
+});
