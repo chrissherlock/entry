@@ -1273,6 +1273,110 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     });
   }
 
+  function decideCreditLimitException(ledgerId, requestId, decision, reason, actor, {
+    requestId: operationRequestId = '', traceId = '',
+  } = {}) {
+    const ledger = positiveInteger(ledgerId, 'ledgerId', { min: 1, max: Number.MAX_SAFE_INTEGER });
+    const id = positiveInteger(requestId, 'requestId', { min: 1, max: Number.MAX_SAFE_INTEGER });
+    const cleanDecision = String(decision || '').trim().toUpperCase();
+    if (!['APPROVE', 'REJECT'].includes(cleanDecision)) {
+      throw new ReceivablesError('decision must be APPROVE or REJECT.', 400, 'INVALID_CREDIT_EXCEPTION_DECISION');
+    }
+    const cleanReason = typeof reason === 'string' ? reason.trim().slice(0, 500) : '';
+    if (cleanReason.length < 10) {
+      throw new ReceivablesError('A meaningful string decision reason of at least 10 characters is required.', 400, 'CREDIT_EXCEPTION_DECISION_REASON_REQUIRED');
+    }
+    const principal = normalizeAuditActor(actor);
+    if (principal.type !== 'human') {
+      throw new ReceivablesError('Credit-exception decisions require an authenticated human checker.', 403, 'CREDIT_EXCEPTION_CHECKER_HUMAN_REQUIRED');
+    }
+
+    return withTransaction(db, () => {
+      const request = getCreditLimitExceptionRequest(ledger, id);
+      const existing = db.prepare(`
+        SELECT id, decision, actor_type AS actorType, actor_id AS actorId,
+          actor_label AS actorLabel, actor_role AS actorRole, actor_duty AS actorDuty,
+          reason, decided_at AS decidedAt, operation_request_id AS operationRequestId,
+          trace_id AS traceId
+        FROM ar_credit_exception_decisions
+        WHERE ledger_id = ? AND request_id = ?
+      `).get(ledger, id);
+      if (existing) {
+        const exactReplay = existing.decision === cleanDecision &&
+          existing.actorId === principal.id && existing.reason === cleanReason;
+        if (!exactReplay) {
+          throw new ReceivablesError(
+            'A different or changed checker decision already exists for this request.',
+            409, 'CREDIT_EXCEPTION_DECISION_CONFLICT'
+          );
+        }
+        return {
+          request,
+          decision: request.decision,
+          decisionStatus: request.decisionStatus,
+          replayed: true,
+        };
+      }
+      if (request.status !== 'PENDING_APPROVAL') {
+        throw new ReceivablesError('Credit-exception request is not awaiting a checker decision.', 409, 'CREDIT_EXCEPTION_REQUEST_NOT_PENDING');
+      }
+      if (request.preparedBy.toLowerCase() === principal.id.toLowerCase()) {
+        throw new ReceivablesError('The request maker cannot decide their own credit exception.', 403, 'SOD_SELF_APPROVAL_FORBIDDEN');
+      }
+
+      const decidedAt = String(now());
+      db.prepare(`
+        INSERT INTO ar_credit_exception_decisions (
+          ledger_id, request_id, decision, actor_type, actor_id,
+          actor_label, actor_role, actor_duty, reason, decided_at,
+          operation_request_id, trace_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        ledger, id, cleanDecision, principal.type, principal.id,
+        principal.label || '', principal.role || '', principal.duty || '',
+        cleanReason, decidedAt, String(operationRequestId || '').slice(0, 120),
+        String(traceId || '').slice(0, 128)
+      );
+
+      if (cleanDecision === 'REJECT') {
+        const changed = db.prepare(`
+          UPDATE ar_credit_exception_requests
+          SET status = 'REJECTED', decided_by = ?, decided_at = ?,
+            decision_reason = ?, invoice_id = NULL
+          WHERE ledger_id = ? AND id = ? AND status = 'PENDING_APPROVAL'
+        `).run(principal.id, decidedAt, cleanReason, ledger, id);
+        if (Number(changed.changes) !== 1) {
+          throw new ReceivablesError('Credit-exception request is no longer pending a decision.', 409, 'CREDIT_EXCEPTION_REQUEST_NOT_PENDING');
+        }
+      }
+
+      const after = getCreditLimitExceptionRequest(ledger, id);
+      appendOperationalAudit({
+        ledgerId: ledger, entityId: request.entityId, actor: principal,
+        action: cleanDecision === 'APPROVE'
+          ? 'credit_limit.exception.approval_decided'
+          : 'credit_limit.exception.rejected',
+        subjectType: 'credit_limit_exception_request', subjectId: id,
+        customerId: request.customerId,
+        requestId: operationRequestId, traceId, reason: cleanReason,
+        before: { status: 'PENDING_APPROVAL', decisionStatus: 'PENDING_APPROVAL', preparedBy: request.preparedBy },
+        after: {
+          request: after,
+          decision: after.decision,
+          decisionStatus: after.decisionStatus,
+          invoiceCreated: false,
+          booksOutboxCreated: false,
+        },
+      });
+      return {
+        request: after,
+        decision: after.decision,
+        decisionStatus: after.decisionStatus,
+        replayed: false,
+      };
+    });
+  }
+
   function createCreditMemo({
     ledgerId = 1, invoiceId, creditMemoNumber, memoDate,
     reason, subtotalCents = null, taxCents = null, lines: creditLines = [],
@@ -3000,6 +3104,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     closeCreditLimitPolicy,
     listCreditLimitExceptionRequests,
     getCreditLimitExceptionRequest,
+    decideCreditLimitException,
     setCreditHold,
     createInvoice,
     prepareCreditLimitException,
