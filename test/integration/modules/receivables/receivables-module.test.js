@@ -2874,6 +2874,33 @@ test('Receivables approval marks a request stale when policy or exposure changes
     assert.equal(stalePolicy.request.status, 'STALE');
     assert.equal(stalePolicy.invoice, null);
     assert.equal(service.listInvoices(7, { customerId: policyCustomer.id }).length, 0);
+
+    clock = '2026-12-26T12:00:00.000Z';
+    service.createCreditLimitPolicy(7, {
+      mode: 'APPROVAL_REQUIRED', effectiveFrom: '2026-12-26',
+      reason: 'Restore approval mode for manual hold stale test',
+    }, manager);
+    const heldCustomer = service.createCustomer({
+      ledgerId: 7, customerCode: 'EXCEPTION-STALE-HOLD',
+      legalName: 'Stale Manual Hold Customer', creditLimitCents: 1000,
+    });
+    const heldRequest = service.createCreditLimitExceptionRequest({
+      ledgerId: 7, customerId: heldCustomer.id, invoiceNumber: 'EXCEPTION-STALE-HOLD-001',
+      issueDate: '2026-12-26',
+      lines: [{ description: 'Request before manual hold', quantityMilli: 1000, unitPriceCents: 1500, taxCode: 'GST_FREE' }],
+      actor: maker, reason: 'Credit committee requests review before hold placement.',
+      canPrepareCreditLimitException: true,
+    });
+    service.setCreditHold(7, heldCustomer.id, {
+      held: true, reason: 'New adverse credit information requires manual review.',
+    }, manager);
+    const staleHold = service.approveCreditLimitExceptionRequest(7, heldRequest.request.id, {
+      reason: 'Checker reviewed the request after a manual hold was placed.',
+    }, checker, { canDecideCreditLimitException: true });
+    assert.equal(staleHold.stale, true);
+    assert.equal(staleHold.request.status, 'STALE');
+    assert.equal(staleHold.invoice, null);
+    assert.equal(service.listInvoices(7, { customerId: heldCustomer.id }).length, 0);
   } finally {
     service.close();
   }
