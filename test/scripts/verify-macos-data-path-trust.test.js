@@ -513,3 +513,30 @@ test('rejects an untrusted macOS ACL ACE returned in a batched block', (t) => {
     uid: process.getuid(), username: os.userInfo().username, runner,
   }), /ACL grants an untrusted principal/);
 });
+
+
+test('chunks large native macOS ACL batches within the bounded argument budget', (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-macos-acl-batch-large-'));
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  const objects = [];
+  for (let index = 0; index < 2100; index += 1) {
+    const target = path.join(dataDir, 'file-' + String(index).padStart(4, '0'));
+    fs.writeFileSync(target, 'db', { mode: 0o600 });
+    objects.push({ target, stat: fs.lstatSync(target), objectType: 'file' });
+  }
+  let calls = 0;
+  const runner = (command, args) => {
+    calls += 1;
+    const requested = args.slice(1);
+    return {
+      status: 0,
+      stdout: requested.map((target) => '-rw-------  1 user staff 2 Dec 24 00:00 ' + target + '\\n').join(''),
+      stderr: '',
+    };
+  };
+  const result = inspectMacOSDataPathObjects({
+    objects, uid: process.getuid(), username: os.userInfo().username, runner,
+  });
+  assert.equal(result.length, 2100);
+  assert.equal(calls, 3, '2,100 objects should be split into 1,024/1,024/52 bounded subprocess batches');
+});
