@@ -5613,6 +5613,14 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           !hasCompleteCleanupTrustManifest(plan, finalTrustManifest)) {
         throw new Error('The final storage-trust manifest does not exactly cover the generation-owned cleanup plan.');
       }
+      for (const target of plan.targetClaims) {
+        if (!catalogPathExists(target.absolutePath)) continue;
+        const stat = fs.lstatSync(target.absolutePath);
+        const expectsDirectory = ['system-directory', 'attachments-directory', 'erp-directory'].includes(target.targetRole);
+        if (stat.isSymbolicLink() || (expectsDirectory ? !stat.isDirectory() : !stat.isFile())) {
+          throw new LedgerError('Cleanup target is an unsafe symlink or unexpected filesystem object: ' + target.targetRole, 409);
+        }
+      }
       const removeFenced = (target, optionsForRemove = {}) =>
         pathReservations.runFencedMutation(mutationClaim, () => fs.rmSync(target, optionsForRemove));
 
