@@ -2336,6 +2336,28 @@ test('Receivables approval-required preparation persists immutable request witho
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_events_outbox').get().n, 0);
 
     assert.throws(
+      () => service.createInvoice({
+        ...input,
+        creditLimitExceptionPreparation: { reason: input.reason },
+        canPrepareCreditLimitException: true,
+      }),
+      (err) => err instanceof ReceivablesError && err.status === 403 &&
+        err.code === 'CREDIT_EXCEPTION_PREPARATION_CONTEXT_INVALID'
+    );
+    assert.throws(
+      () => service.createInvoice({
+        ...input,
+        lines: [{ description: 'Below the credit limit', quantityMilli: 1000, unitPriceCents: 500, taxCode: 'GST_FREE' }],
+        creditLimitExceptionPreparation: null,
+        canPrepareCreditLimitException: false,
+      }),
+      (err) => err instanceof ReceivablesError && err.status === 409 &&
+        err.code === 'CREDIT_EXCEPTION_REQUEST_PENDING'
+    );
+    assert.equal(service.listInvoices(1, { customerId: customer.id }).length, 0);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_events_outbox').get().n, 0);
+
+    assert.throws(
       () => service.prepareCreditLimitException({ ...input, invoiceNumber: 'EXCEPTION-NO-CAPABILITY', canPrepareCreditLimitException: false }),
       (err) => err instanceof ReceivablesError && err.status === 403 &&
         err.code === 'CREDIT_EXCEPTION_PREPARATION_CAPABILITY_REQUIRED'
