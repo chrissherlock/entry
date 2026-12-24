@@ -553,6 +553,15 @@ test('generation mutation claims serialize cleanup and restore-overwrite with fe
   });
   assert.equal(overwriteClaim.fencingToken, 1);
   assert.equal(overwriteClaim.mutationKind, 'restore_overwrite');
+  assert.throws(
+    () => api.transition({
+      generationId: generation.generationId,
+      erpGuid: generation.erpGuid,
+      action: 'cleanup_pending',
+    }),
+    (error) => error.code === 'MUTATION_CLAIM_BUSY',
+    'cleanup intent cannot overtake an unexpired restore-overwrite claim',
+  );
 
   assert.throws(
     () => api.acquireMutationClaim({
@@ -604,6 +613,17 @@ test('generation mutation claims serialize cleanup and restore-overwrite with fe
     api.runFencedMutation(cleanupClaim, () => 'cleanup-step-complete'),
     'cleanup-step-complete',
   );
+  const terminalGeneration = api.read({
+    generationId: generation.generationId,
+    erpGuid: generation.erpGuid,
+  });
+  const retired = api.completeCleanupMutationClaim(
+    cleanupClaim,
+    proof(terminalGeneration, 'terminally_resolved'),
+  );
+  assert.equal(retired.lifecycleState, 'retired');
+  assert.ok(retired.claims.every((claim) => claim.state === 'tombstoned'));
+  assert.equal(api.readMutationClaim({ generationId: generation.generationId }).ownerId, null);
 });
 
 test('expired mutation claims can be taken over after Catalog restart and fence the previous owner', async (t) => {
@@ -697,4 +717,45 @@ test('fenced mutation API rejects asynchronous callbacks before they execute', a
   );
   assert.equal(callbackStarted, false);
   api.releaseMutationClaim(claim);
+});
+
+test('a current mutation owner can fence an ambiguous generation for manual repair', async (t) => {
+  const dataDir = tempDir();
+  let catalog;
+  t.after(async () => {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  catalog = openCatalog(dataDir);
+  const api = catalog.pathReservations;
+  const generation = api.acquire({
+    operationKey: 'mutation-manual-repair',
+    erpGuid: 'erp-mutation-manual-repair',
+    targets: targets('systems/mutation-repair/books.db'),
+  });
+  api.transition({
+    generationId: generation.generationId,
+    erpGuid: generation.erpGuid,
+    action: 'activate',
+  });
+  const claim = api.acquireMutationClaim({
+    generationId: generation.generationId,
+    erpGuid: generation.erpGuid,
+    ownerId: 'restore-worker-partial',
+    mutationKind: 'restore_overwrite',
+  });
+  const repaired = api.markMutationManualRepair(claim, 'RESTORE_PARTIAL_WRITE');
+  assert.equal(repaired.lifecycleState, 'manual_repair');
+  assert.ok(repaired.claims.every((item) => item.state === 'manual_repair'));
+  assert.equal(api.readMutationClaim({ generationId: generation.generationId }).ownerId, null);
+  assert.throws(
+    () => api.acquireMutationClaim({
+      generationId: generation.generationId,
+      erpGuid: generation.erpGuid,
+      ownerId: 'restore-worker-retry',
+      mutationKind: 'restore_overwrite',
+    }),
+    (error) => error.code === 'MUTATION_GENERATION_STATE_INVALID',
+  );
 });
