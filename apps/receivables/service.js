@@ -1163,7 +1163,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
   }
 
   function prepareCreditLimitException(ledgerId, invoiceInput = {}, reason, actor, {
-    entityId = 'default', requestId = '', traceId = '',
+    entityId = 'default', requestId = '', traceId = '', canPrepare = false,
   } = {}) {
     if (!invoiceInput || typeof invoiceInput !== 'object' || Array.isArray(invoiceInput)) {
       throw new ReceivablesError('An invoice object is required to prepare a credit exception.', 400, 'CREDIT_LIMIT_EXCEPTION_INVOICE_REQUIRED');
@@ -1175,7 +1175,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
       requestId,
       traceId,
       actor,
-      creditLimitExceptionPreparation: { reason, canPrepare: true },
+      creditLimitExceptionPreparation: { reason, canPrepare },
     });
   }
 
