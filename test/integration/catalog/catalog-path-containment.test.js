@@ -15,11 +15,15 @@ test('Catalog rejects traversal in persisted Books and ERP database paths before
     const books = catalog.createSystem({ name: 'Books Path Guard', provisionModulesNow: false });
     const booksSentinel = path.join(outsideDir, 'books.db');
     fs.writeFileSync(booksSentinel, 'outside-books-sentinel');
+    // Simulate offline Catalog-file tampering: normal updates are blocked by
+    // the path-generation immutability trigger, but persisted path reads must
+    // still fail closed if metadata has been corrupted outside the application.
+    catalog.catalogDb.exec('DROP TRIGGER IF EXISTS trg_catalog_system_path_generation_immutable');
     catalog.catalogDb
       .prepare('UPDATE systems SET db_filename = ? WHERE id = ?')
       .run('../' + path.basename(outsideDir) + '/books.db', books.id);
     catalog.closeSystemContext(books.slug);
-    assert.throws(() => catalog.getSystemContext(books.slug), /unsafe path component/i);
+    assert.throws(() => catalog.getSystemContext(books.slug), /not reserved by this system's active path generation/i);
     assert.equal(fs.readFileSync(booksSentinel, 'utf8'), 'outside-books-sentinel');
 
     const erp = catalog.createSystem({ name: 'ERP Path Guard', provisionModulesNow: false });
@@ -29,7 +33,7 @@ test('Catalog rejects traversal in persisted Books and ERP database paths before
       .prepare('UPDATE systems SET erp_db_filename = ? WHERE id = ?')
       .run('../' + path.basename(outsideDir) + '/erp.db', erp.id);
     catalog.closeSystemContext(erp.slug);
-    assert.throws(() => catalog.getSystemContext(erp.slug), /unsafe path component/i);
+    assert.throws(() => catalog.getSystemContext(erp.slug), /not reserved by this system's active path generation/i);
     assert.equal(fs.readFileSync(erpSentinel, 'utf8'), 'outside-erp-sentinel');
   } finally {
     await catalog?.closeAll();

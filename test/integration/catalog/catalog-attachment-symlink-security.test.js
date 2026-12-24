@@ -202,6 +202,15 @@ test('failed full-unmasked clone rolls back only clone-owned destinations and pr
     assert.deepEqual(fs.readdirSync(path.join(dataDir, 'erps')).sort(), erpDirectoriesBefore);
     assert.equal(fs.readFileSync(operatorSentinel, 'utf8'), 'shared-operator-data-must-survive');
     assert.equal(fs.readFileSync(concurrentSidecar, 'utf8'), 'operator-owned-concurrent-sidecar');
+    const failedGenerationRow = catalog.catalogDb.prepare(
+      'SELECT generation_id AS generationId, erp_guid AS erpGuid, lifecycle_state AS lifecycleState FROM catalog_path_generations ORDER BY rowid DESC LIMIT 1'
+    ).get();
+    assert.equal(failedGenerationRow.lifecycleState, 'manual_repair', 'unowned post-preflight files must keep the generation fenced');
+    const failedGeneration = catalog.pathReservations.read({
+      generationId: failedGenerationRow.generationId,
+      erpGuid: failedGenerationRow.erpGuid,
+    });
+    assert.ok(failedGeneration.claims.every((claim) => claim.state === 'manual_repair'));
     assert.equal(fs.readFileSync(path.join(sourceAttachments, 'receipt.txt'), 'utf8'), 'source-attachment-content');
     assert.equal(fs.existsSync(path.join(systemsDir, source.dbFilename)), true);
   } finally {

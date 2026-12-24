@@ -10,6 +10,7 @@ import { createCatalogAuditEvents } from './audit-events.js';
 import { ensureCatalogPathClaimsSchema } from './path-claims-schema.js';
 import { createCatalogPathReservations, ensureCatalogPathReservationApiSchema } from './path-reservations.js';
 import { createCatalogLegacyPathPlanner, ensureCatalogPathLegacySchema } from './legacy-path-claims.js';
+import { ensureCatalogPathProvisioningSchema } from './path-provisioning.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -531,65 +532,68 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   catalogDb.exec('PRAGMA busy_timeout = 5000;');
   catalogDb.exec('PRAGMA journal_mode = WAL;');
 
-  function ensureSystemErpRegistration(sysRow) {
+  function ensureSystemErpRegistration(sysRow, { pathGenerationId, moduleGuidsByType } = {}) {
     if (!sysRow || !sysRow.id) return;
-    runInTransaction(catalogDb, () => {
-      let erpGuid = String(sysRow.erp_guid || sysRow.erpGuid || '').trim();
-      let erpDbFilename = String(sysRow.erp_db_filename || sysRow.erpDbFilename || '').trim();
-      if (!erpGuid) {
-        erpGuid = crypto.randomUUID();
-        erpDbFilename = `erps/${erpGuid}/erp.db`;
-        catalogDb
-          .prepare('UPDATE systems SET erp_guid = ?, erp_db_filename = ? WHERE id = ?')
-          .run(erpGuid, erpDbFilename, sysRow.id);
-      } else if (!erpDbFilename) {
-        erpDbFilename = `erps/${erpGuid}/erp.db`;
-        catalogDb
-          .prepare('UPDATE systems SET erp_db_filename = ? WHERE id = ?')
-          .run(erpDbFilename, sysRow.id);
-      }
+    const erpGuid = String(sysRow.erp_guid || sysRow.erpGuid || '').trim();
+    const erpDbFilename = String(sysRow.erp_db_filename || sysRow.erpDbFilename || '').trim();
+    const slug = String(sysRow.slug || '').trim();
+    if (!pathGenerationId || !erpGuid || !erpDbFilename || !slug || !moduleGuidsByType) {
+      throw new LedgerError('ERP/module registration requires a complete path-generation identity.', 409);
+    }
+    catalogDb.prepare(
+      'UPDATE systems SET erp_guid = ?, erp_db_filename = ?, path_generation_id = ? WHERE id = ?'
+    ).run(erpGuid, erpDbFilename, pathGenerationId, sysRow.id);
 
-      let enabledSet;
-      try {
-        const parsed = JSON.parse(sysRow.enabled_modules_json || sysRow.enabledModulesJson || '["leases","loans","stock","payroll"]');
-        enabledSet = new Set(Array.isArray(parsed) ? parsed : ['leases', 'loans', 'stock', 'payroll']);
-      } catch {
-        enabledSet = new Set(['leases', 'loans', 'stock', 'payroll']);
-      }
+    let enabledSet;
+    try {
+      const parsed = JSON.parse(sysRow.enabled_modules_json || sysRow.enabledModulesJson || '["leases","loans","stock","payroll"]');
+      enabledSet = new Set(Array.isArray(parsed) ? parsed : ['leases', 'loans', 'stock', 'payroll']);
+    } catch {
+      enabledSet = new Set(['leases', 'loans', 'stock', 'payroll']);
+    }
 
-      const existingMods = new Set(
-        catalogDb
-          .prepare('SELECT module_type AS moduleType FROM erp_modules WHERE erp_guid = ?')
-          .all(erpGuid)
-          .map((r) => r.moduleType)
-      );
-      const nowTs = utcNowIso();
-      const insertMod = catalogDb.prepare(
-        `INSERT INTO erp_modules (module_guid, erp_guid, module_type, display_name, status, db_filename, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-      );
-      for (const modType of ERP_MODULE_TYPES) {
-        if (existingMods.has(modType)) continue;
-        const modGuid = crypto.randomUUID();
-        const status = modType === 'books' || enabledSet.has(modType) ? 'active' : 'disabled';
-        const appFolder = modType === 'leases' ? 'leasing' : modType;
-        const slugPart = String(sysRow.slug || 'default').trim();
-        const modDbFile =
-          modType === 'books'
-            ? String(sysRow.db_filename || sysRow.dbFilename || '')
-            : `apps/${appFolder}/${slugPart}.db`;
-        insertMod.run(
-          modGuid,
-          erpGuid,
-          modType,
-          ERP_MODULE_LABELS[modType] || modType,
-          status,
-          modDbFile,
-          nowTs,
-          nowTs
-        );
+    const existingMods = new Map(
+      catalogDb.prepare(
+        'SELECT module_guid AS moduleGuid, module_type AS moduleType, path_generation_id AS pathGenerationId FROM erp_modules WHERE erp_guid = ?'
+      ).all(erpGuid).map((row) => [row.moduleType, row])
+    );
+    const nowTs = utcNowIso();
+    const insertMod = catalogDb.prepare(
+      `INSERT INTO erp_modules (
+        module_guid, erp_guid, module_type, display_name, status, db_filename,
+        created_at, updated_at, path_generation_id
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    );
+
+    for (const modType of ERP_MODULE_TYPES) {
+      const modGuid = String(moduleGuidsByType[modType] || '').trim();
+      if (!modGuid) {
+        throw new LedgerError(`A reserved module GUID is missing for ${modType}.`, 409);
       }
-    });
+      const existing = existingMods.get(modType);
+      if (existing) {
+        if (existing.moduleGuid !== modGuid || existing.pathGenerationId !== pathGenerationId) {
+          throw new LedgerError(`Existing ${modType} module identity does not match the provisioning generation.`, 409);
+        }
+        continue;
+      }
+      const status = modType === 'books' || enabledSet.has(modType) ? 'active' : 'disabled';
+      const appFolder = modType === 'leases' ? 'leasing' : modType;
+      const modDbFile = modType === 'books'
+        ? String(sysRow.db_filename || sysRow.dbFilename || '')
+        : `apps/${appFolder}/${slug}.db`;
+      insertMod.run(
+        modGuid,
+        erpGuid,
+        modType,
+        ERP_MODULE_LABELS[modType] || modType,
+        status,
+        modDbFile,
+        nowTs,
+        nowTs,
+        pathGenerationId
+      );
+    }
   }
 
   runInTransaction(catalogDb, () => {
@@ -786,14 +790,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       `);
     }
 
-    // Backfill erp_guid + erp_modules for any existing systems on startup
-    for (const row of catalogDb
-      .prepare('SELECT id, slug, erp_guid, erp_db_filename, db_filename, enabled_modules_json FROM systems')
-      .all()) {
-      ensureSystemErpRegistration(row);
-    }
-
-    // Ensure default catalog settings row exists
+    // Ensure default Catalog settings exist before the path-claim key migration.
     catalogDb
       .prepare(
         `INSERT OR IGNORE INTO catalog_settings (id, country, timezone, locale, date_format, time_format, default_currency, updated_at)
@@ -801,10 +798,19 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       )
       .run(utcNowIso());
 
-    // Additive Catalog-owned path-generation and claim migration.
+    // Additive Catalog-owned path-generation and claim migrations.
     ensureCatalogPathClaimsSchema(catalogDb);
     ensureCatalogPathReservationApiSchema(catalogDb);
     ensureCatalogPathLegacySchema(catalogDb);
+    ensureCatalogPathProvisioningSchema(catalogDb);
+
+    // Legacy rows remain deliberately unbound. This metadata-only backfill
+    // does not create tenant files or claim path ownership.
+    for (const row of catalogDb
+      .prepare('SELECT id, slug, erp_guid, erp_db_filename, db_filename, enabled_modules_json, path_generation_id FROM systems')
+      .all()) {
+      if (!row.path_generation_id) ensureLegacySystemErpRegistration(row);
+    }
 
     // Ensure persistent catalog HMAC signing secret exists for signed Change Packages
     const existingSecret = catalogDb
@@ -849,6 +855,15 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     }
   }
 
+  function lstatPathIfExists(absolutePath) {
+    try {
+      return fs.lstatSync(absolutePath);
+    } catch (error) {
+      if (error?.code === 'ENOENT') return null;
+      throw error;
+    }
+  }
+
   function getSystemPaths(sysRow) {
     const erpGuid = sysRow.erpGuid || sysRow.erp_guid || '';
     const erpDbRel = sysRow.erpDbFilename || sysRow.erp_db_filename || (erpGuid ? `erps/${erpGuid}/erp.db` : '');
@@ -890,6 +905,49 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       defaultCurrency: row?.defaultCurrency || 'AUD',
       updatedAt: row?.updatedAt || utcNowIso(),
     };
+  }
+
+  function ensureLegacySystemErpRegistration(sysRow) {
+    if (!sysRow || !sysRow.id) return;
+    const erpGuid = String(sysRow.erp_guid || sysRow.erpGuid || '').trim() || crypto.randomUUID();
+    const slug = String(sysRow.slug || '').trim() || 'default';
+    const erpDbFilename = String(sysRow.erp_db_filename || sysRow.erpDbFilename || '').trim() || `erps/${erpGuid}/erp.db`;
+    catalogDb.prepare('UPDATE systems SET erp_guid = ?, erp_db_filename = ? WHERE id = ?')
+      .run(erpGuid, erpDbFilename, sysRow.id);
+
+    const existing = catalogDb.prepare('SELECT module_type FROM erp_modules WHERE erp_guid = ?').all(erpGuid);
+    if (existing.length > 0) return;
+
+    let enabledSet;
+    try {
+      const parsed = JSON.parse(sysRow.enabled_modules_json || sysRow.enabledModulesJson || '["leases","loans","stock","payroll"]');
+      enabledSet = new Set(Array.isArray(parsed) ? parsed : ['leases', 'loans', 'stock', 'payroll']);
+    } catch {
+      enabledSet = new Set(['leases', 'loans', 'stock', 'payroll']);
+    }
+    const nowTs = utcNowIso();
+    const insertMod = catalogDb.prepare(
+      `INSERT INTO erp_modules (
+        module_guid, erp_guid, module_type, display_name, status, db_filename,
+        created_at, updated_at, path_generation_id
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, '')`
+    );
+    for (const moduleType of ERP_MODULE_TYPES) {
+      const appFolder = moduleType === 'leases' ? 'leasing' : moduleType;
+      const dbFilename = moduleType === 'books'
+        ? String(sysRow.db_filename || sysRow.dbFilename || '')
+        : `apps/${appFolder}/${slug}.db`;
+      insertMod.run(
+        crypto.randomUUID(),
+        erpGuid,
+        moduleType,
+        ERP_MODULE_LABELS[moduleType] || moduleType,
+        moduleType === 'books' || enabledSet.has(moduleType) ? 'active' : 'disabled',
+        dbFilename,
+        nowTs,
+        nowTs
+      );
+    }
   }
 
   function getCatalogSettings() {
@@ -1857,6 +1915,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       .prepare(
         `SELECT id, module_guid AS moduleGuid, erp_guid AS erpGuid, module_type AS moduleType,
                 display_name AS displayName, status, db_filename AS dbFilename,
+                path_generation_id AS pathGenerationId,
                 created_at AS createdAt, updated_at AS updatedAt
          FROM erp_modules
          WHERE erp_guid = ?
@@ -1883,6 +1942,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         displayName: r.displayName,
         status: r.status,
         dbFilename: r.dbFilename,
+        pathGenerationId: r.pathGenerationId || '',
         createdAt: r.createdAt,
         updatedAt: r.updatedAt,
       }));
@@ -1896,6 +1956,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const base = {
       id: Number(row.id),
       erpGuid,
+      pathGenerationId: row.pathGenerationId || '',
       erpDbFilename: row.erpDbFilename || (erpGuid ? `erps/${erpGuid}/erp.db` : ''),
       erpMigrated: Boolean(row.erpMigrated),
       slug: row.slug,
@@ -1953,6 +2014,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
   const SYSTEM_SELECT_SQL = `
     SELECT s.id, s.erp_guid AS erpGuid, s.erp_db_filename AS erpDbFilename, s.erp_migrated AS erpMigrated,
+           s.path_generation_id AS pathGenerationId,
            s.slug, s.name, s.db_filename AS dbFilename, s.attachments_dirname AS attachmentsDirname,
            s.currency, s.accounting_method AS accountingMethod, s.fiscal_year_start AS fiscalYearStart,
            s.fiscal_year_end AS fiscalYearEnd, s.description, s.is_archived AS isArchived,
@@ -1998,10 +2060,47 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     return mapSystemRow(row);
   }
 
+  function assertSystemBaseReservation(sys, generation) {
+    const booksModule = (sys.modules || []).find((module) => module.moduleType === 'books');
+    assertReservedTarget(generation, {
+      targetRole: 'system-directory',
+      relativePath: `systems/${sys.slug}`,
+    });
+    assertReservedTarget(generation, {
+      targetRole: 'attachments-directory',
+      relativePath: `systems/${sys.attachmentsDirname}`,
+    });
+    assertReservedDatabaseTargets(
+      generation,
+      'books-database',
+      `systems/${sys.dbFilename}`,
+      booksModule?.moduleGuid || null,
+      booksModule ? 'books' : null
+    );
+    assertReservedTarget(generation, {
+      targetRole: 'erp-directory',
+      relativePath: `erps/${sys.erpGuid}`,
+    });
+    assertReservedDatabaseTargets(generation, 'erp-database', sys.erpDbFilename);
+  }
+
   function attachErpStoreToContext(ctx, sys) {
     if (!ctx || !sys || ctx.erpStore) return ctx;
-    const { erpDbPath } = getSystemPaths(sys);
+    const generation = readSystemPathGeneration(sys);
+    const { erpDir, erpDbPath } = getSystemPaths(sys);
     if (erpDbPath) {
+      if (generation) {
+        try {
+          assertSystemBaseReservation(sys, generation);
+        } catch (error) {
+          markGenerationManualRepair(generation);
+          throw error;
+        }
+      }
+      if (!catalogPathExists(erpDbPath) && (!generation || generation.lifecycleState !== 'provisioning')) {
+        markGenerationManualRepair(generation);
+        throw new LedgerError('An active system is missing its reserved ERP database; manual repair is required.', 409);
+      }
       // This helper is reached by many Catalog callers, not only the explicit
       // module-provisioning workflow. Protect every lazy ERP open/create path.
       const trustPlan = preflightModuleProvisioningStorage(sys, [], {
@@ -2038,6 +2137,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           }
         }
         rollbackNewCatalogPaths(trustPlan.createdFiles, trustPlan.createdDirectories);
+        markGenerationManualRepair(generation);
         throw error;
       }
     }
@@ -2049,6 +2149,26 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     if (!sys) {
       throw new LedgerError(`Bookkeeping system "${slug}" not found.`, 404);
     }
+    const generation = readSystemPathGeneration(sys);
+    if (generation) {
+      try {
+        assertSystemBaseReservation(sys, generation);
+      } catch (error) {
+        markGenerationManualRepair(generation);
+        throw error;
+      }
+    }
+
+    const { dbPath, attachmentsDir } = getSystemPaths(sys);
+    if (!catalogPathExists(dbPath)) {
+      markGenerationManualRepair(generation);
+      throw new LedgerError('Books database is missing; refusing to create or adopt a replacement outside the provisioning preflight.', 409);
+    }
+    if (!catalogPathExists(attachmentsDir)) {
+      markGenerationManualRepair(generation);
+      throw new LedgerError('The registered attachments directory is missing; refusing to recreate it outside the provisioning preflight.', 409);
+    }
+
     if (contextCache.has(sys.slug)) {
       const entry = contextCache.get(sys.slug);
       entry.lastAccess = Date.now();
@@ -2069,7 +2189,6 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const storagePlan = preflightModuleProvisioningStorage(sys, [], {
       includeSystemDatabaseSidecars: true,
     });
-    const { dbPath, attachmentsDir } = getSystemPaths(sys);
     let db = null;
     let ctx = null;
     try {
@@ -2270,6 +2389,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       createdDirectories: [],
       createdFiles: [],
       databasePaths: [],
+      sidecarsToClean: [],
     };
     try {
       const assertRegularFileOrAbsent = (target, label, required = false) => {
@@ -2307,6 +2427,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       for (const databasePath of plan.databasePaths) {
         for (const suffix of ['-wal', '-shm', '-journal']) {
           const sidecar = `${databasePath}${suffix}`;
+          if (!catalogPathExists(sidecar)) plan.sidecarsToClean.push(sidecar);
           assertRegularFileOrAbsent(sidecar, 'SQLite sidecar');
         }
       }
@@ -2328,7 +2449,437 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       candidate = `${base}-${i}`;
       i++;
     }
+
     return candidate;
+  }
+
+  function buildSystemReservationTargets({ slug, dbFilename, attachmentsDirname, erpGuid, erpDbFilename, moduleGuidsByType }) {
+    const targets = [
+      { targetRole: 'system-directory', relativePath: `systems/${slug}` },
+      { targetRole: 'attachments-directory', relativePath: `systems/${attachmentsDirname}` },
+      { targetRole: 'erp-directory', relativePath: `erps/${erpGuid}` },
+    ];
+
+    const addDatabaseTargets = (targetRole, relativePath, moduleGuid = null, moduleType = null) => {
+      targets.push({ targetRole, relativePath, moduleGuid, moduleType });
+      for (const suffix of ['-wal', '-shm', '-journal']) {
+        targets.push({
+          targetRole: targetRole + suffix,
+          relativePath: relativePath + suffix,
+          moduleGuid,
+          moduleType,
+        });
+      }
+    };
+
+    const booksGuid = moduleGuidsByType.books;
+    if (!booksGuid) throw new LedgerError('A reserved Books module identity is required.', 500);
+    addDatabaseTargets('books-database', `systems/${dbFilename}`, booksGuid, 'books');
+    addDatabaseTargets('erp-database', erpDbFilename);
+
+    for (const moduleType of ERP_MODULE_TYPES) {
+      if (moduleType === 'books') continue;
+      const moduleGuid = moduleGuidsByType[moduleType];
+      if (!moduleGuid) throw new LedgerError(`A reserved module identity is missing for ${moduleType}.`, 500);
+      const appDir = moduleType === 'leases' ? 'leasing' : moduleType;
+      addDatabaseTargets('module-database', `apps/${appDir}/${slug}.db`, moduleGuid, moduleType);
+      if (moduleType === 'leases') {
+        addDatabaseTargets('module-database-legacy-alias', `apps/leases/${slug}.db`, moduleGuid, moduleType);
+      }
+    }
+
+    return targets;
+  }
+
+  function sortReservationTargets(targets) {
+    return targets.map((target) => ({
+      targetRole: target.targetRole,
+      moduleGuid: target.moduleGuid || null,
+      moduleType: target.moduleType || null,
+      relativePath: target.relativePath,
+    })).sort((left, right) => {
+      const leftKey = [left.targetRole, left.moduleGuid || '', left.moduleType || '', left.relativePath].join('\\0');
+      const rightKey = [right.targetRole, right.moduleGuid || '', right.moduleType || '', right.relativePath].join('\\0');
+      return leftKey < rightKey ? -1 : leftKey > rightKey ? 1 : 0;
+    });
+  }
+
+  function assertProvisioningReservation(reservation) {
+    if (!reservation?.generationId || !reservation?.erpGuid || !reservation?.moduleGuidsByType) {
+      throw new LedgerError('A complete Catalog path-generation reservation is required before system registration.', 409);
+    }
+    const generation = pathReservations.read({
+      generationId: reservation.generationId,
+      erpGuid: reservation.erpGuid,
+    });
+    if (!generation || generation.lifecycleState !== 'provisioning') {
+      throw new LedgerError('The Catalog path generation is not in the provisioning state.', 409);
+    }
+    const expected = sortReservationTargets(buildSystemReservationTargets(reservation));
+    const actual = sortReservationTargets(generation.claims);
+    if (JSON.stringify(expected) !== JSON.stringify(actual) ||
+        generation.claims.some((claim) => claim.state !== 'reserved')) {
+      throw new LedgerError('The Catalog path-generation claims do not match the complete system target manifest.', 409);
+    }
+    return generation;
+  }
+
+  function readSystemPathGeneration(sys, { required = false } = {}) {
+    const generationId = String(sys?.pathGenerationId || sys?.path_generation_id || '').trim();
+    const erpGuid = String(sys?.erpGuid || sys?.erp_guid || '').trim();
+    if (!generationId) {
+      if (required) {
+        throw new LedgerError('This system has no path-generation reservation; new target provisioning is blocked pending legacy disposition.', 409);
+      }
+      return null;
+    }
+    const generation = pathReservations.read({ generationId, erpGuid });
+    if (!generation || !['provisioning', 'active'].includes(generation.lifecycleState)) {
+      throw new LedgerError('The system path generation is missing or is not usable for provisioning.', 409);
+    }
+    return generation;
+  }
+
+  function markGenerationManualRepair(generation) {
+    if (!generation || generation.lifecycleState !== 'active') return;
+    try {
+      pathReservations.transition({
+        generationId: generation.generationId,
+        erpGuid: generation.erpGuid,
+        action: 'manual_repair',
+      });
+    } catch {
+      // Existing claims remain blocking if the diagnostic transition fails.
+    }
+  }
+
+  function assertReservedTarget(generation, { targetRole, relativePath, moduleGuid = null, moduleType = null }) {
+    if (!generation) throw new LedgerError('A path-generation reservation is required for this target.', 409);
+    const claim = generation.claims.find((candidate) =>
+      candidate.targetRole === targetRole &&
+      (candidate.moduleGuid || null) === (moduleGuid || null) &&
+      (candidate.moduleType || null) === (moduleType || null) &&
+      candidate.relativePath === relativePath
+    );
+    if (!claim || !['reserved', 'active'].includes(claim.state)) {
+      throw new LedgerError(`The target ${targetRole} is not reserved by this system's active path generation.`, 409);
+    }
+    return claim;
+  }
+
+  function assertReservedDatabaseTargets(generation, targetRole, relativePath, moduleGuid = null, moduleType = null) {
+    const roles = [targetRole, targetRole + '-wal', targetRole + '-shm', targetRole + '-journal'];
+    return roles.map((role, index) => assertReservedTarget(generation, {
+      targetRole: role,
+      relativePath: relativePath + ['', '-wal', '-shm', '-journal'][index],
+      moduleGuid,
+      moduleType,
+    }));
+  }
+
+  function assertLegacyPathDispositionComplete() {
+    const unboundSystems = Number(
+      catalogDb.prepare("SELECT COUNT(*) AS count FROM systems WHERE COALESCE(path_generation_id, '') = ''").get().count
+    );
+    const unboundModules = Number(
+      catalogDb.prepare("SELECT COUNT(*) AS count FROM erp_modules WHERE COALESCE(path_generation_id, '') = ''").get().count
+    );
+    if (unboundSystems > 0 || unboundModules > 0) {
+      throw new LedgerError(
+        'New Catalog provisioning is blocked until existing legacy system and module paths have an approved disposition and are bound to path generations under #660.',
+        409,
+        'LEGACY_PATH_DISPOSITION_REQUIRED',
+        { unboundSystems, unboundModules }
+      );
+    }
+  }
+
+  function scopeProvisioningOperationKey(scope, rawKey) {
+    const cleanKey = String(rawKey || '').trim();
+    if (!cleanKey) return null;
+    if (cleanKey.length > 256) {
+      throw new LedgerError('Idempotency-Key must not exceed 256 characters.', 400, 'INVALID_IDEMPOTENCY_KEY');
+    }
+    const digest = crypto.createHash('sha256')
+      .update(String(scope) + '\\0' + cleanKey)
+      .digest('hex');
+    return `catalog-${scope}:${digest}`;
+  }
+
+  function deterministicProvisioningUuid(operationKey, purpose) {
+    const bytes = crypto.createHash('sha256')
+      .update('entry-catalog-provisioning-v1\\0' + purpose + '\\0' + operationKey)
+      .digest()
+      .subarray(0, 16);
+    bytes[6] = (bytes[6] & 0x0f) | 0x50;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = bytes.toString('hex');
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  }
+
+  function reservationFromGeneration(generation, operationKey, existing = true) {
+    const findClaim = (role) => generation.claims.find((claim) => claim.targetRole === role);
+    const systemDirectory = findClaim('system-directory');
+    const booksDatabase = findClaim('books-database');
+    const attachmentsDirectory = findClaim('attachments-directory');
+    const erpDatabase = findClaim('erp-database');
+    if (!systemDirectory || !booksDatabase || !attachmentsDirectory || !erpDatabase) {
+      throw new LedgerError('The stored provisioning generation has an incomplete system target manifest.', 500, 'RESERVATION_MANIFEST_INCOMPLETE');
+    }
+    const moduleGuidsByType = {};
+    for (const claim of generation.claims) {
+      if (claim.moduleGuid && claim.moduleType) moduleGuidsByType[claim.moduleType] = claim.moduleGuid;
+    }
+    return {
+      slug: systemDirectory.relativePath.slice('systems/'.length),
+      dbFilename: booksDatabase.relativePath.slice('systems/'.length),
+      attachmentsDirname: attachmentsDirectory.relativePath.slice('systems/'.length),
+      erpGuid: generation.erpGuid,
+      erpDbFilename: erpDatabase.relativePath,
+      moduleGuidsByType,
+      targets: generation.claims.map((claim) => ({
+        targetRole: claim.targetRole,
+        relativePath: claim.relativePath,
+        moduleGuid: claim.moduleGuid || null,
+        moduleType: claim.moduleType || null,
+      })),
+      generationId: generation.generationId,
+      lifecycleState: generation.lifecycleState,
+      operationKey,
+      existing,
+    };
+  }
+
+  function reserveNewSystemPaths(name, operationKey = null, requestFingerprint = null) {
+    const cleanOperationKey = operationKey || `catalog-provision:${crypto.randomUUID()}`;
+    const existingGeneration = operationKey
+      ? pathReservations.readByOperationKey({ operationKey: cleanOperationKey, requestFingerprint })
+      : null;
+
+    if (existingGeneration) {
+      const existingReservation = reservationFromGeneration(existingGeneration, cleanOperationKey, true);
+      if (existingGeneration.lifecycleState === 'active') return existingReservation;
+      if (existingGeneration.lifecycleState === 'provisioning') {
+        throw new LedgerError(
+          'A provisioning operation with this idempotency key is already in progress.',
+          409,
+          'PROVISIONING_OPERATION_IN_PROGRESS',
+          { generationId: existingGeneration.generationId },
+        );
+      }
+      if (!(existingGeneration.lifecycleState === 'retired' && existingGeneration.terminalMetadata.provisioningRollback)) {
+        throw new LedgerError(
+          'This provisioning idempotency key is bound to a generation that requires manual or terminal disposition.',
+          409,
+          'PROVISIONING_OPERATION_NOT_RETRYABLE',
+          { generationId: existingGeneration.generationId, lifecycleState: existingGeneration.lifecycleState },
+        );
+      }
+
+      assertLegacyPathDispositionComplete();
+      for (const target of existingReservation.targets) {
+        const absolutePath = resolveCatalogStoragePath(resolvedDataDir, target.relativePath);
+        if (lstatPathIfExists(absolutePath)) {
+          throw new LedgerError(
+            'A target from the previously rolled-back operation has reappeared; refusing to reuse its idempotency key.',
+            409,
+            'PROVISIONING_RETRY_TARGET_REAPPEARED',
+            { relativePath: target.relativePath },
+          );
+        }
+      }
+      const retried = pathReservations.acquire({
+        operationKey: cleanOperationKey,
+        erpGuid: existingReservation.erpGuid,
+        targets: existingReservation.targets,
+        requestFingerprint,
+      });
+      if (retried.operationReused) {
+        if (retried.lifecycleState === 'active') {
+          return reservationFromGeneration(retried, cleanOperationKey, true);
+        }
+        throw new LedgerError(
+          'A provisioning operation with this idempotency key is already in progress.',
+          409,
+          'PROVISIONING_OPERATION_IN_PROGRESS',
+          { generationId: retried.generationId },
+        );
+      }
+      return reservationFromGeneration(retried, cleanOperationKey, false);
+    }
+
+    assertLegacyPathDispositionComplete();
+    const base = slugifySystemName(name);
+    const erpGuid = operationKey
+      ? deterministicProvisioningUuid(cleanOperationKey, 'erp')
+      : crypto.randomUUID();
+    const moduleGuidsByType = Object.fromEntries(
+      ERP_MODULE_TYPES.map((moduleType) => [
+        moduleType,
+        operationKey ? deterministicProvisioningUuid(cleanOperationKey, 'module:' + moduleType) : crypto.randomUUID(),
+      ])
+    );
+
+    for (let suffix = 1; suffix <= 1000; suffix += 1) {
+      const slug = suffix === 1 ? base : `${base}-${suffix}`;
+      if (getSystemBySlug(slug)) continue;
+
+      const dbFilename = `${slug}.db`;
+      const attachmentsDirname = `${slug}/attachments`;
+      const erpDbFilename = `erps/${erpGuid}/erp.db`;
+      const reservation = {
+        slug,
+        dbFilename,
+        attachmentsDirname,
+        erpGuid,
+        erpDbFilename,
+        moduleGuidsByType,
+      };
+      const targets = buildSystemReservationTargets(reservation);
+
+      let targetExists = false;
+      for (const target of targets) {
+        const absolutePath = resolveCatalogStoragePath(resolvedDataDir, target.relativePath);
+        if (lstatPathIfExists(absolutePath)) {
+          targetExists = true;
+          break;
+        }
+      }
+      if (targetExists) {
+        throw new LedgerError(
+          'A reserved Catalog target already exists on disk; refusing to adopt it or silently select a different system path.',
+          409,
+          'PROVISIONING_TARGET_EXISTS'
+        );
+      }
+
+      try {
+        const generation = pathReservations.acquire({
+          operationKey: cleanOperationKey,
+          erpGuid,
+          targets,
+          requestFingerprint,
+        });
+        if (generation.operationReused) {
+          if (generation.lifecycleState === 'active') {
+            return reservationFromGeneration(generation, cleanOperationKey, true);
+          }
+          throw new LedgerError(
+            'A provisioning operation with this idempotency key is already in progress.',
+            409,
+            'PROVISIONING_OPERATION_IN_PROGRESS',
+            { generationId: generation.generationId },
+          );
+        }
+        return {
+          ...reservation,
+          targets,
+          generationId: generation.generationId,
+          lifecycleState: generation.lifecycleState,
+          operationKey: cleanOperationKey,
+          existing: false,
+        };
+      } catch (error) {
+        throw error;
+      }
+    }
+    throw new LedgerError('Unable to reserve a complete, conflict-free Catalog path manifest for this system.', 409);
+  }
+
+  function cleanupProvisioningGeneration(reservation, { createdFiles = [], createdDirectories = [] } = {}) {
+    if (!reservation?.generationId || !reservation?.erpGuid) return false;
+    let generation;
+    try {
+      generation = pathReservations.read({
+        generationId: reservation.generationId,
+        erpGuid: reservation.erpGuid,
+      });
+    } catch {
+      return false;
+    }
+    if (!generation || generation.lifecycleState !== 'provisioning') return false;
+
+    let cleanupSafe = true;
+    const directoryRoles = new Set(['system-directory', 'attachments-directory', 'erp-directory']);
+    const ownedFiles = new Set(createdFiles.map((target) => path.resolve(target)));
+    const ownedDirectories = new Set(createdDirectories.map((target) => path.resolve(target)));
+    for (const claim of generation.claims) {
+      let absolutePath;
+      try {
+        absolutePath = resolveCatalogStoragePath(resolvedDataDir, claim.relativePath);
+        const stat = lstatPathIfExists(absolutePath);
+        if (!stat) continue;
+        if (stat.isSymbolicLink()) {
+          cleanupSafe = false;
+          continue;
+        }
+        if (directoryRoles.has(claim.targetRole)) {
+          if (!stat.isDirectory() || !ownedDirectories.has(path.resolve(absolutePath))) {
+            cleanupSafe = false;
+            continue;
+          }
+          fs.rmSync(absolutePath, { recursive: true, force: false });
+        } else {
+          if (!stat.isFile() || !ownedFiles.has(path.resolve(absolutePath))) {
+            cleanupSafe = false;
+            continue;
+          }
+          fs.rmSync(absolutePath, { force: false });
+        }
+      } catch {
+        cleanupSafe = false;
+      }
+    }
+
+    try {
+      runInTransaction(catalogDb, () => {
+        catalogDb.prepare('DELETE FROM erp_modules WHERE path_generation_id = ?').run(reservation.generationId);
+        catalogDb.prepare('DELETE FROM systems WHERE path_generation_id = ?').run(reservation.generationId);
+      });
+    } catch {
+      cleanupSafe = false;
+    }
+
+    const rowsRemain = Number(catalogDb.prepare(
+      'SELECT (SELECT COUNT(*) FROM systems WHERE path_generation_id = ?) + (SELECT COUNT(*) FROM erp_modules WHERE path_generation_id = ?) AS count'
+    ).get(reservation.generationId, reservation.generationId).count) > 0;
+    const targetsAbsent = generation.claims.every((claim) => {
+      try {
+        return !lstatPathIfExists(resolveCatalogStoragePath(resolvedDataDir, claim.relativePath));
+      } catch {
+        return false;
+      }
+    });
+
+    if (cleanupSafe && !rowsRemain && targetsAbsent) {
+      try {
+        pathReservations.releaseProvisioning({
+          generationId: reservation.generationId,
+          erpGuid: reservation.erpGuid,
+          cleanupProof: {
+            proofId: `provision-rollback:${reservation.generationId}`,
+            evidenceRef: `catalog-provisioning-rollback:${reservation.generationId}`,
+            verifiedAt: new Date().toISOString(),
+            outcome: 'removed',
+            verifiedClaimIds: generation.claims.map((claim) => claim.claimId),
+          },
+        });
+        return true;
+      } catch {
+        // Keep the generation blocked if the release proof cannot be committed.
+      }
+    }
+
+    try {
+      pathReservations.transition({
+        generationId: reservation.generationId,
+        erpGuid: reservation.erpGuid,
+        action: 'manual_repair',
+      });
+    } catch {
+      // The provisioning claims remain blocking even if the diagnostic transition fails.
+    }
+    return false;
   }
 
   function registerExistingSystemFile({
@@ -2336,8 +2887,84 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     name,
     dbFilename,
     attachmentsDirname,
-    erpGuid = '',
-    erpDbFilename = '',
+    currency = DEFAULT_CURRENCY,
+    accountingMethod = DEFAULT_ACCOUNTING_METHOD,
+    fiscalYearStart = '',
+    fiscalYearEnd = '',
+    description = '',
+    isArchived = false,
+    isTutorial = false,
+    environment = 'prod',
+    pipelineId = null,
+    enabledModules = null,
+    provisioningReservation,
+  }) {
+    const generation = assertProvisioningReservation(provisioningReservation);
+    if (slug !== provisioningReservation.slug ||
+        dbFilename !== provisioningReservation.dbFilename ||
+        attachmentsDirname !== provisioningReservation.attachmentsDirname) {
+      throw new LedgerError('System registration paths do not match the reserved target manifest.', 409);
+    }
+    const cleanEnv = normalizeEnvironment(environment);
+    const cleanPipelineId = pipelineId ? Number(pipelineId) : null;
+    const validOptionalModules = ERP_MODULE_TYPES.filter((moduleType) => moduleType !== 'books');
+    const enabledModuleSet = new Set(
+      (Array.isArray(enabledModules) ? enabledModules : ['leases', 'loans', 'stock', 'payroll'])
+        .map((moduleType) => String(moduleType || '').trim().toLowerCase())
+        .filter((moduleType) => validOptionalModules.includes(moduleType))
+    );
+    const enabledModulesJson = JSON.stringify([...enabledModuleSet]);
+
+    const newId = runInTransaction(catalogDb, () => {
+      const info = catalogDb.prepare(
+        `INSERT INTO systems (
+          slug, name, db_filename, attachments_dirname, currency, accounting_method,
+          fiscal_year_start, fiscal_year_end, description, is_archived, is_tutorial,
+          environment, pipeline_id, created_at, erp_guid, erp_db_filename,
+          path_generation_id, enabled_modules_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(
+        slug,
+        name,
+        dbFilename,
+        attachmentsDirname,
+        currency,
+        accountingMethod,
+        fiscalYearStart,
+        fiscalYearEnd,
+        description,
+        isArchived ? 1 : 0,
+        isTutorial ? 1 : 0,
+        cleanEnv,
+        cleanPipelineId,
+        utcNowIso(),
+        provisioningReservation.erpGuid,
+        provisioningReservation.erpDbFilename,
+        generation.generationId,
+        enabledModulesJson
+      );
+      const id = Number(info.lastInsertRowid);
+      const sysRow = catalogDb.prepare('SELECT * FROM systems WHERE id = ?').get(id);
+      ensureSystemErpRegistration(sysRow, {
+        pathGenerationId: generation.generationId,
+        moduleGuidsByType: provisioningReservation.moduleGuidsByType,
+      });
+      return id;
+    });
+
+    return getSystemById(newId);
+  }
+
+  /**
+   * Import-only registration for a pre-existing Books database during the
+   * one-time legacy ledger split. This records an unbound legacy system; it
+   * does not allocate, create, or claim tenant filesystem targets.
+   */
+  function registerLegacySystemFile({
+    slug,
+    name,
+    dbFilename,
+    attachmentsDirname,
     currency = DEFAULT_CURRENCY,
     accountingMethod = DEFAULT_ACCOUNTING_METHOD,
     fiscalYearStart = '',
@@ -2348,29 +2975,36 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     environment = 'prod',
     pipelineId = null,
   }) {
-    catalogStoragePath(`systems/${slug}`, 'Registered system directory');
-    catalogDatabasePath(`systems/${dbFilename}`, 'Registered Books database path');
-    catalogStoragePath(`systems/${attachmentsDirname}`, 'Registered attachments directory');
-    if (erpGuid) catalogStoragePath(`erps/${erpGuid}`, 'Registered ERP directory');
-    if (erpDbFilename) catalogDatabasePath(erpDbFilename, 'Registered ERP database path');
+    const cleanSlug = String(slug || '').trim();
+    const cleanDbFilename = String(dbFilename || '').trim();
+    const cleanAttachmentsDirname = String(attachmentsDirname || '').trim();
+    if (
+      !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(cleanSlug) ||
+      cleanDbFilename !== `${cleanSlug}.db` ||
+      cleanAttachmentsDirname.replace(/\\/g, '/') !== `${cleanSlug}/attachments`
+    ) {
+      throw new LedgerError('Legacy system registration paths must match the generated system slug.', 400);
+    }
+    const existingDbPath = resolveCatalogStoragePath(resolvedDataDir, `systems/${cleanDbFilename}`);
+    const existingDbStat = lstatPathIfExists(existingDbPath);
+    if (!existingDbStat || !existingDbStat.isFile() || existingDbStat.isSymbolicLink()) {
+      throw new LedgerError('Legacy system registration requires an existing regular Books database file.', 409);
+    }
 
     const cleanEnv = normalizeEnvironment(environment);
     const cleanPipelineId = pipelineId ? Number(pipelineId) : null;
-    const info = catalogDb
-      .prepare(
+    const newId = runInTransaction(catalogDb, () => {
+      const info = catalogDb.prepare(
         `INSERT INTO systems (
-          slug, name, db_filename, attachments_dirname, erp_guid, erp_db_filename,
-          currency, accounting_method, fiscal_year_start, fiscal_year_end, description,
-          is_archived, is_tutorial, environment, pipeline_id, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-      .run(
-        slug,
+          slug, name, db_filename, attachments_dirname, currency, accounting_method,
+          fiscal_year_start, fiscal_year_end, description, is_archived, is_tutorial,
+          environment, pipeline_id, created_at, path_generation_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '')`
+      ).run(
+        cleanSlug,
         name,
-        dbFilename,
-        attachmentsDirname,
-        erpGuid,
-        erpDbFilename,
+        cleanDbFilename,
+        cleanAttachmentsDirname,
         currency,
         accountingMethod,
         fiscalYearStart,
@@ -2382,14 +3016,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         cleanPipelineId,
         utcNowIso()
       );
-    const newId = Number(info.lastInsertRowid);
-    ensureSystemErpRegistration({
-      id: newId,
-      slug,
-      erp_guid: erpGuid,
-      erp_db_filename: erpDbFilename,
-      db_filename: dbFilename,
-      enabled_modules_json: '["leases","loans","stock","payroll"]',
+      const id = Number(info.lastInsertRowid);
+      const sysRow = catalogDb.prepare('SELECT * FROM systems WHERE id = ?').get(id);
+      ensureLegacySystemErpRegistration(sysRow);
+      return id;
     });
     return getSystemById(newId);
   }
@@ -2413,44 +3043,37 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       pipelineId = null,
       enabledModules = null,
       provisionModulesNow = true,
+      provisioningOperationKey = null,
     } = {},
-    actorUsername = 'admin'
+    actorUsername = 'admin',
+    internalOptions = {}
   ) {
     const cleanName = typeof name === 'string' ? name.trim() : '';
+    const deferPathGenerationActivation = Boolean(internalOptions?.deferPathGenerationActivation);
     if (!cleanName || cleanName.length > 80) {
       throw new LedgerError('System name is required (1–80 characters).', 400);
-    }
-    const dup = catalogDb.prepare('SELECT id FROM systems WHERE name = ?').get(cleanName);
-    if (dup) {
-      throw new LedgerError(`A bookkeeping system named "${cleanName}" already exists.`, 409);
     }
 
     const catSettings = getCatalogSettings();
     const cleanCurrency = validateCurrencyCode(currency || catSettings.defaultCurrency);
     const cleanMethod = accountingMethod === 'cash' ? 'cash' : 'accrual';
-    const slug = generateUniqueSlug(cleanName);
-    const dbFilename = `${slug}.db`;
-    const attachmentsDirname = path.posix.join(slug, 'attachments');
-    const dbPath = catalogDatabasePath(`systems/${dbFilename}`, 'Books database path');
-    const attachmentsDir = catalogStoragePath(`systems/${attachmentsDirname}`, 'Attachments directory');
-    const erpGuid = crypto.randomUUID();
-    const erpDbFilename = `erps/${erpGuid}/erp.db`;
-    const erpDir = catalogStoragePath(`erps/${erpGuid}`, 'New ERP directory');
-    const erpDbPath = catalogDatabasePath(erpDbFilename, 'New ERP database path');
+    let slug = '';
+    let dbFilename = '';
+    let attachmentsDirname = '';
+    let dbPath = '';
+    let attachmentsDir = '';
+    let erpGuid = '';
+    let erpDbFilename = '';
+    let erpDir = '';
+    let erpDbPath = '';
+    let moduleDatabasePaths = [];
+    let moduleDirectories = [];
     const validModuleTypes = ERP_MODULE_TYPES.filter((moduleType) => moduleType !== 'books');
     const modulesToProvision = provisionModulesNow === false
       ? []
       : [...new Set(Array.isArray(enabledModules)
         ? enabledModules.map((moduleType) => String(moduleType || '').trim().toLowerCase()).filter((moduleType) => validModuleTypes.includes(moduleType))
         : ['leases', 'loans', 'stock', 'payroll'])];
-    const moduleDatabasePaths = modulesToProvision.map((moduleType) => {
-      const storageDir = moduleType === 'leases' ? 'leasing' : moduleType;
-      return catalogDatabasePath(`apps/${storageDir}/${slug}.db`, 'New satellite module database path');
-    });
-    const moduleDirectories = modulesToProvision.map((moduleType) => {
-      const storageDir = moduleType === 'leases' ? 'leasing' : moduleType;
-      return catalogStoragePath(`apps/${storageDir}`, 'Satellite module storage directory');
-    });
     // Validate initialAdmin (Master System Administrator with Admin Duties) before creating files on disk
     const ALLOWED_MASTER_ADMIN_ROLES = new Set(['admin', 'it_admin', 'security_admin']);
     let adminSpec = null;
@@ -2513,7 +3136,90 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     let createPlan = null;
     let db = null;
     let ctx = null;
+    let provisioningReservation = null;
+    let registered = null;
     try {
+      if (Array.isArray(enabledModules)) {
+        for (const rawModule of enabledModules) {
+          const moduleType = String(rawModule || '').trim().toLowerCase();
+          if (!validModuleTypes.includes(moduleType)) {
+            throw new LedgerError(`Unknown optional module "${rawModule}". Allowed: ${validModuleTypes.join(', ')}.`, 400);
+          }
+        }
+      }
+      const adminFingerprint = adminSpec
+        ? (() => {
+            const { password, ...identity } = adminSpec;
+            return {
+              ...identity,
+              passwordDigest: crypto.createHash('sha256').update(password, 'utf8').digest('hex'),
+            };
+          })()
+        : null;
+      const requestFingerprint = internalOptions?.preScopedRequestFingerprint || {
+        operation: 'create',
+        name: cleanName,
+        currency: cleanCurrency,
+        accountingMethod: cleanMethod,
+        fiscalYearStart,
+        fiscalYearEnd,
+        fiscalYearStartMonth,
+        description: String(description || ''),
+        accounts,
+        openingDate,
+        openingDescription,
+        openingBalances,
+        initialAdmin: adminFingerprint,
+        isTutorial: Boolean(isTutorial),
+        environment: normalizeEnvironment(environment),
+        pipelineId: pipelineId ? Number(pipelineId) : null,
+        enabledModules: Array.isArray(enabledModules)
+          ? [...new Set(enabledModules.map((moduleType) => String(moduleType || '').trim().toLowerCase()))].sort()
+          : null,
+        provisionModulesNow: provisionModulesNow !== false,
+      };
+      const scopedOperationKey = internalOptions?.preScopedOperationKey
+        ? provisioningOperationKey
+        : scopeProvisioningOperationKey('create', provisioningOperationKey);
+      const existingOperation = scopedOperationKey
+        ? pathReservations.readByOperationKey({ operationKey: scopedOperationKey, requestFingerprint })
+        : null;
+      const existingOperationSystem = existingOperation
+        ? catalogDb.prepare('SELECT id, name FROM systems WHERE path_generation_id = ? AND erp_guid = ?')
+          .get(existingOperation.generationId, existingOperation.erpGuid)
+        : null;
+      const dup = catalogDb.prepare('SELECT id FROM systems WHERE name = ?').get(cleanName);
+      if (dup && (!existingOperationSystem || existingOperationSystem.id !== dup.id || existingOperationSystem.name !== cleanName)) {
+        throw new LedgerError(`A bookkeeping system named "${cleanName}" already exists.`, 409);
+      }
+      provisioningReservation = reserveNewSystemPaths(cleanName, scopedOperationKey, requestFingerprint);
+      if (provisioningReservation.existing && provisioningReservation.lifecycleState === 'active') {
+        const existingRow = catalogDb.prepare(
+          'SELECT id FROM systems WHERE path_generation_id = ? AND erp_guid = ?'
+        ).get(provisioningReservation.generationId, provisioningReservation.erpGuid);
+        if (!existingRow) {
+          throw new LedgerError('The completed provisioning operation has no matching Catalog system row.', 500, 'PROVISIONING_RESULT_MISSING');
+        }
+        const existingSystem = getSystemById(existingRow.id);
+        if (!existingSystem || existingSystem.name !== cleanName) {
+          throw new LedgerError('This idempotency key is already bound to a different completed system request.', 409, 'IDEMPOTENCY_KEY_REUSED');
+        }
+        getSystemContext(existingSystem.slug);
+        return { ...existingSystem, provisioningOperationReplayed: true };
+      }
+      ({ slug, dbFilename, attachmentsDirname, erpGuid, erpDbFilename } = provisioningReservation);
+      dbPath = catalogDatabasePath(`systems/${dbFilename}`, 'Books database path');
+      attachmentsDir = catalogStoragePath(`systems/${attachmentsDirname}`, 'Attachments directory');
+      erpDir = catalogStoragePath(`erps/${erpGuid}`, 'New ERP directory');
+      erpDbPath = catalogDatabasePath(erpDbFilename, 'New ERP database path');
+      moduleDatabasePaths = modulesToProvision.map((moduleType) => {
+        const storageDir = moduleType === 'leases' ? 'leasing' : moduleType;
+        return catalogDatabasePath(`apps/${storageDir}/${slug}.db`, 'New satellite module database path');
+      });
+      moduleDirectories = modulesToProvision.map((moduleType) => {
+        const storageDir = moduleType === 'leases' ? 'leasing' : moduleType;
+        return catalogStoragePath(`apps/${storageDir}`, 'Satellite module storage directory');
+      });
       createPlan = preflightNewSystemDestinations({
         slug,
         dbPath,
@@ -2739,7 +3445,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       }
 
       const ledgerMeta = ctx.ledger.resolveLedger(1);
-      const registered = registerExistingSystemFile({
+      registered = registerExistingSystemFile({
         slug,
         name: cleanName,
         dbFilename,
@@ -2755,6 +3461,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         isTutorial: Boolean(isTutorial) || /mazo\s*resells|^tutorial:/i.test(cleanName),
         environment: normalizeEnvironment(environment),
         pipelineId: pipelineId ? Number(pipelineId) : null,
+        enabledModules,
+        provisioningReservation,
       });
 
       attachErpStoreToContext(ctx, registered);
@@ -2767,11 +3475,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         finalRegistered = setSystemModules(registered.id, enabledModules, actorUsername);
       }
       if (provisionModulesNow !== false) {
-        try {
-          provisionErpModules(finalRegistered.id, null, actorUsername);
-        } catch {
-          // Non-fatal: module DBs can still be provisioned on demand
-        }
+        provisionErpModules(finalRegistered.id, null, actorUsername);
         // The initial preflight proved these paths absent. Track any DB files
         // now present so a later createSystem failure can clean only this
         // attempt's satellite destinations as well as Books/ERP storage.
@@ -2787,9 +3491,18 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         currency: finalRegistered.currency,
         dbFilename,
         enabledModules: finalRegistered.enabledModules,
+        pathGenerationId: finalRegistered.pathGenerationId,
       });
+      const completedSystem = getSystemById(finalRegistered.id);
+      if (!deferPathGenerationActivation) {
+        pathReservations.transition({
+          generationId: provisioningReservation.generationId,
+          erpGuid: provisioningReservation.erpGuid,
+          action: 'activate',
+        });
+      }
 
-      return getSystemById(finalRegistered.id);
+      return completedSystem;
     } catch (err) {
       if (contextCache.get(slug)?.ctx === ctx) contextCache.delete(slug);
       try {
@@ -2803,12 +3516,14 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         // ignore
       }
       if (createPlan) {
-        for (const sidecar of createPlan.sidecars) {
-          if (catalogPathExists(sidecar) && !createPlan.createdFiles.includes(sidecar)) {
-            createPlan.createdFiles.push(sidecar);
-          }
-        }
         rollbackNewCatalogPaths(createPlan.createdFiles, createPlan.createdDirectories);
+      }
+      cleanupProvisioningGeneration(provisioningReservation, {
+        createdFiles: createPlan?.createdFiles || [],
+        createdDirectories: createPlan?.createdDirectories || [],
+      });
+      if (err?.code === 'PROVISIONING_TARGET_EXISTS') {
+        throw new LedgerError('New system creation destination already exists; refusing to adopt or overwrite Catalog storage.', 409);
       }
       throw err;
     }
@@ -2913,6 +3628,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         : getSystemBySlug(String(idOrSlug || ''));
     if (!sys) throw new LedgerError('ERP system not found.', 404);
 
+    const generation = readSystemPathGeneration(sys, { required: true });
+    if (!generation) throw new LedgerError('ERP module provisioning requires a path-generation reservation.', 409);
+
     const VALID = ERP_MODULE_TYPES.filter((m) => m !== 'books');
     const openers = {
       // ADR-0011: apps/leasing is the single canonical Lease persistence model
@@ -2936,10 +3654,32 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           .filter((m) => VALID.includes(m))
       : (sys.enabledModules || []).filter((m) => VALID.includes(m));
 
+    // Every satellite DB must be tied to this system's immutable generation before
+    // the storage-trust preflight is allowed to create an absent database file.
+    for (const modType of targets) {
+      const module = (sys.modules || []).find((candidate) => candidate.moduleType === modType);
+      if (!module || module.pathGenerationId !== generation.generationId) {
+        throw new LedgerError(`The ${modType} module identity is not bound to this system's path generation.`, 409);
+      }
+      assertReservedDatabaseTargets(
+        generation,
+        'module-database',
+        module.dbFilename,
+        module.moduleGuid,
+        module.moduleType
+      );
+    }
+
     // Audit the complete existing Catalog tree before getSystemContext() or any
     // module opener can create/open tenant databases or attachment directories.
     const hadContext = contextCache.has(sys.slug);
-    const provisioningPlan = preflightModuleProvisioningStorage(sys, targets);
+    let provisioningPlan;
+    try {
+      provisioningPlan = preflightModuleProvisioningStorage(sys, targets);
+    } catch (error) {
+      markGenerationManualRepair(generation);
+      throw error;
+    }
     const provisionedTypes = [];
     let ctx = null;
     try {
@@ -2972,6 +3712,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       // by this attempt. Do not infer ownership from a sidecar appearing after
       // preflight; a concurrent actor may have created it.
       rollbackNewCatalogPaths(provisioningPlan.createdFiles, provisioningPlan.createdDirectories);
+      markGenerationManualRepair(generation);
       throw error;
     }
 
@@ -3006,6 +3747,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     recordCatalogEvent(actorUsername, 'system.modules_provision', sys.slug, sys.name, {
       erpGuid: sys.erpGuid,
       provisionedModules: provisionedTypes,
+      pathGenerationId: generation.generationId,
     });
 
     return inspectErpModuleDatabases(sys.id);
@@ -3536,6 +4278,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       pipelineId = undefined,
       devPassword = '',
       devAdminUsername = 'admin',
+      provisioningOperationKey = null,
     } = {},
     actorUsername = 'admin'
   ) {
@@ -3567,10 +4310,6 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     if (cleanName.length > 80) {
       throw new LedgerError('Cloned system name must be 1–80 characters.', 400);
     }
-    const dup = catalogDb.prepare('SELECT id FROM systems WHERE name = ?').get(cleanName);
-    if (dup) {
-      throw new LedgerError(`A bookkeeping system named "${cleanName}" already exists.`, 409);
-    }
     const hasSelectedUsers = Array.isArray(selectedUserIds) && selectedUserIds.length > 0;
     const needsDevPassword =
       cleanMode === 'deidentified' ||
@@ -3589,6 +4328,50 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
     const effectivePipelineId =
       pipelineId !== undefined ? (pipelineId ? Number(pipelineId) : null) : source.pipelineId;
+    const scopedOperationKey = scopeProvisioningOperationKey('clone', provisioningOperationKey);
+    const requestFingerprint = {
+      operation: 'clone',
+      sourceErpGuid: source.erpGuid,
+      cloneMode: cleanMode,
+      environment: cleanEnv,
+      name: cleanName,
+      confirmUnmaskedData: Boolean(confirmUnmaskedData),
+      selectedUserIds: hasSelectedUsers
+        ? [...new Set(selectedUserIds.map((id) => Number(id)).filter((id) => Number.isInteger(id) && id > 0))].sort((a, b) => a - b)
+        : null,
+      userPasswordMode: cleanPwMode,
+      disableMigratedUntilConfirmed: Boolean(disableMigratedUntilConfirmed),
+      pipelineId: effectivePipelineId,
+      devAdminUsername: String(devAdminUsername || 'admin').trim() || 'admin',
+      devPasswordDigest: typeof devPassword === 'string' && devPassword.length >= 8
+        ? crypto.createHash('sha256').update(devPassword, 'utf8').digest('hex')
+        : null,
+    };
+    const existingOperation = scopedOperationKey
+      ? pathReservations.readByOperationKey({ operationKey: scopedOperationKey, requestFingerprint })
+      : null;
+    const existingOperationSystem = existingOperation
+      ? catalogDb.prepare('SELECT id, name FROM systems WHERE path_generation_id = ? AND erp_guid = ?')
+        .get(existingOperation.generationId, existingOperation.erpGuid)
+      : null;
+    const dup = catalogDb.prepare('SELECT id FROM systems WHERE name = ?').get(cleanName);
+    if (dup && (!existingOperationSystem || existingOperationSystem.id !== dup.id || existingOperationSystem.name !== cleanName)) {
+      throw new LedgerError(`A bookkeeping system named "${cleanName}" already exists.`, 409);
+    }
+    if (existingOperation?.lifecycleState === 'active') {
+      if (!existingOperationSystem || existingOperationSystem.name !== cleanName) {
+        throw new LedgerError('This idempotency key is already bound to a different completed clone.', 409, 'IDEMPOTENCY_KEY_REUSED');
+      }
+      const existingClone = getSystemById(existingOperationSystem.id);
+      getSystemContext(existingClone.slug);
+      return {
+        system: { ...existingClone, provisioningOperationReplayed: true },
+        cloneMode: cleanMode,
+        deidentifySummary: null,
+        userMigrationSummary: null,
+        operationAlreadyCompleted: true,
+      };
+    }
 
     if (cleanMode === 'structure_only') {
       // Extract clean configuration snapshot and apply to a brand-new empty DB
@@ -3612,37 +4395,68 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
             adminRole: 'admin',
             password: effectiveDevPassword,
           },
+          provisioningOperationKey: scopedOperationKey,
         },
-        actorUsername
-      );
-      const tgtCtx = getSystemContext(created.slug);
-      applyConfigPackage(snapshot, tgtCtx.db, {
         actorUsername,
-        packageVersion: 'structure-clone',
-      });
-      const userMigrationSummary = hasSelectedUsers
-        ? applyMigratedUsersToStructureClone(srcCtx.db, tgtCtx.db, {
-            selectedUserIds,
-            userPasswordMode: cleanPwMode,
-            devPassword: effectiveDevPassword,
-            disableMigratedUntilConfirmed: Boolean(disableMigratedUntilConfirmed),
-            bootstrapUsername: bootstrapUser,
-          })
-        : { migratedCount: 0, pendingConfirmationCount: 0 };
-      recordCatalogEvent(actorUsername, 'system.clone', created.slug, created.name, {
-        sourceSlug: source.slug,
-        cloneMode: 'structure_only',
-        environment: cleanEnv,
-        userPasswordMode: cleanPwMode,
-        disableMigratedUntilConfirmed: Boolean(disableMigratedUntilConfirmed),
-        ...userMigrationSummary,
-      });
-      return {
-        system: getSystemById(created.id),
-        cloneMode: 'structure_only',
-        deidentifySummary: null,
-        userMigrationSummary,
-      };
+        { deferPathGenerationActivation: true, preScopedOperationKey: true, preScopedRequestFingerprint: requestFingerprint }
+      );
+      if (created.provisioningOperationReplayed) {
+        return {
+          system: created,
+          cloneMode: 'structure_only',
+          deidentifySummary: null,
+          userMigrationSummary: null,
+          operationAlreadyCompleted: true,
+        };
+      }
+      let userMigrationSummary;
+      try {
+        const tgtCtx = getSystemContext(created.slug);
+        applyConfigPackage(snapshot, tgtCtx.db, {
+          actorUsername,
+          packageVersion: 'structure-clone',
+        });
+        userMigrationSummary = hasSelectedUsers
+          ? applyMigratedUsersToStructureClone(srcCtx.db, tgtCtx.db, {
+              selectedUserIds,
+              userPasswordMode: cleanPwMode,
+              devPassword: effectiveDevPassword,
+              disableMigratedUntilConfirmed: Boolean(disableMigratedUntilConfirmed),
+              bootstrapUsername: bootstrapUser,
+            })
+          : { migratedCount: 0, pendingConfirmationCount: 0 };
+        recordCatalogEvent(actorUsername, 'system.clone', created.slug, created.name, {
+          sourceSlug: source.slug,
+          cloneMode: 'structure_only',
+          environment: cleanEnv,
+          userPasswordMode: cleanPwMode,
+          disableMigratedUntilConfirmed: Boolean(disableMigratedUntilConfirmed),
+          ...userMigrationSummary,
+        });
+        const completedSystem = getSystemById(created.id);
+        pathReservations.transition({
+          generationId: created.pathGenerationId,
+          erpGuid: created.erpGuid,
+          action: 'activate',
+        });
+        return {
+          system: completedSystem,
+          cloneMode: 'structure_only',
+          deidentifySummary: null,
+          userMigrationSummary,
+        };
+      } catch (error) {
+        try {
+          pathReservations.transition({
+            generationId: created.pathGenerationId,
+            erpGuid: created.erpGuid,
+            action: 'manual_repair',
+          });
+        } catch {
+          // The generation remains reserved if the diagnostic transition fails.
+        }
+        throw error;
+      }
     }
 
     // Full data clone (de-identified by default, or full_unmasked when explicitly confirmed & audited)
@@ -3653,19 +4467,29 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       // ignore checkpoint error
     }
     const { dbPath: srcDbPath, attachmentsDir: srcAttachmentsDir } = getSystemPaths(source);
-    const slug = generateUniqueSlug(cleanName);
-    const dbFilename = `${slug}.db`;
-    const attachmentsDirname = path.posix.join(slug, 'attachments');
-    const tgtDbPath = catalogDatabasePath(`systems/${dbFilename}`, 'Cloned Books database path');
-    const tgtAttachmentsDir = catalogStoragePath(`systems/${attachmentsDirname}`, 'Cloned attachments directory');
-    const erpGuid = crypto.randomUUID();
-    const erpDbFilename = `erps/${erpGuid}/erp.db`;
-    const erpDir = catalogStoragePath(`erps/${erpGuid}`, 'Cloned ERP directory');
-    const erpDbPath = catalogDatabasePath(erpDbFilename, 'Cloned ERP database path');
+    let provisioningReservation = null;
+    let registered = null;
+    let slug = '';
+    let dbFilename = '';
+    let attachmentsDirname = '';
+    let tgtDbPath = '';
+    let tgtAttachmentsDir = '';
+    let erpGuid = '';
+    let erpDbFilename = '';
+    let erpDir = '';
+    let erpDbPath = '';
     let clonePlan = null;
     let tgtDb = null;
     let cloneCtx = null;
+    let sourceUnmaskedAuditDetails = null;
+    let sourceUnmaskedAuditAt = null;
     try {
+      provisioningReservation = reserveNewSystemPaths(cleanName, scopedOperationKey, requestFingerprint);
+      ({ slug, dbFilename, attachmentsDirname, erpGuid, erpDbFilename } = provisioningReservation);
+      tgtDbPath = catalogDatabasePath(`systems/${dbFilename}`, 'Cloned Books database path');
+      tgtAttachmentsDir = catalogStoragePath(`systems/${attachmentsDirname}`, 'Cloned attachments directory');
+      erpDir = catalogStoragePath(`erps/${erpGuid}`, 'Cloned ERP directory');
+      erpDbPath = catalogDatabasePath(erpDbFilename, 'Cloned ERP database path');
       // Freeze the complete nested attachment destination set before the first
       // clone write. Source entries are lstat-validated and every target path
       // is included in the destination collision preflight.
@@ -3863,30 +4687,16 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           tgtDb.exec('ROLLBACK;');
           throw err;
         }
-        // Also record an immutable audit trail entry on the source system DB
-        try {
-          srcCtx.db
-            .prepare(
-              `INSERT INTO audit_logs (actor_user_id, actor_username, actor_duty, actor_role, action, target_type, target_id, target_label, details_json, created_at)
-               VALUES (NULL, ?, 'system', 'catalog_admin', 'system.cloned_unmasked', 'system', '', ?, ?, ?)`
-            )
-            .run(
-              actorUsername,
-              `Unmasked data cloned to "${cleanName}" (${cleanEnv.toUpperCase()}) without de-identification`,
-              JSON.stringify({
-                targetSlug: slug,
-                targetName: cleanName,
-                targetEnvironment: cleanEnv,
-                cloneMode: 'full_unmasked',
-                deidentified: false,
-                confirmUnmaskedData: true,
-                attachmentsCopied,
-              }),
-              nowIso
-            );
-        } catch {
-          // non-fatal if source audit table unavailable
-        }
+        sourceUnmaskedAuditAt = nowIso;
+        sourceUnmaskedAuditDetails = {
+          targetSlug: slug,
+          targetName: cleanName,
+          targetEnvironment: cleanEnv,
+          cloneMode: 'full_unmasked',
+          deidentified: false,
+          confirmUnmaskedData: true,
+          attachmentsCopied,
+        };
       } else {
         deidentifySummary = deidentifySystemDatabase(tgtDb, {
           sourceName: source.name,
@@ -3923,7 +4733,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         }
       }
 
-      const registered = registerExistingSystemFile({
+      registered = registerExistingSystemFile({
         slug,
         name: cleanName,
         dbFilename,
@@ -3939,6 +4749,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         isTutorial: false,
         environment: cleanEnv,
         pipelineId: effectivePipelineId,
+        enabledModules: source.enabledModules,
+        provisioningReservation,
       });
 
       cloneCtx = buildSystemContext(tgtDb, { taxOptions });
@@ -3956,17 +4768,40 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           deidentified: false,
           confirmUnmaskedData: true,
           attachmentsCopied,
+          pathGenerationId: registered.pathGenerationId,
         });
       } else {
         recordCatalogEvent(actorUsername, 'system.clone_deidentified', registered.slug, registered.name, {
           sourceSlug: source.slug,
           environment: cleanEnv,
           ...deidentifySummary,
+          pathGenerationId: registered.pathGenerationId,
         });
+      }
+      const completedSystem = getSystemById(registered.id);
+      pathReservations.transition({
+        generationId: provisioningReservation.generationId,
+        erpGuid: provisioningReservation.erpGuid,
+        action: 'activate',
+      });
+      if (sourceUnmaskedAuditDetails) {
+        try {
+          srcCtx.db.prepare(
+            `INSERT INTO audit_logs (actor_user_id, actor_username, actor_duty, actor_role, action, target_type, target_id, target_label, details_json, created_at)
+             VALUES (NULL, ?, 'system', 'catalog_admin', 'system.cloned_unmasked', 'system', '', ?, ?, ?)`
+          ).run(
+            actorUsername,
+            `Unmasked data cloned to "${cleanName}" (${cleanEnv.toUpperCase()}) without de-identification`,
+            JSON.stringify(sourceUnmaskedAuditDetails),
+            sourceUnmaskedAuditAt
+          );
+        } catch {
+          // non-fatal if source audit table unavailable
+        }
       }
 
       return {
-        system: registered,
+        system: completedSystem,
         cloneMode: cleanMode,
         deidentifySummary,
         unmaskedAuditRecorded: cleanMode === 'full_unmasked',
@@ -3990,6 +4825,13 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         // have appeared after preflight through an external actor; only paths
         // explicitly created and recorded by this clone are eligible for rollback.
         rollbackNewCatalogPaths(clonePlan.createdFiles, clonePlan.createdDirectories);
+      }
+      cleanupProvisioningGeneration(provisioningReservation, {
+        createdFiles: clonePlan?.createdFiles || [],
+        createdDirectories: clonePlan?.createdDirectories || [],
+      });
+      if (err?.code === 'PROVISIONING_TARGET_EXISTS') {
+        throw new LedgerError('Full-data clone destination already exists; refusing to adopt or overwrite Catalog storage.', 409);
       }
       throw err;
     }
@@ -4798,7 +5640,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
   function restoreSystemFromZip(
     zipBuffer,
-    { nameOverride = '', overwriteSystemId = null } = {},
+    { nameOverride = '', overwriteSystemId = null, provisioningOperationKey = null } = {},
     actorUsername = 'admin'
   ) {
     const entries = parseZipBuffer(zipBuffer);
@@ -5056,54 +5898,95 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       createdFiles = [],
     } = {}) => {
       notifySystemDeleted(plan.targetIdentity.slug);
-      if (erpDbBytes && plan.erpDbPath) {
-        ensureRestoreDirectory(path.dirname(plan.erpDbPath), verifiedDirectories, createdDirectories);
-        if (replaceExisting) {
-          for (const sidecar of plan.erpSidecars) {
-            if (!catalogPathExists(sidecar)) continue;
-            const sidecarStat = fs.lstatSync(sidecar);
-            if (sidecarStat.isSymbolicLink() || !sidecarStat.isFile()) {
-              throw new LedgerError('ERP restore sidecar changed to an unsafe filesystem object: ' + sidecar, 409);
-            }
-            fs.rmSync(sidecar, { force: true });
-          }
-          if (catalogPathExists(plan.erpDbPath)) {
-            const erpStat = fs.lstatSync(plan.erpDbPath);
-            if (erpStat.isSymbolicLink() || !erpStat.isFile()) {
-              throw new LedgerError('ERP restore destination changed to an unsafe filesystem object.', 409);
-            }
-            fs.writeFileSync(plan.erpDbPath, erpDbBytes);
-          } else {
-            fs.writeFileSync(plan.erpDbPath, erpDbBytes, { flag: 'wx' });
-          }
-        } else {
+      if (!replaceExisting) {
+        const generation = assertProvisioningReservation(provisioningReservation);
+        if (erpDbBytes && plan.erpDbPath) {
+          assertReservedDatabaseTargets(
+            generation, 'erp-database', provisioningReservation.erpDbFilename
+          );
+          ensureRestoreDirectory(path.dirname(plan.erpDbPath), verifiedDirectories, createdDirectories);
           fs.writeFileSync(plan.erpDbPath, erpDbBytes, { flag: 'wx' });
           createdFiles.push(plan.erpDbPath);
+        }
+        const groupedModules = new Map();
+        for (const target of plan.appTargets) {
+          const moduleType = target.appDir === 'leases' || target.appDir === 'leasing'
+            ? 'leases'
+            : target.appDir;
+          const group = groupedModules.get(moduleType) || [];
+          group.push(target);
+          groupedModules.set(moduleType, group);
+        }
+        for (const [moduleType, targets] of groupedModules) {
+          const moduleGuid = provisioningReservation.moduleGuidsByType[moduleType];
+          if (!moduleGuid) {
+            throw new LedgerError(`The backup contains an unreserved ${moduleType} module database.`, 409);
+          }
+          if (moduleType !== 'leases' && targets.length > 1) {
+            throw new LedgerError(`The backup contains duplicate ${moduleType} module databases.`, 400);
+          }
+          const canonicalDir = moduleType === 'leases' ? 'leasing' : moduleType;
+          const canonicalTarget = targets.find((target) => target.appDir === canonicalDir) || targets[0];
+          const canonicalRelative = `apps/${canonicalDir}/${plan.targetIdentity.slug}.db`;
+          assertReservedDatabaseTargets(
+            generation, 'module-database', canonicalRelative, moduleGuid, moduleType
+          );
+          const canonicalDest = catalogDatabasePath(canonicalRelative, 'Reserved restored module database path');
+          ensureRestoreDirectory(path.dirname(canonicalDest), verifiedDirectories, createdDirectories);
+          fs.writeFileSync(canonicalDest, canonicalTarget.data, { flag: 'wx' });
+          createdFiles.push(canonicalDest);
+          if (moduleType === 'leases' && targets.length > 1) {
+            const aliasTarget = targets.find((target) => target.appDir === 'leases');
+            const aliasRelative = `apps/leases/${plan.targetIdentity.slug}.db`;
+            assertReservedDatabaseTargets(
+              generation, 'module-database-legacy-alias', aliasRelative, moduleGuid, moduleType
+            );
+            ensureRestoreDirectory(path.dirname(aliasTarget.destPath), verifiedDirectories, createdDirectories);
+            fs.writeFileSync(aliasTarget.destPath, aliasTarget.data, { flag: 'wx' });
+            createdFiles.push(aliasTarget.destPath);
+          }
+        }
+        return;
+      }
+
+      if (erpDbBytes && plan.erpDbPath) {
+        ensureRestoreDirectory(path.dirname(plan.erpDbPath), verifiedDirectories, createdDirectories);
+        for (const sidecar of plan.erpSidecars) {
+          if (!catalogPathExists(sidecar)) continue;
+          const stat = fs.lstatSync(sidecar);
+          if (stat.isSymbolicLink() || !stat.isFile()) {
+            throw new LedgerError('ERP restore sidecar changed to an unsafe filesystem object: ' + sidecar, 409);
+          }
+          fs.rmSync(sidecar, { force: true });
+        }
+        if (catalogPathExists(plan.erpDbPath)) {
+          const stat = fs.lstatSync(plan.erpDbPath);
+          if (stat.isSymbolicLink() || !stat.isFile()) {
+            throw new LedgerError('ERP restore destination changed to an unsafe filesystem object.', 409);
+          }
+          fs.writeFileSync(plan.erpDbPath, erpDbBytes);
+        } else {
+          fs.writeFileSync(plan.erpDbPath, erpDbBytes, { flag: 'wx' });
         }
       }
       for (const target of plan.appTargets) {
         ensureRestoreDirectory(target.destDir, verifiedDirectories, createdDirectories);
-        if (replaceExisting) {
-          for (const sidecar of target.sidecars) {
-            if (!catalogPathExists(sidecar)) continue;
-            const sidecarStat = fs.lstatSync(sidecar);
-            if (sidecarStat.isSymbolicLink() || !sidecarStat.isFile()) {
-              throw new LedgerError('Satellite restore sidecar changed to an unsafe filesystem object: ' + sidecar, 409);
-            }
-            fs.rmSync(sidecar, { force: true });
+        for (const sidecar of target.sidecars) {
+          if (!catalogPathExists(sidecar)) continue;
+          const stat = fs.lstatSync(sidecar);
+          if (stat.isSymbolicLink() || !stat.isFile()) {
+            throw new LedgerError('Satellite restore sidecar changed to an unsafe filesystem object: ' + sidecar, 409);
           }
-          if (catalogPathExists(target.destPath)) {
-            const appStat = fs.lstatSync(target.destPath);
-            if (appStat.isSymbolicLink() || !appStat.isFile()) {
-              throw new LedgerError('Satellite restore destination changed to an unsafe filesystem object: ' + target.destPath, 409);
-            }
-            fs.writeFileSync(target.destPath, target.data);
-          } else {
-            fs.writeFileSync(target.destPath, target.data, { flag: 'wx' });
+          fs.rmSync(sidecar, { force: true });
+        }
+        if (catalogPathExists(target.destPath)) {
+          const stat = fs.lstatSync(target.destPath);
+          if (stat.isSymbolicLink() || !stat.isFile()) {
+            throw new LedgerError('Satellite restore destination changed to an unsafe filesystem object: ' + target.destPath, 409);
           }
+          fs.writeFileSync(target.destPath, target.data);
         } else {
           fs.writeFileSync(target.destPath, target.data, { flag: 'wx' });
-          createdFiles.push(target.destPath);
         }
       }
     };
@@ -5235,6 +6118,38 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       String(validatedLedgerMeta.name || '').trim() ||
       'Restored System';
 
+    const scopedOperationKey = overwriteSystemId === null || overwriteSystemId === undefined
+      ? scopeProvisioningOperationKey('restore', provisioningOperationKey)
+      : null;
+    const requestFingerprint = {
+      operation: 'restore-as-new',
+      archiveSha256: crypto.createHash('sha256').update(zipBuffer).digest('hex'),
+      nameOverride: String(nameOverride || '').trim(),
+      archiveSystemName: String(manifest?.system?.name || '').trim(),
+      validatedLedgerName: String(validatedLedgerMeta.name || '').trim(),
+    };
+    const existingOperation = scopedOperationKey
+      ? pathReservations.readByOperationKey({ operationKey: scopedOperationKey, requestFingerprint })
+      : null;
+    if (existingOperation?.lifecycleState === 'active') {
+      const existingRow = catalogDb.prepare(
+        'SELECT id FROM systems WHERE path_generation_id = ? AND erp_guid = ?'
+      ).get(existingOperation.generationId, existingOperation.erpGuid);
+      if (!existingRow) {
+        throw new LedgerError('The completed restore operation has no matching Catalog system row.', 500, 'PROVISIONING_RESULT_MISSING');
+      }
+      const existingSystem = getSystemById(existingRow.id);
+      getSystemContext(existingSystem.slug);
+      return {
+        system: { ...existingSystem, provisioningOperationReplayed: true },
+        attachmentsRestored: attachmentFiles.length,
+        erpRestored: Boolean(erpDbBytes),
+        appDbsRestored: appDbEntries.map((entry) => entry.appDir),
+        mode: 'new',
+        operationAlreadyCompleted: true,
+      };
+    }
+
     let finalName = rawDesiredName.slice(0, 80);
     if (catalogDb.prepare('SELECT id FROM systems WHERE name = ?').get(finalName)) {
       const base = rawDesiredName.slice(0, 65);
@@ -5246,26 +6161,48 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       }
     }
 
-    const slug = generateUniqueSlug(finalName);
-    const dbFilename = `${slug}.db`;
-    const attachmentsDirname = path.posix.join(slug, 'attachments');
-    const erpGuid = crypto.randomUUID();
-    const erpDbFilename = `erps/${erpGuid}/erp.db`;
-    const dbPath = catalogDatabasePath(`systems/${dbFilename}`, 'Restored Books database path');
-    const attachmentsDir = catalogStoragePath(`systems/${attachmentsDirname}`, 'Restored attachments directory');
-    catalogStoragePath(`erps/${erpGuid}`, 'Restored ERP directory');
-    const erpDbPath = catalogDatabasePath(erpDbFilename, 'Restored ERP database path');
-    catalogStoragePath(`systems/${slug}`, 'Restored system directory');
-    const restorePlan = buildRestoreFilePlan({
-      targetSlug: slug,
-      targetErpGuid: erpGuid,
-      booksDbPath: dbPath,
-      attachmentsDir,
-      attachmentsDirname,
-      targetErpDbPath: erpDbPath,
-    });
+    let provisioningReservation = null;
+    let registered = null;
+    let slug = '';
+    let dbFilename = '';
+    let attachmentsDirname = '';
+    let erpGuid = '';
+    let erpDbFilename = '';
+    let dbPath = '';
+    let attachmentsDir = '';
+    let erpDbPath = '';
+    let restorePlan = null;
+    let newSystemDir = '';
+    let verifiedDirectories = null;
+    try {
+      provisioningReservation = reserveNewSystemPaths(finalName, scopedOperationKey, requestFingerprint);
+      ({ slug, dbFilename, attachmentsDirname, erpGuid, erpDbFilename } = provisioningReservation);
+      dbPath = catalogDatabasePath(`systems/${dbFilename}`, 'Restored Books database path');
+      attachmentsDir = catalogStoragePath(`systems/${attachmentsDirname}`, 'Restored attachments directory');
+      catalogStoragePath(`erps/${erpGuid}`, 'Restored ERP directory');
+      erpDbPath = catalogDatabasePath(erpDbFilename, 'Restored ERP database path');
+      catalogStoragePath(`systems/${slug}`, 'Restored system directory');
+      restorePlan = buildRestoreFilePlan({
+        targetSlug: slug,
+        targetErpGuid: erpGuid,
+        booksDbPath: dbPath,
+        attachmentsDir,
+        attachmentsDirname,
+        targetErpDbPath: erpDbPath,
+      });
+    } catch (error) {
+      cleanupProvisioningGeneration(provisioningReservation);
+      if (error?.code === 'PROVISIONING_TARGET_EXISTS') {
+        throw new LedgerError(
+          'Restore-as-new destination already exists; refusing to overwrite Catalog storage.',
+          409
+        );
+      }
+      throw error;
+    }
 
-    const newSystemDir = catalogStoragePath(`systems/${slug}`, 'Restored system directory');
+    try {
+    newSystemDir = catalogStoragePath(`systems/${slug}`, 'Restored system directory');
     const newRestoreDestinations = [
       newSystemDir,
       restorePlan.booksDbPath,
@@ -5276,7 +6213,6 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       ...restorePlan.erpSidecars,
       ...restorePlan.appTargets.flatMap((target) => [target.destPath, ...target.sidecars]),
     ];
-    let verifiedDirectories = null;
     if (options.requireStorageTrust === true) {
       const rootManifest = options.storageTrustAuditor.auditTargets([canonicalDataDir]);
       if (!hasCompleteStorageTrustManifest([canonicalDataDir], [], rootManifest)) {
@@ -5297,6 +6233,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       }
       throw new LedgerError('Restore-as-new destination already exists; refusing to overwrite Catalog storage: ' + destination, 409);
     }
+    } catch (error) {
+      cleanupProvisioningGeneration(provisioningReservation);
+      throw error;
+    }
 
     const createdRestoreDirectories = [];
     const createdRestoreFiles = [];
@@ -5311,7 +6251,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         createdFiles: createdRestoreFiles,
       });
 
-      // Open restored DB, ensure migrations, and sync ledger #1's name with finalName
+      // Open restored DB, ensure migrations, and sync ledger #1's name with finalName.
       const db = createDatabase(dbPath, { attachmentsDir });
       try {
         db.prepare('UPDATE ledgers SET name = ? WHERE id = 1').run(finalName);
@@ -5330,7 +6270,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         createdFiles: createdRestoreFiles,
       });
 
-      const registered = registerExistingSystemFile({
+      registered = registerExistingSystemFile({
         slug,
         name: finalName,
         dbFilename,
@@ -5345,17 +6285,27 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         description: validatedLedgerMeta.description || '',
         isArchived: false,
         isTutorial: /mazo\s*resells|^tutorial:/i.test(finalName),
+        enabledModules: Array.isArray(manifest?.system?.enabledModules) ? manifest.system.enabledModules : null,
+        provisioningReservation,
       });
 
+      getSystemContext(registered.slug);
       recordCatalogEvent(actorUsername, 'system.restore', registered.slug, registered.name, {
         attachmentsRestored: attachmentFiles.length,
         erpRestored: Boolean(erpDbBytes),
         appDbsRestored: appDbEntries.map((a) => a.appDir),
         sourceName: manifest?.system?.name || validatedLedgerMeta.name,
+        pathGenerationId: registered.pathGenerationId,
+      });
+      const completedSystem = getSystemById(registered.id);
+      pathReservations.transition({
+        generationId: provisioningReservation.generationId,
+        erpGuid: provisioningReservation.erpGuid,
+        action: 'activate',
       });
 
       return {
-        system: registered,
+        system: completedSystem,
         attachmentsRestored: attachmentFiles.length,
         erpRestored: Boolean(erpDbBytes),
         appDbsRestored: appDbEntries.map((a) => a.appDir),
@@ -5373,6 +6323,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           // Only remove directories created by this attempt, and only when empty.
         }
       }
+      cleanupProvisioningGeneration(provisioningReservation, {
+        createdFiles: createdRestoreFiles,
+        createdDirectories: createdRestoreDirectories,
+      });
       throw err;
     }
   }
@@ -5444,6 +6398,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     getSystemContext,
     closeSystemContext,
     registerExistingSystemFile,
+    registerLegacySystemFile,
     createSystem,
     setSystemModules,
     inspectErpModuleDatabases,
