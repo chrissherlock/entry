@@ -144,6 +144,127 @@ export function inspectMacOSDataPathObject({
   return Object.freeze({ verified: true, target, objectType, uid: stat.uid, gid: stat.gid, mode: stat.mode });
 }
 
+
+const MACOS_ACL_BATCH_SIZE = 32;
+const MACOS_ACL_BATCH_ARGUMENT_BYTES = 24 * 1024;
+const MACOS_LS_OBJECT_HEADER = /^[bcdlps-][rwxStTs-]{9}[+@]*\\s/;
+
+function parseMacOSAclBatch(stdout, targets) {
+  const blocks = new Map();
+  let currentTarget = null;
+  let currentLines = [];
+  const finish = () => {
+    if (currentTarget === null) return;
+    if (blocks.has(currentTarget)) {
+      throw new Error('macOS ACL batch returned duplicate object headers for: ' + currentTarget);
+    }
+    blocks.set(currentTarget, currentLines.join('\\n'));
+  };
+
+  for (const line of stdout.split(/\\r?\\n/)) {
+    if (MACOS_LS_OBJECT_HEADER.test(line)) {
+      finish();
+      const matches = targets.filter((target) => line.endsWith(target));
+      if (matches.length !== 1) {
+        throw new Error('macOS ls -lde batch returned an unrecognised or ambiguous object path: ' + line);
+      }
+      currentTarget = matches[0];
+      currentLines = [line];
+    } else if (currentTarget !== null) {
+      currentLines.push(line);
+    } else if (line.trim()) {
+      throw new Error('macOS ls -lde batch output is missing its object header.');
+    }
+  }
+  finish();
+
+  if (blocks.size !== targets.length) {
+    throw new Error('macOS ls -lde batch output did not contain exactly one result for every requested path.');
+  }
+  for (const target of targets) {
+    if (!blocks.has(target)) {
+      throw new Error('macOS ls -lde batch output omitted a requested path: ' + target);
+    }
+  }
+  return blocks;
+}
+
+/**
+ * Inspect a bounded group of already-lstat'ed objects with one ls -lde process.
+ * Each stat/ACL block is matched to the exact absolute path. Missing, duplicate,
+ * ambiguous or malformed blocks fail closed. Non-ls lookups (for example
+ * dscacheutil group resolution) still use the real runner.
+ */
+export function inspectMacOSDataPathObjects({
+  objects, uid, username, runner = spawnSync, groupNameForGid,
+} = {}) {
+  if (!Array.isArray(objects) || objects.length === 0
+    || !Number.isSafeInteger(uid) || uid < 0 || typeof username !== 'string' || !username) {
+    throw new Error('A non-empty macOS object batch and trust context are required.');
+  }
+  const seen = new Set();
+  for (const object of objects) {
+    const { target, stat, objectType } = object || {};
+    if (typeof target !== 'string' || !path.isAbsolute(target) || /[\\r\\n\\0]/.test(target)
+      || !stat || !['directory', 'file'].includes(objectType)) {
+      throw new Error('A macOS ACL batch contains an invalid target object.');
+    }
+    if (seen.has(target)) throw new Error('A macOS ACL batch contains a duplicate target path: ' + target);
+    seen.add(target);
+    const isDirectory = typeof stat.isDirectory === 'function' && stat.isDirectory();
+    const isFile = typeof stat.isFile === 'function' && stat.isFile();
+    if (stat.isSymbolicLink?.() || (objectType === 'directory' && !isDirectory)
+      || (objectType === 'file' && !isFile)) {
+      throw new Error('macOS ACL batch contains a symlink or unsupported object: ' + target);
+    }
+  }
+
+  const results = [];
+  let batch = [];
+  let argumentBytes = 0;
+  const inspectBatch = (items) => {
+    const targets = items.map((item) => item.target);
+    const output = runner('ls', ['-lde', ...targets], {
+      encoding: 'utf8',
+      maxBuffer: 4 * 1024 * 1024,
+    });
+    if (output.error || output.status !== 0 || typeof output.stdout !== 'string') {
+      throw new Error('Cannot inspect macOS path security with ls -lde for a batch containing: '
+        + targets[0] + (targets.length > 1 ? ' and ' + (targets.length - 1) + ' other path(s).' : '.'));
+    }
+    const blocks = parseMacOSAclBatch(output.stdout, targets);
+    for (const item of items) {
+      const cachedRunner = (command, args, options) => command === 'ls'
+        ? { status: 0, stdout: blocks.get(item.target) }
+        : runner(command, args, options);
+      results.push(inspectMacOSDataPathObject({
+        ...item,
+        uid,
+        username,
+        runner: cachedRunner,
+        groupNameForGid,
+      }));
+    }
+  };
+
+  for (const object of objects) {
+    const bytes = Buffer.byteLength(object.target) + 1;
+    if (bytes > MACOS_ACL_BATCH_ARGUMENT_BYTES) {
+      throw new Error('macOS ACL batch path exceeds the safe argument budget: ' + object.target);
+    }
+    if (batch.length > 0 && (batch.length >= MACOS_ACL_BATCH_SIZE
+      || argumentBytes + bytes > MACOS_ACL_BATCH_ARGUMENT_BYTES)) {
+      inspectBatch(batch);
+      batch = [];
+      argumentBytes = 0;
+    }
+    batch.push(object);
+    argumentBytes += bytes;
+  }
+  if (batch.length > 0) inspectBatch(batch);
+  return Object.freeze(results);
+}
+
 /**
  * Verify the macOS user-mode cross-UID trust boundary. Every existing component
  * must be root- or current-user-owned, and must not grant untrusted users/groups
