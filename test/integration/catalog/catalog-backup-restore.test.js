@@ -455,7 +455,7 @@ test('Issue #780 AC-16.9: restore-overwrite recreates removed attachment and sat
 
 
 test('Issue #783: restore-overwrite cannot acquire a generation already held by another mutation owner', async () => {
-  const dataDir = makeTempDir('entry-restore-overwrite-claim-busy-');
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-overwrite-claim-busy-')));
   let cat = null;
   try {
     cat = createCatalog(dataDir, { skipAutoSeed: true });
@@ -493,7 +493,7 @@ test('Issue #783: restore-overwrite cannot acquire a generation already held by 
 });
 
 test('Issue #783: restore-overwrite rejects a cleanup-pending generation before changing files', async () => {
-  const dataDir = makeTempDir('entry-restore-overwrite-cleanup-pending-');
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-overwrite-cleanup-pending-')));
   let cat = null;
   try {
     cat = createCatalog(dataDir, { skipAutoSeed: true });
@@ -528,7 +528,7 @@ test('Issue #783: restore-overwrite rejects a cleanup-pending generation before 
 });
 
 test('Issue #783: restore-overwrite fences a failed post-close trust revalidation for manual repair', async () => {
-  const dataDir = makeTempDir('entry-restore-overwrite-revalidation-fence-');
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-overwrite-revalidation-fence-')));
   let cat = null;
   let rejectRevalidation = false;
   let restoreAuditCalls = 0;
