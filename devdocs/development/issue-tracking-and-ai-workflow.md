@@ -65,23 +65,32 @@ The acceptance-gate standard applies independently at every level: parent issues
 
 ## 3. Canonical issue body structure
 
-Use the companion template at .github/ISSUE_TEMPLATE/structured-work-item.md. Keep headings stable and in this order where applicable:
+Every maintained issue body **must begin with the canonical metadata table**. The table is the first rendered content: do not put a title, introductory paragraph, quote, heading such as `## Metadata`, status badge or other prose before it. Use exactly these two column headings:
 
-1. **Purpose / problem** — observable problem, expected vs actual behaviour and impact.
-2. **Desired outcome** — what will be true when complete.
-3. **Scope** — included work and explicit exclusions.
-4. **Parent / hierarchy** — parent and why this is a parent or child.
-5. **Acceptance criteria** — numbered, testable outcome gates.
-6. **Current status** — concise snapshot separating implementation from verification.
-7. **Work plan / next actions** — next actionable steps, not a speculative diary.
-8. **Child issue register** — child links, dependency order, status and completion checkboxes; parent only.
-9. **PR / commit register** — linked PRs and contribution, not copied PR descriptions.
-10. **Related issues / dependencies** — typed relationships.
-11. **Technical/domain explanation** — orientation, canonical document and source references.
-12. **Evidence / verification** — exact commands, environment, commit, workflow/run, result and limitations.
-13. **Update log** — concise dated entries for material changes.
+| Issue attribute | Details |
+|---|---|
 
-Omit sections that genuinely do not apply; do not leave empty boilerplate. Keep the first screen useful: problem, outcome, status and next action should be immediately visible.
+Include applicable metadata rows for **Issue type, Scope, Impact, Urgency, Priority, Wave, Parent, Depends on, Resolved prerequisites and Related work**. The **Parent** row is mandatory for every child or issue nested beneath a parent/umbrella issue; omit it only for a genuinely top-level issue. Do not add an explanatory third column. Put the selected value and its concise rationale together in the **Details** cell. The detailed sections below provide the full explanation; the table is the quick-reference index.
+
+After the metadata table, use the following section order. This sequence is normative, not an illustrative preference:
+
+1. **Purpose / problem** — observable problem, expected versus actual behaviour, affected users/systems and credible impact.
+2. **Desired outcome** — the observable state that will be true when the issue is complete.
+3. **Scope** — included work and explicit exclusions. Use `### Included` and `### Excluded` subsections where useful.
+4. **Parent / hierarchy** — parent link, issue role, ownership boundary and reason for the hierarchy. Keep this distinct from blocking dependencies.
+5. **Acceptance criteria** — stable outcome groups and independently verifiable granular gates where the work warrants them. Put the live completion meter at the top of this section for substantial issues.
+6. **Current status** — concise current snapshot separating implementation from verification, blockers and next action.
+7. **Work plan / next actions** — ordered, actionable next steps; do not turn this into a speculative diary.
+8. **Child issue register** — required for a parent/umbrella issue that has children; list direct children as linked task-list items with live GitHub completion state and indent nested descendants. Omit this entire section when the issue has no children or is not a parent.
+9. **PR / commit register** — relevant linked PRs/commits, their contribution and current state/evidence. Omit only when genuinely inapplicable.
+10. **Related issues / dependencies** — typed blocking, blocked-by, resolved-prerequisite, related and supersession relationships. Do not duplicate the metadata table verbatim.
+11. **Technical / domain explanation** — domain orientation, ownership boundaries, canonical documents, source paths/symbols, assumptions and primary references.
+12. **Evidence / verification** — exact commit, environment, commands or workflow runs, results and limitations. Keep historical/superseded evidence clearly labelled.
+13. **Update log** — concise dated entries for material decisions, scope changes and evidence changes.
+
+These are the canonical section headings and order. Do not insert a separate Metadata heading. Do not move the metadata table below Purpose / problem. Do not reorder sections to suit an agent's preferred writing style. Omit only sections that genuinely do not apply, and never leave empty boilerplate or placeholder rows in a live issue. Where a section contains subsections, keep them within that section and do not promote them to peers of the canonical headings.
+
+The issue template must begin with the same metadata table and follow this same sequence. The agent directive and issue-triage skill must point to this section rather than maintaining competing copies of the section order.
 
 ## 3.1 Issue metadata: purpose, meaning and correct use
 
