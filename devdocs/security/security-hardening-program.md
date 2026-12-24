@@ -875,3 +875,12 @@ node --test \
 ```
 
 Result: 24/24 passed, 0 failed/cancelled/skipped/todo; 1,058.348458 ms. User's native macOS session reported macOS 27.2.1, Node.js v26.15.0 and npm 11.21.3. A separate native macOS trust/auditor batch at `b3cf716f536b8a40e004be962dc00f5154d704d0` passed 41/41 with no failures or skips. The later PR #801 commits through the current head changed only the two security documents, not source or tests. Native macOS evidence remains distinct from hosted Linux CI and mocked platform tests.
+
+
+## AC-30 — New system creation destination assurance (2026-12-24)
+
+The final `createSystem()` implementation inventories Books/ERP databases and SQLite sidecars, system/attachment directories and initially provisioned satellite targets before tenant writes; performs the complete mandatory DATA_DIR trust audit; refuses stale target paths; creates missing directory components beneath verified parents; reserves Books and ERP database files exclusively; and tracks operation-created paths so rollback removes only those paths. Initial satellite DB creation uses the same module-provisioning preflight and exclusive reservation path before SQLite opens the database.
+
+The first CI attempt exposed a slug-generation gap: an unregistered stale Books DB was skipped in favour of a suffixed slug. The fix makes slug generation consult Catalog registrations only and delegates filesystem collisions to destination preflight. Regression tests now prove stale Books DB/WAL destinations preserve operator-owned bytes, and a forced late Books initialization failure removes the failed attempt's Books/ERP paths while preserving an operator-owned sentinel in a shared satellite directory.
+
+Full hosted Linux CI [#51482436784](https://github.com/chrissherlock/entry/actions/runs/51482436784) passed on exact source/test commit `b56d8afa780406875db32aa556a602dbe8688937`: all eight jobs succeeded; four Node.js shards, 1,045 tests (1,038 passed, 0 failed, 7 skipped); Playwright 6/6; Tesseract OCR 2/2; PDF extraction 1/1; dependency audit 0 vulnerabilities. Both new regressions passed in shard 1. The current PR head differs from this tested source/test commit only by documentation; no source or test files changed after the successful run.
