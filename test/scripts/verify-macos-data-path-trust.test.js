@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { inspectMacOSDataPathObject, verifyMacOSDataPathTrust } from '../../scripts/verify-macos-data-path-trust.mjs';
+import { inspectMacOSDataPathObject, inspectMacOSDataPathObjects, verifyMacOSDataPathTrust } from '../../scripts/verify-macos-data-path-trust.mjs';
 
 const root = '/Users/chris/Entry Data';
 const uid = 501;
@@ -450,4 +450,66 @@ test('native macOS ACL inspection rejects a real inherited regular-file write AC
     () => inspectNativeMacOSObject(file, 'file'),
     /ACL grants an untrusted principal/,
   );
+});
+
+
+test('batches native macOS ls -lde ACL blocks and binds them to exact paths', (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-macos-acl-batch-'));
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  const targets = [path.join(dataDir, 'first file.db'), path.join(dataDir, 'second.db')];
+  for (const target of targets) fs.writeFileSync(target, 'db', { mode: 0o600 });
+  const objects = targets.map((target) => ({
+    target, stat: fs.lstatSync(target), objectType: 'file',
+  }));
+  const calls = [];
+  const runner = (command, args) => {
+    calls.push({ command, args });
+    const requested = args.slice(1);
+    return {
+      status: 0,
+      stdout: requested.map((target) => '-rw-------  1 user staff 2 Dec 24 00:00 ' + target + '\n').join(''),
+      stderr: '',
+    };
+  };
+  const result = inspectMacOSDataPathObjects({
+    objects, uid: process.getuid(), username: os.userInfo().username, runner,
+  });
+  assert.equal(result.length, 2);
+  assert.deepEqual(result.map((item) => item.target), targets);
+  assert.ok(result.every((item) => item.verified === true));
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].args[0], '-lde');
+});
+
+test('fails closed when native macOS ls -lde batch output omits an object', (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-macos-acl-incomplete-'));
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  const targets = [path.join(dataDir, 'first.db'), path.join(dataDir, 'second.db')];
+  for (const target of targets) fs.writeFileSync(target, 'db', { mode: 0o600 });
+  const objects = targets.map((target) => ({ target, stat: fs.lstatSync(target), objectType: 'file' }));
+  const runner = () => ({
+    status: 0,
+    stdout: '-rw-------  1 user staff 2 Dec 24 00:00 ' + targets[0] + '\n',
+    stderr: '',
+  });
+  assert.throws(() => inspectMacOSDataPathObjects({
+    objects, uid: process.getuid(), username: os.userInfo().username, runner,
+  }), /did not contain exactly one result for every requested path/);
+});
+
+test('rejects an untrusted macOS ACL ACE returned in a batched block', (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-macos-acl-bad-'));
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  const target = path.join(dataDir, 'unsafe.db');
+  fs.writeFileSync(target, 'db', { mode: 0o600 });
+  const runner = () => ({
+    status: 0,
+    stdout: '-rw-------+  1 user staff 2 Dec 24 00:00 ' + target
+      + '\n 0: user:everyone allow write\n',
+    stderr: '',
+  });
+  assert.throws(() => inspectMacOSDataPathObjects({
+    objects: [{ target, stat: fs.lstatSync(target), objectType: 'file' }],
+    uid: process.getuid(), username: os.userInfo().username, runner,
+  }), /ACL grants an untrusted principal/);
 });
