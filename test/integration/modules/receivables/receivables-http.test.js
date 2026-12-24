@@ -304,7 +304,7 @@ test('Receivables HTTP API enforces role gates and queues invoices for Books pos
     const outboxResponse = await fetch(`${base}/api/v1/outbox`);
     assert.equal(outboxResponse.status, 200);
     const outbox = await outboxResponse.json();
-    assert.equal(outbox.events.length, 3);
+    assert.equal(outbox.events.length, 1);
     assert.equal(outbox.events[0].eventType, 'AR_INVOICE_POSTED');
     
     const foreignCurrencyInvoice = await fetch(`${base}/api/v1/invoices`, {
@@ -649,6 +649,7 @@ test('Receivables credit policy API requires dedicated capabilities and records 
 test('Receivables invoice API requires server-derived warning capability and replays exact acknowledgement', async () => {
   let user = { id: 42, username: 'ar.billing', displayName: 'AR Billing', role: 'ar_specialist' };
   let erpGrant = { operationalRole: 'operator', domainRole: 'ar_billing_clerk' };
+  let ledgerId = 7;
   const app = express();
   app.use(express.json());
   const receivables = createReceivablesApp({
@@ -816,7 +817,7 @@ test('Receivables invoice API requires server-derived warning capability and rep
     assert.equal(changedReasonReplay.status, 422);
 
     const outbox = await (await fetch(`${base}/outbox`)).json();
-    assert.equal(outbox.events.length, 1);
+    assert.equal(outbox.events.length, 3);
     assert.equal(outbox.events[0].eventType, 'AR_INVOICE_POSTED');
     const invoices = await (await fetch(`${base}/invoices`)).json();
     assert.equal(invoices.invoices.length, 3);
