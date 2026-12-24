@@ -659,6 +659,13 @@ test('Receivables warning invoice path requires dedicated capability and records
     },
     requireAppAccess: () => (_req, _res, next) => next(),
     getLedgerId: () => 7,
+    resolveEntryLedger: () => ({ resolveLedger: () => ({ currency: 'AUD' }) }),
+    resolveEntryTax: () => ({
+      getTaxCodeVersion: (_ledgerId, code) => ({
+        taxCodeId: 1, versionId: 1, code, isActive: true,
+        appliesTo: 'sales', rateBps: 0, isRecoverable: false, reportCategory: 'standard',
+      }),
+    }),
     idempotencyTtlMs: 5000,
   });
   app.use('/receivables', receivables);
