@@ -21,6 +21,96 @@ import { actorHasPermission } from '../../src/models/auth/permissions.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, 'public');
 
+function normalizeReconciliationDate(value) {
+  const date = String(value || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    const error = new Error('The asOf parameter must be a valid YYYY-MM-DD date.');
+    error.status = 400;
+    error.code = 'INVALID_RECONCILIATION_DATE';
+    throw error;
+  }
+  const parsed = new Date(`${date}T00:00:00.000Z`);
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) {
+    const error = new Error('The asOf parameter must be a valid YYYY-MM-DD date.');
+    error.status = 400;
+    error.code = 'INVALID_RECONCILIATION_DATE';
+    throw error;
+  }
+  return date;
+}
+
+function tableExists(db, tableName) {
+  return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(tableName));
+}
+
+/**
+ * Payroll currently has no obligation-level balance and settlement subledger.
+ * Until that source exists, expose operational posting facts separately and
+ * explicitly mark the Books control-account reconciliation unavailable.
+ */
+export function buildPayrollControlBalanceReconciliation(payrollDb, {
+  ledgerId,
+  asOfDate,
+} = {}) {
+  const date = normalizeReconciliationDate(asOfDate);
+  const id = Number(ledgerId);
+  if (!Number.isSafeInteger(id) || id <= 0) {
+    const error = new Error('A valid active ledger ID is required for Payroll reconciliation.');
+    error.status = 400;
+    error.code = 'INVALID_RECONCILIATION_LEDGER';
+    throw error;
+  }
+
+  const runs = payrollDb.prepare(`
+    SELECT
+      COUNT(*) AS persistedRunCount,
+      SUM(CASE WHEN journal_entry_id IS NOT NULL THEN 1 ELSE 0 END) AS journalLinkedRunCount,
+      SUM(CASE WHEN journal_entry_id IS NULL THEN 1 ELSE 0 END) AS missingJournalIdentityRunCount,
+      COALESCE(SUM(total_gross_cents), 0) AS grossPayrollCents
+    FROM payroll_runs
+    WHERE ledger_id = ? AND pay_date <= ?
+  `).get(id, date);
+
+  const pendingBooksPostingOperationCount = tableExists(payrollDb, 'payroll_posting_operations')
+    ? Number(payrollDb.prepare(
+      "SELECT COUNT(*) AS count FROM payroll_posting_operations WHERE ledger_id = ? AND status = 'PENDING_BOOKS'"
+    ).get(id).count)
+    : null;
+  const unresolvedLeasingAcknowledgementCount = tableExists(payrollDb, 'payroll_acknowledgement_outbox')
+    ? Number(payrollDb.prepare(
+      "SELECT COUNT(*) AS count FROM payroll_acknowledgement_outbox WHERE ledger_id = ? AND status != 'posted'"
+    ).get(id).count)
+    : null;
+
+  return {
+    reconciliationStatus: 'UNAVAILABLE',
+    moduleKey: 'entry.pay',
+    scope: {
+      ledgerId: id,
+      entityId: null,
+      entityScopeStatus: 'NOT_PERSISTED_ON_PAYROLL_RUN',
+      currency: null,
+      currencyStatus: 'NOT_PERSISTED_ON_LEGACY_PAYROLL_RUN',
+      asOfDate: date,
+    },
+    balances: [],
+    operationalSummary: {
+      persistedRunCount: Number(runs.persistedRunCount || 0),
+      journalLinkedRunCount: Number(runs.journalLinkedRunCount || 0),
+      missingJournalIdentityRunCount: Number(runs.missingJournalIdentityRunCount || 0),
+      grossPayrollCents: Number(runs.grossPayrollCents || 0),
+      grossPayrollMeaning: 'Cumulative gross payroll for persisted runs; not a GL or control-account balance.',
+      pendingBooksPostingOperationCount,
+      unresolvedLeasingAcknowledgementCount,
+      leasingAcknowledgementMeaning: 'Operational Payroll-to-Leasing notification delivery only; not evidence of payroll liability settlement.',
+    },
+    unavailableReasons: [
+      'Payroll does not yet persist obligation-level subledger balances linked to the corresponding Books journal lines and confirmed settlement events.',
+      'Legacy payroll run records do not carry authoritative entity and currency identities required for a scoped control-account tie-out.',
+    ],
+  };
+}
+
 export function createPayrollApp({
   express,
   dataDir,
@@ -283,28 +373,20 @@ export function createPayrollApp({
   });
 
   router.get('/api/v1/reconciliation/control-balances', requireAuth, (req, res) => {
-    const asOfDate = String(req.query.asOf || new Date().toISOString().slice(0, 10)).slice(0, 10);
-    const { payrollDb } = getPayrollContext(req);
-    const row = payrollDb
-      .prepare('SELECT COALESCE(SUM(total_gross_cents), 0) AS gross, COUNT(*) AS cnt FROM payroll_runs WHERE pay_date <= ?')
-      .get(asOfDate);
-    const balCents = Number(row?.gross || 0);
-    res.json({
-      asOfDate,
-      moduleKey: 'entry.pay',
-      moduleGuid: req.query.moduleGuid || req.headers['x-module-guid'] || null,
-      balances: [
-        {
-          controlAccountRole: 'PAYROLL_CLEARING',
-          subledgerBalanceCents: balCents,
-          subledgerBalance: Number((balCents / 100).toFixed(2)),
-          activeContractCount: Number(row?.cnt || 0),
-          pendingOutboxCount: 0,
-          pendingOutboxNetCents: 0,
-          pendingOutboxNetAmount: 0,
-        },
-      ],
-    });
+    try {
+      const ctx = getPayrollContext(req);
+      const active = ctx.ledger.resolveLedger(getLedgerId(req));
+      const asOfDate = req.query.asOf || new Date().toISOString().slice(0, 10);
+      return res.json(buildPayrollControlBalanceReconciliation(ctx.payrollDb, {
+        ledgerId: active.id,
+        asOfDate,
+      }));
+    } catch (error) {
+      return res.status(Number(error?.status || 500)).json({
+        error: error?.message || 'Unable to produce Payroll reconciliation status.',
+        code: error?.code || 'PAYROLL_RECONCILIATION_FAILED',
+      });
+    }
   });
 
   router.closeAll = () => {
