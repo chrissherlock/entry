@@ -902,3 +902,12 @@ Direct module provisioning audits the complete DATA_DIR before lazy Books/ERP co
 Regression coverage verifies audit-before-open, missing Books refusal, partial-preflight rollback, exclusive missing satellite DB creation, repeat-provision preservation of existing business data, invalid Books/ERP/satellite/sidecar object rejection, and a forced module opener failure with a concurrent operator-owned WAL sidecar introduced after preflight. The sidecar and its non-empty parent survive while the attempt-owned DB reservation is removed.
 
 Full hosted Linux CI [#51483870699](https://github.com/chrissherlock/entry/actions/runs/51483870699) passed on source/test commit `ad8502c9f7a18c4f31b9caccd7485edf2fa66941`: all eight jobs; 1,048 Node tests (1,041 passed, 0 failed, 7 skipped); Playwright 6/6; OCR 2/2; PDF 1/1; dependency audit 0 vulnerabilities.
+
+
+## AC-34 — Direct satellite module provisioning verification (2026-12-24)
+
+Direct provisioning audits DATA_DIR before lazy context/module openers, validates existing Books/ERP/satellite databases and sidecars as regular non-symlink files, exclusively reserves missing ERP/satellite DBs, and creates directories beneath verified parents. Failure rollback is restricted to explicitly tracked DB reservations and directories; sidecar ownership is not inferred from post-preflight existence.
+
+Regression coverage includes audit-before-open, missing Books refusal, partial-preflight rollback, exclusive missing satellite DB creation, repeat-provision preservation of existing business data, invalid Books/ERP/satellite/sidecar object rejection, and a forced opener failure where an operator-owned WAL sidecar appears after preflight. The test proves the sidecar and its non-empty parent survive while the attempt-owned DB reservation is removed.
+
+Full hosted Linux CI [#51483870699](https://github.com/chrissherlock/entry/actions/runs/51483870699) passed on source/test commit `ad8502c9f7a18c4f31b9caccd7485edf2fa66941`: all eight jobs; 1,048 Node tests (1,041 passed, 0 failed, 7 skipped); Playwright 6/6; OCR 2/2; PDF 1/1; dependency audit 0 vulnerabilities.
