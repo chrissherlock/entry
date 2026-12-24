@@ -378,7 +378,8 @@ export function ensureReceivablesSchema(db) {
         status TEXT NOT NULL DEFAULT 'PENDING_APPROVAL'
           CHECK (status IN ('PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'STALE')),
         prepared_by TEXT NOT NULL CHECK (length(trim(prepared_by)) > 0),
-        prepared_at TEXT NOT NULL,
+        prepared_at TEXT NOT NULL
+          CHECK (length(prepared_at) >= 10 AND date(substr(prepared_at, 1, 10)) = substr(prepared_at, 1, 10)),
         decided_by TEXT NOT NULL DEFAULT '',
         decided_at TEXT,
         decision_reason TEXT NOT NULL DEFAULT '',
@@ -418,7 +419,9 @@ export function ensureReceivablesSchema(db) {
           SELECT 1 FROM ar_credit_limit_policies p
           WHERE p.id = NEW.policy_id AND p.ledger_id = NEW.ledger_id
             AND p.version = NEW.policy_version AND p.mode = 'APPROVAL_REQUIRED'
-        ) THEN RAISE(ABORT, 'Credit exception policy must be an approval policy for the request ledger and version') END;
+            AND p.effective_from <= substr(NEW.prepared_at, 1, 10)
+            AND (p.effective_to IS NULL OR p.effective_to > substr(NEW.prepared_at, 1, 10))
+        ) THEN RAISE(ABORT, 'Credit exception policy must be active, approval-required, and match the request ledger and version') END;
         SELECT CASE WHEN EXISTS (
           SELECT 1 FROM ar_invoices i
           WHERE i.ledger_id = NEW.ledger_id AND i.invoice_number = NEW.invoice_number
