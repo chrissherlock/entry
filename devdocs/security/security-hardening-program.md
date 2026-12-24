@@ -10,9 +10,9 @@
 
 Every maintained GitHub issue in this security programme must begin with a compact Markdown metadata table immediately after any title/introductory sentence. Do not compress scope, priority, wave, dependencies and related work into a single bold inline paragraph.
 
-Use this consistent shape (omit rows that genuinely do not apply):
+Use this consistent shape (omit rows that genuinely do not apply): The column headings are **Issue attribute** and **Details**; do not use generic headings such as “Field” and “Value”.
 
-| Field | Value |
+| **Issue attribute** | **Details** |
 |---|---|
 | **Scope** | `scope:module:catalog` |
 | **Priority** | P0 |
