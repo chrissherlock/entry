@@ -98,6 +98,8 @@ export function calculateInvoiceLineTotalCents(quantityMilli, unitPriceCents) {
 }
 
 export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', getTaxCodeVersion = null, now = utcNowIso } = {}) {
+  // Only the dedicated service operation can mint this unforgeable preparation context.
+  const CREDIT_EXCEPTION_INTERNAL_TOKEN = Symbol('receivables-credit-exception-preparation');
   function appendOperationalAudit({
     ledgerId, entityId = 'default', actor, action, subjectType, subjectId,
     customerId = null, outboxId = null, requestId = '', traceId = '', reason = '',
@@ -720,7 +722,6 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     creditLimitWarningAcknowledgement = null,
     canAcknowledgeCreditLimitWarning = false,
     creditLimitExceptionPreparation = null,
-    canPrepareCreditLimitException = false,
     traceId = '',
   } = {}) {
     const customer = getCustomer(ledgerId, customerId);
@@ -814,6 +815,8 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
 
     try {
       return withTransaction(db, () => {
+        const isCreditExceptionPreparation =
+          creditLimitExceptionPreparation?.token === CREDIT_EXCEPTION_INTERNAL_TOKEN;
         // Re-read all credit controls after BEGIN IMMEDIATE. The initial
         // validation above is only a fast failure path; this is the
         // authoritative check protected by the tenant database write lock.
@@ -825,9 +828,19 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
         if (currentCustomer.creditHoldFlag || currentCustomer.status === 'ON_HOLD') {
           throw new ReceivablesError('Invoices cannot be issued while the customer is on credit hold.', 409, 'CUSTOMER_ON_CREDIT_HOLD');
         }
+        const pendingException = db.prepare(`
+          SELECT id FROM ar_credit_exception_requests
+          WHERE ledger_id = ? AND invoice_number = ? AND status = 'PENDING_APPROVAL'
+        `).get(Number(ledgerId || 1), number);
+        if (pendingException) {
+          throw new ReceivablesError(
+            'This invoice number is reserved by a pending credit-exception request.',
+            409, 'CREDIT_EXCEPTION_INVOICE_RESERVED'
+          );
+        }
         const creditLimitBreaches = getApplicableCreditLimitBreaches(ledgerId, customerId, total);
         let warningAcknowledgement = null;
-        if (creditLimitExceptionPreparation && creditLimitBreaches.length === 0) {
+        if (isCreditExceptionPreparation && creditLimitBreaches.length === 0) {
           throw new ReceivablesError(
             'An approval-required exception can only be prepared for a current credit-limit breach.',
             409,
@@ -836,7 +849,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
         }
         if (creditLimitBreaches.length) {
           const policy = getEffectiveCreditLimitPolicy(ledgerId);
-          if (creditLimitExceptionPreparation) {
+          if (isCreditExceptionPreparation) {
             if (policy.mode !== 'APPROVAL_REQUIRED') {
               throw new ReceivablesError(
                 'The effective credit policy does not permit approval-required exception preparation.',
@@ -845,7 +858,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
                 { policyMode: policy.mode, policyVersion: policy.version }
               );
             }
-            if (!canPrepareCreditLimitException) {
+            if (!creditLimitExceptionPreparation.canPrepare) {
               throw new ReceivablesError(
                 'A dedicated credit-exception preparation capability is required.',
                 403,
@@ -1110,11 +1123,18 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
   }
 
   function prepareCreditLimitException(input = {}) {
-    const { reason, ...invoiceIntent } = input;
+    const {
+      reason,
+      canPrepareCreditLimitException = false,
+      ...invoiceIntent
+    } = input;
     return createInvoice({
       ...invoiceIntent,
-      creditLimitExceptionPreparation: { reason },
-      canPrepareCreditLimitException: invoiceIntent.canPrepareCreditLimitException === true,
+      creditLimitExceptionPreparation: {
+        reason,
+        canPrepare: canPrepareCreditLimitException === true,
+        token: CREDIT_EXCEPTION_INTERNAL_TOKEN,
+      },
     });
   }
 
