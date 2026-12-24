@@ -2640,9 +2640,18 @@ test('Receivables approval-required policy stores pending exception evidence wit
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_events_outbox').get().n, 0);
     assert.equal(service.listOperationalAudit(7, { subjectType: 'credit_exception_request' }).length, 1);
 
-    const pending = service.listCreditLimitExceptionRequests(7, { status: 'PENDING_APPROVAL', limit: 1, offset: 0 });
-    assert.equal(pending.length, 1);
-    assert.equal(pending[0].id, prepared.request.id);
+    const secondPrepared = service.createCreditLimitExceptionRequest({
+      ...invoiceIntent, invoiceNumber: 'EXCEPTION-PENDING-002',
+      actor: maker, reason: 'A second invoice also requires independent credit approval.',
+      canPrepareCreditLimitException: true,
+    });
+    const firstPage = service.listCreditLimitExceptionRequests(7, { status: 'PENDING_APPROVAL', limit: 1, offset: 0 });
+    const secondPage = service.listCreditLimitExceptionRequests(7, { status: 'PENDING_APPROVAL', limit: 1, offset: 1 });
+    assert.equal(firstPage.length, 1);
+    assert.equal(firstPage[0].id, secondPrepared.request.id,
+      'pagination is stable by prepared timestamp and descending request ID');
+    assert.equal(secondPage.length, 1);
+    assert.equal(secondPage[0].id, prepared.request.id);
     assert.throws(
       () => service.getCreditLimitExceptionRequest(8, prepared.request.id),
       (err) => err instanceof ReceivablesError && err.status === 404 &&
@@ -2658,6 +2667,22 @@ test('Receivables approval-required policy stores pending exception evidence wit
         err.code === 'CREDIT_EXCEPTION_MAKER_CHECKER_CONFLICT'
     );
 
+    db.exec(`
+      CREATE TRIGGER fail_exception_rejection_audit
+      BEFORE INSERT ON ar_operational_audit
+      WHEN NEW.action = 'credit_limit.exception.rejected'
+      BEGIN SELECT RAISE(ABORT, 'forced exception rejection audit failure'); END;
+    `);
+    assert.throws(
+      () => service.rejectCreditLimitExceptionRequest(7, prepared.request.id, {
+        reason: 'Credit committee rejected the requested exposure exception.',
+      }, checker, { canDecideCreditLimitException: true }),
+      /forced exception rejection audit failure/
+    );
+    assert.equal(service.getCreditLimitExceptionRequest(7, prepared.request.id).status, 'PENDING_APPROVAL',
+      'rejection audit failure must roll back the terminal request transition');
+    db.exec('DROP TRIGGER fail_exception_rejection_audit');
+
     const rejected = service.rejectCreditLimitExceptionRequest(7, prepared.request.id, {
       reason: 'Credit committee rejected the requested exposure exception.',
     }, checker, {
@@ -2670,7 +2695,9 @@ test('Receivables approval-required policy stores pending exception evidence wit
     assert.equal(rejected.request.invoiceId, null);
     assert.equal(service.listInvoices(7, { customerId: customer.id }).length, 0);
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_events_outbox').get().n, 0);
-    assert.equal(service.listOperationalAudit(7, { subjectType: 'credit_exception_request' }).length, 2);
+    assert.equal(service.listCreditLimitExceptionRequests(7, { status: 'REJECTED' }).length, 1);
+    assert.equal(service.listCreditLimitExceptionRequests(7, { status: 'PENDING_APPROVAL' }).length, 1);
+    assert.equal(service.listOperationalAudit(7, { subjectType: 'credit_exception_request' }).length, 3);
     assert.throws(
       () => service.rejectCreditLimitExceptionRequest(7, prepared.request.id, {
         reason: 'A second decision must not overwrite the first.',
