@@ -411,6 +411,14 @@ export function createCatalogPathReservations({ catalogDb, withCatalogTransactio
         throw new CatalogPathReservationError('GENERATION_NOT_FOUND', 'Catalog path generation was not found for this ERP identity.', 404);
       }
 
+      if (action === 'cleanup_pending') {
+        const activeMutation = readMutationClaimInTransaction(cleanGenerationId);
+        if (activeMutation?.ownerId && activeMutation.leaseExpiresAt &&
+            Date.parse(activeMutation.leaseExpiresAt) > Date.now()) {
+          throw new CatalogPathReservationError('MUTATION_CLAIM_BUSY', 'Cleanup cannot begin while another generation mutation is active.', 409);
+        }
+      }
+
       const idempotentTarget = {
         activate: ['active', 'active'],
         cleanup_pending: ['cleanup_pending', 'cleanup_pending'],
@@ -435,14 +443,6 @@ export function createCatalogPathReservations({ catalogDb, withCatalogTransactio
             'A generation with mutation-claim history must be retired by its current cleanup fencing owner.',
             409,
           );
-        }
-      }
-
-      if (action === 'cleanup_pending') {
-        const activeMutation = readMutationClaimInTransaction(cleanGenerationId);
-        if (activeMutation?.ownerId && activeMutation.leaseExpiresAt &&
-            Date.parse(activeMutation.leaseExpiresAt) > Date.now()) {
-          throw new CatalogPathReservationError('MUTATION_CLAIM_BUSY', 'Cleanup cannot begin while another generation mutation is active.', 409);
         }
       }
 
@@ -770,10 +770,9 @@ export function createCatalogPathReservations({ catalogDb, withCatalogTransactio
       throw validationError('Manual-repair reason must be a bounded safe code.');
     }
     return withCatalogTransaction(() => {
-      // Expiry alone does not let an old owner quarantine or mutate anything;
-      // the unchanged token proves no newer owner has taken over. If takeover
-      // already happened, the token check below rejects this stale owner.
-      const active = assertCurrentMutationClaimInTransaction(claim, false);
+      // Manual-repair state changes are fenced commits too: an expired owner
+      // must not commit lifecycle state, even before a replacement owner takes over.
+      const active = assertCurrentMutationClaimInTransaction(claim, true);
       if (!['active', 'cleanup_pending'].includes(active.generation.lifecycleState)) {
         throw new CatalogPathReservationError('MUTATION_GENERATION_STATE_INVALID', 'This generation cannot be moved to manual repair from its current state.', 409);
       }
