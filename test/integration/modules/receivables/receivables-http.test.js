@@ -688,6 +688,8 @@ test('Receivables warning invoice path requires dedicated capability and records
     });
     assert.equal(policyResponse.status, 201);
     assert.equal((await policyResponse.json()).policy.mode, 'WARN_AND_ACKNOWLEDGE');
+    const effectivePolicy = await (await fetch(`${base}/credit-limit-policies`)).json();
+    assert.equal(effectivePolicy.effectivePolicy.mode, 'WARN_AND_ACKNOWLEDGE');
 
     erpGrant = { operationalRole: 'operator', domainRole: 'ar_billing_clerk' };
     const spoofedAuthority = await fetch(`${base}/invoices`, {
@@ -699,8 +701,9 @@ test('Receivables warning invoice path requires dedicated capability and records
         canAcknowledgeCreditLimitWarning: true,
       }),
     });
-    assert.equal(spoofedAuthority.status, 403);
-    assert.equal((await spoofedAuthority.json()).code, 'CREDIT_LIMIT_WARNING_CAPABILITY_REQUIRED');
+    const spoofedBody = await spoofedAuthority.json();
+    assert.equal(spoofedAuthority.status, 403, JSON.stringify(spoofedBody));
+    assert.equal(spoofedBody.code, 'CREDIT_LIMIT_WARNING_CAPABILITY_REQUIRED');
 
     erpGrant = { operationalRole: 'operator', domainRole: 'credit_warning_acknowledger' };
     const noReason = await fetch(`${base}/invoices`, {
