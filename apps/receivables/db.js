@@ -297,11 +297,15 @@ export function ensureReceivablesSchema(db) {
         effective_to TEXT,
         changed_by TEXT NOT NULL,
         change_reason TEXT NOT NULL,
+        closed_by TEXT NOT NULL DEFAULT '',
+        close_reason TEXT NOT NULL DEFAULT '',
         created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
         CHECK (length(trim(changed_by)) > 0),
         CHECK (length(trim(change_reason)) > 0),
         CHECK (length(effective_from) = 10 AND date(effective_from) = effective_from),
         CHECK (effective_to IS NULL OR (length(effective_to) = 10 AND date(effective_to) = effective_to AND effective_to > effective_from)),
+        CHECK ((effective_to IS NULL AND closed_by = '' AND close_reason = '')
+          OR (effective_to IS NOT NULL AND length(trim(closed_by)) > 0 AND length(trim(close_reason)) > 0)),
         UNIQUE (ledger_id, version)
       );
       CREATE UNIQUE INDEX IF NOT EXISTS idx_ar_credit_limit_policy_current
@@ -337,6 +341,8 @@ export function ensureReceivablesSchema(db) {
         OR NEW.changed_by IS NOT OLD.changed_by
         OR NEW.change_reason IS NOT OLD.change_reason
         OR NEW.created_at IS NOT OLD.created_at
+        OR length(trim(NEW.closed_by)) = 0
+        OR length(trim(NEW.close_reason)) = 0
         OR length(NEW.effective_to) <> 10
         OR date(NEW.effective_to) IS NOT NEW.effective_to
         OR NEW.effective_to <= OLD.effective_from
