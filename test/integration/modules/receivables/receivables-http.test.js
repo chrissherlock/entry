@@ -542,13 +542,6 @@ test('Receivables credit policy API requires dedicated capabilities and records 
     assert.equal(invalidPolicy.status, 400);
     assert.equal((await invalidPolicy.json()).code, 'INVALID_CREDIT_LIMIT_POLICY_MODE');
 
-    const warningModeUnavailable = await fetch(`${base}/credit-limit-policies`, {
-      method: 'POST', headers: jsonHeaders('credit-policy-warning-not-yet-enabled'),
-      body: JSON.stringify({ mode: 'WARN_AND_ACKNOWLEDGE', effectiveFrom: today, reason: 'Warning workflow is not released yet' }),
-    });
-    assert.equal(warningModeUnavailable.status, 409);
-    assert.equal((await warningModeUnavailable.json()).code, 'CREDIT_LIMIT_POLICY_MODE_NOT_AVAILABLE');
-
     const approvalModeUnavailable = await fetch(`${base}/credit-limit-policies`, {
       method: 'POST', headers: jsonHeaders('credit-policy-approval-not-yet-enabled'),
       body: JSON.stringify({ mode: 'APPROVAL_REQUIRED', effectiveFrom: today, reason: 'Approval workflow is not released yet' }),
@@ -645,6 +638,160 @@ test('Receivables credit policy API requires dedicated capabilities and records 
     assert.equal(adminDuty.canManageCreditLimitPolicies, false);
     const adminDenied = await fetch(`${base}/credit-limit-policies`);
     assert.equal(adminDenied.status, 403);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    receivables.closeAll();
+  }
+});
+
+test('Receivables warning invoice path requires dedicated capability and records trusted acknowledgement', async () => {
+  let user = { id: 42, username: 'ar.warning', displayName: 'AR Warning Actor', role: 'ar_specialist' };
+  let erpGrant = null;
+  const app = express();
+  app.use(express.json());
+  const receivables = createReceivablesApp({
+    express,
+    inMemory: true,
+    requireAuth: (req, _res, next) => {
+      req.user = user;
+      if (erpGrant) req.ctx = { erpStore: { getUserGrants: () => ({ modules: { receivables: erpGrant } }) } };
+      next();
+    },
+    requireAppAccess: () => (_req, _res, next) => next(),
+    getLedgerId: () => 7,
+    resolveEntryLedger: () => ({ resolveLedger: () => ({ currency: 'AUD' }) }),
+    resolveEntryTax: () => ({
+      getTaxCodeVersion: (_ledgerId, code) => ({
+        taxCodeId: 1, versionId: 1, code, isActive: true,
+        appliesTo: 'sales', rateBps: 0, isRecoverable: false, reportCategory: 'standard',
+      }),
+    }),
+    idempotencyTtlMs: 5000,
+  });
+  app.use('/receivables', receivables);
+  const server = app.listen(0);
+  await new Promise((resolve) => server.once('listening', resolve));
+  const base = `http://127.0.0.1:${server.address().port}/receivables/api/v1`;
+  const today = new Date().toISOString().slice(0, 10);
+  const headers = (key) => ({
+    'Content-Type': 'application/json', 'X-Requested-With': 'fetch',
+    'Idempotency-Key': key,
+  });
+  try {
+    const customerResponse = await fetch(`${base}/customers`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+      body: JSON.stringify({ customerCode: 'HTTP-WARN', legalName: 'HTTP Warning Customer', creditLimitCents: 1000 }),
+    });
+    assert.equal(customerResponse.status, 201);
+    const customer = (await customerResponse.json()).customer;
+
+    erpGrant = { operationalRole: 'operator', domainRole: 'credit_analyst' };
+    const policyResponse = await fetch(`${base}/credit-limit-policies`, {
+      method: 'POST', headers: headers('http-warning-policy'),
+      body: JSON.stringify({
+        mode: 'WARN_AND_ACKNOWLEDGE', effectiveFrom: today,
+        reason: 'Enable warning acknowledgement for this HTTP acceptance fixture',
+      }),
+    });
+    assert.equal(policyResponse.status, 201);
+    assert.equal((await policyResponse.json()).policy.mode, 'WARN_AND_ACKNOWLEDGE');
+    const effectivePolicy = await (await fetch(`${base}/credit-limit-policies`)).json();
+    assert.equal(effectivePolicy.effectivePolicy.mode, 'WARN_AND_ACKNOWLEDGE');
+
+    erpGrant = { operationalRole: 'operator', domainRole: 'ar_billing_clerk' };
+    const spoofedAuthority = await fetch(`${base}/invoices`, {
+      method: 'POST', headers: headers('http-warning-spoofed-authority'),
+      body: JSON.stringify({
+        customerId: customer.id, invoiceNumber: 'HTTP-WARN-SPOOF', issueDate: today,
+        lines: [{ description: 'Spoofed warning permission', quantityMilli: 1000, unitPriceCents: 1500, taxCode: 'GST_FREE' }],
+        creditLimitWarningReason: 'Caller must not be able to self-assert warning authority.',
+        canAcknowledgeCreditLimitWarning: true,
+      }),
+    });
+    const spoofedBody = await spoofedAuthority.json();
+    assert.equal(spoofedAuthority.status, 403, JSON.stringify(spoofedBody));
+    assert.equal(spoofedBody.code, 'CREDIT_LIMIT_WARNING_CAPABILITY_REQUIRED');
+
+    erpGrant = { operationalRole: 'operator', domainRole: 'credit_warning_acknowledger' };
+    const noReason = await fetch(`${base}/invoices`, {
+      method: 'POST', headers: headers('http-warning-no-reason'),
+      body: JSON.stringify({
+        customerId: customer.id, invoiceNumber: 'HTTP-WARN-NO-REASON', issueDate: today,
+        lines: [{ description: 'Missing acknowledgement reason', quantityMilli: 1000, unitPriceCents: 1500, taxCode: 'GST_FREE' }],
+      }),
+    });
+    assert.equal(noReason.status, 400);
+    assert.equal((await noReason.json()).code, 'CREDIT_LIMIT_WARNING_REASON_REQUIRED');
+
+    const accepted = await fetch(`${base}/invoices`, {
+      method: 'POST', headers: headers('http-warning-accepted'),
+      body: JSON.stringify({
+        customerId: customer.id, invoiceNumber: 'HTTP-WARN-ACCEPTED', issueDate: today,
+        lines: [{ description: 'Warning acknowledged sale', quantityMilli: 1000, unitPriceCents: 1500, taxCode: 'GST_FREE' }],
+        creditLimitWarningReason: 'Credit committee reviewed current group exposure and accepted this invoice risk.',
+        actor: 'caller-spoofed-actor',
+      }),
+    });
+    assert.equal(accepted.status, 202);
+    const acceptedBody = await accepted.json();
+
+    const replay = await fetch(`${base}/invoices`, {
+      method: 'POST', headers: headers('http-warning-accepted'),
+      body: JSON.stringify({
+        customerId: customer.id, invoiceNumber: 'HTTP-WARN-ACCEPTED', issueDate: today,
+        lines: [{ description: 'Warning acknowledged sale', quantityMilli: 1000, unitPriceCents: 1500, taxCode: 'GST_FREE' }],
+        creditLimitWarningReason: 'Credit committee reviewed current group exposure and accepted this invoice risk.',
+        actor: 'caller-spoofed-actor',
+      }),
+    });
+    assert.equal(replay.status, 202);
+    assert.equal(replay.headers.get('idempotent-replayed'), 'true');
+    assert.equal((await replay.json()).invoice.id, acceptedBody.invoice.id);
+
+    const conflictingReplay = await fetch(`${base}/invoices`, {
+      method: 'POST', headers: headers('http-warning-accepted'),
+      body: JSON.stringify({
+        customerId: customer.id, invoiceNumber: 'HTTP-WARN-ACCEPTED', issueDate: today,
+        lines: [{ description: 'Changed invoice intent', quantityMilli: 1000, unitPriceCents: 1500, taxCode: 'GST_FREE' }],
+        creditLimitWarningReason: 'A different acknowledgement cannot replace the original reason.',
+      }),
+    });
+    assert.equal(conflictingReplay.status, 422);
+
+    const concurrentResponses = await Promise.all([1, 2].map((index) => fetch(`${base}/invoices`, {
+      method: 'POST', headers: headers(`http-warning-concurrent-${index}`),
+      body: JSON.stringify({
+        customerId: customer.id, invoiceNumber: `HTTP-WARN-CONCURRENT-${index}`, issueDate: today,
+        lines: [{ description: `Concurrent acknowledged sale ${index}`, quantityMilli: 1000, unitPriceCents: 1500, taxCode: 'GST_FREE' }],
+        creditLimitWarningReason: 'Credit committee reviewed current group exposure and accepted this invoice risk.',
+      }),
+    })));
+    assert.deepEqual(concurrentResponses.map((response) => response.status), [202, 202]);
+    const concurrentBodies = await Promise.all(concurrentResponses.map((response) => response.json()));
+
+    erpGrant = { operationalRole: 'operator', domainRole: 'credit_analyst' };
+    const concurrentAudit = [];
+    for (const body of concurrentBodies) {
+      const response = await fetch(`${base}/audit?subjectType=invoice&subjectId=${body.invoice.id}`);
+      assert.equal(response.status, 200);
+      const rows = (await response.json()).audit;
+      assert.equal(rows.length, 1);
+      concurrentAudit.push(rows[0]);
+    }
+    assert.deepEqual(
+      concurrentAudit.map((row) => row.after.creditLimitBreaches[0].projectedExposureCents).sort((a, b) => a - b),
+      [3000, 4500]
+    );
+
+    const auditResponse = await fetch(`${base}/audit?subjectType=invoice&subjectId=${acceptedBody.invoice.id}`);
+    assert.equal(auditResponse.status, 200);
+    const audit = (await auditResponse.json()).audit;
+    assert.equal(audit.length, 1);
+    assert.equal(audit[0].action, 'credit_limit.warning_acknowledged');
+    assert.equal(audit[0].actorId, 'user:42');
+    assert.equal(audit[0].reason, 'Credit committee reviewed current group exposure and accepted this invoice risk.');
+    assert.equal(audit[0].after.policy.mode, 'WARN_AND_ACKNOWLEDGE');
+    assert.equal(audit[0].after.creditLimitBreaches[0].projectedExposureCents, 1500);
   } finally {
     await new Promise((resolve) => server.close(resolve));
     receivables.closeAll();
