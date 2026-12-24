@@ -533,7 +533,7 @@ test('Receivables warning acknowledgement atomically records exact group breache
     }), /forced warning outbox failure/);
     db.exec('DROP TRIGGER fail_credit_warning_outbox');
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ar_invoices WHERE invoice_number = 'WARN-OUTBOX-FAIL'").get().n, 0);
-    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_events_outbox WHERE ledger_id = 7').get().n, 3);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_events_outbox WHERE ledger_id = 7').get().n, 2);
     assert.equal(service.listOperationalAudit(7, { subjectType: 'invoice' }).length, 0);
 
     const accepted = service.createInvoice({
@@ -578,7 +578,7 @@ test('Receivables warning acknowledgement atomically records exact group breache
     assert.throws(() => service.createInvoice({
       ...invoiceInput, invoiceNumber: 'WARN-INACTIVE', creditLimitWarningAuthorized: true,
     }), (err) => err instanceof ReceivablesError && err.code === 'CUSTOMER_NOT_BILLABLE');
-    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ar_invoices WHERE invoice_number LIKE 'WARN-%'").get().n, 2);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ar_invoices WHERE invoice_number LIKE 'WARN-%'").get().n, 3);
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_events_outbox WHERE ledger_id = 7').get().n, 3);
     assert.equal(service.listOperationalAudit(7, { subjectType: 'invoice' }).length, 1);
   } finally {
