@@ -1,5 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { Worker } from 'node:worker_threads';
 import { openReceivablesDatabase } from '../../../../apps/receivables/db.js';
 import {
   createReceivablesService,
@@ -3049,5 +3053,124 @@ test('Receivables approved credit exceptions revalidate and execute atomically',
     assert.equal(outboxCount(7), 2);
   } finally {
     service.close();
+  }
+});
+
+
+test('Receivables approved credit exception execution serializes competing worker connections', async () => {
+  const dataDir = mkdtempSync(path.join(tmpdir(), 'entry-credit-exception-race-'));
+  const databasePath = path.join(dataDir, 'receivables.db');
+  const db = openReceivablesDatabase(databasePath);
+  const service = createReceivablesService(db);
+  const today = new Date().toISOString().slice(0, 10);
+  const maker = { type: 'human', id: 'user:race.maker', label: 'Race Maker' };
+  const checker = { type: 'human', id: 'user:race.checker', label: 'Race Checker' };
+  let workers = [];
+  try {
+    db.prepare(`
+      INSERT INTO ar_credit_limit_policies (
+        ledger_id, version, mode, effective_from, changed_by, change_reason
+      ) VALUES (17, 1, 'APPROVAL_REQUIRED', ?, ?, ?)
+    `).run(today, 'user:race.policy', 'Seed worker concurrency policy');
+    const customer = service.createCustomer({
+      ledgerId: 17, customerCode: 'EXECUTION-WORKER-RACE',
+      legalName: 'Execution Worker Race Customer', creditLimitCents: 1000,
+    });
+    const request = service.prepareCreditLimitException({
+      ledgerId: 17, customerId: customer.id, invoiceNumber: 'EXECUTION-WORKER-RACE-001',
+      issueDate: today,
+      lines: [{ description: 'Worker race invoice', quantityMilli: 1000, unitPriceCents: 1500, taxCode: 'GST_FREE' }],
+      reason: 'Maker documented the customer order and reviewed current credit exposure.',
+      actor: maker, canPrepareCreditLimitException: true,
+    }).request;
+    service.decideCreditLimitException(17, request.id, 'APPROVE',
+      'Independent checker reviewed the exact invoice intent and current exposure.', checker);
+    service.close();
+
+    const workerSource = `
+      const { parentPort, workerData } = require('node:worker_threads');
+      (async () => {
+        const { openReceivablesDatabase } = await import(workerData.dbModule);
+        const { createReceivablesService } = await import(workerData.serviceModule);
+        const db = openReceivablesDatabase(workerData.databasePath);
+        const service = createReceivablesService(db);
+        parentPort.on('message', (message) => {
+          if (message !== 'execute') return;
+          try {
+            const result = service.executeApprovedCreditLimitException(
+              workerData.ledgerId, workerData.requestId, workerData.actor
+            );
+            parentPort.postMessage({
+              ok: true, invoiceId: result.invoice.id, replayed: result.replayed,
+            });
+          } catch (error) {
+            parentPort.postMessage({
+              ok: false, error: { name: error.name, message: error.message, code: error.code },
+            });
+          } finally {
+            service.close();
+          }
+        });
+        parentPort.postMessage({ ready: true });
+      })().catch((error) => parentPort.postMessage({
+        ready: false, error: { name: error.name, message: error.message },
+      }));
+    `;
+    const dbModule = new URL('../../../../apps/receivables/db.js', import.meta.url).href;
+    const serviceModule = new URL('../../../../apps/receivables/service.js', import.meta.url).href;
+    workers = [0, 1].map((index) => new Worker(workerSource, {
+      eval: true,
+      workerData: {
+        databasePath, dbModule, serviceModule, ledgerId: 17, requestId: request.id,
+        actor: { type: 'human', id: `user:race.executor.${index + 1}`, label: `Race Executor ${index + 1}` },
+      },
+    }));
+    const waitForWorkerMessage = (worker, predicate) => new Promise((resolve, reject) => {
+      const onMessage = (message) => {
+        if (!predicate(message)) return;
+        worker.off('message', onMessage);
+        worker.off('error', onError);
+        resolve(message);
+      };
+      const onError = (error) => {
+        worker.off('message', onMessage);
+        reject(error);
+      };
+      worker.on('message', onMessage);
+      worker.once('error', onError);
+    });
+    const ready = await Promise.all(workers.map((worker) =>
+      waitForWorkerMessage(worker, (message) => message.ready === true || message.ready === false)
+    ));
+    assert.deepEqual(ready, [{ ready: true }, { ready: true }]);
+    const resultsPromise = Promise.all(workers.map((worker) =>
+      waitForWorkerMessage(worker, (message) => message.ok === true || message.ok === false)
+    ));
+    workers.forEach((worker) => worker.postMessage('execute'));
+    const results = await resultsPromise;
+    assert.equal(results.every((result) => result.ok), true, JSON.stringify(results));
+    assert.equal(results[0].invoiceId, results[1].invoiceId);
+    assert.equal(results.filter((result) => result.replayed === false).length, 1);
+    assert.equal(results.filter((result) => result.replayed === true).length, 1);
+
+    const verifyDb = openReceivablesDatabase(databasePath);
+    try {
+      assert.equal(verifyDb.prepare(
+        "SELECT COUNT(*) AS n FROM ar_invoices WHERE ledger_id = 17 AND invoice_type = 'INVOICE'"
+      ).get().n, 1);
+      assert.equal(verifyDb.prepare(
+        "SELECT COUNT(*) AS n FROM ar_invoice_lines l JOIN ar_invoices i ON i.id = l.invoice_id WHERE i.ledger_id = 17 AND i.invoice_type = 'INVOICE'"
+      ).get().n, 1);
+      assert.equal(verifyDb.prepare(
+        "SELECT COUNT(*) AS n FROM ar_events_outbox WHERE ledger_id = 17 AND event_type = 'AR_INVOICE_POSTED'"
+      ).get().n, 1);
+      assert.equal(service.getCreditLimitExceptionRequest(17, request.id).status, 'APPROVED');
+    } finally {
+      verifyDb.close();
+    }
+  } finally {
+    service.close();
+    await Promise.all(workers.map((worker) => worker.terminate()));
+    rmSync(dataDir, { recursive: true, force: true });
   }
 });
