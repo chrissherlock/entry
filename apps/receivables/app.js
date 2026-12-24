@@ -302,6 +302,26 @@ export function createReceivablesApp({
       } catch (err) { handleError(res, req, err); }
     });
 
+  router.post('/api/v1/credit-limit-exception-requests',
+    requireCapability('receivables:credit_limit:prepare_exception'),
+    requireFinancialIdempotencyKey,
+    (req, res) => {
+      try {
+        const { service } = getContext(req);
+        const result = service.prepareCreditLimitException({
+          ...(req.body || {}),
+          ledgerId: ledgerIdFor(req),
+          entityId: req.headers['x-entity-id'] || req.body?.entityId || 'default',
+          requestId: req.requestId || '',
+          actor: auditActorFor(req),
+          traceId: auditTraceId(),
+          reason: req.body?.reason,
+          canPrepareCreditLimitException: hasCapability(req, 'receivables:credit_limit:prepare_exception'),
+        });
+        res.status(202).json({ ...result, requestId: req.requestId || null });
+      } catch (err) { handleError(res, req, err); }
+    });
+
   router.get('/api/v1/customers', (req, res) => {
     try {
       const { service } = getContext(req);

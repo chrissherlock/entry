@@ -2282,3 +2282,118 @@ test('Receivables warning acknowledgement snapshots pending and partially paid d
     service.close();
   }
 });
+
+
+test('Receivables approval-required preparation persists immutable request without invoice or Books event', () => {
+  const db = openReceivablesDatabase(':memory:');
+  const today = '2026-12-24';
+  const service = createReceivablesService(db, { now: () => `${today}T12:00:00.000Z` });
+  const manager = {
+    type: 'human', id: 'user:exception.policy.manager', label: 'Credit Policy Manager',
+    role: 'credit_analyst', duty: 'operational',
+  };
+  const preparer = {
+    type: 'human', id: 'user:exception.preparer', label: 'Credit Exception Preparer',
+    role: 'credit_exception_preparer', duty: 'operational',
+  };
+  try {
+    // Seed the policy row directly for this service-level fixture. The
+    // production policy-management API intentionally keeps APPROVAL_REQUIRED
+    // disabled until the complete independent-checker lifecycle ships.
+    db.prepare(`
+      INSERT INTO ar_credit_limit_policies (
+        ledger_id, version, mode, effective_from, changed_by, change_reason
+      ) VALUES (?, ?, ?, ?, ?, ?)
+    `).run(
+      1, 1, 'APPROVAL_REQUIRED', today, manager.id,
+      'Service test fixture for the maker-side preparation path'
+    );
+    const customer = service.createCustomer({
+      customerCode: 'EXCEPTION-PREPARE', legalName: 'Exception Preparation Customer',
+      creditLimitCents: 1000,
+    });
+    const input = {
+      ledgerId: 1, customerId: customer.id, invoiceNumber: 'EXCEPTION-PREPARE-001',
+      issueDate: today, dueDate: '2027-01-23', currency: 'AUD',
+      lines: [{
+        description: 'Service requiring independent credit approval',
+        quantityMilli: 1000, unitPriceCents: 1500, taxCode: 'GST_FREE',
+      }],
+      actor: preparer, reason: 'Purchase order and customer exposure reviewed by preparer.',
+      canPrepareCreditLimitException: true,
+      requestId: 'request-exception-prepare-001', traceId: 'trace-exception-prepare-001',
+    };
+
+    const result = service.prepareCreditLimitException(input);
+    assert.equal(result.request.status, 'PENDING_APPROVAL');
+    assert.equal(result.request.preparedBy, preparer.id);
+    assert.equal(result.request.policyVersion, 1);
+    assert.equal(result.request.invoiceSnapshot.totalCents, 1500);
+    assert.equal(result.request.invoiceSnapshot.lines[0].taxCode, 'GST_FREE');
+    assert.equal(result.request.breachSnapshot.length, 1);
+    assert.equal(result.request.reason, input.reason);
+    assert.equal(service.listInvoices(1, { customerId: customer.id }).length, 0);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_events_outbox').get().n, 0);
+
+    assert.throws(
+      () => service.prepareCreditLimitException({ ...input, invoiceNumber: 'EXCEPTION-NO-CAPABILITY', canPrepareCreditLimitException: false }),
+      (err) => err instanceof ReceivablesError && err.status === 403 &&
+        err.code === 'CREDIT_EXCEPTION_PREPARATION_CAPABILITY_REQUIRED'
+    );
+    assert.throws(
+      () => service.prepareCreditLimitException({
+        ...input, invoiceNumber: 'EXCEPTION-NON-HUMAN',
+        actor: { type: 'service_token', id: 'token:exception.preparer' },
+      }),
+      (err) => err instanceof ReceivablesError && err.status === 403 &&
+        err.code === 'CREDIT_EXCEPTION_HUMAN_REQUIRED'
+    );
+    assert.throws(
+      () => service.prepareCreditLimitException({
+        ...input, invoiceNumber: 'EXCEPTION-NO-BREACH',
+        lines: [{ description: 'Within limit', quantityMilli: 1000, unitPriceCents: 500, taxCode: 'GST_FREE' }],
+      }),
+      (err) => err instanceof ReceivablesError && err.status === 409 &&
+        err.code === 'CREDIT_EXCEPTION_NOT_REQUIRED'
+    );
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_credit_exception_requests').get().n, 1);
+
+    db.exec(`
+      CREATE TRIGGER fail_credit_exception_prepare_audit
+      BEFORE INSERT ON ar_operational_audit
+      WHEN NEW.action = 'credit_limit.exception.prepared'
+      BEGIN SELECT RAISE(ABORT, 'forced credit exception preparation audit failure'); END;
+    `);
+    assert.throws(
+      () => service.prepareCreditLimitException({ ...input, invoiceNumber: 'EXCEPTION-AUDIT-FAILURE' }),
+      /forced credit exception preparation audit failure/
+    );
+    db.exec('DROP TRIGGER fail_credit_exception_prepare_audit');
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_credit_exception_requests').get().n, 1,
+      'request insert must roll back if its audit evidence cannot be committed');
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_events_outbox').get().n, 0);
+
+    const audit = service.listOperationalAudit(1, {
+      subjectType: 'credit_limit_exception_request', subjectId: result.request.id,
+    });
+    assert.equal(audit.length, 1);
+    assert.equal(audit[0].action, 'credit_limit.exception.prepared');
+    assert.equal(audit[0].actorId, preparer.id);
+
+    assert.throws(
+      () => service.prepareCreditLimitException(input),
+      (err) => err instanceof ReceivablesError && err.status === 409 &&
+        err.code === 'CREDIT_EXCEPTION_ALREADY_EXISTS'
+    );
+    const stored = db.prepare(
+      'SELECT status, invoice_snapshot_json AS invoiceSnapshot, breach_snapshot_json AS breachSnapshot FROM ar_credit_exception_requests WHERE id = ?'
+    ).get(result.request.id);
+    assert.equal(stored.status, 'PENDING_APPROVAL');
+    assert.equal(JSON.parse(stored.invoiceSnapshot).invoiceNumber, 'EXCEPTION-PREPARE-001');
+    assert.equal(JSON.parse(stored.breachSnapshot).length, 1);
+    assert.equal(service.listInvoices(1, { customerId: customer.id }).length, 0);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_events_outbox').get().n, 0);
+  } finally {
+    service.close();
+  }
+});
