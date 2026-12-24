@@ -919,6 +919,34 @@ test('Receivables approval-required exception API enforces maker-checker, tenant
     assert.equal((await (await fetch(`${base}/invoices?customerId=${customer.id}`)).json()).invoices.length, 0);
     assert.equal((await (await fetch(`${base}/outbox`)).json()).events.length, 0);
 
+    // Ordinary invoice creation cannot forge the internal approval/preparation
+    // context, even when the caller knows a pending request ID and exact intent.
+    identity(16, 'ar_billing_clerk');
+    const spoofedApproval = await fetch(`${base}/invoices`, {
+      method: 'POST', headers: headers('http-exception-spoofed-approval'),
+      body: JSON.stringify({
+        ...requestBody.invoice,
+        approvedCreditLimitException: { requestId: prepared.id },
+        creditLimitExceptionPreparation: { reason: requestBody.reason, canPrepare: true },
+      }),
+    });
+    assert.equal(spoofedApproval.status, 409);
+    assert.equal((await spoofedApproval.json()).code, 'CREDIT_LIMIT_EXCEPTION_INVOICE_RESERVED');
+    const spoofedPreparation = await fetch(`${base}/invoices`, {
+      method: 'POST', headers: headers('http-exception-spoofed-preparation'),
+      body: JSON.stringify({
+        ...invoice(customer.id, 'HTTP-EXCEPTION-SPOOF-002'),
+        approvedCreditLimitException: { requestId: prepared.id },
+        creditLimitExceptionPreparation: { reason: requestBody.reason, canPrepare: true },
+      }),
+    });
+    assert.equal(spoofedPreparation.status, 409);
+    assert.equal((await spoofedPreparation.json()).code, 'CREDIT_LIMIT_EXCEEDED');
+    assert.equal((await (await fetch(`${base}/credit-limit-exceptions/pending`, {
+      headers: headers(),
+    })).json().requests.length, 0,
+    'billing-only role must not create exception requests');
+
     const preparerCannotList = await fetch(`${base}/credit-limit-exceptions/pending`);
     assert.equal(preparerCannotList.status, 403);
     identity(14, 'ar_approver', 'approver');
