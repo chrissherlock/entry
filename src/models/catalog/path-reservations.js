@@ -400,12 +400,20 @@ export function createCatalogPathReservations({ catalogDb, withCatalogTransactio
     return generation ? Object.freeze({ ...generation, operationReused: true }) : null;
   }
 
-  function transition({ generationId, erpGuid: rawErpGuid, action, cleanupProof } = {}) {
+  function transitionInTransaction({ generationId, erpGuid: rawErpGuid, action, cleanupProof } = {}) {
     const cleanGenerationId = cleanIdentity(generationId, 'Generation ID');
     const erpGuid = cleanIdentity(rawErpGuid, 'ERP GUID');
     const now = new Date().toISOString();
 
-    return withCatalogTransaction(() => {
+    if (!catalogDb.isTransaction) {
+      throw new CatalogPathReservationError(
+        'TRANSACTION_REQUIRED',
+        'This path-generation transition must run inside a caller-owned Catalog transaction.',
+        409,
+      );
+    }
+
+    {
       const generation = readGenerationInTransaction(catalogDb, cleanGenerationId, erpGuid);
       if (!generation) {
         throw new CatalogPathReservationError('GENERATION_NOT_FOUND', 'Catalog path generation was not found for this ERP identity.', 404);
@@ -511,7 +519,11 @@ export function createCatalogPathReservations({ catalogDb, withCatalogTransactio
         throw new CatalogPathReservationError('STALE_GENERATION_STATE', 'Catalog path generation changed during transition.', 409);
       }
       return readGenerationInTransaction(catalogDb, cleanGenerationId, erpGuid);
-    });
+    }
+  }
+
+  function transition(args = {}) {
+    return withCatalogTransaction(() => transitionInTransaction(args));
   }
 
   function releaseProvisioning({ generationId, erpGuid: rawErpGuid, cleanupProof } = {}) {
@@ -845,5 +857,5 @@ export function createCatalogPathReservations({ catalogDb, withCatalogTransactio
     }
   }
 
-  return Object.freeze({ acquire, read, readByOperationKey, transition, releaseProvisioning, acquireMutationClaim, runFencedMutation, completeCleanupMutationClaim, markMutationManualRepair, releaseMutationClaim, readMutationClaim });
+  return Object.freeze({ acquire, read, readByOperationKey, transition, transitionInTransaction, releaseProvisioning, acquireMutationClaim, runFencedMutation, completeCleanupMutationClaim, markMutationManualRepair, releaseMutationClaim, readMutationClaim });
 }

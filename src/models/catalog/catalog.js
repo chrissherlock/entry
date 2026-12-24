@@ -5803,17 +5803,15 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     // audit is repeated once more under the mutation claim in the executor.
     const trustManifest = refreshSystemCleanupTrustManifest(cleanupPlan) || initialTrustManifest;
 
-    // Fence the generation before removing its operational row. A live
-    // restore-overwrite claim must finish (or expire) before deletion intent
-    // can make the generation unavailable.
-    pathReservations.transition({
-      generationId: cleanupPlan.generationId,
-      erpGuid: cleanupPlan.erpGuid,
-      action: 'cleanup_pending',
-    });
-
+    // The path-generation fence and Catalog deletion intent are one commit.
+    // This prevents cleanup_pending from surviving a failed metadata/audit write.
     catalogDb.exec('BEGIN IMMEDIATE');
     try {
+      pathReservations.transitionInTransaction({
+        generationId: cleanupPlan.generationId,
+        erpGuid: cleanupPlan.erpGuid,
+        action: 'cleanup_pending',
+      });
       catalogDb
         .prepare('UPDATE catalog_settings SET default_system_id = NULL, updated_at = ? WHERE id = 1 AND default_system_id = ?')
         .run(utcNowIso(), sys.id);
@@ -5828,15 +5826,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       catalogDb.exec('COMMIT');
     } catch (err) {
       catalogDb.exec('ROLLBACK');
-      try {
-        pathReservations.transition({
-          generationId: cleanupPlan.generationId,
-          erpGuid: cleanupPlan.erpGuid,
-          action: 'manual_repair',
-        });
-      } catch {
-        // The generation remains reserved even if the diagnostic transition fails.
-      }
+      // The generation transition rolled back with the Catalog intent. Do not
+      // move it to manual_repair: the original active reservation is intact.
       throw err;
     }
 
