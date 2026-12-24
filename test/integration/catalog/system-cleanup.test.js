@@ -638,3 +638,61 @@ test('Issue #783: deleteSystem cannot overtake an active restore-overwrite gener
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+
+test('Issue #783: generation-only cleanup completes after operational system and module rows are removed', async () => {
+  const dataDir = makeTempDir('entry-generation-only-cleanup-');
+  let catalog = null;
+  try {
+    catalog = createCatalog(dataDir, { skipAutoSeed: true });
+    const system = catalog.createSystem({
+      name: 'Generation Only Cleanup',
+      provisionModulesNow: false,
+    }, 'admin');
+    const generationId = system.pathGenerationId;
+    const erpGuid = system.erpGuid;
+    const systemDir = path.join(dataDir, 'systems', system.slug);
+    const booksDbPath = path.join(dataDir, 'systems', system.dbFilename);
+    const erpDir = path.join(dataDir, 'erps', erpGuid);
+
+    catalog.pathReservations.transition({
+      generationId,
+      erpGuid,
+      action: 'cleanup_pending',
+    });
+    catalog.catalogDb.exec('BEGIN IMMEDIATE');
+    try {
+      catalog.catalogDb.prepare('DELETE FROM erp_modules WHERE erp_guid = ?').run(erpGuid);
+      catalog.catalogDb.prepare('DELETE FROM systems WHERE id = ?').run(system.id);
+      catalog.catalogDb.exec('COMMIT');
+    } catch (error) {
+      catalog.catalogDb.exec('ROLLBACK');
+      throw error;
+    }
+    assert.equal(catalog.getSystemById(system.id), null);
+
+    const retired = catalog.cleanupSystemGeneration({
+      generationId,
+      erpGuid,
+      ownerId: 'durable-cleanup-job-worker-1',
+    });
+    assert.equal(retired.lifecycleState, 'retired');
+    assert.ok(retired.claims.every((claim) => claim.state === 'tombstoned'));
+    assert.equal(fs.existsSync(systemDir), false);
+    assert.equal(fs.existsSync(booksDbPath), false);
+    assert.equal(fs.existsSync(erpDir), false);
+    const mutationClaim = catalog.pathReservations.readMutationClaim({ generationId });
+    assert.equal(mutationClaim.ownerId, null);
+    assert.equal(mutationClaim.fencingToken, 1);
+
+    const retried = catalog.cleanupSystemGeneration({
+      generationId,
+      erpGuid,
+      ownerId: 'durable-cleanup-job-worker-retry',
+    });
+    assert.equal(retried.lifecycleState, 'retired', 'a retry after terminal commit must be idempotent');
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
