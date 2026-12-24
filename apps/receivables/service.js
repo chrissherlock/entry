@@ -98,6 +98,8 @@ export function calculateInvoiceLineTotalCents(quantityMilli, unitPriceCents) {
 }
 
 export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', getTaxCodeVersion = null, now = utcNowIso } = {}) {
+  // Internal transaction authority cannot be supplied through HTTP JSON payloads.
+  const CREDIT_EXCEPTION_INTERNAL_TOKEN = Symbol('receivables-credit-exception-internal');
   function appendOperationalAudit({
     ledgerId, entityId = 'default', actor, action, subjectType, subjectId,
     customerId = null, outboxId = null, requestId = '', traceId = '', reason = '',
@@ -854,6 +856,10 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
 
     try {
       return withTransaction(db, () => {
+        const isCreditExceptionPreparation =
+          creditLimitExceptionPreparation?.token === CREDIT_EXCEPTION_INTERNAL_TOKEN;
+        const isApprovedCreditException =
+          approvedCreditLimitException?.token === CREDIT_EXCEPTION_INTERNAL_TOKEN;
         // Re-read all credit controls after BEGIN IMMEDIATE. The initial
         // validation above is only a fast failure path; this is the
         // authoritative check protected by the tenant database write lock.
@@ -870,7 +876,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
           WHERE ledger_id = ? AND invoice_number = ? AND status = 'PENDING_APPROVAL'
         `).get(Number(ledgerId || 1), number);
         if (invoiceNumberReserved &&
-            Number(invoiceNumberReserved.id) !== Number(approvedCreditLimitException?.requestId || 0)) {
+            Number(invoiceNumberReserved.id) !== Number(isApprovedCreditException ? approvedCreditLimitException.requestId : 0)) {
           throw new ReceivablesError(
             'This invoice number is reserved by a pending credit-exception request.',
             409, 'CREDIT_LIMIT_EXCEPTION_INVOICE_RESERVED'
@@ -908,13 +914,13 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
             taxReportCategory: line.taxReportCategory ?? null,
           })),
         };
-        if (creditLimitExceptionPreparation && creditLimitBreaches.length === 0) {
+        if (isCreditExceptionPreparation && creditLimitBreaches.length === 0) {
           throw new ReceivablesError(
             'The proposed invoice does not currently breach a configured credit limit; no exception request is required.',
             409, 'CREDIT_LIMIT_EXCEPTION_NOT_REQUIRED'
           );
         }
-        if (approvedCreditLimitException && creditLimitBreaches.length === 0) {
+        if (isApprovedCreditException && creditLimitBreaches.length === 0) {
           throw new ReceivablesError(
             'The approved credit exception is stale because the proposed invoice no longer breaches a configured limit.',
             409, 'CREDIT_LIMIT_EXCEPTION_STALE'
@@ -925,7 +931,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
         if (creditLimitBreaches.length) {
           const policy = getEffectiveCreditLimitPolicy(ledgerId);
           if (policy.mode === 'APPROVAL_REQUIRED') {
-            if (creditLimitExceptionPreparation) {
+            if (isCreditExceptionPreparation) {
               if (!creditLimitExceptionPreparation.canPrepare) {
                 throw new ReceivablesError(
                   'A dedicated credit-exception preparation capability is required.',
@@ -977,7 +983,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
               return { exceptionRequest: creditExceptionRequestRow(request) };
             }
 
-            if (approvedCreditLimitException) {
+            if (isApprovedCreditException) {
               const request = db.prepare(`
                 SELECT id, ledger_id AS ledgerId, customer_id AS customerId,
                   invoice_number AS invoiceNumber, policy_id AS policyId,
@@ -1010,13 +1016,13 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
               );
             }
           } else {
-            if (creditLimitExceptionPreparation) {
+            if (isCreditExceptionPreparation) {
               throw new ReceivablesError(
                 'The effective credit policy is not APPROVAL_REQUIRED; a pending approval request cannot be prepared.',
                 409, 'CREDIT_LIMIT_POLICY_MODE_NOT_AVAILABLE'
               );
             }
-            if (approvedCreditLimitException) {
+            if (isApprovedCreditException) {
               throw new ReceivablesError(
                 'The pending credit-exception request is stale because its approval policy is no longer effective.',
                 409, 'CREDIT_LIMIT_EXCEPTION_STALE'
@@ -1068,7 +1074,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
               invoiceIntent,
             };
           }
-        } else if (approvedCreditLimitException || creditLimitExceptionPreparation) {
+        } else if (isApprovedCreditException || isCreditExceptionPreparation) {
           throw new ReceivablesError(
             'A credit-exception request or approval requires a current configured limit breach.',
             409, 'CREDIT_LIMIT_EXCEPTION_NOT_REQUIRED'
@@ -1175,7 +1181,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
       requestId,
       traceId,
       actor,
-      creditLimitExceptionPreparation: { reason, canPrepare },
+      creditLimitExceptionPreparation: { reason, canPrepare, token: CREDIT_EXCEPTION_INTERNAL_TOKEN },
     });
   }
 
@@ -1319,7 +1325,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
           requestId: operationRequestId || request.requestId,
           traceId,
           actor: principal,
-          approvedCreditLimitException: { requestId: id },
+          approvedCreditLimitException: { requestId: id, token: CREDIT_EXCEPTION_INTERNAL_TOKEN },
         });
       } catch (err) {
         if (err instanceof ReceivablesError && err.code === 'CREDIT_LIMIT_EXCEPTION_STALE') {
