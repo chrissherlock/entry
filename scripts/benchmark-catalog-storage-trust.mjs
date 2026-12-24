@@ -171,7 +171,7 @@ export function runCatalogStorageTrustBenchmark({ profileName = 'baseline', insp
     const counter = { aclInspectorInvocations: 0 };
     const runner = createCountedRunner(counter);
     const platform = process.platform;
-    const effectiveInspectionMode = platform === 'linux' ? inspectionMode : 'single';
+    const effectiveInspectionMode = ['linux', 'darwin'].includes(platform) ? inspectionMode : 'single';
     let auditor;
     if (platform === 'linux') {
       auditor = createCatalogStorageTrustAuditor({
@@ -238,7 +238,7 @@ export function runCatalogStorageTrustBenchmark({ profileName = 'baseline', insp
       rssBytesAfterAudit: process.memoryUsage().rss,
       fixtureRetained: keep,
       dataDir,
-      notes: 'Uses the production createCatalogStorageTrustAuditor and real platform ACL inspector. Linux single mode invokes getfacl once per object; batch mode batches already-lstat-ed siblings after each parent directory has been inspected. macOS continues to use its native per-object ls -lde inspector in both modes. The benchmark explicitly raises maxObjects only for this measurement; it does not change the production default of 100,000.',
+      notes: 'Uses the production createCatalogStorageTrustAuditor and real platform ACL inspector. Linux single mode invokes getfacl once per object; batch mode batches already-lstat-ed siblings after each parent directory has been inspected. macOS batch mode groups already-lstat-ed objects into bounded ls -lde calls; single mode retains one process per object. The benchmark explicitly raises maxObjects only for this measurement; it does not change the production default of 100,000.',
     });
     return report;
   } finally {
