@@ -1221,8 +1221,13 @@ test('Receivables approved credit exception execution API is capability-gated, i
     assert.equal(executed.request.status, 'APPROVED');
     assert.equal(executed.request.decidedBy, checker.id);
     assert.equal(executed.request.invoiceId, executed.invoice.id);
-    assert.equal(executed.invoice.createdBy, checker.id,
-      'execution attribution must come from the authenticated principal, not body actor claims');
+    const verifyDb = openReceivablesDatabase(databasePath);
+    try {
+      assert.equal(verifyDb.prepare('SELECT created_by AS createdBy FROM ar_invoices WHERE id = ?').get(executed.invoice.id).createdBy, checker.id,
+        'execution attribution must come from the authenticated principal, not body actor claims');
+    } finally {
+      verifyDb.close();
+    }
 
     const replay = await fetch(`${base}/credit-limit-exception-requests/${prepared.id}/execute`, {
       method: 'POST', headers: headers('http-execution-001'),
