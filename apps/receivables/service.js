@@ -209,7 +209,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
   }
 
   function listCreditLimitExceptionRequests(ledgerId = 1, {
-    status = 'PENDING_APPROVAL', customerId = null, limit = 100,
+    status = 'PENDING_APPROVAL', customerId = null, limit = 100, offset = 0,
   } = {}) {
     const ledger = positiveInteger(ledgerId, 'ledgerId', { min: 1, max: Number.MAX_SAFE_INTEGER });
     const clauses = ['ledger_id = ?'];
@@ -224,7 +224,12 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
       clauses.push('customer_id = ?');
       params.push(positiveInteger(customerId, 'customerId', { min: 1, max: Number.MAX_SAFE_INTEGER }));
     }
-    params.push(Math.min(200, Math.max(1, Number(limit || 100))));
+    const cleanLimit = positiveInteger(limit || 100, 'limit', { min: 1, max: 200 });
+    const cleanOffset = Number(offset || 0);
+    if (!Number.isSafeInteger(cleanOffset) || cleanOffset < 0) {
+      throw new ReceivablesError('offset must be a non-negative integer.', 400, 'INVALID_CREDIT_EXCEPTION_OFFSET');
+    }
+    params.push(cleanLimit, cleanOffset);
     return db.prepare(`
       SELECT id, ledger_id AS ledgerId, entity_id AS entityId,
         customer_id AS customerId, invoice_number AS invoiceNumber,
@@ -236,7 +241,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
         request_id AS requestId, trace_id AS traceId, created_at AS createdAt
       FROM ar_credit_exception_requests
       WHERE ${clauses.join(' AND ')}
-      ORDER BY prepared_at DESC, id DESC LIMIT ?
+      ORDER BY prepared_at DESC, id DESC LIMIT ? OFFSET ?
     `).all(...params).map(creditExceptionRequestRow);
   }
 
@@ -684,7 +689,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     const id = positiveInteger(requestId, 'requestId', { min: 1, max: Number.MAX_SAFE_INTEGER });
     return withTransaction(db, () => {
       const request = db.prepare(`
-        SELECT id, customer_id AS customerId, prepared_by AS preparedBy,
+        SELECT id, entity_id AS entityId, customer_id AS customerId, prepared_by AS preparedBy,
           status, invoice_number AS invoiceNumber, policy_id AS policyId,
           policy_version AS policyVersion, invoice_snapshot_json AS invoiceSnapshotJson,
           breach_snapshot_json AS breachSnapshotJson
@@ -707,7 +712,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
         throw new ReceivablesError('The credit exception request was already decided; reload and retry.', 409, 'CREDIT_EXCEPTION_REQUEST_NOT_PENDING');
       }
       appendOperationalAudit({
-        ledgerId: ledger, entityId, actor: principal,
+        ledgerId: ledger, entityId: String(request.entityId || entityId || 'default'), actor: principal,
         action: 'credit_limit.exception.rejected', subjectType: 'credit_exception_request',
         subjectId: id, customerId: Number(request.customerId),
         requestId: decisionRequestId, traceId, reason: cleanReason,
