@@ -5314,14 +5314,18 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     }
   }
 
-  function buildSystemCleanupPlan(sys) {
+  function buildSystemCleanupPlan(sys, generationOverride = null) {
     if (!sys) return null;
-    const generation = readSystemPathGeneration(sys, { required: true });
-    if (generation.lifecycleState !== 'active' ||
-        generation.claims.some((claim) => claim.state !== 'active')) {
-      throw new LedgerError('Only an active, completely claimed path generation can be deleted.', 409);
+    const generation = generationOverride || readSystemPathGeneration(sys, { required: true });
+    const expectedClaimState = generation.lifecycleState === 'active'
+      ? 'active'
+      : generation.lifecycleState === 'cleanup_pending'
+        ? 'cleanup_pending'
+        : null;
+    if (!expectedClaimState || generation.claims.some((claim) => claim.state !== expectedClaimState)) {
+      throw new LedgerError('The path generation is not in a complete active or cleanup-pending state for deletion.', 409);
     }
-    assertSystemBaseReservation(sys, generation);
+    assertSystemBaseReservation(sys, generation, [expectedClaimState]);
 
     const expected = [];
     const addTarget = (targetRole, relativePath, moduleGuid = null, moduleType = null) => {
@@ -5378,8 +5382,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
     const resolvedClaims = expected.map((target) => {
       const claim = claimsByKey.get(claimKey(target));
-      if (!claim || claim.state !== 'active' || !claim.claimId) {
-        throw new LedgerError('A cleanup target is not actively owned by this path generation.', 409);
+      if (!claim || claim.state !== expectedClaimState || !claim.claimId) {
+        throw new LedgerError('A cleanup target is not owned by the required path-generation lifecycle.', 409);
       }
       const isDirectory = ['system-directory', 'attachments-directory', 'erp-directory'].includes(claim.targetRole);
       const absolutePath = isDirectory
@@ -5420,9 +5424,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const moduleDatabaseClaims = resolvedClaims.filter((claim) =>
       claim.targetRole === 'module-database' || claim.targetRole === 'module-database-legacy-alias'
     );
-    const appDbPaths = moduleDatabaseClaims
-      .filter((claim) => claim.targetRole === 'module-database' || claim.targetRole === 'module-database-legacy-alias')
-      .map((claim) => claim.absolutePath);
+    const appDbPaths = moduleDatabaseClaims.map((claim) => claim.absolutePath);
     const appDbMutationPaths = resolvedClaims
       .filter((claim) => claim.targetRole.startsWith('module-database'))
       .map((claim) => claim.absolutePath);
@@ -5467,6 +5469,39 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       trustTargets: Object.freeze([...directoryTargets, ...fileTargets]),
       optionalTrustTargets: Object.freeze(optionalTrustTargets),
     });
+  }
+
+  function buildSystemCleanupPlanFromGeneration(generation) {
+    if (!generation || generation.lifecycleState !== 'cleanup_pending') {
+      throw new LedgerError('Generation-only cleanup requires a cleanup-pending path generation.', 409);
+    }
+    const claimForRole = (role) => generation.claims.find((claim) => claim.targetRole === role);
+    const systemDirectory = claimForRole('system-directory');
+    const attachmentsDirectory = claimForRole('attachments-directory');
+    const booksDatabase = claimForRole('books-database');
+    const erpDatabase = claimForRole('erp-database');
+    if (!systemDirectory || !attachmentsDirectory || !booksDatabase || !erpDatabase) {
+      throw new LedgerError('The cleanup-pending generation has an incomplete immutable target manifest.', 409);
+    }
+    const slug = path.posix.basename(systemDirectory.relativePath);
+    if (!slug || path.posix.dirname(systemDirectory.relativePath) !== 'systems') {
+      throw new LedgerError('The immutable system-directory claim is not a direct child of systems/.', 409);
+    }
+    const syntheticSystem = {
+      pathGenerationId: generation.generationId,
+      erpGuid: generation.erpGuid,
+      slug,
+      attachmentsDirname: path.posix.relative('systems', attachmentsDirectory.relativePath),
+      dbFilename: path.posix.relative('systems', booksDatabase.relativePath),
+      erpDbFilename: erpDatabase.relativePath,
+      modules: [
+        { moduleType: 'books', moduleGuid: booksDatabase.moduleGuid },
+        ...generation.claims
+          .filter((claim) => claim.targetRole === 'module-database')
+          .map((claim) => ({ moduleType: claim.moduleType, moduleGuid: claim.moduleGuid })),
+      ],
+    };
+    return buildSystemCleanupPlan(syntheticSystem, generation);
   }
 
   function hasCompleteStorageTrustManifest(targets, optionalTargets, manifest) {
