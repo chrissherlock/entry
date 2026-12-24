@@ -176,6 +176,7 @@ export function runCatalogStorageTrustBenchmark({ profileName = 'baseline', insp
     const counter = { aclInspectorInvocations: 0, aclInspectorDurationMs: 0 };
     const fsMetrics = { lstatCalls: 0, lstatDurationMs: 0, readdirCalls: 0, readdirDurationMs: 0 };
     const fsApi = {
+      ...fs,
       realpathSync: (...args) => fs.realpathSync(...args),
       lstatSync: (...args) => {
         const startedAt = performance.now();
