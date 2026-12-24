@@ -2397,3 +2397,120 @@ test('Receivables approval-required preparation persists immutable request witho
     service.close();
   }
 });
+
+
+test('Receivables credit exception review is ledger-scoped, read-only and keyset-paginated', () => {
+  const db = openReceivablesDatabase(':memory:');
+  const today = '2026-12-24';
+  const service = createReceivablesService(db, { now: () => `${today}T12:00:00.000Z` });
+  const manager = {
+    type: 'human', id: 'user:review.policy.manager', label: 'Credit Policy Manager',
+    role: 'credit_analyst', duty: 'operational',
+  };
+  const maker = {
+    type: 'human', id: 'user:review.maker', label: 'Credit Exception Maker',
+    role: 'credit_exception_preparer', duty: 'operational',
+  };
+  try {
+    for (const ledgerId of [7, 8]) {
+      db.prepare(`
+        INSERT INTO ar_credit_limit_policies (
+          ledger_id, version, mode, effective_from, changed_by, change_reason
+        ) VALUES (?, 1, 'APPROVAL_REQUIRED', ?, ?, ?)
+      `).run(
+        ledgerId, today, manager.id,
+        'Isolated review API service fixture policy'
+      );
+    }
+    const customer = service.createCustomer({
+      ledgerId: 7, customerCode: 'REVIEW-CUSTOMER', legalName: 'Review Queue Customer',
+      creditLimitCents: 1000,
+    });
+    const otherLedgerCustomer = service.createCustomer({
+      ledgerId: 8, customerCode: 'REVIEW-CUSTOMER', legalName: 'Other Ledger Review Customer',
+      creditLimitCents: 1000,
+    });
+    const prepare = (invoiceNumber, ledgerId = 7, customerId = customer.id) =>
+      service.prepareCreditLimitException({
+        ledgerId, customerId, invoiceNumber, issueDate: today,
+        lines: [{
+          description: 'Proposed invoice for checker review',
+          quantityMilli: 1000, unitPriceCents: 1500, taxCode: 'GST_FREE',
+        }],
+        actor: maker, reason: 'Customer exposure and purchase order reviewed before checker decision.',
+        canPrepareCreditLimitException: true,
+      }).request;
+
+    const first = prepare('REVIEW-001');
+    const second = prepare('REVIEW-002');
+    const third = prepare('REVIEW-003');
+    const otherLedger = prepare('REVIEW-OTHER-001', 8, otherLedgerCustomer.id);
+
+    db.prepare(`
+      UPDATE ar_credit_exception_requests
+      SET status = 'REJECTED', decided_by = 'user:review.checker',
+          decided_at = ?, decision_reason = 'Rejected after reviewing customer risk.'
+      WHERE id = ?
+    `).run(`${today}T13:00:00.000Z`, second.id);
+    db.prepare(`
+      UPDATE ar_credit_exception_requests
+      SET status = 'STALE', decided_by = 'user:review.checker',
+          decided_at = ?, decision_reason = 'Request became stale before a decision.'
+      WHERE id = ?
+    `).run(`${today}T13:01:00.000Z`, third.id);
+
+    const pending = service.listCreditLimitExceptionRequests(7);
+    assert.deepEqual(pending.requests.map((row) => row.id), [first.id]);
+    assert.equal(pending.hasMore, false);
+    assert.equal(pending.nextCursor, null);
+
+    const firstPage = service.listCreditLimitExceptionRequests(7, { status: 'ALL', limit: 2 });
+    assert.deepEqual(firstPage.requests.map((row) => row.id), [third.id, second.id]);
+    assert.equal(firstPage.hasMore, true);
+    assert.equal(firstPage.nextCursor, String(second.id));
+    const secondPage = service.listCreditLimitExceptionRequests(7, {
+      status: 'ALL', limit: 2, beforeId: firstPage.nextCursor,
+    });
+    assert.deepEqual(secondPage.requests.map((row) => row.id), [first.id]);
+    assert.equal(secondPage.hasMore, false);
+
+    const rejected = service.listCreditLimitExceptionRequests(7, { status: 'REJECTED' });
+    assert.deepEqual(rejected.requests.map((row) => row.id), [second.id]);
+    const stale = service.listCreditLimitExceptionRequests(7, { status: 'STALE' });
+    assert.deepEqual(stale.requests.map((row) => row.id), [third.id]);
+    assert.deepEqual(service.listCreditLimitExceptionRequests(8).requests.map((row) => row.id), [otherLedger.id]);
+    assert.deepEqual(service.listCreditLimitExceptionRequests(9).requests, []);
+
+    const detail = service.getCreditLimitExceptionRequest(7, first.id);
+    assert.equal(detail.status, 'PENDING_APPROVAL');
+    assert.equal(detail.policy.mode, 'APPROVAL_REQUIRED');
+    assert.equal(detail.policy.version, 1);
+    assert.equal(detail.invoiceSnapshot.invoiceNumber, 'REVIEW-001');
+    assert.equal(detail.breachSnapshot.length, 1);
+    assert.equal(detail.preparedBy, maker.id);
+    assert.equal(detail.reason, 'Customer exposure and purchase order reviewed before checker decision.');
+    assert.equal(detail.decidedBy, '');
+    assert.throws(
+      () => service.getCreditLimitExceptionRequest(8, first.id),
+      (err) => err instanceof ReceivablesError && err.status === 404 &&
+        err.code === 'CREDIT_EXCEPTION_REQUEST_NOT_FOUND'
+    );
+    assert.throws(
+      () => service.listCreditLimitExceptionRequests(7, { status: 'INVALID' }),
+      (err) => err instanceof ReceivablesError && err.status === 400 &&
+        err.code === 'INVALID_CREDIT_EXCEPTION_STATUS'
+    );
+    assert.throws(
+      () => service.listCreditLimitExceptionRequests(7, { limit: 101 }),
+      (err) => err instanceof ReceivablesError && err.status === 400
+    );
+
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_credit_exception_requests').get().n, 4);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_invoices').get().n, 0);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_events_outbox').get().n, 0);
+    assert.equal(service.listOperationalAudit(7, { subjectType: 'credit_limit_exception_request' }).length, 3);
+    assert.equal(service.listOperationalAudit(8, { subjectType: 'credit_limit_exception_request' }).length, 1);
+  } finally {
+    service.close();
+  }
+});
