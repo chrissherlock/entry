@@ -2019,7 +2019,7 @@ test('Receivables warning acknowledgement atomically commits invoice, Books outb
     assert.equal(created.invoice.totalCents, 1500);
     assert.equal(created.invoice.status, 'PENDING_POSTING');
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ar_events_outbox WHERE event_type = 'AR_INVOICE_POSTED'").get().n, 1);
-    assert.equal(created.invoice.createdBy, warningActor.id);
+    assert.equal(db.prepare('SELECT created_by AS createdBy FROM ar_invoices WHERE id = ?').get(created.invoice.id).createdBy, warningActor.id);
 
     const audit = service.listOperationalAudit(1, { subjectType: 'invoice', subjectId: created.invoice.id });
     assert.equal(audit.length, 1);
