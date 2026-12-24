@@ -28,8 +28,8 @@ test('audits nested directories and regular files in deterministic order', (t) =
   assert.deepEqual(inspected, [
     ['.', 'directory'],
     ['a-dir', 'directory'],
-    [path.join('a-dir', 'attachment.bin'), 'file'],
     ['z-dir', 'directory'],
+    [path.join('a-dir', 'attachment.bin'), 'file'],
     [path.join('z-dir', 'ledger.sqlite'), 'file'],
   ]);
   assert.equal(result.count, 5);
@@ -231,4 +231,42 @@ test('does not enumerate a descendant directory whose inspector does not attest 
   assert.deepEqual(enumerated, [root],
     'an unverified descendant directory must not be enumerated');
   assert.equal(fs.readFileSync(path.join(unverified, 'sentinel'), 'utf8'), 'untouched');
+});
+
+
+test('batches siblings across already-inspected parent directories without enumerating an untrusted directory', (t) => {
+  const root = fixture(t);
+  const aDir = path.join(root, 'a-dir');
+  const bDir = path.join(root, 'b-dir');
+  fs.mkdirSync(aDir);
+  fs.mkdirSync(bDir);
+  const aFile = path.join(aDir, 'a.txt');
+  const bFile = path.join(bDir, 'b.txt');
+  fs.writeFileSync(aFile, 'a');
+  fs.writeFileSync(bFile, 'b');
+  const batches = [];
+  const enumerated = [];
+  const fsApi = {
+    ...fs,
+    readdirSync(target, options) {
+      enumerated.push(target);
+      return fs.readdirSync(target, options);
+    },
+  };
+  const result = auditCatalogDescendants({
+    root,
+    fsApi,
+    inspectObject: () => { throw new Error('single-object inspector should not be used'); },
+    inspectObjects: (objects) => {
+      batches.push(objects.map((object) => object.target));
+      return objects.map(() => ({ verified: true }));
+    },
+  });
+  assert.deepEqual(batches, [
+    [root],
+    [aDir, bDir],
+    [aFile, bFile],
+  ]);
+  assert.deepEqual(enumerated, [root, aDir, bDir]);
+  assert.equal(result.count, 5);
 });
