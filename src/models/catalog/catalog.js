@@ -2117,6 +2117,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     attachmentsDir,
     additionalDirectories = [],
     additionalAbsentDirectories = [],
+    additionalAbsentFiles = [],
     additionalDatabasePaths = [],
     label,
   }) {
@@ -2137,7 +2138,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         .filter((entry) => entry.objectType === 'directory')
         .map((entry) => entry.path));
     }
-    for (const destination of [systemDir, ...additionalAbsentDirectories, ...databasePaths, ...sidecars, attachmentsDir]) {
+    for (const destination of [systemDir, ...additionalAbsentDirectories, ...additionalAbsentFiles, ...databasePaths, ...sidecars, attachmentsDir]) {
       if (catalogPathExists(destination)) {
         throw new LedgerError(`${label} destination already exists; refusing to adopt or overwrite Catalog storage: ${destination}`, 409);
       }
@@ -2146,6 +2147,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       systemDir,
       additionalDirectories,
       additionalAbsentDirectories,
+      additionalAbsentFiles,
       databasePaths,
       sidecars,
       verifiedDirectories,
@@ -3660,35 +3662,22 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     let tgtDb = null;
     let cloneCtx = null;
     try {
-      clonePlan = preflightNewSystemDestinations({
-        slug,
-        dbPath: tgtDbPath,
-        attachmentsDir: tgtAttachmentsDir,
-        additionalAbsentDirectories: [erpDir],
-        additionalDatabasePaths: [erpDbPath],
-        label: 'Full-data clone',
-      });
-      ensureNewCatalogDirectory(clonePlan.systemDir, clonePlan.verifiedDirectories, clonePlan.createdDirectories);
-      ensureNewCatalogDirectory(tgtAttachmentsDir, clonePlan.verifiedDirectories, clonePlan.createdDirectories);
-      ensureNewCatalogDirectory(erpDir, clonePlan.verifiedDirectories, clonePlan.createdDirectories);
-      fs.copyFileSync(srcDbPath, tgtDbPath, fs.constants.COPYFILE_EXCL);
-      clonePlan.createdFiles.push(tgtDbPath);
-      reserveNewCatalogDatabase(erpDbPath, clonePlan.createdFiles);
-      let attachmentsCopied = 0;
+      // Freeze the complete nested attachment destination set before the first
+      // clone write. Source entries are lstat-validated and every target path
+      // is included in the destination collision preflight.
+      const attachmentInventory = [];
       if (cleanMode === 'full_unmasked' && srcAttachmentsDir && catalogPathExists(srcAttachmentsDir)) {
-        const copyAttachmentDirectory = (relativeDir = '') => {
-          const sourceDir = relativeDir
-            ? catalogStoragePath(
-                `systems/${source.attachmentsDirname}/${relativeDir}`,
-                'Source attachment directory'
-              )
-            : srcAttachmentsDir;
-          const sourceDirStat = fs.lstatSync(sourceDir);
-          if (sourceDirStat.isSymbolicLink() || !sourceDirStat.isDirectory()) {
-            throw new LedgerError('Source attachments changed to an unsafe directory during cloning.', 409);
+        const sourceRootStat = fs.lstatSync(srcAttachmentsDir);
+        if (sourceRootStat.isSymbolicLink() || !sourceRootStat.isDirectory()) {
+          throw new LedgerError('Source attachments are not a safe directory for cloning.', 409);
+        }
+        const inventoryDirectory = (sourceDirectory, relativeDirectory = '') => {
+          const parentStat = fs.lstatSync(sourceDirectory);
+          if (parentStat.isSymbolicLink() || !parentStat.isDirectory()) {
+            throw new LedgerError('Source attachments changed to an unsafe directory during inventory.', 409);
           }
-          for (const entry of fs.readdirSync(sourceDir, { withFileTypes: true })) {
-            const relativePath = relativeDir ? `${relativeDir}/${entry.name}` : entry.name;
+          for (const entry of fs.readdirSync(sourceDirectory, { withFileTypes: true })) {
+            const relativePath = relativeDirectory ? `${relativeDirectory}/${entry.name}` : entry.name;
             const fromPath = catalogStoragePath(
               `systems/${source.attachmentsDirname}/${relativePath}`,
               'Source attachment path'
@@ -3702,24 +3691,68 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
               throw new LedgerError('Source attachments contain a symbolic link.', 409);
             }
             if (entryStat.isDirectory()) {
-              ensureNewCatalogDirectory(toPath, clonePlan.verifiedDirectories, clonePlan.createdDirectories);
-              copyAttachmentDirectory(relativePath);
+              attachmentInventory.push({ type: 'directory', relativePath, sourcePath: fromPath, targetPath: toPath });
+              inventoryDirectory(fromPath, relativePath);
             } else if (entryStat.isFile()) {
-              // Recheck the source object immediately before copying and never
-              // replace a destination that appeared after the preflight.
-              const sourceStat = fs.lstatSync(fromPath);
-              if (sourceStat.isSymbolicLink() || !sourceStat.isFile()) {
-                throw new LedgerError('Source attachments changed to an unsafe filesystem object during cloning.', 409);
-              }
-              fs.copyFileSync(fromPath, toPath, fs.constants.COPYFILE_EXCL);
-              clonePlan.createdFiles.push(toPath);
-              attachmentsCopied += 1;
+              attachmentInventory.push({ type: 'file', relativePath, sourcePath: fromPath, targetPath: toPath });
             } else {
               throw new LedgerError('Source attachments contain an unsupported filesystem entry.', 409);
             }
           }
         };
-        copyAttachmentDirectory();
+        inventoryDirectory(srcAttachmentsDir);
+      }
+      const nestedAttachmentDirectories = attachmentInventory
+        .filter((entry) => entry.type === 'directory')
+        .map((entry) => entry.targetPath);
+      const nestedAttachmentFiles = attachmentInventory
+        .filter((entry) => entry.type === 'file')
+        .map((entry) => entry.targetPath);
+      clonePlan = preflightNewSystemDestinations({
+        slug,
+        dbPath: tgtDbPath,
+        attachmentsDir: tgtAttachmentsDir,
+        additionalAbsentDirectories: [erpDir, ...nestedAttachmentDirectories],
+        additionalAbsentFiles: nestedAttachmentFiles,
+        additionalDatabasePaths: [erpDbPath],
+        label: 'Full-data clone',
+      });
+      ensureNewCatalogDirectory(clonePlan.systemDir, clonePlan.verifiedDirectories, clonePlan.createdDirectories);
+      ensureNewCatalogDirectory(tgtAttachmentsDir, clonePlan.verifiedDirectories, clonePlan.createdDirectories);
+      ensureNewCatalogDirectory(erpDir, clonePlan.verifiedDirectories, clonePlan.createdDirectories);
+      for (const entry of attachmentInventory) {
+        if (entry.type === 'directory') {
+          ensureNewCatalogDirectory(entry.targetPath, clonePlan.verifiedDirectories, clonePlan.createdDirectories);
+        }
+      }
+      fs.copyFileSync(srcDbPath, tgtDbPath, fs.constants.COPYFILE_EXCL);
+      clonePlan.createdFiles.push(tgtDbPath);
+      reserveNewCatalogDatabase(erpDbPath, clonePlan.createdFiles);
+      let attachmentsCopied = 0;
+      for (const entry of attachmentInventory) {
+        if (entry.type !== 'file') continue;
+        // Revalidate the source directory chain and leaf after the frozen
+        // inventory, immediately before each copy. This narrows replacement
+        // races; it does not claim descriptor-relative race elimination.
+        let sourceParent = srcAttachmentsDir;
+        const parentComponents = path.posix.dirname(entry.relativePath).split('/').filter(Boolean);
+        for (const component of parentComponents) {
+          sourceParent = catalogStoragePath(
+            `systems/${source.attachmentsDirname}/${[...parentComponents.slice(0, parentComponents.indexOf(component) + 1)].join('/')}`,
+            'Source attachment directory'
+          );
+          const parentStat = fs.lstatSync(sourceParent);
+          if (parentStat.isSymbolicLink() || !parentStat.isDirectory()) {
+            throw new LedgerError('Source attachment parent changed to an unsafe filesystem object during cloning.', 409);
+          }
+        }
+        const sourceStat = fs.lstatSync(entry.sourcePath);
+        if (sourceStat.isSymbolicLink() || !sourceStat.isFile()) {
+          throw new LedgerError('Source attachments changed to an unsafe filesystem object during cloning.', 409);
+        }
+        fs.copyFileSync(entry.sourcePath, entry.targetPath, fs.constants.COPYFILE_EXCL);
+        clonePlan.createdFiles.push(entry.targetPath);
+        attachmentsCopied += 1;
       }
       tgtDb = createDatabase(tgtDbPath, { attachmentsDir: tgtAttachmentsDir });
       const cloneDesc =
