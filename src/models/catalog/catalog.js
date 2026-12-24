@@ -99,6 +99,7 @@ import { openAssetsDatabase } from '../../../apps/assets/db.js';
 import { openProjectsDatabase } from '../../../apps/projects/db.js';
 import { openInvestmentsDatabase } from '../../../apps/investments/db.js';
 import { deidentifySystemDatabase } from './deidentify.js';
+import { inspectCatalogErpIdentityIntegrity } from './erp-identity-integrity.js';
 import { assertSafeZipEntry } from '../../security/file-hardening.js';
 import { resolveCatalogStoragePath } from '../../security/catalog-paths.js';
 import {
@@ -6903,6 +6904,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     verifyCatalogAuditChain,
     withCatalogAuditContext,
     listCatalogDatabaseInventory,
+    inspectErpIdentityIntegrity: () => inspectCatalogErpIdentityIntegrity(catalogDb),
     updateCatalogAdmin,
     setCatalogAdminDisabled,
     changeCatalogAdminPassword,
