@@ -343,6 +343,7 @@ test('#658: archived and legacy-name-only system sessions cannot self-service re
       adminRole: 'admin',
     },
   });
+  assert.equal(legacy.isTutorial, false, 'legacy name must not grant tutorial authority at creation');
   const app = createApp(catalog, { disableRateLimit: true, disableAuthLockout: true });
   const { server, baseUrl } = await startServer(app);
   try {
