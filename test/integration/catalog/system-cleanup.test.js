@@ -76,7 +76,7 @@ test('Issue #96: deleteSystem and resetTutorialSystems clean up erp.db, erp_modu
     const tutLoanDb = path.join(tutLoanDir, `${tut.slug}.db`);
     fs.writeFileSync(tutLoanDb, 'placeholder');
 
-    const resetRes = catalog.resetTutorialSystems('admin', { systemId: tut.id });
+    const resetRes = catalog.resetTutorialSystems('admin', { authority: 'catalog-admin', systemId: tut.id });
     assert.equal(resetRes.deletedCount, 1);
     assert.equal(fs.existsSync(tutErpDir), false, 'tutorial erpDir must be deleted');
     assert.equal(fs.existsSync(tutLoanDb), false, 'tutorial satellite DB must be deleted');
