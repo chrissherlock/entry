@@ -1181,7 +1181,21 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
             });
             return { request };
           }
-          if (policy.mode !== 'WARN_AND_ACKNOWLEDGE') {
+          if (!approvalContext && policy.mode !== 'WARN_AND_ACKNOWLEDGE') {
+            if (policy.mode === 'APPROVAL_REQUIRED') {
+              throw new ReceivablesError(
+                'This invoice exceeds a credit limit and requires a separate independent-checker exception request.',
+                409,
+                'CREDIT_LIMIT_APPROVAL_REQUIRED',
+                {
+                  ledgerId: Number(ledgerId || 1), customerId: Number(customerId),
+                  policyMode: policy.mode, policyVersion: policy.version,
+                  requiredAction: 'PREPARE_CREDIT_EXCEPTION',
+                  requestEndpoint: '/api/v1/credit-limit-exception-requests',
+                  creditLimitBreaches,
+                }
+              );
+            }
             throw new ReceivablesError(
               'Invoice would exceed a configured customer or customer-group credit limit.',
               409,
@@ -1189,7 +1203,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
               {
                 ledgerId: Number(ledgerId || 1), customerId: Number(customerId),
                 policyMode: policy.mode, policyVersion: policy.version,
-                requiredAction: policy.mode === 'APPROVAL_REQUIRED' ? 'APPROVAL_REQUIRED' : 'HARD_STOP',
+                requiredAction: 'HARD_STOP',
                 creditLimitBreaches,
               }
             );
