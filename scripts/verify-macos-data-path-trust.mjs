@@ -149,7 +149,33 @@ const MACOS_ACL_BATCH_SIZE = 1024;
 const MACOS_ACL_BATCH_ARGUMENT_BYTES = 128 * 1024;
 const MACOS_LS_OBJECT_HEADER = /^[bcdlps-][rwxStTs-]{9}[+@]*\s/;
 
+function createMacOSPathSuffixMatcher(targets) {
+  const root = new Map();
+  for (const target of targets) {
+    let node = root;
+    for (let index = target.length - 1; index >= 0; index -= 1) {
+      const character = target[index];
+      if (!node.has(character)) node.set(character, new Map());
+      node = node.get(character);
+    }
+    node.target = target;
+  }
+  return (line) => {
+    let node = root;
+    let match = null;
+    for (let index = line.length - 1; index >= 0; index -= 1) {
+      node = node.get(line[index]);
+      if (!node) break;
+      if (node.target && (index === 0 || /\\s/.test(line[index - 1]))) {
+        match = node.target;
+      }
+    }
+    return match;
+  };
+}
+
 function parseMacOSAclBatch(stdout, targets) {
+  const matchTarget = createMacOSPathSuffixMatcher(targets);
   const blocks = new Map();
   let currentTarget = null;
   let currentLines = [];
@@ -164,11 +190,10 @@ function parseMacOSAclBatch(stdout, targets) {
   for (const line of stdout.split(/\r?\n/)) {
     if (MACOS_LS_OBJECT_HEADER.test(line)) {
       finish();
-      const matches = targets.filter((target) => line.endsWith(target));
-      if (matches.length !== 1) {
-        throw new Error('macOS ls -lde batch returned an unrecognised or ambiguous object path: ' + line);
+      currentTarget = matchTarget(line);
+      if (!currentTarget) {
+        throw new Error('macOS ls -lde batch returned an unrecognised object path: ' + line);
       }
-      currentTarget = matches[0];
       currentLines = [line];
     } else if (currentTarget !== null) {
       currentLines.push(line);
