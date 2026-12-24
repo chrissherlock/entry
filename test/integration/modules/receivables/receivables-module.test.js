@@ -2763,3 +2763,237 @@ test('Receivables independent checker decisions are immutable, idempotent and no
     service.close();
   }
 });
+
+
+
+test('Receivables approved credit exceptions revalidate and execute atomically', () => {
+  let today = '2026-12-24';
+  let taxVersion = 1;
+  const db = openReceivablesDatabase(':memory:');
+  const service = createReceivablesService(db, {
+    now: () => `${today}T14:00:00.000Z`,
+    getTaxCodeVersion: () => ({
+      isActive: true, appliesTo: 'sales', taxCodeId: 1,
+      versionId: taxVersion, rateBps: 0, isRecoverable: false,
+      reportCategory: 'standard',
+    }),
+  });
+  const maker = { type: 'human', id: 'user:execution.maker', label: 'Request Maker' };
+  const checker = { type: 'human', id: 'user:execution.checker', label: 'Independent Checker' };
+  const executor = { type: 'human', id: 'user:execution.operator', label: 'Execution Operator' };
+  const policyManager = { type: 'human', id: 'user:execution.policy', label: 'Policy Manager' };
+  const seedPolicy = (ledgerId) => db.prepare(`
+    INSERT INTO ar_credit_limit_policies (
+      ledger_id, version, mode, effective_from, changed_by, change_reason
+    ) VALUES (?, 1, 'APPROVAL_REQUIRED', ?, ?, ?)
+  `).run(ledgerId, today, policyManager.id, 'Seed approval-required policy for execution tests');
+  const createCustomer = (ledgerId, code) => service.createCustomer({
+    ledgerId, customerCode: code, legalName: `Execution Customer ${code}`,
+    creditLimitCents: 1000,
+  });
+  const prepare = (ledgerId, customerId, invoiceNumber, amountCents = 1500) => service.prepareCreditLimitException({
+    ledgerId, customerId, invoiceNumber, issueDate: today,
+    lines: [{
+      description: 'Approved exception invoice line',
+      quantityMilli: 1000, unitPriceCents: amountCents, taxCode: 'GST_FREE',
+    }],
+    reason: 'Maker documented the customer order and reviewed the current credit exposure.',
+    actor: maker, canPrepareCreditLimitException: true,
+    requestId: `prepare-${invoiceNumber}`,
+  }).request;
+  const approve = (ledgerId, request) => service.decideCreditLimitException(
+    ledgerId, request.id, 'APPROVE',
+    'Independent checker reviewed the exact invoice intent and current exposure.',
+    checker, { requestId: `approve-${request.invoiceNumber}` }
+  );
+  const outboxCount = (ledgerId) => db.prepare(
+    'SELECT COUNT(*) AS n FROM ar_events_outbox WHERE ledger_id = ?'
+  ).get(ledgerId).n;
+  const invoiceCount = (ledgerId) => db.prepare(
+    "SELECT COUNT(*) AS n FROM ar_invoices WHERE ledger_id = ? AND invoice_type = 'INVOICE'"
+  ).get(ledgerId).n;
+  try {
+    seedPolicy(7);
+    const customer = createCustomer(7, 'EXECUTION-SUCCESS');
+    const request = prepare(7, customer.id, 'EXECUTION-SUCCESS-001');
+    approve(7, request);
+
+    db.exec(`
+      CREATE TRIGGER fail_credit_exception_invoice_insert
+      BEFORE INSERT ON ar_invoices
+      WHEN NEW.invoice_number = 'EXECUTION-SUCCESS-001'
+      BEGIN SELECT RAISE(ABORT, 'forced exception invoice failure'); END;
+    `);
+    assert.throws(
+      () => service.executeApprovedCreditLimitException(7, request.id, executor),
+      /forced exception invoice failure/
+    );
+    assert.equal(service.getCreditLimitExceptionRequest(7, request.id).status, 'PENDING_APPROVAL');
+    assert.equal(invoiceCount(7), 0);
+    assert.equal(outboxCount(7), 0);
+    db.exec('DROP TRIGGER fail_credit_exception_invoice_insert');
+
+    db.exec(`
+      CREATE TRIGGER fail_credit_exception_outbox_insert
+      BEFORE INSERT ON ar_events_outbox
+      WHEN NEW.external_ref = 'EXECUTION-SUCCESS-001'
+      BEGIN SELECT RAISE(ABORT, 'forced exception outbox failure'); END;
+    `);
+    assert.throws(
+      () => service.executeApprovedCreditLimitException(7, request.id, executor),
+      /forced exception outbox failure/
+    );
+    assert.equal(service.getCreditLimitExceptionRequest(7, request.id).status, 'PENDING_APPROVAL');
+    assert.equal(invoiceCount(7), 0);
+    assert.equal(outboxCount(7), 0);
+    db.exec('DROP TRIGGER fail_credit_exception_outbox_insert');
+
+    db.exec(`
+      CREATE TRIGGER fail_credit_exception_execution_audit
+      BEFORE INSERT ON ar_operational_audit
+      WHEN NEW.action = 'credit_limit.exception.executed'
+      BEGIN SELECT RAISE(ABORT, 'forced exception execution audit failure'); END;
+    `);
+    assert.throws(
+      () => service.executeApprovedCreditLimitException(7, request.id, executor),
+      /forced exception execution audit failure/
+    );
+    assert.equal(service.getCreditLimitExceptionRequest(7, request.id).status, 'PENDING_APPROVAL');
+    assert.equal(invoiceCount(7), 0);
+    assert.equal(outboxCount(7), 0);
+    db.exec('DROP TRIGGER fail_credit_exception_execution_audit');
+
+    const executed = service.executeApprovedCreditLimitException(7, request.id, executor, {
+      requestId: 'execute-success-001', traceId: 'trace-execute-success-001',
+    });
+    assert.equal(executed.stale, undefined);
+    assert.equal(executed.replayed, false);
+    assert.equal(executed.request.status, 'APPROVED');
+    assert.equal(executed.request.decidedBy, checker.id);
+    assert.equal(executed.request.invoiceId, executed.invoice.id);
+    assert.equal(executed.invoice.invoiceNumber, request.invoiceNumber);
+    assert.equal(executed.invoice.customerId, customer.id);
+    assert.equal(executed.invoice.totalCents, request.invoiceSnapshot.totalCents);
+    assert.equal(executed.invoice.createdBy, executor.id);
+    const postedLine = db.prepare(
+      'SELECT description, quantity_milli AS quantityMilli, unit_price_cents AS unitPriceCents, line_total_cents AS lineTotalCents, tax_code AS taxCode, tax_code_version_id AS taxCodeVersionId FROM ar_invoice_lines WHERE invoice_id = ?'
+    ).get(executed.invoice.id);
+    assert.deepEqual(postedLine, {
+      description: request.invoiceSnapshot.lines[0].description,
+      quantityMilli: request.invoiceSnapshot.lines[0].quantityMilli,
+      unitPriceCents: request.invoiceSnapshot.lines[0].unitPriceCents,
+      lineTotalCents: request.invoiceSnapshot.lines[0].lineTotalCents,
+      taxCode: request.invoiceSnapshot.lines[0].taxCode,
+      taxCodeVersionId: request.invoiceSnapshot.lines[0].taxCodeVersionId,
+    });
+    assert.equal(outboxCount(7), 1);
+    assert.equal(db.prepare(
+      "SELECT COUNT(*) AS n FROM ar_operational_audit WHERE ledger_id = 7 AND subject_type = 'credit_limit_exception_request' AND subject_id = ? AND action = 'credit_limit.exception.executed'"
+    ).get(request.id).n, 1);
+
+    const replay = service.executeApprovedCreditLimitException(7, request.id, executor, {
+      requestId: 'execute-success-replay', traceId: 'trace-execute-success-replay',
+    });
+    assert.equal(replay.replayed, true);
+    assert.equal(replay.invoice.id, executed.invoice.id);
+    assert.equal(outboxCount(7), 1);
+    assert.equal(invoiceCount(7), 1);
+
+    const concurrentCustomer = createCustomer(7, 'EXECUTION-CONCURRENT');
+    const concurrentRequest = prepare(7, concurrentCustomer.id, 'EXECUTION-CONCURRENT-001');
+    approve(7, concurrentRequest);
+    const concurrent = [
+      service.executeApprovedCreditLimitException(7, concurrentRequest.id, executor),
+      service.executeApprovedCreditLimitException(7, concurrentRequest.id, { ...executor, id: 'user:execution.operator.two' }),
+    ];
+    assert.equal(concurrent[0].invoice.id, concurrent[1].invoice.id);
+    assert.equal(concurrent.filter((result) => result.replayed === false).length, 1);
+    assert.equal(concurrent.filter((result) => result.replayed === true).length, 1);
+    assert.equal(invoiceCount(7), 2);
+    assert.equal(outboxCount(7), 2);
+
+    seedPolicy(8);
+    const policyCustomer = createCustomer(8, 'EXECUTION-POLICY-STALE');
+    const policyRequest = prepare(8, policyCustomer.id, 'EXECUTION-POLICY-STALE-001');
+    approve(8, policyRequest);
+    service.createCreditLimitPolicy(8, {
+      mode: 'HARD_STOP', effectiveFrom: '2026-12-25',
+      reason: 'Credit policy changed after checker approval.',
+    }, policyManager);
+    today = '2026-12-25';
+    const policyStale = service.executeApprovedCreditLimitException(8, policyRequest.id, executor);
+    assert.equal(policyStale.stale, true);
+    assert.equal(policyStale.request.status, 'STALE');
+    assert.equal(policyStale.request.decidedBy, checker.id);
+    assert.equal(policyStale.request.decisionReason, policyRequest.decision.reason);
+    assert.equal(invoiceCount(8), 0);
+    assert.equal(outboxCount(8), 0);
+    today = '2026-12-24';
+
+    seedPolicy(9);
+    const exposureCustomer = createCustomer(9, 'EXECUTION-EXPOSURE-STALE');
+    const existingInvoice = service.createInvoice({
+      ledgerId: 9, customerId: exposureCustomer.id,
+      invoiceNumber: 'EXECUTION-EXISTING-001', issueDate: today,
+      lines: [{ description: 'Existing open exposure', quantityMilli: 1000, unitPriceCents: 400, taxCode: 'GST_FREE' }],
+      actor: policyManager,
+    }).invoice;
+    const exposureRequest = prepare(9, exposureCustomer.id, 'EXECUTION-EXPOSURE-STALE-001', 700);
+    approve(9, exposureRequest);
+    db.prepare('UPDATE ar_invoices SET balance_cents = 500 WHERE ledger_id = 9 AND id = ?').run(existingInvoice.id);
+    const exposureStale = service.executeApprovedCreditLimitException(9, exposureRequest.id, executor);
+    assert.equal(exposureStale.stale, true);
+    assert.equal(exposureStale.request.status, 'STALE');
+    assert.equal(invoiceCount(9), 1);
+    assert.equal(outboxCount(9), 1);
+
+    seedPolicy(10);
+    const holdCustomer = createCustomer(10, 'EXECUTION-HOLD-STALE');
+    const holdRequest = prepare(10, holdCustomer.id, 'EXECUTION-HOLD-STALE-001');
+    approve(10, holdRequest);
+    service.setCreditHold(10, holdCustomer.id, {
+      held: true, reason: 'Manual credit hold placed after checker approval.',
+    }, policyManager);
+    const holdStale = service.executeApprovedCreditLimitException(10, holdRequest.id, executor);
+    assert.equal(holdStale.stale, true);
+    assert.equal(holdStale.request.status, 'STALE');
+    assert.equal(invoiceCount(10), 0);
+    assert.equal(outboxCount(10), 0);
+
+    seedPolicy(11);
+    const blockedCustomer = createCustomer(11, 'EXECUTION-BLOCKED-STALE');
+    const blockedRequest = prepare(11, blockedCustomer.id, 'EXECUTION-BLOCKED-STALE-001');
+    approve(11, blockedRequest);
+    db.prepare("UPDATE ar_customers SET status = 'BLOCKED' WHERE ledger_id = 11 AND id = ?").run(blockedCustomer.id);
+    const blockedStale = service.executeApprovedCreditLimitException(11, blockedRequest.id, executor);
+    assert.equal(blockedStale.stale, true);
+    assert.equal(blockedStale.request.status, 'STALE');
+    assert.equal(invoiceCount(11), 0);
+    assert.equal(outboxCount(11), 0);
+
+    seedPolicy(12);
+    const taxCustomer = createCustomer(12, 'EXECUTION-TAX-STALE');
+    const taxRequest = prepare(12, taxCustomer.id, 'EXECUTION-TAX-STALE-001');
+    approve(12, taxRequest);
+    taxVersion = 2;
+    const taxStale = service.executeApprovedCreditLimitException(12, taxRequest.id, executor);
+    assert.equal(taxStale.stale, true);
+    assert.equal(taxStale.request.status, 'STALE');
+    assert.equal(invoiceCount(12), 0);
+    assert.equal(outboxCount(12), 0);
+    taxVersion = 1;
+
+    const rejectedCustomer = createCustomer(7, 'EXECUTION-REJECTED');
+    const rejectedRequest = prepare(7, rejectedCustomer.id, 'EXECUTION-REJECTED-001');
+    service.decideCreditLimitException(7, rejectedRequest.id, 'REJECT',
+      'Rejected because the supporting purchase order was insufficient.', checker);
+    assert.throws(
+      () => service.executeApprovedCreditLimitException(7, rejectedRequest.id, executor),
+      (err) => err instanceof ReceivablesError && err.code === 'CREDIT_EXCEPTION_APPROVAL_GRANT_REQUIRED'
+    );
+    assert.equal(invoiceCount(7), 2);
+    assert.equal(outboxCount(7), 2);
+  } finally {
+    service.close();
+  }
+});
