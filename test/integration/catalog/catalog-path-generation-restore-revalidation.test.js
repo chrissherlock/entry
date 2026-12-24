@@ -54,8 +54,9 @@ test('Issue #783: restore-overwrite fences a failed post-close trust revalidatio
     console.error('[#783 revalidation] after restore-overwrite');
     console.error('[#783 revalidation] before target bytes read');
     const restoredBytes = fs.readFileSync(targetDbPath);
-    console.error('[#783 revalidation] after target bytes read');
-    assert.deepEqual(restoredBytes, original);
+    console.error('[#783 revalidation] after target bytes read; lengths', restoredBytes.length, original.length);
+    assert.equal(restoredBytes.length, original.length);
+    assert.ok(restoredBytes.equals(original), 'restore-overwrite must leave the target Books database unchanged after failed revalidation');
     console.error('[#783 revalidation] after target bytes assertion');
     console.error('[#783 revalidation] before generation read');
     const generation = cat.pathReservations.read({
