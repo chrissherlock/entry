@@ -820,9 +820,9 @@ test('an expired mutation owner cannot commit manual-repair lifecycle state', as
     erpGuid: generation.erpGuid,
     ownerId: 'expired-restore-worker',
     mutationKind: 'restore_overwrite',
-    leaseMs: 5,
+    leaseMs: 1_000,
   });
-  await new Promise((resolve) => setTimeout(resolve, 15));
+  await new Promise((resolve) => setTimeout(resolve, 1_050));
 
   assert.throws(
     () => api.markMutationManualRepair(claim, 'RESTORE_PARTIAL_WRITE'),
