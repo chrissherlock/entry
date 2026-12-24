@@ -139,10 +139,14 @@ export function createBenchmarkFixture(dataDir, profile) {
 
 function createCountedRunner(counter) {
   return (command, args, options) => {
-    if (command === 'getfacl' || (command === 'ls' && args?.[0] === '-lde')) {
-      counter.aclInspectorInvocations += 1;
+    const isAclInspector = command === 'getfacl' || (command === 'ls' && args?.[0] === '-lde');
+    const startedAt = isAclInspector ? performance.now() : 0;
+    if (isAclInspector) counter.aclInspectorInvocations += 1;
+    try {
+      return spawnSync(command, args, options);
+    } finally {
+      if (isAclInspector) counter.aclInspectorDurationMs += performance.now() - startedAt;
     }
-    return spawnSync(command, args, options);
   };
 }
 
@@ -169,7 +173,30 @@ export function runCatalogStorageTrustBenchmark({ profileName = 'baseline', insp
     const fixture = createBenchmarkFixture(dataDir, profile);
     const fixtureCreationMs = Number((performance.now() - fixtureStartedAt).toFixed(3));
 
-    const counter = { aclInspectorInvocations: 0 };
+    const counter = { aclInspectorInvocations: 0, aclInspectorDurationMs: 0 };
+    const fsMetrics = { lstatCalls: 0, lstatDurationMs: 0, readdirCalls: 0, readdirDurationMs: 0 };
+    const fsApi = {
+      realpathSync: (...args) => fs.realpathSync(...args),
+      lstatSync: (...args) => {
+        const startedAt = performance.now();
+        try { return fs.lstatSync(...args); }
+        finally { fsMetrics.lstatCalls += 1; fsMetrics.lstatDurationMs += performance.now() - startedAt; }
+      },
+      readdirSync: (...args) => {
+        const startedAt = performance.now();
+        try { return fs.readdirSync(...args); }
+        finally { fsMetrics.readdirCalls += 1; fsMetrics.readdirDurationMs += performance.now() - startedAt; }
+      },
+    };
+    const phaseMetrics = { directoryEntrySortMs: 0, directorySortCalls: 0, manifestSortMs: 0 };
+    const onTiming = (timing) => {
+      if (timing.phase === 'directory-entry-sort') {
+        phaseMetrics.directoryEntrySortMs += timing.durationMs;
+        phaseMetrics.directorySortCalls += 1;
+      } else if (timing.phase === 'manifest-sort') {
+        phaseMetrics.manifestSortMs += timing.durationMs;
+      }
+    };
     const runner = createCountedRunner(counter);
     const platform = process.platform;
     const effectiveInspectionMode = ['linux', 'darwin'].includes(platform) ? inspectionMode : 'single';
@@ -178,6 +205,7 @@ export function runCatalogStorageTrustBenchmark({ profileName = 'baseline', insp
       auditor = createCatalogStorageTrustAuditor({
         dataDir,
         platform,
+        fsApi,
         ...resolveLinuxServiceIdentity(),
         runner,
         maxObjects: plan.totalObjects,
@@ -188,6 +216,7 @@ export function runCatalogStorageTrustBenchmark({ profileName = 'baseline', insp
       auditor = createCatalogStorageTrustAuditor({
         dataDir,
         platform,
+        fsApi,
         uid: process.getuid(),
         username: os.userInfo().username,
         runner,
@@ -200,7 +229,7 @@ export function runCatalogStorageTrustBenchmark({ profileName = 'baseline', insp
     }
 
     const auditStartedAt = performance.now();
-    const audit = auditor.auditTargets([dataDir]);
+    const audit = auditor.auditTargets([dataDir], { onTiming });
     const auditDurationMs = Number((performance.now() - auditStartedAt).toFixed(3));
     if (audit.inspectedObjectCount !== plan.totalObjects) {
       throw new Error('Benchmark fixture/auditor object-count mismatch: expected '
@@ -233,6 +262,14 @@ export function runCatalogStorageTrustBenchmark({ profileName = 'baseline', insp
       auxiliaryFiles: fixture.auxiliaryFilesCreated,
       inspectedObjectCount: audit.inspectedObjectCount,
       aclInspectorInvocations: counter.aclInspectorInvocations,
+      aclInspectorDurationMs: Number(counter.aclInspectorDurationMs.toFixed(3)),
+      lstatCalls: fsMetrics.lstatCalls,
+      lstatDurationMs: Number(fsMetrics.lstatDurationMs.toFixed(3)),
+      readdirCalls: fsMetrics.readdirCalls,
+      readdirDurationMs: Number(fsMetrics.readdirDurationMs.toFixed(3)),
+      directoryEntrySortCalls: phaseMetrics.directorySortCalls,
+      directoryEntrySortMs: Number(phaseMetrics.directoryEntrySortMs.toFixed(3)),
+      manifestSortMs: Number(phaseMetrics.manifestSortMs.toFixed(3)),
       fixtureCreationMs,
       auditDurationMs,
       totalDurationMs: Number((performance.now() - startedAt).toFixed(3)),
