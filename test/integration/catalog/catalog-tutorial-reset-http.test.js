@@ -370,8 +370,8 @@ test('#658: archived and legacy-name-only system sessions cannot self-service re
     assert.equal(legacyLogin.status, 200);
     const legacyCookie = (legacyLogin.headers.get('set-cookie') || '').split(';')[0];
     assert.ok(legacyCookie);
-    catalog.catalogDb.prepare('UPDATE systems SET is_tutorial = 0, slug = ? WHERE id = ?')
-      .run('tutorial-mazo-resells', legacy.id);
+    // The legacy-name match is present from creation, but the persisted
+    // tutorial marker remains false. Do not rewrite the immutable slug/path identity.
     const legacyDenied = await postJson(
       baseUrl,
       '/api/v1/catalog/tutorial/reset',
