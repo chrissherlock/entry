@@ -119,10 +119,10 @@ function parseLinuxAclBatch(stdout, targets) {
     if (blocks.has(currentTarget)) {
       throw new Error('Linux ACL batch returned duplicate file headers for: ' + currentTarget);
     }
-    blocks.set(currentTarget, currentLines.join('\\n'));
+    blocks.set(currentTarget, currentLines.join('\n'));
   };
 
-  for (const line of stdout.split(/\\r?\\n/)) {
+  for (const line of stdout.split(/\r?\n/)) {
     const header = /^# file: (.*)$/.exec(line);
     if (header) {
       finish();
@@ -165,7 +165,7 @@ export function inspectLinuxDataPathObjects({
   const seen = new Set();
   for (const object of objects) {
     const { target, stat, objectType } = object || {};
-    if (typeof target !== 'string' || !target.startsWith('/') || /[\\r\\n\\0]/.test(target)
+    if (typeof target !== 'string' || !target.startsWith('/') || /[\r\n\0]/.test(target)
       || !stat || !['directory', 'file'].includes(objectType)) {
       throw new Error('A Linux ACL batch contains an invalid target object.');
     }
