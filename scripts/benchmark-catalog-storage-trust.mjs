@@ -247,7 +247,7 @@ export function runCatalogStorageTrustBenchmark({ profileName = 'baseline', insp
 
 function printUsage() {
   process.stdout.write(
-    'Usage: node scripts/benchmark-catalog-storage-trust.mjs [--profile baseline|large|boundary] [--keep]\n'
+    'Usage: node scripts/benchmark-catalog-storage-trust.mjs [--profile baseline|large|boundary] [--inspection-mode single|batch] [--keep]\n'
     + 'Profiles: baseline=100 systems/25,000 objects/10,000 attachments/depth 16; '
     + 'large=5,000/1,000,000/500,000/depth 32; '
     + 'boundary=10,000/2,000,000/1,000,000/depth 64.\n'
