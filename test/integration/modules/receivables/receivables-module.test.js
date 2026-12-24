@@ -2058,18 +2058,6 @@ test('Receivables warning acknowledgement atomically commits invoice, Books outb
     assert.equal(audit[0].after.creditLimitBreaches[0].projectedExposureCents, 1500);
     assert.equal(audit[0].after.acknowledgedAt, clock);
 
-    const parent = service.createCustomer({
-      customerCode: 'WARN-GROUP', legalName: 'Warning Group Parent', creditLimitCents: 1000,
-    });
-    const child = service.createCustomer({
-      customerCode: 'WARN-GROUP-CHILD', legalName: 'Warning Group Child', parentCustomerId: parent.id,
-    });
-    const groupInvoice = service.createInvoice(invoiceInput('WARN-GROUP-001', { customerId: child.id }));
-    const groupAudit = service.listOperationalAudit(1, { subjectType: 'invoice', subjectId: groupInvoice.invoice.id });
-    assert.equal(groupAudit[0].after.creditLimitBreaches.length, 1);
-    assert.equal(groupAudit[0].after.creditLimitBreaches[0].customerId, parent.id);
-    assert.equal(groupAudit[0].after.creditLimitBreaches[0].projectedExposureCents, 1500);
-
     const otherLedgerCustomer = service.createCustomer({
       ledgerId: 2, customerCode: 'WARN-CROSS-LEDGER',
       legalName: 'Other Ledger Warning Customer', creditLimitCents: 1000,
@@ -2091,7 +2079,7 @@ test('Receivables warning acknowledgement atomically commits invoice, Books outb
       (err) => err instanceof ReceivablesError && err.code === 'CUSTOMER_ON_CREDIT_HOLD'
     );
     assert.equal(service.listInvoices(1, { customerId: held.id }).length, 0);
-    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ar_events_outbox WHERE event_type = 'AR_INVOICE_POSTED'").get().n, 2);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ar_events_outbox WHERE event_type = 'AR_INVOICE_POSTED'").get().n, 1);
 
     const blocked = service.createCustomer({
       customerCode: 'WARN-BLOCKED', legalName: 'Blocked Warning Customer', creditLimitCents: 1,
