@@ -56,6 +56,7 @@ When asked to triage issues or generate/refresh waves:
    - Apply `scope:*`, `priority:P*`, and `wave:<N>` labels via `gh issue edit`.
    - Begin the issue body with the canonical compact Markdown table headed `Issue attribute` / `Details`; include applicable Scope, Parent, Priority, Wave, Depends on, Resolved prerequisites and Related work rows.
    - **Parent is mandatory for every child issue or issue nested under an umbrella/parent issue.** Link the parent and briefly identify it. Omit Parent only for a genuinely top-level issue.
+   - **Child issues section (mandatory when children exist):** Every parent/umbrella issue with children must include a `## Child issues` section. List each child as a linked GitHub task-list item: `- [ ] [#123 — Child issue title](...)` while open and `- [x] ...` only when closed/completed in GitHub. Preserve and indent the real parent/child hierarchy. Derive checked state from live GitHub issue state, not merged PRs, progress comments or partial acceptance. Reconcile the section when children are created, closed, reopened or reparented. Never substitute plain bullets or decorative badges. Omit the section when no children exist.
    - Parent describes hierarchy/ownership; Depends on describes active blocking prerequisites. Do not conflate them. Resolved prerequisites are complete; Related work is separately owned and non-blocking.
    - Omit genuinely inapplicable rows, replace legacy inline metadata rather than duplicating it, and preserve the table when closing the issue.
 5. **Present Wave Plan:**
