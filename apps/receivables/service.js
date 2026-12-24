@@ -248,8 +248,8 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     SELECT r.id, r.ledger_id AS ledgerId, r.entity_id AS entityId,
       r.customer_id AS customerId, r.invoice_number AS invoiceNumber,
       r.policy_id AS policyId, r.policy_version AS policyVersion,
-      p.mode AS policyMode, p.effective_from AS policyEffectiveFrom,
-      p.effective_to AS policyEffectiveTo,
+      p.mode AS policyMode, r.policy_effective_from AS policyEffectiveFrom,
+      r.policy_effective_to AS policyEffectiveTo,
       r.invoice_snapshot_json AS invoiceSnapshotJson,
       r.breach_snapshot_json AS breachSnapshotJson,
       r.request_reason AS requestReason, r.status,
@@ -1189,12 +1189,13 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
             const inserted = db.prepare(`
               INSERT INTO ar_credit_exception_requests (
                 ledger_id, entity_id, customer_id, invoice_number, policy_id, policy_version,
+                policy_effective_from, policy_effective_to,
                 invoice_snapshot_json, breach_snapshot_json, request_reason,
                 prepared_by, prepared_at, request_id, trace_id
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             `).run(
               Number(ledgerId || 1), cleanEntity, Number(customerId), number,
-              Number(policy.id), Number(policy.version),
+              Number(policy.id), Number(policy.version), policy.effectiveFrom, policy.effectiveTo,
               JSON.stringify(invoiceIntent), JSON.stringify(creditLimitBreaches),
               reason, principal.id, preparedAt,
               String(requestId || '').slice(0, 120), String(traceId || '').slice(0, 120)
@@ -1208,6 +1209,8 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
               invoiceNumber: number,
               policyId: Number(policy.id),
               policyVersion: Number(policy.version),
+              policyEffectiveFrom: policy.effectiveFrom,
+              policyEffectiveTo: policy.effectiveTo,
               invoiceSnapshot: invoiceIntent,
               breachSnapshot: creditLimitBreaches,
               reason,
