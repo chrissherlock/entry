@@ -911,3 +911,12 @@ Direct provisioning audits DATA_DIR before lazy context/module openers, validate
 Regression coverage includes audit-before-open, missing Books refusal, partial-preflight rollback, exclusive missing satellite DB creation, repeat-provision preservation of existing business data, invalid Books/ERP/satellite/sidecar object rejection, and a forced opener failure where an operator-owned WAL sidecar appears after preflight. The test proves the sidecar and its non-empty parent survive while the attempt-owned DB reservation is removed.
 
 Full hosted Linux CI [#51483870699](https://github.com/chrissherlock/entry/actions/runs/51483870699) passed on source/test commit `ad8502c9f7a18c4f31b9caccd7485edf2fa66941`: all eight jobs; 1,048 Node tests (1,041 passed, 0 failed, 7 skipped); Playwright 6/6; OCR 2/2; PDF 1/1; dependency audit 0 vulnerabilities.
+
+
+## AC-35 — Backup artifact and first-run token destination assurance (2026-12-24)
+
+Promotion backups require a complete DATA_DIR trust audit and verified non-symlink parent; they refuse collisions and use exclusive `wx` creation with mode `0600`. Restore-overwrite includes the pre-restore Books DB backup in its target trust plan, rejects a collision before closing the target context, revalidates after close and copies the safety backup with `COPYFILE_EXCL`. Startup creates Catalog storage directories beneath the factory trust manifest. First-run setup-token creation uses audited exclusive owner-only creation; setup completion captures root/token identity and content digest and unlinks only the same regular token after revalidation.
+
+Regression coverage proves promotion/restore backup sentinel preservation, successful backup paths, private promotion backup modes, first-run token collision refusal, mandatory-trust token creation with mode `0600`, and symlink replacement protection for token removal.
+
+Full hosted Linux CI [#51484500035](https://github.com/chrissherlock/entry/actions/runs/51484500035) passed on source/test commit `07302f9a9e585650fc184e3ae109aff5f3555c36`: all eight jobs; 1,049 Node tests (1,042 passed, 0 failed, 7 skipped); Playwright 6/6; OCR 2/2; PDF 1/1; dependency audit 0 vulnerabilities.
