@@ -5663,7 +5663,11 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     if (!sys) throw new LedgerError('Bookkeeping system not found.', 404);
 
     const cleanupPlan = buildSystemCleanupPlan(sys);
-    const trustManifest = preflightSystemCleanupPlan(cleanupPlan);
+    const initialTrustManifest = preflightSystemCleanupPlan(cleanupPlan);
+    // Preserve the second read-only pre-delete validation so a trust failure
+    // still leaves the system row and files intact. The authoritative final
+    // audit is repeated once more under the mutation claim in the executor.
+    const trustManifest = refreshSystemCleanupTrustManifest(cleanupPlan) || initialTrustManifest;
 
     // Fence the generation before removing its operational row. A live
     // restore-overwrite claim must finish (or expire) before deletion intent
