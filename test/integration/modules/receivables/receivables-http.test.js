@@ -810,3 +810,64 @@ test('Receivables warning invoice path requires dedicated capability and records
     receivables.closeAll();
   }
 });
+
+test('Receivables ordinary invoice API strips caller-supplied exception preparation context', async () => {
+  let user = { id: 61, username: 'billing.user', displayName: 'Billing User', role: 'ar_specialist' };
+  let erpGrant = null;
+  const app = express();
+  app.use(express.json());
+  const receivables = createReceivablesApp({
+    express,
+    inMemory: true,
+    requireAuth: (req, _res, next) => {
+      req.user = user;
+      if (erpGrant) req.ctx = { erpStore: { getUserGrants: () => ({ modules: { receivables: erpGrant } }) } };
+      next();
+    },
+    requireAppAccess: () => (_req, _res, next) => next(),
+    getLedgerId: () => 7,
+    resolveEntryLedger: () => ({ resolveLedger: () => ({ currency: 'AUD' }) }),
+    resolveEntryTax: () => ({
+      getTaxCodeVersion: (_ledgerId, code, effectiveDate) => code === 'GST_FREE' ? ({
+        taxCodeId: 7, versionId: 1, code: 'GST_FREE', effectiveFrom: effectiveDate,
+        rateBps: 0, appliesTo: 'both', isRecoverable: false,
+        reportCategory: 'tax_free', isActive: true, provenance: 'test_fixture',
+      }) : null,
+    }),
+  });
+  app.use('/receivables', receivables);
+  const server = app.listen(0);
+  await new Promise((resolve) => server.once('listening', resolve));
+  const base = `http://127.0.0.1:${server.address().port}/receivables/api/v1`;
+  const today = new Date().toISOString().slice(0, 10);
+  const headers = (key) => ({
+    'Content-Type': 'application/json', 'X-Requested-With': 'fetch', 'Idempotency-Key': key,
+  });
+  try {
+    const customerResponse = await fetch(`${base}/customers`, {
+      method: 'POST', headers: headers('forged-preparation-customer'),
+      body: JSON.stringify({ customerCode: 'FORGED-PREP', legalName: 'Forged Preparation Customer', creditLimitCents: 1000 }),
+    });
+    assert.equal(customerResponse.status, 201);
+    const customer = (await customerResponse.json()).customer;
+
+    user = { id: 62, username: 'billing.clerk', displayName: 'Billing Clerk', role: 'ar_specialist' };
+    erpGrant = { operationalRole: 'operator', domainRole: 'ar_billing_clerk' };
+    const forged = await fetch(`${base}/invoices`, {
+      method: 'POST', headers: headers('forged-preparation-invoice'),
+      body: JSON.stringify({
+        customerId: customer.id, invoiceNumber: 'FORGED-PREPARATION-001', issueDate: today,
+        lines: [{ description: 'Over limit invoice', quantityMilli: 1000, unitPriceCents: 1500, taxCode: 'GST_FREE' }],
+        creditLimitExceptionPreparation: { reason: 'Caller attempts to create a pending exception request.' },
+        canPrepareCreditLimitException: true,
+      }),
+    });
+    assert.equal(forged.status, 409);
+    assert.equal((await forged.json()).code, 'CREDIT_LIMIT_EXCEEDED');
+    assert.equal((await (await fetch(`${base}/invoices`)).json()).invoices.length, 0);
+    assert.equal((await (await fetch(`${base}/outbox`)).json()).events.length, 0);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    receivables.closeAll();
+  }
+});
