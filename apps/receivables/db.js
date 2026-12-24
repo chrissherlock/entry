@@ -352,6 +352,11 @@ export function ensureReceivablesSchema(db) {
             AND p.version > OLD.version
             AND p.effective_from < NEW.effective_to
         )
+        OR EXISTS (
+          SELECT 1 FROM ar_credit_exception_requests r
+          WHERE r.policy_id = OLD.id
+            AND substr(r.prepared_at, 1, 10) >= NEW.effective_to
+        )
       BEGIN
         SELECT RAISE(ABORT, 'Credit limit policy versions are immutable; only an open version may be closed');
       END;
