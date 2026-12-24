@@ -18,35 +18,37 @@ async function withDataDir(operation) {
 }
 
 test('failed provisioning leaves a durable marker and replacement workers fail before retrying', async () => {
-  await withDataDir(async (dataDir) => {
-    let mutationCount = 0;
-    await assert.rejects(
-      runProvisioningLifecycle(dataDir, async (setStage) => {
-        setStage('catalog-first-run-setup');
-        mutationCount += 1;
-        throw new Error('simulated setup failure');
-      }),
-      /simulated setup failure/
-    );
+  for (const failedStage of ['catalog-first-run-setup', 'books-setup-principal-creation']) {
+    await withDataDir(async (dataDir) => {
+      let mutationCount = 0;
+      await assert.rejects(
+        runProvisioningLifecycle(dataDir, async (setStage) => {
+          setStage(failedStage);
+          mutationCount += 1;
+          throw new Error('simulated setup failure');
+        }),
+        /simulated setup failure/
+      );
 
-    const state = JSON.parse(fs.readFileSync(
-      path.join(dataDir, '.entry-e2e-provisioning-state.json'),
-      'utf8'
-    ));
-    assert.equal(state.status, 'failed');
-    assert.equal(state.stage, 'catalog-first-run-setup');
-    assert.equal(state.failureType, 'Error');
-    assert.equal(Object.hasOwn(state, 'password'), false);
-    assert.equal(Object.hasOwn(state, 'token'), false);
+      const state = JSON.parse(fs.readFileSync(
+        path.join(dataDir, '.entry-e2e-provisioning-state.json'),
+        'utf8'
+      ));
+      assert.equal(state.status, 'failed');
+      assert.equal(state.stage, failedStage);
+      assert.equal(state.failureType, 'Error');
+      assert.equal(Object.hasOwn(state, 'password'), false);
+      assert.equal(Object.hasOwn(state, 'token'), false);
 
-    await assert.rejects(
-      runProvisioningLifecycle(dataDir, async () => {
-        mutationCount += 1;
-      }),
-      /already been attempted.*state: failed.*catalog-first-run-setup/
-    );
-    assert.equal(mutationCount, 1, 'replacement worker must not repeat provisioning mutations');
-  });
+      await assert.rejects(
+        runProvisioningLifecycle(dataDir, async () => {
+          mutationCount += 1;
+        }),
+        new RegExp(`already been attempted.*state: failed.*${failedStage}`)
+      );
+      assert.equal(mutationCount, 1, 'replacement worker must not repeat provisioning mutations');
+    });
+  }
 });
 
 test('an interrupted in-progress attempt is rejected by a replacement worker', async () => {
