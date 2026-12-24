@@ -5709,8 +5709,25 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     if (!generation) {
       throw new LedgerError('The requested cleanup generation was not found for this ERP identity.', 404);
     }
+    // The durable worker may start only after the #657 deletion-intent
+    // transaction has removed the operational rows. This also prevents a
+    // worker from racing the synchronous delete/reset path between
+    // cleanup_pending and its Catalog-row deletion commit.
+    const remainingSystem = catalogDb.prepare(
+      'SELECT id FROM systems WHERE path_generation_id = ? LIMIT 1'
+    ).get(generationId);
+    const remainingModules = Number(catalogDb.prepare(
+      'SELECT COUNT(*) AS count FROM erp_modules WHERE erp_guid = ?'
+    ).get(erpGuid)?.count || 0);
+    if (remainingSystem || remainingModules > 0) {
+      throw new LedgerError(
+        'Generation-only cleanup cannot start until the system and module registration rows have been removed.',
+        409,
+        'CLEANUP_REGISTRATION_PRESENT',
+      );
+    }
     // A worker may be retried after cleanup committed but before its durable
-    // job acknowledgement. Retired is terminal success and must be idempotent.
+    // job acknowledgement. Retired is terminal success once rows are absent.
     if (generation.lifecycleState === 'retired') return generation;
     if (generation.lifecycleState !== 'cleanup_pending') {
       throw new LedgerError('Generation-only cleanup requires a cleanup-pending path generation.', 409);
