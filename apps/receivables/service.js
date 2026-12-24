@@ -832,7 +832,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
           SELECT id FROM ar_credit_exception_requests
           WHERE ledger_id = ? AND invoice_number = ? AND status = 'PENDING_APPROVAL'
         `).get(Number(ledgerId || 1), number);
-        if (pendingException) {
+        if (pendingException && !isCreditExceptionPreparation) {
           throw new ReceivablesError(
             'This invoice number is reserved by a pending credit-exception request.',
             409, 'CREDIT_EXCEPTION_INVOICE_RESERVED'
