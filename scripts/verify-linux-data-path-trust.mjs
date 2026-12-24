@@ -107,8 +107,8 @@ export function inspectLinuxDataPathObject({
 }
 
 
-const LINUX_ACL_BATCH_SIZE = 32;
-const LINUX_ACL_BATCH_ARGUMENT_BYTES = 24 * 1024;
+const LINUX_ACL_BATCH_SIZE = 1024;
+const LINUX_ACL_BATCH_ARGUMENT_BYTES = 128 * 1024;
 
 function parseLinuxAclBatch(stdout, targets) {
   const blocks = new Map();
@@ -186,7 +186,7 @@ export function inspectLinuxDataPathObjects({
     const targets = items.map((item) => item.target);
     const acl = runner('getfacl', ['-p', '-n', '-E', '--', ...targets], {
       encoding: 'utf8',
-      maxBuffer: 4 * 1024 * 1024,
+      maxBuffer: 16 * 1024 * 1024,
     });
     if (acl.error || acl.status !== 0 || typeof acl.stdout !== 'string') {
       throw new Error('Linux ACL inspection is required; getfacl failed for a batch containing: '
