@@ -39,6 +39,7 @@ export function auditCatalogStorageTargets({
   optionalTargets = [],
   inspectObject,
   inspectObjects,
+  onTiming,
   fsApi = fs,
   maxObjects = 100_000,
   maxDepth = 128,
@@ -46,6 +47,7 @@ export function auditCatalogStorageTargets({
   if (typeof dataDir !== 'string' || !path.isAbsolute(dataDir)
     || typeof inspectObject !== 'function'
     || (inspectObjects !== undefined && typeof inspectObjects !== 'function')
+    || (onTiming !== undefined && typeof onTiming !== 'function')
     || !Array.isArray(targets) || targets.length === 0
     || !Array.isArray(optionalTargets)
     || !Number.isSafeInteger(maxObjects) || maxObjects < 1
@@ -144,6 +146,7 @@ export function auditCatalogStorageTargets({
         root: target,
         inspectObject,
         inspectObjects,
+        onTiming,
         fsApi,
         maxObjects: remainingObjectBudget,
         maxDepth: maxDepth - components.length,
@@ -166,9 +169,16 @@ export function auditCatalogStorageTargets({
     }
   }
 
-  const manifest = Object.freeze([...manifestByPath.values()].sort((a, b) =>
+  const manifestSortStartedAt = process.hrtime.bigint();
+  const sortedManifest = [...manifestByPath.values()].sort((a, b) =>
     a.path < b.path ? -1 : a.path > b.path ? 1 : 0
-  ));
+  );
+  onTiming?.({
+    phase: 'manifest-sort',
+    durationMs: Number(process.hrtime.bigint() - manifestSortStartedAt) / 1e6,
+    objectCount: sortedManifest.length,
+  });
+  const manifest = Object.freeze(sortedManifest);
   const frozenMissingTargets = Object.freeze(missingTargets.sort());
   const frozenTargetPaths = Object.freeze([...canonicalTargets].sort());
   return Object.freeze({
@@ -295,9 +305,10 @@ export function createCatalogStorageTrustAuditor({
 
   return Object.freeze({
     dataDir: canonicalDataDir,
-    auditTargets(targets, { optionalTargets = [] } = {}) {
+    auditTargets(targets, { optionalTargets = [], onTiming } = {}) {
       return auditCatalogStorageTargets({
-        dataDir: canonicalDataDir, targets, optionalTargets, inspectObject, inspectObjects, fsApi, maxObjects, maxDepth,
+        dataDir: canonicalDataDir, targets, optionalTargets, inspectObject, inspectObjects, onTiming,
+        fsApi, maxObjects, maxDepth,
       });
     },
   });
