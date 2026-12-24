@@ -1074,12 +1074,12 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
             }
           }
           const policy = getEffectiveCreditLimitPolicy(ledgerId);
-          const policyMatches = Number(policy.id) === Number(executionRequest.policyId) &&
-            Number(policy.version) === Number(executionRequest.policyVersion) &&
+          const policyMatches = Number(policy.id) === Number(executionRequest.policy?.id) &&
+            Number(policy.version) === Number(executionRequest.policy?.version) &&
             policy.mode === 'APPROVAL_REQUIRED' &&
-            policy.mode === executionRequest.policyMode &&
-            policy.effectiveFrom === executionRequest.policyEffectiveFrom &&
-            (policy.effectiveTo || null) === (executionRequest.policyEffectiveTo || null);
+            policy.mode === executionRequest.policy?.mode &&
+            policy.effectiveFrom === executionRequest.policy?.effectiveFrom &&
+            (policy.effectiveTo || null) === (executionRequest.policy?.effectiveTo || null);
           if (!policyMatches) {
             staleReasons.push('The effective credit policy identity, version or effectivity changed after approval.');
           }
