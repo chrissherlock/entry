@@ -5967,36 +5967,85 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       attachmentsDir,
       attachmentsDirname,
       targetErpDbPath,
+      targetClaims = null,
       preRestoreBackupPath = null,
     }) => {
-      const booksSidecars = Object.freeze([
-        `${booksDbPath}-wal`,
-        `${booksDbPath}-shm`,
-        `${booksDbPath}-journal`,
-      ]);
-      const erpSidecars = Object.freeze(targetErpDbPath ? [
-        `${targetErpDbPath}-wal`,
-        `${targetErpDbPath}-shm`,
-        `${targetErpDbPath}-journal`,
-      ] : []);
+      const findTargetClaim = (role, relativePath, moduleGuid = null, moduleType = null) => {
+        const claim = targetClaims?.find((candidate) =>
+          candidate.targetRole === role &&
+          candidate.relativePath === relativePath &&
+          (candidate.moduleGuid || null) === (moduleGuid || null) &&
+          (candidate.moduleType || null) === (moduleType || null)
+        );
+        if (targetClaims && !claim) {
+          throw new LedgerError('Restore target is not present in the immutable generation manifest: ' + role, 409);
+        }
+        return claim || null;
+      };
+      const sidecarPaths = (baseClaim, role) => {
+        if (!targetClaims) {
+          return ['-wal', '-shm', '-journal'].map((suffix) => baseClaim + suffix);
+        }
+        return ['-wal', '-shm', '-journal'].map((suffix) => {
+          const sidecar = findTargetClaim(
+            role + suffix,
+            baseClaim.relativePath + suffix,
+            baseClaim.moduleGuid,
+            baseClaim.moduleType,
+          );
+          return sidecar.absolutePath;
+        });
+      };
+
+      const booksClaim = targetClaims?.find((claim) => claim.targetRole === 'books-database');
+      const attachmentsClaim = targetClaims?.find((claim) => claim.targetRole === 'attachments-directory');
+      const erpClaim = targetClaims?.find((claim) => claim.targetRole === 'erp-database');
+      const resolvedBooksDbPath = booksClaim?.absolutePath || booksDbPath;
+      const resolvedAttachmentsDir = attachmentsClaim?.absolutePath || attachmentsDir;
+      const resolvedErpDbPath = erpClaim?.absolutePath || targetErpDbPath;
+      if (targetClaims && (!booksClaim || !attachmentsClaim || !erpClaim)) {
+        throw new LedgerError('Restore-overwrite generation manifest is missing a required Books, attachments or ERP target.', 409);
+      }
+      const booksSidecars = Object.freeze(targetClaims
+        ? sidecarPaths(booksClaim, 'books-database')
+        : sidecarPaths(resolvedBooksDbPath, 'books-database'));
+      const erpSidecars = Object.freeze(resolvedErpDbPath
+        ? (targetClaims
+          ? sidecarPaths(erpClaim, 'erp-database')
+          : sidecarPaths(resolvedErpDbPath, 'erp-database'))
+        : []);
       const attachmentPaths = Object.freeze(attachmentFiles.map((att) =>
         catalogStoragePath(
-          `systems/${attachmentsDirname}/${att.relPath}`,
+          `systems/${attachmentsDirname || path.relative(canonicalDataDir, resolvedAttachmentsDir).split(path.sep).join('/')}/${att.relPath}`,
           'Restored attachment path'
         )
       ));
       const appTargets = Object.freeze(appDbEntries.map(({ appDir, data }) => {
-        const destPath = catalogDatabasePath(`apps/${appDir}/${targetSlug}.db`, 'Module database path');
+        const moduleType = appDir === 'leases' || appDir === 'leasing' ? 'leases' : appDir;
+        const targetRole = appDir === 'leases' ? 'module-database-legacy-alias' : 'module-database';
+        const expectedRelativePath = `apps/${appDir}/${targetSlug}.db`;
+        const moduleClaim = targetClaims?.find((claim) =>
+          claim.targetRole === targetRole &&
+          claim.relativePath === expectedRelativePath &&
+          claim.moduleType === moduleType
+        );
+        if (targetClaims && !moduleClaim) {
+          throw new LedgerError('The backup contains a module database without a matching generation claim: ' + appDir, 409);
+        }
+        const destPath = moduleClaim?.absolutePath ||
+          catalogDatabasePath(expectedRelativePath, 'Module database path');
+        const moduleSidecars = targetClaims
+          ? sidecarPaths(moduleClaim, targetRole)
+          : sidecarPaths(destPath, targetRole);
         return Object.freeze({
           appDir,
+          moduleType,
+          moduleGuid: moduleClaim?.moduleGuid || null,
+          targetRole,
           data,
           destDir: catalogStoragePath(`apps/${appDir}`, 'Module storage directory'),
           destPath,
-          sidecars: Object.freeze([
-            `${destPath}-wal`,
-            `${destPath}-shm`,
-            `${destPath}-journal`,
-          ]),
+          sidecars: Object.freeze(moduleSidecars),
         });
       }));
       return Object.freeze({
@@ -6005,19 +6054,20 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           slug: targetSlug,
           erpGuid: targetErpGuid,
         }),
-        booksDbPath,
+        booksDbPath: resolvedBooksDbPath,
         booksSidecars,
         preRestoreBackupPath,
-        attachmentsDir,
+        attachmentsDir: resolvedAttachmentsDir,
         attachmentPaths,
-        erpDbPath: targetErpDbPath,
+        erpDbPath: resolvedErpDbPath,
         erpSidecars,
         appTargets,
+        targetClaims: targetClaims ? Object.freeze([...targetClaims]) : null,
         optionalTrustTargets: Object.freeze([
           ...booksSidecars,
           ...(preRestoreBackupPath ? [preRestoreBackupPath] : []),
-          attachmentsDir,
-          ...(targetErpDbPath ? [path.dirname(targetErpDbPath)] : []),
+          resolvedAttachmentsDir,
+          ...(resolvedErpDbPath ? [path.dirname(resolvedErpDbPath)] : []),
           ...appTargets.map((target) => target.destDir),
         ]),
       });
