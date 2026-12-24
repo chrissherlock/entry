@@ -976,6 +976,7 @@ test('Receivables approval-required API separates maker and checker and commits 
     });
     assert.equal(changedApprovalReplay.status, 422);
 
+    setIdentity(30, 'ar_billing_clerk');
     const invoicesAfterApproval = await fetch(`${base}/invoices`);
     assert.equal((await invoicesAfterApproval.json()).invoices.length, 1);
 
@@ -994,6 +995,7 @@ test('Receivables approval-required API separates maker and checker and commits 
     });
     assert.equal(rejected.status, 200);
     assert.equal((await rejected.json()).request.status, 'REJECTED');
+    setIdentity(30, 'ar_billing_clerk');
     assert.equal((await (await fetch(`${base}/invoices`)).json()).invoices.length, 1);
 
     setIdentity(40, 'credit_exception_preparer');
@@ -1013,6 +1015,7 @@ test('Receivables approval-required API separates maker and checker and commits 
       }
     )));
     assert.deepEqual(concurrentDecisions.map((response) => response.status).sort(), [202, 409]);
+    setIdentity(30, 'ar_billing_clerk');
     assert.equal((await (await fetch(`${base}/invoices`)).json()).invoices.length, 2);
 
     ledgerId = 8;
