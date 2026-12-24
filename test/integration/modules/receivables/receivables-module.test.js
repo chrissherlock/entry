@@ -2313,6 +2313,7 @@ test('Receivables approval-required preparation persists immutable request witho
         quantityMilli: 1000, unitPriceCents: 1500, taxCode: 'GST_FREE',
       }],
       actor: preparer, reason: 'Purchase order and customer exposure reviewed by preparer.',
+      canPrepareCreditLimitException: true,
       requestId: 'request-exception-prepare-001', traceId: 'trace-exception-prepare-001',
     };
 
