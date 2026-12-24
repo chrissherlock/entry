@@ -134,6 +134,22 @@ A checkbox is an acceptance/sign-off indicator, not an implementation-progress i
 
 Where a criterion has implementation and runtime assurance dimensions, split it or show explicit sub-statuses. Never use one checked box to imply both.
 
+
+### Acceptance gateway: the two checkbox levels
+
+A hierarchical acceptance contract has exactly two distinct checkbox levels in the issue description:
+
+1. **Acceptance-group checkbox** — the parent outcome gate (for example `AC-01`). It represents acceptance of the complete outcome described by that group.
+2. **Granular sub-gate checkboxes** — the individually executable/verifiable requirements beneath that group (for example `AC-01.1`, `AC-01.2`). Each has its own pass condition and evidence requirement.
+
+These checkboxes are not interchangeable with child-issue status checkboxes. Child issue status belongs only in the separate child register. Closing a child or merging its PR does not, by itself, accept a granular gate.
+
+**Gateway rule:** a granular sub-gate is checked only when its acceptance condition is met and its required evidence is recorded as `VERIFIED` in the maintained `## Live granular acceptance-gate progress` comment. The group checkbox is checked only when every required in-scope sub-gate beneath it is VERIFIED and the group-level outcome has itself been reviewed and accepted. If any required sub-gate is unverified, blocked, pending, or not started, the group remains unchecked. A specification being written or implementation being authored is not acceptance.
+
+**Record ownership:** the issue body is the stable acceptance contract (group/sub-gate IDs, wording and pass conditions); one maintained progress comment is the mutable execution record (status, exact evidence, blockers, approved N/A/deferred dispositions, overall meter and per-group totals). Keep them synchronized in the same work session. Do not create duplicate progress comments. Only VERIFIED granular execution gates with required evidence count toward completion; recalculate the denominator whenever gates are added, split, merged or formally retired. Exclude reporting-governance gates from their own meter.
+
+**Status/checkbox separation:** statuses such as NOT STARTED, IN PROGRESS, IMPLEMENTED / UNVERIFIED, VERIFICATION PENDING and BLOCKED belong in the dashboard. They do not create partially checked acceptance boxes. Where implementation and runtime assurance differ, use separate granular gates. A gate is not VERIFIED merely because code or tests were authored, a PR was reviewed/merged, or a child issue was closed.
+
 ### Evidence format
 For each verified gate, record exact commit SHA, command/workflow and run URL, platform/runtime where relevant, result, relevant tests, and limitations/skips/residual risks. If not executed, say **authored, not executed**. If execution is unavailable, say so and leave the gate unverified.
 
