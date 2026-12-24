@@ -64,9 +64,22 @@ test('Receivables credit exception schema enforces policy history, ledger owners
     assert.throws(() => insertPolicy.run(
       1, 3, 'APPROVAL_REQUIRED', '2026-12-26', 'credit.admin', 'Overlapping policy interval'
     ), /effective periods cannot overlap/);
-    const insertRequest = db.prepare(
-      'INSERT INTO ar_credit_exception_requests (ledger_id, customer_id, invoice_number, policy_id, policy_version, invoice_snapshot_json, breach_snapshot_json, request_reason, prepared_by, prepared_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-    );
+    const insertRequest = {
+      run(ledgerId, customerId, invoiceNumber, policyId, policyVersion, invoiceSnapshot, breachSnapshot, reason, preparedBy, preparedAt) {
+        return db.prepare(`
+          INSERT INTO ar_credit_exception_requests (
+            ledger_id, customer_id, invoice_number, policy_id, policy_version,
+            policy_effective_from, policy_effective_to, invoice_snapshot_json,
+            breach_snapshot_json, request_reason, prepared_by, prepared_at
+          )
+          SELECT ?, ?, ?, p.id, ?, p.effective_from, p.effective_to, ?, ?, ?, ?, ?
+          FROM ar_credit_limit_policies p WHERE p.id = ?
+        `).run(
+          ledgerId, customerId, invoiceNumber, policyVersion, invoiceSnapshot,
+          breachSnapshot, reason, preparedBy, preparedAt, policyId
+        );
+      },
+    };
     const snapshot = JSON.stringify({ totalCents: 12500, lines: [{ amountCents: 12500 }] });
     const breach = JSON.stringify([{ limitCents: 10000, projectedExposureCents: 12500, excessCents: 2500 }]);
 
