@@ -447,6 +447,9 @@ export function createReceivablesApp({
         requestId: req.requestId || '',
         actor: auditActorFor(req),
         traceId: auditTraceId(),
+        // These internal service controls are never accepted from request JSON.
+        creditLimitExceptionPreparation: null,
+        approvedCreditLimitException: null,
         creditLimitWarningAcknowledgement: { reason: req.body?.creditLimitWarningReason },
         canAcknowledgeCreditLimitWarning: hasCapability(req, 'receivables:credit_limit:acknowledge_warning'),
       });
