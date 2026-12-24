@@ -2239,7 +2239,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     }
   }
 
-  function preflightModuleProvisioningStorage(sys, moduleTypes, { includeSystemDatabaseSidecars = true } = {}) {
+  function preflightModuleProvisioningStorage(sys, moduleTypes) {
     let verifiedDirectories = null;
     if (options.requireStorageTrust === true) {
       const rootManifest = options.storageTrustAuditor.auditTargets([canonicalDataDir]);
@@ -2256,7 +2256,6 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       verifiedDirectories,
       createdDirectories: [],
       createdFiles: [],
-      sidecarsToClean: [],
       databasePaths: [],
     };
     try {
@@ -2295,11 +2294,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       for (const databasePath of plan.databasePaths) {
         for (const suffix of ['-wal', '-shm', '-journal']) {
           const sidecar = `${databasePath}${suffix}`;
-          if (assertRegularFileOrAbsent(sidecar, 'SQLite sidecar')) continue;
-          const systemDatabase = databasePath === paths.dbPath || databasePath === paths.erpDbPath;
-          if (includeSystemDatabaseSidecars || !systemDatabase) {
-            plan.sidecarsToClean.push(sidecar);
-          }
+          assertRegularFileOrAbsent(sidecar, 'SQLite sidecar');
         }
       }
       return plan;
@@ -2931,9 +2926,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     // Audit the complete existing Catalog tree before getSystemContext() or any
     // module opener can create/open tenant databases or attachment directories.
     const hadContext = contextCache.has(sys.slug);
-    const provisioningPlan = preflightModuleProvisioningStorage(sys, targets, {
-      includeSystemDatabaseSidecars: !hadContext,
-    });
+    const provisioningPlan = preflightModuleProvisioningStorage(sys, targets);
     const provisionedTypes = [];
     let ctx = null;
     try {
@@ -2962,11 +2955,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       }
     } catch (error) {
       if (!hadContext) closeSystemContext(sys.slug);
-      for (const sidecar of provisioningPlan.sidecarsToClean) {
-        if (catalogPathExists(sidecar) && !provisioningPlan.createdFiles.includes(sidecar)) {
-          provisioningPlan.createdFiles.push(sidecar);
-        }
-      }
+      // Roll back only DB reservations and directories explicitly created
+      // by this attempt. Do not infer ownership from a sidecar appearing after
+      // preflight; a concurrent actor may have created it.
       rollbackNewCatalogPaths(provisioningPlan.createdFiles, provisioningPlan.createdDirectories);
       throw error;
     }
