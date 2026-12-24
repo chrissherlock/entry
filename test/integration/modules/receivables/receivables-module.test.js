@@ -429,6 +429,149 @@ test('Receivables invoices calculate integer-cent totals and queue Books events 
   }
 });
 
+test('Receivables warning acknowledgement atomically records exact group breaches with invoice and Books outbox', () => {
+  const db = openReceivablesDatabase(':memory:');
+  const today = new Date().toISOString().slice(0, 10);
+  const service = createReceivablesService(db, { now: () => `${today}T12:00:00.000Z` });
+  const actor = {
+    type: 'human', id: 'user:credit.warning', label: 'Credit Warning Acknowledger',
+    role: 'credit_warning_acknowledger', duty: 'operational',
+  };
+  try {
+    const group = service.createCustomer({
+      ledgerId: 7, customerCode: 'WARN-GROUP', legalName: 'Warning Group',
+      creditLimitCents: 20000,
+    });
+    const firstChild = service.createCustomer({
+      ledgerId: 7, customerCode: 'WARN-CHILD-A', legalName: 'Warning Child A',
+      parentCustomerId: group.id,
+    });
+    const secondChild = service.createCustomer({
+      ledgerId: 7, customerCode: 'WARN-CHILD-B', legalName: 'Warning Child B',
+      parentCustomerId: group.id,
+    });
+    service.createCreditLimitPolicy(7, {
+      mode: 'WARN_AND_ACKNOWLEDGE', effectiveFrom: today,
+      reason: 'Enable warning acknowledgement after credit committee approval',
+    }, {
+      type: 'human', id: 'user:policy.manager', label: 'Policy Manager',
+      role: 'credit_analyst', duty: 'operational',
+    });
+
+    const baseInvoice = service.createInvoice({
+      ledgerId: 7, customerId: firstChild.id, invoiceNumber: 'WARN-BASE',
+      issueDate: today, lines: [{
+        description: 'Existing group exposure', quantityMilli: 1000,
+        unitPriceCents: 7000, taxCode: 'GST_FREE',
+      }],
+      actor,
+    });
+    assert.equal(baseInvoice.invoice.totalCents, 7000);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_events_outbox WHERE ledger_id = 7').get().n, 1);
+
+    const invoiceInput = {
+      ledgerId: 7, customerId: secondChild.id, issueDate: today,
+      lines: [{
+        description: 'Invoice exceeding parent group limit', quantityMilli: 1000,
+        unitPriceCents: 15000, taxCode: 'GST_FREE',
+      }],
+      actor, traceId: 'trace-warning-813',
+      creditLimitWarningReason: 'Customer contract and purchase order reviewed',
+    };
+    assert.throws(() => service.createInvoice({
+      ...invoiceInput, invoiceNumber: 'WARN-UNAUTHORISED',
+      creditLimitWarningAuthorized: false,
+    }), (err) => err instanceof ReceivablesError &&
+      err.code === 'CREDIT_LIMIT_WARNING_CAPABILITY_REQUIRED' && err.status === 403);
+    assert.throws(() => service.createInvoice({
+      ...invoiceInput, invoiceNumber: 'WARN-NO-REASON',
+      creditLimitWarningReason: '', creditLimitWarningAuthorized: true,
+    }), (err) => err instanceof ReceivablesError &&
+      err.code === 'CREDIT_LIMIT_WARNING_REASON_REQUIRED' && err.status === 400);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ar_invoices WHERE invoice_number LIKE 'WARN-%'").get().n, 1);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_events_outbox WHERE ledger_id = 7').get().n, 1);
+    assert.equal(service.listOperationalAudit(7, { subjectType: 'invoice' }).length, 0);
+
+    db.exec(`
+      CREATE TRIGGER fail_credit_warning_audit
+      BEFORE INSERT ON ar_operational_audit
+      WHEN NEW.action = 'credit_limit.warning.acknowledged'
+      BEGIN SELECT RAISE(ABORT, 'forced warning audit failure'); END;
+    `);
+    assert.throws(() => service.createInvoice({
+      ...invoiceInput, invoiceNumber: 'WARN-AUDIT-FAIL',
+      creditLimitWarningAuthorized: true,
+    }), /forced warning audit failure/);
+    db.exec('DROP TRIGGER fail_credit_warning_audit');
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ar_invoices WHERE invoice_number = 'WARN-AUDIT-FAIL'").get().n, 0);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_events_outbox WHERE ledger_id = 7').get().n, 1);
+    assert.equal(service.listOperationalAudit(7, { subjectType: 'invoice' }).length, 0);
+
+    db.exec(`
+      CREATE TRIGGER fail_credit_warning_outbox
+      BEFORE INSERT ON ar_events_outbox
+      WHEN NEW.event_type = 'AR_INVOICE_POSTED' AND NEW.external_ref = 'WARN-OUTBOX-FAIL'
+      BEGIN SELECT RAISE(ABORT, 'forced warning outbox failure'); END;
+    `);
+    assert.throws(() => service.createInvoice({
+      ...invoiceInput, invoiceNumber: 'WARN-OUTBOX-FAIL',
+      creditLimitWarningAuthorized: true,
+    }), /forced warning outbox failure/);
+    db.exec('DROP TRIGGER fail_credit_warning_outbox');
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ar_invoices WHERE invoice_number = 'WARN-OUTBOX-FAIL'").get().n, 0);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_events_outbox WHERE ledger_id = 7').get().n, 1);
+    assert.equal(service.listOperationalAudit(7, { subjectType: 'invoice' }).length, 0);
+
+    const accepted = service.createInvoice({
+      ...invoiceInput, invoiceNumber: 'WARN-ACCEPTED',
+      creditLimitWarningAuthorized: true,
+    });
+    assert.equal(accepted.invoice.totalCents, 15000);
+    assert.equal(accepted.outboxStatus, 'pending');
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_events_outbox WHERE ledger_id = 7').get().n, 2);
+
+    const audit = service.listOperationalAudit(7, {
+      subjectType: 'invoice', subjectId: accepted.invoice.id,
+    });
+    assert.equal(audit.length, 1);
+    assert.equal(audit[0].action, 'credit_limit.warning.acknowledged');
+    assert.equal(audit[0].actorType, 'human');
+    assert.equal(audit[0].actorId, actor.id);
+    assert.equal(audit[0].reason, invoiceInput.creditLimitWarningReason);
+    assert.equal(audit[0].outboxId > 0, true);
+    assert.equal(audit[0].after.policy.id > 0, true);
+    assert.equal(audit[0].after.policy.version, 1);
+    assert.equal(audit[0].after.policy.mode, 'WARN_AND_ACKNOWLEDGE');
+    assert.equal(audit[0].after.invoice.invoiceNumber, 'WARN-ACCEPTED');
+    assert.equal(audit[0].after.invoice.totalCents, 15000);
+    assert.equal(audit[0].after.invoice.lines[0].taxCode, 'GST_FREE');
+    assert.equal(audit[0].after.creditLimitBreaches.length, 1);
+    assert.equal(audit[0].after.creditLimitBreaches[0].customerId, group.id);
+    assert.equal(audit[0].after.creditLimitBreaches[0].creditLimitCents, 20000);
+    assert.equal(audit[0].after.creditLimitBreaches[0].currentExposureCents, 7000);
+    assert.equal(audit[0].after.creditLimitBreaches[0].projectedExposureCents, 22000);
+    assert.equal(audit[0].after.creditLimitBreaches[0].excessCents, 2000);
+
+    service.setCreditHold(7, secondChild.id, { held: true, reason: 'Manual credit review' }, actor);
+    assert.throws(() => service.createInvoice({
+      ...invoiceInput, invoiceNumber: 'WARN-HELD', creditLimitWarningAuthorized: true,
+    }), (err) => err instanceof ReceivablesError && err.code === 'CUSTOMER_ON_CREDIT_HOLD');
+    db.prepare("UPDATE ar_customers SET status = 'BLOCKED' WHERE ledger_id = 7 AND id = ?").run(secondChild.id);
+    assert.throws(() => service.createInvoice({
+      ...invoiceInput, invoiceNumber: 'WARN-BLOCKED', creditLimitWarningAuthorized: true,
+    }), (err) => err instanceof ReceivablesError && err.code === 'CUSTOMER_NOT_BILLABLE');
+    db.prepare("UPDATE ar_customers SET status = 'INACTIVE', credit_hold_flag = 0 WHERE ledger_id = 7 AND id = ?").run(secondChild.id);
+    assert.throws(() => service.createInvoice({
+      ...invoiceInput, invoiceNumber: 'WARN-INACTIVE', creditLimitWarningAuthorized: true,
+    }), (err) => err instanceof ReceivablesError && err.code === 'CUSTOMER_NOT_BILLABLE');
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ar_invoices WHERE invoice_number LIKE 'WARN-%'").get().n, 2);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_events_outbox WHERE ledger_id = 7').get().n, 2);
+    assert.equal(service.listOperationalAudit(7, { subjectType: 'invoice' }).length, 1);
+  } finally {
+    service.close();
+  }
+});
+
 test('Receivables mixed-tax invoices and credit memos preserve persisted line tax classifications', () => {
   const db = openReceivablesDatabase(':memory:');
   const service = createReceivablesService(db);
