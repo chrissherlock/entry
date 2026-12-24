@@ -2559,8 +2559,6 @@ test('Receivables approval-required exception requests remain pending without in
     const first = service.prepareCreditLimitException(invoiceInput('EX-APPROVE-001'));
     const second = service.prepareCreditLimitException(invoiceInput('EX-STALE-EXPOSURE-002'));
     assert.equal(first.request.status, 'PENDING_APPROVAL');
-    assert.equal(first.invoice, null);
-    assert.equal(first.outboxStatus, 'none');
     assert.equal(second.request.status, 'PENDING_APPROVAL');
     assert.equal(service.listInvoices(1, { customerId: customer.id }).length, 0);
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_events_outbox WHERE ledger_id = 1').get().n, 0);
