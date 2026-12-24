@@ -68,6 +68,27 @@ test('an interrupted in-progress attempt is rejected by a replacement worker', a
   });
 });
 
+test('a truncated marker from an interrupted state update fails closed', async () => {
+  await withDataDir(async (dataDir) => {
+    fs.writeFileSync(
+      path.join(dataDir, '.entry-e2e-provisioning-state.json'),
+      '{"version":1,"status":"in_progress"',
+      { mode: 0o600 }
+    );
+
+    let called = false;
+    assert.throws(
+      () => assertProvisioningNotAttempted(dataDir),
+      /state is unreadable/
+    );
+    await assert.rejects(
+      runProvisioningLifecycle(dataDir, async () => { called = true; }),
+      /state is unreadable/
+    );
+    assert.equal(called, false);
+  });
+});
+
 test('successful provisioning is marked complete only after the provisioner returns', async () => {
   await withDataDir(async (dataDir) => {
     const result = await runProvisioningLifecycle(dataDir, async (setStage) => {
