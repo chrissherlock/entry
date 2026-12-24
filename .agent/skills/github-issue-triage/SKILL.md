@@ -95,3 +95,15 @@ When asked to audit or archive unused/stale GitHub labels:
    - **Superseded by the new taxonomy** (e.g., old ad-hoc wave or module tags)
    - **Zero-usage / retired tags**
 3. Present a dry-run table showing **Label**, **Open Issues**, **Closed Issues**, and **Proposed Action** (`Migrate to <replacement> & delete`, `Delete unused`, or `Rename to archived/<name>`), and wait for explicit user confirmation before mutating or deleting labels.
+
+
+## Scope control (mandatory)
+
+All triage and wave-execution workflows are subordinate to the repository's [Agent Scope Control standard](../agent-scope-control/SKILL.md) and `AGENTS.md` §9.
+
+- Triage only the scope the user requested. A request to execute an issue or wave authorises the defined issue scope, not every adjacent issue discovered during investigation.
+- Before implementation, identify required deliverables, blocking dependencies, adjacent work and deferred work. Do not convert related work into dependencies unless it is technically necessary for acceptance.
+- Execute and batch in-scope work autonomously. Fix only regressions caused by the change or defects genuinely blocking acceptance.
+- Do not create follow-up issues, re-label unrelated issues, reorder waves, revise roadmaps, or update unrelated documentation without explicit approval.
+- Security findings must be surfaced and handled safely, but their discovery alone does not authorise a broad security-documentation or remediation workstream. Pause if they make the current task unsafe or invalidate acceptance; otherwise record and report the finding within scope and seek approval for expansion.
+- Once the issue's agreed acceptance criteria are verified and its required close-out is complete, stop. Do not automatically proceed to the next issue unless the user has authorised a multi-issue execution scope.
