@@ -1114,7 +1114,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     return createInvoice({
       ...invoiceIntent,
       creditLimitExceptionPreparation: { reason },
-      canPrepareCreditLimitException: true,
+      canPrepareCreditLimitException: invoiceIntent.canPrepareCreditLimitException === true,
     });
   }
 
