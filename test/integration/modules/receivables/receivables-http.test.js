@@ -725,6 +725,28 @@ test('Receivables warning invoice path requires dedicated capability and records
     assert.equal(accepted.status, 202);
     const acceptedBody = await accepted.json();
 
+    const replay = await fetch(`${base}/invoices`, {
+      method: 'POST', headers: headers('http-warning-accepted'),
+      body: JSON.stringify({
+        customerId: customer.id, invoiceNumber: 'HTTP-WARN-ACCEPTED', issueDate: today,
+        lines: [{ description: 'Warning acknowledged sale', quantityMilli: 1000, unitPriceCents: 1500, taxCode: 'GST_FREE' }],
+        creditLimitWarningReason: 'Credit committee reviewed current group exposure and accepted this invoice risk.',
+        actor: 'different-spoofed-actor',
+      }),
+    });
+    assert.equal(replay.status, 202);
+    assert.equal(replay.headers.get('idempotent-replayed'), 'true');
+    assert.equal((await replay.json()).invoice.id, acceptedBody.invoice.id);
+
+    const conflictingReplay = await fetch(`${base}/invoices`, {
+      method: 'POST', headers: headers('http-warning-accepted'),
+      body: JSON.stringify({
+        customerId: customer.id, invoiceNumber: 'HTTP-WARN-ACCEPTED', issueDate: today,
+        lines: [{ description: 'Changed invoice intent', quantityMilli: 1000, unitPriceCents: 1500, taxCode: 'GST_FREE' }],
+        creditLimitWarningReason: 'A different acknowledgement cannot replace the original reason.',
+      }),
+    });
+    assert.equal(conflictingReplay.status, 422);
 
     erpGrant = { operationalRole: 'operator', domainRole: 'credit_analyst' };
     const auditResponse = await fetch(`${base}/audit?subjectType=invoice&subjectId=${acceptedBody.invoice.id}`);
