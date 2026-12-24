@@ -5610,7 +5610,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     return manifest;
   }
 
-  function executeSystemCleanupPlan(plan, trustManifest = null) {
+  function executeSystemCleanupPlan(plan, trustManifest = null, { ownerId = crypto.randomUUID() } = {}) {
     if (!plan) return;
     if (options.requireStorageTrust === true && !hasCompleteCleanupTrustManifest(plan, trustManifest)) {
       throw new Error('An exact, complete immutable Catalog cleanup trust manifest is required before execution.');
@@ -5639,7 +5639,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const mutationClaim = pathReservations.acquireMutationClaim({
       generationId: plan.generationId,
       erpGuid: plan.erpGuid,
-      ownerId: crypto.randomUUID(),
+      ownerId,
       mutationKind: 'cleanup',
     });
 
@@ -5702,6 +5702,30 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       }
       throw error;
     }
+  }
+
+  function cleanupSystemGeneration({ generationId, erpGuid, ownerId } = {}) {
+    const generation = pathReservations.read({ generationId, erpGuid });
+    if (!generation) {
+      throw new LedgerError('The requested cleanup generation was not found for this ERP identity.', 404);
+    }
+    // A worker may be retried after cleanup committed but before its durable
+    // job acknowledgement. Retired is terminal success and must be idempotent.
+    if (generation.lifecycleState === 'retired') return generation;
+    if (generation.lifecycleState !== 'cleanup_pending') {
+      throw new LedgerError('Generation-only cleanup requires a cleanup-pending path generation.', 409);
+    }
+    if (typeof ownerId !== 'string' || !ownerId.trim()) {
+      throw new LedgerError('A durable cleanup worker owner identity is required.', 400, 'INVALID_MUTATION_OWNER');
+    }
+    const plan = buildSystemCleanupPlanFromGeneration(generation);
+    const trustManifest = preflightSystemCleanupPlan(plan);
+    executeSystemCleanupPlan(plan, trustManifest, { ownerId });
+    const completed = pathReservations.read({ generationId, erpGuid });
+    if (!completed || completed.lifecycleState !== 'retired') {
+      throw new LedgerError('The generation-only cleanup executor did not reach verified retirement.', 409);
+    }
+    return completed;
   }
 
   function deleteSystem(id, actorUsername = 'admin') {
@@ -6789,6 +6813,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     applyChangePackageToStage,
     listPromotionHistory,
     deleteSystem,
+    cleanupSystemGeneration,
     resetTutorialSystems,
     backupSystemDatabase,
     restoreSystemFromZip,
