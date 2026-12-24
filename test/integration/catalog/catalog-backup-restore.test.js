@@ -139,6 +139,8 @@ test('Database-Per-System Catalog backup (.zip) and restoreSystemFromZip round-t
     assert.equal(overwritten.mode, 'overwrite');
     assert.equal(overwritten.system.id, targetSys.id);
     assert.equal(overwritten.system.pathGenerationId, targetSys.pathGenerationId, 'restore-overwrite must retain the target generation for #783 fencing');
+    assert.equal(cat.pathReservations.read({ generationId: targetSys.pathGenerationId, erpGuid: targetSys.erpGuid }).lifecycleState, 'active');
+    assert.equal(cat.pathReservations.readMutationClaim({ generationId: targetSys.pathGenerationId }).ownerId, null, 'successful overwrite must release its exclusive mutation claim');
     const targetCtx = cat.getSystemContext(targetSys.slug);
     assert.equal(targetCtx.ledger.listJournalEntries(1).length, 1);
     const overwrittenLeasingDb = openLeasingDatabase(

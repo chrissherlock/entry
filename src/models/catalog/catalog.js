@@ -2060,28 +2060,32 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     return mapSystemRow(row);
   }
 
-  function assertSystemBaseReservation(sys, generation) {
+  function assertSystemBaseReservation(sys, generation, allowedStates = ['reserved', 'active']) {
     const booksModule = (sys.modules || []).find((module) => module.moduleType === 'books');
     assertReservedTarget(generation, {
       targetRole: 'system-directory',
       relativePath: `systems/${sys.slug}`,
+      allowedStates,
     });
     assertReservedTarget(generation, {
       targetRole: 'attachments-directory',
       relativePath: `systems/${sys.attachmentsDirname}`,
+      allowedStates,
     });
     assertReservedDatabaseTargets(
       generation,
       'books-database',
       `systems/${sys.dbFilename}`,
       booksModule?.moduleGuid || null,
-      booksModule ? 'books' : null
+      booksModule ? 'books' : null,
+      allowedStates
     );
     assertReservedTarget(generation, {
       targetRole: 'erp-directory',
       relativePath: `erps/${sys.erpGuid}`,
+      allowedStates,
     });
-    assertReservedDatabaseTargets(generation, 'erp-database', sys.erpDbFilename);
+    assertReservedDatabaseTargets(generation, 'erp-database', sys.erpDbFilename, null, null, allowedStates);
   }
 
   function attachErpStoreToContext(ctx, sys) {
@@ -2524,7 +2528,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     return generation;
   }
 
-  function readSystemPathGeneration(sys, { required = false } = {}) {
+  function readSystemPathGeneration(sys, {
+    required = false,
+    allowedStates = ['provisioning', 'active'],
+  } = {}) {
     const generationId = String(sys?.pathGenerationId || sys?.path_generation_id || '').trim();
     const erpGuid = String(sys?.erpGuid || sys?.erp_guid || '').trim();
     if (!generationId) {
@@ -2534,8 +2541,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       return null;
     }
     const generation = pathReservations.read({ generationId, erpGuid });
-    if (!generation || !['provisioning', 'active'].includes(generation.lifecycleState)) {
-      throw new LedgerError('The system path generation is missing or is not usable for provisioning.', 409);
+    if (!generation || !allowedStates.includes(generation.lifecycleState)) {
+      throw new LedgerError('The system path generation is missing or is not in an allowed lifecycle state.', 409);
     }
     return generation;
   }
@@ -2553,7 +2560,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     }
   }
 
-  function assertReservedTarget(generation, { targetRole, relativePath, moduleGuid = null, moduleType = null }) {
+  function assertReservedTarget(generation, { targetRole, relativePath, moduleGuid = null, moduleType = null, allowedStates = ['reserved', 'active'] }) {
     if (!generation) throw new LedgerError('A path-generation reservation is required for this target.', 409);
     const claim = generation.claims.find((candidate) =>
       candidate.targetRole === targetRole &&
@@ -2561,19 +2568,20 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       (candidate.moduleType || null) === (moduleType || null) &&
       candidate.relativePath === relativePath
     );
-    if (!claim || !['reserved', 'active'].includes(claim.state)) {
+    if (!claim || !allowedStates.includes(claim.state)) {
       throw new LedgerError(`The target ${targetRole} is not reserved by this system's active path generation.`, 409);
     }
     return claim;
   }
 
-  function assertReservedDatabaseTargets(generation, targetRole, relativePath, moduleGuid = null, moduleType = null) {
+  function assertReservedDatabaseTargets(generation, targetRole, relativePath, moduleGuid = null, moduleType = null, allowedStates = ['reserved', 'active']) {
     const roles = [targetRole, targetRole + '-wal', targetRole + '-shm', targetRole + '-journal'];
     return roles.map((role, index) => assertReservedTarget(generation, {
       targetRole: role,
       relativePath: relativePath + ['', '-wal', '-shm', '-journal'][index],
       moduleGuid,
       moduleType,
+      allowedStates,
     }));
   }
 
@@ -5309,40 +5317,194 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     }
   }
 
-  function buildSystemCleanupPlan(sys) {
+  function buildSystemCleanupPlan(sys, generationOverride = null) {
     if (!sys) return null;
-    const { dbPath, erpDir } = getSystemPaths(sys);
-    const systemDir = catalogStoragePath(`systems/${sys.slug}`, 'System directory');
-    const appDbPaths = SATELLITE_APP_DIRS.map((appDir) =>
-      catalogDatabasePath(`apps/${appDir}/${sys.slug}.db`, 'Module database path')
+    const generation = generationOverride || readSystemPathGeneration(sys, { required: true, allowedStates: ['active', 'cleanup_pending'] });
+    const expectedClaimState = generation.lifecycleState === 'active'
+      ? 'active'
+      : generation.lifecycleState === 'cleanup_pending'
+        ? 'cleanup_pending'
+        : null;
+    if (!expectedClaimState || generation.claims.some((claim) => claim.state !== expectedClaimState)) {
+      throw new LedgerError('The path generation is not in a complete active or cleanup-pending state for deletion.', 409);
+    }
+    assertSystemBaseReservation(sys, generation, [expectedClaimState]);
+
+    const expected = [];
+    const addTarget = (targetRole, relativePath, moduleGuid = null, moduleType = null) => {
+      expected.push({ targetRole, relativePath, moduleGuid, moduleType });
+    };
+    const addDatabaseTargets = (targetRole, relativePath, moduleGuid = null, moduleType = null) => {
+      addTarget(targetRole, relativePath, moduleGuid, moduleType);
+      for (const suffix of ['-wal', '-shm', '-journal']) {
+        addTarget(targetRole + suffix, relativePath + suffix, moduleGuid, moduleType);
+      }
+    };
+
+    const booksModule = (sys.modules || []).find((module) => module.moduleType === 'books');
+    if (!booksModule?.moduleGuid) {
+      throw new LedgerError('The Books module identity is missing from the system generation.', 409);
+    }
+    addTarget('system-directory', `systems/${sys.slug}`);
+    addTarget('attachments-directory', `systems/${sys.attachmentsDirname}`);
+    addTarget('erp-directory', `erps/${sys.erpGuid}`);
+    addDatabaseTargets('books-database', `systems/${sys.dbFilename}`, booksModule.moduleGuid, 'books');
+    addDatabaseTargets('erp-database', sys.erpDbFilename);
+
+    for (const moduleType of ERP_MODULE_TYPES) {
+      if (moduleType === 'books') continue;
+      const moduleClaim = generation.claims.find((claim) =>
+        claim.targetRole === 'module-database' && claim.moduleType === moduleType
+      );
+      const systemModule = (sys.modules || []).find((module) => module.moduleType === moduleType);
+      if (!moduleClaim?.moduleGuid || !systemModule?.moduleGuid ||
+          moduleClaim.moduleGuid !== systemModule.moduleGuid) {
+        throw new LedgerError('The ' + moduleType + ' module identity does not match its immutable path-generation claim.', 409);
+      }
+      const appDir = moduleType === 'leases' ? 'leasing' : moduleType;
+      addDatabaseTargets('module-database', `apps/${appDir}/${sys.slug}.db`, moduleClaim.moduleGuid, moduleType);
+      if (moduleType === 'leases') {
+        addDatabaseTargets('module-database-legacy-alias', `apps/leases/${sys.slug}.db`, moduleClaim.moduleGuid, moduleType);
+      }
+    }
+
+    const claimKey = (claim) => [
+      claim.targetRole,
+      claim.moduleGuid || '',
+      claim.moduleType || '',
+      claim.relativePath,
+    ].join('\\0');
+    const expectedByKey = new Map(expected.map((target) => [claimKey(target), target]));
+    const claimsByKey = new Map(generation.claims.map((claim) => [claimKey(claim), claim]));
+    if (expectedByKey.size !== expected.length ||
+        claimsByKey.size !== generation.claims.length ||
+        expectedByKey.size !== claimsByKey.size ||
+        [...expectedByKey.keys()].some((key) => !claimsByKey.has(key))) {
+      throw new LedgerError('The path-generation manifest does not exactly match the system cleanup target identities.', 409);
+    }
+
+    const resolvedClaims = expected.map((target) => {
+      const claim = claimsByKey.get(claimKey(target));
+      if (!claim || claim.state !== expectedClaimState || !claim.claimId) {
+        throw new LedgerError('A cleanup target is not owned by the required path-generation lifecycle.', 409);
+      }
+      const isDirectory = ['system-directory', 'attachments-directory', 'erp-directory'].includes(claim.targetRole);
+      const absolutePath = isDirectory
+        ? catalogStoragePath(claim.relativePath, 'Generation-owned cleanup directory')
+        : catalogDatabasePath(claim.relativePath, 'Generation-owned cleanup database target');
+      return Object.freeze({
+        claimId: claim.claimId,
+        targetRole: claim.targetRole,
+        relativePath: claim.relativePath,
+        moduleGuid: claim.moduleGuid || null,
+        moduleType: claim.moduleType || null,
+        absolutePath,
+      });
+    });
+
+    const claimForRole = (role) => resolvedClaims.find((claim) => claim.targetRole === role);
+    const systemDirectory = claimForRole('system-directory');
+    const attachmentsDirectory = claimForRole('attachments-directory');
+    const erpDirectory = claimForRole('erp-directory');
+    const booksDatabase = claimForRole('books-database');
+    if (!systemDirectory || !attachmentsDirectory || !erpDirectory || !booksDatabase) {
+      throw new LedgerError('The generation manifest is missing a required system cleanup target.', 409);
+    }
+    const attachmentRelative = path.relative(systemDirectory.absolutePath, attachmentsDirectory.absolutePath);
+    if (!attachmentRelative || attachmentRelative === '..' ||
+        attachmentRelative.startsWith('..' + path.sep) || path.isAbsolute(attachmentRelative)) {
+      throw new LedgerError('The generation-owned attachments directory is not contained by its system directory.', 409);
+    }
+
+    const erpDatabase = claimForRole('erp-database');
+    if (!erpDatabase) throw new LedgerError('The generation manifest is missing its ERP database target.', 409);
+    const erpDatabaseRelative = path.relative(erpDirectory.absolutePath, erpDatabase.absolutePath);
+    if (!erpDatabaseRelative || erpDatabaseRelative === '..' ||
+        erpDatabaseRelative.startsWith('..' + path.sep) || path.isAbsolute(erpDatabaseRelative)) {
+      throw new LedgerError('The generation-owned ERP database is not contained by its ERP directory.', 409);
+    }
+
+    const moduleDatabaseClaims = resolvedClaims.filter((claim) =>
+      claim.targetRole === 'module-database' || claim.targetRole === 'module-database-legacy-alias'
     );
-    const appDirectoryPaths = SATELLITE_APP_DIRS.map((appDir) =>
-      catalogStoragePath(`apps/${appDir}`, 'Module storage directory')
-    );
-    const fileTargets = [
-      dbPath,
-      `${dbPath}-wal`,
-      `${dbPath}-shm`,
-      `${dbPath}-journal`,
+    const appDbPaths = moduleDatabaseClaims.map((claim) => claim.absolutePath);
+    const appDbMutationPaths = resolvedClaims
+      .filter((claim) => claim.targetRole.startsWith('module-database'))
+      .map((claim) => claim.absolutePath);
+    const appDirectoryPaths = [...new Set(moduleDatabaseClaims.map((claim) =>
+      catalogStoragePath(path.posix.dirname(claim.relativePath), 'Shared module storage directory')
+    ))].sort();
+    const booksDbPath = booksDatabase.absolutePath;
+    const booksSidecars = ['-wal', '-shm', '-journal'].map((suffix) => {
+      const claim = claimForRole('books-database' + suffix);
+      if (!claim) throw new LedgerError('The generation manifest is missing a Books SQLite sidecar claim.', 409);
+      return claim.absolutePath;
+    });
+    const fileTargets = [booksDbPath, ...booksSidecars];
+    const directoryTargets = [
+      systemDirectory.absolutePath,
+      erpDirectory.absolutePath,
+      ...appDirectoryPaths,
     ];
-    const directoryTargets = [systemDir, ...(erpDir ? [erpDir] : []), ...appDirectoryPaths];
+    const claimPaths = resolvedClaims.map((claim) => claim.absolutePath);
+    const optionalTrustTargets = [
+      erpDirectory.absolutePath,
+      ...booksSidecars,
+      ...appDirectoryPaths,
+    ];
+
     return Object.freeze({
+      generationId: generation.generationId,
       slug: sys.slug,
-      erpGuid: sys.erpGuid || '',
-      dbPath,
-      systemDir,
-      erpDir,
+      erpGuid: generation.erpGuid,
+      claimIds: Object.freeze(resolvedClaims.map((claim) => claim.claimId)),
+      claimPaths: Object.freeze(claimPaths),
+      targetClaims: Object.freeze(resolvedClaims),
+      dbPath: booksDbPath,
+      systemDir: systemDirectory.absolutePath,
+      attachmentsDir: attachmentsDirectory.absolutePath,
+      erpDir: erpDirectory.absolutePath,
       appDbPaths: Object.freeze(appDbPaths),
+      appDbMutationPaths: Object.freeze(appDbMutationPaths),
       fileTargets: Object.freeze(fileTargets),
       appDirectoryPaths: Object.freeze(appDirectoryPaths),
       directoryTargets: Object.freeze(directoryTargets),
       trustTargets: Object.freeze([...directoryTargets, ...fileTargets]),
-      optionalTrustTargets: Object.freeze([
-        ...(erpDir ? [erpDir] : []),
-        `${dbPath}-wal`, `${dbPath}-shm`, `${dbPath}-journal`,
-        ...appDirectoryPaths,
-      ]),
+      optionalTrustTargets: Object.freeze(optionalTrustTargets),
     });
+  }
+
+  function buildSystemCleanupPlanFromGeneration(generation) {
+    if (!generation || generation.lifecycleState !== 'cleanup_pending') {
+      throw new LedgerError('Generation-only cleanup requires a cleanup-pending path generation.', 409);
+    }
+    const claimForRole = (role) => generation.claims.find((claim) => claim.targetRole === role);
+    const systemDirectory = claimForRole('system-directory');
+    const attachmentsDirectory = claimForRole('attachments-directory');
+    const booksDatabase = claimForRole('books-database');
+    const erpDatabase = claimForRole('erp-database');
+    if (!systemDirectory || !attachmentsDirectory || !booksDatabase || !erpDatabase) {
+      throw new LedgerError('The cleanup-pending generation has an incomplete immutable target manifest.', 409);
+    }
+    const slug = path.posix.basename(systemDirectory.relativePath);
+    if (!slug || path.posix.dirname(systemDirectory.relativePath) !== 'systems') {
+      throw new LedgerError('The immutable system-directory claim is not a direct child of systems/.', 409);
+    }
+    const syntheticSystem = {
+      pathGenerationId: generation.generationId,
+      erpGuid: generation.erpGuid,
+      slug,
+      attachmentsDirname: path.posix.relative('systems', attachmentsDirectory.relativePath),
+      dbFilename: path.posix.relative('systems', booksDatabase.relativePath),
+      erpDbFilename: erpDatabase.relativePath,
+      modules: [
+        { moduleType: 'books', moduleGuid: booksDatabase.moduleGuid },
+        ...generation.claims
+          .filter((claim) => claim.targetRole === 'module-database')
+          .map((claim) => ({ moduleType: claim.moduleType, moduleGuid: claim.moduleGuid })),
+      ],
+    };
+    return buildSystemCleanupPlan(syntheticSystem, generation);
   }
 
   function hasCompleteStorageTrustManifest(targets, optionalTargets, manifest) {
@@ -5440,9 +5602,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       }
       return null;
     }
-    // Close tenant DB handles first so SQLite can checkpoint/update sidecars,
-    // then repeat platform trust inspection immediately before any deletion.
-    closeSystemContext(plan.slug);
+    // This is the preliminary trust snapshot. Context closure/checkpointing is
+    // deferred until executeSystemCleanupPlan holds the generation mutation claim.
     const manifest = options.storageTrustAuditor.auditTargets(plan.trustTargets, {
       optionalTargets: plan.optionalTrustTargets || [],
     });
@@ -5452,28 +5613,182 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     return manifest;
   }
 
-  function executeSystemCleanupPlan(plan, trustManifest = null) {
+  function markMutationManualRepairWithRecovery(claim, reasonCode) {
+    try {
+      return pathReservations.markMutationManualRepair(claim, reasonCode);
+    } catch (error) {
+      if (error?.code !== 'STALE_MUTATION_CLAIM') throw error;
+
+      // A synchronous filesystem operation can outlast its lease. Never let
+      // that expired owner commit repair state; take over with a fresh identity
+      // only if its token is still current, then fence the repair commit.
+      const current = pathReservations.readMutationClaim({ generationId: claim.generationId });
+      if (!current || current.ownerId !== claim.ownerId ||
+          current.fencingToken !== claim.fencingToken ||
+          !current.leaseExpiresAt || Date.parse(current.leaseExpiresAt) > Date.now()) {
+        throw error;
+      }
+
+      const recoveryClaim = pathReservations.acquireMutationClaim({
+        generationId: claim.generationId,
+        erpGuid: claim.erpGuid,
+        ownerId: crypto.randomUUID(),
+        mutationKind: claim.mutationKind,
+        leaseMs: claim.leaseMs,
+      });
+      if (recoveryClaim.fencingToken !== claim.fencingToken + 1) {
+        try {
+          pathReservations.releaseMutationClaim(recoveryClaim);
+        } catch { /* preserve the original stale-owner result */ }
+        throw error;
+      }
+      return pathReservations.markMutationManualRepair(recoveryClaim, reasonCode);
+    }
+  }
+
+  function executeSystemCleanupPlan(plan, trustManifest = null, { ownerId = crypto.randomUUID(), deferRetirement = false } = {}) {
     if (!plan) return;
     if (options.requireStorageTrust === true && !hasCompleteCleanupTrustManifest(plan, trustManifest)) {
       throw new Error('An exact, complete immutable Catalog cleanup trust manifest is required before execution.');
     }
-    // The immutable plan and its completed trust manifest are created before
-    // this point. The same plan is used for every destructive operation.
-    closeSystemContext(plan.slug);
-    notifySystemDeleted(plan.slug, plan.erpGuid);
-    fs.rmSync(plan.dbPath, { force: true });
-    fs.rmSync(`${plan.dbPath}-wal`, { force: true });
-    fs.rmSync(`${plan.dbPath}-shm`, { force: true });
-    fs.rmSync(`${plan.dbPath}-journal`, { force: true });
-    fs.rmSync(plan.systemDir, { recursive: true, force: true });
-    if (plan.erpDir) fs.rmSync(plan.erpDir, { recursive: true, force: true });
-    for (const appDbPath of plan.appDbPaths) {
-      fs.rmSync(appDbPath, { force: true });
-      fs.rmSync(`${appDbPath}-wal`, { force: true });
-      fs.rmSync(`${appDbPath}-shm`, { force: true });
-      fs.rmSync(`${appDbPath}-journal`, { force: true });
+
+    let generation = pathReservations.read({
+      generationId: plan.generationId,
+      erpGuid: plan.erpGuid,
+    });
+    if (!generation) {
+      throw new LedgerError('The cleanup path generation no longer exists for this ERP identity.', 409);
     }
-    return trustManifest;
+    if (generation.lifecycleState === 'active') {
+      generation = pathReservations.transition({
+        generationId: plan.generationId,
+        erpGuid: plan.erpGuid,
+        action: 'cleanup_pending',
+      });
+    }
+    if (generation.lifecycleState !== 'cleanup_pending' ||
+        generation.claims.length !== plan.claimIds.length ||
+        generation.claims.some((claim) => !plan.claimIds.includes(claim.claimId) || claim.state !== 'cleanup_pending')) {
+      throw new LedgerError('The cleanup generation no longer matches the immutable cleanup plan.', 409);
+    }
+
+    const mutationClaim = pathReservations.acquireMutationClaim({
+      generationId: plan.generationId,
+      erpGuid: plan.erpGuid,
+      ownerId,
+      mutationKind: 'cleanup',
+    });
+
+    try {
+      pathReservations.runFencedMutation(mutationClaim, () => closeSystemContext(plan.slug));
+      pathReservations.runFencedMutation(mutationClaim, () => notifySystemDeleted(plan.slug, plan.erpGuid));
+      // Repeat the complete platform trust audit after all tenant DB handles
+      // and listeners have closed, while the generation claim is current.
+      const finalTrustManifest = preflightSystemCleanupPlan(plan);
+      if (options.requireStorageTrust === true &&
+          !hasCompleteCleanupTrustManifest(plan, finalTrustManifest)) {
+        throw new Error('The final storage-trust manifest does not exactly cover the generation-owned cleanup plan.');
+      }
+      for (const target of plan.targetClaims) {
+        if (!catalogPathExists(target.absolutePath)) continue;
+        const stat = fs.lstatSync(target.absolutePath);
+        const expectsDirectory = ['system-directory', 'attachments-directory', 'erp-directory'].includes(target.targetRole);
+        if (stat.isSymbolicLink() || (expectsDirectory ? !stat.isDirectory() : !stat.isFile())) {
+          throw new LedgerError('Cleanup target is an unsafe symlink or unexpected filesystem object: ' + target.targetRole, 409);
+        }
+      }
+      const removeFenced = (target, optionsForRemove = {}) =>
+        pathReservations.runFencedMutation(mutationClaim, () => fs.rmSync(target, optionsForRemove));
+
+      removeFenced(plan.dbPath, { force: true });
+      for (const sidecar of plan.fileTargets.slice(1)) {
+        removeFenced(sidecar, { force: true });
+      }
+      removeFenced(plan.systemDir, { recursive: true, force: true });
+      removeFenced(plan.erpDir, { recursive: true, force: true });
+      for (const appDbPath of plan.appDbMutationPaths) {
+        removeFenced(appDbPath, { force: true });
+      }
+
+      const remainingTargets = plan.claimPaths.filter((target) => catalogPathExists(target));
+      if (remainingTargets.length > 0) {
+        throw new LedgerError('One or more generation-owned cleanup targets remain after removal; namespace claims are retained.', 409);
+      }
+
+      const cleanupProof = {
+        proofId: 'cleanup-' + plan.generationId + '-' + mutationClaim.fencingToken,
+        evidenceRef: 'catalog-cleanup:' + plan.generationId,
+        verifiedAt: utcNowIso(),
+        outcome: 'terminally_resolved',
+        verifiedClaimIds: plan.claimIds,
+      };
+      if (deferRetirement) {
+        // Tutorial reset retains the existing row-deletion/listener ordering.
+        // Keep the generation cleanup-pending until those registration rows
+        // have been removed, so a process interruption remains retryable.
+        return {
+          mutationClaim,
+          cleanupProof,
+          trustManifest: finalTrustManifest || trustManifest,
+        };
+      }
+      pathReservations.completeCleanupMutationClaim(mutationClaim, cleanupProof);
+      return finalTrustManifest || trustManifest;
+    } catch (error) {
+      try {
+        const unsafeFailure = /unsafe|symlink|outside|untrusted|mismatch|does not exactly cover|unexpected object|not a regular/i
+          .test(String(error?.message || ''));
+        if (unsafeFailure) {
+          markMutationManualRepairWithRecovery(mutationClaim, 'CLEANUP_TARGET_UNSAFE');
+        } else {
+          pathReservations.releaseMutationClaim(mutationClaim);
+        }
+      } catch {
+        // If the claim expired or was taken over, the newer fencing token wins.
+      }
+      throw error;
+    }
+  }
+
+  function cleanupSystemGeneration({ generationId, erpGuid, ownerId } = {}) {
+    const generation = pathReservations.read({ generationId, erpGuid });
+    if (!generation) {
+      throw new LedgerError('The requested cleanup generation was not found for this ERP identity.', 404);
+    }
+    // The durable worker may start only after the #657 deletion-intent
+    // transaction has removed the operational rows. This also prevents a
+    // worker from racing the synchronous delete/reset path between
+    // cleanup_pending and its Catalog-row deletion commit.
+    const remainingSystem = catalogDb.prepare(
+      'SELECT id FROM systems WHERE path_generation_id = ? OR erp_guid = ? LIMIT 1'
+    ).get(generationId, erpGuid);
+    const remainingModules = Number(catalogDb.prepare(
+      'SELECT COUNT(*) AS count FROM erp_modules WHERE erp_guid = ?'
+    ).get(erpGuid)?.count || 0);
+    if (remainingSystem || remainingModules > 0) {
+      throw new LedgerError(
+        'Generation-only cleanup cannot start until the system and module registration rows have been removed.',
+        409,
+        'CLEANUP_REGISTRATION_PRESENT',
+      );
+    }
+    // A worker may be retried after cleanup committed but before its durable
+    // job acknowledgement. Retired is terminal success once rows are absent.
+    if (generation.lifecycleState === 'retired') return generation;
+    if (generation.lifecycleState !== 'cleanup_pending') {
+      throw new LedgerError('Generation-only cleanup requires a cleanup-pending path generation.', 409);
+    }
+    if (typeof ownerId !== 'string' || !ownerId.trim()) {
+      throw new LedgerError('A durable cleanup worker owner identity is required.', 400, 'INVALID_MUTATION_OWNER');
+    }
+    const plan = buildSystemCleanupPlanFromGeneration(generation);
+    const trustManifest = preflightSystemCleanupPlan(plan);
+    executeSystemCleanupPlan(plan, trustManifest, { ownerId });
+    const completed = pathReservations.read({ generationId, erpGuid });
+    if (!completed || completed.lifecycleState !== 'retired') {
+      throw new LedgerError('The generation-only cleanup executor did not reach verified retirement.', 409);
+    }
+    return completed;
   }
 
   function deleteSystem(id, actorUsername = 'admin') {
@@ -5482,9 +5797,21 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
     const cleanupPlan = buildSystemCleanupPlan(sys);
     const initialTrustManifest = preflightSystemCleanupPlan(cleanupPlan);
+    // Preserve the second read-only pre-delete validation so a trust failure
+    // still leaves the system row and files intact. The authoritative final
+    // audit is repeated once more under the mutation claim in the executor.
     const trustManifest = refreshSystemCleanupTrustManifest(cleanupPlan) || initialTrustManifest;
 
-    catalogDb.exec('BEGIN');
+    // Fence the generation before removing its operational row. A live
+    // restore-overwrite claim must finish (or expire) before deletion intent
+    // can make the generation unavailable.
+    pathReservations.transition({
+      generationId: cleanupPlan.generationId,
+      erpGuid: cleanupPlan.erpGuid,
+      action: 'cleanup_pending',
+    });
+
+    catalogDb.exec('BEGIN IMMEDIATE');
     try {
       catalogDb
         .prepare('UPDATE catalog_settings SET default_system_id = NULL, updated_at = ? WHERE id = 1 AND default_system_id = ?')
@@ -5500,6 +5827,15 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       catalogDb.exec('COMMIT');
     } catch (err) {
       catalogDb.exec('ROLLBACK');
+      try {
+        pathReservations.transition({
+          generationId: cleanupPlan.generationId,
+          erpGuid: cleanupPlan.erpGuid,
+          action: 'manual_repair',
+        });
+      } catch {
+        // The generation remains reserved even if the diagnostic transition fails.
+      }
       throw err;
     }
 
@@ -5530,9 +5866,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       plan,
       trustManifest: preflightSystemCleanupPlan(plan),
     }));
-    // Close each target context and refresh its trust snapshot while building
-    // the complete execution list. The full list is prepared before the first
-    // tutorial system is deleted, preventing partial reset on late failure.
+    // Refresh every target's trust snapshot while building the complete
+    // execution list. Context closure and the final trust revalidation happen
+    // later under each generation's mutation claim in the shared executor.
     const executionPlans = preparedPlans.map(({ sys, plan, trustManifest }) => ({
       sys,
       plan,
@@ -5540,15 +5876,33 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     }));
     const deletedNames = [];
     for (const { sys, plan, trustManifest } of executionPlans) {
-      executeSystemCleanupPlan(plan, trustManifest);
-      if (sys.erpGuid) {
-        catalogDb.prepare('DELETE FROM erp_modules WHERE erp_guid = ?').run(sys.erpGuid);
+      const cleanup = executeSystemCleanupPlan(plan, trustManifest, { deferRetirement: true });
+      try {
+        // The registration-row deletion and its audit record are part of the
+        // same fenced critical section as filesystem cleanup. If the lease has
+        // expired or a worker has taken over, this callback must not run.
+        pathReservations.runFencedMutation(cleanup.mutationClaim, () => {
+          if (sys.erpGuid) {
+            catalogDb.prepare('DELETE FROM erp_modules WHERE erp_guid = ?').run(sys.erpGuid);
+          }
+          catalogDb.prepare('DELETE FROM systems WHERE id = ?').run(sys.id);
+          recordCatalogEvent(actorUsername, 'tutorial.factory_reset', sys.slug, sys.name, {
+            dbFilename: sys.dbFilename,
+            erpGuid: sys.erpGuid || '',
+          });
+        });
+        pathReservations.completeCleanupMutationClaim(cleanup.mutationClaim, cleanup.cleanupProof);
+      } catch (error) {
+        try {
+          // If the operational rows remain, cleanup_pending plus the retained
+          // claims lets a later reset retry the now-idempotent file removals.
+          // If rows are already gone, the generation-only worker can recover.
+          pathReservations.releaseMutationClaim(cleanup.mutationClaim);
+        } catch {
+          // A replacement fencing token wins over this interrupted reset.
+        }
+        throw error;
       }
-      catalogDb.prepare('DELETE FROM systems WHERE id = ?').run(sys.id);
-      recordCatalogEvent(actorUsername, 'tutorial.factory_reset', sys.slug, sys.name, {
-        dbFilename: sys.dbFilename,
-        erpGuid: sys.erpGuid || '',
-      });
       deletedNames.push(sys.name);
     }
     return { ok: true, deletedCount: deletedNames.length, deletedNames };
@@ -5770,36 +6124,84 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       attachmentsDir,
       attachmentsDirname,
       targetErpDbPath,
+      targetClaims = null,
       preRestoreBackupPath = null,
     }) => {
-      const booksSidecars = Object.freeze([
-        `${booksDbPath}-wal`,
-        `${booksDbPath}-shm`,
-        `${booksDbPath}-journal`,
-      ]);
-      const erpSidecars = Object.freeze(targetErpDbPath ? [
-        `${targetErpDbPath}-wal`,
-        `${targetErpDbPath}-shm`,
-        `${targetErpDbPath}-journal`,
-      ] : []);
+      const findTargetClaim = (role, relativePath, moduleGuid = null, moduleType = null) => {
+        const claim = targetClaims?.find((candidate) =>
+          candidate.targetRole === role &&
+          candidate.relativePath === relativePath &&
+          (candidate.moduleGuid || null) === (moduleGuid || null) &&
+          (candidate.moduleType || null) === (moduleType || null)
+        );
+        if (targetClaims && !claim) {
+          throw new LedgerError('Restore target is not present in the immutable generation manifest: ' + role, 409);
+        }
+        return claim || null;
+      };
+      const sidecarPaths = (baseClaim, role) => {
+        if (!targetClaims) {
+          return ['-wal', '-shm', '-journal'].map((suffix) => baseClaim + suffix);
+        }
+        return ['-wal', '-shm', '-journal'].map((suffix) => {
+          const sidecar = findTargetClaim(
+            role + suffix,
+            baseClaim.relativePath + suffix,
+            baseClaim.moduleGuid,
+            baseClaim.moduleType,
+          );
+          return sidecar.absolutePath;
+        });
+      };
+
+      const booksClaim = targetClaims?.find((claim) => claim.targetRole === 'books-database');
+      const attachmentsClaim = targetClaims?.find((claim) => claim.targetRole === 'attachments-directory');
+      const erpClaim = targetClaims?.find((claim) => claim.targetRole === 'erp-database');
+      const resolvedBooksDbPath = booksClaim?.absolutePath || booksDbPath;
+      const resolvedAttachmentsDir = attachmentsClaim?.absolutePath || attachmentsDir;
+      const resolvedErpDbPath = erpClaim?.absolutePath || targetErpDbPath;
+      if (targetClaims && (!booksClaim || !attachmentsClaim || !erpClaim)) {
+        throw new LedgerError('Restore-overwrite generation manifest is missing a required Books, attachments or ERP target.', 409);
+      }
+      const booksSidecars = Object.freeze(targetClaims
+        ? sidecarPaths(booksClaim, 'books-database')
+        : sidecarPaths(resolvedBooksDbPath, 'books-database'));
+      const erpSidecars = Object.freeze(resolvedErpDbPath
+        ? (targetClaims
+          ? sidecarPaths(erpClaim, 'erp-database')
+          : sidecarPaths(resolvedErpDbPath, 'erp-database'))
+        : []);
+      const attachmentRootRelative = attachmentsClaim?.relativePath ||
+        `systems/${attachmentsDirname || path.relative(canonicalDataDir, resolvedAttachmentsDir).split(path.sep).join('/')}`;
       const attachmentPaths = Object.freeze(attachmentFiles.map((att) =>
-        catalogStoragePath(
-          `systems/${attachmentsDirname}/${att.relPath}`,
-          'Restored attachment path'
-        )
+        catalogStoragePath(`${attachmentRootRelative}/${att.relPath}`, 'Restored attachment path')
       ));
       const appTargets = Object.freeze(appDbEntries.map(({ appDir, data }) => {
-        const destPath = catalogDatabasePath(`apps/${appDir}/${targetSlug}.db`, 'Module database path');
+        const moduleType = appDir === 'leases' || appDir === 'leasing' ? 'leases' : appDir;
+        const targetRole = appDir === 'leases' ? 'module-database-legacy-alias' : 'module-database';
+        const expectedRelativePath = `apps/${appDir}/${targetSlug}.db`;
+        const moduleClaim = targetClaims?.find((claim) =>
+          claim.targetRole === targetRole &&
+          claim.relativePath === expectedRelativePath &&
+          claim.moduleType === moduleType
+        );
+        if (targetClaims && !moduleClaim) {
+          throw new LedgerError('The backup contains a module database without a matching generation claim: ' + appDir, 409);
+        }
+        const destPath = moduleClaim?.absolutePath ||
+          catalogDatabasePath(expectedRelativePath, 'Module database path');
+        const moduleSidecars = targetClaims
+          ? sidecarPaths(moduleClaim, targetRole)
+          : sidecarPaths(destPath, targetRole);
         return Object.freeze({
           appDir,
+          moduleType,
+          moduleGuid: moduleClaim?.moduleGuid || null,
+          targetRole,
           data,
           destDir: catalogStoragePath(`apps/${appDir}`, 'Module storage directory'),
           destPath,
-          sidecars: Object.freeze([
-            `${destPath}-wal`,
-            `${destPath}-shm`,
-            `${destPath}-journal`,
-          ]),
+          sidecars: Object.freeze(moduleSidecars),
         });
       }));
       return Object.freeze({
@@ -5808,19 +6210,20 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           slug: targetSlug,
           erpGuid: targetErpGuid,
         }),
-        booksDbPath,
+        booksDbPath: resolvedBooksDbPath,
         booksSidecars,
         preRestoreBackupPath,
-        attachmentsDir,
+        attachmentsDir: resolvedAttachmentsDir,
         attachmentPaths,
-        erpDbPath: targetErpDbPath,
+        erpDbPath: resolvedErpDbPath,
         erpSidecars,
         appTargets,
+        targetClaims: targetClaims ? Object.freeze([...targetClaims]) : null,
         optionalTrustTargets: Object.freeze([
           ...booksSidecars,
           ...(preRestoreBackupPath ? [preRestoreBackupPath] : []),
-          attachmentsDir,
-          ...(targetErpDbPath ? [path.dirname(targetErpDbPath)] : []),
+          resolvedAttachmentsDir,
+          ...(resolvedErpDbPath ? [path.dirname(resolvedErpDbPath)] : []),
           ...appTargets.map((target) => target.destDir),
         ]),
       });
@@ -5835,7 +6238,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       ...plan.appTargets.map((target) => target.destDir),
     ]);
 
-    const ensureRestoreDirectory = (target, verifiedDirectories, createdDirectories) => {
+    const ensureRestoreDirectory = (target, verifiedDirectories, createdDirectories, fencedMutation = null) => {
       const relative = path.relative(canonicalDataDir, target);
       if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) {
         throw new LedgerError('Restore directory is outside the canonical Catalog DATA_DIR.', 409);
@@ -5862,7 +6265,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         }
         // Create one component at a time. This also recreates intentionally
         // removed restore-overwrite directories without recursive adoption.
-        fs.mkdirSync(current, { mode: 0o700 });
+        const createDirectory = () => fs.mkdirSync(current, { mode: 0o700 });
+        if (fencedMutation) fencedMutation(createDirectory);
+        else createDirectory();
         createdDirectories.push(current);
         if (verifiedDirectories instanceof Set) verifiedDirectories.add(current);
       }
@@ -5873,26 +6278,28 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       verifiedDirectories = null,
       createdDirectories = [],
       createdFiles = [],
+      fencedMutation = null,
     } = {}) => {
+      const mutate = (callback) => fencedMutation ? fencedMutation(callback) : callback();
       if (replaceExisting && catalogPathExists(plan.attachmentsDir)) {
         const attachmentsStat = fs.lstatSync(plan.attachmentsDir);
         if (attachmentsStat.isSymbolicLink() || !attachmentsStat.isDirectory()) {
           throw new LedgerError('Restore attachment destination changed to an unsafe filesystem object.', 409);
         }
-        fs.rmSync(plan.attachmentsDir, { recursive: true, force: true });
+        mutate(() => fs.rmSync(plan.attachmentsDir, { recursive: true, force: true }));
       }
-      ensureRestoreDirectory(plan.attachmentsDir, verifiedDirectories, createdDirectories);
+      ensureRestoreDirectory(plan.attachmentsDir, verifiedDirectories, createdDirectories, fencedMutation);
       for (let index = 0; index < attachmentFiles.length; index += 1) {
         const dest = plan.attachmentPaths[index];
-        ensureRestoreDirectory(path.dirname(dest), verifiedDirectories, createdDirectories);
+        ensureRestoreDirectory(path.dirname(dest), verifiedDirectories, createdDirectories, fencedMutation);
         if (replaceExisting && catalogPathExists(dest)) {
           const destinationStat = fs.lstatSync(dest);
           if (destinationStat.isSymbolicLink() || !destinationStat.isFile()) {
             throw new LedgerError('Restore attachment file destination changed to an unsafe filesystem object: ' + dest, 409);
           }
-          fs.writeFileSync(dest, attachmentFiles[index].data);
+          mutate(() => fs.writeFileSync(dest, attachmentFiles[index].data));
         } else {
-          fs.writeFileSync(dest, attachmentFiles[index].data, { flag: 'wx' });
+          mutate(() => fs.writeFileSync(dest, attachmentFiles[index].data, { flag: 'wx' }));
           createdFiles.push(dest);
         }
       }
@@ -5903,16 +6310,22 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       verifiedDirectories = null,
       createdDirectories = [],
       createdFiles = [],
+      fencedMutation = null,
+      notify = true,
     } = {}) => {
-      notifySystemDeleted(plan.targetIdentity.slug);
+      const mutate = (callback) => fencedMutation ? fencedMutation(callback) : callback();
+      if (notify) {
+        if (fencedMutation) fencedMutation(() => notifySystemDeleted(plan.targetIdentity.slug));
+        else notifySystemDeleted(plan.targetIdentity.slug);
+      }
       if (!replaceExisting) {
         const generation = assertProvisioningReservation(provisioningReservation);
         if (erpDbBytes && plan.erpDbPath) {
           assertReservedDatabaseTargets(
             generation, 'erp-database', provisioningReservation.erpDbFilename
           );
-          ensureRestoreDirectory(path.dirname(plan.erpDbPath), verifiedDirectories, createdDirectories);
-          fs.writeFileSync(plan.erpDbPath, erpDbBytes, { flag: 'wx' });
+          ensureRestoreDirectory(path.dirname(plan.erpDbPath), verifiedDirectories, createdDirectories, fencedMutation);
+          mutate(() => fs.writeFileSync(plan.erpDbPath, erpDbBytes, { flag: 'wx' }));
           createdFiles.push(plan.erpDbPath);
         }
         const groupedModules = new Map();
@@ -5939,8 +6352,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
             generation, 'module-database', canonicalRelative, moduleGuid, moduleType
           );
           const canonicalDest = catalogDatabasePath(canonicalRelative, 'Reserved restored module database path');
-          ensureRestoreDirectory(path.dirname(canonicalDest), verifiedDirectories, createdDirectories);
-          fs.writeFileSync(canonicalDest, canonicalTarget.data, { flag: 'wx' });
+          ensureRestoreDirectory(path.dirname(canonicalDest), verifiedDirectories, createdDirectories, fencedMutation);
+          mutate(() => fs.writeFileSync(canonicalDest, canonicalTarget.data, { flag: 'wx' }));
           createdFiles.push(canonicalDest);
           if (moduleType === 'leases' && targets.length > 1) {
             const aliasTarget = targets.find((target) => target.appDir === 'leases');
@@ -5948,8 +6361,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
             assertReservedDatabaseTargets(
               generation, 'module-database-legacy-alias', aliasRelative, moduleGuid, moduleType
             );
-            ensureRestoreDirectory(path.dirname(aliasTarget.destPath), verifiedDirectories, createdDirectories);
-            fs.writeFileSync(aliasTarget.destPath, aliasTarget.data, { flag: 'wx' });
+            ensureRestoreDirectory(path.dirname(aliasTarget.destPath), verifiedDirectories, createdDirectories, fencedMutation);
+            mutate(() => fs.writeFileSync(aliasTarget.destPath, aliasTarget.data, { flag: 'wx' }));
             createdFiles.push(aliasTarget.destPath);
           }
         }
@@ -5957,43 +6370,43 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       }
 
       if (erpDbBytes && plan.erpDbPath) {
-        ensureRestoreDirectory(path.dirname(plan.erpDbPath), verifiedDirectories, createdDirectories);
+        ensureRestoreDirectory(path.dirname(plan.erpDbPath), verifiedDirectories, createdDirectories, fencedMutation);
         for (const sidecar of plan.erpSidecars) {
           if (!catalogPathExists(sidecar)) continue;
           const stat = fs.lstatSync(sidecar);
           if (stat.isSymbolicLink() || !stat.isFile()) {
             throw new LedgerError('ERP restore sidecar changed to an unsafe filesystem object: ' + sidecar, 409);
           }
-          fs.rmSync(sidecar, { force: true });
+          mutate(() => fs.rmSync(sidecar, { force: true }));
         }
         if (catalogPathExists(plan.erpDbPath)) {
           const stat = fs.lstatSync(plan.erpDbPath);
           if (stat.isSymbolicLink() || !stat.isFile()) {
             throw new LedgerError('ERP restore destination changed to an unsafe filesystem object.', 409);
           }
-          fs.writeFileSync(plan.erpDbPath, erpDbBytes);
+          mutate(() => fs.writeFileSync(plan.erpDbPath, erpDbBytes));
         } else {
-          fs.writeFileSync(plan.erpDbPath, erpDbBytes, { flag: 'wx' });
+          mutate(() => fs.writeFileSync(plan.erpDbPath, erpDbBytes, { flag: 'wx' }));
         }
       }
       for (const target of plan.appTargets) {
-        ensureRestoreDirectory(target.destDir, verifiedDirectories, createdDirectories);
+        ensureRestoreDirectory(target.destDir, verifiedDirectories, createdDirectories, fencedMutation);
         for (const sidecar of target.sidecars) {
           if (!catalogPathExists(sidecar)) continue;
           const stat = fs.lstatSync(sidecar);
           if (stat.isSymbolicLink() || !stat.isFile()) {
             throw new LedgerError('Satellite restore sidecar changed to an unsafe filesystem object: ' + sidecar, 409);
           }
-          fs.rmSync(sidecar, { force: true });
+          mutate(() => fs.rmSync(sidecar, { force: true }));
         }
         if (catalogPathExists(target.destPath)) {
           const stat = fs.lstatSync(target.destPath);
           if (stat.isSymbolicLink() || !stat.isFile()) {
             throw new LedgerError('Satellite restore destination changed to an unsafe filesystem object: ' + target.destPath, 409);
           }
-          fs.writeFileSync(target.destPath, target.data);
+          mutate(() => fs.writeFileSync(target.destPath, target.data));
         } else {
-          fs.writeFileSync(target.destPath, target.data, { flag: 'wx' });
+          mutate(() => fs.writeFileSync(target.destPath, target.data, { flag: 'wx' }));
         }
       }
     };
@@ -6004,25 +6417,37 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       if (!target) {
         throw new LedgerError('Target bookkeeping system to overwrite was not found.', 404);
       }
-      const { dbPath, attachmentsDir, erpDbPath } = getSystemPaths(target);
-      const bakPath = fs.existsSync(dbPath)
+
+      // Validate the complete target generation before constructing any
+      // overwrite path. Every actual destination is then resolved from these
+      // immutable claims, not from archive paths or mutable row fields.
+      const targetGenerationPlan = buildSystemCleanupPlan(target);
+      const booksClaim = targetGenerationPlan.targetClaims.find((claim) => claim.targetRole === 'books-database');
+      const attachmentsClaim = targetGenerationPlan.targetClaims.find((claim) => claim.targetRole === 'attachments-directory');
+      const erpClaim = targetGenerationPlan.targetClaims.find((claim) => claim.targetRole === 'erp-database');
+      const dbPath = booksClaim.absolutePath;
+      const attachmentsDir = attachmentsClaim.absolutePath;
+      const erpDbPath = erpClaim.absolutePath;
+      const bakPath = catalogPathExists(dbPath)
         ? catalogStoragePath(
-            `systems/${target.dbFilename}.pre-restore-${Date.now()}.bak`,
+            booksClaim.relativePath + '.pre-restore-' + Date.now() + '.bak',
             'Pre-restore backup path'
           )
         : null;
       const restorePlan = buildRestoreFilePlan({
         targetSystemId: target.id,
         targetSlug: target.slug,
-        targetErpGuid: target.erpGuid || '',
+        targetErpGuid: targetGenerationPlan.erpGuid,
         booksDbPath: dbPath,
         attachmentsDir,
         attachmentsDirname: target.attachmentsDirname,
         targetErpDbPath: erpDbPath,
+        targetClaims: targetGenerationPlan.targetClaims,
         preRestoreBackupPath: bakPath,
       });
-      // Preflight all existing destinations, sidecars and recursive attachment
-      // content before closing the context or creating the safety backup.
+
+      // Initial trust preflight is read-only. The generation mutation claim is
+      // acquired before context close, final revalidation and every write.
       const restoreTrustTargets = buildRestoreTrustTargets(restorePlan);
       const trustManifest = options.storageTrustAuditor?.auditTargets
         ? options.storageTrustAuditor.auditTargets(restoreTrustTargets, { optionalTargets: restorePlan.optionalTrustTargets })
@@ -6035,87 +6460,125 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         throw new LedgerError('Pre-restore backup destination already exists; refusing to overwrite: ' + restorePlan.preRestoreBackupPath, 409);
       }
 
-      closeSystemContext(restorePlan.targetIdentity.slug);
-      const refreshedRestoreManifest = options.storageTrustAuditor?.auditTargets
-        ? options.storageTrustAuditor.auditTargets(restoreTrustTargets, {
-          optionalTargets: restorePlan.optionalTrustTargets,
-        })
-        : null;
-      if (options.requireStorageTrust === true
-        && !hasCompleteStorageTrustManifest(restoreTrustTargets, restorePlan.optionalTrustTargets, refreshedRestoreManifest)) {
-        throw new Error('Catalog restore destinations changed or became untrusted after closing the target context.');
-      }
-      const verifiedRestoreDirectories = refreshedRestoreManifest?.manifest
-        ? new Set(refreshedRestoreManifest.manifest
-          .filter((entry) => entry.objectType === 'directory')
-          .map((entry) => entry.path))
-        : null;
-      const restoreCreatedDirectories = [];
-      if (restorePlan.preRestoreBackupPath) {
-        if (catalogPathExists(restorePlan.preRestoreBackupPath)) {
-          throw new LedgerError('Pre-restore backup destination already exists; refusing to overwrite: ' + restorePlan.preRestoreBackupPath, 409);
-        }
-        fs.copyFileSync(restorePlan.booksDbPath, restorePlan.preRestoreBackupPath, fs.constants.COPYFILE_EXCL);
-      }
-      for (const sidecar of restorePlan.booksSidecars) {
-        if (!catalogPathExists(sidecar)) continue;
-        const sidecarStat = fs.lstatSync(sidecar);
-        if (sidecarStat.isSymbolicLink() || !sidecarStat.isFile()) {
-          throw new LedgerError('Books restore sidecar changed to an unsafe filesystem object: ' + sidecar, 409);
-        }
-        fs.rmSync(sidecar, { force: true });
-      }
-      if (catalogPathExists(restorePlan.booksDbPath)) {
-        const booksStat = fs.lstatSync(restorePlan.booksDbPath);
-        if (booksStat.isSymbolicLink() || !booksStat.isFile()) {
-          throw new LedgerError('Books restore destination changed to an unsafe filesystem object.', 409);
-        }
-        fs.writeFileSync(restorePlan.booksDbPath, dbBytes);
-      } else {
-        fs.writeFileSync(restorePlan.booksDbPath, dbBytes, { flag: 'wx' });
-      }
-      writeAttachments(restorePlan, {
-        verifiedDirectories: verifiedRestoreDirectories,
-        createdDirectories: restoreCreatedDirectories,
+      const mutationClaim = pathReservations.acquireMutationClaim({
+        generationId: targetGenerationPlan.generationId,
+        erpGuid: targetGenerationPlan.erpGuid,
+        ownerId: crypto.randomUUID(),
+        mutationKind: 'restore_overwrite',
       });
-      writeErpAndAppDbs(restorePlan, {
-        verifiedDirectories: verifiedRestoreDirectories,
-        createdDirectories: restoreCreatedDirectories,
-      });
-
-      // Re-open to run any migrations & update catalog metadata
-      const ctx = getSystemContext(target.slug);
-      const ledgerMeta = ctx.ledger.resolveLedger(1);
-      catalogDb
-        .prepare(
-          `UPDATE systems
-           SET currency = ?, accounting_method = ?, fiscal_year_start = ?, fiscal_year_end = ?,
-               description = ?, is_archived = 0
-           WHERE id = ?`
-        )
-        .run(
-          ledgerMeta.currency || target.currency,
-          ledgerMeta.accountingMethod || target.accountingMethod,
-          ledgerMeta.fiscalYearStart || target.fiscalYearStart,
-          ledgerMeta.fiscalYearEnd || target.fiscalYearEnd,
-          ledgerMeta.description || target.description,
-          target.id
-        );
-
-      const updated = getSystemById(target.id);
-      recordCatalogEvent(actorUsername, 'system.restore_overwrite', updated.slug, updated.name, {
-        attachmentsRestored: attachmentFiles.length,
-        erpRestored: Boolean(erpDbBytes),
-        appDbsRestored: appDbEntries.map((a) => a.appDir),
-        sourceName: manifest?.system?.name || validatedLedgerMeta.name,
-      });
-      return {
-        system: updated,
-        attachmentsRestored: attachmentFiles.length,
-        erpRestored: Boolean(erpDbBytes),
-        appDbsRestored: appDbEntries.map((a) => a.appDir),
-        mode: 'overwrite',
+      let restoreMutationStarted = false;
+      const fencedMutation = (mutation) => {
+        restoreMutationStarted = true;
+        return pathReservations.runFencedMutation(mutationClaim, mutation);
       };
+
+      try {
+        fencedMutation(() => closeSystemContext(restorePlan.targetIdentity.slug));
+        fencedMutation(() => notifySystemDeleted(restorePlan.targetIdentity.slug, targetGenerationPlan.erpGuid));
+        const refreshedRestoreManifest = options.storageTrustAuditor?.auditTargets
+          ? options.storageTrustAuditor.auditTargets(restoreTrustTargets, {
+            optionalTargets: restorePlan.optionalTrustTargets,
+          })
+          : null;
+        if (options.requireStorageTrust === true
+          && !hasCompleteStorageTrustManifest(restoreTrustTargets, restorePlan.optionalTrustTargets, refreshedRestoreManifest)) {
+          throw new Error('Catalog restore destinations changed or became untrusted after closing the target context.');
+        }
+        const verifiedRestoreDirectories = refreshedRestoreManifest?.manifest
+          ? new Set(refreshedRestoreManifest.manifest
+            .filter((entry) => entry.objectType === 'directory')
+            .map((entry) => entry.path))
+          : null;
+        const restoreCreatedDirectories = [];
+        if (restorePlan.preRestoreBackupPath) {
+          if (catalogPathExists(restorePlan.preRestoreBackupPath)) {
+            throw new LedgerError('Pre-restore backup destination already exists; refusing to overwrite: ' + restorePlan.preRestoreBackupPath, 409);
+          }
+          fencedMutation(() => fs.copyFileSync(restorePlan.booksDbPath, restorePlan.preRestoreBackupPath, fs.constants.COPYFILE_EXCL));
+        }
+        for (const sidecar of restorePlan.booksSidecars) {
+          if (!catalogPathExists(sidecar)) continue;
+          const sidecarStat = fs.lstatSync(sidecar);
+          if (sidecarStat.isSymbolicLink() || !sidecarStat.isFile()) {
+            throw new LedgerError('Books restore sidecar changed to an unsafe filesystem object: ' + sidecar, 409);
+          }
+          fencedMutation(() => fs.rmSync(sidecar, { force: true }));
+        }
+        if (catalogPathExists(restorePlan.booksDbPath)) {
+          const booksStat = fs.lstatSync(restorePlan.booksDbPath);
+          if (booksStat.isSymbolicLink() || !booksStat.isFile()) {
+            throw new LedgerError('Books restore destination changed to an unsafe filesystem object.', 409);
+          }
+          fencedMutation(() => fs.writeFileSync(restorePlan.booksDbPath, dbBytes));
+        } else {
+          fencedMutation(() => fs.writeFileSync(restorePlan.booksDbPath, dbBytes, { flag: 'wx' }));
+        }
+        writeAttachments(restorePlan, {
+          verifiedDirectories: verifiedRestoreDirectories,
+          createdDirectories: restoreCreatedDirectories,
+          fencedMutation,
+        });
+        writeErpAndAppDbs(restorePlan, {
+          verifiedDirectories: verifiedRestoreDirectories,
+          createdDirectories: restoreCreatedDirectories,
+          fencedMutation,
+          notify: false,
+        });
+
+        // Re-open under the current fencing token, then commit metadata and
+        // audit only while this same owner still holds the generation claim.
+        const updated = fencedMutation(() => {
+          const ctx = getSystemContext(target.slug);
+          const ledgerMeta = ctx.ledger.resolveLedger(1);
+          catalogDb
+            .prepare(
+              `UPDATE systems
+               SET currency = ?, accounting_method = ?, fiscal_year_start = ?, fiscal_year_end = ?,
+                   description = ?, is_archived = 0
+               WHERE id = ? AND path_generation_id = ?`
+            )
+            .run(
+              ledgerMeta.currency || target.currency,
+              ledgerMeta.accountingMethod || target.accountingMethod,
+              ledgerMeta.fiscalYearStart || target.fiscalYearStart,
+              ledgerMeta.fiscalYearEnd || target.fiscalYearEnd,
+              ledgerMeta.description || target.description,
+              target.id,
+              targetGenerationPlan.generationId
+            );
+          const current = getSystemById(target.id);
+          if (!current || current.pathGenerationId !== targetGenerationPlan.generationId) {
+            throw new LedgerError('Restore-overwrite target generation changed before completion.', 409);
+          }
+          recordCatalogEvent(actorUsername, 'system.restore_overwrite', current.slug, current.name, {
+            attachmentsRestored: attachmentFiles.length,
+            erpRestored: Boolean(erpDbBytes),
+            appDbsRestored: appDbEntries.map((a) => a.appDir),
+            sourceName: manifest?.system?.name || validatedLedgerMeta.name,
+          });
+          return current;
+        });
+
+        pathReservations.releaseMutationClaim(mutationClaim);
+        return {
+          system: updated,
+          attachmentsRestored: attachmentFiles.length,
+          erpRestored: Boolean(erpDbBytes),
+          appDbsRestored: appDbEntries.map((a) => a.appDir),
+          mode: 'overwrite',
+        };
+      } catch (error) {
+        try {
+          if (restoreMutationStarted) {
+            markMutationManualRepairWithRecovery(mutationClaim, 'RESTORE_OVERWRITE_PARTIAL_OR_AMBIGUOUS');
+          } else {
+            pathReservations.releaseMutationClaim(mutationClaim);
+          }
+        } catch {
+          // A replacement fencing token wins; the stale owner cannot alter it.
+        }
+        throw error;
+      }
     }
 
     // Mode B: Restore as a brand-new isolated bookkeeping system (default, safest)
@@ -6431,6 +6894,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     applyChangePackageToStage,
     listPromotionHistory,
     deleteSystem,
+    cleanupSystemGeneration,
     resetTutorialSystems,
     backupSystemDatabase,
     restoreSystemFromZip,

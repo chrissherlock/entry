@@ -133,7 +133,7 @@ test('Catalog path-provisioning migration adds generation bindings to systems an
   assert.equal(moduleColumns.has('path_generation_id'), true);
   assert.equal(
     catalog.catalogDb.prepare('SELECT MAX(version) AS version FROM catalog_path_schema_migrations').get().version,
-    5,
+    6,
   );
 });
 

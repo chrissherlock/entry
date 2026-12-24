@@ -78,6 +78,7 @@ jobs:
       # warm-cache runs do not boot the npm CLI (~4.5s cold EBS stall on AWS).
       - name: Run complete test suite shard
         id: full-test
+        timeout-minutes: 20
         run: |
           set -euo pipefail
           test_cmd="$(node -p 'require("./package.json").scripts.test')"

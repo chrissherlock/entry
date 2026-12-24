@@ -21,6 +21,7 @@ test('Issue #96: deleteSystem and resetTutorialSystems clean up erp.db, erp_modu
     const sys = catalog.createSystem({ name: 'Disposable Corp' }, 'admin');
     catalog.getSystemContext(sys.slug);
 
+    const originalGenerationId = sys.pathGenerationId;
     const erpDir = path.join(dataDir, 'erps', sys.erpGuid);
     assert.ok(fs.existsSync(erpDir), 'erpDir should exist before delete');
 
@@ -57,6 +58,10 @@ test('Issue #96: deleteSystem and resetTutorialSystems clean up erp.db, erp_modu
       .prepare('SELECT COUNT(*) AS cnt FROM erp_modules WHERE erp_guid = ?')
       .get(sys.erpGuid).cnt;
     assert.equal(Number(modsAfter), 0, 'erp_modules rows must be deleted');
+    const deletedGeneration = catalog.pathReservations.read({ generationId: originalGenerationId, erpGuid: sys.erpGuid });
+    assert.equal(deletedGeneration.lifecycleState, 'retired');
+    assert.ok(deletedGeneration.claims.every((claim) => claim.state === 'tombstoned'));
+
 
     // Now test resetTutorialSystems cleanup as well
     const tut = catalog.createSystem(
@@ -64,6 +69,7 @@ test('Issue #96: deleteSystem and resetTutorialSystems clean up erp.db, erp_modu
       'admin'
     );
     catalog.getSystemContext(tut.slug);
+    const tutorialGenerationId = tut.pathGenerationId;
     const tutErpDir = path.join(dataDir, 'erps', tut.erpGuid);
     const tutLoanDir = path.join(dataDir, 'apps', 'loans');
     fs.mkdirSync(tutLoanDir, { recursive: true });
@@ -74,6 +80,10 @@ test('Issue #96: deleteSystem and resetTutorialSystems clean up erp.db, erp_modu
     assert.equal(resetRes.deletedCount, 1);
     assert.equal(fs.existsSync(tutErpDir), false, 'tutorial erpDir must be deleted');
     assert.equal(fs.existsSync(tutLoanDb), false, 'tutorial satellite DB must be deleted');
+    const tutorialGeneration = catalog.pathReservations.read({ generationId: tutorialGenerationId, erpGuid: tut.erpGuid });
+    assert.equal(tutorialGeneration.lifecycleState, 'retired');
+    assert.ok(tutorialGeneration.claims.every((claim) => claim.state === 'tombstoned'));
+
   } finally {
     await catalog?.closeAll();
     fs.rmSync(dataDir, { recursive: true, force: true });
@@ -262,7 +272,7 @@ test('Issue #780: cleanup explicitly classifies only known optional targets and 
     const dbPath = path.join(dataDir, 'systems', sys.dbFilename);
     catalog.deleteSystem(sys.id, 'admin');
 
-    assert.equal(auditCalls, 2, 'preflight and post-close execution revalidation must both run');
+    assert.equal(auditCalls, 3, 'initial preflight, pre-delete revalidation and fenced post-close revalidation must all run');
     assert.ok(capturedTargets.includes(dbPath));
     assert.ok(!capturedOptionalTargets.includes(dbPath), 'primary Books database is required');
     assert.ok(!capturedOptionalTargets.includes(path.join(dataDir, 'systems', sys.slug)), 'system directory is required');
@@ -276,7 +286,7 @@ test('Issue #780: cleanup explicitly classifies only known optional targets and 
   }
 });
 
-test('Issue #780: failed post-close trust refresh aborts deletion before Catalog rows or files change', async () => {
+test('Issue #783: failed pre-delete trust revalidation aborts deletion before Catalog rows or files change', async () => {
   const dataDir = makeTempDir('entry-cleanup-refresh-failure-');
   let catalog = null;
   let calls = 0;
@@ -368,7 +378,7 @@ test('Issue #780: successful multi-system tutorial reset completes every preflig
 
     const result = catalog.resetTutorialSystems('admin');
 
-    assert.equal(auditCalls, 4, 'both initial preflights and both post-close refreshes must finish before deletion');
+    assert.equal(auditCalls, 6, 'both initial preflights, both pre-delete refreshes and both fenced post-close revalidations must run');
     assert.equal(result.deletedCount, 2);
     assert.deepEqual(new Set(result.deletedNames), new Set([first.name, second.name]));
     assert.equal(catalog.getSystemById(first.id), null);
@@ -581,3 +591,210 @@ test('Issue #780 AC-17: deleting one system preserves other systems in shared sa
   }
 });
 
+
+
+test('Issue #783: deleteSystem cannot overtake an active restore-overwrite generation claim', async () => {
+  const dataDir = makeTempDir('entry-delete-vs-restore-claim-');
+  let catalog = null;
+  try {
+    catalog = createCatalog(dataDir, { skipAutoSeed: true });
+    const system = catalog.createSystem({
+      name: 'Restore Claim Protected System',
+      provisionModulesNow: false,
+    }, 'admin');
+    const generation = catalog.pathReservations.read({
+      generationId: system.pathGenerationId,
+      erpGuid: system.erpGuid,
+    });
+    const dbPath = path.join(dataDir, 'systems', system.dbFilename);
+    const originalDb = fs.readFileSync(dbPath);
+    const restoreClaim = catalog.pathReservations.acquireMutationClaim({
+      generationId: generation.generationId,
+      erpGuid: generation.erpGuid,
+      ownerId: 'restore-overwrite-integration-owner',
+      mutationKind: 'restore_overwrite',
+    });
+
+    assert.throws(
+      () => catalog.deleteSystem(system.id, 'admin'),
+      (error) => error.code === 'MUTATION_CLAIM_BUSY',
+    );
+    assert.ok(catalog.getSystemById(system.id), 'system row must remain when a restore claim is live');
+    assert.deepEqual(fs.readFileSync(dbPath), originalDb, 'Books database must remain unchanged');
+    assert.equal(
+      catalog.pathReservations.read({ generationId: generation.generationId, erpGuid: generation.erpGuid }).lifecycleState,
+      'active',
+    );
+
+    catalog.pathReservations.releaseMutationClaim(restoreClaim);
+    catalog.deleteSystem(system.id, 'admin');
+    assert.equal(catalog.getSystemById(system.id), null);
+    assert.equal(
+      catalog.pathReservations.read({ generationId: generation.generationId, erpGuid: generation.erpGuid }).lifecycleState,
+      'retired',
+    );
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+
+test('Issue #783: generation-only cleanup completes after operational system and module rows are removed', async () => {
+  const dataDir = makeTempDir('entry-generation-only-cleanup-');
+  let catalog = null;
+  try {
+    catalog = createCatalog(dataDir, { skipAutoSeed: true });
+    const system = catalog.createSystem({
+      name: 'Generation Only Cleanup',
+      provisionModulesNow: false,
+    }, 'admin');
+    const generationId = system.pathGenerationId;
+    const erpGuid = system.erpGuid;
+    const systemDir = path.join(dataDir, 'systems', system.slug);
+    const booksDbPath = path.join(dataDir, 'systems', system.dbFilename);
+    const erpDir = path.join(dataDir, 'erps', erpGuid);
+
+    catalog.pathReservations.transition({
+      generationId,
+      erpGuid,
+      action: 'cleanup_pending',
+    });
+    assert.throws(
+      () => catalog.cleanupSystemGeneration({
+        generationId,
+        erpGuid,
+        ownerId: 'too-early-cleanup-worker',
+      }),
+      (error) => error.code === 'CLEANUP_REGISTRATION_PRESENT',
+    );
+    assert.ok(catalog.getSystemById(system.id), 'worker must wait until the deletion-intent transaction removes the system row');
+    assert.equal(fs.existsSync(booksDbPath), true, 'worker must not touch files while registration rows remain');
+    catalog.catalogDb.exec('BEGIN IMMEDIATE');
+    try {
+      catalog.catalogDb.prepare('DELETE FROM erp_modules WHERE erp_guid = ?').run(erpGuid);
+      catalog.catalogDb.prepare('DELETE FROM systems WHERE id = ?').run(system.id);
+      catalog.catalogDb.exec('COMMIT');
+    } catch (error) {
+      catalog.catalogDb.exec('ROLLBACK');
+      throw error;
+    }
+    assert.equal(catalog.getSystemById(system.id), null);
+
+    // Simulate a worker that removed the Books file and crashed before its
+    // Catalog progress/retirement commit. The next owner must treat it as an
+    // idempotently missing target and finish the same generation.
+    fs.rmSync(booksDbPath, { force: true });
+    assert.equal(fs.existsSync(booksDbPath), false);
+
+    const retired = catalog.cleanupSystemGeneration({
+      generationId,
+      erpGuid,
+      ownerId: 'durable-cleanup-job-worker-1',
+    });
+    assert.equal(retired.lifecycleState, 'retired');
+    assert.ok(retired.claims.every((claim) => claim.state === 'tombstoned'));
+    assert.equal(fs.existsSync(systemDir), false);
+    assert.equal(fs.existsSync(booksDbPath), false);
+    assert.equal(fs.existsSync(erpDir), false);
+    const mutationClaim = catalog.pathReservations.readMutationClaim({ generationId });
+    assert.equal(mutationClaim.ownerId, null);
+    assert.equal(mutationClaim.fencingToken, 1);
+
+    const retried = catalog.cleanupSystemGeneration({
+      generationId,
+      erpGuid,
+      ownerId: 'durable-cleanup-job-worker-retry',
+    });
+    assert.equal(retried.lifecycleState, 'retired', 'a retry after terminal commit must be idempotent');
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+
+test('Issue #783: cleanup quarantines an unexpected target object without deleting it', async () => {
+  const dataDir = makeTempDir('entry-cleanup-unexpected-object-');
+  let catalog = null;
+  try {
+    catalog = createCatalog(dataDir, { skipAutoSeed: true });
+    const system = catalog.createSystem({
+      name: 'Tutorial: Unsafe Cleanup Target',
+      isTutorial: true,
+      provisionModulesNow: false,
+    }, 'admin');
+    const generationId = system.pathGenerationId;
+    const dbPath = path.join(dataDir, 'systems', system.dbFilename);
+    fs.rmSync(dbPath, { force: true });
+    fs.mkdirSync(dbPath, { mode: 0o700 });
+
+    assert.throws(
+      () => catalog.resetTutorialSystems('admin', { systemId: system.id }),
+      /unsafe symlink or unexpected filesystem object/,
+    );
+    assert.ok(catalog.getSystemById(system.id), 'tutorial row must remain for operator repair');
+    assert.equal(fs.lstatSync(dbPath).isDirectory(), true, 'unexpected target object must not be deleted');
+    const generation = catalog.pathReservations.read({
+      generationId,
+      erpGuid: system.erpGuid,
+    });
+    assert.equal(generation.lifecycleState, 'manual_repair');
+    assert.ok(generation.claims.every((claim) => claim.state === 'manual_repair'));
+    assert.equal(catalog.pathReservations.readMutationClaim({ generationId }).ownerId, null);
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+
+test('Issue #783: tutorial reset keeps cleanup retryable when registration-row deletion fails', async () => {
+  const dataDir = makeTempDir('entry-tutorial-reset-row-delete-retry-');
+  let catalog = null;
+  try {
+    catalog = createCatalog(dataDir, { skipAutoSeed: true });
+    const system = catalog.createSystem({
+      name: 'Tutorial: Retry After Row Delete Failure',
+      isTutorial: true,
+      provisionModulesNow: false,
+    }, 'admin');
+    const generationId = system.pathGenerationId;
+    const erpGuid = system.erpGuid;
+    const booksDbPath = path.join(dataDir, 'systems', system.dbFilename);
+    const systemDir = path.join(dataDir, 'systems', system.slug);
+    const triggerName = 'fail_tutorial_reset_module_delete_for_783';
+
+    catalog.catalogDb.exec(`
+      CREATE TRIGGER ${triggerName}
+      BEFORE DELETE ON erp_modules
+      WHEN OLD.erp_guid = '${erpGuid}'
+      BEGIN
+        SELECT RAISE(ABORT, 'simulated tutorial reset registration deletion failure');
+      END;
+    `);
+
+    assert.throws(
+      () => catalog.resetTutorialSystems('admin', { systemId: system.id }),
+      /simulated tutorial reset registration deletion failure/,
+    );
+    assert.ok(catalog.getSystemById(system.id), 'system registration must remain after the failed row deletion');
+    assert.equal(fs.existsSync(booksDbPath), false, 'filesystem cleanup may already have completed');
+    assert.equal(fs.existsSync(systemDir), false);
+    const pending = catalog.pathReservations.read({ generationId, erpGuid });
+    assert.equal(pending.lifecycleState, 'cleanup_pending', 'the generation must not be retired before row deletion');
+    assert.ok(pending.claims.every((claim) => claim.state === 'cleanup_pending'));
+    assert.equal(catalog.pathReservations.readMutationClaim({ generationId }).ownerId, null);
+
+    catalog.catalogDb.exec(`DROP TRIGGER ${triggerName}`);
+    const retried = catalog.resetTutorialSystems('admin', { systemId: system.id });
+    assert.equal(retried.deletedCount, 1);
+    const retired = catalog.pathReservations.read({ generationId, erpGuid });
+    assert.equal(retired.lifecycleState, 'retired');
+    assert.ok(retired.claims.every((claim) => claim.state === 'tombstoned'));
+    assert.equal(catalog.getSystemById(system.id), null);
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
