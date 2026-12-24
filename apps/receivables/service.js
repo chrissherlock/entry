@@ -1422,6 +1422,123 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     });
   }
 
+  function approveCreditLimitExceptionRequest(ledgerId = 1, requestId, {
+    reason,
+  } = {}, actor, {
+    canDecideCreditLimitException = false,
+    requestId: decisionRequestId = '',
+    traceId = '',
+  } = {}) {
+    if (!canDecideCreditLimitException) {
+      throw new ReceivablesError(
+        'A dedicated credit-exception checker capability is required.',
+        403,
+        'CREDIT_EXCEPTION_DECISION_CAPABILITY_REQUIRED'
+      );
+    }
+    const request = getCreditLimitExceptionRequest(ledgerId, requestId);
+    if (request.status !== 'PENDING_APPROVAL') {
+      throw new ReceivablesError(
+        'This credit-exception request has already reached a terminal state.',
+        409,
+        'CREDIT_EXCEPTION_REQUEST_NOT_PENDING'
+      );
+    }
+    return createInvoice({
+      ...request.invoiceSnapshot,
+      ledgerId: request.ledgerId,
+      entityId: request.entityId,
+      actor,
+      requestId: String(decisionRequestId || '').slice(0, 120),
+      traceId: String(traceId || '').slice(0, 120),
+      creditExceptionApproval: {
+        requestId: request.id,
+        reason,
+        token: CREDIT_EXCEPTION_APPROVAL_INTERNAL_TOKEN,
+      },
+      canDecideCreditLimitException: true,
+    });
+  }
+
+  function rejectCreditLimitExceptionRequest(ledgerId = 1, requestId, {
+    reason,
+  } = {}, actor, {
+    canDecideCreditLimitException = false,
+    requestId: decisionRequestId = '',
+    traceId = '',
+  } = {}) {
+    if (!canDecideCreditLimitException) {
+      throw new ReceivablesError(
+        'A dedicated credit-exception checker capability is required.',
+        403,
+        'CREDIT_EXCEPTION_DECISION_CAPABILITY_REQUIRED'
+      );
+    }
+    const checker = normalizeAuditActor(actor);
+    if (checker.type !== 'human') {
+      throw new ReceivablesError(
+        'Credit-exception decisions require an authenticated human checker.',
+        403,
+        'CREDIT_EXCEPTION_CHECKER_HUMAN_REQUIRED'
+      );
+    }
+    const cleanReason = typeof reason === 'string' ? reason.trim().slice(0, 500) : '';
+    if (cleanReason.length < 10) {
+      throw new ReceivablesError(
+        'A meaningful string decision reason of at least 10 characters is required.',
+        400,
+        'CREDIT_EXCEPTION_DECISION_REASON_REQUIRED'
+      );
+    }
+    const ledger = positiveInteger(ledgerId, 'ledgerId', { min: 1, max: Number.MAX_SAFE_INTEGER });
+    const id = positiveInteger(requestId, 'requestId', { min: 1, max: Number.MAX_SAFE_INTEGER });
+    return withTransaction(db, () => {
+      const request = getCreditLimitExceptionRequest(ledger, id);
+      if (request.status !== 'PENDING_APPROVAL') {
+        throw new ReceivablesError(
+          'This credit-exception request has already reached a terminal state.',
+          409,
+          'CREDIT_EXCEPTION_REQUEST_NOT_PENDING'
+        );
+      }
+      if (request.preparedBy === checker.id) {
+        throw new ReceivablesError(
+          'The request preparer cannot reject their own credit exception.',
+          403,
+          'CREDIT_EXCEPTION_MAKER_CHECKER_CONFLICT'
+        );
+      }
+      const decidedAt = String(now());
+      const changed = db.prepare(`
+        UPDATE ar_credit_exception_requests
+        SET status = 'REJECTED', decided_by = ?, decided_at = ?, decision_reason = ?
+        WHERE ledger_id = ? AND id = ? AND status = 'PENDING_APPROVAL'
+      `).run(
+        checker.id, decidedAt, cleanReason,
+        ledger, id
+      );
+      if (Number(changed.changes) !== 1) {
+        throw new ReceivablesError(
+          'The credit-exception request was decided concurrently.',
+          409,
+          'CREDIT_EXCEPTION_REQUEST_NOT_PENDING'
+        );
+      }
+      const after = getCreditLimitExceptionRequest(ledger, id);
+      appendOperationalAudit({
+        ledgerId: ledger, entityId: request.entityId, actor: checker,
+        action: 'credit_limit.exception.rejected',
+        subjectType: 'credit_limit_exception_request',
+        subjectId: id, customerId: request.customerId,
+        requestId: String(decisionRequestId || '').slice(0, 120),
+        traceId: String(traceId || '').slice(0, 120),
+        reason: cleanReason,
+        before: request, after,
+      });
+      return { request: after };
+    });
+  }
+
   function createCreditMemo({
     ledgerId = 1, invoiceId, creditMemoNumber, memoDate,
     reason, subtotalCents = null, taxCents = null, lines: creditLines = [],
@@ -3149,6 +3266,8 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     closeCreditLimitPolicy,
     listCreditLimitExceptionRequests,
     getCreditLimitExceptionRequest,
+    approveCreditLimitExceptionRequest,
+    rejectCreditLimitExceptionRequest,
     setCreditHold,
     createInvoice,
     prepareCreditLimitException,
