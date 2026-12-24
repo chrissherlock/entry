@@ -436,7 +436,7 @@ test('Receivables warning acknowledgement atomically records exact group breache
   try {
     const group = service.createCustomer({
       ledgerId: 7, customerCode: 'WARN-GROUP', legalName: 'Warning Group',
-      creditLimitCents: 20000,
+      creditLimitCents: 18000,
     });
     const firstChild = service.createCustomer({
       ledgerId: 7, customerCode: 'WARN-CHILD-A', legalName: 'Warning Child A',
@@ -455,15 +455,33 @@ test('Receivables warning acknowledgement atomically records exact group breache
     });
 
     const baseInvoice = service.createInvoice({
-      ledgerId: 7, customerId: firstChild.id, invoiceNumber: 'WARN-BASE',
+      ledgerId: 7, customerId: firstChild.id, invoiceNumber: 'WARN-BASE-PENDING',
       issueDate: today, lines: [{
-        description: 'Existing group exposure', quantityMilli: 1000,
-        unitPriceCents: 7000, taxCode: 'GST_FREE',
+        description: 'Existing pending group exposure', quantityMilli: 1000,
+        unitPriceCents: 3000, taxCode: 'GST_FREE',
       }],
       actor,
     });
-    assert.equal(baseInvoice.invoice.totalCents, 7000);
-    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_events_outbox WHERE ledger_id = 7').get().n, 1);
+    const partialInvoice = service.createInvoice({
+      ledgerId: 7, customerId: firstChild.id, invoiceNumber: 'WARN-BASE-PARTIAL',
+      issueDate: today, lines: [{
+        description: 'Partially paid disputed group exposure', quantityMilli: 1000,
+        unitPriceCents: 5000, taxCode: 'GST_FREE',
+      }],
+      actor,
+    });
+    assert.equal(baseInvoice.invoice.totalCents, 3000);
+    assert.equal(partialInvoice.invoice.totalCents, 5000);
+    // Model the Books-acknowledged partial balance; disputed invoices remain
+    // in exposure and pending invoices remain in exposure as well.
+    db.prepare(`
+      UPDATE ar_invoices
+      SET balance_cents = 1000, status = 'PARTIAL',
+          posting_status = 'POSTED', is_disputed = 1
+      WHERE ledger_id = 7 AND id = ?
+    `).run(partialInvoice.invoice.id);
+    assert.equal(service.getCreditExposure(7, group.id).exposureCents, 4000);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_events_outbox WHERE ledger_id = 7').get().n, 2);
 
     const invoiceInput = {
       ledgerId: 7, customerId: secondChild.id, issueDate: today,
@@ -484,8 +502,8 @@ test('Receivables warning acknowledgement atomically records exact group breache
       creditLimitWarningReason: '', creditLimitWarningAuthorized: true,
     }), (err) => err instanceof ReceivablesError &&
       err.code === 'CREDIT_LIMIT_WARNING_REASON_REQUIRED' && err.status === 400);
-    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ar_invoices WHERE invoice_number LIKE 'WARN-%'").get().n, 1);
-    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_events_outbox WHERE ledger_id = 7').get().n, 1);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ar_invoices WHERE invoice_number LIKE 'WARN-%'").get().n, 3);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_events_outbox WHERE ledger_id = 7').get().n, 3);
     assert.equal(service.listOperationalAudit(7, { subjectType: 'invoice' }).length, 0);
 
     db.exec(`
@@ -543,10 +561,10 @@ test('Receivables warning acknowledgement atomically records exact group breache
     assert.equal(audit[0].after.invoice.lines[0].taxCode, 'GST_FREE');
     assert.equal(audit[0].after.creditLimitBreaches.length, 1);
     assert.equal(audit[0].after.creditLimitBreaches[0].customerId, group.id);
-    assert.equal(audit[0].after.creditLimitBreaches[0].creditLimitCents, 20000);
-    assert.equal(audit[0].after.creditLimitBreaches[0].currentExposureCents, 7000);
-    assert.equal(audit[0].after.creditLimitBreaches[0].projectedExposureCents, 22000);
-    assert.equal(audit[0].after.creditLimitBreaches[0].excessCents, 2000);
+    assert.equal(audit[0].after.creditLimitBreaches[0].creditLimitCents, 18000);
+    assert.equal(audit[0].after.creditLimitBreaches[0].currentExposureCents, 4000);
+    assert.equal(audit[0].after.creditLimitBreaches[0].projectedExposureCents, 19000);
+    assert.equal(audit[0].after.creditLimitBreaches[0].excessCents, 1000);
 
     service.setCreditHold(7, secondChild.id, { held: true, reason: 'Manual credit review' }, actor);
     assert.throws(() => service.createInvoice({
