@@ -54,8 +54,10 @@ When asked to triage issues or generate/refresh waves:
    - Assign `wave:1` through `wave:4` (or `wave:<N>`) according to the definitions above and dependency order.
 4. **Annotate GitHub Issues:**
    - Apply `scope:*`, `priority:P*`, and `wave:<N>` labels via `gh issue edit`.
-   - Prepend or update a single metadata line at the top of the issue body (separated by a blank line):
-     `**Scope:** <scope> | **Priority:** <P0|P1|P2> | **Wave:** <N> | **Depends on:** <#ids or None>`
+   - Begin the issue body with the canonical compact Markdown table headed `Issue attribute` / `Details`; include applicable Scope, Parent, Priority, Wave, Depends on, Resolved prerequisites and Related work rows.
+   - **Parent is mandatory for every child issue or issue nested under an umbrella/parent issue.** Link the parent and briefly identify it. Omit Parent only for a genuinely top-level issue.
+   - Parent describes hierarchy/ownership; Depends on describes active blocking prerequisites. Do not conflate them. Resolved prerequisites are complete; Related work is separately owned and non-blocking.
+   - Omit genuinely inapplicable rows, replace legacy inline metadata rather than duplicating it, and preserve the table when closing the issue.
 5. **Present Wave Plan:**
    - Output a compact Markdown table listing **Wave**, **Issue #**, **Scope**, **Priority**, **Depends On**, and **Target Files**, then ask the user whether to execute Wave 1.
 
