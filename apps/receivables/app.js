@@ -400,6 +400,9 @@ export function createReceivablesApp({
         traceId: auditTraceId(),
         creditLimitWarningAcknowledgement: { reason: req.body?.creditLimitWarningReason },
         canAcknowledgeCreditLimitWarning: hasCapability(req, 'receivables:credit_limit:acknowledge_warning'),
+        creditLimitExceptionPreparation: null,
+        canPrepareCreditLimitException: false,
+        creditLimitExceptionPreparationToken: null,
       });
       res.status(202).json({ ...result, requestId: req.requestId || null });
     } catch (err) { handleError(res, req, err); }
