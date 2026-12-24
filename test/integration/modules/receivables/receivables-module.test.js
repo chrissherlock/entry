@@ -45,7 +45,7 @@ test('Receivables credit exception schema enforces policy history, ledger owners
     ).run(policyOne), /cannot be deleted/);
 
     db.prepare(
-      "UPDATE ar_credit_limit_policies SET effective_to = '2026-12-23' WHERE id = ?"
+      "UPDATE ar_credit_limit_policies SET effective_to = '2026-12-23', closed_by = 'credit.admin', close_reason = 'Superseded by version 2' WHERE id = ?"
     ).run(policyOne);
     const policyOneV2 = Number(insertPolicy.run(
       1, 2, 'HARD_STOP', '2026-12-23', 'credit.admin', 'Return to hard stop'
