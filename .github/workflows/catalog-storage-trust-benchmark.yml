@@ -35,19 +35,11 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v7
 
-      - name: Select pinned Node.js
-        run: |
-          set -euo pipefail
-          node_version="$(tr -d '[:space:]' < .nvmrc)"
-          node_version="${node_version#v}"
-          node_bin="$RUNNER_TOOL_CACHE/node/$node_version/x64/bin"
-          if [ ! -x "$node_bin/node" ]; then
-            echo "::error::Pinned Node.js $node_version is not preinstalled at $node_bin"
-            exit 1
-          fi
-          echo "$node_bin" >> "$GITHUB_PATH"
-          echo "$node_bin/node" > "$RUNNER_TEMP/entry-node-path"
-          "$node_bin/node" --version
+      - name: Set up pinned Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
 
       - name: Install real Linux ACL inspection utility
         run: |
