@@ -447,3 +447,68 @@ test('mandatory-trust first-run setup refuses to unlink a replaced setup-token s
     fs.rmSync(externalDir, { recursive: true, force: true });
   }
 });
+
+
+test('mandatory-trust createSystem refuses stale Books database and sidecar destinations without overwriting them', async () => {
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-create-system-books-collision-')));
+  let catalog = null;
+  const previousUmask = process.umask();
+  try {
+    const auditor = trustedAuditor(dataDir);
+    catalog = createCatalog(dataDir, { skipAutoSeed: true, requireStorageTrust: true, storageTrustAuditor: auditor });
+    for (const collision of [
+      { name: 'Books File Collision', filename: 'books-file-collision.db' },
+      { name: 'Books WAL Collision', filename: 'books-wal-collision.db-wal' },
+    ]) {
+      const target = path.join(catalog.systemsDir, collision.filename);
+      fs.writeFileSync(target, 'operator-owned-destination');
+      assert.throws(
+        () => catalog.createSystem({ name: collision.name, provisionModulesNow: false }),
+        /New system creation destination already exists/
+      );
+      assert.equal(fs.readFileSync(target, 'utf8'), 'operator-owned-destination');
+      assert.equal(catalog.getSystemBySlug(collision.filename.replace(/(?:-wal)?\\.db(?:-wal)?$/, '')), null);
+    }
+  } finally {
+    await catalog?.closeAll();
+    process.umask(previousUmask);
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+
+test('mandatory-trust createSystem late failure rolls back only attempt-owned paths and preserves operator data', async () => {
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-create-system-owned-rollback-')));
+  let catalog = null;
+  const previousUmask = process.umask();
+  try {
+    const auditor = trustedAuditor(dataDir);
+    catalog = createCatalog(dataDir, { skipAutoSeed: true, requireStorageTrust: true, storageTrustAuditor: auditor });
+
+    const sharedModuleDir = path.join(dataDir, 'apps', 'leasing');
+    fs.mkdirSync(sharedModuleDir, { recursive: true, mode: 0o700 });
+    const operatorSentinel = path.join(sharedModuleDir, 'operator-owned.db');
+    fs.writeFileSync(operatorSentinel, 'must-survive');
+
+    assert.throws(() => catalog.createSystem({
+      name: 'Late Failure Rollback',
+      provisionModulesNow: false,
+      accounts: [
+        { code: '998001', name: 'First duplicate account', type: 'asset' },
+        { code: '998001', name: 'Second duplicate account', type: 'asset' },
+      ],
+    }));
+
+    assert.equal(catalog.getSystemBySlug('late-failure-rollback'), null);
+    assert.equal(fs.existsSync(path.join(catalog.systemsDir, 'late-failure-rollback')), false);
+    assert.equal(fs.existsSync(path.join(catalog.systemsDir, 'late-failure-rollback.db')), false);
+    assert.equal(fs.existsSync(path.join(dataDir, 'erps')), false,
+      'the ERP directory created by the failed attempt should be removed');
+    assert.equal(fs.readFileSync(operatorSentinel, 'utf8'), 'must-survive');
+    assert.deepEqual(fs.readdirSync(sharedModuleDir), ['operator-owned.db']);
+  } finally {
+    await catalog?.closeAll();
+    process.umask(previousUmask);
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
