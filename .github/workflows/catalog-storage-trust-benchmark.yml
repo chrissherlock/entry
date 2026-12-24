@@ -5,6 +5,8 @@ on:
     branches:
       - work/803-catalog-storage-trust-capacity
       - feature/803-catalog-storage-trust-benchmark
+      - feature/803-catalog-storage-trust-large
+      - feature/803-catalog-storage-trust-boundary
   workflow_dispatch:
     inputs:
       profile:
@@ -26,7 +28,7 @@ concurrency:
 
 jobs:
   linux-full-path-benchmark:
-    name: Linux full-path trust benchmark (${{ inputs.profile || 'baseline' }})
+    name: Linux full-path trust benchmark (${{ inputs.profile || (github.ref_name == 'feature/803-catalog-storage-trust-large' && 'large') || (github.ref_name == 'feature/803-catalog-storage-trust-boundary' && 'boundary') || 'baseline' }})
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
