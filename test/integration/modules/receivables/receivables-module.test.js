@@ -2001,6 +2001,13 @@ test('Receivables warning acknowledgement atomically commits invoice, Books outb
       (err) => err instanceof ReceivablesError && err.status === 400 &&
         err.code === 'CREDIT_LIMIT_WARNING_REASON_REQUIRED'
     );
+    assert.throws(
+      () => service.createInvoice(invoiceInput('WARN-OBJECT-REASON', {
+        creditLimitWarningAcknowledgement: { reason: { text: 'A JSON object is not a meaningful reason string.' } },
+      })),
+      (err) => err instanceof ReceivablesError && err.status === 400 &&
+        err.code === 'CREDIT_LIMIT_WARNING_REASON_REQUIRED'
+    );
     assert.equal(service.listInvoices(1, { customerId: customer.id }).length, 0);
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_events_outbox').get().n, 0);
 
