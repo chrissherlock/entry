@@ -5610,7 +5610,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     return manifest;
   }
 
-  function executeSystemCleanupPlan(plan, trustManifest = null, { ownerId = crypto.randomUUID() } = {}) {
+  function executeSystemCleanupPlan(plan, trustManifest = null, { ownerId = crypto.randomUUID(), deferRetirement = false } = {}) {
     if (!plan) return;
     if (options.requireStorageTrust === true && !hasCompleteCleanupTrustManifest(plan, trustManifest)) {
       throw new Error('An exact, complete immutable Catalog cleanup trust manifest is required before execution.');
@@ -5686,6 +5686,16 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         outcome: 'terminally_resolved',
         verifiedClaimIds: plan.claimIds,
       };
+      if (deferRetirement) {
+        // Tutorial reset retains the existing row-deletion/listener ordering.
+        // Keep the generation cleanup-pending until those registration rows
+        // have been removed, so a process interruption remains retryable.
+        return {
+          mutationClaim,
+          cleanupProof,
+          trustManifest: finalTrustManifest || trustManifest,
+        };
+      }
       pathReservations.completeCleanupMutationClaim(mutationClaim, cleanupProof);
       return finalTrustManifest || trustManifest;
     } catch (error) {
@@ -5830,15 +5840,28 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     }));
     const deletedNames = [];
     for (const { sys, plan, trustManifest } of executionPlans) {
-      executeSystemCleanupPlan(plan, trustManifest);
-      if (sys.erpGuid) {
-        catalogDb.prepare('DELETE FROM erp_modules WHERE erp_guid = ?').run(sys.erpGuid);
+      const cleanup = executeSystemCleanupPlan(plan, trustManifest, { deferRetirement: true });
+      try {
+        if (sys.erpGuid) {
+          catalogDb.prepare('DELETE FROM erp_modules WHERE erp_guid = ?').run(sys.erpGuid);
+        }
+        catalogDb.prepare('DELETE FROM systems WHERE id = ?').run(sys.id);
+        recordCatalogEvent(actorUsername, 'tutorial.factory_reset', sys.slug, sys.name, {
+          dbFilename: sys.dbFilename,
+          erpGuid: sys.erpGuid || '',
+        });
+        pathReservations.completeCleanupMutationClaim(cleanup.mutationClaim, cleanup.cleanupProof);
+      } catch (error) {
+        try {
+          // If the operational rows remain, cleanup_pending plus the retained
+          // claims lets a later reset retry the now-idempotent file removals.
+          // If rows are already gone, the generation-only worker can recover.
+          pathReservations.releaseMutationClaim(cleanup.mutationClaim);
+        } catch {
+          // A replacement fencing token wins over this interrupted reset.
+        }
+        throw error;
       }
-      catalogDb.prepare('DELETE FROM systems WHERE id = ?').run(sys.id);
-      recordCatalogEvent(actorUsername, 'tutorial.factory_reset', sys.slug, sys.name, {
-        dbFilename: sys.dbFilename,
-        erpGuid: sys.erpGuid || '',
-      });
       deletedNames.push(sys.name);
     }
     return { ok: true, deletedCount: deletedNames.length, deletedNames };
