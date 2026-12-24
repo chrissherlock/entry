@@ -671,6 +671,12 @@ test('Issue #783: generation-only cleanup completes after operational system and
     }
     assert.equal(catalog.getSystemById(system.id), null);
 
+    // Simulate a worker that removed the Books file and crashed before its
+    // Catalog progress/retirement commit. The next owner must treat it as an
+    // idempotently missing target and finish the same generation.
+    fs.rmSync(booksDbPath, { force: true });
+    assert.equal(fs.existsSync(booksDbPath), false);
+
     const retired = catalog.cleanupSystemGeneration({
       generationId,
       erpGuid,
@@ -691,6 +697,41 @@ test('Issue #783: generation-only cleanup completes after operational system and
       ownerId: 'durable-cleanup-job-worker-retry',
     });
     assert.equal(retried.lifecycleState, 'retired', 'a retry after terminal commit must be idempotent');
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+
+test('Issue #783: cleanup quarantines an unexpected target object without deleting it', async () => {
+  const dataDir = makeTempDir('entry-cleanup-unexpected-object-');
+  let catalog = null;
+  try {
+    catalog = createCatalog(dataDir, { skipAutoSeed: true });
+    const system = catalog.createSystem({
+      name: 'Tutorial: Unsafe Cleanup Target',
+      isTutorial: true,
+      provisionModulesNow: false,
+    }, 'admin');
+    const generationId = system.pathGenerationId;
+    const dbPath = path.join(dataDir, 'systems', system.dbFilename);
+    fs.rmSync(dbPath, { force: true });
+    fs.mkdirSync(dbPath, { mode: 0o700 });
+
+    assert.throws(
+      () => catalog.resetTutorialSystems('admin', { systemId: system.id }),
+      /unsafe symlink or unexpected filesystem object/,
+    );
+    assert.ok(catalog.getSystemById(system.id), 'tutorial row must remain for operator repair');
+    assert.equal(fs.lstatSync(dbPath).isDirectory(), true, 'unexpected target object must not be deleted');
+    const generation = catalog.pathReservations.read({
+      generationId,
+      erpGuid: system.erpGuid,
+    });
+    assert.equal(generation.lifecycleState, 'manual_repair');
+    assert.ok(generation.claims.every((claim) => claim.state === 'manual_repair'));
+    assert.equal(catalog.pathReservations.readMutationClaim({ generationId }).ownerId, null);
   } finally {
     await catalog?.closeAll();
     fs.rmSync(dataDir, { recursive: true, force: true });
