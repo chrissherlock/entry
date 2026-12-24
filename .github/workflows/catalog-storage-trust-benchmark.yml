@@ -9,6 +9,7 @@ on:
       - feature/803-catalog-storage-trust-boundary
       - feature/803-catalog-storage-trust-large-batch
       - feature/803-catalog-storage-trust-boundary-batch
+      - feature/803-catalog-storage-trust-macos-batch
   workflow_dispatch:
     inputs:
       profile:
@@ -94,7 +95,10 @@ jobs:
           BENCHMARK_PROFILE: ${{ inputs.profile || (github.ref_name == 'feature/803-catalog-storage-trust-large' && 'large') || (github.ref_name == 'feature/803-catalog-storage-trust-large-batch' && 'large') || (github.ref_name == 'feature/803-catalog-storage-trust-boundary' && 'boundary') || (github.ref_name == 'feature/803-catalog-storage-trust-boundary-batch' && 'boundary') || 'baseline' }}
         run: |
           set -euo pipefail
-          if [ "$BENCHMARK_PROFILE" = "baseline" ]; then
+          if [ "$GITHUB_REF_NAME" = "feature/803-catalog-storage-trust-macos-batch" ]; then
+            node scripts/benchmark-catalog-storage-trust.mjs --profile "$BENCHMARK_PROFILE" --inspection-mode batch \
+              | tee "catalog-storage-trust-macos-$BENCHMARK_PROFILE-batch.json"
+          elif [ "$BENCHMARK_PROFILE" = "baseline" ]; then
             for mode in single batch; do
               node scripts/benchmark-catalog-storage-trust.mjs --profile "$BENCHMARK_PROFILE" --inspection-mode "$mode" \
                 | tee "catalog-storage-trust-macos-$BENCHMARK_PROFILE-$mode.json"
