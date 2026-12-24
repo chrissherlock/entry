@@ -758,7 +758,31 @@ test('Receivables warning invoice path requires dedicated capability and records
     });
     assert.equal(conflictingReplay.status, 422);
 
+    const concurrentResponses = await Promise.all([1, 2].map((index) => fetch(`${base}/invoices`, {
+      method: 'POST', headers: headers(`http-warning-concurrent-${index}`),
+      body: JSON.stringify({
+        customerId: customer.id, invoiceNumber: `HTTP-WARN-CONCURRENT-${index}`, issueDate: today,
+        lines: [{ description: `Concurrent acknowledged sale ${index}`, quantityMilli: 1000, unitPriceCents: 1500, taxCode: 'GST_FREE' }],
+        creditLimitWarningReason: 'Credit committee reviewed current group exposure and accepted this invoice risk.',
+      }),
+    })));
+    assert.deepEqual(concurrentResponses.map((response) => response.status), [202, 202]);
+    const concurrentBodies = await Promise.all(concurrentResponses.map((response) => response.json()));
+
     erpGrant = { operationalRole: 'operator', domainRole: 'credit_analyst' };
+    const concurrentAudit = [];
+    for (const body of concurrentBodies) {
+      const response = await fetch(`${base}/audit?subjectType=invoice&subjectId=${body.invoice.id}`);
+      assert.equal(response.status, 200);
+      const rows = (await response.json()).audit;
+      assert.equal(rows.length, 1);
+      concurrentAudit.push(rows[0]);
+    }
+    assert.deepEqual(
+      concurrentAudit.map((row) => row.after.creditLimitBreaches[0].projectedExposureCents).sort((a, b) => a - b),
+      [3000, 4500]
+    );
+
     const auditResponse = await fetch(`${base}/audit?subjectType=invoice&subjectId=${acceptedBody.invoice.id}`);
     assert.equal(auditResponse.status, 200);
     const audit = (await auditResponse.json()).audit;
