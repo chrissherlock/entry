@@ -730,14 +730,18 @@ export function ensureReceivablesSchema(db) {
     db.exec(`
       CREATE TRIGGER IF NOT EXISTS ar_credit_exception_policy_effectivity_insert_guard
       BEFORE INSERT ON ar_credit_exception_requests
-      WHEN NOT EXISTS (
+      WHEN EXISTS (
         SELECT 1 FROM ar_credit_limit_policies p
         WHERE p.id = NEW.policy_id AND p.ledger_id = NEW.ledger_id
           AND p.version = NEW.policy_version AND p.mode = 'APPROVAL_REQUIRED'
-          AND p.effective_from = NEW.policy_effective_from
-          AND p.effective_to IS NEW.policy_effective_to
           AND p.effective_from <= substr(NEW.prepared_at, 1, 10)
           AND (p.effective_to IS NULL OR p.effective_to > substr(NEW.prepared_at, 1, 10))
+      ) AND NOT EXISTS (
+        SELECT 1 FROM ar_credit_limit_policies p
+        WHERE p.id = NEW.policy_id AND p.ledger_id = NEW.ledger_id
+          AND p.version = NEW.policy_version
+          AND p.effective_from = NEW.policy_effective_from
+          AND p.effective_to IS NEW.policy_effective_to
       )
       BEGIN
         SELECT RAISE(ABORT, 'Credit exception policy effectivity snapshot must match the active approval-required policy');
