@@ -3,6 +3,9 @@ import { deriveCatalogPathFingerprints } from '../../security/file-hardening.js'
 
 const MAX_TARGETS = 512;
 const MAX_OPERATION_KEY_LENGTH = 256;
+const DEFAULT_MUTATION_LEASE_MS = 30_000;
+const MIN_MUTATION_LEASE_MS = 1_000;
+const MAX_MUTATION_LEASE_MS = 5 * 60_000;
 
 export class CatalogPathReservationError extends Error {
   constructor(code, message, status = 409, details = {}) {
@@ -227,6 +230,27 @@ export function ensureCatalogPathReservationApiSchema(db) {
   if (!operationColumns.has('request_hmac')) {
     db.exec("ALTER TABLE catalog_path_operations ADD COLUMN request_hmac TEXT NOT NULL DEFAULT ''");
   }
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS catalog_path_mutation_claims (
+      generation_id TEXT PRIMARY KEY
+        REFERENCES catalog_path_generations(generation_id) ON DELETE RESTRICT,
+      erp_guid TEXT NOT NULL,
+      owner_id TEXT,
+      mutation_kind TEXT CHECK (mutation_kind IS NULL OR mutation_kind IN ('cleanup', 'restore_overwrite')),
+      fencing_token INTEGER NOT NULL DEFAULT 0 CHECK (fencing_token >= 0),
+      lease_expires_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      CHECK (
+        (owner_id IS NULL AND mutation_kind IS NULL AND lease_expires_at IS NULL)
+        OR
+        (owner_id IS NOT NULL AND mutation_kind IS NOT NULL AND lease_expires_at IS NOT NULL)
+      )
+    );
+    CREATE INDEX IF NOT EXISTS idx_catalog_path_mutation_claims_lease
+      ON catalog_path_mutation_claims(lease_expires_at);
+  `);
 
   // Existing records predate request fingerprints. Bind them to their existing
   // manifest fingerprint, so legacy API callers can still retry the exact
@@ -507,5 +531,192 @@ export function createCatalogPathReservations({ catalogDb, withCatalogTransactio
     });
   }
 
-  return Object.freeze({ acquire, read, readByOperationKey, transition, releaseProvisioning });
+  function validateMutationKind(value) {
+    if (!['cleanup', 'restore_overwrite'].includes(value)) {
+      throw validationError('Mutation kind must be cleanup or restore_overwrite.');
+    }
+    return value;
+  }
+
+  function validateMutationLeaseMs(value) {
+    const leaseMs = value === undefined ? DEFAULT_MUTATION_LEASE_MS : Number(value);
+    if (!Number.isInteger(leaseMs) || leaseMs < MIN_MUTATION_LEASE_MS || leaseMs > MAX_MUTATION_LEASE_MS) {
+      throw validationError('Mutation lease must be an integer between ' + MIN_MUTATION_LEASE_MS + ' and ' + MAX_MUTATION_LEASE_MS + ' milliseconds.');
+    }
+    return leaseMs;
+  }
+
+  function readMutationClaimInTransaction(generationId) {
+    const row = catalogDb.prepare(
+      'SELECT generation_id, erp_guid, owner_id, mutation_kind, fencing_token, lease_expires_at, created_at, updated_at FROM catalog_path_mutation_claims WHERE generation_id = ?'
+    ).get(generationId);
+    if (!row) return null;
+    return Object.freeze({
+      generationId: row.generation_id,
+      erpGuid: row.erp_guid,
+      ownerId: row.owner_id,
+      mutationKind: row.mutation_kind,
+      fencingToken: Number(row.fencing_token),
+      leaseExpiresAt: row.lease_expires_at,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    });
+  }
+
+  function assertMutationGenerationState(generation, mutationKind) {
+    const expectedGenerationState = mutationKind === 'cleanup' ? 'cleanup_pending' : 'active';
+    const expectedClaimState = mutationKind === 'cleanup' ? 'cleanup_pending' : 'active';
+    if (generation.lifecycleState !== expectedGenerationState ||
+        generation.claims.length === 0 ||
+        generation.claims.some((claim) => claim.state !== expectedClaimState)) {
+      throw new CatalogPathReservationError(
+        'MUTATION_GENERATION_STATE_INVALID',
+        'The path generation is not in the required ' + expectedGenerationState + ' state for ' + mutationKind + '.',
+        409,
+      );
+    }
+  }
+
+  function acquireMutationClaim({
+    generationId,
+    erpGuid: rawErpGuid,
+    ownerId: rawOwnerId,
+    mutationKind: rawMutationKind,
+    leaseMs: rawLeaseMs,
+  } = {}) {
+    const cleanGenerationId = cleanIdentity(generationId, 'Generation ID');
+    const erpGuid = cleanIdentity(rawErpGuid, 'ERP GUID');
+    const ownerId = cleanIdentity(rawOwnerId, 'Mutation owner ID');
+    const mutationKind = validateMutationKind(rawMutationKind);
+    const leaseMs = validateMutationLeaseMs(rawLeaseMs);
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const leaseExpiresAt = new Date(now.getTime() + leaseMs).toISOString();
+
+    return withCatalogTransaction(() => {
+      const generation = readGenerationInTransaction(catalogDb, cleanGenerationId, erpGuid);
+      if (!generation) {
+        throw new CatalogPathReservationError('GENERATION_NOT_FOUND', 'Catalog path generation was not found for this ERP identity.', 404);
+      }
+      assertMutationGenerationState(generation, mutationKind);
+
+      const existing = readMutationClaimInTransaction(cleanGenerationId);
+      if (!existing) {
+        catalogDb.prepare(
+          'INSERT INTO catalog_path_mutation_claims (generation_id, erp_guid, owner_id, mutation_kind, fencing_token, lease_expires_at, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?, ?)'
+        ).run(cleanGenerationId, erpGuid, ownerId, mutationKind, leaseExpiresAt, nowIso, nowIso);
+        return readMutationClaimInTransaction(cleanGenerationId);
+      }
+
+      if (existing.erpGuid !== erpGuid) {
+        throw new CatalogPathReservationError('MUTATION_GENERATION_IDENTITY_MISMATCH', 'The mutation claim is bound to a different ERP identity.', 409);
+      }
+
+      const leaseExpired = !existing.leaseExpiresAt || Date.parse(existing.leaseExpiresAt) <= now.getTime();
+      if (!leaseExpired) {
+        if (existing.ownerId !== ownerId || existing.mutationKind !== mutationKind) {
+          throw new CatalogPathReservationError('MUTATION_CLAIM_BUSY', 'Another owner holds the exclusive path-generation mutation claim.', 409);
+        }
+        catalogDb.prepare(
+          'UPDATE catalog_path_mutation_claims SET lease_expires_at = ?, updated_at = ? WHERE generation_id = ? AND owner_id = ? AND fencing_token = ?'
+        ).run(leaseExpiresAt, nowIso, cleanGenerationId, ownerId, existing.fencingToken);
+        return readMutationClaimInTransaction(cleanGenerationId);
+      }
+
+      const nextToken = existing.fencingToken + 1;
+      const updated = catalogDb.prepare(
+        'UPDATE catalog_path_mutation_claims SET owner_id = ?, mutation_kind = ?, fencing_token = ?, lease_expires_at = ?, updated_at = ? WHERE generation_id = ? AND fencing_token = ?'
+      ).run(ownerId, mutationKind, nextToken, leaseExpiresAt, nowIso, cleanGenerationId, existing.fencingToken);
+      if (Number(updated.changes) !== 1) {
+        throw new CatalogPathReservationError('MUTATION_CLAIM_STALE', 'The expired mutation claim changed before takeover.', 409);
+      }
+      return readMutationClaimInTransaction(cleanGenerationId);
+    });
+  }
+
+  function runFencedMutation(claim, mutation) {
+    if (!claim || typeof claim !== 'object' || typeof mutation !== 'function') {
+      throw validationError('A mutation claim and synchronous mutation callback are required.');
+    }
+    const generationId = cleanIdentity(claim.generationId, 'Generation ID');
+    const erpGuid = cleanIdentity(claim.erpGuid, 'ERP GUID');
+    const ownerId = cleanIdentity(claim.ownerId, 'Mutation owner ID');
+    const mutationKind = validateMutationKind(claim.mutationKind);
+    const fencingToken = Number(claim.fencingToken);
+    if (!Number.isSafeInteger(fencingToken) || fencingToken < 1) {
+      throw validationError('A valid mutation fencing token is required.');
+    }
+    const leaseMs = validateMutationLeaseMs(claim.leaseMs);
+
+    return withCatalogTransaction(() => {
+      const now = new Date();
+      const current = readMutationClaimInTransaction(generationId);
+      if (!current || current.erpGuid !== erpGuid || current.ownerId !== ownerId ||
+          current.mutationKind !== mutationKind || current.fencingToken !== fencingToken ||
+          !current.leaseExpiresAt || Date.parse(current.leaseExpiresAt) <= now.getTime()) {
+        throw new CatalogPathReservationError('STALE_MUTATION_CLAIM', 'The mutation owner or fencing token is no longer current.', 409);
+      }
+      const generation = readGenerationInTransaction(catalogDb, generationId, erpGuid);
+      if (!generation) {
+        throw new CatalogPathReservationError('GENERATION_NOT_FOUND', 'Catalog path generation no longer exists for this ERP identity.', 404);
+      }
+      assertMutationGenerationState(generation, mutationKind);
+
+      const renewedUntil = new Date(now.getTime() + leaseMs).toISOString();
+      catalogDb.prepare(
+        'UPDATE catalog_path_mutation_claims SET lease_expires_at = ?, updated_at = ? WHERE generation_id = ? AND owner_id = ? AND fencing_token = ?'
+      ).run(renewedUntil, now.toISOString(), generationId, ownerId, fencingToken);
+
+      const result = mutation(Object.freeze({ generation, fencingToken }));
+      if (result && typeof result.then === 'function') {
+        throw validationError('Fenced filesystem mutations must be synchronous; asynchronous callbacks are not permitted.');
+      }
+      return result;
+    });
+  }
+
+  function releaseMutationClaim(claim) {
+    if (!claim || typeof claim !== 'object') {
+      throw validationError('A mutation claim is required.');
+    }
+    const generationId = cleanIdentity(claim.generationId, 'Generation ID');
+    const erpGuid = cleanIdentity(claim.erpGuid, 'ERP GUID');
+    const ownerId = cleanIdentity(claim.ownerId, 'Mutation owner ID');
+    const mutationKind = validateMutationKind(claim.mutationKind);
+    const fencingToken = Number(claim.fencingToken);
+    if (!Number.isSafeInteger(fencingToken) || fencingToken < 1) {
+      throw validationError('A valid mutation fencing token is required.');
+    }
+    const now = new Date().toISOString();
+
+    return withCatalogTransaction(() => {
+      const current = readMutationClaimInTransaction(generationId);
+      if (!current || current.erpGuid !== erpGuid || current.ownerId !== ownerId ||
+          current.mutationKind !== mutationKind || current.fencingToken !== fencingToken) {
+        throw new CatalogPathReservationError('STALE_MUTATION_CLAIM', 'Only the current mutation owner may release its claim.', 409);
+      }
+      catalogDb.prepare(
+        'UPDATE catalog_path_mutation_claims SET owner_id = NULL, mutation_kind = NULL, lease_expires_at = NULL, updated_at = ? WHERE generation_id = ? AND owner_id = ? AND fencing_token = ?'
+      ).run(now, generationId, ownerId, fencingToken);
+      return readMutationClaimInTransaction(generationId);
+    });
+  }
+
+  function readMutationClaim({ generationId } = {}) {
+    const cleanGenerationId = cleanIdentity(generationId, 'Generation ID');
+    catalogDb.exec('SAVEPOINT catalog_path_mutation_claim_read;');
+    try {
+      const result = readMutationClaimInTransaction(cleanGenerationId);
+      catalogDb.exec('RELEASE SAVEPOINT catalog_path_mutation_claim_read;');
+      return result;
+    } catch (error) {
+      try {
+        catalogDb.exec('ROLLBACK TO SAVEPOINT catalog_path_mutation_claim_read;');
+        catalogDb.exec('RELEASE SAVEPOINT catalog_path_mutation_claim_read;');
+      } catch { /* preserve original error */ }
+      throw error;
+    }
+  }
+
+  return Object.freeze({ acquire, read, readByOperationKey, transition, releaseProvisioning, acquireMutationClaim, runFencedMutation, releaseMutationClaim, readMutationClaim });
 }
