@@ -2955,7 +2955,7 @@ test('Receivables approved credit exceptions revalidate and execute atomically',
     seedPolicy(8);
     const policyCustomer = createCustomer(8, 'EXECUTION-POLICY-STALE');
     const policyRequest = prepare(8, policyCustomer.id, 'EXECUTION-POLICY-STALE-001');
-    approve(8, policyRequest);
+    const policyApproval = approve(8, policyRequest);
     service.createCreditLimitPolicy(8, {
       mode: 'HARD_STOP', effectiveFrom: '2026-12-25',
       reason: 'Credit policy changed after checker approval.',
@@ -2969,7 +2969,7 @@ test('Receivables approved credit exceptions revalidate and execute atomically',
     assert.equal(policyStale.stale, true);
     assert.equal(policyStale.request.status, 'STALE');
     assert.equal(policyStale.request.decidedBy, checker.id);
-    assert.equal(policyStale.request.decisionReason, policyRequest.decision.reason);
+    assert.equal(policyStale.request.decisionReason, policyApproval.decision.reason);
     assert.equal(invoiceCount(8), 0);
     assert.equal(outboxCount(8), 0);
 
