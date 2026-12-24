@@ -1966,7 +1966,7 @@ test('multiple source-invoice adjustments reconcile with partial credits, cash a
 
 test('Receivables warning acknowledgement atomically commits invoice, Books outbox and immutable actor evidence', () => {
   const db = openReceivablesDatabase(':memory:');
-  const clock = '2026-12-24T12:00:00.000Z';
+  let clock = '2026-12-24T12:00:00.000Z';
   const service = createReceivablesService(db, { now: () => clock });
   const manager = { type: 'human', id: 'user:credit.manager', label: 'Credit Manager', role: 'credit_analyst', duty: 'operational' };
   const warningActor = { type: 'human', id: 'user:warning.actor', label: 'Warning Actor', role: 'credit_warning_acknowledger', duty: 'operational' };
@@ -2044,6 +2044,22 @@ test('Receivables warning acknowledgement atomically commits invoice, Books outb
       (err) => err instanceof ReceivablesError && err.code === 'CUSTOMER_ON_CREDIT_HOLD'
     );
     assert.equal(service.listInvoices(1, { customerId: held.id }).length, 0);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ar_events_outbox WHERE event_type = 'AR_INVOICE_POSTED'").get().n, 1);
+
+    // The invoice issue date is not authority to select an obsolete, weaker
+    // policy. A policy change effective today governs every invoice committed
+    // today, including one carrying an earlier document issue date.
+    const tomorrow = new Date(Date.parse(`${today}T00:00:00.000Z`) + 86400000).toISOString().slice(0, 10);
+    clock = `${tomorrow}T12:00:00.000Z`;
+    service.createCreditLimitPolicy(1, {
+      mode: 'HARD_STOP', effectiveFrom: tomorrow,
+      reason: 'Return to hard-stop while the committee reviews warning authority',
+    }, manager);
+    assert.throws(
+      () => service.createInvoice(invoiceInput('WARN-STALE-POLICY-BACKDATE', { issueDate: today })),
+      (err) => err instanceof ReceivablesError && err.code === 'CREDIT_LIMIT_EXCEEDED'
+    );
+    assert.equal(service.listInvoices(1, { customerId: customer.id }).length, 1);
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ar_events_outbox WHERE event_type = 'AR_INVOICE_POSTED'").get().n, 1);
   } finally {
     service.close();
