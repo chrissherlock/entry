@@ -60,7 +60,7 @@ test('Catalog path reservation API atomically acquires complete manifests and re
   assert.equal(retry.generationId, first.generationId);
   assert.equal(first.lifecycleState, 'provisioning');
   assert.equal(first.claims.length, 2);
-  assert.equal(catalog.catalogDb.prepare('SELECT MAX(version) AS version FROM catalog_path_schema_migrations').get().version, 5);
+  assert.equal(catalog.catalogDb.prepare('SELECT MAX(version) AS version FROM catalog_path_schema_migrations').get().version, 6);
   assert.ok(first.claims.every((claim) => claim.state === 'reserved'));
 
   const read = api.read({ generationId: first.generationId, erpGuid: 'erp-acme-001' });
@@ -508,4 +508,193 @@ test('operation records, generations and path claims survive Catalog restart', a
     targets: targets('systems/restart/books.db'),
   });
   assert.equal(retry.generationId, generation.generationId);
+});
+
+
+test('generation mutation claims serialize cleanup and restore-overwrite with fencing tokens', async (t) => {
+  const dataDir = tempDir();
+  let catalog;
+  t.after(async () => {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  catalog = openCatalog(dataDir);
+  const api = catalog.pathReservations;
+  const generation = api.acquire({
+    operationKey: 'mutation-claim-lifecycle',
+    erpGuid: 'erp-mutation-claim-lifecycle',
+    targets: [
+      { targetRole: 'books-database', relativePath: 'systems/mutation/books.db' },
+      { targetRole: 'erp-directory', relativePath: 'erps/mutation' },
+    ],
+  });
+
+  assert.throws(
+    () => api.acquireMutationClaim({
+      generationId: generation.generationId,
+      erpGuid: generation.erpGuid,
+      ownerId: 'cleanup-before-active',
+      mutationKind: 'cleanup',
+    }),
+    (error) => error.code === 'MUTATION_GENERATION_STATE_INVALID',
+  );
+
+  api.transition({
+    generationId: generation.generationId,
+    erpGuid: generation.erpGuid,
+    action: 'activate',
+  });
+  const overwriteClaim = api.acquireMutationClaim({
+    generationId: generation.generationId,
+    erpGuid: generation.erpGuid,
+    ownerId: 'restore-worker-a',
+    mutationKind: 'restore_overwrite',
+  });
+  assert.equal(overwriteClaim.fencingToken, 1);
+  assert.equal(overwriteClaim.mutationKind, 'restore_overwrite');
+
+  assert.throws(
+    () => api.acquireMutationClaim({
+      generationId: generation.generationId,
+      erpGuid: generation.erpGuid,
+      ownerId: 'restore-worker-b',
+      mutationKind: 'restore_overwrite',
+    }),
+    (error) => error.code === 'MUTATION_CLAIM_BUSY',
+  );
+
+  const mutationResult = api.runFencedMutation(overwriteClaim, ({ generation: current, fencingToken }) => {
+    assert.equal(current.generationId, generation.generationId);
+    assert.equal(fencingToken, overwriteClaim.fencingToken);
+    return 'overwrite-step-complete';
+  });
+  assert.equal(mutationResult, 'overwrite-step-complete');
+
+  const released = api.releaseMutationClaim(overwriteClaim);
+  assert.equal(released.ownerId, null);
+  assert.equal(released.fencingToken, overwriteClaim.fencingToken);
+  assert.throws(
+    () => api.runFencedMutation(overwriteClaim, () => 'must-not-run'),
+    (error) => error.code === 'STALE_MUTATION_CLAIM',
+  );
+
+  api.transition({
+    generationId: generation.generationId,
+    erpGuid: generation.erpGuid,
+    action: 'cleanup_pending',
+  });
+  const cleanupClaim = api.acquireMutationClaim({
+    generationId: generation.generationId,
+    erpGuid: generation.erpGuid,
+    ownerId: 'cleanup-worker-a',
+    mutationKind: 'cleanup',
+  });
+  assert.equal(cleanupClaim.fencingToken, overwriteClaim.fencingToken + 1);
+  assert.throws(
+    () => api.acquireMutationClaim({
+      generationId: generation.generationId,
+      erpGuid: generation.erpGuid,
+      ownerId: 'restore-after-delete-intent',
+      mutationKind: 'restore_overwrite',
+    }),
+    (error) => error.code === 'MUTATION_GENERATION_STATE_INVALID',
+  );
+  assert.equal(
+    api.runFencedMutation(cleanupClaim, () => 'cleanup-step-complete'),
+    'cleanup-step-complete',
+  );
+});
+
+test('expired mutation claims can be taken over after Catalog restart and fence the previous owner', async (t) => {
+  const dataDir = tempDir();
+  let catalog;
+  t.after(async () => {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  catalog = openCatalog(dataDir);
+  const generation = catalog.pathReservations.acquire({
+    operationKey: 'mutation-claim-restart',
+    erpGuid: 'erp-mutation-claim-restart',
+    targets: targets('systems/mutation-restart/books.db'),
+  });
+  catalog.pathReservations.transition({
+    generationId: generation.generationId,
+    erpGuid: generation.erpGuid,
+    action: 'activate',
+  });
+  const previousOwner = catalog.pathReservations.acquireMutationClaim({
+    generationId: generation.generationId,
+    erpGuid: generation.erpGuid,
+    ownerId: 'restore-worker-before-restart',
+    mutationKind: 'restore_overwrite',
+    leaseMs: 1_000,
+  });
+  assert.equal(previousOwner.fencingToken, 1);
+  await catalog.closeAll();
+  catalog = null;
+
+  await new Promise((resolve) => setTimeout(resolve, 1_100));
+  catalog = openCatalog(dataDir);
+  const api = catalog.pathReservations;
+  const recovered = api.acquireMutationClaim({
+    generationId: generation.generationId,
+    erpGuid: generation.erpGuid,
+    ownerId: 'restore-worker-after-restart',
+    mutationKind: 'restore_overwrite',
+    leaseMs: 1_000,
+  });
+  assert.equal(recovered.fencingToken, previousOwner.fencingToken + 1);
+  assert.equal(api.readMutationClaim({ generationId: generation.generationId }).ownerId, 'restore-worker-after-restart');
+
+  let staleCallbackRan = false;
+  assert.throws(
+    () => api.runFencedMutation(previousOwner, () => { staleCallbackRan = true; }),
+    (error) => error.code === 'STALE_MUTATION_CLAIM',
+  );
+  assert.equal(staleCallbackRan, false, 'a stale owner must be rejected before its mutation callback runs');
+
+  assert.equal(
+    api.runFencedMutation(recovered, () => 'recovered-owner-may-mutate'),
+    'recovered-owner-may-mutate',
+  );
+  api.releaseMutationClaim(recovered);
+});
+
+test('fenced mutation API rejects asynchronous callbacks before they execute', async (t) => {
+  const dataDir = tempDir();
+  let catalog;
+  t.after(async () => {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  catalog = openCatalog(dataDir);
+  const api = catalog.pathReservations;
+  const generation = api.acquire({
+    operationKey: 'mutation-claim-sync-only',
+    erpGuid: 'erp-mutation-claim-sync-only',
+    targets: targets('systems/mutation-sync/books.db'),
+  });
+  api.transition({
+    generationId: generation.generationId,
+    erpGuid: generation.erpGuid,
+    action: 'activate',
+  });
+  const claim = api.acquireMutationClaim({
+    generationId: generation.generationId,
+    erpGuid: generation.erpGuid,
+    ownerId: 'sync-only-worker',
+    mutationKind: 'restore_overwrite',
+  });
+
+  let callbackStarted = false;
+  assert.throws(
+    () => api.runFencedMutation(claim, async () => { callbackStarted = true; }),
+    (error) => error.code === 'INVALID_ARGUMENT',
+  );
+  assert.equal(callbackStarted, false);
+  api.releaseMutationClaim(claim);
 });
