@@ -490,8 +490,8 @@ test('Receivables credit policy API requires dedicated capabilities and records 
     assert.equal((await noKey.json()).code, 'IDEMPOTENCY_KEY_REQUIRED');
 
     const createBody = {
-      mode: 'WARN_AND_ACKNOWLEDGE', effectiveFrom: today,
-      reason: 'Enable warning acknowledgements after credit committee review',
+      mode: 'HARD_STOP', effectiveFrom: today,
+      reason: 'Keep hard stop active pending exception workflow release',
       ledgerId: 999, changedBy: 'caller-spoof', actor: 'caller-spoof',
     };
     const createdResponse = await fetch(`${base}/credit-limit-policies`, {
@@ -502,7 +502,7 @@ test('Receivables credit policy API requires dedicated capabilities and records 
     assert.equal(created.policy.ledgerId, 7);
     assert.equal(created.policy.version, 1);
     assert.equal(created.policy.changedBy, 'user:42');
-    assert.equal(created.policy.mode, 'WARN_AND_ACKNOWLEDGE');
+    assert.equal(created.policy.mode, 'HARD_STOP');
 
     const replay = await fetch(`${base}/credit-limit-policies`, {
       method: 'POST', headers: jsonHeaders('credit-policy-create-1'), body: JSON.stringify(createBody),
@@ -524,6 +524,20 @@ test('Receivables credit policy API requires dedicated capabilities and records 
     assert.equal(invalidPolicy.status, 400);
     assert.equal((await invalidPolicy.json()).code, 'INVALID_CREDIT_LIMIT_POLICY_MODE');
 
+    const warningModeUnavailable = await fetch(`${base}/credit-limit-policies`, {
+      method: 'POST', headers: jsonHeaders('credit-policy-warning-not-yet-enabled'),
+      body: JSON.stringify({ mode: 'WARN_AND_ACKNOWLEDGE', effectiveFrom: today, reason: 'Warning workflow is not released yet' }),
+    });
+    assert.equal(warningModeUnavailable.status, 409);
+    assert.equal((await warningModeUnavailable.json()).code, 'CREDIT_LIMIT_POLICY_MODE_NOT_AVAILABLE');
+
+    const approvalModeUnavailable = await fetch(`${base}/credit-limit-policies`, {
+      method: 'POST', headers: jsonHeaders('credit-policy-approval-not-yet-enabled'),
+      body: JSON.stringify({ mode: 'APPROVAL_REQUIRED', effectiveFrom: today, reason: 'Approval workflow is not released yet' }),
+    });
+    assert.equal(approvalModeUnavailable.status, 409);
+    assert.equal((await approvalModeUnavailable.json()).code, 'CREDIT_LIMIT_POLICY_MODE_NOT_AVAILABLE');
+
     const shortReason = await fetch(`${base}/credit-limit-policies`, {
       method: 'POST', headers: jsonHeaders('credit-policy-short-reason'),
       body: JSON.stringify({ mode: 'HARD_STOP', effectiveFrom: today, reason: 'short' }),
@@ -541,8 +555,8 @@ test('Receivables credit policy API requires dedicated capabilities and records 
     const nextVersion = await fetch(`${base}/credit-limit-policies`, {
       method: 'POST', headers: jsonHeaders('credit-policy-create-2'),
       body: JSON.stringify({
-        mode: 'APPROVAL_REQUIRED', effectiveFrom: tomorrow,
-        reason: 'Require independent approval for exceptions from tomorrow',
+        mode: 'HARD_STOP', effectiveFrom: tomorrow,
+        reason: 'Keep hard-stop policy active until approval workflow is released',
       }),
     });
     assert.equal(nextVersion.status, 201);
@@ -551,7 +565,7 @@ test('Receivables credit policy API requires dedicated capabilities and records 
     const listed = await (await fetch(`${base}/credit-limit-policies`)).json();
     assert.equal(listed.policies.length, 2);
     assert.equal(listed.policies.find((p) => p.version === 1).effectiveTo, tomorrow);
-    assert.equal(listed.effectivePolicy.mode, 'WARN_AND_ACKNOWLEDGE');
+    assert.equal(listed.effectivePolicy.mode, 'HARD_STOP');
 
     const auditResponse = await fetch(`${base}/audit?subjectType=credit_limit_policy`);
     assert.equal(auditResponse.status, 200);
