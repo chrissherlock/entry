@@ -2619,7 +2619,7 @@ test('Receivables independent checker decisions are immutable, idempotent and no
       legalName: 'Decision Approval Customer', creditLimitCents: 1000,
     });
     assert.equal(customer.creditLimitCents, 1000);
-    assert.equal(service.getCreditLimitPolicy(7).mode, 'APPROVAL_REQUIRED');
+    assert.equal(service.getEffectiveCreditLimitPolicy(7).mode, 'APPROVAL_REQUIRED');
     assert.equal(service.getCreditExposure(7, customer.id).exposureCents, 0);
     const prepareResult = prepare(customer.id, 'DECISION-APPROVE-001');
     assert.ok(prepareResult.request, `Unexpected preparation result: ${JSON.stringify(prepareResult)}`);
