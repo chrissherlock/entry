@@ -6258,25 +6258,37 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       if (!target) {
         throw new LedgerError('Target bookkeeping system to overwrite was not found.', 404);
       }
-      const { dbPath, attachmentsDir, erpDbPath } = getSystemPaths(target);
-      const bakPath = fs.existsSync(dbPath)
+
+      // Validate the complete target generation before constructing any
+      // overwrite path. Every actual destination is then resolved from these
+      // immutable claims, not from archive paths or mutable row fields.
+      const targetGenerationPlan = buildSystemCleanupPlan(target);
+      const booksClaim = targetGenerationPlan.targetClaims.find((claim) => claim.targetRole === 'books-database');
+      const attachmentsClaim = targetGenerationPlan.targetClaims.find((claim) => claim.targetRole === 'attachments-directory');
+      const erpClaim = targetGenerationPlan.targetClaims.find((claim) => claim.targetRole === 'erp-database');
+      const dbPath = booksClaim.absolutePath;
+      const attachmentsDir = attachmentsClaim.absolutePath;
+      const erpDbPath = erpClaim.absolutePath;
+      const bakPath = catalogPathExists(dbPath)
         ? catalogStoragePath(
-            `systems/${target.dbFilename}.pre-restore-${Date.now()}.bak`,
+            booksClaim.relativePath + '.pre-restore-' + Date.now() + '.bak',
             'Pre-restore backup path'
           )
         : null;
       const restorePlan = buildRestoreFilePlan({
         targetSystemId: target.id,
         targetSlug: target.slug,
-        targetErpGuid: target.erpGuid || '',
+        targetErpGuid: targetGenerationPlan.erpGuid,
         booksDbPath: dbPath,
         attachmentsDir,
         attachmentsDirname: target.attachmentsDirname,
         targetErpDbPath: erpDbPath,
+        targetClaims: targetGenerationPlan.targetClaims,
         preRestoreBackupPath: bakPath,
       });
-      // Preflight all existing destinations, sidecars and recursive attachment
-      // content before closing the context or creating the safety backup.
+
+      // Initial trust preflight is read-only. The generation mutation claim is
+      // acquired before context close, final revalidation and every write.
       const restoreTrustTargets = buildRestoreTrustTargets(restorePlan);
       const trustManifest = options.storageTrustAuditor?.auditTargets
         ? options.storageTrustAuditor.auditTargets(restoreTrustTargets, { optionalTargets: restorePlan.optionalTrustTargets })
@@ -6289,87 +6301,123 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         throw new LedgerError('Pre-restore backup destination already exists; refusing to overwrite: ' + restorePlan.preRestoreBackupPath, 409);
       }
 
-      closeSystemContext(restorePlan.targetIdentity.slug);
-      const refreshedRestoreManifest = options.storageTrustAuditor?.auditTargets
-        ? options.storageTrustAuditor.auditTargets(restoreTrustTargets, {
-          optionalTargets: restorePlan.optionalTrustTargets,
-        })
-        : null;
-      if (options.requireStorageTrust === true
-        && !hasCompleteStorageTrustManifest(restoreTrustTargets, restorePlan.optionalTrustTargets, refreshedRestoreManifest)) {
-        throw new Error('Catalog restore destinations changed or became untrusted after closing the target context.');
-      }
-      const verifiedRestoreDirectories = refreshedRestoreManifest?.manifest
-        ? new Set(refreshedRestoreManifest.manifest
-          .filter((entry) => entry.objectType === 'directory')
-          .map((entry) => entry.path))
-        : null;
-      const restoreCreatedDirectories = [];
-      if (restorePlan.preRestoreBackupPath) {
-        if (catalogPathExists(restorePlan.preRestoreBackupPath)) {
-          throw new LedgerError('Pre-restore backup destination already exists; refusing to overwrite: ' + restorePlan.preRestoreBackupPath, 409);
-        }
-        fs.copyFileSync(restorePlan.booksDbPath, restorePlan.preRestoreBackupPath, fs.constants.COPYFILE_EXCL);
-      }
-      for (const sidecar of restorePlan.booksSidecars) {
-        if (!catalogPathExists(sidecar)) continue;
-        const sidecarStat = fs.lstatSync(sidecar);
-        if (sidecarStat.isSymbolicLink() || !sidecarStat.isFile()) {
-          throw new LedgerError('Books restore sidecar changed to an unsafe filesystem object: ' + sidecar, 409);
-        }
-        fs.rmSync(sidecar, { force: true });
-      }
-      if (catalogPathExists(restorePlan.booksDbPath)) {
-        const booksStat = fs.lstatSync(restorePlan.booksDbPath);
-        if (booksStat.isSymbolicLink() || !booksStat.isFile()) {
-          throw new LedgerError('Books restore destination changed to an unsafe filesystem object.', 409);
-        }
-        fs.writeFileSync(restorePlan.booksDbPath, dbBytes);
-      } else {
-        fs.writeFileSync(restorePlan.booksDbPath, dbBytes, { flag: 'wx' });
-      }
-      writeAttachments(restorePlan, {
-        verifiedDirectories: verifiedRestoreDirectories,
-        createdDirectories: restoreCreatedDirectories,
+      const mutationClaim = pathReservations.acquireMutationClaim({
+        generationId: targetGenerationPlan.generationId,
+        erpGuid: targetGenerationPlan.erpGuid,
+        ownerId: crypto.randomUUID(),
+        mutationKind: 'restore_overwrite',
       });
-      writeErpAndAppDbs(restorePlan, {
-        verifiedDirectories: verifiedRestoreDirectories,
-        createdDirectories: restoreCreatedDirectories,
-      });
-
-      // Re-open to run any migrations & update catalog metadata
-      const ctx = getSystemContext(target.slug);
-      const ledgerMeta = ctx.ledger.resolveLedger(1);
-      catalogDb
-        .prepare(
-          `UPDATE systems
-           SET currency = ?, accounting_method = ?, fiscal_year_start = ?, fiscal_year_end = ?,
-               description = ?, is_archived = 0
-           WHERE id = ?`
-        )
-        .run(
-          ledgerMeta.currency || target.currency,
-          ledgerMeta.accountingMethod || target.accountingMethod,
-          ledgerMeta.fiscalYearStart || target.fiscalYearStart,
-          ledgerMeta.fiscalYearEnd || target.fiscalYearEnd,
-          ledgerMeta.description || target.description,
-          target.id
-        );
-
-      const updated = getSystemById(target.id);
-      recordCatalogEvent(actorUsername, 'system.restore_overwrite', updated.slug, updated.name, {
-        attachmentsRestored: attachmentFiles.length,
-        erpRestored: Boolean(erpDbBytes),
-        appDbsRestored: appDbEntries.map((a) => a.appDir),
-        sourceName: manifest?.system?.name || validatedLedgerMeta.name,
-      });
-      return {
-        system: updated,
-        attachmentsRestored: attachmentFiles.length,
-        erpRestored: Boolean(erpDbBytes),
-        appDbsRestored: appDbEntries.map((a) => a.appDir),
-        mode: 'overwrite',
+      let restoreMutationStarted = false;
+      const fencedMutation = (mutation) => {
+        restoreMutationStarted = true;
+        return pathReservations.runFencedMutation(mutationClaim, mutation);
       };
+
+      try {
+        closeSystemContext(restorePlan.targetIdentity.slug);
+        const refreshedRestoreManifest = options.storageTrustAuditor?.auditTargets
+          ? options.storageTrustAuditor.auditTargets(restoreTrustTargets, {
+            optionalTargets: restorePlan.optionalTrustTargets,
+          })
+          : null;
+        if (options.requireStorageTrust === true
+          && !hasCompleteStorageTrustManifest(restoreTrustTargets, restorePlan.optionalTrustTargets, refreshedRestoreManifest)) {
+          throw new Error('Catalog restore destinations changed or became untrusted after closing the target context.');
+        }
+        const verifiedRestoreDirectories = refreshedRestoreManifest?.manifest
+          ? new Set(refreshedRestoreManifest.manifest
+            .filter((entry) => entry.objectType === 'directory')
+            .map((entry) => entry.path))
+          : null;
+        const restoreCreatedDirectories = [];
+        if (restorePlan.preRestoreBackupPath) {
+          if (catalogPathExists(restorePlan.preRestoreBackupPath)) {
+            throw new LedgerError('Pre-restore backup destination already exists; refusing to overwrite: ' + restorePlan.preRestoreBackupPath, 409);
+          }
+          fencedMutation(() => fs.copyFileSync(restorePlan.booksDbPath, restorePlan.preRestoreBackupPath, fs.constants.COPYFILE_EXCL));
+        }
+        for (const sidecar of restorePlan.booksSidecars) {
+          if (!catalogPathExists(sidecar)) continue;
+          const sidecarStat = fs.lstatSync(sidecar);
+          if (sidecarStat.isSymbolicLink() || !sidecarStat.isFile()) {
+            throw new LedgerError('Books restore sidecar changed to an unsafe filesystem object: ' + sidecar, 409);
+          }
+          fencedMutation(() => fs.rmSync(sidecar, { force: true }));
+        }
+        if (catalogPathExists(restorePlan.booksDbPath)) {
+          const booksStat = fs.lstatSync(restorePlan.booksDbPath);
+          if (booksStat.isSymbolicLink() || !booksStat.isFile()) {
+            throw new LedgerError('Books restore destination changed to an unsafe filesystem object.', 409);
+          }
+          fencedMutation(() => fs.writeFileSync(restorePlan.booksDbPath, dbBytes));
+        } else {
+          fencedMutation(() => fs.writeFileSync(restorePlan.booksDbPath, dbBytes, { flag: 'wx' }));
+        }
+        writeAttachments(restorePlan, {
+          verifiedDirectories: verifiedRestoreDirectories,
+          createdDirectories: restoreCreatedDirectories,
+          fencedMutation,
+        });
+        writeErpAndAppDbs(restorePlan, {
+          verifiedDirectories: verifiedRestoreDirectories,
+          createdDirectories: restoreCreatedDirectories,
+          fencedMutation,
+        });
+
+        // Re-open under the current fencing token, then commit metadata and
+        // audit only while this same owner still holds the generation claim.
+        const updated = fencedMutation(() => {
+          const ctx = getSystemContext(target.slug);
+          const ledgerMeta = ctx.ledger.resolveLedger(1);
+          catalogDb
+            .prepare(
+              `UPDATE systems
+               SET currency = ?, accounting_method = ?, fiscal_year_start = ?, fiscal_year_end = ?,
+                   description = ?, is_archived = 0
+               WHERE id = ? AND path_generation_id = ?`
+            )
+            .run(
+              ledgerMeta.currency || target.currency,
+              ledgerMeta.accountingMethod || target.accountingMethod,
+              ledgerMeta.fiscalYearStart || target.fiscalYearStart,
+              ledgerMeta.fiscalYearEnd || target.fiscalYearEnd,
+              ledgerMeta.description || target.description,
+              target.id,
+              targetGenerationPlan.generationId
+            );
+          const current = getSystemById(target.id);
+          if (!current || current.pathGenerationId !== targetGenerationPlan.generationId) {
+            throw new LedgerError('Restore-overwrite target generation changed before completion.', 409);
+          }
+          recordCatalogEvent(actorUsername, 'system.restore_overwrite', current.slug, current.name, {
+            attachmentsRestored: attachmentFiles.length,
+            erpRestored: Boolean(erpDbBytes),
+            appDbsRestored: appDbEntries.map((a) => a.appDir),
+            sourceName: manifest?.system?.name || validatedLedgerMeta.name,
+          });
+          return current;
+        });
+
+        pathReservations.releaseMutationClaim(mutationClaim);
+        return {
+          system: updated,
+          attachmentsRestored: attachmentFiles.length,
+          erpRestored: Boolean(erpDbBytes),
+          appDbsRestored: appDbEntries.map((a) => a.appDir),
+          mode: 'overwrite',
+        };
+      } catch (error) {
+        try {
+          if (restoreMutationStarted) {
+            pathReservations.markMutationManualRepair(mutationClaim, 'RESTORE_OVERWRITE_PARTIAL_OR_AMBIGUOUS');
+          } else {
+            pathReservations.releaseMutationClaim(mutationClaim);
+          }
+        } catch {
+          // A replacement fencing token wins; the stale owner cannot alter it.
+        }
+        throw error;
+      }
     }
 
     // Mode B: Restore as a brand-new isolated bookkeeping system (default, safest)
