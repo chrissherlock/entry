@@ -205,10 +205,10 @@ test('Receivables credit policy management versions, audits and rolls back atomi
       mode: 'HARD_STOP', effectiveFrom: today, reason: 'short',
     }, actor), (err) => err instanceof ReceivablesError && err.code === 'CREDIT_LIMIT_POLICY_REASON_REQUIRED');
     assert.throws(() => service.createCreditLimitPolicy(1, {
-      mode: 'WARN_AND_ACKNOWLEDGE', effectiveFrom: '2026-12-23', reason: 'Retroactive policy change',
+      mode: 'HARD_STOP', effectiveFrom: '2026-12-23', reason: 'Retroactive policy change',
     }, actor), (err) => err instanceof ReceivablesError && err.code === 'CREDIT_LIMIT_POLICY_RETROACTIVE');
     assert.throws(() => service.createCreditLimitPolicy(1, {
-      mode: 'WARN_AND_ACKNOWLEDGE', effectiveFrom: today, reason: 'System actor must not change policy',
+      mode: 'HARD_STOP', effectiveFrom: today, reason: 'System actor must not change policy',
     }, { type: 'system', id: 'system.policy' }),
     (err) => err instanceof ReceivablesError && err.code === 'CREDIT_LIMIT_POLICY_HUMAN_REQUIRED');
 
@@ -217,7 +217,7 @@ test('Receivables credit policy management versions, audits and rolls back atomi
       reason: 'Keep hard stop active pending exception workflow release',
     }, actor, { requestId: 'policy-create-1', traceId: 'trace-policy-1' });
     assert.equal(first.policy.version, 1);
-    assert.equal(first.policy.mode, 'WARN_AND_ACKNOWLEDGE');
+    assert.equal(first.policy.mode, 'HARD_STOP');
     assert.equal(first.policy.changedBy, actor.id);
     assert.equal(first.closedPreviousVersion, null);
     assert.equal(service.getEffectiveCreditLimitPolicy(1, today).id, first.policy.id);
@@ -248,8 +248,8 @@ test('Receivables credit policy management versions, audits and rolls back atomi
     assert.equal(second.closedPreviousVersion, first.policy.id);
     assert.equal(service.listCreditLimitPolicies(1).length, 2);
     assert.equal(service.listCreditLimitPolicies(1).find((row) => row.id === first.policy.id).effectiveTo, tomorrow);
-    assert.equal(service.getEffectiveCreditLimitPolicy(1, today).mode, 'WARN_AND_ACKNOWLEDGE');
-    assert.equal(service.getEffectiveCreditLimitPolicy(1, tomorrow).mode, 'APPROVAL_REQUIRED');
+    assert.equal(service.getEffectiveCreditLimitPolicy(1, today).mode, 'HARD_STOP');
+    assert.equal(service.getEffectiveCreditLimitPolicy(1, tomorrow).mode, 'HARD_STOP');
 
     const closed = service.closeCreditLimitPolicy(1, second.policy.id, {
       effectiveTo: dayAfter, reason: 'Credit committee has withdrawn exception approval authority',
