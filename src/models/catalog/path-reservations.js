@@ -271,11 +271,12 @@ export function ensureCatalogPathReservationApiSchema(db) {
   }
 
   const currentVersion = Number(db.prepare('SELECT MAX(version) AS version FROM catalog_path_schema_migrations').get()?.version || 0);
-  if (currentVersion > 5) {
+  if (currentVersion > 6) {
     throw new Error('Catalog path-reservation schema version ' + currentVersion + ' is newer than this application supports.');
   }
   db.prepare('INSERT OR IGNORE INTO catalog_path_schema_migrations (version, applied_at) VALUES (2, ?)').run(new Date().toISOString());
   db.prepare('INSERT OR IGNORE INTO catalog_path_schema_migrations (version, applied_at) VALUES (5, ?)').run(new Date().toISOString());
+  db.prepare('INSERT OR IGNORE INTO catalog_path_schema_migrations (version, applied_at) VALUES (6, ?)').run(new Date().toISOString());
 }
 
 export function createCatalogPathReservations({ catalogDb, withCatalogTransaction }) {
@@ -605,7 +606,7 @@ export function createCatalogPathReservations({ catalogDb, withCatalogTransactio
         catalogDb.prepare(
           'INSERT INTO catalog_path_mutation_claims (generation_id, erp_guid, owner_id, mutation_kind, fencing_token, lease_expires_at, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?, ?)'
         ).run(cleanGenerationId, erpGuid, ownerId, mutationKind, leaseExpiresAt, nowIso, nowIso);
-        return readMutationClaimInTransaction(cleanGenerationId);
+        return Object.freeze({ ...readMutationClaimInTransaction(cleanGenerationId), leaseMs });
       }
 
       if (existing.erpGuid !== erpGuid) {
@@ -635,7 +636,7 @@ export function createCatalogPathReservations({ catalogDb, withCatalogTransactio
   }
 
   function runFencedMutation(claim, mutation) {
-    if (!claim || typeof claim !== 'object' || typeof mutation !== 'function') {
+    if (!claim || typeof claim !== 'object' || typeof mutation !== 'function' || mutation.constructor?.name === 'AsyncFunction') {
       throw validationError('A mutation claim and synchronous mutation callback are required.');
     }
     const generationId = cleanIdentity(claim.generationId, 'Generation ID');
