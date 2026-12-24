@@ -2015,6 +2015,22 @@ test('Receivables warning acknowledgement atomically commits invoice, Books outb
     assert.equal(service.listOperationalAudit(1, { subjectType: 'invoice' }).length, 0);
     db.exec('DROP TRIGGER fail_credit_warning_audit');
 
+    db.exec(`
+      CREATE TRIGGER fail_credit_warning_outbox
+      BEFORE INSERT ON ar_events_outbox
+      WHEN NEW.event_type = 'AR_INVOICE_POSTED'
+      BEGIN SELECT RAISE(ABORT, 'forced credit warning outbox failure'); END;
+    `);
+    assert.throws(
+      () => service.createInvoice(invoiceInput('WARN-OUTBOX-FAILURE')),
+      /forced credit warning outbox failure/
+    );
+    assert.equal(service.listInvoices(1, { customerId: customer.id }).length, 0,
+      'outbox failure must roll back invoice and invoice lines');
+    assert.equal(service.listOperationalAudit(1, { subjectType: 'invoice' }).length, 0,
+      'outbox failure must not leave warning audit evidence');
+    db.exec('DROP TRIGGER fail_credit_warning_outbox');
+
     const created = service.createInvoice(invoiceInput('WARN-ACK-001'));
     assert.equal(created.invoice.totalCents, 1500);
     assert.equal(created.invoice.status, 'PENDING_POSTING');
