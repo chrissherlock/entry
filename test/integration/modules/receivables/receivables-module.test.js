@@ -194,7 +194,15 @@ test('Receivables credit policy management versions, audits and rolls back atomi
       mode: 'UNKNOWN', effectiveFrom: today, reason: 'Invalid policy mode',
     }, actor), (err) => err instanceof ReceivablesError && err.code === 'INVALID_CREDIT_LIMIT_POLICY_MODE');
     assert.throws(() => service.createCreditLimitPolicy(1, {
-      mode: 'WARN_AND_ACKNOWLEDGE', effectiveFrom: today, reason: 'short',
+      mode: 'WARN_AND_ACKNOWLEDGE', effectiveFrom: today,
+      reason: 'Warning mode is not released yet',
+    }, actor), (err) => err instanceof ReceivablesError && err.code === 'CREDIT_LIMIT_POLICY_MODE_NOT_AVAILABLE');
+    assert.throws(() => service.createCreditLimitPolicy(1, {
+      mode: 'APPROVAL_REQUIRED', effectiveFrom: today,
+      reason: 'Approval mode is not released yet',
+    }, actor), (err) => err instanceof ReceivablesError && err.code === 'CREDIT_LIMIT_POLICY_MODE_NOT_AVAILABLE');
+    assert.throws(() => service.createCreditLimitPolicy(1, {
+      mode: 'HARD_STOP', effectiveFrom: today, reason: 'short',
     }, actor), (err) => err instanceof ReceivablesError && err.code === 'CREDIT_LIMIT_POLICY_REASON_REQUIRED');
     assert.throws(() => service.createCreditLimitPolicy(1, {
       mode: 'WARN_AND_ACKNOWLEDGE', effectiveFrom: '2026-12-23', reason: 'Retroactive policy change',
@@ -205,8 +213,8 @@ test('Receivables credit policy management versions, audits and rolls back atomi
     (err) => err instanceof ReceivablesError && err.code === 'CREDIT_LIMIT_POLICY_HUMAN_REQUIRED');
 
     const first = service.createCreditLimitPolicy(1, {
-      mode: 'WARN_AND_ACKNOWLEDGE', effectiveFrom: today,
-      reason: 'Enable warning acknowledgements after credit committee review',
+      mode: 'HARD_STOP', effectiveFrom: today,
+      reason: 'Keep hard stop active pending exception workflow release',
     }, actor, { requestId: 'policy-create-1', traceId: 'trace-policy-1' });
     assert.equal(first.policy.version, 1);
     assert.equal(first.policy.mode, 'WARN_AND_ACKNOWLEDGE');
@@ -221,8 +229,8 @@ test('Receivables credit policy management versions, audits and rolls back atomi
       BEGIN SELECT RAISE(ABORT, 'forced credit policy audit failure'); END;
     `);
     assert.throws(() => service.createCreditLimitPolicy(1, {
-      mode: 'APPROVAL_REQUIRED', effectiveFrom: tomorrow,
-      reason: 'Attempt version two while audit storage is unavailable',
+      mode: 'HARD_STOP', effectiveFrom: tomorrow,
+      reason: 'Attempt hard-stop version two while audit storage is unavailable',
     }, actor), /forced credit policy audit failure/);
     const afterRollback = service.listCreditLimitPolicies(1);
     assert.equal(afterRollback.length, 1);
@@ -233,8 +241,8 @@ test('Receivables credit policy management versions, audits and rolls back atomi
     db.exec('DROP TRIGGER fail_credit_policy_audit');
 
     const second = service.createCreditLimitPolicy(1, {
-      mode: 'APPROVAL_REQUIRED', effectiveFrom: tomorrow,
-      reason: 'Require independent approval for exceptions from tomorrow',
+      mode: 'HARD_STOP', effectiveFrom: tomorrow,
+      reason: 'Keep hard-stop policy active until approval workflow is released',
     }, actor, { requestId: 'policy-create-2', traceId: 'trace-policy-2' });
     assert.equal(second.policy.version, 2);
     assert.equal(second.closedPreviousVersion, first.policy.id);
