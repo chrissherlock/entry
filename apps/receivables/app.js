@@ -322,6 +322,30 @@ export function createReceivablesApp({
       } catch (err) { handleError(res, req, err); }
     });
 
+  router.get('/api/v1/credit-limit-exception-requests',
+    requireCapability('receivables:credit_limit:approve_override'),
+    (req, res) => {
+      try {
+        const { service } = getContext(req);
+        const result = service.listCreditLimitExceptionRequests(ledgerIdFor(req), {
+          status: req.query.status || 'PENDING_APPROVAL',
+          limit: req.query.limit === undefined ? 50 : req.query.limit,
+          beforeId: req.query.beforeId || null,
+        });
+        res.json(result);
+      } catch (err) { handleError(res, req, err); }
+    });
+
+  router.get('/api/v1/credit-limit-exception-requests/:id',
+    requireCapability('receivables:credit_limit:approve_override'),
+    (req, res) => {
+      try {
+        const { service } = getContext(req);
+        const request = service.getCreditLimitExceptionRequest(ledgerIdFor(req), req.params.id);
+        res.json({ request });
+      } catch (err) { handleError(res, req, err); }
+    });
+
   router.get('/api/v1/customers', (req, res) => {
     try {
       const { service } = getContext(req);
