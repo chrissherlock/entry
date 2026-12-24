@@ -590,7 +590,7 @@ The current recursive auditor defaults in `scripts/catalog-storage-trust.mjs` ar
 
 AC-15 is expanded to require an inventory of bounded and unbounded workload dimensions, approved baseline/large/boundary deployment profiles, Linux/macOS traversal benchmarks (duration and peak resource use), and an evidence-based limit/configuration policy with actionable fail-closed diagnostics and boundary tests.
 
-No deployment profile or benchmark evidence has yet been supplied. Do not claim that 100,000 objects or depth 128 accommodates a legitimate large deployment until those measurements and maintainer-approved workload assumptions exist. AC-15 remains not started.
+The maintainer has since approved baseline, large and boundary workload profiles, recorded below under AC-15.6. The approved profiles are benchmark targets, not demonstrated capacity. AC-15.6 is accepted; AC-15.7 platform benchmarking and AC-15.8 evidence-based limit policy are deferred to [issue #803](https://github.com/chrissherlock/entry/issues/803). The current 100,000-object and depth-128 defaults remain defensive fail-closed bounds, not validated deployment-capacity figures. Do not claim that the million-object profile is supported until full-path Linux and macOS benchmark evidence and a limit-policy decision exist.
 ### 2026-12-24 — Initial Catalog workload/object inventory (AC-15.5)
 
 The current #780 cleanup and restore paths touch or recursively inspect these storage classes:
