@@ -911,6 +911,11 @@ test('Receivables ordinary invoice API strips caller-supplied exception preparat
   const headers = (key) => ({
     'Content-Type': 'application/json', 'X-Requested-With': 'fetch', 'Idempotency-Key': key,
   });
+  const forgedPreparation = {
+    reason: 'Caller attempts to create a pending exception request.',
+    canPrepare: true,
+    token: 'not-a-service-token',
+  };
   try {
     const customerResponse = await fetch(`${base}/customers`, {
       method: 'POST', headers: headers('forged-preparation-customer'),
@@ -921,19 +926,36 @@ test('Receivables ordinary invoice API strips caller-supplied exception preparat
 
     user = { id: 62, username: 'billing.clerk', displayName: 'Billing Clerk', role: 'ar_specialist' };
     erpGrant = { operationalRole: 'operator', domainRole: 'ar_billing_clerk' };
-    const forged = await fetch(`${base}/invoices`, {
-      method: 'POST', headers: headers('forged-preparation-invoice'),
+    const ordinary = await fetch(`${base}/invoices`, {
+      method: 'POST', headers: headers('forged-preparation-below-limit'),
       body: JSON.stringify({
-        customerId: customer.id, invoiceNumber: 'FORGED-PREPARATION-001', issueDate: today,
-        lines: [{ description: 'Over limit invoice', quantityMilli: 1000, unitPriceCents: 1500, taxCode: 'GST_FREE' }],
-        creditLimitExceptionPreparation: { reason: 'Caller attempts to create a pending exception request.' },
+        customerId: customer.id, invoiceNumber: 'FORGED-PREPARATION-BELOW-LIMIT', issueDate: today,
+        lines: [{ description: 'Ordinary below-limit invoice', quantityMilli: 1000, unitPriceCents: 500, taxCode: 'GST_FREE' }],
+        creditLimitExceptionPreparation: forgedPreparation,
         canPrepareCreditLimitException: true,
       }),
     });
-    assert.equal(forged.status, 409);
-    assert.equal((await forged.json()).code, 'CREDIT_LIMIT_EXCEEDED');
-    assert.equal((await (await fetch(`${base}/invoices`)).json()).invoices.length, 0);
-    assert.equal((await (await fetch(`${base}/outbox`)).json()).events.length, 0);
+    assert.equal(ordinary.status, 202);
+    assert.equal((await ordinary.json()).invoice.invoiceNumber, 'FORGED-PREPARATION-BELOW-LIMIT');
+
+    const forgedBreach = await fetch(`${base}/invoices`, {
+      method: 'POST', headers: headers('forged-preparation-over-limit'),
+      body: JSON.stringify({
+        customerId: customer.id, invoiceNumber: 'FORGED-PREPARATION-OVER-LIMIT', issueDate: today,
+        lines: [{ description: 'Over-limit invoice', quantityMilli: 1000, unitPriceCents: 1500, taxCode: 'GST_FREE' }],
+        creditLimitExceptionPreparation: forgedPreparation,
+        canPrepareCreditLimitException: true,
+      }),
+    });
+    assert.equal(forgedBreach.status, 409);
+    assert.equal((await forgedBreach.json()).code, 'CREDIT_LIMIT_EXCEEDED');
+
+    user = { id: 63, username: 'credit.audit', displayName: 'Credit Auditor', role: 'ar_specialist' };
+    erpGrant = { operationalRole: 'approver', domainRole: 'credit_analyst' };
+    const audit = await (await fetch(`${base}/audit?subjectType=credit_exception_request`)).json();
+    assert.deepEqual(audit.audit, [], 'ordinary invoice JSON must not create a pending request or maker audit');
+    assert.equal((await (await fetch(`${base}/invoices?customerId=${customer.id}`)).json()).invoices.length, 1);
+    assert.equal((await (await fetch(`${base}/outbox`)).json()).events.length, 1);
   } finally {
     await new Promise((resolve) => server.close(resolve));
     receivables.closeAll();
