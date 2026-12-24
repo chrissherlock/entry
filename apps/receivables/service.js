@@ -215,6 +215,12 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     if (!['HARD_STOP', 'WARN_AND_ACKNOWLEDGE', 'APPROVAL_REQUIRED'].includes(cleanMode)) {
       throw new ReceivablesError('mode must be HARD_STOP, WARN_AND_ACKNOWLEDGE or APPROVAL_REQUIRED.', 400, 'INVALID_CREDIT_LIMIT_POLICY_MODE');
     }
+    // Policy configuration must not activate a mode before its complete
+    // transactional runtime and audit workflow has shipped. #813 and #814
+    // enable their respective modes only after their own acceptance gates.
+    if (cleanMode !== 'HARD_STOP') {
+      throw new ReceivablesError('This credit-limit policy mode is not enabled until its complete exception workflow is delivered.', 409, 'CREDIT_LIMIT_POLICY_MODE_NOT_AVAILABLE');
+    }
     const starts = dateOnly(effectiveFrom, 'effectiveFrom');
     const today = dateOnly(String(now()).slice(0, 10), 'today');
     if (starts < today) {
