@@ -2874,7 +2874,7 @@ test('Receivables approved credit exceptions revalidate and execute atomically',
     assert.equal(executed.invoice.invoiceNumber, request.invoiceNumber);
     assert.equal(executed.invoice.customerId, customer.id);
     assert.equal(executed.invoice.totalCents, request.invoiceSnapshot.totalCents);
-    assert.equal(executed.invoice.createdBy, executor.id);
+    assert.equal(db.prepare('SELECT created_by AS createdBy FROM ar_invoices WHERE id = ?').get(executed.invoice.id).createdBy, executor.id);
     const postedLine = db.prepare(
       'SELECT description, quantity_milli AS quantityMilli, unit_price_cents AS unitPriceCents, line_total_cents AS lineTotalCents, tax_code AS taxCode, tax_code_version_id AS taxCodeVersionId FROM ar_invoice_lines WHERE invoice_id = ?'
     ).get(executed.invoice.id);
