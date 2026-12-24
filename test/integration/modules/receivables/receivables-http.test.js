@@ -1018,6 +1018,7 @@ test('Receivables approval-required API separates maker and checker and commits 
     setIdentity(30, 'ar_billing_clerk');
     assert.equal((await (await fetch(`${base}/invoices`)).json()).invoices.length, 2);
 
+    setIdentity(50, 'credit_exception_approver', 'approver');
     ledgerId = 8;
     const crossLedgerDetail = await fetch(`${base}/credit-limit-exception-requests/${createdBody.request.id}`);
     assert.equal(crossLedgerDetail.status, 404);
