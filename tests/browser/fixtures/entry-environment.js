@@ -347,6 +347,13 @@ export async function provisionEntryEnvironment({ baseURL, dataDir }) {
       throw new Error(`System administrator could not verify the expected Receivables grant for the ${key} principal.`);
     }
   }
+  const listedBooksSetup = (adminUsers.payload.users || []).find(
+    (user) => Number(user.id) === Number(createdBooksSetup.payload.user.id)
+  );
+  const booksGrant = listedBooksSetup?.erpGrants?.modules?.books;
+  if (!listedBooksSetup || booksGrant?.operationalRole !== 'owner' || (booksGrant?.domainRole || '') !== '') {
+    throw new Error('System administrator could not verify the expected Books owner grant for the Books setup principal.');
+  }
 
   const fixtureElapsedMs = performance.now() - fixtureStartedAt;
   const requestBreakdown = [...provisioningRequestMetrics.entries()]
