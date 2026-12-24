@@ -155,6 +155,9 @@ test('Receivables credit exception schema enforces policy history, ledger owners
       "UPDATE ar_credit_exception_requests SET invoice_snapshot_json = '{}' WHERE id = ?"
     ).run(requestOne), /immutable/);
     assert.throws(() => db.prepare(
+      "UPDATE ar_credit_exception_requests SET policy_effective_to = '2026-12-24' WHERE id = ?"
+    ).run(requestOne), /effectivity snapshot is immutable/);
+    assert.throws(() => db.prepare(
       "UPDATE ar_credit_exception_requests SET status = 'APPROVED', decided_by = 'maker.one', decided_at = '2026-12-22T01:00:00Z', decision_reason = 'Self approval', invoice_id = 1 WHERE id = ?"
     ).run(requestOne), /one-way independent decision/);
     assert.throws(() => db.prepare(
