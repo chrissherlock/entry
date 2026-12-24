@@ -438,6 +438,7 @@ test('Receivables credit policy API requires dedicated capabilities and records 
   const today = new Date().toISOString().slice(0, 10);
   const tomorrow = new Date(Date.parse(`${today}T00:00:00.000Z`) + 86400000).toISOString().slice(0, 10);
   const dayAfter = new Date(Date.parse(`${today}T00:00:00.000Z`) + 2 * 86400000).toISOString().slice(0, 10);
+  const threeDaysAfter = new Date(Date.parse(`${today}T00:00:00.000Z`) + 3 * 86400000).toISOString().slice(0, 10);
   const jsonHeaders = (key) => ({
     'Content-Type': 'application/json',
     'X-Requested-With': 'fetch',
@@ -542,12 +543,14 @@ test('Receivables credit policy API requires dedicated capabilities and records 
     assert.equal(invalidPolicy.status, 400);
     assert.equal((await invalidPolicy.json()).code, 'INVALID_CREDIT_LIMIT_POLICY_MODE');
 
-    const approvalModeUnavailable = await fetch(`${base}/credit-limit-policies`, {
-      method: 'POST', headers: jsonHeaders('credit-policy-approval-not-yet-enabled'),
-      body: JSON.stringify({ mode: 'APPROVAL_REQUIRED', effectiveFrom: today, reason: 'Approval workflow is not released yet' }),
+    const approvalModeEnabled = await fetch(`${base}/credit-limit-policies`, {
+      method: 'POST', headers: jsonHeaders('credit-policy-approval-enabled'),
+      body: JSON.stringify({ mode: 'APPROVAL_REQUIRED', effectiveFrom: tomorrow, reason: 'Enable the completed independent checker workflow' }),
     });
-    assert.equal(approvalModeUnavailable.status, 409);
-    assert.equal((await approvalModeUnavailable.json()).code, 'CREDIT_LIMIT_POLICY_MODE_NOT_AVAILABLE');
+    assert.equal(approvalModeEnabled.status, 201);
+    const approvalPolicy = (await approvalModeEnabled.json()).policy;
+    assert.equal(approvalPolicy.mode, 'APPROVAL_REQUIRED');
+    assert.equal(approvalPolicy.version, 2);
 
     const shortReason = await fetch(`${base}/credit-limit-policies`, {
       method: 'POST', headers: jsonHeaders('credit-policy-short-reason'),
@@ -566,17 +569,17 @@ test('Receivables credit policy API requires dedicated capabilities and records 
     const nextVersion = await fetch(`${base}/credit-limit-policies`, {
       method: 'POST', headers: jsonHeaders('credit-policy-create-2'),
       body: JSON.stringify({
-        mode: 'HARD_STOP', effectiveFrom: tomorrow,
-        reason: 'Keep hard-stop policy active until approval workflow is released',
+        mode: 'HARD_STOP', effectiveFrom: dayAfter,
+        reason: 'Return to hard-stop for the final controlled policy version after approval mode',
       }),
     });
     assert.equal(nextVersion.status, 201);
     const nextPolicy = (await nextVersion.json()).policy;
-    assert.equal(nextPolicy.version, 2);
+    assert.equal(nextPolicy.version, 3);
     const staleVersion = await fetch(`${base}/credit-limit-policies`, {
       method: 'POST', headers: jsonHeaders('credit-policy-stale-version'),
       body: JSON.stringify({
-        mode: 'HARD_STOP', effectiveFrom: tomorrow,
+        mode: 'HARD_STOP', effectiveFrom: dayAfter,
         reason: 'Duplicate effective date must not create a new policy version',
       }),
     });
@@ -584,14 +587,15 @@ test('Receivables credit policy API requires dedicated capabilities and records 
     assert.equal((await staleVersion.json()).code, 'CREDIT_LIMIT_POLICY_EFFECTIVE_ORDER');
 
     const listed = await (await fetch(`${base}/credit-limit-policies`)).json();
-    assert.equal(listed.policies.length, 2);
+    assert.equal(listed.policies.length, 3);
     assert.equal(listed.policies.find((p) => p.version === 1).effectiveTo, tomorrow);
+    assert.equal(listed.policies.find((p) => p.version === 2).effectiveTo, dayAfter);
     assert.equal(listed.effectivePolicy.mode, 'HARD_STOP');
 
     const auditResponse = await fetch(`${base}/audit?subjectType=credit_limit_policy`);
     assert.equal(auditResponse.status, 200);
     const audit = (await auditResponse.json()).audit;
-    assert.equal(audit.length, 3);
+    assert.equal(audit.length, 6);
     assert.ok(audit.every((row) => row.actorId === 'user:42'));
     assert.ok(audit.some((row) => row.action === 'credit_limit_policy.created'));
     assert.ok(audit.some((row) => row.action === 'credit_limit_policy.closed'));
@@ -605,13 +609,13 @@ test('Receivables credit policy API requires dedicated capabilities and records 
 
     const close = await fetch(`${base}/credit-limit-policies/${nextPolicy.id}/close`, {
       method: 'POST', headers: jsonHeaders('credit-policy-close-2'),
-      body: JSON.stringify({ effectiveTo: dayAfter, reason: 'Credit committee withdraws approval authority' }),
+      body: JSON.stringify({ effectiveTo: threeDaysAfter, reason: 'Credit committee withdraws approval authority' }),
     });
     assert.equal(close.status, 200);
     assert.equal((await close.json()).policy.closedBy, 'user:42');
     const closeAgain = await fetch(`${base}/credit-limit-policies/${nextPolicy.id}/close`, {
       method: 'POST', headers: jsonHeaders('credit-policy-close-2-again'),
-      body: JSON.stringify({ effectiveTo: dayAfter, reason: 'A closed policy version cannot be closed twice' }),
+      body: JSON.stringify({ effectiveTo: threeDaysAfter, reason: 'A closed policy version cannot be closed twice' }),
     });
     assert.equal(closeAgain.status, 409);
     assert.equal((await closeAgain.json()).code, 'CREDIT_LIMIT_POLICY_ALREADY_CLOSED');
