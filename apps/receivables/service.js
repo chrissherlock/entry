@@ -215,10 +215,10 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     if (!['HARD_STOP', 'WARN_AND_ACKNOWLEDGE', 'APPROVAL_REQUIRED'].includes(cleanMode)) {
       throw new ReceivablesError('mode must be HARD_STOP, WARN_AND_ACKNOWLEDGE or APPROVAL_REQUIRED.', 400, 'INVALID_CREDIT_LIMIT_POLICY_MODE');
     }
-    // Policy configuration must not activate a mode before its complete
-    // transactional runtime and audit workflow has shipped. #813 and #814
-    // enable their respective modes only after their own acceptance gates.
-    if (cleanMode !== 'HARD_STOP') {
+    // Approval-required remains disabled until #814 delivers its complete
+    // pending-request and independent-checker lifecycle. #813 enables warning
+    // acknowledgement only alongside the atomic invoice/outbox/audit path.
+    if (cleanMode === 'APPROVAL_REQUIRED') {
       throw new ReceivablesError('This credit-limit policy mode is not enabled until its complete exception workflow is delivered.', 409, 'CREDIT_LIMIT_POLICY_MODE_NOT_AVAILABLE');
     }
     const starts = dateOnly(effectiveFrom, 'effectiveFrom');
@@ -716,7 +716,8 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     ledgerId = 1, customerId, invoiceNumber, issueDate, dueDate = null,
     discountDueDate = null, poNumber = '', description = '', lines = [],
     taxCents = 0, currency = 'AUD', entityId = 'default', requestId = '',
-    actor = '',
+    actor = '', traceId = '', creditLimitWarningReason = '',
+    creditLimitWarningAuthorized = false,
   } = {}) {
     const customer = getCustomer(ledgerId, customerId);
     if (!customer) throw new ReceivablesError('Customer not found.', 404, 'CUSTOMER_NOT_FOUND');
@@ -821,13 +822,53 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
           throw new ReceivablesError('Invoices cannot be issued while the customer is on credit hold.', 409, 'CUSTOMER_ON_CREDIT_HOLD');
         }
         const creditLimitBreaches = getApplicableCreditLimitBreaches(ledgerId, customerId, total);
+        let warningAcknowledgement = null;
         if (creditLimitBreaches.length) {
-          throw new ReceivablesError(
-            'Invoice would exceed a configured customer or customer-group credit limit.',
-            409,
-            'CREDIT_LIMIT_EXCEEDED',
-            { ledgerId: Number(ledgerId || 1), customerId: Number(customerId), creditLimitBreaches }
-          );
+          let effectivePolicy;
+          try {
+            effectivePolicy = getEffectiveCreditLimitPolicy(ledgerId, String(now()).slice(0, 10));
+          } catch {
+            throw new ReceivablesError('The effective credit-limit policy could not be resolved; invoice creation is blocked.', 503, 'CREDIT_LIMIT_POLICY_UNAVAILABLE');
+          }
+          const policyMode = ['HARD_STOP', 'WARN_AND_ACKNOWLEDGE', 'APPROVAL_REQUIRED'].includes(effectivePolicy?.mode)
+            ? effectivePolicy.mode : 'HARD_STOP';
+          if (policyMode !== 'WARN_AND_ACKNOWLEDGE') {
+            throw new ReceivablesError(
+              'Invoice would exceed a configured customer or customer-group credit limit.',
+              409,
+              'CREDIT_LIMIT_EXCEEDED',
+              {
+                ledgerId: Number(ledgerId || 1), customerId: Number(customerId),
+                policyId: effectivePolicy?.id || null, policyVersion: effectivePolicy?.version || 0,
+                policyMode, creditLimitBreaches,
+              }
+            );
+          }
+          if (creditLimitWarningAuthorized !== true) {
+            throw new ReceivablesError(
+              'The current credit policy requires the dedicated warning-acknowledgement capability.',
+              403,
+              'CREDIT_LIMIT_WARNING_CAPABILITY_REQUIRED',
+              { policyId: effectivePolicy.id, policyVersion: effectivePolicy.version, creditLimitBreaches }
+            );
+          }
+          const cleanWarningReason = String(creditLimitWarningReason || '').trim().slice(0, 500);
+          if (cleanWarningReason.length < 10) {
+            throw new ReceivablesError(
+              'A meaningful reason of at least 10 characters is required to acknowledge a credit-limit warning.',
+              400,
+              'CREDIT_LIMIT_WARNING_REASON_REQUIRED',
+              { policyId: effectivePolicy.id, policyVersion: effectivePolicy.version, creditLimitBreaches }
+            );
+          }
+          warningAcknowledgement = {
+            policyId: Number(effectivePolicy.id),
+            policyVersion: Number(effectivePolicy.version),
+            policyMode,
+            effectiveFrom: effectivePolicy.effectiveFrom,
+            reason: cleanWarningReason,
+            creditLimitBreaches,
+          };
         }
 
         const info = db.prepare(`
@@ -884,13 +925,48 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
           customerId: Number(customerId),
           currency: cleanCurrency,
         };
-        db.prepare(`
+        const outboxInfo = db.prepare(`
           INSERT INTO ar_events_outbox (
             idempotency_key, request_id, event_type, aggregate_id, entity_id, ledger_id,
             effective_date, external_ref, description, payload_json
           ) VALUES (?, ?, 'AR_INVOICE_POSTED', ?, ?, ?, ?, ?, ?, ?)
         `).run(idemKey, String(requestId || '').slice(0, 120), invoiceId, cleanEntity,
           Number(ledgerId || 1), issue, number, `AR invoice ${number}`, JSON.stringify(payload));
+        if (warningAcknowledgement) {
+          appendOperationalAudit({
+            ledgerId, entityId: cleanEntity, actor,
+            action: 'credit_limit.warning.acknowledged',
+            subjectType: 'invoice', subjectId: invoiceId,
+            customerId: Number(customerId), outboxId: Number(outboxInfo.lastInsertRowid),
+            requestId, traceId, reason: warningAcknowledgement.reason,
+            after: {
+              policy: {
+                id: warningAcknowledgement.policyId,
+                version: warningAcknowledgement.policyVersion,
+                mode: warningAcknowledgement.policyMode,
+                effectiveFrom: warningAcknowledgement.effectiveFrom,
+              },
+              invoice: {
+                id: invoiceId, invoiceNumber: number, customerId: Number(customerId),
+                issueDate: issue, dueDate: due, discountDueDate: discountDue,
+                subtotalCents: subtotal, taxCents: tax, totalCents: total,
+                currency: cleanCurrency,
+                lines: cleanLines.map((line) => ({
+                  lineNumber: line.lineNumber, sku: line.sku,
+                  description: line.description, quantityMilli: line.quantityMilli,
+                  unitPriceCents: line.unitPriceCents, lineTotalCents: line.lineTotalCents,
+                  taxCode: line.taxCode, taxCodeId: line.taxCodeId ?? null,
+                  taxCodeVersionId: line.taxCodeVersionId ?? null,
+                  taxRateBps: line.taxRateBps ?? null,
+                  taxAppliesTo: line.taxAppliesTo ?? null,
+                  taxIsRecoverable: line.taxIsRecoverable ?? null,
+                  taxReportCategory: line.taxReportCategory ?? null,
+                })),
+              },
+              creditLimitBreaches: warningAcknowledgement.creditLimitBreaches,
+            },
+          });
+        }
         return { invoice: listInvoices(ledgerId, { customerId }).find((row) => row.id === invoiceId), outboxStatus: 'pending' };
       });
     } catch (err) {
