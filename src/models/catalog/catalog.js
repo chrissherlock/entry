@@ -5661,8 +5661,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     if (!sys) throw new LedgerError('Bookkeeping system not found.', 404);
 
     const cleanupPlan = buildSystemCleanupPlan(sys);
-    const initialTrustManifest = preflightSystemCleanupPlan(cleanupPlan);
-    const trustManifest = refreshSystemCleanupTrustManifest(cleanupPlan) || initialTrustManifest;
+    const trustManifest = preflightSystemCleanupPlan(cleanupPlan);
 
     // Fence the generation before removing its operational row. A live
     // restore-overwrite claim must finish (or expire) before deletion intent
@@ -5728,9 +5727,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       plan,
       trustManifest: preflightSystemCleanupPlan(plan),
     }));
-    // Close each target context and refresh its trust snapshot while building
-    // the complete execution list. The full list is prepared before the first
-    // tutorial system is deleted, preventing partial reset on late failure.
+    // Refresh every target's trust snapshot while building the complete
+    // execution list. Context closure and the final trust revalidation happen
+    // later under each generation's mutation claim in the shared executor.
     const executionPlans = preparedPlans.map(({ sys, plan, trustManifest }) => ({
       sys,
       plan,
