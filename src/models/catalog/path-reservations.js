@@ -749,7 +749,10 @@ export function createCatalogPathReservations({ catalogDb, withCatalogTransactio
       throw validationError('Manual-repair reason must be a bounded safe code.');
     }
     return withCatalogTransaction(() => {
-      const active = assertCurrentMutationClaimInTransaction(claim, true);
+      // Expiry alone does not let an old owner quarantine or mutate anything;
+      // the unchanged token proves no newer owner has taken over. If takeover
+      // already happened, the token check below rejects this stale owner.
+      const active = assertCurrentMutationClaimInTransaction(claim, false);
       if (!['active', 'cleanup_pending'].includes(active.generation.lifecycleState)) {
         throw new CatalogPathReservationError('MUTATION_GENERATION_STATE_INVALID', 'This generation cannot be moved to manual repair from its current state.', 409);
       }
