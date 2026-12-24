@@ -120,6 +120,27 @@ stateDiagram-v2
 | `AR_BAD_DEBT_PROVISION` | Bad Debt Expense | Allowance for Doubtful Accounts (contra-asset control) |
 | `AR_WRITE_OFF` | Allowance for Doubtful Accounts | `ACCOUNTS_RECEIVABLE` Control Asset |
 
+### Credit-limit policy and exception lifecycle (`#184`)
+
+**Default and current alpha behaviour:** `HARD_STOP` is the mandatory default. A zero limit means no configured ceiling. Every configured customer and ancestor-group limit is evaluated against the same authoritative projected exposure inside the tenant database `BEGIN IMMEDIATE` invoice/outbox transaction. A manual credit hold, `BLOCKED` customer, or `INACTIVE` customer is a separate control and is never bypassed by a credit-limit exception.
+
+Credit-limit policy is ledger-scoped and must be read from server-side persisted configuration; request payloads and browser exposure values cannot select or weaken the policy. The supported policy modes are:
+
+- **`HARD_STOP`** — reject an invoice that breaches any applicable customer or ancestor limit with `409 CREDIT_LIMIT_EXCEEDED`. This remains the alpha default and fail-closed fallback when policy is missing, invalid, or unavailable.
+- **`WARN_AND_ACKNOWLEDGE`** — permit an otherwise valid invoice only after an explicit server-validated warning acknowledgement. The actor must hold the dedicated `receivables:credit_limit:acknowledge_warning` capability and provide a meaningful reason. The transaction re-computes all breaches and writes an append-only audit record containing actor, reason, policy version, invoice/customer identifiers, and the exact per-limit exposure/limit snapshot. The invoice and Books outbox event commit atomically with that record. This is a recorded policy exception, not an approval.
+- **`APPROVAL_REQUIRED`** — a breach creates a durable pending credit-exception request; it must not create or dispatch an invoice Books event. A different actor with `receivables:credit_limit:approve_override` may approve or reject it with a reason. The requester cannot approve their own request. Approval re-evaluates the latest customer/group exposure and current policy inside `BEGIN IMMEDIATE`; if the proposed invoice still breaches, the approval record must explicitly authorise the exact current breach snapshot. Only then may the invoice and Books outbox event be committed atomically. Rejection leaves no posted invoice or Books event.
+
+**Authority and audit rules:**
+
+- `receivables:invoice:create` does not imply either exception capability. The two exception capabilities are distinct, explicit Permission DAG nodes and are not inherited by general operator, owner, or invoice-creation roles.
+- Approval is a separate checker action; enforce maker/checker separation and existing SoD rules server-side, not only by hiding UI actions.
+- Exception authority is limited to the identified invoice amount, customer and breached customer/group limits. It is not a persistent increase to the customer's configured limit and cannot authorise later invoices.
+- A policy change is effective-dated/versioned and audited. A pending request is evaluated against the current policy at decision time; a policy change cannot silently convert a hard stop into an approval.
+- All policy, capability, actor, and audit lookups fail closed. The audit row and financial state transition must share the same database transaction.
+- The invoice API must return structured breach details and the required next action; it must not trust a client-supplied exposure, acknowledgement, approval flag, role, or actor identity.
+
+**Deferred implementation boundary:** The current invoice endpoint commits an invoice and Books outbox event in one operation; it does not yet have a pending-credit-approval invoice lifecycle. Therefore `WARN_AND_ACKNOWLEDGE`, `APPROVAL_REQUIRED`, their configuration UI/API, and the two exception capabilities are design contracts only until implemented with their own persistence, HTTP authorization, legacy-UI workflow, and integration tests. Do not simulate approval by allowing an `ar_approver` to bypass `CREDIT_LIMIT_EXCEEDED` on the existing invoice-create route.
+
 ### 4.1 Invoice and Credit-Memo Tax Contract (`ADR-0013`) {#41-invoice-and-credit-memo-tax-contract}
 Every invoice line carries an explicit Books `taxCode`, `sourceLineId`, `quantityMilli`, `unitPriceCents`, and extended amount. Books validates active sales-applicable effective-dated versions (`ADR-0015`), rejects missing/mismatched breakdowns, and returns authoritative per-line tax allocations. Partial credit memos calculate tax as the delta in rounded cumulative source-line tax against the original invoice allocation — never recalculating with a newer rate.
 
@@ -277,4 +298,5 @@ Shared outbox dispatcher (`ADR-0018`), durable idempotency key store (`#134`), a
 | `0.1` | `2026-12-18` | Initial canonical Level 4 module specification for Entry.Receivables and Order-to-Cash workflows. | `85411baa`, `#166` |
 | `0.2` | `2026-12-19` | Added line-level mixed taxable/GST-free contract, credit memo composer, partial-credit tax reversal, and effective-dated tax provenance. | `#174`, `#176`, `#181`, `#182` |
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
+| `1.1` | `2026-12-22` | Defined hard-stop, warning acknowledgement, and independent approval-required credit-limit policy contracts; preserved hard-stop as the only implemented mode pending a separate approval lifecycle. | `#184` |
 | `1.1` | `2026-12-22` | Embedded Daintree v2 SVG wireframe in Section 12 and enriched Section 2.4 with design decisions from completed/active `devdocs/plans/` blueprints. | `main` |
