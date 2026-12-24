@@ -7,6 +7,7 @@ import {
 } from './verify-linux-data-path-trust.mjs';
 import {
   inspectMacOSDataPathObject,
+  inspectMacOSDataPathObjects,
   verifyMacOSDataPathTrust,
 } from './verify-macos-data-path-trust.mjs';
 import { auditCatalogDescendants } from './audit-catalog-descendant-trust.mjs';
