@@ -629,11 +629,8 @@ export function createCatalogRouter(deps) {
     const isTutUser =
       req.sessionMode === 'system' &&
       Boolean(req.user) &&
-      Boolean(
-        activeSys?.isTutorial ||
-          activeSys?.slug === 'tutorial-mazo-resells' ||
-          /mazo\s*resells/i.test(String(activeSys?.name || ''))
-      );
+      activeSys?.isArchived !== true &&
+      activeSys?.isTutorial === true;
     if (!isCatAdmin && !isTutUser) {
       throw new LedgerError(
         'Sign in as Catalog Administrator or inside the Tutorial database to reset the tutorial system.',
@@ -642,7 +639,17 @@ export function createCatalogRouter(deps) {
     }
     const actorName = isCatAdmin ? req.catalogUser.username : req.user.username;
     const result = catalog.resetTutorialSystems(actorName, {
-      systemId: req.body?.systemId ?? null,
+      authority: isCatAdmin ? 'catalog-admin' : 'tutorial-self-service',
+      ...(isCatAdmin
+        ? {
+            systemId: req.body?.systemId ?? null,
+            allTutorials: req.body?.allTutorials === true,
+            includeArchived: req.body?.includeArchived === true,
+          }
+        : {
+            activeSystemId: activeSys?.id,
+            systemId: req.body?.systemId ?? activeSys?.id,
+          }),
     });
     const shouldSignOut = isTutUser || req.body?.signOut === true;
     if (shouldSignOut) {
