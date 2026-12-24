@@ -662,6 +662,14 @@ test('Receivables invoice API requires server-derived warning capability and rep
     },
     requireAppAccess: () => (_req, _res, next) => next(),
     getLedgerId: () => ledgerId,
+    resolveEntryLedger: () => ({ resolveLedger: () => ({ currency: 'AUD' }) }),
+    resolveEntryTax: () => ({
+      getTaxCodeVersion: (_ledgerId, code) => ({
+        taxCodeId: code === 'GST_FREE' ? 1 : 2,
+        versionId: 1, rateBps: 0, appliesTo: 'sales',
+        isActive: true, isRecoverable: false, reportCategory: 'standard',
+      }),
+    }),
   });
   app.use('/receivables', receivables);
   const server = app.listen(0);
