@@ -427,6 +427,14 @@ export function createCatalogPathReservations({ catalogDb, withCatalogTransactio
         throw new CatalogPathReservationError('TRANSITION_PROOF_MISMATCH', 'This generation was already retired with different cleanup evidence.', 409);
       }
 
+      if (action === 'cleanup_pending') {
+        const activeMutation = readMutationClaimInTransaction(cleanGenerationId);
+        if (activeMutation?.ownerId && activeMutation.leaseExpiresAt &&
+            Date.parse(activeMutation.leaseExpiresAt) > Date.now()) {
+          throw new CatalogPathReservationError('MUTATION_CLAIM_BUSY', 'Cleanup cannot begin while another generation mutation is active.', 409);
+        }
+      }
+
       let fromStates;
       let nextState;
       let claimFromStates;
@@ -681,6 +689,96 @@ export function createCatalogPathReservations({ catalogDb, withCatalogTransactio
     });
   }
 
+  function assertCurrentMutationClaimInTransaction(claim, requireUnexpired = true) {
+    if (!claim || typeof claim !== 'object') {
+      throw validationError('A mutation claim is required.');
+    }
+    const generationId = cleanIdentity(claim.generationId, 'Generation ID');
+    const erpGuid = cleanIdentity(claim.erpGuid, 'ERP GUID');
+    const ownerId = cleanIdentity(claim.ownerId, 'Mutation owner ID');
+    const mutationKind = validateMutationKind(claim.mutationKind);
+    const fencingToken = Number(claim.fencingToken);
+    if (!Number.isSafeInteger(fencingToken) || fencingToken < 1) {
+      throw validationError('A valid mutation fencing token is required.');
+    }
+    const current = readMutationClaimInTransaction(generationId);
+    const now = Date.now();
+    if (!current || current.erpGuid !== erpGuid || current.ownerId !== ownerId ||
+        current.mutationKind !== mutationKind || current.fencingToken !== fencingToken ||
+        (requireUnexpired && (!current.leaseExpiresAt || Date.parse(current.leaseExpiresAt) <= now))) {
+      throw new CatalogPathReservationError('STALE_MUTATION_CLAIM', 'The mutation owner or fencing token is no longer current.', 409);
+    }
+    const generation = readGenerationInTransaction(catalogDb, generationId, erpGuid);
+    if (!generation) {
+      throw new CatalogPathReservationError('GENERATION_NOT_FOUND', 'Catalog path generation no longer exists for this ERP identity.', 404);
+    }
+    return { generationId, erpGuid, ownerId, mutationKind, fencingToken, current, generation };
+  }
+
+  function completeCleanupMutationClaim(claim, cleanupProof) {
+    return withCatalogTransaction(() => {
+      const active = assertCurrentMutationClaimInTransaction(claim, true);
+      if (active.mutationKind !== 'cleanup' || active.generation.lifecycleState !== 'cleanup_pending' ||
+          active.generation.claims.some((item) => item.state !== 'cleanup_pending')) {
+        throw new CatalogPathReservationError('MUTATION_GENERATION_STATE_INVALID', 'Only the current cleanup owner may retire a cleanup-pending generation.', 409);
+      }
+      const proof = validateCleanupProof(cleanupProof, active.generation, ['terminally_resolved']);
+      const now = new Date().toISOString();
+      const claimUpdate = catalogDb.prepare(
+        "UPDATE catalog_path_claims SET claim_state = 'tombstoned', canonical_relative_path = NULL, updated_at = ? WHERE generation_id = ? AND claim_state = 'cleanup_pending'"
+      ).run(now, active.generationId);
+      if (Number(claimUpdate.changes) !== active.generation.claims.length) {
+        throw new CatalogPathReservationError('CLAIM_STATE_INCONSISTENT', 'Not every cleanup claim could be retired.', 409);
+      }
+      const metadata = JSON.stringify({ ...active.generation.terminalMetadata, cleanupProof: proof });
+      const generationUpdate = catalogDb.prepare(
+        "UPDATE catalog_path_generations SET lifecycle_state = 'retired', updated_at = ?, terminal_metadata_json = ? WHERE generation_id = ? AND erp_guid = ? AND lifecycle_state = 'cleanup_pending'"
+      ).run(now, metadata, active.generationId, active.erpGuid);
+      if (Number(generationUpdate.changes) !== 1) {
+        throw new CatalogPathReservationError('STALE_GENERATION_STATE', 'The generation changed before cleanup retirement.', 409);
+      }
+      catalogDb.prepare(
+        'UPDATE catalog_path_mutation_claims SET owner_id = NULL, mutation_kind = NULL, lease_expires_at = NULL, updated_at = ? WHERE generation_id = ? AND owner_id = ? AND fencing_token = ?'
+      ).run(now, active.generationId, active.ownerId, active.fencingToken);
+      return readGenerationInTransaction(catalogDb, active.generationId, active.erpGuid);
+    });
+  }
+
+  function markMutationManualRepair(claim, reasonCode = 'MUTATION_REQUIRES_MANUAL_REPAIR') {
+    if (typeof reasonCode !== 'string' || !/^[A-Z0-9_]{1,80}$/.test(reasonCode)) {
+      throw validationError('Manual-repair reason must be a bounded safe code.');
+    }
+    return withCatalogTransaction(() => {
+      const active = assertCurrentMutationClaimInTransaction(claim, true);
+      if (!['active', 'cleanup_pending'].includes(active.generation.lifecycleState)) {
+        throw new CatalogPathReservationError('MUTATION_GENERATION_STATE_INVALID', 'This generation cannot be moved to manual repair from its current state.', 409);
+      }
+      const expectedClaimStates = active.generation.lifecycleState === 'active' ? ['active'] : ['cleanup_pending'];
+      const placeholders = expectedClaimStates.map(() => '?').join(', ');
+      const now = new Date().toISOString();
+      const claimUpdate = catalogDb.prepare(
+        'UPDATE catalog_path_claims SET claim_state = \'manual_repair\', updated_at = ? WHERE generation_id = ? AND claim_state IN (' + placeholders + ')'
+      ).run(now, active.generationId, ...expectedClaimStates);
+      if (Number(claimUpdate.changes) !== active.generation.claims.length) {
+        throw new CatalogPathReservationError('CLAIM_STATE_INCONSISTENT', 'Not every generation claim could be fenced for manual repair.', 409);
+      }
+      const metadata = JSON.stringify({
+        ...active.generation.terminalMetadata,
+        manualRepair: { reasonCode, fencingToken: active.fencingToken, recordedAt: now },
+      });
+      const generationUpdate = catalogDb.prepare(
+        'UPDATE catalog_path_generations SET lifecycle_state = \'manual_repair\', updated_at = ?, terminal_metadata_json = ? WHERE generation_id = ? AND erp_guid = ? AND lifecycle_state = ?'
+      ).run(now, metadata, active.generationId, active.erpGuid, active.generation.lifecycleState);
+      if (Number(generationUpdate.changes) !== 1) {
+        throw new CatalogPathReservationError('STALE_GENERATION_STATE', 'The generation changed before manual-repair fencing.', 409);
+      }
+      catalogDb.prepare(
+        'UPDATE catalog_path_mutation_claims SET owner_id = NULL, mutation_kind = NULL, lease_expires_at = NULL, updated_at = ? WHERE generation_id = ? AND owner_id = ? AND fencing_token = ?'
+      ).run(now, active.generationId, active.ownerId, active.fencingToken);
+      return readGenerationInTransaction(catalogDb, active.generationId, active.erpGuid);
+    });
+  }
+
   function releaseMutationClaim(claim) {
     if (!claim || typeof claim !== 'object') {
       throw validationError('A mutation claim is required.');
@@ -724,5 +822,5 @@ export function createCatalogPathReservations({ catalogDb, withCatalogTransactio
     }
   }
 
-  return Object.freeze({ acquire, read, readByOperationKey, transition, releaseProvisioning, acquireMutationClaim, runFencedMutation, releaseMutationClaim, readMutationClaim });
+  return Object.freeze({ acquire, read, readByOperationKey, transition, releaseProvisioning, acquireMutationClaim, runFencedMutation, completeCleanupMutationClaim, markMutationManualRepair, releaseMutationClaim, readMutationClaim });
 }
