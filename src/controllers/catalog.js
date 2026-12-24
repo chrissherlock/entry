@@ -661,7 +661,11 @@ export function createCatalogRouter(deps) {
     res.json({
       ...result,
       signedOut: shouldSignOut,
-      systems: catalog.listSystems({ includeArchived: true, includeStats: true }),
+      // System users may reset only their own tutorial; returning the Catalog
+      // inventory here would disclose every other tenant's identity.
+      ...(isCatAdmin
+        ? { systems: catalog.listSystems({ includeArchived: true, includeStats: true }) }
+        : {}),
     });
   });
 
