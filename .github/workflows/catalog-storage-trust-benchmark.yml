@@ -59,7 +59,7 @@ jobs:
 
       - name: Run production-path benchmark
         env:
-          BENCHMARK_PROFILE: ${{ inputs.profile || 'baseline' }}
+          BENCHMARK_PROFILE: ${{ inputs.profile || (github.ref_name == 'feature/803-catalog-storage-trust-large' && 'large') || (github.ref_name == 'feature/803-catalog-storage-trust-boundary' && 'boundary') || 'baseline' }}
         run: |
           set -euo pipefail
           node scripts/benchmark-catalog-storage-trust.mjs --profile "$BENCHMARK_PROFILE" \
@@ -68,7 +68,7 @@ jobs:
       - name: Upload benchmark report
         uses: actions/upload-artifact@v6
         with:
-          name: catalog-storage-trust-linux-${{ inputs.profile || 'baseline' }}
-          path: catalog-storage-trust-linux-${{ inputs.profile || 'baseline' }}.json
+          name: catalog-storage-trust-linux-${{ inputs.profile || (github.ref_name == 'feature/803-catalog-storage-trust-large' && 'large') || (github.ref_name == 'feature/803-catalog-storage-trust-boundary' && 'boundary') || 'baseline' }}
+          path: catalog-storage-trust-linux-${{ inputs.profile || (github.ref_name == 'feature/803-catalog-storage-trust-large' && 'large') || (github.ref_name == 'feature/803-catalog-storage-trust-boundary' && 'boundary') || 'baseline' }}.json
           if-no-files-found: error
           retention-days: 30
