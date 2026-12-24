@@ -272,7 +272,7 @@ test('Issue #780: cleanup explicitly classifies only known optional targets and 
     const dbPath = path.join(dataDir, 'systems', sys.dbFilename);
     catalog.deleteSystem(sys.id, 'admin');
 
-    assert.equal(auditCalls, 2, 'preflight and post-close execution revalidation must both run');
+    assert.equal(auditCalls, 3, 'initial preflight, pre-delete revalidation and fenced post-close revalidation must all run');
     assert.ok(capturedTargets.includes(dbPath));
     assert.ok(!capturedOptionalTargets.includes(dbPath), 'primary Books database is required');
     assert.ok(!capturedOptionalTargets.includes(path.join(dataDir, 'systems', sys.slug)), 'system directory is required');
@@ -286,7 +286,7 @@ test('Issue #780: cleanup explicitly classifies only known optional targets and 
   }
 });
 
-test('Issue #780: failed post-close trust refresh aborts deletion before Catalog rows or files change', async () => {
+test('Issue #783: failed pre-delete trust revalidation aborts deletion before Catalog rows or files change', async () => {
   const dataDir = makeTempDir('entry-cleanup-refresh-failure-');
   let catalog = null;
   let calls = 0;
