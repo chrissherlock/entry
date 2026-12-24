@@ -185,6 +185,103 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     `).all(ledger).map(creditLimitPolicyRow);
   }
 
+  function creditExceptionRequestRow(row) {
+    if (!row) return null;
+    return {
+      id: Number(row.id),
+      ledgerId: Number(row.ledgerId),
+      entityId: String(row.entityId),
+      customerId: Number(row.customerId),
+      invoiceNumber: String(row.invoiceNumber),
+      policy: {
+        id: Number(row.policyId),
+        version: Number(row.policyVersion),
+        mode: String(row.policyMode),
+        effectiveFrom: String(row.policyEffectiveFrom),
+        effectiveTo: row.policyEffectiveTo || null,
+      },
+      invoiceSnapshot: JSON.parse(String(row.invoiceSnapshotJson)),
+      breachSnapshot: JSON.parse(String(row.breachSnapshotJson)),
+      reason: String(row.requestReason),
+      status: String(row.status),
+      preparedBy: String(row.preparedBy),
+      preparedAt: String(row.preparedAt),
+      decidedBy: String(row.decidedBy || ''),
+      decidedAt: row.decidedAt || null,
+      decisionReason: String(row.decisionReason || ''),
+      invoiceId: row.invoiceId === null || row.invoiceId === undefined ? null : Number(row.invoiceId),
+      requestId: String(row.requestId || ''),
+      traceId: String(row.traceId || ''),
+      createdAt: String(row.createdAt),
+    };
+  }
+
+  const CREDIT_EXCEPTION_REQUEST_SELECT = `
+    SELECT r.id, r.ledger_id AS ledgerId, r.entity_id AS entityId,
+      r.customer_id AS customerId, r.invoice_number AS invoiceNumber,
+      r.policy_id AS policyId, r.policy_version AS policyVersion,
+      p.mode AS policyMode, p.effective_from AS policyEffectiveFrom,
+      p.effective_to AS policyEffectiveTo,
+      r.invoice_snapshot_json AS invoiceSnapshotJson,
+      r.breach_snapshot_json AS breachSnapshotJson,
+      r.request_reason AS requestReason, r.status,
+      r.prepared_by AS preparedBy, r.prepared_at AS preparedAt,
+      r.decided_by AS decidedBy, r.decided_at AS decidedAt,
+      r.decision_reason AS decisionReason, r.invoice_id AS invoiceId,
+      r.request_id AS requestId, r.trace_id AS traceId, r.created_at AS createdAt
+    FROM ar_credit_exception_requests r
+    JOIN ar_credit_limit_policies p
+      ON p.id = r.policy_id AND p.ledger_id = r.ledger_id
+      AND p.version = r.policy_version
+  `;
+
+  function listCreditLimitExceptionRequests(ledgerId = 1, {
+    status = 'PENDING_APPROVAL', limit = 50, beforeId = null,
+  } = {}) {
+    const ledger = positiveInteger(ledgerId, 'ledgerId', { min: 1, max: Number.MAX_SAFE_INTEGER });
+    const cleanStatus = String(status || 'PENDING_APPROVAL').trim().toUpperCase();
+    if (!['PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'STALE', 'ALL'].includes(cleanStatus)) {
+      throw new ReceivablesError(
+        'status must be PENDING_APPROVAL, APPROVED, REJECTED, STALE or ALL.',
+        400,
+        'INVALID_CREDIT_EXCEPTION_STATUS'
+      );
+    }
+    const pageSize = positiveInteger(limit, 'limit', { min: 1, max: 100 });
+    const cursor = beforeId === null || beforeId === undefined || beforeId === ''
+      ? null
+      : positiveInteger(beforeId, 'beforeId', { min: 1, max: Number.MAX_SAFE_INTEGER });
+    const rows = db.prepare(`
+      ${CREDIT_EXCEPTION_REQUEST_SELECT}
+      WHERE r.ledger_id = ?
+        AND (? = 'ALL' OR r.status = ?)
+        AND (? IS NULL OR r.id < ?)
+      ORDER BY r.id DESC
+      LIMIT ?
+    `).all(ledger, cleanStatus, cleanStatus, cursor, cursor, pageSize + 1);
+    const hasMore = rows.length > pageSize;
+    const page = rows.slice(0, pageSize).map(creditExceptionRequestRow);
+    return {
+      requests: page,
+      nextCursor: hasMore && page.length ? String(page[page.length - 1].id) : null,
+      hasMore,
+    };
+  }
+
+  function getCreditLimitExceptionRequest(ledgerId = 1, requestId) {
+    const ledger = positiveInteger(ledgerId, 'ledgerId', { min: 1, max: Number.MAX_SAFE_INTEGER });
+    const id = positiveInteger(requestId, 'requestId', { min: 1, max: Number.MAX_SAFE_INTEGER });
+    const row = db.prepare(`
+      ${CREDIT_EXCEPTION_REQUEST_SELECT}
+      WHERE r.ledger_id = ? AND r.id = ?
+      LIMIT 1
+    `).get(ledger, id);
+    if (!row) {
+      throw new ReceivablesError('Credit-exception request not found.', 404, 'CREDIT_EXCEPTION_REQUEST_NOT_FOUND');
+    }
+    return creditExceptionRequestRow(row);
+  }
+
   function getEffectiveCreditLimitPolicy(ledgerId = 1, asOfDate = String(now()).slice(0, 10)) {
     const ledger = positiveInteger(ledgerId, 'ledgerId', { min: 1, max: Number.MAX_SAFE_INTEGER });
     const date = dateOnly(asOfDate, 'asOfDate');
@@ -2843,6 +2940,8 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     getEffectiveCreditLimitPolicy,
     createCreditLimitPolicy,
     closeCreditLimitPolicy,
+    listCreditLimitExceptionRequests,
+    getCreditLimitExceptionRequest,
     setCreditHold,
     createInvoice,
     prepareCreditLimitException,
