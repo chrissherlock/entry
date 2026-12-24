@@ -356,3 +356,68 @@ test('Issue #780: restore-overwrite refuses an existing pre-restore backup desti
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+
+test('Issue #780 AC-16.9: restore-overwrite recreates removed attachment and satellite directories component-by-component', async () => {
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-recreate-dirs-')));
+  let cat = null;
+  const previousUmask = process.umask();
+  try {
+    cat = createCatalog(dataDir, {
+      requireStorageTrust: true,
+      storageTrustAuditor: {
+        dataDir,
+        auditTargets(targets, { optionalTargets = [] } = {}) {
+          return auditCatalogStorageTargets({
+            dataDir,
+            targets,
+            optionalTargets,
+            inspectObject: () => Object.freeze({ verified: true }),
+          });
+        },
+      },
+    });
+
+    const source = cat.createSystem({ name: 'Directory Recreation Source', provisionModulesNow: false }, 'admin');
+    cat.provisionErpModules(source.id, ['leases'], 'admin');
+    const sourceAttachmentRoot = path.join(cat.systemsDir, source.attachmentsDirname);
+    const nestedAttachment = path.join(sourceAttachmentRoot, 'receipts', '2026', 'receipt.bin');
+    fs.mkdirSync(path.dirname(nestedAttachment), { recursive: true });
+    const attachmentBytes = Buffer.from('nested restore attachment survives directory recreation');
+    fs.writeFileSync(nestedAttachment, attachmentBytes);
+
+    const backup = cat.backupSystemDatabase(source.id, 'admin');
+    const target = cat.createSystem({ name: 'Directory Recreation Target', provisionModulesNow: false }, 'admin');
+    const targetAttachmentRoot = path.join(cat.systemsDir, target.attachmentsDirname);
+    const targetSatelliteRoot = path.join(dataDir, 'apps', 'leasing');
+
+    // Simulate optional restore destinations that disappeared after normal
+    // system creation. The source DB is no longer needed after the backup.
+    fs.rmSync(targetAttachmentRoot, { recursive: true, force: true });
+    fs.rmSync(path.join(targetSatelliteRoot, `${target.slug}.db`), { force: true });
+    fs.rmSync(targetSatelliteRoot, { recursive: true, force: true });
+
+    const restored = cat.restoreSystemFromZip(
+      backup.buffer,
+      { overwriteSystemId: target.id },
+      'admin'
+    );
+
+    assert.equal(restored.mode, 'overwrite');
+    assert.deepEqual(
+      fs.readFileSync(path.join(targetAttachmentRoot, 'receipts', '2026', 'receipt.bin')),
+      attachmentBytes,
+      'nested attachment parents and file must be recreated after the old attachment tree is removed'
+    );
+    assert.ok(fs.statSync(targetAttachmentRoot).isDirectory());
+    assert.ok(fs.statSync(path.join(targetAttachmentRoot, 'receipts')).isDirectory());
+    assert.ok(fs.statSync(path.join(targetAttachmentRoot, 'receipts', '2026')).isDirectory());
+    assert.ok(fs.statSync(targetSatelliteRoot).isDirectory(), 'missing satellite directory must be recreated');
+    assert.ok(fs.statSync(path.join(targetSatelliteRoot, `${target.slug}.db`)).isFile());
+    assert.equal(fs.statSync(targetSatelliteRoot).mode & 0o077, 0, 'recreated satellite directory must remain private');
+  } finally {
+    await cat?.closeAll();
+    process.umask(previousUmask);
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
