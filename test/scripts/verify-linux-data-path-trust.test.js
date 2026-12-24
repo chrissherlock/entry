@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createLinuxDataPathTrustContext, inspectLinuxDataPathObject, verifyLinuxDataPathTrust } from '../../scripts/verify-linux-data-path-trust.mjs';
+import { createLinuxDataPathTrustContext, inspectLinuxDataPathObject, inspectLinuxDataPathObjects, verifyLinuxDataPathTrust } from '../../scripts/verify-linux-data-path-trust.mjs';
 const linuxTest = (name, fn) => test(name, { skip: process.platform !== 'linux' }, fn);
 
 
@@ -337,4 +337,98 @@ test('does not allow callers to apply sticky exceptions to arbitrary Linux direc
     runner: f.runner,
     approvedStickyAncestor: true,
   }), /Sticky shared-ancestor exception is not valid/);
+});
+
+
+linuxTest('batches Linux ACL inspection and binds every ACL block to its exact path', (t) => {
+  const f = fixture(t);
+  const targets = [path.join(f.target, 'first file.db'), path.join(f.target, 'second.db')];
+  for (const target of targets) fs.writeFileSync(target, 'db', { mode: 0o600 });
+  const objects = targets.map((target) => ({
+    target,
+    stat: fs.lstatSync(target),
+    objectType: 'file',
+  }));
+  const calls = [];
+  const runner = (command, args, options) => {
+    calls.push({ command, args, options });
+    const requested = args.slice(args.indexOf('--') + 1);
+    return {
+      status: 0,
+      stdout: requested.map((target) => '# file: ' + target
+        + '\\n# owner: ' + f.uid + '\\n# group: ' + f.gid
+        + '\\nuser::rw-\\ngroup::---\\nother::---\\n').join('\\n'),
+    };
+  };
+  const result = inspectLinuxDataPathObjects({
+    objects,
+    serviceUid: f.uid,
+    serviceGid: f.gid,
+    assertTrustedGroup: () => {},
+    runner,
+  });
+  assert.equal(result.length, 2);
+  assert.deepEqual(result.map((item) => item.target), targets);
+  assert.ok(result.every((item) => item.verified === true));
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].command, 'getfacl');
+  assert.deepEqual(calls[0].args.slice(0, 4), ['-p', '-n', '-E', '--']);
+});
+
+linuxTest('chunks large Linux ACL batches within the bounded path and argument budget', (t) => {
+  const f = fixture(t);
+  const objects = [];
+  for (let index = 0; index < 70; index += 1) {
+    const target = path.join(f.target, 'file-' + String(index).padStart(3, '0'));
+    fs.writeFileSync(target, 'db', { mode: 0o600 });
+    objects.push({ target, stat: fs.lstatSync(target), objectType: 'file' });
+  }
+  let calls = 0;
+  const runner = (command, args) => {
+    calls += 1;
+    const requested = args.slice(args.indexOf('--') + 1);
+    return {
+      status: 0,
+      stdout: requested.map((target) => '# file: ' + target
+        + '\\nuser::rw-\\ngroup::---\\nother::---\\n').join('\\n'),
+    };
+  };
+  const result = inspectLinuxDataPathObjects({
+    objects, serviceUid: f.uid, serviceGid: f.gid,
+    assertTrustedGroup: () => {}, runner,
+  });
+  assert.equal(result.length, 70);
+  assert.equal(calls, 3, '70 objects should be split into 32/32/6 bounded subprocess batches');
+});
+
+linuxTest('fails closed when a Linux ACL batch omits a requested file header', (t) => {
+  const f = fixture(t);
+  const targets = [path.join(f.target, 'first.db'), path.join(f.target, 'second.db')];
+  for (const target of targets) fs.writeFileSync(target, 'db', { mode: 0o600 });
+  const objects = targets.map((target) => ({ target, stat: fs.lstatSync(target), objectType: 'file' }));
+  const runner = () => ({
+    status: 0,
+    stdout: '# file: ' + targets[0] + '\\nuser::rw-\\ngroup::---\\nother::---\\n',
+  });
+  assert.throws(() => inspectLinuxDataPathObjects({
+    objects, serviceUid: f.uid, serviceGid: f.gid,
+    assertTrustedGroup: () => {}, runner,
+  }), /did not contain exactly one result for every requested path/);
+});
+
+linuxTest('fails closed when a batched Linux ACL grants write to an untrusted UID', (t) => {
+  const f = fixture(t);
+  const target = path.join(f.target, 'untrusted.db');
+  fs.writeFileSync(target, 'db', { mode: 0o600 });
+  const runner = () => ({
+    status: 0,
+    stdout: '# file: ' + target + '\\nuser::rw-\\nuser:2002:rw-\\ngroup::---\\nmask::rw-\\nother::---\\n',
+  });
+  assert.throws(() => inspectLinuxDataPathObjects({
+    objects: [{ target, stat: fs.lstatSync(target), objectType: 'file' }],
+    serviceUid: f.uid,
+    serviceGid: f.gid,
+    assertTrustedGroup: () => {},
+    runner,
+  }), /untrusted user/);
 });
