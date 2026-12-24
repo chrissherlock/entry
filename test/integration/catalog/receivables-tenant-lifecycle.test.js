@@ -124,6 +124,46 @@ test('Receivables tenant isolation, module toggling, deletion/recreation and per
     assert.deepEqual(customersA.customers.map((row) => row.customerCode), ['CUST-A']);
     assert.deepEqual(customersB.customers.map((row) => row.customerCode), ['CUST-B']);
 
+    // Operational audit rows live in the tenant's Receivables database and
+    // must never cross the Catalog tenant boundary.
+    const auditAResponse = await fetch(`${base}/receivables/api/v1/audit`, { headers: { Cookie: cookieA } });
+    const auditBResponse = await fetch(`${base}/receivables/api/v1/audit`, { headers: { Cookie: cookieB } });
+    assert.equal(auditAResponse.status, 200);
+    assert.equal(auditBResponse.status, 200);
+    const auditA = (await auditAResponse.json()).audit;
+    const auditB = (await auditBResponse.json()).audit;
+    assert.deepEqual(auditA.map((row) => row.action), ['receipt.created']);
+    assert.deepEqual(auditB.map((row) => row.action), ['receipt.created']);
+    assert.equal(auditA[0].after.totalCents, 5000);
+    assert.equal(auditB[0].after.totalCents, 5000);
+    assert.notEqual(auditA[0].requestId, auditB[0].requestId);
+
+    // Two overlapping credit-hold changes must each retain their own audit
+    // transition, even though both requests target the same customer.
+    const customerB = customersB.customers[0];
+    const concurrentHolds = await Promise.all([
+      postJson(`${base}/receivables/api/v1/customers/${customerB.id}/credit-hold`, cookieB,
+        { held: true, reason: 'Concurrent review A' }, 'tenant-b-audit-hold-a'),
+      postJson(`${base}/receivables/api/v1/customers/${customerB.id}/credit-hold`, cookieB,
+        { held: true, reason: 'Concurrent review B' }, 'tenant-b-audit-hold-b'),
+    ]);
+    for (const response of concurrentHolds) {
+      const payload = await response.json();
+      assert.equal(response.status, 200, JSON.stringify(payload));
+    }
+    const auditBAfterConcurrentHolds = (await (await fetch(
+      `${base}/receivables/api/v1/audit?customerId=${customerB.id}`, { headers: { Cookie: cookieB } }
+    )).json()).audit;
+    const holdAudits = auditBAfterConcurrentHolds.filter((row) => row.action === 'customer.credit_hold.placed');
+    assert.equal(holdAudits.length, 2);
+    assert.deepEqual(new Set(holdAudits.map((row) => row.reason)), new Set(['Concurrent review A', 'Concurrent review B']));
+    assert.ok(holdAudits.every((row) => row.actorType === 'human' && row.actorId));
+    const auditAAfterConcurrentHolds = (await (await fetch(
+      `${base}/receivables/api/v1/audit`, { headers: { Cookie: cookieA } }
+    )).json()).audit;
+    assert.deepEqual(auditAAfterConcurrentHolds.map((row) => row.action), ['receipt.created']);
+
+
     // Concurrent writes in one tenant must remain isolated and survive SQLite busy handling.
     const concurrentCreates = await Promise.all(Array.from({ length: 6 }, (_, index) =>
       postJson(`${base}/receivables/api/v1/customers`, cookieB, {
