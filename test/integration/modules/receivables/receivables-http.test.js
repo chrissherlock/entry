@@ -459,6 +459,24 @@ test('Receivables credit policy API requires dedicated capabilities and records 
     assert.equal(genericApprover.canDecideCreditLimitExceptions, false,
       'generic AR approver must not inherit credit-exception checker authority');
 
+    user = {
+      id: 77, username: 'policy.service-token', role: 'service',
+      isServiceToken: true, principalType: 'service_token', tokenId: 77,
+      permissions: ['ar.post', 'journal.approve', 'audit.view'],
+    };
+    erpGrant = null;
+    const serviceTokenCapabilities = await (await fetch(`${base}/workbench/capabilities`)).json();
+    assert.equal(serviceTokenCapabilities.canViewCreditLimitPolicies, false);
+    assert.equal(serviceTokenCapabilities.canManageCreditLimitPolicies, false);
+    const serviceTokenRead = await fetch(`${base}/credit-limit-policies`);
+    assert.equal(serviceTokenRead.status, 403);
+    const serviceTokenWrite = await fetch(`${base}/credit-limit-policies`, {
+      method: 'POST', headers: jsonHeaders('service-token-cannot-manage-policy'),
+      body: JSON.stringify({ mode: 'HARD_STOP', effectiveFrom: today, reason: 'Service token must not manage credit policy' }),
+    });
+    assert.equal(serviceTokenWrite.status, 403);
+
+    user = { id: 42, username: 'credit.manager', displayName: 'Credit Manager', role: 'ar_specialist' };
     erpGrant = { operationalRole: 'operator', domainRole: 'credit_warning_acknowledger' };
     const warningActor = await (await fetch(`${base}/workbench/capabilities`)).json();
     assert.equal(warningActor.canAcknowledgeCreditLimitWarnings, true);
@@ -562,6 +580,16 @@ test('Receivables credit policy API requires dedicated capabilities and records 
     assert.equal(nextVersion.status, 201);
     const nextPolicy = (await nextVersion.json()).policy;
     assert.equal(nextPolicy.version, 2);
+    const staleVersion = await fetch(`${base}/credit-limit-policies`, {
+      method: 'POST', headers: jsonHeaders('credit-policy-stale-version'),
+      body: JSON.stringify({
+        mode: 'HARD_STOP', effectiveFrom: tomorrow,
+        reason: 'Duplicate effective date must not create a new policy version',
+      }),
+    });
+    assert.equal(staleVersion.status, 409);
+    assert.equal((await staleVersion.json()).code, 'CREDIT_LIMIT_POLICY_EFFECTIVE_ORDER');
+
     const listed = await (await fetch(`${base}/credit-limit-policies`)).json();
     assert.equal(listed.policies.length, 2);
     assert.equal(listed.policies.find((p) => p.version === 1).effectiveTo, tomorrow);
@@ -575,12 +603,25 @@ test('Receivables credit policy API requires dedicated capabilities and records 
     assert.ok(audit.some((row) => row.action === 'credit_limit_policy.created'));
     assert.ok(audit.some((row) => row.action === 'credit_limit_policy.closed'));
 
+    const retroactiveClose = await fetch(`${base}/credit-limit-policies/${nextPolicy.id}/close`, {
+      method: 'POST', headers: jsonHeaders('credit-policy-retroactive-close'),
+      body: JSON.stringify({ effectiveTo: today, reason: 'Retroactive closure must be rejected' }),
+    });
+    assert.equal(retroactiveClose.status, 409);
+    assert.equal((await retroactiveClose.json()).code, 'CREDIT_LIMIT_POLICY_RETROACTIVE');
+
     const close = await fetch(`${base}/credit-limit-policies/${nextPolicy.id}/close`, {
       method: 'POST', headers: jsonHeaders('credit-policy-close-2'),
       body: JSON.stringify({ effectiveTo: dayAfter, reason: 'Credit committee withdraws approval authority' }),
     });
     assert.equal(close.status, 200);
     assert.equal((await close.json()).policy.closedBy, 'user:42');
+    const closeAgain = await fetch(`${base}/credit-limit-policies/${nextPolicy.id}/close`, {
+      method: 'POST', headers: jsonHeaders('credit-policy-close-2-again'),
+      body: JSON.stringify({ effectiveTo: dayAfter, reason: 'A closed policy version cannot be closed twice' }),
+    });
+    assert.equal(closeAgain.status, 409);
+    assert.equal((await closeAgain.json()).code, 'CREDIT_LIMIT_POLICY_ALREADY_CLOSED');
 
     ledgerId = 8;
     const otherLedger = await (await fetch(`${base}/credit-limit-policies`)).json();
