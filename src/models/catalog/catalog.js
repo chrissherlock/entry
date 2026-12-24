@@ -5845,13 +5845,18 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     for (const { sys, plan, trustManifest } of executionPlans) {
       const cleanup = executeSystemCleanupPlan(plan, trustManifest, { deferRetirement: true });
       try {
-        if (sys.erpGuid) {
-          catalogDb.prepare('DELETE FROM erp_modules WHERE erp_guid = ?').run(sys.erpGuid);
-        }
-        catalogDb.prepare('DELETE FROM systems WHERE id = ?').run(sys.id);
-        recordCatalogEvent(actorUsername, 'tutorial.factory_reset', sys.slug, sys.name, {
-          dbFilename: sys.dbFilename,
-          erpGuid: sys.erpGuid || '',
+        // The registration-row deletion and its audit record are part of the
+        // same fenced critical section as filesystem cleanup. If the lease has
+        // expired or a worker has taken over, this callback must not run.
+        pathReservations.runFencedMutation(cleanup.mutationClaim, () => {
+          if (sys.erpGuid) {
+            catalogDb.prepare('DELETE FROM erp_modules WHERE erp_guid = ?').run(sys.erpGuid);
+          }
+          catalogDb.prepare('DELETE FROM systems WHERE id = ?').run(sys.id);
+          recordCatalogEvent(actorUsername, 'tutorial.factory_reset', sys.slug, sys.name, {
+            dbFilename: sys.dbFilename,
+            erpGuid: sys.erpGuid || '',
+          });
         });
         pathReservations.completeCleanupMutationClaim(cleanup.mutationClaim, cleanup.cleanupProof);
       } catch (error) {
