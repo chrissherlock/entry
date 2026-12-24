@@ -2944,7 +2944,7 @@ test('Receivables approved credit exceptions revalidate and execute atomically',
       reason: 'Credit policy changed after checker approval.',
     }, policyManager);
     assert.equal(
-      service.getCreditLimitExceptionRequest(8, policyRequest.id).policyEffectiveTo,
+      service.getCreditLimitExceptionRequest(8, policyRequest.id).policy.effectiveTo,
       null,
       'the request must retain the originally reviewed open-ended policy interval'
     );
