@@ -469,3 +469,31 @@ test('Issue #780 AC-32: malformed object-inspector attestation aborts cleanup be
   }
 });
 
+test('Issue #780 AC-17: deleting one system preserves other systems in shared satellite directories', async () => {
+  const dataDir = makeTempDir('entry-delete-shared-satellite-');
+  let catalog = null;
+  try {
+    catalog = createCatalog(dataDir, { skipAutoSeed: true });
+    const first = catalog.createSystem({ name: 'Disposable Shared Module Corp' }, 'admin');
+    const second = catalog.createSystem({ name: 'Retained Shared Module Corp' }, 'admin');
+    const sharedDir = path.join(dataDir, 'apps', 'leasing');
+    fs.mkdirSync(sharedDir, { recursive: true, mode: 0o700 });
+    const firstDb = path.join(sharedDir, `${first.slug}.db`);
+    const secondDb = path.join(sharedDir, `${second.slug}.db`);
+    fs.writeFileSync(firstDb, 'first-system-module');
+    fs.writeFileSync(secondDb, 'second-system-module');
+    fs.writeFileSync(`${secondDb}-wal`, 'second-system-wal');
+
+    catalog.deleteSystem(first.id, 'admin');
+
+    assert.equal(fs.existsSync(firstDb), false, 'only the selected system module DB should be removed');
+    assert.equal(fs.readFileSync(secondDb, 'utf8'), 'second-system-module');
+    assert.equal(fs.readFileSync(`${secondDb}-wal`, 'utf8'), 'second-system-wal');
+    assert.equal(fs.statSync(sharedDir).isDirectory(), true, 'shared satellite directory must remain');
+    assert.ok(catalog.getSystemById(second.id), 'the other system row must remain');
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
