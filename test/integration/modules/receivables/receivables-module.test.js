@@ -90,7 +90,7 @@ test('Receivables credit exception schema enforces policy history, ledger owners
     assert.throws(() => insertRequest.run(
       1, customerOne, 'EX-WRONG-POLICY-MODE', policyOneV2, 2, snapshot, breach,
       'Hard-stop policy cannot create exception', 'maker.one', '2026-12-22T00:00:00Z'
-    ), /approval policy/);
+    ), /active, approval-required/);
     assert.throws(() => insertRequest.run(
       1, customerOne, 'EX-EXPIRED-POLICY', policyOne, 1, snapshot, breach,
       'Policy no longer effective', 'maker.one', '2026-12-23T00:00:00Z'
