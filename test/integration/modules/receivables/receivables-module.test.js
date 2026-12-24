@@ -2195,3 +2195,90 @@ test('Receivables warning acknowledgement rejects non-string reasons and non-hum
     service.close();
   }
 });
+
+
+test('Receivables warning acknowledgement snapshots pending and partially paid disputed ancestor exposure', () => {
+  const db = openReceivablesDatabase(':memory:');
+  const today = '2026-12-24';
+  const service = createReceivablesService(db, { now: () => `${today}T12:00:00.000Z` });
+  const actor = {
+    type: 'human', id: 'user:warning.group.actor', label: 'Group Warning Actor',
+    role: 'credit_warning_acknowledger', duty: 'operational',
+  };
+  const manager = {
+    type: 'human', id: 'user:warning.group.manager', label: 'Group Policy Manager',
+    role: 'credit_analyst', duty: 'operational',
+  };
+  try {
+    const group = service.createCustomer({
+      ledgerId: 7, customerCode: 'WARN-EXPOSURE-GROUP',
+      legalName: 'Warning Exposure Group', creditLimitCents: 18000,
+    });
+    const existingChild = service.createCustomer({
+      ledgerId: 7, customerCode: 'WARN-EXPOSURE-EXISTING',
+      legalName: 'Existing Exposure Child', parentCustomerId: group.id,
+    });
+    const targetChild = service.createCustomer({
+      ledgerId: 7, customerCode: 'WARN-EXPOSURE-TARGET',
+      legalName: 'Target Exposure Child', parentCustomerId: group.id,
+    });
+    service.createCreditLimitPolicy(7, {
+      mode: 'WARN_AND_ACKNOWLEDGE', effectiveFrom: today,
+      reason: 'Enable warning acknowledgement for exposure snapshot regression',
+    }, manager);
+
+    const pending = service.createInvoice({
+      ledgerId: 7, customerId: existingChild.id, invoiceNumber: 'WARN-EXPOSURE-PENDING',
+      issueDate: today, actor,
+      lines: [{
+        description: 'Existing pending group exposure',
+        quantityMilli: 1000, unitPriceCents: 3000, taxCode: 'GST_FREE',
+      }],
+    });
+    const partialDisputed = service.createInvoice({
+      ledgerId: 7, customerId: existingChild.id, invoiceNumber: 'WARN-EXPOSURE-PARTIAL',
+      issueDate: today, actor,
+      lines: [{
+        description: 'Partially paid disputed group exposure',
+        quantityMilli: 1000, unitPriceCents: 5000, taxCode: 'GST_FREE',
+      }],
+    });
+    assert.equal(pending.invoice.totalCents, 3000);
+    assert.equal(partialDisputed.invoice.totalCents, 5000);
+    db.prepare(`
+      UPDATE ar_invoices
+      SET balance_cents = 1000, status = 'PARTIAL',
+          posting_status = 'POSTED', is_disputed = 1
+      WHERE ledger_id = 7 AND id = ?
+    `).run(partialDisputed.invoice.id);
+    assert.equal(service.getCreditExposure(7, group.id).exposureCents, 4000);
+
+    const accepted = service.createInvoice({
+      ledgerId: 7, customerId: targetChild.id, invoiceNumber: 'WARN-EXPOSURE-ACK',
+      issueDate: today, actor, canAcknowledgeCreditLimitWarning: true,
+      creditLimitWarningAcknowledgement: {
+        reason: 'Customer contract and purchase order reviewed against group exposure',
+      },
+      lines: [{
+        description: 'Invoice exceeding parent group limit',
+        quantityMilli: 1000, unitPriceCents: 15000, taxCode: 'GST_FREE',
+      }],
+    });
+    assert.equal(accepted.invoice.totalCents, 15000);
+    const audit = service.listOperationalAudit(7, {
+      subjectType: 'invoice', subjectId: accepted.invoice.id,
+    });
+    assert.equal(audit.length, 1);
+    assert.equal(audit[0].after.policy.mode, 'WARN_AND_ACKNOWLEDGE');
+    assert.equal(audit[0].after.invoiceIntent.invoiceNumber, 'WARN-EXPOSURE-ACK');
+    assert.equal(audit[0].after.creditLimitBreaches.length, 1);
+    assert.equal(audit[0].after.creditLimitBreaches[0].customerId, group.id);
+    assert.equal(audit[0].after.creditLimitBreaches[0].creditLimitCents, 18000);
+    assert.equal(audit[0].after.creditLimitBreaches[0].currentExposureCents, 4000);
+    assert.equal(audit[0].after.creditLimitBreaches[0].projectedExposureCents, 19000);
+    assert.equal(audit[0].after.creditLimitBreaches[0].excessCents, 1000);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_events_outbox WHERE ledger_id = 7').get().n, 3);
+  } finally {
+    service.close();
+  }
+});
