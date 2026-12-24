@@ -553,7 +553,7 @@ test('#658: denied reset audit is actor-bound and does not disclose the requeste
       errorDetails: deniedPayload.errorDetails?.details,
     });
     assert.ok(!denialDisclosure.includes(other.slug));
-    assert.ok(!new RegExp('\\\\b' + other.id + '\\\\b').test(denialDisclosure));
+    assert.ok(!new RegExp('\\b' + other.id + '\\b').test(denialDisclosure));
     assert.ok(catalog.getSystemById(own.id));
     assert.ok(catalog.getSystemById(other.id));
 
