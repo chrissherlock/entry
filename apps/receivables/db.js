@@ -402,6 +402,27 @@ export function ensureReceivablesSchema(db) {
             AND length(trim(decision_reason)) > 0 AND invoice_id IS NULL)),
         UNIQUE (ledger_id, invoice_number)
       );
+      CREATE TABLE IF NOT EXISTS ar_credit_exception_decisions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ledger_id INTEGER NOT NULL CHECK (ledger_id > 0),
+        request_id INTEGER NOT NULL REFERENCES ar_credit_exception_requests(id) ON DELETE RESTRICT,
+        decision TEXT NOT NULL CHECK (decision IN ('APPROVE', 'REJECT')),
+        actor_type TEXT NOT NULL CHECK (actor_type = 'human'),
+        actor_id TEXT NOT NULL CHECK (length(trim(actor_id)) > 0),
+        actor_label TEXT NOT NULL DEFAULT '',
+        actor_role TEXT NOT NULL DEFAULT '',
+        actor_duty TEXT NOT NULL DEFAULT '',
+        reason TEXT NOT NULL CHECK (length(trim(reason)) >= 10),
+        decided_at TEXT NOT NULL
+          CHECK (length(decided_at) >= 10 AND date(substr(decided_at, 1, 10)) = substr(decided_at, 1, 10)),
+        operation_request_id TEXT NOT NULL DEFAULT '',
+        trace_id TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+        UNIQUE (request_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_ar_credit_exception_decisions_queue
+        ON ar_credit_exception_decisions(ledger_id, decision, decided_at DESC, id DESC);
+
       CREATE INDEX IF NOT EXISTS idx_ar_credit_exception_pending
         ON ar_credit_exception_requests(ledger_id, status, prepared_at, id);
       CREATE INDEX IF NOT EXISTS idx_ar_credit_exception_customer
@@ -464,6 +485,41 @@ export function ensureReceivablesSchema(db) {
         OR (NEW.status IN ('REJECTED', 'STALE') AND NEW.invoice_id IS NOT NULL)
       BEGIN
         SELECT RAISE(ABORT, 'Credit exception decision must be a valid one-way independent decision');
+      END;
+
+      CREATE TRIGGER IF NOT EXISTS ar_credit_exception_decision_insert_guard
+      BEFORE INSERT ON ar_credit_exception_decisions
+      BEGIN
+        SELECT CASE WHEN NOT EXISTS (
+          SELECT 1 FROM ar_credit_exception_requests r
+          WHERE r.id = NEW.request_id AND r.ledger_id = NEW.ledger_id
+            AND r.status = 'PENDING_APPROVAL'
+            AND r.prepared_by <> NEW.actor_id
+        ) THEN RAISE(ABORT, 'Credit exception decision requires an independent checker and a pending same-ledger request') END;
+      END;
+      CREATE TRIGGER IF NOT EXISTS ar_credit_exception_decision_no_update
+      BEFORE UPDATE ON ar_credit_exception_decisions
+      BEGIN SELECT RAISE(ABORT, 'Credit exception decisions are immutable'); END;
+      CREATE TRIGGER IF NOT EXISTS ar_credit_exception_decision_no_delete
+      BEFORE DELETE ON ar_credit_exception_decisions
+      BEGIN SELECT RAISE(ABORT, 'Credit exception decisions cannot be deleted'); END;
+
+      CREATE TRIGGER IF NOT EXISTS ar_credit_exception_terminal_requires_decision
+      BEFORE UPDATE OF status ON ar_credit_exception_requests
+      WHEN NEW.status IN ('APPROVED', 'REJECTED', 'STALE')
+        AND NOT EXISTS (
+          SELECT 1 FROM ar_credit_exception_decisions d
+          WHERE d.request_id = OLD.id AND d.ledger_id = OLD.ledger_id
+            AND ((NEW.status = 'REJECTED' AND d.decision = 'REJECT')
+              OR (NEW.status IN ('APPROVED', 'STALE') AND d.decision = 'APPROVE'))
+            AND d.actor_id = NEW.decided_by
+            AND d.decided_at = NEW.decided_at
+            AND (CASE WHEN NEW.status = 'STALE'
+              THEN substr(NEW.decision_reason, 1, length(d.reason)) = d.reason
+              ELSE NEW.decision_reason = d.reason END)
+        )
+      BEGIN
+        SELECT RAISE(ABORT, 'Credit exception decision must be a valid one-way independent decision and require an immutable checker decision');
       END;
 
       CREATE TRIGGER IF NOT EXISTS ar_credit_exception_no_delete
