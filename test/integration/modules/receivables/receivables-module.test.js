@@ -104,6 +104,40 @@ test('Receivables credit exception schema enforces policy history, ledger owners
       1, customerOne, 'EX-001', policyOne, 1, snapshot, breach,
       'Contract-backed exception', 'maker.one', '2026-12-22T00:00:00Z'
     ).lastInsertRowid);
+    const insertDecision = db.prepare(`
+      INSERT INTO ar_credit_exception_decisions (
+        ledger_id, request_id, decision, actor_type, actor_id, reason, decided_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?)
+    `);
+    assert.throws(() => insertDecision.run(
+      2, requestOne, 'APPROVE', 'human', 'checker.cross-ledger',
+      'Cross-ledger decision must fail', '2026-12-22T01:00:00Z'
+    ), /same-ledger request/);
+    assert.throws(() => insertDecision.run(
+      1, requestOne, 'APPROVE', 'human', 'maker.one',
+      'Maker cannot decide own request', '2026-12-22T01:00:00Z'
+    ), /independent checker/);
+    assert.throws(() => insertDecision.run(
+      1, requestOne, 'APPROVE', 'service_token', 'service.exception',
+      'Service token cannot decide requests', '2026-12-22T01:00:00Z'
+    ), /CHECK constraint failed/);
+    assert.throws(() => insertDecision.run(
+      1, requestOne, 'APPROVE', 'human', 'checker.one',
+      'short', '2026-12-22T01:00:00Z'
+    ), /CHECK constraint failed/);
+    assert.throws(() => db.prepare(
+      "UPDATE ar_credit_exception_requests SET status = 'REJECTED', decided_by = 'checker.one', decided_at = '2026-12-22T01:00:00Z', decision_reason = 'No decision row exists' WHERE id = ?"
+    ).run(requestOne), /one-way independent decision/);
+    insertDecision.run(
+      1, requestOne, 'APPROVE', 'human', 'checker.one',
+      'Approved after independent review', '2026-12-22T01:00:00Z'
+    );
+    assert.throws(() => db.prepare(
+      "UPDATE ar_credit_exception_decisions SET reason = 'Rewritten checker decision' WHERE request_id = ?"
+    ).run(requestOne), /immutable/);
+    assert.throws(() => db.prepare(
+      "DELETE FROM ar_credit_exception_decisions WHERE request_id = ?"
+    ).run(requestOne), /cannot be deleted/);
     assert.throws(() => db.prepare(
       "UPDATE ar_credit_exception_requests SET invoice_snapshot_json = '{}' WHERE id = ?"
     ).run(requestOne), /immutable/);
@@ -144,6 +178,10 @@ test('Receivables credit exception schema enforces policy history, ledger owners
       1, customerOne, 'EX-002', policyOne, 1, snapshot, breach,
       'Request should be rejected', 'maker.two', '2026-12-22T00:00:00Z'
     ).lastInsertRowid);
+    insertDecision.run(
+      1, rejectedRequest, 'REJECT', 'human', 'checker.two',
+      'Insufficient supporting evidence', '2026-12-22T02:00:00Z'
+    );
     db.prepare(
       "UPDATE ar_credit_exception_requests SET status = 'REJECTED', decided_by = 'checker.two', decided_at = '2026-12-22T02:00:00Z', decision_reason = 'Insufficient supporting evidence' WHERE id = ?"
     ).run(rejectedRequest);
@@ -153,8 +191,12 @@ test('Receivables credit exception schema enforces policy history, ledger owners
       1, customerOne, 'EX-003', policyOne, 1, snapshot, breach,
       'Request should become stale', 'maker.three', '2026-12-22T00:00:00Z'
     ).lastInsertRowid);
+    insertDecision.run(
+      1, staleRequest, 'APPROVE', 'human', 'checker.three',
+      'Checker approved before policy changed', '2026-12-23T00:00:00Z'
+    );
     db.prepare(
-      "UPDATE ar_credit_exception_requests SET status = 'STALE', decided_by = 'system.credit-policy', decided_at = '2026-12-23T00:00:00Z', decision_reason = 'Policy changed before decision' WHERE id = ?"
+      "UPDATE ar_credit_exception_requests SET status = 'STALE', decided_by = 'checker.three', decided_at = '2026-12-23T00:00:00Z', decision_reason = 'Checker approved before policy changed; execution became stale' WHERE id = ?"
     ).run(staleRequest);
     assert.equal(db.prepare('SELECT status FROM ar_credit_exception_requests WHERE id = ?').get(staleRequest).status, 'STALE');
 
