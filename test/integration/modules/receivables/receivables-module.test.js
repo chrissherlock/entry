@@ -2334,6 +2334,25 @@ test('Receivables approval-required exception requests remain pending without in
         err.code === 'CREDIT_EXCEPTION_PREPARATION_CAPABILITY_REQUIRED'
     );
     assert.throws(
+      () => service.createCreditLimitExceptionRequest(invoiceInput('EX-INVALID-REASON-003', { reason: { text: 'Not a string' } })),
+      (err) => err instanceof ReceivablesError && err.status === 400 &&
+        err.code === 'CREDIT_EXCEPTION_REQUEST_REASON_REQUIRED'
+    );
+    assert.throws(
+      () => service.approveCreditLimitExceptionRequest(1, first.request.id, {
+        reason: { text: 'Not a string' },
+      }, checker, { canDecideCreditLimitException: true }),
+      (err) => err instanceof ReceivablesError && err.status === 400 &&
+        err.code === 'CREDIT_EXCEPTION_DECISION_REASON_REQUIRED'
+    );
+    assert.throws(
+      () => service.rejectCreditLimitExceptionRequest(1, first.request.id, {
+        reason: { text: 'Not a string' },
+      }, checker, { canDecideCreditLimitException: true }),
+      (err) => err instanceof ReceivablesError && err.status === 400 &&
+        err.code === 'CREDIT_EXCEPTION_DECISION_REASON_REQUIRED'
+    );
+    assert.throws(
       () => service.createInvoice(invoiceInput('EX-DIRECT-BYPASS-004')),
       (err) => err instanceof ReceivablesError && err.status === 409 &&
         err.code === 'CREDIT_LIMIT_APPROVAL_REQUIRED'
