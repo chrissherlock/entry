@@ -171,6 +171,7 @@ export function runCatalogStorageTrustBenchmark({ profileName = 'baseline', insp
     const counter = { aclInspectorInvocations: 0 };
     const runner = createCountedRunner(counter);
     const platform = process.platform;
+    const effectiveInspectionMode = platform === 'linux' ? inspectionMode : 'single';
     let auditor;
     if (platform === 'linux') {
       auditor = createCatalogStorageTrustAuditor({
@@ -212,7 +213,8 @@ export function runCatalogStorageTrustBenchmark({ profileName = 'baseline', insp
       commitSha: process.env.GITHUB_SHA || process.env.GIT_COMMIT || null,
       runnerName: process.env.RUNNER_NAME || process.env.GITHUB_RUNNER_NAME || 'local',
       profile: profileName,
-      inspectionMode,
+      inspectionMode: effectiveInspectionMode,
+      requestedInspectionMode: inspectionMode,
       platform,
       osType: os.type(),
       osRelease: os.release(),
@@ -236,7 +238,7 @@ export function runCatalogStorageTrustBenchmark({ profileName = 'baseline', insp
       rssBytesAfterAudit: process.memoryUsage().rss,
       fixtureRetained: keep,
       dataDir,
-      notes: 'Uses the production createCatalogStorageTrustAuditor and real platform ACL inspector. Linux single mode invokes getfacl once per object; batch mode batches already-lstat-ed siblings after each parent directory has been inspected. The benchmark explicitly raises maxObjects only for this measurement; it does not change the production default of 100,000.',
+      notes: 'Uses the production createCatalogStorageTrustAuditor and real platform ACL inspector. Linux single mode invokes getfacl once per object; batch mode batches already-lstat-ed siblings after each parent directory has been inspected. macOS continues to use its native per-object ls -lde inspector in both modes. The benchmark explicitly raises maxObjects only for this measurement; it does not change the production default of 100,000.',
     });
     return report;
   } finally {
