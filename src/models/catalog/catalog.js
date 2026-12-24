@@ -5311,37 +5311,148 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
   function buildSystemCleanupPlan(sys) {
     if (!sys) return null;
-    const { dbPath, erpDir } = getSystemPaths(sys);
-    const systemDir = catalogStoragePath(`systems/${sys.slug}`, 'System directory');
-    const appDbPaths = SATELLITE_APP_DIRS.map((appDir) =>
-      catalogDatabasePath(`apps/${appDir}/${sys.slug}.db`, 'Module database path')
+    const generation = readSystemPathGeneration(sys, { required: true });
+    if (generation.lifecycleState !== 'active' ||
+        generation.claims.some((claim) => claim.state !== 'active')) {
+      throw new LedgerError('Only an active, completely claimed path generation can be deleted.', 409);
+    }
+    assertSystemBaseReservation(sys, generation);
+
+    const expected = [];
+    const addTarget = (targetRole, relativePath, moduleGuid = null, moduleType = null) => {
+      expected.push({ targetRole, relativePath, moduleGuid, moduleType });
+    };
+    const addDatabaseTargets = (targetRole, relativePath, moduleGuid = null, moduleType = null) => {
+      addTarget(targetRole, relativePath, moduleGuid, moduleType);
+      for (const suffix of ['-wal', '-shm', '-journal']) {
+        addTarget(targetRole + suffix, relativePath + suffix, moduleGuid, moduleType);
+      }
+    };
+
+    const booksModule = (sys.modules || []).find((module) => module.moduleType === 'books');
+    if (!booksModule?.moduleGuid) {
+      throw new LedgerError('The Books module identity is missing from the system generation.', 409);
+    }
+    addTarget('system-directory', `systems/${sys.slug}`);
+    addTarget('attachments-directory', `systems/${sys.attachmentsDirname}`);
+    addTarget('erp-directory', `erps/${sys.erpGuid}`);
+    addDatabaseTargets('books-database', `systems/${sys.dbFilename}`, booksModule.moduleGuid, 'books');
+    addDatabaseTargets('erp-database', sys.erpDbFilename);
+
+    for (const moduleType of ERP_MODULE_TYPES) {
+      if (moduleType === 'books') continue;
+      const moduleClaim = generation.claims.find((claim) =>
+        claim.targetRole === 'module-database' && claim.moduleType === moduleType
+      );
+      if (!moduleClaim?.moduleGuid) {
+        throw new LedgerError('The ' + moduleType + ' module identity is missing from the path-generation manifest.', 409);
+      }
+      const appDir = moduleType === 'leases' ? 'leasing' : moduleType;
+      addDatabaseTargets('module-database', `apps/${appDir}/${sys.slug}.db`, moduleClaim.moduleGuid, moduleType);
+      if (moduleType === 'leases') {
+        addDatabaseTargets('module-database-legacy-alias', `apps/leases/${sys.slug}.db`, moduleClaim.moduleGuid, moduleType);
+      }
+    }
+
+    const claimKey = (claim) => [
+      claim.targetRole,
+      claim.moduleGuid || '',
+      claim.moduleType || '',
+      claim.relativePath,
+    ].join('\\0');
+    const expectedByKey = new Map(expected.map((target) => [claimKey(target), target]));
+    const claimsByKey = new Map(generation.claims.map((claim) => [claimKey(claim), claim]));
+    if (expectedByKey.size !== expected.length ||
+        claimsByKey.size !== generation.claims.length ||
+        expectedByKey.size !== claimsByKey.size ||
+        [...expectedByKey.keys()].some((key) => !claimsByKey.has(key))) {
+      throw new LedgerError('The path-generation manifest does not exactly match the system cleanup target identities.', 409);
+    }
+
+    const resolvedClaims = expected.map((target) => {
+      const claim = claimsByKey.get(claimKey(target));
+      if (!claim || claim.state !== 'active' || !claim.claimId) {
+        throw new LedgerError('A cleanup target is not actively owned by this path generation.', 409);
+      }
+      const isDirectory = ['system-directory', 'attachments-directory', 'erp-directory'].includes(claim.targetRole);
+      const absolutePath = isDirectory
+        ? catalogStoragePath(claim.relativePath, 'Generation-owned cleanup directory')
+        : catalogDatabasePath(claim.relativePath, 'Generation-owned cleanup database target');
+      return Object.freeze({
+        claimId: claim.claimId,
+        targetRole: claim.targetRole,
+        relativePath: claim.relativePath,
+        moduleGuid: claim.moduleGuid || null,
+        moduleType: claim.moduleType || null,
+        absolutePath,
+      });
+    });
+
+    const claimForRole = (role) => resolvedClaims.find((claim) => claim.targetRole === role);
+    const systemDirectory = claimForRole('system-directory');
+    const attachmentsDirectory = claimForRole('attachments-directory');
+    const erpDirectory = claimForRole('erp-directory');
+    const booksDatabase = claimForRole('books-database');
+    if (!systemDirectory || !attachmentsDirectory || !erpDirectory || !booksDatabase) {
+      throw new LedgerError('The generation manifest is missing a required system cleanup target.', 409);
+    }
+    const attachmentRelative = path.relative(systemDirectory.absolutePath, attachmentsDirectory.absolutePath);
+    if (!attachmentRelative || attachmentRelative === '..' ||
+        attachmentRelative.startsWith('..' + path.sep) || path.isAbsolute(attachmentRelative)) {
+      throw new LedgerError('The generation-owned attachments directory is not contained by its system directory.', 409);
+    }
+
+    const erpDatabase = claimForRole('erp-database');
+    if (!erpDatabase) throw new LedgerError('The generation manifest is missing its ERP database target.', 409);
+    const erpDatabaseRelative = path.relative(erpDirectory.absolutePath, erpDatabase.absolutePath);
+    if (!erpDatabaseRelative || erpDatabaseRelative === '..' ||
+        erpDatabaseRelative.startsWith('..' + path.sep) || path.isAbsolute(erpDatabaseRelative)) {
+      throw new LedgerError('The generation-owned ERP database is not contained by its ERP directory.', 409);
+    }
+
+    const moduleDatabaseClaims = resolvedClaims.filter((claim) =>
+      claim.targetRole === 'module-database' || claim.targetRole === 'module-database-legacy-alias'
     );
-    const appDirectoryPaths = SATELLITE_APP_DIRS.map((appDir) =>
-      catalogStoragePath(`apps/${appDir}`, 'Module storage directory')
-    );
-    const fileTargets = [
-      dbPath,
-      `${dbPath}-wal`,
-      `${dbPath}-shm`,
-      `${dbPath}-journal`,
+    const appDbPaths = moduleDatabaseClaims.map((claim) => claim.absolutePath);
+    const appDirectoryPaths = [...new Set(moduleDatabaseClaims.map((claim) =>
+      catalogStoragePath(path.posix.dirname(claim.relativePath), 'Shared module storage directory')
+    ))].sort();
+    const booksDbPath = booksDatabase.absolutePath;
+    const booksSidecars = ['-wal', '-shm', '-journal'].map((suffix) => {
+      const claim = claimForRole('books-database' + suffix);
+      if (!claim) throw new LedgerError('The generation manifest is missing a Books SQLite sidecar claim.', 409);
+      return claim.absolutePath;
+    });
+    const fileTargets = [booksDbPath, ...booksSidecars];
+    const directoryTargets = [
+      systemDirectory.absolutePath,
+      erpDirectory.absolutePath,
+      ...appDirectoryPaths,
     ];
-    const directoryTargets = [systemDir, ...(erpDir ? [erpDir] : []), ...appDirectoryPaths];
+    const claimPaths = resolvedClaims.map((claim) => claim.absolutePath);
+    const optionalTrustTargets = [
+      erpDirectory.absolutePath,
+      ...booksSidecars,
+      ...appDirectoryPaths,
+    ];
+
     return Object.freeze({
+      generationId: generation.generationId,
       slug: sys.slug,
-      erpGuid: sys.erpGuid || '',
-      dbPath,
-      systemDir,
-      erpDir,
+      erpGuid: generation.erpGuid,
+      claimIds: Object.freeze(resolvedClaims.map((claim) => claim.claimId)),
+      claimPaths: Object.freeze(claimPaths),
+      targetClaims: Object.freeze(resolvedClaims),
+      dbPath: booksDbPath,
+      systemDir: systemDirectory.absolutePath,
+      attachmentsDir: attachmentsDirectory.absolutePath,
+      erpDir: erpDirectory.absolutePath,
       appDbPaths: Object.freeze(appDbPaths),
       fileTargets: Object.freeze(fileTargets),
       appDirectoryPaths: Object.freeze(appDirectoryPaths),
       directoryTargets: Object.freeze(directoryTargets),
       trustTargets: Object.freeze([...directoryTargets, ...fileTargets]),
-      optionalTrustTargets: Object.freeze([
-        ...(erpDir ? [erpDir] : []),
-        `${dbPath}-wal`, `${dbPath}-shm`, `${dbPath}-journal`,
-        ...appDirectoryPaths,
-      ]),
+      optionalTrustTargets: Object.freeze(optionalTrustTargets),
     });
   }
 
