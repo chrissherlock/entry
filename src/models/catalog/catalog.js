@@ -3722,6 +3722,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       ensureNewCatalogDirectory(erpDir, clonePlan.verifiedDirectories, clonePlan.createdDirectories);
       for (const entry of attachmentInventory) {
         if (entry.type === 'directory') {
+          const sourceDirectoryStat = fs.lstatSync(entry.sourcePath);
+          if (sourceDirectoryStat.isSymbolicLink() || !sourceDirectoryStat.isDirectory()) {
+            throw new LedgerError('Source attachment directory changed after inventory.', 409);
+          }
           ensureNewCatalogDirectory(entry.targetPath, clonePlan.verifiedDirectories, clonePlan.createdDirectories);
         }
       }
@@ -3735,10 +3739,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         // inventory, immediately before each copy. This narrows replacement
         // races; it does not claim descriptor-relative race elimination.
         let sourceParent = srcAttachmentsDir;
-        const parentComponents = path.posix.dirname(entry.relativePath).split('/').filter(Boolean);
+        const parentComponents = path.posix.dirname(entry.relativePath).split('/').filter((component) => component && component !== '.');
+        let relativeParent = '';
         for (const component of parentComponents) {
+          relativeParent = relativeParent ? `${relativeParent}/${component}` : component;
           sourceParent = catalogStoragePath(
-            `systems/${source.attachmentsDirname}/${[...parentComponents.slice(0, parentComponents.indexOf(component) + 1)].join('/')}`,
+            `systems/${source.attachmentsDirname}/${relativeParent}`,
             'Source attachment directory'
           );
           const parentStat = fs.lstatSync(sourceParent);
