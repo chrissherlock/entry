@@ -1984,8 +1984,11 @@ test('Receivables warning acknowledgement atomically commits invoice, Books outb
       mode: 'WARN_AND_ACKNOWLEDGE', effectiveFrom: today,
       reason: 'Enable warning acknowledgement after the atomic runtime has shipped',
     }, manager);
+    const parentGroup = service.createCustomer({
+      customerCode: 'WARN-GROUP', legalName: 'Warning Acknowledgement Parent Group', creditLimitCents: 1000,
+    });
     customer = service.createCustomer({
-      customerCode: 'WARN-ACK', legalName: 'Warning Acknowledgement Customer', creditLimitCents: 1000,
+      customerCode: 'WARN-ACK', legalName: 'Warning Acknowledgement Child', parentCustomerId: parentGroup.id,
     });
 
     assert.throws(
@@ -2047,6 +2050,10 @@ test('Receivables warning acknowledgement atomically commits invoice, Books outb
     assert.equal(audit[0].after.policy.mode, 'WARN_AND_ACKNOWLEDGE');
     assert.equal(audit[0].after.policy.version, 1);
     assert.equal(audit[0].after.invoiceIntent.totalCents, 1500);
+    assert.equal(audit[0].after.invoiceIntent.customerId, customer.id);
+    assert.equal(audit[0].after.creditLimitBreaches.length, 1);
+    assert.equal(audit[0].after.creditLimitBreaches[0].customerId, parentGroup.id,
+      'warning evidence must identify the breached ancestor group, not just the invoiced child');
     assert.equal(audit[0].after.creditLimitBreaches[0].creditLimitCents, 1000);
     assert.equal(audit[0].after.creditLimitBreaches[0].projectedExposureCents, 1500);
     assert.equal(audit[0].after.acknowledgedAt, clock);
