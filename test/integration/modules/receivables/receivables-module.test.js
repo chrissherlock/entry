@@ -174,6 +174,102 @@ test('Receivables credit exception schema enforces policy history, ledger owners
   }
 });
 
+test('Receivables credit policy management versions, audits and rolls back atomically', () => {
+  const db = openReceivablesDatabase(':memory:');
+  let clock = '2026-12-24T12:00:00.000Z';
+  const service = createReceivablesService(db, { now: () => clock });
+  const actor = {
+    type: 'human', id: 'user:credit.manager', label: 'Credit Policy Manager',
+    role: 'credit_analyst', duty: 'operational',
+  };
+  const today = clock.slice(0, 10);
+  const tomorrow = new Date(Date.parse(`${today}T00:00:00.000Z`) + 86400000).toISOString().slice(0, 10);
+  const dayAfter = new Date(Date.parse(`${today}T00:00:00.000Z`) + 2 * 86400000).toISOString().slice(0, 10);
+  try {
+    assert.deepEqual(service.listCreditLimitPolicies(1), []);
+    assert.equal(service.getEffectiveCreditLimitPolicy(1).mode, 'HARD_STOP');
+    assert.equal(service.getEffectiveCreditLimitPolicy(1).isFallback, true);
+
+    assert.throws(() => service.createCreditLimitPolicy(1, {
+      mode: 'UNKNOWN', effectiveFrom: today, reason: 'Invalid policy mode',
+    }, actor), (err) => err instanceof ReceivablesError && err.code === 'INVALID_CREDIT_LIMIT_POLICY_MODE');
+    assert.throws(() => service.createCreditLimitPolicy(1, {
+      mode: 'WARN_AND_ACKNOWLEDGE', effectiveFrom: today,
+      reason: 'Warning mode is not released yet',
+    }, actor), (err) => err instanceof ReceivablesError && err.code === 'CREDIT_LIMIT_POLICY_MODE_NOT_AVAILABLE');
+    assert.throws(() => service.createCreditLimitPolicy(1, {
+      mode: 'APPROVAL_REQUIRED', effectiveFrom: today,
+      reason: 'Approval mode is not released yet',
+    }, actor), (err) => err instanceof ReceivablesError && err.code === 'CREDIT_LIMIT_POLICY_MODE_NOT_AVAILABLE');
+    assert.throws(() => service.createCreditLimitPolicy(1, {
+      mode: 'HARD_STOP', effectiveFrom: today, reason: 'short',
+    }, actor), (err) => err instanceof ReceivablesError && err.code === 'CREDIT_LIMIT_POLICY_REASON_REQUIRED');
+    assert.throws(() => service.createCreditLimitPolicy(1, {
+      mode: 'HARD_STOP', effectiveFrom: '2026-12-23', reason: 'Retroactive policy change',
+    }, actor), (err) => err instanceof ReceivablesError && err.code === 'CREDIT_LIMIT_POLICY_RETROACTIVE');
+    assert.throws(() => service.createCreditLimitPolicy(1, {
+      mode: 'HARD_STOP', effectiveFrom: today, reason: 'System actor must not change policy',
+    }, { type: 'system', id: 'system.policy' }),
+    (err) => err instanceof ReceivablesError && err.code === 'CREDIT_LIMIT_POLICY_HUMAN_REQUIRED');
+
+    const first = service.createCreditLimitPolicy(1, {
+      mode: 'HARD_STOP', effectiveFrom: today,
+      reason: 'Keep hard stop active pending exception workflow release',
+    }, actor, { requestId: 'policy-create-1', traceId: 'trace-policy-1' });
+    assert.equal(first.policy.version, 1);
+    assert.equal(first.policy.mode, 'HARD_STOP');
+    assert.equal(first.policy.changedBy, actor.id);
+    assert.equal(first.closedPreviousVersion, null);
+    assert.equal(service.getEffectiveCreditLimitPolicy(1, today).id, first.policy.id);
+
+    db.exec(`
+      CREATE TRIGGER fail_credit_policy_audit
+      BEFORE INSERT ON ar_operational_audit
+      WHEN NEW.action = 'credit_limit_policy.created'
+      BEGIN SELECT RAISE(ABORT, 'forced credit policy audit failure'); END;
+    `);
+    assert.throws(() => service.createCreditLimitPolicy(1, {
+      mode: 'HARD_STOP', effectiveFrom: tomorrow,
+      reason: 'Attempt hard-stop version two while audit storage is unavailable',
+    }, actor), /forced credit policy audit failure/);
+    const afterRollback = service.listCreditLimitPolicies(1);
+    assert.equal(afterRollback.length, 1);
+    assert.equal(afterRollback[0].effectiveTo, null,
+      'failed audit must roll back the previous policy closure');
+    assert.equal(service.listOperationalAudit(1, { subjectType: 'credit_limit_policy' }).length, 1,
+      'failed audit must roll back policy-change evidence as well');
+    db.exec('DROP TRIGGER fail_credit_policy_audit');
+
+    const second = service.createCreditLimitPolicy(1, {
+      mode: 'HARD_STOP', effectiveFrom: tomorrow,
+      reason: 'Keep hard-stop policy active until approval workflow is released',
+    }, actor, { requestId: 'policy-create-2', traceId: 'trace-policy-2' });
+    assert.equal(second.policy.version, 2);
+    assert.equal(second.closedPreviousVersion, first.policy.id);
+    assert.equal(service.listCreditLimitPolicies(1).length, 2);
+    assert.equal(service.listCreditLimitPolicies(1).find((row) => row.id === first.policy.id).effectiveTo, tomorrow);
+    assert.equal(service.getEffectiveCreditLimitPolicy(1, today).mode, 'HARD_STOP');
+    assert.equal(service.getEffectiveCreditLimitPolicy(1, tomorrow).mode, 'HARD_STOP');
+
+    const closed = service.closeCreditLimitPolicy(1, second.policy.id, {
+      effectiveTo: dayAfter, reason: 'Credit committee has withdrawn exception approval authority',
+    }, actor, { requestId: 'policy-close-2', traceId: 'trace-policy-close-2' });
+    assert.equal(closed.policy.effectiveTo, dayAfter);
+    assert.equal(closed.policy.closedBy, actor.id);
+    assert.equal(service.getEffectiveCreditLimitPolicy(1, dayAfter).mode, 'HARD_STOP');
+    assert.equal(service.listCreditLimitPolicies(2).length, 0);
+
+    const audit = service.listOperationalAudit(1, { subjectType: 'credit_limit_policy', limit: 20 });
+    assert.equal(audit.length, 4);
+    assert.ok(audit.every((row) => row.actorId === actor.id));
+    assert.ok(audit.some((row) => row.action === 'credit_limit_policy.created' && row.requestId === 'policy-create-2'));
+    assert.ok(audit.some((row) => row.action === 'credit_limit_policy.closed' && row.subjectId === first.policy.id));
+    assert.throws(() => db.prepare('DELETE FROM ar_operational_audit WHERE subject_type = ?').run('credit_limit_policy'));
+  } finally {
+    service.close();
+  }
+});
+
 test('Receivables outbox schema exposes a durable Books ledger event acknowledgement ID', () => {
   const db = openReceivablesDatabase(':memory:');
   try {

@@ -40,6 +40,9 @@ export const MODULE_ROLE_CATALOG = Object.freeze({
       { key: 'ar_billing_clerk', label: 'AR Billing Clerk (Create and Issue Invoices)' },
       { key: 'ar_cash_applier', label: 'AR Cash Applier (Apply Customer Receipts)' },
       { key: 'credit_analyst', label: 'Credit Analyst (Credit Limits and Holds)' },
+      { key: 'credit_warning_acknowledger', label: 'Credit Warning Acknowledger (Invoice Creation with Recorded Warning)' },
+      { key: 'credit_exception_preparer', label: 'Credit Exception Preparer (Prepare Approval Requests)' },
+      { key: 'credit_exception_approver', label: 'Credit Exception Approver (Independent Checker)' },
       { key: 'collections_specialist', label: 'Collections Specialist (Dunning and Payment Plans)' },
       { key: 'ar_approver', label: 'AR Approver (Credit Memos and Write-offs)' },
     ],
@@ -305,6 +308,9 @@ export const DOMAIN_ROLE_TIER_COMPATIBILITY = Object.freeze({
     credit_analyst: Object.freeze(['operator', 'approver', 'owner']),
     collections_specialist: Object.freeze(['operator', 'approver', 'owner']),
     ar_approver: Object.freeze(['approver', 'owner']),
+    credit_warning_acknowledger: Object.freeze(['operator', 'approver', 'owner']),
+    credit_exception_preparer: Object.freeze(['operator', 'approver', 'owner']),
+    credit_exception_approver: Object.freeze(['approver', 'owner']),
   }),
 });
 

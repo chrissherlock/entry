@@ -71,6 +71,71 @@ test('Sparse Releaser role hides Bills tab, lands on Payment Batches, and inheri
   assert.equal(resolved.ui.workbenches.payables.tabs.includes('payables.tab.suppliers'), false);
 });
 
+test('Receivables credit-limit capabilities require explicit least-privilege domain roles', () => {
+  const sensitive = [
+    'receivables:credit_limit:read_policy',
+    'receivables:credit_limit:manage_policy',
+    'receivables:credit_limit:acknowledge_warning',
+    'receivables:credit_limit:prepare_exception',
+    'receivables:credit_limit:approve_override',
+  ];
+  for (const operationalRole of ['viewer', 'operator', 'approver', 'owner']) {
+    const resolved = resolveActorCapabilities({
+      moduleGrants: { receivables: { operationalRole, domainRole: '' } },
+    });
+    for (const key of sensitive) {
+      assert.equal(resolved.capabilities.includes(key), false,
+        `${operationalRole} tier must not inherit ${key}`);
+    }
+  }
+
+  const manager = resolveActorCapabilities({
+    moduleGrants: { receivables: { operationalRole: 'operator', domainRole: 'credit_analyst' } },
+  });
+  assert.ok(manager.capabilities.includes('receivables:credit_limit:manage_policy'));
+  assert.ok(manager.capabilities.includes('receivables:credit_limit:read_policy'));
+  assert.equal(manager.capabilities.includes('receivables:credit_limit:approve_override'), false);
+  assert.equal(manager.capabilities.includes('receivables:credit_limit:acknowledge_warning'), false);
+
+  const warningActor = resolveActorCapabilities({
+    moduleGrants: { receivables: { operationalRole: 'operator', domainRole: 'credit_warning_acknowledger' } },
+  });
+  assert.ok(warningActor.capabilities.includes('receivables:invoice:create'));
+  assert.ok(warningActor.capabilities.includes('receivables:credit_limit:acknowledge_warning'));
+  assert.equal(warningActor.capabilities.includes('receivables:credit_limit:manage_policy'), false);
+  assert.equal(warningActor.capabilities.includes('receivables:credit_limit:approve_override'), false);
+
+  const maker = resolveActorCapabilities({
+    moduleGrants: { receivables: { operationalRole: 'operator', domainRole: 'credit_exception_preparer' } },
+  });
+  assert.ok(maker.capabilities.includes('receivables:credit_limit:prepare_exception'));
+  assert.ok(maker.capabilities.includes('receivables:invoice:create'));
+  assert.equal(maker.capabilities.includes('receivables:credit_limit:approve_override'), false);
+
+  const checker = resolveActorCapabilities({
+    moduleGrants: { receivables: { operationalRole: 'approver', domainRole: 'credit_exception_approver' } },
+  });
+  assert.ok(checker.capabilities.includes('receivables:credit_limit:approve_override'));
+  assert.ok(checker.capabilities.includes('receivables:invoice:read'));
+  assert.equal(checker.capabilities.includes('receivables:invoice:create'), false);
+  assert.equal(checker.capabilities.includes('receivables:credit_limit:prepare_exception'), false);
+
+  const makerChecker = evaluateCapabilitySod([
+    'receivables:credit_limit:prepare_exception',
+    'receivables:credit_limit:approve_override',
+  ]);
+  assert.equal(makerChecker.isValid, false);
+  assert.ok(makerChecker.conflicts.some((conflict) =>
+    conflict.a === 'receivables:credit_limit:approve_override' ||
+    conflict.b === 'receivables:credit_limit:approve_override'));
+
+  const policySeparation = evaluateCapabilitySod([
+    'receivables:credit_limit:manage_policy',
+    'receivables:credit_limit:approve_override',
+  ]);
+  assert.equal(policySeparation.isValid, false);
+});
+
 test('Zero-permission authenticated user triggers zeroPermissionFallback with zero sidebar groups', () => {
   const resolved = resolveActorCapabilities({ moduleGrants: {} });
   assert.equal(resolved.ui.zeroPermissionFallback, true);

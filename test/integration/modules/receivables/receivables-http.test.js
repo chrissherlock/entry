@@ -65,6 +65,11 @@ test('Receivables HTTP API enforces role gates and queues invoices for Books pos
       canAssessLateFees: true,
       canManageLateFeePolicies: false,
       canApproveAdjustments: false,
+      canViewCreditLimitPolicies: false,
+      canManageCreditLimitPolicies: false,
+      canAcknowledgeCreditLimitWarnings: false,
+      canPrepareCreditLimitExceptions: false,
+      canDecideCreditLimitExceptions: false,
     });
 
     const reconciliation = await fetch(`${base}/api/v1/reconciliation/control-balances?asOf=2026-12-01&controlAccountCode=AR-CTRL`);
@@ -82,6 +87,11 @@ test('Receivables HTTP API enforces role gates and queues invoices for Books pos
       canAssessLateFees: true,
       canManageLateFeePolicies: false,
       canApproveAdjustments: false,
+      canViewCreditLimitPolicies: false,
+      canManageCreditLimitPolicies: false,
+      canAcknowledgeCreditLimitWarnings: false,
+      canPrepareCreditLimitExceptions: false,
+      canDecideCreditLimitExceptions: false,
     });
     const restrictedReceipt = await fetch(`${base}/api/v1/receipts`, {
       method: 'POST',
@@ -235,6 +245,11 @@ test('Receivables HTTP API enforces role gates and queues invoices for Books pos
       canAssessLateFees: false,
       canManageLateFeePolicies: true,
       canApproveAdjustments: true,
+      canViewCreditLimitPolicies: false,
+      canManageCreditLimitPolicies: false,
+      canAcknowledgeCreditLimitWarnings: false,
+      canPrepareCreditLimitExceptions: false,
+      canDecideCreditLimitExceptions: false,
     });
     const approverCannotPrepareDebitMemo = await fetch(base + '/api/v1/invoices/' + invoice.id + '/debit-memos', {
       method: 'POST',
@@ -395,3 +410,202 @@ test('Receivables audit API exposes authorised human and service-principal attri
   }
 });
 
+
+
+test('Receivables credit policy API requires dedicated capabilities and records trusted policy changes', async () => {
+  let user = { id: 42, username: 'credit.manager', displayName: 'Credit Manager', role: 'ar_specialist' };
+  let erpGrant = { operationalRole: 'owner', domainRole: '' };
+  let activeDuty = null;
+  let ledgerId = 7;
+  const app = express();
+  app.use(express.json());
+  const receivables = createReceivablesApp({
+    express,
+    inMemory: true,
+    requireAuth: (req, _res, next) => {
+      req.user = { ...user, ...(activeDuty ? { activeDuty } : {}) };
+      if (erpGrant) req.ctx = { erpStore: { getUserGrants: () => ({ modules: { receivables: erpGrant } }) } };
+      next();
+    },
+    requireAppAccess: () => (_req, _res, next) => next(),
+    getLedgerId: () => ledgerId,
+    idempotencyTtlMs: 5000,
+  });
+  app.use('/receivables', receivables);
+  const server = app.listen(0);
+  await new Promise((resolve) => server.once('listening', resolve));
+  const base = `http://127.0.0.1:${server.address().port}/receivables/api/v1`;
+  const today = new Date().toISOString().slice(0, 10);
+  const tomorrow = new Date(Date.parse(`${today}T00:00:00.000Z`) + 86400000).toISOString().slice(0, 10);
+  const dayAfter = new Date(Date.parse(`${today}T00:00:00.000Z`) + 2 * 86400000).toISOString().slice(0, 10);
+  const jsonHeaders = (key) => ({
+    'Content-Type': 'application/json',
+    'X-Requested-With': 'fetch',
+    ...(key ? { 'Idempotency-Key': key } : {}),
+  });
+  try {
+    const ownerCapabilities = await (await fetch(`${base}/workbench/capabilities`)).json();
+    assert.equal(ownerCapabilities.canManageCreditLimitPolicies, false,
+      'generic owner tier must not inherit policy administration');
+    const ownerDenied = await fetch(`${base}/credit-limit-policies`, {
+      method: 'POST', headers: jsonHeaders('owner-cannot-manage-policy'),
+      body: JSON.stringify({ mode: 'WARN_AND_ACKNOWLEDGE', effectiveFrom: today, reason: 'Owner tier must not manage policy' }),
+    });
+    assert.equal(ownerDenied.status, 403);
+    assert.equal((await ownerDenied.json()).code, 'RECEIVABLES_CAPABILITY_REQUIRED');
+
+    erpGrant = { operationalRole: 'approver', domainRole: 'ar_approver' };
+    const genericApprover = await (await fetch(`${base}/workbench/capabilities`)).json();
+    assert.equal(genericApprover.canDecideCreditLimitExceptions, false,
+      'generic AR approver must not inherit credit-exception checker authority');
+
+    erpGrant = { operationalRole: 'operator', domainRole: 'credit_warning_acknowledger' };
+    const warningActor = await (await fetch(`${base}/workbench/capabilities`)).json();
+    assert.equal(warningActor.canAcknowledgeCreditLimitWarnings, true);
+    assert.equal(warningActor.canManageCreditLimitPolicies, false);
+    const warningCannotManage = await fetch(`${base}/credit-limit-policies`, {
+      method: 'POST', headers: jsonHeaders('warning-actor-cannot-manage'),
+      body: JSON.stringify({ mode: 'HARD_STOP', effectiveFrom: today, reason: 'Warning actor cannot administer policy' }),
+    });
+    assert.equal(warningCannotManage.status, 403);
+
+    erpGrant = { operationalRole: 'operator', domainRole: 'credit_analyst' };
+    const managerCapabilities = await (await fetch(`${base}/workbench/capabilities`)).json();
+    assert.equal(managerCapabilities.canViewCreditLimitPolicies, true);
+    assert.equal(managerCapabilities.canManageCreditLimitPolicies, true);
+    assert.equal(managerCapabilities.canDecideCreditLimitExceptions, false);
+
+    const initialPolicies = await fetch(`${base}/credit-limit-policies`);
+    assert.equal(initialPolicies.status, 200);
+    const initialBody = await initialPolicies.json();
+    assert.deepEqual(initialBody.policies, []);
+    assert.equal(initialBody.effectivePolicy.mode, 'HARD_STOP');
+    assert.equal(initialBody.effectivePolicy.isFallback, true);
+
+    const noKey = await fetch(`${base}/credit-limit-policies`, {
+      method: 'POST', headers: jsonHeaders(),
+      body: JSON.stringify({ mode: 'WARN_AND_ACKNOWLEDGE', effectiveFrom: today, reason: 'Enable warnings with proper policy' }),
+    });
+    assert.equal(noKey.status, 400);
+    assert.equal((await noKey.json()).code, 'IDEMPOTENCY_KEY_REQUIRED');
+
+    const createBody = {
+      mode: 'HARD_STOP', effectiveFrom: today,
+      reason: 'Keep hard stop active pending exception workflow release',
+      ledgerId: 999, changedBy: 'caller-spoof', actor: 'caller-spoof',
+    };
+    const createdResponse = await fetch(`${base}/credit-limit-policies`, {
+      method: 'POST', headers: jsonHeaders('credit-policy-create-1'), body: JSON.stringify(createBody),
+    });
+    assert.equal(createdResponse.status, 201);
+    const created = await createdResponse.json();
+    assert.equal(created.policy.ledgerId, 7);
+    assert.equal(created.policy.version, 1);
+    assert.equal(created.policy.changedBy, 'user:42');
+    assert.equal(created.policy.mode, 'HARD_STOP');
+
+    const replay = await fetch(`${base}/credit-limit-policies`, {
+      method: 'POST', headers: jsonHeaders('credit-policy-create-1'), body: JSON.stringify(createBody),
+    });
+    assert.equal(replay.status, 201);
+    assert.equal(replay.headers.get('idempotent-replayed'), 'true');
+    assert.deepEqual((await replay.json()).policy, created.policy);
+
+    const conflictingReplay = await fetch(`${base}/credit-limit-policies`, {
+      method: 'POST', headers: jsonHeaders('credit-policy-create-1'),
+      body: JSON.stringify({ ...createBody, mode: 'APPROVAL_REQUIRED' }),
+    });
+    assert.equal(conflictingReplay.status, 422);
+
+    const invalidPolicy = await fetch(`${base}/credit-limit-policies`, {
+      method: 'POST', headers: jsonHeaders('credit-policy-invalid'),
+      body: JSON.stringify({ mode: 'INVALID', effectiveFrom: today, reason: 'This policy mode is invalid' }),
+    });
+    assert.equal(invalidPolicy.status, 400);
+    assert.equal((await invalidPolicy.json()).code, 'INVALID_CREDIT_LIMIT_POLICY_MODE');
+
+    const warningModeUnavailable = await fetch(`${base}/credit-limit-policies`, {
+      method: 'POST', headers: jsonHeaders('credit-policy-warning-not-yet-enabled'),
+      body: JSON.stringify({ mode: 'WARN_AND_ACKNOWLEDGE', effectiveFrom: today, reason: 'Warning workflow is not released yet' }),
+    });
+    assert.equal(warningModeUnavailable.status, 409);
+    assert.equal((await warningModeUnavailable.json()).code, 'CREDIT_LIMIT_POLICY_MODE_NOT_AVAILABLE');
+
+    const approvalModeUnavailable = await fetch(`${base}/credit-limit-policies`, {
+      method: 'POST', headers: jsonHeaders('credit-policy-approval-not-yet-enabled'),
+      body: JSON.stringify({ mode: 'APPROVAL_REQUIRED', effectiveFrom: today, reason: 'Approval workflow is not released yet' }),
+    });
+    assert.equal(approvalModeUnavailable.status, 409);
+    assert.equal((await approvalModeUnavailable.json()).code, 'CREDIT_LIMIT_POLICY_MODE_NOT_AVAILABLE');
+
+    const shortReason = await fetch(`${base}/credit-limit-policies`, {
+      method: 'POST', headers: jsonHeaders('credit-policy-short-reason'),
+      body: JSON.stringify({ mode: 'HARD_STOP', effectiveFrom: today, reason: 'short' }),
+    });
+    assert.equal(shortReason.status, 400);
+    assert.equal((await shortReason.json()).code, 'CREDIT_LIMIT_POLICY_REASON_REQUIRED');
+
+    const retroactive = await fetch(`${base}/credit-limit-policies`, {
+      method: 'POST', headers: jsonHeaders('credit-policy-retroactive'),
+      body: JSON.stringify({ mode: 'HARD_STOP', effectiveFrom: '2020-01-01', reason: 'Attempt retroactive policy change' }),
+    });
+    assert.equal(retroactive.status, 409);
+    assert.equal((await retroactive.json()).code, 'CREDIT_LIMIT_POLICY_RETROACTIVE');
+
+    const nextVersion = await fetch(`${base}/credit-limit-policies`, {
+      method: 'POST', headers: jsonHeaders('credit-policy-create-2'),
+      body: JSON.stringify({
+        mode: 'HARD_STOP', effectiveFrom: tomorrow,
+        reason: 'Keep hard-stop policy active until approval workflow is released',
+      }),
+    });
+    assert.equal(nextVersion.status, 201);
+    const nextPolicy = (await nextVersion.json()).policy;
+    assert.equal(nextPolicy.version, 2);
+    const listed = await (await fetch(`${base}/credit-limit-policies`)).json();
+    assert.equal(listed.policies.length, 2);
+    assert.equal(listed.policies.find((p) => p.version === 1).effectiveTo, tomorrow);
+    assert.equal(listed.effectivePolicy.mode, 'HARD_STOP');
+
+    const auditResponse = await fetch(`${base}/audit?subjectType=credit_limit_policy`);
+    assert.equal(auditResponse.status, 200);
+    const audit = (await auditResponse.json()).audit;
+    assert.equal(audit.length, 3);
+    assert.ok(audit.every((row) => row.actorId === 'user:42'));
+    assert.ok(audit.some((row) => row.action === 'credit_limit_policy.created'));
+    assert.ok(audit.some((row) => row.action === 'credit_limit_policy.closed'));
+
+    const close = await fetch(`${base}/credit-limit-policies/${nextPolicy.id}/close`, {
+      method: 'POST', headers: jsonHeaders('credit-policy-close-2'),
+      body: JSON.stringify({ effectiveTo: dayAfter, reason: 'Credit committee withdraws approval authority' }),
+    });
+    assert.equal(close.status, 200);
+    assert.equal((await close.json()).policy.closedBy, 'user:42');
+
+    ledgerId = 8;
+    const otherLedger = await (await fetch(`${base}/credit-limit-policies`)).json();
+    assert.deepEqual(otherLedger.policies, []);
+    assert.equal(otherLedger.effectivePolicy.mode, 'HARD_STOP');
+
+    erpGrant = { operationalRole: 'operator', domainRole: 'credit_exception_preparer' };
+    const preparer = await (await fetch(`${base}/workbench/capabilities`)).json();
+    assert.equal(preparer.canPrepareCreditLimitExceptions, true);
+    assert.equal(preparer.canManageCreditLimitPolicies, false);
+    assert.equal(preparer.canDecideCreditLimitExceptions, false);
+
+    erpGrant = { operationalRole: 'approver', domainRole: 'credit_exception_approver' };
+    const checker = await (await fetch(`${base}/workbench/capabilities`)).json();
+    assert.equal(checker.canDecideCreditLimitExceptions, true);
+    assert.equal(checker.canPrepareCreditLimitExceptions, false);
+    assert.equal(checker.canManageCreditLimitPolicies, false);
+
+    activeDuty = 'admin';
+    const adminDuty = await (await fetch(`${base}/workbench/capabilities`)).json();
+    assert.equal(adminDuty.canManageCreditLimitPolicies, false);
+    const adminDenied = await fetch(`${base}/credit-limit-policies`);
+    assert.equal(adminDenied.status, 403);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    receivables.closeAll();
+  }
+});
