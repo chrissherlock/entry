@@ -891,3 +891,20 @@ Linux CI [#51470072056](https://github.com/chrissherlock/entry/actions/runs/5147
 The operation auditor validates safe-integer object/depth bounds and rejects malformed limits or target lists larger than the object budget. Target path depth is calculated relative to canonical DATA_DIR before traversal. One aggregate object budget is shared across all target roots: each recursive audit receives only the remaining budget, and the walker checks its count and depth before inspecting the next object. Duplicate normalized targets and optional targets are detected with `Set`; manifest entries are indexed by path in a `Map`. Directory entries and final manifest paths use explicit UTF-16 code-unit comparison rather than locale-sensitive collation. Regression tests exercise aggregate limits across separate roots, exact cutoff before an over-budget inspection, target-depth rejection, oversized target lists and locale-independent traversal (the test makes `String.prototype.localeCompare` throw and confirms traversal still succeeds).
 
 The recursive walker, shared auditor and both regression-test files have identical Git blob SHAs at PR #801 head `0d8b4c6e61d057ddb09fb3e0e7882c6e793e0ed7` and Linux CI snapshot `f44ebfeade90a086d24d0ce06e9cfe55405cd5ab`. Linux CI [#51470072056](https://github.com/chrissherlock/entry/actions/runs/51470072056) passed all eight jobs (GitHub-hosted Ubuntu 24.04, Node.js v26.13.1): 1,039 tests, 1,032 passed, 0 failed, 7 skipped; PDF extraction, Tesseract OCR, dependency audit and Playwright passed. This does not claim general TOCTOU elimination.
+
+
+## AC-15 — Approved deployment-scale profiles (24 December 2026)
+
+The maintainer approved the following representative workloads for Catalog storage-trust benchmarking. These profiles are workload targets, not measured performance claims.
+
+| Dimension | Baseline | Large target | Boundary |
+|---|---:|---:|---:|
+| Catalog systems | 100 | **5,000** | 10,000 |
+| Total filesystem objects | 25,000 | **1,000,000** | 2,000,000 |
+| Attachment files (included in total objects) | 10,000 | **500,000** | 1,000,000 |
+| Average attachments per system | 100 | 100 | 100 |
+| Maximum relative directory depth | 16 | **32** | 64 |
+
+Total filesystem objects include directories, Books databases, SQLite sidecars, ERP databases, satellite-module databases, attachments and other files inspected by the trust audit. Attachment counts are a subset of the total, not additive. Per-file and per-journal-entry attachment rules remain application-level constraints and are not aggregate filesystem limits.
+
+The proposed large-profile audit objective is 10 seconds or less on reference hardware whose CPU, memory, storage and OS details are recorded with the benchmark. This is not an established performance result. Benchmark both supported Linux and macOS environments and record traversal duration and peak memory. For the boundary profile, establish a separate upper time budget or require clean rejection at the configured object limit. Exercise just-below, exact-limit and just-above cases; an interrupted or over-budget traversal must never yield an accepted partial manifest. AC-15.6 profile approval is complete; platform benchmarks (AC-15.7) and evidence-based defaults/operator bounds (AC-15.8) remain outstanding. Existing 100,000-object and 128-component limits are not thereby validated against these profiles.
