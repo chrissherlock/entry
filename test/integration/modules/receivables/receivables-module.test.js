@@ -2615,6 +2615,23 @@ test('Receivables approval-required policy stores pending exception evidence wit
         err.code === 'CREDIT_EXCEPTION_PREPARATION_CAPABILITY_REQUIRED'
     );
 
+    db.exec(`
+      CREATE TRIGGER fail_exception_request_audit
+      BEFORE INSERT ON ar_operational_audit
+      WHEN NEW.action = 'credit_limit.exception.requested'
+      BEGIN SELECT RAISE(ABORT, 'forced exception request audit failure'); END;
+    `);
+    assert.throws(
+      () => service.createCreditLimitExceptionRequest({
+        ...invoiceIntent, invoiceNumber: 'EXCEPTION-PENDING-AUDIT-FAIL',
+        actor: maker, reason: 'This request audit failure must roll back the request.',
+        canPrepareCreditLimitException: true,
+      }),
+      /forced exception request audit failure/
+    );
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_credit_exception_requests').get().n, 0);
+    db.exec('DROP TRIGGER fail_exception_request_audit');
+
     const prepared = service.createCreditLimitExceptionRequest({
       ...invoiceIntent,
       actor: maker,
