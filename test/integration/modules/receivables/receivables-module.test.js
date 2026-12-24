@@ -2762,9 +2762,10 @@ test('Receivables independent approval atomically creates the prepared invoice a
       subjectType: 'credit_exception_request', subjectId: requestId,
     });
     assert.equal(audit.length, 2);
-    assert.equal(audit[1].action, 'credit_limit.exception.approved');
-    assert.equal(audit[1].actorId, checker.id);
-    assert.equal(audit[1].outboxId, Number(db.prepare(
+    const approvalAudit = audit.find((row) => row.action === 'credit_limit.exception.approved');
+    assert.ok(approvalAudit);
+    assert.equal(approvalAudit.actorId, checker.id);
+    assert.equal(approvalAudit.outboxId, Number(db.prepare(
       "SELECT id FROM ar_events_outbox WHERE event_type = 'AR_INVOICE_POSTED'"
     ).get().id));
     assert.throws(
