@@ -28,7 +28,7 @@ test('Issue #783: restore-overwrite rejects a cleanup-pending generation before 
     });
     assert.throws(
       () => cat.restoreSystemFromZip(backup.buffer, { overwriteSystemId: target.id }, 'admin'),
-      /not usable for provisioning/,
+      /not in the required active state for restore_overwrite/,
     );
     assert.deepEqual(fs.readFileSync(targetDbPath), original);
     assert.equal(
