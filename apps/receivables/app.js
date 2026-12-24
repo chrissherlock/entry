@@ -368,7 +368,7 @@ export function createReceivablesApp({
     } catch (err) { handleError(res, req, err); }
   });
 
-  router.post('/api/v1/invoices', requireDomainRole(['ar_billing_clerk', 'ar_approver'], { legacyRoles: ['ar_specialist', 'bookkeeper'] }), requireFinancialIdempotencyKey, (req, res) => {
+  router.post('/api/v1/invoices', requireDomainRole(['ar_billing_clerk', 'ar_approver', 'credit_warning_acknowledger'], { legacyRoles: ['ar_specialist', 'bookkeeper'] }), requireFinancialIdempotencyKey, (req, res) => {
     try {
       const { service } = getContext(req);
       const result = service.createInvoice({
@@ -378,6 +378,10 @@ export function createReceivablesApp({
         requestId: req.requestId || '',
         actor: auditActorFor(req),
         traceId: auditTraceId(),
+        creditLimitWarningReason: req.body?.creditLimitWarningReason,
+        // Never trust the caller's capability claim; resolve it from the
+        // authenticated tenant grant and the current Permission DAG.
+        creditLimitWarningAuthorized: hasCapability(req, 'receivables:credit_limit:acknowledge_warning'),
       });
       res.status(202).json({ ...result, requestId: req.requestId || null });
     } catch (err) { handleError(res, req, err); }
