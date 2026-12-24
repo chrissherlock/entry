@@ -2828,6 +2828,9 @@ test('Receivables approved credit exceptions revalidate and execute atomically',
   const invoiceCount = (ledgerId) => db.prepare(
     "SELECT COUNT(*) AS n FROM ar_invoices WHERE ledger_id = ? AND invoice_type = 'INVOICE'"
   ).get(ledgerId).n;
+  const invoiceLineCount = (ledgerId) => db.prepare(
+    "SELECT COUNT(*) AS n FROM ar_invoice_lines l JOIN ar_invoices i ON i.id = l.invoice_id WHERE i.ledger_id = ? AND i.invoice_type = 'INVOICE'"
+  ).get(ledgerId).n;
   try {
     seedPolicy(7);
     const customer = createCustomer(7, 'EXECUTION-SUCCESS');
@@ -2856,6 +2859,7 @@ test('Receivables approved credit exceptions revalidate and execute atomically',
     );
     assert.equal(service.getCreditLimitExceptionRequest(7, request.id).status, 'PENDING_APPROVAL');
     assert.equal(invoiceCount(7), 0);
+    assert.equal(invoiceLineCount(7), 0);
     assert.equal(outboxCount(7), 0);
     db.exec('DROP TRIGGER fail_credit_exception_invoice_insert');
 
@@ -2900,6 +2904,8 @@ test('Receivables approved credit exceptions revalidate and execute atomically',
     assert.equal(executed.invoice.invoiceNumber, request.invoiceNumber);
     assert.equal(executed.invoice.customerId, customer.id);
     assert.equal(executed.invoice.totalCents, request.invoiceSnapshot.totalCents);
+    assert.equal(executed.invoice.status, 'PENDING_POSTING');
+    assert.equal(executed.invoice.postingStatus, 'PENDING');
     assert.equal(db.prepare('SELECT created_by AS createdBy FROM ar_invoices WHERE id = ?').get(executed.invoice.id).createdBy, executor.id);
     const postedLine = db.prepare(
       'SELECT description, quantity_milli AS quantityMilli, unit_price_cents AS unitPriceCents, line_total_cents AS lineTotalCents, tax_code AS taxCode, tax_code_version_id AS taxCodeVersionId FROM ar_invoice_lines WHERE invoice_id = ?'
@@ -2913,6 +2919,13 @@ test('Receivables approved credit exceptions revalidate and execute atomically',
       taxCodeVersionId: request.invoiceSnapshot.lines[0].taxCodeVersionId,
     });
     assert.equal(outboxCount(7), 1);
+    const outboxRow = db.prepare(
+      "SELECT payload_json, status FROM ar_events_outbox WHERE ledger_id = 7 AND aggregate_id = ? AND event_type = 'AR_INVOICE_POSTED'"
+    ).get(executed.invoice.id);
+    const outboxPayload = JSON.parse(outboxRow.payload_json);
+    assert.equal(outboxRow.status, 'pending');
+    assert.equal(outboxPayload.amountCents, request.invoiceSnapshot.totalCents);
+    assert.equal(outboxPayload.lines[0].taxCodeVersionId, request.invoiceSnapshot.lines[0].taxCodeVersionId);
     assert.equal(db.prepare(
       "SELECT COUNT(*) AS n FROM ar_operational_audit WHERE ledger_id = 7 AND subject_type = 'credit_limit_exception_request' AND subject_id = ? AND action = 'credit_limit.exception.executed'"
     ).get(request.id).n, 1);
@@ -2936,6 +2949,7 @@ test('Receivables approved credit exceptions revalidate and execute atomically',
     assert.equal(concurrent.filter((result) => result.replayed === false).length, 1);
     assert.equal(concurrent.filter((result) => result.replayed === true).length, 1);
     assert.equal(invoiceCount(7), 2);
+    assert.equal(invoiceLineCount(7), 2);
     assert.equal(outboxCount(7), 2);
 
     seedPolicy(8);
