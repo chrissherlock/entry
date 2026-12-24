@@ -247,6 +247,7 @@ export function createCatalogStorageTrustAuditor({
   groupNameForGid,
   maxObjects = 100_000,
   maxDepth = 128,
+  batchInspection = true,
 } = {}) {
   if (typeof dataDir !== 'string' || !path.isAbsolute(dataDir)) {
     throw new Error('Catalog storage trust auditing requires an absolute DATA_DIR.');
@@ -268,7 +269,7 @@ export function createCatalogStorageTrustAuditor({
     });
     inspectObject = ({ target, stat, objectType }) =>
       context.inspectObject({ target, stat, objectType });
-    inspectObjects = (objects) => context.inspectObjects(objects);
+    if (batchInspection) inspectObjects = (objects) => context.inspectObjects(objects);
   } else if (platform === 'darwin') {
     verifyMacOSDataPathTrust({
       target: canonicalDataDir, fsApi, runner, platform, uid, username, groupNameForGid,
