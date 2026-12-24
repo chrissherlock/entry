@@ -119,7 +119,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
       String(requestId || '').slice(0, 120), String(traceId || '').slice(0, 128),
       String(reason || '').slice(0, 500),
       before === null ? null : JSON.stringify(before), JSON.stringify(after),
-      utcNowIso()
+      String(now())
     );
   }
 
@@ -153,6 +153,218 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
       beforeJson: undefined,
       afterJson: undefined,
     }));
+  }
+
+  function creditLimitPolicyRow(row) {
+    if (!row) return null;
+    return {
+      id: Number(row.id),
+      ledgerId: Number(row.ledgerId),
+      version: Number(row.version),
+      mode: String(row.mode),
+      effectiveFrom: String(row.effectiveFrom),
+      effectiveTo: row.effectiveTo || null,
+      changedBy: String(row.changedBy),
+      changeReason: String(row.changeReason),
+      closedBy: String(row.closedBy || ''),
+      closeReason: String(row.closeReason || ''),
+      createdAt: String(row.createdAt),
+    };
+  }
+
+  function listCreditLimitPolicies(ledgerId = 1) {
+    const ledger = positiveInteger(ledgerId, 'ledgerId', { min: 1, max: Number.MAX_SAFE_INTEGER });
+    return db.prepare(`
+      SELECT id, ledger_id AS ledgerId, version, mode,
+        effective_from AS effectiveFrom, effective_to AS effectiveTo,
+        changed_by AS changedBy, change_reason AS changeReason,
+        closed_by AS closedBy, close_reason AS closeReason, created_at AS createdAt
+      FROM ar_credit_limit_policies
+      WHERE ledger_id = ?
+      ORDER BY version DESC
+    `).all(ledger).map(creditLimitPolicyRow);
+  }
+
+  function getEffectiveCreditLimitPolicy(ledgerId = 1, asOfDate = String(now()).slice(0, 10)) {
+    const ledger = positiveInteger(ledgerId, 'ledgerId', { min: 1, max: Number.MAX_SAFE_INTEGER });
+    const date = dateOnly(asOfDate, 'asOfDate');
+    const row = db.prepare(`
+      SELECT id, ledger_id AS ledgerId, version, mode,
+        effective_from AS effectiveFrom, effective_to AS effectiveTo,
+        changed_by AS changedBy, change_reason AS changeReason,
+        closed_by AS closedBy, close_reason AS closeReason, created_at AS createdAt
+      FROM ar_credit_limit_policies
+      WHERE ledger_id = ? AND effective_from <= ?
+        AND (effective_to IS NULL OR effective_to > ?)
+      ORDER BY version DESC LIMIT 1
+    `).get(ledger, date, date);
+    return creditLimitPolicyRow(row) || {
+      id: null, ledgerId: ledger, version: 0, mode: 'HARD_STOP',
+      effectiveFrom: null, effectiveTo: null, changedBy: '', changeReason: '',
+      closedBy: '', closeReason: '', createdAt: null, isFallback: true,
+    };
+  }
+
+  function createCreditLimitPolicy(ledgerId = 1, {
+    mode, effectiveFrom, reason,
+  } = {}, actor, {
+    entityId = 'default', requestId = '', traceId = '',
+  } = {}) {
+    const ledger = positiveInteger(ledgerId, 'ledgerId', { min: 1, max: Number.MAX_SAFE_INTEGER });
+    const cleanMode = String(mode || '').trim().toUpperCase();
+    if (!['HARD_STOP', 'WARN_AND_ACKNOWLEDGE', 'APPROVAL_REQUIRED'].includes(cleanMode)) {
+      throw new ReceivablesError('mode must be HARD_STOP, WARN_AND_ACKNOWLEDGE or APPROVAL_REQUIRED.', 400, 'INVALID_CREDIT_LIMIT_POLICY_MODE');
+    }
+    const starts = dateOnly(effectiveFrom, 'effectiveFrom');
+    const today = dateOnly(String(now()).slice(0, 10), 'today');
+    if (starts < today) {
+      throw new ReceivablesError('Credit-limit policy versions cannot be created retroactively.', 409, 'CREDIT_LIMIT_POLICY_RETROACTIVE');
+    }
+    const cleanReason = String(reason || '').trim().slice(0, 500);
+    if (cleanReason.length < 10) {
+      throw new ReceivablesError('A meaningful policy change reason of at least 10 characters is required.', 400, 'CREDIT_LIMIT_POLICY_REASON_REQUIRED');
+    }
+    const principal = normalizeAuditActor(actor);
+    if (principal.type !== 'human') {
+      throw new ReceivablesError('Credit-limit policy changes require an authenticated human actor.', 403, 'CREDIT_LIMIT_POLICY_HUMAN_REQUIRED');
+    }
+
+    try {
+      return withTransaction(db, () => {
+        const latest = db.prepare(`
+          SELECT id, version, effective_from AS effectiveFrom, effective_to AS effectiveTo,
+            mode, changed_by AS changedBy, change_reason AS changeReason
+          FROM ar_credit_limit_policies
+          WHERE ledger_id = ? ORDER BY version DESC LIMIT 1
+        `).get(ledger) || null;
+        if (latest && starts <= String(latest.effectiveFrom)) {
+          throw new ReceivablesError('A new policy version must start after the previous version.', 409, 'CREDIT_LIMIT_POLICY_EFFECTIVE_ORDER');
+        }
+        const active = latest && !latest.effectiveTo ? latest : null;
+        if (active) {
+          const closed = db.prepare(`
+            UPDATE ar_credit_limit_policies
+            SET effective_to = ?, closed_by = ?, close_reason = ?
+            WHERE id = ? AND ledger_id = ? AND effective_to IS NULL
+          `).run(starts, principal.id, cleanReason, Number(active.id), ledger);
+          if (Number(closed.changes) !== 1) {
+            throw new ReceivablesError('The current credit-limit policy changed; reload and retry.', 409, 'CREDIT_LIMIT_POLICY_STALE');
+          }
+        }
+        const version = Number(latest?.version || 0) + 1;
+        const inserted = db.prepare(`
+          INSERT INTO ar_credit_limit_policies (
+            ledger_id, version, mode, effective_from, changed_by, change_reason
+          ) VALUES (?, ?, ?, ?, ?, ?)
+        `).run(ledger, version, cleanMode, starts, principal.id, cleanReason);
+        const policy = creditLimitPolicyRow(db.prepare(`
+          SELECT id, ledger_id AS ledgerId, version, mode,
+            effective_from AS effectiveFrom, effective_to AS effectiveTo,
+            changed_by AS changedBy, change_reason AS changeReason,
+            closed_by AS closedBy, close_reason AS closeReason, created_at AS createdAt
+          FROM ar_credit_limit_policies WHERE id = ? AND ledger_id = ?
+        `).get(Number(inserted.lastInsertRowid), ledger));
+        appendOperationalAudit({
+          ledgerId: ledger, entityId, actor: principal,
+          action: 'credit_limit_policy.created', subjectType: 'credit_limit_policy',
+          subjectId: policy.id, requestId, traceId, reason: cleanReason,
+          before: active ? {
+            id: Number(active.id), version: Number(active.version),
+            mode: String(active.mode), effectiveFrom: String(active.effectiveFrom),
+          } : null,
+          after: policy,
+        });
+        if (active) {
+          appendOperationalAudit({
+            ledgerId: ledger, entityId, actor: principal,
+            action: 'credit_limit_policy.closed', subjectType: 'credit_limit_policy',
+            subjectId: Number(active.id), requestId, traceId, reason: cleanReason,
+            before: {
+              id: Number(active.id), version: Number(active.version),
+              mode: String(active.mode), effectiveFrom: String(active.effectiveFrom),
+              effectiveTo: null,
+            },
+            after: {
+              id: Number(active.id), version: Number(active.version),
+              mode: String(active.mode), effectiveFrom: String(active.effectiveFrom),
+              effectiveTo: starts, closedBy: principal.id, closeReason: cleanReason,
+            },
+          });
+        }
+        return { policy, closedPreviousVersion: active ? Number(active.id) : null };
+      });
+    } catch (err) {
+      if (err instanceof ReceivablesError) throw err;
+      if (/effective periods cannot overlap|immutable|retroactive|UNIQUE constraint failed/i.test(String(err?.message || err))) {
+        throw new ReceivablesError('The policy change conflicts with an existing effective period or exception request.', 409, 'CREDIT_LIMIT_POLICY_CONFLICT');
+      }
+      throw err;
+    }
+  }
+
+  function closeCreditLimitPolicy(ledgerId = 1, policyId, {
+    effectiveTo, reason,
+  } = {}, actor, {
+    entityId = 'default', requestId = '', traceId = '',
+  } = {}) {
+    const ledger = positiveInteger(ledgerId, 'ledgerId', { min: 1, max: Number.MAX_SAFE_INTEGER });
+    const id = positiveInteger(policyId, 'policyId', { min: 1, max: Number.MAX_SAFE_INTEGER });
+    const ends = dateOnly(effectiveTo, 'effectiveTo');
+    const today = dateOnly(String(now()).slice(0, 10), 'today');
+    if (ends <= today) {
+      throw new ReceivablesError('A policy cannot be closed retroactively or on the current date; choose a future effectiveTo date.', 409, 'CREDIT_LIMIT_POLICY_RETROACTIVE');
+    }
+    const cleanReason = String(reason || '').trim().slice(0, 500);
+    if (cleanReason.length < 10) {
+      throw new ReceivablesError('A meaningful policy closure reason of at least 10 characters is required.', 400, 'CREDIT_LIMIT_POLICY_REASON_REQUIRED');
+    }
+    const principal = normalizeAuditActor(actor);
+    if (principal.type !== 'human') {
+      throw new ReceivablesError('Credit-limit policy changes require an authenticated human actor.', 403, 'CREDIT_LIMIT_POLICY_HUMAN_REQUIRED');
+    }
+    try {
+      return withTransaction(db, () => {
+        const current = db.prepare(`
+          SELECT id, ledger_id AS ledgerId, version, mode,
+            effective_from AS effectiveFrom, effective_to AS effectiveTo,
+            changed_by AS changedBy, change_reason AS changeReason,
+            closed_by AS closedBy, close_reason AS closeReason, created_at AS createdAt
+          FROM ar_credit_limit_policies WHERE ledger_id = ? AND id = ?
+        `).get(ledger, id);
+        if (!current) throw new ReceivablesError('Credit-limit policy version not found.', 404, 'CREDIT_LIMIT_POLICY_NOT_FOUND');
+        if (current.effectiveTo) throw new ReceivablesError('Credit-limit policy version is already closed.', 409, 'CREDIT_LIMIT_POLICY_ALREADY_CLOSED');
+        if (ends <= String(current.effectiveFrom)) {
+          throw new ReceivablesError('effectiveTo must be after the policy effectiveFrom date.', 400, 'INVALID_CREDIT_LIMIT_POLICY_PERIOD');
+        }
+        const changed = db.prepare(`
+          UPDATE ar_credit_limit_policies SET effective_to = ?, closed_by = ?, close_reason = ?
+          WHERE ledger_id = ? AND id = ? AND effective_to IS NULL
+        `).run(ends, principal.id, cleanReason, ledger, id);
+        if (Number(changed.changes) !== 1) {
+          throw new ReceivablesError('The credit-limit policy changed; reload and retry.', 409, 'CREDIT_LIMIT_POLICY_STALE');
+        }
+        const closed = creditLimitPolicyRow(db.prepare(`
+          SELECT id, ledger_id AS ledgerId, version, mode,
+            effective_from AS effectiveFrom, effective_to AS effectiveTo,
+            changed_by AS changedBy, change_reason AS changeReason,
+            closed_by AS closedBy, close_reason AS closeReason, created_at AS createdAt
+          FROM ar_credit_limit_policies WHERE ledger_id = ? AND id = ?
+        `).get(ledger, id));
+        appendOperationalAudit({
+          ledgerId: ledger, entityId, actor: principal,
+          action: 'credit_limit_policy.closed', subjectType: 'credit_limit_policy',
+          subjectId: id, requestId, traceId, reason: cleanReason,
+          before: creditLimitPolicyRow(current), after: closed,
+        });
+        return { policy: closed };
+      });
+    } catch (err) {
+      if (err instanceof ReceivablesError) throw err;
+      if (/immutable|retroactive|UNIQUE constraint failed/i.test(String(err?.message || err))) {
+        throw new ReceivablesError('The policy cannot be closed because its effective period is already relied upon by existing exception evidence.', 409, 'CREDIT_LIMIT_POLICY_CONFLICT');
+      }
+      throw err;
+    }
   }
 
   function getCustomer(ledgerId, customerId) {
@@ -2404,6 +2616,10 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     getCustomer,
     getCreditExposure,
     listOperationalAudit,
+    listCreditLimitPolicies,
+    getEffectiveCreditLimitPolicy,
+    createCreditLimitPolicy,
+    closeCreditLimitPolicy,
     setCreditHold,
     createInvoice,
     createCreditMemo,
