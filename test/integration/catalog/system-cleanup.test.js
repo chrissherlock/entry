@@ -798,3 +798,58 @@ test('Issue #783: tutorial reset keeps cleanup retryable when registration-row d
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+
+test('deleteSystem rolls back its path-generation fence when Catalog deletion intent fails', async () => {
+  const dataDir = makeTempDir('entry-delete-intent-atomic-fence-');
+  let catalog = null;
+  let listenerCalled = false;
+  const triggerName = 'test_abort_system_delete_before_intent_commit';
+  try {
+    catalog = createCatalog(dataDir, { skipAutoSeed: true });
+    const system = catalog.createSystem({ name: 'Atomic Deletion Fence Corp' }, 'admin');
+    const generation = catalog.pathReservations.read({
+      generationId: system.pathGenerationId,
+      erpGuid: system.erpGuid,
+    });
+    const booksDbPath = path.join(dataDir, 'systems', system.dbFilename);
+    assert.ok(fs.existsSync(booksDbPath));
+    catalog.onSystemDeleted(() => { listenerCalled = true; });
+
+    catalog.catalogDb.exec(`
+      CREATE TRIGGER ${triggerName}
+      BEFORE DELETE ON systems
+      WHEN OLD.id = ${Number(system.id)}
+      BEGIN
+        SELECT RAISE(ABORT, 'simulated Catalog deletion-intent failure');
+      END;
+    `);
+
+    assert.throws(
+      () => catalog.deleteSystem(system.id, 'admin'),
+      /simulated Catalog deletion-intent failure/,
+    );
+    assert.ok(catalog.getSystemById(system.id), 'system row must survive the failed intent transaction');
+    assert.ok(fs.existsSync(booksDbPath), 'tenant database must remain after the failed intent transaction');
+    assert.equal(listenerCalled, false, 'post-delete listeners must not run after rollback');
+    const rolledBack = catalog.pathReservations.read({
+      generationId: generation.generationId,
+      erpGuid: generation.erpGuid,
+    });
+    assert.equal(rolledBack.lifecycleState, 'active', 'path generation must roll back with deletion intent');
+    assert.ok(rolledBack.claims.every((claim) => claim.state === 'active'));
+
+    catalog.catalogDb.exec(`DROP TRIGGER ${triggerName}`);
+    catalog.deleteSystem(system.id, 'admin');
+    assert.equal(catalog.getSystemById(system.id), null);
+    const retired = catalog.pathReservations.read({
+      generationId: generation.generationId,
+      erpGuid: generation.erpGuid,
+    });
+    assert.equal(retired.lifecycleState, 'retired');
+    assert.equal(listenerCalled, true);
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
