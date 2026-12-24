@@ -915,7 +915,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     if (!number) throw new ReceivablesError('invoiceNumber is required.', 400, 'INVOICE_NUMBER_REQUIRED');
     const issue = issueDate ? dateOnly(issueDate, 'issueDate') : utcNowIso().slice(0, 10);
     const due = dueDate ? dateOnly(dueDate, 'dueDate') : addDays(issue, customer.paymentTermsDays);
-    const discountDue = discountDueDate ? dateOnly(discountDueDate, 'discountDueDate') : (customer.discountDays > 0 ? addDays(issue, customer.discountDays) : null);
+    const discountDue = discountDueDate ? dateOnly(discountDueDate, 'discountDueDate') : (!isCreditExceptionExecution && customer?.discountDays > 0 ? addDays(issue, customer.discountDays) : null);
     if (due < issue) throw new ReceivablesError('dueDate cannot be earlier than issueDate.', 400, 'INVALID_DUE_DATE');
     if (!Array.isArray(lines) || lines.length === 0 || lines.length > 500) {
       throw new ReceivablesError('Invoice must contain between 1 and 500 lines.', 400, 'INVOICE_LINES_REQUIRED');
@@ -1003,7 +1003,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
         let executionRequest = null;
         if (isCreditExceptionExecution) {
           const executionRequestId = positiveInteger(
-            creditLimitExceptionExecution.requestId, 'creditExceptionRequestId',
+            creditLimitExceptionExecution.creditExceptionRequestId, 'creditExceptionRequestId',
             { min: 1, max: Number.MAX_SAFE_INTEGER }
           );
           executionRequest = getCreditLimitExceptionRequest(ledgerId, executionRequestId);
@@ -1502,7 +1502,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
       traceId: String(traceId || request.traceId || '').slice(0, 128),
       creditLimitExceptionExecution: {
         token: CREDIT_EXCEPTION_EXECUTION_TOKEN,
-        requestId: id,
+        creditExceptionRequestId: id,
         executor,
         requestId: String(operationRequestId || request.requestId || '').slice(0, 120),
         traceId: String(traceId || request.traceId || '').slice(0, 128),
