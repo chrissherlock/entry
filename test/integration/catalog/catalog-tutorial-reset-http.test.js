@@ -124,6 +124,8 @@ test('#658: authenticated tutorial user can reset only the active tutorial syste
     assert.equal(reset.status, 200, `Reset endpoint response: ${resetBody}`);
     const result = JSON.parse(resetBody);
     assert.equal(result.deletedCount, 1);
+    assert.equal(Object.hasOwn(result, 'systems'), false, 'tutorial self-service must not receive the Catalog systems inventory');
+    assert.ok(!resetBody.includes(other.slug), 'the response must not disclose another tutorial system identity');
     assert.equal(catalog.getSystemById(own.id), null);
     assert.ok(catalog.getSystemById(other.id), 'the other tutorial system must remain');
   } finally {
