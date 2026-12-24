@@ -312,6 +312,7 @@ export function createReceivablesApp({
             status: req.query.status || 'PENDING_APPROVAL',
             customerId: req.query.customerId || null,
             limit: req.query.limit || 100,
+            offset: req.query.offset || 0,
           }),
         });
       } catch (err) { handleError(res, req, err); }
