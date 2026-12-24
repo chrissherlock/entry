@@ -969,3 +969,70 @@ test('a cleanup mutation fences a concurrent provisioning attempt against its cl
   );
   api.releaseMutationClaim(cleanupClaim);
 });
+
+
+test('transaction-aware generation transition participates in caller commit and rollback', async (t) => {
+  const dataDir = tempDir();
+  let catalog;
+  t.after(async () => {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  catalog = openCatalog(dataDir);
+  const api = catalog.pathReservations;
+  const generation = api.acquire({
+    operationKey: 'caller-owned-transition',
+    erpGuid: 'erp-caller-owned-transition',
+    targets: targets('systems/caller-owned/books.db'),
+  });
+  api.transition({
+    generationId: generation.generationId,
+    erpGuid: generation.erpGuid,
+    action: 'activate',
+  });
+
+  assert.throws(
+    () => api.transitionInTransaction({
+      generationId: generation.generationId,
+      erpGuid: generation.erpGuid,
+      action: 'cleanup_pending',
+    }),
+    (error) => error.code === 'TRANSACTION_REQUIRED',
+  );
+
+  catalog.catalogDb.exec('BEGIN IMMEDIATE');
+  try {
+    const pending = api.transitionInTransaction({
+      generationId: generation.generationId,
+      erpGuid: generation.erpGuid,
+      action: 'cleanup_pending',
+    });
+    assert.equal(pending.lifecycleState, 'cleanup_pending');
+    assert.equal(catalog.catalogDb.isTransaction, true);
+    catalog.catalogDb.exec('ROLLBACK');
+  } finally {
+    if (catalog.catalogDb.isTransaction) catalog.catalogDb.exec('ROLLBACK');
+  }
+  assert.equal(
+    api.read({ generationId: generation.generationId, erpGuid: generation.erpGuid }).lifecycleState,
+    'active',
+    'caller rollback must roll back both generation and claim state',
+  );
+
+  catalog.catalogDb.exec('BEGIN IMMEDIATE');
+  try {
+    const pending = api.transitionInTransaction({
+      generationId: generation.generationId,
+      erpGuid: generation.erpGuid,
+      action: 'cleanup_pending',
+    });
+    assert.equal(pending.lifecycleState, 'cleanup_pending');
+    catalog.catalogDb.exec('COMMIT');
+  } finally {
+    if (catalog.catalogDb.isTransaction) catalog.catalogDb.exec('ROLLBACK');
+  }
+  const committed = api.read({ generationId: generation.generationId, erpGuid: generation.erpGuid });
+  assert.equal(committed.lifecycleState, 'cleanup_pending');
+  assert.ok(committed.claims.every((claim) => claim.state === 'cleanup_pending'));
+});
