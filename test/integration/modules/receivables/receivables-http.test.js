@@ -908,6 +908,13 @@ test('Receivables approval-required API separates maker and checker and commits 
     assert.equal(missingReason.status, 400);
     assert.equal((await missingReason.json()).code, 'CREDIT_EXCEPTION_REQUEST_REASON_REQUIRED');
 
+    const objectReason = await fetch(`${base}/credit-limit-exception-requests`, {
+      method: 'POST', headers: headers('exception-object-reason'),
+      body: JSON.stringify({ ...invoiceBody(customer.id, 'HTTP-EX-OBJECT-REASON'), reason: { text: 'Must not be coerced into an approval reason.' } }),
+    });
+    assert.equal(objectReason.status, 400);
+    assert.equal((await objectReason.json()).code, 'CREDIT_EXCEPTION_REQUEST_REASON_REQUIRED');
+
     const created = await fetch(`${base}/credit-limit-exception-requests`, {
       method: 'POST', headers: headers('exception-http-request'),
       body: JSON.stringify(invoiceBody(customer.id, 'HTTP-EX-APPROVE-001')),
