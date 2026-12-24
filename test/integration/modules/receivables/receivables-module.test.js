@@ -65,6 +65,10 @@ test('Receivables credit exception schema enforces policy history, ledger owners
     const breach = JSON.stringify([{ limitCents: 10000, projectedExposureCents: 12500, excessCents: 2500 }]);
 
     assert.throws(() => insertRequest.run(
+      1, customerOne, 'EX-INVALID-SNAPSHOT', policyOne, 1, '[]', '[]',
+      'Invalid snapshot shape', 'maker.one', '2026-12-22T00:00:00Z'
+    ), /CHECK constraint failed/);
+    assert.throws(() => insertRequest.run(
       1, customerOne, 'EX-CROSS-LEDGER', policyTwo, 1, snapshot, breach,
       'Cross-ledger policy', 'maker.one', '2026-12-22T00:00:00Z'
     ), /request ledger and version/);
