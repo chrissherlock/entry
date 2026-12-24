@@ -650,3 +650,151 @@ test('Receivables credit policy API requires dedicated capabilities and records 
     receivables.closeAll();
   }
 });
+
+
+test('Receivables invoice API requires server-derived warning capability and replays exact acknowledgement', async () => {
+  let user = { id: 42, username: 'ar.billing', displayName: 'AR Billing', role: 'ar_specialist' };
+  let erpGrant = { operationalRole: 'operator', domainRole: 'ar_billing_clerk' };
+  const app = express();
+  app.use(express.json());
+  const receivables = createReceivablesApp({
+    express,
+    inMemory: true,
+    requireAuth: (req, _res, next) => {
+      req.user = { ...user };
+      if (erpGrant) req.ctx = { erpStore: { getUserGrants: () => ({ modules: { receivables: erpGrant } }) } };
+      next();
+    },
+    requireAppAccess: () => (_req, _res, next) => next(),
+    getLedgerId: () => 7,
+  });
+  app.use('/receivables', receivables);
+  const server = app.listen(0);
+  await new Promise((resolve) => server.once('listening', resolve));
+  const base = `http://127.0.0.1:${server.address().port}/receivables/api/v1`;
+  const today = new Date().toISOString().slice(0, 10);
+  const headers = (key) => ({
+    'Content-Type': 'application/json',
+    'X-Requested-With': 'fetch',
+    ...(key ? { 'Idempotency-Key': key } : {}),
+  });
+  const invoiceBody = (invoiceNumber, reason, warningClaim = false) => ({
+    customerId: customer.id,
+    invoiceNumber,
+    issueDate: today,
+    lines: [{
+      description: 'Credit-limit warning test invoice',
+      quantityMilli: 1000, unitPriceCents: 15000, taxCode: 'GST_FREE',
+    }],
+    creditLimitWarningReason: reason,
+    // This client-supplied flag must be ignored and replaced by the server grant.
+    creditLimitWarningAuthorized: warningClaim,
+  });
+  let customer;
+  try {
+    const customerResponse = await fetch(`${base}/customers`, {
+      method: 'POST', headers: headers(),
+      body: JSON.stringify({
+        customerCode: 'WARN-HTTP-CUSTOMER', legalName: 'Warning HTTP Customer',
+        creditLimitCents: 10000,
+      }),
+    });
+    assert.equal(customerResponse.status, 201);
+    customer = (await customerResponse.json()).customer;
+
+    erpGrant = { operationalRole: 'operator', domainRole: 'credit_analyst' };
+    const policyResponse = await fetch(`${base}/credit-limit-policies`, {
+      method: 'POST', headers: headers('warning-policy-http'),
+      body: JSON.stringify({
+        mode: 'WARN_AND_ACKNOWLEDGE', effectiveFrom: today,
+        reason: 'Enable warning acknowledgement after committee approval',
+      }),
+    });
+    assert.equal(policyResponse.status, 201);
+    assert.equal((await policyResponse.json()).policy.mode, 'WARN_AND_ACKNOWLEDGE');
+
+    erpGrant = { operationalRole: 'operator', domainRole: 'ar_billing_clerk' };
+    const billingCapabilities = await (await fetch(`${base}/workbench/capabilities`)).json();
+    assert.equal(billingCapabilities.canAcknowledgeCreditLimitWarnings, false);
+    const spoofedCapability = await fetch(`${base}/invoices`, {
+      method: 'POST', headers: headers('warning-http-spoofed-capability'),
+      body: JSON.stringify(invoiceBody(
+        'WARN-HTTP-SPOOFED', 'Customer purchase order and exposure reviewed', true,
+      )),
+    });
+    assert.equal(spoofedCapability.status, 403);
+    assert.equal((await spoofedCapability.json()).code, 'CREDIT_LIMIT_WARNING_CAPABILITY_REQUIRED');
+
+    erpGrant = { operationalRole: 'approver', domainRole: 'ar_approver' };
+    const genericApprover = await fetch(`${base}/invoices`, {
+      method: 'POST', headers: headers('warning-http-generic-approver'),
+      body: JSON.stringify(invoiceBody(
+        'WARN-HTTP-APPROVER', 'Generic AR approval is not warning acknowledgement',
+      )),
+    });
+    assert.equal(genericApprover.status, 403);
+    assert.equal((await genericApprover.json()).code, 'CREDIT_LIMIT_WARNING_CAPABILITY_REQUIRED');
+
+    erpGrant = { operationalRole: 'operator', domainRole: 'credit_warning_acknowledger' };
+    const warningCapabilities = await (await fetch(`${base}/workbench/capabilities`)).json();
+    assert.equal(warningCapabilities.canAcknowledgeCreditLimitWarnings, true);
+    assert.equal(warningCapabilities.canManageCreditLimitPolicies, false);
+
+    const missingReason = await fetch(`${base}/invoices`, {
+      method: 'POST', headers: headers('warning-http-no-reason'),
+      body: JSON.stringify(invoiceBody('WARN-HTTP-NO-REASON', '', false)),
+    });
+    assert.equal(missingReason.status, 400);
+    assert.equal((await missingReason.json()).code, 'CREDIT_LIMIT_WARNING_REASON_REQUIRED');
+
+    const acceptedBody = invoiceBody(
+      'WARN-HTTP-ACCEPTED', 'Customer purchase order and group exposure reviewed', false,
+    );
+    const acceptedResponse = await fetch(`${base}/invoices`, {
+      method: 'POST', headers: headers('warning-http-accepted'),
+      body: JSON.stringify(acceptedBody),
+    });
+    assert.equal(acceptedResponse.status, 202);
+    const accepted = await acceptedResponse.json();
+    assert.equal(accepted.invoice.invoiceNumber, 'WARN-HTTP-ACCEPTED');
+    assert.equal(accepted.invoice.totalCents, 15000);
+
+    const replay = await fetch(`${base}/invoices`, {
+      method: 'POST', headers: headers('warning-http-accepted'),
+      body: JSON.stringify(acceptedBody),
+    });
+    assert.equal(replay.status, 202);
+    assert.equal(replay.headers.get('idempotent-replayed'), 'true');
+    assert.deepEqual((await replay.json()).invoice, accepted.invoice);
+
+    const changedReasonReplay = await fetch(`${base}/invoices`, {
+      method: 'POST', headers: headers('warning-http-accepted'),
+      body: JSON.stringify({
+        ...acceptedBody,
+        creditLimitWarningReason: 'Changed reason must not replace the acknowledged evidence',
+      }),
+    });
+    assert.equal(changedReasonReplay.status, 422);
+
+    const outbox = await (await fetch(`${base}/outbox`)).json();
+    assert.equal(outbox.events.length, 1);
+    assert.equal(outbox.events[0].eventType, 'AR_INVOICE_POSTED');
+    const invoices = await (await fetch(`${base}/invoices`)).json();
+    assert.equal(invoices.invoices.length, 1);
+
+    erpGrant = { operationalRole: 'operator', domainRole: 'credit_analyst' };
+    const auditResponse = await fetch(`${base}/audit?subjectType=invoice&subjectId=${accepted.invoice.id}`);
+    assert.equal(auditResponse.status, 200);
+    const audit = (await auditResponse.json()).audit;
+    assert.equal(audit.length, 1);
+    assert.equal(audit[0].action, 'credit_limit.warning.acknowledged');
+    assert.equal(audit[0].actorId, 'user:42');
+    assert.equal(audit[0].reason, acceptedBody.creditLimitWarningReason);
+    assert.equal(audit[0].after.invoice.invoiceNumber, 'WARN-HTTP-ACCEPTED');
+    assert.equal(audit[0].after.creditLimitBreaches[0].creditLimitCents, 10000);
+    assert.equal(audit[0].after.policy.mode, 'WARN_AND_ACKNOWLEDGE');
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    receivables.closeAll();
+  }
+});
