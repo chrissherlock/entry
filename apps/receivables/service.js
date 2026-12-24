@@ -1344,7 +1344,52 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
             },
           });
         }
-        return { invoice: listInvoices(ledgerId, { customerId }).find((row) => row.id === invoiceId), outboxStatus: 'pending' };
+        let approvedRequest = null;
+        if (approvalContext) {
+          const decidedAt = String(now());
+          const changed = db.prepare(`
+            UPDATE ar_credit_exception_requests
+            SET status = 'APPROVED', decided_by = ?, decided_at = ?,
+                decision_reason = ?, invoice_id = ?
+            WHERE ledger_id = ? AND id = ? AND status = 'PENDING_APPROVAL'
+          `).run(
+            approvalContext.checker.id, decidedAt, approvalContext.decisionReason,
+            invoiceId, Number(ledgerId || 1), Number(approvalContext.request.id)
+          );
+          if (Number(changed.changes) !== 1) {
+            throw new ReceivablesError(
+              'The credit-exception request was decided concurrently.',
+              409,
+              'CREDIT_EXCEPTION_REQUEST_NOT_PENDING'
+            );
+          }
+          approvedRequest = getCreditLimitExceptionRequest(ledgerId, approvalContext.request.id);
+          appendOperationalAudit({
+            ledgerId, entityId: cleanEntity, actor: approvalContext.checker,
+            action: 'credit_limit.exception.approved',
+            subjectType: 'credit_limit_exception_request',
+            subjectId: approvalContext.request.id,
+            customerId: Number(customerId),
+            outboxId: Number(outboxInfo.lastInsertRowid),
+            requestId, traceId, reason: approvalContext.decisionReason,
+            before: approvalContext.request,
+            after: {
+              request: approvedRequest,
+              invoiceId,
+              invoiceNumber: number,
+              outboxId: Number(outboxInfo.lastInsertRowid),
+              policy: approvalContext.policy,
+              invoiceIntent: approvalContext.invoiceIntent,
+              creditLimitBreaches: approvalContext.creditLimitBreaches,
+            },
+          });
+        }
+        const invoice = listInvoices(ledgerId, { customerId }).find((row) => row.id === invoiceId);
+        return {
+          ...(approvedRequest ? { request: approvedRequest } : {}),
+          invoice,
+          outboxStatus: 'pending',
+        };
       });
     } catch (err) {
       if (/UNIQUE constraint failed: ar_credit_exception_requests\.ledger_id, ar_credit_exception_requests\.invoice_number/i.test(String(err?.message))) {
