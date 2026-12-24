@@ -19,6 +19,7 @@ test('Issue #783: restore-overwrite fences a failed post-close trust revalidatio
   try {
     cat = createCatalog(dataDir, {
       skipAutoSeed: true,
+      disableTraceStore: true,
       storageTrustAuditor: {
         dataDir,
         auditTargets(targets, { optionalTargets = [] } = {}) {
