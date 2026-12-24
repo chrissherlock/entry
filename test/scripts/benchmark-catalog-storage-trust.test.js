@@ -39,11 +39,15 @@ test('fixture planning rejects an object budget too small for its required struc
 
 test('benchmark CLI accepts an explicit profile and keep flag and rejects unknown options', () => {
   assert.deepEqual(parseBenchmarkArgs(['--profile', 'large', '--keep']), {
-    profileName: 'large', keep: true, help: false,
+    profileName: 'large', inspectionMode: 'batch', keep: true, help: false,
   });
   assert.deepEqual(parseBenchmarkArgs(['--help']), {
-    profileName: 'baseline', keep: false, help: true,
+    profileName: 'baseline', inspectionMode: 'batch', keep: false, help: true,
   });
+  assert.deepEqual(parseBenchmarkArgs(['--profile', 'baseline', '--inspection-mode', 'single']), {
+    profileName: 'baseline', inspectionMode: 'single', keep: false, help: false,
+  });
+  assert.throws(() => parseBenchmarkArgs(['--inspection-mode', 'unsafe']), /requires single or batch/);
   assert.throws(() => parseBenchmarkArgs(['--profile', 'million']), /Unknown benchmark profile/);
   assert.throws(() => parseBenchmarkArgs(['--unknown']), /Unknown benchmark option/);
 });
