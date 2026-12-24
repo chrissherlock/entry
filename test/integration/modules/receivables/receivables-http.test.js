@@ -731,7 +731,7 @@ test('Receivables warning invoice path requires dedicated capability and records
         customerId: customer.id, invoiceNumber: 'HTTP-WARN-ACCEPTED', issueDate: today,
         lines: [{ description: 'Warning acknowledged sale', quantityMilli: 1000, unitPriceCents: 1500, taxCode: 'GST_FREE' }],
         creditLimitWarningReason: 'Credit committee reviewed current group exposure and accepted this invoice risk.',
-        actor: 'different-spoofed-actor',
+        actor: 'caller-spoofed-actor',
       }),
     });
     assert.equal(replay.status, 202);
