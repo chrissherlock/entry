@@ -4,13 +4,31 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createCatalog } from '../../../src/models/catalog/catalog.js';
+import { auditCatalogStorageTargets } from '../../../scripts/catalog-storage-trust.mjs';
 import { openLeasingDatabase } from '../../../apps/leasing/db.js';
 
 test('Database-Per-System Catalog backup (.zip) and restoreSystemFromZip round-trip DB + attachments', async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-zip-restore-test-'));
+  const tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-zip-restore-test-')));
   let cat = null;
+  const previousUmask = process.umask(0o027);
   try {
-    cat = createCatalog(tmpDir);
+    cat = createCatalog(tmpDir, {
+      requireStorageTrust: true,
+      storageTrustAuditor: {
+        dataDir: tmpDir,
+        auditTargets(targets, { optionalTargets = [] } = {}) {
+          return auditCatalogStorageTargets({
+            dataDir: tmpDir,
+            targets,
+            optionalTargets,
+            inspectObject: () => Object.freeze({ verified: true }),
+          });
+        },
+      },
+    });
+    assert.equal(process.umask(), 0o077, 'mandatory-trust Catalog creation must strengthen a permissive inherited umask');
+    assert.equal(fs.statSync(cat.systemsDir).mode & 0o077, 0);
+    assert.equal(fs.statSync(path.join(tmpDir, 'backups')).mode & 0o077, 0);
     const srcSys = cat.createSystem({ name: 'Coffee Cart', currency: 'AUD', provisionModulesNow: false }, 'admin');
     const srcCtx = cat.getSystemContext(srcSys.slug);
     const srcAdmin = srcCtx.auth.listUsers()[0];
@@ -115,6 +133,291 @@ test('Database-Per-System Catalog backup (.zip) and restoreSystemFromZip round-t
 
   } finally {
     await cat?.closeAll();
+    process.umask(previousUmask);
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+
+test('Issue #780: restore-as-new root preflight failure preserves the Catalog and filesystem', async () => {
+  const tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-new-preflight-')));
+  let cat = null;
+  const unsafe = new Error('untrusted Catalog root before restore-as-new');
+  const previousUmask = process.umask();
+  let auditCalls = 0;
+  let rejectNextAudit = false;
+  try {
+    cat = createCatalog(tmpDir, {
+      requireStorageTrust: true,
+      storageTrustAuditor: {
+        dataDir: tmpDir,
+        auditTargets(targets, { optionalTargets = [] } = {}) {
+          auditCalls += 1;
+          assert.deepEqual(targets, [tmpDir]);
+          if (rejectNextAudit) throw unsafe;
+          return auditCatalogStorageTargets({
+            dataDir: tmpDir,
+            targets,
+            optionalTargets,
+            inspectObject: () => Object.freeze({ verified: true }),
+          });
+        },
+      },
+    });
+    const source = cat.createSystem({ name: 'New Restore Source', provisionModulesNow: false }, 'admin');
+    const backup = cat.backupSystemDatabase(source.id, 'admin');
+    const beforeSystems = fs.readdirSync(cat.systemsDir).sort();
+    const beforeCount = cat.listSystems({ includeArchived: true }).length;
+    const callsBeforeRestore = auditCalls;
+    rejectNextAudit = true;
+
+    assert.throws(
+      () => cat.restoreSystemFromZip(backup.buffer, { nameOverride: 'New Restore Target' }, 'admin'),
+      (error) => error === unsafe
+    );
+    assert.equal(auditCalls, callsBeforeRestore + 1, 'restore-as-new must run its root preflight before mutation');
+    assert.equal(cat.listSystems({ includeArchived: true }).length, beforeCount);
+    assert.deepEqual(fs.readdirSync(cat.systemsDir).sort(), beforeSystems);
+  } finally {
+    await cat?.closeAll();
+    process.umask(previousUmask);
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+
+test('Issue #780: restore-as-new refuses a stale destination without deleting its contents', async () => {
+  const tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-new-collision-')));
+  let cat = null;
+  const previousUmask = process.umask();
+  try {
+    cat = createCatalog(tmpDir, {
+      requireStorageTrust: true,
+      storageTrustAuditor: {
+        dataDir: tmpDir,
+        auditTargets(targets, { optionalTargets = [] } = {}) {
+          return auditCatalogStorageTargets({
+            dataDir: tmpDir,
+            targets,
+            optionalTargets,
+            inspectObject: () => Object.freeze({ verified: true }),
+          });
+        },
+      },
+    });
+    const source = cat.createSystem({ name: 'Collision Restore Source', provisionModulesNow: false }, 'admin');
+    const backup = cat.backupSystemDatabase(source.id, 'admin');
+    const staleDir = path.join(cat.systemsDir, 'stale-restore', 'attachments');
+    fs.mkdirSync(staleDir, { recursive: true, mode: 0o700 });
+    const sentinel = path.join(staleDir, 'operator-data.txt');
+    fs.writeFileSync(sentinel, 'must-not-be-deleted');
+    const beforeCount = cat.listSystems({ includeArchived: true }).length;
+
+    assert.throws(
+      () => cat.restoreSystemFromZip(backup.buffer, { nameOverride: 'Stale Restore' }, 'admin'),
+      /Restore-as-new destination already exists; refusing to overwrite Catalog storage/
+    );
+    assert.equal(cat.listSystems({ includeArchived: true }).length, beforeCount);
+    assert.equal(fs.readFileSync(sentinel, 'utf8'), 'must-not-be-deleted');
+    assert.equal(fs.existsSync(path.join(cat.systemsDir, 'stale-restore', 'stale-restore.db')), false);
+  } finally {
+    await cat?.closeAll();
+    process.umask(previousUmask);
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+
+test('Issue #780: restore-overwrite preflight failure preserves the target system', async () => {
+  const tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-preflight-')));
+  let cat = null;
+  const unsafe = new Error('unsafe restore destination descendant');
+  try {
+    cat = createCatalog(tmpDir, {
+      storageTrustAuditor: {
+        auditTargets(targets) {
+          assert.ok(targets.length > 4, 'restore preflight must include all destinations and sidecars');
+          throw unsafe;
+        },
+      },
+    });
+    const source = cat.createSystem({ name: 'Restore Source', provisionModulesNow: false }, 'admin');
+    const target = cat.createSystem({ name: 'Restore Target', provisionModulesNow: false }, 'admin');
+    const backup = cat.backupSystemDatabase(source.id, 'admin');
+    const targetDbPath = path.join(tmpDir, 'systems', target.dbFilename);
+    const before = fs.readFileSync(targetDbPath);
+    let listenerCalled = false;
+    cat.onSystemDeleted(() => { listenerCalled = true; });
+
+    assert.throws(
+      () => cat.restoreSystemFromZip(backup.buffer, { overwriteSystemId: target.id }, 'admin'),
+      (error) => error === unsafe
+    );
+    assert.ok(cat.getSystemById(target.id), 'target Catalog row must remain');
+    assert.deepEqual(fs.readFileSync(targetDbPath), before, 'target database must remain unchanged');
+    assert.equal(listenerCalled, false, 'context/listener invalidation must not happen before preflight');
+    assert.equal(
+      fs.readdirSync(cat.systemsDir).some((name) => name.startsWith(`${target.dbFilename}.pre-restore-`)),
+      false,
+      'pre-restore backup must not be created before preflight succeeds'
+    );
+  } finally {
+    await cat?.closeAll();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+
+test('Issue #780: restore-overwrite validates an exact manifest again after closing the target context', async () => {
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-exact-revalidation-')));
+  let cat = null;
+  let auditCalls = 0;
+  const auditTargetSets = new Map();
+  const previousUmask = process.umask();
+  try {
+    cat = createCatalog(dataDir, {
+      requireStorageTrust: true,
+      storageTrustAuditor: {
+        dataDir,
+        auditTargets(targets, { optionalTargets = [] } = {}) {
+          auditCalls += 1;
+          const targetSetKey = JSON.stringify([...targets].sort());
+          auditTargetSets.set(targetSetKey, (auditTargetSets.get(targetSetKey) || 0) + 1);
+          return auditCatalogStorageTargets({
+            dataDir,
+            targets,
+            optionalTargets,
+            inspectObject: () => Object.freeze({ verified: true }),
+          });
+        },
+      },
+    });
+    const source = cat.createSystem({ name: 'Exact Restore Source', provisionModulesNow: false }, 'admin');
+    const target = cat.createSystem({ name: 'Exact Restore Target', provisionModulesNow: false }, 'admin');
+    const backup = cat.backupSystemDatabase(source.id, 'admin');
+    const restored = cat.restoreSystemFromZip(
+      backup.buffer,
+      { overwriteSystemId: target.id },
+      'admin'
+    );
+    assert.equal(restored.mode, 'overwrite');
+    assert.ok([...auditTargetSets.entries()].some(([key, count]) => JSON.parse(key).length > 1 && count >= 2), 'the same complete restore target set must be audited before and after context closure');
+    assert.ok(cat.getSystemById(target.id));
+  } finally {
+    await cat?.closeAll();
+    process.umask(previousUmask);
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+
+test('Issue #780: restore-overwrite refuses an existing pre-restore backup destination without changing target data', async () => {
+  const tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-backup-collision-')));
+  let cat = null;
+  const previousUmask = process.umask();
+  const originalNow = Date.now;
+  try {
+    cat = createCatalog(tmpDir, {
+      skipAutoSeed: true,
+      requireStorageTrust: true,
+      storageTrustAuditor: {
+        dataDir: tmpDir,
+        auditTargets(targets, { optionalTargets = [] } = {}) {
+          return auditCatalogStorageTargets({
+            dataDir: tmpDir,
+            targets,
+            optionalTargets,
+            inspectObject: () => Object.freeze({ verified: true }),
+          });
+        },
+      },
+    });
+    const source = cat.createSystem({ name: 'Backup Collision Source', provisionModulesNow: false });
+    const backup = cat.backupSystemDatabase(source.id, 'admin');
+    const target = cat.createSystem({ name: 'Backup Collision Target', provisionModulesNow: false });
+    const targetAttachments = path.join(cat.systemsDir, target.attachmentsDirname);
+    const attachmentSentinel = path.join(targetAttachments, 'keep-me.txt');
+    fs.writeFileSync(attachmentSentinel, 'target attachment must survive');
+
+    Date.now = () => 123456789;
+    const backupCollisionPath = path.join(cat.systemsDir, `${target.dbFilename}.pre-restore-123456789.bak`);
+    fs.writeFileSync(backupCollisionPath, 'operator backup must survive');
+
+    assert.throws(
+      () => cat.restoreSystemFromZip(backup.buffer, { overwriteSystemId: target.id }, 'admin'),
+      /Pre-restore backup destination already exists; refusing to overwrite/
+    );
+    assert.equal(fs.readFileSync(backupCollisionPath, 'utf8'), 'operator backup must survive');
+    assert.equal(fs.readFileSync(attachmentSentinel, 'utf8'), 'target attachment must survive');
+  } finally {
+    Date.now = originalNow;
+    await cat?.closeAll();
+    process.umask(previousUmask);
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+
+test('Issue #780 AC-16.9: restore-overwrite recreates removed attachment and satellite directories component-by-component', async () => {
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-recreate-dirs-')));
+  let cat = null;
+  const previousUmask = process.umask();
+  try {
+    cat = createCatalog(dataDir, {
+      requireStorageTrust: true,
+      storageTrustAuditor: {
+        dataDir,
+        auditTargets(targets, { optionalTargets = [] } = {}) {
+          return auditCatalogStorageTargets({
+            dataDir,
+            targets,
+            optionalTargets,
+            inspectObject: () => Object.freeze({ verified: true }),
+          });
+        },
+      },
+    });
+
+    const source = cat.createSystem({ name: 'Directory Recreation Source', provisionModulesNow: false }, 'admin');
+    cat.provisionErpModules(source.id, ['leases'], 'admin');
+    const sourceAttachmentRoot = path.join(cat.systemsDir, source.attachmentsDirname);
+    const nestedAttachment = path.join(sourceAttachmentRoot, 'receipts', '2026', 'receipt.bin');
+    fs.mkdirSync(path.dirname(nestedAttachment), { recursive: true });
+    const attachmentBytes = Buffer.from('nested restore attachment survives directory recreation');
+    fs.writeFileSync(nestedAttachment, attachmentBytes);
+
+    const backup = cat.backupSystemDatabase(source.id, 'admin');
+    const target = cat.createSystem({ name: 'Directory Recreation Target', provisionModulesNow: false }, 'admin');
+    const targetAttachmentRoot = path.join(cat.systemsDir, target.attachmentsDirname);
+    const targetSatelliteRoot = path.join(dataDir, 'apps', 'leasing');
+
+    // Simulate optional restore destinations that disappeared after normal
+    // system creation. The source DB is no longer needed after the backup.
+    fs.rmSync(targetAttachmentRoot, { recursive: true, force: true });
+    fs.rmSync(path.join(targetSatelliteRoot, `${target.slug}.db`), { force: true });
+    fs.rmSync(targetSatelliteRoot, { recursive: true, force: true });
+
+    const restored = cat.restoreSystemFromZip(
+      backup.buffer,
+      { overwriteSystemId: target.id },
+      'admin'
+    );
+
+    assert.equal(restored.mode, 'overwrite');
+    assert.deepEqual(
+      fs.readFileSync(path.join(targetAttachmentRoot, 'receipts', '2026', 'receipt.bin')),
+      attachmentBytes,
+      'nested attachment parents and file must be recreated after the old attachment tree is removed'
+    );
+    assert.ok(fs.statSync(targetAttachmentRoot).isDirectory());
+    assert.ok(fs.statSync(path.join(targetAttachmentRoot, 'receipts')).isDirectory());
+    assert.ok(fs.statSync(path.join(targetAttachmentRoot, 'receipts', '2026')).isDirectory());
+    assert.ok(fs.statSync(targetSatelliteRoot).isDirectory(), 'missing satellite directory must be recreated');
+    assert.ok(fs.statSync(path.join(targetSatelliteRoot, `${target.slug}.db`)).isFile());
+    assert.equal(fs.statSync(targetSatelliteRoot).mode & 0o077, 0, 'recreated satellite directory must remain private');
+  } finally {
+    await cat?.closeAll();
+    process.umask(previousUmask);
+    fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });

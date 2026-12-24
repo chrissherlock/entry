@@ -141,7 +141,7 @@ export function inspectMacOSDataPathObject({
     }
   }
   inspectAcl(target, { runner, uid, username, stickyAncestor, objectType });
-  return Object.freeze({ target, objectType, uid: stat.uid, gid: stat.gid, mode: stat.mode });
+  return Object.freeze({ verified: true, target, objectType, uid: stat.uid, gid: stat.gid, mode: stat.mode });
 }
 
 /**

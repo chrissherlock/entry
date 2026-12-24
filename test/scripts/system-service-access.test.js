@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { verifySystemServiceAccess } from '../../scripts/verify-system-service-access.mjs';
 
 function fixture(t) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-service-access-'));
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-service-access-')));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   fs.mkdirSync(path.join(root, 'scripts'));
   fs.mkdirSync(path.join(root, 'node_modules'));

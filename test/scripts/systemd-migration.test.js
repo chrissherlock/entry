@@ -54,7 +54,7 @@ function unit(values = {}) {
 }
 
 function fixture(t, options = {}) {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-systemd-migration-'));
+  const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-systemd-migration-')));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const unitPath = path.join(directory, 'entry.service');
   const previousBytes = Buffer.from('[Service]\nUser=old-entry\n');

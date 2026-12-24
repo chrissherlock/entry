@@ -31,7 +31,6 @@ import {
   runInTransaction,
   utcNowIso,
   verifySetupTokenHash,
-  writeFirstRunSetupTokenFile,
 } from '../ledger/db.js';
 import {
   validatePasswordPolicy,
@@ -442,10 +441,52 @@ export function buildSystemContext(db, { taxOptions = {} } = {}) {
 }
 
 export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
+  const hasStorageTrustAuditor = typeof options.storageTrustAuditor?.auditTargets === 'function';
+  if (options.requireStorageTrust === true && !hasStorageTrustAuditor) {
+    throw new Error('Catalog storage trust is required but no storage trust auditor was supplied.');
+  }
+  const nodeEnvironment = String(process.env.NODE_ENV || 'development').trim().toLowerCase();
+  if (nodeEnvironment === 'production'
+    && (options.requireStorageTrust !== true || !hasStorageTrustAuditor)) {
+    throw new Error('Production Catalog creation requires a storage trust auditor and mandatory trust enforcement.');
+  }
   const taxOptions = options.taxOptions && typeof options.taxOptions === 'object' ? options.taxOptions : {};
   const resolvedDataDir = path.resolve(dataDir);
-  fs.mkdirSync(resolvedDataDir, { recursive: true });
+  let factoryRootManifest = null;
+  if (options.requireStorageTrust === true) {
+    let dataDirStat;
+    try {
+      dataDirStat = fs.lstatSync(resolvedDataDir);
+    } catch (error) {
+      if (error.code === 'ENOENT') {
+        throw new Error('Mandatory Catalog storage trust requires DATA_DIR to be verified and created before createCatalog().');
+      }
+      throw error;
+    }
+    if (dataDirStat.isSymbolicLink() || !dataDirStat.isDirectory()) {
+      throw new Error('Mandatory Catalog storage trust requires an existing, non-symlink DATA_DIR directory.');
+    }
+  } else {
+    // Non-production direct factory callers still create private Catalog storage.
+    process.umask(process.umask() | 0o077);
+    fs.mkdirSync(resolvedDataDir, { recursive: true });
+  }
   const canonicalDataDir = fs.realpathSync(resolvedDataDir);
+  if (options.requireStorageTrust === true
+    && options.storageTrustAuditor.dataDir !== canonicalDataDir) {
+    throw new Error('Mandatory Catalog storage trust auditor must be bound to the exact canonical DATA_DIR.');
+  }
+  if (options.requireStorageTrust === true) {
+    factoryRootManifest = options.storageTrustAuditor.auditTargets([canonicalDataDir]);
+    if (!hasCompleteStorageTrustManifest([canonicalDataDir], [], factoryRootManifest)) {
+      throw new Error('A complete DATA_DIR trust manifest is required before createCatalog() can create or open Catalog storage.');
+    }
+  }
+  if (options.requireStorageTrust === true) {
+    // Keep every runtime-created Catalog path private even when createCatalog()
+    // is called outside the normal process entrypoint.
+    process.umask(process.umask() | 0o077);
+  }
   const catalogStoragePath = (relativePath, label) =>
     resolveCatalogStoragePath(canonicalDataDir, relativePath, label);
   const catalogDatabasePath = (relativePath, label) => {
@@ -459,8 +500,14 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   const backupsDir = catalogStoragePath('backups', 'Catalog backups directory');
   const catalogDbPath = catalogDatabasePath('catalog.db', 'Catalog database path');
   catalogStoragePath('.first-run-setup-token', 'First-run setup token path');
-  fs.mkdirSync(systemsDir, { recursive: true });
-  fs.mkdirSync(backupsDir, { recursive: true });
+  const factoryVerifiedDirectories = factoryRootManifest
+    ? new Set(factoryRootManifest.manifest
+      .filter((entry) => entry.objectType === 'directory')
+      .map((entry) => entry.path))
+    : null;
+  const factoryCreatedDirectories = [];
+  ensureNewCatalogDirectory(systemsDir, factoryVerifiedDirectories, factoryCreatedDirectories);
+  ensureNewCatalogDirectory(backupsDir, factoryVerifiedDirectories, factoryCreatedDirectories);
   let traceStore = null;
   const traceConfig = resolveTraceConfig(options.traceConfig);
   // Keep durable diagnostics optional for focused fixtures that do not test persistence.
@@ -1253,7 +1300,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         initialSetupToken = rawToken;
         if (options.writeSetupTokenFile !== false) {
           catalogStoragePath('.first-run-setup-token', 'First-run setup token path');
-          setupTokenFilePath = writeFirstRunSetupTokenFile(canonicalDataDir, rawToken);
+          setupTokenFilePath = catalogStoragePath('.first-run-setup-token', 'First-run setup token path');
+          writeNewCatalogFile(setupTokenFilePath, Buffer.from(`${rawToken}\n`, 'utf8'), 'First-run setup token');
         }
       } else {
         const candidatePath = catalogStoragePath('.first-run-setup-token', 'First-run setup token path');
@@ -1289,6 +1337,34 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       throw new LedgerError(policy.error, 400);
     }
 
+    const tokenPath = setupTokenFilePath || catalogStoragePath('.first-run-setup-token', 'First-run setup token path');
+    let tokenIdentity = null;
+    if (catalogPathExists(tokenPath)) {
+      const rootStat = fs.lstatSync(canonicalDataDir);
+      const tokenStat = fs.lstatSync(tokenPath);
+      if (rootStat.isSymbolicLink() || !rootStat.isDirectory()
+        || tokenStat.isSymbolicLink() || !tokenStat.isFile()) {
+        throw new LedgerError('First-run setup token path changed to an unsafe filesystem object.', 409);
+      }
+      if (options.requireStorageTrust === true) {
+        const tokenManifest = options.storageTrustAuditor.auditTargets([canonicalDataDir]);
+        if (!hasCompleteStorageTrustManifest([canonicalDataDir], [], tokenManifest)
+          || !tokenManifest.manifest.some((entry) => entry.path === tokenPath && entry.objectType === 'file')) {
+          throw new Error('A complete DATA_DIR trust manifest covering the first-run setup token is required.');
+        }
+      }
+      tokenIdentity = {
+        rootDev: rootStat.dev,
+        rootIno: rootStat.ino,
+        tokenDev: tokenStat.dev,
+        tokenIno: tokenStat.ino,
+        tokenMode: tokenStat.mode,
+        tokenUid: tokenStat.uid,
+        tokenGid: tokenStat.gid,
+        tokenDigest: crypto.createHash('sha256').update(fs.readFileSync(tokenPath)).digest('hex'),
+      };
+    }
+
     const nowIso = utcNowIso();
     let userId;
     catalogDb.exec('BEGIN IMMEDIATE;');
@@ -1316,11 +1392,19 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       throw err;
     }
 
-    const tokenPath = setupTokenFilePath || catalogStoragePath('.first-run-setup-token', 'First-run setup token path');
-    try {
-      fs.rmSync(tokenPath, { force: true });
-    } catch {
-      // ignore
+    if (tokenIdentity && catalogPathExists(tokenPath)) {
+      const rootStat = fs.lstatSync(canonicalDataDir);
+      const tokenStat = fs.lstatSync(tokenPath);
+      if (rootStat.isSymbolicLink() || !rootStat.isDirectory()
+        || rootStat.dev !== tokenIdentity.rootDev || rootStat.ino !== tokenIdentity.rootIno
+        || tokenStat.isSymbolicLink() || !tokenStat.isFile()
+        || tokenStat.dev !== tokenIdentity.tokenDev || tokenStat.ino !== tokenIdentity.tokenIno
+        || tokenStat.mode !== tokenIdentity.tokenMode
+        || tokenStat.uid !== tokenIdentity.tokenUid || tokenStat.gid !== tokenIdentity.tokenGid
+        || crypto.createHash('sha256').update(fs.readFileSync(tokenPath)).digest('hex') !== tokenIdentity.tokenDigest) {
+        throw new LedgerError('First-run setup token changed after preflight; refusing to remove it.', 409);
+      }
+      fs.unlinkSync(tokenPath);
     }
     setupTokenFilePath = null;
     initialSetupToken = null;
@@ -1918,17 +2002,43 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     if (!ctx || !sys || ctx.erpStore) return ctx;
     const { erpDbPath } = getSystemPaths(sys);
     if (erpDbPath) {
-      const erpDb = openErpDatabase(erpDbPath);
-      ctx.erpStore = createErpStore(erpDb, {
-        erpGuid: sys.erpGuid,
-        systemSlug: sys.slug,
-        systemName: sys.name,
-        booksDb: ctx.db,
-        modules: sys.modules,
+      // This helper is reached by many Catalog callers, not only the explicit
+      // module-provisioning workflow. Protect every lazy ERP open/create path.
+      const trustPlan = preflightModuleProvisioningStorage(sys, [], {
+        includeSystemDatabaseSidecars: false,
       });
-      if (!sys.erpMigrated) {
-        catalogDb.prepare('UPDATE systems SET erp_migrated = 1 WHERE id = ?').run(sys.id);
-        sys.erpMigrated = true;
+      const erpSidecarsAbsentBeforeOpen = [
+        `${erpDbPath}-wal`,
+        `${erpDbPath}-shm`,
+        `${erpDbPath}-journal`,
+      ].filter((sidecar) => !catalogPathExists(sidecar));
+      let erpDb = null;
+      try {
+        erpDb = openErpDatabase(erpDbPath);
+        ctx.erpStore = createErpStore(erpDb, {
+          erpGuid: sys.erpGuid,
+          systemSlug: sys.slug,
+          systemName: sys.name,
+          booksDb: ctx.db,
+          modules: sys.modules,
+        });
+        if (!sys.erpMigrated) {
+          catalogDb.prepare('UPDATE systems SET erp_migrated = 1 WHERE id = ?').run(sys.id);
+          sys.erpMigrated = true;
+        }
+      } catch (error) {
+        try {
+          erpDb?.close();
+        } catch {
+          // Preserve the original ERP context-opening failure.
+        }
+        for (const sidecar of erpSidecarsAbsentBeforeOpen) {
+          if (catalogPathExists(sidecar) && !trustPlan.createdFiles.includes(sidecar)) {
+            trustPlan.createdFiles.push(sidecar);
+          }
+        }
+        rollbackNewCatalogPaths(trustPlan.createdFiles, trustPlan.createdDirectories);
+        throw error;
       }
     }
     return ctx;
@@ -1945,17 +2055,49 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       contextCache.delete(sys.slug);
       contextCache.set(sys.slug, entry);
       entry.ctx.system = sys;
-      attachErpStoreToContext(entry.ctx, sys);
-      return entry.ctx;
+      try {
+        attachErpStoreToContext(entry.ctx, sys);
+        return entry.ctx;
+      } catch (error) {
+        closeSystemContext(sys.slug);
+        throw error;
+      }
     }
     pruneContextCache();
+    // Validate the complete Books/ERP/attachment storage set before
+    // createDatabase() can create or open any tenant path.
+    const storagePlan = preflightModuleProvisioningStorage(sys, [], {
+      includeSystemDatabaseSidecars: true,
+    });
     const { dbPath, attachmentsDir } = getSystemPaths(sys);
-    const db = createDatabase(dbPath, { attachmentsDir, writeSetupTokenFile: false });
-    const ctx = buildSystemContext(db, { taxOptions });
-    attachErpStoreToContext(ctx, sys);
-    ctx.system = sys;
-    contextCache.set(sys.slug, { ctx, lastAccess: Date.now() });
-    return ctx;
+    let db = null;
+    let ctx = null;
+    try {
+      db = createDatabase(dbPath, { attachmentsDir, writeSetupTokenFile: false });
+      ctx = buildSystemContext(db, { taxOptions });
+      attachErpStoreToContext(ctx, sys);
+      ctx.system = sys;
+      contextCache.set(sys.slug, { ctx, lastAccess: Date.now() });
+      return ctx;
+    } catch (error) {
+      try {
+        ctx?.erpStore?.close?.();
+      } catch {
+        // Preserve the original context-opening failure.
+      }
+      try {
+        db?.close();
+      } catch {
+        // Preserve the original context-opening failure.
+      }
+      for (const sidecar of storagePlan.sidecarsToClean) {
+        if (catalogPathExists(sidecar) && !storagePlan.createdFiles.includes(sidecar)) {
+          storagePlan.createdFiles.push(sidecar);
+        }
+      }
+      rollbackNewCatalogPaths(storagePlan.createdFiles, storagePlan.createdDirectories);
+      throw error;
+    }
   }
 
   function closeSystemContext(slug) {
@@ -1972,14 +2114,217 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     }
   }
 
+  function catalogPathExists(target) {
+    try {
+      fs.lstatSync(target);
+      return true;
+    } catch (error) {
+      if (error.code === 'ENOENT') return false;
+      throw error;
+    }
+  }
+
+  function preflightNewSystemDestinations({
+    slug,
+    dbPath,
+    attachmentsDir,
+    additionalDirectories = [],
+    additionalAbsentDirectories = [],
+    additionalAbsentFiles = [],
+    additionalDatabasePaths = [],
+    label,
+  }) {
+    const systemDir = catalogStoragePath(`systems/${slug}`, `${label} system directory`);
+    const databasePaths = [dbPath, ...additionalDatabasePaths];
+    const sidecars = databasePaths.flatMap((databasePath) => [
+      `${databasePath}-wal`,
+      `${databasePath}-shm`,
+      `${databasePath}-journal`,
+    ]);
+    let verifiedDirectories = null;
+    if (options.requireStorageTrust === true) {
+      const rootManifest = options.storageTrustAuditor.auditTargets([canonicalDataDir]);
+      if (!hasCompleteStorageTrustManifest([canonicalDataDir], [], rootManifest)) {
+        throw new Error(`A complete DATA_DIR trust manifest is required before ${label.toLowerCase()} can create Catalog storage.`);
+      }
+      verifiedDirectories = new Set(rootManifest.manifest
+        .filter((entry) => entry.objectType === 'directory')
+        .map((entry) => entry.path));
+    }
+    for (const destination of [systemDir, ...additionalAbsentDirectories, ...additionalAbsentFiles, ...databasePaths, ...sidecars, attachmentsDir]) {
+      if (catalogPathExists(destination)) {
+        throw new LedgerError(`${label} destination already exists; refusing to adopt or overwrite Catalog storage: ${destination}`, 409);
+      }
+    }
+    return {
+      systemDir,
+      additionalDirectories,
+      additionalAbsentDirectories,
+      additionalAbsentFiles,
+      databasePaths,
+      sidecars,
+      verifiedDirectories,
+      createdDirectories: [],
+      createdFiles: [],
+    };
+  }
+
+  function ensureNewCatalogDirectory(target, verifiedDirectories, createdDirectories) {
+    const relative = path.relative(canonicalDataDir, target);
+    if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) {
+      throw new LedgerError('New Catalog directory is outside the canonical DATA_DIR.', 409);
+    }
+    let current = canonicalDataDir;
+    for (const component of relative.split(path.sep).filter(Boolean)) {
+      current = path.join(current, component);
+      if (catalogPathExists(current)) {
+        const stat = fs.lstatSync(current);
+        if (stat.isSymbolicLink() || !stat.isDirectory()) {
+          throw new LedgerError('A Catalog directory parent changed filesystem type: ' + current, 409);
+        }
+        if (verifiedDirectories
+          && !verifiedDirectories.has(current)
+          && !createdDirectories.includes(current)) {
+          throw new LedgerError('A Catalog directory was neither present in the preflight trust manifest nor created by this operation: ' + current, 409);
+        }
+        continue;
+      }
+      // Single-component creation prevents recursive mkdir from adopting a
+      // path that appeared after the trust preflight.
+      fs.mkdirSync(current, { mode: 0o700 });
+      createdDirectories.push(current);
+    }
+  }
+
+  function reserveNewCatalogDatabase(dbPath, createdFiles) {
+    const fd = fs.openSync(dbPath, 'wx', 0o600);
+    fs.closeSync(fd);
+    createdFiles.push(dbPath);
+  }
+
+  function writeNewCatalogFile(target, data, label) {
+    const parent = path.dirname(target);
+    const parentStat = fs.lstatSync(parent);
+    if (parentStat.isSymbolicLink() || !parentStat.isDirectory()) {
+      throw new LedgerError(`${label} parent is not a trusted directory: ${parent}`, 409);
+    }
+    if (options.requireStorageTrust === true) {
+      const rootManifest = options.storageTrustAuditor.auditTargets([canonicalDataDir]);
+      if (!hasCompleteStorageTrustManifest([canonicalDataDir], [], rootManifest)
+        || !rootManifest.manifest.some((entry) => entry.path === parent && entry.objectType === 'directory')) {
+        throw new Error(`A complete DATA_DIR trust manifest covering the ${label.toLowerCase()} parent is required.`);
+      }
+    }
+    if (catalogPathExists(target)) {
+      throw new LedgerError(`${label} destination already exists; refusing to overwrite: ${target}`, 409);
+    }
+    let fd = null;
+    let created = false;
+    let writeError = null;
+    try {
+      fd = fs.openSync(target, 'wx', 0o600);
+      created = true;
+      fs.writeFileSync(fd, data);
+    } catch (error) {
+      writeError = error;
+    }
+    if (fd !== null) {
+      try {
+        fs.closeSync(fd);
+      } catch (error) {
+        if (!writeError) writeError = error;
+      }
+    }
+    if (writeError) {
+      if (created) fs.rmSync(target, { force: true });
+      throw writeError;
+    }
+  }
+
+  function rollbackNewCatalogPaths(createdFiles, createdDirectories) {
+    for (const file of [...createdFiles].reverse()) fs.rmSync(file, { force: true });
+    for (const directory of [...createdDirectories].reverse()) {
+      try {
+        fs.rmdirSync(directory);
+      } catch {
+        // Remove only directories created by this attempt, and only when empty.
+      }
+    }
+  }
+
+  function preflightModuleProvisioningStorage(sys, moduleTypes) {
+    let verifiedDirectories = null;
+    if (options.requireStorageTrust === true) {
+      const rootManifest = options.storageTrustAuditor.auditTargets([canonicalDataDir]);
+      if (!hasCompleteStorageTrustManifest([canonicalDataDir], [], rootManifest)) {
+        throw new Error('A complete DATA_DIR trust manifest is required before ERP module provisioning.');
+      }
+      verifiedDirectories = new Set(rootManifest.manifest
+        .filter((entry) => entry.objectType === 'directory')
+        .map((entry) => entry.path));
+    }
+
+    const paths = getSystemPaths(sys);
+    const plan = {
+      verifiedDirectories,
+      createdDirectories: [],
+      createdFiles: [],
+      databasePaths: [],
+    };
+    try {
+      const assertRegularFileOrAbsent = (target, label, required = false) => {
+        if (!catalogPathExists(target)) {
+          if (required) throw new LedgerError(`${label} is missing; refusing to create or adopt a replacement during module provisioning: ${target}`, 409);
+          return false;
+        }
+        const stat = fs.lstatSync(target);
+        if (stat.isSymbolicLink() || !stat.isFile()) {
+          throw new LedgerError(`${label} is not a regular non-symlink file: ${target}`, 409);
+        }
+        return true;
+      };
+      assertRegularFileOrAbsent(paths.dbPath, 'Books database', true);
+      ensureNewCatalogDirectory(paths.attachmentsDir, verifiedDirectories, plan.createdDirectories);
+      if (paths.erpDbPath) {
+        ensureNewCatalogDirectory(paths.erpDir, verifiedDirectories, plan.createdDirectories);
+        if (!assertRegularFileOrAbsent(paths.erpDbPath, 'ERP database')) {
+          reserveNewCatalogDatabase(paths.erpDbPath, plan.createdFiles);
+        }
+        plan.databasePaths.push(paths.erpDbPath);
+      }
+
+      for (const moduleType of moduleTypes) {
+        const storageDir = moduleType === 'leases' ? 'leasing' : moduleType;
+        const dbFile = catalogDatabasePath(`apps/${storageDir}/${sys.slug}.db`, 'Module database path');
+        ensureNewCatalogDirectory(path.dirname(dbFile), verifiedDirectories, plan.createdDirectories);
+        if (!assertRegularFileOrAbsent(dbFile, 'Satellite module database')) {
+          reserveNewCatalogDatabase(dbFile, plan.createdFiles);
+        }
+        plan.databasePaths.push(dbFile);
+      }
+
+      plan.databasePaths.unshift(paths.dbPath);
+      for (const databasePath of plan.databasePaths) {
+        for (const suffix of ['-wal', '-shm', '-journal']) {
+          const sidecar = `${databasePath}${suffix}`;
+          assertRegularFileOrAbsent(sidecar, 'SQLite sidecar');
+        }
+      }
+      return plan;
+    } catch (error) {
+      rollbackNewCatalogPaths(plan.createdFiles, plan.createdDirectories);
+      throw error;
+    }
+  }
+
   function generateUniqueSlug(name) {
     const base = slugifySystemName(name);
     let candidate = base;
     let i = 2;
-    while (
-      getSystemBySlug(candidate) ||
-      fs.existsSync(catalogDatabasePath(`systems/${candidate}.db`, 'Books database path'))
-    ) {
+    // Filesystem collisions are rejected by preflightNewSystemDestinations().
+    // Do not silently choose a different slug when an unregistered stale DB
+    // already occupies the requested destination.
+    while (getSystemBySlug(candidate)) {
       candidate = `${base}-${i}`;
       i++;
     }
@@ -2088,7 +2433,24 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const attachmentsDirname = path.posix.join(slug, 'attachments');
     const dbPath = catalogDatabasePath(`systems/${dbFilename}`, 'Books database path');
     const attachmentsDir = catalogStoragePath(`systems/${attachmentsDirname}`, 'Attachments directory');
-
+    const erpGuid = crypto.randomUUID();
+    const erpDbFilename = `erps/${erpGuid}/erp.db`;
+    const erpDir = catalogStoragePath(`erps/${erpGuid}`, 'New ERP directory');
+    const erpDbPath = catalogDatabasePath(erpDbFilename, 'New ERP database path');
+    const validModuleTypes = ERP_MODULE_TYPES.filter((moduleType) => moduleType !== 'books');
+    const modulesToProvision = provisionModulesNow === false
+      ? []
+      : [...new Set(Array.isArray(enabledModules)
+        ? enabledModules.map((moduleType) => String(moduleType || '').trim().toLowerCase()).filter((moduleType) => validModuleTypes.includes(moduleType))
+        : ['leases', 'loans', 'stock', 'payroll'])];
+    const moduleDatabasePaths = modulesToProvision.map((moduleType) => {
+      const storageDir = moduleType === 'leases' ? 'leasing' : moduleType;
+      return catalogDatabasePath(`apps/${storageDir}/${slug}.db`, 'New satellite module database path');
+    });
+    const moduleDirectories = modulesToProvision.map((moduleType) => {
+      const storageDir = moduleType === 'leases' ? 'leasing' : moduleType;
+      return catalogStoragePath(`apps/${storageDir}`, 'Satellite module storage directory');
+    });
     // Validate initialAdmin (Master System Administrator with Admin Duties) before creating files on disk
     const ALLOWED_MASTER_ADMIN_ROLES = new Set(['admin', 'it_admin', 'security_admin']);
     let adminSpec = null;
@@ -2148,8 +2510,28 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       };
     }
 
-    const db = createDatabase(dbPath, { attachmentsDir, writeSetupTokenFile: false, skipEnvInitialAdmin: true });
+    let createPlan = null;
+    let db = null;
+    let ctx = null;
     try {
+      createPlan = preflightNewSystemDestinations({
+        slug,
+        dbPath,
+        attachmentsDir,
+        additionalDirectories: moduleDirectories,
+        additionalAbsentDirectories: [erpDir],
+        additionalDatabasePaths: [erpDbPath, ...moduleDatabasePaths],
+        label: 'New system creation',
+      });
+      ensureNewCatalogDirectory(createPlan.systemDir, createPlan.verifiedDirectories, createPlan.createdDirectories);
+      ensureNewCatalogDirectory(attachmentsDir, createPlan.verifiedDirectories, createPlan.createdDirectories);
+      ensureNewCatalogDirectory(erpDir, createPlan.verifiedDirectories, createPlan.createdDirectories);
+      for (const moduleDirectory of createPlan.additionalDirectories) {
+        ensureNewCatalogDirectory(moduleDirectory, createPlan.verifiedDirectories, createPlan.createdDirectories);
+      }
+      reserveNewCatalogDatabase(dbPath, createPlan.createdFiles);
+      reserveNewCatalogDatabase(erpDbPath, createPlan.createdFiles);
+      db = createDatabase(dbPath, { attachmentsDir, writeSetupTokenFile: false, skipEnvInitialAdmin: true });
       // Apply global catalog regional defaults to the new system's system_settings
       db.prepare(
         `UPDATE system_settings
@@ -2324,7 +2706,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         }
       }
 
-      const ctx = buildSystemContext(db, { taxOptions });
+      ctx = buildSystemContext(db, { taxOptions });
       // Post opening balances if provided
       if (Array.isArray(openingBalances) && openingBalances.length > 0) {
         const sysAccounts = ctx.ledger.listAccounts(1);
@@ -2362,6 +2744,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         name: cleanName,
         dbFilename,
         attachmentsDirname,
+        erpGuid,
+        erpDbFilename,
         currency: ledgerMeta.currency,
         accountingMethod: ledgerMeta.accountingMethod,
         fiscalYearStart: ledgerMeta.fiscalYearStart,
@@ -2388,6 +2772,14 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         } catch {
           // Non-fatal: module DBs can still be provisioned on demand
         }
+        // The initial preflight proved these paths absent. Track any DB files
+        // now present so a later createSystem failure can clean only this
+        // attempt's satellite destinations as well as Books/ERP storage.
+        for (const moduleDbPath of moduleDatabasePaths) {
+          if (catalogPathExists(moduleDbPath) && !createPlan.createdFiles.includes(moduleDbPath)) {
+            createPlan.createdFiles.push(moduleDbPath);
+          }
+        }
       }
 
       recordCatalogEvent(actorUsername, 'system.create', slug, cleanName, {
@@ -2399,16 +2791,25 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
       return getSystemById(finalRegistered.id);
     } catch (err) {
+      if (contextCache.get(slug)?.ctx === ctx) contextCache.delete(slug);
       try {
-        db.close();
+        ctx?.erpStore?.close?.();
       } catch {
         // ignore
       }
-      fs.rmSync(dbPath, { force: true });
-      fs.rmSync(`${dbPath}-wal`, { force: true });
-      fs.rmSync(`${dbPath}-shm`, { force: true });
-      fs.rmSync(`${dbPath}-journal`, { force: true });
-      fs.rmSync(catalogStoragePath(`systems/${slug}`, 'System directory'), { recursive: true, force: true });
+      try {
+        db?.close();
+      } catch {
+        // ignore
+      }
+      if (createPlan) {
+        for (const sidecar of createPlan.sidecars) {
+          if (catalogPathExists(sidecar) && !createPlan.createdFiles.includes(sidecar)) {
+            createPlan.createdFiles.push(sidecar);
+          }
+        }
+        rollbackNewCatalogPaths(createPlan.createdFiles, createPlan.createdDirectories);
+      }
       throw err;
     }
   }
@@ -2512,9 +2913,6 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         : getSystemBySlug(String(idOrSlug || ''));
     if (!sys) throw new LedgerError('ERP system not found.', 404);
 
-    // Ensure erp.db is initialized as part of provisioning
-    getSystemContext(sys.slug);
-
     const VALID = ERP_MODULE_TYPES.filter((m) => m !== 'books');
     const openers = {
       // ADR-0011: apps/leasing is the single canonical Lease persistence model
@@ -2531,47 +2929,61 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       investments: openInvestmentsDatabase,
     };
 
-    let targets;
-    if (Array.isArray(moduleTypes) && moduleTypes.length > 0) {
-      targets = moduleTypes
-        .map((m) => String(m || '').trim().toLowerCase())
-        .filter((m) => VALID.includes(m));
-      // Ensure explicitly provisioned modules are also marked enabled
-      const merged = [...new Set([...(sys.enabledModules || []), ...targets])];
-      if (merged.length !== (sys.enabledModules || []).length) {
-        setSystemModules(sys.id, merged, actorUsername);
-      }
-    } else {
-      targets = (sys.enabledModules || []).filter((m) => VALID.includes(m));
-    }
+    const explicitModuleProvision = Array.isArray(moduleTypes) && moduleTypes.length > 0;
+    const targets = explicitModuleProvision
+      ? moduleTypes
+          .map((m) => String(m || '').trim().toLowerCase())
+          .filter((m) => VALID.includes(m))
+      : (sys.enabledModules || []).filter((m) => VALID.includes(m));
 
+    // Audit the complete existing Catalog tree before getSystemContext() or any
+    // module opener can create/open tenant databases or attachment directories.
+    const hadContext = contextCache.has(sys.slug);
+    const provisioningPlan = preflightModuleProvisioningStorage(sys, targets);
     const provisionedTypes = [];
-    for (const modType of targets) {
-      const opener = openers[modType];
-      if (!opener) continue;
-      const storageDir = modType === 'leases' ? 'leasing' : modType;
-      const dbFile = catalogDatabasePath(`apps/${storageDir}/${sys.slug}.db`, 'Module database path');
-      fs.mkdirSync(path.dirname(dbFile), { recursive: true });
-      const d = opener(dbFile);
-      try {
-        d.close();
-      } catch {
-        // ignore
+    let ctx = null;
+    try {
+      ctx = getSystemContext(sys.slug);
+      for (const modType of targets) {
+        const opener = openers[modType];
+        if (!opener) continue;
+        const storageDir = modType === 'leases' ? 'leasing' : modType;
+        const dbFile = catalogDatabasePath(`apps/${storageDir}/${sys.slug}.db`, 'Module database path');
+        // The path is already audited and either verified as a regular file or
+        // exclusively reserved by the preflight. No recursive mkdir here.
+        const d = opener(dbFile);
+        try {
+          d.close();
+        } catch {
+          // ignore
+        }
+        provisionedTypes.push(modType);
       }
-      provisionedTypes.push(modType);
+
+      if (explicitModuleProvision) {
+        const merged = [...new Set([...(sys.enabledModules || []), ...targets])];
+        if (merged.length !== (sys.enabledModules || []).length) {
+          setSystemModules(sys.id, merged, actorUsername);
+        }
+      }
+    } catch (error) {
+      if (!hadContext) closeSystemContext(sys.slug);
+      // Roll back only DB reservations and directories explicitly created
+      // by this attempt. Do not infer ownership from a sidecar appearing after
+      // preflight; a concurrent actor may have created it.
+      rollbackNewCatalogPaths(provisioningPlan.createdFiles, provisioningPlan.createdDirectories);
+      throw error;
     }
 
-    // Safely flag matching control accounts and seed default Posting Rules in books.db for provisioned modules
+    const currentSys = getSystemById(sys.id);
     if (provisionedTypes.length > 0) {
       try {
-        const ctx = getSystemContext(sys.slug);
-        const modMap = new Map((sys.modules || []).map((m) => [m.moduleType, m.moduleGuid]));
+        const modMap = new Map((currentSys.modules || []).map((m) => [m.moduleType, m.moduleGuid]));
         const ledgers = ctx.db.prepare('SELECT id FROM ledgers').all();
-        const explicitModuleProvision = Array.isArray(moduleTypes) && moduleTypes.length > 0;
-        for (const l of ledgers) {
+        for (const ledger of ledgers) {
           if (explicitModuleProvision) {
             for (const modType of provisionedTypes) {
-              seedModuleControlAccounts(ctx.db, l.id, modType, {
+              seedModuleControlAccounts(ctx.db, ledger.id, modType, {
                 moduleGuid: modMap.get(modType) || null,
                 createMissing: false,
               });
@@ -2579,7 +2991,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           }
           const gstRegistered = Boolean(ctx.erpStore?.getEntityContext?.()?.taxRegistrations?.gstRegistered);
           seedDefaultPostingRulesForModules(ctx.db, {
-            ledgerId: l.id,
+            ledgerId: ledger.id,
             modules: provisionedTypes,
             gstRegistered,
             createMissingAccounts: explicitModuleProvision,
@@ -3246,22 +3658,30 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const attachmentsDirname = path.posix.join(slug, 'attachments');
     const tgtDbPath = catalogDatabasePath(`systems/${dbFilename}`, 'Cloned Books database path');
     const tgtAttachmentsDir = catalogStoragePath(`systems/${attachmentsDirname}`, 'Cloned attachments directory');
-    fs.mkdirSync(tgtAttachmentsDir, { recursive: true });
-
+    const erpGuid = crypto.randomUUID();
+    const erpDbFilename = `erps/${erpGuid}/erp.db`;
+    const erpDir = catalogStoragePath(`erps/${erpGuid}`, 'Cloned ERP directory');
+    const erpDbPath = catalogDatabasePath(erpDbFilename, 'Cloned ERP database path');
+    let clonePlan = null;
     let tgtDb = null;
+    let cloneCtx = null;
     try {
-      fs.copyFileSync(srcDbPath, tgtDbPath);
-      let attachmentsCopied = 0;
-      if (cleanMode === 'full_unmasked' && srcAttachmentsDir && fs.existsSync(srcAttachmentsDir)) {
-        const copyAttachmentDirectory = (relativeDir = '') => {
-          const sourceDir = relativeDir
-            ? catalogStoragePath(
-                `systems/${source.attachmentsDirname}/${relativeDir}`,
-                'Source attachment directory'
-              )
-            : srcAttachmentsDir;
-          for (const entry of fs.readdirSync(sourceDir, { withFileTypes: true })) {
-            const relativePath = relativeDir ? `${relativeDir}/${entry.name}` : entry.name;
+      // Freeze the complete nested attachment destination set before the first
+      // clone write. Source entries are lstat-validated and every target path
+      // is included in the destination collision preflight.
+      const attachmentInventory = [];
+      if (cleanMode === 'full_unmasked' && srcAttachmentsDir && catalogPathExists(srcAttachmentsDir)) {
+        const sourceRootStat = fs.lstatSync(srcAttachmentsDir);
+        if (sourceRootStat.isSymbolicLink() || !sourceRootStat.isDirectory()) {
+          throw new LedgerError('Source attachments are not a safe directory for cloning.', 409);
+        }
+        const inventoryDirectory = (sourceDirectory, relativeDirectory = '') => {
+          const parentStat = fs.lstatSync(sourceDirectory);
+          if (parentStat.isSymbolicLink() || !parentStat.isDirectory()) {
+            throw new LedgerError('Source attachments changed to an unsafe directory during inventory.', 409);
+          }
+          for (const entry of fs.readdirSync(sourceDirectory, { withFileTypes: true })) {
+            const relativePath = relativeDirectory ? `${relativeDirectory}/${entry.name}` : entry.name;
             const fromPath = catalogStoragePath(
               `systems/${source.attachmentsDirname}/${relativePath}`,
               'Source attachment path'
@@ -3275,17 +3695,74 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
               throw new LedgerError('Source attachments contain a symbolic link.', 409);
             }
             if (entryStat.isDirectory()) {
-              fs.mkdirSync(toPath, { recursive: true });
-              copyAttachmentDirectory(relativePath);
+              attachmentInventory.push({ type: 'directory', relativePath, sourcePath: fromPath, targetPath: toPath });
+              inventoryDirectory(fromPath, relativePath);
             } else if (entryStat.isFile()) {
-              fs.copyFileSync(fromPath, toPath);
-              attachmentsCopied += 1;
+              attachmentInventory.push({ type: 'file', relativePath, sourcePath: fromPath, targetPath: toPath });
             } else {
               throw new LedgerError('Source attachments contain an unsupported filesystem entry.', 409);
             }
           }
         };
-        copyAttachmentDirectory();
+        inventoryDirectory(srcAttachmentsDir);
+      }
+      const nestedAttachmentDirectories = attachmentInventory
+        .filter((entry) => entry.type === 'directory')
+        .map((entry) => entry.targetPath);
+      const nestedAttachmentFiles = attachmentInventory
+        .filter((entry) => entry.type === 'file')
+        .map((entry) => entry.targetPath);
+      clonePlan = preflightNewSystemDestinations({
+        slug,
+        dbPath: tgtDbPath,
+        attachmentsDir: tgtAttachmentsDir,
+        additionalAbsentDirectories: [erpDir, ...nestedAttachmentDirectories],
+        additionalAbsentFiles: nestedAttachmentFiles,
+        additionalDatabasePaths: [erpDbPath],
+        label: 'Full-data clone',
+      });
+      ensureNewCatalogDirectory(clonePlan.systemDir, clonePlan.verifiedDirectories, clonePlan.createdDirectories);
+      ensureNewCatalogDirectory(tgtAttachmentsDir, clonePlan.verifiedDirectories, clonePlan.createdDirectories);
+      ensureNewCatalogDirectory(erpDir, clonePlan.verifiedDirectories, clonePlan.createdDirectories);
+      for (const entry of attachmentInventory) {
+        if (entry.type === 'directory') {
+          const sourceDirectoryStat = fs.lstatSync(entry.sourcePath);
+          if (sourceDirectoryStat.isSymbolicLink() || !sourceDirectoryStat.isDirectory()) {
+            throw new LedgerError('Source attachment directory changed after inventory.', 409);
+          }
+          ensureNewCatalogDirectory(entry.targetPath, clonePlan.verifiedDirectories, clonePlan.createdDirectories);
+        }
+      }
+      fs.copyFileSync(srcDbPath, tgtDbPath, fs.constants.COPYFILE_EXCL);
+      clonePlan.createdFiles.push(tgtDbPath);
+      reserveNewCatalogDatabase(erpDbPath, clonePlan.createdFiles);
+      let attachmentsCopied = 0;
+      for (const entry of attachmentInventory) {
+        if (entry.type !== 'file') continue;
+        // Revalidate the source directory chain and leaf after the frozen
+        // inventory, immediately before each copy. This narrows replacement
+        // races; it does not claim descriptor-relative race elimination.
+        let sourceParent = srcAttachmentsDir;
+        const parentComponents = path.posix.dirname(entry.relativePath).split('/').filter((component) => component && component !== '.');
+        let relativeParent = '';
+        for (const component of parentComponents) {
+          relativeParent = relativeParent ? `${relativeParent}/${component}` : component;
+          sourceParent = catalogStoragePath(
+            `systems/${source.attachmentsDirname}/${relativeParent}`,
+            'Source attachment directory'
+          );
+          const parentStat = fs.lstatSync(sourceParent);
+          if (parentStat.isSymbolicLink() || !parentStat.isDirectory()) {
+            throw new LedgerError('Source attachment parent changed to an unsafe filesystem object during cloning.', 409);
+          }
+        }
+        const sourceStat = fs.lstatSync(entry.sourcePath);
+        if (sourceStat.isSymbolicLink() || !sourceStat.isFile()) {
+          throw new LedgerError('Source attachments changed to an unsafe filesystem object during cloning.', 409);
+        }
+        fs.copyFileSync(entry.sourcePath, entry.targetPath, fs.constants.COPYFILE_EXCL);
+        clonePlan.createdFiles.push(entry.targetPath);
+        attachmentsCopied += 1;
       }
       tgtDb = createDatabase(tgtDbPath, { attachmentsDir: tgtAttachmentsDir });
       const cloneDesc =
@@ -3451,6 +3928,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         name: cleanName,
         dbFilename,
         attachmentsDirname,
+        erpGuid,
+        erpDbFilename,
         currency: source.currency,
         accountingMethod: source.accountingMethod,
         fiscalYearStart: source.fiscalYearStart,
@@ -3462,11 +3941,11 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         pipelineId: effectivePipelineId,
       });
 
-      const ctx = buildSystemContext(tgtDb, { taxOptions });
-      attachErpStoreToContext(ctx, registered);
-      ctx.system = registered;
+      cloneCtx = buildSystemContext(tgtDb, { taxOptions });
+      attachErpStoreToContext(cloneCtx, registered);
+      cloneCtx.system = registered;
       pruneContextCache();
-      contextCache.set(slug, { ctx, lastAccess: Date.now() });
+      contextCache.set(slug, { ctx: cloneCtx, lastAccess: Date.now() });
 
       if (cleanMode === 'full_unmasked') {
         recordCatalogEvent(actorUsername, 'system.clone_unmasked', registered.slug, registered.name, {
@@ -3493,6 +3972,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         unmaskedAuditRecorded: cleanMode === 'full_unmasked',
       };
     } catch (err) {
+      if (contextCache.get(slug)?.ctx === cloneCtx) contextCache.delete(slug);
+      try {
+        cloneCtx?.erpStore?.close?.();
+      } catch {
+        // ignore
+      }
       if (tgtDb) {
         try {
           tgtDb.close();
@@ -3500,11 +3985,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           // ignore
         }
       }
-      fs.rmSync(tgtDbPath, { force: true });
-      fs.rmSync(`${tgtDbPath}-wal`, { force: true });
-      fs.rmSync(`${tgtDbPath}-shm`, { force: true });
-      fs.rmSync(`${tgtDbPath}-journal`, { force: true });
-      fs.rmSync(catalogStoragePath(`systems/${slug}`, 'System directory'), { recursive: true, force: true });
+      if (clonePlan) {
+        // Do not infer ownership from post-failure existence. A sidecar may
+        // have appeared after preflight through an external actor; only paths
+        // explicitly created and recorded by this clone are eligible for rollback.
+        rollbackNewCatalogPaths(clonePlan.createdFiles, clonePlan.createdDirectories);
+      }
       throw err;
     }
   }
@@ -3801,7 +4287,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const safeVer = String(pkg.version || 'pkg').replace(/[^a-zA-Z0-9._-]/g, '_');
     const backupFilename = `pre-promote-${target.slug}-${safeVer}-${stamp}.zip`;
     const backupPath = catalogStoragePath(`backups/${backupFilename}`, 'Promotion backup path');
-    fs.writeFileSync(backupPath, backup.buffer);
+    writeNewCatalogFile(backupPath, backup.buffer, 'Promotion backup');
 
     // 4. Atomically apply configuration package with full consolidated migration audit metadata
     const pipelineRow = (pkg.pipelineId || target.pipelineId)
@@ -3974,40 +4460,180 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     }
   }
 
-  function cleanupSystemFilesAndModules(sys) {
-    if (!sys) return;
-
-    // Validate every target before the first mutation so an unsafe later path
-    // cannot leave an otherwise valid tenant only partially cleaned up.
+  function buildSystemCleanupPlan(sys) {
+    if (!sys) return null;
     const { dbPath, erpDir } = getSystemPaths(sys);
     const systemDir = catalogStoragePath(`systems/${sys.slug}`, 'System directory');
     const appDbPaths = SATELLITE_APP_DIRS.map((appDir) =>
       catalogDatabasePath(`apps/${appDir}/${sys.slug}.db`, 'Module database path')
     );
+    const appDirectoryPaths = SATELLITE_APP_DIRS.map((appDir) =>
+      catalogStoragePath(`apps/${appDir}`, 'Module storage directory')
+    );
+    const fileTargets = [
+      dbPath,
+      `${dbPath}-wal`,
+      `${dbPath}-shm`,
+      `${dbPath}-journal`,
+    ];
+    const directoryTargets = [systemDir, ...(erpDir ? [erpDir] : []), ...appDirectoryPaths];
+    return Object.freeze({
+      slug: sys.slug,
+      erpGuid: sys.erpGuid || '',
+      dbPath,
+      systemDir,
+      erpDir,
+      appDbPaths: Object.freeze(appDbPaths),
+      fileTargets: Object.freeze(fileTargets),
+      appDirectoryPaths: Object.freeze(appDirectoryPaths),
+      directoryTargets: Object.freeze(directoryTargets),
+      trustTargets: Object.freeze([...directoryTargets, ...fileTargets]),
+      optionalTrustTargets: Object.freeze([
+        ...(erpDir ? [erpDir] : []),
+        `${dbPath}-wal`, `${dbPath}-shm`, `${dbPath}-journal`,
+        ...appDirectoryPaths,
+      ]),
+    });
+  }
 
-    closeSystemContext(sys.slug);
-    notifySystemDeleted(sys.slug, sys.erpGuid || '');
-    fs.rmSync(dbPath, { force: true });
-    fs.rmSync(`${dbPath}-wal`, { force: true });
-    fs.rmSync(`${dbPath}-shm`, { force: true });
-    fs.rmSync(`${dbPath}-journal`, { force: true });
-    fs.rmSync(systemDir, { recursive: true, force: true });
+  function hasCompleteStorageTrustManifest(targets, optionalTargets, manifest) {
+    if (!Array.isArray(targets) || !Array.isArray(optionalTargets)
+      || !manifest || !Object.isFrozen(manifest)
+      || !Object.isFrozen(manifest.targetPaths)
+      || !Object.isFrozen(manifest.optionalTargets)
+      || !Object.isFrozen(manifest.missingTargets)
+      || !Object.isFrozen(manifest.manifest)
+      || manifest.targetCount !== targets.length
+      || manifest.inspectedObjectCount !== manifest.manifest.length) {
+      return false;
+    }
+    const expectedTargets = targets.map((target) => path.resolve(target)).sort();
+    const expectedOptionalTargets = optionalTargets.map((target) => path.resolve(target)).sort();
+    if (new Set(expectedTargets).size !== expectedTargets.length
+      || new Set(expectedOptionalTargets).size !== expectedOptionalTargets.length
+      || expectedOptionalTargets.some((target) => !expectedTargets.includes(target))
+      || expectedTargets.length !== manifest.targetPaths.length
+      || expectedTargets.some((target, index) => target !== manifest.targetPaths[index])
+      || expectedOptionalTargets.length !== manifest.optionalTargets.length
+      || expectedOptionalTargets.some((target, index) => target !== manifest.optionalTargets[index])) {
+      return false;
+    }
 
-    if (erpDir) fs.rmSync(erpDir, { recursive: true, force: true });
-    for (const appDbPath of appDbPaths) {
+    const expectedPathSet = new Set(expectedTargets);
+    const optionalPathSet = new Set(expectedOptionalTargets);
+    const missingPaths = new Set(manifest.missingTargets);
+    const inspectedPaths = new Set();
+    const entriesByPath = new Map();
+    const targetDirectoryRoots = new Set();
+    for (const entry of manifest.manifest) {
+      if (!entry || !Object.isFrozen(entry) || typeof entry.path !== 'string'
+        || (entry.objectType !== 'file' && entry.objectType !== 'directory')
+        || !['ancestor', 'target', 'descendant'].includes(entry.scope)
+        || inspectedPaths.has(entry.path)) {
+        return false;
+      }
+      inspectedPaths.add(entry.path);
+      entriesByPath.set(entry.path, entry);
+      if (entry.scope === 'target' && entry.objectType === 'directory') {
+        targetDirectoryRoots.add(entry.path);
+      }
+    }
+    if (missingPaths.size !== manifest.missingTargets.length
+      || [...missingPaths].some((target) => !expectedPathSet.has(target)
+        || !optionalPathSet.has(target) || inspectedPaths.has(target))) {
+      return false;
+    }
+    for (const target of expectedTargets) {
+      if (!missingPaths.has(target) && !inspectedPaths.has(target)) return false;
+    }
+    for (const inspectedPath of inspectedPaths) {
+      const entry = entriesByPath.get(inspectedPath);
+      if (entry.scope === 'target' && !expectedPathSet.has(inspectedPath)) return false;
+      if (entry.scope === 'ancestor'
+        && !expectedTargets.some((target) => target.startsWith(inspectedPath + path.sep))) return false;
+      if (entry.scope === 'descendant'
+        && ![...targetDirectoryRoots].some((root) => inspectedPath.startsWith(root + path.sep))) return false;
+    }
+    return true;
+  }
+
+  function hasCompleteCleanupTrustManifest(plan, manifest) {
+    return Boolean(plan && hasCompleteStorageTrustManifest(
+      plan.trustTargets,
+      plan.optionalTrustTargets || [],
+      manifest
+    ));
+  }
+
+  function preflightSystemCleanupPlan(plan) {
+    if (!plan) return null;
+    // The auditor is injected by the platform bootstrap. Until that wiring is
+    // supplied, retain the legacy path validation only when trust is optional.
+    if (typeof options.storageTrustAuditor?.auditTargets !== 'function') {
+      if (options.requireStorageTrust === true) {
+        throw new Error('Catalog storage trust auditor is required for destructive Catalog operations.');
+      }
+      return null;
+    }
+    const manifest = options.storageTrustAuditor.auditTargets(plan.trustTargets, {
+      optionalTargets: plan.optionalTrustTargets || [],
+    });
+    if (options.requireStorageTrust === true && !hasCompleteCleanupTrustManifest(plan, manifest)) {
+      throw new Error('Catalog storage trust auditor returned a manifest that does not exactly cover the immutable cleanup plan.');
+    }
+    return manifest;
+  }
+
+  function refreshSystemCleanupTrustManifest(plan) {
+    if (!plan || typeof options.storageTrustAuditor?.auditTargets !== 'function') {
+      if (options.requireStorageTrust === true) {
+        throw new Error('Catalog storage trust auditor is required immediately before destructive execution.');
+      }
+      return null;
+    }
+    // Close tenant DB handles first so SQLite can checkpoint/update sidecars,
+    // then repeat platform trust inspection immediately before any deletion.
+    closeSystemContext(plan.slug);
+    const manifest = options.storageTrustAuditor.auditTargets(plan.trustTargets, {
+      optionalTargets: plan.optionalTrustTargets || [],
+    });
+    if (options.requireStorageTrust === true && !hasCompleteCleanupTrustManifest(plan, manifest)) {
+      throw new Error('Catalog storage trust changed or became incomplete after closing the system context.');
+    }
+    return manifest;
+  }
+
+  function executeSystemCleanupPlan(plan, trustManifest = null) {
+    if (!plan) return;
+    if (options.requireStorageTrust === true && !hasCompleteCleanupTrustManifest(plan, trustManifest)) {
+      throw new Error('An exact, complete immutable Catalog cleanup trust manifest is required before execution.');
+    }
+    // The immutable plan and its completed trust manifest are created before
+    // this point. The same plan is used for every destructive operation.
+    closeSystemContext(plan.slug);
+    notifySystemDeleted(plan.slug, plan.erpGuid);
+    fs.rmSync(plan.dbPath, { force: true });
+    fs.rmSync(`${plan.dbPath}-wal`, { force: true });
+    fs.rmSync(`${plan.dbPath}-shm`, { force: true });
+    fs.rmSync(`${plan.dbPath}-journal`, { force: true });
+    fs.rmSync(plan.systemDir, { recursive: true, force: true });
+    if (plan.erpDir) fs.rmSync(plan.erpDir, { recursive: true, force: true });
+    for (const appDbPath of plan.appDbPaths) {
       fs.rmSync(appDbPath, { force: true });
       fs.rmSync(`${appDbPath}-wal`, { force: true });
       fs.rmSync(`${appDbPath}-shm`, { force: true });
       fs.rmSync(`${appDbPath}-journal`, { force: true });
     }
+    return trustManifest;
   }
 
   function deleteSystem(id, actorUsername = 'admin') {
     const sys = getSystemById(id);
     if (!sys) throw new LedgerError('Bookkeeping system not found.', 404);
 
-    closeSystemContext(sys.slug);
-    notifySystemDeleted(sys.slug, sys.erpGuid || '');
+    const cleanupPlan = buildSystemCleanupPlan(sys);
+    const initialTrustManifest = preflightSystemCleanupPlan(cleanupPlan);
+    const trustManifest = refreshSystemCleanupTrustManifest(cleanupPlan) || initialTrustManifest;
 
     catalogDb.exec('BEGIN');
     try {
@@ -4028,7 +4654,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       throw err;
     }
 
-    cleanupSystemFilesAndModules(sys);
+    executeSystemCleanupPlan(cleanupPlan, trustManifest);
     return { deletedId: sys.id, deletedSlug: sys.slug, deletedName: sys.name };
   }
 
@@ -4044,9 +4670,28 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         throw new LedgerError('Selected system is not a Tutorial System.', 400);
       }
     }
+    const cleanupPlans = tutorials.map((sys) => ({
+      sys,
+      plan: buildSystemCleanupPlan(sys),
+    }));
+    // Preflight every tutorial system before closing any context or deleting
+    // any Catalog row, so an unsafe later tenant cannot leave a partial reset.
+    const preparedPlans = cleanupPlans.map(({ sys, plan }) => ({
+      sys,
+      plan,
+      trustManifest: preflightSystemCleanupPlan(plan),
+    }));
+    // Close each target context and refresh its trust snapshot while building
+    // the complete execution list. The full list is prepared before the first
+    // tutorial system is deleted, preventing partial reset on late failure.
+    const executionPlans = preparedPlans.map(({ sys, plan, trustManifest }) => ({
+      sys,
+      plan,
+      trustManifest: refreshSystemCleanupTrustManifest(plan) || trustManifest,
+    }));
     const deletedNames = [];
-    for (const sys of tutorials) {
-      cleanupSystemFilesAndModules(sys);
+    for (const { sys, plan, trustManifest } of executionPlans) {
+      executeSystemCleanupPlan(plan, trustManifest);
       if (sys.erpGuid) {
         catalogDb.prepare('DELETE FROM erp_modules WHERE erp_guid = ?').run(sys.erpGuid);
       }
@@ -4322,30 +4967,144 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         erpDbPath: targetErpDbPath,
         erpSidecars,
         appTargets,
+        optionalTrustTargets: Object.freeze([
+          ...booksSidecars,
+          ...(preRestoreBackupPath ? [preRestoreBackupPath] : []),
+          attachmentsDir,
+          ...(targetErpDbPath ? [path.dirname(targetErpDbPath)] : []),
+          ...appTargets.map((target) => target.destDir),
+        ]),
       });
     };
 
-    const writeAttachments = (plan) => {
-      fs.rmSync(plan.attachmentsDir, { recursive: true, force: true });
-      fs.mkdirSync(plan.attachmentsDir, { recursive: true });
-      for (let index = 0; index < attachmentFiles.length; index += 1) {
-        const dest = plan.attachmentPaths[index];
-        fs.mkdirSync(path.dirname(dest), { recursive: true });
-        fs.writeFileSync(dest, attachmentFiles[index].data);
+    const buildRestoreTrustTargets = (plan) => Object.freeze([
+      plan.booksDbPath,
+      ...plan.booksSidecars,
+      ...(plan.preRestoreBackupPath ? [plan.preRestoreBackupPath] : []),
+      plan.attachmentsDir,
+      ...(plan.erpDbPath ? [path.dirname(plan.erpDbPath)] : []),
+      ...plan.appTargets.map((target) => target.destDir),
+    ]);
+
+    const ensureRestoreDirectory = (target, verifiedDirectories, createdDirectories) => {
+      const relative = path.relative(canonicalDataDir, target);
+      if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) {
+        throw new LedgerError('Restore directory is outside the canonical Catalog DATA_DIR.', 409);
+      }
+      let current = canonicalDataDir;
+      for (const component of relative.split(path.sep).filter(Boolean)) {
+        current = path.join(current, component);
+        let stat = null;
+        try {
+          stat = fs.lstatSync(current);
+        } catch (error) {
+          if (error.code !== 'ENOENT') throw error;
+        }
+        if (stat) {
+          if (stat.isSymbolicLink() || !stat.isDirectory()) {
+            throw new LedgerError('A restore directory changed filesystem type: ' + current, 409);
+          }
+          if (verifiedDirectories instanceof Set
+            && !verifiedDirectories.has(current)
+            && !createdDirectories.includes(current)) {
+            throw new LedgerError('A restore directory was not present in the preflight manifest or created by this operation: ' + current, 409);
+          }
+          continue;
+        }
+        // Create one component at a time. This also recreates intentionally
+        // removed restore-overwrite directories without recursive adoption.
+        fs.mkdirSync(current, { mode: 0o700 });
+        createdDirectories.push(current);
+        if (verifiedDirectories instanceof Set) verifiedDirectories.add(current);
       }
     };
 
-    const writeErpAndAppDbs = (plan) => {
+    const writeAttachments = (plan, {
+      replaceExisting = true,
+      verifiedDirectories = null,
+      createdDirectories = [],
+      createdFiles = [],
+    } = {}) => {
+      if (replaceExisting && catalogPathExists(plan.attachmentsDir)) {
+        const attachmentsStat = fs.lstatSync(plan.attachmentsDir);
+        if (attachmentsStat.isSymbolicLink() || !attachmentsStat.isDirectory()) {
+          throw new LedgerError('Restore attachment destination changed to an unsafe filesystem object.', 409);
+        }
+        fs.rmSync(plan.attachmentsDir, { recursive: true, force: true });
+      }
+      ensureRestoreDirectory(plan.attachmentsDir, verifiedDirectories, createdDirectories);
+      for (let index = 0; index < attachmentFiles.length; index += 1) {
+        const dest = plan.attachmentPaths[index];
+        ensureRestoreDirectory(path.dirname(dest), verifiedDirectories, createdDirectories);
+        if (replaceExisting && catalogPathExists(dest)) {
+          const destinationStat = fs.lstatSync(dest);
+          if (destinationStat.isSymbolicLink() || !destinationStat.isFile()) {
+            throw new LedgerError('Restore attachment file destination changed to an unsafe filesystem object: ' + dest, 409);
+          }
+          fs.writeFileSync(dest, attachmentFiles[index].data);
+        } else {
+          fs.writeFileSync(dest, attachmentFiles[index].data, { flag: 'wx' });
+          createdFiles.push(dest);
+        }
+      }
+    };
+
+    const writeErpAndAppDbs = (plan, {
+      replaceExisting = true,
+      verifiedDirectories = null,
+      createdDirectories = [],
+      createdFiles = [],
+    } = {}) => {
       notifySystemDeleted(plan.targetIdentity.slug);
       if (erpDbBytes && plan.erpDbPath) {
-        fs.mkdirSync(path.dirname(plan.erpDbPath), { recursive: true });
-        for (const sidecar of plan.erpSidecars) fs.rmSync(sidecar, { force: true });
-        fs.writeFileSync(plan.erpDbPath, erpDbBytes);
+        ensureRestoreDirectory(path.dirname(plan.erpDbPath), verifiedDirectories, createdDirectories);
+        if (replaceExisting) {
+          for (const sidecar of plan.erpSidecars) {
+            if (!catalogPathExists(sidecar)) continue;
+            const sidecarStat = fs.lstatSync(sidecar);
+            if (sidecarStat.isSymbolicLink() || !sidecarStat.isFile()) {
+              throw new LedgerError('ERP restore sidecar changed to an unsafe filesystem object: ' + sidecar, 409);
+            }
+            fs.rmSync(sidecar, { force: true });
+          }
+          if (catalogPathExists(plan.erpDbPath)) {
+            const erpStat = fs.lstatSync(plan.erpDbPath);
+            if (erpStat.isSymbolicLink() || !erpStat.isFile()) {
+              throw new LedgerError('ERP restore destination changed to an unsafe filesystem object.', 409);
+            }
+            fs.writeFileSync(plan.erpDbPath, erpDbBytes);
+          } else {
+            fs.writeFileSync(plan.erpDbPath, erpDbBytes, { flag: 'wx' });
+          }
+        } else {
+          fs.writeFileSync(plan.erpDbPath, erpDbBytes, { flag: 'wx' });
+          createdFiles.push(plan.erpDbPath);
+        }
       }
       for (const target of plan.appTargets) {
-        fs.mkdirSync(target.destDir, { recursive: true });
-        for (const sidecar of target.sidecars) fs.rmSync(sidecar, { force: true });
-        fs.writeFileSync(target.destPath, target.data);
+        ensureRestoreDirectory(target.destDir, verifiedDirectories, createdDirectories);
+        if (replaceExisting) {
+          for (const sidecar of target.sidecars) {
+            if (!catalogPathExists(sidecar)) continue;
+            const sidecarStat = fs.lstatSync(sidecar);
+            if (sidecarStat.isSymbolicLink() || !sidecarStat.isFile()) {
+              throw new LedgerError('Satellite restore sidecar changed to an unsafe filesystem object: ' + sidecar, 409);
+            }
+            fs.rmSync(sidecar, { force: true });
+          }
+          if (catalogPathExists(target.destPath)) {
+            const appStat = fs.lstatSync(target.destPath);
+            if (appStat.isSymbolicLink() || !appStat.isFile()) {
+              throw new LedgerError('Satellite restore destination changed to an unsafe filesystem object: ' + target.destPath, 409);
+            }
+            fs.writeFileSync(target.destPath, target.data);
+          } else {
+            fs.writeFileSync(target.destPath, target.data, { flag: 'wx' });
+          }
+        } else {
+          fs.writeFileSync(target.destPath, target.data, { flag: 'wx' });
+          createdFiles.push(target.destPath);
+        }
       }
     };
 
@@ -4372,15 +5131,67 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         targetErpDbPath: erpDbPath,
         preRestoreBackupPath: bakPath,
       });
+      // Preflight all existing destinations, sidecars and recursive attachment
+      // content before closing the context or creating the safety backup.
+      const restoreTrustTargets = buildRestoreTrustTargets(restorePlan);
+      const trustManifest = options.storageTrustAuditor?.auditTargets
+        ? options.storageTrustAuditor.auditTargets(restoreTrustTargets, { optionalTargets: restorePlan.optionalTrustTargets })
+        : null;
+      if (options.requireStorageTrust === true
+        && !hasCompleteStorageTrustManifest(restoreTrustTargets, restorePlan.optionalTrustTargets, trustManifest)) {
+        throw new Error('A complete immutable Catalog storage trust manifest is required for restore-overwrite.');
+      }
+      if (restorePlan.preRestoreBackupPath && catalogPathExists(restorePlan.preRestoreBackupPath)) {
+        throw new LedgerError('Pre-restore backup destination already exists; refusing to overwrite: ' + restorePlan.preRestoreBackupPath, 409);
+      }
 
       closeSystemContext(restorePlan.targetIdentity.slug);
-      if (restorePlan.preRestoreBackupPath) {
-        fs.copyFileSync(restorePlan.booksDbPath, restorePlan.preRestoreBackupPath);
+      const refreshedRestoreManifest = options.storageTrustAuditor?.auditTargets
+        ? options.storageTrustAuditor.auditTargets(restoreTrustTargets, {
+          optionalTargets: restorePlan.optionalTrustTargets,
+        })
+        : null;
+      if (options.requireStorageTrust === true
+        && !hasCompleteStorageTrustManifest(restoreTrustTargets, restorePlan.optionalTrustTargets, refreshedRestoreManifest)) {
+        throw new Error('Catalog restore destinations changed or became untrusted after closing the target context.');
       }
-      for (const sidecar of restorePlan.booksSidecars) fs.rmSync(sidecar, { force: true });
-      fs.writeFileSync(restorePlan.booksDbPath, dbBytes);
-      writeAttachments(restorePlan);
-      writeErpAndAppDbs(restorePlan);
+      const verifiedRestoreDirectories = refreshedRestoreManifest?.manifest
+        ? new Set(refreshedRestoreManifest.manifest
+          .filter((entry) => entry.objectType === 'directory')
+          .map((entry) => entry.path))
+        : null;
+      const restoreCreatedDirectories = [];
+      if (restorePlan.preRestoreBackupPath) {
+        if (catalogPathExists(restorePlan.preRestoreBackupPath)) {
+          throw new LedgerError('Pre-restore backup destination already exists; refusing to overwrite: ' + restorePlan.preRestoreBackupPath, 409);
+        }
+        fs.copyFileSync(restorePlan.booksDbPath, restorePlan.preRestoreBackupPath, fs.constants.COPYFILE_EXCL);
+      }
+      for (const sidecar of restorePlan.booksSidecars) {
+        if (!catalogPathExists(sidecar)) continue;
+        const sidecarStat = fs.lstatSync(sidecar);
+        if (sidecarStat.isSymbolicLink() || !sidecarStat.isFile()) {
+          throw new LedgerError('Books restore sidecar changed to an unsafe filesystem object: ' + sidecar, 409);
+        }
+        fs.rmSync(sidecar, { force: true });
+      }
+      if (catalogPathExists(restorePlan.booksDbPath)) {
+        const booksStat = fs.lstatSync(restorePlan.booksDbPath);
+        if (booksStat.isSymbolicLink() || !booksStat.isFile()) {
+          throw new LedgerError('Books restore destination changed to an unsafe filesystem object.', 409);
+        }
+        fs.writeFileSync(restorePlan.booksDbPath, dbBytes);
+      } else {
+        fs.writeFileSync(restorePlan.booksDbPath, dbBytes, { flag: 'wx' });
+      }
+      writeAttachments(restorePlan, {
+        verifiedDirectories: verifiedRestoreDirectories,
+        createdDirectories: restoreCreatedDirectories,
+      });
+      writeErpAndAppDbs(restorePlan, {
+        verifiedDirectories: verifiedRestoreDirectories,
+        createdDirectories: restoreCreatedDirectories,
+      });
 
       // Re-open to run any migrations & update catalog metadata
       const ctx = getSystemContext(target.slug);
@@ -4454,9 +5265,51 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       targetErpDbPath: erpDbPath,
     });
 
+    const newSystemDir = catalogStoragePath(`systems/${slug}`, 'Restored system directory');
+    const newRestoreDestinations = [
+      newSystemDir,
+      restorePlan.booksDbPath,
+      ...restorePlan.booksSidecars,
+      restorePlan.attachmentsDir,
+      path.dirname(restorePlan.erpDbPath),
+      restorePlan.erpDbPath,
+      ...restorePlan.erpSidecars,
+      ...restorePlan.appTargets.flatMap((target) => [target.destPath, ...target.sidecars]),
+    ];
+    let verifiedDirectories = null;
+    if (options.requireStorageTrust === true) {
+      const rootManifest = options.storageTrustAuditor.auditTargets([canonicalDataDir]);
+      if (!hasCompleteStorageTrustManifest([canonicalDataDir], [], rootManifest)) {
+        throw new Error('A complete DATA_DIR trust manifest is required before restoring a new Catalog system.');
+      }
+      verifiedDirectories = new Set(rootManifest.manifest
+        .filter((entry) => entry.objectType === 'directory')
+        .map((entry) => entry.path));
+    }
+    // A new restore must never remove or overwrite stale filesystem objects
+    // left behind by an earlier failed operation or created outside Catalog.
+    for (const destination of newRestoreDestinations) {
+      try {
+        fs.lstatSync(destination);
+      } catch (error) {
+        if (error.code === 'ENOENT') continue;
+        throw error;
+      }
+      throw new LedgerError('Restore-as-new destination already exists; refusing to overwrite Catalog storage: ' + destination, 409);
+    }
+
+    const createdRestoreDirectories = [];
+    const createdRestoreFiles = [];
     try {
-      fs.writeFileSync(restorePlan.booksDbPath, dbBytes);
-      writeAttachments(restorePlan);
+      ensureRestoreDirectory(newSystemDir, verifiedDirectories, createdRestoreDirectories);
+      fs.writeFileSync(restorePlan.booksDbPath, dbBytes, { flag: 'wx' });
+      createdRestoreFiles.push(restorePlan.booksDbPath);
+      writeAttachments(restorePlan, {
+        replaceExisting: false,
+        verifiedDirectories,
+        createdDirectories: createdRestoreDirectories,
+        createdFiles: createdRestoreFiles,
+      });
 
       // Open restored DB, ensure migrations, and sync ledger #1's name with finalName
       const db = createDatabase(dbPath, { attachmentsDir });
@@ -4465,6 +5318,17 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       } finally {
         db.close();
       }
+      for (const sidecar of restorePlan.booksSidecars) {
+        if (fs.existsSync(sidecar) && !createdRestoreFiles.includes(sidecar)) createdRestoreFiles.push(sidecar);
+      }
+
+      // Finish all filesystem writes before publishing the Catalog system row.
+      writeErpAndAppDbs(restorePlan, {
+        replaceExisting: false,
+        verifiedDirectories,
+        createdDirectories: createdRestoreDirectories,
+        createdFiles: createdRestoreFiles,
+      });
 
       const registered = registerExistingSystemFile({
         slug,
@@ -4483,9 +5347,6 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         isTutorial: /mazo\s*resells|^tutorial:/i.test(finalName),
       });
 
-      closeSystemContext(registered.slug);
-      writeErpAndAppDbs(restorePlan);
-
       recordCatalogEvent(actorUsername, 'system.restore', registered.slug, registered.name, {
         attachmentsRestored: attachmentFiles.length,
         erpRestored: Boolean(erpDbBytes),
@@ -4502,11 +5363,16 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       };
     } catch (err) {
       closeSystemContext(slug);
-      fs.rmSync(dbPath, { force: true });
-      fs.rmSync(`${dbPath}-wal`, { force: true });
-      fs.rmSync(`${dbPath}-shm`, { force: true });
-      fs.rmSync(`${dbPath}-journal`, { force: true });
-      fs.rmSync(catalogStoragePath(`systems/${slug}`, 'System directory'), { recursive: true, force: true });
+      // Roll back only files/directories this restore attempt actually created.
+      // In particular, never remove a path merely because it was absent at preflight.
+      for (const target of [...createdRestoreFiles].reverse()) fs.rmSync(target, { force: true });
+      for (const directory of [...createdRestoreDirectories].reverse()) {
+        try {
+          fs.rmdirSync(directory);
+        } catch {
+          // Only remove directories created by this attempt, and only when empty.
+        }
+      }
       throw err;
     }
   }

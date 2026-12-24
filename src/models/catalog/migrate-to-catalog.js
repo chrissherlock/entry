@@ -42,7 +42,63 @@ export function createCatalogMigrationOpener({
 
   return async function openOrMigrateCatalog(dataDir = DEFAULT_DATA_DIR, catalogOptions = {}) {
   const resolvedDataDir = path.resolve(dataDir);
-  fs.mkdirSync(resolvedDataDir, { recursive: true });
+  const nodeEnvironment = String(process.env.NODE_ENV || 'development').trim().toLowerCase();
+  const hasStorageTrustAuditor = typeof catalogOptions.storageTrustAuditor?.auditTargets === 'function';
+  if (nodeEnvironment === 'production'
+    && (catalogOptions.requireStorageTrust !== true || !hasStorageTrustAuditor)) {
+    throw new Error('Production Catalog migration requires a storage trust auditor and mandatory trust enforcement.');
+  }
+  if (catalogOptions.requireStorageTrust === true) {
+    if (!hasStorageTrustAuditor) {
+      throw new Error('Mandatory Catalog migration storage trust requires a storage trust auditor.');
+    }
+    let dataDirStat;
+    try {
+      dataDirStat = fs.lstatSync(resolvedDataDir);
+    } catch (error) {
+      if (error.code === 'ENOENT') {
+        throw new Error('Mandatory Catalog migration storage trust requires DATA_DIR to be verified and created before opening the Catalog.');
+      }
+      throw error;
+    }
+    if (dataDirStat.isSymbolicLink() || !dataDirStat.isDirectory()) {
+      throw new Error('Mandatory Catalog migration storage trust requires an existing, non-symlink DATA_DIR directory.');
+    }
+    const canonicalDataDir = fs.realpathSync(resolvedDataDir);
+    if (canonicalDataDir !== resolvedDataDir
+      || catalogOptions.storageTrustAuditor.dataDir !== canonicalDataDir) {
+      throw new Error('Mandatory Catalog migration storage auditor must be bound to the exact canonical DATA_DIR.');
+    }
+    const rootManifest = catalogOptions.storageTrustAuditor.auditTargets([canonicalDataDir]);
+    if (!rootManifest || !Object.isFrozen(rootManifest)
+      || rootManifest.dataDir !== canonicalDataDir
+      || rootManifest.targetCount !== 1
+      || rootManifest.inspectedObjectCount !== rootManifest.manifest?.length
+      || !Array.isArray(rootManifest.targetPaths)
+      || !Object.isFrozen(rootManifest.targetPaths)
+      || rootManifest.targetPaths.length !== 1
+      || rootManifest.targetPaths[0] !== canonicalDataDir
+      || !Array.isArray(rootManifest.optionalTargets)
+      || rootManifest.optionalTargets.length !== 0
+      || !Array.isArray(rootManifest.missingTargets)
+      || rootManifest.missingTargets.length !== 0
+      || !Array.isArray(rootManifest.manifest)
+      || !Object.isFrozen(rootManifest.manifest)
+      || !rootManifest.manifest.every(Object.isFrozen)
+      || !rootManifest.manifest.some((entry) =>
+        entry?.path === canonicalDataDir && entry.objectType === 'directory' && entry.scope === 'target'
+      )) {
+      throw new Error('Catalog migration storage auditor did not return a complete DATA_DIR trust manifest.');
+    }
+    // Migration creates private working databases, attachment trees and state
+    // files. Enforce owner-only defaults even when the opener is called outside
+    // the normal process entrypoint.
+    process.umask(process.umask() | 0o077);
+  } else {
+    // Direct non-production opener calls must not inherit permissive creation defaults.
+    process.umask(process.umask() | 0o077);
+    fs.mkdirSync(resolvedDataDir, { recursive: true });
+  }
   const catalogPath = (relativePath, label) =>
     resolveCatalogStoragePath(resolvedDataDir, relativePath, label);
   const catalogDatabasePath = (relativePath, label) => {

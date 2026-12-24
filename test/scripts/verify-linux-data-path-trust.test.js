@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createLinuxDataPathTrustContext, inspectLinuxDataPathObject, verifyLinuxDataPathTrust } from '../../scripts/verify-linux-data-path-trust.mjs';
+const linuxTest = (name, fn) => test(name, { skip: process.platform !== 'linux' }, fn);
+
 
 function fixture(t, { acl = 'user::rwx\ngroup::---\nother::---\n', outsiderGroups = '' } = {}) {
   const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-path-trust-'));
@@ -28,14 +30,14 @@ function fixture(t, { acl = 'user::rwx\ngroup::---\nother::---\n', outsiderGroup
   return { target, uid, gid, runner, fsApi };
 }
 
-test('accepts a private path when ACL inspection succeeds and the service group is not shared', (t) => {
+linuxTest('accepts a private path when ACL inspection succeeds and the service group is not shared', (t) => {
   const f = fixture(t);
   const result = verifyLinuxDataPathTrust({ target: f.target, serviceUser: 'service', serviceGroup: 'entry-test', runner: f.runner });
   assert.equal(result.serviceUid, f.uid);
   assert.equal(result.serviceGid, f.gid);
 });
 
-test('allows a root-owned sticky shared ancestor without granting the same exception to the target', (t) => {
+linuxTest('allows a root-owned sticky shared ancestor without granting the same exception to the target', (t) => {
   const f = fixture(t);
   const runner = (command, args, options) => {
     if (command === 'getfacl' && args.at(-1) === '/tmp') {
@@ -48,7 +50,7 @@ test('allows a root-owned sticky shared ancestor without granting the same excep
   assert.throws(() => verifyLinuxDataPathTrust({ target: '/tmp', serviceUser: 'service', serviceGroup: 'entry-test', runner }), /writable by everyone/);
 });
 
-test('rejects arbitrary root-owned sticky directories as shared ancestors', (t) => {
+linuxTest('rejects arbitrary root-owned sticky directories as shared ancestors', (t) => {
   const f = fixture(t);
   const sharedDirectory = path.dirname(f.target);
   const fsApi = {
@@ -75,13 +77,13 @@ test('rejects arbitrary root-owned sticky directories as shared ancestors', (t) 
   }), /not an approved system temporary directory/);
 });
 
-test('rejects a group-writable component when another account shares its GID', (t) => {
+linuxTest('rejects a group-writable component when another account shares its GID', (t) => {
   const f = fixture(t, { outsiderGroups: String(fallbackGid()) });
   fs.chmodSync(f.target, 0o770);
   assert.throws(() => verifyLinuxDataPathTrust({ target: f.target, serviceUser: 'service', serviceGroup: 'entry-test', runner: f.runner, fsApi: f.fsApi }), /shared with untrusted account outsider/);
 });
 
-test('rejects a group-writable component when another account has the service GID as its primary group', (t) => {
+linuxTest('rejects a group-writable component when another account has the service GID as its primary group', (t) => {
   const f = fixture(t);
   fs.chmodSync(f.target, 0o770);
   const runner = (command, args, options) => {
@@ -102,7 +104,7 @@ test('rejects a group-writable component when another account has the service GI
   }), /shared with untrusted account outsider/);
 });
 
-test('fails closed when the NSS configuration cannot be read', (t) => {
+linuxTest('fails closed when the NSS configuration cannot be read', (t) => {
   const f = fixture(t);
   fs.chmodSync(f.target, 0o770);
   const fsApi = {
@@ -114,7 +116,7 @@ test('fails closed when the NSS configuration cannot be read', (t) => {
   }), /Cannot inspect \/etc\/nsswitch.conf/);
 });
 
-test('fails closed for group-writable paths when NSS passwd/group sources are not files-only', (t) => {
+linuxTest('fails closed for group-writable paths when NSS passwd/group sources are not files-only', (t) => {
   const f = fixture(t);
   fs.chmodSync(f.target, 0o770);
   const fsApi = {
@@ -128,7 +130,7 @@ test('fails closed for group-writable paths when NSS passwd/group sources are no
   }), /Cannot prove complete local passwd enumeration/);
 });
 
-test('rejects a path component owned by an untrusted UID even when its mode is private', (t) => {
+linuxTest('rejects a path component owned by an untrusted UID even when its mode is private', (t) => {
   const f = fixture(t);
   const fsApi = {
     realpathSync: fs.realpathSync,
@@ -143,39 +145,39 @@ test('rejects a path component owned by an untrusted UID even when its mode is p
   assert.throws(() => verifyLinuxDataPathTrust({ target: f.target, serviceUser: 'service', serviceGroup: 'entry-test', runner: f.runner, fsApi }), /owned by an untrusted UID/);
 });
 
-test('rejects named ACL entries that grant write to an untrusted UID', (t) => {
+linuxTest('rejects named ACL entries that grant write to an untrusted UID', (t) => {
   const f = fixture(t, { acl: 'user::rwx\nuser:2002:rwx\ngroup::---\nmask::rwx\nother::---\n' });
   assert.throws(() => verifyLinuxDataPathTrust({ target: f.target, serviceUser: 'service', serviceGroup: 'entry-test', runner: f.runner }), /untrusted user/);
 });
 
-test('rejects default ACLs that make newly created entries writable by everyone', (t) => {
+linuxTest('rejects default ACLs that make newly created entries writable by everyone', (t) => {
   const f = fixture(t, { acl: 'user::rwx\ngroup::---\nother::---\ndefault:user::rwx\ndefault:group::---\ndefault:other::rwx\n' });
   assert.throws(() => verifyLinuxDataPathTrust({ target: f.target, serviceUser: 'service', serviceGroup: 'entry-test', runner: f.runner }), /Default ACL grants write access to everyone/);
 });
 
-test('fails closed when ACL output is empty or missing required base entries', (t) => {
+linuxTest('fails closed when ACL output is empty or missing required base entries', (t) => {
   const f = fixture(t, { acl: '# no ACL data returned\n' });
   assert.throws(() => verifyLinuxDataPathTrust({ target: f.target, serviceUser: 'service', serviceGroup: 'entry-test', runner: f.runner }), /Incomplete ACL output/);
 });
 
-test('fails closed when ACL output contains malformed or duplicate entries', (t) => {
+linuxTest('fails closed when ACL output contains malformed or duplicate entries', (t) => {
   const f = fixture(t, { acl: 'user::rwx\ngroup::---\nother::---\nuser:abc:rwx\n' });
   assert.throws(() => verifyLinuxDataPathTrust({ target: f.target, serviceUser: 'service', serviceGroup: 'entry-test', runner: f.runner }), /Non-numeric ACL identity/);
 });
 
-test('rejects default group ACL write grants shared with an untrusted account', (t) => {
+linuxTest('rejects default group ACL write grants shared with an untrusted account', (t) => {
   const f = fixture(t, { outsiderGroups: String(fallbackGid()), acl: 'user::rwx\ngroup::---\nother::---\ndefault:user::rwx\ndefault:group::rwx\ndefault:other::---\n' });
   assert.throws(() => verifyLinuxDataPathTrust({ target: f.target, serviceUser: 'service', serviceGroup: 'entry-test', runner: f.runner, fsApi: f.fsApi }), /shared with untrusted account outsider/);
 });
 
-test('fails closed when getfacl is unavailable', (t) => {
+linuxTest('fails closed when getfacl is unavailable', (t) => {
   const f = fixture(t);
   const runner = (command, args, options) => command === 'getfacl'
     ? { status: 127, error: new Error('not found') } : f.runner(command, args, options);
   assert.throws(() => verifyLinuxDataPathTrust({ target: f.target, serviceUser: 'service', serviceGroup: 'entry-test', runner }), /ACL inspection is required/);
 });
 
-test('fails closed when group membership output is malformed', (t) => {
+linuxTest('fails closed when group membership output is malformed', (t) => {
   const f = fixture(t);
   const runner = (command, args, options) => {
     if (command === 'id' && args[0] === '-G' && args[1] === 'outsider') {
@@ -186,7 +188,7 @@ test('fails closed when group membership output is malformed', (t) => {
   assert.throws(() => verifyLinuxDataPathTrust({ target: f.target, serviceUser: 'service', serviceGroup: 'entry-test', runner }), /malformed for account outsider/);
 });
 
-test('fails closed when passwd enumeration omits the configured service account', (t) => {
+linuxTest('fails closed when passwd enumeration omits the configured service account', (t) => {
   const f = fixture(t);
   const runner = (command, args, options) => {
     if (command === 'getent' && args[0] === 'passwd') {
@@ -196,6 +198,7 @@ test('fails closed when passwd enumeration omits the configured service account'
   };
   assert.throws(() => verifyLinuxDataPathTrust({ target: f.target, serviceUser: 'service', serviceGroup: 'entry-test', runner }), /does not include the configured service user/);
 });
+
 
 test('does not claim Linux policy verification on another platform', (t) => {
   const f = fixture(t);
@@ -220,6 +223,7 @@ test('inspects a private regular file using file-object policy', (t) => {
     assertTrustedGroup: () => { throw new Error('unexpected group check'); },
     runner: f.runner,
   });
+  assert.equal(result.verified, true);
   assert.equal(result.objectType, 'file');
   assert.equal(result.target, file);
 });

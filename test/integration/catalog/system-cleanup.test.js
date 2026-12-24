@@ -5,9 +5,12 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { createCatalog } from '../../../src/models/catalog/catalog.js';
+import { auditCatalogStorageTargets } from '../../../scripts/catalog-storage-trust.mjs';
 
 function makeTempDir(prefix) {
-  return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  // Catalog trust auditors are bound to the canonical DATA_DIR. macOS commonly
+  // exposes temporary paths through /var while realpath resolves /private/var.
+  return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
 }
 
 test('Issue #96: deleteSystem and resetTutorialSystems clean up erp.db, erp_modules, and satellite DBs', async () => {
@@ -76,3 +79,505 @@ test('Issue #96: deleteSystem and resetTutorialSystems clean up erp.db, erp_modu
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+
+test('Issue #780: deleteSystem preflights before Catalog rows, listeners, or files change', async () => {
+  const dataDir = makeTempDir('entry-delete-preflight-');
+  let catalog = null;
+  let listenerCalled = false;
+  const unsafe = new Error('unsafe late Catalog descendant');
+  try {
+    catalog = createCatalog(dataDir, {
+      skipAutoSeed: true,
+      storageTrustAuditor: {
+        dataDir,
+        auditTargets(targets) {
+          assert.ok(targets.length > 1);
+          throw unsafe;
+        },
+      },
+    });
+    const sys = catalog.createSystem({ name: 'Preflight Protected Corp', provisionModulesNow: false }, 'admin');
+    const dbPath = path.join(dataDir, 'systems', sys.dbFilename);
+    assert.ok(fs.existsSync(dbPath));
+    catalog.onSystemDeleted(() => { listenerCalled = true; });
+
+    assert.throws(() => catalog.deleteSystem(sys.id, 'admin'), (error) => error === unsafe);
+    assert.ok(catalog.getSystemById(sys.id), 'Catalog row must remain after failed preflight');
+    assert.ok(fs.existsSync(dbPath), 'database must remain after failed preflight');
+    assert.equal(listenerCalled, false, 'deletion listener must not run before successful preflight');
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('Issue #780 AC-20: failed cleanup preflight preserves an outside-root sentinel', async () => {
+  const dataDir = makeTempDir('entry-delete-outside-root-sentinel-');
+  const outsideSentinel = path.join(path.dirname(dataDir), `${path.basename(dataDir)}-sentinel.txt`);
+  const sentinelContents = 'must remain untouched outside DATA_DIR';
+  let catalog = null;
+  const unsafe = new Error('unsafe late target');
+  try {
+    fs.writeFileSync(outsideSentinel, sentinelContents, { mode: 0o600 });
+    catalog = createCatalog(dataDir, {
+      skipAutoSeed: true,
+      storageTrustAuditor: {
+        dataDir,
+        auditTargets(targets) {
+          assert.ok(targets.length > 1);
+          for (const target of targets) {
+            const relative = path.relative(dataDir, target);
+            assert.ok(
+              relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative),
+              `cleanup target must remain beneath DATA_DIR: ${target}`
+            );
+          }
+          throw unsafe;
+        },
+      },
+    });
+    const sys = catalog.createSystem(
+      { name: 'Outside Root Sentinel Corp', provisionModulesNow: false },
+      'admin'
+    );
+    const dbPath = path.join(dataDir, 'systems', sys.dbFilename);
+
+    assert.throws(() => catalog.deleteSystem(sys.id, 'admin'), (error) => error === unsafe);
+    assert.ok(catalog.getSystemById(sys.id), 'Catalog row must remain after failed preflight');
+    assert.ok(fs.existsSync(dbPath), 'Books database must remain after failed preflight');
+    assert.equal(fs.readFileSync(outsideSentinel, 'utf8'), sentinelContents);
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+    fs.rmSync(outsideSentinel, { force: true });
+  }
+});
+
+test('Issue #780: tutorial reset preflights every system before deleting the first', async () => {
+  const dataDir = makeTempDir('entry-tutorial-preflight-');
+  let catalog = null;
+  let calls = 0;
+  const unsafe = new Error('unsafe second tutorial target');
+  try {
+    catalog = createCatalog(dataDir, {
+      skipAutoSeed: true,
+      storageTrustAuditor: {
+        dataDir,
+        auditTargets() {
+          calls += 1;
+          if (calls === 2) throw unsafe;
+          return Object.freeze({ manifest: Object.freeze([]) });
+        },
+      },
+    });
+    const first = catalog.createSystem({ name: 'Tutorial One', isTutorial: true, provisionModulesNow: false }, 'admin');
+    const second = catalog.createSystem({ name: 'Tutorial Two', isTutorial: true, provisionModulesNow: false }, 'admin');
+    const firstDb = path.join(dataDir, 'systems', first.dbFilename);
+    const secondDb = path.join(dataDir, 'systems', second.dbFilename);
+
+    assert.throws(() => catalog.resetTutorialSystems('admin'), (error) => error === unsafe);
+    assert.equal(calls, 2, 'both plans must be preflighted before execution');
+    assert.ok(catalog.getSystemById(first.id), 'first Catalog row must remain');
+    assert.ok(catalog.getSystemById(second.id), 'second Catalog row must remain');
+    assert.ok(fs.existsSync(firstDb), 'first database must remain');
+    assert.ok(fs.existsSync(secondDb), 'second database must remain');
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+
+test('Issue #780: destructive cleanup rejects a trust manifest that omits planned targets', async () => {
+  const dataDir = makeTempDir('entry-delete-incomplete-manifest-');
+  fs.mkdirSync(path.join(dataDir, 'apps'), { mode: 0o700 });
+  let catalog = null;
+  let auditCalls = 0;
+  let rejectManifest = false;
+  try {
+    catalog = createCatalog(dataDir, {
+      skipAutoSeed: true,
+      requireStorageTrust: true,
+      storageTrustAuditor: {
+        dataDir,
+        auditTargets(targets) {
+          auditCalls += 1;
+          if (!rejectManifest) {
+            return auditCatalogStorageTargets({
+              dataDir,
+              targets,
+              inspectObject: () => Object.freeze({ verified: true }),
+            });
+          }
+          return Object.freeze({
+            dataDir,
+            targetCount: targets.length,
+            targetPaths: Object.freeze([]),
+            optionalTargets: Object.freeze([]),
+            missingTargets: Object.freeze([]),
+            inspectedObjectCount: 0,
+            manifest: Object.freeze([]),
+          });
+        },
+      },
+    });
+    const sys = catalog.createSystem({ name: 'Manifest Coverage Corp', provisionModulesNow: false }, 'admin');
+    const dbPath = path.join(dataDir, 'systems', sys.dbFilename);
+    rejectManifest = true;
+
+    assert.throws(
+      () => catalog.deleteSystem(sys.id, 'admin'),
+      /does not exactly cover the immutable cleanup plan/
+    );
+    assert.ok(catalog.getSystemById(sys.id), 'Catalog row must remain after incomplete manifest rejection');
+    assert.ok(fs.existsSync(dbPath), 'database must remain after incomplete manifest rejection');
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+
+test('Issue #780: cleanup explicitly classifies only known optional targets and refreshes trust after closing context', async () => {
+  const dataDir = makeTempDir('entry-cleanup-optional-targets-');
+  let catalog = null;
+  let auditCalls = 0;
+  let capturedOptionalTargets = null;
+  let capturedTargets = null;
+  try {
+    catalog = createCatalog(dataDir, {
+      skipAutoSeed: true,
+      storageTrustAuditor: {
+        dataDir,
+        auditTargets(targets, { optionalTargets = [] } = {}) {
+          auditCalls += 1;
+          capturedTargets = targets;
+          capturedOptionalTargets = optionalTargets;
+          return Object.freeze({});
+        },
+      },
+    });
+    const sys = catalog.createSystem({ name: 'Optional Target Corp', provisionModulesNow: false }, 'admin');
+    const dbPath = path.join(dataDir, 'systems', sys.dbFilename);
+    catalog.deleteSystem(sys.id, 'admin');
+
+    assert.equal(auditCalls, 2, 'preflight and post-close execution revalidation must both run');
+    assert.ok(capturedTargets.includes(dbPath));
+    assert.ok(!capturedOptionalTargets.includes(dbPath), 'primary Books database is required');
+    assert.ok(!capturedOptionalTargets.includes(path.join(dataDir, 'systems', sys.slug)), 'system directory is required');
+    assert.ok(capturedOptionalTargets.includes(dbPath + '-wal'));
+    assert.ok(capturedOptionalTargets.includes(path.join(dataDir, 'apps', 'leasing')));
+    assert.ok(capturedOptionalTargets.every((target) => capturedTargets.includes(target)));
+    assert.equal(catalog.getSystemById(sys.id), null);
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('Issue #780: failed post-close trust refresh aborts deletion before Catalog rows or files change', async () => {
+  const dataDir = makeTempDir('entry-cleanup-refresh-failure-');
+  let catalog = null;
+  let calls = 0;
+  const unsafe = new Error('trust changed after closing context');
+  try {
+    catalog = createCatalog(dataDir, {
+      skipAutoSeed: true,
+      storageTrustAuditor: {
+        dataDir,
+        auditTargets() {
+          calls += 1;
+          if (calls === 2) throw unsafe;
+          return Object.freeze({});
+        },
+      },
+    });
+    const sys = catalog.createSystem({ name: 'Refresh Guard Corp', provisionModulesNow: false }, 'admin');
+    const dbPath = path.join(dataDir, 'systems', sys.dbFilename);
+    assert.throws(() => catalog.deleteSystem(sys.id, 'admin'), (error) => error === unsafe);
+    assert.equal(calls, 2);
+    assert.ok(catalog.getSystemById(sys.id), 'Catalog row must remain');
+    assert.ok(fs.existsSync(dbPath), 'Books database must remain');
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('Issue #780: tutorial reset refreshes every target before deleting the first system', async () => {
+  const dataDir = makeTempDir('entry-tutorial-refresh-failure-');
+  let catalog = null;
+  let calls = 0;
+  const unsafe = new Error('second tutorial became unsafe during refresh');
+  try {
+    catalog = createCatalog(dataDir, {
+      skipAutoSeed: true,
+      storageTrustAuditor: {
+        dataDir,
+        auditTargets() {
+          calls += 1;
+          if (calls === 4) throw unsafe;
+          return Object.freeze({});
+        },
+      },
+    });
+    const first = catalog.createSystem({ name: 'Refresh Tutorial One', isTutorial: true, provisionModulesNow: false }, 'admin');
+    const second = catalog.createSystem({ name: 'Refresh Tutorial Two', isTutorial: true, provisionModulesNow: false }, 'admin');
+    const firstDb = path.join(dataDir, 'systems', first.dbFilename);
+    const secondDb = path.join(dataDir, 'systems', second.dbFilename);
+
+    assert.throws(() => catalog.resetTutorialSystems('admin'), (error) => error === unsafe);
+    assert.equal(calls, 4, 'both initial preflights and both refreshes must complete before deletion');
+    assert.ok(catalog.getSystemById(first.id));
+    assert.ok(catalog.getSystemById(second.id));
+    assert.ok(fs.existsSync(firstDb));
+    assert.ok(fs.existsSync(secondDb));
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+
+test('Issue #780: successful multi-system tutorial reset completes every preflight and refresh before deletion', async () => {
+  const dataDir = makeTempDir('entry-tutorial-reset-success-');
+  let catalog = null;
+  let auditCalls = 0;
+  try {
+    catalog = createCatalog(dataDir, {
+      skipAutoSeed: true,
+      storageTrustAuditor: {
+        dataDir,
+        auditTargets() {
+          auditCalls += 1;
+          if (auditCalls === 4) {
+            assert.ok(catalog.getSystemById(first.id), 'first row must remain through the final refresh');
+            assert.ok(catalog.getSystemById(second.id), 'second row must remain through the final refresh');
+            assert.ok(fs.existsSync(firstDb), 'first database must remain through the final refresh');
+            assert.ok(fs.existsSync(secondDb), 'second database must remain through the final refresh');
+          }
+          return Object.freeze({});
+        },
+      },
+    });
+    const first = catalog.createSystem({ name: 'Successful Tutorial One', isTutorial: true, provisionModulesNow: false }, 'admin');
+    const second = catalog.createSystem({ name: 'Successful Tutorial Two', isTutorial: true, provisionModulesNow: false }, 'admin');
+    const firstDb = path.join(dataDir, 'systems', first.dbFilename);
+    const secondDb = path.join(dataDir, 'systems', second.dbFilename);
+
+    const result = catalog.resetTutorialSystems('admin');
+
+    assert.equal(auditCalls, 4, 'both initial preflights and both post-close refreshes must finish before deletion');
+    assert.equal(result.deletedCount, 2);
+    assert.deepEqual(new Set(result.deletedNames), new Set([first.name, second.name]));
+    assert.equal(catalog.getSystemById(first.id), null);
+    assert.equal(catalog.getSystemById(second.id), null);
+    assert.equal(fs.existsSync(firstDb), false);
+    assert.equal(fs.existsSync(secondDb), false);
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+
+test('Issue #780: production-required cleanup accepts only an exact auditor manifest with explicit optional paths', async () => {
+  const dataDir = makeTempDir('entry-cleanup-exact-manifest-');
+  fs.mkdirSync(path.join(dataDir, 'apps'), { mode: 0o700 });
+  let catalog = null;
+  const auditTargetSets = new Map();
+  try {
+    catalog = createCatalog(dataDir, {
+      skipAutoSeed: true,
+      requireStorageTrust: true,
+      storageTrustAuditor: {
+        dataDir,
+        auditTargets(targets, { optionalTargets = [] } = {}) {
+          const targetSetKey = JSON.stringify([...targets].sort());
+          auditTargetSets.set(targetSetKey, (auditTargetSets.get(targetSetKey) || 0) + 1);
+          return auditCatalogStorageTargets({
+            dataDir,
+            targets,
+            optionalTargets,
+            inspectObject: () => Object.freeze({ verified: true }),
+          });
+        },
+      },
+    });
+    const sys = catalog.createSystem({ name: 'Exact Manifest Corp', provisionModulesNow: false }, 'admin');
+    const result = catalog.deleteSystem(sys.id, 'admin');
+    assert.equal(result.deletedId, sys.id);
+    assert.ok([...auditTargetSets.entries()].some(([key, count]) => JSON.parse(key).length > 1 && count >= 2), 'the same complete cleanup target set must be audited before and after context closure');
+    assert.equal(catalog.getSystemById(sys.id), null);
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+
+test('Issue #780: production-required cleanup rejects a manifest that understates optional targets', async () => {
+  const dataDir = makeTempDir('entry-cleanup-optional-manifest-tamper-');
+  fs.mkdirSync(path.join(dataDir, 'apps'), { mode: 0o700 });
+  let catalog = null;
+  try {
+    catalog = createCatalog(dataDir, {
+      skipAutoSeed: true,
+      requireStorageTrust: true,
+      storageTrustAuditor: {
+        dataDir,
+        auditTargets(targets, { optionalTargets = [] } = {}) {
+          const valid = auditCatalogStorageTargets({
+            dataDir,
+            targets,
+            optionalTargets,
+            inspectObject: () => Object.freeze({ verified: true }),
+          });
+          return Object.freeze({
+            ...valid,
+            optionalTargets: Object.freeze([]),
+          });
+        },
+      },
+    });
+    const sys = catalog.createSystem({ name: 'Optional Manifest Tamper Corp', provisionModulesNow: false }, 'admin');
+    const dbPath = path.join(dataDir, 'systems', sys.dbFilename);
+    assert.throws(
+      () => catalog.deleteSystem(sys.id, 'admin'),
+      /does not exactly cover the immutable cleanup plan/
+    );
+    assert.ok(catalog.getSystemById(sys.id));
+    assert.ok(fs.existsSync(dbPath));
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+
+test('Issue #780: production createCatalog refuses unguarded factory calls before filesystem creation', () => {
+  const previousNodeEnv = process.env.NODE_ENV;
+  try {
+    for (const environment of ['production', ' Production ', 'PRODUCTION']) {
+      const dataDir = path.join(os.tmpdir(), 'entry-production-catalog-trust-' + process.pid + '-' + environment.trim().toLowerCase().replace(/[^a-z]/g, '') + '-' + Date.now());
+      process.env.NODE_ENV = environment;
+      assert.throws(
+        () => createCatalog(dataDir),
+        /Production Catalog creation requires a storage trust auditor and mandatory trust enforcement/
+      );
+      assert.equal(fs.existsSync(dataDir), false, 'refusal must precede DATA_DIR creation for ' + environment);
+    }
+  } finally {
+    if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previousNodeEnv;
+  }
+});
+
+
+test('Issue #780: mandatory-trust createCatalog cannot recursively create an unverified DATA_DIR', () => {
+  const dataDir = path.join(os.tmpdir(), 'entry-mandatory-trust-missing-' + process.pid + '-' + Date.now());
+  assert.throws(
+    () => createCatalog(dataDir, {
+      requireStorageTrust: true,
+      storageTrustAuditor: { auditTargets: () => Object.freeze({}) },
+    }),
+    /requires DATA_DIR to be verified and created before createCatalog/
+  );
+  assert.equal(fs.existsSync(dataDir), false, 'mandatory-trust factory must not create an unverified path');
+});
+
+
+test('Issue #780: mandatory-trust createCatalog requires an auditor bound to the exact DATA_DIR', (t) => {
+  const parent = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-auditor-binding-')));
+  const dataDir = path.join(parent, 'catalog');
+  const otherDataDir = path.join(parent, 'other');
+  fs.mkdirSync(dataDir, { mode: 0o700 });
+  fs.mkdirSync(otherDataDir, { mode: 0o700 });
+  t.after(() => fs.rmSync(parent, { recursive: true, force: true }));
+
+  assert.throws(
+    () => createCatalog(dataDir, {
+      requireStorageTrust: true,
+      storageTrustAuditor: { dataDir: otherDataDir, auditTargets: () => Object.freeze({}) },
+    }),
+    /must be bound to the exact canonical DATA_DIR/
+  );
+  assert.equal(fs.existsSync(path.join(dataDir, 'catalog.db')), false);
+});
+
+
+test('Issue #780 AC-32: malformed object-inspector attestation aborts cleanup before Catalog mutation', async () => {
+  const dataDir = makeTempDir('entry-cleanup-inspector-attestation-');
+  fs.mkdirSync(path.join(dataDir, 'apps'), { mode: 0o700 });
+  let catalog = null;
+  let rejectedTarget = null;
+  let listenerCalled = false;
+  try {
+    catalog = createCatalog(dataDir, {
+      skipAutoSeed: true,
+      requireStorageTrust: true,
+      storageTrustAuditor: {
+        dataDir,
+        auditTargets(targets, { optionalTargets = [] } = {}) {
+          return auditCatalogStorageTargets({
+            dataDir,
+            targets,
+            optionalTargets,
+            inspectObject: ({ target }) => target === rejectedTarget
+              ? Object.freeze({ verified: false })
+              : Object.freeze({ verified: true }),
+          });
+        },
+      },
+    });
+    const sys = catalog.createSystem({
+      name: 'Inspector Attestation Guard Corp',
+      provisionModulesNow: false,
+    }, 'admin');
+    const dbPath = path.join(dataDir, 'systems', sys.dbFilename);
+    assert.ok(fs.existsSync(dbPath));
+    catalog.onSystemDeleted(() => { listenerCalled = true; });
+
+    rejectedTarget = dbPath;
+    assert.throws(
+      () => catalog.deleteSystem(sys.id, 'admin'),
+      /did not explicitly verify the object/
+    );
+    assert.ok(catalog.getSystemById(sys.id), 'Catalog row must remain after inspector rejection');
+    assert.ok(fs.existsSync(dbPath), 'Books database must remain after inspector rejection');
+    assert.equal(listenerCalled, false, 'deletion listeners must not run after failed trust preflight');
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('Issue #780 AC-17: deleting one system preserves other systems in shared satellite directories', async () => {
+  const dataDir = makeTempDir('entry-delete-shared-satellite-');
+  let catalog = null;
+  try {
+    catalog = createCatalog(dataDir, { skipAutoSeed: true });
+    const first = catalog.createSystem({ name: 'Disposable Shared Module Corp' }, 'admin');
+    const second = catalog.createSystem({ name: 'Retained Shared Module Corp' }, 'admin');
+    const sharedDir = path.join(dataDir, 'apps', 'leasing');
+    fs.mkdirSync(sharedDir, { recursive: true, mode: 0o700 });
+    const firstDb = path.join(sharedDir, `${first.slug}.db`);
+    const secondDb = path.join(sharedDir, `${second.slug}.db`);
+    fs.writeFileSync(firstDb, 'first-system-module');
+    fs.writeFileSync(secondDb, 'second-system-module');
+    fs.writeFileSync(`${secondDb}-wal`, 'second-system-wal');
+
+    catalog.deleteSystem(first.id, 'admin');
+
+    assert.equal(fs.existsSync(firstDb), false, 'only the selected system module DB should be removed');
+    assert.equal(fs.readFileSync(secondDb, 'utf8'), 'second-system-module');
+    assert.equal(fs.readFileSync(`${secondDb}-wal`, 'utf8'), 'second-system-wal');
+    assert.equal(fs.statSync(sharedDir).isDirectory(), true, 'shared satellite directory must remain');
+    assert.ok(catalog.getSystemById(second.id), 'the other system row must remain');
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+

@@ -9,7 +9,7 @@ import { switchDeploymentStorage } from '../../scripts/switch-deployment-storage
 import { migrateLegacyData, planLegacyDataMigration } from '../../scripts/migrate-legacy-data.mjs';
 
 function fixture(t) {
-  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-legacy-migration-'));
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-legacy-migration-')));
   t.after(() => fs.rmSync(base, { recursive: true, force: true }));
   const installRoot = path.join(base, 'opt', 'entry');
   const sourceDirectory = path.join(installRoot, 'src', 'data');

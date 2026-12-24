@@ -153,3 +153,60 @@ test('full-unmasked clone refuses nested directory symlinks without copying outs
     fs.rmSync(outsideDir, { recursive: true, force: true });
   }
 });
+
+
+test('failed full-unmasked clone rolls back only clone-owned destinations and preserves shared operator files', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-clone-owned-rollback-'));
+  let catalog = null;
+  const originalCopyFileSync = fs.copyFileSync;
+  let copyCalls = 0;
+  try {
+    catalog = createCatalog(dataDir, { skipAutoSeed: true });
+    const source = catalog.createSystem({ name: 'Rollback Source', provisionModulesNow: false });
+    const systemsDir = path.join(dataDir, 'systems');
+    const sourceAttachments = path.join(systemsDir, source.attachmentsDirname);
+    fs.writeFileSync(path.join(sourceAttachments, 'receipt.txt'), 'source-attachment-content');
+
+    const operatorSentinel = path.join(systemsDir, 'operator-owned-sentinel.txt');
+    fs.writeFileSync(operatorSentinel, 'shared-operator-data-must-survive');
+    const erpDirectoriesBefore = fs.readdirSync(path.join(dataDir, 'erps')).sort();
+
+    // The first copy is the Books DB; fail the second copy after the target
+    // directories and ERP reservation have been created.
+    const concurrentSidecar = path.join(systemsDir, 'clone-rollback.db-wal');
+    fs.copyFileSync = (...args) => {
+      copyCalls += 1;
+      if (copyCalls === 2) {
+        // Simulate an external writer placing a sidecar after preflight. It
+        // is not owned by this clone and must survive its rollback.
+        fs.writeFileSync(concurrentSidecar, 'operator-owned-concurrent-sidecar');
+        throw new Error('simulated attachment copy failure');
+      }
+      return originalCopyFileSync(...args);
+    };
+    assert.throws(
+      () => catalog.cloneSystem(source.id, {
+        name: 'Clone Rollback',
+        environment: 'dev',
+        cloneMode: 'full_unmasked',
+        confirmUnmaskedData: true,
+        devPassword: 'ClonePassword123!',
+      }),
+      /simulated attachment copy failure/
+    );
+
+    assert.equal(copyCalls, 2);
+    assert.equal(catalog.getSystemBySlug('clone-rollback'), null);
+    assert.equal(fs.existsSync(path.join(systemsDir, 'clone-rollback')), false);
+    assert.equal(fs.existsSync(path.join(systemsDir, 'clone-rollback.db')), false);
+    assert.deepEqual(fs.readdirSync(path.join(dataDir, 'erps')).sort(), erpDirectoriesBefore);
+    assert.equal(fs.readFileSync(operatorSentinel, 'utf8'), 'shared-operator-data-must-survive');
+    assert.equal(fs.readFileSync(concurrentSidecar, 'utf8'), 'operator-owned-concurrent-sidecar');
+    assert.equal(fs.readFileSync(path.join(sourceAttachments, 'receipt.txt'), 'utf8'), 'source-attachment-content');
+    assert.equal(fs.existsSync(path.join(systemsDir, source.dbFilename)), true);
+  } finally {
+    fs.copyFileSync = originalCopyFileSync;
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});

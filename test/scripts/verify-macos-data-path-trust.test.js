@@ -1,5 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { inspectMacOSDataPathObject, verifyMacOSDataPathTrust } from '../../scripts/verify-macos-data-path-trust.mjs';
 
 const root = '/Users/chris/Entry Data';
@@ -295,6 +299,7 @@ test('inspects a private regular file using file-specific ACL policy', () => {
     username: 'chris',
     runner: f.runner,
   });
+  assert.equal(result.verified, true);
   assert.equal(result.objectType, 'file');
   assert.equal(result.target, file);
 });
@@ -376,4 +381,73 @@ test('does not allow callers to apply sticky exceptions to arbitrary macOS direc
     runner: f.runner,
     stickyAncestor: true,
   }), /Sticky shared-ancestor exception is not valid/);
+});
+
+
+// These tests exercise the real macOS ACL representation emitted by `ls -lde`
+// and ACLs installed by `chmod +a`. The policy-unit tests above use injected
+// filesystem/command adapters; these tests ensure the parser also matches the
+// host OS rather than only its mocked fixtures.
+
+function nativeAclFixture(t) {
+  const created = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-macos-acl-policy-'));
+  const directory = fs.realpathSync(created);
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  return directory;
+}
+
+function addNativeAcl(target, ace) {
+  const result = spawnSync('chmod', ['+a', ace, target], { encoding: 'utf8' });
+  assert.equal(result.status, 0, 'chmod +a failed: ' + (result.stderr || result.error?.message || 'unknown error'));
+}
+
+function inspectNativeMacOSObject(target, objectType) {
+  return inspectMacOSDataPathObject({
+    target,
+    stat: fs.lstatSync(target),
+    objectType,
+    uid: process.getuid(),
+    username: os.userInfo().username,
+    runner: spawnSync,
+  });
+}
+
+test('native macOS ACL inspection rejects a real untrusted directory-mutation ACE', {
+  skip: process.platform !== 'darwin',
+}, (t) => {
+  const directory = nativeAclFixture(t);
+  addNativeAcl(directory, 'everyone allow add_file,add_subdirectory,delete_child');
+  assert.throws(
+    () => inspectNativeMacOSObject(directory, 'directory'),
+    /ACL grants an untrusted principal/,
+  );
+});
+
+test('native macOS ACL inspection rejects a real untrusted regular-file write ACE', {
+  skip: process.platform !== 'darwin',
+}, (t) => {
+  const directory = nativeAclFixture(t);
+  const file = path.join(directory, 'books.sqlite');
+  fs.writeFileSync(file, 'test database', { mode: 0o600 });
+  addNativeAcl(file, 'everyone allow write,append');
+  assert.throws(
+    () => inspectNativeMacOSObject(file, 'file'),
+    /ACL grants an untrusted principal/,
+  );
+});
+
+test('native macOS ACL inspection rejects a real inherited regular-file write ACE', {
+  skip: process.platform !== 'darwin',
+}, (t) => {
+  const directory = nativeAclFixture(t);
+  addNativeAcl(directory, 'everyone allow write,file_inherit');
+  const file = path.join(directory, 'inherited.sqlite');
+  fs.writeFileSync(file, 'test database', { mode: 0o600 });
+  const acl = spawnSync('ls', ['-le', file], { encoding: 'utf8' });
+  assert.equal(acl.status, 0, 'ls -le failed: ' + (acl.stderr || acl.error?.message || 'unknown error'));
+  assert.match(acl.stdout, /inherited\s+allow\s+write/);
+  assert.throws(
+    () => inspectNativeMacOSObject(file, 'file'),
+    /ACL grants an untrusted principal/,
+  );
 });

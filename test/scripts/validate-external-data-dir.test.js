@@ -10,7 +10,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const installer = fs.readFileSync(path.join(root, 'scripts/install-entry.sh'), 'utf8');
 const serviceInstaller = fs.readFileSync(path.join(root, 'scripts/install-service.sh'), 'utf8');
 function fixture(t) {
-  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-external-data-'));
+  const parent = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-external-data-')));
   t.after(() => fs.rmSync(parent, { recursive: true, force: true }));
   const directory = path.join(parent, 'Entry External Data With Spaces');
   const calls = [];

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { auditCatalogDescendants } from '../../scripts/audit-catalog-descendant-trust.mjs';
 
 function fixture(t) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-descendant-audit-'));
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-descendant-audit-')));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   return root;
 }
@@ -22,7 +22,7 @@ test('audits nested directories and regular files in deterministic order', (t) =
     root,
     inspectObject: ({ target, objectType }) => {
       inspected.push([path.relative(root, target) || '.', objectType]);
-      return { accepted: true };
+      return { verified: true };
     },
   });
   assert.deepEqual(inspected, [
@@ -37,6 +37,32 @@ test('audits nested directories and regular files in deterministic order', (t) =
   assert.ok(Object.isFrozen(result));
   assert.ok(Object.isFrozen(result.manifest));
   assert.ok(result.manifest.every(Object.isFrozen));
+});
+
+test('does not enumerate the canonical root unless its own trust inspector explicitly accepts it', (t) => {
+  const root = fixture(t);
+  fs.writeFileSync(path.join(root, 'sentinel'), 'untouched');
+  const enumerated = [];
+  const fsApi = {
+    ...fs,
+    readdirSync(target, options) {
+      enumerated.push(target);
+      return fs.readdirSync(target, options);
+    },
+  };
+
+  assert.throws(() => auditCatalogDescendants({
+    root,
+    fsApi,
+    inspectObject: ({ target, objectType }) => {
+      assert.equal(target, root);
+      assert.equal(objectType, 'directory');
+      return { verified: false };
+    },
+  }), /did not explicitly verify the object/);
+
+  assert.deepEqual(enumerated, [], 'the root must be accepted before its entries are enumerated');
+  assert.equal(fs.readFileSync(path.join(root, 'sentinel'), 'utf8'), 'untouched');
 });
 
 test('does not enumerate an unsafe directory after its inspector rejects it', (t) => {
@@ -57,7 +83,7 @@ test('does not enumerate an unsafe directory after its inspector rejects it', (t
     fsApi,
     inspectObject: ({ target, objectType }) => {
       if (target === unsafe && objectType === 'directory') throw new Error('unsafe directory');
-      return { accepted: true };
+      return { verified: true };
     },
   }), /unsafe directory/);
   assert.deepEqual(enumerated, [root]);
@@ -71,7 +97,7 @@ test('rejects symbolic links and does not follow their targets', (t) => {
   fs.symlinkSync(outside, path.join(root, 'linked'));
   assert.throws(() => auditCatalogDescendants({
     root,
-    inspectObject: () => ({ accepted: true }),
+    inspectObject: () => ({ verified: true }),
   }), /symbolic link/);
   assert.equal(fs.readFileSync(path.join(outside, 'sentinel'), 'utf8'), 'outside');
 });
@@ -96,7 +122,7 @@ test('rejects unsupported filesystem object types', (t) => {
   assert.throws(() => auditCatalogDescendants({
     root,
     fsApi,
-    inspectObject: () => ({ accepted: true }),
+    inspectObject: () => ({ verified: true }),
   }), /unsupported filesystem object/);
 });
 
@@ -109,7 +135,7 @@ test('fails closed when directory enumeration is incomplete', (t) => {
   assert.throws(() => auditCatalogDescendants({
     root,
     fsApi,
-    inspectObject: () => ({ accepted: true }),
+    inspectObject: () => ({ verified: true }),
   }), /permission denied/);
 });
 
@@ -120,12 +146,12 @@ test('enforces explicit depth and object-count bounds', (t) => {
   assert.throws(() => auditCatalogDescendants({
     root,
     maxDepth: 0,
-    inspectObject: () => ({ accepted: true }),
+    inspectObject: () => ({ verified: true }),
   }), /maximum depth/);
   assert.throws(() => auditCatalogDescendants({
     root,
     maxObjects: 2,
-    inspectObject: () => ({ accepted: true }),
+    inspectObject: () => ({ verified: true }),
   }), /maximum object count/);
 });
 
@@ -135,6 +161,74 @@ test('rejects a non-canonical root', (t) => {
   assert.throws(() => auditCatalogDescendants({
     root,
     fsApi,
-    inspectObject: () => ({ accepted: true }),
+    inspectObject: () => ({ verified: true }),
   }), /not canonical/);
+});
+
+
+test('uses locale-independent ordering for recursive directory entries', (t) => {
+  const root = fixture(t);
+  fs.writeFileSync(path.join(root, 'Z-file'), 'upper');
+  fs.writeFileSync(path.join(root, 'a-file'), 'lower');
+  const original = String.prototype.localeCompare;
+  String.prototype.localeCompare = function () {
+    throw new Error('localeCompare must not be used for security manifest traversal');
+  };
+  try {
+    const result = auditCatalogDescendants({
+      root,
+      inspectObject: () => ({ verified: true }),
+    });
+    assert.deepEqual(
+      result.manifest.map((entry) => path.basename(entry.path)),
+      [path.basename(root), 'Z-file', 'a-file']
+    );
+  } finally {
+    String.prototype.localeCompare = original;
+  }
+});
+
+test('rejects inspector results without an explicit successful verification attestation', (t) => {
+  const root = fixture(t);
+  fs.writeFileSync(path.join(root, 'books.db'), 'db');
+
+  for (const result of [null, undefined, {}, { accepted: true }, { verified: false }]) {
+    assert.throws(() => auditCatalogDescendants({
+      root,
+      inspectObject: () => result,
+    }), /did not explicitly verify the object/);
+  }
+});
+
+test('does not enumerate a descendant directory whose inspector does not attest verification', (t) => {
+  const root = fixture(t);
+  const unverified = path.join(root, 'unverified');
+  fs.mkdirSync(unverified);
+  fs.writeFileSync(path.join(unverified, 'sentinel'), 'untouched');
+  const enumerated = [];
+  const inspected = [];
+  const fsApi = {
+    ...fs,
+    readdirSync(target, options) {
+      enumerated.push(target);
+      return fs.readdirSync(target, options);
+    },
+  };
+
+  assert.throws(() => auditCatalogDescendants({
+    root,
+    fsApi,
+    inspectObject: ({ target, objectType }) => {
+      inspected.push({ target, objectType });
+      return target === unverified ? { verified: false } : { verified: true };
+    },
+  }), /did not explicitly verify the object/);
+
+  assert.deepEqual(inspected, [
+    { target: root, objectType: 'directory' },
+    { target: unverified, objectType: 'directory' },
+  ]);
+  assert.deepEqual(enumerated, [root],
+    'an unverified descendant directory must not be enumerated');
+  assert.equal(fs.readFileSync(path.join(unverified, 'sentinel'), 'utf8'), 'untouched');
 });
