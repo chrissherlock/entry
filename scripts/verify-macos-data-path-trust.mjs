@@ -147,7 +147,7 @@ export function inspectMacOSDataPathObject({
 
 const MACOS_ACL_BATCH_SIZE = 32;
 const MACOS_ACL_BATCH_ARGUMENT_BYTES = 24 * 1024;
-const MACOS_LS_OBJECT_HEADER = /^[bcdlps-][rwxStTs-]{9}[+@]*\\s/;
+const MACOS_LS_OBJECT_HEADER = /^[bcdlps-][rwxStTs-]{9}[+@]*\s/;
 
 function parseMacOSAclBatch(stdout, targets) {
   const blocks = new Map();
@@ -158,10 +158,10 @@ function parseMacOSAclBatch(stdout, targets) {
     if (blocks.has(currentTarget)) {
       throw new Error('macOS ACL batch returned duplicate object headers for: ' + currentTarget);
     }
-    blocks.set(currentTarget, currentLines.join('\\n'));
+    blocks.set(currentTarget, currentLines.join('\n'));
   };
 
-  for (const line of stdout.split(/\\r?\\n/)) {
+  for (const line of stdout.split(/\r?\n/)) {
     if (MACOS_LS_OBJECT_HEADER.test(line)) {
       finish();
       const matches = targets.filter((target) => line.endsWith(target));
@@ -205,7 +205,7 @@ export function inspectMacOSDataPathObjects({
   const seen = new Set();
   for (const object of objects) {
     const { target, stat, objectType } = object || {};
-    if (typeof target !== 'string' || !path.isAbsolute(target) || /[\\r\\n\\0]/.test(target)
+    if (typeof target !== 'string' || !path.isAbsolute(target) || /[\r\n\0]/.test(target)
       || !stat || !['directory', 'file'].includes(objectType)) {
       throw new Error('A macOS ACL batch contains an invalid target object.');
     }
