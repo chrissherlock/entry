@@ -2327,6 +2327,21 @@ test('Receivables approval-required preparation persists immutable request witho
     const result = service.prepareCreditLimitException(input);
     assert.equal(result.request.status, 'PENDING_APPROVAL');
     assert.equal(result.request.preparedBy, preparer.id);
+    assert.throws(
+      () => service.createInvoice({
+        ...input, invoiceNumber: 'EXCEPTION-SPOOFED-PREPARE',
+        creditLimitExceptionPreparation: { reason: input.reason, canPrepare: true },
+        canPrepareCreditLimitException: true,
+      }),
+      (err) => err instanceof ReceivablesError && err.status === 409 &&
+        err.code === 'CREDIT_LIMIT_EXCEEDED',
+      'caller-supplied service flags must not mint the internal preparation context'
+    );
+    assert.throws(
+      () => service.createInvoice({ ...input, creditLimitExceptionPreparation: null }),
+      (err) => err instanceof ReceivablesError && err.status === 409 &&
+        err.code === 'CREDIT_EXCEPTION_INVOICE_RESERVED'
+    );
     assert.equal(result.request.policyVersion, 1);
     assert.equal(result.request.invoiceSnapshot.totalCents, 1500);
     assert.equal(result.request.invoiceSnapshot.lines[0].taxCode, 'GST_FREE');
