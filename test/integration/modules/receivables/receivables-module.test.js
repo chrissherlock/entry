@@ -2503,6 +2503,19 @@ test('Receivables credit exception review is ledger-scoped, read-only and keyset
     const third = prepare('REVIEW-003');
     const otherLedger = prepare('REVIEW-OTHER-001', 8, otherLedgerCustomer.id);
 
+    const insertReviewDecision = db.prepare(`
+      INSERT INTO ar_credit_exception_decisions (
+        ledger_id, request_id, decision, actor_type, actor_id, reason, decided_at
+      ) VALUES (?, ?, ?, 'human', 'user:review.checker', ?, ?)
+    `);
+    insertReviewDecision.run(
+      7, second.id, 'REJECT', 'Rejected after reviewing customer risk.',
+      `${today}T13:00:00.000Z`
+    );
+    insertReviewDecision.run(
+      7, third.id, 'APPROVE', 'Request became stale before a decision.',
+      `${today}T13:01:00.000Z`
+    );
     db.prepare(`
       UPDATE ar_credit_exception_requests
       SET status = 'REJECTED', decided_by = 'user:review.checker',
@@ -2605,7 +2618,12 @@ test('Receivables independent checker decisions are immutable, idempotent and no
       ledgerId: 7, customerCode: 'DECISION-APPROVE-1',
       legalName: 'Decision Approval Customer', creditLimitCents: 1000,
     });
-    const prepared = prepare(customer.id, 'DECISION-APPROVE-001').request;
+    assert.equal(customer.creditLimitCents, 1000);
+    assert.equal(service.getCreditLimitPolicy(7).mode, 'APPROVAL_REQUIRED');
+    assert.equal(service.getCreditExposure(7, customer.id).exposureCents, 0);
+    const prepareResult = prepare(customer.id, 'DECISION-APPROVE-001');
+    assert.ok(prepareResult.request, `Unexpected preparation result: ${JSON.stringify(prepareResult)}`);
+    const prepared = prepareResult.request;
     assert.equal(prepared.status, 'PENDING_APPROVAL');
     assert.equal(prepared.decisionStatus, 'PENDING_APPROVAL');
     assert.equal(service.listCreditLimitExceptionRequests(7).requests.length, 1);
