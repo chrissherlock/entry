@@ -248,7 +248,21 @@ export function createZipBuffer(entries) {
  * Validates EOCD, Central Directory, Local File Headers, and CRC-32 checksums.
  * Returns Map<normalizedPath, Buffer> of file entries (directories omitted).
  */
+function restorePipelineDebug(phase, details = {}) {
+  if (process.env.ENTRY_RESTORE_DEBUG !== '1') return;
+  const memory = process.memoryUsage();
+  process.stderr.write('[restore-pipeline] ' + JSON.stringify({
+    phase,
+    rssMiB: Math.round(memory.rss / 1024 / 1024),
+    heapUsedMiB: Math.round(memory.heapUsed / 1024 / 1024),
+    externalMiB: Math.round(memory.external / 1024 / 1024),
+    arrayBuffersMiB: Math.round(memory.arrayBuffers / 1024 / 1024),
+    ...details,
+  }) + '\\n');
+}
+
 export function parseZipBuffer(buf, { maxTotalBytes = 250 * 1024 * 1024, maxEntries = 10000 } = {}) {
+  restorePipelineDebug('zip:parse-start', { inputBytes: buf?.length });
   if (!Buffer.isBuffer(buf) || buf.length < 22) {
     throw new LedgerError('Invalid or empty .zip backup file.', 400);
   }
@@ -346,8 +360,10 @@ export function parseZipBuffer(buf, { maxTotalBytes = 250 * 1024 * 1024, maxEntr
     }
 
     files.set(normalized, fileData);
+    restorePipelineDebug('zip:entry-decoded', { entry: normalized, compressedBytes: compSize, uncompressedBytes: fileData.length, entryCount: files.size });
   }
 
+  restorePipelineDebug('zip:parse-end', { entryCount: files.size, totalUncompressedBytes: totalUncompressed });
   return files;
 }
 
@@ -6969,7 +6985,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         throw new LedgerError(bootstrapPasswordPolicy.error, 400, 'BOOTSTRAP_ADMIN_PASSWORD_INVALID');
       }
     }
+    restorePipelineDebug('restore:before-zip-parse', { inputBytes: zipBuffer?.length });
     const entries = parseZipBuffer(zipBuffer);
+    restorePipelineDebug('restore:after-zip-parse', { entryCount: entries.size, totalEntryBytes: [...entries.values()].reduce((sum, value) => sum + value.length, 0) });
     const archiveSha256 = crypto.createHash('sha256').update(zipBuffer).digest('hex');
     const restoreOperationId = crypto.randomUUID();
 
@@ -8239,6 +8257,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         },
         recoveryRootPath: catalogStoragePath(`backups/restore-recovery/${restoreOperationId}`, 'Restore recovery root'),
       });
+      restorePipelineDebug('restore:after-stage');
 
       // Initial trust preflight is read-only. The generation mutation claim is
       // acquired before context close, final revalidation and every write.
@@ -8276,6 +8295,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
       // Stage, migrate, transform and verify every payload before acquiring
       // the publication claim or closing the active target context.
+      restorePipelineDebug('restore:before-stage', { booksBytes: dbBytes.length, erpBytes: erpDbBytes?.length || 0, attachmentCount: attachmentFiles.length, attachmentBytes: attachmentFiles.reduce((sum, item) => sum + item.data.length, 0), appDbCount: appDbEntries.length });
       const restoreStage = prepareRestoreStage({
         plan: restorePlan,
         booksIdentity: {
@@ -8339,10 +8359,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         // Capture and independently verify every pre-restore target object only
         // after the context is closed and the final trust audit succeeds, but
         // before the first database, sidecar or attachment target is changed.
+        restorePipelineDebug('restore:before-recovery-snapshot', { destinationCount: restorePlan.recoveryDestinations.length });
         recoverySnapshot = createAndVerifyRestoreRecoverySnapshot({
           plan: restorePlan,
           metadata: restorePlan.metadata.before,
         });
+        restorePipelineDebug('restore:after-recovery-snapshot', { recordCount: recoverySnapshot?.manifest?.records?.length });
         if (!recoverySnapshot || recoverySnapshot.manifestSha256.length !== 64) {
           throw new Error('The complete overwrite recovery snapshot was not verified.');
         }
@@ -8375,6 +8397,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         } else {
           fencedMutation(() => fs.writeFileSync(restorePlan.booksDbPath, dbBytes, { flag: 'wx' }));
         }
+        restorePipelineDebug('restore:after-books-switch');
         options.restoreFaultInjector?.('after_books_database_switch', Object.freeze({
           operationId: restorePlan.operationId,
           generationId: targetGenerationPlan.generationId,
@@ -8384,6 +8407,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           createdDirectories: restoreCreatedDirectories,
           fencedMutation,
         });
+        restorePipelineDebug('restore:after-attachments-switch');
         options.restoreFaultInjector?.('after_attachments_switch', Object.freeze({
           operationId: restorePlan.operationId,
           generationId: targetGenerationPlan.generationId,
