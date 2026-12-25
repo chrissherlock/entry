@@ -6718,7 +6718,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     if (dbEntryList.length > 1) {
       throw new LedgerError('Backup .zip contains multiple .db files — expected a single system database.', 400);
     }
-    const [, dbBytes] = dbEntryList[0];
+    let [, dbBytes] = dbEntryList[0];
     const SQLITE_MAGIC = Buffer.from('SQLite format 3\0', 'ascii');
     if (dbBytes.length < 100 || !dbBytes.subarray(0, 16).equals(SQLITE_MAGIC)) {
       throw new LedgerError('The .db file inside the backup is not a valid SQLite 3 database.', 400);
@@ -6873,15 +6873,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
             const columns = stagedDb.prepare(`PRAGMA table_info(${quotedTable})`).all();
             for (const column of columns) {
               const columnName = String(column.name || '').toLowerCase();
-              if (columnName !== 'erp_guid' && columnName !== 'module_guid') continue;
+              if (!['erp_guid', 'module_guid', 'owner_module_guid'].includes(columnName)) continue;
               if (label === 'ERP' && columnName === 'module_guid' && tableName === 'user_module_grants') continue;
               if (label === 'ERP' && tableName === 'erp_metadata' && columnName === 'erp_guid') continue;
-              const expectedGuid = columnName === 'erp_guid'
-                ? expectedErpGuid
-                : expectedModuleGuid;
-              const targetGuid = columnName === 'erp_guid'
-                ? targetErpGuid
-                : targetModuleGuid;
+              const isErpIdentity = columnName === 'erp_guid';
+              const expectedGuid = isErpIdentity ? expectedErpGuid : expectedModuleGuid;
+              const targetGuid = isErpIdentity ? targetErpGuid : targetModuleGuid;
               if (!expectedGuid || !targetGuid) {
                 throw new LedgerError('A database contains an identity reference that cannot be mapped safely.', 409, 'RESTORE_IDENTITY_REFERENCE_UNKNOWN');
               }
@@ -7397,8 +7394,16 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         throw new LedgerError('The backup identity does not match the ACTIVE target Catalog identity; overwrite is blocked.', 409, 'RESTORE_IDENTITY_MISMATCH');
       }
 
-      // Validate the staged archive databases through #646 before the target
-      // context is closed or any target file is changed.
+      // Validate Books identity references as well as the ERP and satellite
+      // stores before the target context is closed or any target file changes.
+      dbBytes = transformSqliteIdentityBytes(dbBytes, {
+        expectedErpGuid: sourceErpGuid,
+        targetErpGuid: targetGenerationPlan.erpGuid,
+        expectedModuleGuid: sourceModuleGuidByType.get('books'),
+        targetModuleGuid: targetModuleGuidByType.get('books'),
+        rebind: false,
+        label: 'Books',
+      });
       erpDbBytes = transformSqliteIdentityBytes(erpDbBytes, {
         expectedErpGuid: targetGenerationPlan.erpGuid,
         targetErpGuid: targetGenerationPlan.erpGuid,
@@ -7690,6 +7695,14 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           new Set(targetModuleGuidByType.values()).size !== ERP_MODULE_TYPES.length) {
         throw new LedgerError('The reserved restore generation has an incomplete or ambiguous module identity map.', 409, 'RESTORE_TARGET_IDENTITY_MAP_INVALID');
       }
+      dbBytes = transformSqliteIdentityBytes(dbBytes, {
+        expectedErpGuid: sourceErpGuid,
+        targetErpGuid: erpGuid,
+        expectedModuleGuid: sourceModuleGuidByType.get('books'),
+        targetModuleGuid: targetModuleGuidByType.get('books'),
+        rebind: true,
+        label: 'Books',
+      });
       erpDbBytes = transformSqliteIdentityBytes(erpDbBytes, {
         expectedErpGuid: sourceErpGuid,
         targetErpGuid: erpGuid,
