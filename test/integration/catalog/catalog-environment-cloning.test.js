@@ -1170,7 +1170,7 @@ test('AC-06.01: every clone mode starts without copied source sessions', async (
         `${cloneCase.cloneMode} clone must start with an empty sessions table`,
       );
       assert.ok(
-        sourceContext.auth.getSessionUser(sourceSession.token),
+        catalog.getSystemContext(source.slug).auth.getSessionUser(sourceSession.token),
         'cloning must not invalidate the source tenant session',
       );
     }
