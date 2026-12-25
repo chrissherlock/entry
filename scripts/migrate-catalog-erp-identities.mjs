@@ -89,9 +89,13 @@ function assertBackupPath(catalogPath, backupPath) {
     throw new Error('Backup path must be outside the Catalog directory.');
   }
   if (fs.existsSync(resolved)) throw new Error('Backup path already exists; refusing to overwrite it.');
-  fs.mkdirSync(path.dirname(resolved), { recursive: true, mode: 0o700 });
+  const backupDirectory = path.dirname(resolved);
+  const directoryStat = fs.lstatSync(backupDirectory);
+  if (directoryStat.isSymbolicLink() || !directoryStat.isDirectory()) {
+    throw new Error('Backup parent must be an existing real directory, not a symlink.');
+  }
   const realCatalogDirectory = fs.realpathSync(catalogDirectory);
-  const realBackupDirectory = fs.realpathSync(path.dirname(resolved));
+  const realBackupDirectory = fs.realpathSync(backupDirectory);
   const relative = path.relative(realCatalogDirectory, realBackupDirectory);
   if (relative === '' || (!relative.startsWith('..' + path.sep) && relative !== '..' && !path.isAbsolute(relative))) {
     throw new Error('Backup path must be outside the Catalog directory.');
