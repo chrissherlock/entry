@@ -477,8 +477,8 @@ The #780 orchestration branch now contains an initial integration in `src/models
 
 - `buildSystemCleanupPlan()` creates a frozen plan containing the Books database and sidecars, the system directory, ERP directory, and all satellite database/sidecar targets.
 - `preflightSystemCleanupPlan()` invokes the injected `options.storageTrustAuditor.auditTargets()` against the complete plan before cleanup.
-- `deleteSystem()` now builds and preflights the plan before beginning the Catalog transaction. Context closure and deletion notifications occur only during execution after the transaction commits.
-- `resetTutorialSystems()` builds every tutorial cleanup plan and preflights every plan before executing the first deletion. A later unsafe tutorial therefore aborts before earlier tutorial files or rows are touched.
+- Under #661, `deleteSystem()` builds and preflights the immutable plan, then atomically retires Catalog registrations and identities while persisting a PENDING cleanup job and path-free manifest. It does not remove tenant files; context closure and deletion notifications occur only after commit.
+- Under #661, `resetTutorialSystems()` preflights every selected tutorial under the same transaction before committing any target, then persists one PENDING cleanup job per target. A later unsafe tutorial aborts the complete batch; physical file removal is deferred to the #656 worker.
 - Restore-overwrite constructs a target set covering Books DB/sidecars, the pre-restore backup destination, attachments, ERP DB/sidecars and satellite destinations, and invokes the same injected auditor before context closure or the first write.
 - `requireStorageTrust: true` makes destructive cleanup fail closed when no auditor is injected.
 
