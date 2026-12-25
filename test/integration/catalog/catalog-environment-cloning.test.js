@@ -5,8 +5,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { createTestCatalog as createCatalog } from '../../helpers/catalog-identity.js';
 
-
-
 function reservedGenerationTargetPath(catalog, dataDir, targetRole) {
   const row = catalog.catalogDb.prepare(
     'SELECT generation_id AS generationId, erp_guid AS erpGuid FROM catalog_path_generations ORDER BY rowid DESC LIMIT 1'
@@ -882,7 +880,6 @@ test('clone-as-new cleans target-allocation and Books-publication failures befor
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), `entry-clone-rollback-early-${failurePoint}-`));
     const catalog = createCatalog(tmpDir, { skipAutoSeed: true });
     const targetName = `Clone Early Failure ${failurePoint}`;
-    const targetSlug = targetName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
     try {
       const source = catalog.createSystem({ name: `Clone Early Source ${failurePoint}`, provisionModulesNow: false });
       const unrelated = catalog.createSystem({ name: `Clone Early Unrelated ${failurePoint}`, provisionModulesNow: false });
@@ -1038,7 +1035,7 @@ test('clone-as-new completes generation cleanup when an owned-file unlink initia
 
 
 test('structure-only clone retains manual repair when an owned system directory gains unowned content', async (t) => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-clone-rollback-module-dir-'));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-clone-rollback-owned-dir-'));
   const catalog = createCatalog(tmpDir, { skipAutoSeed: true });
   try {
     const source = catalog.createSystem({
