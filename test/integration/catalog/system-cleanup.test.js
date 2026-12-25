@@ -956,6 +956,11 @@ test('#661: principal-scoped idempotency replays exact deletion intent without d
     });
     assert.equal(replay.operationAlreadyCommitted, true);
     assert.equal(replay.operationId, initial.operationId);
+    assert.equal(replay.deletedId, initial.deletedId);
+    assert.equal(replay.deletedSlug, initial.deletedSlug);
+    assert.equal(replay.deletedName, initial.deletedName);
+    assert.equal(replay.cleanupJobId, initial.cleanupJobId);
+    assert.equal(replay.cleanupStatus, 'PENDING');
     assert.equal(Number(catalog.catalogDb.prepare(
       'SELECT COUNT(*) AS count FROM catalog_deletion_operations'
     ).get().count), 1);
