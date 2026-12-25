@@ -7772,6 +7772,22 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         } finally {
           stagedBooks.close();
         }
+        // Books migrations may create an automatic pre-migration snapshot.
+        // It is an invocation-created temporary artifact, not part of the
+        // publishable restore inventory, so validate and remove it here.
+        const stagedBooksDirectory = path.dirname(stagePlan.booksDbPath);
+        const stagedBooksPrefix = path.basename(stagePlan.booksDbPath) + '.pre-v';
+        for (const name of fs.readdirSync(stagedBooksDirectory)) {
+          if (!name.startsWith(stagedBooksPrefix) || !name.endsWith('.bak')) continue;
+          const migrationBackup = path.join(stagedBooksDirectory, name);
+          const backupStat = fs.lstatSync(migrationBackup);
+          if (backupStat.isSymbolicLink() || !backupStat.isFile()
+            || (typeof process.getuid === 'function' && backupStat.uid !== process.getuid())
+            || (backupStat.mode & 0o777) !== 0o600) {
+            throw new LedgerError('A staged Books migration backup is not an invocation-owned private regular file.', 409, 'RESTORE_STAGE_MIGRATION_BACKUP_UNSAFE');
+          }
+          fs.unlinkSync(migrationBackup);
+        }
 
         transformSqliteIdentityFile(stagePlan.booksDbPath, booksIdentity);
         if (erpDbBytes !== null && stagePlan.erpDbPath) {
@@ -7800,6 +7816,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
               if (String(integrity?.integrity_check || '').toLowerCase() !== 'ok') return false;
               if (targetRole === 'books-database'
                 && !database.prepare("SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'ledgers'").get()) {
+                return false;
+              }
+              const expectedSchemaVersion = targetRole === 'books-database'
+                ? MODULE_MANIFESTS.books.dbSchemaVersion
+                : targetRole === 'erp-database' ? MODULE_MANIFESTS.erp.dbSchemaVersion : null;
+              if (expectedSchemaVersion && getSchemaVersion(database) < expectedSchemaVersion) {
                 return false;
               }
               return true;
