@@ -74,7 +74,7 @@ test('Database-Per-System Catalog backup (.zip) and restoreSystemFromZip round-t
 
     // 2. Restore as a brand-new system (auto-appends "(Restored)" when name collides)
     const restoreKey = 'restore-idempotency-key';
-    const restoredNew = cat.restoreSystemFromZip(backup.buffer, { operation: 'restore_as_new', provisioningOperationKey: restoreKey }, 'admin');
+    const restoredNew = cat.restoreSystemFromZip(backup.buffer, { operation: 'restore_as_new', bootstrapAdminUsername: 'restored-bootstrap', bootstrapAdminPassword: 'RestoreBootstrapPassword123!', provisioningOperationKey: restoreKey }, 'admin');
     assert.equal(restoredNew.mode, 'new');
     assert.equal(restoredNew.system.name, 'Coffee Cart (Restored)');
     assert.ok(restoredNew.system.pathGenerationId);
@@ -86,7 +86,7 @@ test('Database-Per-System Catalog backup (.zip) and restoreSystemFromZip round-t
 
     const replayedRestore = cat.restoreSystemFromZip(
       backup.buffer,
-      { operation: 'restore_as_new', provisioningOperationKey: restoreKey },
+      { operation: 'restore_as_new', bootstrapAdminUsername: 'restored-bootstrap', bootstrapAdminPassword: 'RestoreBootstrapPassword123!', provisioningOperationKey: restoreKey },
       'admin'
     );
     assert.equal(replayedRestore.system.id, restoredNew.system.id);
@@ -95,7 +95,7 @@ test('Database-Per-System Catalog backup (.zip) and restoreSystemFromZip round-t
     assert.throws(
       () => cat.restoreSystemFromZip(
         otherBackup.buffer,
-        { operation: 'restore_as_new', provisioningOperationKey: restoreKey },
+        { operation: 'restore_as_new', bootstrapAdminUsername: 'restored-bootstrap', bootstrapAdminPassword: 'RestoreBootstrapPassword123!', provisioningOperationKey: restoreKey },
         'admin'
       ),
       (error) => error.code === 'IDEMPOTENCY_KEY_REUSED',
@@ -239,7 +239,7 @@ test('Issue #780: restore-as-new root preflight failure preserves the Catalog an
     rejectNextAudit = true;
 
     assert.throws(
-      () => cat.restoreSystemFromZip(backup.buffer, { operation: 'restore_as_new', nameOverride: 'New Restore Target' }, 'admin'),
+      () => cat.restoreSystemFromZip(backup.buffer, { operation: 'restore_as_new', bootstrapAdminUsername: 'restored-bootstrap', bootstrapAdminPassword: 'RestoreBootstrapPassword123!', nameOverride: 'New Restore Target' }, 'admin'),
       (error) => error === unsafe
     );
     assert.equal(auditCalls, callsBeforeRestore + 1, 'restore-as-new must run its root preflight before mutation');
@@ -282,7 +282,7 @@ test('Issue #780: restore-as-new refuses a stale destination without deleting it
     const beforeCount = cat.listSystems({ includeArchived: true }).length;
 
     assert.throws(
-      () => cat.restoreSystemFromZip(backup.buffer, { operation: 'restore_as_new', nameOverride: 'Stale Restore' }, 'admin'),
+      () => cat.restoreSystemFromZip(backup.buffer, { operation: 'restore_as_new', bootstrapAdminUsername: 'restored-bootstrap', bootstrapAdminPassword: 'RestoreBootstrapPassword123!', nameOverride: 'Stale Restore' }, 'admin'),
       /Restore-as-new destination already exists; refusing to overwrite Catalog storage/
     );
     assert.equal(cat.listSystems({ includeArchived: true }).length, beforeCount);
@@ -506,7 +506,7 @@ test('Catalog backup restore preserves only the explicit tutorial marker, never 
 
     const tutorialPrefixRestore = cat.restoreSystemFromZip(
       ordinaryBackup.buffer,
-      { operation: 'restore_as_new', nameOverride: 'Tutorial: Name-Only Restore' },
+      { operation: 'restore_as_new', bootstrapAdminUsername: 'restored-bootstrap', bootstrapAdminPassword: 'RestoreBootstrapPassword123!', nameOverride: 'Tutorial: Name-Only Restore' },
       'admin'
     );
     assert.equal(tutorialPrefixRestore.system.isTutorial, false,
@@ -514,7 +514,7 @@ test('Catalog backup restore preserves only the explicit tutorial marker, never 
 
     const mazoNameRestore = cat.restoreSystemFromZip(
       ordinaryBackup.buffer,
-      { operation: 'restore_as_new', nameOverride: 'Mazo Resells Name-Only Restore' },
+      { operation: 'restore_as_new', bootstrapAdminUsername: 'restored-bootstrap', bootstrapAdminPassword: 'RestoreBootstrapPassword123!', nameOverride: 'Mazo Resells Name-Only Restore' },
       'admin'
     );
     assert.equal(mazoNameRestore.system.isTutorial, false,
@@ -529,7 +529,7 @@ test('Catalog backup restore preserves only the explicit tutorial marker, never 
     installTestCatalogIdentityRegistry(cat);
     const restoredTutorial = cat.restoreSystemFromZip(
       tutorialBackup.buffer,
-      { operation: 'restore_as_new', nameOverride: 'Ordinary-Looking Restored Tutorial' },
+      { operation: 'restore_as_new', bootstrapAdminUsername: 'restored-bootstrap', bootstrapAdminPassword: 'RestoreBootstrapPassword123!', nameOverride: 'Ordinary-Looking Restored Tutorial' },
       'admin'
     );
     assert.equal(restoredTutorial.system.isTutorial, true,
@@ -585,7 +585,7 @@ test('AC-06.01/06.02/06.03: restore-as-new and same-tenant overwrite never retai
 
     const restored = catalog.restoreSystemFromZip(
       backup.buffer,
-      { operation: 'restore_as_new', nameOverride: 'Session Boundary Restored' },
+      { operation: 'restore_as_new', bootstrapAdminUsername: 'restored-bootstrap', bootstrapAdminPassword: 'RestoreBootstrapPassword123!', nameOverride: 'Session Boundary Restored' },
       'admin'
     );
     const restoredContext = catalog.getSystemContext(restored.system.slug);
