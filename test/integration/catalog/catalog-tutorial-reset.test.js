@@ -340,6 +340,9 @@ test('#857: all-tutorials reset rejects more than 16 systems before trust prefli
       isTutorial: true,
       provisionModulesNow: false,
     }, 'admin'));
+    catalog.catalogDb.prepare(
+      'UPDATE catalog_settings SET default_system_id = ? WHERE id = 1'
+    ).run(business.id);
     applyIdentityMigration(catalog);
     catalog.onSystemDeleted(() => { listenerCalls += 1; });
     auditCalls = 0;
