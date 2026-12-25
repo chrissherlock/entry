@@ -7,7 +7,7 @@ import { createCatalog } from '../../../src/models/catalog/catalog.js';
 import { applyCatalogErpIdentityMigrationV1 } from '../../../src/models/catalog/erp-identity-migration.js';
 
 function createCatalogForDeletionFixture(tmpDir, options = {}) {
-  return createCatalog(tmpDir, options);
+  return createCatalog(tmpDir, { skipAutoSeed: true, ...options });
 }
 
 function applyIdentityMigration(catalog) {
