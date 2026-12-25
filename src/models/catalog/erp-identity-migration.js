@@ -66,6 +66,21 @@ function readForeignKeyDependencies(db) {
   return dependencies;
 }
 
+function hasUniqueIndex(db, table, columns, collations = []) {
+  const indexes = db.prepare(`PRAGMA index_list(${quoteIdentifier(table)})`).all();
+  return indexes.some((index) => {
+    if (Number(index.unique) !== 1) return false;
+    const parts = db.prepare(`PRAGMA index_xinfo(${quoteIdentifier(index.name)})`).all()
+      .filter((row) => Number(row.key) === 1)
+      .sort((a, b) => Number(a.seqno) - Number(b.seqno));
+    if (parts.length !== columns.length
+      || !parts.every((part, position) => part.name === columns[position])) return false;
+    return collations.every((collation, position) =>
+      !collation || String(parts[position]?.coll || '').toLowerCase() === collation.toLowerCase()
+    );
+  });
+}
+
 function hasForeignKey(db, table, parent, fromColumns, toColumns) {
   const rows = db.prepare(`PRAGMA foreign_key_list(${quoteIdentifier(table)})`).all()
     .filter((row) => row.table === parent)
@@ -91,6 +106,36 @@ function verifyApplied(db) {
   ).get(MIGRATION_VERSION);
   if (!marker || marker.name !== MIGRATION_NAME) {
     throw new Error('Catalog identity schema marker is missing or incompatible.');
+  }
+  if (!hasForeignKey(db, 'catalog_module_identities', 'catalog_erp_identities', ['erp_guid'], ['erp_guid'])) {
+    throw new Error('Catalog identity migration marker exists but module-to-ERP identity foreign key is missing or incompatible.');
+  }
+  if (!hasUniqueIndex(db, 'catalog_erp_identities', ['erp_guid'], ['nocase'])) {
+    throw new Error('Catalog ERP identity GUID uniqueness/collation is missing or incompatible.');
+  }
+  if (!hasUniqueIndex(db, 'catalog_module_identities', ['module_guid'], ['nocase'])
+    || !hasUniqueIndex(db, 'catalog_module_identities', ['erp_guid', 'module_type'], ['nocase', 'binary'])
+    || !hasUniqueIndex(db, 'catalog_module_identities', ['module_guid', 'erp_guid', 'module_type'], ['nocase', 'nocase', 'binary'])) {
+    throw new Error('Catalog module identity uniqueness constraints are missing or incompatible.');
+  }
+  const moduleIdentitySql = db.prepare(
+    "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'catalog_module_identities'"
+  ).get()?.sql || '';
+  if (!CATALOG_IDENTITY_SCHEMA_V1_MODULE_TYPES.every((value) => moduleIdentitySql.includes(`'${value}'`))
+    || !moduleIdentitySql.includes("'ACTIVE'")
+    || !moduleIdentitySql.includes("'TOMBSTONED'")
+    || !moduleIdentitySql.includes("lifecycle_state = 'ACTIVE' AND tombstoned_at IS NULL")
+    || !moduleIdentitySql.includes("lifecycle_state = 'TOMBSTONED' AND tombstoned_at IS NOT NULL")) {
+    throw new Error('Catalog module identity canonical module/lifecycle CHECK constraints are missing or incompatible.');
+  }
+  const erpIdentitySql = db.prepare(
+    "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'catalog_erp_identities'"
+  ).get()?.sql || '';
+  if (!erpIdentitySql.includes("'ACTIVE'")
+    || !erpIdentitySql.includes("'TOMBSTONED'")
+    || !erpIdentitySql.includes("lifecycle_state = 'ACTIVE' AND tombstoned_at IS NULL")
+    || !erpIdentitySql.includes("lifecycle_state = 'TOMBSTONED' AND tombstoned_at IS NOT NULL")) {
+    throw new Error('Catalog ERP identity lifecycle CHECK constraints are missing or incompatible.');
   }
   if (!hasForeignKey(db, 'systems', 'catalog_erp_identities', ['erp_guid'], ['erp_guid'])) {
     throw new Error('Catalog identity migration marker exists but systems.erp_guid foreign key is missing or incompatible.');
