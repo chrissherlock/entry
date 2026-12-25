@@ -105,8 +105,14 @@ function verifyApplied(db) {
   const modules = Number(db.prepare('SELECT COUNT(*) AS count FROM erp_modules').get().count);
   const erpIdentities = Number(db.prepare('SELECT COUNT(*) AS count FROM catalog_erp_identities').get().count);
   const moduleIdentities = Number(db.prepare('SELECT COUNT(*) AS count FROM catalog_module_identities').get().count);
-  if (systems !== erpIdentities || modules !== moduleIdentities) {
-    throw new Error('Catalog identity registry counts do not match operational system/module rows.');
+  if (systems > erpIdentities || modules > moduleIdentities) {
+    throw new Error('Catalog operational system/module rows outnumber their permanent identity records.');
+  }
+  const systemIdentityIndex = db.prepare(
+    "PRAGMA index_list('systems')"
+  ).all().find((row) => row.name === 'idx_systems_erp_guid_unique');
+  if (!systemIdentityIndex || Number(systemIdentityIndex.unique) !== 1) {
+    throw new Error('Catalog systems ERP GUID uniqueness index is missing or non-unique.');
   }
   const mismatchedSystems = Number(db.prepare(`
     SELECT COUNT(*) AS count
@@ -199,7 +205,7 @@ function rebuildOperationalTableWithForeignKey(db, tableName, foreignKeyClause) 
 
 function readBackfillRows(db) {
   const systems = db.prepare(
-    'SELECT id, erp_guid, created_at FROM systems ORDER BY id'
+    'SELECT id, erp_guid, created_at, is_archived FROM systems ORDER BY id'
   ).all();
   const modules = db.prepare(
     'SELECT module_guid, erp_guid, module_type, created_at FROM erp_modules ORDER BY id'
@@ -256,7 +262,7 @@ export function planCatalogErpIdentityMigrationV1(db) {
     report,
     counts: {
       systems: systems.length,
-      archivedSystems: systems.filter((row) => Number(db.prepare('SELECT is_archived FROM systems WHERE id = ?').get(row.id)?.is_archived || 0) === 1).length,
+      archivedSystems: systems.filter((row) => Number(row.is_archived || 0) === 1).length,
       modules: modules.length,
       erpIdentitiesToInsert: systems.length,
       moduleIdentitiesToInsert: modules.length,
@@ -333,6 +339,7 @@ export function applyCatalogErpIdentityMigrationV1(db, { now = new Date().toISOS
       'erp_modules',
       'FOREIGN KEY (module_guid, erp_guid, module_type) REFERENCES catalog_module_identities(module_guid, erp_guid, module_type) ON DELETE RESTRICT ON UPDATE RESTRICT',
     );
+    db.exec('CREATE UNIQUE INDEX idx_systems_erp_guid_unique ON systems(erp_guid COLLATE NOCASE)');
 
     installCatalogIdentityRegistryGuardsV1(db);
     db.prepare(
