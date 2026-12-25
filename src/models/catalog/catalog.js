@@ -7825,9 +7825,13 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
                 && !database.prepare("SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'ledgers'").get()) {
                 throw new LedgerError('Staged Books database is missing its required ledgers table.', 409, 'RESTORE_STAGE_BOOKS_SCHEMA_INVALID');
               }
+              // Books uses monotonic PRAGMA user_version migrations. ERP's
+              // v1 contract is idempotent schema initialisation (no migration
+              // ledger/user_version), and openErpDatabase above validates its
+              // tenant identity and required metadata structure.
               const expectedSchemaVersion = targetRole === 'books-database'
                 ? MODULE_MANIFESTS.books.dbSchemaVersion
-                : targetRole === 'erp-database' ? MODULE_MANIFESTS.erp.dbSchemaVersion : null;
+                : null;
               if (expectedSchemaVersion) {
                 const actualSchemaVersion = getSchemaVersion(database);
                 if (actualSchemaVersion < expectedSchemaVersion) {
