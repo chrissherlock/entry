@@ -200,6 +200,18 @@ function requireBuffer(value, label) {
   }
 }
 
+function assertPrivateStageObject(target, expectedType) {
+  const stat = fs.lstatSync(target);
+  const isDirectory = expectedType === 'directory';
+  if (stat.isSymbolicLink()
+    || (isDirectory ? !stat.isDirectory() : !stat.isFile())
+    || (typeof process.getuid === 'function' && stat.uid !== process.getuid())
+    || (stat.mode & 0o777) !== (isDirectory ? 0o700 : 0o600)) {
+    throw new TypeError('Restore stage object has an unsafe type, owner or private mode: ' + target);
+  }
+  return stat;
+}
+
 /**
  * Exclusively materialise validated restore payloads beneath an already
  * exclusively-created and trust-audited stage root. This function never
@@ -216,11 +228,7 @@ export function writeRestoreStagePayloads(stagePlan, {
     throw new TypeError('A restore staging path plan is required.');
   }
   const stageRoot = requireAbsolutePath(stagePlan.stageRoot, 'staging root');
-  const rootStat = fs.lstatSync(stageRoot);
-  if (rootStat.isSymbolicLink() || !rootStat.isDirectory() || (rootStat.mode & 0o077) !== 0
-    || (typeof process.getuid === 'function' && rootStat.uid !== process.getuid())) {
-    throw new TypeError('Restore staging root must be an owned, private real directory.');
-  }
+  assertPrivateStageObject(stageRoot, 'directory');
   requireBuffer(booksDbBytes, 'the Books database');
 
   const createdDirectories = [];
@@ -319,11 +327,7 @@ export function verifyRestoreStageInventory(stagePlan, { verifyDatabase } = {}) 
     throw new TypeError('Restore stage verification requires a database integrity verifier.');
   }
   const stageRoot = requireAbsolutePath(stagePlan?.stageRoot, 'staging root');
-  const rootStat = fs.lstatSync(stageRoot);
-  if (rootStat.isSymbolicLink() || !rootStat.isDirectory() || (rootStat.mode & 0o077) !== 0
-    || (typeof process.getuid === 'function' && rootStat.uid !== process.getuid())) {
-    throw new TypeError('Restore staging root must remain an owned, private real directory.');
-  }
+  assertPrivateStageObject(stageRoot, 'directory');
 
   const databaseEntries = [
     { path: stagePlan.booksDbPath, finalTargetPath: stagePlan.finalBooksDbPath, targetRole: 'books-database', moduleType: 'books' },
@@ -366,6 +370,8 @@ export function verifyRestoreStageInventory(stagePlan, { verifyDatabase } = {}) 
   }
 
   const actual = collectStageObjects(stageRoot);
+  for (const directory of actual.directories) assertPrivateStageObject(directory, 'directory');
+  for (const filePath of actual.files) assertPrivateStageObject(filePath, 'file');
   const expectedFileSet = new Set(expectedFiles);
   if (actual.files.length !== expectedFileSet.size
     || actual.files.some((filePath) => !expectedFileSet.has(filePath))) {
