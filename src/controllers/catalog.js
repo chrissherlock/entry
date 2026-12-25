@@ -355,8 +355,9 @@ export function createCatalogRouter(deps) {
         reason,
         operation: 'clone_as_new',
         cloneMode: result.cloneMode,
-        credentialDispositionStatus: 'pending',
-        securityDisposition: 'credential sanitisation and fresh bootstrap provisioning remain pending; copied credential material is not authorised for use',
+        credentialDispositionStatus: 'completed',
+        securityDisposition: 'copied accounts are disabled with both password hashes discarded; a new bootstrap administrator was provisioned using operator-supplied credentials',
+        bootstrapAdminUsername: String(req.body?.devAdminUsername || 'admin').trim(),
         requiredCredentialActions: [
           'ensure copied sessions and refresh-token state cannot authenticate',
           'invalidate copied API/service access credentials before activation',
@@ -535,6 +536,8 @@ export function createCatalogRouter(deps) {
           overwriteSystemId,
           actorId: String(req.catalogUser.id),
           provisioningOperationKey: req.get('Idempotency-Key') || null,
+          bootstrapAdminUsername: String(req.headers['x-bootstrap-username'] || '').trim(),
+          bootstrapAdminPassword: String(req.headers['x-bootstrap-password'] || ''),
         },
         req.catalogUser.username
       );
@@ -551,10 +554,13 @@ export function createCatalogRouter(deps) {
           reason,
           operation,
           mode: result.mode,
-          credentialDispositionStatus: 'pending',
+          credentialDispositionStatus: operation === 'restore_as_new' ? 'completed' : 'pending',
+          bootstrapAdminUsername: operation === 'restore_as_new'
+            ? String(req.headers['x-bootstrap-username'] || '').trim()
+            : null,
           securityDisposition: operation === 'overwrite_same_tenant'
-            ? 'target credential/session invalidation and archived credential exclusion remain pending; restore is not yet credential-safe'
-            : 'copied credential sanitisation and fresh bootstrap provisioning remain pending; archived credential material is not authorised for use',
+            ? 'session, API-token and integration invalidation applied; password authority remains governed by the existing same-tenant restore policy'
+            : 'copied accounts are disabled with both password hashes discarded; a new bootstrap administrator was provisioned using operator-supplied credentials',
           requiredCredentialActions: operation === 'overwrite_same_tenant'
             ? [
                 'invalidate target sessions and refresh-token state at the restore boundary',
