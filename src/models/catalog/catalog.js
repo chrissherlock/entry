@@ -4391,12 +4391,15 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     });
 
     const cleanEnv = normalizeEnvironment(environment);
-    const cleanMode =
-      cloneMode === 'structure_only'
-        ? 'structure_only'
-        : cloneMode === 'full_unmasked'
-          ? 'full_unmasked'
-          : 'deidentified';
+    const supportedCloneModes = ['deidentified', 'full_unmasked', 'structure_only'];
+    if (!supportedCloneModes.includes(cloneMode)) {
+      throw new LedgerError(
+        'Clone mode must be one of: deidentified, full_unmasked or structure_only.',
+        400,
+        'CLONE_MODE_INVALID'
+      );
+    }
+    const cleanMode = cloneMode;
     const cleanPwMode =
       userPasswordMode === 'temp_password_force_change'
         ? 'temp_password_force_change'
