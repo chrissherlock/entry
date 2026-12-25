@@ -168,3 +168,66 @@ test('DEV/TEST/PROD environments, default system selection, and De-Identified vs
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+
+test('clone-as-new rejects archived sources before provisioning a target', async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-clone-archived-source-'));
+  const catalog = createCatalog(tmpDir, { skipAutoSeed: true });
+  t.after(async () => {
+    await catalog.closeAll();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  const source = catalog.createSystem({
+    name: 'Archived Clone Source',
+    provisionModulesNow: false,
+  });
+  catalog.setSystemArchived(source.id, true, 'admin');
+
+  assert.throws(
+    () => catalog.cloneSystem(source.id, {
+      name: 'Must Not Clone Archived Source',
+      cloneMode: 'structure_only',
+      devPassword: 'FreshClonePassword123',
+    }),
+    (error) => error?.code === 'CLONE_SOURCE_NOT_ACTIVE',
+  );
+  assert.equal(catalog.getSystemById(source.id).isArchived, true);
+  assert.equal(catalog.listSystems({ includeArchived: true }).some(
+    (system) => system.name === 'Must Not Clone Archived Source'
+  ), false);
+});
+
+test('clone idempotency is bound to the authenticated actor and unchanged target state', async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-clone-actor-idempotency-'));
+  const catalog = createCatalog(tmpDir, { skipAutoSeed: true });
+  t.after(async () => {
+    await catalog.closeAll();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  const source = catalog.createSystem({
+    name: 'Actor-Bound Clone Source',
+    provisionModulesNow: false,
+  });
+  const request = {
+    name: 'Actor-Bound Clone Target',
+    cloneMode: 'structure_only',
+    devPassword: 'FreshClonePassword123',
+    provisioningOperationKey: 'actor-bound-clone-operation-1',
+    actorId: 'catalog-admin:101',
+  };
+  const created = catalog.cloneSystem(source.id, request, 'catalog-admin');
+  assert.equal(created.system.name, request.name);
+
+  assert.throws(
+    () => catalog.cloneSystem(source.id, { ...request, actorId: 'catalog-admin:202' }, 'catalog-admin'),
+    (error) => error?.code === 'IDEMPOTENCY_KEY_REUSED',
+  );
+
+  catalog.setSystemArchived(created.system.id, true, 'catalog-admin');
+  assert.throws(
+    () => catalog.cloneSystem(source.id, request, 'catalog-admin'),
+    (error) => error?.code === 'IDEMPOTENCY_TARGET_CHANGED',
+  );
+});
