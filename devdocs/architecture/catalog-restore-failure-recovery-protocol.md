@@ -329,16 +329,21 @@ The current branch includes these building blocks:
 - overwrite rollback and restore-as-new owned-path cleanup in `src/models/catalog/catalog.js`;
 - deterministic fault-injection tests in `test/integration/catalog/catalog-backup-restore.test.js`.
 
-These are implementation components, not proof of full protocol conformance.
+These are implementation components supported by the following focused macOS verification, which the user confirmed passed:
 
-Known outstanding assurance/design work:
+- Same-tenant overwrite rollback at four actual writer boundaries: after Books publication, after attachments publication, after database publication, and immediately before acknowledgement.
+- Restore-as-new cleanup at five actual writer boundaries, including cleanup of operation-owned targets and preservation/fencing when unowned content is present.
+- Overwrite rollback of file bytes, metadata, directory inventories and original POSIX permission bits (`mode & 0o7777`).
+- An overwrite rollback test in which unowned content appears after the snapshot; the content remains untouched and the generation is fenced for manual repair.
+- Durable journal/reconciler hard termination at seven journal phases for both restore modes, plus a real Catalog restart test that denies tenant-context access after startup quarantine.
+- Journal reconciliation of the narrow restore-as-new cleanup-proof / `rolled_back` journal-update crash window, including negative proof cases.
 
-1. Review journal phase ordering and crash windows for both restore modes against the actual restore writer sequence; the current 14-case matrix exercises journal/reconciler phases directly, not hard termination injected inside each real writer.
-2. Confirm restore-as-new cleanup disposition and overwrite rollback evidence map to every applicable failure-matrix row, including unowned-resource preservation and manual-repair fencing.
-3. Confirm rollback restores and verifies the agreed POSIX permission bits; ACLs, extended attributes and ownership are explicitly excluded. Confirm unknown post-snapshot directory entries are preserved and force manual repair rather than being recursively deleted.
-4. Successful-operation recovery material is retained indefinitely with no automatic cleanup; any future reclamation mechanism requires separately authorised design and verification.
-5. Add any additional end-to-end failure injection needed where the direct journal tests do not prove actual writer ordering.
-6. Automatic rollback/resume after restart remains intentionally unimplemented; current safe disposition is durable manual-repair quarantine.
+The review of the actual restore writer ordering confirms each publication fault hook runs after its corresponding filesystem boundary and before the journal advances to the next phase. A process interruption in that interval therefore leaves a durable earlier phase; startup reconciliation conservatively quarantines the generation and all claims before tenant contexts can open. The hard-kill matrix exercises journal phases directly, not SIGKILL inside each individual filesystem writer. This is an explicit assurance limit, not a claim of automatic rollback.
+
+Remaining policy decision:
+1. Confirm whether indefinite retention of successful overwrite recovery snapshots, with no automatic garbage collection, is the desired release policy. The current implementation does not delete successful snapshots. Any future reclamation requires a separately authorised design and verification.
+
+Automatic rollback/resume after restart remains intentionally unimplemented; the accepted safe disposition for interrupted publication is durable manual-repair quarantine.
 
 Do not mark #862 or the protocol complete until its in-scope requirements and evidence are satisfied. Broader adoption by other Catalog lifecycle operations requires separately scoped work.
 
