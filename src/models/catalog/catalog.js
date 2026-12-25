@@ -7552,6 +7552,22 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         ...(recoveryRootPath ? [recoveryRootPath] : []),
         ...recoveryDestinationsForTrust,
       ])];
+      // Restore may need to recreate absent apps/, erps/ or recovery subdirectories.
+      // Include each absent ancestor as an explicit optional trust target so its
+      // absence is recorded and revalidated rather than silently inferred.
+      const optionalRestoreAncestors = new Set();
+      for (const optionalTarget of optionalTrustTargets) {
+        const relative = path.relative(canonicalDataDir, optionalTarget);
+        const root = relative.split(path.sep)[0];
+        if (!['apps', 'erps', 'backups'].includes(root)) continue;
+        let ancestor = path.dirname(optionalTarget);
+        while (ancestor !== canonicalDataDir) {
+          if (root === 'backups' && ancestor === backupsDir) break;
+          if (!catalogPathExists(ancestor)) optionalRestoreAncestors.add(ancestor);
+          ancestor = path.dirname(ancestor);
+        }
+      }
+      optionalTrustTargets.push(...optionalRestoreAncestors);
       const trustTargets = [...new Set([
         resolvedBooksDbPath,
         ...booksSidecars,
@@ -7563,6 +7579,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         ...claimInventory.map((claim) => claim.absolutePath),
         ...(recoveryRootPath ? [recoveryRootPath] : []),
         ...recoveryDestinationsForTrust,
+        ...optionalRestoreAncestors,
       ])];
       const recovery = {
         rootPath: recoveryRootPath,
