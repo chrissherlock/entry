@@ -79,11 +79,16 @@ Catalog directory and must not exist. The command:
 2. Creates a SQLite snapshot with `VACUUM INTO`.
 3. Restricts the backup file to mode `0600`, then verifies SQLite integrity,
    foreign keys, and per-table row counts; it records the backup SHA-256.
-4. Rechecks the migration plan under the migration transaction's write lock.
-5. Creates and backfills the permanent identity registries, rebuilds the
+4. Captures SQLite `PRAGMA data_version` immediately before the backup.
+5. Rechecks that data version after acquiring the migration's `BEGIN IMMEDIATE`
+   write lock. If another connection committed a change after the backup
+   snapshot, apply aborts before DDL/DML; create a fresh backup and retry with
+   all Catalog writers stopped.
+6. Rechecks the migration plan under the same write lock.
+7. Creates and backfills the permanent identity registries, rebuilds the
    operational tables, restores explicit indexes/triggers and AUTOINCREMENT
    high-water marks, and installs lifecycle/operational guards.
-6. Runs `PRAGMA integrity_check`, `PRAGMA foreign_key_check`, schema-marker,
+8. Runs `PRAGMA integrity_check`, `PRAGMA foreign_key_check`, schema-marker,
    FK, registry and operational-row consistency checks before commit.
 
 The migration is transactional. A failure before commit rolls back the schema
