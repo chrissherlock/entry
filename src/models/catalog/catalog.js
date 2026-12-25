@@ -7523,8 +7523,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         ...booksSidecars,
         ...(preRestoreBackupPath ? [preRestoreBackupPath] : []),
         resolvedAttachmentsDir,
-        ...(resolvedErpDbPath ? [path.dirname(resolvedErpDbPath)] : []),
-        ...appTargets.map((target) => target.destDir),
+        ...(resolvedErpDbPath ? [path.dirname(resolvedErpDbPath), ...erpSidecars] : []),
+        ...appTargets.flatMap((target) => [target.destPath, ...target.sidecars, target.destDir]),
         ...(recoveryRootPath ? [recoveryRootPath] : []),
         ...recoveryDestinationsForTrust,
       ])];
