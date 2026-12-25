@@ -82,7 +82,6 @@ export function installCatalogIdentityRegistrySchemaV1(db) {
     WHEN EXISTS (
       SELECT 1 FROM catalog_module_identities
       WHERE module_guid = NEW.module_guid
-         OR (erp_guid = NEW.erp_guid AND module_type = NEW.module_type)
     ) OR NEW.lifecycle_state <> 'ACTIVE' OR NEW.tombstoned_at IS NOT NULL
       OR NOT EXISTS (
         SELECT 1 FROM catalog_erp_identities
