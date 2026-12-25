@@ -47,6 +47,7 @@ test('Issue #81: backupSystemDatabase and restoreSystemFromZip preserve erp.db a
 
     // Backup the system
     const backup = catalog.backupSystemDatabase(sys.id, 'admin');
+    installTestCatalogIdentityRegistry(catalog);
     assert.ok(backup.buffer.length > 0);
 
     // Restore as a brand-new system (Mode B)
