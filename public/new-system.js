@@ -933,7 +933,11 @@ els.existingList.addEventListener('click', async (e) => {
     }
     try {
       const data = isCatalogMode
-        ? await api(`/api/v1/catalog/systems/${id}`, { method: 'DELETE' })
+        ? await api(`/api/v1/catalog/systems/${id}`, {
+            method: 'DELETE',
+            headers: { 'Idempotency-Key': crypto.randomUUID() },
+            body: JSON.stringify({ confirmArchived: target?.isArchived === true }),
+          })
         : await api(`/api/v1/ledgers/${id}`, { method: 'DELETE' });
       existingLedgers = data.systems || data.ledgers || [];
       renderExistingSystems();
