@@ -49,12 +49,13 @@ function createBooksIdentityProbe(db, erpGuid, moduleGuid) {
     CREATE TABLE restore_identity_probe (
       id INTEGER PRIMARY KEY,
       erp_guid TEXT NOT NULL,
+      module_guid TEXT NOT NULL,
       owner_module_guid TEXT NOT NULL
     )
   `);
   db.prepare(
-    'INSERT INTO restore_identity_probe (erp_guid, owner_module_guid) VALUES (?, ?)'
-  ).run(erpGuid, moduleGuid);
+    'INSERT INTO restore_identity_probe (erp_guid, module_guid, owner_module_guid) VALUES (?, ?, ?)'
+  ).run(erpGuid, moduleGuid, moduleGuid);
 }
 
 test('restore-as-new verifies and rebinds Books ERP and owner-module identity references', async () => {
@@ -81,10 +82,11 @@ test('restore-as-new verifies and rebinds Books ERP and owner-module identity re
     const restoredBooks = new DatabaseSync(restoredBooksPath);
     try {
       const identity = restoredBooks.prepare(
-        'SELECT erp_guid, owner_module_guid FROM restore_identity_probe WHERE id = 1'
+        'SELECT erp_guid, module_guid, owner_module_guid FROM restore_identity_probe WHERE id = 1'
       ).get();
       const restoredBooksModule = restored.system.modules.find((module) => module.moduleType === 'books');
       assert.equal(identity.erp_guid, restored.system.erpGuid);
+      assert.equal(identity.module_guid, restoredBooksModule.moduleGuid);
       assert.equal(identity.owner_module_guid, restoredBooksModule.moduleGuid);
       assert.notEqual(restored.system.erpGuid, source.erpGuid);
       assert.notEqual(restoredBooksModule.moduleGuid, sourceBooksModule.moduleGuid);
