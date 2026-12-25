@@ -114,7 +114,7 @@ After the metadata table, use the following section order. This sequence is norm
 1. **Purpose / problem** — observable problem, expected versus actual behaviour, affected users/systems and credible impact.
 2. **Desired outcome** — the observable state that will be true when the issue is complete.
 3. **Scope** — included work and explicit exclusions. Use `### Included` and `### Excluded` subsections where useful.
-4. **Child issues** — required immediately after Scope when the issue has direct children. Show every direct child and every descendant in one nested GitHub task list, with each descendant indented beneath its immediate parent. Use linked issue numbers/titles and a checkbox for every issue. This places the complete work breakdown near the top, after the reader has seen the issue's scope and before hierarchy/acceptance detail. Omit the entire section when there are no children.
+4. **Child issues** — required immediately after Scope when the issue has direct children. Show the visible portion of the descendant tree as a nested GitHub task list, with linked issue numbers/titles and a checkbox for every displayed issue. Preserve immediate-parent indentation through the repository's conservative rendering cutoff: direct children at indentation level 0, then at most four nested descendant levels (maximum eight leading spaces on a displayed issue row). At the cutoff, do not expand deeper descendants; append **contains descendants; see this issue** to each cutoff-level issue that has children below the cutoff. The linked cutoff issue is the navigation point to its own complete child checklist. Never flatten hidden descendants into siblings or imply they are direct children of an ancestor. Omit the entire section when there are no children.
 5. **Parent / hierarchy** — parent link, issue role, ownership boundary and reason for the hierarchy. Keep this distinct from blocking dependencies.
 6. **Acceptance criteria** — stable outcome groups and independently verifiable granular gates where the work warrants them. Keep the acceptance contract here; do not mix mutable gate status/evidence tables into the criteria themselves.
 7. **Live granular acceptance-gate progress** — required for substantial issues with hierarchical/multiple granular gates. This first-class issue-description section contains the live meter, group summary, per-gate statuses, exact evidence, blockers, approved N/A/deferred dispositions and concise update history. It must immediately follow Acceptance criteria and precede Current status. Do not put this dashboard in a comment.
@@ -448,7 +448,22 @@ Rules:
 - Do not duplicate the child's full acceptance checklist in the parent.
 - If none are warranted, state: No child issues; work remains cohesive in this issue.
 
-When creating or discovering a child, update the parent's complete nested `## Child issues` checklist in the same work session.
+When creating or discovering a child, update the parent's `## Child issues` checklist in the same work session, and reconcile every affected ancestor.
+
+### GitHub task-list nesting cutoff (mandatory)
+
+GitHub does not reliably render task-list checkboxes at arbitrarily deep indentation. Do not keep increasing indentation in an attempt to display an unlimited tree, and do not claim that valid Markdown source proves that GitHub rendered every checkbox.
+
+- **Maximum displayed depth:** Render direct children at indentation level 0 and no more than four nested descendant levels beneath them. Use two spaces per level, for a maximum of eight leading spaces on a displayed issue row.
+- **Cut off deeper branches:** If a displayed issue at the maximum depth has any descendants below it, keep that issue's checkbox and append the exact note **contains descendants; see this issue**. Do not emit its deeper descendants in that ancestor's checklist.
+- **Preserve hierarchy:** Every displayed descendant remains indented beneath its immediate parent. Never flatten omitted descendants into siblings, list them as direct children, or replace the hierarchy with parent annotations, tables, tree glyphs or continuation lines.
+- **Keep the rest discoverable:** The cutoff issue's own body must carry its own correctly nested `## Child issues` checklist, subject to the same cutoff. Readers follow the link to continue down the tree. The root checklist is therefore a navigable, bounded outline, not a flattened inventory of every issue in the entire subtree.
+- **Checkbox state:** Every displayed issue row must use GitHub task-list syntax (`- [ ]` / `- [x]`). Check it only when the issue is closed and its immediate parent has reviewed and accepted its deliverable. The cutoff note does not change this rule.
+- **Synchronization:** When creating, closing, reopening, reparenting or accepting an issue, update the affected issue's own checklist and every ancestor checklist whose visible portion or cutoff marker changes.
+- **Verification:** Check both source structure (indentation, visible-row checkbox syntax, correct cutoff markers) and the rendered GitHub issue view when available. If rendered verification is unavailable, say so; do not report visual rendering as confirmed.
+- **No workaround glyphs:** Do not use visible tree connectors, Unicode indentation art, non-breaking-space padding, HTML checkbox inputs or continuation lines to bypass GitHub's nesting limit.
+
+This cutoff is a repository presentation rule, not a claim that every GitHub surface has an identical universal nesting limit. It deliberately caps the visible tree at a depth that has been used for the repository's issue checklists.
 
 ## 6. PR, commit and related-issue linkage
 

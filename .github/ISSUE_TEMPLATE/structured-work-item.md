@@ -33,10 +33,13 @@ labels: []
 ### Excluded
 - 
 
-<!-- Include this section only when the issue has children. List every descendant and indent it beneath its immediate parent. A checkbox is checked only when that issue is closed and its immediate parent has reviewed and accepted its deliverable. -->
+<!-- Include this section only when the issue has children. Render direct children at indentation level 0 and at most four nested descendant levels beneath them (two spaces per level; maximum eight leading spaces). Every displayed row must be a linked task-list checkbox and remain beneath its immediate parent. If a row at the cutoff has deeper descendants, append “contains descendants; see this issue” and omit those deeper rows here; the linked issue carries its own bounded checklist. Never flatten hidden descendants into siblings or use tree glyphs/continuation lines. Check only after closure and immediate-parent acceptance. Verify GitHub's rendered checkboxes when available; source syntax alone is not rendered verification. -->
 ## Child issues
 - [ ] [#N — Direct child issue title](URL)
-  - [ ] [#M — Nested descendant title](URL)
+  - [ ] [#M — Nested descendant level 1](URL)
+    - [ ] [#P — Nested descendant level 2](URL)
+      - [ ] [#Q — Nested descendant level 3](URL)
+        - [ ] [#R — Nested descendant level 4](URL) — **contains descendants; see this issue**
 
 ## Parent / hierarchy
 - **Parent:** None / linked parent issue
