@@ -215,10 +215,10 @@ test('identity migration preserves all operational rows, child references, index
       VALUES ('duplicate-erp', 'Duplicate ERP', 'duplicate.db', 'duplicate', ?, 'erps/duplicate/erp.db', ?)
     `).run(ERP, CREATED), /UNIQUE constraint failed/);
 
-    db.prepare('DELETE FROM erp_modules WHERE module_guid = ?').run(BOOKS);
+    db.prepare('DELETE FROM erp_modules WHERE erp_guid = ?').run(ERP);
     db.prepare('DELETE FROM systems WHERE erp_guid = ?').run(ERP);
     assert.equal(db.prepare('SELECT COUNT(*) AS count FROM catalog_erp_identities').get().count, 1);
-    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM catalog_module_identities').get().count, 1);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM catalog_module_identities').get().count, 2);
     assert.equal(db.prepare('SELECT source_system_id FROM change_packages WHERE id = 1').get().source_system_id, null);
     assert.equal(db.prepare('SELECT target_system_id FROM promotion_history WHERE id = 1').get().target_system_id, null);
 
