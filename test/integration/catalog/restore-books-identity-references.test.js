@@ -919,28 +919,22 @@ test('restore-as-new rolls back published target and tombstones its fresh identi
     const beforeSystemIds = catalog.listSystems({ includeArchived: true }).map((system) => system.id).sort();
     const beforeSystemFiles = fs.readdirSync(catalog.systemsDir).sort();
     const beforeErpDirectories = fs.readdirSync(path.join(dataDir, 'erps')).sort();
-    const originalTransition = catalog.pathReservations.transition;
-    let injected = false;
-    catalog.pathReservations.transition = function (args) {
-      if (!injected && args?.action === 'activate') {
-        injected = true;
-        throw new Error('INJECTED_RESTORE_ACTIVATION_FAILURE');
-      }
-      return originalTransition.call(this, args);
-    };
-    try {
-      assert.throws(
-        () => catalog.restoreSystemFromZip(
-          backup.buffer,
-          { operation: 'restore_as_new', nameOverride: 'Restore Rollback Target' },
-          'admin'
-        ),
-        /INJECTED_RESTORE_ACTIVATION_FAILURE/
-      );
-    } finally {
-      catalog.pathReservations.transition = originalTransition;
-    }
-    assert.equal(injected, true);
+    catalog.catalogDb.exec(`
+      CREATE TRIGGER test_inject_restore_activation_failure
+      BEFORE UPDATE OF lifecycle_state ON catalog_path_generations
+      WHEN NEW.lifecycle_state = 'active'
+      BEGIN
+        SELECT RAISE(ABORT, 'INJECTED_RESTORE_ACTIVATION_FAILURE');
+      END;
+    `);
+    assert.throws(
+      () => catalog.restoreSystemFromZip(
+        backup.buffer,
+        { operation: 'restore_as_new', nameOverride: 'Restore Rollback Target' },
+        'admin'
+      ),
+      /INJECTED_RESTORE_ACTIVATION_FAILURE/
+    );
     assert.deepEqual(catalog.listSystems({ includeArchived: true }).map((system) => system.id).sort(), beforeSystemIds);
     assert.deepEqual(fs.readdirSync(catalog.systemsDir).sort(), beforeSystemFiles);
     assert.deepEqual(fs.readdirSync(path.join(dataDir, 'erps')).sort(), beforeErpDirectories);
