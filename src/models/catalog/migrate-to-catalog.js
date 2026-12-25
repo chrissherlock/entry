@@ -314,11 +314,11 @@ export function createCatalogMigrationOpener({
   // Create catalog.db without auto-seeding default system yet.
   return withAsyncResourceScope(async (resources) => {
     const catalog = createCatalogInstance(resolvedDataDir, { ...catalogOptions, skipAutoSeed: true });
+    const catalogOwnership = resources.defer(() => catalog.closeAll());
     // This is a newly-created target Catalog; install the current identity schema
     // before importing legacy system files. Existing Catalogs still use the
     // explicit operator-controlled migration CLI.
     applyCatalogErpIdentityMigrationV1(catalog.catalogDb);
-    const catalogOwnership = resources.defer(() => catalog.closeAll());
     onCheckpoint('after-catalog-creation', { migrationId });
 
     // Carry over existing admin user(s) into catalog_users so current passwords work immediately
