@@ -737,8 +737,6 @@ els.tbody?.addEventListener('click', async (e) => {
       const bootstrapUsernameInput = document.getElementById('sys-clone-bootstrap-username');
       if (bootstrapUsernameInput) bootstrapUsernameInput.value = 'bootstrap-admin';
       if (els.clonePassword) els.clonePassword.value = '';
-      const cloneDisableCb = document.getElementById('sys-clone-disable-until-confirmed');
-      if (cloneDisableCb) cloneDisableCb.checked = false;
       loadMigrationUsersChecklist(
         sys.id,
         document.getElementById('sys-clone-users-list'),
@@ -1418,8 +1416,6 @@ document.getElementById('sys-clone-users-none')?.addEventListener('click', () =>
   syncClonePasswordFieldVisibility();
 });
 document.getElementById('sys-clone-users-list')?.addEventListener('change', syncClonePasswordFieldVisibility);
-document.getElementById('sys-clone-user-pw-mode')?.addEventListener('change', syncClonePasswordFieldVisibility);
-document.getElementById('sys-clone-disable-until-confirmed')?.addEventListener('change', syncClonePasswordFieldVisibility);
 els.cloneMode?.addEventListener('change', syncClonePasswordFieldVisibility);
 
 els.cloneForm?.addEventListener('submit', async (e) => {
@@ -1679,8 +1675,6 @@ document.getElementById('pw-users-select-none')?.addEventListener('click', () =>
   syncFromExistingPipelineLabels();
 });
 document.getElementById('pw-users-list')?.addEventListener('change', syncFromExistingPipelineLabels);
-document.getElementById('pw-user-pw-mode')?.addEventListener('change', syncFromExistingPipelineLabels);
-document.getElementById('pw-disable-until-confirmed')?.addEventListener('change', syncFromExistingPipelineLabels);
 
 els.pwFromProdName?.addEventListener('input', syncFromExistingPipelineLabels);
 els.pwCloneMode?.addEventListener('change', () => {
@@ -1897,8 +1891,6 @@ els.pipelinesList?.addEventListener('click', async (e) => {
       els.cloneEnv.value = targetEnv;
       els.cloneMode.value = targetEnv === 'prod' ? 'structure_only' : 'deidentified';
       els.cloneName.value = targetEnv === 'prod' ? `${pipeName} (PROD)` : `${pipeName} (${targetEnv.toUpperCase()})`;
-      const cloneDisableCb = document.getElementById('sys-clone-disable-until-confirmed');
-      if (cloneDisableCb) cloneDisableCb.checked = false;
       loadMigrationUsersChecklist(
         sys.id,
         document.getElementById('sys-clone-users-list'),
