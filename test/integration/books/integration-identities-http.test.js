@@ -27,6 +27,7 @@ test('#20 Integration Identities: distinct principals, scope/ledger denial, self
       headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch', Cookie: adminCookie },
       body: JSON.stringify({
         name: 'BI Reporting Connector',
+        reason: 'Provision approved BI reporting connector',
         applicationName: 'Metabase',
         ownerEntity: 'acme-au',
         capabilityTier: 'read',
@@ -74,6 +75,7 @@ test('#20 Integration Identities: distinct principals, scope/ledger denial, self
       headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch', Cookie: adminCookie },
       body: JSON.stringify({
         name: 'Shopify POS Sync',
+        reason: 'Provision approved Shopify settlement connector',
         applicationName: 'Shopify',
         ownerEntity: 'acme-au',
         capabilityTier: 'command',
@@ -146,7 +148,7 @@ test('#20 Integration Identities: distinct principals, scope/ledger denial, self
     const rotRes = await fetch(`${baseUrl}/integrations/${cmdInt.integration.id}/rotate`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch', Cookie: adminCookie },
-      body: JSON.stringify({ revokePrevious: true }),
+      body: JSON.stringify({ revokePrevious: true, reason: 'Rotate credential after scheduled security review' }),
     });
     assert.equal(rotRes.status, 201);
     const rot = await rotRes.json();
@@ -166,6 +168,7 @@ test('#20 Integration Identities: distinct principals, scope/ledger denial, self
     const revRes = await fetch(`${baseUrl}/integrations/${cmdInt.integration.id}/revoke`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch', Cookie: adminCookie },
+      body: JSON.stringify({ reason: 'Revoke connector following end of vendor relationship' }),
     });
     assert.equal(revRes.status, 200);
     const rev = await revRes.json();
@@ -175,6 +178,48 @@ test('#20 Integration Identities: distinct principals, scope/ledger denial, self
       headers: { Authorization: `Bearer ${rot.token}` },
     });
     assert.equal(revokedCheck.status, 401);
+
+    const deniedReactivate = await fetch(`${baseUrl}/integrations/${cmdInt.integration.id}/reactivate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch', Cookie: adminCookie },
+      body: JSON.stringify({ reason: 'Re-enable approved connector after review' }),
+    });
+    assert.equal(deniedReactivate.status, 409);
+    const reactivateRes = await fetch(`${baseUrl}/integrations/${cmdInt.integration.id}/reactivate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch', Cookie: adminCookie },
+      body: JSON.stringify({
+        confirmExternalReactivation: true,
+        reason: 'Re-enable approved connector after review and secret rotation',
+      }),
+    });
+    assert.equal(reactivateRes.status, 201);
+    const reactivated = await reactivateRes.json();
+    assert.equal(reactivated.integration.isDisabled, false);
+    assert.notEqual(reactivated.token, rot.token);
+    const oldCredentialStillRevoked = await fetch(`${baseUrl}/accounts`, {
+      headers: { Authorization: `Bearer ${rot.token}` },
+    });
+    assert.equal(oldCredentialStillRevoked.status, 401);
+    const freshCredentialWorks = await fetch(`${baseUrl}/accounts`, {
+      headers: { Authorization: `Bearer ${reactivated.token}` },
+    });
+    assert.equal(freshCredentialWorks.status, 200);
+
+    const lifecycleAuditRes = await fetch(`${baseUrl}/audit-logs?limit=50`, {
+      headers: { Cookie: adminCookie },
+    });
+    const { logs: lifecycleLogs } = await lifecycleAuditRes.json();
+    const rotationAudit = lifecycleLogs.find((l) => l.action === 'integration.rotate_credential');
+    const revokeAudit = lifecycleLogs.find((l) => l.action === 'integration.revoke');
+    const reactivateAudit = lifecycleLogs.find((l) => l.action === 'integration.reactivate');
+    assert.equal(rotationAudit.details.reason, 'Rotate credential after scheduled security review');
+    assert.equal(rotationAudit.details.operation, 'rotate_integration_credential');
+    assert.equal(revokeAudit.details.reason, 'Revoke connector following end of vendor relationship');
+    assert.equal(revokeAudit.details.operation, 'disable_integration_and_revoke_credentials');
+    assert.equal(reactivateAudit.details.reason, 'Re-enable approved connector after review and secret rotation');
+    assert.equal(reactivateAudit.details.confirmExternalReactivation, true);
+    assert.equal(reactivateAudit.actorUsername, 'admin');
 
     // Integration record still inspectable in directory with lastUsedAt preserved
     const listRes = await fetch(`${baseUrl}/integrations`, { headers: { Cookie: adminCookie } });
