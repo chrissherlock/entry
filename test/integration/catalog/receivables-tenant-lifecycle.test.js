@@ -198,8 +198,23 @@ test('Receivables tenant isolation, module toggling, deletion/recreation and per
     assert.equal(reenabled.status, 200);
     assert.equal((await reenabled.json()).customers.length, 1);
 
-    catalog.deleteSystem(tenantA.id, 'catalog.admin');
-    for (const suffix of ['', '-wal', '-shm']) assert.equal(fs.existsSync(dbPathA + suffix), false);
+    const deletion = catalog.deleteSystem(tenantA.id, 'catalog.admin', {
+      actor: {
+        kind: 'catalog_admin',
+        principalId: 'catalog-admin:1',
+        catalogUserId: 1,
+        username: 'catalog.admin',
+        authMethod: 'test-catalog-session',
+      },
+      idempotencyKey: 'receivables-tenant-a-delete',
+    });
+    for (const suffix of ['', '-wal', '-shm']) {
+      assert.equal(fs.existsSync(dbPathA + suffix), true, 'tenant A files remain until the durable cleanup worker runs');
+    }
+    assert.equal(catalog.getSystemById(tenantA.id), null, 'tenant A Catalog registration is retired');
+    assert.equal(catalog.catalogDb.prepare(
+      "SELECT status FROM catalog_cleanup_jobs WHERE cleanup_job_id = ?"
+    ).get(deletion.cleanupJobId).status, 'PENDING');
     assert.ok(fs.existsSync(dbPathB), 'deleting tenant A must not delete tenant B data');
 
     const tenantBStillWorks = await fetch(`${base}/receivables/api/v1/customers`, { headers: { Cookie: cookieB } });
