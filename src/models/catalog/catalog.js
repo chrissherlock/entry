@@ -4669,7 +4669,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       const snapshot = measureClonePhase('configurationSnapshotMs', () =>
         extractConfigSnapshot(srcCtx.db, { includeOpeningBalances: false })
       );
-      const bootstrapUser = String(devAdminUsername || 'admin').trim() || 'admin';
+      const bootstrapUser = String(devAdminUsername || 'bootstrap-admin').trim() || 'bootstrap-admin';
       const provisioningOwnership = { createdFiles: [], createdDirectories: [] };
       const created = measureClonePhase('targetProvisioningMs', () => createSystem(
         {
