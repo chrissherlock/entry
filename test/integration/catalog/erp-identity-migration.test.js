@@ -471,6 +471,30 @@ test('migration failure at each schema, backfill, rebuild, guard, marker and ver
   }
 });
 
+test('identity migration refuses a Catalog changed after its backup snapshot', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-identity-backup-race-'));
+  const databasePath = path.join(directory, 'catalog.db');
+  const db = makeDb(databasePath);
+  const concurrentWriter = new DatabaseSync(databasePath);
+  try {
+    const backupDataVersion = Number(db.prepare('PRAGMA data_version').get().data_version);
+    concurrentWriter.prepare('UPDATE systems SET name = ? WHERE id = 1').run('Concurrent change');
+    const beforeApply = snapshot(db);
+
+    assert.throws(
+      () => applyCatalogErpIdentityMigrationV1(db, { expectedDataVersion: backupDataVersion }),
+      /changed after the verified backup was created/
+    );
+    assert.deepEqual(snapshot(db), beforeApply);
+    assert.equal(db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'catalog_erp_identities'").get(), undefined);
+    assert.equal(Number(db.prepare('PRAGMA foreign_keys').get().foreign_keys), 1);
+  } finally {
+    concurrentWriter.close();
+    db.close();
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test('identity migration aborts on ambiguous legacy ownership without mutating source tables', () => {
   const db = makeDb();
   try {
