@@ -152,7 +152,7 @@ export function createCatalogRestoreOperationJournal(db) {
       const quarantined = [];
       for (const operation of operations) {
         const generation = db.prepare(`
-          SELECT lifecycle_state AS lifecycleState
+          SELECT lifecycle_state AS lifecycleState, terminal_metadata_json AS terminalMetadataJson
           FROM catalog_path_generations
           WHERE generation_id = ? AND erp_guid = ?
         `).get(operation.generationId, operation.erpGuid);
@@ -201,8 +201,49 @@ export function createCatalogRestoreOperationJournal(db) {
             throw new Error('An interrupted restore generation is already marked manual_repair but its complete claim set is not fenced.');
           }
           disposition = 'generation_already_manual_repair';
-        } else if (!generation || generation.lifecycleState === 'retired') {
+        } else if (generation?.lifecycleState === 'retired' && operation.mode === 'restore_as_new') {
+          // Cleanup can durably retire a provisioning generation immediately
+          // before the restore journal records rolled_back. Treat that narrow
+          // crash window as rolled back only when the generation's own cleanup
+          // proof exactly covers every released claim and records removal.
+          const terminalMetadata = JSON.parse(generation.terminalMetadataJson || '{}');
+          const proof = terminalMetadata.provisioningRollback;
+          const claims = db.prepare(
+            'SELECT claim_id AS claimId, claim_state AS claimState FROM catalog_path_claims WHERE generation_id = ? ORDER BY claim_id'
+          ).all(operation.generationId);
+          const verifiedClaimIds = Array.isArray(proof?.verifiedClaimIds)
+            ? [...proof.verifiedClaimIds].sort()
+            : [];
+          const actualClaimIds = claims.map((claim) => claim.claimId);
+          const proofValid = proof?.proofId === `provision-rollback:${operation.generationId}` &&
+            proof?.evidenceRef === `catalog-provisioning-rollback:${operation.generationId}` &&
+            proof?.outcome === 'removed' &&
+            typeof proof?.verifiedAt === 'string' &&
+            Number.isFinite(Date.parse(proof.verifiedAt)) &&
+            claims.length > 0 &&
+            claims.every((claim) => claim.claimState === 'released') &&
+            JSON.stringify(verifiedClaimIds) === JSON.stringify(actualClaimIds);
+          if (!proofValid) {
+            throw new Error('A retired restore-as-new generation lacks complete verified cleanup proof; refusing Catalog startup.');
+          }
+          const now = new Date().toISOString();
+          db.prepare(`
+            UPDATE catalog_restore_operations
+            SET phase = 'rolled_back', disposition = 'cleanup_verified_before_journal_terminal', updated_at = ?
+            WHERE operation_id = ?
+          `).run(now, operation.operationId);
+          quarantined.push(Object.freeze({
+            operationId: operation.operationId,
+            generationId: operation.generationId,
+            mode: operation.mode,
+            previousPhase: operation.phase,
+            disposition: 'cleanup_verified_before_journal_terminal',
+          }));
+          continue;
+        } else if (!generation) {
           throw new Error('An incomplete restore journal has no recoverable generation; refusing Catalog startup.');
+        } else if (generation.lifecycleState === 'retired') {
+          throw new Error('A retired generation for an incomplete overwrite restore is inconsistent; refusing Catalog startup.');
         }
         const now = new Date().toISOString();
         db.prepare(`
