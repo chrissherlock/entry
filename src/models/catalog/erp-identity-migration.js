@@ -225,7 +225,7 @@ function appendTableConstraint(sql, clause) {
 function renameCreateTableSql(sql, tableName, replacementName) {
   const prefix = new RegExp(
     '^(\\s*CREATE\\s+TABLE\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?)(?:"' + tableName +
-      '"|\\\\x60' + tableName + '\\\\x60|\\\\[' + tableName + '\\\\]|' + tableName + ')(\\\\s*\\\\()',
+      '"|\\x60' + tableName + '\\x60|\\[' + tableName + '\\]|' + tableName + ')(\\s*\\()',
     'i',
   );
   if (!prefix.test(sql)) throw new Error(`Cannot safely rebuild ${tableName}: unsupported CREATE TABLE SQL.`);
