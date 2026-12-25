@@ -367,6 +367,24 @@ Acceptance criteria are the completion contract.
 
 Each criterion must express one observable outcome or invariant, be independently checkable, identify platform/workflow/evidence where necessary, have a clear pass/fail condition, and distinguish implementation from verification.
 
+### Required five-part criterion structure
+
+Write every independently actionable acceptance criterion or granular sub-gate using the following five numbered points, in this order:
+
+1. **Objective:** State the observable outcome, guarantee or invariant that must be achieved.
+2. **Bounded scope:** Define what this criterion covers and, where ambiguity or overlap is possible, what it excludes or leaves to another criterion/issue.
+3. **Dependencies:** Name only genuine blocking prerequisites and explain the required relationship. Write **None** when there is no blocking dependency; do not confuse parent hierarchy or related work with a dependency.
+4. **Verification:** Specify the method and pass/fail conditions that will demonstrate the objective, including relevant tests, fault injection, platform/workflow checks or manual review as appropriate.
+5. **Required evidence:** State what must be recorded to support acceptance: for example exact test/run results, commit and environment, before/after state or hashes, ownership/path identifiers, audit records, screenshots or reviewer decisions. Evidence must be proportionate to the risk and sufficient to reproduce or independently assess the result.
+
+Use the five labels verbatim and retain the numbering even when a point is concise. If a point genuinely does not apply, write **None — [brief reason]** rather than silently omitting it. Do not use “Required evidence” as a restatement of the test plan: Verification says how the criterion is tested; Required evidence says what results and artefacts must be retained to prove it passed.
+
+Apply this structure to standalone criteria and granular sub-gates. A parent/group checkbox that represents an independently accepted system outcome also uses the structure. A purely organizational heading that has no acceptance checkbox and is not itself an outcome is not a criterion and does not need the five points.
+
+Avoid needless repetition without dropping the structure. Put genuinely shared context under the parent group once; a sub-gate may refer to that context by stable AC ID in its Bounded scope or Dependencies point, while still stating its own specific boundary and prerequisites. Do not copy long dependency lists or ownership explanations into every child gate. Each criterion must nevertheless remain understandable and independently assessable with its parent context available.
+
+The five points define the acceptance contract, not progress reporting. Keep mutable status, execution history and exact results in the `## Live granular acceptance-gate progress` section; update that dashboard whenever the criterion or its evidence changes. Do not check a criterion merely because its five points have been written.
+
 Use the granularity required by the work, not an arbitrary checkbox target. A small issue may have only a few criteria; a complex security, filesystem, accounting or cross-platform issue may legitimately require dozens or hundreds of granular gates grouped beneath stable parent criteria. Split independently verifiable implementation, failure handling, regression testing, integration, operational and platform-assurance outcomes when their status or evidence can differ.
 
 For substantial work, retain stable high-level acceptance groups (for example AC-01 through AC-33) and give executable sub-gates hierarchical IDs (for example AC-01.1, AC-01.2). The high-level groups preserve the outcome contract; sub-gates are the normal implementation/verification work units. Agents must support bounded-batch instructions such as “implement at least 8 outstanding gates”, execute in dependency order, and continue beyond the minimum when the next gate is a natural continuation.
