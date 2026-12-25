@@ -135,11 +135,16 @@ function verifyApplied(db) {
   if (mismatchedSystems || mismatchedModules) {
     throw new Error('Catalog operational rows do not exactly match active permanent identity records.');
   }
+  const integrityResults = db.prepare('PRAGMA integrity_check').all()
+    .map((row) => Object.values(row)[0]);
+  if (integrityResults.length !== 1 || integrityResults[0] !== 'ok') {
+    throw new Error(`Catalog identity migration integrity_check failed: ${JSON.stringify(integrityResults)}`);
+  }
   const fkViolations = db.prepare('PRAGMA foreign_key_check').all();
   if (fkViolations.length) {
     throw new Error(`Catalog identity migration has foreign-key violations: ${JSON.stringify(fkViolations)}`);
   }
-  return { systems, modules, erpIdentities, moduleIdentities };
+  return { systems, modules, erpIdentities, moduleIdentities, integrity: 'ok' };
 }
 
 function addForeignKeyToCreateTableSql(sql, tableName, replacementName, foreignKeyClause) {
