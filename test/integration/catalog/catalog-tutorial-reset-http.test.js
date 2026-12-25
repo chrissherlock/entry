@@ -532,7 +532,16 @@ test('#658: stale system session cannot reset another tutorial over HTTP', async
     const cookie = (login.headers.get('set-cookie') || '').split(';')[0];
     assert.ok(cookie);
 
-    catalog.deleteSystem(stale.id, 'catalog.admin');
+    catalog.deleteSystem(stale.id, 'catalog.admin', {
+      actor: {
+        kind: 'catalog_admin',
+        principalId: 'catalog-admin:1',
+        catalogUserId: 1,
+        username: 'catalog.admin',
+        authMethod: 'test-catalog-session',
+      },
+      idempotencyKey: 'tutorial-http-stale-delete',
+    });
     const denied = await postJson(
       baseUrl,
       '/api/v1/catalog/tutorial/reset',
