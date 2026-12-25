@@ -309,65 +309,37 @@ export function openErpDatabase(
       db.exec('PRAGMA journal_mode = WAL;');
     }
 
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS erp_metadata (
-      id INTEGER PRIMARY KEY CHECK (id = 1),
-      erp_guid TEXT NOT NULL,
-      slug TEXT NOT NULL,
-      name TEXT NOT NULL,
-      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
-      updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-    );
-
-    CREATE TABLE IF NOT EXISTS erp_settings (
-      id INTEGER PRIMARY KEY CHECK (id = 1),
-      entity_name TEXT NOT NULL DEFAULT '',
-      country TEXT NOT NULL DEFAULT 'AU',
-      timezone TEXT NOT NULL DEFAULT 'Australia/Sydney',
-      locale TEXT NOT NULL DEFAULT 'en-AU',
-      date_format TEXT NOT NULL DEFAULT 'DMY',
-      time_format TEXT NOT NULL DEFAULT '24h',
-      default_currency TEXT NOT NULL DEFAULT 'AUD',
-      fiscal_year_start TEXT NOT NULL DEFAULT '',
-      fiscal_year_end TEXT NOT NULL DEFAULT '',
-      updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-    );
-
-    CREATE TABLE IF NOT EXISTS user_erp_grants (
-      user_id INTEGER PRIMARY KEY,
-      is_erp_admin INTEGER NOT NULL DEFAULT 0 CHECK (is_erp_admin IN (0, 1)),
-      updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-    );
-
-    CREATE TABLE IF NOT EXISTS user_module_grants (
-      user_id INTEGER NOT NULL,
-      module_type TEXT NOT NULL CHECK (module_type IN ('books', 'leases', 'loans', 'stock', 'payroll', 'treasury', 'payables', 'receivables', 'tax', 'assets', 'projects', 'investments')),
-      module_guid TEXT NOT NULL DEFAULT '',
-      operational_role TEXT NOT NULL DEFAULT 'none' CHECK (operational_role IN ('none', 'viewer', 'operator', 'approver', 'owner')),
-      is_module_admin INTEGER NOT NULL DEFAULT 0 CHECK (is_module_admin IN (0, 1)),
-      updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
-      PRIMARY KEY (user_id, module_type)
-    );
-
-    CREATE TABLE IF NOT EXISTS erp_audit_logs (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      actor_user_id INTEGER,
-      actor_username TEXT NOT NULL DEFAULT 'system',
-      action TEXT NOT NULL,
-      target_type TEXT NOT NULL DEFAULT '',
-      target_id TEXT NOT NULL DEFAULT '',
-      details_json TEXT NOT NULL DEFAULT '{}',
-      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-    );
-  `);
-
-  // Lossless upgrade for existing erp.db files whose user_module_grants CHECK constraint predates Layer 2-4 modules
-  const grantsTableSql =
-    db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'user_module_grants'").get()?.sql || '';
-  if (grantsTableSql && !grantsTableSql.includes("'receivables'")) {
     db.exec(`
-      BEGIN IMMEDIATE;
-      CREATE TABLE user_module_grants_new (
+      CREATE TABLE IF NOT EXISTS erp_metadata (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        erp_guid TEXT NOT NULL,
+        slug TEXT NOT NULL,
+        name TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+      );
+  
+      CREATE TABLE IF NOT EXISTS erp_settings (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        entity_name TEXT NOT NULL DEFAULT '',
+        country TEXT NOT NULL DEFAULT 'AU',
+        timezone TEXT NOT NULL DEFAULT 'Australia/Sydney',
+        locale TEXT NOT NULL DEFAULT 'en-AU',
+        date_format TEXT NOT NULL DEFAULT 'DMY',
+        time_format TEXT NOT NULL DEFAULT '24h',
+        default_currency TEXT NOT NULL DEFAULT 'AUD',
+        fiscal_year_start TEXT NOT NULL DEFAULT '',
+        fiscal_year_end TEXT NOT NULL DEFAULT '',
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+      );
+  
+      CREATE TABLE IF NOT EXISTS user_erp_grants (
+        user_id INTEGER PRIMARY KEY,
+        is_erp_admin INTEGER NOT NULL DEFAULT 0 CHECK (is_erp_admin IN (0, 1)),
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+      );
+  
+      CREATE TABLE IF NOT EXISTS user_module_grants (
         user_id INTEGER NOT NULL,
         module_type TEXT NOT NULL CHECK (module_type IN ('books', 'leases', 'loans', 'stock', 'payroll', 'treasury', 'payables', 'receivables', 'tax', 'assets', 'projects', 'investments')),
         module_guid TEXT NOT NULL DEFAULT '',
@@ -376,67 +348,95 @@ export function openErpDatabase(
         updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
         PRIMARY KEY (user_id, module_type)
       );
-      INSERT INTO user_module_grants_new (user_id, module_type, module_guid, operational_role, is_module_admin, updated_at)
-      SELECT user_id, module_type, module_guid, operational_role, is_module_admin, updated_at FROM user_module_grants;
-      DROP TABLE user_module_grants;
-      ALTER TABLE user_module_grants_new RENAME TO user_module_grants;
-      COMMIT;
+  
+      CREATE TABLE IF NOT EXISTS erp_audit_logs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        actor_user_id INTEGER,
+        actor_username TEXT NOT NULL DEFAULT 'system',
+        action TEXT NOT NULL,
+        target_type TEXT NOT NULL DEFAULT '',
+        target_id TEXT NOT NULL DEFAULT '',
+        details_json TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+      );
     `);
-  }
-
-  // Per-user UI preference overrides (Spec: system-ui-and-entity-conversion.md, ADR-0009)
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS user_ui_preferences (
-      user_id INTEGER PRIMARY KEY,
-      ui_profile TEXT NOT NULL CHECK (ui_profile IN ('SIMPLIFIED_PERSONAL', 'FULL_ACCOUNTING')),
-      show_accounting_details INTEGER NOT NULL DEFAULT 0 CHECK (show_accounting_details IN (0, 1)),
-      ui_version TEXT NOT NULL DEFAULT '2.0',
-      updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-    );
-
-    CREATE TABLE IF NOT EXISTS sod_conflict_waivers (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      user_id INTEGER NOT NULL,
-      rule_code TEXT NOT NULL,
-      mitigating_control TEXT NOT NULL,
-      approved_by_user_id INTEGER,
-      approved_by_username TEXT NOT NULL DEFAULT 'admin',
-      expires_at TEXT NOT NULL,
-      revoked_at TEXT,
-      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-    );
-  `);
-
-  // Backward-compatible domain_role column on user_module_grants (ADR-0012)
-  const grantCols = new Set(db.prepare('PRAGMA table_info(user_module_grants)').all().map((c) => c.name));
-  if (!grantCols.has('domain_role')) {
-    db.exec("ALTER TABLE user_module_grants ADD COLUMN domain_role TEXT NOT NULL DEFAULT '';");
-  }
-
-  // Backward-compatible per-user ui_version column on user_ui_preferences
-  const uiPrefCols = new Set(db.prepare('PRAGMA table_info(user_ui_preferences)').all().map((c) => c.name));
-  if (!uiPrefCols.has('ui_version')) {
-    db.exec(`ALTER TABLE user_ui_preferences ADD COLUMN ui_version TEXT NOT NULL DEFAULT '${CURRENT_UI_RELEASE.version}';`);
-  }
-
-  // Backward-compatible ALTER TABLE additions to erp_settings for existing erp.db files
-  const settingsCols = new Set(db.prepare('PRAGMA table_info(erp_settings)').all().map((c) => c.name));
-  const settingsAdditions = [
-    ["default_ui_profile", "TEXT NOT NULL DEFAULT 'FULL_ACCOUNTING'"],
-    ["default_show_accounting_details", "INTEGER NOT NULL DEFAULT 1"],
-    ["entity_type", "TEXT NOT NULL DEFAULT 'COMPANY_PTY_LTD'"],
-    ["book_purpose", "TEXT NOT NULL DEFAULT 'BUSINESS_OPERATING'"],
-    ["gst_registered", "INTEGER NOT NULL DEFAULT 1"],
-    ["payg_withholding_registered", "INTEGER NOT NULL DEFAULT 1"],
-    ["fbt_registered", "INTEGER NOT NULL DEFAULT 0"],
-    ["governance_mode", "TEXT NOT NULL DEFAULT 'DUAL_DUTY_MAKER_CHECKER'"],
-  ];
-  for (const [col, def] of settingsAdditions) {
-    if (!settingsCols.has(col)) {
-      db.exec(`ALTER TABLE erp_settings ADD COLUMN ${col} ${def};`);
+  
+    // Lossless upgrade for existing erp.db files whose user_module_grants CHECK constraint predates Layer 2-4 modules
+    const grantsTableSql =
+      db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'user_module_grants'").get()?.sql || '';
+    if (grantsTableSql && !grantsTableSql.includes("'receivables'")) {
+      db.exec(`
+        BEGIN IMMEDIATE;
+        CREATE TABLE user_module_grants_new (
+          user_id INTEGER NOT NULL,
+          module_type TEXT NOT NULL CHECK (module_type IN ('books', 'leases', 'loans', 'stock', 'payroll', 'treasury', 'payables', 'receivables', 'tax', 'assets', 'projects', 'investments')),
+          module_guid TEXT NOT NULL DEFAULT '',
+          operational_role TEXT NOT NULL DEFAULT 'none' CHECK (operational_role IN ('none', 'viewer', 'operator', 'approver', 'owner')),
+          is_module_admin INTEGER NOT NULL DEFAULT 0 CHECK (is_module_admin IN (0, 1)),
+          updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+          PRIMARY KEY (user_id, module_type)
+        );
+        INSERT INTO user_module_grants_new (user_id, module_type, module_guid, operational_role, is_module_admin, updated_at)
+        SELECT user_id, module_type, module_guid, operational_role, is_module_admin, updated_at FROM user_module_grants;
+        DROP TABLE user_module_grants;
+        ALTER TABLE user_module_grants_new RENAME TO user_module_grants;
+        COMMIT;
+      `);
     }
-  }
-
+  
+    // Per-user UI preference overrides (Spec: system-ui-and-entity-conversion.md, ADR-0009)
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS user_ui_preferences (
+        user_id INTEGER PRIMARY KEY,
+        ui_profile TEXT NOT NULL CHECK (ui_profile IN ('SIMPLIFIED_PERSONAL', 'FULL_ACCOUNTING')),
+        show_accounting_details INTEGER NOT NULL DEFAULT 0 CHECK (show_accounting_details IN (0, 1)),
+        ui_version TEXT NOT NULL DEFAULT '2.0',
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+      );
+  
+      CREATE TABLE IF NOT EXISTS sod_conflict_waivers (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        rule_code TEXT NOT NULL,
+        mitigating_control TEXT NOT NULL,
+        approved_by_user_id INTEGER,
+        approved_by_username TEXT NOT NULL DEFAULT 'admin',
+        expires_at TEXT NOT NULL,
+        revoked_at TEXT,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+      );
+    `);
+  
+    // Backward-compatible domain_role column on user_module_grants (ADR-0012)
+    const grantCols = new Set(db.prepare('PRAGMA table_info(user_module_grants)').all().map((c) => c.name));
+    if (!grantCols.has('domain_role')) {
+      db.exec("ALTER TABLE user_module_grants ADD COLUMN domain_role TEXT NOT NULL DEFAULT '';");
+    }
+  
+    // Backward-compatible per-user ui_version column on user_ui_preferences
+    const uiPrefCols = new Set(db.prepare('PRAGMA table_info(user_ui_preferences)').all().map((c) => c.name));
+    if (!uiPrefCols.has('ui_version')) {
+      db.exec(`ALTER TABLE user_ui_preferences ADD COLUMN ui_version TEXT NOT NULL DEFAULT '${CURRENT_UI_RELEASE.version}';`);
+    }
+  
+    // Backward-compatible ALTER TABLE additions to erp_settings for existing erp.db files
+    const settingsCols = new Set(db.prepare('PRAGMA table_info(erp_settings)').all().map((c) => c.name));
+    const settingsAdditions = [
+      ["default_ui_profile", "TEXT NOT NULL DEFAULT 'FULL_ACCOUNTING'"],
+      ["default_show_accounting_details", "INTEGER NOT NULL DEFAULT 1"],
+      ["entity_type", "TEXT NOT NULL DEFAULT 'COMPANY_PTY_LTD'"],
+      ["book_purpose", "TEXT NOT NULL DEFAULT 'BUSINESS_OPERATING'"],
+      ["gst_registered", "INTEGER NOT NULL DEFAULT 1"],
+      ["payg_withholding_registered", "INTEGER NOT NULL DEFAULT 1"],
+      ["fbt_registered", "INTEGER NOT NULL DEFAULT 0"],
+      ["governance_mode", "TEXT NOT NULL DEFAULT 'DUAL_DUTY_MAKER_CHECKER'"],
+    ];
+    for (const [col, def] of settingsAdditions) {
+      if (!settingsCols.has(col)) {
+        db.exec(`ALTER TABLE erp_settings ADD COLUMN ${col} ${def};`);
+      }
+    }
+  
     if (isNewStore) {
       const now = utcNowIso();
       db.prepare(
