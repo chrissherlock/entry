@@ -123,3 +123,42 @@ test('module identities enforce permanent uniqueness of ERP and module type', ()
     db.close();
   }
 });
+
+
+test('registry inserts cannot replace history or create initially tombstoned identities', () => {
+  const db = makeDb();
+  try {
+    installCatalogIdentityRegistrySchemaV1(db);
+    seed(db);
+    assert.throws(() => db.prepare(`
+      INSERT OR REPLACE INTO catalog_erp_identities
+        (erp_guid, created_at, lifecycle_state, tombstoned_at, origin_system_id)
+      VALUES (?, 'later', 'ACTIVE', NULL, 2)
+    `).run(ERP), /must be new and initially ACTIVE/);
+    assert.throws(() => db.prepare(`
+      INSERT INTO catalog_erp_identities
+        (erp_guid, created_at, lifecycle_state, tombstoned_at, origin_system_id)
+      VALUES ('22222222-2222-4222-8222-222222222222', 'now', 'TOMBSTONED', 'now', 2)
+    `).run(), /must be new and initially ACTIVE/);
+    assert.throws(() => db.prepare(`
+      INSERT INTO catalog_module_identities
+        (module_guid, erp_guid, module_type, created_at, lifecycle_state, tombstoned_at)
+      VALUES ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', ?, 'payroll', 'now', 'ACTIVE', NULL)
+    `).run('22222222-2222-4222-8222-222222222222'), /Module identity must be new/);
+  } finally {
+    db.close();
+  }
+});
+
+test('schema installation fails closed when an identity table already exists', () => {
+  const db = makeDb();
+  try {
+    db.exec('CREATE TABLE catalog_erp_identities (unexpected TEXT)');
+    assert.throws(
+      () => installCatalogIdentityRegistrySchemaV1(db),
+      /already exists/
+    );
+  } finally {
+    db.close();
+  }
+});
