@@ -94,7 +94,7 @@ function copyDirectory(sourcePath, destinationPath) {
 }
 
 function inventorySnapshotDirectory(rootPath) {
-  return inventoryDirectory(rootPath);
+  return inventoryDirectory(rootPath).map(({ mode, ...entry }) => entry);
 }
 
 function stableJson(value) {
@@ -240,7 +240,7 @@ export function verifyRestoreRecoverySnapshot(snapshot) {
     } else if (record.kind === 'directory') {
       if (!stat.isDirectory()) throw new Error('Restore recovery snapshot directory is missing or has an unsafe type.');
       const actual = inventorySnapshotDirectory(record.recoveryPath);
-      if (stableJson(actual) !== stableJson(record.entries)) {
+      if (stableJson(actual) !== stableJson(record.entries.map(({ mode, ...entry }) => entry))) {
         throw new Error('Restore recovery snapshot directory inventory or digest mismatch.');
       }
     } else {
