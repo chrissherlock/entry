@@ -52,6 +52,14 @@ labels: []
 - [ ] **AC-02 —** 
   - [ ] AC-02.1 — 
 
+
+## Acceptance execution order
+<!-- Work acceptance groups and granular gates in their authored order. Do not jump to later groups because they appear higher priority. Complete and verify the current group before advancing. Record genuine blockers and any justified exception; resume at the earliest incomplete gate. -->
+1. Start with AC-01 and complete its granular gates in order.
+2. Advance to the next group only after the current group is verified with evidence and accepted.
+3. Keep the next action anchored to the earliest incomplete, unblocked gate.
+4. Record any blocker or necessary out-of-sequence work and its reason; do not silently skip criteria.
+
 <!-- Closure gate: before marking complete/closing, reconcile every Acceptance criteria checkbox against verified progress evidence. Tick verified and accepted gates/groups; leave incomplete or deferred criteria unchecked with explanations. A VERIFIED progress row with an unchecked matching AC checkbox is a defect. Reconcile the parent Child issues checklist separately, then re-fetch and inspect the final issue Markdown. -->
 
 ## Live granular acceptance-gate progress
