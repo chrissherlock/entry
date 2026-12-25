@@ -1043,6 +1043,59 @@ test('AC-03.01: restore-overwrite rolls back a partial switch and verifies the e
   }
 });
 
+
+test('AC-03.01: overwrite rollback preserves unowned content added after the recovery snapshot', async () => {
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-unowned-after-snapshot-')));
+  let cat = null;
+  let externalPath = null;
+  let generationId = null;
+  let erpGuid = null;
+  try {
+    cat = createCatalog(dataDir, {
+      requireStorageTrust: true,
+      storageTrustAuditor: {
+        dataDir,
+        auditTargets(targets, { optionalTargets = [] } = {}) {
+          return auditCatalogStorageTargets({
+            dataDir,
+            targets,
+            optionalTargets,
+            inspectObject: () => Object.freeze({ verified: true }),
+          });
+        },
+      },
+      restoreFaultInjector(point, context) {
+        if (point === 'after_attachments_switch') {
+          externalPath = path.join(context.attachmentsDir, 'external-operator-content.txt');
+          generationId = context.generationId;
+          erpGuid = context.erpGuid;
+          fs.writeFileSync(externalPath, 'must not be removed by rollback');
+          throw new Error('injected failure after publication with unowned content present');
+        }
+      },
+    });
+    const target = cat.createSystem({ name: 'Unowned Rollback Target', provisionModulesNow: false }, 'admin');
+    const backup = cat.backupSystemDatabase(target.id, 'admin');
+    installTestCatalogIdentityRegistry(cat);
+
+    assert.throws(
+      () => cat.restoreSystemFromZip(
+        backup.buffer,
+        { operation: 'overwrite_same_tenant', overwriteSystemId: target.id },
+        'admin'
+      ),
+      (error) => error instanceof AggregateError
+        && /rollback could not be verified/i.test(error.message),
+    );
+    assert.equal(fs.readFileSync(externalPath, 'utf8'), 'must not be removed by rollback');
+    const generation = cat.pathReservations.read({ generationId, erpGuid });
+    assert.equal(generation.lifecycleState, 'manual_repair');
+  } finally {
+    await cat?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
 test('AC-03.01: restore-overwrite retains manual-repair fencing when rollback itself fails', async () => {
   const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-rollback-failed-')));
   let cat = null;
