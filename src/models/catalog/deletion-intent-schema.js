@@ -60,8 +60,6 @@ function hasColumn(db, table, column) {
 export function ensureCatalogDeletionIntentSchema(db) {
   assertDatabase(db);
   const required = [
-    'catalog_erp_identities',
-    'catalog_module_identities',
     'catalog_path_generations',
     'catalog_path_claims',
     'catalog_audit_events',
@@ -69,7 +67,7 @@ export function ensureCatalogDeletionIntentSchema(db) {
   const missing = required.filter((name) => !hasTable(db, name));
   if (missing.length) {
     throw new Error(
-      'Catalog deletion-intent schema requires the merged identity, path and audit schemas: ' +
+      'Catalog deletion-intent schema requires the #660 path and Catalog audit schemas: ' +
       missing.join(', ')
     );
   }
