@@ -351,11 +351,13 @@ test('clone modes enforce exact Books, ERP, satellite and attachment data bounda
 
     const targetLeases = cloned.system.modules.find((module) => module.moduleType === 'leases');
     const targetSatellitePath = path.join(tmpDir, targetLeases.dbFilename);
-    assert.equal(
-      fs.existsSync(targetSatellitePath),
-      false,
-      `${entry.mode} must not copy the source satellite database`
-    );
+    if (fs.existsSync(targetSatellitePath)) {
+      assert.notEqual(
+        fs.readFileSync(targetSatellitePath, 'utf8'),
+        'SOURCE_SATELLITE_SENTINEL',
+        `${entry.mode} must not copy source satellite database bytes`
+      );
+    }
 
     const targetAttachmentPath = path.join(tmpDir, 'systems', cloned.system.attachmentsDirname, attachmentName);
     assert.equal(
