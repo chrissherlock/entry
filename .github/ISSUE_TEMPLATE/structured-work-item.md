@@ -60,6 +60,8 @@ labels: []
 3. Keep the next action anchored to the earliest incomplete, unblocked gate.
 4. Record any blocker or necessary out-of-sequence work and its reason; do not silently skip criteria.
 
+<!-- Execution-ready gate quality: Each granular gate must make its objective, bounded scope, dependencies, verification method and required evidence clear (shared details may be stated once at the parent group). Split only materially independent outcomes; do not create per-file/per-test or progress-inflating gates. Plan inspection, coverage, implementation and evidence before starting. Batch coherent consecutive gates and focused verification runs while recording evidence/status separately for each gate. Complete agent-accessible work before asking the user to run anything; hand off only genuinely unavailable local/platform execution. Keep implementation, review, execution and verification distinct. See the canonical issue standard's Execution-ready acceptance gates and efficient verification section. -->
+
 <!-- Closure gate: before marking complete/closing, reconcile every Acceptance criteria checkbox against verified progress evidence. Tick verified and accepted gates/groups; leave incomplete or deferred criteria unchecked with explanations. A VERIFIED progress row with an unchecked matching AC checkbox is a defect. Reconcile the parent Child issues checklist separately, then re-fetch and inspect the final issue Markdown. -->
 
 ## Live granular acceptance-gate progress
