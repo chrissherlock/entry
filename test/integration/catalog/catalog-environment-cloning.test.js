@@ -459,9 +459,14 @@ test('clone rejects inconsistent source module registry and enablement state bef
     },
     {
       label: 'non-ACTIVE permanent module identity',
-      mutate: (catalog, source) => catalog.catalogDb.prepare(
-        "UPDATE catalog_module_identities SET lifecycle_state = 'TOMBSTONED', tombstoned_at = ? WHERE erp_guid = ? AND module_type = ?"
-      ).run(new Date().toISOString(), source.erpGuid, 'leases'),
+      mutate: (catalog, source) => {
+        catalog.catalogDb.prepare(
+          'DELETE FROM erp_modules WHERE erp_guid = ? AND module_type = ?'
+        ).run(source.erpGuid, 'leases');
+        catalog.catalogDb.prepare(
+          "UPDATE catalog_module_identities SET lifecycle_state = 'TOMBSTONED', tombstoned_at = ? WHERE erp_guid = ? AND module_type = ?"
+        ).run(new Date().toISOString(), source.erpGuid, 'leases');
+      },
     },
   ];
 
