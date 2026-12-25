@@ -11,6 +11,7 @@ import { ensureCatalogPathClaimsSchema } from './path-claims-schema.js';
 import { createCatalogPathReservations, ensureCatalogPathReservationApiSchema } from './path-reservations.js';
 import { createCatalogLegacyPathPlanner, ensureCatalogPathLegacySchema } from './legacy-path-claims.js';
 import { ensureCatalogPathProvisioningSchema } from './path-provisioning.js';
+import { ensureCatalogDeletionIntentSchema } from './deletion-intent-schema.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -1010,6 +1011,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   }
 
   const auditEvents = createCatalogAuditEvents(catalogDb);
+  withCatalogTransaction(() => ensureCatalogDeletionIntentSchema(catalogDb));
 
   // The structured event stream is the sole Catalog audit source of truth.
   // Convert rows from pre-structured alpha databases once, then remove the old table.
