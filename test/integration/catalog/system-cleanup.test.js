@@ -970,6 +970,17 @@ test('#661: principal-scoped idempotency replays exact deletion intent without d
 
     applyIdentityMigration(catalog);
     assert.throws(
+      () => catalog.resetTutorialSystems('admin', {
+        authority: 'catalog-admin',
+        systemId: first.id,
+        actor,
+        idempotencyKey: key,
+      }),
+      (error) => error.code === 'IDEMPOTENCY_KEY_REUSED'
+    );
+
+    applyIdentityMigration(catalog);
+    assert.throws(
       () => catalog.deleteSystem(second.id, 'admin', { actor, idempotencyKey: key }),
       (error) => error.code === 'IDEMPOTENCY_KEY_REUSED'
     );
