@@ -4385,6 +4385,22 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     } = {},
     actorUsername = 'admin'
   ) {
+    const cloneTimingEnabled = process.env.ENTRY_CATALOG_CLONE_TIMINGS === '1';
+    const cloneStartedAt = cloneTimingEnabled ? performance.now() : 0;
+    const clonePhases = {};
+    const measureClonePhase = (name, operation) => {
+      if (!cloneTimingEnabled) return operation();
+      const startedAt = performance.now();
+      try { return operation(); }
+      finally { clonePhases[name] = Number((performance.now() - startedAt).toFixed(3)); }
+    };
+    const reportCloneTimings = (mode, outcome) => {
+      if (!cloneTimingEnabled) return;
+      console.info('[catalog-clone-timing]', JSON.stringify({
+        mode, outcome, phases: clonePhases,
+        totalMs: Number((performance.now() - cloneStartedAt).toFixed(3)),
+      }));
+    };
     const source = getSystemById(sourceId);
     if (!source) throw new LedgerError('Source bookkeeping system not found.', 404);
     if (source.isArchived) {
@@ -4565,13 +4581,16 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       };
     }
 
+    clonePhases.preflightMs = cloneTimingEnabled ? Number((performance.now() - cloneStartedAt).toFixed(3)) : 0;
     if (cleanMode === 'structure_only') {
       // Extract clean configuration snapshot and apply to a brand-new empty DB
-      const srcCtx = getSystemContext(source.slug);
-      const snapshot = extractConfigSnapshot(srcCtx.db, { includeOpeningBalances: false });
+      const srcCtx = measureClonePhase('sourceContextOpenMs', () => getSystemContext(source.slug));
+      const snapshot = measureClonePhase('configurationSnapshotMs', () =>
+        extractConfigSnapshot(srcCtx.db, { includeOpeningBalances: false })
+      );
       const bootstrapUser = String(devAdminUsername || 'admin').trim() || 'admin';
       const provisioningOwnership = { createdFiles: [], createdDirectories: [] };
-      const created = createSystem(
+      const created = measureClonePhase('targetProvisioningMs', () => createSystem(
         {
           name: cleanName,
           currency: source.currency,
@@ -4598,7 +4617,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           preScopedRequestFingerprint: requestFingerprint,
           provisioningOwnership,
         }
-      );
+      ));
       if (created.provisioningOperationReplayed) {
         return {
           system: created,
@@ -4610,19 +4629,19 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       }
       let userMigrationSummary;
       try {
-        const tgtCtx = getSystemContext(created.slug);
-        applyConfigPackage(snapshot, tgtCtx.db, {
+        const tgtCtx = measureClonePhase('targetContextOpenMs', () => getSystemContext(created.slug));
+        measureClonePhase('configurationApplyMs', () => applyConfigPackage(snapshot, tgtCtx.db, {
           actorUsername,
           packageVersion: 'structure-clone',
-        });
+        }));
         userMigrationSummary = hasSelectedUsers
-          ? applyMigratedUsersToStructureClone(srcCtx.db, tgtCtx.db, {
+          ? measureClonePhase('userMigrationMs', () => applyMigratedUsersToStructureClone(srcCtx.db, tgtCtx.db, {
               selectedUserIds,
               userPasswordMode: cleanPwMode,
               devPassword: effectiveDevPassword,
               disableMigratedUntilConfirmed: Boolean(disableMigratedUntilConfirmed),
               bootstrapUsername: bootstrapUser,
-            })
+            }))
           : { migratedCount: 0, pendingConfirmationCount: 0 };
         recordCatalogEvent(actorUsername, 'system.clone', created.slug, created.name, {
           sourceSlug: source.slug,
@@ -4633,11 +4652,11 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           ...userMigrationSummary,
         });
         const completedSystem = getSystemById(created.id);
-        pathReservations.transition({
+        measureClonePhase('pathGenerationActivationMs', () => pathReservations.transition({
           generationId: created.pathGenerationId,
           erpGuid: created.erpGuid,
           action: 'activate',
-        });
+        }));
         return {
           system: completedSystem,
           cloneMode: 'structure_only',
@@ -4650,21 +4669,22 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           provisioningOwnership.createdFiles,
           provisioningOwnership.createdDirectories
         );
-        cleanupProvisioningGeneration({
+        measureClonePhase('rollbackCleanupMs', () => cleanupProvisioningGeneration({
           generationId: created.pathGenerationId,
           erpGuid: created.erpGuid,
-        }, provisioningOwnership);
+        }, provisioningOwnership));
         throw error;
+      } finally {
+        reportCloneTimings('structure_only', 'completed_or_failed');
       }
     }
 
     // Full data clone (de-identified by default, or full_unmasked when explicitly confirmed & audited)
-    const srcCtx = getSystemContext(source.slug);
-    try {
-      srcCtx.db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
-    } catch {
-      // ignore checkpoint error
-    }
+    const srcCtx = measureClonePhase('sourceContextOpenMs', () => getSystemContext(source.slug));
+    measureClonePhase('sourceWalCheckpointMs', () => {
+      try { srcCtx.db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); }
+      catch { /* ignore checkpoint error */ }
+    });
     const { dbPath: srcDbPath, attachmentsDir: srcAttachmentsDir } = getSystemPaths(source);
     let provisioningReservation = null;
     let registered = null;
@@ -4684,7 +4704,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     let sourceUnmaskedAuditDetails = null;
     let sourceUnmaskedAuditAt = null;
     try {
-      provisioningReservation = reserveNewSystemPaths(cleanName, scopedOperationKey, requestFingerprint);
+      provisioningReservation = measureClonePhase('targetReservationMs', () =>
+        reserveNewSystemPaths(cleanName, scopedOperationKey, requestFingerprint)
+      );
       ({ slug, dbFilename, attachmentsDirname, erpGuid, erpDbFilename } = provisioningReservation);
       tgtDbPath = catalogDatabasePath(`systems/${dbFilename}`, 'Cloned Books database path');
       tgtAttachmentsDir = catalogStoragePath(`systems/${attachmentsDirname}`, 'Cloned attachments directory');
@@ -4757,10 +4779,13 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           ensureNewCatalogDirectory(entry.targetPath, clonePlan.verifiedDirectories, clonePlan.createdDirectories);
         }
       }
-      fs.copyFileSync(srcDbPath, tgtDbPath, fs.constants.COPYFILE_EXCL);
+      measureClonePhase('booksDatabaseCopyMs', () =>
+        fs.copyFileSync(srcDbPath, tgtDbPath, fs.constants.COPYFILE_EXCL)
+      );
       clonePlan.createdFiles.push(tgtDbPath);
       erpCreationCapability = reserveNewErpDatabase(erpDbPath, clonePlan.createdFiles);
       let attachmentsCopied = 0;
+      measureClonePhase('attachmentCopyMs', () => {
       for (const entry of attachmentInventory) {
         if (entry.type !== 'file') continue;
         // Revalidate the source directory chain and leaf after the frozen
@@ -4788,7 +4813,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         clonePlan.createdFiles.push(entry.targetPath);
         attachmentsCopied += 1;
       }
-      tgtDb = createDatabase(tgtDbPath, { attachmentsDir: tgtAttachmentsDir });
+      });
+      tgtDb = measureClonePhase('targetBooksOpenAndMigrateMs', () =>
+        createDatabase(tgtDbPath, { attachmentsDir: tgtAttachmentsDir })
+      );
       const cloneDesc =
         cleanMode === 'full_unmasked'
           ? `Unmasked (full data) ${cleanEnv.toUpperCase()} clone of ${source.name}`
@@ -4898,11 +4926,13 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           attachmentsCopied,
         };
       } else {
-        deidentifySummary = deidentifySystemDatabase(tgtDb, {
-          sourceName: source.name,
-          devPassword: effectiveDevPassword,
-          actorUsername,
-        });
+        deidentifySummary = measureClonePhase('deidentificationMs', () =>
+          deidentifySystemDatabase(tgtDb, {
+            sourceName: source.name,
+            devPassword: effectiveDevPassword,
+            actorUsername,
+          })
+        );
         // Apply user selection & pending-confirmation policy on de-identified clone as well
         const selectedSet = Array.isArray(selectedUserIds)
           ? new Set(selectedUserIds.map((id) => Number(id)).filter((n) => Number.isInteger(n) && n > 0))
@@ -4953,8 +4983,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         provisioningReservation,
       });
 
-      cloneCtx = buildSystemContext(tgtDb, { taxOptions });
-      attachErpStoreToContext(cloneCtx, registered, { creationCapability: erpCreationCapability });
+      cloneCtx = measureClonePhase('targetContextConstructionMs', () =>
+        buildSystemContext(tgtDb, { taxOptions })
+      );
+      measureClonePhase('erpStoreOpenAndAttachMs', () =>
+        attachErpStoreToContext(cloneCtx, registered, { creationCapability: erpCreationCapability })
+      );
       cloneCtx.system = registered;
       pruneContextCache();
       contextCache.set(slug, { ctx: cloneCtx, lastAccess: Date.now() });
@@ -5034,6 +5068,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         throw new LedgerError('Full-data clone destination already exists; refusing to adopt or overwrite Catalog storage.', 409);
       }
       throw err;
+    } finally {
+      reportCloneTimings(cleanMode, 'completed_or_failed');
     }
   }
 
