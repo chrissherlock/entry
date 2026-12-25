@@ -11,6 +11,7 @@ import { ensureCatalogPathClaimsSchema } from './path-claims-schema.js';
 import { createCatalogPathReservations, ensureCatalogPathReservationApiSchema } from './path-reservations.js';
 import { createImmutableRestorePlan } from './restore-plan.js';
 import { createAndVerifyRestoreRecoverySnapshot, restoreRestoreRecoverySnapshot } from './restore-recovery.js';
+import { createCatalogRestoreOperationJournal, ensureCatalogRestoreOperationJournalSchema } from './restore-operation-journal.js';
 import { createRestoreStagePlan, writeRestoreStagePayloads, verifyRestoreStageInventory } from './restore-stage.js';
 import { createCatalogLegacyPathPlanner, ensureCatalogPathLegacySchema } from './legacy-path-claims.js';
 import { ensureCatalogPathProvisioningSchema } from './path-provisioning.js';
@@ -826,6 +827,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     // Additive Catalog-owned path-generation and claim migrations.
     ensureCatalogPathClaimsSchema(catalogDb);
     ensureCatalogPathReservationApiSchema(catalogDb);
+    ensureCatalogRestoreOperationJournalSchema(catalogDb);
     ensureCatalogPathLegacySchema(catalogDb);
     ensureCatalogPathProvisioningSchema(catalogDb);
 
@@ -1174,6 +1176,16 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     ...createCatalogPathReservations({ catalogDb, withCatalogTransaction }),
     ...createCatalogLegacyPathPlanner({ catalogDb }),
   });
+
+  // Reconcile interrupted restore operations before any tenant context can be opened.
+  const restoreOperationJournal = createCatalogRestoreOperationJournal(catalogDb);
+  const startupRestoreRecovery = restoreOperationJournal.reconcileIncomplete();
+  if (startupRestoreRecovery.length > 0) {
+    console.error('[catalog-restore] Interrupted restore operations were fenced for manual repair:',
+      startupRestoreRecovery.map(({ operationId, generationId, mode, previousPhase, disposition }) => ({
+        operationId, generationId, mode, previousPhase, disposition,
+      })));
+  }
 
   function createCatalogReadToken({ name, expiresInDays = 90 } = {}, actor) {
     const cleanName = String(name || '').trim();
