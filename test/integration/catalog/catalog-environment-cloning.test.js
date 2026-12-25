@@ -616,8 +616,16 @@ test('clone-as-new rolls back owned targets and tombstones published identities 
 
       trace(mode, 'assert-system-list-start');
       assert.deepEqual(catalog.listSystems({ includeArchived: true }).map((system) => system.id).sort(), beforeSystemIds);
-      trace(mode, 'assert-source-books-start');
-      assert.deepEqual(fs.readFileSync(sourceBooksPath), sourceBooksBefore);
+      trace(mode, 'assert-source-books-start', { sourceBooksPath });
+      trace(mode, 'source-books-read-start');
+      const sourceBooksAfter = fs.readFileSync(sourceBooksPath);
+      trace(mode, 'source-books-read-complete', { bytesRead: sourceBooksAfter.length });
+      trace(mode, 'source-books-compare-start', {
+        beforeBytes: sourceBooksBefore.length,
+        afterBytes: sourceBooksAfter.length,
+      });
+      assert.deepEqual(sourceBooksAfter, sourceBooksBefore);
+      trace(mode, 'source-books-compare-complete');
       trace(mode, 'assert-source-erp-identity-start');
       assert.deepEqual(
         { ...catalog.catalogDb.prepare('SELECT * FROM catalog_erp_identities WHERE erp_guid = ?').get(source.erpGuid) },
