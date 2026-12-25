@@ -448,17 +448,15 @@ test('Issue #780 AC-16.9: restore-overwrite recreates removed attachment and sat
       },
     });
 
-    const source = cat.createSystem({ name: 'Directory Recreation Source', provisionModulesNow: false }, 'admin');
-    cat.provisionErpModules(source.id, ['leases'], 'admin');
-    const sourceAttachmentRoot = path.join(cat.systemsDir, source.attachmentsDirname);
-    const nestedAttachment = path.join(sourceAttachmentRoot, 'receipts', '2026', 'receipt.bin');
+    const target = cat.createSystem({ name: 'Directory Recreation Target', provisionModulesNow: false }, 'admin');
+    cat.provisionErpModules(target.id, ['leases'], 'admin');
+    const targetAttachmentRoot = path.join(cat.systemsDir, target.attachmentsDirname);
+    const nestedAttachment = path.join(targetAttachmentRoot, 'receipts', '2026', 'receipt.bin');
     fs.mkdirSync(path.dirname(nestedAttachment), { recursive: true });
     const attachmentBytes = Buffer.from('nested restore attachment survives directory recreation');
     fs.writeFileSync(nestedAttachment, attachmentBytes);
 
-    const backup = cat.backupSystemDatabase(source.id, 'admin');
-    const target = cat.createSystem({ name: 'Directory Recreation Target', provisionModulesNow: false }, 'admin');
-    const targetAttachmentRoot = path.join(cat.systemsDir, target.attachmentsDirname);
+    const backup = cat.backupSystemDatabase(target.id, 'admin');
     const targetSatelliteRoot = path.join(dataDir, 'apps', 'leasing');
 
     // Simulate optional restore destinations that disappeared after normal
