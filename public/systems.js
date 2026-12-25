@@ -1821,7 +1821,7 @@ els.pipeWizForm?.addEventListener('submit', async (e) => {
           cloneMode,
           confirmUnmaskedData,
           selectedUserIds,
-          prodAdminUsername: bootstrapAdminUsername || 'bootstrap-admin',
+          prodAdminUsername: bootstrapAdminUsername,
           sandboxPassword: bootstrapAdminPassword,
         }),
       });
