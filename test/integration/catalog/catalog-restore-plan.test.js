@@ -87,6 +87,7 @@ function fixture(operation = 'overwrite_same_tenant') {
       identitySnapshotVersion: 1,
     },
     target: { systemId: 7, slug: 'acme', erpGuid: '11111111-1111-4111-8111-111111111111', generationId: 'generation-1' },
+    targetIdentity: { systemId: 7, slug: 'acme', erpGuid: '11111111-1111-4111-8111-111111111111' },
     databases,
     attachments,
     metadata: {
@@ -188,6 +189,10 @@ test('restore plan cannot retain mutable binary payloads', () => {
 
 test('restore stage plan remaps the complete file inventory without changing target claims', () => {
   const targetPlan = createImmutableRestorePlan(fixture());
+  assert.throws(() => createRestoreStagePlan({ ...targetPlan }, {
+    dataDir: '/data',
+    stageRoot: '/data/.restore-staging/restore-operation-1',
+  }), /validated immutable restore plan/);
   const stage = createRestoreStagePlan(targetPlan, {
     dataDir: '/data',
     stageRoot: '/data/.restore-staging/restore-operation-1',
