@@ -62,6 +62,22 @@ test('Issue #81: backupSystemDatabase and restoreSystemFromZip preserve erp.db a
 
     // Verify restored erp.db contains our marker
     const restoredCtx = catalog.getSystemContext(restored.system.slug);
+    assert.notEqual(restored.system.erpGuid, sys.erpGuid, 'restore-as-new must allocate a fresh ERP GUID');
+    const restoredIdentity = restoredCtx.erpStore.db
+      .prepare('SELECT erp_guid FROM erp_metadata WHERE id = 1')
+      .get();
+    assert.equal(restoredIdentity?.erp_guid, restored.system.erpGuid,
+      'staged ERP metadata must be rebound before the target context opens');
+    const targetModuleGuids = new Map(
+      restored.system.modules.map((module) => [module.moduleType, module.moduleGuid])
+    );
+    const restoredGrantIdentities = restoredCtx.erpStore.db
+      .prepare('SELECT DISTINCT module_type, module_guid FROM user_module_grants')
+      .all();
+    for (const grant of restoredGrantIdentities) {
+      assert.equal(grant.module_guid, targetModuleGuids.get(grant.module_type),
+        'restored ERP module grants must reference only fresh target module GUIDs');
+    }
     const erpMarker = restoredCtx.erpStore.db
       .prepare('SELECT entity_name AS val FROM erp_settings WHERE id = 1')
       .get();
