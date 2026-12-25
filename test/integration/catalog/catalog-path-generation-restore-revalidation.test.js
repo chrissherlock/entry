@@ -50,6 +50,7 @@ test('Issue #783: restore-overwrite fences a failed post-close trust revalidatio
     const source = cat.createSystem({ name: 'Revalidation Source', provisionModulesNow: false }, 'admin');
     const target = cat.createSystem({ name: 'Revalidation Target', provisionModulesNow: false }, 'admin');
     const backup = cat.backupSystemDatabase(target.id, 'admin');
+    installTestCatalogIdentityRegistry(cat);
     const targetDbPath = path.join(dataDir, 'systems', target.dbFilename);
     const originalLedgerName = readLedgerName(targetDbPath);
     rejectRevalidation = true;
