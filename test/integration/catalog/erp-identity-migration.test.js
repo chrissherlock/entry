@@ -1,0 +1,278 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import {
+  applyCatalogErpIdentityMigrationV1,
+  planCatalogErpIdentityMigrationV1,
+} from '../../../src/models/catalog/erp-identity-migration.js';
+
+const ERP = '11111111-1111-4111-8111-111111111111';
+const ERP_UNUSED = '22222222-2222-4222-8222-222222222222';
+const BOOKS = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const BOOKS_UNUSED = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const CREATED = '2026-12-20T00:00:00.000Z';
+
+function makeDb() {
+  const db = new DatabaseSync(':memory:');
+  db.exec('PRAGMA foreign_keys = ON');
+  db.exec(`
+    CREATE TABLE systems (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      slug TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      db_filename TEXT NOT NULL UNIQUE,
+      attachments_dirname TEXT NOT NULL,
+      currency TEXT NOT NULL DEFAULT 'AUD',
+      accounting_method TEXT NOT NULL DEFAULT 'accrual',
+      fiscal_year_start TEXT NOT NULL DEFAULT '',
+      fiscal_year_end TEXT NOT NULL DEFAULT '',
+      description TEXT NOT NULL DEFAULT '',
+      is_archived INTEGER NOT NULL DEFAULT 0,
+      is_tutorial INTEGER NOT NULL DEFAULT 0,
+      environment TEXT NOT NULL DEFAULT 'prod',
+      pipeline_id INTEGER DEFAULT NULL,
+      enabled_modules_json TEXT NOT NULL DEFAULT '[]',
+      erp_guid TEXT NOT NULL,
+      erp_db_filename TEXT NOT NULL,
+      erp_migrated INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      path_generation_id TEXT NOT NULL DEFAULT ''
+    );
+
+    CREATE TABLE erp_modules (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      module_guid TEXT NOT NULL UNIQUE,
+      erp_guid TEXT NOT NULL,
+      module_type TEXT NOT NULL CHECK (module_type IN (
+        'books', 'leases', 'loans', 'stock', 'payroll', 'treasury',
+        'payables', 'receivables', 'tax', 'assets', 'projects', 'investments'
+      )),
+      display_name TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'active',
+      db_filename TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      path_generation_id TEXT NOT NULL DEFAULT ''
+    );
+
+    CREATE INDEX idx_erp_modules_erp_guid ON erp_modules(erp_guid);
+    CREATE INDEX idx_test_system_slug ON systems(slug);
+    CREATE INDEX idx_test_module_type ON erp_modules(module_type);
+
+    CREATE TABLE trigger_events (kind TEXT NOT NULL);
+    CREATE TRIGGER trg_test_systems_update
+      AFTER UPDATE OF name ON systems
+      BEGIN INSERT INTO trigger_events(kind) VALUES ('system'); END;
+    CREATE TRIGGER trg_test_modules_update
+      AFTER UPDATE OF status ON erp_modules
+      BEGIN INSERT INTO trigger_events(kind) VALUES ('module'); END;
+
+    CREATE TABLE change_packages (
+      id INTEGER PRIMARY KEY,
+      source_system_id INTEGER REFERENCES systems(id) ON DELETE SET NULL,
+      payload TEXT NOT NULL
+    );
+    CREATE TABLE promotion_history (
+      id INTEGER PRIMARY KEY,
+      target_system_id INTEGER REFERENCES systems(id) ON DELETE SET NULL,
+      detail TEXT NOT NULL
+    );
+  `);
+
+  db.prepare(`
+    INSERT INTO systems
+      (id, slug, name, db_filename, attachments_dirname, is_archived,
+       erp_guid, erp_db_filename, created_at)
+    VALUES (1, 'archived-a', 'Archived A', 'archived-a.db', 'archived-a',
+            1, ?, ?, ?)
+  `).run(ERP, `erps/${ERP}/erp.db`, CREATED);
+  db.prepare(`
+    INSERT INTO erp_modules
+      (id, module_guid, erp_guid, module_type, display_name, status,
+       db_filename, created_at, updated_at)
+    VALUES (1, ?, ?, 'books', 'Books', 'active', 'archived-a.db', ?, ?)
+  `).run(BOOKS, ERP, CREATED, CREATED);
+  db.prepare('INSERT INTO change_packages (id, source_system_id, payload) VALUES (1, 1, ?)').run('package');
+  db.prepare('INSERT INTO promotion_history (id, target_system_id, detail) VALUES (1, 1, ?)').run('promotion');
+
+  // Retain AUTOINCREMENT high-water marks even when the highest rows were deleted.
+  db.prepare(`
+    INSERT INTO systems
+      (id, slug, name, db_filename, attachments_dirname, erp_guid, erp_db_filename, created_at)
+    VALUES (40, 'removed-system', 'Removed System', 'removed.db', 'removed',
+            ?, ?, ?)
+  `).run(ERP_UNUSED, `erps/${ERP_UNUSED}/erp.db`, CREATED);
+  db.prepare(`
+    INSERT INTO erp_modules
+      (id, module_guid, erp_guid, module_type, display_name, status, db_filename, created_at, updated_at)
+    VALUES (55, ?, ?, 'books', 'Removed Books', 'active', 'removed.db', ?, ?)
+  `).run(BOOKS_UNUSED, ERP_UNUSED, CREATED, CREATED);
+  db.exec('DELETE FROM erp_modules WHERE id = 55; DELETE FROM systems WHERE id = 40;');
+  return db;
+}
+
+function snapshot(db) {
+  const tables = ['systems', 'erp_modules', 'change_packages', 'promotion_history', 'trigger_events'];
+  const rows = Object.fromEntries(tables.map((table) => [
+    table,
+    db.prepare(`SELECT * FROM "${table}" ORDER BY 1`).all(),
+  ]));
+  const objects = db.prepare(`
+    SELECT type, name, tbl_name, sql
+    FROM sqlite_master
+    WHERE type IN ('table', 'index', 'trigger')
+      AND name NOT LIKE 'sqlite_%'
+    ORDER BY type, name
+  `).all();
+  const sequences = db.prepare('SELECT name, seq FROM sqlite_sequence ORDER BY name').all();
+  return { rows, objects, sequences };
+}
+
+test('dry-run identity migration is read-only and reports archived records and FK dependants', () => {
+  const db = makeDb();
+  try {
+    const before = snapshot(db);
+    const plan = planCatalogErpIdentityMigrationV1(db);
+    const after = snapshot(db);
+    assert.equal(plan.healthy, true);
+    assert.deepEqual(plan.counts, {
+      systems: 1,
+      archivedSystems: 1,
+      modules: 1,
+      erpIdentitiesToInsert: 1,
+      moduleIdentitiesToInsert: 1,
+    });
+    assert.deepEqual(
+      plan.dependencies.map((item) => [item.childTable, item.parentTable, item.from, item.to, item.onDelete]),
+      [
+        ['change_packages', 'systems', 'source_system_id', 'id', 'SET NULL'],
+        ['promotion_history', 'systems', 'target_system_id', 'id', 'SET NULL'],
+      ],
+    );
+    assert.deepEqual(after, before);
+    assert.equal(db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'catalog_erp_identities'").get(), undefined);
+  } finally {
+    db.close();
+  }
+});
+
+test('identity migration preserves all operational rows, child references, indexes, triggers and AUTOINCREMENT state', () => {
+  const db = makeDb();
+  try {
+    const before = snapshot(db);
+    const result = applyCatalogErpIdentityMigrationV1(db, { now: '2026-12-25T12:00:00.000Z' });
+    const after = snapshot(db);
+
+    assert.equal(result.applied, true);
+    assert.equal(Number(db.prepare('PRAGMA foreign_keys').get().foreign_keys), 1);
+    for (const table of ['systems', 'erp_modules', 'change_packages', 'promotion_history']) {
+      assert.deepEqual(after.rows[table], before.rows[table], `${table} rows must be byte-value equivalent`);
+    }
+    for (const name of ['idx_test_system_slug', 'idx_erp_modules_erp_guid', 'idx_test_module_type']) {
+      assert.ok(after.objects.some((item) => item.type === 'index' && item.name === name), `preserve ${name}`);
+    }
+    for (const name of ['trg_test_systems_update', 'trg_test_modules_update']) {
+      assert.ok(after.objects.some((item) => item.type === 'trigger' && item.name === name), `preserve ${name}`);
+    }
+    assert.equal(db.prepare('PRAGMA foreign_key_check').all().length, 0);
+    assert.equal(
+      db.prepare("SELECT COUNT(*) AS count FROM pragma_foreign_key_list('systems') WHERE table = 'catalog_erp_identities'").get().count,
+      1,
+    );
+    assert.equal(
+      db.prepare("SELECT COUNT(*) AS count FROM pragma_foreign_key_list('erp_modules') WHERE table = 'catalog_module_identities'").get().count,
+      3,
+    );
+    assert.equal(
+      db.prepare("SELECT COUNT(*) AS count FROM pragma_foreign_key_list('change_packages') WHERE table = 'systems'").get().count,
+      1,
+    );
+    assert.equal(
+      db.prepare("SELECT COUNT(*) AS count FROM pragma_foreign_key_list('promotion_history') WHERE table = 'systems'").get().count,
+      1,
+    );
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM catalog_erp_identities').get().count, 1);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM catalog_module_identities').get().count, 1);
+    assert.equal(db.prepare('SELECT origin_system_id FROM catalog_erp_identities').get().origin_system_id, 1);
+
+    assert.throws(() => db.prepare(`
+      INSERT INTO systems (slug, name, db_filename, attachments_dirname, erp_guid, erp_db_filename, created_at)
+      VALUES ('duplicate-erp', 'Duplicate ERP', 'duplicate.db', 'duplicate', ?, 'erps/duplicate/erp.db', ?)
+    `).run(ERP, CREATED), /UNIQUE constraint failed/);
+
+    db.prepare('DELETE FROM erp_modules WHERE module_guid = ?').run(BOOKS);
+    db.prepare('DELETE FROM systems WHERE erp_guid = ?').run(ERP);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM catalog_erp_identities').get().count, 1);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM catalog_module_identities').get().count, 1);
+    assert.equal(db.prepare('SELECT source_system_id FROM change_packages WHERE id = 1').get().source_system_id, null);
+    assert.equal(db.prepare('SELECT target_system_id FROM promotion_history WHERE id = 1').get().target_system_id, null);
+
+    assert.equal(Number(db.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'systems'").get().seq), 40);
+    assert.equal(Number(db.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'erp_modules'").get().seq), 55);
+    const nextSystem = db.prepare(`
+      INSERT INTO systems (slug, name, db_filename, attachments_dirname, erp_guid, erp_db_filename, created_at)
+      VALUES ('next-system', 'Next System', 'next.db', 'next', ?, 'erps/next/erp.db', ?)
+    `).run('33333333-3333-4333-8333-333333333333', CREATED);
+    assert.equal(Number(nextSystem.lastInsertRowid), 41);
+  } finally {
+    db.close();
+  }
+});
+
+test('migration rollback restores source schema and rows when guard installation fails', () => {
+  const db = makeDb();
+  try {
+    db.exec(`
+      CREATE TABLE guard_conflict (id INTEGER PRIMARY KEY);
+      CREATE TRIGGER trg_catalog_system_identity_insert
+        BEFORE INSERT ON guard_conflict BEGIN SELECT 1; END;
+    `);
+    const before = snapshot(db);
+    assert.throws(
+      () => applyCatalogErpIdentityMigrationV1(db, { now: '2026-12-25T12:00:00.000Z' }),
+      /already exists/
+    );
+    assert.equal(Number(db.prepare('PRAGMA foreign_keys').get().foreign_keys), 1);
+    assert.deepEqual(snapshot(db), before);
+    assert.equal(db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'catalog_erp_identities'").get(), undefined);
+  } finally {
+    db.close();
+  }
+});
+
+test('identity migration aborts on ambiguous legacy ownership without mutating source tables', () => {
+  const db = makeDb();
+  try {
+    db.prepare(`
+      INSERT INTO systems
+        (slug, name, db_filename, attachments_dirname, erp_guid, erp_db_filename, created_at)
+      VALUES ('duplicate', 'Duplicate', 'duplicate.db', 'duplicate', ?, 'erps/duplicate/erp.db', ?)
+    `).run(ERP, CREATED);
+    const before = snapshot(db);
+    assert.throws(
+      () => applyCatalogErpIdentityMigrationV1(db),
+      /preflight has conflicts; no changes were applied/
+    );
+    assert.deepEqual(snapshot(db), before);
+    assert.equal(db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'catalog_erp_identities'").get(), undefined);
+  } finally {
+    db.close();
+  }
+});
+
+test('migration is idempotent after success and permits permanent tombstones after operational deletion', () => {
+  const db = makeDb();
+  try {
+    applyCatalogErpIdentityMigrationV1(db, { now: '2026-12-25T12:00:00.000Z' });
+    db.prepare('DELETE FROM erp_modules WHERE module_guid = ?').run(BOOKS);
+    db.prepare('DELETE FROM systems WHERE erp_guid = ?').run(ERP);
+    const result = applyCatalogErpIdentityMigrationV1(db);
+    assert.equal(result.alreadyApplied, true);
+    assert.equal(result.verification.systems, 0);
+    assert.equal(result.verification.modules, 0);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM catalog_erp_identities').get().count, 1);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM catalog_module_identities').get().count, 1);
+  } finally {
+    db.close();
+  }
+});
