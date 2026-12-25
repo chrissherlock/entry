@@ -7288,7 +7288,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           );
           const canonicalDest = catalogDatabasePath(canonicalRelative, 'Reserved restored module database path');
           ensureRestoreDirectory(path.dirname(canonicalDest), verifiedDirectories, createdDirectories, fencedMutation);
-          mutate(() => fs.writeFileSync(canonicalDest, canonicalTarget.data, { flag: 'wx' }));
+          const canonicalData = appDbEntries.find((entry) => entry.appDir === canonicalTarget.appDir)?.data ?? canonicalTarget.data;
+          mutate(() => fs.writeFileSync(canonicalDest, canonicalData, { flag: 'wx' }));
           createdFiles.push(canonicalDest);
           if (moduleType === 'leases' && targets.length > 1) {
             const aliasTarget = targets.find((target) => target.appDir === 'leases');
@@ -7297,7 +7298,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
               generation, 'module-database-legacy-alias', aliasRelative, moduleGuid, moduleType
             );
             ensureRestoreDirectory(path.dirname(aliasTarget.destPath), verifiedDirectories, createdDirectories, fencedMutation);
-            mutate(() => fs.writeFileSync(aliasTarget.destPath, aliasTarget.data, { flag: 'wx' }));
+            const aliasData = appDbEntries.find((entry) => entry.appDir === aliasTarget.appDir)?.data ?? aliasTarget.data;
+            mutate(() => fs.writeFileSync(aliasTarget.destPath, aliasData, { flag: 'wx' }));
             createdFiles.push(aliasTarget.destPath);
           }
         }
