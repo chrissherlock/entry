@@ -541,7 +541,7 @@ test('Catalog backup restore preserves only the explicit tutorial marker, never 
 });
 
 
-test('AC-06.01/06.02/06.03: restore-as-new and same-tenant overwrite never retain archived or pre-existing sessions', async () => {
+test('AC-06.01/06.02/06.03/06.04: restore-as-new discards copied credentials and same-tenant overwrite never retains sessions', async () => {
   const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-session-boundary-')));
   let catalog = null;
   try {
