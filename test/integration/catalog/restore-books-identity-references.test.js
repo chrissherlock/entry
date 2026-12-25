@@ -1128,3 +1128,84 @@ test('restore-as-new cleans target-allocation and Books-publication failures bef
     }
   }
 });
+
+
+test('restore-as-new completes generation cleanup when an owned-file unlink initially fails', async (t) => {
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-rollback-unlink-')));
+  let catalog = null;
+  try {
+    catalog = createTestCatalog(dataDir, { skipAutoSeed: true });
+    const source = catalog.createSystem({ name: 'Restore Unlink Failure Source', provisionModulesNow: false }, 'admin');
+    installTestCatalogIdentityRegistry(catalog);
+    const unrelated = catalog.createSystem({ name: 'Restore Unlink Failure Unrelated', provisionModulesNow: false }, 'admin');
+    const unrelatedBefore = captureUnrelatedTenantState(catalog, dataDir, unrelated);
+    const backup = catalog.backupSystemDatabase(source.id, 'admin');
+    const sourceBooksPath = path.join(dataDir, 'systems', source.dbFilename);
+    const sourceBooksBefore = fs.readFileSync(sourceBooksPath);
+    const beforeSystemIds = catalog.listSystems({ includeArchived: true }).map((system) => system.id).sort();
+    const beforeSystemFiles = fs.readdirSync(catalog.systemsDir).sort();
+    const beforeErpDirectories = fs.readdirSync(path.join(dataDir, 'erps')).sort();
+    const targetName = 'Restore Unlink Failure Target';
+    const targetSlug = targetName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    const targetBooksPath = path.join(dataDir, 'systems', `${targetSlug}.db`);
+
+    catalog.catalogDb.exec(`
+      CREATE TRIGGER test_inject_restore_unlink_activation_failure
+      BEFORE UPDATE OF lifecycle_state ON catalog_path_generations
+      WHEN NEW.lifecycle_state = 'active'
+      BEGIN
+        SELECT RAISE(ABORT, 'INJECTED_RESTORE_UNLINK_ACTIVATION_FAILURE');
+      END;
+    `);
+
+    const originalRm = fs.rmSync;
+    let unlinkInjected = false;
+    fs.rmSync = function (targetPath, options) {
+      if (!unlinkInjected && path.resolve(String(targetPath)) === targetBooksPath) {
+        unlinkInjected = true;
+        throw new Error('INJECTED_OWNED_FILE_UNLINK_FAILURE');
+      }
+      return originalRm.call(this, targetPath, options);
+    };
+    try {
+      assert.throws(
+        () => catalog.restoreSystemFromZip(
+          backup.buffer,
+          { operation: 'restore_as_new', nameOverride: targetName },
+          'admin'
+        ),
+        /INJECTED_RESTORE_UNLINK_ACTIVATION_FAILURE/
+      );
+    } finally {
+      fs.rmSync = originalRm;
+    }
+
+    assert.equal(unlinkInjected, true);
+    assert.deepEqual(catalog.listSystems({ includeArchived: true }).map((system) => system.id).sort(), beforeSystemIds);
+    assert.deepEqual(fs.readdirSync(catalog.systemsDir).sort(), beforeSystemFiles);
+    assert.deepEqual(fs.readdirSync(path.join(dataDir, 'erps')).sort(), beforeErpDirectories);
+    assert.deepEqual(fs.readFileSync(sourceBooksPath), sourceBooksBefore);
+    assertUnrelatedTenantUnchanged(catalog, dataDir, unrelated, unrelatedBefore);
+
+    const generationRow = catalog.catalogDb.prepare(
+      'SELECT generation_id AS generationId, erp_guid AS erpGuid, lifecycle_state AS lifecycleState FROM catalog_path_generations ORDER BY rowid DESC LIMIT 1'
+    ).get();
+    assert.equal(generationRow.lifecycleState, 'retired');
+    const generation = catalog.pathReservations.read({
+      generationId: generationRow.generationId,
+      erpGuid: generationRow.erpGuid,
+    });
+    assert.ok(generation.claims.every((claim) => claim.state === 'released'));
+    assert.equal(
+      catalog.catalogDb.prepare('SELECT lifecycle_state FROM catalog_erp_identities WHERE erp_guid = ?').get(generationRow.erpGuid).lifecycle_state,
+      'TOMBSTONED',
+    );
+    assert.equal(
+      catalog.catalogDb.prepare("SELECT COUNT(*) AS count FROM catalog_module_identities WHERE erp_guid = ? AND lifecycle_state != 'TOMBSTONED'").get(generationRow.erpGuid).count,
+      0,
+    );
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
