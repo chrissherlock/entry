@@ -287,7 +287,7 @@ export function ensureCatalogErpModulesCompatibilityV1(db) {
   }
 
   const hasCanonicalCheck = /CHECK\s*\(\s*module_type\s+IN\s*\([^)]*\)\s*\)/i.test(table.sql)
-    && CATALOG_IDENTITY_SCHEMA_V1_MODULE_TYPES.every((value) => table.sql.includes(\`'\${value}'\`));
+    && CATALOG_IDENTITY_SCHEMA_V1_MODULE_TYPES.every((value) => table.sql.includes("'" + value + "'"));
   if (hasCanonicalCheck && (!identityInstalled || moduleFkPresent)) return false;
 
   const dependants = readForeignKeyDependencies(db)
