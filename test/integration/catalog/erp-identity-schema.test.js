@@ -92,6 +92,10 @@ test('identity lifecycle allows only ACTIVE to TOMBSTONED and ERP waits for modu
       () => db.prepare("UPDATE catalog_erp_identities SET lifecycle_state = 'ACTIVE', tombstoned_at = NULL").run(),
       /lifecycle permits only/
     );
+    assert.throws(
+      () => db.prepare("UPDATE catalog_module_identities SET lifecycle_state = 'ACTIVE', tombstoned_at = NULL").run(),
+      /lifecycle permits only/
+    );
   } finally {
     db.close();
   }
@@ -104,12 +108,53 @@ test('operational system and module rows must reference matching active identiti
     seed(db);
     db.prepare('INSERT INTO systems (id, erp_guid) VALUES (1, ?)').run(ERP);
     db.prepare('INSERT INTO erp_modules (id, module_guid, erp_guid, module_type) VALUES (1, ?, ?, ?)').run(MODULE, ERP, 'books');
+
+    const secondErp = '22222222-2222-4222-8222-222222222222';
+    const secondModule = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    db.prepare(`
+      INSERT INTO catalog_erp_identities
+        (erp_guid, created_at, lifecycle_state, tombstoned_at, origin_system_id)
+      VALUES (?, 'later', 'ACTIVE', NULL, 2)
+    `).run(secondErp);
+    db.prepare(`
+      INSERT INTO catalog_module_identities
+        (module_guid, erp_guid, module_type, created_at, lifecycle_state, tombstoned_at)
+      VALUES (?, ?, 'leases', 'later', 'ACTIVE', NULL)
+    `).run(secondModule, ERP);
+
     assert.throws(
-      () => db.prepare('INSERT INTO systems (id, erp_guid) VALUES (2, ?)').run('22222222-2222-4222-8222-222222222222'),
+      () => db.prepare('INSERT INTO systems (id, erp_guid) VALUES (2, ?)').run('33333333-3333-4333-8333-333333333333'),
+      /missing or tombstoned/
+    );
+    assert.throws(
+      () => db.prepare('UPDATE systems SET erp_guid = ? WHERE id = 1').run(secondErp),
       /missing or tombstoned/
     );
     assert.throws(
       () => db.prepare('INSERT INTO erp_modules (id, module_guid, erp_guid, module_type) VALUES (2, ?, ?, ?)').run(MODULE, ERP, 'payroll'),
+      /missing, mismatched or tombstoned/
+    );
+    assert.throws(
+      () => db.prepare('INSERT INTO erp_modules (id, module_guid, erp_guid, module_type) VALUES (2, ?, ?, ?)').run(MODULE, secondErp, 'books'),
+      /missing, mismatched or tombstoned/
+    );
+
+    db.prepare("UPDATE catalog_module_identities SET lifecycle_state = 'TOMBSTONED', tombstoned_at = 'later' WHERE module_guid = ?").run(secondModule);
+    db.prepare("UPDATE catalog_erp_identities SET lifecycle_state = 'TOMBSTONED', tombstoned_at = 'later' WHERE erp_guid = ?").run(secondErp);
+    assert.throws(
+      () => db.prepare('INSERT INTO systems (id, erp_guid) VALUES (2, ?)').run(secondErp),
+      /missing or tombstoned/
+    );
+    assert.throws(
+      () => db.prepare('UPDATE systems SET erp_guid = ? WHERE id = 1').run(secondErp),
+      /missing or tombstoned/
+    );
+    assert.throws(
+      () => db.prepare('INSERT INTO erp_modules (id, module_guid, erp_guid, module_type) VALUES (2, ?, ?, ?)').run(secondModule, ERP, 'leases'),
+      /missing, mismatched or tombstoned/
+    );
+    assert.throws(
+      () => db.prepare('UPDATE erp_modules SET module_guid = ?, module_type = ? WHERE id = 1').run(secondModule, 'leases'),
       /missing, mismatched or tombstoned/
     );
   } finally {
