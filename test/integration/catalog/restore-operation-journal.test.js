@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 import { afterEach, test } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import {
@@ -111,4 +113,54 @@ test('restore operation journal does not reconcile a verified terminal operation
     'SELECT phase FROM catalog_restore_operations WHERE operation_id = ?'
   ).get(record().operationId).phase, 'succeeded');
   db.close();
+});
+
+
+test('hard process termination after a persisted publication boundary is quarantined on restart', () => {
+  const fixture = createFixture();
+  fixture.db.close();
+  const targetPath = path.join(fixture.directory, 'partially-published-target.db');
+  const modulePath = path.resolve('src/models/catalog/restore-operation-journal.js');
+  const childSource = `
+    import fs from 'node:fs';
+    import { pathToFileURL } from 'node:url';
+    import { DatabaseSync } from 'node:sqlite';
+    const { createCatalogRestoreOperationJournal } = await import(pathToFileURL(process.argv[1]).href);
+    const db = new DatabaseSync(process.argv[2]);
+    const journal = createCatalogRestoreOperationJournal(db);
+    journal.create({
+      operationId: '00000000-0000-4000-8000-000000000001',
+      mode: 'overwrite_same_tenant',
+      generationId: 'generation-1',
+      erpGuid: 'erp-guid-1',
+      archiveSha256: '${'a'.repeat(64)}',
+      plan: { operationId: '00000000-0000-4000-8000-000000000001' },
+    });
+    journal.advance('00000000-0000-4000-8000-000000000001', 'publishing');
+    fs.writeFileSync(process.argv[3], 'partially-published');
+    journal.advance('00000000-0000-4000-8000-000000000001', 'books_published');
+    process.kill(process.pid, 'SIGKILL');
+  `;
+  const child = spawnSync(process.execPath, [
+    '--input-type=module',
+    '-e',
+    childSource,
+    modulePath,
+    fixture.databasePath,
+    targetPath,
+  ], { encoding: 'utf8' });
+  assert.equal(child.signal, 'SIGKILL', child.stderr || child.stdout);
+  assert.equal(fs.readFileSync(targetPath, 'utf8'), 'partially-published');
+
+  const restartedDb = new DatabaseSync(fixture.databasePath);
+  const restartedJournal = createCatalogRestoreOperationJournal(restartedDb);
+  const reconciled = restartedJournal.reconcileIncomplete();
+  assert.equal(reconciled.length, 1);
+  assert.equal(reconciled[0].previousPhase, 'books_published');
+  assert.equal(reconciled[0].disposition, 'generation_fenced_manual_repair');
+  assert.equal(restartedDb.prepare(
+    'SELECT lifecycle_state FROM catalog_path_generations WHERE generation_id = ?'
+  ).get('generation-1').lifecycle_state, 'manual_repair');
+  assert.equal(fs.readFileSync(targetPath, 'utf8'), 'partially-published');
+  restartedDb.close();
 });
