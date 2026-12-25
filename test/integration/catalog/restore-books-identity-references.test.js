@@ -1,0 +1,138 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { createZipBuffer, parseZipBuffer } from '../../../src/models/catalog/catalog.js';
+import {
+  createTestCatalog,
+  installTestCatalogIdentityRegistry,
+} from '../../helpers/catalog-identity.js';
+
+function rewriteDatabaseEntry(archiveBuffer, entryName, mutate) {
+  const entries = [...parseZipBuffer(archiveBuffer).entries()];
+  const entry = entries.find(([name]) => name === entryName);
+  assert.ok(entry, `backup must contain ${entryName}`);
+  const manifestEntry = entries.find(([name]) => name === 'manifest.json');
+  assert.ok(manifestEntry, 'backup must contain manifest.json');
+
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-identity-fixture-'));
+  const databasePath = path.join(tempDir, 'payload.db');
+  let db = null;
+  try {
+    fs.writeFileSync(databasePath, entry[1]);
+    db = new DatabaseSync(databasePath);
+    mutate(db);
+    db.close();
+    db = null;
+
+    const rewrittenBytes = fs.readFileSync(databasePath);
+    entry[1] = rewrittenBytes;
+    const manifest = JSON.parse(manifestEntry[1].toString('utf8'));
+    const integrity = manifest.integrity.entries.find((item) => item.name === entryName);
+    assert.ok(integrity, `integrity manifest must cover ${entryName}`);
+    integrity.byteLength = rewrittenBytes.length;
+    integrity.sha256 = crypto.createHash('sha256').update(rewrittenBytes).digest('hex');
+    manifestEntry[1] = Buffer.from(JSON.stringify(manifest), 'utf8');
+
+    return createZipBuffer(entries.map(([name, data]) => ({ name, data })));
+  } finally {
+    try { db?.close(); } catch {}
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+}
+
+function createBooksIdentityProbe(db, erpGuid, moduleGuid) {
+  db.exec(`
+    CREATE TABLE restore_identity_probe (
+      id INTEGER PRIMARY KEY,
+      erp_guid TEXT NOT NULL,
+      owner_module_guid TEXT NOT NULL
+    )
+  `);
+  db.prepare(
+    'INSERT INTO restore_identity_probe (erp_guid, owner_module_guid) VALUES (?, ?)'
+  ).run(erpGuid, moduleGuid);
+}
+
+test('restore-as-new verifies and rebinds Books ERP and owner-module identity references', async () => {
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-books-identity-')));
+  let catalog = null;
+  try {
+    catalog = createTestCatalog(dataDir, { skipAutoSeed: true });
+    const source = catalog.createSystem({ name: 'Books Identity Source', provisionModulesNow: false }, 'admin');
+    const sourceBooksModule = source.modules.find((module) => module.moduleType === 'books');
+    assert.ok(sourceBooksModule?.moduleGuid);
+    const backup = catalog.backupSystemDatabase(source.id, 'admin');
+    installTestCatalogIdentityRegistry(catalog);
+
+    const archive = rewriteDatabaseEntry(backup.buffer, source.dbFilename, (db) => {
+      createBooksIdentityProbe(db, source.erpGuid, sourceBooksModule.moduleGuid);
+    });
+    const restored = catalog.restoreSystemFromZip(
+      archive,
+      { operation: 'restore_as_new', nameOverride: 'Books Identity Restored' },
+      'admin'
+    );
+
+    const restoredBooksPath = path.join(dataDir, 'systems', restored.system.dbFilename);
+    const restoredBooks = new DatabaseSync(restoredBooksPath);
+    try {
+      const identity = restoredBooks.prepare(
+        'SELECT erp_guid, owner_module_guid FROM restore_identity_probe WHERE id = 1'
+      ).get();
+      const restoredBooksModule = restored.system.modules.find((module) => module.moduleType === 'books');
+      assert.equal(identity.erp_guid, restored.system.erpGuid);
+      assert.equal(identity.owner_module_guid, restoredBooksModule.moduleGuid);
+      assert.notEqual(restored.system.erpGuid, source.erpGuid);
+      assert.notEqual(restoredBooksModule.moduleGuid, sourceBooksModule.moduleGuid);
+    } finally {
+      restoredBooks.close();
+    }
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('restore-overwrite rejects mismatched Books identity references before target mutation', async () => {
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-books-mismatch-')));
+  let catalog = null;
+  try {
+    catalog = createTestCatalog(dataDir, { skipAutoSeed: true });
+    const target = catalog.createSystem({ name: 'Books Identity Target', provisionModulesNow: false }, 'admin');
+    const backup = catalog.backupSystemDatabase(target.id, 'admin');
+    installTestCatalogIdentityRegistry(catalog);
+
+    const archive = rewriteDatabaseEntry(backup.buffer, target.dbFilename, (db) => {
+      createBooksIdentityProbe(
+        db,
+        'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        target.modules.find((module) => module.moduleType === 'books').moduleGuid
+      );
+    });
+    const targetBooksPath = path.join(dataDir, 'systems', target.dbFilename);
+    const originalTargetBytes = fs.readFileSync(targetBooksPath);
+
+    assert.throws(
+      () => catalog.restoreSystemFromZip(
+        archive,
+        { operation: 'overwrite_same_tenant', overwriteSystemId: target.id },
+        'admin'
+      ),
+      (error) => error.code === 'RESTORE_IDENTITY_REFERENCE_MISMATCH'
+    );
+    assert.deepEqual(fs.readFileSync(targetBooksPath), originalTargetBytes);
+    assert.equal(
+      fs.readdirSync(catalog.systemsDir).some((name) => name.startsWith(`${target.dbFilename}.pre-restore-`)),
+      false,
+      'identity rejection must precede creation of the pre-restore backup'
+    );
+    assert.ok(catalog.getSystemById(target.id));
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
