@@ -951,9 +951,18 @@ els.defaultsForm?.addEventListener('submit', async (e) => {
   }
 });
 
-els.restoreTarget?.addEventListener('change', () => {
-  els.restoreNameWrap?.classList.toggle('hidden', Boolean(els.restoreTarget.value));
-});
+function syncRestoreBootstrapFields() {
+  const isOverwrite = Boolean(els.restoreTarget?.value);
+  const wrap = document.getElementById('sys-restore-bootstrap-wrap');
+  const username = document.getElementById('sys-restore-bootstrap-username');
+  const password = document.getElementById('sys-restore-bootstrap-password');
+  els.restoreNameWrap?.classList.toggle('hidden', isOverwrite);
+  wrap?.classList.toggle('hidden', isOverwrite);
+  if (username) username.required = !isOverwrite;
+  if (password) password.required = !isOverwrite;
+}
+els.restoreTarget?.addEventListener('change', syncRestoreBootstrapFields);
+syncRestoreBootstrapFields();
 
 els.restoreForm?.addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -964,6 +973,16 @@ els.restoreForm?.addEventListener('submit', async (e) => {
   }
   const overwriteId = els.restoreTarget?.value || '';
   const nameOverride = els.restoreName?.value.trim() || '';
+  const bootstrapAdminUsername = document.getElementById('sys-restore-bootstrap-username')?.value.trim() || '';
+  const bootstrapAdminPassword = document.getElementById('sys-restore-bootstrap-password')?.value || '';
+  if (!overwriteId && (bootstrapAdminUsername.length < 3 || bootstrapAdminUsername.length > 80 || /\\s/.test(bootstrapAdminUsername))) {
+    showFeedback('Bootstrap administrator username must be 3–80 characters with no spaces.', 'err');
+    return;
+  }
+  if (!overwriteId && (bootstrapAdminPassword.length < 8 || bootstrapAdminPassword.length > 128)) {
+    showFeedback('Bootstrap administrator password must be 8–128 characters long.', 'err');
+    return;
+  }
   if (overwriteId) {
     const targetSys = allSystems.find((s) => String(s.id) === String(overwriteId));
     const confirmed = window.confirm(
@@ -1002,6 +1021,10 @@ els.restoreForm?.addEventListener('submit', async (e) => {
       headers: {
         'Content-Type': 'application/zip',
         'X-Operation-Reason': operationReason,
+        ...(overwriteId ? {} : {
+          'X-Bootstrap-Username': bootstrapAdminUsername,
+          'X-Bootstrap-Password': bootstrapAdminPassword,
+        }),
       },
       body: buf,
     });
@@ -1011,6 +1034,7 @@ els.restoreForm?.addEventListener('submit', async (e) => {
     }
     allSystems = data.systems || allSystems;
     els.restoreForm.reset();
+    syncRestoreBootstrapFields();
     renderSystemsTable();
     const attText =
       data.attachmentsRestored > 0
