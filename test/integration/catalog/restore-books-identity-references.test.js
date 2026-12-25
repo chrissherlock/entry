@@ -20,7 +20,7 @@ function restoreSystemFromZip(catalog, archive, options, actorUsername = 'admin'
   const restoreOptions = options?.operation === 'restore_as_new'
     ? { ...RESTORE_BOOTSTRAP_CREDENTIALS, ...options }
     : options;
-  return restoreSystemFromZip(catalog, archive, restoreOptions, actorUsername);
+  return catalog.restoreSystemFromZip(archive, restoreOptions, actorUsername);
 }
 
 function reservedGenerationTargetPath(catalog, dataDir, targetRole) {
