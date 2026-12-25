@@ -102,13 +102,15 @@ export function createRestoreStagePlan(plan, { dataDir, stageRoot } = {}) {
   const mappedAttachmentFiles = attachmentFiles.map((file) => file.targetPath);
   const trustTargets = [...new Set([
     root,
-    ...plan.trustTargets.map((target, index) => remap(target, 'trust target[' + index + ']').path),
     ...databases.flatMap((database) => [
       database.targetPath,
       ...database.sidecars.map((sidecar) => sidecar.targetPath),
     ]),
     ...attachmentFiles.map((file) => file.targetPath),
     ...appTargets.flatMap((target) => [target.destDir, target.destPath, ...target.sidecars]),
+    ...[mappedBooks.path, ...mapList(plan.booksSidecars, 'Books sidecar').map((item) => item.path)],
+    ...[mappedErp.path, ...mapList(plan.erpSidecars, 'ERP sidecar').map((item) => item.path)],
+    attachmentsRoot.path,
   ])];
 
   return freezeTree({
@@ -133,8 +135,10 @@ export function createRestoreStagePlan(plan, { dataDir, stageRoot } = {}) {
       targetPath: remap(target.targetPath, 'directory target[' + index + ']').path,
     })),
     trustTargets,
-    optionalTrustTargets: plan.optionalTrustTargets
-      .map((target, index) => remap(target, 'optional trust target[' + index + ']').path),
+    optionalTrustTargets: [
+      ...databases.flatMap((database) => database.sidecars.map((sidecar) => sidecar.targetPath)),
+      ...appTargets.flatMap((target) => target.sidecars),
+    ],
     claimInventory: [],
     targetClaims: [],
     rollbackTargets: [],
