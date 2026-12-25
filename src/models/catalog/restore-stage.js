@@ -129,6 +129,12 @@ export function createRestoreStagePlan(plan, { dataDir, stageRoot } = {}) {
     finalBooksSidecars: [...plan.booksSidecars],
     attachmentsDir: attachmentsRoot.path,
     finalAttachmentsDir: attachmentsRoot.finalTargetPath,
+    attachments: {
+      ...plan.attachments,
+      rootPath: attachmentsRoot.path,
+      finalRootPath: attachmentsRoot.finalTargetPath,
+      files: attachmentFiles,
+    },
     attachmentPaths: mappedAttachmentFiles,
     attachmentFiles,
     erpDbPath: mappedErp.path,
