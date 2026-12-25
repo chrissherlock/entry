@@ -206,6 +206,31 @@ test('#20 Integration Identities: distinct principals, scope/ledger denial, self
     });
     assert.equal(freshCredentialWorks.status, 200);
 
+    const missingTokenReason = await fetch(`${baseUrl}/tokens`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch', Cookie: adminCookie },
+      body: JSON.stringify({ name: 'Unreasoned token', permissions: ['ledger.view'] }),
+    });
+    assert.equal(missingTokenReason.status, 400);
+
+    const standaloneTokenRes = await fetch(`${baseUrl}/tokens`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch', Cookie: adminCookie },
+      body: JSON.stringify({
+        name: 'Approved reporting token',
+        permissions: ['ledger.view'],
+        reason: 'Provision token for approved reporting automation',
+      }),
+    });
+    assert.equal(standaloneTokenRes.status, 201);
+    const standaloneToken = await standaloneTokenRes.json();
+    const standaloneRevokeRes = await fetch(`${baseUrl}/tokens/${standaloneToken.record.id}`, {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch', Cookie: adminCookie },
+      body: JSON.stringify({ reason: 'Revoke token after reporting automation retirement' }),
+    });
+    assert.equal(standaloneRevokeRes.status, 200);
+
     const lifecycleAuditRes = await fetch(`${baseUrl}/audit-logs?limit=50`, {
       headers: { Cookie: adminCookie },
     });
@@ -213,6 +238,8 @@ test('#20 Integration Identities: distinct principals, scope/ledger denial, self
     const rotationAudit = lifecycleLogs.find((l) => l.action === 'integration.rotate_credential');
     const revokeAudit = lifecycleLogs.find((l) => l.action === 'integration.revoke');
     const reactivateAudit = lifecycleLogs.find((l) => l.action === 'integration.reactivate');
+    const tokenCreateAudit = lifecycleLogs.find((l) => l.action === 'api_token.create' && l.details.name === 'Approved reporting token');
+    const tokenRevokeAudit = lifecycleLogs.find((l) => l.action === 'api_token.revoke' && l.details.name === 'Approved reporting token');
     assert.equal(rotationAudit.details.reason, 'Rotate credential after scheduled security review');
     assert.equal(rotationAudit.details.operation, 'rotate_integration_credential');
     assert.equal(revokeAudit.details.reason, 'Revoke connector following end of vendor relationship');
@@ -220,6 +247,10 @@ test('#20 Integration Identities: distinct principals, scope/ledger denial, self
     assert.equal(reactivateAudit.details.reason, 'Re-enable approved connector after review and secret rotation');
     assert.equal(reactivateAudit.details.confirmExternalReactivation, true);
     assert.equal(reactivateAudit.actorUsername, 'admin');
+    assert.equal(tokenCreateAudit.details.reason, 'Provision token for approved reporting automation');
+    assert.equal(tokenCreateAudit.details.operation, 'provision_service_token');
+    assert.equal(tokenRevokeAudit.details.reason, 'Revoke token after reporting automation retirement');
+    assert.equal(tokenRevokeAudit.details.operation, 'revoke_service_token');
 
     // Integration record remains inspectable after reactivation with its usage history preserved.
     const listRes = await fetch(`${baseUrl}/integrations`, { headers: { Cookie: adminCookie } });
