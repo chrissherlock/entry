@@ -142,6 +142,39 @@ Acceptance criteria define a **sequential execution contract**, not merely a col
 
 This order applies to every issue, including urgent or high-priority work. A genuine safety or data-integrity concern may require pausing the current action and taking the minimum necessary containment step; record why the normal sequence was interrupted, keep the scope bounded, and resume at the earliest incomplete gate. The live progress dashboard must make the current execution position and any approved exception visible.
 
+### Execution-ready acceptance gates and efficient verification (mandatory)
+
+Acceptance criteria define the required system outcomes; granular gates define the ordered, independently verifiable outcomes used to establish them. A gate is an execution contract, not a miniature task list.
+
+For each granular gate, provide enough precision to execute and assess it without repeatedly reconstructing intent. Include, directly in the gate or in a concise shared explanation applying to its sub-gates:
+
+1. **Objective:** the exact behaviour, invariant or deliverable that must be true.
+2. **Bounded scope:** the relevant components, data, interfaces or behaviour, including important exclusions where ambiguity is likely.
+3. **Dependencies:** prerequisites and the reason they must precede this gate.
+4. **Verification method:** the relevant tests, checks, source/architecture inspection or platform-specific procedure.
+5. **Required evidence:** the result and evidence sufficient to mark the gate VERIFIED, including any required environment or mutation-safety assertion.
+
+Keep gate wording concise. Put shared scope, dependencies and verification conventions once at the parent group when they genuinely apply to all its sub-gates; do not repeat long descriptions in every row. Link to canonical technical explanations rather than copying them into the issue.
+
+**Choose the right granularity:**
+- A gate should represent one coherent outcome with a clear pass/fail decision and evidence.
+- Split a gate when it combines materially different behaviours, ownership boundaries, dependencies, mutation boundaries or verification methods that could pass or fail independently.
+- Keep related checks together when they jointly establish one invariant and can be implemented and verified coherently.
+- Do not create a gate for every file, code edit, test assertion or implementation step. Do not split gates merely to increase the progress denominator or make apparent progress.
+- Preserve the issue's agreed scope and stable IDs. If a genuine split, merge or wording correction is needed, update Acceptance criteria and the live progress dashboard together and recalculate the eligible denominator.
+
+**Execution planning and batching:**
+- Before implementation of the current gate or coherent consecutive gate batch, establish a brief execution plan: what to inspect, likely change boundary, existing test coverage, missing regression coverage, dependencies, available execution capabilities and the evidence needed.
+- Inspect the relevant implementation and tests for a coherent batch before editing. Identify coverage gaps together, then implement related changes together where safe.
+- Batch consecutive gates when technically coherent and safe. Preserve authored execution order and assess, record evidence for, and update the status of every gate independently.
+- Prefer one focused verification run for a coherent batch over repeated user handoffs for individual small changes. A shared test run may support multiple gates, but the evidence must identify which result supports each gate.
+- Complete all assistant-accessible inspection, implementation, test authoring, review and repository administration before requesting user execution. Request user execution only for a genuinely unavailable local, platform or device capability, using the minimal actionable handoff required by the execution-ownership rules.
+- After user evidence arrives, assess it against each gate's required evidence and resume assistant-owned issue/PR maintenance and remaining work.
+
+**Keep work states distinct:** NOT STARTED, IN PROGRESS, IMPLEMENTED / UNVERIFIED, REVIEWED / UNVERIFIED, VERIFICATION PENDING, BLOCKED and VERIFIED may be used as appropriate. Implementation, authored tests and source review do not establish execution. Mark a gate VERIFIED only when its specified verification has actually run or the explicitly required non-execution evidence has been obtained and reviewed. Never claim broader coverage than the evidence supports.
+
+If a gate cannot be made execution-ready without a design decision, record the unresolved question and stop at that boundary rather than guessing. If a gate's verification method or scope changes, update the acceptance contract and progress record together.
+
 ### Child checklist rules
 
 - **Show the complete descendant tree.** A parent issue lists its direct children and all deeper descendants, not just the first level. Indent each descendant beneath its immediate parent so the real hierarchy is visible without opening every issue.
