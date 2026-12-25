@@ -1197,8 +1197,9 @@ test('#661: a failure on the second tutorial target rolls back the entire deleti
 
 test('#661: concurrent duplicate deletion requests commit one operation and one cleanup job', async () => {
   const dataDir = makeTempDir('entry-delete-concurrent-replay-');
+  const barrierDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-delete-concurrent-barrier-'));
   let catalog = null;
-  const workers = [];
+  const children = [];
   try {
     catalog = createCatalogForDeletionFixture(dataDir, { skipAutoSeed: true });
     const system = catalog.createSystem({
@@ -1209,54 +1210,82 @@ test('#661: concurrent duplicate deletion requests commit one operation and one 
     applyIdentityMigration(catalog);
     const actor = catalogAdminActor();
     const catalogUrl = new URL('../../../src/models/catalog/catalog.js', import.meta.url).href;
-    const source = `
-      const { parentPort, workerData } = require('node:worker_threads');
-      parentPort.postMessage({ type: 'ready' });
-      parentPort.once('message', async () => {
-        let catalog = null;
-        let result;
-        try {
-          const { createCatalog } = await import(workerData.catalogUrl);
-          catalog = createCatalog(workerData.dataDir, { skipAutoSeed: true });
-          const value = catalog.deleteSystem(workerData.systemId, 'admin', {
-            actor: workerData.actor,
-            idempotencyKey: workerData.idempotencyKey,
-          });
-          result = { type: 'result', ok: true, value };
-        } catch (error) {
-          result = {
-            type: 'result',
-            ok: false,
-            error: { message: String(error?.message || error), code: error?.code || null },
-          };
-        } finally {
-          await catalog?.closeAll();
+    const goPath = path.join(barrierDir, 'go');
+    const workerSource = `
+      import fs from 'node:fs';
+      const input = JSON.parse(process.env.ENTRY_DELETION_WORKER_DATA);
+      const { createCatalog } = await import(input.catalogUrl);
+      let catalog = null;
+      let outcome;
+      try {
+        catalog = createCatalog(input.dataDir, { skipAutoSeed: true });
+        fs.writeFileSync(input.readyPath, 'ready');
+        while (!fs.existsSync(input.goPath)) {
+          await new Promise((resolve) => setTimeout(resolve, 10));
         }
-        parentPort.postMessage(result);
-      });
+        const value = catalog.deleteSystem(input.systemId, 'admin', {
+          actor: input.actor,
+          idempotencyKey: input.idempotencyKey,
+        });
+        outcome = { ok: true, value };
+      } catch (error) {
+        outcome = {
+          ok: false,
+          error: { message: String(error?.message || error), code: error?.code || null },
+        };
+      } finally {
+        await catalog?.closeAll();
+      }
+      process.stdout.write(JSON.stringify(outcome));
     `;
-    const { Worker } = await import('node:worker_threads');
+    const { spawn } = await import('node:child_process');
+    const waitForChild = (child) => new Promise((resolve, reject) => {
+      let stdout = '';
+      let stderr = '';
+      child.stdout.setEncoding('utf8');
+      child.stderr.setEncoding('utf8');
+      child.stdout.on('data', (chunk) => { stdout += chunk; });
+      child.stderr.on('data', (chunk) => { stderr += chunk; });
+      child.once('error', reject);
+      child.once('close', (code) => {
+        if (code !== 0) {
+          reject(new Error('Concurrent deletion child exited ' + code + ': ' + stderr));
+          return;
+        }
+        try {
+          resolve(JSON.parse(stdout));
+        } catch (error) {
+          reject(new Error('Concurrent deletion child returned invalid JSON: ' + stdout + ' ' + stderr, { cause: error }));
+        }
+      });
+    });
+    const readyPaths = [0, 1].map((index) => path.join(barrierDir, 'ready-' + index));
+    const outcomes = [];
     for (let index = 0; index < 2; index += 1) {
-      workers.push(new Worker(source, {
-        eval: true,
-        workerData: {
-          catalogUrl,
-          dataDir,
-          systemId: system.id,
-          actor,
-          idempotencyKey: 'concurrent-delete-same-key',
+      const child = spawn(process.execPath, ['--input-type=module', '-e', workerSource], {
+        env: {
+          ...process.env,
+          ENTRY_DELETION_WORKER_DATA: JSON.stringify({
+            catalogUrl,
+            dataDir,
+            systemId: system.id,
+            actor,
+            idempotencyKey: 'concurrent-delete-same-key',
+            readyPath: readyPaths[index],
+            goPath,
+          }),
         },
-      }));
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      children.push(child);
+      outcomes.push(waitForChild(child));
     }
-    await Promise.all(workers.map((worker) => new Promise((resolve, reject) => {
-      worker.once('message', resolve);
-      worker.once('error', reject);
-    })));
-    const outcomes = workers.map((worker) => new Promise((resolve, reject) => {
-      worker.once('message', resolve);
-      worker.once('error', reject);
-    }));
-    for (const worker of workers) worker.postMessage({ type: 'start' });
+    const readyDeadline = Date.now() + 15000;
+    while (!readyPaths.every((readyPath) => fs.existsSync(readyPath))) {
+      if (Date.now() > readyDeadline) throw new Error('Concurrent deletion children did not reach the start barrier.');
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    fs.writeFileSync(goPath, 'start');
     const results = await Promise.all(outcomes);
     assert.ok(results.every((result) => result.ok), JSON.stringify(results));
     assert.equal(new Set(results.map((result) => result.value.operationId)).size, 1);
@@ -1276,8 +1305,15 @@ test('#661: concurrent duplicate deletion requests commit one operation and one 
       erpGuid: system.erpGuid,
     }).lifecycleState, 'cleanup_pending');
   } finally {
-    await Promise.all(workers.map((worker) => worker.terminate().catch(() => {})));
+    for (const child of children) {
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
+    }
+    await Promise.all(children.map((child) => new Promise((resolve) => {
+      if (child.exitCode !== null || child.signalCode !== null) return resolve();
+      child.once('close', resolve);
+    })));
     await catalog?.closeAll();
+    fs.rmSync(barrierDir, { recursive: true, force: true });
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
