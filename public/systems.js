@@ -1744,7 +1744,7 @@ els.pipeWizForm?.addEventListener('submit', async (e) => {
       for (const stage of targetEnvironments) {
         const username = document.getElementById(`pw-bootstrap-${stage}-username`)?.value.trim() || '';
         const password = document.getElementById(`pw-bootstrap-${stage}-password`)?.value || '';
-        if (username.length < 3 || username.length > 80 || /\\s/.test(username)) {
+        if (username.length < 3 || username.length > 80 || /\s/.test(username)) {
           throw new Error(`Enter a named ${stage.toUpperCase()} bootstrap administrator username (3–80 characters, no spaces).`);
         }
         if (password.length < 8 || password.length > 128) {
