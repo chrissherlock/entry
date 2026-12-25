@@ -194,6 +194,9 @@ test('identity migration preserves all operational rows, child references, index
     assert.equal(db.prepare('SELECT COUNT(*) AS count FROM catalog_erp_identities').get().count, 1);
     assert.equal(db.prepare('SELECT COUNT(*) AS count FROM catalog_module_identities').get().count, 1);
     assert.equal(db.prepare('SELECT origin_system_id FROM catalog_erp_identities').get().origin_system_id, 1);
+    db.prepare('UPDATE systems SET name = ? WHERE id = 1').run('Archived A updated');
+    db.prepare("UPDATE erp_modules SET status = 'disabled' WHERE id = 1").run();
+    assert.deepEqual(db.prepare('SELECT kind FROM trigger_events ORDER BY rowid').all().map((row) => row.kind), ['system', 'module']);
 
     assert.throws(() => db.prepare(`
       INSERT INTO systems (slug, name, db_filename, attachments_dirname, erp_guid, erp_db_filename, created_at)
@@ -260,12 +263,14 @@ test('identity migration aborts on ambiguous legacy ownership without mutating s
   }
 });
 
-test('migration is idempotent after success and permits permanent tombstones after operational deletion', () => {
+test('migration is idempotent after success and retains tombstones after operational deletion', () => {
   const db = makeDb();
   try {
     applyCatalogErpIdentityMigrationV1(db, { now: '2026-12-25T12:00:00.000Z' });
     db.prepare('DELETE FROM erp_modules WHERE module_guid = ?').run(BOOKS);
     db.prepare('DELETE FROM systems WHERE erp_guid = ?').run(ERP);
+    db.prepare("UPDATE catalog_module_identities SET lifecycle_state = 'TOMBSTONED', tombstoned_at = ? WHERE module_guid = ?").run(CREATED, BOOKS);
+    db.prepare("UPDATE catalog_erp_identities SET lifecycle_state = 'TOMBSTONED', tombstoned_at = ? WHERE erp_guid = ?").run(CREATED, ERP);
     const result = applyCatalogErpIdentityMigrationV1(db);
     assert.equal(result.alreadyApplied, true);
     assert.equal(result.verification.systems, 0);
