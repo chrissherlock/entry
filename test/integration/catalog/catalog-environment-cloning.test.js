@@ -680,7 +680,7 @@ test('clone-as-new rolls back owned targets and tombstones published identities 
       assert.deepEqual(
         sourceBooksLogicalStateAfter,
         sourceBooksLogicalStateBefore,
-        'source Books schema and table row counts must remain unchanged',
+        'source Books schema and every user-table row must remain unchanged',
       );
       assert.equal(
         sourceBooksDb.prepare('PRAGMA integrity_check').get().integrity_check,
