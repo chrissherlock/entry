@@ -313,3 +313,134 @@ test('#661: tutorial-all idempotency rejects a changed target set after a new tu
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('#857: all-tutorials reset rejects more than 16 systems before trust preflight or intent side effects', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-tut-reset-over-limit-'));
+  let catalog = null;
+  let auditCalls = 0;
+  let listenerCalls = 0;
+  let wakeCalls = 0;
+  try {
+    catalog = createCatalogForDeletionFixture(tmpDir, {
+      storageTrustAuditor: {
+        dataDir: tmpDir,
+        auditTargets() {
+          auditCalls += 1;
+          return Object.freeze({ manifest: Object.freeze([]) });
+        },
+      },
+      onCleanupJobsAvailable() { wakeCalls += 1; },
+    });
+    const business = catalog.createSystem({
+      name: 'Batch Limit Ordinary Business',
+      provisionModulesNow: false,
+    }, 'admin');
+    const tutorials = Array.from({ length: 17 }, (_, index) => catalog.createSystem({
+      name: 'Batch Limit Tutorial ' + String(index + 1).padStart(2, '0'),
+      isTutorial: true,
+      provisionModulesNow: false,
+    }, 'admin'));
+    applyIdentityMigration(catalog);
+    catalog.onSystemDeleted(() => { listenerCalls += 1; });
+    auditCalls = 0;
+
+    assert.throws(
+      () => catalog.resetTutorialSystems('admin', {
+        authority: 'catalog-admin',
+        allTutorials: true,
+        actor: catalogAdminActor(),
+        idempotencyKey: 'tutorial-reset-over-limit',
+      }),
+      (error) => error.code === 'TUTORIAL_RESET_BATCH_TOO_LARGE' &&
+        /17 systems/.test(error.message) &&
+        /maximum is 16/.test(error.message)
+    );
+
+    assert.equal(auditCalls, 0, 'oversized selection must be rejected before cleanup trust preflight');
+    assert.equal(listenerCalls, 0, 'no deletion listener may run');
+    assert.equal(wakeCalls, 0, 'cleanup worker must not be woken');
+    assert.equal(catalog.catalogDb.prepare(
+      'SELECT default_system_id FROM catalog_settings WHERE id = 1'
+    ).get().default_system_id, business.id, 'default system pointer must remain unchanged');
+    for (const table of [
+      'catalog_deletion_operations',
+      'catalog_cleanup_jobs',
+      'catalog_cleanup_manifests',
+      'catalog_cleanup_manifest_entries',
+      'catalog_cleanup_progress',
+    ]) {
+      assert.equal(Number(catalog.catalogDb.prepare(
+        'SELECT COUNT(*) AS count FROM ' + table
+      ).get().count), 0, table + ' must remain empty');
+    }
+    assert.equal(Number(catalog.catalogDb.prepare(
+      "SELECT COUNT(*) AS count FROM catalog_audit_events WHERE action = 'tutorial.factory_reset'"
+    ).get().count), 0, 'no tutorial-reset audit event may be written');
+    for (const tutorial of tutorials) {
+      assert.ok(catalog.getSystemById(tutorial.id), 'every selected tutorial registration must remain');
+      assert.equal(catalog.catalogDb.prepare(
+        'SELECT lifecycle_state FROM catalog_erp_identities WHERE erp_guid = ?'
+      ).get(tutorial.erpGuid).lifecycle_state, 'ACTIVE');
+      assert.equal(catalog.pathReservations.read({
+        generationId: tutorial.pathGenerationId,
+        erpGuid: tutorial.erpGuid,
+      }).lifecycleState, 'active');
+      assert.ok(fs.existsSync(path.join(tmpDir, 'systems', tutorial.dbFilename)));
+    }
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('#857: exactly 16 tutorials remain eligible for one atomic all-tutorials reset', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-tut-reset-at-limit-'));
+  let catalog = null;
+  try {
+    catalog = createCatalogForDeletionFixture(tmpDir);
+    const business = catalog.createSystem({
+      name: 'Batch Limit Boundary Business',
+      provisionModulesNow: false,
+    }, 'admin');
+    const tutorials = Array.from({ length: 16 }, (_, index) => catalog.createSystem({
+      name: 'Batch Boundary Tutorial ' + String(index + 1).padStart(2, '0'),
+      isTutorial: true,
+      provisionModulesNow: false,
+    }, 'admin'));
+    applyIdentityMigration(catalog);
+
+    const result = catalog.resetTutorialSystems('admin', {
+      authority: 'catalog-admin',
+      allTutorials: true,
+      actor: catalogAdminActor(),
+      idempotencyKey: 'tutorial-reset-at-limit',
+    });
+
+    assert.equal(result.deletedCount, 16);
+    assert.equal(result.cleanupJobIds.length, 16);
+    assert.equal(Number(catalog.catalogDb.prepare(
+      'SELECT COUNT(*) AS count FROM catalog_deletion_operations'
+    ).get().count), 1, 'one request-level operation must represent the complete batch');
+    assert.equal(Number(catalog.catalogDb.prepare(
+      "SELECT COUNT(*) AS count FROM catalog_cleanup_jobs WHERE status = 'PENDING'"
+    ).get().count), 16, 'one durable PENDING job must be created per target');
+    assert.equal(Number(catalog.catalogDb.prepare(
+      "SELECT COUNT(*) AS count FROM catalog_audit_events WHERE action = 'tutorial.factory_reset'"
+    ).get().count), 16, 'one target-specific audit event must be created per target');
+    assert.ok(catalog.getSystemById(business.id), 'ordinary business system must remain untouched');
+    for (const tutorial of tutorials) {
+      assert.equal(catalog.getSystemById(tutorial.id), null, 'every selected tutorial registration must be retired');
+      assert.equal(catalog.pathReservations.read({
+        generationId: tutorial.pathGenerationId,
+        erpGuid: tutorial.erpGuid,
+      }).lifecycleState, 'cleanup_pending');
+      assert.ok(
+        fs.existsSync(path.join(tmpDir, 'systems', tutorial.dbFilename)),
+        'request-side intent must leave physical cleanup to the #656 worker'
+      );
+    }
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
