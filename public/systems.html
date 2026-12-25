@@ -701,22 +701,16 @@
               <div id="pw-users-list" class="system-access-grid" style="max-height: 150px; overflow-y: auto;">
                 <span class="muted" style="font-size: 13px;">Select a starting system to load its users…</span>
               </div>
-              <div class="field" style="margin-top: 10px;">
-                <label for="pw-user-pw-mode">Migrated User Password Policy</label>
-                <select id="pw-user-pw-mode">
-                  <option value="preserve_force_change">Keep migrated users' existing passwords (prompt to change on first sign-in)</option>
-                  <option value="temp_password_force_change">Set a temporary password (prompt to change on first sign-in)</option>
-                </select>
-              </div>
-              <label class="toggle-inline" style="margin-top: 6px; font-size: 13px;">
-                <input type="checkbox" id="pw-disable-until-confirmed" />
-                <span>Disable migrated users until confirmed by an Admin in the target system</span>
-              </label>
+              <p class="field-hint" style="margin-top: 10px;">Selected copied accounts remain disabled with both password hashes discarded. A separate bootstrap administrator is provisioned for each new stage.</p>
+            </div>
+            <div class="field">
+              <label for="pw-bootstrap-admin-user">New Bootstrap Administrator Username</label>
+              <input id="pw-bootstrap-admin-user" type="text" minlength="3" maxlength="80" pattern="\\S+" value="bootstrap-admin" required autocomplete="off" />
             </div>
             <div class="field" id="pw-sandbox-pass-wrap">
-              <label for="pw-sandbox-pass" id="pw-sandbox-pass-label">Temporary Onboarding / Bootstrap Password (min 8 chars)</label>
-              <input id="pw-sandbox-pass" type="password" maxlength="128" placeholder="Sandbox password" />
-              <span class="field-hint" id="pw-sandbox-pass-hint"></span>
+              <label for="pw-sandbox-pass" id="pw-sandbox-pass-label">New Bootstrap Administrator Password (8–128 characters)</label>
+              <input id="pw-sandbox-pass" type="password" minlength="8" maxlength="128" placeholder="Enter fresh bootstrap password" required autocomplete="new-password" />
+              <span class="field-hint" id="pw-sandbox-pass-hint">Copied accounts remain disabled; only the new bootstrap administrator can initially sign in.</span>
             </div>
           </div>
 
