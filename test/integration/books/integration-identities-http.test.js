@@ -244,8 +244,10 @@ test('#20 Integration Identities: distinct principals, scope/ledger denial, self
     const reactivateAudit = lifecycleLogs.find((l) => l.action === 'integration.reactivate');
     const tokenCreateAudit = lifecycleLogs.find((l) => l.action === 'api_token.create' && l.details.name === 'Approved reporting token');
     const tokenRevokeAudit = lifecycleLogs.find((l) => l.action === 'api_token.revoke' && l.details.name === 'Approved reporting token');
+    assert.equal(rotationAudit.actorUsername, 'admin');
     assert.equal(rotationAudit.details.reason, 'Rotate credential after scheduled security review');
     assert.equal(rotationAudit.details.operation, 'rotate_integration_credential');
+    assert.equal(revokeAudit.actorUsername, 'admin');
     assert.equal(revokeAudit.details.reason, 'Revoke connector following end of vendor relationship');
     assert.equal(revokeAudit.details.operation, 'disable_integration_and_revoke_credentials');
     assert.equal(reactivateAudit.details.reason, 'Re-enable approved connector after review and secret rotation');
@@ -257,8 +259,10 @@ test('#20 Integration Identities: distinct principals, scope/ledger denial, self
     assert.equal(lifecycleAuditJson.includes(cmdInt.token), false);
     assert.equal(lifecycleAuditJson.includes(rot.token), false);
     assert.equal(lifecycleAuditJson.includes(reactivated.token), false);
+    assert.equal(tokenCreateAudit.actorUsername, 'admin');
     assert.equal(tokenCreateAudit.details.reason, 'Provision token for approved reporting automation');
     assert.equal(tokenCreateAudit.details.operation, 'provision_service_token');
+    assert.equal(tokenRevokeAudit.actorUsername, 'admin');
     assert.equal(tokenRevokeAudit.details.reason, 'Revoke token after reporting automation retirement');
     assert.equal(tokenRevokeAudit.details.operation, 'revoke_service_token');
 
