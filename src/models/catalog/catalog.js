@@ -82,6 +82,7 @@ import {
   reserveNewErpDatabase,
 } from '../erp/erp-db.js';
 import { getSchemaVersion } from '../shared/migrations.js';
+import { CANONICAL_MODULE_REGISTRY, resolveCanonicalModuleId } from '../shared/module-registry.js';
 import { createTraceStore } from '../diagnostics/trace-store.js';
 import { resolveTraceConfig } from '../diagnostics/trace-config.js';
 import {
@@ -6874,6 +6875,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
             for (const column of columns) {
               const columnName = String(column.name || '').toLowerCase();
               if (!['erp_guid', 'module_guid', 'owner_module_guid'].includes(columnName)) continue;
+              if (tableName === 'accounts' && columnName === 'owner_module_guid' &&
+                  columns.some((item) => String(item.name || '').toLowerCase() === 'owner_module_key')) continue;
               if (label === 'ERP' && columnName === 'module_guid' && tableName === 'user_module_grants') continue;
               if (label === 'ERP' && tableName === 'erp_metadata' && columnName === 'erp_guid') continue;
               const isErpIdentity = columnName === 'erp_guid';
@@ -6893,6 +6896,52 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
                 stagedDb.prepare(
                   `UPDATE ${quotedTable} SET ${quotedColumn} = ? WHERE trim(COALESCE(${quotedColumn}, '')) <> ''`
                 ).run(targetGuid);
+              }
+            }
+          }
+          if (label === 'Books' && tables.includes('accounts')) {
+            const accountColumns = new Set(
+              stagedDb.prepare('PRAGMA table_info("accounts")').all().map((column) => String(column.name || '').toLowerCase())
+            );
+            if (accountColumns.has('owner_module_key') && accountColumns.has('owner_module_guid')) {
+              const ownerReferences = stagedDb.prepare(
+                `SELECT id, lower(trim(owner_module_guid)) AS owner_module_guid, owner_module_key
+                 FROM accounts
+                 WHERE trim(COALESCE(owner_module_guid, '')) <> '' ORDER BY id`
+              ).all();
+              const updateOwnerGuid = stagedDb.prepare(
+                'UPDATE accounts SET owner_module_guid = ? WHERE id = ?'
+              );
+              for (const row of ownerReferences) {
+                const canonicalOwnerId = resolveCanonicalModuleId(row.owner_module_key, {
+                  allowWildcard: false,
+                  allowExternal: false,
+                  strict: false,
+                });
+                const ownerModuleType = canonicalOwnerId
+                  ? CANONICAL_MODULE_REGISTRY[canonicalOwnerId]?.moduleType
+                  : null;
+                const expectedOwnerGuid = ownerModuleType
+                  ? sourceModuleGuidByType.get(ownerModuleType)
+                  : null;
+                const targetOwnerGuid = ownerModuleType
+                  ? targetModuleGuidByType.get(ownerModuleType)
+                  : null;
+                if (!expectedOwnerGuid || !targetOwnerGuid) {
+                  throw new LedgerError(
+                    'A Books owner-module reference cannot be mapped to a registered ERP module identity.',
+                    409,
+                    'RESTORE_IDENTITY_REFERENCE_UNKNOWN'
+                  );
+                }
+                if (row.owner_module_guid !== String(expectedOwnerGuid).toLowerCase()) {
+                  throw new LedgerError(
+                    'A Books owner-module GUID does not agree with its owner module key and backup identity map.',
+                    409,
+                    'RESTORE_IDENTITY_REFERENCE_MISMATCH'
+                  );
+                }
+                if (rebind) updateOwnerGuid.run(targetOwnerGuid, row.id);
               }
             }
           }
