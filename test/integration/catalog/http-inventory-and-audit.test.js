@@ -306,5 +306,36 @@ test('Catalog clone and restore credential dispositions require an operator reas
   assert.equal(restoreAudit.details.reason, 'Recover isolated tenant after credential review');
   assert.equal(restoreAudit.details.operation, 'restore_as_new');
   assert.ok(Array.isArray(restoreAudit.details.identitySecurityActions));
+
+  const overwriteResponse = await request(
+    `/api/v1/catalog/systems/restore?operation=overwrite_same_tenant&overwriteSystemId=${source.id}`,
+    {
+      method: 'POST',
+      headers: {
+        Cookie: cookie,
+        'Content-Type': 'application/zip',
+        'X-Operation-Reason': 'Restore same-tenant backup after verified recovery rehearsal',
+      },
+      body: backup.buffer,
+    }
+  );
+  assert.equal(overwriteResponse.status, 201);
+  const overwritten = await overwriteResponse.json();
+  assert.equal(overwritten.system.id, source.id);
+  const overwriteAudit = catalog.listCatalogAuditEvents({ limit: 100 }).events.find(
+    (event) => event.action === 'catalog.restore_credential_disposition' &&
+      event.targetId === String(source.id) &&
+      event.details.operation === 'overwrite_same_tenant'
+  );
+  assert.ok(overwriteAudit);
+  assert.equal(overwriteAudit.actor, 'catalog-admin:credential-admin');
+  assert.equal(overwriteAudit.details.reason, 'Restore same-tenant backup after verified recovery rehearsal');
+  assert.equal(overwriteAudit.details.operation, 'overwrite_same_tenant');
+  assert.ok(overwriteAudit.details.identitySecurityActions.includes(
+    'invalidate target sessions and refresh-token state at the restore boundary'
+  ));
+  assert.ok(overwriteAudit.details.identitySecurityActions.includes(
+    'retain target-side credential authority and revoke or rotate affected bearer credentials'
+  ));
   assert.equal(catalog.verifyCatalogAuditChain().valid, true);
 });
