@@ -426,6 +426,19 @@ These checkboxes are not interchangeable with child-issue status checkboxes. Chi
 
 **Record ownership:** the issue body contains both the stable acceptance contract (group/sub-gate IDs, wording and pass conditions) and the mutable execution record in its `## Live granular acceptance-gate progress` section (status, exact evidence, blockers, approved N/A/deferred dispositions, overall meter and per-group totals). Keep the Acceptance criteria and progress sections synchronized in the same work session. Do not create a separate progress comment for gate status or evidence. Only VERIFIED granular execution gates with required evidence count toward completion; recalculate the denominator whenever gates are added, split, merged or formally retired. Exclude reporting-governance gates from their own meter.
 
+
+
+### Acceptance-criteria checkbox synchronisation and closure gate (mandatory)
+
+The Acceptance criteria checklist and live progress dashboard are separate views of the same acceptance contract. Keep them synchronised throughout execution, not merely at closure.
+
+- Whenever gate evidence or disposition changes, update its AC checkbox and progress row in the same work session. Check a granular gate only when it is VERIFIED with required evidence. Check a group only when all required in-scope sub-gates are VERIFIED and the group outcome is reviewed and accepted.
+- Before marking implementation complete or closing an issue, compare every group and granular checkbox against its progress row and evidence. Tick every verified and accepted criterion; leave incomplete, blocked, pending, deferred or unsupported criteria unchecked and explain their disposition. A VERIFIED row with an unchecked corresponding AC checkbox is a documentation defect that must be corrected.
+- Do not infer acceptance from a merged PR, closed child issue, unrelated passing CI, progress percentage or closure status. Never tick deferred or excluded criteria as complete.
+- Reconcile the separate Child issues checklist independently: check a child only when it is closed and its immediate parent has reviewed and accepted its deliverable. Do not confuse child-status checkboxes with AC checkboxes.
+- Re-fetch the updated issue and inspect the final Markdown. Confirm the AC checkboxes, progress evidence, current status, closure summary and parent child checklist agree. If any mismatch remains, do not declare closure complete.
+
+This gate applies to substantial issues with a progress dashboard and small issues without one. The progress table alone is never proof that the visible acceptance checklist has been maintained.
 **Status/checkbox separation:** statuses such as NOT STARTED, IN PROGRESS, IMPLEMENTED / UNVERIFIED, VERIFICATION PENDING and BLOCKED belong in the dashboard. They do not create partially checked acceptance boxes. Where implementation and runtime assurance differ, use separate granular gates. A gate is not VERIFIED merely because code or tests were authored, a PR was reviewed/merged, or a child issue was closed.
 
 ### Evidence format
