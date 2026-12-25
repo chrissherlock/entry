@@ -531,3 +531,129 @@ test('clone preserves a disabled optional module identity without enabling it', 
     'disabled optional modules retain an ACTIVE permanent identity'
   );
 });
+
+
+test('clone-as-new rolls back owned targets and tombstones published identities after late failure', async (t) => {
+  for (const mode of ['structure_only', 'deidentified']) {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), `entry-clone-rollback-${mode}-`));
+    const catalog = createCatalog(tmpDir, { skipAutoSeed: true });
+    try {
+      const source = catalog.createSystem({ name: `Rollback Source ${mode}`, provisionModulesNow: false });
+      const sourceBooksPath = path.join(tmpDir, 'systems', source.dbFilename);
+      const sourceBooksBefore = fs.readFileSync(sourceBooksPath);
+      const sourceErpIdentityBefore = catalog.catalogDb.prepare(
+        'SELECT * FROM catalog_erp_identities WHERE erp_guid = ?'
+      ).get(source.erpGuid);
+      const sourceModuleIdentitiesBefore = catalog.catalogDb.prepare(
+        'SELECT * FROM catalog_module_identities WHERE erp_guid = ? ORDER BY module_type'
+      ).all(source.erpGuid).map((row) => ({ ...row }));
+      const beforeSystemIds = catalog.listSystems({ includeArchived: true }).map((system) => system.id).sort();
+      const originalTransition = catalog.pathReservations.transition;
+      let injected = false;
+      catalog.pathReservations.transition = function (args) {
+        if (!injected && args?.action === 'activate') {
+          injected = true;
+          throw new Error(`INJECTED_${mode.toUpperCase()}_ACTIVATION_FAILURE`);
+        }
+        return originalTransition.call(this, args);
+      };
+      try {
+        assert.throws(
+          () => catalog.cloneSystem(source.id, {
+            name: `Rollback Target ${mode}`,
+            cloneMode: mode,
+            devPassword: 'RollbackTargetPassword123',
+          }),
+          new RegExp(`INJECTED_${mode.toUpperCase()}_ACTIVATION_FAILURE`)
+        );
+      } finally {
+        catalog.pathReservations.transition = originalTransition;
+      }
+      assert.equal(injected, true);
+      assert.deepEqual(catalog.listSystems({ includeArchived: true }).map((system) => system.id).sort(), beforeSystemIds);
+      assert.deepEqual(fs.readFileSync(sourceBooksPath), sourceBooksBefore);
+      assert.deepEqual(
+        { ...catalog.catalogDb.prepare('SELECT * FROM catalog_erp_identities WHERE erp_guid = ?').get(source.erpGuid) },
+        { ...sourceErpIdentityBefore }
+      );
+      assert.deepEqual(
+        catalog.catalogDb.prepare('SELECT * FROM catalog_module_identities WHERE erp_guid = ? ORDER BY module_type')
+          .all(source.erpGuid).map((row) => ({ ...row })),
+        sourceModuleIdentitiesBefore
+      );
+      const failedIdentity = catalog.catalogDb.prepare(
+        "SELECT erp_guid, lifecycle_state FROM catalog_erp_identities WHERE origin_system_id NOT IN (SELECT id FROM systems) ORDER BY rowid DESC LIMIT 1"
+      ).get();
+      assert.equal(failedIdentity?.lifecycle_state, 'TOMBSTONED', 'published failed target identity must remain permanently tombstoned');
+      assert.equal(
+        catalog.catalogDb.prepare(
+          "SELECT COUNT(*) AS count FROM catalog_module_identities WHERE erp_guid = ? AND lifecycle_state = 'ACTIVE'"
+        ).get(failedIdentity.erp_guid).count,
+        0,
+        'all failed target module identities must be tombstoned'
+      );
+      const targetSlug = `rollback-target-${mode}`;
+      assert.equal(fs.existsSync(path.join(tmpDir, 'systems', targetSlug)), false);
+      assert.equal(fs.existsSync(path.join(tmpDir, 'systems', `${targetSlug}.db`)), false);
+      assert.equal(fs.existsSync(path.join(tmpDir, 'erps', failedIdentity.erp_guid)), false);
+    } finally {
+      await catalog.closeAll();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  }
+});
+
+test('clone-as-new preserves an unowned file and marks manual repair when attachment rollback is unsafe', async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-clone-rollback-unowned-'));
+  const catalog = createCatalog(tmpDir, { skipAutoSeed: true });
+  try {
+    const source = catalog.createSystem({ name: 'Rollback Unowned Source', provisionModulesNow: false });
+    const sourceAttachments = path.join(tmpDir, 'systems', source.attachmentsDirname);
+    fs.mkdirSync(sourceAttachments, { recursive: true });
+    fs.writeFileSync(path.join(sourceAttachments, 'source-attachment.bin'), 'SOURCE_ATTACHMENT');
+    const sourceBooksBefore = fs.readFileSync(path.join(tmpDir, 'systems', source.dbFilename));
+    const sourceIdentityBefore = catalog.catalogDb.prepare(
+      'SELECT lifecycle_state FROM catalog_erp_identities WHERE erp_guid = ?'
+    ).get(source.erpGuid);
+    const originalCopy = fs.copyFileSync;
+    let injected = false;
+    let unownedPath = '';
+    fs.copyFileSync = function (sourcePath, targetPath, flags) {
+      if (!injected && String(targetPath).endsWith('source-attachment.bin')) {
+        injected = true;
+        unownedPath = path.join(path.dirname(targetPath), 'unowned-after-preflight.txt');
+        fs.writeFileSync(unownedPath, 'DO_NOT_DELETE');
+        throw new Error('INJECTED_ATTACHMENT_PUBLICATION_FAILURE');
+      }
+      return originalCopy.call(this, sourcePath, targetPath, flags);
+    };
+    try {
+      assert.throws(
+        () => catalog.cloneSystem(source.id, {
+          name: 'Rollback Unowned Target',
+          cloneMode: 'full_unmasked',
+          confirmUnmaskedData: true,
+          devPassword: 'RollbackUnownedPassword123',
+        }),
+        /INJECTED_ATTACHMENT_PUBLICATION_FAILURE/
+      );
+    } finally {
+      fs.copyFileSync = originalCopy;
+    }
+    assert.equal(injected, true);
+    assert.equal(fs.readFileSync(unownedPath, 'utf8'), 'DO_NOT_DELETE');
+    assert.deepEqual(fs.readFileSync(path.join(tmpDir, 'systems', source.dbFilename)), sourceBooksBefore);
+    assert.deepEqual(
+      { ...catalog.catalogDb.prepare('SELECT lifecycle_state FROM catalog_erp_identities WHERE erp_guid = ?').get(source.erpGuid) },
+      { ...sourceIdentityBefore }
+    );
+    assert.equal(catalog.listSystems({ includeArchived: true }).length, 1);
+    const repairGeneration = catalog.catalogDb.prepare(
+      "SELECT lifecycle_state FROM catalog_path_generations WHERE lifecycle_state = 'manual_repair' ORDER BY rowid DESC LIMIT 1"
+    ).get();
+    assert.equal(repairGeneration?.lifecycle_state, 'manual_repair');
+  } finally {
+    await catalog.closeAll();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
