@@ -601,21 +601,39 @@ test('createCatalog upgrades legacy catalog schema losslessly and prepared audit
           description TEXT NOT NULL DEFAULT '',
           is_archived INTEGER NOT NULL DEFAULT 0,
           is_tutorial INTEGER NOT NULL DEFAULT 0,
+          erp_guid TEXT NOT NULL DEFAULT '',
+          erp_db_filename TEXT NOT NULL DEFAULT '',
           created_at TEXT NOT NULL DEFAULT (datetime('now'))
         );
         CREATE TABLE erp_modules (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           module_guid TEXT NOT NULL UNIQUE,
           erp_guid TEXT NOT NULL,
-          module_type TEXT NOT NULL CHECK (module_type IN ('books', 'leases', 'loans', 'stock', 'payroll')),
+          module_type TEXT NOT NULL,
           display_name TEXT NOT NULL,
           status TEXT NOT NULL DEFAULT 'active',
           db_filename TEXT NOT NULL DEFAULT '',
           created_at TEXT NOT NULL DEFAULT (datetime('now')),
           updated_at TEXT NOT NULL DEFAULT (datetime('now'))
         );
-        INSERT INTO systems (slug, name, db_filename, attachments_dirname)
-        VALUES ('legacy-sys', 'Legacy System', 'legacy-sys.db', 'legacy-sys-attachments');
+        INSERT INTO systems (slug, name, db_filename, attachments_dirname, erp_guid, erp_db_filename)
+        VALUES ('legacy-sys', 'Legacy System', 'legacy-sys.db', 'legacy-sys-attachments',
+                '11111111-1111-4111-8111-111111111111', 'erps/11111111-1111-4111-8111-111111111111/erp.db');
+        INSERT INTO erp_modules
+          (module_guid, erp_guid, module_type, display_name, status, db_filename)
+        VALUES
+          ('00000000-0000-4000-8000-000000000001', '11111111-1111-4111-8111-111111111111', 'books', 'Books', 'active', 'legacy-sys.db'),
+          ('00000000-0000-4000-8000-000000000002', '11111111-1111-4111-8111-111111111111', 'leases', 'Leases', 'active', 'apps/leasing/legacy-sys.db'),
+          ('00000000-0000-4000-8000-000000000003', '11111111-1111-4111-8111-111111111111', 'loans', 'Loans', 'active', 'apps/loans/legacy-sys.db'),
+          ('00000000-0000-4000-8000-000000000004', '11111111-1111-4111-8111-111111111111', 'stock', 'Stock', 'active', 'apps/stock/legacy-sys.db'),
+          ('00000000-0000-4000-8000-000000000005', '11111111-1111-4111-8111-111111111111', 'payroll', 'Payroll', 'active', 'apps/payroll/legacy-sys.db'),
+          ('00000000-0000-4000-8000-000000000006', '11111111-1111-4111-8111-111111111111', 'treasury', 'Treasury', 'active', 'apps/treasury/legacy-sys.db'),
+          ('00000000-0000-4000-8000-000000000007', '11111111-1111-4111-8111-111111111111', 'payables', 'Payables', 'active', 'apps/payables/legacy-sys.db'),
+          ('00000000-0000-4000-8000-000000000008', '11111111-1111-4111-8111-111111111111', 'receivables', 'Receivables', 'active', 'apps/receivables/legacy-sys.db'),
+          ('00000000-0000-4000-8000-000000000009', '11111111-1111-4111-8111-111111111111', 'tax', 'Tax', 'active', 'apps/tax/legacy-sys.db'),
+          ('00000000-0000-4000-8000-000000000010', '11111111-1111-4111-8111-111111111111', 'assets', 'Assets', 'active', 'apps/assets/legacy-sys.db'),
+          ('00000000-0000-4000-8000-000000000011', '11111111-1111-4111-8111-111111111111', 'projects', 'Projects', 'active', 'apps/projects/legacy-sys.db'),
+          ('00000000-0000-4000-8000-000000000012', '11111111-1111-4111-8111-111111111111', 'investments', 'Investments', 'active', 'apps/investments/legacy-sys.db');
       `);
     } finally {
       legacy.close();
