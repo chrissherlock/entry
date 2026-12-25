@@ -123,6 +123,28 @@ test('restore-as-new verifies and rebinds Books ERP and owner-module identity re
         'SELECT erp_guid, module_guid, owner_module_guid FROM restore_identity_probe WHERE id = 1'
       ).get();
       const restoredBooksModule = restored.system.modules.find((module) => module.moduleType === 'books');
+      const restoredErpPath = path.join(dataDir, 'erps', restored.system.erpGuid, 'erp.db');
+      assert.equal(fs.existsSync(restoredErpPath), true, 'restore-as-new must publish the verified ERP database');
+      const restoredErp = new DatabaseSync(restoredErpPath);
+      try {
+        const metadata = restoredErp.prepare(
+          'SELECT erp_guid FROM erp_metadata WHERE id = 1'
+        ).get();
+        assert.equal(metadata.erp_guid, restored.system.erpGuid);
+        const grantRows = restoredErp.prepare(
+          'SELECT DISTINCT module_type, module_guid FROM user_module_grants ORDER BY module_type'
+        ).all();
+        const targetModuleGuidByType = new Map(
+          restored.system.modules.map((module) => [module.moduleType, module.moduleGuid])
+        );
+        assert.ok(grantRows.length > 0, 'restored ERP must retain its module grants');
+        assert.ok(grantRows.every((row) =>
+          targetModuleGuidByType.has(row.module_type) &&
+          row.module_guid === targetModuleGuidByType.get(row.module_type)
+        ), 'every restored ERP grant must use its allocated target module GUID');
+      } finally {
+        restoredErp.close();
+      }
       assert.equal(identity.erp_guid, restored.system.erpGuid);
       assert.equal(identity.module_guid, restoredBooksModule.moduleGuid);
       assert.equal(identity.owner_module_guid, restoredBooksModule.moduleGuid);
@@ -179,6 +201,71 @@ test('restore-as-new verifies and rebinds Books ERP and owner-module identity re
 });
 
 
+
+test('restore-as-new rejects an ERP user-module grant for an unknown module before target publication', async () => {
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-grant-unknown-')));
+  let catalog = null;
+  try {
+    catalog = createTestCatalog(dataDir, { skipAutoSeed: true });
+    const source = catalog.createSystem({ name: 'Unknown Grant Identity Source', provisionModulesNow: false }, 'admin');
+    const backup = catalog.backupSystemDatabase(source.id, 'admin');
+    installTestCatalogIdentityRegistry(catalog);
+
+    const archive = rewriteDatabaseEntry(backup.buffer, 'erp/erp.db', (db) => {
+      db.prepare(
+        `INSERT OR REPLACE INTO user_module_grants
+          (user_id, module_type, module_guid, operational_role, is_module_admin)
+         VALUES (1, 'unknown-module', ?, 'owner', 1)`
+      ).run('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+    });
+    const beforeSystems = catalog.listSystems({ includeArchived: true });
+    const beforeSystemIds = beforeSystems.map((system) => system.id);
+    const beforeErpRegistryCount = catalog.catalogDb.prepare(
+      'SELECT COUNT(*) AS count FROM catalog_erp_identities'
+    ).get().count;
+    const beforeModuleRegistryCount = catalog.catalogDb.prepare(
+      'SELECT COUNT(*) AS count FROM catalog_module_identities'
+    ).get().count;
+
+    assert.throws(
+      () => catalog.restoreSystemFromZip(
+        archive,
+        { operation: 'restore_as_new', nameOverride: 'Unknown Grant Identity Rejected' },
+        'admin'
+      ),
+      (error) => error.code === 'RESTORE_MODULE_IDENTITY_MISMATCH'
+    );
+    assert.deepEqual(
+      catalog.listSystems({ includeArchived: true }).map((system) => system.id),
+      beforeSystemIds,
+      'unknown ERP grant must not publish a Catalog system row',
+    );
+    assert.equal(catalog.getSystemBySlug('unknown-grant-identity-rejected'), null);
+    assert.equal(
+      catalog.catalogDb.prepare('SELECT COUNT(*) AS count FROM catalog_erp_identities').get().count,
+      beforeErpRegistryCount,
+      'unknown ERP grant must not publish an ERP identity row',
+    );
+    assert.equal(
+      catalog.catalogDb.prepare('SELECT COUNT(*) AS count FROM catalog_module_identities').get().count,
+      beforeModuleRegistryCount,
+      'unknown ERP grant must not publish module identity rows',
+    );
+    assert.equal(
+      fs.existsSync(path.join(dataDir, 'systems', 'unknown-grant-identity-rejected')),
+      false,
+      'unknown ERP grant must not publish a target system directory',
+    );
+    assert.equal(
+      fs.existsSync(path.join(dataDir, 'erps')),
+      true,
+      'source ERP storage remains present',
+    );
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
 
 test('restore-as-new rejects an ERP user-module grant with a mismatched module GUID', async () => {
   const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-grant-mismatch-')));
