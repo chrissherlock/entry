@@ -868,12 +868,25 @@ test('AC-03.01: restore-overwrite rolls back a partial switch and verifies the e
       (error) => error === injected
     );
     restoreDebug('rollback-test:after-restore');
-    assert.deepEqual(fs.readFileSync(booksPath), booksBefore, 'Books database bytes must be restored exactly');
-    assert.deepEqual(fs.readFileSync(rollbackSentinel), sentinelBefore, 'the pre-existing attachment tree must be restored exactly');
+    const booksAfter = fs.readFileSync(booksPath);
+    restoreDebug('rollback-test:books-compared', {
+      beforeBytes: booksBefore.length,
+      afterBytes: booksAfter.length,
+      equal: booksBefore.equals(booksAfter),
+    });
+    assert.ok(booksAfter.equals(booksBefore), 'Books database bytes must be restored exactly');
+    restoreDebug('rollback-test:books-asserted');
+    const sentinelAfter = fs.readFileSync(rollbackSentinel);
+    assert.ok(sentinelAfter.equals(sentinelBefore), 'the pre-existing attachment tree must be restored exactly');
+    restoreDebug('rollback-test:sentinel-asserted');
     assert.equal(fs.readFileSync(path.join(attachmentsDir, 'archive.txt'), 'utf8'), 'archive attachment');
+    restoreDebug('rollback-test:archive-asserted');
     const generation = cat.pathReservations.read({ generationId: target.pathGenerationId, erpGuid: target.erpGuid });
+    restoreDebug('rollback-test:generation-read', { lifecycleState: generation.lifecycleState });
     assert.equal(generation.lifecycleState, 'active', 'verified rollback releases the mutation claim without poisoning the generation');
+    restoreDebug('rollback-test:generation-asserted');
     assert.ok(cat.getSystemContext(target.slug), 'the prior tenant context must reopen after verified rollback');
+    restoreDebug('rollback-test:context-asserted');
   } finally {
     restoreDebug('rollback-test:cleanup-start');
     await cat?.closeAll();
