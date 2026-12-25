@@ -8803,6 +8803,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       ensureRestoreDirectory(newSystemDir, verifiedDirectories, createdRestoreDirectories, fencedProvisioningMutation);
       fencedProvisioningMutation(() => fs.writeFileSync(restorePlan.booksDbPath, dbBytes, { flag: 'wx' }));
       createdRestoreFiles.push(restorePlan.booksDbPath);
+      options.restoreFaultInjector?.('after_books_database_switch', Object.freeze({
+        operationId: restorePlan.operationId,
+        generationId: provisioningReservation.generationId,
+        erpGuid,
+        slug,
+      }));
       writeAttachments(restorePlan, {
         replaceExisting: false,
         verifiedDirectories,
@@ -8810,6 +8816,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         createdFiles: createdRestoreFiles,
         fencedMutation: fencedProvisioningMutation,
       });
+      options.restoreFaultInjector?.('after_attachments_switch', Object.freeze({
+        operationId: restorePlan.operationId,
+        generationId: provisioningReservation.generationId,
+        erpGuid,
+        slug,
+      }));
 
       // Books migrations, ledger naming and bootstrap credentials were completed
       // and verified against the private stage before any final target write.
@@ -8822,6 +8834,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         createdFiles: createdRestoreFiles,
         fencedMutation: fencedProvisioningMutation,
       });
+      options.restoreFaultInjector?.('after_database_switches', Object.freeze({
+        operationId: restorePlan.operationId,
+        generationId: provisioningReservation.generationId,
+        erpGuid,
+        slug,
+      }));
       restoreStage.cleanup();
 
       registered = registerExistingSystemFile({
@@ -8842,6 +8860,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         enabledModules: restoreEnabledModules,
         provisioningReservation,
       });
+      options.restoreFaultInjector?.('after_system_registration', Object.freeze({
+        operationId: restorePlan.operationId,
+        generationId: provisioningReservation.generationId,
+        erpGuid,
+        slug,
+      }));
 
       fencedProvisioningMutation(() => {
         getSystemContext(registered.slug);
@@ -8854,6 +8878,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         });
       });
       const completedSystem = fencedProvisioningMutation(() => getSystemById(registered.id));
+      options.restoreFaultInjector?.('before_restore_activation', Object.freeze({
+        operationId: restorePlan.operationId,
+        generationId: provisioningReservation.generationId,
+        erpGuid,
+        slug,
+      }));
       // #660's activate transition is the atomic publication/activation
       // boundary: it succeeds only from this exact still-provisioning
       // generation with every reserved claim still in the reserved state.
