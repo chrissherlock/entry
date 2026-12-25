@@ -408,10 +408,10 @@ export function restoreRestoreRecoverySnapshot(snapshot, {
     if (record.state === 'absent') {
       if (stat) throw new Error('Restore rollback did not remove an originally absent target: ' + record.targetPath);
     } else if (record.kind === 'file') {
-      if (!stat?.isFile() || stat.size !== record.size || sha256(record.targetPath) !== record.sha256) {
+      if (!stat?.isFile() || stat.size !== record.size || (stat.mode & 0o7777) !== record.mode || sha256(record.targetPath) !== record.sha256) {
         throw new Error('Restore rollback file verification failed: ' + record.targetPath);
       }
-    } else if (!stat?.isDirectory()
+    } else if (!stat?.isDirectory() || (stat.mode & 0o7777) !== record.mode
       || stableJson(inventoryDirectory(record.targetPath)) !== stableJson(record.entries)) {
       throw new Error('Restore rollback directory verification failed: ' + record.targetPath);
     }
