@@ -319,7 +319,7 @@ test('clone modes enforce exact Books, ERP, satellite and attachment data bounda
     { mode: 'structure_only', environment: 'test', password: 'BoundaryTestPassword123' },
   ];
 
-  for (const [index, entry] of cases.entries()) {
+  for (const entry of cases) {
     const cloned = catalog.cloneSystem(source.id, {
       name: `Clone Boundary ${entry.mode}`,
       environment: entry.environment,
@@ -331,7 +331,7 @@ test('clone modes enforce exact Books, ERP, satellite and attachment data bounda
 
     const targetCtx = catalog.getSystemContext(cloned.system.slug);
     const booksMarker = targetCtx.db.prepare(
-      "SELECT value FROM sqlite_master WHERE type = 'table' AND name = 'clone_source_books_marker'"
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'clone_source_books_marker'"
     ).get();
     if (entry.mode === 'structure_only') {
       assert.equal(booksMarker, undefined, 'structure-only must not copy source Books database bytes');
@@ -373,7 +373,6 @@ test('clone modes enforce exact Books, ERP, satellite and attachment data bounda
       );
     }
 
-    assert.equal(index, cases.indexOf(entry));
   }
 
   assert.equal(fs.readFileSync(sourceSatellitePath, 'utf8'), 'SOURCE_SATELLITE_SENTINEL');
