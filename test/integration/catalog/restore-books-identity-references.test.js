@@ -11,6 +11,21 @@ import {
   installTestCatalogIdentityRegistry,
 } from '../../helpers/catalog-identity.js';
 
+
+function reservedGenerationTargetPath(catalog, dataDir, targetRole) {
+  const row = catalog.catalogDb.prepare(
+    'SELECT generation_id AS generationId, erp_guid AS erpGuid FROM catalog_path_generations ORDER BY rowid DESC LIMIT 1'
+  ).get();
+  assert.ok(row, 'restore must reserve a path generation before touching target storage');
+  const generation = catalog.pathReservations.read({
+    generationId: row.generationId,
+    erpGuid: row.erpGuid,
+  });
+  const claim = generation?.claims.find((entry) => entry.targetRole === targetRole);
+  assert.ok(claim, `restore generation must reserve the ${targetRole} path`);
+  return path.resolve(fs.realpathSync(dataDir), ...claim.relativePath.split('/'));
+}
+
 function rewriteDatabaseEntry(archiveBuffer, entryName, mutate) {
   const entries = [...parseZipBuffer(archiveBuffer).entries()];
   const entry = entries.find(([name]) => name === entryName);
@@ -1104,7 +1119,6 @@ test('restore-as-new cleans target-allocation and Books-publication failures bef
       ).all(source.erpGuid).map((row) => ({ ...row }));
       const backup = catalog.backupSystemDatabase(source.id, 'admin');
       const targetName = `Restore Early Failure ${failurePoint}`;
-      const targetSlug = targetName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
       const beforeSystems = catalog.listSystems({ includeArchived: true }).map((system) => system.id).sort();
       const beforeSystemFiles = fs.readdirSync(catalog.systemsDir).sort();
       const beforeErpDirectories = fs.readdirSync(path.join(dataDir, 'erps')).sort();
@@ -1117,7 +1131,7 @@ test('restore-as-new cleans target-allocation and Books-publication failures bef
       const originalWrite = fs.writeFileSync;
       if (failurePoint === 'target-allocation') {
         fs.mkdirSync = function (targetPath, options) {
-          if (!injected && path.resolve(String(targetPath)) === path.join(dataDir, 'systems', targetSlug)) {
+          if (!injected && path.resolve(String(targetPath)) === reservedGenerationTargetPath(catalog, dataDir, 'system-directory')) {
             injected = true;
             throw new Error('INJECTED_RESTORE_TARGET_ALLOCATION_FAILURE');
           }
@@ -1125,7 +1139,7 @@ test('restore-as-new cleans target-allocation and Books-publication failures bef
         };
       } else {
         fs.writeFileSync = function (targetPath, data, options) {
-          if (!injected && path.resolve(String(targetPath)) === path.join(dataDir, 'systems', `${targetSlug}.db`)) {
+          if (!injected && path.resolve(String(targetPath)) === reservedGenerationTargetPath(catalog, dataDir, 'books-database')) {
             injected = true;
             throw new Error('INJECTED_RESTORE_BOOKS_PUBLICATION_FAILURE');
           }
@@ -1188,8 +1202,6 @@ test('restore-as-new completes generation cleanup when an owned-file unlink init
     const beforeSystemFiles = fs.readdirSync(catalog.systemsDir).sort();
     const beforeErpDirectories = fs.readdirSync(path.join(dataDir, 'erps')).sort();
     const targetName = 'Restore Unlink Failure Target';
-    const targetSlug = targetName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-    const targetBooksPath = path.join(dataDir, 'systems', `${targetSlug}.db`);
 
     catalog.catalogDb.exec(`
       CREATE TRIGGER test_inject_restore_unlink_activation_failure
@@ -1203,7 +1215,7 @@ test('restore-as-new completes generation cleanup when an owned-file unlink init
     const originalRm = fs.rmSync;
     let unlinkInjected = false;
     fs.rmSync = function (targetPath, options) {
-      if (!unlinkInjected && path.resolve(String(targetPath)) === targetBooksPath) {
+      if (!unlinkInjected && path.resolve(String(targetPath)) === reservedGenerationTargetPath(catalog, dataDir, 'books-database')) {
         unlinkInjected = true;
         throw new Error('INJECTED_OWNED_FILE_UNLINK_FAILURE');
       }
