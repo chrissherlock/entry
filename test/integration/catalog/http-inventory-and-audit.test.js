@@ -276,7 +276,7 @@ test('Catalog clone and restore credential dispositions require an operator reas
   assert.equal(cloneAudit.targetId, String(clone.system.id));
   assert.equal(cloneAudit.details.reason, 'Create isolated clone for credential policy verification');
   assert.equal(cloneAudit.details.operation, 'clone_as_new');
-  assert.ok(Array.isArray(cloneAudit.details.credentialActions));
+  assert.ok(Array.isArray(cloneAudit.details.identitySecurityActions));
 
   const backup = catalog.backupSystemDatabase(source.id, 'credential-admin');
   const missingRestoreReason = await request('/api/v1/catalog/systems/restore?operation=restore_as_new', {
@@ -305,6 +305,6 @@ test('Catalog clone and restore credential dispositions require an operator reas
   assert.equal(restoreAudit.targetId, String(restored.system.id));
   assert.equal(restoreAudit.details.reason, 'Recover isolated tenant after credential review');
   assert.equal(restoreAudit.details.operation, 'restore_as_new');
-  assert.ok(Array.isArray(restoreAudit.details.credentialActions));
+  assert.ok(Array.isArray(restoreAudit.details.identitySecurityActions));
   assert.equal(catalog.verifyCatalogAuditChain().valid, true);
 });
