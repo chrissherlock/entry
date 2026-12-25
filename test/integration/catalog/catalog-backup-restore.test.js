@@ -23,7 +23,7 @@ const restoreDebug = (phase, details = {}) => {
 };
 
 test.beforeEach((context) => restoreDebug('test:start', { test: context.name }));
-test.afterEach((context) => restoreDebug('test:end', { test: context.name, failed: context.error?.message ?? null }));
+test.afterEach((context) => restoreDebug('test:end', { test: context.name }));
 
 test('Database-Per-System Catalog backup (.zip) and restoreSystemFromZip round-trip DB + attachments', async () => {
   const tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-zip-restore-test-')));
@@ -961,7 +961,9 @@ test('AC-03.01: restore-overwrite recovers each publication boundary before ackn
       const attachmentsDir = path.join(cat.systemsDir, target.attachmentsDirname);
       fs.mkdirSync(attachmentsDir, { recursive: true });
       fs.writeFileSync(path.join(attachmentsDir, 'archive.txt'), 'archive state');
+      restoreDebug('boundary:before-backup', { failurePoint });
       const backup = cat.backupSystemDatabase(target.id, 'admin');
+      restoreDebug('boundary:after-backup', { failurePoint, backupBytes: backup.buffer.length });
       const sentinel = path.join(attachmentsDir, 'pre-restore-sentinel.txt');
       fs.writeFileSync(sentinel, 'prior attachment state');
       const booksPath = path.join(cat.systemsDir, target.dbFilename);
@@ -970,6 +972,7 @@ test('AC-03.01: restore-overwrite recovers each publication boundary before ackn
         .run('pre-restore metadata: ' + failurePoint, target.id);
       installTestCatalogIdentityRegistry(cat);
 
+      restoreDebug('boundary:before-restore', { failurePoint, backupBytes: backup.buffer.length });
       assert.throws(
         () => cat.restoreSystemFromZip(
           backup.buffer,
