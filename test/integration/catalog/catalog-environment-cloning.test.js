@@ -1134,6 +1134,15 @@ test('AC-06.01: every clone mode starts without copied source sessions', async (
     assert.ok(sourceAdmin, 'the fixture must contain its explicit administrator');
     const sourceSession = sourceContext.auth.createSession(sourceAdmin.id, 'operator');
     assert.ok(sourceContext.auth.getSessionUser(sourceSession.token), 'source session must be valid before cloning');
+    const sourceServiceToken = sourceContext.auth.createServiceToken(
+      { name: 'Clone source service token', permissions: ['audit.view'] },
+      sourceAdmin,
+      source.slug
+    );
+    assert.ok(
+      sourceContext.auth.authenticateServiceToken(sourceServiceToken.token),
+      'source service token must be valid before cloning',
+    );
 
     const cloneCases = [
       {
@@ -1169,9 +1178,24 @@ test('AC-06.01: every clone mode starts without copied source sessions', async (
         0,
         `${cloneCase.cloneMode} clone must start with an empty sessions table`,
       );
+      assert.equal(
+        targetContext.auth.authenticateServiceToken(sourceServiceToken.token),
+        null,
+        `${cloneCase.cloneMode} clone must not copy a source service bearer token`,
+      );
+      assert.equal(
+        targetContext.db.prepare('SELECT COUNT(*) AS count FROM api_tokens').get().count,
+        0,
+        `${cloneCase.cloneMode} clone must start without copied API tokens`,
+      );
+      const reopenedSourceContext = catalog.getSystemContext(source.slug);
       assert.ok(
-        catalog.getSystemContext(source.slug).auth.getSessionUser(sourceSession.token),
+        reopenedSourceContext.auth.getSessionUser(sourceSession.token),
         'cloning must not invalidate the source tenant session',
+      );
+      assert.ok(
+        reopenedSourceContext.auth.authenticateServiceToken(sourceServiceToken.token),
+        'cloning must not invalidate the source tenant service token',
       );
     }
   } finally {
