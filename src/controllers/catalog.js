@@ -332,7 +332,29 @@ export function createCatalogRouter(deps) {
   });
 
   router.post('/catalog/systems/:id/clone', requireCatalogAuth, (req, res) => {
+    const reason = String(req.body?.reason || '').trim();
+    if (reason.length < 10 || reason.length > 500) {
+      res.status(400).json({ error: 'A reason of 10–500 characters is required for clone credential disposition.' });
+      return;
+    }
     const result = catalog.cloneSystem(req.params.id, { ...(req.body ?? {}), provisioningOperationKey: req.get('Idempotency-Key') || null }, req.catalogUser.username);
+    catalog.recordCatalogAuditEvent({
+      actorId: String(req.catalogUser.id),
+      actor: `catalog-admin:${req.catalogUser.username}`,
+      authMethod: 'catalog-session',
+      action: 'catalog.clone_credential_disposition',
+      targetType: 'catalog-system',
+      targetId: String(result.system?.id || ''),
+      outcome: 'success',
+      reasonCode: 'OPERATOR_PROVIDED',
+      details: {
+        reason,
+        operation: 'clone_as_new',
+        cloneMode: result.cloneMode,
+        credentialPolicy: 'new-tenant credential policy applied; source credential authority is not transferred',
+        userMigrationSummary: result.userMigrationSummary || null,
+      },
+    });
     res.status(201).json({
       ...result,
       systems: catalog.listSystems({ includeArchived: true, includeStats: true }),
@@ -489,11 +511,35 @@ export function createCatalogRouter(deps) {
         typeof req.query.overwriteSystemId === 'string' && req.query.overwriteSystemId.trim()
           ? Number(req.query.overwriteSystemId)
           : null;
+      const reason = String(req.query.reason || req.headers['x-operation-reason'] || '').trim();
+      if (reason.length < 10 || reason.length > 500) {
+        res.status(400).json({ error: 'A reason of 10–500 characters is required for restore credential disposition.' });
+        return;
+      }
       const result = catalog.restoreSystemFromZip(
         req.body,
         { operation, nameOverride, overwriteSystemId, provisioningOperationKey: req.get('Idempotency-Key') || null },
         req.catalogUser.username
       );
+      catalog.recordCatalogAuditEvent({
+        actorId: String(req.catalogUser.id),
+        actor: `catalog-admin:${req.catalogUser.username}`,
+        authMethod: 'catalog-session',
+        action: 'catalog.restore_credential_disposition',
+        targetType: 'catalog-system',
+        targetId: String(result.system?.id || overwriteSystemId || ''),
+        outcome: 'success',
+        reasonCode: 'OPERATOR_PROVIDED',
+        details: {
+          reason,
+          operation,
+          mode: result.mode,
+          credentialPolicy: operation === 'overwrite_same_tenant'
+            ? 'preserve target credential authority; archived credentials are not authorised for use'
+            : 'new-tenant credential policy applied; archived credentials are not authorised for use',
+          operationAlreadyCompleted: Boolean(result.operationAlreadyCompleted),
+        },
+      });
       res.status(201).json({
         ok: true,
         ...result,
