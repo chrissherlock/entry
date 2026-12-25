@@ -102,6 +102,54 @@ export function createImmutableRestorePlan(input) {
   assertUnique(databasePaths, 'database and sidecar target paths');
   assertUnique(moduleTypes, 'satellite module types');
 
+  const claimsById = new Map();
+  const claimsByPath = new Map();
+  for (const claim of input.claimInventory) {
+    requireText(claim.claimId, 'a path claim ID');
+    requireText(claim.targetRole, 'a path claim role');
+    requireText(claim.absolutePath, 'a resolved path claim target');
+    if (claimsById.has(claim.claimId) || claimsByPath.has(claim.absolutePath)) {
+      throw new TypeError('Restore plan contains duplicate path-generation claims.');
+    }
+    claimsById.set(claim.claimId, claim);
+    claimsByPath.set(claim.absolutePath, claim);
+  }
+  const requiredClaim = (role, moduleType = null) => {
+    const claim = [...claimsById.values()].find((item) =>
+      item.targetRole === role && (item.moduleType || null) === moduleType
+    );
+    if (!claim) throw new TypeError('Restore plan is missing a generation claim for ' + role + '.');
+    return claim;
+  };
+  const requiredDatabaseClaims = [
+    requiredClaim('books-database', 'books'),
+    requiredClaim('erp-database', null),
+  ];
+  for (const moduleType of Object.keys(input.source.moduleGuidsByType || {}).filter((type) => type !== 'books')) {
+    requiredDatabaseClaims.push(requiredClaim('module-database', moduleType));
+  }
+  for (const claim of requiredDatabaseClaims) {
+    for (const suffix of DATABASE_SIDECAR_SUFFIXES) {
+      requiredClaim(claim.targetRole + suffix, claim.moduleType || null);
+    }
+  }
+  requiredClaim('system-directory');
+  requiredClaim('attachments-directory');
+  requiredClaim('erp-directory');
+  for (const database of input.databases) {
+    const claim = claimsById.get(database.claimId);
+    if (!claim || claim.absolutePath !== database.targetPath || claim.targetRole !== database.targetRole) {
+      throw new TypeError('A restore database target does not match its immutable generation claim.');
+    }
+    for (const sidecar of database.sidecars) {
+      const sidecarClaim = claimsById.get(sidecar.claimId);
+      if (!sidecarClaim || sidecarClaim.absolutePath !== sidecar.targetPath
+        || sidecarClaim.targetRole !== sidecar.targetRole) {
+        throw new TypeError('A restore sidecar target does not match its immutable generation claim.');
+      }
+    }
+  }
+
   if (!input.attachments || typeof input.attachments !== 'object'
     || !Array.isArray(input.attachments.files)) {
     throw new TypeError('Restore plan must inventory the attachment root and files.');
@@ -125,7 +173,9 @@ export function createImmutableRestorePlan(input) {
   if (input.operation === 'overwrite_same_tenant') {
     if (!input.recovery?.rootPath) throw new TypeError('Overwrite restore requires a planned recovery root.');
     const requiredRecoveryTargets = [
-      ...databasePaths,
+      ...input.claimInventory
+        .filter((claim) => !['system-directory', 'attachments-directory', 'erp-directory'].includes(claim.targetRole))
+        .map((claim) => claim.absolutePath),
       input.attachments.rootPath,
     ];
     const recoveryTargetPaths = new Set(input.recoveryDestinations.map((item) => item.targetPath));
@@ -134,8 +184,12 @@ export function createImmutableRestorePlan(input) {
         && item.recoveryPath === input.metadata.recoveryPath)) {
       throw new TypeError('Overwrite recovery inventory is incomplete for database, sidecar, attachment or metadata targets.');
     }
-  } else if (!input.rollbackTargets.length) {
-    throw new TypeError('Restore-as-new requires an explicit operation-owned rollback inventory.');
+  } else {
+    const rollbackTargets = new Set(input.rollbackTargets);
+    if (!input.rollbackTargets.length
+      || input.claimInventory.some((claim) => !rollbackTargets.has(claim.absolutePath))) {
+      throw new TypeError('Restore-as-new requires a complete operation-owned rollback inventory.');
+    }
   }
 
   const trustTargets = new Set(input.trustTargets);
