@@ -99,6 +99,47 @@ test('restore-as-new verifies and rebinds Books ERP and owner-module identity re
   }
 });
 
+
+test('restore-as-new rejects a satellite database module GUID that disagrees with the manifest', async () => {
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-module-mismatch-')));
+  let catalog = null;
+  try {
+    catalog = createTestCatalog(dataDir, { skipAutoSeed: true });
+    const source = catalog.createSystem({ name: 'Satellite Identity Source', provisionModulesNow: false }, 'admin');
+    catalog.provisionErpModules(source.id, ['leases'], 'admin');
+    const backup = catalog.backupSystemDatabase(source.id, 'admin');
+    installTestCatalogIdentityRegistry(catalog);
+
+    const archive = rewriteDatabaseEntry(backup.buffer, 'apps/leasing.db', (db) => {
+      db.exec(`
+        CREATE TABLE restore_identity_probe (
+          id INTEGER PRIMARY KEY,
+          erp_guid TEXT NOT NULL,
+          module_guid TEXT NOT NULL
+        )
+      `);
+      db.prepare(
+        'INSERT INTO restore_identity_probe (erp_guid, module_guid) VALUES (?, ?)'
+      ).run(source.erpGuid, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+    });
+    const beforeCount = catalog.listSystems({ includeArchived: true }).length;
+
+    assert.throws(
+      () => catalog.restoreSystemFromZip(
+        archive,
+        { operation: 'restore_as_new', nameOverride: 'Satellite Identity Rejected' },
+        'admin'
+      ),
+      (error) => error.code === 'RESTORE_IDENTITY_REFERENCE_MISMATCH'
+    );
+    assert.equal(catalog.listSystems({ includeArchived: true }).length, beforeCount);
+    assert.equal(catalog.getSystemBySlug('satellite-identity-rejected'), null);
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
 test('restore-overwrite rejects mismatched Books identity references before target mutation', async () => {
   const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-books-mismatch-')));
   let catalog = null;
