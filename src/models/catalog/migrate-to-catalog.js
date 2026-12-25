@@ -10,6 +10,7 @@ import crypto from 'node:crypto';
 import { backup, DatabaseSync } from 'node:sqlite';
 import { createDatabase } from '../ledger/db.js';
 import { createCatalog, DEFAULT_DATA_DIR, slugifySystemName } from './catalog.js';
+import { applyCatalogErpIdentityMigrationV1 } from './erp-identity-migration.js';
 import { resolveCatalogStoragePath } from '../../security/catalog-paths.js';
 import { withAsyncResourceScope } from '../../utils/async-resource-scope.js';
 
@@ -313,6 +314,10 @@ export function createCatalogMigrationOpener({
   // Create catalog.db without auto-seeding default system yet.
   return withAsyncResourceScope(async (resources) => {
     const catalog = createCatalogInstance(resolvedDataDir, { ...catalogOptions, skipAutoSeed: true });
+    // This is a newly-created target Catalog; install the current identity schema
+    // before importing legacy system files. Existing Catalogs still use the
+    // explicit operator-controlled migration CLI.
+    applyCatalogErpIdentityMigrationV1(catalog.catalogDb);
     const catalogOwnership = resources.defer(() => catalog.closeAll());
     onCheckpoint('after-catalog-creation', { migrationId });
 

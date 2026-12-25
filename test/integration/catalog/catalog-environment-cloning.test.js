@@ -1249,11 +1249,19 @@ test('AC-06.01/06.02/06.03/06.04: every clone mode starts with fresh bootstrap c
       const clonedWebhook = targetContext.db.prepare(
         'SELECT is_active, signing_secret, previous_signing_secret FROM webhook_subscriptions WHERE id = ?'
       ).get(webhookId);
-      assert.deepEqual(
-        clonedWebhook && { ...clonedWebhook },
-        { is_active: 0, signing_secret: '', previous_signing_secret: '' },
-        `${cloneCase.cloneMode} clone must deactivate webhook subscriptions and discard signing secrets`,
-      );
+      if (cloneCase.cloneMode === 'structure_only') {
+        assert.equal(
+          clonedWebhook,
+          undefined,
+          'structure_only clone must not copy external webhook subscriptions',
+        );
+      } else {
+        assert.deepEqual(
+          clonedWebhook && { ...clonedWebhook },
+          { is_active: 0, signing_secret: '', previous_signing_secret: '' },
+          `${cloneCase.cloneMode} clone must deactivate webhook subscriptions and discard signing secrets`,
+        );
+      }
       const bootstrapLogin = targetContext.auth.login({
         username: 'clone-bootstrap',
         password: 'FreshCloneBootstrapPassword123!',

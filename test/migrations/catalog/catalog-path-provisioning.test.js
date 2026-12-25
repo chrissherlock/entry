@@ -468,31 +468,40 @@ test('operational system and module rows cannot be assigned a fabricated generat
   });
 
   catalog = createCatalog(dataDir, { skipAutoSeed: true, disableTraceStore: true });
-  const system = catalog.createSystem({
-    name: 'Generation Guard',
-    enabledModules: ['leases'],
-    provisionModulesNow: false,
-  }, 'admin');
-  catalog.provisionErpModules(system.slug);
+  const now = new Date().toISOString();
+  const erpGuid = '11111111-1111-4111-8111-111111111111';
+  const moduleGuid = '22222222-2222-4222-8222-222222222222';
 
-  // Remove only immutable-history guards so the fixture can attempt an
-  // invalid reassignment. Keep the ERP/module identity and generation-match
-  // triggers active; they must reject the fabricated generation.
-  catalog.catalogDb.exec(`
-    DROP TRIGGER IF EXISTS trg_catalog_system_path_generation_immutable;
-    DROP TRIGGER IF EXISTS trg_catalog_module_path_generation_immutable;
-  `);
+  catalog.catalogDb.prepare(`
+    INSERT INTO catalog_erp_identities (
+      erp_guid, created_at, lifecycle_state, tombstoned_at, origin_system_id
+    ) VALUES (?, ?, 'ACTIVE', NULL, NULL)
+  `).run(erpGuid, now);
 
-  assert.throws(() => catalog.catalogDb.prepare(
-    "UPDATE systems SET path_generation_id = 'missing-generation' WHERE id = ?"
-  ).run(system.id), /path generation does not match its ERP identity/i);
+  assert.throws(() => catalog.catalogDb.prepare(`
+    INSERT INTO systems (slug, name, db_filename, attachments_dirname, erp_guid, erp_db_filename, path_generation_id)
+    VALUES ('forged-generation', 'Forged Generation', 'forged-generation.db',
+      'forged-generation/attachments', ?, ?, 'missing-generation')
+  `).run(erpGuid, `erps/${erpGuid}/erp.db`), /path generation does not match its ERP identity/i);
 
-  const module = catalog.catalogDb.prepare(
-    "SELECT module_guid FROM erp_modules WHERE erp_guid = ? AND module_type = 'leases'"
-  ).get(system.erpGuid);
-  assert.ok(module?.module_guid, 'fixture must have a registered leases module identity');
-  assert.throws(() => catalog.catalogDb.prepare(
-    "UPDATE erp_modules SET path_generation_id = 'missing-generation' WHERE module_guid = ?"
-  ).run(module.module_guid), /path generation does not match its ERP identity/i);
+  // A blank generation is the supported legacy/unbound state. Register a
+  // matching system and module identity, then prove the module row cannot be
+  // bound to a fabricated generation either.
+  catalog.catalogDb.prepare(`
+    INSERT INTO systems (slug, name, db_filename, attachments_dirname, erp_guid, erp_db_filename, path_generation_id)
+    VALUES ('module-generation-owner', 'Module Generation Owner', 'module-generation-owner.db',
+      'module-generation-owner/attachments', ?, ?, '')
+  `).run(erpGuid, `erps/${erpGuid}/erp.db`);
+  catalog.catalogDb.prepare(`
+    INSERT INTO catalog_module_identities (
+      module_guid, erp_guid, module_type, created_at, lifecycle_state, tombstoned_at
+    ) VALUES (?, ?, 'leases', ?, 'ACTIVE', NULL)
+  `).run(moduleGuid, erpGuid, now);
+
+  assert.throws(() => catalog.catalogDb.prepare(`
+    INSERT INTO erp_modules (
+      module_guid, erp_guid, module_type, display_name, status, db_filename, path_generation_id
+    ) VALUES (?, ?, 'leases', 'Leases', 'active', 'apps/leasing/module-generation-owner.db', 'missing-generation')
+  `).run(moduleGuid, erpGuid), /path generation does not match its ERP identity/i);
 
 });

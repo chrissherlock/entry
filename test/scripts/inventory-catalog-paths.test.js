@@ -109,6 +109,7 @@ test('Catalog path inventory detects duplicate attachment ownership and unsafe p
   const { dataDir, systems } = await createFixture(['Inventory Alpha', 'Inventory Beta']);
   try {
     const db = new DatabaseSync(path.join(dataDir, 'catalog.db'));
+    db.exec('PRAGMA foreign_keys = OFF'); // Deliberately create a corrupt persisted fixture for read-only inventory.
     try {
       // This fixture intentionally models a previously persisted/corrupted
       // Catalog whose path identities predate the current immutable guards.
