@@ -4301,6 +4301,68 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
   /* ---------------- Cloning with De-Identification ---------------- */
 
+  function applyFreshBootstrapCredentialDisposition(db, { username, password }) {
+    const cleanUsername = String(username || '').trim();
+    const cleanPassword = String(password || '');
+    if (cleanUsername.length < 3 || cleanUsername.length > 80 || /\\s/.test(cleanUsername)) {
+      throw new LedgerError('Bootstrap administrator username must be 3–80 characters with no spaces.', 400, 'BOOTSTRAP_ADMIN_USERNAME_INVALID');
+    }
+    const minPasswordLength = getEffectiveMinPasswordLength(8);
+    if (cleanPassword.length < minPasswordLength || cleanPassword.length > 128) {
+      throw new LedgerError(`Bootstrap administrator password must be ${minPasswordLength}–128 characters long.`, 400, 'BOOTSTRAP_ADMIN_PASSWORD_INVALID');
+    }
+    if (db.prepare('SELECT id FROM users WHERE LOWER(username) = LOWER(?)').get(cleanUsername)) {
+      throw new LedgerError('Bootstrap administrator username already exists among the copied accounts. Choose a different username.', 409, 'BOOTSTRAP_ADMIN_USERNAME_CONFLICT');
+    }
+
+    const disabledCopiedAccountCount = Number(
+      db.prepare('SELECT COUNT(*) AS count FROM users').get().count
+    );
+    db.prepare(
+      `UPDATE users
+       SET password_hash = '',
+           admin_password_hash = '',
+           has_default_password = 0,
+           must_change_password = 1,
+           is_disabled = 1,
+           pending_admin_confirmation = 0`
+    ).run();
+
+    const settings = db.prepare(
+      'SELECT country, timezone, locale, date_format, time_format, default_currency FROM system_settings WHERE id = 1'
+    ).get() || {};
+    const passwordHash = hashPassword(cleanPassword);
+    const createdAt = utcNowIso();
+    const result = db.prepare(
+      `INSERT INTO users (
+        username, email, title, given_name, middle_names, family_name, suffix,
+        is_mononym, name_order, full_name, display_name, theme,
+        role, admin_role, password_hash, admin_password_hash,
+        all_systems_access, is_disabled, has_default_password, must_change_password,
+        pending_admin_confirmation, use_system_regional, country, timezone, locale,
+        date_format, time_format, default_currency, created_at
+      ) VALUES (?, '', '', 'System', '', 'Administrator', '', 0, 'given_first',
+        'System Administrator', 'System Administrator', 'light',
+        'admin', 'admin', ?, ?, 1, 0, 0, 0, 0, 1, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      cleanUsername,
+      passwordHash,
+      passwordHash,
+      settings.country || 'INTL',
+      settings.timezone || 'UTC',
+      settings.locale || 'en-US',
+      settings.date_format || 'YMD',
+      settings.time_format || '24h',
+      settings.default_currency || 'AUD',
+      createdAt
+    );
+    return {
+      disabledCopiedAccountCount,
+      bootstrapAdminUserId: Number(result.lastInsertRowid),
+      bootstrapAdminUsername: cleanUsername,
+    };
+  }
+
   function applyMigratedUsersToStructureClone(
     srcDb,
     tgtDb,
@@ -4329,22 +4391,14 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
     if (!srcUsers.length) return { migratedCount: 0, pendingConfirmationCount: 0 };
 
-    const tempHash =
-      userPasswordMode === 'temp_password_force_change' && devPassword ? hashPassword(devPassword) : null;
-    const hasMigratedActiveAdmin =
-      !disableMigratedUntilConfirmed &&
-      srcUsers.some((u) => !u.is_disabled && (u.role === 'admin' || u.admin_role === 'admin'));
+    const hasMigratedActiveAdmin = false;
 
     let migratedCount = 0;
     let pendingConfirmationCount = 0;
 
     tgtDb.exec('BEGIN IMMEDIATE;');
     try {
-      // If we are migrating at least one active admin and NOT disabling migrated users, replace the placeholder bootstrap admin
-      if (hasMigratedActiveAdmin) {
-        tgtDb.prepare('DELETE FROM users WHERE LOWER(username) = LOWER(?)').run(bootstrapUsername);
-      }
-
+      // Keep the separately provisioned bootstrap administrator; copied users never replace it.
       const upsertUser = tgtDb.prepare(
         `INSERT INTO users (
           username, email, title, given_name, middle_names, family_name, suffix,
@@ -4361,10 +4415,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           .prepare('SELECT id FROM users WHERE LOWER(username) = LOWER(?)')
           .get(u.username);
         if (exists) continue;
-        const pwHash = tempHash || u.password_hash;
-        const adminPwHash = u.admin_password_hash ? (tempHash || u.admin_password_hash) : null;
-        const shouldDisable = Boolean(disableMigratedUntilConfirmed) || Boolean(u.is_disabled);
-        const pendingConfirm = Boolean(disableMigratedUntilConfirmed) ? 1 : 0;
+        const pwHash = '';
+        const adminPwHash = '';
+        const shouldDisable = true;
+        const pendingConfirm = 0;
         if (pendingConfirm) pendingConfirmationCount += 1;
 
         upsertUser.run(
@@ -4546,10 +4600,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       throw new LedgerError('Cloned system name must be 1–80 characters.', 400);
     }
     const hasSelectedUsers = Array.isArray(selectedUserIds) && selectedUserIds.length > 0;
-    const needsDevPassword =
-      cleanMode === 'deidentified' ||
-      cleanPwMode === 'temp_password_force_change' ||
-      (cleanMode === 'structure_only' && (!hasSelectedUsers || Boolean(disableMigratedUntilConfirmed)));
+    const needsDevPassword = true;
     const effectiveDevPassword =
       typeof devPassword === 'string' && devPassword.length >= 8
         ? devPassword
@@ -4585,9 +4636,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       disableMigratedUntilConfirmed: Boolean(disableMigratedUntilConfirmed),
       pipelineId: effectivePipelineId,
       devAdminUsername: String(devAdminUsername || 'admin').trim() || 'admin',
-      devPasswordDigest: typeof devPassword === 'string' && devPassword.length >= 8
-        ? crypto.createHash('sha256').update(devPassword, 'utf8').digest('hex')
-        : null,
+      bootstrapAdminUsername: String(devAdminUsername || 'admin').trim() || 'admin',
     };
     const existingOperation = scopedOperationKey
       ? pathReservations.readByOperationKey({ operationKey: scopedOperationKey, requestFingerprint })
