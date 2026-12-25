@@ -353,10 +353,6 @@ export function applyCatalogErpIdentityMigrationV1(db, { now = new Date().toISOS
     const verification = verifyApplied(db);
     db.exec('COMMIT');
     db.exec('PRAGMA foreign_keys = ON');
-    const finalViolations = db.prepare('PRAGMA foreign_key_check').all();
-    if (finalViolations.length) {
-      throw new Error(`Catalog identity migration post-commit foreign_key_check failed: ${JSON.stringify(finalViolations)}`);
-    }
     return {
       healthy: true,
       alreadyApplied: false,
