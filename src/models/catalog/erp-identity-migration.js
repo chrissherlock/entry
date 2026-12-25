@@ -461,7 +461,7 @@ export function planCatalogErpIdentityMigrationV1(db) {
  * @param {import('node:sqlite').DatabaseSync} db
  * @param {{now?:string}} options
  */
-export function applyCatalogErpIdentityMigrationV1(db, { now = new Date().toISOString() } = {}) {
+export function applyCatalogErpIdentityMigrationV1(db, { now = new Date().toISOString(), expectedDataVersion = null } = {}) {
   if (!db || typeof db.exec !== 'function') throw new TypeError('A Catalog SQLite database connection is required.');
   if (db.isTransaction) throw new Error('Catalog identity migration requires an idle SQLite connection.');
   const fkState = Number(db.prepare('PRAGMA foreign_keys').get().foreign_keys);
@@ -476,6 +476,14 @@ export function applyCatalogErpIdentityMigrationV1(db, { now = new Date().toISOS
   db.exec('PRAGMA foreign_keys = OFF');
   try {
     db.exec('BEGIN IMMEDIATE');
+    if (expectedDataVersion !== null) {
+      const currentDataVersion = Number(db.prepare('PRAGMA data_version').get().data_version);
+      if (currentDataVersion !== Number(expectedDataVersion)) {
+        throw new Error(
+          'Catalog changed after the verified backup was created; refusing to migrate a database state not covered by that backup. Stop all Catalog writers, create a fresh backup and retry.'
+        );
+      }
+    }
     const lockedPlan = planCatalogErpIdentityMigrationV1(db);
     if (lockedPlan.alreadyApplied) {
       db.exec('COMMIT');
