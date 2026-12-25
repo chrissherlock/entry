@@ -1104,3 +1104,93 @@ test('#661: an idempotent replay reauthorizes a Catalog Administrator under the 
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+test('#661: a failure on the second tutorial target rolls back the entire deletion batch', async () => {
+  const dataDir = makeTempDir('entry-tutorial-batch-rollback-');
+  let catalog = null;
+  const triggerName = 'fail_second_tutorial_deletion_intent';
+  try {
+    catalog = createCatalogForDeletionFixture(dataDir, { skipAutoSeed: true });
+    const first = catalog.createSystem({
+      name: 'Batch Rollback Tutorial One',
+      isTutorial: true,
+      provisionModulesNow: false,
+    });
+    const second = catalog.createSystem({
+      name: 'Batch Rollback Tutorial Two',
+      isTutorial: true,
+      provisionModulesNow: false,
+    });
+    const generations = [first, second].map((system) => catalog.pathReservations.read({
+      generationId: system.pathGenerationId,
+      erpGuid: system.erpGuid,
+    }));
+    const databasePaths = [first, second].map((system) => path.join(dataDir, 'systems', system.dbFilename));
+    applyIdentityMigration(catalog);
+    catalog.catalogDb.exec(`
+      CREATE TRIGGER ${triggerName}
+      BEFORE DELETE ON systems
+      WHEN OLD.id = ${Number(second.id)}
+      BEGIN
+        SELECT RAISE(ABORT, 'simulated second tutorial target failure');
+      END;
+    `);
+
+    assert.throws(
+      () => catalog.resetTutorialSystems('admin', {
+        authority: 'catalog-admin',
+        allTutorials: true,
+        actor: catalogAdminActor(),
+        idempotencyKey: 'tutorial-batch-rollback-key',
+      }),
+      /simulated second tutorial target failure/
+    );
+    for (const system of [first, second]) {
+      assert.ok(catalog.getSystemById(system.id), 'every Catalog registration must survive batch rollback');
+      const generation = catalog.pathReservations.read({
+        generationId: system.pathGenerationId,
+        erpGuid: system.erpGuid,
+      });
+      assert.equal(generation.lifecycleState, 'active');
+      assert.ok(generation.claims.every((claim) => claim.state === 'active'));
+      assert.equal(catalog.catalogDb.prepare(
+        'SELECT lifecycle_state FROM catalog_erp_identities WHERE erp_guid = ?'
+      ).get(system.erpGuid).lifecycle_state, 'ACTIVE');
+      assert.ok(fs.existsSync(path.join(dataDir, 'systems', system.dbFilename)));
+    }
+    for (const table of [
+      'catalog_deletion_operations',
+      'catalog_cleanup_jobs',
+      'catalog_cleanup_manifests',
+      'catalog_cleanup_manifest_entries',
+      'catalog_cleanup_progress',
+    ]) {
+      assert.equal(Number(catalog.catalogDb.prepare('SELECT COUNT(*) AS count FROM ' + table).get().count), 0, table + ' must roll back across the batch');
+    }
+    assert.equal(Number(catalog.catalogDb.prepare(
+      "SELECT COUNT(*) AS count FROM catalog_audit_events WHERE action = 'tutorial.factory_reset'"
+    ).get().count), 0, 'target audit events must roll back with the batch');
+
+    catalog.catalogDb.exec(`DROP TRIGGER ${triggerName}`);
+    const committed = catalog.resetTutorialSystems('admin', {
+      authority: 'catalog-admin',
+      allTutorials: true,
+      actor: catalogAdminActor(),
+      idempotencyKey: 'tutorial-batch-rollback-key',
+    });
+    assert.equal(committed.deletedCount, 2);
+    assert.equal(Number(catalog.catalogDb.prepare(
+      'SELECT COUNT(*) AS count FROM catalog_cleanup_jobs'
+    ).get().count), 2);
+    assert.ok(databasePaths.every((databasePath) => fs.existsSync(databasePath)));
+    assert.ok(generations.every((generation) =>
+      catalog.pathReservations.read({
+        generationId: generation.generationId,
+        erpGuid: generation.erpGuid,
+      }).lifecycleState === 'cleanup_pending'
+    ));
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
