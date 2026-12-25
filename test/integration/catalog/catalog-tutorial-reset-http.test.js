@@ -729,7 +729,7 @@ test('#658: denied reset audit is actor-bound and does not disclose the requeste
       limit: 500,
     }).events;
     const successEvent = successEvents.find((event) =>
-      event.actor === 'tutorial.audit.owner' && event.targetId === own.slug
+      event.actor === 'tutorial.audit.owner' && event.targetId === String(own.id)
     );
     assert.ok(successEvent, 'successful reset must retain the distinct operation audit event');
     assert.ok(!JSON.stringify(successEvent.details).includes(other.slug));
