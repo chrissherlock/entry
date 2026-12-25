@@ -351,7 +351,7 @@ test('restore-as-new rebinds ERP and module references in a satellite database',
       'admin'
     );
     const restoredLeasesModule = restored.system.modules.find((module) => module.moduleType === 'leases');
-    const restoredPath = path.join(dataDir, 'systems', restoredLeasesModule.dbFilename);
+    const restoredPath = path.join(dataDir, restoredLeasesModule.dbFilename);
     assert.equal(fs.existsSync(restoredPath), true, 'restored satellite database must be published');
     const restoredDb = new DatabaseSync(restoredPath);
     try {
