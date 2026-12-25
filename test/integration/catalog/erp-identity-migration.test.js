@@ -138,13 +138,14 @@ function downgradeModuleTypeCheck(db, legacyTypes = ['books', 'leases', 'loans',
   const sequence = db.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'erp_modules'").get()?.seq || 0;
   const legacyCheck = `CHECK (module_type IN (${legacyTypes.map((value) => `'${value}'`).join(', ')}))`;
   const createAt = table.sql.indexOf('CREATE TABLE erp_modules');
-  const checkStart = table.sql.indexOf('CHECK (module_type IN (');
-  const checkEnd = table.sql.indexOf('))', checkStart);
-  if (createAt < 0 || checkStart < 0 || checkEnd < 0) {
-    throw new Error('Test fixture cannot rewrite the erp_modules module_type CHECK.');
-  }
+  if (createAt < 0) throw new Error('Test fixture cannot rename the erp_modules table.');
   const renamedSql = table.sql.slice(0, createAt)
     + table.sql.slice(createAt).replace('CREATE TABLE erp_modules', 'CREATE TABLE erp_modules_legacy');
+  const checkStart = renamedSql.indexOf('CHECK (module_type IN (');
+  const checkEnd = renamedSql.indexOf('))', checkStart);
+  if (checkStart < 0 || checkEnd < 0) {
+    throw new Error('Test fixture cannot rewrite the erp_modules module_type CHECK.');
+  }
   const legacySql = renamedSql.slice(0, checkStart) + legacyCheck + renamedSql.slice(checkEnd + 2);
 
   db.exec('PRAGMA foreign_keys = OFF');
