@@ -16,8 +16,10 @@ test('Catalog provisionPipeline sets up DEV -> TEST -> PROD in one click from ex
       mode: 'from_prod',
       prodSystemId: prod.id,
       cloneMode: 'deidentified',
-      prodAdminUsername: 'pipeline-operator',
-      sandboxPassword: 'SandboxPassword123',
+      bootstrapAdmins: {
+        dev: { username: 'dev-pipeline-operator', password: 'DevPipelinePassword123!' },
+        test: { username: 'test-pipeline-operator', password: 'TestPipelinePassword123!' },
+      },
     });
     assert.equal(res1.pipeline.name, 'Retail Co');
     assert.equal(res1.pipeline.stages.prod.id, prod.id);
@@ -33,11 +35,13 @@ test('Catalog provisionPipeline sets up DEV -> TEST -> PROD in one click from ex
         password_hash: '',
         admin_password_hash: '',
       }, 'pipeline clones must disable copied accounts and discard both password hashes');
+      const bootstrapUsername = stage.environment === 'dev' ? 'dev-pipeline-operator' : 'test-pipeline-operator';
+      const bootstrapPassword = stage.environment === 'dev' ? 'DevPipelinePassword123!' : 'TestPipelinePassword123!';
       const bootstrapLogin = stageContext.auth.login({
-        username: 'bootstrap-admin',
-        password: 'SandboxPassword123',
+        username: bootstrapUsername,
+        password: bootstrapPassword,
       });
-      assert.equal(bootstrapLogin.user.username, 'bootstrap-admin');
+      assert.equal(bootstrapLogin.user.username, bootstrapUsername);
     }
 
     // 2. From Scratch
