@@ -411,6 +411,9 @@ test('#857: all-tutorials reset enforces the 16-system cap on both sides of the 
       "SELECT COUNT(*) AS count FROM catalog_cleanup_jobs WHERE status = 'PENDING'"
     ).get().count), 16, 'one durable PENDING job must be created per target');
     assert.equal(Number(catalog.catalogDb.prepare(
+      'SELECT COUNT(*) AS count FROM catalog_cleanup_manifests'
+    ).get().count), 16, 'one immutable cleanup manifest must be created per target');
+    assert.equal(Number(catalog.catalogDb.prepare(
       "SELECT COUNT(*) AS count FROM catalog_audit_events WHERE action = 'tutorial.factory_reset'"
     ).get().count), 16, 'one target-specific audit event must be created per target');
     assert.equal(catalog.catalogDb.prepare(
