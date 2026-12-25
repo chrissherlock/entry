@@ -7310,6 +7310,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       attachmentsDirname,
       targetErpDbPath,
       targetClaims = null,
+      targetGenerationId = null,
       preRestoreBackupPath = null,
       operation,
       operationId,
@@ -7367,7 +7368,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       const attachmentPaths = Object.freeze(attachmentFiles.map((att) =>
         catalogStoragePath(`${attachmentRootRelative}/${att.relPath}`, 'Restored attachment path')
       ));
-      const appTargets = Object.freeze(appDbEntries.map(({ appDir, data }) => {
+      const appTargets = Object.freeze(appDbEntries.map(({ appDir }) => {
         const moduleType = appDir === 'leases' || appDir === 'leasing' ? 'leases' : appDir;
         const targetRole = appDir === 'leases' ? 'module-database-legacy-alias' : 'module-database';
         const expectedRelativePath = `apps/${appDir}/${targetSlug}.db`;
@@ -7518,7 +7519,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         }
       }
       const recoveryDestinationsForTrust = recoveryDestinations.map((item) => item.recoveryPath);
-      const optionalTrustTargets = [
+      const optionalTrustTargets = [...new Set([
         ...booksSidecars,
         ...(preRestoreBackupPath ? [preRestoreBackupPath] : []),
         resolvedAttachmentsDir,
@@ -7526,8 +7527,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         ...appTargets.map((target) => target.destDir),
         ...(recoveryRootPath ? [recoveryRootPath] : []),
         ...recoveryDestinationsForTrust,
-      ];
-      const trustTargets = [
+      ])];
+      const trustTargets = [...new Set([
         resolvedBooksDbPath,
         ...booksSidecars,
         ...(preRestoreBackupPath ? [preRestoreBackupPath] : []),
@@ -7536,7 +7537,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         ...appTargets.flatMap((target) => [target.destPath, ...target.sidecars, target.destDir]),
         ...(recoveryRootPath ? [recoveryRootPath] : []),
         ...recoveryDestinationsForTrust,
-      ];
+      ])];
       const recovery = {
         rootPath: recoveryRootPath,
         destinations: recoveryDestinations,
@@ -7556,7 +7557,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           systemId: targetSystemId,
           slug: targetSlug,
           erpGuid: String(targetErpGuid || '').toLowerCase(),
-          generationId: claimInventory.find((claim) => claim.targetRole === 'system-directory')?.generationId || null,
+          generationId: targetGenerationId || null,
         },
         targetIdentity: {
           systemId: targetSystemId,
@@ -7839,7 +7840,25 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         attachmentsDirname: target.attachmentsDirname,
         targetErpDbPath: erpDbPath,
         targetClaims: targetGenerationPlan.targetClaims,
+        targetGenerationId: targetGenerationPlan.generationId,
         preRestoreBackupPath: bakPath,
+        operation: requestedOperation,
+        operationId: restoreOperationId,
+        sourceModuleGuidByType,
+        metadataTarget: {
+          systemId: target.id,
+          generationId: targetGenerationPlan.generationId,
+          name: target.name,
+          currency: validatedLedgerMeta.currency || target.currency,
+          accountingMethod: validatedLedgerMeta.accountingMethod || target.accountingMethod,
+          fiscalYearStart: validatedLedgerMeta.fiscalYearStart || target.fiscalYearStart,
+          fiscalYearEnd: validatedLedgerMeta.fiscalYearEnd || target.fiscalYearEnd,
+          description: validatedLedgerMeta.description || target.description,
+          isArchived: false,
+          isTutorial: target.isTutorial === true,
+          enabledModules: [...(target.enabledModules || [])],
+        },
+        recoveryRootPath: catalogStoragePath(`backups/restore-recovery/${restoreOperationId}`, 'Restore recovery root'),
       });
 
       // Initial trust preflight is read-only. The generation mutation claim is
@@ -8120,6 +8139,18 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       catalogStoragePath(`erps/${erpGuid}`, 'Restored ERP directory');
       erpDbPath = catalogDatabasePath(erpDbFilename, 'Restored ERP database path');
       catalogStoragePath(`systems/${slug}`, 'Restored system directory');
+      const reservedGeneration = pathReservations.read({
+        generationId: provisioningReservation.generationId,
+        erpGuid: provisioningReservation.erpGuid,
+      });
+      if (!reservedGeneration || reservedGeneration.lifecycleState !== 'provisioning') {
+        throw new LedgerError('Restore-as-new has no current provisioning generation for its immutable plan.', 409);
+      }
+      const restoreTargetClaims = reservedGeneration.claims.map((claim) => ({
+        ...claim,
+        generationId: reservedGeneration.generationId,
+        absolutePath: catalogStoragePath(claim.relativePath, 'Restore generation target'),
+      }));
       restorePlan = buildRestoreFilePlan({
         targetSlug: slug,
         targetErpGuid: erpGuid,
@@ -8127,6 +8158,25 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         attachmentsDir,
         attachmentsDirname,
         targetErpDbPath: erpDbPath,
+        targetClaims: restoreTargetClaims,
+        targetGenerationId: provisioningReservation.generationId,
+        operation: requestedOperation,
+        operationId: restoreOperationId,
+        sourceModuleGuidByType,
+        metadataTarget: {
+          systemId: null,
+          generationId: provisioningReservation.generationId,
+          name: finalName,
+          currency: validatedLedgerMeta.currency || manifest?.system?.currency || DEFAULT_CURRENCY,
+          accountingMethod: validatedLedgerMeta.accountingMethod || manifest?.system?.accountingMethod || DEFAULT_ACCOUNTING_METHOD,
+          fiscalYearStart: validatedLedgerMeta.fiscalYearStart || manifest?.system?.fiscalYearStart || '',
+          fiscalYearEnd: validatedLedgerMeta.fiscalYearEnd || manifest?.system?.fiscalYearEnd || '',
+          description: validatedLedgerMeta.description || '',
+          isArchived: false,
+          isTutorial: manifest?.system?.isTutorial === true,
+          enabledModules: [...restoreEnabledModules],
+        },
+        rollbackTargets: restoreTargetClaims.map((claim) => claim.absolutePath),
       });
     } catch (error) {
       cleanupProvisioningGeneration(provisioningReservation);
