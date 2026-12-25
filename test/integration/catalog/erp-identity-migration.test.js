@@ -391,6 +391,7 @@ test('migration CLI defaults to read-only dry-run and apply requires a verified 
   const backupPath = path.join(root, 'backups', 'catalog-before-identity.db');
   const scriptPath = fileURLToPath(new URL('../../../scripts/migrate-catalog-erp-identities.mjs', import.meta.url));
   fs.mkdirSync(catalogDirectory, { recursive: true, mode: 0o700 });
+  fs.mkdirSync(path.dirname(backupPath), { recursive: true, mode: 0o700 });
   const fixture = makeDb(catalogPath);
   fixture.close();
 
