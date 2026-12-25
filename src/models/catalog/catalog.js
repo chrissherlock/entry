@@ -4090,7 +4090,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       sandboxPassword = '',
       currency = DEFAULT_CURRENCY,
       accountingMethod = DEFAULT_ACCOUNTING_METHOD,
-      prodAdminUsername = 'bootstrap-admin',
+      prodAdminUsername = '',
       prodAdminPassword = '',
       breakGlassAdmin = null,
       targetEnvironments = null,
@@ -4120,7 +4120,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         throw new LedgerError(`Production Admin Duty password must be ${minProdPwLen}–128 characters long.`, 400);
       }
       const bg = breakGlassAdmin && typeof breakGlassAdmin === 'object' ? breakGlassAdmin : {};
-      const bgUsername = String(bg.username || prodAdminUsername || 'admin').trim() || 'admin';
+      const bgUsername = String(bg.username || prodAdminUsername || '').trim();
       const bgBase = {
         username: bgUsername,
         email: String(bg.email || '').trim(),
@@ -4262,7 +4262,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
               targetEnv === 'prod' && typeof prodAdminPassword === 'string' && prodAdminPassword.length >= 8
                 ? prodAdminPassword
                 : sandboxPassword,
-            devAdminUsername: prodAdminUsername || 'bootstrap-admin',
+            devAdminUsername: prodAdminUsername,
           },
           actorUsername
         );
@@ -4459,7 +4459,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       selectedUserIds = null,
       pipelineId = undefined,
       devPassword = '',
-      devAdminUsername = 'bootstrap-admin',
+      devAdminUsername = '',
       provisioningOperationKey = null,
       actorId = null,
     } = {},
@@ -4616,7 +4616,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         ? [...new Set(selectedUserIds.map((id) => Number(id)).filter((id) => Number.isInteger(id) && id > 0))].sort((a, b) => a - b)
         : null,
       pipelineId: effectivePipelineId,
-      bootstrapAdminUsername: String(devAdminUsername || 'bootstrap-admin').trim() || 'bootstrap-admin',
+      bootstrapAdminUsername: String(devAdminUsername || '').trim(),
     };
     const existingOperation = scopedOperationKey
       ? pathReservations.readByOperationKey({ operationKey: scopedOperationKey, requestFingerprint })
@@ -4663,7 +4663,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       const snapshot = measureClonePhase('configurationSnapshotMs', () =>
         extractConfigSnapshot(srcCtx.db, { includeOpeningBalances: false })
       );
-      const bootstrapUser = String(devAdminUsername || 'bootstrap-admin').trim() || 'bootstrap-admin';
+      const bootstrapUser = String(devAdminUsername || '').trim();
       const provisioningOwnership = { createdFiles: [], createdDirectories: [] };
       const created = measureClonePhase('targetProvisioningMs', () => createSystem(
         {
