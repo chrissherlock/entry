@@ -511,9 +511,11 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   ensureNewCatalogDirectory(systemsDir, factoryVerifiedDirectories, factoryCreatedDirectories);
   ensureNewCatalogDirectory(backupsDir, factoryVerifiedDirectories, factoryCreatedDirectories);
 
-  // Existing Catalogs must pass a SELECT-only identity audit before opening the
-  // writable connection below (which enables WAL and runs schema/backfill work).
-  // A genuinely absent database is the only first-provisioning bypass.
+  // Current Catalog schemas pass a SELECT-only identity audit before writable
+  // open. Recognized legacy layouts defer only until schema-only preparation
+  // has added the inspector's columns; a second audit below runs before any
+  // ERP/module GUID backfill or identity insertion. First provisioning is
+  // separately claimed with exclusive file creation.
   inspectExistingCatalogBeforeWritableOpen(catalogDbPath);
 
   let traceStore = null;
