@@ -206,6 +206,8 @@ test('Catalog startup quarantines a hard-interrupted restore before tenant conte
   const catalogModulePath = path.resolve('src/models/catalog/catalog.js');
   const journalModulePath = path.resolve('src/models/catalog/restore-operation-journal.js');
   const prepareSource = `
+    import fs from 'node:fs';
+    import path from 'node:path';
     import { pathToFileURL } from 'node:url';
     const { createCatalog } = await import(pathToFileURL(process.argv[1]).href);
     const { createCatalogRestoreOperationJournal } = await import(pathToFileURL(process.argv[2]).href);
@@ -224,7 +226,7 @@ test('Catalog startup quarantines a hard-interrupted restore before tenant conte
       plan: { operationId: '00000000-0000-4000-8000-000000000001', slug: system.slug },
     });
     journal.advance('00000000-0000-4000-8000-000000000001', 'publishing');
-    process.stdout.write(JSON.stringify({ slug: system.slug, generationId, erpGuid }));
+    fs.writeFileSync(path.join(dataDir, 'interrupted-restore-identity.json'), JSON.stringify({ slug: system.slug, generationId, erpGuid }));
     process.kill(process.pid, 'SIGKILL');
   `;
   const prepared = spawnSync(process.execPath, [
@@ -232,7 +234,7 @@ test('Catalog startup quarantines a hard-interrupted restore before tenant conte
     catalogModulePath, journalModulePath, directory,
   ], { encoding: 'utf8' });
   assert.equal(prepared.signal, 'SIGKILL', prepared.stderr || prepared.stdout);
-  const identity = JSON.parse(prepared.stdout.trim().split('\\n').at(-1));
+  const identity = JSON.parse(fs.readFileSync(path.join(directory, 'interrupted-restore-identity.json'), 'utf8'));
 
   const restartSource = `
     import { pathToFileURL } from 'node:url';
