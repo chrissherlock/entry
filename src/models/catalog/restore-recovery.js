@@ -132,6 +132,9 @@ export function createAndVerifyRestoreRecoverySnapshot({ plan, metadata = plan?.
     const seenTargets = new Set();
     const records = [];
     for (const destination of plan.recoveryDestinations) {
+      // The former Books-only safety copy is superseded by the complete file
+      // inventory entry for the same target; do not snapshot it twice.
+      if (destination?.kind === 'legacy-books-safety-copy') continue;
       if (!destination || !['file', 'directory', 'metadata'].includes(destination.kind)) {
         throw new Error('Restore recovery inventory contains an unsupported target kind.');
       }
@@ -241,10 +244,15 @@ export function verifyRestoreRecoverySnapshot(snapshot) {
       throw new Error('Restore recovery snapshot contains an unsupported manifest record.');
     }
   }
-  const expectedPaths = new Set([
-    snapshot.manifestPath,
-    ...snapshot.manifest.records.filter((record) => record.state === 'present').map((record) => record.recoveryPath),
-  ]);
+  const expectedPaths = new Set([snapshot.manifestPath]);
+  for (const record of snapshot.manifest.records.filter((item) => item.state === 'present')) {
+    expectedPaths.add(record.recoveryPath);
+    if (record.kind === 'directory') {
+      for (const entry of record.entries) {
+        expectedPaths.add(path.join(record.recoveryPath, ...entry.relativePath.split('/')));
+      }
+    }
+  }
   const walk = (directoryPath) => {
     for (const name of fs.readdirSync(directoryPath)) {
       const child = path.join(directoryPath, name);
