@@ -287,16 +287,31 @@ export function inspectExistingCatalogBeforeWritableOpen(catalogDbPath) {
     throw new Error('Existing Catalog path is not a regular file; refusing writable startup.');
   }
 
-  const db = new DatabaseSync(catalogDbPath, { readOnly: true });
+  const db = new DatabaseSync(catalogDbPath, { readOnly: true, timeout: 5000 });
   try {
     db.exec('PRAGMA query_only = ON');
     const tables = new Set(db.prepare(
       "SELECT name FROM sqlite_master WHERE type = 'table'"
     ).all().map((row) => row.name));
-    for (const table of ['systems', 'erp_modules']) {
+    const hasRecognizedCatalogMarker = [
+      'catalog_settings', 'catalog_users', 'catalog_audit_logs', 'catalog_audit_events',
+    ].some((table) => tables.has(table));
+    const requiredColumns = {
+      systems: ['id', 'slug', 'name', 'db_filename', 'erp_guid', 'erp_db_filename', 'is_archived'],
+      erp_modules: ['id', 'module_guid', 'erp_guid', 'module_type', 'status', 'db_filename'],
+    };
+    for (const [table, columns] of Object.entries(requiredColumns)) {
       if (!tables.has(table)) {
+        if (hasRecognizedCatalogMarker) return null;
         throw new Error(
           `Existing Catalog is missing required identity-inspection table "${table}"; refusing writable startup.`
+        );
+      }
+      const available = new Set(db.prepare(`PRAGMA table_info("${table}")`).all().map((row) => row.name));
+      if (columns.some((column) => !available.has(column))) {
+        if (hasRecognizedCatalogMarker) return null;
+        throw new Error(
+          `Existing Catalog table "${table}" has an unsupported identity-inspection schema; refusing writable startup.`
         );
       }
     }
