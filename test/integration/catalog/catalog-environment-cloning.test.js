@@ -774,7 +774,8 @@ test('clone-as-new rolls back owned targets and tombstones published identities 
 
 test('clone-as-new preserves an unowned file and marks manual repair when attachment rollback is unsafe', async (t) => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-clone-rollback-unowned-'));
-  const catalog = createCatalog(tmpDir, { skipAutoSeed: true });
+  // This fixture verifies filesystem rollback only; keep the unrelated diagnostics worker out of teardown.
+  const catalog = createCatalog(tmpDir, { skipAutoSeed: true, disableTraceStore: true });
   try {
     const source = catalog.createSystem({ name: 'Rollback Unowned Source', provisionModulesNow: false });
     const unrelated = catalog.createSystem({ name: 'Unrelated Rollback Unowned Tenant', provisionModulesNow: false });
