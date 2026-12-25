@@ -57,14 +57,18 @@ function snapshotBooksLogicalState(db) {
   const tables = db.prepare(
     "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
   ).all();
-  const rowCounts = tables.map(({ name }) => {
+  const tableContents = tables.map(({ name }) => {
     const quotedName = `"${String(name).replaceAll('"', '""')}"`;
-    return {
-      name,
-      count: db.prepare(`SELECT COUNT(*) AS count FROM ${quotedName}`).get().count,
-    };
+    const rows = db.prepare(`SELECT * FROM ${quotedName}`).all()
+      .map((row) => ({ ...row }))
+      .sort((left, right) => {
+        const leftKey = JSON.stringify(left);
+        const rightKey = JSON.stringify(right);
+        return leftKey < rightKey ? -1 : leftKey > rightKey ? 1 : 0;
+      });
+    return { name, rows };
   });
-  return { schema, rowCounts };
+  return { schema, tableContents };
 }
 
 function assertActivePathGeneration(catalog, system) {
