@@ -16,6 +16,7 @@ test('Catalog provisionPipeline sets up DEV -> TEST -> PROD in one click from ex
       mode: 'from_prod',
       prodSystemId: prod.id,
       cloneMode: 'deidentified',
+      prodAdminUsername: 'pipeline-operator',
       sandboxPassword: 'SandboxPassword123',
     });
     assert.equal(res1.pipeline.name, 'Retail Co');
