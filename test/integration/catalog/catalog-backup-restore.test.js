@@ -130,7 +130,8 @@ test('Database-Per-System Catalog backup (.zip) and restoreSystemFromZip round-t
     assert.deepEqual(fs.readFileSync(newAttPath), sampleReceipt);
 
     // 3. Overwrite an existing system and verify .pre-restore safety backup is created
-    const targetSys = cat.createSystem({ name: 'Target Slot', currency: 'AUD', provisionModulesNow: false }, 'admin');
+    // Same-tenant overwrite must use an archive exported from the ACTIVE target.
+    const targetSys = srcSys;
     const overwritten = cat.restoreSystemFromZip(
       backup.buffer,
       { overwriteSystemId: targetSys.id },
@@ -323,9 +324,8 @@ test('Issue #780: restore-overwrite validates an exact manifest again after clos
         },
       },
     });
-    const source = cat.createSystem({ name: 'Exact Restore Source', provisionModulesNow: false }, 'admin');
     const target = cat.createSystem({ name: 'Exact Restore Target', provisionModulesNow: false }, 'admin');
-    const backup = cat.backupSystemDatabase(source.id, 'admin');
+    const backup = cat.backupSystemDatabase(target.id, 'admin');
     const restored = cat.restoreSystemFromZip(
       backup.buffer,
       { overwriteSystemId: target.id },
