@@ -171,6 +171,38 @@ test('Database-Per-System Catalog backup (.zip) and restoreSystemFromZip round-t
 });
 
 
+test('restore-overwrite rejects a different tenant identity before changing target files', async () => {
+  const tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-identity-mismatch-')));
+  let cat = null;
+  try {
+    cat = createCatalog(tmpDir, { skipAutoSeed: true });
+    const source = cat.createSystem({ name: 'Identity Source', provisionModulesNow: false }, 'admin');
+    const target = cat.createSystem({ name: 'Identity Target', provisionModulesNow: false }, 'admin');
+    const backup = cat.backupSystemDatabase(source.id, 'admin');
+    const targetBooksPath = path.join(tmpDir, 'systems', target.dbFilename);
+    const targetErpPath = path.join(tmpDir, target.erpDbFilename);
+    const beforeBooks = fs.readFileSync(targetBooksPath);
+    const beforeErp = fs.readFileSync(targetErpPath);
+
+    assert.throws(
+      () => cat.restoreSystemFromZip(backup.buffer, { overwriteSystemId: target.id }, 'admin'),
+      (error) => error.code === 'RESTORE_IDENTITY_MISMATCH'
+    );
+    assert.deepEqual(fs.readFileSync(targetBooksPath), beforeBooks);
+    assert.deepEqual(fs.readFileSync(targetErpPath), beforeErp);
+    assert.ok(cat.getSystemById(target.id), 'the ACTIVE target Catalog row must remain');
+    assert.equal(
+      fs.readdirSync(cat.systemsDir).some((name) => name.startsWith(`${target.dbFilename}.pre-restore-`)),
+      false,
+      'identity mismatch must be rejected before a recovery snapshot or target replacement'
+    );
+  } finally {
+    await cat?.closeAll();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+
 test('Issue #780: restore-as-new root preflight failure preserves the Catalog and filesystem', async () => {
   const tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-new-preflight-')));
   let cat = null;
