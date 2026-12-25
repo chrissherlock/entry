@@ -22,6 +22,22 @@ test('Catalog provisionPipeline sets up DEV -> TEST -> PROD in one click from ex
     assert.equal(res1.pipeline.stages.prod.id, prod.id);
     assert.equal(res1.pipeline.stages.dev.environment, 'dev');
     assert.equal(res1.pipeline.stages.test.environment, 'test');
+    for (const stage of [res1.pipeline.stages.dev, res1.pipeline.stages.test]) {
+      const stageContext = catalog.getSystemContext(stage.slug);
+      const copiedAdmin = stageContext.db.prepare(
+        "SELECT is_disabled, password_hash, admin_password_hash FROM users WHERE username = 'admin'"
+      ).get();
+      assert.deepEqual({ ...copiedAdmin }, {
+        is_disabled: 1,
+        password_hash: '',
+        admin_password_hash: '',
+      }, 'pipeline clones must disable copied accounts and discard both password hashes');
+      const bootstrapLogin = stageContext.auth.login({
+        username: 'bootstrap-admin',
+        password: 'SandboxPassword123',
+      });
+      assert.equal(bootstrapLogin.user.username, 'bootstrap-admin');
+    }
 
     // 2. From Scratch
     const res2 = catalog.provisionPipeline({
