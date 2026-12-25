@@ -4941,7 +4941,6 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
             cloneMode: 'full_unmasked',
             deidentified: false,
             confirmUnmaskedData: true,
-            copiedAccountsDisabled: true,
             copiedAccountsDisabled: credentialDisposition.disabledCopiedAccountCount,
             bootstrapAdminUsername: credentialDisposition.bootstrapAdminUsername,
             attachmentsCopied,
