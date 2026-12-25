@@ -117,14 +117,63 @@ After the metadata table, use the following section order. This sequence is norm
 4. **Child issues** — required immediately after Scope when the issue has direct children. Show every direct child and every descendant in one nested GitHub task list, with each descendant indented beneath its immediate parent. Use linked issue numbers/titles and a checkbox for every issue. This places the complete work breakdown near the top, after the reader has seen the issue's scope and before hierarchy/acceptance detail. Omit the entire section when there are no children.
 5. **Parent / hierarchy** — parent link, issue role, ownership boundary and reason for the hierarchy. Keep this distinct from blocking dependencies.
 6. **Acceptance criteria** — stable outcome groups and independently verifiable granular gates where the work warrants them. Keep the acceptance contract here; do not mix mutable gate status/evidence tables into the criteria themselves.
-7. **Live granular acceptance-gate progress** — required for substantial issues with hierarchical/multiple granular gates. This first-class issue-description section contains the live meter, group summary, per-gate statuses, exact evidence, blockers, approved N/A/deferred dispositions and concise update history. It must immediately follow Acceptance criteria and precede Current status. Do not put this dashboard in a comment.
-8. **Current status** — concise current snapshot separating implementation from verification, blockers and next action.
-9. **Work plan / next actions** — ordered, actionable next steps; do not turn this into a speculative diary.
-10. **PR / commit register** — relevant linked PRs/commits, their contribution and current state/evidence. Omit only when genuinely inapplicable.
-11. **Related issues / dependencies** — typed blocking, blocked-by, resolved-prerequisite, related and supersession relationships. Do not duplicate the metadata table verbatim.
-12. **Technical / domain explanation** — domain orientation, ownership boundaries, canonical documents, source paths/symbols, assumptions and primary references.
-13. **Evidence / verification** — exact commit, environment, commands or workflow runs, results and limitations. Keep historical/superseded evidence clearly labelled.
-14. **Update log** — concise dated entries for material decisions, scope changes and evidence changes.
+7. **Acceptance execution order** — mandatory for every issue with acceptance criteria. Define and follow the sequential order for groups and granular gates; keep the next action at the earliest incomplete, unblocked gate and record any justified exception.
+8. **Live granular acceptance-gate progress** — required for substantial issues with hierarchical/multiple granular gates. This first-class issue-description section contains the live meter, group summary, per-gate statuses, exact evidence, blockers, approved N/A/deferred dispositions and concise update history. It must immediately follow Acceptance execution order and precede Current status. Do not put this dashboard in a comment.
+9. **Current status** — concise current snapshot separating implementation from verification, blockers and next action.
+10. **Work plan / next actions** — ordered, actionable next steps; do not turn this into a speculative diary.
+11. **PR / commit register** — relevant linked PRs/commits, their contribution and current state/evidence. Omit only when genuinely inapplicable.
+12. **Related issues / dependencies** — typed blocking, blocked-by, resolved-prerequisite, related and supersession relationships. Do not duplicate the metadata table verbatim.
+13. **Technical / domain explanation** — domain orientation, ownership boundaries, canonical documents, source paths/symbols, assumptions and primary references.
+14. **Evidence / verification** — exact commit, environment, commands or workflow runs, results and limitations. Keep historical/superseded evidence clearly labelled.
+15. **Update log** — concise dated entries for material decisions, scope changes and evidence changes.
+
+
+## Acceptance execution order
+
+Acceptance criteria define a **sequential execution contract**, not merely a collection of independently selectable priorities. Execute them in their authored order:
+
+1. Start with the first acceptance group (AC-01) and work through its granular gates in their listed order. Complete the foundational contract and its required verification before advancing to the next group.
+2. Do not skip ahead to a later group because it appears more urgent, has more visible implementation work, is easier to test, or is associated with a high-priority defect. Priority and execution order are distinct: priority classifies importance; this section governs the order in which the issue's acceptance contract is established and verified.
+3. Within a group, work through granular gates in their listed order. Consecutive gates may be batched when that is coherent and safe, but batching must preserve their logical order and each gate's independent evidence and status.
+4. Advance to the next group only when the current group's required granular gates are VERIFIED, their evidence is recorded, and the group outcome has been reviewed and accepted. A written or approved policy is not implementation evidence; authored code or tests are not execution evidence.
+5. If a gate is blocked by a genuine prerequisite, record the blocker, its evidence, the dependency and the next action. Do not silently bypass it. A later gate may be worked on out of sequence only when it is demonstrably necessary to remove that blocker or when the acceptance contract explicitly declares an independent prerequisite; record the reason and return to the earliest incomplete gate as soon as the blocker is resolved.
+6. If the authored order is technically wrong, incomplete or inconsistent with dependencies, stop at the affected boundary and propose a specific acceptance-order correction. Update the Acceptance criteria and live progress dashboard together after the correction is agreed; do not silently reorder criteria during implementation.
+7. Keep the next action anchored to the earliest incomplete, unblocked gate. Report any later work already implemented as ahead-of-sequence work; do not count it as accepted until its place in the ordered progression is reached and its evidence is reviewed.
+
+This order applies to every issue, including urgent or high-priority work. A genuine safety or data-integrity concern may require pausing the current action and taking the minimum necessary containment step; record why the normal sequence was interrupted, keep the scope bounded, and resume at the earliest incomplete gate. The live progress dashboard must make the current execution position and any approved exception visible.
+
+### Execution-ready acceptance gates and efficient verification (mandatory)
+
+Acceptance criteria define the required system outcomes; granular gates define the ordered, independently verifiable outcomes used to establish them. A gate is an execution contract, not a miniature task list.
+
+For each granular gate, provide enough precision to execute and assess it without repeatedly reconstructing intent. Include, directly in the gate or in a concise shared explanation applying to its sub-gates:
+
+1. **Objective:** the exact behaviour, invariant or deliverable that must be true.
+2. **Bounded scope:** the relevant components, data, interfaces or behaviour, including important exclusions where ambiguity is likely.
+3. **Dependencies:** prerequisites and the reason they must precede this gate.
+4. **Verification method:** the relevant tests, checks, source/architecture inspection or platform-specific procedure.
+5. **Required evidence:** the result and evidence sufficient to mark the gate VERIFIED, including any required environment or mutation-safety assertion.
+
+Keep gate wording concise. Put shared scope, dependencies and verification conventions once at the parent group when they genuinely apply to all its sub-gates; do not repeat long descriptions in every row. Link to canonical technical explanations rather than copying them into the issue.
+
+**Choose the right granularity:**
+- A gate should represent one coherent outcome with a clear pass/fail decision and evidence.
+- Split a gate when it combines materially different behaviours, ownership boundaries, dependencies, mutation boundaries or verification methods that could pass or fail independently.
+- Keep related checks together when they jointly establish one invariant and can be implemented and verified coherently.
+- Do not create a gate for every file, code edit, test assertion or implementation step. Do not split gates merely to increase the progress denominator or make apparent progress.
+- Preserve the issue's agreed scope and stable IDs. If a genuine split, merge or wording correction is needed, update Acceptance criteria and the live progress dashboard together and recalculate the eligible denominator.
+
+**Execution planning and batching:**
+- Before implementation of the current gate or coherent consecutive gate batch, establish a brief execution plan: what to inspect, likely change boundary, existing test coverage, missing regression coverage, dependencies, available execution capabilities and the evidence needed.
+- Inspect the relevant implementation and tests for a coherent batch before editing. Identify coverage gaps together, then implement related changes together where safe.
+- Batch consecutive gates when technically coherent and safe. Preserve authored execution order and assess, record evidence for, and update the status of every gate independently.
+- Prefer one focused verification run for a coherent batch over repeated user handoffs for individual small changes. A shared test run may support multiple gates, but the evidence must identify which result supports each gate.
+- Complete all assistant-accessible inspection, implementation, test authoring, review and repository administration before requesting user execution. Request user execution only for a genuinely unavailable local, platform or device capability, using the minimal actionable handoff required by the execution-ownership rules.
+- After user evidence arrives, assess it against each gate's required evidence and resume assistant-owned issue/PR maintenance and remaining work.
+
+**Keep work states distinct:** NOT STARTED, IN PROGRESS, IMPLEMENTED / UNVERIFIED, REVIEWED / UNVERIFIED, VERIFICATION PENDING, BLOCKED and VERIFIED may be used as appropriate. Implementation, authored tests and source review do not establish execution. Mark a gate VERIFIED only when its specified verification has actually run or the explicitly required non-execution evidence has been obtained and reviewed. Never claim broader coverage than the evidence supports.
+
+If a gate cannot be made execution-ready without a design decision, record the unresolved question and stop at that boundary rather than guessing. If a gate's verification method or scope changes, update the acceptance contract and progress record together.
 
 ### Child checklist rules
 
@@ -509,6 +558,27 @@ Do not append a multi-page checkpoint after every tool call. Update the relevant
 9. **Review before closure:** Compare every criterion with code, docs and evidence. Resolve/disposition children and dependencies. Do not close on implementation alone.
 10. **Report:** State what changed, what actually passed, what remains, links/SHAs and next action. Do not narrate tool calls or claim failed actions succeeded.
 
+### Execution ownership and environment boundary
+
+Before asking the user to perform work, establish that the required action cannot be completed with the capabilities actually available in the current agent session. Repository read/write access does not imply a local execution environment; access to source code does not imply access to the user's filesystem, databases, devices or operating-system-specific behaviour. Reassess capabilities in each session rather than relying on previous sessions.
+
+Classify each action before proceeding:
+
+- **Assistant-owned:** Perform directly when tools permit: inspect repository files and history; search and edit source, tests and documentation; review diffs; create or update branches, commits, issues and PRs; analyse logs and test output; maintain progress/evidence records.
+- **User-owned:** Request user action only when it requires an unavailable capability or environment: execute commands in the user's local checkout; access local-only files/databases/services; reproduce a condition on the user's machine; or verify platform/device behaviour that the agent cannot exercise.
+- **Shared:** The agent prepares the exact, minimal command/action and identifies its required branch/commit and prerequisites; the user executes it and returns the result; the agent analyses the evidence and completes all follow-up work available through its tools.
+
+A user handoff must state why the agent cannot perform the action, why the user's environment is material, exactly what to run/do, the expected branch or commit, and what output to return. Do not ask the user to read or modify repository content the agent can access directly. Prefer direct agent execution whenever a suitable execution environment exists. Never imply that authored tests were run or that a platform-specific result was established without execution evidence.
+
+After receiving user output, the agent owns interpretation, acceptance-gate assessment, repository updates, issue/PR maintenance and the next available steps. Do not transfer administrative follow-through to the user. Keep these states distinct in reports:
+
+- **Implemented:** the change has been made.
+- **Reviewed:** the relevant change has been inspected.
+- **Executed:** the command/check actually ran, with its environment and result known.
+- **Verified:** the required acceptance condition is supported by the execution evidence.
+
+Implementation or review alone must not be described as execution or verification.
+
 ### Agent progress report
 - **Completed:** deliverable and paths/PR/commit.
 - **Verified:** exact tests/commands/environment and result.
@@ -535,7 +605,7 @@ Update this standard when workflow, agent capabilities or repository conventions
 
 For a substantial issue with hierarchical or multiple granular acceptance gates, the **live progress dashboard is a first-class section in the main issue description**, not a GitHub comment.
 
-- Place `## Live granular acceptance-gate progress` immediately after `## Acceptance criteria` and before `## Current status`. This placement is mandatory in the canonical issue-section order.
+- Place `## Live granular acceptance-gate progress` immediately after `## Acceptance execution order` and before `## Current status`. This placement is mandatory in the canonical issue-section order.
 - Keep stable group/sub-gate IDs, wording and pass conditions in Acceptance criteria. Keep mutable execution state in this progress section: every gate's current status, exact evidence or remaining action, blockers, approved N/A/deferred dispositions, overall meter, accepted-group count, per-group totals and concise dated update history.
 - Update this section in place as implementation, review, tests, CI, platform evidence and dependencies progress. Do not append repeated snapshots or create a separate progress comment for the same information.
 - Use stable status vocabulary: Not started, In progress, Implemented / unverified, Verification pending, Verified, Blocked, and N/A (approved).

@@ -75,7 +75,7 @@ When asked to fix/execute a wave (e.g., *"Execute Wave 1"*):
 2. Group the wave's issues by shared files/modules and read each target file once.
 3. Implement clean, minimal, idiomatic fixes across the batch.
 4. Add or update focused tests covering every bug fix and acceptance criterion.
-5. Run the relevant `node --test` suites and confirm clean `git status` / `git diff --stat`.
+5. **Verify in the environment actually available to this agent.** First establish whether this session has a suitable repository execution environment. If it does, run the relevant `node --test` suites and inspect `git status` / `git diff --stat` directly. GitHub read/write access alone is not execution access. If execution is unavailable here but requires the user's local checkout, request only that execution: provide the exact branch/commit, minimal command, reason the local environment matters, and the output to return. Do not ask the user to inspect or edit files that the agent can access through repository tools. Mark the gate unverified until actual results are received and assessed. If a suitable agent execution environment exists, do not delegate merely for convenience.
 6. Commit each bug fix individually with a structured commit message explaining **True Issue / Root Cause**, **Fix**, and **Tests & Verification** (tests written + results), per `AGENTS.md` §4.
 7. **Maintain the in-description progress section throughout execution.** For substantial issues, edit the existing `## Live granular acceptance-gate progress` section in the main issue description whenever implementation, tests, CI, review, dependencies or acceptance status materially changes. This section must immediately follow Acceptance criteria and precede Current status. Do not create or maintain a separate progress comment. If gate wording or scope changes, update Acceptance criteria and the progress section in the same work session. Keep its progress meter and evidence accurate; do not promote gates without verification.
 8. **Prepare the consolidated issue wrap-up before closing.** Update the issue body itself with a clearly titled `## Closure summary — YYYY-MM-DD` section (or update the existing closure section rather than adding a duplicate). This is mandatory; a closure comment alone is not sufficient. The consolidated wrap-up must state:
@@ -112,9 +112,36 @@ Every issue with hierarchical acceptance criteria must expose **two distinct acc
 
 These are acceptance gates, **not child-issue status checkboxes**. Keep child issue state in the early `## Child issues` checklist, derived from live GitHub state and immediate-parent deliverable acceptance. A closed child does not automatically pass a sub-gate or its parent acceptance group; a merged PR, authored code/test, source review alone, or implementation without required execution does not count as VERIFIED.
 
-For substantial issues, maintain exactly one `## Live granular acceptance-gate progress` section in the main issue description, immediately after Acceptance criteria and before Current status. The issue body owns both stable AC group/sub-gate IDs, wording and acceptance conditions, and the live section's mutable status/evidence dashboard. The section records every sub-gate's live status, exact evidence, blockers, deferred/approved-N/A disposition, overall meter and per-group counts. Use statuses such as NOT STARTED, IN PROGRESS, IMPLEMENTED / UNVERIFIED, VERIFICATION PENDING, BLOCKED and VERIFIED. Only VERIFIED execution gates with their required evidence count in the numerator. Recalculate the denominator after additions, splits, merges or approved retirement; exclude reporting-governance gates from their own meter. A group checkbox remains unchecked until all required sub-gates are VERIFIED and the group outcome is accepted. Update Acceptance criteria and the in-description progress section together whenever the acceptance contract or evidence changes; do not create a separate progress comment or duplicate dashboard.
+For substantial issues, maintain exactly one `## Live granular acceptance-gate progress` section in the main issue description, immediately after Acceptance execution order and before Current status. The issue body owns both stable AC group/sub-gate IDs, wording and acceptance conditions, and the live section's mutable status/evidence dashboard. The section records every sub-gate's live status, exact evidence, blockers, deferred/approved-N/A disposition, overall meter and per-group counts. Use statuses such as NOT STARTED, IN PROGRESS, IMPLEMENTED / UNVERIFIED, VERIFICATION PENDING, BLOCKED and VERIFIED. Only VERIFIED execution gates with their required evidence count in the numerator. Recalculate the denominator after additions, splits, merges or approved retirement; exclude reporting-governance gates from their own meter. A group checkbox remains unchecked until all required sub-gates are VERIFIED and the group outcome is accepted. Update Acceptance criteria and the in-description progress section together whenever the acceptance contract or evidence changes; do not create a separate progress comment or duplicate dashboard.
 
 
+
+
+### Acceptance execution order (mandatory)
+
+Execute each issue's acceptance contract sequentially, in the order authored in its Acceptance criteria section:
+
+1. Begin at the earliest acceptance group and work through its granular gates in listed order.
+2. Do not jump to a later group because it appears higher priority, easier, more visible or more immediately implementable. Priority is not permission to bypass foundational acceptance work.
+3. Batch consecutive gates when coherent, but preserve their logical order and record independent evidence for each gate.
+4. Advance only after all required granular gates in the current group are VERIFIED with execution evidence and the group outcome has been reviewed and accepted.
+5. Keep the next action anchored to the earliest incomplete, unblocked gate. If blocked, record the actual prerequisite, evidence, owner and next action; do not silently skip it.
+6. Permit out-of-sequence work only when it is demonstrably necessary to remove a blocker or satisfy an explicitly declared independent prerequisite. Explain the exception in the live progress section, keep it bounded, and return to the earliest incomplete gate as soon as possible.
+7. If acceptance order conflicts with technical dependencies, propose an explicit correction and update Acceptance criteria and live progress together; never silently reorder the contract.
+8. Record already-implemented later work as ahead of sequence. Do not count it as accepted until the ordered progression reaches it and its evidence is reviewed.
+
+A safety or data-integrity concern may require a bounded containment action before the normal sequence continues. Record the reason and resume at the earliest incomplete gate. The live progress dashboard must make the current execution position and approved exceptions clear.
+
+### Execution-ready acceptance gates and efficient verification (mandatory)
+
+When creating, restructuring or executing acceptance criteria:
+- Each granular gate must state its objective, bounded scope, dependencies, verification method and required evidence. Shared details may be stated once at the parent group.
+- Split only materially independent outcomes (different behaviour, ownership, dependencies or verification); keep coherent invariants together. Never manufacture per-file/per-test gates or inflate the progress denominator.
+- Before implementation, plan the inspection boundary, likely changes, existing and missing tests, dependencies, available execution capability and evidence required.
+- Inspect coherent consecutive gates as a batch, identify coverage gaps together, and batch related implementation where safe. Preserve authored order and independent evidence/status for every gate.
+- Prefer a single focused verification run for a coherent batch. Complete agent-accessible work before requesting user execution; hand off only genuinely unavailable local/platform/device execution.
+- Keep implementation, review, execution and verification distinct. Authored code/tests and source review are not execution evidence.
+- If gate wording or granularity changes, update Acceptance criteria and the live progress dashboard together. Follow the canonical issue standard's Execution-ready acceptance gates and efficient verification section.
 
 ### Acceptance-criteria checkbox synchronisation and closure gate (mandatory)
 
