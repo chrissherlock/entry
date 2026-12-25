@@ -193,6 +193,8 @@ test('restore stage plan remaps the complete file inventory without changing tar
   assert.equal(stage.booksDbPath, '/data/.restore-staging/restore-operation-1/systems/acme.db');
   assert.equal(stage.finalBooksDbPath, targetPlan.booksDbPath);
   assert.equal(stage.attachmentsDir, '/data/.restore-staging/restore-operation-1/systems/acme/attachments');
+  assert.equal(stage.attachments.rootPath, stage.attachmentsDir);
+  assert.equal(stage.directoryTargets[0].targetPath, '/data/.restore-staging/restore-operation-1/systems/acme');
   assert.equal(stage.attachmentPaths[0], '/data/.restore-staging/restore-operation-1/systems/acme/attachments/receipts/receipt.bin');
   assert.equal(stage.erpDbPath, '/data/.restore-staging/restore-operation-1/erps/erp-guid/erp.db');
   assert.equal(stage.databases[0].sidecars[0].targetPath, stage.booksSidecars[0]);
