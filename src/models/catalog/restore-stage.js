@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -249,6 +250,17 @@ export function writeRestoreStagePayloads(stagePlan, {
   }
 
   try {
+    const plannedDirectories = [
+      ...stagePlan.directoryTargets.map((target) => target.targetPath),
+      stagePlan.attachmentsDir,
+      ...stagePlan.appTargets.map((target) => target.destDir),
+      path.dirname(stagePlan.booksDbPath),
+      ...(stagePlan.erpDbPath ? [path.dirname(stagePlan.erpDbPath)] : []),
+      ...destinations.map((item) => path.dirname(item.path)),
+    ];
+    for (const directory of [...new Set(plannedDirectories)]) {
+      ensureStageDirectory(stageRoot, directory, createdDirectories);
+    }
     for (const item of destinations) {
       ensureStageDirectory(stageRoot, path.dirname(item.path), createdDirectories);
       const descriptor = fs.openSync(item.path, 'wx', 0o600);
@@ -274,5 +286,133 @@ export function writeRestoreStagePayloads(stagePlan, {
     stageRoot,
     createdFiles: Object.freeze([...createdFiles]),
     createdDirectories: Object.freeze([...createdDirectories]),
+  });
+}
+
+
+function collectStageObjects(stageRoot, current = stageRoot, files = [], directories = []) {
+  const stat = fs.lstatSync(current);
+  if (stat.isSymbolicLink()) throw new TypeError('Restore stage contains a symbolic link.');
+  if (stat.isDirectory()) {
+    directories.push(current);
+    for (const name of fs.readdirSync(current)) {
+      collectStageObjects(stageRoot, path.join(current, name), files, directories);
+    }
+    return { files, directories };
+  }
+  if (!stat.isFile()) throw new TypeError('Restore stage contains a non-regular filesystem object.');
+  files.push(current);
+  return { files, directories };
+}
+
+/**
+ * Verify the exact staged file/directory inventory after all database handles
+ * have closed. The caller supplies the database-level integrity/schema check;
+ * this helper independently verifies filesystem types, exact inventory,
+ * lengths and SHA-256 digests, and rejects all remaining SQLite sidecars.
+ */
+export function verifyRestoreStageInventory(stagePlan, { verifyDatabase } = {}) {
+  if (typeof verifyDatabase !== 'function') {
+    throw new TypeError('Restore stage verification requires a database integrity verifier.');
+  }
+  const stageRoot = requireAbsolutePath(stagePlan?.stageRoot, 'staging root');
+  const rootStat = fs.lstatSync(stageRoot);
+  if (rootStat.isSymbolicLink() || !rootStat.isDirectory()) {
+    throw new TypeError('Restore staging root must remain a real directory.');
+  }
+
+  const databaseEntries = [
+    { path: stagePlan.booksDbPath, finalTargetPath: stagePlan.finalBooksDbPath, targetRole: 'books-database', moduleType: 'books' },
+    ...(stagePlan.erpDbPath ? [{ path: stagePlan.erpDbPath, finalTargetPath: stagePlan.finalErpDbPath, targetRole: 'erp-database', moduleType: null }] : []),
+    ...stagePlan.appTargets.map((target) => ({
+      path: target.destPath,
+      finalTargetPath: target.finalDestPath,
+      targetRole: target.targetRole,
+      moduleType: target.moduleType,
+    })),
+  ];
+  const attachmentEntries = stagePlan.attachmentPaths.map((filePath, index) => ({
+    path: filePath,
+    finalTargetPath: stagePlan.attachments.files[index]?.finalTargetPath
+      || stagePlan.attachments.files[index]?.targetPath,
+    targetRole: 'attachment-file',
+    moduleType: null,
+  }));
+  const expectedEntries = [...databaseEntries, ...attachmentEntries];
+  const expectedFiles = expectedEntries.map((entry) =>
+    assertStagePath(stageRoot, entry.path, entry.targetRole)
+  );
+  if (new Set(expectedFiles).size !== expectedFiles.length) {
+    throw new TypeError('Restore stage verification found duplicate planned files.');
+  }
+
+  const sidecars = [
+    ...stagePlan.booksSidecars,
+    ...stagePlan.erpSidecars,
+    ...stagePlan.appTargets.flatMap((target) => target.sidecars),
+  ];
+  for (const sidecar of new Set(sidecars)) {
+    const resolved = assertStagePath(stageRoot, sidecar, 'SQLite sidecar');
+    try {
+      fs.lstatSync(resolved);
+      throw new TypeError('Restore stage still contains an unaccounted SQLite sidecar.');
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+  }
+
+  const actual = collectStageObjects(stageRoot);
+  const expectedFileSet = new Set(expectedFiles);
+  if (actual.files.length !== expectedFileSet.size
+    || actual.files.some((filePath) => !expectedFileSet.has(filePath))) {
+    throw new TypeError('Restore stage file inventory does not match the immutable plan.');
+  }
+  const expectedDirectories = new Set([stageRoot]);
+  const addDirectoryTree = (target) => {
+    const resolved = assertStagePath(stageRoot, target, 'planned directory');
+    let current = resolved;
+    while (isWithin(stageRoot, current)) {
+      expectedDirectories.add(current);
+      current = path.dirname(current);
+    }
+  };
+  for (const target of stagePlan.directoryTargets) addDirectoryTree(target.targetPath);
+  addDirectoryTree(stagePlan.attachmentsDir);
+  for (const target of stagePlan.appTargets) addDirectoryTree(target.destDir);
+  for (const filePath of expectedFiles) addDirectoryTree(path.dirname(filePath));
+  if (actual.directories.length !== expectedDirectories.size
+    || actual.directories.some((directory) => !expectedDirectories.has(directory))) {
+    throw new TypeError('Restore stage directory inventory does not match the immutable plan.');
+  }
+
+  const files = expectedEntries.map((entry) => {
+    const stat = fs.lstatSync(entry.path);
+    if (stat.isSymbolicLink() || !stat.isFile()) {
+      throw new TypeError('Restore stage contains an unsafe planned file.');
+    }
+    const bytes = fs.readFileSync(entry.path);
+    if (entry.targetRole !== 'attachment-file'
+      && verifyDatabase({
+        path: entry.path,
+        moduleType: entry.moduleType,
+        targetRole: entry.targetRole,
+        finalTargetPath: entry.finalTargetPath,
+      }) !== true) {
+      throw new TypeError('Restore stage database integrity/schema verification failed.');
+    }
+    return Object.freeze({
+      path: entry.path,
+      finalTargetPath: entry.finalTargetPath,
+      targetRole: entry.targetRole,
+      moduleType: entry.moduleType,
+      byteLength: bytes.length,
+      sha256: crypto.createHash('sha256').update(bytes).digest('hex'),
+    });
+  });
+  return Object.freeze({
+    operationId: stagePlan.operationId,
+    stageRoot,
+    files: Object.freeze(files),
+    directories: Object.freeze([...actual.directories]),
   });
 }
