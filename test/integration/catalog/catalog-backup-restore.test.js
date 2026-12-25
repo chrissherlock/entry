@@ -854,6 +854,10 @@ test('AC-03.01: restore-overwrite rolls back a partial switch and verifies the e
     const rollbackSentinel = path.join(attachmentsDir, 'operator-sentinel.txt');
     fs.writeFileSync(rollbackSentinel, 'must survive failed restore');
     const booksPath = path.join(cat.systemsDir, target.dbFilename);
+    // Closing the live SQLite context checkpoints its WAL into the main DB.
+    // Capture the rollback baseline only after that lifecycle boundary so the
+    // expected bytes match the stable on-disk target the restore snapshots.
+    cat.closeSystemContext(target.slug);
     const booksBefore = fs.readFileSync(booksPath);
     const sentinelBefore = fs.readFileSync(rollbackSentinel);
     installTestCatalogIdentityRegistry(cat);
