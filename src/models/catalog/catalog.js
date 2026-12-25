@@ -4368,22 +4368,66 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const sourceModuleIdentities = catalogDb.prepare(
       'SELECT module_type, module_guid, lifecycle_state FROM catalog_module_identities WHERE erp_guid = ? ORDER BY module_type'
     ).all(source.erpGuid);
+    const sourceModuleRows = catalogDb.prepare(
+      'SELECT module_type, module_guid, status FROM erp_modules WHERE erp_guid = ? ORDER BY module_type'
+    ).all(source.erpGuid);
     const sourceModuleGuidByType = new Map(
       sourceModuleIdentities.map((row) => [
         String(row.module_type || '').trim().toLowerCase(),
         String(row.module_guid || '').trim().toLowerCase(),
       ])
     );
+    const moduleGuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+    let rawEnabledModules;
+    try {
+      rawEnabledModules = JSON.parse(
+        catalogDb.prepare('SELECT enabled_modules_json FROM systems WHERE id = ?').get(source.id)?.enabled_modules_json
+      );
+    } catch {
+      throw new LedgerError('The clone source has malformed enabled-module state.', 409, 'CLONE_SOURCE_MODULE_STATE_INVALID');
+    }
+    const optionalModuleTypes = ERP_MODULE_TYPES.filter((moduleType) => moduleType !== 'books');
+    if (!Array.isArray(rawEnabledModules) ||
+        rawEnabledModules.some((moduleType) => typeof moduleType !== 'string' || !optionalModuleTypes.includes(moduleType)) ||
+        new Set(rawEnabledModules).size !== rawEnabledModules.length) {
+      throw new LedgerError('The clone source enabled-module state is unknown, duplicated or malformed.', 409, 'CLONE_SOURCE_MODULE_STATE_INVALID');
+    }
+    const enabledModuleSet = new Set(rawEnabledModules);
+    const sourceIdentityRowsValid =
+      sourceModuleIdentities.length === ERP_MODULE_TYPES.length &&
+      sourceModuleGuidByType.size === ERP_MODULE_TYPES.length &&
+      sourceModuleIdentities.every((row) =>
+        ERP_MODULE_TYPES.includes(String(row.module_type || '').trim().toLowerCase()) &&
+        row.lifecycle_state === 'ACTIVE' &&
+        moduleGuidPattern.test(String(row.module_guid || '').trim().toLowerCase())
+      ) &&
+      new Set(sourceModuleIdentities.map((row) => String(row.module_guid || '').trim().toLowerCase())).size === ERP_MODULE_TYPES.length;
+    const sourceModuleRowsByType = new Map(
+      sourceModuleRows.map((row) => [String(row.module_type || '').trim().toLowerCase(), row])
+    );
+    const sourceModuleRowsValid =
+      sourceModuleRows.length === ERP_MODULE_TYPES.length &&
+      sourceModuleRowsByType.size === ERP_MODULE_TYPES.length &&
+      sourceModuleRows.every((row) => {
+        const moduleType = String(row.module_type || '').trim().toLowerCase();
+        const moduleGuid = String(row.module_guid || '').trim().toLowerCase();
+        const expectedStatus = moduleType === 'books' || enabledModuleSet.has(moduleType) ? 'active' : 'disabled';
+        return ERP_MODULE_TYPES.includes(moduleType) &&
+          moduleGuidPattern.test(moduleGuid) &&
+          ['active', 'disabled'].includes(String(row.status || '').toLowerCase()) &&
+          String(row.status || '').toLowerCase() === expectedStatus &&
+          sourceModuleGuidByType.get(moduleType) === moduleGuid &&
+          String((source.modules || []).find((module) => module.moduleType === moduleType)?.moduleGuid || '').toLowerCase() === moduleGuid;
+      }) &&
+      new Set(sourceModuleRows.map((row) => String(row.module_guid || '').trim().toLowerCase())).size === ERP_MODULE_TYPES.length;
     if (sourceErpIdentity?.lifecycle_state !== 'ACTIVE' ||
-        sourceModuleGuidByType.size !== ERP_MODULE_TYPES.length ||
-        sourceModuleIdentities.length !== ERP_MODULE_TYPES.length ||
-        sourceModuleIdentities.some((row) => row.lifecycle_state !== 'ACTIVE') ||
-        ERP_MODULE_TYPES.some((moduleType) =>
-          sourceModuleGuidByType.get(moduleType) !== String(
-            (source.modules || []).find((module) => module.moduleType === moduleType)?.moduleGuid || ''
-          ).toLowerCase()
-        )) {
-      throw new LedgerError('Clone-as-new requires a complete ACTIVE source ERP/module identity map.', 409, 'CLONE_SOURCE_IDENTITY_NOT_ACTIVE');
+        !sourceIdentityRowsValid ||
+        !sourceModuleRowsValid ||
+        (source.modules || []).length !== ERP_MODULE_TYPES.length ||
+        ERP_MODULE_TYPES.some((moduleType) => !sourceModuleGuidByType.has(moduleType)) ||
+        source.enabledModules.length !== rawEnabledModules.length ||
+        rawEnabledModules.some((moduleType) => !source.enabledModules.includes(moduleType))) {
+      throw new LedgerError('Clone-as-new requires a complete, consistent ACTIVE source module identity and enablement state.', 409, 'CLONE_SOURCE_MODULE_STATE_INVALID');
     }
     const sourceGeneration = readSystemPathGeneration(source, {
       required: true,
@@ -6732,17 +6776,25 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     if (erpDbBytes && (erpDbBytes.length < 100 || !erpDbBytes.subarray(0, 16).equals(SQLITE_MAGIC))) {
       throw new LedgerError('The erp/erp.db file inside the backup is not a valid SQLite 3 database.', 400);
     }
-    const allowedAppDirSet = new Set(SATELLITE_APP_DIRS);
     const appDbEntries = [];
+    const appModuleTypesSeen = new Set();
     for (const [entryPath, data] of entries.entries()) {
-      const m = /^apps\/([a-z0-9-]+)\.db$/i.exec(entryPath);
+      const m = /^apps\/([^/]+)\.db$/i.exec(entryPath);
       if (!m) continue;
-      const appDir = m[1].toLowerCase();
-      if (!allowedAppDirSet.has(appDir)) continue;
+      const archiveAppDir = m[1].toLowerCase();
+      const appDir = archiveAppDir === 'leasing' || archiveAppDir === 'leases' ? 'leases' : archiveAppDir;
+      if (!ERP_MODULE_TYPES.includes(appDir) || appDir === 'books' ||
+          !SATELLITE_APP_DIRS.includes(archiveAppDir)) {
+        throw new LedgerError(`The backup contains an unknown satellite module payload: ${entryPath}.`, 409, 'RESTORE_MODULE_PAYLOAD_INVALID');
+      }
+      if (appModuleTypesSeen.has(appDir)) {
+        throw new LedgerError(`The backup contains duplicate satellite payloads for ${appDir}.`, 409, 'RESTORE_MODULE_PAYLOAD_INVALID');
+      }
       if (data.length < 100 || !data.subarray(0, 16).equals(SQLITE_MAGIC)) {
         throw new LedgerError(`The ${entryPath} file inside the backup is not a valid SQLite 3 database.`, 400);
       }
-      appDbEntries.push({ appDir, data });
+      appModuleTypesSeen.add(appDir);
+      appDbEntries.push({ appDir, archiveAppDir, data });
     }
 
     // Optional manifest.json + compatibility version guard
@@ -6813,6 +6865,40 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         throw new LedgerError('The backup module identity map is malformed, duplicated or non-canonical.', 409, 'BACKUP_MODULE_IDENTITY_MAP_INVALID');
       }
       sourceModuleGuidByType.set(moduleType, moduleGuid);
+    }
+
+    const optionalModuleTypes = ERP_MODULE_TYPES.filter((moduleType) => moduleType !== 'books');
+    const restoreEnabledModules = manifest.system?.enabledModules;
+    if (!Array.isArray(restoreEnabledModules) ||
+        restoreEnabledModules.some((moduleType) => typeof moduleType !== 'string' || !optionalModuleTypes.includes(moduleType)) ||
+        new Set(restoreEnabledModules).size !== restoreEnabledModules.length) {
+      throw new LedgerError('The backup enabled-module state is unknown, duplicated or malformed.', 409, 'RESTORE_MODULE_STATE_INVALID');
+    }
+    const includedAppDbs = manifest.includedAppDbs;
+    if (!Array.isArray(includedAppDbs) ||
+        includedAppDbs.some((moduleType) => typeof moduleType !== 'string' ||
+          !SATELLITE_APP_DIRS.includes(moduleType.toLowerCase())) ||
+        new Set(includedAppDbs.map((moduleType) => moduleType.toLowerCase() === 'leasing' ? 'leases' : moduleType.toLowerCase())).size !== includedAppDbs.length) {
+      throw new LedgerError('The backup includedAppDbs list is unknown, duplicated or malformed.', 409, 'RESTORE_MODULE_PAYLOAD_INVALID');
+    }
+    const includedModuleSet = new Set(includedAppDbs.map((moduleType) =>
+      moduleType.toLowerCase() === 'leasing' ? 'leases' : moduleType.toLowerCase()
+    ));
+    if (includedModuleSet.size !== appModuleTypesSeen.size ||
+        [...includedModuleSet].some((moduleType) => !appModuleTypesSeen.has(moduleType))) {
+      throw new LedgerError('The backup satellite payloads do not match includedAppDbs.', 409, 'RESTORE_MODULE_PAYLOAD_INVALID');
+    }
+    for (const moduleType of appModuleTypesSeen) {
+      const schemaVersion = Number(manifest.databases?.[moduleType]?.schemaVersion);
+      const maxSupported = MODULE_MANIFESTS[moduleType]?.dbSchemaVersion;
+      if (!maxSupported || !Number.isInteger(schemaVersion) || schemaVersion < 1 || schemaVersion > maxSupported) {
+        throw new LedgerError(`The backup satellite module ${moduleType} has a missing or incompatible schema version.`, 409, 'RESTORE_MODULE_SCHEMA_UNSUPPORTED');
+      }
+    }
+    for (const dbKey of Object.keys(manifest.databases || {})) {
+      if (!['books', 'erp', ...optionalModuleTypes].includes(dbKey)) {
+        throw new LedgerError(`The backup declares an unknown database module: ${dbKey}.`, 409, 'RESTORE_MODULE_SCHEMA_UNSUPPORTED');
+      }
     }
 
     const expectedIntegrityNames = [...entries.keys()].filter((name) => name !== 'manifest.json' && !name.endsWith('/')).sort();
@@ -7833,7 +7919,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         description: validatedLedgerMeta.description || '',
         isArchived: false,
         isTutorial: manifest?.system?.isTutorial === true,
-        enabledModules: Array.isArray(manifest?.system?.enabledModules) ? manifest.system.enabledModules : null,
+        enabledModules: restoreEnabledModules,
         provisioningReservation,
       });
 
