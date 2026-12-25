@@ -66,6 +66,9 @@ test('Database-Per-System Catalog backup (.zip) and restoreSystemFromZip round-t
 
     // 1. Create .zip backup
     const backup = cat.backupSystemDatabase(srcSys.id, 'admin');
+    const otherSource = cat.createSystem({ name: 'Different Backup Source', provisionModulesNow: false }, 'admin');
+    const otherBackup = cat.backupSystemDatabase(otherSource.id, 'admin');
+    installTestCatalogIdentityRegistry(cat);
     assert.ok(backup.filename.endsWith('.zip'));
     assert.ok(backup.buffer.length > 100);
 
@@ -89,8 +92,6 @@ test('Database-Per-System Catalog backup (.zip) and restoreSystemFromZip round-t
     assert.equal(replayedRestore.system.id, restoredNew.system.id);
     assert.equal(replayedRestore.operationAlreadyCompleted, true);
 
-    const otherSource = cat.createSystem({ name: 'Different Backup Source', provisionModulesNow: false }, 'admin');
-    const otherBackup = cat.backupSystemDatabase(otherSource.id, 'admin');
     assert.throws(
       () => cat.restoreSystemFromZip(
         otherBackup.buffer,
@@ -179,6 +180,7 @@ test('restore-overwrite rejects a different tenant identity before changing targ
     const source = cat.createSystem({ name: 'Identity Source', provisionModulesNow: false }, 'admin');
     const target = cat.createSystem({ name: 'Identity Target', provisionModulesNow: false }, 'admin');
     const backup = cat.backupSystemDatabase(source.id, 'admin');
+    installTestCatalogIdentityRegistry(cat);
     const targetBooksPath = path.join(tmpDir, 'systems', target.dbFilename);
     const targetErpPath = path.join(tmpDir, target.erpDbFilename);
     const beforeBooks = fs.readFileSync(targetBooksPath);
@@ -230,6 +232,7 @@ test('Issue #780: restore-as-new root preflight failure preserves the Catalog an
     });
     const source = cat.createSystem({ name: 'New Restore Source', provisionModulesNow: false }, 'admin');
     const backup = cat.backupSystemDatabase(source.id, 'admin');
+    installTestCatalogIdentityRegistry(cat);
     const beforeSystems = fs.readdirSync(cat.systemsDir).sort();
     const beforeCount = cat.listSystems({ includeArchived: true }).length;
     const callsBeforeRestore = auditCalls;
@@ -271,6 +274,7 @@ test('Issue #780: restore-as-new refuses a stale destination without deleting it
     });
     const source = cat.createSystem({ name: 'Collision Restore Source', provisionModulesNow: false }, 'admin');
     const backup = cat.backupSystemDatabase(source.id, 'admin');
+    installTestCatalogIdentityRegistry(cat);
     const staleDir = path.join(cat.systemsDir, 'stale-restore', 'attachments');
     fs.mkdirSync(staleDir, { recursive: true, mode: 0o700 });
     const sentinel = path.join(staleDir, 'operator-data.txt');
@@ -308,6 +312,7 @@ test('Issue #780: restore-overwrite preflight failure preserves the target syste
     const source = cat.createSystem({ name: 'Restore Source', provisionModulesNow: false }, 'admin');
     const target = cat.createSystem({ name: 'Restore Target', provisionModulesNow: false }, 'admin');
     const backup = cat.backupSystemDatabase(source.id, 'admin');
+    installTestCatalogIdentityRegistry(cat);
     const targetDbPath = path.join(tmpDir, 'systems', target.dbFilename);
     const before = fs.readFileSync(targetDbPath);
     let listenerCalled = false;
@@ -358,6 +363,7 @@ test('Issue #780: restore-overwrite validates an exact manifest again after clos
     });
     const target = cat.createSystem({ name: 'Exact Restore Target', provisionModulesNow: false }, 'admin');
     const backup = cat.backupSystemDatabase(target.id, 'admin');
+    installTestCatalogIdentityRegistry(cat);
     const restored = cat.restoreSystemFromZip(
       backup.buffer,
       { operation: 'overwrite_same_tenant', overwriteSystemId: target.id },
@@ -405,6 +411,7 @@ test('Issue #780: restore-overwrite refuses an existing pre-restore backup desti
     Date.now = () => 123456789;
     const backupCollisionPath = path.join(cat.systemsDir, `${target.dbFilename}.pre-restore-123456789.bak`);
     fs.writeFileSync(backupCollisionPath, 'operator backup must survive');
+    installTestCatalogIdentityRegistry(cat);
 
     assert.throws(
       () => cat.restoreSystemFromZip(backup.buffer, { operation: 'overwrite_same_tenant', overwriteSystemId: target.id }, 'admin'),
@@ -459,6 +466,7 @@ test('Issue #780 AC-16.9: restore-overwrite recreates removed attachment and sat
     fs.rmSync(targetAttachmentRoot, { recursive: true, force: true });
     fs.rmSync(path.join(targetSatelliteRoot, `${target.slug}.db`), { force: true });
     fs.rmSync(targetSatelliteRoot, { recursive: true, force: true });
+    installTestCatalogIdentityRegistry(cat);
 
     const restored = cat.restoreSystemFromZip(
       backup.buffer,
@@ -520,6 +528,7 @@ test('Catalog backup restore preserves only the explicit tutorial marker, never 
       provisionModulesNow: false,
     }, 'admin');
     const tutorialBackup = cat.backupSystemDatabase(tutorial.id, 'admin');
+    installTestCatalogIdentityRegistry(cat);
     const restoredTutorial = cat.restoreSystemFromZip(
       tutorialBackup.buffer,
       { operation: 'restore_as_new', nameOverride: 'Ordinary-Looking Restored Tutorial' },
