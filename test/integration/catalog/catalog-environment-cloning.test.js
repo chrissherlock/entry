@@ -423,3 +423,106 @@ test('clone rejects unknown modes and unconfirmed unmasked clones before target 
   );
   assert.deepEqual(snapshot(), before, 'unconfirmed unmasked clone must leave no target reservation or files');
 });
+
+
+test('clone rejects inconsistent source module registry and enablement state before target reservation', async (t) => {
+  const cases = [
+    {
+      label: 'malformed enabled-module JSON',
+      mutate: (catalog, source) => catalog.catalogDb.prepare(
+        'UPDATE systems SET enabled_modules_json = ? WHERE id = ?'
+      ).run('{broken', source.id),
+    },
+    {
+      label: 'unknown enabled module',
+      mutate: (catalog, source) => catalog.catalogDb.prepare(
+        'UPDATE systems SET enabled_modules_json = ? WHERE id = ?'
+      ).run(JSON.stringify(['leases', 'ghost-module']), source.id),
+    },
+    {
+      label: 'duplicate enabled module',
+      mutate: (catalog, source) => catalog.catalogDb.prepare(
+        'UPDATE systems SET enabled_modules_json = ? WHERE id = ?'
+      ).run(JSON.stringify(['leases', 'leases']), source.id),
+    },
+    {
+      label: 'enabled module marked disabled in Catalog',
+      mutate: (catalog, source) => catalog.catalogDb.prepare(
+        "UPDATE erp_modules SET status = 'disabled' WHERE erp_guid = ? AND module_type = 'leases'"
+      ).run(source.erpGuid),
+    },
+    {
+      label: 'missing Catalog module row',
+      mutate: (catalog, source) => catalog.catalogDb.prepare(
+        'DELETE FROM erp_modules WHERE erp_guid = ? AND module_type = ?'
+      ).run(source.erpGuid, 'leases'),
+    },
+    {
+      label: 'non-ACTIVE permanent module identity',
+      mutate: (catalog, source) => catalog.catalogDb.prepare(
+        "UPDATE catalog_module_identities SET lifecycle_state = 'TOMBSTONED', tombstoned_at = ? WHERE erp_guid = ? AND module_type = ?"
+      ).run(new Date().toISOString(), source.erpGuid, 'leases'),
+    },
+  ];
+
+  for (const [index, entry] of cases.entries()) {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), `entry-clone-module-state-${index}-`));
+    const catalog = createCatalog(tmpDir, { skipAutoSeed: true });
+    try {
+      const source = catalog.createSystem({
+        name: `Clone Module State Source ${index}`,
+        provisionModulesNow: false,
+      });
+      entry.mutate(catalog, source);
+      const snapshot = () => ({
+        systems: catalog.listSystems({ includeArchived: true }).map((system) => system.id).sort(),
+        generations: catalog.catalogDb.prepare('SELECT COUNT(*) AS count FROM catalog_path_generations').get().count,
+        systemFiles: fs.readdirSync(catalog.systemsDir).sort(),
+        erpDirectories: fs.readdirSync(path.join(tmpDir, 'erps')).sort(),
+      });
+      const before = snapshot();
+      assert.throws(
+        () => catalog.cloneSystem(source.id, {
+          name: `Rejected Clone ${index}`,
+          cloneMode: 'structure_only',
+          devPassword: 'RejectedClonePassword123',
+        }),
+        (error) => error?.code === 'CLONE_SOURCE_MODULE_STATE_INVALID',
+        entry.label
+      );
+      assert.deepEqual(snapshot(), before, `${entry.label}: rejection must precede target reservation`);
+    } finally {
+      await catalog.closeAll();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  }
+});
+
+test('clone preserves a disabled optional module identity without enabling it', async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-clone-disabled-module-'));
+  const catalog = createCatalog(tmpDir, { skipAutoSeed: true });
+  t.after(async () => {
+    await catalog.closeAll();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+  const source = catalog.createSystem({ name: 'Disabled Module Source', provisionModulesNow: false });
+  catalog.catalogDb.prepare('UPDATE systems SET enabled_modules_json = ? WHERE id = ?')
+    .run(JSON.stringify(['loans', 'stock', 'payroll']), source.id);
+  catalog.catalogDb.prepare("UPDATE erp_modules SET status = 'disabled' WHERE erp_guid = ? AND module_type = 'leases'")
+    .run(source.erpGuid);
+
+  const cloned = catalog.cloneSystem(source.id, {
+    name: 'Disabled Module Clone',
+    cloneMode: 'structure_only',
+    devPassword: 'DisabledModuleClone123',
+  });
+  assert.equal(cloned.system.enabledModules.includes('leases'), false);
+  const leasesModule = cloned.system.modules.find((module) => module.moduleType === 'leases');
+  assert.equal(leasesModule.status, 'disabled');
+  assert.equal(
+    catalog.catalogDb.prepare('SELECT lifecycle_state FROM catalog_module_identities WHERE module_guid = ?')
+      .get(leasesModule.moduleGuid).lifecycle_state,
+    'ACTIVE',
+    'disabled optional modules retain an ACTIVE permanent identity'
+  );
+});
