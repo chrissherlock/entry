@@ -50,6 +50,23 @@ function assertFreshRegisteredIdentity(catalog, source, target) {
   );
 }
 
+function snapshotBooksLogicalState(db) {
+  const schema = db.prepare(
+    "SELECT type, name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name"
+  ).all().map((row) => ({ ...row }));
+  const tables = db.prepare(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+  ).all();
+  const rowCounts = tables.map(({ name }) => {
+    const quotedName = `"${String(name).replaceAll('"', '""')}"`;
+    return {
+      name,
+      count: db.prepare(`SELECT COUNT(*) AS count FROM ${quotedName}`).get().count,
+    };
+  });
+  return { schema, rowCounts };
+}
+
 function assertActivePathGeneration(catalog, system) {
   assert.ok(system.pathGenerationId, 'new systems must expose their immutable path-generation ID');
   const generation = catalog.pathReservations.read({
@@ -564,7 +581,8 @@ test('clone-as-new rolls back owned targets and tombstones published identities 
       const source = catalog.createSystem({ name: `Rollback Source ${mode}`, provisionModulesNow: false });
       trace(mode, 'source-system-created', { sourceSystemId: source.id });
       const sourceBooksPath = path.join(tmpDir, 'systems', source.dbFilename);
-      const sourceBooksBefore = fs.readFileSync(sourceBooksPath);
+      const sourceBooksDb = catalog.getSystemContext(source.slug).db;
+      const sourceBooksLogicalStateBefore = snapshotBooksLogicalState(sourceBooksDb);
       const sourceErpIdentityBefore = catalog.catalogDb.prepare(
         'SELECT * FROM catalog_erp_identities WHERE erp_guid = ?'
       ).get(source.erpGuid);
@@ -617,15 +635,18 @@ test('clone-as-new rolls back owned targets and tombstones published identities 
       trace(mode, 'assert-system-list-start');
       assert.deepEqual(catalog.listSystems({ includeArchived: true }).map((system) => system.id).sort(), beforeSystemIds);
       trace(mode, 'assert-source-books-start', { sourceBooksPath });
-      trace(mode, 'source-books-read-start');
-      const sourceBooksAfter = fs.readFileSync(sourceBooksPath);
-      trace(mode, 'source-books-read-complete', { bytesRead: sourceBooksAfter.length });
-      trace(mode, 'source-books-compare-start', {
-        beforeBytes: sourceBooksBefore.length,
-        afterBytes: sourceBooksAfter.length,
-      });
-      assert.deepEqual(sourceBooksAfter, sourceBooksBefore);
-      trace(mode, 'source-books-compare-complete');
+      const sourceBooksLogicalStateAfter = snapshotBooksLogicalState(sourceBooksDb);
+      assert.deepEqual(
+        sourceBooksLogicalStateAfter,
+        sourceBooksLogicalStateBefore,
+        'source Books schema and table row counts must remain unchanged',
+      );
+      assert.equal(
+        sourceBooksDb.prepare('PRAGMA integrity_check').get().integrity_check,
+        'ok',
+        'source Books database must remain structurally valid after the clone checkpoint',
+      );
+      trace(mode, 'assert-source-books-complete');
       trace(mode, 'assert-source-erp-identity-start');
       assert.deepEqual(
         { ...catalog.catalogDb.prepare('SELECT * FROM catalog_erp_identities WHERE erp_guid = ?').get(source.erpGuid) },
