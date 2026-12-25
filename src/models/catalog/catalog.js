@@ -7058,6 +7058,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       expectedModuleGuid = null,
       targetModuleGuid = expectedModuleGuid,
       rebind = false,
+      invalidateSessions = false,
       label = 'database',
     }) => {
       const stageDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-identity-'));
@@ -7077,6 +7078,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         ).all().map((row) => row.name);
         stagedDb.exec('BEGIN IMMEDIATE;');
         try {
+          if (invalidateSessions && tables.includes('sessions')) {
+            stagedDb.prepare('DELETE FROM sessions').run();
+          }
           for (const tableName of tables) {
             const quotedTable = '"' + String(tableName).replaceAll('"', '""') + '"';
             const columns = stagedDb.prepare(`PRAGMA table_info(${quotedTable})`).all();
@@ -7669,6 +7673,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         targetModuleGuid: targetModuleGuidByType.get('books'),
         rebind: false,
         label: 'Books',
+        invalidateSessions: true,
       });
       erpDbBytes = transformSqliteIdentityBytes(erpDbBytes, {
         expectedErpGuid: targetGenerationPlan.erpGuid,
@@ -7968,6 +7973,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         targetModuleGuid: targetModuleGuidByType.get('books'),
         rebind: true,
         label: 'Books',
+        invalidateSessions: true,
       });
       erpDbBytes = transformSqliteIdentityBytes(erpDbBytes, {
         expectedErpGuid: sourceErpGuid,
