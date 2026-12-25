@@ -1584,6 +1584,13 @@ function openPipelineWizard({ mode = 'from_prod', prodSystemId = null } = {}) {
     delete els.pwCloneMode.dataset.userTouched;
   }
 
+  for (const stage of ['dev', 'test', 'prod']) {
+    const username = document.getElementById(`pw-bootstrap-${stage}-username`);
+    const password = document.getElementById(`pw-bootstrap-${stage}-password`);
+    if (username) username.value = '';
+    if (password) password.value = '';
+  }
+
   if (els.pwProdSource) {
     els.pwProdSource.innerHTML = sourceList.length
       ? sourceList
