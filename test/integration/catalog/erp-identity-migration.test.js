@@ -225,6 +225,15 @@ test('dry-run identity migration is read-only and reports archived records and F
       catalog_identity_schema_migrations: 1,
     });
     assert.deepEqual(plan.plannedSchemaChanges.rebuildTables, ['systems', 'erp_modules']);
+    assert.deepEqual(plan.plannedSchemaChanges.createIndexes, [
+      'idx_catalog_module_identities_erp',
+      'idx_systems_erp_guid_unique',
+    ]);
+    assert.deepEqual(plan.plannedForeignKeys, [
+      { table: 'systems', from: ['erp_guid'], parent: 'catalog_erp_identities', to: ['erp_guid'], onDelete: 'RESTRICT', onUpdate: 'RESTRICT' },
+      { table: 'erp_modules', from: ['module_guid', 'erp_guid', 'module_type'], parent: 'catalog_module_identities', to: ['module_guid', 'erp_guid', 'module_type'], onDelete: 'RESTRICT', onUpdate: 'RESTRICT' },
+    ]);
+
     assert.ok(plan.plannedSchemaChanges.createTriggers.includes('trg_catalog_module_identity_retire_operational_first'));
     assert.deepEqual(
       plan.dependencies.map((item) => [item.childTable, item.parentTable, item.from, item.to, item.onDelete]),
@@ -294,6 +303,23 @@ test('identity migration preserves all operational rows, child references, index
       'existing module GUIDs and their independently verified ownership are copied exactly',
     );
     assert.equal(db.prepare('SELECT origin_system_id FROM catalog_erp_identities').get().origin_system_id, 1);
+    assert.equal(db.prepare('SELECT erp_guid FROM catalog_erp_identities').get().erp_guid, ERP);
+    assert.deepEqual(
+      db.prepare('SELECT module_guid, erp_guid, module_type, lifecycle_state FROM catalog_module_identities ORDER BY module_type').all(),
+      [
+        { module_guid: BOOKS, erp_guid: ERP, module_type: 'books', lifecycle_state: 'ACTIVE' },
+        { module_guid: LEASES, erp_guid: ERP, module_type: 'leases', lifecycle_state: 'ACTIVE' },
+      ],
+    );
+    assert.equal(
+      db.prepare("SELECT COUNT(*) AS count FROM sqlite_master WHERE type = 'index' AND name = 'idx_catalog_module_identities_erp'").get().count,
+      1,
+    );
+    assert.deepEqual(
+      db.prepare('SELECT version, name FROM catalog_identity_schema_migrations').get(),
+      { version: 1, name: 'catalog-erp-module-identity-registry-v1' },
+    );
+
     assert.equal(db.prepare('SELECT lifecycle_state FROM catalog_erp_identities').get().lifecycle_state, 'ACTIVE');
     assert.equal(
       db.prepare('SELECT lifecycle_state FROM catalog_module_identities WHERE module_guid = ?').get(LEASES).lifecycle_state,
@@ -607,6 +633,33 @@ test('migration CLI defaults to read-only dry-run and apply requires a verified 
     assert.equal(fs.existsSync(quarantinedPath), true, 'the failed Catalog remains quarantined until recovery review');
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('migration refuses partial or inconsistent registry markers without mutation', () => {
+  const partial = makeDb();
+  try {
+    partial.exec('CREATE TABLE catalog_erp_identities (unexpected TEXT)');
+    const before = snapshot(partial);
+    assert.throws(
+      () => planCatalogErpIdentityMigrationV1(partial),
+      /partial registry state without a complete schema marker/
+    );
+    assert.deepEqual(snapshot(partial), before);
+  } finally {
+    partial.close();
+  }
+
+  const inconsistent = makeDb();
+  try {
+    applyCatalogErpIdentityMigrationV1(inconsistent, { now: '2026-12-25T12:00:00.000Z' });
+    inconsistent.prepare("UPDATE catalog_identity_schema_migrations SET name = 'wrong' WHERE version = 1").run();
+    assert.throws(
+      () => planCatalogErpIdentityMigrationV1(inconsistent),
+      /marker is missing or incompatible/
+    );
+  } finally {
+    inconsistent.close();
   }
 });
 
