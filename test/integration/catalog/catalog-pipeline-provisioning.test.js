@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createCatalog } from '../../../src/models/catalog/catalog.js';
+import { createTestCatalog as createCatalog } from '../../helpers/catalog-identity.js';
 
 test('Catalog provisionPipeline sets up DEV -> TEST -> PROD in one click from existing PROD or from scratch', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-pipe-prov-'));
@@ -72,9 +72,11 @@ test('Catalog provisionPipeline sets up DEV -> TEST -> PROD in one click from ex
       name: 'New Venture Pty Ltd',
       currency: 'AUD',
       accountingMethod: 'accrual',
-      prodAdminUsername: 'owneradmin',
-      prodAdminPassword: 'ProdLivePassword123',
-      sandboxPassword: 'SandboxPassword123',
+      bootstrapAdmins: {
+        dev: { username: 'scratch-dev-admin', password: 'ScratchDevPassword123!' },
+        test: { username: 'scratch-test-admin', password: 'ScratchTestPassword123!' },
+        prod: { username: 'scratch-prod-admin', password: 'ScratchProdPassword123!' },
+      },
     });
     assert.equal(res2.pipeline.name, 'New Venture Pty Ltd');
     assert.equal(res2.pipeline.stages.dev.environment, 'dev');
