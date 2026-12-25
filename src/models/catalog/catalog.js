@@ -10,6 +10,7 @@ import { createCatalogAuditEvents } from './audit-events.js';
 import { ensureCatalogPathClaimsSchema } from './path-claims-schema.js';
 import { createCatalogPathReservations, ensureCatalogPathReservationApiSchema } from './path-reservations.js';
 import { createImmutableRestorePlan } from './restore-plan.js';
+import { createRestoreStagePlan, writeRestoreStagePayloads, verifyRestoreStageInventory } from './restore-stage.js';
 import { createCatalogLegacyPathPlanner, ensureCatalogPathLegacySchema } from './legacy-path-claims.js';
 import { ensureCatalogPathProvisioningSchema } from './path-provisioning.js';
 import { ensureCatalogDeletionIntentSchema } from './deletion-intent-schema.js';
@@ -7082,7 +7083,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       return moduleType;
     };
 
-    const transformSqliteIdentityBytes = (bytes, {
+    const transformSqliteIdentityFile = (stagePath, {
       expectedErpGuid,
       targetErpGuid = expectedErpGuid,
       expectedModuleGuid = null,
@@ -7093,11 +7094,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       invalidateExternalIntegrations = false,
       label = 'database',
     }) => {
-      const stageDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-identity-'));
-      const stagePath = path.join(stageDir, 'staged.db');
       let stagedDb = null;
       try {
-        fs.writeFileSync(stagePath, bytes, { flag: 'wx', mode: 0o600 });
         if (label === 'ERP') {
           // #646 owns ERP metadata inspection and fail-closed identity checks.
           stagedDb = openErpDatabase(stagePath, { erpGuid: expectedErpGuid });
@@ -7251,13 +7249,21 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         if (String(integrity?.integrity_check || '').toLowerCase() !== 'ok') {
           throw new LedgerError('A staged restore database failed SQLite integrity verification.', 409, 'RESTORE_DATABASE_INTEGRITY_FAILED');
         }
-        try { stagedDb.exec('PRAGMA wal_checkpoint(TRUNCATE);'); } catch {}
+        const checkpoint = stagedDb.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get();
+        if (Number(checkpoint?.busy || 0) !== 0 ||
+            (Number(checkpoint?.log) >= 0 && Number(checkpoint?.checkpointed) !== Number(checkpoint?.log))) {
+          throw new LedgerError('A staged restore database could not fully checkpoint its SQLite journal.', 409, 'RESTORE_DATABASE_CHECKPOINT_FAILED');
+        }
         stagedDb.close();
         stagedDb = null;
-        return fs.readFileSync(stagePath);
+        for (const suffix of ['-wal', '-shm', '-journal']) {
+          if (fs.existsSync(stagePath + suffix)) {
+            throw new LedgerError('A staged restore database retained a SQLite sidecar after close.', 409, 'RESTORE_DATABASE_SIDECAR_REMAINS');
+          }
+        }
+        return stagePath;
       } finally {
         try { stagedDb?.close(); } catch {}
-        fs.rmSync(stageDir, { recursive: true, force: true });
       }
     };
 
@@ -7656,6 +7662,175 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
     const buildRestoreTrustTargets = (plan) => plan.trustTargets;
 
+    const prepareRestoreStage = ({
+      plan,
+      booksIdentity,
+      erpIdentity,
+      moduleIdentity,
+      ledgerName = null,
+      bootstrapCredentials = null,
+    }) => {
+      const stageParent = catalogStoragePath('restore-staging', 'Restore staging parent');
+      const stageRoot = catalogStoragePath(
+        'restore-staging/' + plan.operationId,
+        'Operation-owned restore staging root'
+      );
+      let stageRootCreated = false;
+      const auditStageTargets = (targets, optionalTargets = []) => {
+        const manifest = options.storageTrustAuditor?.auditTargets
+          ? options.storageTrustAuditor.auditTargets(targets, { optionalTargets })
+          : null;
+        if (options.requireStorageTrust === true
+          && !hasCompleteStorageTrustManifest(targets, optionalTargets, manifest)) {
+          throw new LedgerError('The restore staging paths are not covered by a complete Catalog storage trust manifest.', 409, 'RESTORE_STAGE_UNTRUSTED');
+        }
+        return manifest;
+      };
+      const cleanup = () => {
+        if (!stageRootCreated) return;
+        const inspectOwnedTree = (target, expectedType = null) => {
+          const stat = fs.lstatSync(target);
+          const isDirectory = stat.isDirectory();
+          if (stat.isSymbolicLink()
+            || (expectedType === 'directory' && !isDirectory)
+            || (expectedType === 'file' && !stat.isFile())
+            || (typeof process.getuid === 'function' && stat.uid !== process.getuid())
+            || (stat.mode & 0o777) !== (isDirectory ? 0o700 : 0o600)) {
+            throw new LedgerError('The operation-owned restore staging tree changed ownership, type or private mode; refusing cleanup.', 409, 'RESTORE_STAGE_CLEANUP_UNTRUSTED');
+          }
+          if (isDirectory) {
+            for (const name of fs.readdirSync(target)) inspectOwnedTree(path.join(target, name));
+          } else if (!stat.isFile()) {
+            throw new LedgerError('The operation-owned restore staging tree contains an unsupported filesystem object.', 409, 'RESTORE_STAGE_CLEANUP_UNTRUSTED');
+          }
+        };
+        inspectOwnedTree(stageRoot, 'directory');
+        fs.rmSync(stageRoot, { recursive: true, force: false });
+        stageRootCreated = false;
+      };
+
+      try {
+        // A prior operation's directory is never adopted, even if it appears
+        // private and has the expected operation-derived name.
+        auditStageTargets([stageParent, stageRoot], [stageParent, stageRoot]);
+        if (catalogPathExists(stageParent)) {
+          const parentStat = fs.lstatSync(stageParent);
+          if (parentStat.isSymbolicLink() || !parentStat.isDirectory()) {
+            throw new LedgerError('The Catalog restore staging parent is not a real directory.', 409, 'RESTORE_STAGE_PARENT_UNSAFE');
+          }
+        } else {
+          fs.mkdirSync(stageParent, { mode: 0o700 });
+        }
+        auditStageTargets([stageParent]);
+        fs.mkdirSync(stageRoot, { mode: 0o700 });
+        stageRootCreated = true;
+        auditStageTargets([stageParent, stageRoot]);
+
+        const stagePlan = createRestoreStagePlan(plan, {
+          dataDir: canonicalDataDir,
+          stageRoot,
+        });
+        writeRestoreStagePayloads(stagePlan, {
+          booksDbBytes: dbBytes,
+          erpDbBytes,
+          appDbEntries,
+          attachmentFiles,
+        });
+
+        // Migrations and restore-specific credential disposition operate only
+        // on the private staged Books database, never on the final target.
+        const stagedBooks = createDatabase(stagePlan.booksDbPath, {
+          attachmentsDir: stagePlan.attachmentsDir,
+          writeSetupTokenFile: false,
+          skipEnvInitialAdmin: true,
+        });
+        try {
+          const row = stagedBooks.prepare(
+            'SELECT id, name, currency, fiscal_year_start AS fiscalYearStart, ' +
+            'fiscal_year_end AS fiscalYearEnd, accounting_method AS accountingMethod, description ' +
+            'FROM ledgers ORDER BY id ASC LIMIT 1'
+          ).get();
+          if (!row) {
+            throw new LedgerError('Staged Books database does not contain a valid Entry bookkeeping ledger.', 400);
+          }
+          validatedLedgerMeta = row;
+          if (ledgerName !== null || bootstrapCredentials) {
+            stagedBooks.exec('BEGIN IMMEDIATE;');
+            try {
+              if (ledgerName !== null) {
+                stagedBooks.prepare('UPDATE ledgers SET name = ? WHERE id = 1').run(ledgerName);
+              }
+              if (bootstrapCredentials) {
+                applyFreshBootstrapCredentialDisposition(stagedBooks, bootstrapCredentials);
+              }
+              stagedBooks.exec('COMMIT;');
+            } catch (error) {
+              stagedBooks.exec('ROLLBACK;');
+              throw error;
+            }
+          }
+        } finally {
+          stagedBooks.close();
+        }
+
+        transformSqliteIdentityFile(stagePlan.booksDbPath, booksIdentity);
+        if (erpDbBytes !== null && stagePlan.erpDbPath) {
+          transformSqliteIdentityFile(stagePlan.erpDbPath, erpIdentity);
+        }
+        for (const entry of appDbEntries) {
+          const moduleType = sourceModuleForAppDir(entry.appDir);
+          const target = stagePlan.appTargets.find((item) => item.appDir === entry.appDir);
+          if (!target) {
+            throw new LedgerError('A satellite payload has no corresponding immutable staging target.', 409, 'RESTORE_STAGE_TARGET_MISSING');
+          }
+          transformSqliteIdentityFile(target.destPath, moduleIdentity(entry, moduleType));
+        }
+
+        const stageManifest = auditStageTargets(
+          stagePlan.trustTargets,
+          stagePlan.optionalTrustTargets
+        );
+        const inventory = verifyRestoreStageInventory(stagePlan, {
+          verifyDatabase: ({ path: databasePath, targetRole }) => {
+            const database = targetRole === 'erp-database'
+              ? openErpDatabase(databasePath, { erpGuid: plan.targetIdentity.erpGuid })
+              : new DatabaseSync(databasePath);
+            try {
+              const integrity = database.prepare('PRAGMA integrity_check').get();
+              if (String(integrity?.integrity_check || '').toLowerCase() !== 'ok') return false;
+              if (targetRole === 'books-database'
+                && !database.prepare("SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'ledgers'").get()) {
+                return false;
+              }
+              return true;
+            } finally {
+              database.close();
+            }
+          },
+        });
+        // The existing publication routines receive bytes only after the
+        // exact staged inventory and database checks have succeeded.
+        dbBytes = fs.readFileSync(stagePlan.booksDbPath);
+        if (erpDbBytes !== null && stagePlan.erpDbPath) {
+          erpDbBytes = fs.readFileSync(stagePlan.erpDbPath);
+        }
+        for (const entry of appDbEntries) {
+          const target = stagePlan.appTargets.find((item) => item.appDir === entry.appDir);
+          entry.data = fs.readFileSync(target.destPath);
+        }
+        for (let index = 0; index < attachmentFiles.length; index += 1) {
+          attachmentFiles[index].data = fs.readFileSync(stagePlan.attachmentPaths[index]);
+        }
+        return Object.freeze({ stageRoot, stagePlan, inventory, stageManifest, cleanup });
+      } catch (error) {
+        try { cleanup(); } catch (cleanupError) {
+          throw new AggregateError([error, cleanupError], 'Restore staging failed and its private workspace could not be safely removed.');
+        }
+        throw error;
+      }
+    };
+
+
     const ensureRestoreDirectory = (target, verifiedDirectories, createdDirectories, fencedMutation = null) => {
       const relative = path.relative(canonicalDataDir, target);
       if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) {
@@ -7979,44 +8154,49 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         throw new LedgerError('The backup identity does not match the ACTIVE target Catalog identity; overwrite is blocked.', 409, 'RESTORE_IDENTITY_MISMATCH');
       }
 
-      // Validate Books identity references as well as the ERP and satellite
-      // stores before the target context is closed or any target file changes.
-      dbBytes = transformSqliteIdentityBytes(dbBytes, {
-        expectedErpGuid: sourceErpGuid,
-        targetErpGuid: targetGenerationPlan.erpGuid,
-        expectedModuleGuid: sourceModuleGuidByType.get('books'),
-        targetModuleGuid: targetModuleGuidByType.get('books'),
-        rebind: false,
-        label: 'Books',
-        invalidateSessions: true,
-        invalidateApiTokens: true,
-        invalidateExternalIntegrations: true,
-      });
-      erpDbBytes = transformSqliteIdentityBytes(erpDbBytes, {
-        expectedErpGuid: targetGenerationPlan.erpGuid,
-        targetErpGuid: targetGenerationPlan.erpGuid,
-        rebind: false,
-        label: 'ERP',
-      });
-      for (const entry of appDbEntries) {
-        const moduleType = sourceModuleForAppDir(entry.appDir);
-        const moduleGuid = sourceModuleGuidByType.get(moduleType);
-        entry.data = transformSqliteIdentityBytes(entry.data, {
+      // Stage, migrate, transform and verify every payload before acquiring
+      // the publication claim or closing the active target context.
+      const restoreStage = prepareRestoreStage({
+        plan: restorePlan,
+        booksIdentity: {
+          expectedErpGuid: sourceErpGuid,
+          targetErpGuid: targetGenerationPlan.erpGuid,
+          expectedModuleGuid: sourceModuleGuidByType.get('books'),
+          targetModuleGuid: targetModuleGuidByType.get('books'),
+          rebind: false,
+          label: 'Books',
+          invalidateSessions: true,
+          invalidateApiTokens: true,
+          invalidateExternalIntegrations: true,
+        },
+        erpIdentity: {
+          expectedErpGuid: targetGenerationPlan.erpGuid,
+          targetErpGuid: targetGenerationPlan.erpGuid,
+          rebind: false,
+          label: 'ERP',
+        },
+        moduleIdentity: (entry, moduleType) => ({
           expectedErpGuid: sourceErpGuid,
           targetErpGuid: sourceErpGuid,
-          expectedModuleGuid: moduleGuid,
+          expectedModuleGuid: sourceModuleGuidByType.get(moduleType),
           targetModuleGuid: targetModuleGuidByType.get(moduleType),
           rebind: false,
           label: moduleType,
-        });
-      }
+        }),
+      });
 
-      const mutationClaim = pathReservations.acquireMutationClaim({
+      let mutationClaim;
+      try {
+        mutationClaim = pathReservations.acquireMutationClaim({
         generationId: targetGenerationPlan.generationId,
         erpGuid: targetGenerationPlan.erpGuid,
         ownerId: crypto.randomUUID(),
         mutationKind: 'restore_overwrite',
-      });
+        });
+      } catch (error) {
+        restoreStage.cleanup();
+        throw error;
+      }
       let restoreMutationStarted = false;
       const fencedMutation = (mutation) => {
         restoreMutationStarted = true;
@@ -8075,6 +8255,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           fencedMutation,
           notify: false,
         });
+        restoreStage.cleanup();
 
         // Re-open under the current fencing token, then commit metadata and
         // audit only while this same owner still holds the generation claim.
@@ -8119,6 +8300,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           mode: 'overwrite',
         };
       } catch (error) {
+        try { restoreStage.cleanup(); } catch { /* preserve the publication failure; manual repair remains fenced */ }
         try {
           if (restoreMutationStarted) {
             markMutationManualRepairWithRecovery(mutationClaim, 'RESTORE_OVERWRITE_PARTIAL_OR_AMBIGUOUS');
@@ -8323,6 +8505,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       throw error;
     }
 
+    let restoreStage;
     try {
       targetModuleGuidByType = new Map(
         ERP_MODULE_TYPES.map((moduleType) => [
@@ -8335,34 +8518,39 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           new Set(targetModuleGuidByType.values()).size !== ERP_MODULE_TYPES.length) {
         throw new LedgerError('The reserved restore generation has an incomplete or ambiguous module identity map.', 409, 'RESTORE_TARGET_IDENTITY_MAP_INVALID');
       }
-      dbBytes = transformSqliteIdentityBytes(dbBytes, {
-        expectedErpGuid: sourceErpGuid,
-        targetErpGuid: erpGuid,
-        expectedModuleGuid: sourceModuleGuidByType.get('books'),
-        targetModuleGuid: targetModuleGuidByType.get('books'),
-        rebind: true,
-        label: 'Books',
-        invalidateSessions: true,
-        invalidateApiTokens: true,
-        invalidateExternalIntegrations: true,
-      });
-      erpDbBytes = transformSqliteIdentityBytes(erpDbBytes, {
-        expectedErpGuid: sourceErpGuid,
-        targetErpGuid: erpGuid,
-        rebind: true,
-        label: 'ERP',
-      });
-      for (const entry of appDbEntries) {
-        const moduleType = sourceModuleForAppDir(entry.appDir);
-        entry.data = transformSqliteIdentityBytes(entry.data, {
+      restoreStage = prepareRestoreStage({
+        plan: restorePlan,
+        booksIdentity: {
+          expectedErpGuid: sourceErpGuid,
+          targetErpGuid: erpGuid,
+          expectedModuleGuid: sourceModuleGuidByType.get('books'),
+          targetModuleGuid: targetModuleGuidByType.get('books'),
+          rebind: true,
+          label: 'Books',
+          invalidateSessions: true,
+          invalidateApiTokens: true,
+          invalidateExternalIntegrations: true,
+        },
+        erpIdentity: {
+          expectedErpGuid: sourceErpGuid,
+          targetErpGuid: erpGuid,
+          rebind: true,
+          label: 'ERP',
+        },
+        moduleIdentity: (entry, moduleType) => ({
           expectedErpGuid: sourceErpGuid,
           targetErpGuid: erpGuid,
           expectedModuleGuid: sourceModuleGuidByType.get(moduleType),
           targetModuleGuid: targetModuleGuidByType.get(moduleType),
           rebind: true,
           label: moduleType,
-        });
-      }
+        }),
+        ledgerName: finalName,
+        bootstrapCredentials: {
+          username: bootstrapAdminUsername,
+          password: bootstrapAdminPassword,
+        },
+      });
     } catch (error) {
       cleanupProvisioningGeneration(provisioningReservation);
       throw error;
@@ -8381,27 +8569,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         createdFiles: createdRestoreFiles,
       });
 
-      // Open restored DB, ensure migrations, and sync ledger #1's name with finalName.
-      const db = createDatabase(dbPath, { attachmentsDir, writeSetupTokenFile: false, skipEnvInitialAdmin: true });
-      try {
-        db.prepare('UPDATE ledgers SET name = ? WHERE id = 1').run(finalName);
-        db.exec('BEGIN IMMEDIATE;');
-        try {
-          applyFreshBootstrapCredentialDisposition(db, {
-            username: bootstrapAdminUsername,
-            password: bootstrapAdminPassword,
-          });
-          db.exec('COMMIT;');
-        } catch (error) {
-          db.exec('ROLLBACK;');
-          throw error;
-        }
-      } finally {
-        db.close();
-      }
-      for (const sidecar of restorePlan.booksSidecars) {
-        if (fs.existsSync(sidecar) && !createdRestoreFiles.includes(sidecar)) createdRestoreFiles.push(sidecar);
-      }
+      // Books migrations, ledger naming and bootstrap credentials were completed
+      // and verified against the private stage before any final target write.
 
       // Finish all filesystem writes before publishing the Catalog system row.
       writeErpAndAppDbs(restorePlan, {
@@ -8410,6 +8579,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         createdDirectories: createdRestoreDirectories,
         createdFiles: createdRestoreFiles,
       });
+      restoreStage.cleanup();
 
       registered = registerExistingSystemFile({
         slug,
@@ -8453,6 +8623,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         mode: 'new',
       };
     } catch (err) {
+      try { restoreStage?.cleanup(); } catch (cleanupError) {
+        err = new AggregateError([err, cleanupError], 'Restore failed and its private staging workspace could not be safely removed.');
+      }
       closeSystemContext(slug);
       // Roll back only paths explicitly created by this restore attempt.
       // Keep physical cleanup best-effort so a failed unlink cannot bypass the
