@@ -110,7 +110,7 @@ test('restore-as-new rejects an ERP user-module grant with a mismatched module G
     const backup = catalog.backupSystemDatabase(source.id, 'admin');
     installTestCatalogIdentityRegistry(catalog);
 
-    const archive = rewriteDatabaseEntry(backup.buffer, 'erp.db', (db) => {
+    const archive = rewriteDatabaseEntry(backup.buffer, 'erp/erp.db', (db) => {
       db.prepare(
         `INSERT OR REPLACE INTO user_module_grants
           (user_id, module_type, module_guid, operational_role, is_module_admin)
