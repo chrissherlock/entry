@@ -79,6 +79,7 @@ import {
   ERP_MODULE_LABELS,
   ERP_MODULE_TYPES,
   openErpDatabase,
+  reserveNewErpDatabase,
 } from '../erp/erp-db.js';
 import { getSchemaVersion } from '../shared/migrations.js';
 import { createTraceStore } from '../diagnostics/trace-store.js';
@@ -2104,7 +2105,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     assertReservedDatabaseTargets(generation, 'erp-database', sys.erpDbFilename, null, null, allowedStates);
   }
 
-  function attachErpStoreToContext(ctx, sys) {
+  function attachErpStoreToContext(ctx, sys, { creationCapability = null } = {}) {
     if (!ctx || !sys || ctx.erpStore) return ctx;
     const generation = readSystemPathGeneration(sys);
     const { erpDir, erpDbPath } = getSystemPaths(sys);
@@ -2133,7 +2134,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       ].filter((sidecar) => !catalogPathExists(sidecar));
       let erpDb = null;
       try {
-        erpDb = openErpDatabase(erpDbPath);
+        erpDb = openErpDatabase(erpDbPath, {
+          erpGuid: sys.erpGuid,
+          systemSlug: sys.slug,
+          systemName: sys.name,
+          creationCapability,
+        });
         ctx.erpStore = createErpStore(erpDb, {
           erpGuid: sys.erpGuid,
           systemSlug: sys.slug,
@@ -3165,6 +3171,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     }
 
     let createPlan = null;
+    let erpCreationCapability = null;
     let db = null;
     let ctx = null;
     let provisioningReservation = null;
@@ -3267,7 +3274,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         ensureNewCatalogDirectory(moduleDirectory, createPlan.verifiedDirectories, createPlan.createdDirectories);
       }
       reserveNewCatalogDatabase(dbPath, createPlan.createdFiles);
-      reserveNewCatalogDatabase(erpDbPath, createPlan.createdFiles);
+      erpCreationCapability = reserveNewErpDatabase(erpDbPath, createPlan.createdFiles);
       db = createDatabase(dbPath, { attachmentsDir, writeSetupTokenFile: false, skipEnvInitialAdmin: true });
       // Apply global catalog regional defaults to the new system's system_settings
       db.prepare(
@@ -3496,7 +3503,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         provisioningReservation,
       });
 
-      attachErpStoreToContext(ctx, registered);
+      attachErpStoreToContext(ctx, registered, { creationCapability: erpCreationCapability });
       ctx.system = registered;
       pruneContextCache();
       contextCache.set(slug, { ctx, lastAccess: Date.now() });
@@ -4510,6 +4517,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     let erpDir = '';
     let erpDbPath = '';
     let clonePlan = null;
+    let erpCreationCapability = null;
     let tgtDb = null;
     let cloneCtx = null;
     let sourceUnmaskedAuditDetails = null;
@@ -4590,7 +4598,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       }
       fs.copyFileSync(srcDbPath, tgtDbPath, fs.constants.COPYFILE_EXCL);
       clonePlan.createdFiles.push(tgtDbPath);
-      reserveNewCatalogDatabase(erpDbPath, clonePlan.createdFiles);
+      erpCreationCapability = reserveNewErpDatabase(erpDbPath, clonePlan.createdFiles);
       let attachmentsCopied = 0;
       for (const entry of attachmentInventory) {
         if (entry.type !== 'file') continue;
@@ -4785,7 +4793,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       });
 
       cloneCtx = buildSystemContext(tgtDb, { taxOptions });
-      attachErpStoreToContext(cloneCtx, registered);
+      attachErpStoreToContext(cloneCtx, registered, { creationCapability: erpCreationCapability });
       cloneCtx.system = registered;
       pruneContextCache();
       contextCache.set(slug, { ctx: cloneCtx, lastAccess: Date.now() });
