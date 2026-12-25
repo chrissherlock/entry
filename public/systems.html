@@ -962,22 +962,16 @@
             <div id="sys-clone-users-list" class="system-access-grid" style="max-height: 150px; overflow-y: auto;">
               <span class="muted" style="font-size: 13px;">Loading source users…</span>
             </div>
-            <div class="field" style="margin-top: 10px;">
-              <label for="sys-clone-user-pw-mode">Migrated User Password Policy</label>
-              <select id="sys-clone-user-pw-mode">
-                <option value="preserve_force_change">Keep migrated users' existing passwords (prompt to change on first sign-in)</option>
-                <option value="temp_password_force_change">Set a temporary password (prompt to change on first sign-in)</option>
-              </select>
-            </div>
-            <label class="toggle-inline" style="margin-top: 6px; font-size: 13px;">
-              <input type="checkbox" id="sys-clone-disable-until-confirmed" />
-              <span>Disable migrated users until confirmed by an Admin in the target system</span>
-            </label>
+            <p class="field-hint" style="margin-top: 10px;">Copied user accounts are retained for historical references but remain disabled; their existing password hashes are discarded.</p>
+          </div>
+          <div class="field">
+            <label for="sys-clone-bootstrap-username">New Bootstrap Administrator Username</label>
+            <input id="sys-clone-bootstrap-username" type="text" minlength="3" maxlength="80" pattern="\\S+" value="admin" required autocomplete="off" />
           </div>
           <div class="field" id="sys-clone-password-wrap">
-            <label for="sys-clone-password" id="sys-clone-password-label">Temporary Onboarding / Sandbox Password (min 8 chars)</label>
-            <input id="sys-clone-password" type="password" maxlength="128" placeholder="Enter clone password" />
-            <span class="field-hint" id="sys-clone-password-hint">Users will be prompted to change this password on first sign-in.</span>
+            <label for="sys-clone-password" id="sys-clone-password-label">New Bootstrap Administrator Password (8–128 characters)</label>
+            <input id="sys-clone-password" type="password" minlength="8" maxlength="128" placeholder="Enter new bootstrap password" required autocomplete="new-password" />
+            <span class="field-hint" id="sys-clone-password-hint">Only this newly provisioned administrator can sign in initially. Re-enable copied accounts after reviewing them.</span>
           </div>
         </div>
         <div class="modal-footer">
