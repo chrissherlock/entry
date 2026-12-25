@@ -572,6 +572,15 @@ test('AC-06.01/06.02: restore-as-new and same-tenant overwrite never retain arch
       sourceContext.auth.authenticateServiceToken(archivedServiceToken.token),
       'source service token must be valid before backup',
     );
+    const integrationId = Number(sourceContext.db.prepare(
+      `INSERT INTO integrations (slug, name, application_name, owner_entity, capability_tier, permissions_json)
+       VALUES ('restore-connector', 'Restore Connector', 'External ERP', 'test-entity', 'command', '["ledger.view"]')`
+    ).run().lastInsertRowid);
+    const ledgerId = Number(sourceContext.db.prepare('SELECT id FROM ledgers ORDER BY id LIMIT 1').get().id);
+    const webhookId = Number(sourceContext.db.prepare(
+      `INSERT INTO webhook_subscriptions (ledger_id, name, target_url, event_types_json, signing_secret, previous_signing_secret)
+       VALUES (?, 'Restore Webhook', 'https://receiver.example.test/events', '["*"]', 'whsec_archived_current', 'whsec_archived_previous')`
+    ).run(ledgerId).lastInsertRowid);
     const backup = catalog.backupSystemDatabase(source.id, 'admin');
 
     const restored = catalog.restoreSystemFromZip(
@@ -600,6 +609,20 @@ test('AC-06.01/06.02: restore-as-new and same-tenant overwrite never retain arch
       0,
       'restore-as-new target must start without archived API tokens',
     );
+    assert.equal(
+      restoredContext.db.prepare('SELECT is_disabled FROM integrations WHERE id = ?').get(integrationId)?.is_disabled,
+      1,
+      'restore-as-new must keep archived integration principals disabled',
+    );
+    const restoredWebhook = restoredContext.db.prepare(
+      'SELECT is_active, signing_secret, previous_signing_secret FROM webhook_subscriptions WHERE id = ?'
+    ).get(webhookId);
+    assert.deepEqual(
+      restoredWebhook && { ...restoredWebhook },
+      { is_active: 0, signing_secret: '', previous_signing_secret: '' },
+      'restore-as-new must deactivate archived webhook subscriptions and discard both signing secrets',
+    );
+
 
     const liveTargetSession = sourceContext.auth.createSession(sourceAdmin.id, 'operator');
     assert.ok(sourceContext.auth.getSessionUser(liveTargetSession.token), 'target session must be valid before overwrite');
@@ -649,6 +672,19 @@ test('AC-06.01/06.02: restore-as-new and same-tenant overwrite never retain arch
       overwrittenContext.db.prepare('SELECT COUNT(*) AS count FROM api_tokens').get().count,
       0,
       'overwritten target must not retain archived or pre-replacement API tokens',
+    );
+    assert.equal(
+      overwrittenContext.db.prepare('SELECT is_disabled FROM integrations WHERE id = ?').get(integrationId)?.is_disabled,
+      1,
+      'same-tenant overwrite must not activate archived integration authority',
+    );
+    const overwrittenWebhook = overwrittenContext.db.prepare(
+      'SELECT is_active, signing_secret, previous_signing_secret FROM webhook_subscriptions WHERE id = ?'
+    ).get(webhookId);
+    assert.deepEqual(
+      overwrittenWebhook && { ...overwrittenWebhook },
+      { is_active: 0, signing_secret: '', previous_signing_secret: '' },
+      'same-tenant overwrite must not restore archived webhook signing secrets',
     );
   } finally {
     await catalog?.closeAll();
