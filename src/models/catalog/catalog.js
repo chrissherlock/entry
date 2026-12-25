@@ -6261,7 +6261,22 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   }
 
   function replayDeletionResult(replay) {
-    return { ...replay.result, operationAlreadyCommitted: true };
+    const statuses = catalogDb.prepare(
+      'SELECT status FROM catalog_cleanup_jobs WHERE operation_id = ? ORDER BY cleanup_job_id'
+    ).all(replay.operationId).map((row) => row.status);
+    if (!statuses.length) {
+      throw new LedgerError('The committed deletion operation has no durable cleanup jobs.', 500, 'DELETION_OPERATION_JOBS_MISSING');
+    }
+    const cleanupStatus = statuses.every((status) => status === 'COMPLETED')
+      ? 'COMPLETED'
+      : statuses.includes('MANUAL_REPAIR')
+        ? 'MANUAL_REPAIR'
+        : statuses.includes('RUNNING')
+          ? 'RUNNING'
+          : statuses.includes('RETRY_WAIT')
+            ? 'RETRY_WAIT'
+            : 'PENDING';
+    return { ...replay.result, cleanupStatus, operationAlreadyCommitted: true };
   }
 
   function deleteSystem(id, actorUsername = 'admin', requestContext = {}) {
