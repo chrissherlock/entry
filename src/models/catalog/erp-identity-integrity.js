@@ -269,7 +269,23 @@ export function inspectCatalogErpIdentityIntegrity(catalogDb) {
  * read-only integrity report.
  */
 export function inspectExistingCatalogBeforeWritableOpen(catalogDbPath) {
-  if (!fs.existsSync(catalogDbPath)) return null;
+  // Atomically claim first provisioning. A separate existsSync() check leaves
+  // a race in which another process can create a database after the check and
+  // before the caller opens it writable without inspection.
+  try {
+    const fd = fs.openSync(catalogDbPath, 'wx', 0o600);
+    fs.closeSync(fd);
+    return null;
+  } catch (error) {
+    if (error?.code !== 'EEXIST') throw error;
+  }
+
+  // Refuse symlinks and non-regular objects rather than following an
+  // unexpected Catalog path. DATA_DIR is separately required to be trusted.
+  const stat = fs.lstatSync(catalogDbPath);
+  if (stat.isSymbolicLink() || !stat.isFile()) {
+    throw new Error('Existing Catalog path is not a regular file; refusing writable startup.');
+  }
 
   const db = new DatabaseSync(catalogDbPath, { readOnly: true });
   try {
