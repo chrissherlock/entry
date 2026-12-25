@@ -142,6 +142,19 @@ test('restore plan rejects incomplete database sidecars and duplicate targets', 
   assert.throws(() => createImmutableRestorePlan(duplicateTarget), /duplicate database and sidecar target paths/);
 });
 
+test('restore plan requires complete module generation claims and pre-restore metadata', () => {
+  const missingModuleClaim = fixture();
+  missingModuleClaim.claimInventory = missingModuleClaim.claimInventory.filter(
+    (claim) => claim.targetRole !== 'module-database-wal'
+  );
+  missingModuleClaim.targetClaims = missingModuleClaim.claimInventory;
+  assert.throws(() => createImmutableRestorePlan(missingModuleClaim), /missing a generation claim/);
+
+  const missingMetadata = fixture();
+  missingMetadata.metadata.before = null;
+  assert.throws(() => createImmutableRestorePlan(missingMetadata), /pre-restore Catalog metadata/);
+});
+
 test('overwrite restore plan requires recovery destinations for every database, sidecar, attachments and metadata target', () => {
   const incomplete = fixture();
   incomplete.recoveryDestinations = incomplete.recoveryDestinations.filter((item) => item.targetPath !== '/data/apps/loans/acme.db-wal');
