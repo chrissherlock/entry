@@ -100,6 +100,41 @@ test('restore-as-new verifies and rebinds Books ERP and owner-module identity re
 });
 
 
+
+test('restore-as-new rejects an ERP user-module grant with a mismatched module GUID', async () => {
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-grant-mismatch-')));
+  let catalog = null;
+  try {
+    catalog = createTestCatalog(dataDir, { skipAutoSeed: true });
+    const source = catalog.createSystem({ name: 'Grant Identity Source', provisionModulesNow: false }, 'admin');
+    const backup = catalog.backupSystemDatabase(source.id, 'admin');
+    installTestCatalogIdentityRegistry(catalog);
+
+    const archive = rewriteDatabaseEntry(backup.buffer, 'erp.db', (db) => {
+      db.prepare(
+        `INSERT OR REPLACE INTO user_module_grants
+          (user_id, module_type, module_guid, operational_role, is_module_admin)
+         VALUES (1, 'books', ?, 'owner', 1)`
+      ).run('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+    });
+    const beforeCount = catalog.listSystems({ includeArchived: true }).length;
+
+    assert.throws(
+      () => catalog.restoreSystemFromZip(
+        archive,
+        { operation: 'restore_as_new', nameOverride: 'Grant Identity Rejected' },
+        'admin'
+      ),
+      (error) => error.code === 'RESTORE_MODULE_IDENTITY_MISMATCH'
+    );
+    assert.equal(catalog.listSystems({ includeArchived: true }).length, beforeCount);
+    assert.equal(catalog.getSystemBySlug('grant-identity-rejected'), null);
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
 test('restore-as-new rejects a satellite database module GUID that disagrees with the manifest', async () => {
   const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-module-mismatch-')));
   let catalog = null;
