@@ -132,6 +132,17 @@ Execute each issue's acceptance contract sequentially, in the order authored in 
 
 A safety or data-integrity concern may require a bounded containment action before the normal sequence continues. Record the reason and resume at the earliest incomplete gate. The live progress dashboard must make the current execution position and approved exceptions clear.
 
+### Execution-ready acceptance gates and efficient verification (mandatory)
+
+When creating, restructuring or executing acceptance criteria:
+- Each granular gate must state its objective, bounded scope, dependencies, verification method and required evidence. Shared details may be stated once at the parent group.
+- Split only materially independent outcomes (different behaviour, ownership, dependencies or verification); keep coherent invariants together. Never manufacture per-file/per-test gates or inflate the progress denominator.
+- Before implementation, plan the inspection boundary, likely changes, existing and missing tests, dependencies, available execution capability and evidence required.
+- Inspect coherent consecutive gates as a batch, identify coverage gaps together, and batch related implementation where safe. Preserve authored order and independent evidence/status for every gate.
+- Prefer a single focused verification run for a coherent batch. Complete agent-accessible work before requesting user execution; hand off only genuinely unavailable local/platform/device execution.
+- Keep implementation, review, execution and verification distinct. Authored code/tests and source review are not execution evidence.
+- If gate wording or granularity changes, update Acceptance criteria and the live progress dashboard together. Follow the canonical issue standard's Execution-ready acceptance gates and efficient verification section.
+
 ### Acceptance-criteria checkbox synchronisation and closure gate (mandatory)
 
 The Acceptance criteria checklist and live progress dashboard are separate views of the same acceptance contract. Keep them synchronised throughout execution, not merely at closure.
