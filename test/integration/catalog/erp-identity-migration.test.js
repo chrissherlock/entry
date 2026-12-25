@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import {
   applyCatalogErpIdentityMigrationV1,
+  assertCatalogIdentitySchemaV1,
+  ensureCatalogErpModulesCompatibilityV1,
   planCatalogErpIdentityMigrationV1,
 } from '../../../src/models/catalog/erp-identity-migration.js';
 
@@ -118,6 +120,45 @@ function makeDb() {
   return db;
 }
 
+function downgradeModuleTypeCheck(db, legacyTypes = ['books', 'leases', 'loans', 'stock', 'payroll']) {
+  const table = db.prepare(
+    "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'erp_modules'"
+  ).get();
+  const columns = db.prepare('PRAGMA table_xinfo("erp_modules")').all()
+    .filter((column) => Number(column.hidden || 0) === 0)
+    .map((column) => column.name);
+  const objects = db.prepare(
+    "SELECT sql FROM sqlite_master WHERE tbl_name = 'erp_modules' AND type IN ('index', 'trigger') AND sql IS NOT NULL ORDER BY CASE type WHEN 'index' THEN 0 ELSE 1 END, name"
+  ).all();
+  const sequence = db.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'erp_modules'").get()?.seq || 0;
+  const legacyCheck = `CHECK (module_type IN (${legacyTypes.map((value) => `'${value}'`).join(', ')}))`;
+  const legacySql = table.sql
+    .replace(/^CREATE TABLE\\s+erp_modules\\b/i, 'CREATE TABLE erp_modules_legacy')
+    .replace(/CHECK\\s*\\(\\s*module_type\\s+IN\\s*\\([^)]*\\)\\s*\\)/i, legacyCheck);
+
+  db.exec('PRAGMA foreign_keys = OFF');
+  try {
+    db.exec('BEGIN IMMEDIATE');
+    db.exec(legacySql);
+    const columnList = columns.map((column) => '"' + column.replaceAll('"', '""') + '"').join(', ');
+    db.exec(`INSERT INTO erp_modules_legacy (${columnList}) SELECT ${columnList} FROM erp_modules`);
+    db.exec('DROP TABLE erp_modules');
+    db.exec('ALTER TABLE erp_modules_legacy RENAME TO erp_modules');
+    for (const object of objects) db.exec(object.sql);
+    const currentSequence = db.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'erp_modules'").get()?.seq || 0;
+    const nextSequence = Math.max(Number(sequence), Number(currentSequence));
+    if (nextSequence > 0) {
+      db.prepare("UPDATE sqlite_sequence SET seq = ? WHERE name = 'erp_modules'").run(nextSequence);
+    }
+    db.exec('COMMIT');
+  } catch (error) {
+    if (db.isTransaction) db.exec('ROLLBACK');
+    throw error;
+  } finally {
+    db.exec('PRAGMA foreign_keys = ON');
+  }
+}
+
 function snapshot(db) {
   const tables = ['systems', 'erp_modules', 'change_packages', 'promotion_history', 'trigger_events'];
   const rows = Object.fromEntries(tables.map((table) => [
@@ -229,6 +270,69 @@ test('identity migration preserves all operational rows, child references, index
       VALUES ('next-system', 'Next System', 'next.db', 'next', ?, 'erps/next/erp.db', ?)
     `).run(ERP, CREATED);
     assert.equal(Number(nextSystem.lastInsertRowid), 41);
+  } finally {
+    db.close();
+  }
+});
+
+test('module compatibility rebuild expands legacy CHECK without losing path columns, indexes or triggers', () => {
+  const db = makeDb();
+  try {
+    db.prepare('UPDATE erp_modules SET path_generation_id = ? WHERE id = 1').run('legacy-module-generation');
+    const beforeRows = db.prepare('SELECT * FROM erp_modules ORDER BY id').all();
+    downgradeModuleTypeCheck(db);
+    assert.equal(ensureCatalogErpModulesCompatibilityV1(db), true);
+    const afterRows = db.prepare('SELECT * FROM erp_modules ORDER BY id').all();
+    assert.deepEqual(afterRows, beforeRows);
+    assert.ok(db.prepare('PRAGMA table_info("erp_modules")').all().some((column) => column.name === 'path_generation_id'));
+    assert.equal(db.prepare('SELECT path_generation_id FROM erp_modules WHERE id = 1').get().path_generation_id, 'legacy-module-generation');
+    const sql = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'erp_modules'").get().sql;
+    for (const moduleType of ['treasury', 'payables', 'receivables', 'tax', 'assets', 'projects', 'investments']) {
+      assert.ok(sql.includes(`'${moduleType}'`), `expanded CHECK includes ${moduleType}`);
+    }
+    for (const name of ['idx_erp_modules_erp_guid', 'idx_test_module_type']) {
+      assert.ok(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?").get(name));
+    }
+    for (const name of ['trg_test_modules_update']) {
+      assert.ok(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = ?").get(name));
+    }
+    db.prepare(`
+      INSERT INTO erp_modules
+        (module_guid, erp_guid, module_type, display_name, status, db_filename, created_at, updated_at)
+      VALUES ('dddddddd-dddd-4ddd-8ddd-dddddddddddd', ?, 'treasury', 'Treasury', 'active', 'treasury.db', ?, ?)
+    `).run(ERP, CREATED, CREATED);
+    assert.equal(db.prepare("SELECT module_type FROM erp_modules WHERE module_type = 'treasury'").get().module_type, 'treasury');
+  } finally {
+    db.close();
+  }
+});
+
+test('module compatibility rebuild preserves installed identity FK and operational guards', () => {
+  const db = makeDb();
+  try {
+    applyCatalogErpIdentityMigrationV1(db, { now: '2026-12-25T12:00:00.000Z' });
+    db.prepare('UPDATE erp_modules SET path_generation_id = ? WHERE id = 1').run('identity-module-generation');
+    downgradeModuleTypeCheck(db);
+    assert.equal(ensureCatalogErpModulesCompatibilityV1(db), true);
+    const verification = assertCatalogIdentitySchemaV1(db);
+    assert.equal(verification.modules, 2);
+    assert.equal(db.prepare('SELECT path_generation_id FROM erp_modules WHERE id = 1').get().path_generation_id, 'identity-module-generation');
+    assert.equal(db.prepare('PRAGMA foreign_key_check').all().length, 0);
+    assert.equal(
+      db.prepare("SELECT COUNT(*) AS count FROM pragma_foreign_key_list('erp_modules') WHERE [table] = 'catalog_module_identities'").get().count,
+      3,
+    );
+    db.prepare(`
+      INSERT INTO catalog_module_identities
+        (module_guid, erp_guid, module_type, created_at, lifecycle_state, tombstoned_at)
+      VALUES ('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', ?, 'treasury', ?, 'ACTIVE', NULL)
+    `).run(ERP, CREATED);
+    db.prepare(`
+      INSERT INTO erp_modules
+        (module_guid, erp_guid, module_type, display_name, status, db_filename, created_at, updated_at)
+      VALUES ('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', ?, 'treasury', 'Treasury', 'active', 'treasury.db', ?, ?)
+    `).run(ERP, CREATED, CREATED);
+    assert.equal(assertCatalogIdentitySchemaV1(db).modules, 3);
   } finally {
     db.close();
   }
