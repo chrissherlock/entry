@@ -10,6 +10,7 @@ import { createCatalogAuditEvents } from './audit-events.js';
 import { ensureCatalogPathClaimsSchema } from './path-claims-schema.js';
 import { createCatalogPathReservations, ensureCatalogPathReservationApiSchema } from './path-reservations.js';
 import { createImmutableRestorePlan } from './restore-plan.js';
+import { createAndVerifyRestoreRecoverySnapshot } from './restore-recovery.js';
 import { createRestoreStagePlan, writeRestoreStagePayloads, verifyRestoreStageInventory } from './restore-stage.js';
 import { createCatalogLegacyPathPlanner, ensureCatalogPathLegacySchema } from './legacy-path-claims.js';
 import { ensureCatalogPathProvisioningSchema } from './path-provisioning.js';
@@ -8326,6 +8327,16 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         if (options.requireStorageTrust === true
           && !hasCompleteStorageTrustManifest(restoreTrustTargets, restorePlan.optionalTrustTargets, refreshedRestoreManifest)) {
           throw new Error('Catalog restore destinations changed or became untrusted after closing the target context.');
+        }
+        // Capture and independently verify every pre-restore target object only
+        // after the context is closed and the final trust audit succeeds, but
+        // before the first database, sidecar or attachment target is changed.
+        const recoverySnapshot = createAndVerifyRestoreRecoverySnapshot({
+          plan: restorePlan,
+          metadata: restorePlan.metadata.before,
+        });
+        if (!recoverySnapshot || recoverySnapshot.manifestSha256.length !== 64) {
+          throw new Error('The complete overwrite recovery snapshot was not verified.');
         }
         const verifiedRestoreDirectories = refreshedRestoreManifest?.manifest
           ? new Set(refreshedRestoreManifest.manifest
