@@ -84,6 +84,10 @@ function assertCatalogFile(catalogPath) {
 function assertBackupPath(catalogPath, backupPath) {
   const resolved = path.resolve(backupPath);
   const catalogDirectory = path.dirname(catalogPath);
+  const lexicalRelative = path.relative(catalogDirectory, resolved);
+  if (lexicalRelative === '' || (!lexicalRelative.startsWith('..' + path.sep) && lexicalRelative !== '..' && !path.isAbsolute(lexicalRelative))) {
+    throw new Error('Backup path must be outside the Catalog directory.');
+  }
   if (fs.existsSync(resolved)) throw new Error('Backup path already exists; refusing to overwrite it.');
   fs.mkdirSync(path.dirname(resolved), { recursive: true, mode: 0o700 });
   const realCatalogDirectory = fs.realpathSync(catalogDirectory);
