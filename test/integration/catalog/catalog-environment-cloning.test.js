@@ -14,7 +14,7 @@ function assertFreshRegisteredIdentity(catalog, source, target) {
   const targetErp = catalog.catalogDb.prepare(
     'SELECT erp_guid, lifecycle_state, origin_system_id FROM catalog_erp_identities WHERE erp_guid = ?'
   ).get(target.erpGuid);
-  assert.deepEqual(sourceErp, {
+  assert.deepEqual({ ...sourceErp }, {
     erp_guid: source.erpGuid,
     lifecycle_state: 'ACTIVE',
     origin_system_id: source.id,
@@ -226,6 +226,11 @@ test('clone-as-new rejects archived sources before provisioning a target', async
 
   const source = catalog.createSystem({
     name: 'Archived Clone Source',
+    provisionModulesNow: false,
+  });
+  // Keep another active bookkeeping system so Catalog permits archiving the source.
+  catalog.createSystem({
+    name: 'Active Clone Control System',
     provisionModulesNow: false,
   });
   catalog.setSystemArchived(source.id, true, 'admin');
