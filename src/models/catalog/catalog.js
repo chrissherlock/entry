@@ -2388,12 +2388,23 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   }
 
   function rollbackNewCatalogPaths(createdFiles, createdDirectories) {
-    for (const file of [...createdFiles].reverse()) fs.rmSync(file, { force: true });
+    // Best-effort physical cleanup must never prevent the caller from running
+    // its generation-level cleanup. That second phase verifies every reserved
+    // claim and records manual_repair when an owned path cannot be removed.
+    for (const file of [...createdFiles].reverse()) {
+      try {
+        fs.rmSync(file, { force: true });
+      } catch {
+        // Preserve the original operation failure; generation cleanup records
+        // whether this path still requires manual repair.
+      }
+    }
     for (const directory of [...createdDirectories].reverse()) {
       try {
         fs.rmdirSync(directory);
       } catch {
         // Remove only directories created by this attempt, and only when empty.
+        // Generation cleanup records any directory that remains.
       }
     }
   }
