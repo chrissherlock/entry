@@ -342,7 +342,7 @@ export function restoreRestoreRecoverySnapshot(snapshot, {
       try {
         mutate(() => fs.renameSync(temporaryPath, record.targetPath));
       } catch (error) {
-        try { fs.rmSync(temporaryPath, { force: true }); } catch { /* preserve rename failure */ }
+        try { mutate(() => fs.rmSync(temporaryPath, { force: true })); } catch { /* preserve rename failure; caller fences uncertain rollback */ }
         throw error;
       }
       continue;
