@@ -54,8 +54,14 @@ export function createImmutableRestorePlan(input) {
   requireText(input.source?.erpGuid, 'the source ERP identity');
   requireText(input.target?.slug, 'the target slug');
   requireText(input.target?.erpGuid, 'the target ERP identity');
+  if (!input.metadata?.target || typeof input.metadata.target !== 'object') {
+    throw new TypeError('Restore plan requires the intended Catalog metadata state.');
+  }
   if (input.operation === 'overwrite_same_tenant') {
     requireText(input.metadata?.recoveryPath, 'the metadata recovery destination');
+    if (!input.metadata.before || typeof input.metadata.before !== 'object') {
+      throw new TypeError('Overwrite restore requires a snapshot of the pre-restore Catalog metadata.');
+    }
   }
 
   if (!Array.isArray(input.databases) || !Array.isArray(input.claimInventory)
