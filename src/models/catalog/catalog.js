@@ -101,7 +101,7 @@ import { openTaxDatabase } from '../../../apps/tax/db.js';
 import { openAssetsDatabase } from '../../../apps/assets/db.js';
 import { openProjectsDatabase } from '../../../apps/projects/db.js';
 import { openInvestmentsDatabase } from '../../../apps/investments/db.js';
-import { deidentifySystemDatabase } from './deidentify.js';
+import { deidentifySystemDatabase, invalidateExternalIntegrationState } from './deidentify.js';
 import { inspectCatalogErpIdentityIntegrity, inspectExistingCatalogBeforeWritableOpen } from './erp-identity-integrity.js';
 import { assertCatalogIdentitySchemaV1, ensureCatalogErpModulesCompatibilityV1 } from './erp-identity-migration.js';
 import { assertSafeZipEntry } from '../../security/file-hardening.js';
@@ -4883,6 +4883,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           } catch {
             // table may not exist on legacy DBs
           }
+          invalidateExternalIntegrationState(tgtDb);
           const clonedUsers = tgtDb
             .prepare('SELECT id, role, admin_role AS adminRole, is_disabled AS isDisabled FROM users ORDER BY id ASC')
             .all();
@@ -7060,6 +7061,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       rebind = false,
       invalidateSessions = false,
       invalidateApiTokens = false,
+      invalidateExternalIntegrations = false,
       label = 'database',
     }) => {
       const stageDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-identity-'));
@@ -7084,6 +7086,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           }
           if (invalidateApiTokens && tables.includes('api_tokens')) {
             stagedDb.prepare('DELETE FROM api_tokens').run();
+          }
+          if (invalidateExternalIntegrations) {
+            invalidateExternalIntegrationState(stagedDb);
           }
           for (const tableName of tables) {
             const quotedTable = '"' + String(tableName).replaceAll('"', '""') + '"';
@@ -7679,6 +7684,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         label: 'Books',
         invalidateSessions: true,
         invalidateApiTokens: true,
+        invalidateExternalIntegrations: true,
       });
       erpDbBytes = transformSqliteIdentityBytes(erpDbBytes, {
         expectedErpGuid: targetGenerationPlan.erpGuid,
@@ -7980,6 +7986,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         label: 'Books',
         invalidateSessions: true,
         invalidateApiTokens: true,
+        invalidateExternalIntegrations: true,
       });
       erpDbBytes = transformSqliteIdentityBytes(erpDbBytes, {
         expectedErpGuid: sourceErpGuid,
