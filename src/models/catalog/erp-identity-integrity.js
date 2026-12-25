@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+
 /**
  * Read-only integrity inspection for the Catalog ERP/module identity registry.
  *
@@ -241,4 +244,44 @@ export function inspectCatalogErpIdentityIntegrity(catalogDb) {
     summary,
     findings,
   };
+}
+
+
+/**
+ * Inspect an existing Catalog before its writable connection is opened.
+ * A missing file is the only first-provisioning case. Existing but incomplete,
+ * unreadable or conflicted databases fail closed without creating sidecars.
+ *
+ * @returns {object|null} null for a genuinely absent Catalog; otherwise the
+ * read-only integrity report.
+ */
+export function inspectExistingCatalogBeforeWritableOpen(catalogDbPath) {
+  if (!fs.existsSync(catalogDbPath)) return null;
+
+  const db = new DatabaseSync(catalogDbPath, { readOnly: true });
+  try {
+    db.exec('PRAGMA query_only = ON');
+    const tables = new Set(db.prepare(
+      "SELECT name FROM sqlite_master WHERE type = 'table'"
+    ).all().map((row) => row.name));
+    for (const table of ['systems', 'erp_modules']) {
+      if (!tables.has(table)) {
+        throw new Error(
+          `Existing Catalog is missing required identity-inspection table "${table}"; refusing writable startup.`
+        );
+      }
+    }
+
+    const report = inspectCatalogErpIdentityIntegrity(db);
+    if (!report.healthy) {
+      const summary = JSON.stringify(report.summary);
+      const findings = JSON.stringify(report.findings);
+      throw new Error(
+        `Catalog ERP identity preflight failed; startup mutations are blocked. Summary: ${summary}. Findings: ${findings}`
+      );
+    }
+    return report;
+  } finally {
+    db.close();
+  }
 }
