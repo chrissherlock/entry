@@ -18,6 +18,7 @@ test('Issue #783: restore-overwrite rejects a cleanup-pending generation before 
     const source = cat.createSystem({ name: 'Pending Cleanup Source', provisionModulesNow: false }, 'admin');
     const target = cat.createSystem({ name: 'Pending Cleanup Target', provisionModulesNow: false }, 'admin');
     const backup = cat.backupSystemDatabase(source.id, 'admin');
+    installTestCatalogIdentityRegistry(cat);
     const targetDbPath = path.join(dataDir, 'systems', target.dbFilename);
     const original = fs.readFileSync(targetDbPath);
 
