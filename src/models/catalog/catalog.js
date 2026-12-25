@@ -4975,7 +4975,6 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         deidentifySummary = measureClonePhase('deidentificationMs', () =>
           deidentifySystemDatabase(tgtDb, {
             sourceName: source.name,
-            devPassword: effectiveDevPassword,
             actorUsername,
           })
         );
