@@ -181,8 +181,8 @@ function ensureStageDirectory(stageRoot, target, createdDirectories) {
       if (error.code !== 'ENOENT') throw error;
     }
     if (stat) {
-      if (stat.isSymbolicLink() || !stat.isDirectory()) {
-        throw new TypeError('Restore staging directory is not a real directory.');
+      if (stat.isSymbolicLink() || !stat.isDirectory() || !createdDirectories.includes(current)) {
+        throw new TypeError('Restore staging directory is pre-existing, unowned or not a real directory.');
       }
       continue;
     }
@@ -248,10 +248,26 @@ export function writeRestoreStagePayloads(stagePlan, {
     throw new TypeError('Restore staging plan contains duplicate materialisation paths.');
   }
 
-  for (const item of destinations) {
-    ensureStageDirectory(stageRoot, path.dirname(item.path), createdDirectories);
-    fs.writeFileSync(item.path, item.bytes, { flag: 'wx', mode: 0o600 });
-    createdFiles.push(item.path);
+  try {
+    for (const item of destinations) {
+      ensureStageDirectory(stageRoot, path.dirname(item.path), createdDirectories);
+      const descriptor = fs.openSync(item.path, 'wx', 0o600);
+      createdFiles.push(item.path);
+      try {
+        fs.writeFileSync(descriptor, item.bytes);
+        fs.fsyncSync(descriptor);
+      } finally {
+        fs.closeSync(descriptor);
+      }
+    }
+  } catch (error) {
+    for (const file of [...createdFiles].reverse()) {
+      try { fs.unlinkSync(file); } catch { /* remove only paths opened by this invocation */ }
+    }
+    for (const directory of [...createdDirectories].reverse()) {
+      try { fs.rmdirSync(directory); } catch { /* leave non-empty or changed directories untouched */ }
+    }
+    throw error;
   }
 
   return Object.freeze({
