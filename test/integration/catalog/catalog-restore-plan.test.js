@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createImmutableRestorePlan } from '../../../src/models/catalog/restore-plan.js';
+import { createRestoreStagePlan } from '../../../src/models/catalog/restore-stage.js';
 
 function database(id, moduleType, targetRole, targetPath) {
   return {
@@ -105,7 +106,10 @@ function fixture(operation = 'overwrite_same_tenant') {
     attachmentPaths: attachments.files.map((item) => item.targetPath),
     erpDbPath: erp.targetPath,
     erpSidecars: erp.sidecars.map((item) => item.targetPath),
-    appTargets: [],
+    appTargets: [
+      { appDir: 'leasing', moduleType: 'leases', destDir: '/data/apps/leasing', destPath: '/data/apps/leasing/acme.db', sidecars: ['/data/apps/leasing/acme.db-wal', '/data/apps/leasing/acme.db-shm', '/data/apps/leasing/acme.db-journal'] },
+      { appDir: 'leases', moduleType: 'leases', destDir: '/data/apps/leases', destPath: '/data/apps/leases/acme.db', sidecars: ['/data/apps/leases/acme.db-wal', '/data/apps/leases/acme.db-shm', '/data/apps/leases/acme.db-journal'] },
+    ],
     trustTargets,
     optionalTrustTargets: trustTargets.filter((item) => item !== books.targetPath),
   };
@@ -176,4 +180,58 @@ test('restore plan cannot retain mutable binary payloads', () => {
   const input = fixture();
   input.metadata.target.secretBytes = Buffer.from('not plan metadata');
   assert.throws(() => createImmutableRestorePlan(input), /must describe payloads/);
+});
+
+
+test('restore stage plan remaps the complete file inventory without changing target claims', () => {
+  const targetPlan = createImmutableRestorePlan(fixture());
+  const stage = createRestoreStagePlan(targetPlan, {
+    dataDir: '/data',
+    stageRoot: '/data/.restore-staging/restore-operation-1',
+  });
+
+  assert.equal(stage.booksDbPath, '/data/.restore-staging/restore-operation-1/systems/acme.db');
+  assert.equal(stage.finalBooksDbPath, targetPlan.booksDbPath);
+  assert.equal(stage.attachmentsDir, '/data/.restore-staging/restore-operation-1/systems/acme/attachments');
+  assert.equal(stage.attachmentPaths[0], '/data/.restore-staging/restore-operation-1/systems/acme/attachments/receipts/receipt.bin');
+  assert.equal(stage.erpDbPath, '/data/.restore-staging/restore-operation-1/erps/erp-guid/erp.db');
+  assert.equal(stage.databases[0].sidecars[0].targetPath, stage.booksSidecars[0]);
+  assert.equal(stage.databases[0].sidecars[0].finalTargetPath, targetPlan.databases[0].sidecars[0].targetPath);
+  assert.equal(stage.appTargets[0].destPath, '/data/.restore-staging/restore-operation-1/apps/leasing/acme.db');
+  assert.equal(stage.appTargets[1].destPath, '/data/.restore-staging/restore-operation-1/apps/leases/acme.db');
+  assert.ok(stage.trustTargets.includes(stage.stageRoot));
+  assert.ok(stage.trustTargets.includes(stage.appTargets[1].sidecars[0]));
+  assert.ok(!stage.trustTargets.some((target) => target.includes('/backups/')));
+  assert.deepEqual(stage.claimInventory, []);
+  assert.deepEqual(stage.targetClaims, []);
+  assert.deepEqual(stage.rollbackTargets, []);
+  assert.ok(Object.isFrozen(stage));
+  assert.ok(Object.isFrozen(stage.databases[0].sidecars));
+  assert.equal(targetPlan.booksDbPath, '/data/systems/acme.db');
+  assert.equal(targetPlan.claimInventory.length > 0, true);
+});
+
+test('restore stage plan rejects roots and target paths outside canonical DATA_DIR', () => {
+  const targetPlan = createImmutableRestorePlan(fixture());
+  assert.throws(() => createRestoreStagePlan(targetPlan, {
+    dataDir: '/data',
+    stageRoot: '/tmp/restore-stage',
+  }), /staging root must be a child/);
+
+  const outsideTarget = fixture();
+  outsideTarget.booksDbPath = '/outside/books.db';
+  outsideTarget.databases[0].targetPath = '/outside/books.db';
+  outsideTarget.databases[0].sidecars = outsideTarget.databases[0].sidecars.map((sidecar) => ({
+    ...sidecar,
+    targetPath: '/outside/books.db' + sidecar.suffix,
+  }));
+  outsideTarget.claimInventory = outsideTarget.claimInventory.map((claim) =>
+    claim.targetRole.startsWith('books-database') ? { ...claim, absolutePath: claim.absolutePath.replace('/data/systems/acme.db', '/outside/books.db') } : claim
+  );
+  outsideTarget.targetClaims = outsideTarget.claimInventory;
+  outsideTarget.trustTargets = outsideTarget.trustTargets.map((target) => target.replace('/data/systems/acme.db', '/outside/books.db'));
+  assert.throws(() => createRestoreStagePlan(createImmutableRestorePlan(outsideTarget), {
+    dataDir: '/data',
+    stageRoot: '/data/.restore-staging/op',
+  }), /outside the canonical Catalog DATA_DIR/);
 });
