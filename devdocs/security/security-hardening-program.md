@@ -395,7 +395,7 @@ The second CI run found that extracting the macOS object inspector had changed t
 
 ### 2026-12-24 — Catalog destructive preflight must precede logical deletion
 
-A source trace of the Catalog lifecycle refined the #780 integration order. `deleteSystem()` currently commits deletion of the Catalog system/module rows before invoking `cleanupSystemFilesAndModules()`. A trust check added only inside cleanup would therefore be too late: failure could orphan tenant files. The complete filesystem target manifest must be built and trust-checked before the Catalog deletion transaction, context closure/listener notification, and first filesystem mutation. Restore-overwrite likewise requires preflight after its immutable restore plan is built but before context closure or any backup/write/remove operation. This is an outstanding implementation requirement, not an implemented control.
+A source trace of the Catalog lifecycle originally identified that synchronous `deleteSystem()` could commit Catalog rows before filesystem cleanup. #661 now replaces that request path with a durable deletion-intent transaction: it preflights the complete target manifest before Catalog mutation, retires operational registrations and #648 identities, and persists PENDING #656 jobs plus immutable path-free manifests atomically. The request does not remove tenant files; the #656 worker owns physical cleanup. Restore-overwrite retains its separate preflight-before-write requirement.
 
 
 ### 2026-12-24 — Catalog object-inspector CI verified
