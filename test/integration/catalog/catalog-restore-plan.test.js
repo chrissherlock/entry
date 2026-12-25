@@ -218,20 +218,8 @@ test('restore stage plan rejects roots and target paths outside canonical DATA_D
     stageRoot: '/tmp/restore-stage',
   }), /staging root must be a child/);
 
-  const outsideTarget = fixture();
-  outsideTarget.booksDbPath = '/outside/books.db';
-  outsideTarget.databases[0].targetPath = '/outside/books.db';
-  outsideTarget.databases[0].sidecars = outsideTarget.databases[0].sidecars.map((sidecar) => ({
-    ...sidecar,
-    targetPath: '/outside/books.db' + sidecar.suffix,
-  }));
-  outsideTarget.claimInventory = outsideTarget.claimInventory.map((claim) =>
-    claim.targetRole.startsWith('books-database') ? { ...claim, absolutePath: claim.absolutePath.replace('/data/systems/acme.db', '/outside/books.db') } : claim
-  );
-  outsideTarget.targetClaims = outsideTarget.claimInventory;
-  outsideTarget.trustTargets = outsideTarget.trustTargets.map((target) => target.replace('/data/systems/acme.db', '/outside/books.db'));
-  assert.throws(() => createRestoreStagePlan(createImmutableRestorePlan(outsideTarget), {
-    dataDir: '/data',
-    stageRoot: '/data/.restore-staging/op',
+  assert.throws(() => createRestoreStagePlan(targetPlan, {
+    dataDir: '/data/systems/acme',
+    stageRoot: '/data/systems/acme/.restore-staging/op',
   }), /outside the canonical Catalog DATA_DIR/);
 });
