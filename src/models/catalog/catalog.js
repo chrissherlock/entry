@@ -4244,8 +4244,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         throw new LedgerError(`A named ${targetEnv.toUpperCase()} bootstrap administrator username is required (3–80 characters, no spaces).`, 400, 'BOOTSTRAP_ADMIN_USERNAME_INVALID');
       }
       const minPasswordLength = getEffectiveMinPasswordLength(8);
-      if (password.length < minPasswordLength || password.length > 128) {
-        throw new LedgerError(`A fresh ${targetEnv.toUpperCase()} bootstrap administrator password of ${minPasswordLength}–128 characters is required.`, 400, 'BOOTSTRAP_ADMIN_PASSWORD_INVALID');
+      const passwordPolicy = validatePasswordPolicy(password, {
+        username,
+        minLength: minPasswordLength,
+      });
+      if (!passwordPolicy.valid) {
+        throw new LedgerError(`Invalid ${targetEnv.toUpperCase()} bootstrap password: ${passwordPolicy.error}`, 400, 'BOOTSTRAP_ADMIN_PASSWORD_INVALID');
       }
       const usernameKey = username.toLowerCase();
       if (bootstrapUsernames.has(usernameKey) || bootstrapPasswords.has(password)) {
@@ -4321,8 +4325,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       throw new LedgerError('Bootstrap administrator username must be 3–80 characters with no spaces.', 400, 'BOOTSTRAP_ADMIN_USERNAME_INVALID');
     }
     const minPasswordLength = getEffectiveMinPasswordLength(8);
-    if (cleanPassword.length < minPasswordLength || cleanPassword.length > 128) {
-      throw new LedgerError(`Bootstrap administrator password must be ${minPasswordLength}–128 characters long.`, 400, 'BOOTSTRAP_ADMIN_PASSWORD_INVALID');
+    const passwordPolicy = validatePasswordPolicy(cleanPassword, {
+      username: cleanUsername,
+      minLength: minPasswordLength,
+    });
+    if (!passwordPolicy.valid) {
+      throw new LedgerError(passwordPolicy.error, 400, 'BOOTSTRAP_ADMIN_PASSWORD_INVALID');
     }
     if (db.prepare('SELECT id FROM users WHERE LOWER(username) = LOWER(?)').get(cleanUsername)) {
       throw new LedgerError('Bootstrap administrator username already exists among the copied accounts. Choose a different username.', 409, 'BOOTSTRAP_ADMIN_USERNAME_CONFLICT');
@@ -6860,8 +6868,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         throw new LedgerError('Bootstrap administrator username must be 3–80 characters with no spaces.', 400, 'BOOTSTRAP_ADMIN_USERNAME_INVALID');
       }
       const minBootstrapPasswordLength = getEffectiveMinPasswordLength(8);
-      if (cleanBootstrapPassword.length < minBootstrapPasswordLength || cleanBootstrapPassword.length > 128) {
-        throw new LedgerError(`Bootstrap administrator password must be ${minBootstrapPasswordLength}–128 characters long.`, 400, 'BOOTSTRAP_ADMIN_PASSWORD_INVALID');
+      const bootstrapPasswordPolicy = validatePasswordPolicy(cleanBootstrapPassword, {
+        username: cleanBootstrapUsername,
+        minLength: minBootstrapPasswordLength,
+      });
+      if (!bootstrapPasswordPolicy.valid) {
+        throw new LedgerError(bootstrapPasswordPolicy.error, 400, 'BOOTSTRAP_ADMIN_PASSWORD_INVALID');
       }
     }
     const entries = parseZipBuffer(zipBuffer);
