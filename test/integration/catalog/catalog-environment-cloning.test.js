@@ -1158,25 +1158,49 @@ test('AC-06.01/06.02/06.03: every clone mode starts without copied source sessio
         name: 'Session Boundary Deidentified Clone',
         environment: 'dev',
         cloneMode: 'deidentified',
-        devPassword: 'DeidentifiedClonePassword123',
+        devAdminUsername: 'clone-bootstrap',
+        devPassword: 'FreshCloneBootstrapPassword123!',
       },
       {
         name: 'Session Boundary Full Clone',
         environment: 'test',
         cloneMode: 'full_unmasked',
         confirmUnmaskedData: true,
+        devAdminUsername: 'clone-bootstrap',
+        devPassword: 'FreshCloneBootstrapPassword123!',
       },
       {
         name: 'Session Boundary Structure Clone',
         environment: 'prod',
         cloneMode: 'structure_only',
-        devPassword: 'StructureClonePassword123',
+        selectedUserIds: [sourceAdmin.id],
+        devAdminUsername: 'clone-bootstrap',
+        devPassword: 'FreshCloneBootstrapPassword123!',
       },
     ];
 
     for (const cloneCase of cloneCases) {
       const cloned = catalog.cloneSystem(source.id, cloneCase, 'admin');
       const targetContext = catalog.getSystemContext(cloned.system.slug);
+      const copiedAdmin = targetContext.db.prepare(
+        "SELECT is_disabled, password_hash, admin_password_hash FROM users WHERE username = 'session-admin'"
+      ).get();
+      assert.ok(copiedAdmin, `${cloneCase.cloneMode} clone must retain the selected copied account`);
+      assert.deepEqual({ ...copiedAdmin }, {
+        is_disabled: 1,
+        password_hash: '',
+        admin_password_hash: '',
+      }, `${cloneCase.cloneMode} clone must disable copied accounts and discard both password hashes`);
+      assert.throws(
+        () => targetContext.auth.login({ username: 'session-admin', password: 'SessionBoundaryPassword123' }),
+        /Invalid|disabled/i,
+        `${cloneCase.cloneMode} clone must reject the copied password`,
+      );
+      const bootstrapLogin = targetContext.auth.login({
+        username: 'clone-bootstrap',
+        password: 'FreshCloneBootstrapPassword123!',
+      });
+      assert.equal(bootstrapLogin.user.username, 'clone-bootstrap');
       assert.equal(
         targetContext.auth.getSessionUser(sourceSession.token),
         null,
