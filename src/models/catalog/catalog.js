@@ -7395,11 +7395,14 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           sidecars: Object.freeze(moduleSidecars),
         });
       }));
-      const claimForPath = (targetPath, role, moduleGuid = null, moduleType = null) => targetClaims?.find((claim) =>
-        claim.absolutePath === targetPath && claim.targetRole === role
-        && (claim.moduleGuid || null) === (moduleGuid || null)
-        && (claim.moduleType || null) === (moduleType || null)
-      ) || null;
+      const claimForPath = (targetPath, role, moduleGuid = null, moduleType = null) => {
+        const expectedModuleType = String(role || '').startsWith('erp-database') ? null : moduleType;
+        return targetClaims?.find((claim) =>
+          claim.absolutePath === targetPath && claim.targetRole === role
+          && (claim.moduleGuid || null) === (moduleGuid || null)
+          && (claim.moduleType || null) === (expectedModuleType || null)
+        ) || null;
+      };
       const makeSidecarInventory = (resourceId, basePath, role, moduleGuid = null, moduleType = null) =>
         ['-wal', '-shm', '-journal'].map((suffix, index) => {
           const targetPath = (role === 'books-database' ? booksSidecars : role === 'erp-database' ? erpSidecars : null)?.[index]
