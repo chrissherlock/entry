@@ -618,6 +618,8 @@ test('clone-as-new rolls back owned targets and tombstones published identities 
       trace(mode, 'catalog-created', { traceStoreEnabled: Boolean(catalog.traceStore) });
 
       const source = catalog.createSystem({ name: `Rollback Source ${mode}`, provisionModulesNow: false });
+      const unrelated = catalog.createSystem({ name: `Unrelated Rollback Tenant ${mode}`, provisionModulesNow: false });
+      const unrelatedBefore = captureUnrelatedTenantState(catalog, tmpDir, unrelated);
       trace(mode, 'source-system-created', { sourceSystemId: source.id });
       const sourceBooksPath = path.join(tmpDir, 'systems', source.dbFilename);
       const sourceBooksDb = catalog.getSystemContext(source.slug).db;
@@ -713,6 +715,7 @@ test('clone-as-new rolls back owned targets and tombstones published identities 
       assert.deepEqual(fs.readdirSync(catalog.systemsDir).sort(), beforeSystemFiles);
       assert.deepEqual(fs.readdirSync(path.join(tmpDir, 'erps')).sort(), beforeErpDirectories);
       assert.equal(fs.existsSync(path.join(tmpDir, 'erps', failedIdentity.erp_guid)), false);
+      assertUnrelatedTenantUnchanged(catalog, tmpDir, unrelated, unrelatedBefore);
       trace(mode, 'assertions-complete', { modeDurationMs: Number(modeElapsedMs().toFixed(2)) });
     } catch (error) {
       trace(mode, 'mode-failed', {
@@ -765,6 +768,8 @@ test('clone-as-new preserves an unowned file and marks manual repair when attach
   const catalog = createCatalog(tmpDir, { skipAutoSeed: true });
   try {
     const source = catalog.createSystem({ name: 'Rollback Unowned Source', provisionModulesNow: false });
+    const unrelated = catalog.createSystem({ name: 'Unrelated Rollback Unowned Tenant', provisionModulesNow: false });
+    const unrelatedBefore = captureUnrelatedTenantState(catalog, tmpDir, unrelated);
     const sourceAttachments = path.join(tmpDir, 'systems', source.attachmentsDirname);
     fs.mkdirSync(sourceAttachments, { recursive: true });
     fs.writeFileSync(path.join(sourceAttachments, 'source-attachment.bin'), 'SOURCE_ATTACHMENT');
@@ -819,6 +824,7 @@ test('clone-as-new preserves an unowned file and marks manual repair when attach
       "SELECT lifecycle_state FROM catalog_path_generations WHERE lifecycle_state = 'manual_repair' ORDER BY rowid DESC LIMIT 1"
     ).get();
     assert.equal(repairGeneration?.lifecycle_state, 'manual_repair');
+    assertUnrelatedTenantUnchanged(catalog, tmpDir, unrelated, unrelatedBefore);
   } finally {
     await catalog.closeAll();
     fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -834,6 +840,8 @@ test('clone-as-new cleans target-allocation and Books-publication failures befor
     const targetSlug = targetName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
     try {
       const source = catalog.createSystem({ name: `Clone Early Source ${failurePoint}`, provisionModulesNow: false });
+      const unrelated = catalog.createSystem({ name: `Clone Early Unrelated ${failurePoint}`, provisionModulesNow: false });
+      const unrelatedBefore = captureUnrelatedTenantState(catalog, tmpDir, unrelated);
       const beforeSystems = catalog.listSystems({ includeArchived: true }).map((system) => system.id).sort();
       const beforeSystemFiles = fs.readdirSync(catalog.systemsDir).sort();
       const beforeErpDirectories = fs.readdirSync(path.join(tmpDir, 'erps')).sort();
@@ -882,6 +890,7 @@ test('clone-as-new cleans target-allocation and Books-publication failures befor
         erp: catalog.catalogDb.prepare('SELECT COUNT(*) AS count FROM catalog_erp_identities').get().count,
         modules: catalog.catalogDb.prepare('SELECT COUNT(*) AS count FROM catalog_module_identities').get().count,
       }, beforeIdentityCounts);
+      assertUnrelatedTenantUnchanged(catalog, tmpDir, unrelated, unrelatedBefore);
     } finally {
       await catalog.closeAll();
       fs.rmSync(tmpDir, { recursive: true, force: true });
