@@ -203,16 +203,16 @@ test('hard process termination at every durable restore boundary quarantines bot
 test('Catalog startup quarantines a hard-interrupted restore before tenant context can open', () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-startup-'));
   temporaryDirectories.push(directory);
-  const catalogModulePath = path.resolve('src/models/catalog/catalog.js');
+  const catalogHelperPath = path.resolve('test/helpers/catalog-identity.js');
   const journalModulePath = path.resolve('src/models/catalog/restore-operation-journal.js');
   const prepareSource = `
     import fs from 'node:fs';
     import path from 'node:path';
     import { pathToFileURL } from 'node:url';
-    const { createCatalog } = await import(pathToFileURL(process.argv[1]).href);
+    const { createTestCatalog } = await import(pathToFileURL(process.argv[1]).href);
     const { createCatalogRestoreOperationJournal } = await import(pathToFileURL(process.argv[2]).href);
     const dataDir = process.argv[3];
-    const catalog = createCatalog(dataDir, { skipAutoSeed: true });
+    const catalog = createTestCatalog(dataDir, { skipAutoSeed: true });
     const system = catalog.createSystem({ name: 'Crash Recovery', provisionModulesNow: false });
     const generationId = system.pathGenerationId;
     const erpGuid = system.erpGuid;
@@ -231,15 +231,15 @@ test('Catalog startup quarantines a hard-interrupted restore before tenant conte
   `;
   const prepared = spawnSync(process.execPath, [
     '--input-type=module', '-e', prepareSource,
-    catalogModulePath, journalModulePath, directory,
+    catalogHelperPath, journalModulePath, directory,
   ], { encoding: 'utf8' });
   assert.equal(prepared.signal, 'SIGKILL', prepared.stderr || prepared.stdout);
   const identity = JSON.parse(fs.readFileSync(path.join(directory, 'interrupted-restore-identity.json'), 'utf8'));
 
   const restartSource = `
     import { pathToFileURL } from 'node:url';
-    const { createCatalog } = await import(pathToFileURL(process.argv[1]).href);
-    const catalog = createCatalog(process.argv[2], { skipAutoSeed: true });
+    const { createTestCatalog } = await import(pathToFileURL(process.argv[1]).href);
+    const catalog = createTestCatalog(process.argv[2], { skipAutoSeed: true });
     const generation = catalog.pathReservations.read({ generationId: process.argv[3], erpGuid: process.argv[4] });
     let contextError = null;
     try { catalog.getSystemContext(process.argv[5]); }
@@ -257,7 +257,7 @@ test('Catalog startup quarantines a hard-interrupted restore before tenant conte
   `;
   const restarted = spawnSync(process.execPath, [
     '--input-type=module', '-e', restartSource,
-    catalogModulePath, directory, identity.generationId, identity.erpGuid, identity.slug,
+    catalogHelperPath, directory, identity.generationId, identity.erpGuid, identity.slug,
   ], { encoding: 'utf8' });
   assert.equal(restarted.status, 0, restarted.stderr || restarted.stdout);
   const result = JSON.parse(restarted.stdout.trim().split('\\n').at(-1));
