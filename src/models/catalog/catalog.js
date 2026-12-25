@@ -4466,7 +4466,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       disableMigratedUntilConfirmed = false,
       pipelineId = undefined,
       devPassword = '',
-      devAdminUsername = 'admin',
+      devAdminUsername = 'bootstrap-admin',
       provisioningOperationKey = null,
       actorId = null,
     } = {},
