@@ -125,6 +125,18 @@ export function normalizeEnvironment(env) {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_DATA_DIR = path.resolve(__dirname, '..', '..', 'data');
 
+export const MAX_TUTORIAL_RESET_BATCH_SIZE = 16;
+
+function tutorialResetBatchLimitError(selectedCount) {
+  return new LedgerError(
+    'This all-tutorials reset selects ' + selectedCount +
+      ' eligible Tutorial Systems; the maximum is ' + MAX_TUTORIAL_RESET_BATCH_SIZE + '.',
+    400,
+    'TUTORIAL_RESET_BATCH_TOO_LARGE',
+    { maximum: MAX_TUTORIAL_RESET_BATCH_SIZE, selectedCount }
+  );
+}
+
 const CRC32_TABLE = (() => {
   const table = new Uint32Array(256);
   for (let i = 0; i < 256; i++) {
@@ -6117,6 +6129,25 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       concurrentReplay = readDeletionReplay(transactionActor, operationKind, selector, idempotencyKeyHash);
       if (concurrentReplay) return;
 
+      if (selector.type === 'tutorial-all') {
+        // Recheck the complete server-selected set and its fixed bound before
+        // rebuilding cleanup plans or invoking any storage-trust preflight.
+        if (targets.length > MAX_TUTORIAL_RESET_BATCH_SIZE) {
+          throw tutorialResetBatchLimitError(targets.length);
+        }
+        const currentlyEligibleIds = listSystems({ includeArchived: selector.includeArchived === true })
+          .filter((system) => system.isTutorial === true)
+          .map((system) => Number(system.id))
+          .sort((a, b) => a - b);
+        if (currentlyEligibleIds.length > MAX_TUTORIAL_RESET_BATCH_SIZE) {
+          throw tutorialResetBatchLimitError(currentlyEligibleIds.length);
+        }
+        const selectedIds = targets.map((target) => target.systemId).sort((a, b) => a - b);
+        if (stableDeletionJson(currentlyEligibleIds) !== stableDeletionJson(selectedIds)) {
+          throw new LedgerError('The complete Tutorial System batch changed before the intent transaction; retry the selection.', 409, 'TUTORIAL_RESET_BATCH_STALE');
+        }
+      }
+
       const verified = targets.map((target) => {
         const current = getSystemById(target.systemId);
         if (!current) throw new LedgerError('A selected Catalog system no longer exists.', 409, 'DELETION_TARGET_STALE');
@@ -6130,17 +6161,6 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         refreshSystemCleanupTrustManifest(currentPlan);
         return { target, current, plan: currentPlan };
       });
-
-      if (selector.type === 'tutorial-all') {
-        const currentlyEligibleIds = listSystems({ includeArchived: selector.includeArchived === true })
-          .filter((system) => system.isTutorial === true)
-          .map((system) => Number(system.id))
-          .sort((a, b) => a - b);
-        const selectedIds = targets.map((target) => target.systemId).sort((a, b) => a - b);
-        if (stableDeletionJson(currentlyEligibleIds) !== stableDeletionJson(selectedIds)) {
-          throw new LedgerError('The complete Tutorial System batch changed before the intent transaction; retry the selection.', 409, 'TUTORIAL_RESET_BATCH_STALE');
-        }
-      }
 
       committedTargets = verified.map(({ target, current }) => ({
         ...target,
@@ -6427,6 +6447,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     }
     if (!tutorials.length) {
       throw new LedgerError('No eligible Tutorial Systems were selected.', 404, 'TUTORIAL_RESET_TARGETS_EMPTY');
+    }
+    if (selector.type === 'tutorial-all' && tutorials.length > MAX_TUTORIAL_RESET_BATCH_SIZE) {
+      throw tutorialResetBatchLimitError(tutorials.length);
     }
 
     const plans = tutorials.map((sys) => buildSystemCleanupPlan(sys));
