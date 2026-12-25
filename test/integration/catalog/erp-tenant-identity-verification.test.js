@@ -131,7 +131,7 @@ test('mismatched identity is rejected before WAL, schema migration or metadata m
       ).get().sql;
       assert.equal(grantSql.includes("'receivables'"), false, 'legacy schema migration must not run');
       const metadata = verify.prepare('SELECT erp_guid, slug, name FROM erp_metadata WHERE id = 1').get();
-      assert.deepEqual(metadata, { erp_guid: B, slug: 'old-slug', name: 'Old Name' });
+      assert.deepEqual({ ...metadata }, { erp_guid: B, slug: 'old-slug', name: 'Old Name' });
     } finally {
       verify.close();
     }
@@ -148,7 +148,7 @@ test('matching identity permits schema migration and descriptive metadata refres
     createMetadataDatabase(dbPath, A, { legacyGrantSchema: true });
     db = openErpDatabase(dbPath, { erpGuid: A, systemSlug: 'fresh-slug', systemName: 'Fresh Name' });
     const beforeStore = db.prepare('SELECT erp_guid, slug, name FROM erp_metadata WHERE id = 1').get();
-    assert.deepEqual(beforeStore, { erp_guid: A, slug: 'old-slug', name: 'Old Name' });
+    assert.deepEqual({ ...beforeStore }, { erp_guid: A, slug: 'old-slug', name: 'Old Name' });
     const grantSql = db.prepare(
       "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'user_module_grants'"
     ).get().sql;
@@ -211,7 +211,7 @@ test('createErpStore cannot overwrite an established tenant GUID', () => {
       'ERP_IDENTITY_MISMATCH'
     );
     const metadata = db.prepare('SELECT erp_guid, slug, name FROM erp_metadata WHERE id = 1').get();
-    assert.deepEqual(metadata, { erp_guid: A, slug: '', name: '' });
+    assert.deepEqual({ ...metadata }, { erp_guid: A, slug: '', name: '' });
   } finally {
     try { db?.close(); } catch {}
     fs.rmSync(dir, { recursive: true, force: true });
