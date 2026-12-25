@@ -7813,16 +7813,30 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
               : new DatabaseSync(databasePath);
             try {
               const integrity = database.prepare('PRAGMA integrity_check').get();
-              if (String(integrity?.integrity_check || '').toLowerCase() !== 'ok') return false;
+              const integrityResult = String(integrity?.integrity_check || '').toLowerCase();
+              if (integrityResult !== 'ok') {
+                throw new LedgerError(
+                  `Staged ${targetRole} failed SQLite integrity_check: ${integrityResult || 'no result'}.`,
+                  409,
+                  'RESTORE_STAGE_DATABASE_INTEGRITY_FAILED'
+                );
+              }
               if (targetRole === 'books-database'
                 && !database.prepare("SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'ledgers'").get()) {
-                return false;
+                throw new LedgerError('Staged Books database is missing its required ledgers table.', 409, 'RESTORE_STAGE_BOOKS_SCHEMA_INVALID');
               }
               const expectedSchemaVersion = targetRole === 'books-database'
                 ? MODULE_MANIFESTS.books.dbSchemaVersion
                 : targetRole === 'erp-database' ? MODULE_MANIFESTS.erp.dbSchemaVersion : null;
-              if (expectedSchemaVersion && getSchemaVersion(database) < expectedSchemaVersion) {
-                return false;
+              if (expectedSchemaVersion) {
+                const actualSchemaVersion = getSchemaVersion(database);
+                if (actualSchemaVersion < expectedSchemaVersion) {
+                  throw new LedgerError(
+                    `Staged ${targetRole} schema version v${actualSchemaVersion} is below the required v${expectedSchemaVersion}.`,
+                    409,
+                    'RESTORE_STAGE_DATABASE_SCHEMA_TOO_OLD'
+                  );
+                }
               }
               return true;
             } finally {
