@@ -12,6 +12,18 @@ test('Catalog provisionPipeline sets up DEV -> TEST -> PROD in one click from ex
     catalog = createCatalog(tmpDir, { disableTraceStore: true });
     // 1. From Existing PROD
     const prod = catalog.createSystem({ name: 'Retail Co', currency: 'AUD', environment: 'prod' });
+    assert.throws(
+      () => catalog.provisionPipeline({
+        mode: 'from_prod',
+        prodSystemId: prod.id,
+        targetEnvironments: ['dev', 'test'],
+        bootstrapAdmins: {
+          dev: { username: 'same-operator', password: 'SamePipelinePassword123!' },
+          test: { username: 'same-operator', password: 'SamePipelinePassword123!' },
+        },
+      }),
+      (error) => error.code === 'BOOTSTRAP_ADMIN_CREDENTIALS_NOT_DISTINCT',
+    );
     const res1 = catalog.provisionPipeline({
       mode: 'from_prod',
       prodSystemId: prod.id,
