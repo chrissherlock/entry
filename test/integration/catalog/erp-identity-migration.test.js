@@ -133,8 +133,8 @@ function downgradeModuleTypeCheck(db, legacyTypes = ['books', 'leases', 'loans',
   const sequence = db.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'erp_modules'").get()?.seq || 0;
   const legacyCheck = `CHECK (module_type IN (${legacyTypes.map((value) => `'${value}'`).join(', ')}))`;
   const legacySql = table.sql
-    .replace(/^CREATE TABLE\\s+erp_modules\\b/i, 'CREATE TABLE erp_modules_legacy')
-    .replace(/CHECK\\s*\\(\\s*module_type\\s+IN\\s*\\([^)]*\\)\\s*\\)/i, legacyCheck);
+    .replace(/^CREATE TABLE\s+erp_modules\b/i, 'CREATE TABLE erp_modules_legacy')
+    .replace(/CHECK\s*\(\s*module_type\s+IN\s*\([^)]*\)\s*\)/i, legacyCheck);
 
   db.exec('PRAGMA foreign_keys = OFF');
   try {
