@@ -11,7 +11,17 @@ test('Catalog provisionPipeline sets up DEV -> TEST -> PROD in one click from ex
   try {
     catalog = createCatalog(tmpDir, { disableTraceStore: true });
     // 1. From Existing PROD
-    const prod = catalog.createSystem({ name: 'Retail Co', currency: 'AUD', environment: 'prod' });
+    const prod = catalog.createSystem({
+      name: 'Retail Co',
+      currency: 'AUD',
+      environment: 'prod',
+      initialAdmin: {
+        username: 'source-admin',
+        password: 'SourceAdminPassword123!',
+        givenName: 'Source',
+        familyName: 'Admin',
+      },
+    });
     assert.throws(
       () => catalog.provisionPipeline({
         mode: 'from_prod',
@@ -40,7 +50,7 @@ test('Catalog provisionPipeline sets up DEV -> TEST -> PROD in one click from ex
     for (const stage of [res1.pipeline.stages.dev, res1.pipeline.stages.test]) {
       const stageContext = catalog.getSystemContext(stage.slug);
       const copiedAdmin = stageContext.db.prepare(
-        "SELECT is_disabled, password_hash, admin_password_hash FROM users WHERE username = 'admin'"
+        "SELECT is_disabled, password_hash, admin_password_hash FROM users WHERE username = 'source-admin'"
       ).get();
       assert.deepEqual({ ...copiedAdmin }, {
         is_disabled: 1,
