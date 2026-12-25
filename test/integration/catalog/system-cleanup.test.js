@@ -419,7 +419,7 @@ test('Issue #780: successful multi-system tutorial reset completes every preflig
     assert.equal(catalog.getSystemById(second.id), null);
     assert.equal(fs.existsSync(firstDb), true, 'first tenant files remain for the durable cleanup worker');
     assert.equal(fs.existsSync(secondDb), true, 'second tenant files remain for the durable cleanup worker');
-    assert.equal(Number(catalog.catalogDb.prepare(\"SELECT COUNT(*) AS count FROM catalog_cleanup_jobs WHERE operation_id = (SELECT operation_id FROM catalog_cleanup_jobs WHERE erp_guid = ? LIMIT 1)\").get(first.erpGuid).count), 2);
+    assert.equal(Number(catalog.catalogDb.prepare('SELECT COUNT(*) AS count FROM catalog_cleanup_jobs WHERE operation_id = (SELECT operation_id FROM catalog_cleanup_jobs WHERE erp_guid = ? LIMIT 1)').get(first.erpGuid).count), 2);
   } finally {
     await catalog?.closeAll();
     fs.rmSync(dataDir, { recursive: true, force: true });
