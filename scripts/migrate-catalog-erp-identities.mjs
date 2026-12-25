@@ -164,6 +164,7 @@ export async function runCatalogErpIdentityMigrationCommand(argv) {
   }
 
   const db = new DatabaseSync(catalogPath, { timeout: 5000 });
+  let verifiedBackupPath = null;
   try {
     db.exec('PRAGMA foreign_keys = ON');
     const plan = planCatalogErpIdentityMigrationV1(db);
@@ -176,10 +177,13 @@ export async function runCatalogErpIdentityMigrationCommand(argv) {
       return { mode: 'apply', catalog: catalogPath, alreadyApplied: true, verification: plan.verification };
     }
     const backup = await createVerifiedBackup(db, catalogPath, options.backup);
+    verifiedBackupPath = backup.path;
     const migration = applyCatalogErpIdentityMigrationV1(db);
     return { mode: 'apply', catalog: catalogPath, backup, migration };
   } catch (error) {
-    error.message += ' No real Catalog should be restored over an active process; preserve the failed file and stop Entry before following the documented restore procedure.';
+    if (verifiedBackupPath) {
+      error.message += ` Verified backup retained at ${verifiedBackupPath}. Preserve the failed Catalog and stop Entry before following the documented restore procedure.`;
+    }
     throw error;
   } finally {
     db.close();
