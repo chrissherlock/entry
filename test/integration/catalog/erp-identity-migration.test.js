@@ -280,7 +280,21 @@ test('identity migration preserves all operational rows, child references, index
     );
     assert.equal(db.prepare('SELECT COUNT(*) AS count FROM catalog_erp_identities').get().count, 1);
     assert.equal(db.prepare('SELECT COUNT(*) AS count FROM catalog_module_identities').get().count, 2);
+    assert.deepEqual(
+      db.prepare('SELECT erp_guid FROM catalog_erp_identities ORDER BY erp_guid').all().map((row) => row.erp_guid),
+      [ERP],
+      'the existing ERP GUID is copied exactly without replacement',
+    );
+    assert.deepEqual(
+      db.prepare('SELECT module_guid, erp_guid, module_type FROM catalog_module_identities ORDER BY module_type').all(),
+      [
+        { module_guid: BOOKS, erp_guid: ERP, module_type: 'books' },
+        { module_guid: LEASES, erp_guid: ERP, module_type: 'leases' },
+      ],
+      'existing module GUIDs and their independently verified ownership are copied exactly',
+    );
     assert.equal(db.prepare('SELECT origin_system_id FROM catalog_erp_identities').get().origin_system_id, 1);
+    assert.equal(db.prepare('SELECT lifecycle_state FROM catalog_erp_identities').get().lifecycle_state, 'ACTIVE');
     assert.equal(
       db.prepare('SELECT lifecycle_state FROM catalog_module_identities WHERE module_guid = ?').get(LEASES).lifecycle_state,
       'ACTIVE',
@@ -573,6 +587,24 @@ test('migration CLI defaults to read-only dry-run and apply requires a verified 
       backupDb.close();
       migratedDb.close();
     }
+
+    // Exercise the documented operator restore: quarantine the failed/current
+    // Catalog, copy the verified external snapshot back, then validate it
+    // before reopening the application.
+    const quarantinedPath = catalogPath + '.failed';
+    fs.renameSync(catalogPath, quarantinedPath);
+    fs.copyFileSync(backupPath, catalogPath, fs.constants.COPYFILE_EXCL);
+    fs.chmodSync(catalogPath, 0o600);
+    const restoredDb = new DatabaseSync(catalogPath, { readOnly: true });
+    try {
+      assert.equal(restoredDb.prepare('PRAGMA integrity_check').get()['integrity_check'], 'ok');
+      assert.equal(restoredDb.prepare('PRAGMA foreign_key_check').all().length, 0);
+      assert.equal(restoredDb.prepare('SELECT COUNT(*) AS count FROM systems').get().count, 1);
+      assert.equal(restoredDb.prepare("SELECT 1 FROM sqlite_master WHERE name = 'catalog_erp_identities'").get(), undefined);
+    } finally {
+      restoredDb.close();
+    }
+    assert.equal(fs.existsSync(quarantinedPath), true, 'the failed Catalog remains quarantined until recovery review');
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
