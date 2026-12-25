@@ -820,7 +820,11 @@ test('clone-as-new preserves an unowned file and marks manual repair when attach
       { ...catalog.catalogDb.prepare('SELECT lifecycle_state FROM catalog_erp_identities WHERE erp_guid = ?').get(source.erpGuid) },
       { ...sourceIdentityBefore }
     );
-    assert.equal(catalog.listSystems({ includeArchived: true }).length, 1);
+    assert.deepEqual(
+      catalog.listSystems({ includeArchived: true }).map((system) => system.id).sort(),
+      [source.id, unrelated.id].sort(),
+      'failed clone target must be removed while source and unrelated tenant remain registered',
+    );
     const repairGeneration = catalog.catalogDb.prepare(
       "SELECT generation_id AS generationId, erp_guid AS erpGuid, lifecycle_state FROM catalog_path_generations WHERE lifecycle_state = 'manual_repair' ORDER BY rowid DESC LIMIT 1"
     ).get();
