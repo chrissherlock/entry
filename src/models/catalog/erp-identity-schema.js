@@ -119,12 +119,17 @@ export function installCatalogIdentityRegistrySchemaV1(db) {
     CREATE TRIGGER trg_catalog_erp_identity_tombstone_modules
     BEFORE UPDATE OF lifecycle_state ON catalog_erp_identities
     WHEN OLD.lifecycle_state = 'ACTIVE' AND NEW.lifecycle_state = 'TOMBSTONED'
-      AND EXISTS (
-        SELECT 1 FROM catalog_module_identities
-        WHERE erp_guid = OLD.erp_guid AND lifecycle_state = 'ACTIVE'
+      AND (
+        EXISTS (
+          SELECT 1 FROM catalog_module_identities
+          WHERE erp_guid = OLD.erp_guid AND lifecycle_state = 'ACTIVE'
+        )
+        OR EXISTS (
+          SELECT 1 FROM systems WHERE erp_guid = OLD.erp_guid
+        )
       )
     BEGIN
-      SELECT RAISE(ABORT, 'All module identities must be tombstoned before ERP identity');
+      SELECT RAISE(ABORT, 'Operational system and module rows must be retired before ERP identity');
     END;
 
     CREATE TRIGGER trg_catalog_module_identity_no_delete
@@ -149,6 +154,17 @@ export function installCatalogIdentityRegistrySchemaV1(db) {
     )
     BEGIN
       SELECT RAISE(ABORT, 'Module identity lifecycle permits only ACTIVE to TOMBSTONED');
+    END;
+
+    CREATE TRIGGER trg_catalog_module_identity_retire_operational_first
+    BEFORE UPDATE OF lifecycle_state ON catalog_module_identities
+    WHEN OLD.lifecycle_state = 'ACTIVE' AND NEW.lifecycle_state = 'TOMBSTONED'
+      AND EXISTS (
+        SELECT 1 FROM erp_modules
+        WHERE module_guid = OLD.module_guid
+      )
+    BEGIN
+      SELECT RAISE(ABORT, 'Operational module row must be retired before module identity');
     END;
 
     CREATE TRIGGER trg_catalog_system_identity_insert
