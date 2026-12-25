@@ -13,7 +13,17 @@ function makeTempDir(prefix) {
   return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
 }
 
-test('Issue #96: deleteSystem and resetTutorialSystems clean up erp.db, erp_modules, and satellite DBs', async () => {
+function catalogAdminActor(username = 'admin', id = 1) {
+  return {
+    kind: 'catalog_admin',
+    principalId: 'catalog-admin:' + id,
+    catalogUserId: id,
+    username,
+    authMethod: 'test-catalog-session',
+  };
+}
+
+test('#661: deletion commits durable PENDING cleanup intent without performing filesystem removal', async () => {
   const dataDir = makeTempDir('entry-delete-cleanup-');
   let catalog = null;
   try {
@@ -46,21 +56,38 @@ test('Issue #96: deleteSystem and resetTutorialSystems clean up erp.db, erp_modu
       listenerSlug = slug;
     });
 
-    catalog.deleteSystem(sys.id, 'admin');
+    const deleted = catalog.deleteSystem(sys.id, 'admin', {
+      actor: catalogAdminActor(),
+      idempotencyKey: 'system-cleanup-delete-1',
+    });
 
-    assert.equal(listenerSlug, sys.slug, 'onSystemDeleted callback must fire');
-    assert.equal(fs.existsSync(erpDir), false, 'erpDir must be deleted');
-    assert.equal(fs.existsSync(leasingDbPath), false, 'satellite leasing DB must be deleted');
-    assert.equal(fs.existsSync(receivablesDbPath), false, 'Receivables satellite DB must be deleted');
-    assert.equal(fs.existsSync(`${receivablesDbPath}-wal`), false, 'Receivables WAL must be deleted');
-    assert.equal(fs.existsSync(`${receivablesDbPath}-shm`), false, 'Receivables SHM must be deleted');
+    assert.equal(listenerSlug, sys.slug, 'onSystemDeleted callback must fire after commit');
+    assert.equal(catalog.getSystemById(sys.id), null, 'the operational system row must be retired');
+    assert.equal(fs.existsSync(erpDir), true, 'filesystem cleanup must remain pending for #656');
+    assert.equal(fs.existsSync(leasingDbPath), true, 'satellite database must remain until the worker runs');
+    assert.equal(fs.existsSync(receivablesDbPath), true, 'Receivables database must remain until the worker runs');
+    assert.equal(fs.existsSync(`${receivablesDbPath}-wal`), true, 'Receivables WAL must remain until the worker runs');
+    assert.equal(fs.existsSync(`${receivablesDbPath}-shm`), true, 'Receivables SHM must remain until the worker runs');
     const modsAfter = catalog.catalogDb
       .prepare('SELECT COUNT(*) AS cnt FROM erp_modules WHERE erp_guid = ?')
       .get(sys.erpGuid).cnt;
-    assert.equal(Number(modsAfter), 0, 'erp_modules rows must be deleted');
+    assert.equal(Number(modsAfter), 0, 'operational erp_modules rows must be retired');
     const deletedGeneration = catalog.pathReservations.read({ generationId: originalGenerationId, erpGuid: sys.erpGuid });
-    assert.equal(deletedGeneration.lifecycleState, 'retired');
-    assert.ok(deletedGeneration.claims.every((claim) => claim.state === 'tombstoned'));
+    assert.equal(deletedGeneration.lifecycleState, 'cleanup_pending');
+    assert.ok(deletedGeneration.claims.every((claim) => claim.state === 'cleanup_pending'));
+    assert.equal(deleted.cleanupStatus, 'PENDING');
+    assert.equal(catalog.catalogDb.prepare(
+      "SELECT status FROM catalog_cleanup_jobs WHERE cleanup_job_id = ?"
+    ).get(deleted.cleanupJobId).status, 'PENDING');
+    assert.equal(Number(catalog.catalogDb.prepare(
+      'SELECT COUNT(*) AS count FROM catalog_cleanup_manifest_entries WHERE cleanup_job_id = ?'
+    ).get(deleted.cleanupJobId).count), deletedGeneration.claims.length);
+    assert.equal(Number(catalog.catalogDb.prepare(
+      "SELECT COUNT(*) AS count FROM catalog_cleanup_progress WHERE cleanup_job_id = ? AND status = 'PENDING'"
+    ).get(deleted.cleanupJobId).count), deletedGeneration.claims.length);
+    assert.equal(catalog.catalogDb.prepare(
+      'SELECT lifecycle_state FROM catalog_erp_identities WHERE erp_guid = ?'
+    ).get(sys.erpGuid).lifecycle_state, 'TOMBSTONED');
 
 
     // Now test resetTutorialSystems cleanup as well
@@ -76,13 +103,20 @@ test('Issue #96: deleteSystem and resetTutorialSystems clean up erp.db, erp_modu
     const tutLoanDb = path.join(tutLoanDir, `${tut.slug}.db`);
     fs.writeFileSync(tutLoanDb, 'placeholder');
 
-    const resetRes = catalog.resetTutorialSystems('admin', { authority: 'catalog-admin', systemId: tut.id });
+    const resetRes = catalog.resetTutorialSystems('admin', {
+      authority: 'catalog-admin',
+      systemId: tut.id,
+      actor: catalogAdminActor(),
+      idempotencyKey: 'tutorial-reset-1',
+    });
     assert.equal(resetRes.deletedCount, 1);
-    assert.equal(fs.existsSync(tutErpDir), false, 'tutorial erpDir must be deleted');
-    assert.equal(fs.existsSync(tutLoanDb), false, 'tutorial satellite DB must be deleted');
+    assert.equal(catalog.getSystemById(tut.id), null, 'tutorial operational row must be retired');
+    assert.equal(fs.existsSync(tutErpDir), true, 'tutorial filesystem cleanup remains pending');
+    assert.equal(fs.existsSync(tutLoanDb), true, 'tutorial satellite DB remains until the worker runs');
     const tutorialGeneration = catalog.pathReservations.read({ generationId: tutorialGenerationId, erpGuid: tut.erpGuid });
-    assert.equal(tutorialGeneration.lifecycleState, 'retired');
-    assert.ok(tutorialGeneration.claims.every((claim) => claim.state === 'tombstoned'));
+    assert.equal(tutorialGeneration.lifecycleState, 'cleanup_pending');
+    assert.ok(tutorialGeneration.claims.every((claim) => claim.state === 'cleanup_pending'));
+    assert.equal(resetRes.cleanupStatus, 'PENDING');
 
   } finally {
     await catalog?.closeAll();
@@ -112,7 +146,7 @@ test('Issue #780: deleteSystem preflights before Catalog rows, listeners, or fil
     assert.ok(fs.existsSync(dbPath));
     catalog.onSystemDeleted(() => { listenerCalled = true; });
 
-    assert.throws(() => catalog.deleteSystem(sys.id, 'admin'), (error) => error === unsafe);
+    assert.throws(() => catalog.deleteSystem(sys.id, 'admin', { actor: catalogAdminActor() }), (error) => error === unsafe);
     assert.ok(catalog.getSystemById(sys.id), 'Catalog row must remain after failed preflight');
     assert.ok(fs.existsSync(dbPath), 'database must remain after failed preflight');
     assert.equal(listenerCalled, false, 'deletion listener must not run before successful preflight');
@@ -153,7 +187,7 @@ test('Issue #780 AC-20: failed cleanup preflight preserves an outside-root senti
     );
     const dbPath = path.join(dataDir, 'systems', sys.dbFilename);
 
-    assert.throws(() => catalog.deleteSystem(sys.id, 'admin'), (error) => error === unsafe);
+    assert.throws(() => catalog.deleteSystem(sys.id, 'admin', { actor: catalogAdminActor() }), (error) => error === unsafe);
     assert.ok(catalog.getSystemById(sys.id), 'Catalog row must remain after failed preflight');
     assert.ok(fs.existsSync(dbPath), 'Books database must remain after failed preflight');
     assert.equal(fs.readFileSync(outsideSentinel, 'utf8'), sentinelContents);
