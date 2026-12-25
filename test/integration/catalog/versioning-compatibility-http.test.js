@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { evaluateCompatibilityMatrix, MODULE_MANIFESTS, satisfiesSemverRange } from '../../../src/models/shared/compatibility.js';
-import { createCatalog, createZipBuffer } from '../../../src/models/catalog/catalog.js';
+import { createTestCatalog as createCatalog } from '../../helpers/catalog-identity.js';
+import { createZipBuffer } from '../../../src/models/catalog/catalog.js';
 import { createApp } from '../../../src/app.js';
 
 test('Compatibility Matrix, Catalog Diagnostics API, and Backup Restore Version Guards', async () => {
