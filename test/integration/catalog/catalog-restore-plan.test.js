@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createImmutableRestorePlan } from '../../../src/models/catalog/restore-plan.js';
-import { createRestoreStagePlan, writeRestoreStagePayloads } from '../../../src/models/catalog/restore-stage.js';
+import { createRestoreStagePlan, verifyRestoreStageInventory, writeRestoreStagePayloads } from '../../../src/models/catalog/restore-stage.js';
 
 function database(id, moduleType, targetRole, targetPath) {
   return {
@@ -254,6 +254,16 @@ test('restore stage materialiser writes payloads exclusively and preserves alias
     assert.equal(fs.readFileSync(stage.appTargets[1].destPath, 'utf8'), 'legacy-leases-db');
     assert.equal(fs.readFileSync(stage.attachmentPaths[0], 'utf8'), 'receipt');
     assert.equal(fs.statSync(stage.booksDbPath).mode & 0o777, 0o600);
+    let verifiedDatabases = 0;
+    const manifest = verifyRestoreStageInventory(stage, {
+      verifyDatabase: () => { verifiedDatabases += 1; return true; },
+    });
+    assert.equal(manifest.files.length, 5);
+    assert.equal(verifiedDatabases, 4);
+    assert.ok(manifest.files.every((file) => /^[a-f0-9]{64}$/.test(file.sha256)));
+    fs.writeFileSync(stage.booksDbPath + '-wal', 'unexpected-sidecar', { flag: 'wx' });
+    assert.throws(() => verifyRestoreStageInventory(stage, { verifyDatabase: () => true }), /unaccounted SQLite sidecar/);
+    fs.unlinkSync(stage.booksDbPath + '-wal');
     assert.throws(() => writeRestoreStagePayloads(stage, payloads), /pre-existing, unowned/);
     assert.equal(fs.readFileSync(stage.booksDbPath, 'utf8'), 'books-db');
   } finally {
