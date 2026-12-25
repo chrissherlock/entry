@@ -997,6 +997,15 @@ test('restore-as-new rolls back published target and tombstones its fresh identi
       ).get(failedIdentity.erp_guid).count,
       0
     );
+    const failedGenerationRow = catalog.catalogDb.prepare(
+      'SELECT generation_id AS generationId, lifecycle_state FROM catalog_path_generations WHERE erp_guid = ?'
+    ).get(failedIdentity.erp_guid);
+    assert.equal(failedGenerationRow.lifecycle_state, 'retired');
+    const failedGeneration = catalog.pathReservations.read({
+      generationId: failedGenerationRow.generationId,
+      erpGuid: failedIdentity.erp_guid,
+    });
+    assert.ok(failedGeneration.claims.every((claim) => claim.state === 'released'));
   } finally {
     await catalog?.closeAll();
     fs.rmSync(dataDir, { recursive: true, force: true });
