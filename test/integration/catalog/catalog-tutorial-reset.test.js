@@ -5,7 +5,28 @@ import os from 'node:os';
 import path from 'node:path';
 import { createCatalog } from '../../../src/models/catalog/catalog.js';
 
-test('Catalog resetTutorialSystems deletes only tutorial databases and preserves real business systems', async () => {
+function catalogAdminActor(username = 'admin', id = 1) {
+  return {
+    kind: 'catalog_admin',
+    principalId: 'catalog-admin:' + id,
+    catalogUserId: id,
+    username,
+    authMethod: 'test-catalog-session',
+  };
+}
+
+function tutorialActor(activeSystemId, userId = 7) {
+  return {
+    kind: 'tutorial_user',
+    principalId: 'tutorial-user:' + activeSystemId + ':' + userId,
+    userId,
+    activeSystemId,
+    username: 'tutorial-user',
+    authMethod: 'test-system-session',
+  };
+}
+
+test('#661: Catalog reset retires only selected tutorial registrations and leaves PENDING cleanup jobs', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-tut-reset-'));
   let catalog = null;
   try {
@@ -32,13 +53,17 @@ test('Catalog resetTutorialSystems deletes only tutorial databases and preserves
     const unmarked = catalog.setSystemTutorial(realSys.id, false, 'admin');
     assert.equal(unmarked.isTutorial, false);
 
-    const res = catalog.resetTutorialSystems('admin', { authority: 'catalog-admin', allTutorials: true });
+    const res = catalog.resetTutorialSystems('admin', { authority: 'catalog-admin', allTutorials: true, actor: catalogAdminActor() });
     assert.equal(res.ok, true);
     assert.equal(res.deletedCount, 1);
     assert.deepEqual(res.deletedNames, ['Tutorial: Mazo Resells (Year 1)']);
 
-    // Tutorial DB is completely gone; real business DB is untouched
+    // The Catalog identity is retired immediately; physical cleanup remains a durable PENDING job.
     assert.equal(catalog.getSystemById(tutSys.id), null);
+    assert.equal(catalog.catalogDb.prepare(
+      "SELECT status FROM catalog_cleanup_jobs WHERE erp_guid = ?"
+    ).get(tutSys.erpGuid).status, 'PENDING');
+    assert.equal(catalog.pathReservations.read({ generationId: tutSys.pathGenerationId, erpGuid: tutSys.erpGuid }).lifecycleState, 'cleanup_pending');
     assert.ok(catalog.getSystemById(realSys.id));
   } finally {
     await catalog?.closeAll();
@@ -57,6 +82,7 @@ test('tutorial self-service reset is limited to the exact active marked tutorial
     const result = catalog.resetTutorialSystems('tutorial-user', {
       authority: 'tutorial-self-service',
       activeSystemId: first.id,
+      actor: tutorialActor(first.id),
     });
     assert.equal(result.deletedCount, 1);
     assert.deepEqual(result.deletedNames, ['Tutorial One']);
@@ -79,6 +105,7 @@ test('tutorial self-service rejects missing, mismatched, missing-row and non-tut
       authority: 'tutorial-self-service',
       activeSystemId,
       ...(systemId === undefined ? {} : { systemId }),
+      actor: tutorialActor(Number(activeSystemId) || tutorial.id),
     });
     assert.throws(() => attempt(undefined), /active tutorial system/i);
     assert.throws(() => attempt(tutorial.id, business.id), /only their active tutorial/i);
@@ -110,14 +137,17 @@ test('tutorial self-service rejects archived and legacy-name-only tutorial candi
     assert.throws(() => catalog.resetTutorialSystems('tutorial-user', {
       authority: 'tutorial-self-service',
       activeSystemId: archived.id,
+      actor: tutorialActor(archived.id),
     }), /not an eligible Tutorial System/i);
     assert.throws(() => catalog.resetTutorialSystems('tutorial-user', {
       authority: 'tutorial-self-service',
       activeSystemId: legacy.id,
+      actor: tutorialActor(legacy.id),
     }), /not an eligible Tutorial System/i);
     assert.throws(() => catalog.resetTutorialSystems('tutorial-user', {
       authority: 'tutorial-self-service',
       activeSystemId: legacyPrefix.id,
+      actor: tutorialActor(legacyPrefix.id),
     }), /not an eligible Tutorial System/i);
     assert.ok(catalog.getSystemById(archived.id));
     assert.ok(catalog.getSystemById(legacy.id));
@@ -167,11 +197,12 @@ test('tutorial reset requires explicit authority and Catalog admin batch confirm
     catalog = createCatalog(tmpDir);
     const tutorial = catalog.createSystem({ name: 'Admin Tutorial', isTutorial: true, provisionModulesNow: false });
     assert.throws(() => catalog.resetTutorialSystems('admin'), /explicit tutorial reset authority/i);
-    assert.throws(() => catalog.resetTutorialSystems('admin', { authority: 'catalog-admin' }), /explicit system ID or allTutorials confirmation/i);
+    assert.throws(() => catalog.resetTutorialSystems('admin', { authority: 'catalog-admin', actor: catalogAdminActor() }), /explicit system ID or allTutorials confirmation/i);
     assert.ok(catalog.getSystemById(tutorial.id));
     const result = catalog.resetTutorialSystems('admin', {
       authority: 'catalog-admin',
       allTutorials: true,
+      actor: catalogAdminActor(),
     });
     assert.equal(result.deletedCount, 1);
   } finally {
@@ -193,6 +224,7 @@ test('Catalog Administrator must explicitly opt in before resetting archived tut
     const defaultBatch = catalog.resetTutorialSystems('admin', {
       authority: 'catalog-admin',
       allTutorials: true,
+      actor: catalogAdminActor(),
     });
     assert.equal(defaultBatch.deletedCount, 1);
     assert.equal(catalog.getSystemById(active.id), null);
@@ -202,6 +234,7 @@ test('Catalog Administrator must explicitly opt in before resetting archived tut
       authority: 'catalog-admin',
       allTutorials: true,
       includeArchived: true,
+      actor: catalogAdminActor(),
     });
     assert.equal(optedInBatch.deletedCount, 1);
     assert.equal(catalog.getSystemById(archived.id), null);
