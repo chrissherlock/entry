@@ -5310,13 +5310,18 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   }
 
   function notifySystemDeleted(slug, erpGuid = '') {
+    const failures = [];
     for (const fn of systemDeletedListeners) {
       try {
         fn(slug, erpGuid);
-      } catch {
-        // Ignore listener cleanup errors
+      } catch (error) {
+        failures.push({
+          listener: fn.name || 'anonymous',
+          error: String(error?.message || error).slice(0, 240),
+        });
       }
     }
+    return failures;
   }
 
   function buildSystemCleanupPlan(sys, generationOverride = null) {
