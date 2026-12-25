@@ -811,6 +811,16 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     ensureCatalogPathLegacySchema(catalogDb);
     ensureCatalogPathProvisioningSchema(catalogDb);
 
+    // Legacy structural upgrades above may add the columns required by the
+    // identity inspector. Re-run the SELECT-only audit now, after those
+    // schema-only changes but before any ERP/module GUID backfill or insert.
+    const identityPreflight = inspectCatalogErpIdentityIntegrity(catalogDb);
+    if (!identityPreflight.healthy) {
+      throw new Error(
+        `Catalog ERP identity preflight failed; startup identity mutations are blocked. Summary: ${JSON.stringify(identityPreflight.summary)}. Findings: ${JSON.stringify(identityPreflight.findings)}`
+      );
+    }
+
     // Legacy rows remain deliberately unbound. This metadata-only backfill
     // does not create tenant files or claim path ownership.
     for (const row of catalogDb
