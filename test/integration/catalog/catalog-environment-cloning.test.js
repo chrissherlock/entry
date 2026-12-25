@@ -593,7 +593,7 @@ test('clone-as-new rolls back owned targets and tombstones published identities 
       const beforeSystemFiles = fs.readdirSync(catalog.systemsDir).sort();
       const beforeErpDirectories = fs.readdirSync(path.join(tmpDir, 'erps')).sort();
       trace(mode, 'baseline-captured', {
-        sourceBooksBytes: sourceBooksBefore.length,
+        sourceBooksTableCount: sourceBooksLogicalStateBefore.rowCounts.length,
         systemFileCount: beforeSystemFiles.length,
         erpDirectoryCount: beforeErpDirectories.length,
         moduleIdentityCount: sourceModuleIdentitiesBefore.length,
