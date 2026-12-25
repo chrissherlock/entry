@@ -838,6 +838,11 @@ test('clone-as-new preserves an unowned file and marks manual repair when attach
       "SELECT generation_id AS generationId, erp_guid AS erpGuid, lifecycle_state FROM catalog_path_generations WHERE lifecycle_state = 'manual_repair' ORDER BY rowid DESC LIMIT 1"
     ).get();
     assert.equal(repairGeneration?.lifecycle_state, 'manual_repair');
+    const repairGenerationState = catalog.pathReservations.read({
+      generationId: repairGeneration.generationId,
+      erpGuid: repairGeneration.erpGuid,
+    });
+    assert.ok(repairGenerationState.claims.every((claim) => claim.state === 'manual_repair'));
     assert.equal(
       catalog.catalogDb.prepare('SELECT COUNT(*) AS count FROM catalog_erp_identities WHERE erp_guid = ?').get(repairGeneration.erpGuid).count,
       0,
