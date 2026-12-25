@@ -171,6 +171,34 @@ test('existing Catalog startup preflight is read-only and accepts a healthy data
   }
 });
 
+test('recognized legacy Catalog layouts defer inspection until identity columns are available', async () => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { inspectExistingCatalogBeforeWritableOpen } = await import('../../../src/models/catalog/erp-identity-integrity.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'catalog-identity-legacy-preflight-'));
+  const dbPath = path.join(dir, 'catalog.db');
+  const db = new DatabaseSync(dbPath);
+  try {
+    db.exec(`
+      CREATE TABLE catalog_settings (id INTEGER PRIMARY KEY);
+      CREATE TABLE systems (
+        id INTEGER PRIMARY KEY, slug TEXT, name TEXT, db_filename TEXT,
+        is_archived INTEGER DEFAULT 0
+      );
+      CREATE TABLE erp_modules (
+        id INTEGER PRIMARY KEY, module_guid TEXT, module_type TEXT
+      );
+    `);
+    const before = fs.readFileSync(dbPath);
+    assert.equal(inspectExistingCatalogBeforeWritableOpen(dbPath), null);
+    assert.deepEqual(fs.readFileSync(dbPath), before, 'legacy-layout detection must not mutate the Catalog');
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('existing Catalog with identity conflicts blocks before writable startup', async () => {
   const fs = await import('node:fs');
   const os = await import('node:os');
