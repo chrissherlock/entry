@@ -931,11 +931,28 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const erpGuid = String(sysRow.erp_guid || sysRow.erpGuid || '').trim() || crypto.randomUUID();
     const slug = String(sysRow.slug || '').trim() || 'default';
     const erpDbFilename = String(sysRow.erp_db_filename || sysRow.erpDbFilename || '').trim() || `erps/${erpGuid}/erp.db`;
+    const nowTs = utcNowIso();
+
+    // Legacy Catalog migration is the one trusted path that creates new
+    // identity history for imported system files. The ERP identity must exist
+    // before the operational system row is rebound to it.
+    const existingErpIdentity = catalogDb.prepare(
+      'SELECT lifecycle_state, origin_system_id AS originSystemId FROM catalog_erp_identities WHERE erp_guid = ?'
+    ).get(erpGuid);
+    if (!existingErpIdentity) {
+      catalogDb.prepare(
+        `INSERT INTO catalog_erp_identities (
+          erp_guid, created_at, lifecycle_state, tombstoned_at, origin_system_id
+        ) VALUES (?, ?, 'ACTIVE', NULL, ?)`
+      ).run(erpGuid, nowTs, Number(sysRow.id));
+    } else if (existingErpIdentity.lifecycle_state !== 'ACTIVE' ||
+      (existingErpIdentity.originSystemId !== null &&
+        Number(existingErpIdentity.originSystemId) !== Number(sysRow.id))) {
+      throw new LedgerError('Legacy system ERP identity is already retired or belongs to another Catalog system.', 409, 'LEGACY_ERP_IDENTITY_CONFLICT');
+    }
+
     catalogDb.prepare('UPDATE systems SET erp_guid = ?, erp_db_filename = ? WHERE id = ?')
       .run(erpGuid, erpDbFilename, sysRow.id);
-
-    const existing = catalogDb.prepare('SELECT module_type FROM erp_modules WHERE erp_guid = ?').all(erpGuid);
-    if (existing.length > 0) return;
 
     let enabledSet;
     try {
@@ -944,20 +961,50 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     } catch {
       enabledSet = new Set(['leases', 'loans', 'stock', 'payroll']);
     }
-    const nowTs = utcNowIso();
-    const insertMod = catalogDb.prepare(
+
+    const existingOperational = new Map(
+      catalogDb.prepare(
+        'SELECT module_guid AS moduleGuid, module_type AS moduleType FROM erp_modules WHERE erp_guid = ?'
+      ).all(erpGuid).map((row) => [row.moduleType, row])
+    );
+    const existingIdentities = new Map(
+      catalogDb.prepare(
+        'SELECT module_guid AS moduleGuid, module_type AS moduleType, lifecycle_state AS lifecycleState FROM catalog_module_identities WHERE erp_guid = ?'
+      ).all(erpGuid).map((row) => [row.moduleType, row])
+    );
+    const insertIdentity = catalogDb.prepare(
+      `INSERT INTO catalog_module_identities (
+        module_guid, erp_guid, module_type, created_at, lifecycle_state, tombstoned_at
+      ) VALUES (?, ?, ?, ?, 'ACTIVE', NULL)`
+    );
+    const insertModule = catalogDb.prepare(
       `INSERT INTO erp_modules (
         module_guid, erp_guid, module_type, display_name, status, db_filename,
         created_at, updated_at, path_generation_id
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, '')`
     );
+
     for (const moduleType of ERP_MODULE_TYPES) {
+      const operational = existingOperational.get(moduleType);
+      const identity = existingIdentities.get(moduleType);
+      if (identity && identity.lifecycleState !== 'ACTIVE') {
+        throw new LedgerError(`Legacy ${moduleType} module identity is retired and cannot be reactivated.`, 409, 'LEGACY_MODULE_IDENTITY_CONFLICT');
+      }
+      if (operational && identity &&
+        String(operational.moduleGuid).toLowerCase() !== String(identity.moduleGuid).toLowerCase()) {
+        throw new LedgerError(`Legacy ${moduleType} module identity does not match its operational row.`, 409, 'LEGACY_MODULE_IDENTITY_CONFLICT');
+      }
+
+      const moduleGuid = String(identity?.moduleGuid || operational?.moduleGuid || crypto.randomUUID()).trim();
+      if (!identity) insertIdentity.run(moduleGuid, erpGuid, moduleType, nowTs);
+      if (operational) continue;
+
       const appFolder = moduleType === 'leases' ? 'leasing' : moduleType;
       const dbFilename = moduleType === 'books'
         ? String(sysRow.db_filename || sysRow.dbFilename || '')
         : `apps/${appFolder}/${slug}.db`;
-      insertMod.run(
-        crypto.randomUUID(),
+      insertModule.run(
+        moduleGuid,
         erpGuid,
         moduleType,
         ERP_MODULE_LABELS[moduleType] || moduleType,

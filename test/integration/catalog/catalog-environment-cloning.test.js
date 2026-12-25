@@ -1230,11 +1230,22 @@ test('AC-06.01/06.02/06.03/06.04: every clone mode starts with fresh bootstrap c
         0,
         `${cloneCase.cloneMode} clone must start without copied API tokens`,
       );
-      assert.equal(
-        targetContext.db.prepare('SELECT is_disabled FROM integrations WHERE id = ?').get(integrationId)?.is_disabled,
-        1,
-        `${cloneCase.cloneMode} clone must keep copied integration principals disabled`,
-      );
+      const copiedIntegration = targetContext.db.prepare(
+        'SELECT is_disabled FROM integrations WHERE id = ?'
+      ).get(integrationId);
+      if (cloneCase.cloneMode === 'structure_only') {
+        assert.equal(
+          copiedIntegration,
+          undefined,
+          'structure_only clone must not copy external integration principals',
+        );
+      } else {
+        assert.equal(
+          copiedIntegration?.is_disabled,
+          1,
+          `${cloneCase.cloneMode} clone must keep copied integration principals disabled`,
+        );
+      }
       const clonedWebhook = targetContext.db.prepare(
         'SELECT is_active, signing_secret, previous_signing_secret FROM webhook_subscriptions WHERE id = ?'
       ).get(webhookId);

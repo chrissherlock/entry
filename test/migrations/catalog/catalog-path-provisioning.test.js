@@ -459,7 +459,7 @@ test('lazy module provisioning failure fences the active generation for manual r
   assert.equal(fs.lstatSync(modulePath).isDirectory(), true, 'failed target remains visible for operator repair');
 });
 
-test('operational system and module rows cannot be inserted with a fabricated generation', async (t) => {
+test('operational system and module rows cannot be assigned a fabricated generation', async (t) => {
   const dataDir = tempDir();
   let catalog;
   t.after(async () => {
@@ -468,15 +468,31 @@ test('operational system and module rows cannot be inserted with a fabricated ge
   });
 
   catalog = createCatalog(dataDir, { skipAutoSeed: true, disableTraceStore: true });
-  assert.throws(() => catalog.catalogDb.prepare(`
-    INSERT INTO systems (
-      slug, name, db_filename, attachments_dirname, erp_guid, erp_db_filename, path_generation_id
-    ) VALUES ('forged', 'Forged', 'forged.db', 'forged/attachments', 'erp-forged', 'erps/erp-forged/erp.db', 'missing-generation')
-  `).run(), /path generation does not match its ERP identity/i);
+  const system = catalog.createSystem({
+    name: 'Generation Guard',
+    enabledModules: ['leases'],
+    provisionModulesNow: false,
+  }, 'admin');
+  catalog.provisionErpModules(system.slug);
 
-  assert.throws(() => catalog.catalogDb.prepare(`
-    INSERT INTO erp_modules (
-      module_guid, erp_guid, module_type, display_name, status, db_filename, path_generation_id
-    ) VALUES ('module-forged', 'erp-forged', 'leases', 'Leases', 'active', 'apps/leasing/forged.db', 'missing-generation')
-  `).run(), /path generation does not match its ERP identity/i);
+  // Remove only immutable-history guards so the fixture can attempt an
+  // invalid reassignment. Keep the ERP/module identity and generation-match
+  // triggers active; they must reject the fabricated generation.
+  catalog.catalogDb.exec(`
+    DROP TRIGGER IF EXISTS trg_catalog_system_path_generation_immutable;
+    DROP TRIGGER IF EXISTS trg_catalog_module_path_generation_immutable;
+  `);
+
+  assert.throws(() => catalog.catalogDb.prepare(
+    "UPDATE systems SET path_generation_id = 'missing-generation' WHERE id = ?"
+  ).run(system.id), /path generation does not match its ERP identity/i);
+
+  const module = catalog.catalogDb.prepare(
+    "SELECT module_guid FROM erp_modules WHERE erp_guid = ? AND module_type = 'leases'"
+  ).get(system.erpGuid);
+  assert.ok(module?.module_guid, 'fixture must have a registered leases module identity');
+  assert.throws(() => catalog.catalogDb.prepare(
+    "UPDATE erp_modules SET path_generation_id = 'missing-generation' WHERE module_guid = ?"
+  ).run(module.module_guid), /path generation does not match its ERP identity/i);
+
 });

@@ -117,6 +117,7 @@ test('Catalog path inventory detects duplicate attachment ownership and unsafe p
       db.exec(`
         DROP TRIGGER IF EXISTS trg_catalog_system_path_generation_immutable;
         DROP TRIGGER IF EXISTS trg_catalog_module_path_generation_immutable;
+        DROP TRIGGER IF EXISTS trg_catalog_module_identity_update;
       `);
       db.prepare('UPDATE systems SET attachments_dirname = ?, db_filename = ? WHERE id = ?')
         .run(systems[0].attachmentsDirname, '../outside-books.db', systems[1].id);

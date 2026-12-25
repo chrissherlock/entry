@@ -36,7 +36,9 @@ test('Issue #783: restore-overwrite fences a failed post-close trust revalidatio
         auditTargets(targets, { optionalTargets = [] } = {}) {
           if (rejectRevalidation) {
             restoreAuditCalls += 1;
-            if (restoreAuditCalls === 2) throw unsafe;
+            // Four staged-inventory audits and the initial destination preflight
+            // precede the post-close revalidation that must fence publication.
+            if (restoreAuditCalls === 6) throw unsafe;
           }
           return auditCatalogStorageTargets({
             dataDir,
@@ -66,6 +68,7 @@ test('Issue #783: restore-overwrite fences a failed post-close trust revalidatio
       generationId: target.pathGenerationId,
       erpGuid: target.erpGuid,
     });
+    assert.equal(restoreAuditCalls, 6, 'the injected failure must occur at post-close trust revalidation');
     assert.equal(generation.lifecycleState, 'manual_repair');
     assert.ok(generation.claims.every((claim) => claim.state === 'manual_repair'));
     assert.equal(cat.pathReservations.readMutationClaim({ generationId: target.pathGenerationId }).ownerId, null);
