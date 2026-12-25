@@ -67,6 +67,22 @@ test('Catalog provisionPipeline sets up DEV -> TEST -> PROD in one click from ex
     }
 
     // 2. From Scratch
+    assert.throws(
+      () => catalog.provisionPipeline({
+        mode: 'from_scratch',
+        name: 'Invalid Shared Credentials',
+        currency: 'AUD',
+        accountingMethod: 'accrual',
+        createProd: true,
+        breakGlassAdmin: { username: 'scratch-owner', givenName: 'Scratch', familyName: 'Owner' },
+        bootstrapAdmins: {
+          dev: { username: 'same-scratch-admin', password: 'SameScratchPassword123!' },
+          test: { username: 'same-scratch-admin', password: 'SameScratchPassword123!' },
+          prod: { username: 'same-scratch-admin', password: 'SameScratchPassword123!' },
+        },
+      }),
+      (error) => error.code === 'BOOTSTRAP_ADMIN_CREDENTIALS_NOT_DISTINCT',
+    );
     const res2 = catalog.provisionPipeline({
       mode: 'from_scratch',
       name: 'New Venture Pty Ltd',
