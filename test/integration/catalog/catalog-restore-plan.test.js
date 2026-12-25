@@ -271,6 +271,12 @@ test('restore stage materialiser writes payloads exclusively and preserves alias
     assert.equal(manifest.files.length, 5);
     assert.equal(verifiedDatabases, 4);
     assert.ok(manifest.files.every((file) => /^[a-f0-9]{64}$/.test(file.sha256)));
+    fs.chmodSync(stage.booksDbPath, 0o644);
+    assert.throws(() => verifyRestoreStageInventory(stage, { verifyDatabase: () => true }), /unsafe type, owner or private mode/);
+    fs.chmodSync(stage.booksDbPath, 0o600);
+    fs.chmodSync(stage.attachmentsDir, 0o755);
+    assert.throws(() => verifyRestoreStageInventory(stage, { verifyDatabase: () => true }), /unsafe type, owner or private mode/);
+    fs.chmodSync(stage.attachmentsDir, 0o700);
     fs.writeFileSync(stage.booksDbPath + '-wal', 'unexpected-sidecar', { flag: 'wx' });
     assert.throws(() => verifyRestoreStageInventory(stage, { verifyDatabase: () => true }), /unaccounted SQLite sidecar/);
     fs.unlinkSync(stage.booksDbPath + '-wal');
