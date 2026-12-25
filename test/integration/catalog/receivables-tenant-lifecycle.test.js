@@ -34,7 +34,7 @@ async function postJson(url, cookie, body, idempotencyKey = null) {
   });
 }
 
-test('Receivables tenant isolation, module toggling, deletion/recreation and per-tenant outboxes', async () => {
+test('Receivables tenant isolation, module toggling, asynchronous deletion and per-tenant outboxes', async () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-receivables-tenants-'));
   const catalog = createCatalogWithIdentitySchema(dataDir, {
     initialAdmin: { username: 'catalog.admin', password: 'CatalogPassword123!' },
@@ -227,18 +227,13 @@ test('Receivables tenant isolation, module toggling, deletion/recreation and per
     assert.equal(tenantBStillWorks.status, 200);
     assert.ok((await tenantBStillWorks.json()).customers.some((customer) => customer.customerCode === 'CUST-B'), 'tenant B original customer must remain after tenant A deletion');
 
-    const recreatedA = catalog.createSystem({ name: 'Receivables Tenant A' }, 'catalog.admin');
-    assert.notEqual(recreatedA.slug, tenantA.slug, 'retained path-generation claims prevent reusing a deleted tenant path');
-    catalog.setSystemModules(recreatedA.id, enabledModules);
-    const recreatedOwner = { username: 'owner.a2', password: 'TenantA2-Password123!', slug: recreatedA.slug };
-    catalog.getSystemContext(recreatedA.slug).auth.createUser({
-      username: recreatedOwner.username, givenName: 'Tenant', familyName: 'A2',
-      password: recreatedOwner.password, role: 'owner', allSystemsAccess: true,
+    const retiredGeneration = catalog.pathReservations.read({
+      generationId: tenantA.pathGenerationId,
+      erpGuid: tenantA.erpGuid,
     });
-    const cookieA2 = await loginAsTenantOwner(base, recreatedOwner);
-    const freshCustomers = await fetch(`${base}/receivables/api/v1/customers`, { headers: { Cookie: cookieA2 } });
-    assert.equal(freshCustomers.status, 200);
-    assert.deepEqual((await freshCustomers.json()).customers, []);
+    assert.equal(retiredGeneration.lifecycleState, 'cleanup_pending');
+    // Creating new ERP/module identities after the explicit #648 migration is
+    // the separate #649 registration workstream; this test stays within #661.
   } finally {
     await new Promise((resolve) => server.close(resolve));
     await app.closeAll();
