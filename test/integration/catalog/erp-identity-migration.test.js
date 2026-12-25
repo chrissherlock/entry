@@ -211,6 +211,21 @@ test('dry-run identity migration is read-only and reports archived records and F
       erpIdentitiesToInsert: 1,
       moduleIdentitiesToInsert: 2,
     });
+    assert.deepEqual(plan.beforeRowCounts, {
+      change_packages: 1,
+      erp_modules: 2,
+      promotion_history: 1,
+      systems: 1,
+      trigger_events: 0,
+    });
+    assert.deepEqual(plan.expectedAfterRowCounts, {
+      ...plan.beforeRowCounts,
+      catalog_erp_identities: 1,
+      catalog_module_identities: 2,
+      catalog_identity_schema_migrations: 1,
+    });
+    assert.deepEqual(plan.plannedSchemaChanges.rebuildTables, ['systems', 'erp_modules']);
+    assert.ok(plan.plannedSchemaChanges.createTriggers.includes('trg_catalog_module_identity_retire_operational_first'));
     assert.deepEqual(
       plan.dependencies.map((item) => [item.childTable, item.parentTable, item.from, item.to, item.onDelete]),
       [
