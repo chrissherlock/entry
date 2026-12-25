@@ -84,6 +84,8 @@ export function ensureCatalogDeletionIntentSchema(db) {
       operation_kind TEXT NOT NULL CHECK (operation_kind IN ('system.delete', 'tutorial.factory_reset')),
       request_fingerprint TEXT NOT NULL
         CHECK (length(request_fingerprint) = 64 AND request_fingerprint NOT GLOB '*[^0-9a-f]*'),
+      selector_json TEXT NOT NULL,
+      target_set_json TEXT NOT NULL,
       created_at TEXT NOT NULL,
       committed_at TEXT NOT NULL,
       UNIQUE (actor_kind, principal_id, idempotency_key_hash)
@@ -256,7 +258,7 @@ export function ensureCatalogDeletionIntentSchema(db) {
   const requiredColumns = {
     catalog_deletion_operations: [
       'operation_id', 'idempotency_key_hash', 'actor_kind', 'principal_id',
-      'operation_kind', 'request_fingerprint', 'created_at', 'committed_at',
+      'operation_kind', 'request_fingerprint', 'selector_json', 'target_set_json', 'created_at', 'committed_at',
     ],
     catalog_cleanup_jobs: [
       'cleanup_job_id', 'operation_id', 'erp_guid', 'source_audit_event_id',
