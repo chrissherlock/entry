@@ -103,7 +103,7 @@ test('restore as new preflights every attachment destination before creating the
     );
 
     assert.throws(
-      () => catalog.restoreSystemFromZip(maliciousArchive, { operation: 'restore_as_new', nameOverride: 'Restore New Invalid Target' }),
+      () => catalog.restoreSystemFromZip(maliciousArchive, { operation: 'restore_as_new', nameOverride: 'Restore New Invalid Target', bootstrapAdminUsername: 'restore-preflight-operator', bootstrapAdminPassword: 'RestorePreflightPassword123!' }),
       /unsafe path component/i
     );
     assert.equal(catalog.getSystemBySlug('restore-new-invalid-target'), null);
