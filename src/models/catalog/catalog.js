@@ -7557,7 +7557,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       // absence is recorded and revalidated rather than silently inferred.
       // Seed the ancestor set with existing optional targets so an absent
       // ancestor that is already a planned optional leaf is not inserted twice.
-      const optionalRestoreAncestors = new Set(optionalTrustTargets);
+      const optionalRestoreAncestors = new Set();
       for (const optionalTarget of optionalTrustTargets) {
         const relative = path.relative(canonicalDataDir, optionalTarget);
         const root = relative.split(path.sep)[0];
@@ -7565,7 +7565,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         let ancestor = path.dirname(optionalTarget);
         while (ancestor !== canonicalDataDir) {
           if (root === 'backups' && ancestor === backupsDir) break;
-          if (!catalogPathExists(ancestor)) optionalRestoreAncestors.add(ancestor);
+          if (!catalogPathExists(ancestor) && !optionalTrustTargets.includes(ancestor)) {
+            optionalRestoreAncestors.add(ancestor);
+          }
           ancestor = path.dirname(ancestor);
         }
       }
