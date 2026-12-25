@@ -303,6 +303,12 @@ test('identity migration preserves all operational rows, child references, index
       'existing module GUIDs and their independently verified ownership are copied exactly',
     );
     assert.equal(db.prepare('SELECT origin_system_id FROM catalog_erp_identities').get().origin_system_id, 1);
+    assert.equal(
+      db.prepare('SELECT lifecycle_state FROM catalog_erp_identities WHERE erp_guid = ?').get(ERP).lifecycle_state,
+      'ACTIVE',
+      'an archived system retains its ACTIVE ERP identity',
+    );
+
     assert.equal(db.prepare('SELECT erp_guid FROM catalog_erp_identities').get().erp_guid, ERP);
     assert.deepEqual(
       db.prepare('SELECT module_guid, erp_guid, module_type, lifecycle_state FROM catalog_module_identities ORDER BY module_type').all(),
@@ -677,6 +683,16 @@ test('migration is idempotent after success and retains tombstones after operati
     assert.equal(result.verification.modules, 0);
     assert.equal(db.prepare('SELECT COUNT(*) AS count FROM catalog_erp_identities').get().count, 1);
     assert.equal(db.prepare('SELECT COUNT(*) AS count FROM catalog_module_identities').get().count, 2);
+    assert.throws(() => db.prepare(`
+      INSERT OR REPLACE INTO catalog_erp_identities
+        (erp_guid, created_at, lifecycle_state, tombstoned_at, origin_system_id)
+      VALUES (?, 'later', 'ACTIVE', NULL, 2)
+    `).run(ERP), /must be new and initially ACTIVE/);
+    assert.throws(() => db.prepare(`
+      INSERT OR REPLACE INTO catalog_module_identities
+        (module_guid, erp_guid, module_type, created_at, lifecycle_state, tombstoned_at)
+      VALUES (?, ?, 'books', 'later', 'ACTIVE', NULL)
+    `).run(BOOKS, ERP), /must be new and initially ACTIVE/);
   } finally {
     db.close();
   }
