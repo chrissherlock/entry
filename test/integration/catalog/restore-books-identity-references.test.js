@@ -92,6 +92,18 @@ test('restore-as-new verifies and rebinds Books ERP and owner-module identity re
     const source = catalog.createSystem({ name: 'Books Identity Source', provisionModulesNow: false }, 'admin');
     const sourceBooksModule = source.modules.find((module) => module.moduleType === 'books');
     assert.ok(sourceBooksModule?.moduleGuid);
+    const sourceErpRegistration = catalog.catalogDb.prepare(
+      'SELECT erp_guid, lifecycle_state, origin_system_id FROM catalog_erp_identities WHERE erp_guid = ?'
+    ).get(source.erpGuid);
+    const sourceModuleRegistrations = catalog.catalogDb.prepare(
+      'SELECT module_type, module_guid, lifecycle_state FROM catalog_module_identities WHERE erp_guid = ? ORDER BY module_type'
+    ).all(source.erpGuid);
+    const erpRegistryCountBefore = catalog.catalogDb.prepare(
+      'SELECT COUNT(*) AS count FROM catalog_erp_identities'
+    ).get().count;
+    const moduleRegistryCountBefore = catalog.catalogDb.prepare(
+      'SELECT COUNT(*) AS count FROM catalog_module_identities'
+    ).get().count;
     const backup = catalog.backupSystemDatabase(source.id, 'admin');
     installTestCatalogIdentityRegistry(catalog);
 
@@ -116,6 +128,47 @@ test('restore-as-new verifies and rebinds Books ERP and owner-module identity re
       assert.equal(identity.owner_module_guid, restoredBooksModule.moduleGuid);
       assert.notEqual(restored.system.erpGuid, source.erpGuid);
       assert.notEqual(restoredBooksModule.moduleGuid, sourceBooksModule.moduleGuid);
+      assert.deepEqual(
+        catalog.catalogDb.prepare(
+          'SELECT erp_guid, lifecycle_state, origin_system_id FROM catalog_erp_identities WHERE erp_guid = ?'
+        ).get(source.erpGuid),
+        sourceErpRegistration,
+        'restore-as-new must leave the source ERP registry row unchanged',
+      );
+      assert.deepEqual(
+        catalog.catalogDb.prepare(
+          'SELECT module_type, module_guid, lifecycle_state FROM catalog_module_identities WHERE erp_guid = ? ORDER BY module_type'
+        ).all(source.erpGuid),
+        sourceModuleRegistrations,
+        'restore-as-new must leave source module registry rows unchanged',
+      );
+      const restoredErpRegistration = catalog.catalogDb.prepare(
+        'SELECT erp_guid, lifecycle_state, origin_system_id FROM catalog_erp_identities WHERE erp_guid = ?'
+      ).get(restored.system.erpGuid);
+      assert.equal(restoredErpRegistration.lifecycle_state, 'ACTIVE');
+      assert.equal(restoredErpRegistration.origin_system_id, restored.system.id);
+      const restoredModuleRegistrations = catalog.catalogDb.prepare(
+        'SELECT module_type, module_guid, lifecycle_state FROM catalog_module_identities WHERE erp_guid = ? ORDER BY module_type'
+      ).all(restored.system.erpGuid);
+      assert.equal(restoredModuleRegistrations.length, sourceModuleRegistrations.length);
+      assert.deepEqual(
+        restoredModuleRegistrations.map((row) => row.module_type),
+        sourceModuleRegistrations.map((row) => row.module_type),
+      );
+      assert.ok(restoredModuleRegistrations.every((row) => row.lifecycle_state === 'ACTIVE'));
+      assert.ok(restoredModuleRegistrations.every(
+        (row) => !sourceModuleRegistrations.some((sourceRow) => sourceRow.module_guid === row.module_guid)
+      ), 'restore-as-new must not import source/archive module GUIDs');
+      assert.equal(
+        catalog.catalogDb.prepare('SELECT COUNT(*) AS count FROM catalog_erp_identities').get().count,
+        erpRegistryCountBefore + 1,
+        'restore-as-new must add one target ERP identity without importing archive registry rows',
+      );
+      assert.equal(
+        catalog.catalogDb.prepare('SELECT COUNT(*) AS count FROM catalog_module_identities').get().count,
+        moduleRegistryCountBefore + sourceModuleRegistrations.length,
+        'restore-as-new must add only the target module identities',
+      );
     } finally {
       restoredBooks.close();
     }
