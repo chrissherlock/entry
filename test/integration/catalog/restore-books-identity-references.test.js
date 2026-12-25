@@ -751,3 +751,147 @@ test('restore requires an explicit operation with a compatible target binding', 
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+
+test('restore-as-new rejects unknown, duplicate and incompatible module manifest states before target reservation', async (t) => {
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-module-state-')));
+  let catalog = null;
+  try {
+    catalog = createTestCatalog(dataDir, { skipAutoSeed: true });
+    const source = catalog.createSystem({ name: 'Restore Module State Source', provisionModulesNow: false }, 'admin');
+    const satellitePath = path.join(dataDir, 'apps', 'leasing', `${source.slug}.db`);
+    fs.mkdirSync(path.dirname(satellitePath), { recursive: true });
+    const satellite = new DatabaseSync(satellitePath);
+    satellite.exec('CREATE TABLE restore_module_state_probe (value TEXT NOT NULL)');
+    satellite.prepare('INSERT INTO restore_module_state_probe (value) VALUES (?)').run('LEASES_PAYLOAD_SENTINEL');
+    satellite.close();
+    const backup = catalog.backupSystemDatabase(source.id, 'admin');
+    installTestCatalogIdentityRegistry(catalog);
+
+    const cases = [
+      {
+        label: 'unknown enabled module',
+        code: 'RESTORE_MODULE_STATE_INVALID',
+        archive: rewriteManifest(backup.buffer, (manifest) => {
+          manifest.system.enabledModules.push('ghost-module');
+        }),
+      },
+      {
+        label: 'duplicate enabled module',
+        code: 'RESTORE_MODULE_STATE_INVALID',
+        archive: rewriteManifest(backup.buffer, (manifest) => {
+          manifest.system.enabledModules.push(manifest.system.enabledModules[0]);
+        }),
+      },
+      {
+        label: 'missing satellite payload declaration',
+        code: 'RESTORE_MODULE_PAYLOAD_INVALID',
+        archive: rewriteManifest(backup.buffer, (manifest) => {
+          manifest.includedAppDbs = [];
+        }),
+      },
+      {
+        label: 'unknown satellite payload declaration',
+        code: 'RESTORE_MODULE_PAYLOAD_INVALID',
+        archive: rewriteManifest(backup.buffer, (manifest) => {
+          manifest.includedAppDbs.push('ghost-module');
+        }),
+      },
+      {
+        label: 'missing satellite schema metadata',
+        code: 'RESTORE_MODULE_SCHEMA_UNSUPPORTED',
+        archive: rewriteManifest(backup.buffer, (manifest) => {
+          delete manifest.databases.leases;
+        }),
+      },
+      {
+        label: 'newer unsupported satellite schema',
+        code: 'RESTORE_MODULE_SCHEMA_UNSUPPORTED',
+        archive: rewriteManifest(backup.buffer, (manifest) => {
+          manifest.databases.leases.schemaVersion = 999999;
+        }),
+      },
+    ];
+    const unknownPayloadEntries = [...parseZipBuffer(backup.buffer).entries()];
+    unknownPayloadEntries.push(['apps/ghost-module.db', Buffer.from('unknown payload')]);
+    cases.push({
+      label: 'unknown satellite database payload',
+      code: 'RESTORE_MODULE_PAYLOAD_INVALID',
+      archive: createZipBuffer(unknownPayloadEntries.map(([name, data]) => ({ name, data }))),
+    });
+
+    const snapshot = () => ({
+      systems: catalog.listSystems({ includeArchived: true }).map((system) => system.id).sort(),
+      erpIdentities: catalog.catalogDb.prepare('SELECT COUNT(*) AS count FROM catalog_erp_identities').get().count,
+      moduleIdentities: catalog.catalogDb.prepare('SELECT COUNT(*) AS count FROM catalog_module_identities').get().count,
+      generations: catalog.catalogDb.prepare('SELECT COUNT(*) AS count FROM catalog_path_generations').get().count,
+      systemFiles: fs.readdirSync(catalog.systemsDir).sort(),
+      erpDirectories: fs.readdirSync(path.join(dataDir, 'erps')).sort(),
+    });
+    const before = snapshot();
+    for (const [index, entry] of cases.entries()) {
+      assert.throws(
+        () => catalog.restoreSystemFromZip(
+          entry.archive,
+          { operation: 'restore_as_new', nameOverride: `Rejected Module State ${index}` },
+          'admin'
+        ),
+        (error) => error?.code === entry.code,
+        entry.label
+      );
+      assert.deepEqual(snapshot(), before, `${entry.label}: rejection must precede target reservation/publication`);
+    }
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('restore-as-new retains a disabled module payload without enabling the module', async (t) => {
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-disabled-module-')));
+  let catalog = null;
+  try {
+    catalog = createTestCatalog(dataDir, { skipAutoSeed: true });
+    const source = catalog.createSystem({ name: 'Disabled Restore Module Source', provisionModulesNow: false }, 'admin');
+    const satellitePath = path.join(dataDir, 'apps', 'leasing', `${source.slug}.db`);
+    fs.mkdirSync(path.dirname(satellitePath), { recursive: true });
+    const satellite = new DatabaseSync(satellitePath);
+    satellite.exec('CREATE TABLE restore_disabled_module_probe (value TEXT NOT NULL)');
+    satellite.prepare('INSERT INTO restore_disabled_module_probe (value) VALUES (?)').run('DISABLED_LEASES_SENTINEL');
+    satellite.close();
+    catalog.catalogDb.prepare('UPDATE systems SET enabled_modules_json = ? WHERE id = ?')
+      .run(JSON.stringify(['loans', 'stock', 'payroll']), source.id);
+    catalog.catalogDb.prepare("UPDATE erp_modules SET status = 'disabled' WHERE erp_guid = ? AND module_type = 'leases'")
+      .run(source.erpGuid);
+    const backup = catalog.backupSystemDatabase(source.id, 'admin');
+    installTestCatalogIdentityRegistry(catalog);
+
+    const restored = catalog.restoreSystemFromZip(
+      backup.buffer,
+      { operation: 'restore_as_new', nameOverride: 'Disabled Module Restored' },
+      'admin'
+    );
+    assert.equal(restored.system.enabledModules.includes('leases'), false);
+    const restoredLeases = restored.system.modules.find((module) => module.moduleType === 'leases');
+    assert.equal(restoredLeases.status, 'disabled');
+    assert.equal(
+      catalog.catalogDb.prepare('SELECT lifecycle_state FROM catalog_module_identities WHERE module_guid = ?')
+        .get(restoredLeases.moduleGuid).lifecycle_state,
+      'ACTIVE'
+    );
+    const restoredSatellitePath = path.join(dataDir, restoredLeases.dbFilename);
+    const restoredSatellite = new DatabaseSync(restoredSatellitePath);
+    try {
+      assert.equal(
+        restoredSatellite.prepare('SELECT value FROM restore_disabled_module_probe').get().value,
+        'DISABLED_LEASES_SENTINEL',
+        'a disabled but present satellite payload is retained as data without changing enablement'
+      );
+    } finally {
+      restoredSatellite.close();
+    }
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
