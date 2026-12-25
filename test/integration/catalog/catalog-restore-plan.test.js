@@ -1,0 +1,150 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createImmutableRestorePlan } from '../../../src/models/catalog/restore-plan.js';
+
+function database(id, moduleType, targetRole, targetPath) {
+  return {
+    id,
+    moduleType,
+    targetRole,
+    targetPath,
+    relativePath: targetPath.replace('/data/', ''),
+    claimId: id + '-claim',
+    sourceEntryName: moduleType === 'books' ? 'books.db' : moduleType === 'erp' ? 'erp/erp.db' : 'apps/loans.db',
+    byteLength: 128,
+    sha256: 'a'.repeat(64),
+    sidecars: ['-wal', '-shm', '-journal'].map((suffix) => ({
+      resourceId: id + suffix,
+      suffix,
+      targetRole: targetRole + suffix,
+      targetPath: targetPath + suffix,
+      relativePath: targetPath.replace('/data/', '') + suffix,
+      claimId: id + suffix + '-claim',
+      optional: true,
+    })),
+  };
+}
+
+function fixture(operation = 'overwrite_same_tenant') {
+  const books = database('books', 'books', 'books-database', '/data/systems/acme.db');
+  const erp = database('erp', 'erp', 'erp-database', '/data/erps/erp-guid/erp.db');
+  const loans = database('module-loans', 'loans', 'module-database', '/data/apps/loans/acme.db');
+  const databases = [books, erp, loans];
+  const attachments = {
+    rootPath: '/data/systems/acme/attachments',
+    relativeRoot: 'systems/acme/attachments',
+    files: [{
+      relativePath: 'receipts/receipt.bin',
+      targetPath: '/data/systems/acme/attachments/receipts/receipt.bin',
+      sourceEntryName: 'attachments/receipts/receipt.bin',
+      byteLength: 12,
+      sha256: 'b'.repeat(64),
+    }],
+  };
+  const recoveryRoot = operation === 'overwrite_same_tenant' ? '/data/backups/restore-recovery/op-1' : null;
+  const recoveryDestinations = operation === 'overwrite_same_tenant'
+    ? [
+      ...databases.flatMap((item) => [
+        { kind: 'file', targetPath: item.targetPath, recoveryPath: recoveryRoot + '/db/' + item.id },
+        ...item.sidecars.map((sidecar) => ({ kind: 'file', targetPath: sidecar.targetPath, recoveryPath: recoveryRoot + '/db/' + item.id + sidecar.suffix })),
+      ]),
+      { kind: 'directory', targetPath: attachments.rootPath, recoveryPath: recoveryRoot + '/attachments' },
+      { kind: 'metadata', targetPath: 'catalog-system:7', recoveryPath: recoveryRoot + '/catalog-system-metadata.json' },
+    ]
+    : [];
+  const trustTargets = [
+    ...databases.flatMap((item) => [item.targetPath, ...item.sidecars.map((sidecar) => sidecar.targetPath)]),
+    attachments.rootPath,
+    ...(recoveryRoot ? [recoveryRoot, ...recoveryDestinations.map((item) => item.recoveryPath)] : []),
+  ];
+  return {
+    operation,
+    operationId: 'restore-operation-1',
+    source: {
+      archiveSha256: 'c'.repeat(64),
+      erpGuid: '11111111-1111-4111-8111-111111111111',
+      moduleGuidsByType: { books: '22222222-2222-4222-8222-222222222222', loans: '33333333-3333-4333-8333-333333333333' },
+      archiveFormat: 'entry-system-backup-v3',
+      identitySnapshotVersion: 1,
+    },
+    target: { systemId: 7, slug: 'acme', erpGuid: '11111111-1111-4111-8111-111111111111', generationId: 'generation-1' },
+    databases,
+    attachments,
+    metadata: {
+      sourceLedger: { name: 'Source Ledger', currency: 'AUD' },
+      sourceManifestSystem: { name: 'Source System' },
+      target: { systemId: 7, name: 'Acme', isArchived: false },
+      recoveryPath: recoveryRoot ? recoveryRoot + '/catalog-system-metadata.json' : null,
+    },
+    recovery: { rootPath: recoveryRoot, destinations: recoveryDestinations },
+    recoveryDestinations,
+    rollbackTargets: operation === 'restore_as_new' ? ['/data/systems/acme.db', '/data/systems/acme'] : [],
+    claimInventory: [],
+    targetClaims: [],
+    directoryTargets: [{ targetRole: 'attachments-directory', targetPath: attachments.rootPath }],
+    booksDbPath: books.targetPath,
+    booksSidecars: books.sidecars.map((item) => item.targetPath),
+    preRestoreBackupPath: null,
+    attachmentsDir: attachments.rootPath,
+    attachmentPaths: attachments.files.map((item) => item.targetPath),
+    erpDbPath: erp.targetPath,
+    erpSidecars: erp.sidecars.map((item) => item.targetPath),
+    appTargets: [],
+    trustTargets,
+    optionalTrustTargets: trustTargets.filter((item) => item !== books.targetPath),
+  };
+}
+
+test('restore plan is detached, complete and deeply immutable', () => {
+  const input = fixture();
+  const plan = createImmutableRestorePlan(input);
+
+  assert.equal(plan.version, 1);
+  assert.equal(plan.databases.length, 3);
+  assert.equal(plan.databases[0].sidecars.length, 3);
+  assert.equal(plan.recoveryDestinations.length, 11);
+  assert.ok(Object.isFrozen(plan));
+  assert.ok(Object.isFrozen(plan.databases));
+  assert.ok(Object.isFrozen(plan.databases[0]));
+  assert.ok(Object.isFrozen(plan.databases[0].sidecars));
+  assert.ok(Object.isFrozen(plan.databases[0].sidecars[0]));
+  assert.ok(Object.isFrozen(plan.metadata.target));
+
+  input.metadata.target.name = 'Mutated after plan construction';
+  input.databases[0].targetPath = '/untrusted/changed.db';
+  assert.equal(plan.metadata.target.name, 'Acme');
+  assert.equal(plan.databases[0].targetPath, '/data/systems/acme.db');
+});
+
+test('restore plan rejects incomplete database sidecars and duplicate targets', () => {
+  const missingSidecar = fixture();
+  missingSidecar.databases[0].sidecars.pop();
+  assert.throws(() => createImmutableRestorePlan(missingSidecar), /WAL, SHM and journal/);
+
+  const duplicateTarget = fixture();
+  duplicateTarget.databases[2].targetPath = duplicateTarget.databases[0].targetPath;
+  assert.throws(() => createImmutableRestorePlan(duplicateTarget), /duplicate database and sidecar target paths/);
+});
+
+test('overwrite restore plan requires recovery destinations for every database, sidecar, attachments and metadata target', () => {
+  const incomplete = fixture();
+  incomplete.recoveryDestinations = incomplete.recoveryDestinations.filter((item) => item.targetPath !== '/data/apps/loans/acme.db-wal');
+  incomplete.recovery.destinations = incomplete.recoveryDestinations;
+  assert.throws(() => createImmutableRestorePlan(incomplete), /recovery inventory is incomplete/);
+});
+
+test('restore-as-new plan requires an explicit rollback inventory and rejects unsafe attachment paths', () => {
+  const missingRollback = fixture('restore_as_new');
+  missingRollback.rollbackTargets = [];
+  assert.throws(() => createImmutableRestorePlan(missingRollback), /operation-owned rollback inventory/);
+
+  const unsafeAttachment = fixture('restore_as_new');
+  unsafeAttachment.attachments.files[0].relativePath = '../outside.bin';
+  assert.throws(() => createImmutableRestorePlan(unsafeAttachment), /unsafe attachment relative path/);
+});
+
+test('restore plan cannot retain mutable binary payloads', () => {
+  const input = fixture();
+  input.metadata.target.secretBytes = Buffer.from('not plan metadata');
+  assert.throws(() => createImmutableRestorePlan(input), /must describe payloads/);
+});
