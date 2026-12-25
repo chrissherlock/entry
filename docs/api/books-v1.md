@@ -263,7 +263,7 @@ All report endpoints require `ledger.view`:
 ## 10. Dimensions, Service Tokens, Integrations, Webhooks & Outbox
 
 - **Shared Business Dimensions:** `GET/POST/PATCH /api/v1/dimensions/projects`, `GET/POST/PATCH /api/v1/dimensions/locations`, `GET/POST /api/v1/dimensions/external-references`, `GET /api/v1/dimensions/summary`.
-- **Service Tokens & Integration Identities:** `GET/POST /api/v1/tokens`, `DELETE /api/v1/tokens/:id`, `GET/POST /api/v1/integrations`, `POST /api/v1/integrations/:id/rotate`, `POST /api/v1/integrations/:id/revoke` (`tokens.manage`).
+- **Service Tokens & Integration Identities:** `GET/POST /api/v1/tokens`, `DELETE /api/v1/tokens/:id`, `GET/POST /api/v1/integrations`, `POST /api/v1/integrations/:id/rotate`, `POST /api/v1/integrations/:id/revoke`, and `POST /api/v1/integrations/:id/reactivate` (`tokens.manage`). Credential and integration lifecycle mutations require a 10–500 character `reason`; reactivation additionally requires `confirmExternalReactivation: true` to attest that the external connection has been re-provisioned and verified.
 - **Observability, Webhooks & Outbox:** `GET /api/v1/integrations/trace`, `POST /api/v1/integrations/reconcile`, `GET /api/v1/integrations/metrics`, `GET/POST /api/v1/webhooks/subscriptions`, `POST /api/v1/webhooks/subscriptions/:id/rotate-secret`, `GET /api/v1/outbox/events`, `GET /api/v1/outbox/deliveries`, `POST /api/v1/outbox/events/:id/replay`, `POST /api/v1/outbox/dispatch`.
 - **Module Registry:** `GET /api/v1/modules`, `POST /api/v1/modules`, `PATCH /api/v1/modules/:moduleKey/status`.
 
