@@ -5958,6 +5958,17 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   }
 
   function assertDeletionIdentityRows(target) {
+    const identitySchemaMissing = ['catalog_erp_identities', 'catalog_module_identities'].filter((table) =>
+      !catalogDb.prepare("SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = ?").get(table)
+    );
+    if (identitySchemaMissing.length) {
+      throw new LedgerError(
+        'Catalog ERP identity migration #648 must be applied before deletion intents can be committed.',
+        409,
+        'CATALOG_IDENTITY_MIGRATION_REQUIRED',
+        { missingTables: identitySchemaMissing }
+      );
+    }
     const erp = catalogDb.prepare(
       'SELECT erp_guid AS erpGuid, lifecycle_state AS lifecycleState FROM catalog_erp_identities WHERE erp_guid = ?'
     ).get(target.erpGuid);
