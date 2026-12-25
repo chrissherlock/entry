@@ -35,6 +35,7 @@ const els = {
   pwFromProdName: document.getElementById('pw-from-prod-name'),
   pwCloneMode: document.getElementById('pw-clone-mode'),
   pwSandboxPass: document.getElementById('pw-sandbox-pass'),
+  pwBootstrapAdminUser: document.getElementById('pw-bootstrap-admin-user'),
   pwScratchName: document.getElementById('pw-scratch-name'),
   pwScratchCurrency: document.getElementById('pw-scratch-currency'),
   pwScratchMethod: document.getElementById('pw-scratch-method'),
@@ -1579,45 +1580,27 @@ function syncFromExistingPipelineLabels() {
     els.pwCloneMode.value = env === 'prod' ? 'deidentified' : 'structure_only';
   }
   const cloneMode = els.pwCloneMode?.value || 'deidentified';
-  const pwModeSel = document.getElementById('pw-user-pw-mode');
   const pwWrap = document.getElementById('pw-sandbox-pass-wrap');
-  const disableCb = document.getElementById('pw-disable-until-confirmed');
   const selectedIds = getSelectedMigrationUserIds(document.getElementById('pw-users-list'));
-
-  if (pwModeSel && cloneMode === 'deidentified') {
-    pwModeSel.value = 'temp_password_force_change';
-  }
-  const userPwMode = pwModeSel?.value || 'preserve_force_change';
   const createsProd = selectedTargets.includes('prod');
-  const needsPassword =
-    selectedTargets.length > 0 &&
-    (cloneMode === 'deidentified' ||
-      userPwMode === 'temp_password_force_change' ||
-      (cloneMode === 'structure_only' && (selectedIds.length === 0 || Boolean(disableCb?.checked))));
+  const needsPassword = selectedTargets.length > 0;
 
   pwWrap?.classList.toggle('hidden', !needsPassword);
   if (passLabelEl) {
-    passLabelEl.textContent =
-      cloneMode === 'structure_only' && selectedIds.length === 0
-        ? `Initial System Admin (Admin Duty) Password for ${targetListLabel} (min 8 chars)`
-        : `Temporary Onboarding Password for ${targetListLabel} (min 8 chars)`;
+    passLabelEl.textContent = `New Bootstrap Administrator Password for ${targetListLabel} (8–128 characters)`;
   }
   if (passHintEl) {
-    passHintEl.innerHTML =
-      cloneMode === 'structure_only' && selectedIds.length === 0
-        ? `Creates an Admin-Duty-only <code>admin</code> account inside ${targetListLabel}. Sign in under <strong>Admin Duty</strong> to add Operational users.`
-        : `Migrated users will be prompted to change this password on first sign-in.`;
+    passHintEl.textContent = 'Copied accounts remain disabled with blank password hashes. The new bootstrap administrator is the only initially enabled account.';
   }
   if (els.pwSandboxPass) {
     els.pwSandboxPass.required = needsPassword;
-    if (createsProd) {
-      if (els.pwSandboxPass.value === 'dev-sandbox-pass') els.pwSandboxPass.value = '';
-      els.pwSandboxPass.placeholder = 'Enter a strong password (min 8 chars)';
-    } else {
-      if (!els.pwSandboxPass.value) els.pwSandboxPass.value = 'dev-sandbox-pass';
-      els.pwSandboxPass.placeholder = 'Sandbox password (min 8 chars)';
-    }
+    els.pwSandboxPass.placeholder = 'Enter fresh bootstrap password (8–128 characters)';
   }
+  if (els.pwBootstrapAdminUser) {
+    els.pwBootstrapAdminUser.required = needsPassword;
+    if (!els.pwBootstrapAdminUser.value) els.pwBootstrapAdminUser.value = 'bootstrap-admin';
+  }
+
   if (els.pipeWizSubmit && activePipeWizMode === 'from_prod') {
     els.pipeWizSubmit.textContent = selectedUpper.length
       ? `Create ${selectedUpper.join(' & ')} & Link Pipeline`
