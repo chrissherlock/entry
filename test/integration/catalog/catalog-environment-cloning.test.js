@@ -857,6 +857,14 @@ test('clone-as-new cleans target-allocation and Books-publication failures befor
       const source = catalog.createSystem({ name: `Clone Early Source ${failurePoint}`, provisionModulesNow: false });
       const unrelated = catalog.createSystem({ name: `Clone Early Unrelated ${failurePoint}`, provisionModulesNow: false });
       const unrelatedBefore = captureUnrelatedTenantState(catalog, tmpDir, unrelated);
+      const sourceBooksDb = catalog.getSystemContext(source.slug).db;
+      const sourceBooksBefore = snapshotBooksLogicalState(sourceBooksDb);
+      const sourceErpIdentityBefore = { ...catalog.catalogDb.prepare(
+        'SELECT * FROM catalog_erp_identities WHERE erp_guid = ?'
+      ).get(source.erpGuid) };
+      const sourceModuleIdentitiesBefore = catalog.catalogDb.prepare(
+        'SELECT * FROM catalog_module_identities WHERE erp_guid = ? ORDER BY module_type'
+      ).all(source.erpGuid).map((row) => ({ ...row }));
       const beforeSystems = catalog.listSystems({ includeArchived: true }).map((system) => system.id).sort();
       const beforeSystemFiles = fs.readdirSync(catalog.systemsDir).sort();
       const beforeErpDirectories = fs.readdirSync(path.join(tmpDir, 'erps')).sort();
@@ -901,6 +909,17 @@ test('clone-as-new cleans target-allocation and Books-publication failures befor
       assert.deepEqual(catalog.listSystems({ includeArchived: true }).map((system) => system.id).sort(), beforeSystems);
       assert.deepEqual(fs.readdirSync(catalog.systemsDir).sort(), beforeSystemFiles);
       assert.deepEqual(fs.readdirSync(path.join(tmpDir, 'erps')).sort(), beforeErpDirectories);
+      assert.deepEqual(snapshotBooksLogicalState(sourceBooksDb), sourceBooksBefore);
+      assert.equal(sourceBooksDb.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
+      assert.deepEqual(
+        { ...catalog.catalogDb.prepare('SELECT * FROM catalog_erp_identities WHERE erp_guid = ?').get(source.erpGuid) },
+        sourceErpIdentityBefore,
+      );
+      assert.deepEqual(
+        catalog.catalogDb.prepare('SELECT * FROM catalog_module_identities WHERE erp_guid = ? ORDER BY module_type')
+          .all(source.erpGuid).map((row) => ({ ...row })),
+        sourceModuleIdentitiesBefore,
+      );
       assert.deepEqual({
         erp: catalog.catalogDb.prepare('SELECT COUNT(*) AS count FROM catalog_erp_identities').get().count,
         modules: catalog.catalogDb.prepare('SELECT COUNT(*) AS count FROM catalog_module_identities').get().count,
