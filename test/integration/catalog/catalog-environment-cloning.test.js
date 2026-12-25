@@ -548,6 +548,8 @@ test('clone-as-new rolls back owned targets and tombstones published identities 
         'SELECT * FROM catalog_module_identities WHERE erp_guid = ? ORDER BY module_type'
       ).all(source.erpGuid).map((row) => ({ ...row }));
       const beforeSystemIds = catalog.listSystems({ includeArchived: true }).map((system) => system.id).sort();
+      const beforeSystemFiles = fs.readdirSync(catalog.systemsDir).sort();
+      const beforeErpDirectories = fs.readdirSync(path.join(tmpDir, 'erps')).sort();
       const originalTransition = catalog.pathReservations.transition;
       let injected = false;
       catalog.pathReservations.transition = function (args) {
@@ -592,9 +594,8 @@ test('clone-as-new rolls back owned targets and tombstones published identities 
         0,
         'all failed target module identities must be tombstoned'
       );
-      const targetSlug = `rollback-target-${mode}`;
-      assert.equal(fs.existsSync(path.join(tmpDir, 'systems', targetSlug)), false);
-      assert.equal(fs.existsSync(path.join(tmpDir, 'systems', `${targetSlug}.db`)), false);
+      assert.deepEqual(fs.readdirSync(catalog.systemsDir).sort(), beforeSystemFiles);
+      assert.deepEqual(fs.readdirSync(path.join(tmpDir, 'erps')).sort(), beforeErpDirectories);
       assert.equal(fs.existsSync(path.join(tmpDir, 'erps', failedIdentity.erp_guid)), false);
     } finally {
       await catalog.closeAll();
