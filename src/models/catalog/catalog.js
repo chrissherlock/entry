@@ -2940,8 +2940,19 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         return false;
       }
     });
+    // Some operation-created parent directories (for example apps/<module>)
+    // are intentionally not individual path claims. They are still owned
+    // artifacts: if one remains because unowned content appeared inside it,
+    // do not release the generation merely because every claimed leaf is gone.
+    const createdDirectoriesAbsent = [...ownedDirectories].every((directory) => {
+      try {
+        return !lstatPathIfExists(directory);
+      } catch {
+        return false;
+      }
+    });
 
-    if (cleanupSafe && generation && !rowsRemain && targetsAbsent) {
+    if (cleanupSafe && generation && !rowsRemain && targetsAbsent && createdDirectoriesAbsent) {
       try {
         pathReservations.releaseProvisioning({
           generationId: reservation.generationId,
