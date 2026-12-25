@@ -233,6 +233,9 @@ test('identity migration preserves all operational rows, child references, index
     const after = snapshot(db);
 
     assert.equal(result.applied, true);
+    assert.equal(result.verification.integrity, 'ok');
+    assert.equal(result.verification.systems, 1);
+    assert.equal(result.verification.modules, 2);
     assert.equal(Number(db.prepare('PRAGMA foreign_keys').get().foreign_keys), 1);
     for (const table of ['systems', 'erp_modules', 'change_packages', 'promotion_history']) {
       assert.deepEqual(after.rows[table], before.rows[table], `${table} rows must be byte-value equivalent`);
