@@ -116,6 +116,22 @@ For substantial issues, maintain exactly one `## Live granular acceptance-gate p
 
 
 
+
+### Acceptance execution order (mandatory)
+
+Execute each issue's acceptance contract sequentially, in the order authored in its Acceptance criteria section:
+
+1. Begin at the earliest acceptance group and work through its granular gates in listed order.
+2. Do not jump to a later group because it appears higher priority, easier, more visible or more immediately implementable. Priority is not permission to bypass foundational acceptance work.
+3. Batch consecutive gates when coherent, but preserve their logical order and record independent evidence for each gate.
+4. Advance only after all required granular gates in the current group are VERIFIED with execution evidence and the group outcome has been reviewed and accepted.
+5. Keep the next action anchored to the earliest incomplete, unblocked gate. If blocked, record the actual prerequisite, evidence, owner and next action; do not silently skip it.
+6. Permit out-of-sequence work only when it is demonstrably necessary to remove a blocker or satisfy an explicitly declared independent prerequisite. Explain the exception in the live progress section, keep it bounded, and return to the earliest incomplete gate as soon as possible.
+7. If acceptance order conflicts with technical dependencies, propose an explicit correction and update Acceptance criteria and live progress together; never silently reorder the contract.
+8. Record already-implemented later work as ahead of sequence. Do not count it as accepted until the ordered progression reaches it and its evidence is reviewed.
+
+A safety or data-integrity concern may require a bounded containment action before the normal sequence continues. Record the reason and resume at the earliest incomplete gate. The live progress dashboard must make the current execution position and approved exceptions clear.
+
 ### Acceptance-criteria checkbox synchronisation and closure gate (mandatory)
 
 The Acceptance criteria checklist and live progress dashboard are separate views of the same acceptance contract. Keep them synchronised throughout execution, not merely at closure.
