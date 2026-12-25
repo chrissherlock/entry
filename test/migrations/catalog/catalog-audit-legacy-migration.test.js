@@ -16,6 +16,10 @@ test('alpha Catalog audit rows migrate into the structured stream and the legacy
     fs.rmSync(dataDir, { recursive: true, force: true });
   });
   fs.mkdirSync(dataDir, { recursive: true });
+  catalog = createCatalog(dataDir, { skipAutoSeed: true, disableTraceStore: true });
+  await catalog.closeAll();
+  catalog = null;
+
   legacyDb = new DatabaseSync(path.join(dataDir, 'catalog.db'));
   legacyDb.exec(`
     CREATE TABLE catalog_audit_logs (
@@ -36,7 +40,7 @@ test('alpha Catalog audit rows migrate into the structured stream and the legacy
   legacyDb.close();
   legacyDb = null;
 
-  catalog = createCatalog(dataDir, { skipAutoSeed: true });
+  catalog = createCatalog(dataDir, { skipAutoSeed: true, disableTraceStore: true });
 
   const legacyTable = catalog.catalogDb.prepare(
     "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'catalog_audit_logs'"
