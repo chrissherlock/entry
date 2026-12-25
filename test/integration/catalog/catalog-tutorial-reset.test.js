@@ -314,8 +314,9 @@ test('#661: tutorial-all idempotency rejects a changed target set after a new tu
   }
 });
 
-test('#857: all-tutorials reset rejects more than 16 systems before trust preflight or intent side effects', async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-tut-reset-over-limit-'));
+
+test('#857: all-tutorials reset enforces the 16-system cap on both sides of the boundary', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-tut-reset-batch-limit-'));
   let catalog = null;
   let auditCalls = 0;
   let listenerCalls = 0;
@@ -352,7 +353,7 @@ test('#857: all-tutorials reset rejects more than 16 systems before trust prefli
         authority: 'catalog-admin',
         allTutorials: true,
         actor: catalogAdminActor(),
-        idempotencyKey: 'tutorial-reset-over-limit',
+        idempotencyKey: 'tutorial-reset-batch-limit',
       }),
       (error) => error.code === 'TUTORIAL_RESET_BATCH_TOO_LARGE' &&
         /17 systems/.test(error.message) &&
@@ -390,33 +391,15 @@ test('#857: all-tutorials reset rejects more than 16 systems before trust prefli
       }).lifecycleState, 'active');
       assert.ok(fs.existsSync(path.join(tmpDir, 'systems', tutorial.dbFilename)));
     }
-  } finally {
-    await catalog?.closeAll();
-    fs.rmSync(tmpDir, { recursive: true, force: true });
-  }
-});
 
-test('#857: exactly 16 tutorials remain eligible for one atomic all-tutorials reset', async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-tut-reset-at-limit-'));
-  let catalog = null;
-  try {
-    catalog = createCatalogForDeletionFixture(tmpDir);
-    const business = catalog.createSystem({
-      name: 'Batch Limit Boundary Business',
-      provisionModulesNow: false,
-    }, 'admin');
-    const tutorials = Array.from({ length: 16 }, (_, index) => catalog.createSystem({
-      name: 'Batch Boundary Tutorial ' + String(index + 1).padStart(2, '0'),
-      isTutorial: true,
-      provisionModulesNow: false,
-    }, 'admin'));
-    applyIdentityMigration(catalog);
-
+    // Reclassify one target as an ordinary system; the remaining 16 form an
+    // exact-boundary all-tutorials request using the same isolated Catalog.
+    catalog.setSystemTutorial(tutorials[16].id, false, 'admin');
     const result = catalog.resetTutorialSystems('admin', {
       authority: 'catalog-admin',
       allTutorials: true,
       actor: catalogAdminActor(),
-      idempotencyKey: 'tutorial-reset-at-limit',
+      idempotencyKey: 'tutorial-reset-batch-limit-exact',
     });
 
     assert.equal(result.deletedCount, 16);
@@ -430,8 +413,12 @@ test('#857: exactly 16 tutorials remain eligible for one atomic all-tutorials re
     assert.equal(Number(catalog.catalogDb.prepare(
       "SELECT COUNT(*) AS count FROM catalog_audit_events WHERE action = 'tutorial.factory_reset'"
     ).get().count), 16, 'one target-specific audit event must be created per target');
+    assert.equal(catalog.catalogDb.prepare(
+      'SELECT default_system_id FROM catalog_settings WHERE id = 1'
+    ).get().default_system_id, business.id, 'unselected default system must remain selected');
     assert.ok(catalog.getSystemById(business.id), 'ordinary business system must remain untouched');
-    for (const tutorial of tutorials) {
+    assert.ok(catalog.getSystemById(tutorials[16].id), 'the seventeenth, now ordinary system must remain untouched');
+    for (const tutorial of tutorials.slice(0, 16)) {
       assert.equal(catalog.getSystemById(tutorial.id), null, 'every selected tutorial registration must be retired');
       assert.equal(catalog.pathReservations.read({
         generationId: tutorial.pathGenerationId,
