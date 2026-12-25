@@ -63,6 +63,7 @@ export function deidentifySystemDatabase(
     usersScrubbed: 0,
     attachmentsStripped: 0,
     sessionsWiped: 0,
+    apiTokensWiped: 0,
     textRecordsScrubbed: 0,
   };
 
@@ -79,6 +80,12 @@ export function deidentifySystemDatabase(
     // 1. Wipe all active sessions
     const sessInfo = db.prepare('DELETE FROM sessions').run();
     summary.sessionsWiped = Number(sessInfo.changes || 0);
+    try {
+      const tokenInfo = db.prepare('DELETE FROM api_tokens').run();
+      summary.apiTokensWiped = Number(tokenInfo.changes || 0);
+    } catch {
+      // Older Books schemas may not yet contain service-token storage.
+    }
 
     // 2. Strip all receipt / PDF attachment metadata (binary directory is never copied)
     const attInfo = db.prepare('DELETE FROM entry_attachments').run();
