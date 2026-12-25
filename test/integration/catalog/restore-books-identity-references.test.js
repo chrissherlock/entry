@@ -428,3 +428,34 @@ test('an archive from a tombstoned identity can only restore as a new identity',
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+
+test('restore requires an explicit operation with a compatible target binding', async () => {
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-operation-binding-')));
+  let catalog = null;
+  try {
+    catalog = createTestCatalog(dataDir, { skipAutoSeed: true });
+    const source = catalog.createSystem({ name: 'Explicit Operation Source', provisionModulesNow: false }, 'admin');
+    const backup = catalog.backupSystemDatabase(source.id, 'admin');
+    const beforeCount = catalog.listSystems({ includeArchived: true }).length;
+
+    const invalidRequests = [
+      {},
+      { operation: 'restore_as_new', overwriteSystemId: source.id },
+      { operation: 'overwrite_same_tenant' },
+      { operation: 'unknown_operation' },
+    ];
+    for (const request of invalidRequests) {
+      assert.throws(
+        () => catalog.restoreSystemFromZip(backup.buffer, request, 'admin'),
+        (error) => error.code === 'RESTORE_OPERATION_INVALID',
+        `request ${JSON.stringify(request)} must fail closed`
+      );
+    }
+    assert.equal(catalog.listSystems({ includeArchived: true }).length, beforeCount);
+    assert.ok(catalog.getSystemById(source.id), 'source Catalog system must remain unchanged');
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
