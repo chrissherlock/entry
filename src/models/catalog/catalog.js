@@ -8380,6 +8380,17 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         if (!recoverySnapshot || recoverySnapshot.manifestSha256.length !== 64) {
           throw new Error('The complete overwrite recovery snapshot was not verified.');
         }
+        restoreOperationJournal.create({
+          operationId: restorePlan.operationId,
+          mode: 'overwrite_same_tenant',
+          generationId: targetGenerationPlan.generationId,
+          erpGuid: targetGenerationPlan.erpGuid,
+          archiveSha256,
+          plan: restorePlan,
+          recoveryRoot: recoverySnapshot.rootPath,
+          recoveryManifestSha256: recoverySnapshot.manifestSha256,
+        });
+        restoreOperationJournal.advance(restorePlan.operationId, 'publishing');
         const verifiedRestoreDirectories = refreshedRestoreManifest?.manifest
           ? new Set(refreshedRestoreManifest.manifest
             .filter((entry) => entry.objectType === 'directory')
@@ -8414,6 +8425,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           operationId: restorePlan.operationId,
           generationId: targetGenerationPlan.generationId,
         }));
+        restoreOperationJournal.advance(restorePlan.operationId, 'books_published');
         writeAttachments(restorePlan, {
           verifiedDirectories: verifiedRestoreDirectories,
           createdDirectories: restoreCreatedDirectories,
@@ -8424,6 +8436,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           operationId: restorePlan.operationId,
           generationId: targetGenerationPlan.generationId,
         }));
+        restoreOperationJournal.advance(restorePlan.operationId, 'attachments_published');
         writeErpAndAppDbs(restorePlan, {
           verifiedDirectories: verifiedRestoreDirectories,
           createdDirectories: restoreCreatedDirectories,
@@ -8434,6 +8447,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           operationId: restorePlan.operationId,
           generationId: targetGenerationPlan.generationId,
         }));
+        restoreOperationJournal.advance(restorePlan.operationId, 'databases_published');
         restoreStage.cleanup();
 
         // Re-open under the current fencing token, then commit metadata and
@@ -8474,6 +8488,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           operationId: restorePlan.operationId,
           generationId: targetGenerationPlan.generationId,
         }));
+        restoreOperationJournal.advance(restorePlan.operationId, 'verified');
+        restoreOperationJournal.advance(restorePlan.operationId, 'succeeded', { disposition: 'published_and_verified' });
         pathReservations.releaseMutationClaim(mutationClaim);
         return {
           system: updated,
@@ -8516,9 +8532,11 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
             });
             if (!rollback?.verified) throw new Error('Restore rollback did not produce verified prior target state.');
             fencedMutation(() => getSystemContext(restorePlan.targetIdentity.slug));
+            restoreOperationJournal.advance(restorePlan.operationId, 'rolled_back', { disposition: 'prior_state_restored_and_verified' });
             pathReservations.releaseMutationClaim(mutationClaim);
           } catch (rollbackError) {
             try {
+              restoreOperationJournal.advance(restorePlan.operationId, 'manual_repair', { disposition: 'rollback_failed_manual_repair_fence_retained' });
               markMutationManualRepairWithRecovery(mutationClaim, 'RESTORE_OVERWRITE_ROLLBACK_FAILED');
             } catch {
               // A replacement fencing token wins; the stale owner cannot alter it.
@@ -8528,6 +8546,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         } else {
           try {
             if (restoreMutationStarted) {
+              if (recoverySnapshot) restoreOperationJournal.advance(restorePlan.operationId, 'manual_repair', { disposition: 'partial_or_ambiguous_manual_repair_fence_retained' });
               markMutationManualRepairWithRecovery(mutationClaim, 'RESTORE_OVERWRITE_PARTIAL_OR_AMBIGUOUS');
             } else {
               pathReservations.releaseMutationClaim(mutationClaim);
@@ -8811,6 +8830,15 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     });
     const createdRestoreDirectories = [];
     const createdRestoreFiles = [];
+    restoreOperationJournal.create({
+      operationId: restorePlan.operationId,
+      mode: 'restore_as_new',
+      generationId: provisioningReservation.generationId,
+      erpGuid: provisioningReservation.erpGuid,
+      archiveSha256,
+      plan: restorePlan,
+    });
+    restoreOperationJournal.advance(restorePlan.operationId, 'publishing');
     try {
       ensureRestoreDirectory(newSystemDir, verifiedDirectories, createdRestoreDirectories, fencedProvisioningMutation);
       fencedProvisioningMutation(() => fs.writeFileSync(restorePlan.booksDbPath, dbBytes, { flag: 'wx' }));
@@ -8822,6 +8850,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         slug,
         attachmentsDir,
       }));
+      restoreOperationJournal.advance(restorePlan.operationId, 'books_published');
       writeAttachments(restorePlan, {
         replaceExisting: false,
         verifiedDirectories,
@@ -8836,6 +8865,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         slug,
         attachmentsDir,
       }));
+      restoreOperationJournal.advance(restorePlan.operationId, 'attachments_published');
 
       // Books migrations, ledger naming and bootstrap credentials were completed
       // and verified against the private stage before any final target write.
@@ -8855,6 +8885,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         slug,
         attachmentsDir,
       }));
+      restoreOperationJournal.advance(restorePlan.operationId, 'databases_published');
       restoreStage.cleanup();
 
       registered = registerExistingSystemFile({
@@ -8882,6 +8913,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         slug,
         attachmentsDir,
       }));
+      restoreOperationJournal.advance(restorePlan.operationId, 'registered');
 
       fencedProvisioningMutation(() => {
         getSystemContext(registered.slug);
@@ -8909,6 +8941,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         erpGuid: provisioningReservation.erpGuid,
         action: 'activate',
       });
+      restoreOperationJournal.advance(restorePlan.operationId, 'activated');
+      restoreOperationJournal.advance(restorePlan.operationId, 'verified');
+      restoreOperationJournal.advance(restorePlan.operationId, 'succeeded', { disposition: 'published_and_verified' });
 
       return {
         system: completedSystem,
@@ -8926,10 +8961,15 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       // Keep physical cleanup best-effort so a failed unlink cannot bypass the
       // generation-level claim check, identity tombstoning and manual-repair fence.
       rollbackNewCatalogPaths(createdRestoreFiles, createdRestoreDirectories);
-      cleanupProvisioningGeneration(provisioningReservation, {
+      const cleanupVerified = cleanupProvisioningGeneration(provisioningReservation, {
         createdFiles: createdRestoreFiles,
         createdDirectories: createdRestoreDirectories,
       });
+      restoreOperationJournal.advance(
+        restorePlan.operationId,
+        cleanupVerified ? 'rolled_back' : 'manual_repair',
+        { disposition: cleanupVerified ? 'owned_targets_removed_and_generation_retired' : 'cleanup_incomplete_or_unverified_manual_repair' },
+      );
       throw err;
     }
   }
