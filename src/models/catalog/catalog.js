@@ -4652,7 +4652,14 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           existingClone.erpGuid !== existingOperation.erpGuid) {
         throw new LedgerError('This completed clone idempotency key is bound to a target that has since changed state or identity.', 409, 'IDEMPOTENCY_TARGET_CHANGED');
       }
-      getSystemContext(existingClone.slug);
+      const replayContext = getSystemContext(existingClone.slug);
+      const replayBootstrap = replayContext.db.prepare(
+        'SELECT password_hash AS passwordHash, is_disabled AS isDisabled FROM users WHERE LOWER(username) = LOWER(?)'
+      ).get(devAdminUsername);
+      if (!replayBootstrap || replayBootstrap.isDisabled ||
+          !verifyPassword(effectiveDevPassword, replayBootstrap.passwordHash)) {
+        throw new LedgerError('The completed clone idempotency key was replayed with different bootstrap administrator credentials.', 409, 'IDEMPOTENCY_CREDENTIAL_MISMATCH');
+      }
       return {
         system: { ...existingClone, provisioningOperationReplayed: true },
         cloneMode: cleanMode,
@@ -7861,7 +7868,14 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           existingSystem.erpGuid !== existingOperation.erpGuid) {
         throw new LedgerError('This completed restore idempotency key is bound to a target that has since changed state or identity.', 409, 'IDEMPOTENCY_TARGET_CHANGED');
       }
-      getSystemContext(existingSystem.slug);
+      const replayContext = getSystemContext(existingSystem.slug);
+      const replayBootstrap = replayContext.db.prepare(
+        'SELECT password_hash AS passwordHash, is_disabled AS isDisabled FROM users WHERE LOWER(username) = LOWER(?)'
+      ).get(bootstrapAdminUsername);
+      if (!replayBootstrap || replayBootstrap.isDisabled ||
+          !verifyPassword(bootstrapAdminPassword, replayBootstrap.passwordHash)) {
+        throw new LedgerError('The completed restore idempotency key was replayed with different bootstrap administrator credentials.', 409, 'IDEMPOTENCY_CREDENTIAL_MISMATCH');
+      }
       return {
         system: { ...existingSystem, provisioningOperationReplayed: true },
         attachmentsRestored: attachmentFiles.length,
