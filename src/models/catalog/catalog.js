@@ -4917,13 +4917,6 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       let deidentifySummary = null;
       if (cleanMode === 'full_unmasked') {
         const nowIso = utcNowIso();
-        const devPasswordHash =
-          cleanPwMode === 'temp_password_force_change' ? hashPassword(effectiveDevPassword) : null;
-        const selectedSet = Array.isArray(selectedUserIds)
-          ? new Set(selectedUserIds.map((id) => Number(id)).filter((n) => Number.isInteger(n) && n > 0))
-          : null;
-        // Revoke copied sessions and API tokens for security, apply user selection & password policy,
-        // and preserve all ledger data, names, contacts, and attachments intact.
         tgtDb.exec('BEGIN IMMEDIATE;');
         try {
           tgtDb.prepare('DELETE FROM sessions').run();
@@ -4933,45 +4926,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
             // table may not exist on legacy DBs
           }
           invalidateExternalIntegrationState(tgtDb);
-          const clonedUsers = tgtDb
-            .prepare('SELECT id, role, admin_role AS adminRole, is_disabled AS isDisabled FROM users ORDER BY id ASC')
-            .all();
-          // Keep at least one admin active so the target system is never locked out
-          const primaryAdminId =
-            clonedUsers.find(
-              (u) =>
-                (!selectedSet || selectedSet.has(Number(u.id))) &&
-                !u.isDisabled &&
-                (u.role === 'admin' || u.adminRole === 'admin')
-            )?.id ?? null;
-
-          const updateClonedUser = tgtDb.prepare(
-            `UPDATE users
-             SET password_hash = COALESCE(?, password_hash),
-                 admin_password_hash = CASE WHEN admin_role IS NOT NULL AND admin_role != '' THEN COALESCE(?, admin_password_hash) ELSE admin_password_hash END,
-                 has_default_password = 0,
-                 must_change_password = 1,
-                 is_disabled = ?,
-                 pending_admin_confirmation = ?
-             WHERE id = ?`
-          );
-          for (const u of clonedUsers) {
-            const isSelected = !selectedSet || selectedSet.has(Number(u.id));
-            if (!isSelected) {
-              // Disable unselected users rather than deleting them (preserves historical journal/audit FKs)
-              tgtDb.prepare('UPDATE users SET is_disabled = 1, pending_admin_confirmation = 0 WHERE id = ?').run(u.id);
-              continue;
-            }
-            const shouldPendingDisable =
-              Boolean(disableMigratedUntilConfirmed) && Number(u.id) !== Number(primaryAdminId);
-            updateClonedUser.run(
-              devPasswordHash,
-              devPasswordHash,
-              shouldPendingDisable || u.isDisabled ? 1 : 0,
-              shouldPendingDisable ? 1 : 0,
-              u.id
-            );
-          }
+          const credentialDisposition = applyFreshBootstrapCredentialDisposition(tgtDb, {
+            username: devAdminUsername,
+            password: effectiveDevPassword,
+          });
           const auditDetails = {
             sourceSlug: source.slug,
             sourceName: source.name,
@@ -4983,7 +4941,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
             deidentified: false,
             confirmUnmaskedData: true,
             userPasswordMode: cleanPwMode,
-            disableMigratedUntilConfirmed: Boolean(disableMigratedUntilConfirmed),
+            disableMigratedUntilConfirmed: true,
+            copiedAccountsDisabled: credentialDisposition.disabledCopiedAccountCount,
+            bootstrapAdminUsername: credentialDisposition.bootstrapAdminUsername,
             attachmentsCopied,
             confirmedBy: actorUsername,
             confirmedAt: nowIso,
@@ -5022,33 +4982,18 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
             actorUsername,
           })
         );
-        // Apply user selection & pending-confirmation policy on de-identified clone as well
-        const selectedSet = Array.isArray(selectedUserIds)
-          ? new Set(selectedUserIds.map((id) => Number(id)).filter((n) => Number.isInteger(n) && n > 0))
-          : null;
-        const clonedUsers = tgtDb
-          .prepare('SELECT id, role, admin_role AS adminRole, is_disabled AS isDisabled FROM users ORDER BY id ASC')
-          .all();
-        const primaryAdminId =
-          clonedUsers.find(
-            (u) =>
-              (!selectedSet || selectedSet.has(Number(u.id))) &&
-              !u.isDisabled &&
-              (u.role === 'admin' || u.adminRole === 'admin')
-          )?.id ?? null;
-        for (const u of clonedUsers) {
-          const isSelected = !selectedSet || selectedSet.has(Number(u.id));
-          if (!isSelected) {
-            tgtDb.prepare('UPDATE users SET is_disabled = 1 WHERE id = ?').run(u.id);
-          } else {
-            const shouldPendingDisable =
-              Boolean(disableMigratedUntilConfirmed) && Number(u.id) !== Number(primaryAdminId);
-            tgtDb
-              .prepare(
-                'UPDATE users SET must_change_password = 1, is_disabled = ?, pending_admin_confirmation = ? WHERE id = ?'
-              )
-              .run(shouldPendingDisable || u.isDisabled ? 1 : 0, shouldPendingDisable ? 1 : 0, u.id);
-          }
+        tgtDb.exec('BEGIN IMMEDIATE;');
+        try {
+          const credentialDisposition = applyFreshBootstrapCredentialDisposition(tgtDb, {
+            username: devAdminUsername,
+            password: effectiveDevPassword,
+          });
+          deidentifySummary.disabledCopiedAccounts = credentialDisposition.disabledCopiedAccountCount;
+          deidentifySummary.bootstrapAdminUsername = credentialDisposition.bootstrapAdminUsername;
+          tgtDb.exec('COMMIT;');
+        } catch (error) {
+          tgtDb.exec('ROLLBACK;');
+          throw error;
         }
       }
 
