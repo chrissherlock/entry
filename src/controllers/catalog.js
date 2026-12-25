@@ -357,11 +357,11 @@ export function createCatalogRouter(deps) {
         cloneMode: result.cloneMode,
         credentialDispositionStatus: 'completed',
         securityDisposition: 'copied accounts are disabled with both password hashes discarded; a new bootstrap administrator was provisioned using operator-supplied credentials',
-        bootstrapAdminUsername: String(req.body?.devAdminUsername || 'admin').trim(),
+        bootstrapAdminUsername: String(req.body?.devAdminUsername || 'bootstrap-admin').trim(),
         requiredCredentialActions: [
           'ensure copied sessions and refresh-token state cannot authenticate',
           'invalidate copied API/service access credentials before activation',
-          'discard copied password hashes and keep copied accounts disabled until fresh bootstrap provisioning',
+          'copied password hashes discarded and copied accounts disabled; fresh bootstrap administrator provisioned',
           'keep integration and webhook secrets disabled until freshly provisioned and verified',
         ],
         userMigrationSummary: result.userMigrationSummary || null,
