@@ -602,11 +602,6 @@ test('AC-06.01/06.02/06.03/06.04: restore-as-new discards copied credentials and
       /Invalid|disabled/i,
       'the archived password must not authenticate after restore-as-new',
     );
-    const restoredBootstrapLogin = restoredContext.auth.login({
-      username: 'restored-bootstrap',
-      password: 'RestoreBootstrapPassword123!',
-    });
-    assert.equal(restoredBootstrapLogin.user.username, 'restored-bootstrap');
     assert.equal(
       restoredContext.auth.getSessionUser(archivedSession.token),
       null,
@@ -642,6 +637,11 @@ test('AC-06.01/06.02/06.03/06.04: restore-as-new discards copied credentials and
     );
 
 
+    const restoredBootstrapLogin = restoredContext.auth.login({
+      username: 'restored-bootstrap',
+      password: 'RestoreBootstrapPassword123!',
+    });
+    assert.equal(restoredBootstrapLogin.user.username, 'restored-bootstrap');
     const liveTargetSession = sourceContext.auth.createSession(sourceAdmin.id, 'operator');
     assert.ok(sourceContext.auth.getSessionUser(liveTargetSession.token), 'target session must be valid before overwrite');
     const liveTargetServiceToken = sourceContext.auth.createServiceToken(
