@@ -112,7 +112,7 @@ export function inspectCatalogErpIdentityIntegrity(catalogDb) {
       addFinding(findings, 'MODULE_GUID_INVALID', 'critical',
         'Module GUID is not a canonical UUID.', [{ moduleRecordId: module.id, moduleType: module.moduleType }]);
     }
-    if (!CANONICAL_MODULE_TYPES.has(clean(module.moduleType).toLowerCase())) {
+    if (!CANONICAL_MODULE_TYPES.has(clean(module.moduleType))) {
       addFinding(findings, 'MODULE_TYPE_INVALID', 'critical',
         'Module record uses a module type outside the canonical module catalogue.',
         [{ moduleRecordId: module.id, moduleType: module.moduleType }]);
