@@ -70,6 +70,41 @@ function rewriteManifest(archiveBuffer, mutate) {
   return createZipBuffer(entries.map(([name, data]) => ({ name, data })));
 }
 
+function captureUnrelatedTenantState(catalog, dataDir, system) {
+  const booksPath = path.join(dataDir, 'systems', system.dbFilename);
+  const attachmentsDir = path.join(dataDir, 'systems', system.attachmentsDirname);
+  fs.mkdirSync(attachmentsDir, { recursive: true });
+  const sentinelPath = path.join(attachmentsDir, 'rollback-unrelated-sentinel.bin');
+  fs.writeFileSync(sentinelPath, 'UNRELATED_TENANT_MUST_REMAIN_UNCHANGED');
+  return {
+    booksBytes: fs.readFileSync(booksPath),
+    attachmentBytes: fs.readFileSync(sentinelPath),
+    erpIdentity: { ...catalog.catalogDb.prepare(
+      'SELECT * FROM catalog_erp_identities WHERE erp_guid = ?'
+    ).get(system.erpGuid) },
+    moduleIdentities: catalog.catalogDb.prepare(
+      'SELECT * FROM catalog_module_identities WHERE erp_guid = ? ORDER BY module_type'
+    ).all(system.erpGuid).map((row) => ({ ...row })),
+  };
+}
+
+function assertUnrelatedTenantUnchanged(catalog, dataDir, system, before) {
+  assert.deepEqual(fs.readFileSync(path.join(dataDir, 'systems', system.dbFilename)), before.booksBytes);
+  assert.deepEqual(
+    fs.readFileSync(path.join(dataDir, 'systems', system.attachmentsDirname, 'rollback-unrelated-sentinel.bin')),
+    before.attachmentBytes,
+  );
+  assert.deepEqual(
+    { ...catalog.catalogDb.prepare('SELECT * FROM catalog_erp_identities WHERE erp_guid = ?').get(system.erpGuid) },
+    before.erpIdentity,
+  );
+  assert.deepEqual(
+    catalog.catalogDb.prepare('SELECT * FROM catalog_module_identities WHERE erp_guid = ? ORDER BY module_type')
+      .all(system.erpGuid).map((row) => ({ ...row })),
+    before.moduleIdentities,
+  );
+}
+
 function createBooksIdentityProbe(db, erpGuid, moduleGuid) {
   db.exec(`
     CREATE TABLE restore_identity_probe (
