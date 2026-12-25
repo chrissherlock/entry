@@ -7,6 +7,24 @@ import { createTestCatalog as createCatalog, installTestCatalogIdentityRegistry 
 import { auditCatalogStorageTargets } from '../../../scripts/catalog-storage-trust.mjs';
 import { openLeasingDatabase } from '../../../apps/leasing/db.js';
 
+const restoreDebugEnabled = process.env.ENTRY_RESTORE_DEBUG === '1';
+const restoreDebug = (phase, details = {}) => {
+  if (!restoreDebugEnabled) return;
+  const memory = process.memoryUsage();
+  console.error('[restore-debug]', JSON.stringify({
+    phase,
+    at: new Date().toISOString(),
+    rssMiB: Math.round(memory.rss / 1024 / 1024),
+    heapUsedMiB: Math.round(memory.heapUsed / 1024 / 1024),
+    externalMiB: Math.round(memory.external / 1024 / 1024),
+    arrayBuffersMiB: Math.round(memory.arrayBuffers / 1024 / 1024),
+    ...details,
+  }));
+};
+
+test.beforeEach((context) => restoreDebug('test:start', { test: context.name }));
+test.afterEach((context) => restoreDebug('test:end', { test: context.name, failed: context.error?.message ?? null }));
+
 test('Database-Per-System Catalog backup (.zip) and restoreSystemFromZip round-trip DB + attachments', async () => {
   const tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-zip-restore-test-')));
   let cat = null;
@@ -916,6 +934,7 @@ test('AC-03.01: restore-overwrite recovers each publication boundary before ackn
     'before_restore_acknowledgement',
   ];
   for (const failurePoint of failurePoints) {
+    restoreDebug('boundary:start', { failurePoint });
     const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-switch-boundary-')));
     let cat = null;
     const previousUmask = process.umask();
@@ -970,9 +989,11 @@ test('AC-03.01: restore-overwrite recovers each publication boundary before ackn
       const generation = cat.pathReservations.read({ generationId: target.pathGenerationId, erpGuid: target.erpGuid });
       assert.equal(generation.lifecycleState, 'active', 'verified rollback must leave the generation active');
     } finally {
+      restoreDebug('boundary:cleanup:start', { failurePoint });
       await cat?.closeAll();
       process.umask(previousUmask);
       fs.rmSync(dataDir, { recursive: true, force: true });
+      restoreDebug('boundary:end', { failurePoint });
     }
   }
 });
