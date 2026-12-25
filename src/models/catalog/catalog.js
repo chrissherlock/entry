@@ -6551,6 +6551,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       ...attachmentEntries,
     ];
     const integrityEntries = payloadEntries
+      .filter(({ name }) => !name.endsWith('/'))
       .map(({ name, data }) => ({
         name,
         byteLength: data.length,
@@ -6576,6 +6577,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       system: {
         slug: sys.slug,
         name: sys.name,
+        enabledModules: [...(sys.enabledModules || [])].sort(),
         erpGuid: sys.erpGuid || '',
         dbFilename: sys.dbFilename,
         currency: sys.currency,
@@ -6723,7 +6725,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       sourceModuleGuidByType.set(moduleType, moduleGuid);
     }
 
-    const expectedIntegrityNames = [...entries.keys()].filter((name) => name !== 'manifest.json').sort();
+    const expectedIntegrityNames = [...entries.keys()].filter((name) => name !== 'manifest.json' && !name.endsWith('/')).sort();
     const integrityByName = new Map();
     for (const item of manifest.integrity.entries) {
       const name = String(item?.name || '');
