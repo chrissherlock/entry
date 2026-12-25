@@ -193,8 +193,9 @@ export function createImmutableRestorePlan(input) {
   }
 
   const trustTargets = new Set(input.trustTargets);
-  if (input.optionalTrustTargets.some((targetPath) => !trustTargets.has(targetPath))) {
-    throw new TypeError('Optional restore trust targets must also appear in the complete trust target list.');
+  if (input.claimInventory.some((claim) => !trustTargets.has(claim.absolutePath))
+    || input.optionalTrustTargets.some((targetPath) => !trustTargets.has(targetPath))) {
+    throw new TypeError('Every generation claim and optional target must appear in the complete restore trust target list.');
   }
 
   return cloneAndFreeze({
