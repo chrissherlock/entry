@@ -29,7 +29,7 @@ export function installCatalogIdentityRegistrySchemaV1(db) {
   }
 
   db.exec(`
-    CREATE TABLE IF NOT EXISTS catalog_erp_identities (
+    CREATE TABLE catalog_erp_identities (
       erp_guid TEXT PRIMARY KEY COLLATE NOCASE,
       created_at TEXT NOT NULL,
       lifecycle_state TEXT NOT NULL CHECK (lifecycle_state IN ('ACTIVE', 'TOMBSTONED')),
@@ -42,7 +42,7 @@ export function installCatalogIdentityRegistrySchemaV1(db) {
       )
     );
 
-    CREATE TABLE IF NOT EXISTS catalog_module_identities (
+    CREATE TABLE catalog_module_identities (
       module_guid TEXT PRIMARY KEY COLLATE NOCASE,
       erp_guid TEXT NOT NULL COLLATE NOCASE
         REFERENCES catalog_erp_identities(erp_guid) ON DELETE RESTRICT ON UPDATE RESTRICT,
@@ -59,7 +59,7 @@ export function installCatalogIdentityRegistrySchemaV1(db) {
       )
     );
 
-    CREATE INDEX IF NOT EXISTS idx_catalog_module_identities_erp
+    CREATE INDEX idx_catalog_module_identities_erp
       ON catalog_module_identities(erp_guid);
 
     CREATE TABLE IF NOT EXISTS catalog_schema_migrations (
@@ -68,19 +68,43 @@ export function installCatalogIdentityRegistrySchemaV1(db) {
       applied_at TEXT NOT NULL
     );
 
-    CREATE TRIGGER IF NOT EXISTS trg_catalog_erp_identity_no_delete
+    CREATE TRIGGER trg_catalog_erp_identity_insert_once
+    BEFORE INSERT ON catalog_erp_identities
+    WHEN EXISTS (
+      SELECT 1 FROM catalog_erp_identities WHERE erp_guid = NEW.erp_guid
+    ) OR NEW.lifecycle_state <> 'ACTIVE' OR NEW.tombstoned_at IS NOT NULL
+    BEGIN
+      SELECT RAISE(ABORT, 'ERP identity must be new and initially ACTIVE');
+    END;
+
+    CREATE TRIGGER trg_catalog_module_identity_insert_once
+    BEFORE INSERT ON catalog_module_identities
+    WHEN EXISTS (
+      SELECT 1 FROM catalog_module_identities
+      WHERE module_guid = NEW.module_guid
+         OR (erp_guid = NEW.erp_guid AND module_type = NEW.module_type)
+    ) OR NEW.lifecycle_state <> 'ACTIVE' OR NEW.tombstoned_at IS NOT NULL
+      OR NOT EXISTS (
+        SELECT 1 FROM catalog_erp_identities
+        WHERE erp_guid = NEW.erp_guid AND lifecycle_state = 'ACTIVE'
+      )
+    BEGIN
+      SELECT RAISE(ABORT, 'Module identity must be new under an ACTIVE ERP identity');
+    END;
+
+    CREATE TRIGGER trg_catalog_erp_identity_no_delete
     BEFORE DELETE ON catalog_erp_identities
     BEGIN
       SELECT RAISE(ABORT, 'ERP identity history cannot be deleted');
     END;
 
-    CREATE TRIGGER IF NOT EXISTS trg_catalog_erp_identity_immutable
+    CREATE TRIGGER trg_catalog_erp_identity_immutable
     BEFORE UPDATE OF erp_guid, created_at, origin_system_id ON catalog_erp_identities
     BEGIN
       SELECT RAISE(ABORT, 'ERP identity fields are immutable');
     END;
 
-    CREATE TRIGGER IF NOT EXISTS trg_catalog_erp_identity_lifecycle
+    CREATE TRIGGER trg_catalog_erp_identity_lifecycle
     BEFORE UPDATE OF lifecycle_state, tombstoned_at ON catalog_erp_identities
     WHEN NOT (
       OLD.lifecycle_state = 'ACTIVE'
@@ -92,7 +116,7 @@ export function installCatalogIdentityRegistrySchemaV1(db) {
       SELECT RAISE(ABORT, 'ERP identity lifecycle permits only ACTIVE to TOMBSTONED');
     END;
 
-    CREATE TRIGGER IF NOT EXISTS trg_catalog_erp_identity_tombstone_modules
+    CREATE TRIGGER trg_catalog_erp_identity_tombstone_modules
     BEFORE UPDATE OF lifecycle_state ON catalog_erp_identities
     WHEN OLD.lifecycle_state = 'ACTIVE' AND NEW.lifecycle_state = 'TOMBSTONED'
       AND EXISTS (
@@ -103,19 +127,19 @@ export function installCatalogIdentityRegistrySchemaV1(db) {
       SELECT RAISE(ABORT, 'All module identities must be tombstoned before ERP identity');
     END;
 
-    CREATE TRIGGER IF NOT EXISTS trg_catalog_module_identity_no_delete
+    CREATE TRIGGER trg_catalog_module_identity_no_delete
     BEFORE DELETE ON catalog_module_identities
     BEGIN
       SELECT RAISE(ABORT, 'Module identity history cannot be deleted');
     END;
 
-    CREATE TRIGGER IF NOT EXISTS trg_catalog_module_identity_immutable
+    CREATE TRIGGER trg_catalog_module_identity_immutable
     BEFORE UPDATE OF module_guid, erp_guid, module_type, created_at ON catalog_module_identities
     BEGIN
       SELECT RAISE(ABORT, 'Module identity fields are immutable');
     END;
 
-    CREATE TRIGGER IF NOT EXISTS trg_catalog_module_identity_lifecycle
+    CREATE TRIGGER trg_catalog_module_identity_lifecycle
     BEFORE UPDATE OF lifecycle_state, tombstoned_at ON catalog_module_identities
     WHEN NOT (
       OLD.lifecycle_state = 'ACTIVE'
@@ -127,7 +151,7 @@ export function installCatalogIdentityRegistrySchemaV1(db) {
       SELECT RAISE(ABORT, 'Module identity lifecycle permits only ACTIVE to TOMBSTONED');
     END;
 
-    CREATE TRIGGER IF NOT EXISTS trg_catalog_system_identity_insert
+    CREATE TRIGGER trg_catalog_system_identity_insert
     BEFORE INSERT ON systems
     WHEN NOT EXISTS (
       SELECT 1 FROM catalog_erp_identities identity
@@ -138,7 +162,7 @@ export function installCatalogIdentityRegistrySchemaV1(db) {
       SELECT RAISE(ABORT, 'System ERP identity is missing or tombstoned');
     END;
 
-    CREATE TRIGGER IF NOT EXISTS trg_catalog_system_identity_update
+    CREATE TRIGGER trg_catalog_system_identity_update
     BEFORE UPDATE OF erp_guid ON systems
     WHEN NOT EXISTS (
       SELECT 1 FROM catalog_erp_identities identity
@@ -149,7 +173,7 @@ export function installCatalogIdentityRegistrySchemaV1(db) {
       SELECT RAISE(ABORT, 'System ERP identity is missing or tombstoned');
     END;
 
-    CREATE TRIGGER IF NOT EXISTS trg_catalog_module_identity_insert
+    CREATE TRIGGER trg_catalog_module_identity_insert
     BEFORE INSERT ON erp_modules
     WHEN NOT EXISTS (
       SELECT 1 FROM catalog_module_identities identity
@@ -164,7 +188,7 @@ export function installCatalogIdentityRegistrySchemaV1(db) {
       SELECT RAISE(ABORT, 'Module identity is missing, mismatched or tombstoned');
     END;
 
-    CREATE TRIGGER IF NOT EXISTS trg_catalog_module_identity_update
+    CREATE TRIGGER trg_catalog_module_identity_update
     BEFORE UPDATE OF module_guid, erp_guid, module_type ON erp_modules
     WHEN NOT EXISTS (
       SELECT 1 FROM catalog_module_identities identity
