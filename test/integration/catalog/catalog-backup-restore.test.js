@@ -109,6 +109,7 @@ test('Database-Per-System Catalog backup (.zip) and restoreSystemFromZip round-t
     );
     assert.equal(replayedRestore.system.id, restoredNew.system.id);
     assert.equal(replayedRestore.operationAlreadyCompleted, true);
+    restoreDebug('rollback-test:before-restore', { backupBytes: backup.buffer.length });
     assert.throws(
       () => cat.restoreSystemFromZip(
         backup.buffer,
@@ -399,7 +400,9 @@ test('Issue #780: restore-overwrite validates an exact manifest again after clos
       },
     });
     const target = cat.createSystem({ name: 'Exact Restore Target', provisionModulesNow: false }, 'admin');
+    restoreDebug('rollback-test:before-backup');
     const backup = cat.backupSystemDatabase(target.id, 'admin');
+    restoreDebug('rollback-test:after-backup', { backupBytes: backup.buffer.length });
     installTestCatalogIdentityRegistry(cat);
     const restored = cat.restoreSystemFromZip(
       backup.buffer,
@@ -820,6 +823,7 @@ test('AC-03.01: restore-overwrite rolls back a partial switch and verifies the e
   let cat = null;
   const previousUmask = process.umask();
   const injected = new Error('injected failure after attachment publication');
+  restoreDebug('rollback-test:before-catalog-create');
   try {
     cat = createCatalog(dataDir, {
       requireStorageTrust: true,
@@ -838,7 +842,9 @@ test('AC-03.01: restore-overwrite rolls back a partial switch and verifies the e
         if (point === 'after_attachments_switch') throw injected;
       },
     });
+    restoreDebug('rollback-test:after-catalog-create');
     const target = cat.createSystem({ name: 'Rollback Target', provisionModulesNow: false }, 'admin');
+    restoreDebug('rollback-test:after-create-system');
     const attachmentsDir = path.join(cat.systemsDir, target.attachmentsDirname);
     fs.mkdirSync(attachmentsDir, { recursive: true });
     fs.writeFileSync(path.join(attachmentsDir, 'archive.txt'), 'archive attachment');
@@ -858,6 +864,7 @@ test('AC-03.01: restore-overwrite rolls back a partial switch and verifies the e
       ),
       (error) => error === injected
     );
+    restoreDebug('rollback-test:after-restore');
     assert.deepEqual(fs.readFileSync(booksPath), booksBefore, 'Books database bytes must be restored exactly');
     assert.deepEqual(fs.readFileSync(rollbackSentinel), sentinelBefore, 'the pre-existing attachment tree must be restored exactly');
     assert.equal(fs.readFileSync(path.join(attachmentsDir, 'archive.txt'), 'utf8'), 'archive attachment');
@@ -865,9 +872,11 @@ test('AC-03.01: restore-overwrite rolls back a partial switch and verifies the e
     assert.equal(generation.lifecycleState, 'active', 'verified rollback releases the mutation claim without poisoning the generation');
     assert.ok(cat.getSystemContext(target.slug), 'the prior tenant context must reopen after verified rollback');
   } finally {
+    restoreDebug('rollback-test:cleanup-start');
     await cat?.closeAll();
     process.umask(previousUmask);
     fs.rmSync(dataDir, { recursive: true, force: true });
+    restoreDebug('rollback-test:cleanup-end');
   }
 });
 
