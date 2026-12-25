@@ -54,7 +54,9 @@ export function createImmutableRestorePlan(input) {
   requireText(input.source?.erpGuid, 'the source ERP identity');
   requireText(input.target?.slug, 'the target slug');
   requireText(input.target?.erpGuid, 'the target ERP identity');
-  requireText(input.metadata?.recoveryPath, 'the metadata recovery destination');
+  if (input.operation === 'overwrite_same_tenant') {
+    requireText(input.metadata?.recoveryPath, 'the metadata recovery destination');
+  }
 
   if (!Array.isArray(input.databases) || !Array.isArray(input.claimInventory)
     || !Array.isArray(input.rollbackTargets) || !Array.isArray(input.trustTargets)
@@ -125,10 +127,11 @@ export function createImmutableRestorePlan(input) {
     const requiredRecoveryTargets = [
       ...databasePaths,
       input.attachments.rootPath,
-      input.metadata.recoveryPath,
     ];
     const recoveryTargetPaths = new Set(input.recoveryDestinations.map((item) => item.targetPath));
-    if (requiredRecoveryTargets.some((targetPath) => !recoveryTargetPaths.has(targetPath))) {
+    if (requiredRecoveryTargets.some((targetPath) => !recoveryTargetPaths.has(targetPath))
+      || !input.recoveryDestinations.some((item) => item.kind === 'metadata'
+        && item.recoveryPath === input.metadata.recoveryPath)) {
       throw new TypeError('Overwrite recovery inventory is incomplete for database, sidecar, attachment or metadata targets.');
     }
   } else if (!input.rollbackTargets.length) {
