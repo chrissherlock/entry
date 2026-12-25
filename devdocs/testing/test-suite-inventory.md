@@ -328,7 +328,7 @@ The reviewed mixed satellite root suites now have pure Payables normalization/AP
 - `test/integration/catalog/catalog-environment-cloning.test.js` — DEV/TEST/PROD defaults and de-identified versus structure-only cloning.
 - `test/integration/catalog/catalog-inventory-provisioning-state.test.js` — distinguishes enabled modules from actual database-provisioning state.
 - `test/integration/catalog/catalog-pipeline-provisioning.test.js` — creates DEV/TEST/PROD pipelines from existing PROD or scratch.
-- `test/integration/catalog/catalog-tutorial-reset.test.js` — enforces tutorial-reset authority, exact selection/archive policy, durable PENDING cleanup intent and idempotent batch replay while preserving non-target systems.
+- `test/integration/catalog/catalog-tutorial-reset.test.js` — 9 tests / 68 assertion calls; enforces tutorial-reset authority, exact selection/archive policy, durable PENDING cleanup intent, idempotent batch replay, and the fixed 16-system all-tutorials limit (17 rejected before trust preflight; exactly 16 accepted atomically).
 
 ### Runtime lifecycle (3)
 
