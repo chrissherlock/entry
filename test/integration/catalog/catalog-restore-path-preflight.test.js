@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { createZipBuffer, parseZipBuffer } from '../../../src/models/catalog/catalog.js';
-import { createIdentityReadyCatalog as createCatalog } from '../../helpers/catalog-identity.js';
+import { createTestCatalog as createCatalog, installTestCatalogIdentityRegistry } from '../../helpers/catalog-identity.js';
 
 test('restore overwrite preflights every attachment destination before replacing tenant files', async () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-preflight-'));
