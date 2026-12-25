@@ -5926,6 +5926,37 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     }
   }
 
+  function assertDeletionTargetEligibility(target, current, operationKind, selector, actor) {
+    if (operationKind === 'system.delete') {
+      if (actor.kind !== 'catalog_admin') {
+        throw new LedgerError('Ordinary system deletion requires Catalog Administrator authority.', 403, 'DELETION_AUTHORITY_DENIED');
+      }
+      if (current.isArchived && selector.confirmArchived !== true) {
+        throw new LedgerError('Deleting an archived system requires explicit archived-state confirmation.', 409, 'ARCHIVED_DELETION_CONFIRMATION_REQUIRED');
+      }
+      return;
+    }
+    if (operationKind !== 'tutorial.factory_reset' || current.isTutorial !== true) {
+      throw new LedgerError('Every tutorial reset target must remain explicitly marked as a Tutorial System.', 409, 'TUTORIAL_RESET_TARGET_INELIGIBLE');
+    }
+    if (actor.kind === 'tutorial_user') {
+      if (current.isArchived || actor.activeSystemId !== target.systemId ||
+          selector.type !== 'tutorial-self-service' || selector.activeSystemId !== target.systemId) {
+        throw new LedgerError('Tutorial self-service is limited to the exact active, non-archived tutorial system.', 403, 'TUTORIAL_RESET_TARGET_MISMATCH');
+      }
+      return;
+    }
+    if (actor.kind !== 'catalog_admin') {
+      throw new LedgerError('Tutorial reset requires Catalog Administrator or authenticated tutorial-user authority.', 403, 'DELETION_AUTHORITY_DENIED');
+    }
+    if (current.isArchived && selector.includeArchived !== true) {
+      throw new LedgerError('Archived tutorials require explicit inclusion in the Catalog Administrator reset request.', 409, 'ARCHIVED_TUTORIAL_CONFIRMATION_REQUIRED');
+    }
+    if (selector.type === 'tutorial-single' && selector.systemId !== target.systemId) {
+      throw new LedgerError('The selected tutorial target does not match the explicit Catalog selector.', 409, 'DELETION_TARGET_STALE');
+    }
+  }
+
   function assertDeletionIdentityRows(target) {
     const erp = catalogDb.prepare(
       'SELECT erp_guid AS erpGuid, lifecycle_state AS lifecycleState FROM catalog_erp_identities WHERE erp_guid = ?'
@@ -6021,14 +6052,34 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       concurrentReplay = readDeletionReplay(actor, operationKind, selector, idempotencyKeyHash);
       if (concurrentReplay) return;
 
+      const transactionActor = validateDeletionActor(
+        actor,
+        actor.kind === 'catalog_admin' ? 'catalog-admin' : 'tutorial-self-service'
+      );
       const verified = targets.map((target) => {
         const current = getSystemById(target.systemId);
         if (!current) throw new LedgerError('A selected Catalog system no longer exists.', 409, 'DELETION_TARGET_STALE');
         const currentPlan = buildSystemCleanupPlan(current);
         assertDeletionTargetUnchanged(target, current, currentPlan);
+        assertDeletionTargetEligibility(target, current, operationKind, selector, transactionActor);
         assertDeletionIdentityRows(target);
+        // Complete every read-only storage-trust preflight and refresh for the
+        // entire target set before inserting the operation or changing a row.
+        preflightSystemCleanupPlan(currentPlan);
+        refreshSystemCleanupTrustManifest(currentPlan);
         return { target, current, plan: currentPlan };
       });
+
+      if (selector.type === 'tutorial-all') {
+        const currentlyEligibleIds = listSystems({ includeArchived: selector.includeArchived === true })
+          .filter((system) => system.isTutorial === true)
+          .map((system) => Number(system.id))
+          .sort((a, b) => a - b);
+        const selectedIds = targets.map((target) => target.systemId).sort((a, b) => a - b);
+        if (stableDeletionJson(currentlyEligibleIds) !== stableDeletionJson(selectedIds)) {
+          throw new LedgerError('The complete Tutorial System batch changed before the intent transaction; retry the selection.', 409, 'TUTORIAL_RESET_BATCH_STALE');
+        }
+      }
 
       catalogDb.prepare(
         'INSERT INTO catalog_deletion_operations (operation_id, idempotency_key_hash, actor_kind, principal_id, operation_kind, request_fingerprint, selector_json, target_set_json, created_at, committed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
@@ -6200,8 +6251,6 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       throw new LedgerError('The audit actor does not match the authenticated principal.', 403, 'DELETION_ACTOR_MISMATCH');
     }
     const plan = buildSystemCleanupPlan(sys);
-    preflightSystemCleanupPlan(plan);
-    refreshSystemCleanupTrustManifest(plan);
     const target = makeDeletionTargetSnapshot(sys, plan);
     const committed = commitDeletionIntent({
       operationKind: 'system.delete', actor,
@@ -6291,12 +6340,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       throw new LedgerError('No eligible Tutorial Systems were selected.', 404, 'TUTORIAL_RESET_TARGETS_EMPTY');
     }
 
-    const plans = tutorials.map((sys) => {
-      const plan = buildSystemCleanupPlan(sys);
-      preflightSystemCleanupPlan(plan);
-      refreshSystemCleanupTrustManifest(plan);
-      return plan;
-    });
+    const plans = tutorials.map((sys) => buildSystemCleanupPlan(sys));
     const targets = tutorials.map((sys, index) => makeDeletionTargetSnapshot(sys, plans[index]));
     if (authority === 'tutorial-self-service' &&
         (targets.length !== 1 || targets[0].systemId !== actor.activeSystemId)) {
