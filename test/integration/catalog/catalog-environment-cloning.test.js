@@ -892,7 +892,7 @@ test('clone-as-new cleans target-allocation and Books-publication failures befor
       const originalCopy = fs.copyFileSync;
       if (failurePoint === 'target-allocation') {
         fs.mkdirSync = function (targetPath, options) {
-          if (!injected && path.resolve(String(targetPath)) === path.join(tmpDir, 'systems', targetSlug)) {
+          if (!injected && path.resolve(String(targetPath)) === path.join(fs.realpathSync(tmpDir), 'systems', targetSlug)) {
             injected = true;
             throw new Error('INJECTED_CLONE_TARGET_ALLOCATION_FAILURE');
           }
@@ -900,7 +900,7 @@ test('clone-as-new cleans target-allocation and Books-publication failures befor
         };
       } else {
         fs.copyFileSync = function (sourcePath, targetPath, flags) {
-          if (!injected && path.resolve(String(targetPath)) === path.join(tmpDir, 'systems', `${targetSlug}.db`)) {
+          if (!injected && path.resolve(String(targetPath)) === path.join(fs.realpathSync(tmpDir), 'systems', `${targetSlug}.db`)) {
             injected = true;
             throw new Error('INJECTED_CLONE_BOOKS_PUBLICATION_FAILURE');
           }
@@ -960,7 +960,7 @@ test('clone-as-new completes generation cleanup when an owned-file unlink initia
     const beforeErpDirectories = fs.readdirSync(path.join(tmpDir, 'erps')).sort();
     const targetName = 'Unlink Failure Clone Target';
     const targetSlug = targetName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-    const targetBooksPath = path.join(tmpDir, 'systems', `${targetSlug}.db`);
+    const targetBooksPath = path.join(fs.realpathSync(tmpDir), 'systems', `${targetSlug}.db`);
 
     catalog.catalogDb.exec(`
       CREATE TRIGGER test_inject_clone_unlink_activation_failure
@@ -1037,7 +1037,7 @@ test('structure-only clone retains manual repair when an unclaimed owned module 
     const beforeSystemIds = catalog.listSystems({ includeArchived: true }).map((system) => system.id).sort();
     const targetName = 'Module Directory Rollback Target';
     const targetSlug = targetName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-    const moduleDirectory = path.join(tmpDir, 'apps', 'leasing');
+    const moduleDirectory = path.join(fs.realpathSync(tmpDir), 'apps', 'leasing');
     const unownedPath = path.join(moduleDirectory, 'unowned-after-preflight.txt');
 
     catalog.catalogDb.exec(`
