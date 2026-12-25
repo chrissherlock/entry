@@ -202,7 +202,7 @@ test('restore-as-new verifies and rebinds Books ERP and owner-module identity re
 
 
 
-test('restore-as-new rejects an ERP user-module grant for an unknown module before target publication', async () => {
+test('restore-as-new rejects an incomplete module identity map before target publication', async () => {
   const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-grant-unknown-')));
   let catalog = null;
   try {
@@ -231,18 +231,18 @@ test('restore-as-new rejects an ERP user-module grant for an unknown module befo
         { operation: 'restore_as_new', nameOverride: 'Unknown Grant Identity Rejected' },
         'admin'
       ),
-      (error) => error.code === 'RESTORE_MODULE_IDENTITY_MISMATCH'
+      (error) => error.code === 'BACKUP_MODULE_IDENTITY_MAP_INVALID'
     );
     assert.deepEqual(
       catalog.listSystems({ includeArchived: true }).map((system) => system.id),
       beforeSystemIds,
-      'unknown ERP grant must not publish a Catalog system row',
+      'incomplete identity map must not publish a Catalog system row',
     );
     assert.equal(catalog.getSystemBySlug('unknown-grant-identity-rejected'), null);
     assert.equal(
       catalog.catalogDb.prepare('SELECT COUNT(*) AS count FROM catalog_erp_identities').get().count,
       beforeErpRegistryCount,
-      'unknown ERP grant must not publish an ERP identity row',
+      'incomplete identity map must not publish an ERP identity row',
     );
     assert.equal(
       catalog.catalogDb.prepare('SELECT COUNT(*) AS count FROM catalog_module_identities').get().count,
