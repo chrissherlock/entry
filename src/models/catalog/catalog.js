@@ -8453,7 +8453,13 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         if (restoreMutationStarted && recoverySnapshot) {
           try {
             const rollback = restoreRestoreRecoverySnapshot(recoverySnapshot, {
-              mutate: (callback) => pathReservations.runFencedMutation(mutationClaim, callback),
+              mutate: (callback) => {
+                options.restoreFaultInjector?.('during_rollback_mutation', Object.freeze({
+                  operationId: restorePlan.operationId,
+                  generationId: targetGenerationPlan.generationId,
+                }));
+                return pathReservations.runFencedMutation(mutationClaim, callback);
+              },
               restoreMetadata: (metadata) => {
                 catalogDb.exec('BEGIN IMMEDIATE;');
                 try {
