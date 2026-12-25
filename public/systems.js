@@ -733,6 +733,9 @@ els.tbody?.addEventListener('click', async (e) => {
       els.cloneEnv.value = 'dev';
       els.cloneMode.value = 'deidentified';
       els.cloneName.value = `${sys.name} (DEV)`;
+      const bootstrapUsernameInput = document.getElementById('sys-clone-bootstrap-username');
+      if (bootstrapUsernameInput) bootstrapUsernameInput.value = 'admin';
+      if (els.clonePassword) els.clonePassword.value = '';
       const cloneDisableCb = document.getElementById('sys-clone-disable-until-confirmed');
       if (cloneDisableCb) cloneDisableCb.checked = false;
       loadMigrationUsersChecklist(
@@ -975,7 +978,7 @@ els.restoreForm?.addEventListener('submit', async (e) => {
   const nameOverride = els.restoreName?.value.trim() || '';
   const bootstrapAdminUsername = document.getElementById('sys-restore-bootstrap-username')?.value.trim() || '';
   const bootstrapAdminPassword = document.getElementById('sys-restore-bootstrap-password')?.value || '';
-  if (!overwriteId && (bootstrapAdminUsername.length < 3 || bootstrapAdminUsername.length > 80 || /\\s/.test(bootstrapAdminUsername))) {
+  if (!overwriteId && (bootstrapAdminUsername.length < 3 || bootstrapAdminUsername.length > 80 || /\s/.test(bootstrapAdminUsername))) {
     showFeedback('Bootstrap administrator username must be 3–80 characters with no spaces.', 'err');
     return;
   }
@@ -1426,7 +1429,7 @@ els.cloneForm?.addEventListener('submit', async (e) => {
   const selectedUserIds = getSelectedMigrationUserIds(document.getElementById('sys-clone-users-list'));
   const devAdminUsername = document.getElementById('sys-clone-bootstrap-username')?.value.trim() || '';
   const devPassword = els.clonePassword?.value || '';
-  if (devAdminUsername.length < 3 || devAdminUsername.length > 80 || /\\s/.test(devAdminUsername)) {
+  if (devAdminUsername.length < 3 || devAdminUsername.length > 80 || /\s/.test(devAdminUsername)) {
     showFeedback('Bootstrap administrator username must be 3–80 characters with no spaces.', 'err');
     return;
   }
