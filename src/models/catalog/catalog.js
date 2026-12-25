@@ -4356,6 +4356,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       settings.default_currency || 'AUD',
       createdAt
     );
+    db.prepare("UPDATE system_settings SET first_run_setup_token_hash = '' WHERE id = 1").run();
     return {
       disabledCopiedAccountCount,
       bootstrapAdminUserId: Number(result.lastInsertRowid),
@@ -8033,7 +8034,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       });
 
       // Open restored DB, ensure migrations, and sync ledger #1's name with finalName.
-      const db = createDatabase(dbPath, { attachmentsDir });
+      const db = createDatabase(dbPath, { attachmentsDir, writeSetupTokenFile: false, skipEnvInitialAdmin: true });
       try {
         db.prepare('UPDATE ledgers SET name = ? WHERE id = 1').run(finalName);
         db.exec('BEGIN IMMEDIATE;');
