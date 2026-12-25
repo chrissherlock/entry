@@ -6786,7 +6786,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
             for (const column of columns) {
               const columnName = String(column.name || '').toLowerCase();
               if (columnName !== 'erp_guid' && columnName !== 'module_guid') continue;
-              if (label === 'ERP' && columnName === 'module_guid') continue;
+              if (label === 'ERP' && columnName === 'module_guid' && tableName === 'user_module_grants') continue;
+              if (label === 'ERP' && tableName === 'erp_metadata' && columnName === 'erp_guid') continue;
               const expectedGuid = columnName === 'erp_guid'
                 ? expectedErpGuid
                 : expectedModuleGuid;
@@ -7210,6 +7211,13 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       if (!target) {
         throw new LedgerError('Target bookkeeping system to overwrite was not found.', 404);
       }
+      if (target.isArchived) {
+        throw new LedgerError('Same-tenant overwrite is permitted only for an ACTIVE Catalog identity.', 409, 'RESTORE_TARGET_NOT_ACTIVE');
+      }
+      const activeTargetGeneration = readSystemPathGeneration(target, {
+        required: true,
+        allowedStates: ['active'],
+      });
 
       // Validate the complete target generation before constructing any
       // overwrite path. Every actual destination is then resolved from these
@@ -7251,6 +7259,47 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       }
       if (restorePlan.preRestoreBackupPath && catalogPathExists(restorePlan.preRestoreBackupPath)) {
         throw new LedgerError('Pre-restore backup destination already exists; refusing to overwrite: ' + restorePlan.preRestoreBackupPath, 409);
+      }
+
+      const targetModuleRows = target.modules || [];
+      targetModuleGuidByType = new Map();
+      for (const module of targetModuleRows) {
+        const moduleType = String(module?.moduleType || '').trim().toLowerCase();
+        const moduleGuid = String(module?.moduleGuid || '').trim().toLowerCase();
+        if (!ERP_MODULE_TYPES.includes(moduleType) || targetModuleGuidByType.has(moduleType) ||
+            !ERP_GUID_PATTERN.test(moduleGuid)) {
+          throw new LedgerError('The ACTIVE target has an incomplete or ambiguous module identity map.', 409, 'RESTORE_TARGET_IDENTITY_MAP_INVALID');
+        }
+        targetModuleGuidByType.set(moduleType, moduleGuid);
+      }
+      if (targetModuleGuidByType.size !== ERP_MODULE_TYPES.length ||
+          activeTargetGeneration.generationId !== targetGenerationPlan.generationId ||
+          sourceErpGuid !== String(targetGenerationPlan.erpGuid).toLowerCase() ||
+          ERP_MODULE_TYPES.some((moduleType) =>
+            sourceModuleGuidByType.get(moduleType) !== targetModuleGuidByType.get(moduleType)
+          )) {
+        throw new LedgerError('The backup identity does not match the ACTIVE target Catalog identity; overwrite is blocked.', 409, 'RESTORE_IDENTITY_MISMATCH');
+      }
+
+      // Validate the staged archive databases through #646 before the target
+      // context is closed or any target file is changed.
+      erpDbBytes = transformSqliteIdentityBytes(erpDbBytes, {
+        expectedErpGuid: targetGenerationPlan.erpGuid,
+        targetErpGuid: targetGenerationPlan.erpGuid,
+        rebind: false,
+        label: 'ERP',
+      });
+      for (const entry of appDbEntries) {
+        const moduleType = sourceModuleForAppDir(entry.appDir);
+        const moduleGuid = sourceModuleGuidByType.get(moduleType);
+        entry.data = transformSqliteIdentityBytes(entry.data, {
+          expectedErpGuid: sourceErpGuid,
+          targetErpGuid: sourceErpGuid,
+          expectedModuleGuid: moduleGuid,
+          targetModuleGuid: targetModuleGuidByType.get(moduleType),
+          rebind: false,
+          label: moduleType,
+        });
       }
 
       const mutationClaim = pathReservations.acquireMutationClaim({
@@ -7499,6 +7548,35 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     } catch (error) {
       cleanupProvisioningGeneration(provisioningReservation);
       throw error;
+    }
+
+    targetModuleGuidByType = new Map(
+      ERP_MODULE_TYPES.map((moduleType) => [
+        moduleType,
+        String(provisioningReservation.moduleGuidsByType?.[moduleType] || '').trim().toLowerCase(),
+      ])
+    );
+    if (targetModuleGuidByType.size !== ERP_MODULE_TYPES.length ||
+        [...targetModuleGuidByType.values()].some((guid) => !ERP_GUID_PATTERN.test(guid)) ||
+        new Set(targetModuleGuidByType.values()).size !== ERP_MODULE_TYPES.length) {
+      throw new LedgerError('The reserved restore generation has an incomplete or ambiguous module identity map.', 409, 'RESTORE_TARGET_IDENTITY_MAP_INVALID');
+    }
+    erpDbBytes = transformSqliteIdentityBytes(erpDbBytes, {
+      expectedErpGuid: sourceErpGuid,
+      targetErpGuid: erpGuid,
+      rebind: true,
+      label: 'ERP',
+    });
+    for (const entry of appDbEntries) {
+      const moduleType = sourceModuleForAppDir(entry.appDir);
+      entry.data = transformSqliteIdentityBytes(entry.data, {
+        expectedErpGuid: sourceErpGuid,
+        targetErpGuid: erpGuid,
+        expectedModuleGuid: sourceModuleGuidByType.get(moduleType),
+        targetModuleGuid: targetModuleGuidByType.get(moduleType),
+        rebind: true,
+        label: moduleType,
+      });
     }
 
     const createdRestoreDirectories = [];
