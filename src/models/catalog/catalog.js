@@ -4099,28 +4099,13 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     } = {},
     actorUsername = 'admin'
   ) {
-    const needsSandboxPassword = mode === 'from_scratch';
-    const minSandboxPwLen = getEffectiveMinPasswordLength(8);
-    if (
-      needsSandboxPassword &&
-      (typeof sandboxPassword !== 'string' || sandboxPassword.length < minSandboxPwLen || sandboxPassword.length > 128)
-    ) {
-      throw new LedgerError(`Password must be ${minSandboxPwLen}–128 characters long.`, 400);
-    }
-
     if (mode === 'from_scratch') {
       const cleanName = typeof name === 'string' ? name.trim() : '';
       if (!cleanName || cleanName.length > 68) {
         throw new LedgerError('Business / Pipeline name is required (1–68 characters).', 400);
       }
-      const minProdPwLen = getEffectiveMinPasswordLength(8);
-      if (createProd && (typeof prodAdminPassword !== 'string' || prodAdminPassword.length < minProdPwLen || prodAdminPassword.length > 128)) {
-        throw new LedgerError(`Production Admin Duty password must be ${minProdPwLen}–128 characters long.`, 400);
-      }
       const bg = breakGlassAdmin && typeof breakGlassAdmin === 'object' ? breakGlassAdmin : {};
-      const bgUsername = String(bg.username || prodAdminUsername || '').trim();
       const bgBase = {
-        username: bgUsername,
         email: String(bg.email || '').trim(),
         title: String(bg.title || '').trim(),
         givenName: String(bg.givenName || '').trim() || bgUsername,
@@ -4132,6 +4117,32 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         theme: bg.theme === 'dark' || bg.theme === 'auto' ? bg.theme : 'light',
         adminRole: 'admin',
       };
+      const requiredStages = createProd ? ['dev', 'test', 'prod'] : ['dev', 'test'];
+      const cleanBootstrapAdmins = {};
+      const bootstrapUsernames = new Set();
+      const bootstrapPasswords = new Set();
+      for (const stage of requiredStages) {
+        const credentials = bootstrapAdmins && typeof bootstrapAdmins === 'object' ? bootstrapAdmins[stage] : null;
+        const username = String(credentials?.username || '').trim();
+        const password = String(credentials?.password || '');
+        if (username.length < 3 || username.length > 80 || /\s/.test(username)) {
+          throw new LedgerError(\`A named \${stage.toUpperCase()} bootstrap administrator username is required (3–80 characters, no spaces).\`, 400, 'BOOTSTRAP_ADMIN_USERNAME_INVALID');
+        }
+        const passwordPolicy = validatePasswordPolicy(password, {
+          username,
+          minLength: getEffectiveMinPasswordLength(8),
+        });
+        if (!passwordPolicy.valid) {
+          throw new LedgerError(\`Invalid \${stage.toUpperCase()} bootstrap password: \${passwordPolicy.error}\`, 400, 'BOOTSTRAP_ADMIN_PASSWORD_INVALID');
+        }
+        const usernameKey = username.toLowerCase();
+        if (bootstrapUsernames.has(usernameKey) || bootstrapPasswords.has(password)) {
+          throw new LedgerError('Each new pipeline stage must have its own distinct bootstrap username and password.', 400, 'BOOTSTRAP_ADMIN_CREDENTIALS_NOT_DISTINCT');
+        }
+        bootstrapUsernames.add(usernameKey);
+        bootstrapPasswords.add(password);
+        cleanBootstrapAdmins[stage] = { username, password };
+      }
       const pipeline = createPipeline({ name: cleanName, description }, actorUsername);
       try {
         const createdSystems = [];
@@ -4147,7 +4158,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
               pipelineId: pipeline.id,
               initialAdmin: {
                 ...bgBase,
-                password: prodAdminPassword,
+                username: cleanBootstrapAdmins.prod.username,
+                password: cleanBootstrapAdmins.prod.password,
               },
             },
             actorUsername
@@ -4163,7 +4175,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
             pipelineId: pipeline.id,
             initialAdmin: {
               ...bgBase,
-              password: sandboxPassword,
+              username: cleanBootstrapAdmins.test.username,
+              password: cleanBootstrapAdmins.test.password,
             },
           },
           actorUsername
@@ -4178,7 +4191,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
             pipelineId: pipeline.id,
             initialAdmin: {
               ...bgBase,
-              password: sandboxPassword,
+              username: cleanBootstrapAdmins.dev.username,
+              password: cleanBootstrapAdmins.dev.password,
             },
           },
           actorUsername
