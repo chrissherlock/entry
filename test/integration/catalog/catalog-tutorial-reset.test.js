@@ -187,7 +187,6 @@ test('tutorial reset rejects empty, whitespace-only and non-string trusted audit
 
     for (const actor of ['', '   ', null, 42]) {
       assert.throws(
-    applyIdentityMigration(catalog);
         () => catalog.resetTutorialSystems(actor, {
           authority: 'catalog-admin',
           systemId: tutorial.id,
