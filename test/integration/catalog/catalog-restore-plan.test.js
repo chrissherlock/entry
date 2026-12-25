@@ -41,6 +41,20 @@ function fixture(operation = 'overwrite_same_tenant') {
       sha256: 'b'.repeat(64),
     }],
   };
+  const claimInventory = [
+    ...databases.flatMap((item) => [
+      { claimId: item.claimId, targetRole: item.targetRole, moduleType: item.moduleType === 'erp' ? null : item.moduleType, absolutePath: item.targetPath },
+      ...item.sidecars.map((sidecar) => ({
+        claimId: sidecar.claimId,
+        targetRole: sidecar.targetRole,
+        moduleType: item.moduleType === 'erp' ? null : item.moduleType,
+        absolutePath: sidecar.targetPath,
+      })),
+    ]),
+    { claimId: 'system-dir-claim', targetRole: 'system-directory', moduleType: null, absolutePath: '/data/systems/acme' },
+    { claimId: 'attachments-dir-claim', targetRole: 'attachments-directory', moduleType: null, absolutePath: attachments.rootPath },
+    { claimId: 'erp-dir-claim', targetRole: 'erp-directory', moduleType: null, absolutePath: '/data/erps/erp-guid' },
+  ];
   const recoveryRoot = operation === 'overwrite_same_tenant' ? '/data/backups/restore-recovery/op-1' : null;
   const recoveryDestinations = operation === 'overwrite_same_tenant'
     ? [
@@ -53,6 +67,7 @@ function fixture(operation = 'overwrite_same_tenant') {
     ]
     : [];
   const trustTargets = [
+    ...claimInventory.map((claim) => claim.absolutePath),
     ...databases.flatMap((item) => [item.targetPath, ...item.sidecars.map((sidecar) => sidecar.targetPath)]),
     attachments.rootPath,
     ...(recoveryRoot ? [recoveryRoot, ...recoveryDestinations.map((item) => item.recoveryPath)] : []),
@@ -78,9 +93,9 @@ function fixture(operation = 'overwrite_same_tenant') {
     },
     recovery: { rootPath: recoveryRoot, destinations: recoveryDestinations },
     recoveryDestinations,
-    rollbackTargets: operation === 'restore_as_new' ? ['/data/systems/acme.db', '/data/systems/acme'] : [],
-    claimInventory: [],
-    targetClaims: [],
+    rollbackTargets: operation === 'restore_as_new' ? claimInventory.map((claim) => claim.absolutePath) : [],
+    claimInventory,
+    targetClaims: claimInventory,
     directoryTargets: [{ targetRole: 'attachments-directory', targetPath: attachments.rootPath }],
     booksDbPath: books.targetPath,
     booksSidecars: books.sidecars.map((item) => item.targetPath),
