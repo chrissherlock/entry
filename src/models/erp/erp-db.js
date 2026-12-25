@@ -124,23 +124,29 @@ function assertErpDatabaseIdentity(db, expectedGuid) {
     }
   }
 
-  let row;
+  let rows;
   try {
-    row = db.prepare('SELECT erp_guid FROM erp_metadata WHERE id = 1').get();
+    rows = db.prepare('SELECT id, erp_guid FROM erp_metadata').all();
   } catch {
     throw erpIdentityError(
       'ERP_IDENTITY_MALFORMED',
       'The existing ERP database tenant identity metadata cannot be read safely.'
     );
   }
-  if (!row) {
+  if (rows.length === 0) {
     throw erpIdentityError(
       'ERP_IDENTITY_MISSING',
       'The existing ERP database has no tenant identity row; normal open is blocked.'
     );
   }
+  if (rows.length !== 1 || Number(rows[0].id) !== 1) {
+    throw erpIdentityError(
+      'ERP_IDENTITY_MALFORMED',
+      'The existing ERP database has an ambiguous tenant identity record.'
+    );
+  }
 
-  const storedGuid = String(row.erp_guid ?? '').trim().toLowerCase();
+  const storedGuid = String(rows[0].erp_guid ?? '').trim().toLowerCase();
   if (!ERP_GUID_PATTERN.test(storedGuid)) {
     throw erpIdentityError(
       'ERP_IDENTITY_MALFORMED',
@@ -318,7 +324,7 @@ export function openErpDatabase(
         created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
         updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
       );
-  
+
       CREATE TABLE IF NOT EXISTS erp_settings (
         id INTEGER PRIMARY KEY CHECK (id = 1),
         entity_name TEXT NOT NULL DEFAULT '',
@@ -332,13 +338,13 @@ export function openErpDatabase(
         fiscal_year_end TEXT NOT NULL DEFAULT '',
         updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
       );
-  
+
       CREATE TABLE IF NOT EXISTS user_erp_grants (
         user_id INTEGER PRIMARY KEY,
         is_erp_admin INTEGER NOT NULL DEFAULT 0 CHECK (is_erp_admin IN (0, 1)),
         updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
       );
-  
+
       CREATE TABLE IF NOT EXISTS user_module_grants (
         user_id INTEGER NOT NULL,
         module_type TEXT NOT NULL CHECK (module_type IN ('books', 'leases', 'loans', 'stock', 'payroll', 'treasury', 'payables', 'receivables', 'tax', 'assets', 'projects', 'investments')),
@@ -348,7 +354,7 @@ export function openErpDatabase(
         updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
         PRIMARY KEY (user_id, module_type)
       );
-  
+
       CREATE TABLE IF NOT EXISTS erp_audit_logs (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         actor_user_id INTEGER,
@@ -360,7 +366,7 @@ export function openErpDatabase(
         created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
       );
     `);
-  
+
     // Lossless upgrade for existing erp.db files whose user_module_grants CHECK constraint predates Layer 2-4 modules
     const grantsTableSql =
       db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'user_module_grants'").get()?.sql || '';
@@ -383,7 +389,7 @@ export function openErpDatabase(
         COMMIT;
       `);
     }
-  
+
     // Per-user UI preference overrides (Spec: system-ui-and-entity-conversion.md, ADR-0009)
     db.exec(`
       CREATE TABLE IF NOT EXISTS user_ui_preferences (
@@ -393,7 +399,7 @@ export function openErpDatabase(
         ui_version TEXT NOT NULL DEFAULT '2.0',
         updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
       );
-  
+
       CREATE TABLE IF NOT EXISTS sod_conflict_waivers (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         user_id INTEGER NOT NULL,
@@ -406,19 +412,19 @@ export function openErpDatabase(
         created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
       );
     `);
-  
+
     // Backward-compatible domain_role column on user_module_grants (ADR-0012)
     const grantCols = new Set(db.prepare('PRAGMA table_info(user_module_grants)').all().map((c) => c.name));
     if (!grantCols.has('domain_role')) {
       db.exec("ALTER TABLE user_module_grants ADD COLUMN domain_role TEXT NOT NULL DEFAULT '';");
     }
-  
+
     // Backward-compatible per-user ui_version column on user_ui_preferences
     const uiPrefCols = new Set(db.prepare('PRAGMA table_info(user_ui_preferences)').all().map((c) => c.name));
     if (!uiPrefCols.has('ui_version')) {
       db.exec(`ALTER TABLE user_ui_preferences ADD COLUMN ui_version TEXT NOT NULL DEFAULT '${CURRENT_UI_RELEASE.version}';`);
     }
-  
+
     // Backward-compatible ALTER TABLE additions to erp_settings for existing erp.db files
     const settingsCols = new Set(db.prepare('PRAGMA table_info(erp_settings)').all().map((c) => c.name));
     const settingsAdditions = [
@@ -436,7 +442,7 @@ export function openErpDatabase(
         db.exec(`ALTER TABLE erp_settings ADD COLUMN ${col} ${def};`);
       }
     }
-  
+
     if (isNewStore) {
       const now = utcNowIso();
       db.prepare(
