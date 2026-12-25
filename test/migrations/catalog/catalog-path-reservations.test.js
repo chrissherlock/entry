@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { Worker } from 'node:worker_threads';
-import { createCatalog } from '../../../src/models/catalog/catalog.js';
+import { createTestCatalog as createCatalog } from '../../helpers/catalog-identity.js';
 
 function tempDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'entry-catalog-reservations-'));

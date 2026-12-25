@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { ensureCatalogPathProvisioningSchema } from '../../../src/models/catalog/path-provisioning.js';
-import { createCatalog } from '../../../src/models/catalog/catalog.js';
+import { createTestCatalog as createCatalog } from '../../helpers/catalog-identity.js';
 
 function tempDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'entry-catalog-path-provisioning-'));

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { createCatalog } from '../../../src/models/catalog/catalog.js';
+import { createTestCatalog as createCatalog } from '../../helpers/catalog-identity.js';
 
 test('full-unmasked clone refuses attachment symlinks that target files outside the tenant root', async () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-clone-symlink-'));

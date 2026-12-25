@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { auditCatalogStorageTargets, ensureCatalogDataDirectory } from '../../scripts/catalog-storage-trust.mjs';
-import { createCatalog } from '../../src/models/catalog/catalog.js';
+import { createTestCatalog as createCatalog } from '../helpers/catalog-identity.js';
 import { createCatalogMigrationOpener, openOrMigrateCatalog } from '../../src/models/catalog/migrate-to-catalog.js';
 
 function fixture(t) {

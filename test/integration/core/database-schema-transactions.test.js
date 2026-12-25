@@ -15,7 +15,7 @@ import {
   ensurePhase10EnterpriseModulesSchema,
   ensureEnterpriseModuleSchemas,
 } from '../../../src/models/ledger/db.js';
-import { createCatalog } from '../../../src/models/catalog/catalog.js';
+import { createTestCatalog as createCatalog } from '../../helpers/catalog-identity.js';
 import { createCatalogAuditEvents } from '../../../src/models/catalog/audit-events.js';
 
 const schemaInitialisers = [

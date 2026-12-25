@@ -21,7 +21,7 @@ import path from 'node:path';
 
 import { createDatabase } from '../../../src/models/ledger/db.js';
 import { createLedger } from '../../../src/models/ledger/ledger.js';
-import { createCatalog } from '../../../src/models/catalog/catalog.js';
+import { createTestCatalog as createCatalog } from '../../helpers/catalog-identity.js';
 import { createApp } from '../../../src/app.js';
 import { signModuleDispatchHeader } from '../../../packages/shared-config/index.js';
 import {
