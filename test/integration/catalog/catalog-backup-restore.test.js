@@ -795,3 +795,114 @@ test('restore-as-new rejects a superseded provisioning generation before the fir
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+
+test('AC-03.01: restore-overwrite rolls back a partial switch and verifies the exact prior targets', async () => {
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-rollback-verified-')));
+  let cat = null;
+  const previousUmask = process.umask();
+  const injected = new Error('injected failure after attachment publication');
+  try {
+    cat = createCatalog(dataDir, {
+      requireStorageTrust: true,
+      storageTrustAuditor: {
+        dataDir,
+        auditTargets(targets, { optionalTargets = [] } = {}) {
+          return auditCatalogStorageTargets({
+            dataDir,
+            targets,
+            optionalTargets,
+            inspectObject: () => Object.freeze({ verified: true }),
+          });
+        },
+      },
+      restoreFaultInjector(point) {
+        if (point === 'after_attachments_switch') throw injected;
+      },
+    });
+    const target = cat.createSystem({ name: 'Rollback Target', provisionModulesNow: false }, 'admin');
+    const attachmentsDir = path.join(cat.systemsDir, target.attachmentsDirname);
+    fs.mkdirSync(attachmentsDir, { recursive: true });
+    fs.writeFileSync(path.join(attachmentsDir, 'archive.txt'), 'archive attachment');
+    const backup = cat.backupSystemDatabase(target.id, 'admin');
+    const rollbackSentinel = path.join(attachmentsDir, 'operator-sentinel.txt');
+    fs.writeFileSync(rollbackSentinel, 'must survive failed restore');
+    const booksPath = path.join(cat.systemsDir, target.dbFilename);
+    const booksBefore = fs.readFileSync(booksPath);
+    const sentinelBefore = fs.readFileSync(rollbackSentinel);
+    installTestCatalogIdentityRegistry(cat);
+
+    assert.throws(
+      () => cat.restoreSystemFromZip(
+        backup.buffer,
+        { operation: 'overwrite_same_tenant', overwriteSystemId: target.id },
+        'admin'
+      ),
+      (error) => error === injected
+    );
+    assert.deepEqual(fs.readFileSync(booksPath), booksBefore, 'Books database bytes must be restored exactly');
+    assert.deepEqual(fs.readFileSync(rollbackSentinel), sentinelBefore, 'the pre-existing attachment tree must be restored exactly');
+    assert.equal(fs.readFileSync(path.join(attachmentsDir, 'archive.txt'), 'utf8'), 'archive attachment');
+    const generation = cat.pathReservations.read({ generationId: target.pathGenerationId, erpGuid: target.erpGuid });
+    assert.equal(generation.lifecycleState, 'active', 'verified rollback releases the mutation claim without poisoning the generation');
+    assert.ok(cat.getSystemContext(target.slug), 'the prior tenant context must reopen after verified rollback');
+  } finally {
+    await cat?.closeAll();
+    process.umask(previousUmask);
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('AC-03.01: restore-overwrite retains manual-repair fencing when rollback itself fails', async () => {
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-rollback-failed-')));
+  let cat = null;
+  const previousUmask = process.umask();
+  let rollbackFailureInjected = false;
+  try {
+    cat = createCatalog(dataDir, {
+      requireStorageTrust: true,
+      storageTrustAuditor: {
+        dataDir,
+        auditTargets(targets, { optionalTargets = [] } = {}) {
+          return auditCatalogStorageTargets({
+            dataDir,
+            targets,
+            optionalTargets,
+            inspectObject: () => Object.freeze({ verified: true }),
+          });
+        },
+      },
+      restoreFaultInjector(point) {
+        if (point === 'after_attachments_switch') throw new Error('injected publication failure');
+        if (point === 'during_rollback_mutation' && !rollbackFailureInjected) {
+          rollbackFailureInjected = true;
+          throw new Error('injected rollback failure');
+        }
+      },
+    });
+    const target = cat.createSystem({ name: 'Rollback Failure Target', provisionModulesNow: false }, 'admin');
+    const attachmentsDir = path.join(cat.systemsDir, target.attachmentsDirname);
+    fs.mkdirSync(attachmentsDir, { recursive: true });
+    fs.writeFileSync(path.join(attachmentsDir, 'operator-sentinel.txt'), 'pre-restore state');
+    const backup = cat.backupSystemDatabase(target.id, 'admin');
+    installTestCatalogIdentityRegistry(cat);
+
+    assert.throws(
+      () => cat.restoreSystemFromZip(
+        backup.buffer,
+        { operation: 'overwrite_same_tenant', overwriteSystemId: target.id },
+        'admin'
+      ),
+      (error) => error instanceof AggregateError
+        && /rollback could not be verified/i.test(error.message)
+    );
+    assert.equal(rollbackFailureInjected, true, 'the rollback fault boundary must be reached');
+    const generation = cat.pathReservations.read({ generationId: target.pathGenerationId, erpGuid: target.erpGuid });
+    assert.equal(generation.lifecycleState, 'manual_repair', 'unverified rollback must retain the generation manual-repair fence');
+    assert.ok(generation.claims.every((claim) => claim.state === 'manual_repair'));
+  } finally {
+    await cat?.closeAll();
+    process.umask(previousUmask);
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
