@@ -4232,6 +4232,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       ? allMissing.filter((e) => targetEnvironments.map((x) => String(x).toLowerCase()).includes(e))
       : allMissing;
     const cleanBootstrapAdmins = {};
+    const bootstrapUsernames = new Set();
+    const bootstrapPasswords = new Set();
     for (const targetEnv of missingEnvs) {
       const credentials = bootstrapAdmins && typeof bootstrapAdmins === 'object'
         ? bootstrapAdmins[targetEnv]
@@ -4245,6 +4247,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       if (password.length < minPasswordLength || password.length > 128) {
         throw new LedgerError(`A fresh ${targetEnv.toUpperCase()} bootstrap administrator password of ${minPasswordLength}–128 characters is required.`, 400, 'BOOTSTRAP_ADMIN_PASSWORD_INVALID');
       }
+      const usernameKey = username.toLowerCase();
+      if (bootstrapUsernames.has(usernameKey) || bootstrapPasswords.has(password)) {
+        throw new LedgerError('Each new pipeline stage must have its own distinct bootstrap username and password.', 400, 'BOOTSTRAP_ADMIN_CREDENTIALS_NOT_DISTINCT');
+      }
+      bootstrapUsernames.add(usernameKey);
+      bootstrapPasswords.add(password);
       cleanBootstrapAdmins[targetEnv] = { username, password };
     }
 
