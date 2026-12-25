@@ -898,3 +898,78 @@ test('clone-as-new cleans target-allocation and Books-publication failures befor
     }
   }
 });
+
+
+test('clone-as-new completes generation cleanup when an owned-file unlink initially fails', async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-clone-rollback-unlink-'));
+  const catalog = createCatalog(tmpDir, { skipAutoSeed: true });
+  try {
+    const source = catalog.createSystem({ name: 'Unlink Failure Source', provisionModulesNow: false });
+    const unrelated = catalog.createSystem({ name: 'Unlink Failure Unrelated', provisionModulesNow: false });
+    const unrelatedBefore = captureUnrelatedTenantState(catalog, tmpDir, unrelated);
+    const beforeSystemIds = catalog.listSystems({ includeArchived: true }).map((system) => system.id).sort();
+    const beforeSystemFiles = fs.readdirSync(catalog.systemsDir).sort();
+    const beforeErpDirectories = fs.readdirSync(path.join(tmpDir, 'erps')).sort();
+    const targetName = 'Unlink Failure Clone Target';
+    const targetSlug = targetName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    const targetBooksPath = path.join(tmpDir, 'systems', `${targetSlug}.db`);
+
+    catalog.catalogDb.exec(`
+      CREATE TRIGGER test_inject_clone_unlink_activation_failure
+      BEFORE UPDATE OF lifecycle_state ON catalog_path_generations
+      WHEN NEW.lifecycle_state = 'active'
+      BEGIN
+        SELECT RAISE(ABORT, 'INJECTED_CLONE_UNLINK_ACTIVATION_FAILURE');
+      END;
+    `);
+
+    const originalRm = fs.rmSync;
+    let unlinkInjected = false;
+    fs.rmSync = function (targetPath, options) {
+      if (!unlinkInjected && path.resolve(String(targetPath)) === targetBooksPath) {
+        unlinkInjected = true;
+        throw new Error('INJECTED_OWNED_FILE_UNLINK_FAILURE');
+      }
+      return originalRm.call(this, targetPath, options);
+    };
+    try {
+      assert.throws(
+        () => catalog.cloneSystem(source.id, {
+          name: targetName,
+          cloneMode: 'deidentified',
+          devPassword: 'CloneUnlinkFailurePassword123',
+        }),
+        /INJECTED_CLONE_UNLINK_ACTIVATION_FAILURE/
+      );
+    } finally {
+      fs.rmSync = originalRm;
+    }
+
+    assert.equal(unlinkInjected, true);
+    assert.deepEqual(catalog.listSystems({ includeArchived: true }).map((system) => system.id).sort(), beforeSystemIds);
+    assert.deepEqual(fs.readdirSync(catalog.systemsDir).sort(), beforeSystemFiles);
+    assert.deepEqual(fs.readdirSync(path.join(tmpDir, 'erps')).sort(), beforeErpDirectories);
+    assertUnrelatedTenantUnchanged(catalog, tmpDir, unrelated, unrelatedBefore);
+
+    const generationRow = catalog.catalogDb.prepare(
+      'SELECT generation_id AS generationId, erp_guid AS erpGuid, lifecycle_state AS lifecycleState FROM catalog_path_generations ORDER BY rowid DESC LIMIT 1'
+    ).get();
+    assert.equal(generationRow.lifecycleState, 'retired');
+    const generation = catalog.pathReservations.read({
+      generationId: generationRow.generationId,
+      erpGuid: generationRow.erpGuid,
+    });
+    assert.ok(generation.claims.every((claim) => claim.state === 'released'));
+    assert.equal(
+      catalog.catalogDb.prepare('SELECT lifecycle_state FROM catalog_erp_identities WHERE erp_guid = ?').get(generationRow.erpGuid).lifecycle_state,
+      'TOMBSTONED',
+    );
+    assert.equal(
+      catalog.catalogDb.prepare("SELECT COUNT(*) AS count FROM catalog_module_identities WHERE erp_guid = ? AND lifecycle_state != 'TOMBSTONED'").get(generationRow.erpGuid).count,
+      0,
+    );
+  } finally {
+    await catalog.closeAll();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
