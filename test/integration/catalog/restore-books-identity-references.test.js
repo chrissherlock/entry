@@ -1053,14 +1053,14 @@ test('restore-as-new preserves unowned attachment content and requires manual re
     ).get();
     assert.equal(repairGeneration?.lifecycle_state, 'manual_repair');
     assert.equal(
-      catalog.catalogDb.prepare('SELECT lifecycle_state FROM catalog_erp_identities WHERE erp_guid = ?').get(repairGeneration.erpGuid).lifecycle_state,
-      'TOMBSTONED',
-      'failed restore ERP identity must be tombstoned even when unowned content requires manual repair',
+      catalog.catalogDb.prepare('SELECT COUNT(*) AS count FROM catalog_erp_identities WHERE erp_guid = ?').get(repairGeneration.erpGuid).count,
+      0,
+      'restore attachment failure occurs before identity publication, so no permanent ERP identity may be left behind',
     );
     assert.equal(
-      catalog.catalogDb.prepare("SELECT COUNT(*) AS count FROM catalog_module_identities WHERE erp_guid = ? AND lifecycle_state != 'TOMBSTONED'").get(repairGeneration.erpGuid).count,
+      catalog.catalogDb.prepare('SELECT COUNT(*) AS count FROM catalog_module_identities WHERE erp_guid = ?').get(repairGeneration.erpGuid).count,
       0,
-      'failed restore module identities must be tombstoned even when unowned content requires manual repair',
+      'restore attachment failure occurs before identity publication, so no permanent module identities may be left behind',
     );
     assertUnrelatedTenantUnchanged(catalog, dataDir, unrelated, unrelatedBefore);
   } finally {
