@@ -6636,7 +6636,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       throw new LedgerError('The .db file inside the backup is not a valid SQLite 3 database.', 400);
     }
 
-    const erpDbBytes = entries.get('erp/erp.db') || null;
+    let erpDbBytes = entries.get('erp/erp.db') || null;
     if (erpDbBytes && (erpDbBytes.length < 100 || !erpDbBytes.subarray(0, 16).equals(SQLITE_MAGIC))) {
       throw new LedgerError('The erp/erp.db file inside the backup is not a valid SQLite 3 database.', 400);
     }
@@ -6685,6 +6685,187 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         }
       }
     }
+
+    // Identity provenance is mandatory in v3 archives. The manifest records
+    // source identity only; it never authorises an overwrite or identity claim.
+    const ERP_GUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    if (!manifest || manifest.format !== 'entry-system-backup-v3' ||
+        manifest.identityOperation !== 'backup_snapshot' ||
+        Number(manifest.identitySnapshotVersion) !== 1 ||
+        manifest.integrity?.algorithm !== 'sha256' ||
+        !Array.isArray(manifest.integrity.entries)) {
+      throw new LedgerError('This backup lacks the required v3 identity provenance and integrity manifest; export a fresh backup.', 409, 'BACKUP_IDENTITY_MANIFEST_REQUIRED');
+    }
+    const sourceErpGuid = String(manifest.identity?.sourceErpGuid || '').trim().toLowerCase();
+    if (!ERP_GUID_PATTERN.test(sourceErpGuid) ||
+        String(manifest.erpGuid || '').trim().toLowerCase() !== sourceErpGuid ||
+        String(manifest.system?.erpGuid || '').trim().toLowerCase() !== sourceErpGuid ||
+        !erpDbBytes || manifest.erpIncluded !== true) {
+      throw new LedgerError('The backup ERP identity provenance is missing or inconsistent.', 409, 'BACKUP_IDENTITY_MANIFEST_INVALID');
+    }
+
+    const sourceModuleGuidByType = new Map();
+    const identityModules = manifest.identity?.modules;
+    if (!Array.isArray(identityModules) || identityModules.length !== ERP_MODULE_TYPES.length) {
+      throw new LedgerError('The backup module identity map is incomplete.', 409, 'BACKUP_MODULE_IDENTITY_MAP_INVALID');
+    }
+    for (let index = 0; index < ERP_MODULE_TYPES.length; index += 1) {
+      const item = identityModules[index];
+      const expectedType = ERP_MODULE_TYPES[index];
+      const moduleType = String(item?.moduleType || '').trim().toLowerCase();
+      const moduleGuid = String(item?.sourceModuleGuid || '').trim().toLowerCase();
+      if (moduleType !== expectedType || !ERP_GUID_PATTERN.test(moduleGuid) ||
+          sourceModuleGuidByType.has(moduleType) ||
+          [...sourceModuleGuidByType.values()].includes(moduleGuid)) {
+        throw new LedgerError('The backup module identity map is malformed, duplicated or non-canonical.', 409, 'BACKUP_MODULE_IDENTITY_MAP_INVALID');
+      }
+      sourceModuleGuidByType.set(moduleType, moduleGuid);
+    }
+
+    const expectedIntegrityNames = [...entries.keys()].filter((name) => name !== 'manifest.json').sort();
+    const integrityByName = new Map();
+    for (const item of manifest.integrity.entries) {
+      const name = String(item?.name || '');
+      if (!name || integrityByName.has(name) ||
+          !Number.isInteger(Number(item.byteLength)) ||
+          !/^[0-9a-f]{64}$/i.test(String(item.sha256 || ''))) {
+        throw new LedgerError('The backup integrity manifest is malformed or ambiguous.', 400, 'BACKUP_INTEGRITY_INVALID');
+      }
+      integrityByName.set(name, item);
+    }
+    if (expectedIntegrityNames.length !== integrityByName.size ||
+        expectedIntegrityNames.some((name) => !integrityByName.has(name))) {
+      throw new LedgerError('The backup contents do not match its integrity manifest.', 400, 'BACKUP_INTEGRITY_MISMATCH');
+    }
+    for (const name of expectedIntegrityNames) {
+      const bytes = entries.get(name);
+      const expected = integrityByName.get(name);
+      const digest = crypto.createHash('sha256').update(bytes).digest('hex');
+      if (Number(expected.byteLength) !== bytes.length || digest !== String(expected.sha256).toLowerCase()) {
+        throw new LedgerError('A backup entry failed its SHA-256 integrity check.', 400, 'BACKUP_INTEGRITY_MISMATCH');
+      }
+    }
+
+    const sourceModuleForAppDir = (appDir) => {
+      const moduleType = appDir === 'leases' || appDir === 'leasing' ? 'leases' : appDir;
+      if (!sourceModuleGuidByType.has(moduleType)) {
+        throw new LedgerError('The backup contains a module database without a source identity-map entry.', 409, 'BACKUP_MODULE_IDENTITY_MAP_INVALID');
+      }
+      return moduleType;
+    };
+
+    const transformSqliteIdentityBytes = (bytes, {
+      expectedErpGuid,
+      targetErpGuid = expectedErpGuid,
+      expectedModuleGuid = null,
+      targetModuleGuid = expectedModuleGuid,
+      rebind = false,
+      label = 'database',
+    }) => {
+      const stageDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-identity-'));
+      const stagePath = path.join(stageDir, 'staged.db');
+      let stagedDb = null;
+      try {
+        fs.writeFileSync(stagePath, bytes, { flag: 'wx', mode: 0o600 });
+        if (label === 'ERP') {
+          // #646 owns ERP metadata inspection and fail-closed identity checks.
+          stagedDb = openErpDatabase(stagePath, { erpGuid: expectedErpGuid });
+        } else {
+          stagedDb = new DatabaseSync(stagePath);
+        }
+
+        const tables = stagedDb.prepare(
+          "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+        ).all().map((row) => row.name);
+        stagedDb.exec('BEGIN IMMEDIATE;');
+        try {
+          for (const tableName of tables) {
+            const quotedTable = '"' + String(tableName).replaceAll('"', '""') + '"';
+            const columns = stagedDb.prepare(`PRAGMA table_info(${quotedTable})`).all();
+            for (const column of columns) {
+              const columnName = String(column.name || '').toLowerCase();
+              if (columnName !== 'erp_guid' && columnName !== 'module_guid') continue;
+              const expectedGuid = columnName === 'erp_guid'
+                ? expectedErpGuid
+                : expectedModuleGuid;
+              const targetGuid = columnName === 'erp_guid'
+                ? targetErpGuid
+                : targetModuleGuid;
+              if (!expectedGuid || !targetGuid) {
+                throw new LedgerError('A database contains an identity reference that cannot be mapped safely.', 409, 'RESTORE_IDENTITY_REFERENCE_UNKNOWN');
+              }
+              const quotedColumn = '"' + String(column.name).replaceAll('"', '""') + '"';
+              const values = stagedDb.prepare(
+                `SELECT DISTINCT lower(trim(${quotedColumn})) AS identity_value FROM ${quotedTable} WHERE trim(COALESCE(${quotedColumn}, '')) <> ''`
+              ).all();
+              if (values.some((row) => String(row.identity_value || '') !== String(expectedGuid).toLowerCase())) {
+                throw new LedgerError('A database contains an identity reference inconsistent with the backup identity map.', 409, 'RESTORE_IDENTITY_REFERENCE_MISMATCH');
+              }
+              if (rebind) {
+                stagedDb.prepare(
+                  `UPDATE ${quotedTable} SET ${quotedColumn} = ? WHERE trim(COALESCE(${quotedColumn}, '')) <> ''`
+                ).run(targetGuid);
+              }
+            }
+          }
+          if (label === 'ERP') {
+            if (rebind) {
+              const changed = stagedDb.prepare(
+                'UPDATE erp_metadata SET erp_guid = ? WHERE id = 1 AND lower(erp_guid) = ?'
+              ).run(targetErpGuid, String(expectedErpGuid).toLowerCase());
+              if (Number(changed.changes) !== 1) {
+                throw new LedgerError('The staged ERP identity changed during restore rebinding.', 409, 'RESTORE_ERP_IDENTITY_REBIND_FAILED');
+              }
+              const grantRows = stagedDb.prepare(
+                'SELECT DISTINCT module_type, lower(trim(module_guid)) AS module_guid FROM user_module_grants'
+              ).all();
+              for (const row of grantRows) {
+                const moduleType = String(row.module_type || '').trim().toLowerCase();
+                const sourceGuid = sourceModuleGuidByType.get(moduleType);
+                if (!sourceGuid || (row.module_guid && row.module_guid !== sourceGuid)) {
+                  throw new LedgerError('ERP module grants do not agree with the backup module identity map.', 409, 'RESTORE_MODULE_IDENTITY_MISMATCH');
+                }
+              }
+              for (const [moduleType, sourceGuid] of sourceModuleGuidByType) {
+                const targetGuid = targetModuleGuidByType.get(moduleType);
+                if (!targetGuid) {
+                  throw new LedgerError('A target module identity is missing from the reserved restore generation.', 409, 'RESTORE_MODULE_IDENTITY_MAP_INVALID');
+                }
+                stagedDb.prepare(
+                  'UPDATE user_module_grants SET module_guid = ? WHERE module_type = ? AND (module_guid = ? OR trim(module_guid) = \'\')'
+                ).run(targetGuid, moduleType, sourceGuid);
+              }
+            } else {
+              const grantRows = stagedDb.prepare(
+                'SELECT DISTINCT module_type, lower(trim(module_guid)) AS module_guid FROM user_module_grants'
+              ).all();
+              for (const row of grantRows) {
+                const moduleType = String(row.module_type || '').trim().toLowerCase();
+                const sourceGuid = sourceModuleGuidByType.get(moduleType);
+                if (!sourceGuid || (row.module_guid && row.module_guid !== sourceGuid)) {
+                  throw new LedgerError('ERP module grants do not agree with the backup module identity map.', 409, 'RESTORE_MODULE_IDENTITY_MISMATCH');
+                }
+              }
+            }
+          }
+          stagedDb.exec('COMMIT;');
+        } catch (error) {
+          try { stagedDb.exec('ROLLBACK;'); } catch {}
+          throw error;
+        }
+        const integrity = stagedDb.prepare('PRAGMA integrity_check').get();
+        if (String(integrity?.integrity_check || '').toLowerCase() !== 'ok') {
+          throw new LedgerError('A staged restore database failed SQLite integrity verification.', 409, 'RESTORE_DATABASE_INTEGRITY_FAILED');
+        }
+        try { stagedDb.exec('PRAGMA wal_checkpoint(TRUNCATE);'); } catch {}
+        stagedDb.close();
+        stagedDb = null;
+        return fs.readFileSync(stagePath);
+      } finally {
+        try { stagedDb?.close(); } catch {}
+        fs.rmSync(stageDir, { recursive: true, force: true });
+      }
+    };
 
     // Collect attachments/* entries
     const attachmentFiles = [];
