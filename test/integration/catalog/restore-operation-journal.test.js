@@ -1,0 +1,114 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, test } from 'node:test';
+import { DatabaseSync } from 'node:sqlite';
+import {
+  createCatalogRestoreOperationJournal,
+  ensureCatalogRestoreOperationJournalSchema,
+} from '../../../src/models/catalog/restore-operation-journal.js';
+
+const temporaryDirectories = [];
+
+function createFixture() {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-journal-'));
+  temporaryDirectories.push(directory);
+  const databasePath = path.join(directory, 'catalog.db');
+  const db = new DatabaseSync(databasePath);
+  db.exec(`
+    CREATE TABLE catalog_path_generations (
+      generation_id TEXT PRIMARY KEY,
+      erp_guid TEXT NOT NULL,
+      lifecycle_state TEXT NOT NULL,
+      terminal_metadata_json TEXT NOT NULL DEFAULT '{}',
+      updated_at TEXT NOT NULL
+    );
+    CREATE TABLE catalog_path_claims (
+      claim_id TEXT PRIMARY KEY,
+      generation_id TEXT NOT NULL,
+      claim_state TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    INSERT INTO catalog_path_generations
+      (generation_id, erp_guid, lifecycle_state, terminal_metadata_json, updated_at)
+      VALUES ('generation-1', 'erp-guid-1', 'active', '{}', '2026-01-01T00:00:00.000Z');
+    INSERT INTO catalog_path_claims
+      (claim_id, generation_id, claim_state, updated_at)
+      VALUES
+        ('claim-1', 'generation-1', 'active', '2026-01-01T00:00:00.000Z'),
+        ('claim-2', 'generation-1', 'active', '2026-01-01T00:00:00.000Z');
+  `);
+  ensureCatalogRestoreOperationJournalSchema(db);
+  return { directory, databasePath, db };
+}
+
+function record() {
+  return {
+    operationId: '00000000-0000-4000-8000-000000000001',
+    mode: 'overwrite_same_tenant',
+    generationId: 'generation-1',
+    erpGuid: 'erp-guid-1',
+    archiveSha256: 'a'.repeat(64),
+    plan: { operationId: '00000000-0000-4000-8000-000000000001', target: { generationId: 'generation-1' } },
+    recoveryRoot: '/private/recovery/operation-1',
+    recoveryManifestSha256: 'b'.repeat(64),
+  };
+}
+
+afterEach(() => {
+  for (const directory of temporaryDirectories.splice(0)) {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('restore operation journal survives Catalog database reopen and quarantines incomplete generations', () => {
+  const fixture = createFixture();
+  const journal = createCatalogRestoreOperationJournal(fixture.db);
+  journal.create(record());
+  journal.advance(record().operationId, 'publishing');
+  fixture.db.close();
+
+  const restartedDb = new DatabaseSync(fixture.databasePath);
+  const restartedJournal = createCatalogRestoreOperationJournal(restartedDb);
+  const incomplete = restartedJournal.listIncomplete();
+  assert.equal(incomplete.length, 1);
+  assert.equal(incomplete[0].phase, 'publishing');
+
+  const reconciled = restartedJournal.reconcileIncomplete();
+  assert.equal(reconciled.length, 1);
+  assert.equal(reconciled[0].disposition, 'generation_fenced_manual_repair');
+  assert.equal(restartedDb.prepare(
+    'SELECT lifecycle_state FROM catalog_path_generations WHERE generation_id = ?'
+  ).get('generation-1').lifecycle_state, 'manual_repair');
+  assert.deepEqual(
+    restartedDb.prepare(
+      'SELECT claim_state FROM catalog_path_claims WHERE generation_id = ? ORDER BY claim_id'
+    ).all('generation-1').map((row) => row.claim_state),
+    ['manual_repair', 'manual_repair'],
+  );
+  assert.equal(restartedJournal.listIncomplete().length, 0);
+  const terminal = restartedDb.prepare(
+    'SELECT phase, disposition FROM catalog_restore_operations WHERE operation_id = ?'
+  ).get(record().operationId);
+  assert.equal(terminal.phase, 'manual_repair');
+  assert.equal(terminal.disposition, 'generation_fenced_manual_repair');
+  restartedDb.close();
+});
+
+test('restore operation journal does not reconcile a verified terminal operation', () => {
+  const { db } = createFixture();
+  const journal = createCatalogRestoreOperationJournal(db);
+  journal.create(record());
+  journal.advance(record().operationId, 'verified');
+  journal.advance(record().operationId, 'succeeded', { disposition: 'published_and_verified' });
+
+  assert.deepEqual(journal.reconcileIncomplete(), []);
+  assert.equal(db.prepare(
+    'SELECT lifecycle_state FROM catalog_path_generations WHERE generation_id = ?'
+  ).get('generation-1').lifecycle_state, 'active');
+  assert.equal(db.prepare(
+    'SELECT phase FROM catalog_restore_operations WHERE operation_id = ?'
+  ).get(record().operationId).phase, 'succeeded');
+  db.close();
+});
