@@ -938,9 +938,9 @@ test('restore-as-new rolls back published target and tombstones its fresh identi
   try {
     catalog = createTestCatalog(dataDir, { skipAutoSeed: true });
     const source = catalog.createSystem({ name: 'Restore Rollback Source', provisionModulesNow: false }, 'admin');
+    installTestCatalogIdentityRegistry(catalog);
     const unrelated = catalog.createSystem({ name: 'Unrelated Restore Rollback Tenant', provisionModulesNow: false }, 'admin');
     const unrelatedBefore = captureUnrelatedTenantState(catalog, dataDir, unrelated);
-    installTestCatalogIdentityRegistry(catalog);
     const sourceAttachments = path.join(dataDir, 'systems', source.attachmentsDirname);
     fs.mkdirSync(sourceAttachments, { recursive: true });
     fs.writeFileSync(path.join(sourceAttachments, 'restore-rollback-attachment.bin'), 'SOURCE_ATTACHMENT');
@@ -1009,9 +1009,9 @@ test('restore-as-new preserves unowned attachment content and requires manual re
   try {
     catalog = createTestCatalog(dataDir, { skipAutoSeed: true });
     const source = catalog.createSystem({ name: 'Restore Unowned Source', provisionModulesNow: false }, 'admin');
+    installTestCatalogIdentityRegistry(catalog);
     const unrelated = catalog.createSystem({ name: 'Unrelated Restore Unowned Tenant', provisionModulesNow: false }, 'admin');
     const unrelatedBefore = captureUnrelatedTenantState(catalog, dataDir, unrelated);
-    installTestCatalogIdentityRegistry(catalog);
     const sourceAttachments = path.join(dataDir, 'systems', source.attachmentsDirname);
     fs.mkdirSync(sourceAttachments, { recursive: true });
     fs.writeFileSync(path.join(sourceAttachments, 'restore-unowned-attachment.bin'), 'SOURCE_ATTACHMENT');
@@ -1067,9 +1067,9 @@ test('restore-as-new cleans target-allocation and Books-publication failures bef
     try {
       catalog = createTestCatalog(dataDir, { skipAutoSeed: true });
       const source = catalog.createSystem({ name: `Restore Early Source ${failurePoint}`, provisionModulesNow: false }, 'admin');
+      installTestCatalogIdentityRegistry(catalog);
       const unrelated = catalog.createSystem({ name: `Restore Early Unrelated ${failurePoint}`, provisionModulesNow: false }, 'admin');
       const unrelatedBefore = captureUnrelatedTenantState(catalog, dataDir, unrelated);
-      installTestCatalogIdentityRegistry(catalog);
       const backup = catalog.backupSystemDatabase(source.id, 'admin');
       const targetName = `Restore Early Failure ${failurePoint}`;
       const targetSlug = targetName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
