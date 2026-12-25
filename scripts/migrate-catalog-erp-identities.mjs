@@ -176,9 +176,16 @@ export async function runCatalogErpIdentityMigrationCommand(argv) {
     if (plan.alreadyApplied) {
       return { mode: 'apply', catalog: catalogPath, alreadyApplied: true, verification: plan.verification };
     }
+    // PRAGMA data_version changes when another connection commits. Capture
+    // it immediately before the verified snapshot, then require the same
+    // value after BEGIN IMMEDIATE so a concurrent Catalog write cannot make
+    // the recovery backup stale relative to the state being migrated.
+    const backupDataVersion = Number(db.prepare('PRAGMA data_version').get().data_version);
     const backup = await createVerifiedBackup(db, catalogPath, options.backup);
     verifiedBackupPath = backup.path;
-    const migration = applyCatalogErpIdentityMigrationV1(db);
+    const migration = applyCatalogErpIdentityMigrationV1(db, {
+      expectedDataVersion: backupDataVersion,
+    });
     return { mode: 'apply', catalog: catalogPath, backup, migration };
   } catch (error) {
     if (verifiedBackupPath) {
