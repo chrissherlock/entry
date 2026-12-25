@@ -1165,3 +1165,13 @@ The #661 implementation changes the request-side lifecycle for ordinary system d
 - The #648 identity-registry migration remains an explicit operator action. Catalog startup can proceed before it is applied, but deletion-intent commits fail closed until both identity registry tables are present. No real Catalog migration was run as part of this implementation.
 
 Implementation review: https://github.com/chrissherlock/entry/pull/856. CI is being reconciled; this is not a completion or merge claim.
+
+### AC-23 — Fixed tutorial-reset batch bound (25 December 2026)
+
+Catalog Administrator all-tutorials reset has a fixed source-owned limit of 16 eligible Tutorial Systems, exported as MAX_TUTORIAL_RESET_BATCH_SIZE. The value is not configurable by request data, environment variables or runtime settings.
+
+- The initial eligible tutorial set is counted before per-target cleanup-plan construction or storage-trust preflight. A set larger than 16 fails with HTTP 400 / TUTORIAL_RESET_BATCH_TOO_LARGE and details containing only maximum and selectedCount; no target identities are disclosed.
+- The shared deletion-intent transaction independently rechecks both the selected target count and the complete currently eligible all-tutorials set after BEGIN IMMEDIATE and before rebuilding per-target plans or invoking storage-trust preflight. If the set changed or now exceeds the cap, the entire request is rejected before operation, audit, identity, path, job, manifest or progress writes.
+- Exactly 16 remains valid and creates one request operation with one PENDING job, immutable manifest and initial progress record per ERP target. Ordinary single-system deletion and tutorial-user self-service remain single-target and are not affected.
+- The cap applies only to the explicit Catalog-admin allTutorials selector. There is no caller-supplied arbitrary target array and no override mechanism.
+- Regression evidence: catalog-tutorial-reset.test.js verifies the exact 16 boundary and 17-target preflight-free rejection; catalog-tutorial-reset-http.test.js verifies safe 400 details and zero side effects over HTTP. The transaction-boundary set recheck remains under the same write lock as the deletion intent.
