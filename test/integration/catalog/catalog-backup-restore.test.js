@@ -563,6 +563,15 @@ test('AC-06.01: restore-as-new and same-tenant overwrite never retain archived o
 
     const archivedSession = sourceContext.auth.createSession(sourceAdmin.id, 'operator');
     assert.ok(sourceContext.auth.getSessionUser(archivedSession.token), 'source session must be valid before backup');
+    const archivedServiceToken = sourceContext.auth.createServiceToken(
+      { name: 'Archived service token', permissions: ['audit.view'] },
+      sourceAdmin,
+      source.slug
+    );
+    assert.ok(
+      sourceContext.auth.authenticateServiceToken(archivedServiceToken.token),
+      'source service token must be valid before backup',
+    );
     const backup = catalog.backupSystemDatabase(source.id, 'admin');
 
     const restored = catalog.restoreSystemFromZip(
@@ -581,9 +590,28 @@ test('AC-06.01: restore-as-new and same-tenant overwrite never retain archived o
       0,
       'restore-as-new target must start with no copied sessions',
     );
+    assert.equal(
+      restoredContext.auth.authenticateServiceToken(archivedServiceToken.token),
+      null,
+      'restore-as-new must not restore an archived service bearer token',
+    );
+    assert.equal(
+      restoredContext.db.prepare('SELECT COUNT(*) AS count FROM api_tokens').get().count,
+      0,
+      'restore-as-new target must start without archived API tokens',
+    );
 
     const liveTargetSession = sourceContext.auth.createSession(sourceAdmin.id, 'operator');
     assert.ok(sourceContext.auth.getSessionUser(liveTargetSession.token), 'target session must be valid before overwrite');
+    const liveTargetServiceToken = sourceContext.auth.createServiceToken(
+      { name: 'Target service token', permissions: ['audit.view'] },
+      sourceAdmin,
+      source.slug
+    );
+    assert.ok(
+      sourceContext.auth.authenticateServiceToken(liveTargetServiceToken.token),
+      'target service token must be valid before overwrite',
+    );
 
     const overwritten = catalog.restoreSystemFromZip(
       backup.buffer,
@@ -606,6 +634,21 @@ test('AC-06.01: restore-as-new and same-tenant overwrite never retain archived o
       overwrittenContext.db.prepare('SELECT COUNT(*) AS count FROM sessions').get().count,
       0,
       'overwritten target must have no surviving sessions',
+    );
+    assert.equal(
+      overwrittenContext.auth.authenticateServiceToken(archivedServiceToken.token),
+      null,
+      'overwrite must not import an archived service bearer token',
+    );
+    assert.equal(
+      overwrittenContext.auth.authenticateServiceToken(liveTargetServiceToken.token),
+      null,
+      'overwrite must revoke target-side bearer tokens affected by Books database replacement',
+    );
+    assert.equal(
+      overwrittenContext.db.prepare('SELECT COUNT(*) AS count FROM api_tokens').get().count,
+      0,
+      'overwritten target must not retain archived or pre-replacement API tokens',
     );
   } finally {
     await catalog?.closeAll();
