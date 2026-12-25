@@ -18,6 +18,7 @@ test('Issue #783: restore-overwrite cannot acquire a generation already held by 
     const source = cat.createSystem({ name: 'Claim Busy Source', provisionModulesNow: false }, 'admin');
     const target = cat.createSystem({ name: 'Claim Busy Target', provisionModulesNow: false }, 'admin');
     const backup = cat.backupSystemDatabase(target.id, 'admin');
+    installTestCatalogIdentityRegistry(cat);
     const targetDbPath = path.join(dataDir, 'systems', target.dbFilename);
     const original = fs.readFileSync(targetDbPath);
     const generation = cat.pathReservations.read({
