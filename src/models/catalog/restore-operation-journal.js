@@ -1,0 +1,214 @@
+import crypto from 'node:crypto';
+
+const TERMINAL_STATES = new Set(['succeeded', 'rolled_back', 'manual_repair']);
+const PHASES = new Set([
+  'prepared',
+  'publishing',
+  'books_published',
+  'attachments_published',
+  'databases_published',
+  'registered',
+  'activated',
+  'verified',
+  ...TERMINAL_STATES,
+]);
+
+function transaction(db, callback) {
+  const ownsTransaction = !db.isTransaction;
+  if (ownsTransaction) db.exec('BEGIN IMMEDIATE;');
+  try {
+    const result = callback();
+    if (ownsTransaction) db.exec('COMMIT;');
+    return result;
+  } catch (error) {
+    if (ownsTransaction) {
+      try { db.exec('ROLLBACK;'); } catch { /* preserve original error */ }
+    }
+    throw error;
+  }
+}
+
+function stableJson(value) {
+  if (Array.isArray(value)) return '[' + value.map(stableJson).join(',') + ']';
+  if (value && typeof value === 'object') {
+    return '{' + Object.keys(value).sort().map((key) =>
+      JSON.stringify(key) + ':' + stableJson(value[key])
+    ).join(',') + '}';
+  }
+  return JSON.stringify(value);
+}
+
+function validateRecord(record) {
+  if (!record || typeof record !== 'object' || Array.isArray(record)) {
+    throw new TypeError('A restore operation journal record is required.');
+  }
+  const operationId = String(record.operationId || '').trim();
+  const mode = String(record.mode || '').trim();
+  const generationId = String(record.generationId || '').trim();
+  const erpGuid = String(record.erpGuid || '').trim();
+  const archiveSha256 = String(record.archiveSha256 || '').toLowerCase();
+  if (!/^[0-9a-f-]{36}$/i.test(operationId) ||
+      !['restore_as_new', 'overwrite_same_tenant'].includes(mode) ||
+      !generationId || generationId.length > 128 ||
+      !erpGuid || erpGuid.length > 128 ||
+      !/^[a-f0-9]{64}$/.test(archiveSha256) ||
+      !record.plan || typeof record.plan !== 'object') {
+    throw new TypeError('The restore operation journal identity, mode, digest or plan is invalid.');
+  }
+  return { operationId, mode, generationId, erpGuid, archiveSha256 };
+}
+
+/** Additive, restore-specific durable journal schema. */
+export function ensureCatalogRestoreOperationJournalSchema(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS catalog_restore_operations (
+      operation_id TEXT PRIMARY KEY,
+      mode TEXT NOT NULL CHECK (mode IN ('restore_as_new', 'overwrite_same_tenant')),
+      generation_id TEXT NOT NULL,
+      erp_guid TEXT NOT NULL,
+      archive_sha256 TEXT NOT NULL CHECK (length(archive_sha256) = 64),
+      plan_json TEXT NOT NULL,
+      recovery_root TEXT,
+      recovery_manifest_sha256 TEXT,
+      phase TEXT NOT NULL CHECK (phase IN (
+        'prepared', 'publishing', 'books_published', 'attachments_published',
+        'databases_published', 'registered', 'activated', 'verified',
+        'succeeded', 'rolled_back', 'manual_repair'
+      )),
+      disposition TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_catalog_restore_operations_incomplete
+      ON catalog_restore_operations(phase, updated_at);
+    CREATE INDEX IF NOT EXISTS idx_catalog_restore_operations_generation
+      ON catalog_restore_operations(generation_id, erp_guid);
+  `);
+}
+
+export function createCatalogRestoreOperationJournal(db) {
+  function create(record) {
+    const identity = validateRecord(record);
+    const now = new Date().toISOString();
+    const planJson = stableJson(record.plan);
+    db.prepare(`
+      INSERT INTO catalog_restore_operations (
+        operation_id, mode, generation_id, erp_guid, archive_sha256,
+        plan_json, recovery_root, recovery_manifest_sha256, phase,
+        disposition, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'prepared', NULL, ?, ?)
+    `).run(
+      identity.operationId,
+      identity.mode,
+      identity.generationId,
+      identity.erpGuid,
+      identity.archiveSha256,
+      planJson,
+      record.recoveryRoot || null,
+      record.recoveryManifestSha256 || null,
+      now,
+      now,
+    );
+    return Object.freeze({ ...identity, phase: 'prepared', createdAt: now });
+  }
+
+  function advance(operationId, phase, { recoveryRoot, recoveryManifestSha256, disposition = null } = {}) {
+    if (!PHASES.has(phase)) throw new TypeError('Unsupported restore journal phase.');
+    const now = new Date().toISOString();
+    return transaction(db, () => {
+      const current = db.prepare('SELECT phase FROM catalog_restore_operations WHERE operation_id = ?').get(operationId);
+      if (!current) throw new Error('Restore operation journal record was not found.');
+      if (TERMINAL_STATES.has(current.phase) && current.phase !== phase) {
+        throw new Error('A terminal restore operation journal record cannot be changed.');
+      }
+      db.prepare(`
+        UPDATE catalog_restore_operations
+        SET phase = ?,
+            recovery_root = COALESCE(?, recovery_root),
+            recovery_manifest_sha256 = COALESCE(?, recovery_manifest_sha256),
+            disposition = ?,
+            updated_at = ?
+        WHERE operation_id = ?
+      `).run(phase, recoveryRoot || null, recoveryManifestSha256 || null, disposition, now, operationId);
+      return db.prepare('SELECT * FROM catalog_restore_operations WHERE operation_id = ?').get(operationId);
+    });
+  }
+
+  function listIncomplete() {
+    return db.prepare(`
+      SELECT operation_id AS operationId, mode, generation_id AS generationId,
+             erp_guid AS erpGuid, archive_sha256 AS archiveSha256, plan_json AS planJson,
+             recovery_root AS recoveryRoot, recovery_manifest_sha256 AS recoveryManifestSha256,
+             phase, disposition, created_at AS createdAt, updated_at AS updatedAt
+      FROM catalog_restore_operations
+      WHERE phase NOT IN ('succeeded', 'rolled_back', 'manual_repair')
+      ORDER BY created_at, operation_id
+    `).all().map((row) => Object.freeze({ ...row }));
+  }
+
+  function reconcileIncomplete() {
+    return transaction(db, () => {
+      const operations = listIncomplete();
+      const quarantined = [];
+      for (const operation of operations) {
+        const generation = db.prepare(`
+          SELECT lifecycle_state AS lifecycleState
+          FROM catalog_path_generations
+          WHERE generation_id = ? AND erp_guid = ?
+        `).get(operation.generationId, operation.erpGuid);
+        let disposition = 'generation_missing_manual_review';
+        if (generation && ['provisioning', 'active', 'cleanup_pending'].includes(generation.lifecycleState)) {
+          const now = new Date().toISOString();
+          const claims = db.prepare(`
+            UPDATE catalog_path_claims
+            SET claim_state = 'manual_repair', updated_at = ?
+            WHERE generation_id = ? AND claim_state IN ('reserved', 'active', 'cleanup_pending')
+          `).run(now, operation.generationId);
+          const expected = db.prepare(
+            'SELECT COUNT(*) AS count FROM catalog_path_claims WHERE generation_id = ?'
+          ).get(operation.generationId).count;
+          const updated = db.prepare(`
+            UPDATE catalog_path_generations
+            SET lifecycle_state = 'manual_repair',
+                updated_at = ?,
+                terminal_metadata_json = json_set(
+                  COALESCE(terminal_metadata_json, '{}'),
+                  '$.manualRepair',
+                  json_object(
+                    'reasonCode', 'RESTORE_INTERRUPTED_ON_STARTUP',
+                    'operationId', ?,
+                    'recordedAt', ?
+                  )
+                )
+            WHERE generation_id = ? AND erp_guid = ?
+              AND lifecycle_state IN ('provisioning', 'active', 'cleanup_pending')
+          `).run(now, operation.operationId, now, operation.generationId, operation.erpGuid);
+          if (Number(claims.changes) !== Number(expected) || Number(updated.changes) !== 1) {
+            throw new Error('Interrupted restore could not fence every generation claim for manual repair.');
+          }
+          disposition = 'generation_fenced_manual_repair';
+        } else if (generation?.lifecycleState === 'manual_repair') {
+          disposition = 'generation_already_manual_repair';
+        } else if (generation?.lifecycleState === 'retired') {
+          disposition = 'generation_retired_incomplete_journal';
+        }
+        const now = new Date().toISOString();
+        db.prepare(`
+          UPDATE catalog_restore_operations
+          SET phase = 'manual_repair', disposition = ?, updated_at = ?
+          WHERE operation_id = ?
+        `).run(disposition, now, operation.operationId);
+        quarantined.push(Object.freeze({
+          operationId: operation.operationId,
+          generationId: operation.generationId,
+          mode: operation.mode,
+          previousPhase: operation.phase,
+          disposition,
+        }));
+      }
+      return Object.freeze(quarantined);
+    });
+  }
+
+  return Object.freeze({ create, advance, listIncomplete, reconcileIncomplete });
+}
