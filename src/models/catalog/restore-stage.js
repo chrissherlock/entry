@@ -109,6 +109,7 @@ export function createRestoreStagePlan(plan, { dataDir, stageRoot } = {}) {
     claimId: null,
   }));
   const trustTargets = [...new Set([
+    path.dirname(root),
     root,
     ...databases.flatMap((database) => [
       database.targetPath,
@@ -215,8 +216,9 @@ export function writeRestoreStagePayloads(stagePlan, {
   }
   const stageRoot = requireAbsolutePath(stagePlan.stageRoot, 'staging root');
   const rootStat = fs.lstatSync(stageRoot);
-  if (rootStat.isSymbolicLink() || !rootStat.isDirectory()) {
-    throw new TypeError('Restore staging root must already exist as a real directory.');
+  if (rootStat.isSymbolicLink() || !rootStat.isDirectory() || (rootStat.mode & 0o077) !== 0
+    || (typeof process.getuid === 'function' && rootStat.uid !== process.getuid())) {
+    throw new TypeError('Restore staging root must be an owned, private real directory.');
   }
   requireBuffer(booksDbBytes, 'the Books database');
 
@@ -317,8 +319,9 @@ export function verifyRestoreStageInventory(stagePlan, { verifyDatabase } = {}) 
   }
   const stageRoot = requireAbsolutePath(stagePlan?.stageRoot, 'staging root');
   const rootStat = fs.lstatSync(stageRoot);
-  if (rootStat.isSymbolicLink() || !rootStat.isDirectory()) {
-    throw new TypeError('Restore staging root must remain a real directory.');
+  if (rootStat.isSymbolicLink() || !rootStat.isDirectory() || (rootStat.mode & 0o077) !== 0
+    || (typeof process.getuid === 'function' && rootStat.uid !== process.getuid())) {
+    throw new TypeError('Restore staging root must remain an owned, private real directory.');
   }
 
   const databaseEntries = [
