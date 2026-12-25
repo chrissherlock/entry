@@ -1,4 +1,5 @@
 const DATABASE_SIDECAR_SUFFIXES = Object.freeze(['-wal', '-shm', '-journal']);
+const immutableRestorePlans = new WeakSet();
 
 function cloneAndFreeze(value, seen = new Map()) {
   if (value === null || typeof value !== 'object') return value;
@@ -204,7 +205,7 @@ export function createImmutableRestorePlan(input) {
     throw new TypeError('Every generation claim and optional target must appear in the complete restore trust target list.');
   }
 
-  return cloneAndFreeze({
+  const plan = cloneAndFreeze({
     version: 1,
     ...input,
     databases: input.databases,
@@ -212,4 +213,10 @@ export function createImmutableRestorePlan(input) {
     metadata: input.metadata,
     recovery: input.recovery || { rootPath: null },
   });
+  immutableRestorePlans.add(plan);
+  return plan;
+}
+
+export function isImmutableRestorePlan(value) {
+  return Boolean(value && typeof value === 'object' && immutableRestorePlans.has(value));
 }
