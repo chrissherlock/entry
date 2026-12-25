@@ -27,7 +27,7 @@ test('Issue #783: restore-overwrite rejects a cleanup-pending generation before 
       action: 'cleanup_pending',
     });
     assert.throws(
-      () => cat.restoreSystemFromZip(backup.buffer, { overwriteSystemId: target.id }, 'admin'),
+      () => cat.restoreSystemFromZip(backup.buffer, { operation: 'overwrite_same_tenant', overwriteSystemId: target.id }, 'admin'),
       /not in the required active state for restore_overwrite/,
     );
     assert.deepEqual(fs.readFileSync(targetDbPath), original);
