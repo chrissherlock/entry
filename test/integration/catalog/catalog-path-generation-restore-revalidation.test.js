@@ -49,13 +49,13 @@ test('Issue #783: restore-overwrite fences a failed post-close trust revalidatio
     });
     const source = cat.createSystem({ name: 'Revalidation Source', provisionModulesNow: false }, 'admin');
     const target = cat.createSystem({ name: 'Revalidation Target', provisionModulesNow: false }, 'admin');
-    const backup = cat.backupSystemDatabase(source.id, 'admin');
+    const backup = cat.backupSystemDatabase(target.id, 'admin');
     const targetDbPath = path.join(dataDir, 'systems', target.dbFilename);
     const originalLedgerName = readLedgerName(targetDbPath);
     rejectRevalidation = true;
 
     assert.throws(
-      () => cat.restoreSystemFromZip(backup.buffer, { overwriteSystemId: target.id }, 'admin'),
+      () => cat.restoreSystemFromZip(backup.buffer, { operation: 'overwrite_same_tenant', overwriteSystemId: target.id }, 'admin'),
       (error) => error === unsafe,
     );
     // Closing the target context checkpoints SQLite's WAL into the main DB.
