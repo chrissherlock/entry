@@ -1143,6 +1143,15 @@ test('AC-06.01/06.02: every clone mode starts without copied source sessions', a
       sourceContext.auth.authenticateServiceToken(sourceServiceToken.token),
       'source service token must be valid before cloning',
     );
+    const integrationId = Number(sourceContext.db.prepare(
+      `INSERT INTO integrations (slug, name, application_name, owner_entity, capability_tier, permissions_json)
+       VALUES ('clone-connector', 'Clone Connector', 'External ERP', 'test-entity', 'command', '["ledger.view"]')`
+    ).run().lastInsertRowid);
+    const ledgerId = Number(sourceContext.db.prepare('SELECT id FROM ledgers ORDER BY id LIMIT 1').get().id);
+    const webhookId = Number(sourceContext.db.prepare(
+      `INSERT INTO webhook_subscriptions (ledger_id, name, target_url, event_types_json, signing_secret, previous_signing_secret)
+       VALUES (?, 'Clone Webhook', 'https://receiver.example.test/events', '["*"]', 'whsec_clone_current', 'whsec_clone_previous')`
+    ).run(ledgerId).lastInsertRowid);
 
     const cloneCases = [
       {
@@ -1187,6 +1196,19 @@ test('AC-06.01/06.02: every clone mode starts without copied source sessions', a
         targetContext.db.prepare('SELECT COUNT(*) AS count FROM api_tokens').get().count,
         0,
         `${cloneCase.cloneMode} clone must start without copied API tokens`,
+      );
+      assert.equal(
+        targetContext.db.prepare('SELECT is_disabled FROM integrations WHERE id = ?').get(integrationId)?.is_disabled,
+        1,
+        `${cloneCase.cloneMode} clone must keep copied integration principals disabled`,
+      );
+      const clonedWebhook = targetContext.db.prepare(
+        'SELECT is_active, signing_secret, previous_signing_secret FROM webhook_subscriptions WHERE id = ?'
+      ).get(webhookId);
+      assert.deepEqual(
+        clonedWebhook && { ...clonedWebhook },
+        { is_active: 0, signing_secret: '', previous_signing_secret: '' },
+        `${cloneCase.cloneMode} clone must deactivate webhook subscriptions and discard signing secrets`,
       );
       const reopenedSourceContext = catalog.getSystemContext(source.slug);
       assert.ok(
