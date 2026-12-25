@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { DatabaseSync } from 'node:sqlite';
-import { createIdentityReadyCatalog as createCatalog } from '../../helpers/catalog-identity.js';
+import { createTestCatalog as createCatalog, installTestCatalogIdentityRegistry } from '../../helpers/catalog-identity.js';
 import { openReceivablesDatabase } from '../../../apps/receivables/db.js';
 
 function makeTempDir(prefix) {
