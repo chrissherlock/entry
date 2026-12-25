@@ -8038,16 +8038,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       };
     } catch (err) {
       closeSystemContext(slug);
-      // Roll back only files/directories this restore attempt actually created.
-      // In particular, never remove a path merely because it was absent at preflight.
-      for (const target of [...createdRestoreFiles].reverse()) fs.rmSync(target, { force: true });
-      for (const directory of [...createdRestoreDirectories].reverse()) {
-        try {
-          fs.rmdirSync(directory);
-        } catch {
-          // Only remove directories created by this attempt, and only when empty.
-        }
-      }
+      // Roll back only paths explicitly created by this restore attempt.
+      // Keep physical cleanup best-effort so a failed unlink cannot bypass the
+      // generation-level claim check, identity tombstoning and manual-repair fence.
+      rollbackNewCatalogPaths(createdRestoreFiles, createdRestoreDirectories);
       cleanupProvisioningGeneration(provisioningReservation, {
         createdFiles: createdRestoreFiles,
         createdDirectories: createdRestoreDirectories,
