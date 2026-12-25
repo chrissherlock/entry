@@ -194,13 +194,11 @@ Before the first overwrite target mutation, the implementation MUST create and v
 - the pre-restore Catalog metadata required to restore the prior tenant state;
 - explicit records for optional targets that were absent.
 
-The snapshot MUST have a versioned manifest, deterministic inventory, file sizes and cryptographic digests. The manifest itself MUST be integrity checked. Snapshot creation MUST reject symlinks and non-regular filesystem objects and MUST refuse to adopt an existing recovery root.
+The snapshot MUST have a versioned manifest, deterministic inventory, file sizes, cryptographic digests and the original POSIX permission bits (`mode & 0o7777`) for every file and directory, including the root of each snapshotted directory. The manifest itself MUST be integrity checked. Snapshot creation MUST reject symlinks and non-regular filesystem objects and MUST refuse to adopt an existing recovery root. Rollback MUST restore and verify those permission bits. ACLs, extended attributes, ownership and other platform-specific metadata are explicitly outside the #862 acceptance contract.
 
 SQLite contexts MUST be closed/checkpointed before the snapshot baseline is captured. The recovery point is the stable on-disk state after that lifecycle boundary, not an in-memory or partially checkpointed database image.
 
-The snapshot MUST be verified before the first target write and verified again before it is used for rollback. A rollback MUST restore both presence and absence states, then verify every restored file, directory inventory and metadata value before the prior system is returned to normal service.
-
-The current snapshot implementation records file size/digest and directory inventories. It does not currently preserve original file/directory mode bits as part of its manifest. If mode preservation is required for the supported restore contract, that must be added and tested before this protocol is marked complete.
+The snapshot MUST be verified before the first target write and verified again before it is used for rollback. A rollback MUST restore both presence and absence states, then verify every restored file, directory inventory, POSIX permission bit and metadata value before the prior system is returned to normal service. Rollback MUST NOT recursively remove a live directory tree: it restores known snapshot entries in place, preserves unknown entries, and fails closed to manual repair if the resulting inventory is not exact. An originally absent directory may be removed only with an empty-directory operation; non-empty content is preserved and fenced.
 
 ### 5.2 Restore-as-new
 
@@ -212,7 +210,7 @@ An operation-created directory may be removed only when it is empty after remova
 
 ### 5.3 Snapshot retention
 
-Recovery material MUST remain available until the operation reaches a verified terminal outcome. It MUST NOT be deleted merely because publication returned or a response was sent. Retention and cleanup after successful acknowledgement must be explicit, auditable and safe to retry.
+Recovery material MUST remain available until the operation reaches a verified terminal outcome. It MUST NOT be deleted merely because publication returned or a response was sent. For this release, successful-operation recovery snapshots are retained indefinitely; there is no automatic expiry or garbage collection. This intentionally favours recoverability over storage reclamation. Any future deletion mechanism must be separately authorised, audit the terminal journal state and snapshot identity, enforce a documented retention period, and be safe to retry. Manual deletion of recovery roots is not part of the supported restore workflow.
 
 ## 6. Publication and generation fencing
 
@@ -337,8 +335,8 @@ Known outstanding assurance/design work:
 
 1. Review journal phase ordering and crash windows for both restore modes against the actual restore writer sequence; the current 14-case matrix exercises journal/reconciler phases directly, not hard termination injected inside each real writer.
 2. Confirm restore-as-new cleanup disposition and overwrite rollback evidence map to every applicable failure-matrix row, including unowned-resource preservation and manual-repair fencing.
-3. Confirm rollback restores every required metadata and filesystem attribute, including the agreed mode/permission contract; the snapshot manifest currently records content/inventory, not original mode bits.
-4. Define and verify successful-operation recovery-material retention and cleanup policy.
+3. Confirm rollback restores and verifies the agreed POSIX permission bits; ACLs, extended attributes and ownership are explicitly excluded. Confirm unknown post-snapshot directory entries are preserved and force manual repair rather than being recursively deleted.
+4. Successful-operation recovery material is retained indefinitely with no automatic cleanup; any future reclamation mechanism requires separately authorised design and verification.
 5. Add any additional end-to-end failure injection needed where the direct journal tests do not prove actual writer ordering.
 6. Automatic rollback/resume after restart remains intentionally unimplemented; current safe disposition is durable manual-repair quarantine.
 
