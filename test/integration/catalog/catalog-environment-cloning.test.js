@@ -1196,11 +1196,6 @@ test('AC-06.01/06.02/06.03/06.04: every clone mode starts with fresh bootstrap c
         /Invalid|disabled/i,
         `${cloneCase.cloneMode} clone must reject the copied password`,
       );
-      const bootstrapLogin = targetContext.auth.login({
-        username: 'clone-bootstrap',
-        password: 'FreshCloneBootstrapPassword123!',
-      });
-      assert.equal(bootstrapLogin.user.username, 'clone-bootstrap');
       assert.equal(
         targetContext.auth.getSessionUser(sourceSession.token),
         null,
@@ -1234,6 +1229,11 @@ test('AC-06.01/06.02/06.03/06.04: every clone mode starts with fresh bootstrap c
         { is_active: 0, signing_secret: '', previous_signing_secret: '' },
         `${cloneCase.cloneMode} clone must deactivate webhook subscriptions and discard signing secrets`,
       );
+      const bootstrapLogin = targetContext.auth.login({
+        username: 'clone-bootstrap',
+        password: 'FreshCloneBootstrapPassword123!',
+      });
+      assert.equal(bootstrapLogin.user.username, 'clone-bootstrap');
       const reopenedSourceContext = catalog.getSystemContext(source.slug);
       assert.ok(
         reopenedSourceContext.auth.getSessionUser(sourceSession.token),
