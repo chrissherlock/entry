@@ -9,6 +9,7 @@ import { createDatabase } from '../../../src/models/ledger/db.js';
 import { createLedger, LedgerError } from '../../../src/models/ledger/ledger.js';
 import { createAuth } from '../../../src/models/auth/auth.js';
 import { createCatalog } from '../../../src/models/catalog/catalog.js';
+import { applyCatalogErpIdentityMigrationV1 } from '../../../src/models/catalog/erp-identity-migration.js';
 import { createCatalogMigrationOpener, openOrMigrateCatalog } from '../../../src/models/catalog/migrate-to-catalog.js';
 
 test('Database-Per-System Catalog: separate SQLite DBs, isolated users, catalog admin, backup, archive, delete, and lossless legacy migration', async () => {
@@ -40,6 +41,7 @@ test('Database-Per-System Catalog: separate SQLite DBs, isolated users, catalog 
       },
       catLogin.user.username
     );
+    applyCatalogErpIdentityMigrationV1(cat.catalogDb);
 
     // Confirm physically separate .db files exist on disk
     assert.ok(fs.existsSync(path.join(cat.systemsDir, burgerSys.dbFilename)));
@@ -73,9 +75,22 @@ test('Database-Per-System Catalog: separate SQLite DBs, isolated users, catalog 
     cat.setSystemArchived(cafeSys.id, false, catLogin.user.username);
     assert.equal(cat.listSystems({ includeArchived: false }).some((s) => s.id === cafeSys.id), true);
 
-    // Delete closes DB handle and removes .db file from disk
-    cat.deleteSystem(cafeSys.id, catLogin.user.username);
-    assert.equal(fs.existsSync(path.join(cat.systemsDir, cafeSys.dbFilename)), false);
+    // Deletion commits the Catalog intent and leaves physical cleanup to #656.
+    const cafeDeletion = cat.deleteSystem(cafeSys.id, catLogin.user.username, {
+      actor: {
+        kind: 'catalog_admin',
+        principalId: 'catalog-admin:' + catLogin.user.id,
+        catalogUserId: catLogin.user.id,
+        username: catLogin.user.username,
+        authMethod: 'test-catalog-session',
+      },
+      idempotencyKey: 'catalog-lifecycle-cafe-delete',
+    });
+    assert.equal(cat.getSystemById(cafeSys.id), null);
+    assert.equal(fs.existsSync(path.join(cat.systemsDir, cafeSys.dbFilename)), true);
+    assert.equal(cat.catalogDb.prepare(
+      'SELECT status FROM catalog_cleanup_jobs WHERE cleanup_job_id = ?'
+    ).get(cafeDeletion.cleanupJobId).status, 'PENDING');
 
     // 2. Test lossless automatic migration from a legacy single ledger.db
     const migDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-migrate-test-'));

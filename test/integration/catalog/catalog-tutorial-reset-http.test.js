@@ -4,10 +4,19 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createCatalog } from '../../../src/models/catalog/catalog.js';
+import { applyCatalogErpIdentityMigrationV1 } from '../../../src/models/catalog/erp-identity-migration.js';
 import { createApp } from '../../../src/app.js';
 
 function makeTempDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'entry-tutorial-reset-http-'));
+}
+
+function createCatalogForDeletionFixture(dir, options = {}) {
+  return createCatalog(dir, options);
+}
+
+function applyIdentityMigration(catalog) {
+  return applyCatalogErpIdentityMigrationV1(catalog.catalogDb);
 }
 
 async function startServer(app) {
@@ -30,7 +39,7 @@ async function postJson(baseUrl, route, body, cookie) {
 
 test('#658: tutorial reset HTTP endpoint rejects unauthenticated requests', async () => {
   const dir = makeTempDir();
-  const catalog = createCatalog(dir, { skipEnvInitialAdmin: true });
+  const catalog = createCatalogForDeletionFixture(dir, { skipEnvInitialAdmin: true });
   const app = createApp(catalog, { disableRateLimit: true, disableAuthLockout: true });
   const { server, baseUrl } = await startServer(app);
   try {
@@ -45,7 +54,7 @@ test('#658: tutorial reset HTTP endpoint rejects unauthenticated requests', asyn
 
 test('#658: authenticated tutorial user can reset only the active tutorial system over HTTP', async () => {
   const dir = makeTempDir();
-  const catalog = createCatalog(dir, {
+  const catalog = createCatalogForDeletionFixture(dir, {
     skipEnvInitialAdmin: true,
     initialAdmin: {
       username: 'catalog.admin',
@@ -80,6 +89,7 @@ test('#658: authenticated tutorial user can reset only the active tutorial syste
   const app = createApp(catalog, { disableRateLimit: true, disableAuthLockout: true });
   const { server, baseUrl } = await startServer(app);
   try {
+    applyIdentityMigration(catalog);
     const login = await postJson(baseUrl, '/api/v1/auth/login', {
       systemSlug: own.slug,
       username: 'tutorial.owner',
@@ -183,7 +193,7 @@ test('#658: authenticated tutorial user can reset only the active tutorial syste
 
 test('#658: authenticated non-tutorial system user cannot reset a tutorial system over HTTP', async () => {
   const dir = makeTempDir();
-  const catalog = createCatalog(dir, {
+  const catalog = createCatalogForDeletionFixture(dir, {
     skipEnvInitialAdmin: true,
     initialAdmin: {
       username: 'catalog.admin',
@@ -212,6 +222,7 @@ test('#658: authenticated non-tutorial system user cannot reset a tutorial syste
   const app = createApp(catalog, { disableRateLimit: true, disableAuthLockout: true });
   const { server, baseUrl } = await startServer(app);
   try {
+    applyIdentityMigration(catalog);
     const login = await postJson(baseUrl, '/api/v1/auth/login', {
       systemSlug: business.slug,
       username: 'business.owner',
@@ -261,7 +272,7 @@ async function loginCatalogAdmin(baseUrl) {
 }
 
 function makeCatalogWithAdmin(dir) {
-  return createCatalog(dir, {
+  return createCatalogForDeletionFixture(dir, {
     skipEnvInitialAdmin: true,
     initialAdmin: {
       username: 'catalog.admin',
@@ -302,7 +313,8 @@ test('#658: Catalog Administrator can reset one explicitly selected tutorial sys
   try {
     const cookie = await loginCatalogAdmin(baseUrl);
     for (const invalidId of ['not-a-system-id', '0', '-1', '1.5', 999999999, business.id]) {
-      const denied = await postJson(
+      applyIdentityMigration(catalog);
+    const denied = await postJson(
         baseUrl,
         '/api/v1/catalog/tutorial/reset',
         { systemId: invalidId, signOut: false },
@@ -376,7 +388,8 @@ test('#658: Catalog Administrator batch reset requires explicit allTutorials con
   try {
     const cookie = await loginCatalogAdmin(baseUrl);
     for (const confirmation of ['true', 1, {}, []]) {
-      const denied = await postJson(
+      applyIdentityMigration(catalog);
+    const denied = await postJson(
         baseUrl,
         '/api/v1/catalog/tutorial/reset',
         { allTutorials: confirmation, signOut: false },
@@ -453,6 +466,7 @@ test('#658: archived and legacy-name-only system sessions cannot self-service re
   const app = createApp(catalog, { disableRateLimit: true, disableAuthLockout: true });
   const { server, baseUrl } = await startServer(app);
   try {
+    applyIdentityMigration(catalog);
     const archivedLogin = await postJson(baseUrl, '/api/v1/auth/login', {
       systemSlug: archived.slug,
       username: 'archived.owner',
@@ -532,7 +546,17 @@ test('#658: stale system session cannot reset another tutorial over HTTP', async
     const cookie = (login.headers.get('set-cookie') || '').split(';')[0];
     assert.ok(cookie);
 
-    catalog.deleteSystem(stale.id, 'catalog.admin');
+    applyIdentityMigration(catalog);
+    catalog.deleteSystem(stale.id, 'catalog.admin', {
+      actor: {
+        kind: 'catalog_admin',
+        principalId: 'catalog-admin:1',
+        catalogUserId: 1,
+        username: 'catalog.admin',
+        authMethod: 'test-catalog-session',
+      },
+      idempotencyKey: 'tutorial-http-stale-delete',
+    });
     const denied = await postJson(
       baseUrl,
       '/api/v1/catalog/tutorial/reset',
@@ -574,6 +598,7 @@ test('#658: Catalog Administrator must explicitly opt in to archived tutorial ba
   const { server, baseUrl } = await startServer(app);
   try {
     const cookie = await loginCatalogAdmin(baseUrl);
+    applyIdentityMigration(catalog);
     const defaultBatch = await postJson(
       baseUrl,
       '/api/v1/catalog/tutorial/reset',
@@ -605,7 +630,7 @@ test('#658: Catalog Administrator must explicitly opt in to archived tutorial ba
 
 test('#658: denied reset audit is actor-bound and does not disclose the requested target', async () => {
   const dir = makeTempDir();
-  const catalog = createCatalog(dir, {
+  const catalog = createCatalogForDeletionFixture(dir, {
     skipEnvInitialAdmin: true,
     initialAdmin: {
       username: 'catalog.admin',
@@ -635,6 +660,7 @@ test('#658: denied reset audit is actor-bound and does not disclose the requeste
   const app = createApp(catalog, { disableRateLimit: true, disableAuthLockout: true });
   const { server, baseUrl } = await startServer(app);
   try {
+    applyIdentityMigration(catalog);
     const login = await postJson(baseUrl, '/api/v1/auth/login', {
       systemSlug: own.slug,
       username: 'tutorial.audit.owner',
@@ -703,7 +729,7 @@ test('#658: denied reset audit is actor-bound and does not disclose the requeste
       limit: 500,
     }).events;
     const successEvent = successEvents.find((event) =>
-      event.actor === 'tutorial.audit.owner' && event.targetId === own.slug
+      event.actor === 'tutorial.audit.owner' && event.targetId === String(own.id)
     );
     assert.ok(successEvent, 'successful reset must retain the distinct operation audit event');
     assert.ok(!JSON.stringify(successEvent.details).includes(other.slug));

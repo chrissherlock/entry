@@ -11,6 +11,7 @@ import { ensureCatalogPathClaimsSchema } from './path-claims-schema.js';
 import { createCatalogPathReservations, ensureCatalogPathReservationApiSchema } from './path-reservations.js';
 import { createCatalogLegacyPathPlanner, ensureCatalogPathLegacySchema } from './legacy-path-claims.js';
 import { ensureCatalogPathProvisioningSchema } from './path-provisioning.js';
+import { ensureCatalogDeletionIntentSchema } from './deletion-intent-schema.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -1010,6 +1011,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   }
 
   const auditEvents = createCatalogAuditEvents(catalogDb);
+  withCatalogTransaction(() => ensureCatalogDeletionIntentSchema(catalogDb));
 
   // The structured event stream is the sole Catalog audit source of truth.
   // Convert rows from pre-structured alpha databases once, then remove the old table.
@@ -5308,13 +5310,18 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   }
 
   function notifySystemDeleted(slug, erpGuid = '') {
+    const failures = [];
     for (const fn of systemDeletedListeners) {
       try {
         fn(slug, erpGuid);
-      } catch {
-        // Ignore listener cleanup errors
+      } catch (error) {
+        failures.push({
+          listener: fn.name || 'anonymous',
+          error: String(error?.message || error).slice(0, 240),
+        });
       }
     }
+    return failures;
   }
 
   function buildSystemCleanupPlan(sys, generationOverride = null) {
@@ -5791,100 +5798,600 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     return completed;
   }
 
-  function deleteSystem(id, actorUsername = 'admin') {
-    const sys = getSystemById(id);
-    if (!sys) throw new LedgerError('Bookkeeping system not found.', 404);
-
-    const cleanupPlan = buildSystemCleanupPlan(sys);
-    const initialTrustManifest = preflightSystemCleanupPlan(cleanupPlan);
-    // Preserve the second read-only pre-delete validation so a trust failure
-    // still leaves the system row and files intact. The authoritative final
-    // audit is repeated once more under the mutation claim in the executor.
-    const trustManifest = refreshSystemCleanupTrustManifest(cleanupPlan) || initialTrustManifest;
-
-    // The path-generation fence and Catalog deletion intent are one commit.
-    // This prevents cleanup_pending from surviving a failed metadata/audit write.
-    catalogDb.exec('BEGIN IMMEDIATE');
-    try {
-      pathReservations.transitionInTransaction({
-        generationId: cleanupPlan.generationId,
-        erpGuid: cleanupPlan.erpGuid,
-        action: 'cleanup_pending',
-      });
-      catalogDb
-        .prepare('UPDATE catalog_settings SET default_system_id = NULL, updated_at = ? WHERE id = 1 AND default_system_id = ?')
-        .run(utcNowIso(), sys.id);
-      if (sys.erpGuid) {
-        catalogDb.prepare('DELETE FROM erp_modules WHERE erp_guid = ?').run(sys.erpGuid);
-      }
-      catalogDb.prepare('DELETE FROM systems WHERE id = ?').run(sys.id);
-      recordCatalogEvent(actorUsername, 'system.delete', sys.slug, sys.name, {
-        dbFilename: sys.dbFilename,
-        erpGuid: sys.erpGuid || '',
-      });
-      catalogDb.exec('COMMIT');
-    } catch (err) {
-      catalogDb.exec('ROLLBACK');
-      // The generation transition rolled back with the Catalog intent. Do not
-      // move it to manual_repair: the original active reservation is intact.
-      throw err;
+  function stableDeletionJson(value) {
+    if (Array.isArray(value)) return '[' + value.map(stableDeletionJson).join(',') + ']';
+    if (value && typeof value === 'object') {
+      return '{' + Object.keys(value).sort().map((key) =>
+        JSON.stringify(key) + ':' + stableDeletionJson(value[key])
+      ).join(',') + '}';
     }
-
-    executeSystemCleanupPlan(cleanupPlan, trustManifest);
-    return { deletedId: sys.id, deletedSlug: sys.slug, deletedName: sys.name };
+    return JSON.stringify(value);
   }
 
-  function resetTutorialSystems(actorUsername, options = {}) {
-    const {
-      authority,
-      systemId = null,
-      activeSystemId = null,
-      allTutorials = false,
-      includeArchived = false,
-    } = options || {};
+  function deletionHash(value) {
+    return crypto.createHash('sha256').update(String(value), 'utf8').digest('hex');
+  }
 
-    if (typeof actorUsername !== 'string' || !actorUsername.trim()) {
-      throw new LedgerError('A trusted audit actor is required to reset tutorial systems.', 403);
+  function validateDeletionActor(actor, authority) {
+    if (!actor || typeof actor !== 'object' || Array.isArray(actor)) {
+      throw new LedgerError('A trusted audit actor and authenticated deletion principal are required.', 403, 'DELETION_ACTOR_REQUIRED');
+    }
+    const expectedKind = authority === 'catalog-admin' ? 'catalog_admin' : 'tutorial_user';
+    const principalId = String(actor.principalId || '').trim();
+    const username = String(actor.username || '').trim();
+    if (actor.kind !== expectedKind || !principalId || principalId.length > 160 ||
+        !username || username.length > 160) {
+      throw new LedgerError('The deletion actor does not satisfy the required trusted authority.', 403, 'DELETION_ACTOR_INVALID');
+    }
+    if (expectedKind === 'catalog_admin') {
+      const catalogUserId = Number(actor.catalogUserId);
+      if (!Number.isSafeInteger(catalogUserId) || catalogUserId <= 0 ||
+          principalId !== 'catalog-admin:' + catalogUserId) {
+        throw new LedgerError('A stable authenticated Catalog Administrator identity is required.', 403, 'DELETION_ACTOR_INVALID');
+      }
+      const principal = catalogDb.prepare(
+        'SELECT id, username, is_disabled AS isDisabled FROM catalog_users WHERE id = ?'
+      ).get(catalogUserId);
+      if (principal && (Boolean(principal.isDisabled) ||
+          String(principal.username).toLowerCase() !== username.toLowerCase())) {
+        throw new LedgerError('The Catalog Administrator is disabled or no longer matches the authenticated principal.', 403, 'DELETION_ACTOR_REVOKED');
+      }
+      if (!principal && options.skipAutoSeed !== true) {
+        throw new LedgerError('The authenticated Catalog Administrator no longer exists.', 403, 'DELETION_ACTOR_REVOKED');
+      }
+      return {
+        kind: expectedKind, principalId, actorId: String(catalogUserId), username,
+        authMethod: String(actor.authMethod || 'catalog-session'), catalogUserId,
+      };
+    }
+    const userId = Number(actor.userId);
+    const activeSystemId = Number(actor.activeSystemId);
+    if (!Number.isSafeInteger(userId) || userId <= 0 ||
+        !Number.isSafeInteger(activeSystemId) || activeSystemId <= 0 ||
+        principalId !== 'tutorial-user:' + activeSystemId + ':' + userId) {
+      throw new LedgerError('The tutorial reset actor is not bound to a stable active-system principal.', 403, 'DELETION_ACTOR_INVALID');
+    }
+    return {
+      kind: expectedKind, principalId, actorId: String(userId), username,
+      authMethod: String(actor.authMethod || 'system-session'), userId, activeSystemId,
+    };
+  }
+
+  function normaliseDeletionIdempotencyKey(rawKey) {
+    const supplied = rawKey === undefined || rawKey === null || rawKey === ''
+      ? crypto.randomUUID()
+      : String(rawKey).trim();
+    if (!supplied || supplied.length > 256 || /[\u0000-\u001f\u007f]/.test(supplied)) {
+      throw new LedgerError('Idempotency-Key must be a non-empty value of at most 256 safe characters.', 400, 'INVALID_IDEMPOTENCY_KEY');
+    }
+    return supplied;
+  }
+
+  function readDeletionReplay(actor, operationKind, selector, keyHash) {
+    const existing = catalogDb.prepare(
+      'SELECT operation_id AS operationId, operation_kind AS operationKind, selector_json AS selectorJson, target_set_json AS targetSetJson, result_json AS resultJson, request_fingerprint AS requestFingerprint FROM catalog_deletion_operations WHERE actor_kind = ? AND principal_id = ? AND idempotency_key_hash = ?'
+    ).get(actor.kind, actor.principalId, keyHash);
+    if (!existing) return null;
+    if (existing.operationKind !== operationKind ||
+        existing.selectorJson !== stableDeletionJson(selector)) {
+      throw new LedgerError(
+        'This Idempotency-Key is already bound to a different deletion operation or target selector.',
+        409, 'IDEMPOTENCY_KEY_REUSED'
+      );
+    }
+    let targets;
+    let result;
+    try {
+      targets = JSON.parse(existing.targetSetJson);
+      result = JSON.parse(existing.resultJson);
+    } catch {
+      throw new LedgerError('The stored deletion operation target/result binding is corrupt.', 500, 'DELETION_OPERATION_CORRUPT');
+    }
+    if (!Array.isArray(targets) || targets.length < 1 || !result ||
+        typeof result !== 'object' || result.operationId !== existing.operationId ||
+        deletionHash(stableDeletionJson({ operationKind, targets })) !== existing.requestFingerprint) {
+      throw new LedgerError('The stored deletion operation has no valid target/result/fingerprint binding.', 500, 'DELETION_OPERATION_CORRUPT');
+    }
+    const targetIds = targets.map((target) => Number(target?.systemId));
+    if (targetIds.some((id) => !Number.isSafeInteger(id) || id <= 0) ||
+        new Set(targetIds).size !== targetIds.length) {
+      throw new LedgerError('The stored deletion operation contains invalid or duplicate target identities.', 500, 'DELETION_OPERATION_CORRUPT');
+    }
+    if (selector.type === 'system' &&
+        (targets.length !== 1 || targetIds[0] !== selector.systemId)) {
+      throw new LedgerError('The stored deletion operation does not match its system selector.', 500, 'DELETION_OPERATION_CORRUPT');
+    }
+    if (selector.type === 'tutorial-self-service' &&
+        (targets.length !== 1 || targetIds[0] !== selector.activeSystemId)) {
+      throw new LedgerError('The stored deletion operation does not match its tutorial principal.', 500, 'DELETION_OPERATION_CORRUPT');
+    }
+    if (selector.type === 'tutorial-single' &&
+        (targets.length !== 1 || targetIds[0] !== selector.systemId)) {
+      throw new LedgerError('The stored deletion operation does not match its tutorial selector.', 500, 'DELETION_OPERATION_CORRUPT');
+    }
+    if (selector.type === 'tutorial-all') {
+      // The original batch targets have been retired, so they are no longer
+      // present in the live systems table. A replay remains exact only while
+      // no additional eligible tutorial has appeared since that batch.
+      const newlyEligibleIds = listSystems({ includeArchived: selector.includeArchived === true })
+        .filter((system) => system.isTutorial === true)
+        .map((system) => Number(system.id))
+        .sort((a, b) => a - b);
+      if (newlyEligibleIds.length) {
+        throw new LedgerError(
+          'This Idempotency-Key is already bound to a different tutorial target set.',
+          409, 'IDEMPOTENCY_KEY_REUSED'
+        );
+      }
+    }
+    return { operationId: existing.operationId, targets, result, requestFingerprint: existing.requestFingerprint };
+  }
+
+  function readDeletionReplayAuthorized(actor, authority, operationKind, selector, keyHash) {
+    return withCatalogTransaction(() => {
+      const transactionActor = validateDeletionActor(actor, authority);
+      return readDeletionReplay(transactionActor, operationKind, selector, keyHash);
+    });
+  }
+
+  function makeDeletionTargetSnapshot(sys, plan) {
+    const modules = (sys.modules || []).map((module) => ({
+      moduleGuid: String(module.moduleGuid || '').trim(),
+      moduleType: String(module.moduleType || '').trim(),
+    })).sort((a, b) =>
+      a.moduleType.localeCompare(b.moduleType) || a.moduleGuid.localeCompare(b.moduleGuid)
+    );
+    if (!sys.erpGuid || !sys.pathGenerationId || modules.length === 0 ||
+        modules.some((module) => !module.moduleGuid || !module.moduleType)) {
+      throw new LedgerError('The deletion target is missing its complete immutable ERP/module/path identity.', 409, 'DELETION_IDENTITY_INCOMPLETE');
+    }
+    return {
+      systemId: Number(sys.id),
+      erpGuid: String(sys.erpGuid),
+      pathGenerationId: String(plan.generationId),
+      modules,
+    };
+  }
+
+  function assertDeletionTargetUnchanged(expected, current, plan) {
+    if (!current || Number(current.id) !== expected.systemId ||
+        String(current.erpGuid || '') !== expected.erpGuid ||
+        String(current.pathGenerationId || '') !== expected.pathGenerationId ||
+        String(plan.generationId || '') !== expected.pathGenerationId ||
+        String(plan.erpGuid || '') !== expected.erpGuid) {
+      throw new LedgerError('A selected Catalog deletion target changed identity or path generation before commit.', 409, 'DELETION_TARGET_STALE');
+    }
+    const actualModules = (current.modules || []).map((module) => ({
+      moduleGuid: String(module.moduleGuid || '').trim(),
+      moduleType: String(module.moduleType || '').trim(),
+    })).sort((a, b) =>
+      a.moduleType.localeCompare(b.moduleType) || a.moduleGuid.localeCompare(b.moduleGuid)
+    );
+    if (stableDeletionJson(actualModules) !== stableDeletionJson(expected.modules)) {
+      throw new LedgerError('A selected Catalog deletion target has a changed ERP/module identity set.', 409, 'DELETION_TARGET_STALE');
+    }
+  }
+
+  function assertDeletionTargetEligibility(target, current, operationKind, selector, actor) {
+    if (operationKind === 'system.delete') {
+      if (actor.kind !== 'catalog_admin') {
+        throw new LedgerError('Ordinary system deletion requires Catalog Administrator authority.', 403, 'DELETION_AUTHORITY_DENIED');
+      }
+      if (current.isArchived && selector.confirmArchived !== true) {
+        throw new LedgerError('Deleting an archived system requires explicit archived-state confirmation.', 409, 'ARCHIVED_DELETION_CONFIRMATION_REQUIRED');
+      }
+      return;
+    }
+    if (operationKind !== 'tutorial.factory_reset' || current.isTutorial !== true) {
+      throw new LedgerError('Every tutorial reset target must remain explicitly marked as a Tutorial System.', 409, 'TUTORIAL_RESET_TARGET_INELIGIBLE');
+    }
+    if (actor.kind === 'tutorial_user') {
+      if (current.isArchived || actor.activeSystemId !== target.systemId ||
+          selector.type !== 'tutorial-self-service' || selector.activeSystemId !== target.systemId) {
+        throw new LedgerError('Tutorial self-service is limited to the exact active, non-archived tutorial system.', 403, 'TUTORIAL_RESET_TARGET_MISMATCH');
+      }
+      return;
+    }
+    if (actor.kind !== 'catalog_admin') {
+      throw new LedgerError('Tutorial reset requires Catalog Administrator or authenticated tutorial-user authority.', 403, 'DELETION_AUTHORITY_DENIED');
+    }
+    if (current.isArchived && selector.includeArchived !== true) {
+      throw new LedgerError('Archived tutorials require explicit inclusion in the Catalog Administrator reset request.', 409, 'ARCHIVED_TUTORIAL_CONFIRMATION_REQUIRED');
+    }
+    if (selector.type === 'tutorial-single' && selector.systemId !== target.systemId) {
+      throw new LedgerError('The selected tutorial target does not match the explicit Catalog selector.', 409, 'DELETION_TARGET_STALE');
+    }
+  }
+
+  function assertDeletionIdentityRows(target) {
+    const identitySchemaMissing = ['catalog_erp_identities', 'catalog_module_identities'].filter((table) =>
+      !catalogDb.prepare("SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = ?").get(table)
+    );
+    if (identitySchemaMissing.length) {
+      throw new LedgerError(
+        'Catalog ERP identity migration #648 must be applied before deletion intents can be committed.',
+        409,
+        'CATALOG_IDENTITY_MIGRATION_REQUIRED',
+        { missingTables: identitySchemaMissing }
+      );
+    }
+    const erp = catalogDb.prepare(
+      'SELECT erp_guid AS erpGuid, lifecycle_state AS lifecycleState FROM catalog_erp_identities WHERE erp_guid = ?'
+    ).get(target.erpGuid);
+    if (!erp || erp.lifecycleState !== 'ACTIVE') {
+      throw new LedgerError('The target ERP identity is missing or is not ACTIVE.', 409, 'DELETION_IDENTITY_NOT_ACTIVE');
+    }
+    const moduleRows = catalogDb.prepare(
+      'SELECT module_guid AS moduleGuid, erp_guid AS erpGuid, module_type AS moduleType, lifecycle_state AS lifecycleState FROM catalog_module_identities WHERE erp_guid = ? ORDER BY module_type, module_guid'
+    ).all(target.erpGuid);
+    const active = moduleRows.filter((row) => row.lifecycleState === 'ACTIVE');
+    const expected = target.modules.map((module) => ({
+      moduleGuid: module.moduleGuid, erpGuid: target.erpGuid,
+      moduleType: module.moduleType, lifecycleState: 'ACTIVE',
+    })).sort((a, b) =>
+      a.moduleType.localeCompare(b.moduleType) || a.moduleGuid.localeCompare(b.moduleGuid)
+    );
+    if (stableDeletionJson(active) !== stableDeletionJson(expected) ||
+        active.length !== target.modules.length) {
+      throw new LedgerError('The target module identity registry does not exactly match its operational module registrations.', 409, 'DELETION_MODULE_IDENTITY_MISMATCH');
+    }
+    const pendingJobs = Number(catalogDb.prepare(
+      "SELECT COUNT(*) AS count FROM catalog_cleanup_jobs WHERE erp_guid = ? AND status <> 'COMPLETED'"
+    ).get(target.erpGuid).count);
+    if (pendingJobs > 0) {
+      throw new LedgerError('A prior cleanup job still owns this ERP identity.', 409, 'CLEANUP_ALREADY_PENDING');
+    }
+  }
+
+  function readDeletionManifestClaims(plan, expected) {
+    const rows = catalogDb.prepare(
+      'SELECT claim_id AS claimId, generation_id AS pathGenerationId, erp_guid AS erpGuid, target_role AS targetRole, module_guid AS moduleGuid, module_type AS moduleType, comparison_key AS pathFingerprint, claim_state AS claimState FROM catalog_path_claims WHERE generation_id = ? ORDER BY target_role, module_guid, module_type, claim_id'
+    ).all(expected.pathGenerationId);
+    if (rows.length !== plan.claimIds.length ||
+        rows.some((row) => row.erpGuid !== expected.erpGuid ||
+          row.claimState !== 'cleanup_pending' ||
+          !plan.claimIds.includes(row.claimId) ||
+          !/^[a-f0-9]{64}$/.test(row.pathFingerprint))) {
+      throw new LedgerError('The cleanup manifest does not exactly match the transitioned #660 generation claims.', 409, 'CLEANUP_MANIFEST_MISMATCH');
+    }
+    const directoryRoles = new Set(['system-directory', 'attachments-directory', 'erp-directory']);
+    const allowedRoles = new Set([
+      'system-directory', 'attachments-directory', 'erp-directory',
+      'books-database', 'books-database-wal', 'books-database-shm', 'books-database-journal',
+      'erp-database', 'erp-database-wal', 'erp-database-shm', 'erp-database-journal',
+      'module-database', 'module-database-wal', 'module-database-shm', 'module-database-journal',
+      'module-database-legacy-alias', 'module-database-legacy-alias-wal',
+      'module-database-legacy-alias-shm', 'module-database-legacy-alias-journal',
+    ]);
+    const entries = rows.map((row) => {
+      if (!allowedRoles.has(row.targetRole) ||
+          ((row.moduleGuid === null) !== (row.moduleType === null))) {
+        throw new LedgerError('The #660 generation contains a role or module identity outside cleanup manifest schema v1.', 409, 'CLEANUP_MANIFEST_ROLE_UNSUPPORTED');
+      }
+      return {
+        claimId: row.claimId,
+        pathGenerationId: row.pathGenerationId,
+        erpGuid: row.erpGuid,
+        targetRole: row.targetRole,
+        moduleGuid: row.moduleGuid || null,
+        moduleType: row.moduleType || null,
+        expectedObjectType: directoryRoles.has(row.targetRole) ? 'directory' : 'file',
+        pathFingerprint: row.pathFingerprint,
+      };
+    }).sort((a, b) => {
+      const compareNullable = (left, right) =>
+        left === right ? 0 : left === null ? -1 : right === null ? 1 : left.localeCompare(right);
+      return a.targetRole.localeCompare(b.targetRole) ||
+        compareNullable(a.moduleGuid, b.moduleGuid) ||
+        compareNullable(a.moduleType, b.moduleType) ||
+        a.claimId.localeCompare(b.claimId);
+    });
+    if (entries.length !== new Set(entries.map((entry) => entry.claimId)).size) {
+      throw new LedgerError('The #660 generation contains duplicate cleanup claim identities.', 409, 'CLEANUP_MANIFEST_DUPLICATE');
+    }
+    return entries;
+  }
+
+  function commitDeletionIntent({ operationKind, actor, selector, targets, idempotencyKeyHash }) {
+    const operationId = crypto.randomUUID();
+    const createdAt = utcNowIso();
+    const targetSet = targets.map((target) => ({
+      systemId: target.systemId,
+      erpGuid: target.erpGuid,
+      pathGenerationId: target.pathGenerationId,
+      modules: target.modules,
+    })).sort((a, b) => a.systemId - b.systemId);
+    const requestFingerprint = deletionHash(stableDeletionJson({ operationKind, targets: targetSet }));
+    const targetSetJson = stableDeletionJson(targetSet);
+    const selectorJson = stableDeletionJson(selector);
+    const jobIds = targets.map(() => crypto.randomUUID());
+    let concurrentReplay = null;
+    let committedTargets = targets;
+    let operationResult = null;
+
+    withCatalogTransaction(() => {
+      const transactionActor = validateDeletionActor(
+        actor,
+        actor.kind === 'catalog_admin' ? 'catalog-admin' : 'tutorial-self-service'
+      );
+      concurrentReplay = readDeletionReplay(transactionActor, operationKind, selector, idempotencyKeyHash);
+      if (concurrentReplay) return;
+
+      const verified = targets.map((target) => {
+        const current = getSystemById(target.systemId);
+        if (!current) throw new LedgerError('A selected Catalog system no longer exists.', 409, 'DELETION_TARGET_STALE');
+        const currentPlan = buildSystemCleanupPlan(current);
+        assertDeletionTargetUnchanged(target, current, currentPlan);
+        assertDeletionTargetEligibility(target, current, operationKind, selector, transactionActor);
+        assertDeletionIdentityRows(target);
+        // Complete every read-only storage-trust preflight and refresh for the
+        // entire target set before inserting the operation or changing a row.
+        preflightSystemCleanupPlan(currentPlan);
+        refreshSystemCleanupTrustManifest(currentPlan);
+        return { target, current, plan: currentPlan };
+      });
+
+      if (selector.type === 'tutorial-all') {
+        const currentlyEligibleIds = listSystems({ includeArchived: selector.includeArchived === true })
+          .filter((system) => system.isTutorial === true)
+          .map((system) => Number(system.id))
+          .sort((a, b) => a - b);
+        const selectedIds = targets.map((target) => target.systemId).sort((a, b) => a - b);
+        if (stableDeletionJson(currentlyEligibleIds) !== stableDeletionJson(selectedIds)) {
+          throw new LedgerError('The complete Tutorial System batch changed before the intent transaction; retry the selection.', 409, 'TUTORIAL_RESET_BATCH_STALE');
+        }
+      }
+
+      committedTargets = verified.map(({ target, current }) => ({
+        ...target,
+        slug: current.slug,
+        name: current.name,
+      }));
+      operationResult = operationKind === 'system.delete'
+        ? {
+            deletedId: committedTargets[0].systemId,
+            deletedSlug: committedTargets[0].slug,
+            deletedName: committedTargets[0].name,
+            operationId,
+            cleanupJobId: jobIds[0],
+            cleanupStatus: 'PENDING',
+          }
+        : {
+            ok: true,
+            deletedCount: committedTargets.length,
+            deletedNames: committedTargets.map((target) => target.name),
+            deletedIds: committedTargets.map((target) => target.systemId),
+            operationId,
+            cleanupJobIds: jobIds,
+            cleanupStatus: 'PENDING',
+          };
+      const resultJson = stableDeletionJson(operationResult);
+      catalogDb.prepare(
+        'INSERT INTO catalog_deletion_operations (operation_id, idempotency_key_hash, actor_kind, principal_id, operation_kind, request_fingerprint, selector_json, target_set_json, result_json, created_at, committed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+      ).run(
+        operationId, idempotencyKeyHash, actor.kind, actor.principalId,
+        operationKind, requestFingerprint, selectorJson, targetSetJson, resultJson,
+        createdAt, createdAt
+      );
+
+      const selectedIds = verified.map(({ target }) => target.systemId);
+      const placeholders = selectedIds.map(() => '?').join(', ');
+      catalogDb.prepare(
+        'UPDATE catalog_settings SET default_system_id = NULL, updated_at = ? WHERE id = 1 AND default_system_id IN (' + placeholders + ')'
+      ).run(createdAt, ...selectedIds);
+
+      for (const [targetIndex, { target, current, plan }] of verified.entries()) {
+        pathReservations.transitionInTransaction({
+          generationId: target.pathGenerationId,
+          erpGuid: target.erpGuid,
+          action: 'cleanup_pending',
+        });
+
+        const deletedModules = catalogDb.prepare('DELETE FROM erp_modules WHERE erp_guid = ?').run(target.erpGuid);
+        if (Number(deletedModules.changes) !== target.modules.length) {
+          throw new LedgerError('The operational module registration set changed during deletion.', 409, 'DELETION_MODULE_SET_CHANGED');
+        }
+        const deletedSystem = catalogDb.prepare(
+          'DELETE FROM systems WHERE id = ? AND erp_guid = ? AND path_generation_id = ?'
+        ).run(target.systemId, target.erpGuid, target.pathGenerationId);
+        if (Number(deletedSystem.changes) !== 1) {
+          throw new LedgerError('The operational system registration changed during deletion.', 409, 'DELETION_SYSTEM_ROW_CHANGED');
+        }
+
+        const tombstonedModules = catalogDb.prepare(
+          "UPDATE catalog_module_identities SET lifecycle_state = 'TOMBSTONED', tombstoned_at = ? WHERE erp_guid = ? AND lifecycle_state = 'ACTIVE'"
+        ).run(createdAt, target.erpGuid);
+        if (Number(tombstonedModules.changes) !== target.modules.length) {
+          throw new LedgerError('Not every ACTIVE module identity was tombstoned.', 409, 'DELETION_MODULE_TOMBSTONE_INCOMPLETE');
+        }
+        const tombstonedErp = catalogDb.prepare(
+          "UPDATE catalog_erp_identities SET lifecycle_state = 'TOMBSTONED', tombstoned_at = ? WHERE erp_guid = ? AND lifecycle_state = 'ACTIVE'"
+        ).run(createdAt, target.erpGuid);
+        if (Number(tombstonedErp.changes) !== 1) {
+          throw new LedgerError('The ACTIVE ERP identity could not be tombstoned.', 409, 'DELETION_ERP_TOMBSTONE_INCOMPLETE');
+        }
+
+        const cleanupJobId = jobIds[targetIndex];
+        const audit = recordCatalogAuditEvent({
+          actorId: actor.actorId,
+          actor: actor.username,
+          authMethod: actor.authMethod,
+          action: operationKind,
+          targetType: 'catalog-system',
+          targetId: String(target.systemId),
+          outcome: 'success',
+          details: {
+            operationId,
+            cleanupJobId,
+            operationKind,
+            erpGuid: target.erpGuid,
+            pathGenerationId: target.pathGenerationId,
+            archived: Boolean(current.isArchived),
+            tutorial: Boolean(current.isTutorial),
+          },
+          occurredAt: createdAt,
+        });
+        const sourceAuditEventId = Number(audit.id);
+        catalogDb.prepare(
+          "INSERT INTO catalog_cleanup_jobs (cleanup_job_id, operation_id, erp_guid, source_audit_event_id, operation_kind, path_generation_id, job_schema_version, status, created_at, updated_at, attempt_count, next_attempt_at, claim_owner, fencing_token, lease_expires_at, last_error_code, completed_at) VALUES (?, ?, ?, ?, ?, ?, 1, 'PENDING', ?, ?, 0, NULL, NULL, 0, NULL, NULL, NULL)"
+        ).run(
+          cleanupJobId, operationId, target.erpGuid, sourceAuditEventId,
+          operationKind, target.pathGenerationId, createdAt, createdAt
+        );
+        const entries = readDeletionManifestClaims(plan, target);
+        const projection = entries.map((entry) => ({
+          claim_id: entry.claimId,
+          path_generation_id: entry.pathGenerationId,
+          erp_guid: entry.erpGuid,
+          target_role: entry.targetRole,
+          module_guid: entry.moduleGuid,
+          module_type: entry.moduleType,
+          expected_object_type: entry.expectedObjectType,
+          path_fingerprint: entry.pathFingerprint,
+        }));
+        const manifestSha256 = deletionHash(stableDeletionJson(projection));
+        catalogDb.prepare(
+          'INSERT INTO catalog_cleanup_manifests (cleanup_job_id, manifest_schema_version, manifest_sha256, created_at) VALUES (?, 1, ?, ?)'
+        ).run(cleanupJobId, manifestSha256, createdAt);
+
+        const insertEntry = catalogDb.prepare(
+          'INSERT INTO catalog_cleanup_manifest_entries (cleanup_job_id, claim_id, path_generation_id, erp_guid, target_role, module_guid, module_type, expected_object_type, path_fingerprint) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        );
+        const insertProgress = catalogDb.prepare(
+          "INSERT INTO catalog_cleanup_progress (cleanup_job_id, claim_id, status, attempt_count, last_error_code, updated_at) VALUES (?, ?, 'PENDING', 0, NULL, ?)"
+        );
+        for (const entry of entries) {
+          insertEntry.run(
+            cleanupJobId, entry.claimId, entry.pathGenerationId, entry.erpGuid,
+            entry.targetRole, entry.moduleGuid, entry.moduleType,
+            entry.expectedObjectType, entry.pathFingerprint
+          );
+          insertProgress.run(cleanupJobId, entry.claimId, createdAt);
+        }
+      }
+    });
+
+    if (concurrentReplay) return { replay: concurrentReplay };
+    return {
+      operationId, jobIds, targets: committedTargets,
+      requestFingerprint, createdAt, result: operationResult,
+    };
+  }
+
+  function notifyCommittedDeletion(targets, operationId, jobIds) {
+    const failures = [];
+    for (const target of targets) {
+      closeSystemContext(target.slug);
+      failures.push(...notifySystemDeleted(target.slug, target.erpGuid));
+    }
+    if (failures.length) {
+      console.warn('[catalog-deletion] post-commit listener failures', {
+        operationId, failures: failures.length,
+      });
+    }
+    if (typeof options.onCleanupJobsAvailable === 'function') {
+      try {
+        options.onCleanupJobsAvailable({ operationId, cleanupJobIds: [...jobIds] });
+      } catch (error) {
+        console.warn('[catalog-deletion] cleanup worker wake-up failed; PENDING jobs remain durable', {
+          operationId, error: String(error?.message || error),
+        });
+      }
+    }
+  }
+
+  function replayDeletionResult(replay) {
+    const statuses = catalogDb.prepare(
+      'SELECT status FROM catalog_cleanup_jobs WHERE operation_id = ? ORDER BY cleanup_job_id'
+    ).all(replay.operationId).map((row) => row.status);
+    if (!statuses.length) {
+      throw new LedgerError('The committed deletion operation has no durable cleanup jobs.', 500, 'DELETION_OPERATION_JOBS_MISSING');
+    }
+    const cleanupStatus = statuses.every((status) => status === 'COMPLETED')
+      ? 'COMPLETED'
+      : statuses.includes('MANUAL_REPAIR')
+        ? 'MANUAL_REPAIR'
+        : statuses.includes('RUNNING')
+          ? 'RUNNING'
+          : statuses.includes('RETRY_WAIT')
+            ? 'RETRY_WAIT'
+            : 'PENDING';
+    return { ...replay.result, cleanupStatus, operationAlreadyCommitted: true };
+  }
+
+  function deleteSystem(id, actorUsername = 'admin', requestContext = {}) {
+    const actor = validateDeletionActor(requestContext.actor, 'catalog-admin');
+    if (typeof actorUsername !== 'string' || !actorUsername.trim() ||
+        actorUsername.toLowerCase() !== actor.username.toLowerCase()) {
+      throw new LedgerError('The audit actor does not match the authenticated principal.', 403, 'DELETION_ACTOR_MISMATCH');
+    }
+    const targetId = Number(id);
+    if (!Number.isSafeInteger(targetId) || targetId <= 0) {
+      throw new LedgerError('A valid Catalog system ID is required.', 400, 'DELETION_TARGET_INVALID');
+    }
+    const confirmArchived = requestContext.confirmArchived === true;
+    const selector = { type: 'system', systemId: targetId, confirmArchived };
+    const idempotencyKey = normaliseDeletionIdempotencyKey(requestContext.idempotencyKey);
+    const keyHash = deletionHash(idempotencyKey);
+    const replay = readDeletionReplayAuthorized(actor, 'catalog-admin', 'system.delete', selector, keyHash);
+    if (replay) return replayDeletionResult(replay);
+
+    const sys = getSystemById(targetId);
+    if (!sys) throw new LedgerError('Bookkeeping system not found.', 404);
+    if (sys.isArchived && !confirmArchived) {
+      throw new LedgerError('Deleting an archived system requires explicit archived-state confirmation.', 409, 'ARCHIVED_DELETION_CONFIRMATION_REQUIRED');
+    }
+    const plan = buildSystemCleanupPlan(sys);
+    const target = makeDeletionTargetSnapshot(sys, plan);
+    const committed = commitDeletionIntent({
+      operationKind: 'system.delete', actor,
+      selector, targets: [target], idempotencyKeyHash: keyHash,
+    });
+    if (committed.replay) return replayDeletionResult(committed.replay);
+    notifyCommittedDeletion(committed.targets, committed.operationId, committed.jobIds);
+    return { ...committed.result, operationAlreadyCommitted: false };
+  }
+
+  function resetTutorialSystems(actorUsername, optionsForReset = {}) {
+    const {
+      authority, systemId = null, activeSystemId = null,
+      allTutorials = false, includeArchived = false,
+      actor: rawActor, idempotencyKey: rawIdempotencyKey,
+    } = optionsForReset || {};
+    if (!['catalog-admin', 'tutorial-self-service'].includes(authority)) {
+      throw new LedgerError('An explicit tutorial reset authority is required.', 403);
+    }
+    const actor = validateDeletionActor(rawActor, authority);
+    if (typeof actorUsername !== 'string' || !actorUsername.trim() ||
+        actorUsername.toLowerCase() !== actor.username.toLowerCase()) {
+      throw new LedgerError('The audit actor does not match the authenticated principal.', 403, 'DELETION_ACTOR_MISMATCH');
     }
 
-    let tutorials = [];
+    let selector;
     if (authority === 'tutorial-self-service') {
       const activeId = Number(activeSystemId);
-      if (!Number.isSafeInteger(activeId) || activeId <= 0) {
-        throw new LedgerError('An authenticated active tutorial system is required.', 403);
+      if (!Number.isSafeInteger(activeId) || activeId <= 0 || actor.activeSystemId !== activeId) {
+        throw new LedgerError('An authenticated active tutorial system is required.', 403, 'TUTORIAL_RESET_AUTHORITY_INVALID');
       }
       if (systemId !== null && systemId !== undefined) {
         const requestedId = Number(systemId);
         if (!Number.isSafeInteger(requestedId) || requestedId !== activeId) {
-          throw new LedgerError('Tutorial users may reset only their active tutorial system.', 403);
+          throw new LedgerError('Tutorial users may reset only their active tutorial system.', 403, 'TUTORIAL_RESET_TARGET_MISMATCH');
         }
       }
-      const target = getSystemById(activeId);
-      if (!target || target.isArchived || target.isTutorial !== true) {
-        throw new LedgerError('The active system is not an eligible Tutorial System.', 403);
-      }
-      tutorials = [target];
+      selector = { type: 'tutorial-self-service', activeSystemId: activeId };
     } else if (authority === 'catalog-admin') {
       if (allTutorials === true) {
         if (systemId !== null && systemId !== undefined && systemId !== '') {
           throw new LedgerError('Choose either one Tutorial System or an all-tutorials batch, not both.', 400);
         }
-        tutorials = listSystems({ includeArchived: includeArchived === true })
-          .filter((system) => system.isTutorial === true);
+        selector = { type: 'tutorial-all', includeArchived: includeArchived === true };
       } else if (systemId !== null && systemId !== undefined && systemId !== '') {
         const targetId = Number(systemId);
         if (!Number.isSafeInteger(targetId) || targetId <= 0) {
           throw new LedgerError('A valid Tutorial System ID is required.', 400);
         }
-        const target = getSystemById(targetId);
-        if (
-          !target ||
-          target.isTutorial !== true ||
-          (target.isArchived && includeArchived !== true)
-        ) {
-          throw new LedgerError('Selected system is not an eligible Tutorial System.', 400);
-        }
-        tutorials = [target];
+        selector = { type: 'tutorial-single', systemId: targetId, includeArchived: includeArchived === true };
       } else {
         throw new LedgerError('Catalog Administrator reset requires an explicit system ID or allTutorials confirmation.', 400);
       }
@@ -5892,57 +6399,50 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       throw new LedgerError('An explicit tutorial reset authority is required.', 403);
     }
 
-    const cleanupPlans = tutorials.map((sys) => ({
-      sys,
-      plan: buildSystemCleanupPlan(sys),
-    }));
-    // Preflight every tutorial system before closing any context or deleting
-    // any Catalog row, so an unsafe later tenant cannot leave a partial reset.
-    const preparedPlans = cleanupPlans.map(({ sys, plan }) => ({
-      sys,
-      plan,
-      trustManifest: preflightSystemCleanupPlan(plan),
-    }));
-    // Refresh every target's trust snapshot while building the complete
-    // execution list. Context closure and the final trust revalidation happen
-    // later under each generation's mutation claim in the shared executor.
-    const executionPlans = preparedPlans.map(({ sys, plan, trustManifest }) => ({
-      sys,
-      plan,
-      trustManifest: refreshSystemCleanupTrustManifest(plan) || trustManifest,
-    }));
-    const deletedNames = [];
-    for (const { sys, plan, trustManifest } of executionPlans) {
-      const cleanup = executeSystemCleanupPlan(plan, trustManifest, { deferRetirement: true });
-      try {
-        // The registration-row deletion and its audit record are part of the
-        // same fenced critical section as filesystem cleanup. If the lease has
-        // expired or a worker has taken over, this callback must not run.
-        pathReservations.runFencedMutation(cleanup.mutationClaim, () => {
-          if (sys.erpGuid) {
-            catalogDb.prepare('DELETE FROM erp_modules WHERE erp_guid = ?').run(sys.erpGuid);
-          }
-          catalogDb.prepare('DELETE FROM systems WHERE id = ?').run(sys.id);
-          recordCatalogEvent(actorUsername, 'tutorial.factory_reset', sys.slug, sys.name, {
-            dbFilename: sys.dbFilename,
-            erpGuid: sys.erpGuid || '',
-          });
-        });
-        pathReservations.completeCleanupMutationClaim(cleanup.mutationClaim, cleanup.cleanupProof);
-      } catch (error) {
-        try {
-          // If the operational rows remain, cleanup_pending plus the retained
-          // claims lets a later reset retry the now-idempotent file removals.
-          // If rows are already gone, the generation-only worker can recover.
-          pathReservations.releaseMutationClaim(cleanup.mutationClaim);
-        } catch {
-          // A replacement fencing token wins over this interrupted reset.
-        }
-        throw error;
+    const idempotencyKey = normaliseDeletionIdempotencyKey(rawIdempotencyKey);
+    const keyHash = deletionHash(idempotencyKey);
+    const replay = readDeletionReplayAuthorized(
+      actor, authority, 'tutorial.factory_reset', selector, keyHash
+    );
+    if (replay) return replayDeletionResult(replay);
+
+    let tutorials = [];
+    if (authority === 'tutorial-self-service') {
+      const target = getSystemById(Number(activeSystemId));
+      if (!target || target.isArchived || target.isTutorial !== true) {
+        throw new LedgerError('The active system is not an eligible Tutorial System.', 403);
       }
-      deletedNames.push(sys.name);
+      tutorials = [target];
+    } else if (allTutorials === true) {
+      tutorials = listSystems({ includeArchived: includeArchived === true })
+        .filter((system) => system.isTutorial === true)
+        .sort((a, b) => Number(a.id) - Number(b.id));
+    } else {
+      const target = getSystemById(Number(systemId));
+      if (!target || target.isTutorial !== true ||
+          (target.isArchived && includeArchived !== true)) {
+        throw new LedgerError('Selected system is not an eligible Tutorial System.', 400);
+      }
+      tutorials = [target];
     }
-    return { ok: true, deletedCount: deletedNames.length, deletedNames };
+    if (!tutorials.length) {
+      throw new LedgerError('No eligible Tutorial Systems were selected.', 404, 'TUTORIAL_RESET_TARGETS_EMPTY');
+    }
+
+    const plans = tutorials.map((sys) => buildSystemCleanupPlan(sys));
+    const targets = tutorials.map((sys, index) => makeDeletionTargetSnapshot(sys, plans[index]));
+    if (authority === 'tutorial-self-service' &&
+        (targets.length !== 1 || targets[0].systemId !== actor.activeSystemId)) {
+      throw new LedgerError('Tutorial self-service cannot expand beyond its authenticated active system.', 403);
+    }
+
+    const committed = commitDeletionIntent({
+      operationKind: 'tutorial.factory_reset', actor,
+      selector, targets, idempotencyKeyHash: keyHash,
+    });
+    if (committed.replay) return replayDeletionResult(committed.replay);
+    notifyCommittedDeletion(committed.targets, committed.operationId, committed.jobIds);
+    return { ...committed.result, operationAlreadyCommitted: false };
   }
 
   function backupSystemDatabase(id, actorUsername = 'admin') {

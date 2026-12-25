@@ -477,8 +477,8 @@ The #780 orchestration branch now contains an initial integration in `src/models
 
 - `buildSystemCleanupPlan()` creates a frozen plan containing the Books database and sidecars, the system directory, ERP directory, and all satellite database/sidecar targets.
 - `preflightSystemCleanupPlan()` invokes the injected `options.storageTrustAuditor.auditTargets()` against the complete plan before cleanup.
-- `deleteSystem()` now builds and preflights the plan before beginning the Catalog transaction. Context closure and deletion notifications occur only during execution after the transaction commits.
-- `resetTutorialSystems()` builds every tutorial cleanup plan and preflights every plan before executing the first deletion. A later unsafe tutorial therefore aborts before earlier tutorial files or rows are touched.
+- Under #661, `deleteSystem()` builds and preflights the immutable plan, then atomically retires Catalog registrations and identities while persisting a PENDING cleanup job and path-free manifest. It does not remove tenant files; context closure and deletion notifications occur only after commit.
+- Under #661, `resetTutorialSystems()` preflights every selected tutorial under the same transaction before committing any target, then persists one PENDING cleanup job per target. A later unsafe tutorial aborts the complete batch; physical file removal is deferred to the #656 worker.
 - Restore-overwrite constructs a target set covering Books DB/sidecars, the pre-restore backup destination, attachments, ERP DB/sidecars and satellite destinations, and invokes the same injected auditor before context closure or the first write.
 - `requireStorageTrust: true` makes destructive cleanup fail closed when no auditor is injected.
 
@@ -1149,3 +1149,19 @@ PR #792 integrates the durable path-generation registry with Catalog create, clo
 Verification: exact tested head `27fc946605ea51f0c3b5e84250d6c86d26336737`; CI #51503226004 passed 8/8 jobs and profiling #51503226099 passed. Focused local provisioning/reservation/inventory suites passed 27/27. Merge commit `0d9e5699c507e111265fcf21e5a59e0ec4cac73a`.
 
 Residual ownership: #783 implements cleanup/restore-overwrite fencing; #805 expands fault injection to every filesystem mutation boundary and process-kill/restart points. Existing #672/#673 threat boundaries remain: cross-UID protection under the supported deployment model is not a claim of generic TOCTOU or same-UID/privileged-actor resistance. No legacy paths were migrated or rewritten.
+
+
+## 24. Durable Catalog deletion-intent boundary — 25 December 2026
+
+The #661 implementation changes the request-side lifecycle for ordinary system deletion and tutorial factory reset. This section supersedes earlier descriptions in this document that imply these request paths remove tenant files synchronously.
+
+- The request builds the complete immutable #660 generation cleanup plan and performs the storage-trust preflight and refresh for every selected target inside one BEGIN IMMEDIATE transaction, before the first Catalog mutation.
+- It validates the authenticated actor and exact selector again under the transaction. Tutorial self-service remains bound to the authenticated active tutorial system; Catalog Administrator batch reset rechecks the complete selected tutorial set. Archived targets require explicit confirmation/inclusion.
+- Each target's transaction moves its #660 generation and claims to cleanup_pending, deletes only the operational systems / erp_modules registrations, tombstones the #648 ERP/module identities, records a target-specific audit event, and creates a durable PENDING #656 cleanup job with an immutable, path-free manifest and initial per-claim progress.
+- The operation row stores a principal-scoped Idempotency-Key hash, a canonical fingerprint over the operation kind and stable target identity set, and the exact selector/target binding. Replaying the same key and selector returns the committed operation; reuse with a different selector is rejected.
+- The transaction is all-or-nothing across the operation row, path transition, operational rows, identity tombstones, audit event, job, manifest and initial progress. A failure at any point rolls back all Catalog writes.
+- Only after commit does the request close tenant contexts and notify deletion listeners. Listener or optional worker-wakeup failures are logged; the PENDING job remains durable and discoverable.
+- **The request does not remove Books, ERP, attachments or satellite files.** Physical cleanup belongs to the #656 worker. Until that worker claims and completes a job, the generation remains cleanup_pending and its files remain present. Unsafe targets must be quarantined by that worker rather than removed by the request.
+- The #648 identity-registry migration remains an explicit operator action. Catalog startup can proceed before it is applied, but deletion-intent commits fail closed until both identity registry tables are present. No real Catalog migration was run as part of this implementation.
+
+Implementation review: https://github.com/chrissherlock/entry/pull/856. CI is being reconciled; this is not a completion or merge claim.

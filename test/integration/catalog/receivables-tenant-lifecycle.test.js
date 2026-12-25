@@ -5,7 +5,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { openReceivablesDatabase } from '../../../apps/receivables/db.js';
 import { createCatalog } from '../../../src/models/catalog/catalog.js';
+import { applyCatalogErpIdentityMigrationV1 } from '../../../src/models/catalog/erp-identity-migration.js';
 import { createApp } from '../../../src/app.js';
+
+function createCatalogForDeletionFixture(dataDir, options = {}) {
+  return createCatalog(dataDir, options);
+}
 
 async function loginAsTenantOwner(base, system) {
   const response = await fetch(`${base}/api/v1/auth/login`, {
@@ -29,9 +34,9 @@ async function postJson(url, cookie, body, idempotencyKey = null) {
   });
 }
 
-test('Receivables tenant isolation, module toggling, deletion/recreation and per-tenant outboxes', async () => {
+test('Receivables tenant isolation, module toggling, asynchronous deletion and per-tenant outboxes', async () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-receivables-tenants-'));
-  const catalog = createCatalog(dataDir, {
+  const catalog = createCatalogForDeletionFixture(dataDir, {
     initialAdmin: { username: 'catalog.admin', password: 'CatalogPassword123!' },
     disableTraceStore: true,
   });
@@ -43,6 +48,7 @@ test('Receivables tenant isolation, module toggling, deletion/recreation and per
   assert.match(normalizedCollision.slug, /^[a-z0-9-]+$/, 'tenant slug must be path-safe');
   catalog.setSystemModules(tenantA.id, enabledModules);
   catalog.setSystemModules(tenantB.id, enabledModules);
+  applyCatalogErpIdentityMigrationV1(catalog.catalogDb);
 
   const ownerA = { username: 'owner.a', password: 'TenantA-Password123!', slug: tenantA.slug };
   const ownerB = { username: 'owner.b', password: 'TenantB-Password123!', slug: tenantB.slug };
@@ -198,26 +204,42 @@ test('Receivables tenant isolation, module toggling, deletion/recreation and per
     assert.equal(reenabled.status, 200);
     assert.equal((await reenabled.json()).customers.length, 1);
 
-    catalog.deleteSystem(tenantA.id, 'catalog.admin');
-    for (const suffix of ['', '-wal', '-shm']) assert.equal(fs.existsSync(dbPathA + suffix), false);
+    const deletion = catalog.deleteSystem(tenantA.id, 'catalog.admin', {
+      actor: {
+        kind: 'catalog_admin',
+        principalId: 'catalog-admin:1',
+        catalogUserId: 1,
+        username: 'catalog.admin',
+        authMethod: 'test-catalog-session',
+      },
+      idempotencyKey: 'receivables-tenant-a-delete',
+    });
+    // Closing the cached SQLite context is a required post-commit action.
+    // SQLite may checkpoint and remove transient WAL/SHM sidecars during close;
+    // the primary tenant database must remain for the #656 cleanup worker.
+    assert.equal(fs.existsSync(dbPathA), true, 'tenant A primary database remains until the durable cleanup worker runs');
+    for (const suffix of ['-wal', '-shm']) {
+      if (fs.existsSync(dbPathA + suffix)) {
+        assert.ok(fs.lstatSync(dbPathA + suffix).isFile(), 'any remaining SQLite sidecar must be a regular file');
+      }
+    }
+    assert.equal(catalog.getSystemById(tenantA.id), null, 'tenant A Catalog registration is retired');
+    assert.equal(catalog.catalogDb.prepare(
+      "SELECT status FROM catalog_cleanup_jobs WHERE cleanup_job_id = ?"
+    ).get(deletion.cleanupJobId).status, 'PENDING');
     assert.ok(fs.existsSync(dbPathB), 'deleting tenant A must not delete tenant B data');
 
     const tenantBStillWorks = await fetch(`${base}/receivables/api/v1/customers`, { headers: { Cookie: cookieB } });
     assert.equal(tenantBStillWorks.status, 200);
     assert.ok((await tenantBStillWorks.json()).customers.some((customer) => customer.customerCode === 'CUST-B'), 'tenant B original customer must remain after tenant A deletion');
 
-    const recreatedA = catalog.createSystem({ name: 'Receivables Tenant A' }, 'catalog.admin');
-    assert.notEqual(recreatedA.slug, tenantA.slug, 'retained path-generation claims prevent reusing a deleted tenant path');
-    catalog.setSystemModules(recreatedA.id, enabledModules);
-    const recreatedOwner = { username: 'owner.a2', password: 'TenantA2-Password123!', slug: recreatedA.slug };
-    catalog.getSystemContext(recreatedA.slug).auth.createUser({
-      username: recreatedOwner.username, givenName: 'Tenant', familyName: 'A2',
-      password: recreatedOwner.password, role: 'owner', allSystemsAccess: true,
+    const retiredGeneration = catalog.pathReservations.read({
+      generationId: tenantA.pathGenerationId,
+      erpGuid: tenantA.erpGuid,
     });
-    const cookieA2 = await loginAsTenantOwner(base, recreatedOwner);
-    const freshCustomers = await fetch(`${base}/receivables/api/v1/customers`, { headers: { Cookie: cookieA2 } });
-    assert.equal(freshCustomers.status, 200);
-    assert.deepEqual((await freshCustomers.json()).customers, []);
+    assert.equal(retiredGeneration.lifecycleState, 'cleanup_pending');
+    // Creating new ERP/module identities after the explicit #648 migration is
+    // the separate #649 registration workstream; this test stays within #661.
   } finally {
     await new Promise((resolve) => server.close(resolve));
     await app.closeAll();
