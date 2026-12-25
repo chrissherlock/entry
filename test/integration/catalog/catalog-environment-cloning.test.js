@@ -192,6 +192,7 @@ test('DEV/TEST/PROD environments, default system selection, and De-Identified vs
       name: 'Acme Pty Ltd (DEV)',
       environment: 'dev',
       cloneMode: 'deidentified',
+      devAdminUsername: 'test-bootstrap-operator',
       devPassword: 'SandboxDevPassword1',
     });
     assert.equal(devClone.system.environment, 'dev');
@@ -228,6 +229,7 @@ test('DEV/TEST/PROD environments, default system selection, and De-Identified vs
       name: 'Acme Pty Ltd (TEST)',
       environment: 'test',
       cloneMode: 'structure_only',
+      devAdminUsername: 'test-bootstrap-operator',
       devPassword: 'SandboxTestPassword1',
     });
     assert.equal(testClone.system.environment, 'test');
@@ -250,6 +252,7 @@ test('DEV/TEST/PROD environments, default system selection, and De-Identified vs
         environment: 'dev',
         cloneMode: 'full_unmasked',
         confirmUnmaskedData: true,
+        devAdminUsername: 'test-bootstrap-operator',
         devPassword: 'SandboxDevPassword1',
       }),
       /symbolic link/i,
@@ -308,6 +311,7 @@ test('clone-as-new rejects archived sources before provisioning a target', async
     () => catalog.cloneSystem(source.id, {
       name: 'Must Not Clone Archived Source',
       cloneMode: 'structure_only',
+      devAdminUsername: 'test-bootstrap-operator',
       devPassword: 'FreshClonePassword123',
     }),
     (error) => error?.code === 'CLONE_SOURCE_NOT_ACTIVE',
@@ -333,6 +337,7 @@ test('clone idempotency is bound to the authenticated actor and unchanged target
   const request = {
     name: 'Actor-Bound Clone Target',
     cloneMode: 'structure_only',
+    devAdminUsername: 'test-bootstrap-operator',
     devPassword: 'FreshClonePassword123',
     provisioningOperationKey: 'actor-bound-clone-operation-1',
     actorId: 'catalog-admin:101',
@@ -394,6 +399,7 @@ test('clone modes enforce exact Books, ERP, satellite and attachment data bounda
       environment: entry.environment,
       cloneMode: entry.mode,
       confirmUnmaskedData: entry.confirmUnmaskedData === true,
+      devAdminUsername: 'test-bootstrap-operator',
       devPassword: entry.password,
     });
     assertFreshRegisteredIdentity(catalog, source, cloned.system);
@@ -475,6 +481,7 @@ test('clone rejects unknown modes and unconfirmed unmasked clones before target 
       () => catalog.cloneSystem(source.id, {
         name: `Invalid Clone ${String(invalidMode)}`,
         cloneMode: invalidMode,
+        devAdminUsername: 'test-bootstrap-operator',
         devPassword: 'InvalidModePassword123',
       }),
       (error) => error?.code === 'CLONE_MODE_INVALID',
@@ -486,6 +493,7 @@ test('clone rejects unknown modes and unconfirmed unmasked clones before target 
     () => catalog.cloneSystem(source.id, {
       name: 'Unconfirmed Unmasked Clone',
       cloneMode: 'full_unmasked',
+      devAdminUsername: 'test-bootstrap-operator',
       devPassword: 'UnconfirmedClonePassword123',
     }),
     /Explicit confirmation is required/,
@@ -559,6 +567,7 @@ test('clone rejects inconsistent source module registry and enablement state bef
         () => catalog.cloneSystem(source.id, {
           name: `Rejected Clone ${index}`,
           cloneMode: 'structure_only',
+          devAdminUsername: 'test-bootstrap-operator',
           devPassword: 'RejectedClonePassword123',
         }),
         (error) => error?.code === 'CLONE_SOURCE_MODULE_STATE_INVALID',
@@ -588,6 +597,7 @@ test('clone preserves a disabled optional module identity without enabling it', 
   const cloned = catalog.cloneSystem(source.id, {
     name: 'Disabled Module Clone',
     cloneMode: 'structure_only',
+    devAdminUsername: 'test-bootstrap-operator',
     devPassword: 'DisabledModuleClone123',
   });
   assert.equal(cloned.system.enabledModules.includes('leases'), false);
@@ -669,6 +679,7 @@ test('clone-as-new rolls back owned targets and tombstones published identities 
           () => catalog.cloneSystem(source.id, {
             name: `Rollback Target ${mode}`,
             cloneMode: mode,
+            devAdminUsername: 'test-bootstrap-operator',
             devPassword: 'RollbackTargetPassword123',
           }),
           new RegExp(`INJECTED_${mode.toUpperCase()}_ACTIVATION_FAILURE`)
@@ -819,6 +830,7 @@ test('clone-as-new preserves an unowned file and marks manual repair when attach
           name: 'Rollback Unowned Target',
           cloneMode: 'full_unmasked',
           confirmUnmaskedData: true,
+          devAdminUsername: 'test-bootstrap-operator',
           devPassword: 'RollbackUnownedPassword123',
         }),
         /INJECTED_ATTACHMENT_PUBLICATION_FAILURE/
@@ -924,6 +936,7 @@ test('clone-as-new cleans target-allocation and Books-publication failures befor
           () => catalog.cloneSystem(source.id, {
             name: targetName,
             cloneMode: 'deidentified',
+            devAdminUsername: 'test-bootstrap-operator',
             devPassword: 'CloneEarlyFailurePassword123',
           }),
           new RegExp(`INJECTED_CLONE_${failurePoint === 'target-allocation' ? 'TARGET_ALLOCATION' : 'BOOKS_PUBLICATION'}_FAILURE`)
@@ -995,6 +1008,7 @@ test('clone-as-new completes generation cleanup when an owned-file unlink initia
         () => catalog.cloneSystem(source.id, {
           name: targetName,
           cloneMode: 'deidentified',
+          devAdminUsername: 'test-bootstrap-operator',
           devPassword: 'CloneUnlinkFailurePassword123',
         }),
         /INJECTED_CLONE_UNLINK_ACTIVATION_FAILURE/
