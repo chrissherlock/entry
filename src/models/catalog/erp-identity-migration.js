@@ -35,6 +35,14 @@ function tableNames(db) {
   ).all().map((row) => row.name));
 }
 
+function tableRowCounts(db) {
+  const tables = [...tableNames(db)].filter((name) => !name.startsWith('sqlite_')).sort();
+  return Object.fromEntries(tables.map((table) => [
+    table,
+    Number(db.prepare(`SELECT COUNT(*) AS count FROM ${quoteIdentifier(table)}`).get().count),
+  ]));
+}
+
 function readForeignKeyDependencies(db) {
   const tables = db.prepare(
     "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
@@ -410,6 +418,13 @@ export function planCatalogErpIdentityMigrationV1(db) {
   const report = inspectCatalogErpIdentityIntegrity(db);
   const { systems, modules } = readBackfillRows(db);
   const dependencies = readForeignKeyDependencies(db);
+  const beforeRowCounts = tableRowCounts(db);
+  const expectedAfterRowCounts = {
+    ...beforeRowCounts,
+    catalog_erp_identities: systems.length,
+    catalog_module_identities: modules.length,
+    catalog_identity_schema_migrations: 1,
+  };
   return {
     healthy: report.healthy,
     alreadyApplied: false,
@@ -422,6 +437,14 @@ export function planCatalogErpIdentityMigrationV1(db) {
       moduleIdentitiesToInsert: modules.length,
     },
     dependencies,
+    beforeRowCounts,
+    expectedAfterRowCounts,
+    plannedSchemaChanges: {
+      createTables: [...REGISTRY_TABLES, 'catalog_identity_schema_migrations'],
+      rebuildTables: ['systems', 'erp_modules'],
+      createIndexes: ['idx_catalog_module_identities_erp', 'idx_systems_erp_guid_unique'],
+      createTriggers: [...REQUIRED_GUARDS],
+    },
     plannedForeignKeys: [
       { table: 'systems', from: ['erp_guid'], parent: 'catalog_erp_identities', to: ['erp_guid'], onDelete: 'RESTRICT', onUpdate: 'RESTRICT' },
       { table: 'erp_modules', from: ['module_guid', 'erp_guid', 'module_type'], parent: 'catalog_module_identities', to: ['module_guid', 'erp_guid', 'module_type'], onDelete: 'RESTRICT', onUpdate: 'RESTRICT' },
