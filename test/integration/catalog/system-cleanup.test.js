@@ -902,3 +902,119 @@ test('deleteSystem rolls back its path-generation fence when Catalog deletion in
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+
+test('#661: principal-scoped idempotency replays exact deletion intent without duplicate jobs', async () => {
+  const dataDir = makeTempDir('entry-deletion-idempotency-');
+  let catalog = null;
+  try {
+    catalog = createCatalog(dataDir, { skipAutoSeed: true });
+    const first = catalog.createSystem({ name: 'Idempotent Delete One' }, 'admin');
+    const second = catalog.createSystem({ name: 'Idempotent Delete Two' }, 'admin');
+    const key = 'same-key-for-principal-scope';
+    const actor = catalogAdminActor('admin', 1);
+
+    const initial = catalog.deleteSystem(first.id, 'admin', {
+      actor,
+      idempotencyKey: key,
+    });
+    const replay = catalog.deleteSystem(first.id, 'admin', {
+      actor,
+      idempotencyKey: key,
+    });
+    assert.equal(replay.operationAlreadyCommitted, true);
+    assert.equal(replay.operationId, initial.operationId);
+    assert.equal(Number(catalog.catalogDb.prepare(
+      'SELECT COUNT(*) AS count FROM catalog_deletion_operations'
+    ).get().count), 1);
+    assert.equal(Number(catalog.catalogDb.prepare(
+      'SELECT COUNT(*) AS count FROM catalog_cleanup_jobs'
+    ).get().count), 1);
+
+    assert.throws(
+      () => catalog.deleteSystem(second.id, 'admin', { actor, idempotencyKey: key }),
+      (error) => error.code === 'IDEMPOTENCY_KEY_REUSED'
+    );
+
+    const otherPrincipal = catalog.deleteSystem(second.id, 'other-admin', {
+      actor: catalogAdminActor('other-admin', 2),
+      idempotencyKey: key,
+    });
+    assert.notEqual(otherPrincipal.operationId, initial.operationId);
+    assert.equal(Number(catalog.catalogDb.prepare(
+      'SELECT COUNT(*) AS count FROM catalog_deletion_operations'
+    ).get().count), 2);
+    assert.equal(Number(catalog.catalogDb.prepare(
+      'SELECT COUNT(*) AS count FROM catalog_cleanup_jobs'
+    ).get().count), 2);
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+
+test('#661: failure after audit, job and manifest writes rolls back the complete deletion batch', async () => {
+  const dataDir = makeTempDir('entry-deletion-manifest-rollback-');
+  let catalog = null;
+  let listenerCalled = false;
+  try {
+    catalog = createCatalog(dataDir, { skipAutoSeed: true });
+    const system = catalog.createSystem({ name: 'Manifest Rollback Corp' }, 'admin');
+    const booksDbPath = path.join(dataDir, 'systems', system.dbFilename);
+    const generationBefore = catalog.pathReservations.read({
+      generationId: system.pathGenerationId,
+      erpGuid: system.erpGuid,
+    });
+    catalog.onSystemDeleted(() => { listenerCalled = true; });
+    catalog.catalogDb.exec(`
+      CREATE TRIGGER fail_cleanup_manifest_entry_insert
+      BEFORE INSERT ON catalog_cleanup_manifest_entries
+      BEGIN
+        SELECT RAISE(ABORT, 'simulated manifest persistence failure');
+      END;
+    `);
+
+    assert.throws(
+      () => catalog.deleteSystem(system.id, 'admin', {
+        actor: catalogAdminActor('admin'),
+        idempotencyKey: 'manifest-rollback-key',
+      }),
+      /simulated manifest persistence failure/
+    );
+    assert.ok(catalog.getSystemById(system.id));
+    assert.equal(fs.existsSync(booksDbPath), true);
+    assert.equal(listenerCalled, false);
+    assert.equal(catalog.pathReservations.read({
+      generationId: system.pathGenerationId,
+      erpGuid: system.erpGuid,
+    }).lifecycleState, 'active');
+    assert.ok(generationBefore.claims.every((claim) => claim.state === 'active'));
+    for (const table of [
+      'catalog_deletion_operations',
+      'catalog_cleanup_jobs',
+      'catalog_cleanup_manifests',
+      'catalog_cleanup_manifest_entries',
+      'catalog_cleanup_progress',
+    ]) {
+      assert.equal(Number(catalog.catalogDb.prepare('SELECT COUNT(*) AS count FROM ' + table).get().count), 0, table + ' must roll back');
+    }
+    assert.equal(Number(catalog.catalogDb.prepare(
+      "SELECT COUNT(*) AS count FROM catalog_audit_events WHERE action = 'system.delete'"
+    ).get().count), 0, 'operation-specific audit event must roll back');
+    assert.equal(catalog.catalogDb.prepare(
+      'SELECT lifecycle_state FROM catalog_erp_identities WHERE erp_guid = ?'
+    ).get(system.erpGuid).lifecycle_state, 'ACTIVE');
+
+    catalog.catalogDb.exec('DROP TRIGGER fail_cleanup_manifest_entry_insert');
+    const committed = catalog.deleteSystem(system.id, 'admin', {
+      actor: catalogAdminActor('admin'),
+      idempotencyKey: 'manifest-rollback-key-retry',
+    });
+    assert.equal(committed.cleanupStatus, 'PENDING');
+    assert.equal(catalog.getSystemById(system.id), null);
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
