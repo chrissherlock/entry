@@ -153,18 +153,14 @@ sequenceDiagram
         Startup->>Journal: Verify operation identity and last durable phase
         Startup->>Snapshot: Verify snapshot when overwrite recovery requires it
         Startup->>Store: Reconcile actual targets against journal and plan
-        alt Ownership and recovery evidence complete
-            Startup->>Store: Perform idempotent rollback or finish reconciliation
-            Startup->>Journal: Persist durable terminal outcome
-            Startup->>Fence: Release claims only after verification
-        else Evidence incomplete, inconsistent or corrupt
-            Startup->>Journal: Persist / retain manual-repair disposition
-            Startup->>Fence: Keep affected system unavailable
-        end
+        Startup->>Journal: Persist manual-repair disposition
+        Startup->>Fence: Fence every generation claim as manual_repair
+        Startup->>Store: Leave target files and recovery evidence untouched
+        Note over Startup,Store: No automatic filesystem rollback is attempted at startup
     end
 ```
 
-**Reading the diagram:** every target mutation is fenced and followed by durable boundary evidence; success is acknowledged only after resulting-state verification; recovery claims are released only after verified rollback/cleanup. The restart path is a required future capability until its journal, reconciler and hard-termination tests are implemented.
+**Reading the diagram:** every target mutation is fenced and followed by durable boundary evidence; success is acknowledged only after resulting-state verification; recovery claims are released only after verified rollback/cleanup. The current restart path durably journals publication phases and conservatively quarantines every incomplete operation at startup by fencing its complete generation claim set as manual_repair. It deliberately does not attempt automatic filesystem rollback. Hard-termination tests and any later automatic-recovery capability remain outstanding.
 
 ## 4. Immutable plan and preflight
 
@@ -291,7 +287,7 @@ Before restart recovery is considered implemented, the system MUST:
 
 If the journal, snapshot or ownership proof is missing, inconsistent or corrupt, startup MUST NOT guess, delete targets or activate the system. It MUST preserve evidence and keep the affected generation unavailable pending manual repair.
 
-**Current assurance status:** restart-time reconciliation is not yet established by the current implementation or the AC-03.01 tests described in #862. An on-disk snapshot alone does not satisfy this section.
+**Current assurance status:** the restore-specific journal and fail-closed startup quarantine are now implemented on the #862 branch. An incomplete operation is recorded before publication; startup enumerates non-terminal journal rows and atomically transitions the associated provisioning/active generation and every reserved/active claim to `manual_repair`, then records the quarantine disposition. The affected system therefore fails the existing generation-state checks before a tenant context can be opened. Startup leaves target files and recovery snapshots untouched; it does not automatically roll back or resume an interrupted operation. This is a safe manual-repair disposition, not automatic crash recovery. The journal/reconciler and process-termination behaviour still require local macOS verification and hard-kill tests.
 
 ## 10. Idempotency and acknowledgement
 
@@ -337,12 +333,13 @@ These are implementation components, not proof of full protocol conformance.
 
 Known outstanding assurance/design work:
 
-1. Durable restore-operation journal and startup reconciliation for process interruption/restart.
-2. Hard-termination tests at each durable phase boundary.
+1. Hard-termination tests at each durable phase boundary, proving a fresh Catalog process quarantines the incomplete generation before tenant access.
+2. Verify journal phase ordering and crash windows for both restore modes on supported filesystems.
 3. Full verification of restore-as-new cleanup disposition, including unowned-resource preservation and manual-repair fencing.
 4. Confirmation that rollback restores every required metadata and filesystem attribute, including the agreed mode/permission contract.
 5. Explicit successful-operation recovery-material retention and cleanup policy.
 6. End-to-end evidence mapped to each failure-matrix row.
+7. Automatic rollback/resume after restart remains intentionally unimplemented; current safe disposition is durable manual-repair quarantine.
 
 Do not mark #862 or the protocol complete until its in-scope requirements and evidence are satisfied. Broader adoption by other Catalog lifecycle operations requires separately scoped work.
 
