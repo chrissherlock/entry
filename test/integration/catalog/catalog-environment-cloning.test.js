@@ -711,6 +711,15 @@ test('clone-as-new rolls back owned targets and tombstones published identities 
         0,
         'all failed target module identities must be tombstoned'
       );
+      const failedGenerationRow = catalog.catalogDb.prepare(
+        'SELECT generation_id AS generationId, lifecycle_state FROM catalog_path_generations WHERE erp_guid = ?'
+      ).get(failedIdentity.erp_guid);
+      assert.equal(failedGenerationRow.lifecycle_state, 'retired');
+      const failedGeneration = catalog.pathReservations.read({
+        generationId: failedGenerationRow.generationId,
+        erpGuid: failedIdentity.erp_guid,
+      });
+      assert.ok(failedGeneration.claims.every((claim) => claim.state === 'released'));
       trace(mode, 'assert-filesystem-rollback-start');
       assert.deepEqual(fs.readdirSync(catalog.systemsDir).sort(), beforeSystemFiles);
       assert.deepEqual(fs.readdirSync(path.join(tmpDir, 'erps')).sort(), beforeErpDirectories);
