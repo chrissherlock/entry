@@ -1,9 +1,9 @@
 /**
  * Schema-v1 permanent Catalog ERP/module identity registries.
  *
- * This module deliberately does not backfill or invoke itself during startup.
- * The caller must first complete the read-only legacy preflight, then perform
- * verified inserts and this schema installation in one migration transaction.
+ * Table creation, guard installation and verified backfill are separate so
+ * the migration can create registries, populate verified identities, rebuild
+ * operational tables with foreign keys, then restore operational triggers.
  */
 
 const MODULE_TYPES = [
@@ -13,22 +13,23 @@ const MODULE_TYPES = [
 
 const MODULE_TYPE_SQL = MODULE_TYPES.map((value) => `'${value}'`).join(', ');
 
-/**
- * Install permanent identity tables and database-enforced lifecycle rules.
- * Must be called inside the caller's migration transaction, after verified
- * identity backfill rows have been inserted.
- *
- * Operational-row guards are triggers because the existing operational tables
- * are not yet rebuilt with the approved composite foreign keys.
- *
- * @param {import('node:sqlite').DatabaseSync} db
- */
-export function installCatalogIdentityRegistrySchemaV1(db) {
+function assertDatabase(db) {
   if (!db || typeof db.exec !== 'function') {
     throw new TypeError('A Catalog SQLite database connection is required.');
   }
+}
 
+/**
+ * Create the permanent identity tables and a dedicated version marker table.
+ * The caller owns the transaction and must backfill before operational guards
+ * are installed.
+ *
+ * @param {import('node:sqlite').DatabaseSync} db
+ */
+export function createCatalogIdentityRegistryTablesV1(db) {
+  assertDatabase(db);
   db.exec(`
+
     CREATE TABLE catalog_erp_identities (
       erp_guid TEXT PRIMARY KEY COLLATE NOCASE,
       created_at TEXT NOT NULL,
@@ -62,12 +63,23 @@ export function installCatalogIdentityRegistrySchemaV1(db) {
     CREATE INDEX idx_catalog_module_identities_erp
       ON catalog_module_identities(erp_guid);
 
-    CREATE TABLE IF NOT EXISTS catalog_schema_migrations (
+    CREATE TABLE catalog_identity_schema_migrations (
       version INTEGER PRIMARY KEY,
       name TEXT NOT NULL UNIQUE,
       applied_at TEXT NOT NULL
     );
+  `);
+}
 
+/**
+ * Install immutable-history, lifecycle and operational-row matching triggers.
+ * Call after verified backfill and after operational-table FK rebuilds.
+ *
+ * @param {import('node:sqlite').DatabaseSync} db
+ */
+export function installCatalogIdentityRegistryGuardsV1(db) {
+  assertDatabase(db);
+  db.exec(`
     CREATE TRIGGER trg_catalog_erp_identity_insert_once
     BEFORE INSERT ON catalog_erp_identities
     WHEN EXISTS (
@@ -218,6 +230,17 @@ export function installCatalogIdentityRegistrySchemaV1(db) {
       SELECT RAISE(ABORT, 'Module identity is missing, mismatched or tombstoned');
     END;
   `);
+}
+
+/**
+ * Convenience installer for isolated schema tests. Production migration code
+ * uses the two explicit phases above so backfill/rebuild ordering is visible.
+ *
+ * @param {import('node:sqlite').DatabaseSync} db
+ */
+export function installCatalogIdentityRegistrySchemaV1(db) {
+  createCatalogIdentityRegistryTablesV1(db);
+  installCatalogIdentityRegistryGuardsV1(db);
 }
 
 export const CATALOG_IDENTITY_SCHEMA_V1_MODULE_TYPES = Object.freeze([...MODULE_TYPES]);
