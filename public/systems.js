@@ -1797,8 +1797,16 @@ els.pipeWizForm?.addEventListener('submit', async (e) => {
       const targetEnvironments = getSelectedPipelineTargetEnvs(srcEnvLower);
       const cloneMode = els.pwCloneMode.value;
       const selectedUserIds = getSelectedMigrationUserIds(document.getElementById('pw-users-list'));
-      const userPasswordMode = document.getElementById('pw-user-pw-mode')?.value || 'preserve_force_change';
-      const disableMigratedUntilConfirmed = Boolean(document.getElementById('pw-disable-until-confirmed')?.checked);
+      const bootstrapAdminUsername = els.pwBootstrapAdminUser?.value.trim() || '';
+      const bootstrapAdminPassword = els.pwSandboxPass?.value || '';
+      if (targetEnvironments.length > 0 &&
+          (bootstrapAdminUsername.length < 3 || bootstrapAdminUsername.length > 80 || /\\s/.test(bootstrapAdminUsername))) {
+        throw new Error('Bootstrap administrator username must be 3–80 characters with no spaces.');
+      }
+      if (targetEnvironments.length > 0 &&
+          (bootstrapAdminPassword.length < 8 || bootstrapAdminPassword.length > 128)) {
+        throw new Error('Bootstrap administrator password must be 8–128 characters long.');
+      }
       let confirmUnmaskedData = false;
       if (cloneMode === 'full_unmasked' && targetEnvironments.length > 0) {
         const srcEnv = srcEnvLower.toUpperCase();
@@ -1822,9 +1830,8 @@ els.pipeWizForm?.addEventListener('submit', async (e) => {
           cloneMode,
           confirmUnmaskedData,
           selectedUserIds,
-          userPasswordMode,
-          disableMigratedUntilConfirmed,
-          sandboxPassword: els.pwSandboxPass.value,
+          prodAdminUsername: bootstrapAdminUsername || 'bootstrap-admin',
+          sandboxPassword: bootstrapAdminPassword,
         }),
       });
     }
