@@ -267,3 +267,51 @@ test('Catalog startup quarantines a hard-interrupted restore before tenant conte
   assert.equal(result.contextOpened, false);
   assert.match(result.contextError, /manual repair|generation|claim|reservation/i);
 });
+
+
+test('startup records verified restore-as-new cleanup when retirement preceded journal completion', () => {
+  const fixture = createFixture();
+  const journal = createCatalogRestoreOperationJournal(fixture.db);
+  journal.create({ ...record(), mode: 'restore_as_new' });
+  journal.advance(record().operationId, 'publishing');
+  const proof = {
+    proofId: 'provision-rollback:generation-1',
+    evidenceRef: 'catalog-provisioning-rollback:generation-1',
+    verifiedAt: '2026-12-26T00:00:00.000Z',
+    outcome: 'removed',
+    verifiedClaimIds: ['claim-1', 'claim-2'],
+  };
+  fixture.db.prepare(
+    "UPDATE catalog_path_generations SET lifecycle_state = 'retired', terminal_metadata_json = ? WHERE generation_id = ?"
+  ).run(JSON.stringify({ provisioningRollback: proof }), 'generation-1');
+  fixture.db.prepare(
+    "UPDATE catalog_path_claims SET claim_state = 'released' WHERE generation_id = ?"
+  ).run('generation-1');
+
+  const reconciled = journal.reconcileIncomplete();
+  assert.equal(reconciled.length, 1);
+  assert.equal(reconciled[0].disposition, 'cleanup_verified_before_journal_terminal');
+  assert.equal(journal.listIncomplete().length, 0);
+  assert.equal(fixture.db.prepare(
+    'SELECT phase FROM catalog_restore_operations WHERE operation_id = ?'
+  ).get(record().operationId).phase, 'rolled_back');
+});
+
+test('startup refuses a retired restore-as-new generation without complete cleanup proof', () => {
+  const fixture = createFixture();
+  const journal = createCatalogRestoreOperationJournal(fixture.db);
+  journal.create({ ...record(), mode: 'restore_as_new' });
+  journal.advance(record().operationId, 'publishing');
+  fixture.db.prepare(
+    "UPDATE catalog_path_generations SET lifecycle_state = 'retired' WHERE generation_id = ?"
+  ).run('generation-1');
+  fixture.db.prepare(
+    "UPDATE catalog_path_claims SET claim_state = 'released' WHERE generation_id = ?"
+  ).run('generation-1');
+
+  assert.throws(
+    () => journal.reconcileIncomplete(),
+    /lacks complete verified cleanup proof/,
+  );
+  assert.equal(journal.listIncomplete().length, 1);
+});
