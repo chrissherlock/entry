@@ -185,6 +185,10 @@ test('#20 Integration Identities: distinct principals, scope/ledger denial, self
       body: JSON.stringify({ reason: 'Re-enable approved connector after review' }),
     });
     assert.equal(deniedReactivate.status, 409);
+    const stillDisabledRes = await fetch(`${baseUrl}/integrations`, { headers: { Cookie: adminCookie } });
+    assert.equal(stillDisabledRes.status, 200);
+    const stillDisabledPayload = await stillDisabledRes.json();
+    assert.equal(stillDisabledPayload.integrations.find((i) => i.id === cmdInt.integration.id).isDisabled, true);
     const reactivateRes = await fetch(`${baseUrl}/integrations/${cmdInt.integration.id}/reactivate`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch', Cookie: adminCookie },
@@ -246,7 +250,13 @@ test('#20 Integration Identities: distinct principals, scope/ledger denial, self
     assert.equal(revokeAudit.details.operation, 'disable_integration_and_revoke_credentials');
     assert.equal(reactivateAudit.details.reason, 'Re-enable approved connector after review and secret rotation');
     assert.equal(reactivateAudit.details.confirmExternalReactivation, true);
+    assert.equal(reactivateAudit.details.operation, 'explicitly_confirmed_external_integration_reactivation');
     assert.equal(reactivateAudit.actorUsername, 'admin');
+    assert.equal(lifecycleLogs.filter((l) => l.action === 'integration.reactivate').length, 1);
+    const lifecycleAuditJson = JSON.stringify(lifecycleLogs);
+    assert.equal(lifecycleAuditJson.includes(cmdInt.token), false);
+    assert.equal(lifecycleAuditJson.includes(rot.token), false);
+    assert.equal(lifecycleAuditJson.includes(reactivated.token), false);
     assert.equal(tokenCreateAudit.details.reason, 'Provision token for approved reporting automation');
     assert.equal(tokenCreateAudit.details.operation, 'provision_service_token');
     assert.equal(tokenRevokeAudit.details.reason, 'Revoke token after reporting automation retirement');
