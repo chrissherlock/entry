@@ -644,6 +644,7 @@ els.resetTutorialsBtn?.addEventListener('click', async () => {
   try {
     const res = await api('/api/v1/catalog/tutorial/reset', {
       method: 'POST',
+      headers: { 'Idempotency-Key': crypto.randomUUID() },
       body: JSON.stringify({ signOut: false }),
     });
     const data = await api('/api/v1/catalog/systems');
@@ -653,7 +654,7 @@ els.resetTutorialsBtn?.addEventListener('click', async () => {
     renderPipelinesPanel();
     showFeedback(
       res.deletedCount > 0
-        ? `Reset ${res.deletedCount} tutorial database${res.deletedCount === 1 ? '' : 's'} (${(res.deletedNames || []).join(', ')}).`
+        ? `Committed reset for ${res.deletedCount} tutorial system${res.deletedCount === 1 ? '' : 's'} (${(res.deletedNames || []).join(', ')}); storage cleanup is pending.`
         : 'No tutorial databases were found to reset.',
       'ok'
     );
