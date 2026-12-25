@@ -4629,8 +4629,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       userPasswordMode: cleanPwMode,
       disableMigratedUntilConfirmed: Boolean(disableMigratedUntilConfirmed),
       pipelineId: effectivePipelineId,
-      devAdminUsername: String(devAdminUsername || 'admin').trim() || 'admin',
-      bootstrapAdminUsername: String(devAdminUsername || 'admin').trim() || 'admin',
+      bootstrapAdminUsername: String(devAdminUsername || 'bootstrap-admin').trim() || 'bootstrap-admin',
     };
     const existingOperation = scopedOperationKey
       ? pathReservations.readByOperationKey({ operationKey: scopedOperationKey, requestFingerprint })
