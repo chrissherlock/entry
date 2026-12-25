@@ -46,6 +46,7 @@ test('#23 Hybrid Module Architecture: registers external module, posts via sampl
       headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch', Cookie: adminCookie },
       body: JSON.stringify({
         name: 'Sample POS Runtime',
+        reason: 'Module architecture acceptance test requires a scoped POS principal.',
         capabilityTier: 'command',
         permissions: ['ledger.view', 'journal.create'],
         allowedLedgerIds: [1],

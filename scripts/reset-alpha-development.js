@@ -9,6 +9,7 @@ import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { DEFAULT_DATA_DIR, createCatalog } from '../src/models/catalog/catalog.js';
+import { applyCatalogErpIdentityMigrationV1 } from '../src/models/catalog/erp-identity-migration.js';
 
 const args = new Set(process.argv.slice(2));
 const includeProd = args.has('--include-prod');
@@ -93,6 +94,9 @@ fs.mkdirSync(dataDir, { recursive: true });
 
 const catalog = createCatalog(dataDir);
 try {
+  // The destructive reset has just created a new empty Catalog; initialise its
+  // identity registry before the default DEV system is registered.
+  applyCatalogErpIdentityMigrationV1(catalog.catalogDb);
   const system = catalog.createSystem({
     name: 'Development',
     currency: 'AUD',

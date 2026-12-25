@@ -91,6 +91,7 @@ test('Phase 7: Scoped service tokens authenticate, enforce scopes, and support r
         headers: authHeaders,
         body: JSON.stringify({
           name: 'read-only-ci',
+          reason: 'CI service token is required to verify scoped read-only authentication.',
           permissions: [readPerm],
         }),
       });
