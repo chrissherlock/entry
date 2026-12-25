@@ -234,6 +234,7 @@ test('rejects non-canonical module types and malformed owning ERP GUIDs', () => 
     insertSystem(db, 1, A);
     insertModule(db, 1, M1, 'not-a-guid', 'books');
     insertModule(db, 2, M2, A, 'unknown-module');
+    insertModule(db, 3, 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', A, 'BOOKS');
     const codes = inspectCatalogErpIdentityIntegrity(db).findings.map((finding) => finding.code);
     assert.ok(codes.includes('MODULE_ERP_GUID_INVALID'));
     assert.ok(codes.includes('MODULE_TYPE_INVALID'));
