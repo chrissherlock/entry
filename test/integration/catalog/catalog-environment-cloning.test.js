@@ -987,3 +987,84 @@ test('clone-as-new completes generation cleanup when an owned-file unlink initia
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+
+test('structure-only clone retains manual repair when an unclaimed owned module directory gains unowned content', async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-clone-rollback-module-dir-'));
+  const catalog = createCatalog(tmpDir, { skipAutoSeed: true });
+  try {
+    const source = catalog.createSystem({
+      name: 'Module Directory Rollback Source',
+      enabledModules: ['leases'],
+      provisionModulesNow: false,
+    });
+    const unrelated = catalog.createSystem({ name: 'Module Directory Rollback Unrelated', provisionModulesNow: false });
+    const unrelatedBefore = captureUnrelatedTenantState(catalog, tmpDir, unrelated);
+    const beforeSystemIds = catalog.listSystems({ includeArchived: true }).map((system) => system.id).sort();
+    const targetName = 'Module Directory Rollback Target';
+    const targetSlug = targetName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    const moduleDirectory = path.join(tmpDir, 'apps', 'leasing');
+    const unownedPath = path.join(moduleDirectory, 'unowned-after-preflight.txt');
+
+    catalog.catalogDb.exec(`
+      CREATE TRIGGER test_inject_structure_clone_activation_failure
+      BEFORE UPDATE OF lifecycle_state ON catalog_path_generations
+      WHEN NEW.lifecycle_state = 'active'
+      BEGIN
+        SELECT RAISE(ABORT, 'INJECTED_STRUCTURE_CLONE_ACTIVATION_FAILURE');
+      END;
+    `);
+
+    const originalRmdir = fs.rmdirSync;
+    let unownedContentInjected = false;
+    fs.rmdirSync = function (targetPath) {
+      if (!unownedContentInjected && path.resolve(String(targetPath)) === moduleDirectory) {
+        unownedContentInjected = true;
+        fs.writeFileSync(unownedPath, 'DO_NOT_DELETE');
+      }
+      return originalRmdir.call(this, targetPath);
+    };
+    try {
+      assert.throws(
+        () => catalog.cloneSystem(source.id, {
+          name: targetName,
+          cloneMode: 'structure_only',
+          devAdminUsername: 'clone-bootstrap',
+          devPassword: 'StructureCloneBootstrapPassword123',
+        }),
+        /INJECTED_STRUCTURE_CLONE_ACTIVATION_FAILURE/
+      );
+    } finally {
+      fs.rmdirSync = originalRmdir;
+    }
+
+    assert.equal(unownedContentInjected, true);
+    assert.equal(fs.readFileSync(unownedPath, 'utf8'), 'DO_NOT_DELETE');
+    assert.deepEqual(
+      catalog.listSystems({ includeArchived: true }).map((system) => system.id).sort(),
+      beforeSystemIds,
+    );
+    assertUnrelatedTenantUnchanged(catalog, tmpDir, unrelated, unrelatedBefore);
+
+    const generationRow = catalog.catalogDb.prepare(
+      'SELECT generation_id AS generationId, erp_guid AS erpGuid, lifecycle_state AS lifecycleState FROM catalog_path_generations ORDER BY rowid DESC LIMIT 1'
+    ).get();
+    assert.equal(generationRow.lifecycleState, 'manual_repair');
+    const generation = catalog.pathReservations.read({
+      generationId: generationRow.generationId,
+      erpGuid: generationRow.erpGuid,
+    });
+    assert.ok(generation.claims.every((claim) => claim.state === 'manual_repair'));
+    assert.equal(
+      catalog.catalogDb.prepare('SELECT lifecycle_state FROM catalog_erp_identities WHERE erp_guid = ?').get(generationRow.erpGuid).lifecycle_state,
+      'TOMBSTONED',
+    );
+    assert.equal(
+      catalog.catalogDb.prepare("SELECT COUNT(*) AS count FROM catalog_module_identities WHERE erp_guid = ? AND lifecycle_state != 'TOMBSTONED'").get(generationRow.erpGuid).count,
+      0,
+    );
+  } finally {
+    await catalog.closeAll();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
