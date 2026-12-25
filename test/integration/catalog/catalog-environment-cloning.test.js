@@ -822,9 +822,19 @@ test('clone-as-new preserves an unowned file and marks manual repair when attach
     );
     assert.equal(catalog.listSystems({ includeArchived: true }).length, 1);
     const repairGeneration = catalog.catalogDb.prepare(
-      "SELECT lifecycle_state FROM catalog_path_generations WHERE lifecycle_state = 'manual_repair' ORDER BY rowid DESC LIMIT 1"
+      "SELECT generation_id AS generationId, erp_guid AS erpGuid, lifecycle_state FROM catalog_path_generations WHERE lifecycle_state = 'manual_repair' ORDER BY rowid DESC LIMIT 1"
     ).get();
     assert.equal(repairGeneration?.lifecycle_state, 'manual_repair');
+    assert.equal(
+      catalog.catalogDb.prepare('SELECT lifecycle_state FROM catalog_erp_identities WHERE erp_guid = ?').get(repairGeneration.erpGuid).lifecycle_state,
+      'TOMBSTONED',
+      'failed clone ERP identity must be tombstoned even when unowned content requires manual repair',
+    );
+    assert.equal(
+      catalog.catalogDb.prepare("SELECT COUNT(*) AS count FROM catalog_module_identities WHERE erp_guid = ? AND lifecycle_state != 'TOMBSTONED'").get(repairGeneration.erpGuid).count,
+      0,
+      'failed clone module identities must be tombstoned even when unowned content requires manual repair',
+    );
     assertUnrelatedTenantUnchanged(catalog, tmpDir, unrelated, unrelatedBefore);
   } finally {
     await catalog.closeAll();
