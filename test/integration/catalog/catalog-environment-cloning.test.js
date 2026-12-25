@@ -658,3 +658,67 @@ test('clone-as-new preserves an unowned file and marks manual repair when attach
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+
+test('clone-as-new cleans target-allocation and Books-publication failures before identity publication', async (t) => {
+  for (const failurePoint of ['target-allocation', 'books-publication']) {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), `entry-clone-rollback-early-${failurePoint}-`));
+    const catalog = createCatalog(tmpDir, { skipAutoSeed: true });
+    const targetName = `Clone Early Failure ${failurePoint}`;
+    const targetSlug = targetName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    try {
+      const source = catalog.createSystem({ name: `Clone Early Source ${failurePoint}`, provisionModulesNow: false });
+      const beforeSystems = catalog.listSystems({ includeArchived: true }).map((system) => system.id).sort();
+      const beforeSystemFiles = fs.readdirSync(catalog.systemsDir).sort();
+      const beforeErpDirectories = fs.readdirSync(path.join(tmpDir, 'erps')).sort();
+      const beforeIdentityCounts = {
+        erp: catalog.catalogDb.prepare('SELECT COUNT(*) AS count FROM catalog_erp_identities').get().count,
+        modules: catalog.catalogDb.prepare('SELECT COUNT(*) AS count FROM catalog_module_identities').get().count,
+      };
+      let injected = false;
+      const originalMkdir = fs.mkdirSync;
+      const originalCopy = fs.copyFileSync;
+      if (failurePoint === 'target-allocation') {
+        fs.mkdirSync = function (targetPath, options) {
+          if (!injected && path.resolve(String(targetPath)) === path.join(tmpDir, 'systems', targetSlug)) {
+            injected = true;
+            throw new Error('INJECTED_CLONE_TARGET_ALLOCATION_FAILURE');
+          }
+          return originalMkdir.call(this, targetPath, options);
+        };
+      } else {
+        fs.copyFileSync = function (sourcePath, targetPath, flags) {
+          if (!injected && path.resolve(String(targetPath)) === path.join(tmpDir, 'systems', `${targetSlug}.db`)) {
+            injected = true;
+            throw new Error('INJECTED_CLONE_BOOKS_PUBLICATION_FAILURE');
+          }
+          return originalCopy.call(this, sourcePath, targetPath, flags);
+        };
+      }
+      try {
+        assert.throws(
+          () => catalog.cloneSystem(source.id, {
+            name: targetName,
+            cloneMode: 'deidentified',
+            devPassword: 'CloneEarlyFailurePassword123',
+          }),
+          new RegExp(`INJECTED_CLONE_${failurePoint === 'target-allocation' ? 'TARGET_ALLOCATION' : 'BOOKS_PUBLICATION'}_FAILURE`)
+        );
+      } finally {
+        fs.mkdirSync = originalMkdir;
+        fs.copyFileSync = originalCopy;
+      }
+      assert.equal(injected, true);
+      assert.deepEqual(catalog.listSystems({ includeArchived: true }).map((system) => system.id).sort(), beforeSystems);
+      assert.deepEqual(fs.readdirSync(catalog.systemsDir).sort(), beforeSystemFiles);
+      assert.deepEqual(fs.readdirSync(path.join(tmpDir, 'erps')).sort(), beforeErpDirectories);
+      assert.deepEqual({
+        erp: catalog.catalogDb.prepare('SELECT COUNT(*) AS count FROM catalog_erp_identities').get().count,
+        modules: catalog.catalogDb.prepare('SELECT COUNT(*) AS count FROM catalog_module_identities').get().count,
+      }, beforeIdentityCounts);
+    } finally {
+      await catalog.closeAll();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  }
+});
