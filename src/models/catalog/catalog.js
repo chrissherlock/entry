@@ -2856,7 +2856,14 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const directoryRoles = new Set(['system-directory', 'attachments-directory', 'erp-directory']);
     const ownedFiles = new Set(createdFiles.map((target) => path.resolve(target)));
     const ownedDirectories = new Set(createdDirectories.map((target) => path.resolve(target)));
-    for (const claim of generation?.claims ?? []) {
+    const claimsForCleanup = [...(generation?.claims ?? [])].sort((left, right) => {
+      const leftIsDirectory = directoryRoles.has(left.targetRole);
+      const rightIsDirectory = directoryRoles.has(right.targetRole);
+      if (leftIsDirectory !== rightIsDirectory) return Number(leftIsDirectory) - Number(rightIsDirectory);
+      if (leftIsDirectory && rightIsDirectory) return right.relativePath.length - left.relativePath.length;
+      return 0;
+    });
+    for (const claim of claimsForCleanup) {
       let absolutePath;
       try {
         absolutePath = resolveCatalogStoragePath(resolvedDataDir, claim.relativePath);
