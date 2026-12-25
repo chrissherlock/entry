@@ -6021,12 +6021,14 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         expectedObjectType: directoryRoles.has(row.targetRole) ? 'directory' : 'file',
         pathFingerprint: row.pathFingerprint,
       };
-    }).sort((a, b) =>
-      a.targetRole.localeCompare(b.targetRole) ||
-      (a.moduleGuid === null ? -1 : b.moduleGuid === null ? 1 : a.moduleGuid.localeCompare(b.moduleGuid)) ||
-      (a.moduleType === null ? -1 : b.moduleType === null ? 1 : a.moduleType.localeCompare(b.moduleType)) ||
-      a.claimId.localeCompare(b.claimId)
-    );
+    }).sort((a, b) => {
+      const compareNullable = (left, right) =>
+        left === right ? 0 : left === null ? -1 : right === null ? 1 : left.localeCompare(right);
+      return a.targetRole.localeCompare(b.targetRole) ||
+        compareNullable(a.moduleGuid, b.moduleGuid) ||
+        compareNullable(a.moduleType, b.moduleType) ||
+        a.claimId.localeCompare(b.claimId);
+    });
     if (entries.length !== new Set(entries.map((entry) => entry.claimId)).size) {
       throw new LedgerError('The #660 generation contains duplicate cleanup claim identities.', 409, 'CLEANUP_MANIFEST_DUPLICATE');
     }
