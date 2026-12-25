@@ -52,7 +52,7 @@ test('Issue #81: backupSystemDatabase and restoreSystemFromZip preserve erp.db a
     // Restore as a brand-new system (Mode B)
     const restored = catalog.restoreSystemFromZip(
       backup.buffer,
-      { nameOverride: 'Acme Restored Copy' },
+      { operation: 'restore_as_new', nameOverride: 'Acme Restored Copy' },
       'admin'
     );
     assert.equal(restored.mode, 'new');
