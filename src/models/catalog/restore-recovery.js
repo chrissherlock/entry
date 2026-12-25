@@ -52,7 +52,7 @@ function inventoryDirectory(rootPath) {
       const stat = fs.lstatSync(absolutePath);
       if (stat.isSymbolicLink()) throw new Error('Restore recovery source contains a symbolic link: ' + absolutePath);
       if (stat.isDirectory()) {
-        entries.push({ kind: 'directory', relativePath: relative.split(path.sep).join('/') });
+        entries.push({ kind: 'directory', relativePath: relative.split(path.sep).join('/'), mode: stat.mode & 0o7777 });
         visit(absolutePath, relative);
       } else if (stat.isFile()) {
         entries.push({
@@ -60,6 +60,7 @@ function inventoryDirectory(rootPath) {
           relativePath: relative.split(path.sep).join('/'),
           size: stat.size,
           sha256: sha256(absolutePath),
+          mode: stat.mode & 0o7777,
         });
       } else {
         throw new Error('Restore recovery source contains a non-regular filesystem object: ' + absolutePath);
@@ -173,11 +174,13 @@ export function createAndVerifyRestoreRecoverySnapshot({ plan, metadata = plan?.
           record.state = 'present';
           record.size = fs.statSync(recoveryPath).size;
           record.sha256 = sha256(recoveryPath);
+          record.mode = sourceStat.mode & 0o7777;
         } else {
           if (!sourceStat.isDirectory()) throw new Error('Restore recovery directory target is not a directory: ' + destination.targetPath);
           fs.mkdirSync(path.dirname(recoveryPath), { recursive: true, mode: 0o700 });
           copyDirectory(destination.targetPath, recoveryPath);
           record.state = 'present';
+          record.mode = sourceStat.mode & 0o7777;
           record.entries = inventoryDirectory(destination.targetPath);
         }
       }
@@ -327,7 +330,8 @@ export function restoreRestoreRecoverySnapshot(snapshot, {
     const current = assertSafeTarget(record.targetPath);
     if (record.state === 'absent') {
       if (current) {
-        mutate(() => fs.rmSync(record.targetPath, { recursive: current.isDirectory(), force: true }));
+        if (current.isDirectory()) mutate(() => fs.rmdirSync(record.targetPath));
+        else mutate(() => fs.unlinkSync(record.targetPath));
       }
       continue;
     }
@@ -341,6 +345,7 @@ export function restoreRestoreRecoverySnapshot(snapshot, {
       mutate(() => fs.copyFileSync(record.recoveryPath, temporaryPath, fs.constants.COPYFILE_EXCL));
       try {
         mutate(() => fs.renameSync(temporaryPath, record.targetPath));
+        mutate(() => fs.chmodSync(record.targetPath, record.mode));
       } catch (error) {
         try { mutate(() => fs.rmSync(temporaryPath, { force: true })); } catch { /* preserve rename failure; caller fences uncertain rollback */ }
         throw error;
@@ -352,9 +357,46 @@ export function restoreRestoreRecoverySnapshot(snapshot, {
       if (current && !current.isDirectory()) {
         throw new Error('Restore rollback directory target has an unexpected filesystem type: ' + record.targetPath);
       }
-      if (current) mutate(() => fs.rmSync(record.targetPath, { recursive: true, force: true }));
       ensureSafeParent(record.targetPath);
-      mutate(() => copyDirectory(record.recoveryPath, record.targetPath));
+      if (!current) mutate(() => fs.mkdirSync(record.targetPath, { mode: 0o700 }));
+      // Merge the verified prior inventory without recursively deleting the
+      // live tree. Unknown entries may be operator-owned; preserve them and
+      // let exact post-restore verification fail closed if any remain.
+      const directoryEntries = record.entries.filter((entry) => entry.kind === 'directory')
+        .sort((a, b) => a.relativePath.split('/').length - b.relativePath.split('/').length);
+      for (const entry of directoryEntries) {
+        const destination = path.join(record.targetPath, ...entry.relativePath.split('/'));
+        const existing = assertSafeTarget(destination);
+        if (existing && !existing.isDirectory()) {
+          throw new Error('Restore rollback directory entry has an unexpected filesystem type: ' + destination);
+        }
+        if (!existing) mutate(() => fs.mkdirSync(destination, { mode: 0o700 }));
+      }
+      for (const entry of record.entries.filter((item) => item.kind === 'file')) {
+        const source = path.join(record.recoveryPath, ...entry.relativePath.split('/'));
+        const destination = path.join(record.targetPath, ...entry.relativePath.split('/'));
+        const existing = assertSafeTarget(destination);
+        if (existing && !existing.isFile()) {
+          throw new Error('Restore rollback file entry has an unexpected filesystem type: ' + destination);
+        }
+        const temporaryPath = destination + '.restore-recovery-' + crypto.randomUUID();
+        mutate(() => fs.copyFileSync(source, temporaryPath, fs.constants.COPYFILE_EXCL));
+        try {
+          mutate(() => fs.renameSync(temporaryPath, destination));
+          mutate(() => fs.chmodSync(destination, entry.mode));
+        } catch (error) {
+          try { mutate(() => fs.rmSync(temporaryPath, { force: true })); } catch { /* preserve original failure */ }
+          throw error;
+        }
+      }
+      // Apply directory modes deepest-first so restrictive parent modes do not
+      // prevent restoration of descendants.
+      for (const entry of [...directoryEntries].sort((a, b) =>
+        b.relativePath.split('/').length - a.relativePath.split('/').length
+      )) {
+        mutate(() => fs.chmodSync(path.join(record.targetPath, ...entry.relativePath.split('/')), entry.mode));
+      }
+      mutate(() => fs.chmodSync(record.targetPath, record.mode));
       continue;
     }
     throw new Error('Restore recovery snapshot contains an unsupported rollback record.');
