@@ -2953,6 +2953,38 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const enabledModulesJson = JSON.stringify([...enabledModuleSet]);
 
     const newId = runInTransaction(catalogDb, () => {
+      const registryTables = ['catalog_erp_identities', 'catalog_module_identities'].filter((table) =>
+        catalogDb.prepare("SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = ?").get(table)
+      );
+      if (registryTables.length !== 2) {
+        throw new LedgerError('Catalog ERP identity migration #648 must be applied before restore-as-new registration.', 409, 'RESTORE_IDENTITY_REGISTRY_UNAVAILABLE');
+      }
+      const moduleGuidsByType = provisioningReservation.moduleGuidsByType || {};
+      const reservedModuleGuidSet = new Set();
+      for (const moduleType of ERP_MODULE_TYPES) {
+        const moduleGuid = String(moduleGuidsByType[moduleType] || '').trim().toLowerCase();
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(moduleGuid) ||
+            reservedModuleGuidSet.has(moduleGuid)) {
+          throw new LedgerError('Restore-as-new requires a complete, unique reserved module identity map.', 409, 'RESTORE_TARGET_IDENTITY_MAP_INVALID');
+        }
+        reservedModuleGuidSet.add(moduleGuid);
+      }
+      const sequence = catalogDb.prepare(
+        "SELECT seq FROM sqlite_sequence WHERE name = 'systems'"
+      ).get();
+      const maximum = catalogDb.prepare('SELECT COALESCE(MAX(id), 0) AS maximum FROM systems').get();
+      const expectedSystemId = Math.max(Number(sequence?.seq || 0), Number(maximum?.maximum || 0)) + 1;
+      const identityCreatedAt = utcNowIso();
+      catalogDb.prepare(
+        "INSERT INTO catalog_erp_identities (erp_guid, created_at, lifecycle_state, tombstoned_at, origin_system_id) VALUES (?, ?, 'ACTIVE', NULL, ?)"
+      ).run(provisioningReservation.erpGuid, identityCreatedAt, expectedSystemId);
+      const insertModuleIdentity = catalogDb.prepare(
+        "INSERT INTO catalog_module_identities (module_guid, erp_guid, module_type, created_at, lifecycle_state, tombstoned_at) VALUES (?, ?, ?, ?, 'ACTIVE', NULL)"
+      );
+      for (const moduleType of ERP_MODULE_TYPES) {
+        insertModuleIdentity.run(moduleGuidsByType[moduleType], provisioningReservation.erpGuid, moduleType, identityCreatedAt);
+      }
+
       const info = catalogDb.prepare(
         `INSERT INTO systems (
           slug, name, db_filename, attachments_dirname, currency, accounting_method,
@@ -2981,6 +3013,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         enabledModulesJson
       );
       const id = Number(info.lastInsertRowid);
+      if (id !== expectedSystemId) {
+        throw new LedgerError('Restore-as-new system identity registration sequence changed during commit.', 409, 'RESTORE_SYSTEM_ID_SEQUENCE_CHANGED');
+      }
       const sysRow = catalogDb.prepare('SELECT * FROM systems WHERE id = ?').get(id);
       ensureSystemErpRegistration(sysRow, {
         pathGenerationId: generation.generationId,
