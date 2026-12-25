@@ -5,6 +5,51 @@ import os from 'node:os';
 import path from 'node:path';
 import { createTestCatalog as createCatalog } from '../../helpers/catalog-identity.js';
 
+
+function assertFreshRegisteredIdentity(catalog, source, target) {
+  assert.notEqual(target.erpGuid, source.erpGuid, 'new tenant must receive a fresh ERP GUID');
+  const sourceErp = catalog.catalogDb.prepare(
+    'SELECT erp_guid, lifecycle_state, origin_system_id FROM catalog_erp_identities WHERE erp_guid = ?'
+  ).get(source.erpGuid);
+  const targetErp = catalog.catalogDb.prepare(
+    'SELECT erp_guid, lifecycle_state, origin_system_id FROM catalog_erp_identities WHERE erp_guid = ?'
+  ).get(target.erpGuid);
+  assert.deepEqual(sourceErp, {
+    erp_guid: source.erpGuid,
+    lifecycle_state: 'ACTIVE',
+    origin_system_id: source.id,
+  });
+  assert.equal(targetErp?.lifecycle_state, 'ACTIVE');
+  assert.equal(targetErp?.origin_system_id, target.id);
+
+  const sourceModules = catalog.catalogDb.prepare(
+    'SELECT module_type, module_guid, lifecycle_state FROM catalog_module_identities WHERE erp_guid = ? ORDER BY module_type'
+  ).all(source.erpGuid);
+  const targetModules = catalog.catalogDb.prepare(
+    'SELECT module_type, module_guid, lifecycle_state FROM catalog_module_identities WHERE erp_guid = ? ORDER BY module_type'
+  ).all(target.erpGuid);
+  assert.equal(targetModules.length, sourceModules.length, 'target must register every source module type');
+  assert.deepEqual(sourceModules.map((row) => row.module_type), targetModules.map((row) => row.module_type));
+  for (let index = 0; index < sourceModules.length; index += 1) {
+    assert.notEqual(
+      targetModules[index].module_guid,
+      sourceModules[index].module_guid,
+      `target ${targetModules[index].module_type} module GUID must be fresh`,
+    );
+    assert.equal(targetModules[index].lifecycle_state, 'ACTIVE');
+  }
+  assert.equal(
+    new Set(targetModules.map((row) => row.module_guid)).size,
+    targetModules.length,
+    'target module GUIDs must be unique',
+  );
+  assert.equal(
+    catalog.catalogDb.prepare('SELECT COUNT(*) AS count FROM catalog_erp_identities WHERE erp_guid = ?').get(source.erpGuid).count,
+    1,
+    'clone must not duplicate or replace the source ERP identity row',
+  );
+}
+
 function assertActivePathGeneration(catalog, system) {
   assert.ok(system.pathGenerationId, 'new systems must expose their immutable path-generation ID');
   const generation = catalog.pathReservations.read({
@@ -83,7 +128,7 @@ test('DEV/TEST/PROD environments, default system selection, and De-Identified vs
     assert.equal(devClone.system.environment, 'dev');
     const devGeneration = assertActivePathGeneration(catalog, devClone.system);
     assert.notEqual(devClone.system.pathGenerationId, prod.pathGenerationId);
-    assert.notEqual(devClone.system.erpGuid, prod.erpGuid);
+    assertFreshRegisteredIdentity(catalog, prod, devClone.system);
     assert.ok(devGeneration.claims.some((claim) => claim.relativePath === `apps/leasing/${devClone.system.slug}.db`));
     assert.equal(devClone.deidentifySummary.contactsScrubbed, 1);
     assert.equal(devClone.deidentifySummary.attachmentsStripped, 1);
@@ -119,6 +164,7 @@ test('DEV/TEST/PROD environments, default system selection, and De-Identified vs
     assert.equal(testClone.system.environment, 'test');
     assertActivePathGeneration(catalog, testClone.system);
     assert.notEqual(testClone.system.pathGenerationId, prod.pathGenerationId);
+    assertFreshRegisteredIdentity(catalog, prod, testClone.system);
     const testCtx = catalog.getSystemContext(testClone.system.slug);
     assert.equal(testCtx.db.prepare('SELECT COUNT(*) AS c FROM journal_entries').get().c, 0);
     assert.equal(testCtx.db.prepare('SELECT COUNT(*) AS c FROM contacts').get().c, 0);
