@@ -6613,9 +6613,17 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
   function restoreSystemFromZip(
     zipBuffer,
-    { nameOverride = '', overwriteSystemId = null, provisioningOperationKey = null } = {},
+    { operation = '', nameOverride = '', overwriteSystemId = null, provisioningOperationKey = null } = {},
     actorUsername = 'admin'
   ) {
+    const requestedOperation = String(operation || '').trim().toLowerCase();
+    const hasOverwriteTarget = overwriteSystemId !== null && overwriteSystemId !== undefined &&
+      String(overwriteSystemId).trim() !== '';
+    if (!['restore_as_new', 'overwrite_same_tenant'].includes(requestedOperation) ||
+        (requestedOperation === 'restore_as_new' && hasOverwriteTarget) ||
+        (requestedOperation === 'overwrite_same_tenant' && !hasOverwriteTarget)) {
+      throw new LedgerError('Select an explicit restore_as_new or overwrite_same_tenant operation with a compatible target.', 400, 'RESTORE_OPERATION_INVALID');
+    }
     const entries = parseZipBuffer(zipBuffer);
 
     // Separate primary Books .db file from optional erp/erp.db and apps/<mod>.db files
