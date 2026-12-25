@@ -114,6 +114,19 @@ These are acceptance gates, **not child-issue status checkboxes**. Keep child is
 
 For substantial issues, maintain exactly one `## Live granular acceptance-gate progress` section in the main issue description, immediately after Acceptance criteria and before Current status. The issue body owns both stable AC group/sub-gate IDs, wording and acceptance conditions, and the live section's mutable status/evidence dashboard. The section records every sub-gate's live status, exact evidence, blockers, deferred/approved-N/A disposition, overall meter and per-group counts. Use statuses such as NOT STARTED, IN PROGRESS, IMPLEMENTED / UNVERIFIED, VERIFICATION PENDING, BLOCKED and VERIFIED. Only VERIFIED execution gates with their required evidence count in the numerator. Recalculate the denominator after additions, splits, merges or approved retirement; exclude reporting-governance gates from their own meter. A group checkbox remains unchecked until all required sub-gates are VERIFIED and the group outcome is accepted. Update Acceptance criteria and the in-description progress section together whenever the acceptance contract or evidence changes; do not create a separate progress comment or duplicate dashboard.
 
+
+
+### Acceptance-criteria checkbox synchronisation and closure gate (mandatory)
+
+The Acceptance criteria checklist and live progress dashboard are separate views of the same acceptance contract. Keep them synchronised throughout execution, not merely at closure.
+
+- Whenever gate evidence or disposition changes, update its AC checkbox and progress row in the same work session. Check a granular gate only when it is VERIFIED with required evidence. Check a group only when all required in-scope sub-gates are VERIFIED and the group outcome is reviewed and accepted.
+- Before marking implementation complete or closing an issue, compare every group and granular checkbox against its progress row and evidence. Tick every verified and accepted criterion; leave incomplete, blocked, pending, deferred or unsupported criteria unchecked and explain their disposition. A VERIFIED row with an unchecked corresponding AC checkbox is a documentation defect that must be corrected.
+- Do not infer acceptance from a merged PR, closed child issue, unrelated passing CI, progress percentage or closure status. Never tick deferred or excluded criteria as complete.
+- Reconcile the separate Child issues checklist independently: check a child only when it is closed and its immediate parent has reviewed and accepted its deliverable. Do not confuse child-status checkboxes with AC checkboxes.
+- Re-fetch the updated issue and inspect the final Markdown. Confirm the AC checkboxes, progress evidence, current status, closure summary and parent child checklist agree. If any mismatch remains, do not declare closure complete.
+
+This gate applies to substantial issues with a progress dashboard and small issues without one. The progress table alone is never proof that the visible acceptance checklist has been maintained.
 Before editing an issue, inspect whether it already has these two checkbox levels. Convert flat acceptance lists into stable hierarchical groups and granular sub-gates where the work warrants it, preserving valid criteria, IDs, evidence and scope. Do not manufacture or artificially subdivide gates to inflate progress.
 
 ---
