@@ -355,7 +355,7 @@ export function createCatalogRouter(deps) {
         securityDisposition: 'credential sanitisation and fresh bootstrap provisioning remain pending; copied credential material is not authorised for use',
         requiredCredentialActions: [
           'ensure copied sessions and refresh-token state cannot authenticate',
-          'invalidate copied API/service bearer credentials before activation',
+          'invalidate copied API/service access credentials before activation',
           'discard copied password hashes and keep copied accounts disabled until fresh bootstrap provisioning',
           'keep integration and webhook secrets disabled until freshly provisioned and verified',
         ],
@@ -548,13 +548,13 @@ export function createCatalogRouter(deps) {
           requiredCredentialActions: operation === 'overwrite_same_tenant'
             ? [
                 'invalidate target sessions and refresh-token state at the restore boundary',
-                'exclude archived API/service bearer credentials and retain target-side credential authority',
-                'revoke or rotate affected target bearer credentials',
+                'exclude archived API/service access credentials and retain target-side credential authority',
+                'revoke or rotate affected target-issued access credentials',
                 'keep integrations and webhook secrets disabled pending fresh provisioning and verification',
               ]
             : [
                 'ensure copied sessions and refresh-token state cannot authenticate',
-                'invalidate copied API/service bearer credentials before activation',
+                'invalidate copied API/service access credentials before activation',
                 'discard copied password hashes and keep copied accounts disabled until fresh bootstrap provisioning',
                 'keep integration and webhook secrets disabled until freshly provisioned and verified',
               ],
