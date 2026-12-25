@@ -271,7 +271,7 @@ test('Issue #780: destructive cleanup rejects a trust manifest that omits planne
     rejectManifest = true;
 
     assert.throws(
-      () => catalog.deleteSystem(sys.id, 'admin'),
+      () => catalog.deleteSystem(sys.id, 'admin', { actor: catalogAdminActor('admin') }),
       /does not exactly cover the immutable cleanup plan/
     );
     assert.ok(catalog.getSystemById(sys.id), 'Catalog row must remain after incomplete manifest rejection');
@@ -304,7 +304,7 @@ test('Issue #780: cleanup explicitly classifies only known optional targets and 
     });
     const sys = catalog.createSystem({ name: 'Optional Target Corp', provisionModulesNow: false }, 'admin');
     const dbPath = path.join(dataDir, 'systems', sys.dbFilename);
-    catalog.deleteSystem(sys.id, 'admin');
+    catalog.deleteSystem(sys.id, 'admin', { actor: catalogAdminActor('admin') });
 
     assert.equal(auditCalls, 3, 'initial preflight, pre-delete revalidation and fenced post-close revalidation must all run');
     assert.ok(capturedTargets.includes(dbPath));
@@ -339,7 +339,7 @@ test('Issue #783: failed pre-delete trust revalidation aborts deletion before Ca
     });
     const sys = catalog.createSystem({ name: 'Refresh Guard Corp', provisionModulesNow: false }, 'admin');
     const dbPath = path.join(dataDir, 'systems', sys.dbFilename);
-    assert.throws(() => catalog.deleteSystem(sys.id, 'admin'), (error) => error === unsafe);
+    assert.throws(() => catalog.deleteSystem(sys.id, 'admin', { actor: catalogAdminActor('admin') }), (error) => error === unsafe);
     assert.equal(calls, 2);
     assert.ok(catalog.getSystemById(sys.id), 'Catalog row must remain');
     assert.ok(fs.existsSync(dbPath), 'Books database must remain');
@@ -450,7 +450,7 @@ test('Issue #780: production-required cleanup accepts only an exact auditor mani
       },
     });
     const sys = catalog.createSystem({ name: 'Exact Manifest Corp', provisionModulesNow: false }, 'admin');
-    const result = catalog.deleteSystem(sys.id, 'admin');
+    const result = catalog.deleteSystem(sys.id, 'admin', { actor: catalogAdminActor('admin') });
     assert.equal(result.deletedId, sys.id);
     assert.ok([...auditTargetSets.entries()].some(([key, count]) => JSON.parse(key).length > 1 && count >= 2), 'the same complete cleanup target set must be audited before and after context closure');
     assert.equal(catalog.getSystemById(sys.id), null);
@@ -488,7 +488,7 @@ test('Issue #780: production-required cleanup rejects a manifest that understate
     const sys = catalog.createSystem({ name: 'Optional Manifest Tamper Corp', provisionModulesNow: false }, 'admin');
     const dbPath = path.join(dataDir, 'systems', sys.dbFilename);
     assert.throws(
-      () => catalog.deleteSystem(sys.id, 'admin'),
+      () => catalog.deleteSystem(sys.id, 'admin', { actor: catalogAdminActor('admin') }),
       /does not exactly cover the immutable cleanup plan/
     );
     assert.ok(catalog.getSystemById(sys.id));
@@ -585,7 +585,7 @@ test('Issue #780 AC-32: malformed object-inspector attestation aborts cleanup be
 
     rejectedTarget = dbPath;
     assert.throws(
-      () => catalog.deleteSystem(sys.id, 'admin'),
+      () => catalog.deleteSystem(sys.id, 'admin', { actor: catalogAdminActor('admin') }),
       /did not explicitly verify the object/
     );
     assert.ok(catalog.getSystemById(sys.id), 'Catalog row must remain after inspector rejection');
@@ -612,7 +612,7 @@ test('Issue #780 AC-17: deleting one system preserves other systems in shared sa
     fs.writeFileSync(secondDb, 'second-system-module');
     fs.writeFileSync(`${secondDb}-wal`, 'second-system-wal');
 
-    catalog.deleteSystem(first.id, 'admin');
+    catalog.deleteSystem(first.id, 'admin', { actor: catalogAdminActor('admin') });
 
     assert.equal(fs.existsSync(firstDb), false, 'only the selected system module DB should be removed');
     assert.equal(fs.readFileSync(secondDb, 'utf8'), 'second-system-module');
@@ -650,7 +650,7 @@ test('Issue #783: deleteSystem cannot overtake an active restore-overwrite gener
     });
 
     assert.throws(
-      () => catalog.deleteSystem(system.id, 'admin'),
+      () => catalog.deleteSystem(system.id, 'admin', { actor: catalogAdminActor('admin') }),
       (error) => error.code === 'MUTATION_CLAIM_BUSY',
     );
     assert.ok(catalog.getSystemById(system.id), 'system row must remain when a restore claim is live');
@@ -661,7 +661,7 @@ test('Issue #783: deleteSystem cannot overtake an active restore-overwrite gener
     );
 
     catalog.pathReservations.releaseMutationClaim(restoreClaim);
-    catalog.deleteSystem(system.id, 'admin');
+    catalog.deleteSystem(system.id, 'admin', { actor: catalogAdminActor('admin') });
     assert.equal(catalog.getSystemById(system.id), null);
     assert.equal(
       catalog.pathReservations.read({ generationId: generation.generationId, erpGuid: generation.erpGuid }).lifecycleState,
@@ -860,7 +860,7 @@ test('deleteSystem rolls back its path-generation fence when Catalog deletion in
     `);
 
     assert.throws(
-      () => catalog.deleteSystem(system.id, 'admin'),
+      () => catalog.deleteSystem(system.id, 'admin', { actor: catalogAdminActor('admin') }),
       /simulated Catalog deletion-intent failure/,
     );
     assert.ok(catalog.getSystemById(system.id), 'system row must survive the failed intent transaction');
@@ -874,7 +874,7 @@ test('deleteSystem rolls back its path-generation fence when Catalog deletion in
     assert.ok(rolledBack.claims.every((claim) => claim.state === 'active'));
 
     catalog.catalogDb.exec(`DROP TRIGGER ${triggerName}`);
-    catalog.deleteSystem(system.id, 'admin');
+    catalog.deleteSystem(system.id, 'admin', { actor: catalogAdminActor('admin') });
     assert.equal(catalog.getSystemById(system.id), null);
     const retired = catalog.pathReservations.read({
       generationId: generation.generationId,
