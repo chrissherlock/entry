@@ -262,11 +262,13 @@ export function inspectCatalogErpIdentityIntegrity(catalogDb) {
 
 /**
  * Inspect an existing Catalog before its writable connection is opened.
- * A missing file is the only first-provisioning case. Existing but incomplete,
- * unreadable or conflicted databases fail closed without creating sidecars.
+ * Current schemas are audited immediately. Recognized legacy Catalog layouts
+ * that predate the identity-inspection columns are deferred to the second
+ * SELECT-only audit after schema-only upgrades and before any identity writes.
+ * Unrecognized, unreadable or conflicted databases fail closed.
  *
- * @returns {object|null} null for a genuinely absent Catalog; otherwise the
- * read-only integrity report.
+ * @returns {object|null} null for first provisioning or a recognized legacy
+ * layout requiring schema-only preparation; otherwise the read-only report.
  */
 export function inspectExistingCatalogBeforeWritableOpen(catalogDbPath) {
   // Atomically claim first provisioning. A separate existsSync() check leaves
