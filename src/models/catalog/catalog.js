@@ -8808,6 +8808,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         generationId: provisioningReservation.generationId,
         erpGuid,
         slug,
+        attachmentsDir,
       }));
       writeAttachments(restorePlan, {
         replaceExisting: false,
@@ -8821,6 +8822,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         generationId: provisioningReservation.generationId,
         erpGuid,
         slug,
+        attachmentsDir,
       }));
 
       // Books migrations, ledger naming and bootstrap credentials were completed
@@ -8839,6 +8841,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         generationId: provisioningReservation.generationId,
         erpGuid,
         slug,
+        attachmentsDir,
       }));
       restoreStage.cleanup();
 
@@ -8865,6 +8868,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         generationId: provisioningReservation.generationId,
         erpGuid,
         slug,
+        attachmentsDir,
       }));
 
       fencedProvisioningMutation(() => {
@@ -8883,6 +8887,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         generationId: provisioningReservation.generationId,
         erpGuid,
         slug,
+        attachmentsDir,
       }));
       // #660's activate transition is the atomic publication/activation
       // boundary: it succeeds only from this exact still-provisioning
