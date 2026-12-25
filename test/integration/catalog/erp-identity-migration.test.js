@@ -183,19 +183,19 @@ test('identity migration preserves all operational rows, child references, index
     }
     assert.equal(db.prepare('PRAGMA foreign_key_check').all().length, 0);
     assert.equal(
-      db.prepare("SELECT COUNT(*) AS count FROM pragma_foreign_key_list('systems') WHERE "table" = 'catalog_erp_identities'").get().count,
+      db.prepare("SELECT COUNT(*) AS count FROM pragma_foreign_key_list('systems') WHERE [table] = 'catalog_erp_identities'").get().count,
       1,
     );
     assert.equal(
-      db.prepare("SELECT COUNT(*) AS count FROM pragma_foreign_key_list('erp_modules') WHERE "table" = 'catalog_module_identities'").get().count,
+      db.prepare("SELECT COUNT(*) AS count FROM pragma_foreign_key_list('erp_modules') WHERE [table] = 'catalog_module_identities'").get().count,
       3,
     );
     assert.equal(
-      db.prepare("SELECT COUNT(*) AS count FROM pragma_foreign_key_list('change_packages') WHERE "table" = 'systems'").get().count,
+      db.prepare("SELECT COUNT(*) AS count FROM pragma_foreign_key_list('change_packages') WHERE [table] = 'systems'").get().count,
       1,
     );
     assert.equal(
-      db.prepare("SELECT COUNT(*) AS count FROM pragma_foreign_key_list('promotion_history') WHERE "table" = 'systems'").get().count,
+      db.prepare("SELECT COUNT(*) AS count FROM pragma_foreign_key_list('promotion_history') WHERE [table] = 'systems'").get().count,
       1,
     );
     assert.equal(db.prepare('SELECT COUNT(*) AS count FROM catalog_erp_identities').get().count, 1);
