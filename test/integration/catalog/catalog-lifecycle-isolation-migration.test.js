@@ -9,6 +9,7 @@ import { createDatabase } from '../../../src/models/ledger/db.js';
 import { createLedger, LedgerError } from '../../../src/models/ledger/ledger.js';
 import { createAuth } from '../../../src/models/auth/auth.js';
 import { createCatalog } from '../../../src/models/catalog/catalog.js';
+import { applyCatalogErpIdentityMigrationV1 } from '../../../src/models/catalog/erp-identity-migration.js';
 import { createCatalogMigrationOpener, openOrMigrateCatalog } from '../../../src/models/catalog/migrate-to-catalog.js';
 
 test('Database-Per-System Catalog: separate SQLite DBs, isolated users, catalog admin, backup, archive, delete, and lossless legacy migration', async () => {
@@ -19,6 +20,7 @@ test('Database-Per-System Catalog: separate SQLite DBs, isolated users, catalog 
   try {
     // 1. Test fresh Catalog with 2 separate SQLite databases
     cat = createCatalog(tmpDir, { seedDefaultAdmin: true });
+    applyCatalogErpIdentityMigrationV1(cat.catalogDb);
     const catLogin = cat.loginCatalogAdmin({ username: 'admin', password: 'admin' });
     assert.equal(catLogin.user.role, 'catalog_admin');
 
