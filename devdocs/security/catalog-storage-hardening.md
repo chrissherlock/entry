@@ -1164,4 +1164,14 @@ The #661 implementation changes the request-side lifecycle for ordinary system d
 - **The request does not remove Books, ERP, attachments or satellite files.** Physical cleanup belongs to the #656 worker. Until that worker claims and completes a job, the generation remains cleanup_pending and its files remain present. Unsafe targets must be quarantined by that worker rather than removed by the request.
 - The #648 identity-registry migration remains an explicit operator action. Catalog startup can proceed before it is applied, but deletion-intent commits fail closed until both identity registry tables are present. No real Catalog migration was run as part of this implementation.
 
-Implementation review: https://github.com/chrissherlock/entry/pull/856. CI is being reconciled; this is not a completion or merge claim.
+### Bounded tutorial-reset batches — 25 December 2026
+
+The integrated #655 lifecycle contract sets a fixed maximum of **16 eligible Tutorial Systems** for one explicit Catalog Administrator `allTutorials` request.
+
+- The limit applies only to the all-tutorials selector. Explicit single-system administrator reset and the one-system tutorial self-service path are unchanged.
+- The selected set is never truncated or split into partial commits. A request above the limit fails closed before per-target cleanup-plan construction, storage-trust preflight or deletion-intent writes, with stable error code `TUTORIAL_RESET_BATCH_TOO_LARGE`.
+- The same maximum and complete-set identity are rechecked inside the shared write transaction. A concurrent change cannot cause a larger or partial batch to commit.
+- The value is fixed in code, not controlled by request input or an environment setting. Sixteen is a conservative administrative resource/transaction bound, not a measured throughput or deployment-capacity claim. It keeps the selected-ID SQL parameter list well below SQLite's long-standing 999-variable default.
+- [#857](https://github.com/chrissherlock/entry/issues/857) owns enforcement and boundary regressions. Until that issue's PR is merged, the policy is accepted at the contract level but is not present in the main-branch implementation.
+
+The #661 implementation was merged in [PR #856](https://github.com/chrissherlock/entry/pull/856) as `108776b19c27d4ded3156524262d1bd36bfa7bc9`; exact-head CI and profiling passed. No real Catalog migration or tenant filesystem deletion was performed.
