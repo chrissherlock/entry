@@ -858,14 +858,43 @@
                   </select>
                 </div>
               </div>
-              <div class="form-row" style="margin-bottom: 0;">
-                <div class="field field-grow hidden" id="pw-scratch-prod-pass-wrap">
-                  <label for="pw-scratch-prod-pass">PROD Admin Duty Password (min 8 chars)</label>
-                  <input id="pw-scratch-prod-pass" type="password" minlength="8" maxlength="128" placeholder="Unique PROD Admin Duty password" />
+              <div class="system-access-box">
+                <strong>DEV Bootstrap Administrator</strong>
+                <div class="form-row">
+                  <div class="field field-grow">
+                    <label for="pw-scratch-dev-username">Named Username</label>
+                    <input id="pw-scratch-dev-username" type="text" minlength="3" maxlength="80" pattern="\S+" required autocomplete="off" />
+                  </div>
+                  <div class="field field-grow">
+                    <label for="pw-scratch-dev-password">Fresh Password</label>
+                    <input id="pw-scratch-dev-password" type="password" minlength="8" maxlength="128" required autocomplete="new-password" />
+                  </div>
                 </div>
-                <div class="field field-grow">
-                  <label for="pw-scratch-sandbox-pass">DEV &amp; TEST Admin Duty Password (min 8 chars)</label>
-                  <input id="pw-scratch-sandbox-pass" type="password" maxlength="128" placeholder="Admin Duty password for DEV &amp; TEST" required />
+              </div>
+              <div class="system-access-box">
+                <strong>TEST Bootstrap Administrator</strong>
+                <div class="form-row">
+                  <div class="field field-grow">
+                    <label for="pw-scratch-test-username">Named Username</label>
+                    <input id="pw-scratch-test-username" type="text" minlength="3" maxlength="80" pattern="\S+" required autocomplete="off" />
+                  </div>
+                  <div class="field field-grow">
+                    <label for="pw-scratch-test-password">Fresh Password</label>
+                    <input id="pw-scratch-test-password" type="password" minlength="8" maxlength="128" required autocomplete="new-password" />
+                  </div>
+                </div>
+              </div>
+              <div class="system-access-box hidden" id="pw-scratch-prod-pass-wrap">
+                <strong>PROD Bootstrap Administrator</strong>
+                <div class="form-row">
+                  <div class="field field-grow">
+                    <label for="pw-scratch-prod-username">Named Username</label>
+                    <input id="pw-scratch-prod-username" type="text" minlength="3" maxlength="80" pattern="\S+" autocomplete="off" />
+                  </div>
+                  <div class="field field-grow">
+                    <label for="pw-scratch-prod-password">Fresh Password</label>
+                    <input id="pw-scratch-prod-password" type="password" minlength="8" maxlength="128" autocomplete="new-password" />
+                  </div>
                 </div>
               </div>
               <span class="field-hint" style="margin-top: 6px; display: block;">
