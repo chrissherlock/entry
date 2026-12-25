@@ -323,7 +323,7 @@ test('restore stage verifier rejects symlinks, special files, missing objects an
     fs.unlinkSync(symlinkPath);
 
     const unexpectedFile = path.join(stageRoot, 'unexpected.bin');
-    fs.writeFileSync(unexpectedFile, 'unplanned');
+    fs.writeFileSync(unexpectedFile, 'unplanned', { mode: 0o600 });
     assert.throws(verify, /file inventory does not match/);
     fs.unlinkSync(unexpectedFile);
 
