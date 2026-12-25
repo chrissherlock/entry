@@ -60,6 +60,16 @@ function createLegacyV2Archive(archiveBuffer) {
   return createZipBuffer(entries.map(([name, data]) => ({ name, data })));
 }
 
+function rewriteManifest(archiveBuffer, mutate) {
+  const entries = [...parseZipBuffer(archiveBuffer).entries()];
+  const manifestEntry = entries.find(([name]) => name === 'manifest.json');
+  assert.ok(manifestEntry, 'backup must contain manifest.json');
+  const manifest = JSON.parse(manifestEntry[1].toString('utf8'));
+  mutate(manifest);
+  manifestEntry[1] = Buffer.from(JSON.stringify(manifest), 'utf8');
+  return createZipBuffer(entries.map(([name, data]) => ({ name, data })));
+}
+
 function createBooksIdentityProbe(db, erpGuid, moduleGuid) {
   db.exec(`
     CREATE TABLE restore_identity_probe (
@@ -271,6 +281,147 @@ test('legacy v2 archives without an identity map are rejected before restore or 
       fs.readdirSync(catalog.systemsDir).some((name) => name.startsWith(target.dbFilename + '.pre-restore-')),
       false,
       'legacy v2 rejection must precede creation of the pre-restore backup'
+    );
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+
+test('restore-overwrite rejects a mismatched source module identity map before target mutation', async () => {
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-module-map-mismatch-')));
+  let catalog = null;
+  try {
+    catalog = createTestCatalog(dataDir, { skipAutoSeed: true });
+    const target = catalog.createSystem({ name: 'Module Map Target', provisionModulesNow: false }, 'admin');
+    const backup = catalog.backupSystemDatabase(target.id, 'admin');
+    installTestCatalogIdentityRegistry(catalog);
+
+    const archive = rewriteManifest(backup.buffer, (manifest) => {
+      manifest.identity.modules[0].sourceModuleGuid = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    });
+    const targetBooksPath = path.join(dataDir, 'systems', target.dbFilename);
+    const targetErpPath = path.join(dataDir, target.erpDbFilename);
+    const beforeBooks = fs.readFileSync(targetBooksPath);
+    const beforeErp = fs.readFileSync(targetErpPath);
+
+    assert.throws(
+      () => catalog.restoreSystemFromZip(
+        archive,
+        { operation: 'overwrite_same_tenant', overwriteSystemId: target.id },
+        'admin'
+      ),
+      (error) => error.code === 'RESTORE_IDENTITY_MISMATCH'
+    );
+    assert.deepEqual(fs.readFileSync(targetBooksPath), beforeBooks);
+    assert.deepEqual(fs.readFileSync(targetErpPath), beforeErp);
+    assert.equal(catalog.getSystemById(target.id)?.erpGuid, target.erpGuid);
+    assert.equal(
+      fs.readdirSync(catalog.systemsDir).some((name) => name.startsWith(target.dbFilename + '.pre-restore-')),
+      false,
+      'module identity mismatch must be rejected before a pre-restore snapshot is created'
+    );
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('restore-overwrite rejects an archived target before changing target files', async () => {
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-archived-target-')));
+  let catalog = null;
+  try {
+    catalog = createTestCatalog(dataDir, { skipAutoSeed: true });
+    const target = catalog.createSystem({ name: 'Archived Restore Target', provisionModulesNow: false }, 'admin');
+    const backup = catalog.backupSystemDatabase(target.id, 'admin');
+    installTestCatalogIdentityRegistry(catalog);
+    catalog.catalogDb.prepare('UPDATE systems SET is_archived = 1 WHERE id = ?').run(target.id);
+
+    const targetBooksPath = path.join(dataDir, 'systems', target.dbFilename);
+    const beforeBooks = fs.readFileSync(targetBooksPath);
+    assert.throws(
+      () => catalog.restoreSystemFromZip(
+        backup.buffer,
+        { operation: 'overwrite_same_tenant', overwriteSystemId: target.id },
+        'admin'
+      ),
+      (error) => error.code === 'RESTORE_TARGET_NOT_ACTIVE'
+    );
+    assert.deepEqual(fs.readFileSync(targetBooksPath), beforeBooks);
+    assert.equal(
+      fs.readdirSync(catalog.systemsDir).some((name) => name.startsWith(target.dbFilename + '.pre-restore-')),
+      false
+    );
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('an archive from a tombstoned identity can only restore as a new identity', async () => {
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-tombstoned-source-')));
+  let catalog = null;
+  try {
+    catalog = createTestCatalog(dataDir, { skipAutoSeed: true });
+    const source = catalog.createSystem({ name: 'Tombstoned Archive Source', provisionModulesNow: false }, 'admin');
+    const backup = catalog.backupSystemDatabase(source.id, 'admin');
+    const sourceModuleGuids = new Map(source.modules.map((module) => [module.moduleType, module.moduleGuid]));
+    const tombstonedAt = new Date().toISOString();
+
+    // Model the completed one-way deletion transition: operational rows are
+    // retired first, then permanent identity records become TOMBSTONED.
+    catalog.catalogDb.exec('BEGIN IMMEDIATE');
+    try {
+      catalog.catalogDb.prepare('DELETE FROM erp_modules WHERE erp_guid = ?').run(source.erpGuid);
+      catalog.catalogDb.prepare('DELETE FROM systems WHERE id = ? AND erp_guid = ?').run(source.id, source.erpGuid);
+      catalog.catalogDb.prepare(
+        "UPDATE catalog_module_identities SET lifecycle_state = 'TOMBSTONED', tombstoned_at = ? WHERE erp_guid = ? AND lifecycle_state = 'ACTIVE'"
+      ).run(tombstonedAt, source.erpGuid);
+      catalog.catalogDb.prepare(
+        "UPDATE catalog_erp_identities SET lifecycle_state = 'TOMBSTONED', tombstoned_at = ? WHERE erp_guid = ? AND lifecycle_state = 'ACTIVE'"
+      ).run(tombstonedAt, source.erpGuid);
+      catalog.catalogDb.exec('COMMIT');
+    } catch (error) {
+      if (catalog.catalogDb.isTransaction) catalog.catalogDb.exec('ROLLBACK');
+      throw error;
+    }
+
+    assert.equal(catalog.getSystemById(source.id), null);
+    assert.equal(
+      catalog.catalogDb.prepare('SELECT lifecycle_state FROM catalog_erp_identities WHERE erp_guid = ?').get(source.erpGuid).lifecycle_state,
+      'TOMBSTONED'
+    );
+    assert.throws(
+      () => catalog.restoreSystemFromZip(
+        backup.buffer,
+        { operation: 'overwrite_same_tenant', overwriteSystemId: source.id },
+        'admin'
+      ),
+      (error) => error.status === 404
+    );
+
+    const restored = catalog.restoreSystemFromZip(
+      backup.buffer,
+      { operation: 'restore_as_new', nameOverride: 'Fresh Identity After Tombstone' },
+      'admin'
+    );
+    assert.notEqual(restored.system.erpGuid, source.erpGuid);
+    assert.equal(
+      catalog.catalogDb.prepare('SELECT lifecycle_state FROM catalog_erp_identities WHERE erp_guid = ?').get(source.erpGuid).lifecycle_state,
+      'TOMBSTONED'
+    );
+    const restoredModuleGuids = new Map(restored.system.modules.map((module) => [module.moduleType, module.moduleGuid]));
+    for (const [moduleType, sourceModuleGuid] of sourceModuleGuids) {
+      assert.notEqual(restoredModuleGuids.get(moduleType), sourceModuleGuid, `restore-as-new must allocate a fresh ${moduleType} identity`);
+      assert.equal(
+        catalog.catalogDb.prepare('SELECT lifecycle_state FROM catalog_module_identities WHERE module_guid = ?').get(sourceModuleGuid).lifecycle_state,
+        'TOMBSTONED'
+      );
+    }
+    assert.equal(
+      catalog.catalogDb.prepare('SELECT lifecycle_state FROM catalog_erp_identities WHERE erp_guid = ?').get(restored.system.erpGuid).lifecycle_state,
+      'ACTIVE'
     );
   } finally {
     await catalog?.closeAll();
