@@ -805,6 +805,7 @@ test('clone-as-new preserves an unowned file and marks manual repair when attach
     }
     assert.equal(injected, true);
     assert.equal(fs.readFileSync(unownedPath, 'utf8'), 'DO_NOT_DELETE');
+    assert.equal(fs.readFileSync(path.join(sourceAttachments, 'source-attachment.bin'), 'utf8'), 'SOURCE_ATTACHMENT');
     assert.deepEqual(
       snapshotBooksLogicalState(sourceBooksDb),
       sourceBooksLogicalStateBefore,
