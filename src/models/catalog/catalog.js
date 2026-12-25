@@ -4123,14 +4123,14 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         const username = String(credentials?.username || '').trim();
         const password = String(credentials?.password || '');
         if (username.length < 3 || username.length > 80 || /\s/.test(username)) {
-          throw new LedgerError(\`A named \${stage.toUpperCase()} bootstrap administrator username is required (3–80 characters, no spaces).\`, 400, 'BOOTSTRAP_ADMIN_USERNAME_INVALID');
+          throw new LedgerError(`A named ${stage.toUpperCase()} bootstrap administrator username is required (3–80 characters, no spaces).`, 400, 'BOOTSTRAP_ADMIN_USERNAME_INVALID');
         }
         const passwordPolicy = validatePasswordPolicy(password, {
           username,
           minLength: getEffectiveMinPasswordLength(8),
         });
         if (!passwordPolicy.valid) {
-          throw new LedgerError(\`Invalid \${stage.toUpperCase()} bootstrap password: \${passwordPolicy.error}\`, 400, 'BOOTSTRAP_ADMIN_PASSWORD_INVALID');
+          throw new LedgerError(`Invalid ${stage.toUpperCase()} bootstrap password: ${passwordPolicy.error}`, 400, 'BOOTSTRAP_ADMIN_PASSWORD_INVALID');
         }
         const usernameKey = username.toLowerCase();
         if (bootstrapUsernames.has(usernameKey) || bootstrapPasswords.has(password)) {
