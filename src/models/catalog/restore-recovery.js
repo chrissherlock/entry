@@ -258,8 +258,10 @@ export function verifyRestoreRecoverySnapshot(snapshot) {
       const child = path.join(directoryPath, name);
       const stat = fs.lstatSync(child);
       if (stat.isSymbolicLink()) throw new Error('Restore recovery snapshot contains a symbolic link.');
-      if (stat.isDirectory()) walk(child);
-      else if (stat.isFile()) {
+      if (stat.isDirectory()) {
+        if (!expectedPaths.has(child)) throw new Error('Restore recovery snapshot contains an unexpected directory.');
+        walk(child);
+      } else if (stat.isFile()) {
         if (!expectedPaths.has(child)) throw new Error('Restore recovery snapshot contains an unexpected object.');
       } else throw new Error('Restore recovery snapshot contains a non-regular filesystem object.');
     }
