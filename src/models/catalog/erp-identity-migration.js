@@ -210,7 +210,7 @@ function rebuildOperationalTableWithForeignKey(db, tableName, foreignKeyClause) 
 
 function expandCanonicalModuleTypeCheck(sql) {
   const moduleTypeSql = CATALOG_IDENTITY_SCHEMA_V1_MODULE_TYPES.map((value) => `'${value}'`).join(', ');
-  const columnCheck = /module_type\\s+TEXT\\s+NOT\\s+NULL\\s+CHECK\\s*\\(\\s*module_type\\s+IN\\s*\\([^)]*\\)\\s*\\)/i;
+  const columnCheck = /module_type\s+TEXT\s+NOT\s+NULL\s+CHECK\s*\(\s*module_type\s+IN\s*\([^)]*\)\s*\)/i;
   const canonical = `module_type TEXT NOT NULL CHECK (module_type IN (${moduleTypeSql}))`;
   if (columnCheck.test(sql)) return sql.replace(columnCheck, canonical);
   return appendTableConstraint(sql, `CHECK (module_type IN (${moduleTypeSql}))`);
@@ -219,12 +219,12 @@ function expandCanonicalModuleTypeCheck(sql) {
 function appendTableConstraint(sql, clause) {
   const close = sql.lastIndexOf(')');
   if (close < 0) throw new Error('Cannot safely update Catalog table definition: closing delimiter is missing.');
-  return sql.slice(0, close) + ',\\n  ' + clause + '\\n' + sql.slice(close);
+  return sql.slice(0, close) + ',\n  ' + clause + '\n' + sql.slice(close);
 }
 
 function renameCreateTableSql(sql, tableName, replacementName) {
   const prefix = new RegExp(
-    '^(\\\\s*CREATE\\\\s+TABLE\\\\s+(?:IF\\\\s+NOT\\\\s+EXISTS\\\\s+)?)(?:"' + tableName +
+    '^(\\s*CREATE\\s+TABLE\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?)(?:"' + tableName +
       '"|\\\\x60' + tableName + '\\\\x60|\\\\[' + tableName + '\\\\]|' + tableName + ')(\\\\s*\\\\()',
     'i',
   );
@@ -286,7 +286,7 @@ export function ensureCatalogErpModulesCompatibilityV1(db) {
     throw new Error('Catalog erp_modules has an incompatible identity foreign key.');
   }
 
-  const hasCanonicalCheck = /CHECK\\s*\\(\\s*module_type\\s+IN\\s*\\([^)]*'receivables'[^)]*\\)\\s*\\)/i.test(table.sql);
+  const hasCanonicalCheck = /CHECK\s*\(\s*module_type\s+IN\s*\([^)]*'receivables'[^)]*\)\s*\)/i.test(table.sql);
   if (hasCanonicalCheck && (!identityInstalled || moduleFkPresent)) return false;
 
   const dependants = readForeignKeyDependencies(db)
