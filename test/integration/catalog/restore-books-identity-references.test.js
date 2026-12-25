@@ -11,6 +11,17 @@ import {
   installTestCatalogIdentityRegistry,
 } from '../../helpers/catalog-identity.js';
 
+const RESTORE_BOOTSTRAP_CREDENTIALS = Object.freeze({
+  bootstrapAdminUsername: 'restore-test-admin',
+  bootstrapAdminPassword: 'RestoreBootstrapPassword123!',
+});
+
+function restoreSystemFromZip(catalog, archive, options, actorUsername = 'admin') {
+  const restoreOptions = options?.operation === 'restore_as_new'
+    ? { ...RESTORE_BOOTSTRAP_CREDENTIALS, ...options }
+    : options;
+  return restoreSystemFromZip(catalog, archive, restoreOptions, actorUsername);
+}
 
 function reservedGenerationTargetPath(catalog, dataDir, targetRole) {
   const row = catalog.catalogDb.prepare(
@@ -175,7 +186,7 @@ test('restore-as-new verifies and rebinds Books ERP and owner-module identity re
          VALUES (1, 'books', ?, 'owner', 1)`
       ).run(sourceBooksModule.moduleGuid);
     });
-    const restored = catalog.restoreSystemFromZip(
+    const restored = restoreSystemFromZip(catalog, 
       archive,
       { operation: 'restore_as_new', nameOverride: 'Books Identity Restored' },
       'admin'
@@ -298,7 +309,7 @@ test('restore-as-new rejects an incomplete module identity map before target pub
     ).get().count;
 
     assert.throws(
-      () => catalog.restoreSystemFromZip(
+      () => restoreSystemFromZip(catalog, 
         archive,
         { operation: 'restore_as_new', nameOverride: 'Unknown Grant Identity Rejected' },
         'admin'
@@ -356,7 +367,7 @@ test('restore-as-new rejects an ERP user-module grant with a mismatched module G
     const beforeCount = catalog.listSystems({ includeArchived: true }).length;
 
     assert.throws(
-      () => catalog.restoreSystemFromZip(
+      () => restoreSystemFromZip(catalog, 
         archive,
         { operation: 'restore_as_new', nameOverride: 'Grant Identity Rejected' },
         'admin'
@@ -395,7 +406,7 @@ test('restore-as-new rebinds ERP and module references in a satellite database',
         'INSERT INTO restore_identity_probe (erp_guid, module_guid, owner_module_guid) VALUES (?, ?, ?)'
       ).run(source.erpGuid, sourceLeasesModule.moduleGuid, sourceLeasesModule.moduleGuid);
     });
-    const restored = catalog.restoreSystemFromZip(
+    const restored = restoreSystemFromZip(catalog, 
       archive,
       { operation: 'restore_as_new', nameOverride: 'Satellite Identity Restored' },
       'admin'
@@ -447,7 +458,7 @@ test('restore-as-new rejects a satellite database module GUID that disagrees wit
     const beforeCount = catalog.listSystems({ includeArchived: true }).length;
 
     assert.throws(
-      () => catalog.restoreSystemFromZip(
+      () => restoreSystemFromZip(catalog, 
         archive,
         { operation: 'restore_as_new', nameOverride: 'Satellite Identity Rejected' },
         'admin'
@@ -479,7 +490,7 @@ test('restore-as-new rejects a mismatched Books ERP reference before target publ
     const beforeErpDirectories = fs.readdirSync(path.join(dataDir, 'erps')).sort();
 
     assert.throws(
-      () => catalog.restoreSystemFromZip(
+      () => restoreSystemFromZip(catalog, 
         archive,
         { operation: 'restore_as_new', nameOverride: 'Books ERP Mismatch Rejected' },
         'admin'
@@ -522,7 +533,7 @@ test('restore-as-new rejects a Books owner GUID that disagrees with its owner mo
     const beforeErpDirectories = fs.readdirSync(path.join(dataDir, 'erps')).sort();
 
     assert.throws(
-      () => catalog.restoreSystemFromZip(
+      () => restoreSystemFromZip(catalog, 
         archive,
         { operation: 'restore_as_new', nameOverride: 'Books Owner Mismatch Rejected' },
         'admin'
@@ -563,7 +574,7 @@ test('restore-overwrite rejects mismatched Books identity references before targ
     const originalTargetBytes = fs.readFileSync(targetBooksPath);
 
     assert.throws(
-      () => catalog.restoreSystemFromZip(
+      () => restoreSystemFromZip(catalog, 
         archive,
         { operation: 'overwrite_same_tenant', overwriteSystemId: target.id },
         'admin'
@@ -597,7 +608,7 @@ test('legacy v2 archives without an identity map are rejected before restore or 
 
     const beforeCount = catalog.listSystems({ includeArchived: true }).length;
     assert.throws(
-      () => catalog.restoreSystemFromZip(
+      () => restoreSystemFromZip(catalog, 
         legacyV2Archive,
         { operation: 'restore_as_new', nameOverride: 'Legacy V2 Restore Rejected' },
         'admin'
@@ -610,7 +621,7 @@ test('legacy v2 archives without an identity map are rejected before restore or 
     const targetBooksPath = path.join(dataDir, 'systems', target.dbFilename);
     const originalTargetBytes = fs.readFileSync(targetBooksPath);
     assert.throws(
-      () => catalog.restoreSystemFromZip(
+      () => restoreSystemFromZip(catalog, 
         legacyV2Archive,
         { operation: 'overwrite_same_tenant', overwriteSystemId: target.id },
         'admin'
@@ -649,7 +660,7 @@ test('restore-overwrite rejects a mismatched source module identity map before t
     const beforeErp = fs.readFileSync(targetErpPath);
 
     assert.throws(
-      () => catalog.restoreSystemFromZip(
+      () => restoreSystemFromZip(catalog, 
         archive,
         { operation: 'overwrite_same_tenant', overwriteSystemId: target.id },
         'admin'
@@ -683,7 +694,7 @@ test('restore-overwrite rejects an archived target before changing target files'
     const targetBooksPath = path.join(dataDir, 'systems', target.dbFilename);
     const beforeBooks = fs.readFileSync(targetBooksPath);
     assert.throws(
-      () => catalog.restoreSystemFromZip(
+      () => restoreSystemFromZip(catalog, 
         backup.buffer,
         { operation: 'overwrite_same_tenant', overwriteSystemId: target.id },
         'admin'
@@ -735,7 +746,7 @@ test('an archive from a tombstoned identity can only restore as a new identity',
       'TOMBSTONED'
     );
     assert.throws(
-      () => catalog.restoreSystemFromZip(
+      () => restoreSystemFromZip(catalog, 
         backup.buffer,
         { operation: 'overwrite_same_tenant', overwriteSystemId: source.id },
         'admin'
@@ -743,7 +754,7 @@ test('an archive from a tombstoned identity can only restore as a new identity',
       (error) => error.status === 404
     );
 
-    const restored = catalog.restoreSystemFromZip(
+    const restored = restoreSystemFromZip(catalog, 
       backup.buffer,
       { operation: 'restore_as_new', nameOverride: 'Fresh Identity After Tombstone' },
       'admin'
@@ -789,7 +800,7 @@ test('restore requires an explicit operation with a compatible target binding', 
     ];
     for (const request of invalidRequests) {
       assert.throws(
-        () => catalog.restoreSystemFromZip(backup.buffer, request, 'admin'),
+        () => restoreSystemFromZip(catalog, backup.buffer, request, 'admin'),
         (error) => error.code === 'RESTORE_OPERATION_INVALID',
         `request ${JSON.stringify(request)} must fail closed`
       );
@@ -881,7 +892,7 @@ test('restore-as-new rejects unknown, duplicate and incompatible module manifest
     const before = snapshot();
     for (const [index, entry] of cases.entries()) {
       assert.throws(
-        () => catalog.restoreSystemFromZip(
+        () => restoreSystemFromZip(catalog, 
           entry.archive,
           { operation: 'restore_as_new', nameOverride: `Rejected Module State ${index}` },
           'admin'
@@ -916,7 +927,7 @@ test('restore-as-new retains a disabled module payload without enabling the modu
     const backup = catalog.backupSystemDatabase(source.id, 'admin');
     installTestCatalogIdentityRegistry(catalog);
 
-    const restored = catalog.restoreSystemFromZip(
+    const restored = restoreSystemFromZip(catalog, 
       backup.buffer,
       { operation: 'restore_as_new', nameOverride: 'Disabled Module Restored' },
       'admin'
@@ -980,7 +991,7 @@ test('restore-as-new rolls back published target and tombstones its fresh identi
       END;
     `);
     assert.throws(
-      () => catalog.restoreSystemFromZip(
+      () => restoreSystemFromZip(catalog, 
         backup.buffer,
         { operation: 'restore_as_new', nameOverride: 'Restore Rollback Target' },
         'admin'
@@ -1057,7 +1068,7 @@ test('restore-as-new preserves unowned attachment content and requires manual re
     };
     try {
       assert.throws(
-        () => catalog.restoreSystemFromZip(
+        () => restoreSystemFromZip(catalog, 
           backup.buffer,
           { operation: 'restore_as_new', nameOverride: 'Restore Unowned Target' },
           'admin'
@@ -1148,7 +1159,7 @@ test('restore-as-new cleans target-allocation and Books-publication failures bef
       }
       try {
         assert.throws(
-          () => catalog.restoreSystemFromZip(
+          () => restoreSystemFromZip(catalog, 
             backup.buffer,
             { operation: 'restore_as_new', nameOverride: targetName },
             'admin'
@@ -1223,7 +1234,7 @@ test('restore-as-new completes generation cleanup when an owned-file unlink init
     };
     try {
       assert.throws(
-        () => catalog.restoreSystemFromZip(
+        () => restoreSystemFromZip(catalog, 
           backup.buffer,
           { operation: 'restore_as_new', nameOverride: targetName },
           'admin'
