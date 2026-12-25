@@ -221,11 +221,11 @@ test('#20 Integration Identities: distinct principals, scope/ledger denial, self
     assert.equal(reactivateAudit.details.confirmExternalReactivation, true);
     assert.equal(reactivateAudit.actorUsername, 'admin');
 
-    // Integration record still inspectable in directory with lastUsedAt preserved
+    // Integration record remains inspectable after reactivation with its usage history preserved.
     const listRes = await fetch(`${baseUrl}/integrations`, { headers: { Cookie: adminCookie } });
     const { integrations } = await listRes.json();
     const preserved = integrations.find((i) => i.id === cmdInt.integration.id);
-    assert.ok(preserved && preserved.isDisabled === true && preserved.lastUsedAt);
+    assert.ok(preserved && preserved.isDisabled === false && preserved.lastUsedAt);
   } finally {
     await new Promise((resolve) => server.close(resolve));
     db.close();
