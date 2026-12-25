@@ -202,6 +202,11 @@ test('clone Idempotency-Key binds source, mode and selected-user policy', async 
   assert.equal(replay.operationAlreadyCompleted, true);
 
   assert.throws(
+    () => catalog.cloneSystem(source.id, { ...request, devPassword: 'DifferentClonePassword123!' }, 'admin'),
+    (error) => error.code === 'IDEMPOTENCY_CREDENTIAL_MISMATCH',
+  );
+
+  assert.throws(
     () => catalog.cloneSystem(source.id, { ...request, cloneMode: 'deidentified' }, 'admin'),
     (error) => error.code === 'IDEMPOTENCY_KEY_REUSED',
   );
