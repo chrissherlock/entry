@@ -848,7 +848,9 @@ test('AC-03.01: restore-overwrite rolls back a partial switch and verifies the e
     const attachmentsDir = path.join(cat.systemsDir, target.attachmentsDirname);
     fs.mkdirSync(attachmentsDir, { recursive: true });
     fs.writeFileSync(path.join(attachmentsDir, 'archive.txt'), 'archive attachment');
+    restoreDebug('rollback-test:before-backup');
     const backup = cat.backupSystemDatabase(target.id, 'admin');
+    restoreDebug('rollback-test:after-backup', { backupBytes: backup.buffer.length });
     const rollbackSentinel = path.join(attachmentsDir, 'operator-sentinel.txt');
     fs.writeFileSync(rollbackSentinel, 'must survive failed restore');
     const booksPath = path.join(cat.systemsDir, target.dbFilename);
@@ -856,6 +858,7 @@ test('AC-03.01: restore-overwrite rolls back a partial switch and verifies the e
     const sentinelBefore = fs.readFileSync(rollbackSentinel);
     installTestCatalogIdentityRegistry(cat);
 
+    restoreDebug('rollback-test:before-restore', { backupBytes: backup.buffer.length });
     assert.throws(
       () => cat.restoreSystemFromZip(
         backup.buffer,
