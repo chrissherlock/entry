@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { pathToFileURL } from 'node:url';
 import {
   applyCatalogErpIdentityMigrationV1,
   planCatalogErpIdentityMigrationV1,
@@ -83,13 +84,15 @@ function assertCatalogFile(catalogPath) {
 function assertBackupPath(catalogPath, backupPath) {
   const resolved = path.resolve(backupPath);
   const catalogDirectory = path.dirname(catalogPath);
-  const relative = path.relative(catalogDirectory, resolved);
+  if (fs.existsSync(resolved)) throw new Error('Backup path already exists; refusing to overwrite it.');
+  fs.mkdirSync(path.dirname(resolved), { recursive: true, mode: 0o700 });
+  const realCatalogDirectory = fs.realpathSync(catalogDirectory);
+  const realBackupDirectory = fs.realpathSync(path.dirname(resolved));
+  const relative = path.relative(realCatalogDirectory, realBackupDirectory);
   if (relative === '' || (!relative.startsWith('..' + path.sep) && relative !== '..' && !path.isAbsolute(relative))) {
     throw new Error('Backup path must be outside the Catalog directory.');
   }
-  if (fs.existsSync(resolved)) throw new Error('Backup path already exists; refusing to overwrite it.');
-  fs.mkdirSync(path.dirname(resolved), { recursive: true, mode: 0o700 });
-  return resolved;
+  return path.join(realBackupDirectory, path.basename(resolved));
 }
 
 async function sha256File(filePath) {
@@ -193,6 +196,6 @@ async function main() {
   }
 }
 
-if (process.argv[1] && import.meta.url === new URL(`file://${path.resolve(process.argv[1])}`).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   await main();
 }
