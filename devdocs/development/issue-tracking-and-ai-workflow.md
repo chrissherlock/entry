@@ -117,14 +117,29 @@ After the metadata table, use the following section order. This sequence is norm
 4. **Child issues** — required immediately after Scope when the issue has direct children. Show every direct child and every descendant in one nested GitHub task list, with each descendant indented beneath its immediate parent. Use linked issue numbers/titles and a checkbox for every issue. This places the complete work breakdown near the top, after the reader has seen the issue's scope and before hierarchy/acceptance detail. Omit the entire section when there are no children.
 5. **Parent / hierarchy** — parent link, issue role, ownership boundary and reason for the hierarchy. Keep this distinct from blocking dependencies.
 6. **Acceptance criteria** — stable outcome groups and independently verifiable granular gates where the work warrants them. Keep the acceptance contract here; do not mix mutable gate status/evidence tables into the criteria themselves.
-7. **Live granular acceptance-gate progress** — required for substantial issues with hierarchical/multiple granular gates. This first-class issue-description section contains the live meter, group summary, per-gate statuses, exact evidence, blockers, approved N/A/deferred dispositions and concise update history. It must immediately follow Acceptance criteria and precede Current status. Do not put this dashboard in a comment.
-8. **Current status** — concise current snapshot separating implementation from verification, blockers and next action.
-9. **Work plan / next actions** — ordered, actionable next steps; do not turn this into a speculative diary.
-10. **PR / commit register** — relevant linked PRs/commits, their contribution and current state/evidence. Omit only when genuinely inapplicable.
-11. **Related issues / dependencies** — typed blocking, blocked-by, resolved-prerequisite, related and supersession relationships. Do not duplicate the metadata table verbatim.
-12. **Technical / domain explanation** — domain orientation, ownership boundaries, canonical documents, source paths/symbols, assumptions and primary references.
-13. **Evidence / verification** — exact commit, environment, commands or workflow runs, results and limitations. Keep historical/superseded evidence clearly labelled.
-14. **Update log** — concise dated entries for material decisions, scope changes and evidence changes.
+8. **Live granular acceptance-gate progress** — required for substantial issues with hierarchical/multiple granular gates. This first-class issue-description section contains the live meter, group summary, per-gate statuses, exact evidence, blockers, approved N/A/deferred dispositions and concise update history. It must immediately follow Acceptance criteria and precede Current status. Do not put this dashboard in a comment.
+9. **Current status** — concise current snapshot separating implementation from verification, blockers and next action.
+10. **Work plan / next actions** — ordered, actionable next steps; do not turn this into a speculative diary.
+11. **PR / commit register** — relevant linked PRs/commits, their contribution and current state/evidence. Omit only when genuinely inapplicable.
+12. **Related issues / dependencies** — typed blocking, blocked-by, resolved-prerequisite, related and supersession relationships. Do not duplicate the metadata table verbatim.
+13. **Technical / domain explanation** — domain orientation, ownership boundaries, canonical documents, source paths/symbols, assumptions and primary references.
+14. **Evidence / verification** — exact commit, environment, commands or workflow runs, results and limitations. Keep historical/superseded evidence clearly labelled.
+15. **Update log** — concise dated entries for material decisions, scope changes and evidence changes.
+
+
+## Acceptance execution order
+
+Acceptance criteria define a **sequential execution contract**, not merely a collection of independently selectable priorities. Execute them in their authored order:
+
+1. Start with the first acceptance group (AC-01) and work through its granular gates in their listed order. Complete the foundational contract and its required verification before advancing to the next group.
+2. Do not skip ahead to a later group because it appears more urgent, has more visible implementation work, is easier to test, or is associated with a high-priority defect. Priority and execution order are distinct: priority classifies importance; this section governs the order in which the issue's acceptance contract is established and verified.
+3. Within a group, work through granular gates in their listed order. Consecutive gates may be batched when that is coherent and safe, but batching must preserve their logical order and each gate's independent evidence and status.
+4. Advance to the next group only when the current group's required granular gates are VERIFIED, their evidence is recorded, and the group outcome has been reviewed and accepted. A written or approved policy is not implementation evidence; authored code or tests are not execution evidence.
+5. If a gate is blocked by a genuine prerequisite, record the blocker, its evidence, the dependency and the next action. Do not silently bypass it. A later gate may be worked on out of sequence only when it is demonstrably necessary to remove that blocker or when the acceptance contract explicitly declares an independent prerequisite; record the reason and return to the earliest incomplete gate as soon as the blocker is resolved.
+6. If the authored order is technically wrong, incomplete or inconsistent with dependencies, stop at the affected boundary and propose a specific acceptance-order correction. Update the Acceptance criteria and live progress dashboard together after the correction is agreed; do not silently reorder criteria during implementation.
+7. Keep the next action anchored to the earliest incomplete, unblocked gate. Report any later work already implemented as ahead-of-sequence work; do not count it as accepted until its place in the ordered progression is reached and its evidence is reviewed.
+
+This order applies to every issue, including urgent or high-priority work. A genuine safety or data-integrity concern may require pausing the current action and taking the minimum necessary containment step; record why the normal sequence was interrupted, keep the scope bounded, and resume at the earliest incomplete gate. The live progress dashboard must make the current execution position and any approved exception visible.
 
 ### Child checklist rules
 
