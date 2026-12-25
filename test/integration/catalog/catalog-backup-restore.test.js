@@ -589,6 +589,24 @@ test('AC-06.01/06.02/06.03: restore-as-new and same-tenant overwrite never retai
       'admin'
     );
     const restoredContext = catalog.getSystemContext(restored.system.slug);
+    const restoredCopiedAdmin = restoredContext.db.prepare(
+      "SELECT is_disabled, password_hash, admin_password_hash FROM users WHERE username = 'session-admin'"
+    ).get();
+    assert.deepEqual({ ...restoredCopiedAdmin }, {
+      is_disabled: 1,
+      password_hash: '',
+      admin_password_hash: '',
+    }, 'restore-as-new must disable copied accounts and discard both password hashes');
+    assert.throws(
+      () => restoredContext.auth.login({ username: 'session-admin', password: 'SessionBoundaryPassword123' }),
+      /Invalid|disabled/i,
+      'the archived password must not authenticate after restore-as-new',
+    );
+    const restoredBootstrapLogin = restoredContext.auth.login({
+      username: 'restored-bootstrap',
+      password: 'RestoreBootstrapPassword123!',
+    });
+    assert.equal(restoredBootstrapLogin.user.username, 'restored-bootstrap');
     assert.equal(
       restoredContext.auth.getSessionUser(archivedSession.token),
       null,
