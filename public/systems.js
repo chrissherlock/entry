@@ -735,7 +735,7 @@ els.tbody?.addEventListener('click', async (e) => {
       els.cloneMode.value = 'deidentified';
       els.cloneName.value = `${sys.name} (DEV)`;
       const bootstrapUsernameInput = document.getElementById('sys-clone-bootstrap-username');
-      if (bootstrapUsernameInput) bootstrapUsernameInput.value = 'bootstrap-admin';
+      if (bootstrapUsernameInput) bootstrapUsernameInput.value = '';
       if (els.clonePassword) els.clonePassword.value = '';
       loadMigrationUsersChecklist(
         sys.id,
@@ -1592,7 +1592,6 @@ function syncFromExistingPipelineLabels() {
   }
   if (els.pwBootstrapAdminUser) {
     els.pwBootstrapAdminUser.required = needsPassword;
-    if (!els.pwBootstrapAdminUser.value) els.pwBootstrapAdminUser.value = 'bootstrap-admin';
   }
 
   if (els.pipeWizSubmit && activePipeWizMode === 'from_prod') {
