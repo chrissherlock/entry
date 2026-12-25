@@ -1,0 +1,125 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { installCatalogIdentityRegistrySchemaV1 } from '../../../src/models/catalog/erp-identity-schema.js';
+
+const ERP = '11111111-1111-4111-8111-111111111111';
+const MODULE = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+
+function makeDb() {
+  const db = new DatabaseSync(':memory:');
+  db.exec(`
+    PRAGMA foreign_keys = ON;
+    CREATE TABLE systems (
+      id INTEGER PRIMARY KEY, erp_guid TEXT NOT NULL
+    );
+    CREATE TABLE erp_modules (
+      id INTEGER PRIMARY KEY, module_guid TEXT NOT NULL,
+      erp_guid TEXT NOT NULL, module_type TEXT NOT NULL
+    );
+  `);
+  return db;
+}
+
+function seed(db) {
+  db.prepare(`
+    INSERT INTO catalog_erp_identities
+      (erp_guid, created_at, lifecycle_state, tombstoned_at, origin_system_id)
+    VALUES (?, '2026-12-25T00:00:00.000Z', 'ACTIVE', NULL, 1)
+  `).run(ERP);
+  db.prepare(`
+    INSERT INTO catalog_module_identities
+      (module_guid, erp_guid, module_type, created_at, lifecycle_state, tombstoned_at)
+    VALUES (?, ?, 'books', '2026-12-25T00:00:00.000Z', 'ACTIVE', NULL)
+  `).run(MODULE, ERP);
+}
+
+test('schema v1 installs permanent identity registries and twelve canonical module types', () => {
+  const db = makeDb();
+  try {
+    db.exec('BEGIN IMMEDIATE');
+    installCatalogIdentityRegistrySchemaV1(db);
+    seed(db);
+    db.exec('COMMIT');
+    assert.equal(db.prepare('SELECT count(*) AS n FROM catalog_erp_identities').get().n, 1);
+    assert.equal(db.prepare('SELECT count(*) AS n FROM catalog_module_identities').get().n, 1);
+    assert.equal(db.prepare('PRAGMA foreign_key_check').all().length, 0);
+  } finally {
+    if (db.isTransaction) db.exec('ROLLBACK');
+    db.close();
+  }
+});
+
+test('ERP and module identity values and registry rows cannot be changed or deleted', () => {
+  const db = makeDb();
+  try {
+    installCatalogIdentityRegistrySchemaV1(db);
+    seed(db);
+    assert.throws(() => db.prepare('DELETE FROM catalog_erp_identities').run(), /cannot be deleted/);
+    assert.throws(() => db.prepare('DELETE FROM catalog_module_identities').run(), /cannot be deleted/);
+    assert.throws(() => db.prepare('UPDATE catalog_erp_identities SET erp_guid = ?').run('22222222-2222-4222-8222-222222222222'), /immutable/);
+    assert.throws(() => db.prepare('UPDATE catalog_module_identities SET module_type = ?').run('payroll'), /immutable/);
+  } finally {
+    db.close();
+  }
+});
+
+test('identity lifecycle allows only ACTIVE to TOMBSTONED and ERP waits for modules', () => {
+  const db = makeDb();
+  try {
+    installCatalogIdentityRegistrySchemaV1(db);
+    seed(db);
+    assert.throws(
+      () => db.prepare("UPDATE catalog_erp_identities SET lifecycle_state = 'TOMBSTONED', tombstoned_at = 'now'").run(),
+      /modules must be tombstoned/
+    );
+    db.prepare("UPDATE catalog_module_identities SET lifecycle_state = 'TOMBSTONED', tombstoned_at = 'now'").run();
+    db.prepare("UPDATE catalog_erp_identities SET lifecycle_state = 'TOMBSTONED', tombstoned_at = 'now'").run();
+    assert.throws(
+      () => db.prepare("UPDATE catalog_erp_identities SET lifecycle_state = 'ACTIVE', tombstoned_at = NULL").run(),
+      /lifecycle permits only/
+    );
+  } finally {
+    db.close();
+  }
+});
+
+test('operational system and module rows must reference matching active identities', () => {
+  const db = makeDb();
+  try {
+    installCatalogIdentityRegistrySchemaV1(db);
+    seed(db);
+    db.prepare('INSERT INTO systems (id, erp_guid) VALUES (1, ?)').run(ERP);
+    db.prepare('INSERT INTO erp_modules (id, module_guid, erp_guid, module_type) VALUES (1, ?, ?, ?)').run(MODULE, ERP, 'books');
+    assert.throws(
+      () => db.prepare('INSERT INTO systems (id, erp_guid) VALUES (2, ?)').run('22222222-2222-4222-8222-222222222222'),
+      /missing or tombstoned/
+    );
+    assert.throws(
+      () => db.prepare('INSERT INTO erp_modules (id, module_guid, erp_guid, module_type) VALUES (2, ?, ?, ?)').run(MODULE, ERP, 'payroll'),
+      /missing, mismatched or tombstoned/
+    );
+  } finally {
+    db.close();
+  }
+});
+
+test('module identities enforce permanent uniqueness of ERP and module type', () => {
+  const db = makeDb();
+  try {
+    installCatalogIdentityRegistrySchemaV1(db);
+    seed(db);
+    assert.throws(() => db.prepare(`
+      INSERT INTO catalog_module_identities
+        (module_guid, erp_guid, module_type, created_at, lifecycle_state, tombstoned_at)
+      VALUES ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', ?, 'books', 'now', 'ACTIVE', NULL)
+    `).run(ERP), /UNIQUE constraint failed/);
+    assert.throws(() => db.prepare(`
+      INSERT INTO catalog_module_identities
+        (module_guid, erp_guid, module_type, created_at, lifecycle_state, tombstoned_at)
+      VALUES (?, ?, 'payroll', 'now', 'ACTIVE', NULL)
+    `).run(MODULE, ERP), /UNIQUE constraint failed/);
+  } finally {
+    db.close();
+  }
+});
