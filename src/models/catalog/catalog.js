@@ -6520,10 +6520,54 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       }
     }
 
+    const moduleIdentityRows = new Map();
+    for (const module of sys.modules || []) {
+      const moduleType = String(module?.moduleType || '').trim().toLowerCase();
+      const moduleGuid = String(module?.moduleGuid || '').trim().toLowerCase();
+      if (!ERP_MODULE_TYPES.includes(moduleType) || moduleIdentityRows.has(moduleType) ||
+          !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(moduleGuid)) {
+        throw new LedgerError('The source Catalog module identity map is incomplete or ambiguous; backup is blocked.', 409);
+      }
+      moduleIdentityRows.set(moduleType, moduleGuid);
+    }
+    if (!sys.erpGuid ||
+        moduleIdentityRows.size !== ERP_MODULE_TYPES.length ||
+        ERP_MODULE_TYPES.some((moduleType) => !moduleIdentityRows.has(moduleType))) {
+      throw new LedgerError('The source Catalog ERP/module identity map is incomplete; backup is blocked.', 409);
+    }
+    const identityModules = ERP_MODULE_TYPES.map((moduleType) => ({
+      moduleType,
+      sourceModuleGuid: moduleIdentityRows.get(moduleType),
+    }));
+
+    if (!erpIncluded) {
+      throw new LedgerError('A complete ERP identity snapshot is required before a backup can be exported.', 409);
+    }
+
+    const payloadEntries = [
+      { name: sys.dbFilename, data: dbBuffer },
+      ...extraZipEntries,
+      { name: 'attachments/', data: Buffer.alloc(0) },
+      ...attachmentEntries,
+    ];
+    const integrityEntries = payloadEntries
+      .map(({ name, data }) => ({
+        name,
+        byteLength: data.length,
+        sha256: crypto.createHash('sha256').update(data).digest('hex'),
+      }))
+      .sort((left, right) => left.name.localeCompare(right.name));
+
     const manifest = {
-      format: 'entry-system-backup-v2',
+      format: 'entry-system-backup-v3',
       archiveFormatVersion: ARCHIVE_FORMAT_VERSION,
       appVersion: APP_VERSION,
+      identityOperation: 'backup_snapshot',
+      identitySnapshotVersion: 1,
+      identity: {
+        sourceErpGuid: String(sys.erpGuid).toLowerCase(),
+        modules: identityModules,
+      },
       erpGuid: sys.erpGuid || '',
       exportedAt: utcNowIso(),
       databases: databasesManifest,
@@ -6541,13 +6585,14 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         isTutorial: sys.isTutorial === true,
       },
       attachmentCount: attachmentEntries.length,
+      integrity: {
+        algorithm: 'sha256',
+        entries: integrityEntries,
+      },
     };
 
     const zipEntries = [
-      { name: sys.dbFilename, data: dbBuffer },
-      ...extraZipEntries,
-      { name: 'attachments/', data: Buffer.alloc(0) },
-      ...attachmentEntries,
+      ...payloadEntries,
       { name: 'manifest.json', data: Buffer.from(JSON.stringify(manifest, null, 2), 'utf8') },
     ];
 
