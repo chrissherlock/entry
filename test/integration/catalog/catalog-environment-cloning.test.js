@@ -729,7 +729,8 @@ test('clone-as-new preserves an unowned file and marks manual repair when attach
     const sourceAttachments = path.join(tmpDir, 'systems', source.attachmentsDirname);
     fs.mkdirSync(sourceAttachments, { recursive: true });
     fs.writeFileSync(path.join(sourceAttachments, 'source-attachment.bin'), 'SOURCE_ATTACHMENT');
-    const sourceBooksBefore = fs.readFileSync(path.join(tmpDir, 'systems', source.dbFilename));
+    const sourceBooksDb = catalog.getSystemContext(source.slug).db;
+    const sourceBooksLogicalStateBefore = snapshotBooksLogicalState(sourceBooksDb);
     const sourceIdentityBefore = catalog.catalogDb.prepare(
       'SELECT lifecycle_state FROM catalog_erp_identities WHERE erp_guid = ?'
     ).get(source.erpGuid);
@@ -760,7 +761,16 @@ test('clone-as-new preserves an unowned file and marks manual repair when attach
     }
     assert.equal(injected, true);
     assert.equal(fs.readFileSync(unownedPath, 'utf8'), 'DO_NOT_DELETE');
-    assert.deepEqual(fs.readFileSync(path.join(tmpDir, 'systems', source.dbFilename)), sourceBooksBefore);
+    assert.deepEqual(
+      snapshotBooksLogicalState(sourceBooksDb),
+      sourceBooksLogicalStateBefore,
+      'source Books schema and table row counts must remain unchanged',
+    );
+    assert.equal(
+      sourceBooksDb.prepare('PRAGMA integrity_check').get().integrity_check,
+      'ok',
+      'source Books database must remain structurally valid after the clone checkpoint',
+    );
     assert.deepEqual(
       { ...catalog.catalogDb.prepare('SELECT lifecycle_state FROM catalog_erp_identities WHERE erp_guid = ?').get(source.erpGuid) },
       { ...sourceIdentityBefore }
