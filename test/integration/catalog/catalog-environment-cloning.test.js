@@ -282,3 +282,143 @@ test('clone idempotency is bound to the authenticated actor and unchanged target
     (error) => error?.code === 'IDEMPOTENCY_TARGET_CHANGED',
   );
 });
+
+
+test('clone modes enforce exact Books, ERP, satellite and attachment data boundaries', async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-clone-data-boundary-'));
+  const catalog = createCatalog(tmpDir, { skipAutoSeed: true });
+  t.after(async () => {
+    await catalog.closeAll();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  const source = catalog.createSystem({
+    name: 'Clone Data Boundary Source',
+    provisionModulesNow: false,
+  });
+  const sourceCtx = catalog.getSystemContext(source.slug);
+  sourceCtx.db.exec('CREATE TABLE clone_source_books_marker (value TEXT NOT NULL)');
+  sourceCtx.db.prepare('INSERT INTO clone_source_books_marker (value) VALUES (?)').run('BOOKS_SOURCE_SENTINEL');
+  sourceCtx.erpStore.db.exec('CREATE TABLE clone_source_erp_marker (value TEXT NOT NULL)');
+  sourceCtx.erpStore.db.prepare('INSERT INTO clone_source_erp_marker (value) VALUES (?)').run('ERP_SOURCE_SENTINEL');
+
+  const attachmentName = 'clone-boundary-source.bin';
+  const attachmentBytes = Buffer.from('SOURCE_ATTACHMENT_SENTINEL');
+  const sourceAttachmentPath = path.join(tmpDir, 'systems', source.attachmentsDirname, attachmentName);
+  fs.writeFileSync(sourceAttachmentPath, attachmentBytes);
+
+  const sourceLeases = source.modules.find((module) => module.moduleType === 'leases');
+  assert.ok(sourceLeases?.dbFilename, 'source lease module must expose its root-relative database path');
+  const sourceSatellitePath = path.join(tmpDir, sourceLeases.dbFilename);
+  fs.mkdirSync(path.dirname(sourceSatellitePath), { recursive: true });
+  fs.writeFileSync(sourceSatellitePath, 'SOURCE_SATELLITE_SENTINEL');
+
+  const cases = [
+    { mode: 'deidentified', environment: 'dev', password: 'BoundaryDevPassword123' },
+    { mode: 'full_unmasked', environment: 'prod', password: 'BoundaryProdPassword123', confirmUnmaskedData: true },
+    { mode: 'structure_only', environment: 'test', password: 'BoundaryTestPassword123' },
+  ];
+
+  for (const [index, entry] of cases.entries()) {
+    const cloned = catalog.cloneSystem(source.id, {
+      name: `Clone Boundary ${entry.mode}`,
+      environment: entry.environment,
+      cloneMode: entry.mode,
+      confirmUnmaskedData: entry.confirmUnmaskedData === true,
+      devPassword: entry.password,
+    });
+    assertFreshRegisteredIdentity(catalog, source, cloned.system);
+
+    const targetCtx = catalog.getSystemContext(cloned.system.slug);
+    const booksMarker = targetCtx.db.prepare(
+      "SELECT value FROM sqlite_master WHERE type = 'table' AND name = 'clone_source_books_marker'"
+    ).get();
+    if (entry.mode === 'structure_only') {
+      assert.equal(booksMarker, undefined, 'structure-only must not copy source Books database bytes');
+      assert.equal(targetCtx.db.prepare('SELECT COUNT(*) AS count FROM journal_entries').get().count, 0);
+    } else {
+      assert.ok(booksMarker, `${entry.mode} must start from the source Books database`);
+      assert.equal(
+        targetCtx.db.prepare('SELECT value FROM clone_source_books_marker').get().value,
+        'BOOKS_SOURCE_SENTINEL'
+      );
+    }
+
+    const targetErpMarker = targetCtx.erpStore.db.prepare(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'clone_source_erp_marker'"
+    ).get();
+    assert.equal(targetErpMarker, undefined, `${entry.mode} must create a fresh ERP database, not copy source ERP bytes`);
+
+    const targetLeases = cloned.system.modules.find((module) => module.moduleType === 'leases');
+    const targetSatellitePath = path.join(tmpDir, targetLeases.dbFilename);
+    assert.equal(
+      fs.existsSync(targetSatellitePath),
+      false,
+      `${entry.mode} must not copy the source satellite database`
+    );
+
+    const targetAttachmentPath = path.join(tmpDir, 'systems', cloned.system.attachmentsDirname, attachmentName);
+    assert.equal(
+      fs.existsSync(targetAttachmentPath),
+      entry.mode === 'full_unmasked',
+      `${entry.mode} attachment disposition must match the approved clone-mode matrix`
+    );
+    if (entry.mode === 'full_unmasked') {
+      assert.deepEqual(fs.readFileSync(targetAttachmentPath), attachmentBytes);
+    } else {
+      assert.equal(
+        targetCtx.db.prepare('SELECT COUNT(*) AS count FROM entry_attachments').get().count,
+        0,
+        `${entry.mode} must not retain source attachment metadata`
+      );
+    }
+
+    assert.equal(index, cases.indexOf(entry));
+  }
+
+  assert.equal(fs.readFileSync(sourceSatellitePath, 'utf8'), 'SOURCE_SATELLITE_SENTINEL');
+  assert.deepEqual(fs.readFileSync(sourceAttachmentPath), attachmentBytes);
+});
+
+test('clone rejects unknown modes and unconfirmed unmasked clones before target reservation', async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-clone-invalid-mode-'));
+  const catalog = createCatalog(tmpDir, { skipAutoSeed: true });
+  t.after(async () => {
+    await catalog.closeAll();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  const source = catalog.createSystem({
+    name: 'Invalid Clone Mode Source',
+    provisionModulesNow: false,
+  });
+  const snapshot = () => ({
+    systems: catalog.listSystems({ includeArchived: true }).map((system) => system.id).sort(),
+    systemFiles: fs.readdirSync(catalog.systemsDir).sort(),
+    erpDirectories: fs.readdirSync(path.join(tmpDir, 'erps')).sort(),
+    generations: catalog.catalogDb.prepare('SELECT COUNT(*) AS count FROM catalog_path_generations').get().count,
+  });
+  const before = snapshot();
+
+  for (const invalidMode of ['future_mode', null, 'DEIDENTIFIED']) {
+    assert.throws(
+      () => catalog.cloneSystem(source.id, {
+        name: `Invalid Clone ${String(invalidMode)}`,
+        cloneMode: invalidMode,
+        devPassword: 'InvalidModePassword123',
+      }),
+      (error) => error?.code === 'CLONE_MODE_INVALID',
+    );
+    assert.deepEqual(snapshot(), before, 'invalid clone mode must leave no Catalog or filesystem target residue');
+  }
+
+  assert.throws(
+    () => catalog.cloneSystem(source.id, {
+      name: 'Unconfirmed Unmasked Clone',
+      cloneMode: 'full_unmasked',
+      devPassword: 'UnconfirmedClonePassword123',
+    }),
+    /Explicit confirmation is required/,
+  );
+  assert.deepEqual(snapshot(), before, 'unconfirmed unmasked clone must leave no target reservation or files');
+});
