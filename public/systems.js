@@ -47,8 +47,7 @@ const els = {
   pwScratchCurrency: document.getElementById('pw-scratch-currency'),
   pwScratchMethod: document.getElementById('pw-scratch-method'),
   pwScratchAdminUser: document.getElementById('pw-scratch-admin-user'),
-  pwScratchProdPass: document.getElementById('pw-scratch-prod-pass'),
-  pwScratchSandboxPass: document.getElementById('pw-scratch-sandbox-pass'),
+  pwScratchProdWrap: document.getElementById('pw-scratch-prod-pass-wrap'),
   pipeWizCloseX: document.getElementById('pipe-wiz-close-x'),
   pipeWizCancel: document.getElementById('pipe-wiz-cancel'),
   pipeWizSubmit: document.getElementById('pipe-wiz-submit'),
@@ -1646,8 +1645,11 @@ for (const key of ['dev', 'test', 'prod']) {
 
 document.getElementById('pw-scratch-create-prod')?.addEventListener('change', (e) => {
   const showProd = Boolean(e.target.checked);
-  document.getElementById('pw-scratch-prod-pass-wrap')?.classList.toggle('hidden', !showProd);
-  if (els.pwScratchProdPass) els.pwScratchProdPass.required = showProd;
+  els.pwScratchProdWrap?.classList.toggle('hidden', !showProd);
+  const username = document.getElementById('pw-scratch-prod-username');
+  const password = document.getElementById('pw-scratch-prod-password');
+  if (username) username.required = showProd;
+  if (password) password.required = showProd;
   if (els.pipeWizSubmit && activePipeWizMode === 'from_scratch') {
     els.pipeWizSubmit.textContent = showProd
       ? 'Create DEV, TEST & PROD Pipeline'
@@ -1734,11 +1736,24 @@ els.pipeWizForm?.addEventListener('submit', async (e) => {
           name: els.pwScratchName.value.trim(),
           currency: els.pwScratchCurrency.value,
           accountingMethod: els.pwScratchMethod.value,
-          prodAdminUsername: breakGlassAdmin.username,
           breakGlassAdmin,
           createProd,
-          prodAdminPassword: createProd ? els.pwScratchProdPass.value : '',
-          sandboxPassword: els.pwScratchSandboxPass.value,
+          bootstrapAdmins: {
+            dev: {
+              username: document.getElementById('pw-scratch-dev-username')?.value.trim() || '',
+              password: document.getElementById('pw-scratch-dev-password')?.value || '',
+            },
+            test: {
+              username: document.getElementById('pw-scratch-test-username')?.value.trim() || '',
+              password: document.getElementById('pw-scratch-test-password')?.value || '',
+            },
+            ...(createProd ? {
+              prod: {
+                username: document.getElementById('pw-scratch-prod-username')?.value.trim() || '',
+                password: document.getElementById('pw-scratch-prod-password')?.value || '',
+              },
+            } : {}),
+          },
         }),
       });
     } else {
