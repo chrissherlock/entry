@@ -979,6 +979,8 @@ test('AC-03.01: restore-overwrite rolls back a partial switch and verifies the e
     const attachmentsDir = path.join(cat.systemsDir, target.attachmentsDirname);
     fs.mkdirSync(attachmentsDir, { recursive: true });
     fs.writeFileSync(path.join(attachmentsDir, 'archive.txt'), 'archive attachment');
+    fs.chmodSync(attachmentsDir, 0o750);
+    fs.chmodSync(path.join(attachmentsDir, 'archive.txt'), 0o640);
     restoreDebug('rollback-test:before-backup');
     const backup = cat.backupSystemDatabase(target.id, 'admin');
     restoreDebug('rollback-test:after-backup', { backupBytes: backup.buffer.length });
@@ -989,8 +991,14 @@ test('AC-03.01: restore-overwrite rolls back a partial switch and verifies the e
     // Capture the rollback baseline only after that lifecycle boundary so the
     // expected bytes match the stable on-disk target the restore snapshots.
     cat.closeSystemContext(target.slug);
+    fs.chmodSync(booksPath, 0o640);
+    fs.chmodSync(rollbackSentinel, 0o604);
     const booksBefore = fs.readFileSync(booksPath);
     const sentinelBefore = fs.readFileSync(rollbackSentinel);
+    const booksModeBefore = fs.statSync(booksPath).mode & 0o7777;
+    const attachmentsModeBefore = fs.statSync(attachmentsDir).mode & 0o7777;
+    const archiveModeBefore = fs.statSync(path.join(attachmentsDir, 'archive.txt')).mode & 0o7777;
+    const sentinelModeBefore = fs.statSync(rollbackSentinel).mode & 0o7777;
     installTestCatalogIdentityRegistry(cat);
 
     restoreDebug('rollback-test:before-restore', { backupBytes: backup.buffer.length });
@@ -1010,9 +1018,13 @@ test('AC-03.01: restore-overwrite rolls back a partial switch and verifies the e
       equal: booksBefore.equals(booksAfter),
     });
     assert.ok(booksAfter.equals(booksBefore), 'Books database bytes must be restored exactly');
+    assert.equal(fs.statSync(booksPath).mode & 0o7777, booksModeBefore, 'Books database POSIX mode must be restored');
     restoreDebug('rollback-test:books-asserted');
     const sentinelAfter = fs.readFileSync(rollbackSentinel);
     assert.ok(sentinelAfter.equals(sentinelBefore), 'the pre-existing attachment tree must be restored exactly');
+    assert.equal(fs.statSync(attachmentsDir).mode & 0o7777, attachmentsModeBefore, 'attachments root POSIX mode must be restored');
+    assert.equal(fs.statSync(path.join(attachmentsDir, 'archive.txt')).mode & 0o7777, archiveModeBefore, 'archive attachment POSIX mode must be restored');
+    assert.equal(fs.statSync(rollbackSentinel).mode & 0o7777, sentinelModeBefore, 'operator sentinel POSIX mode must be restored');
     restoreDebug('rollback-test:sentinel-asserted');
     assert.equal(fs.readFileSync(path.join(attachmentsDir, 'archive.txt'), 'utf8'), 'archive attachment');
     restoreDebug('rollback-test:archive-asserted');
