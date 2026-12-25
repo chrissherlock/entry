@@ -295,7 +295,8 @@ test('identity migration preserves all operational rows, child references, index
       'the existing ERP GUID is copied exactly without replacement',
     );
     assert.deepEqual(
-      db.prepare('SELECT module_guid, erp_guid, module_type FROM catalog_module_identities ORDER BY module_type').all(),
+      db.prepare('SELECT module_guid, erp_guid, module_type FROM catalog_module_identities ORDER BY module_type').all()
+        .map((row) => ({ module_guid: row.module_guid, erp_guid: row.erp_guid, module_type: row.module_type })),
       [
         { module_guid: BOOKS, erp_guid: ERP, module_type: 'books' },
         { module_guid: LEASES, erp_guid: ERP, module_type: 'leases' },
@@ -766,7 +767,7 @@ test('migration is idempotent after success and retains tombstones after operati
       INSERT OR REPLACE INTO catalog_module_identities
         (module_guid, erp_guid, module_type, created_at, lifecycle_state, tombstoned_at)
       VALUES (?, ?, 'books', 'later', 'ACTIVE', NULL)
-    `).run(BOOKS, ERP), /must be new and initially ACTIVE/);
+    `).run(BOOKS, ERP), /must be new under an ACTIVE ERP identity/);
   } finally {
     db.close();
   }
