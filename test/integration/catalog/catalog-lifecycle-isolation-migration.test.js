@@ -20,7 +20,6 @@ test('Database-Per-System Catalog: separate SQLite DBs, isolated users, catalog 
   try {
     // 1. Test fresh Catalog with 2 separate SQLite databases
     cat = createCatalog(tmpDir, { seedDefaultAdmin: true });
-    applyCatalogErpIdentityMigrationV1(cat.catalogDb);
     const catLogin = cat.loginCatalogAdmin({ username: 'admin', password: 'admin' });
     assert.equal(catLogin.user.role, 'catalog_admin');
 
@@ -42,6 +41,7 @@ test('Database-Per-System Catalog: separate SQLite DBs, isolated users, catalog 
       },
       catLogin.user.username
     );
+    applyCatalogErpIdentityMigrationV1(cat.catalogDb);
 
     // Confirm physically separate .db files exist on disk
     assert.ok(fs.existsSync(path.join(cat.systemsDir, burgerSys.dbFilename)));
