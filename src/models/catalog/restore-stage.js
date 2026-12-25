@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { isImmutableRestorePlan } from './restore-plan.js';
 
 function requireAbsolutePath(value, label) {
   if (typeof value !== 'string' || !path.isAbsolute(value)) {
@@ -31,7 +32,7 @@ function freezeTree(value) {
  * responsibility; this function performs no filesystem operations.
  */
 export function createRestoreStagePlan(plan, { dataDir, stageRoot } = {}) {
-  if (!plan || typeof plan !== 'object' || !plan.targetIdentity || !Array.isArray(plan.databases)) {
+  if (!isImmutableRestorePlan(plan) || !plan.targetIdentity || !Array.isArray(plan.databases)) {
     throw new TypeError('A validated immutable restore plan is required.');
   }
   const canonicalDataDir = requireAbsolutePath(dataDir, 'Catalog DATA_DIR');
