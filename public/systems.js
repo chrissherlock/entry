@@ -972,6 +972,14 @@ els.restoreForm?.addEventListener('submit', async (e) => {
     if (!confirmed) return;
   }
 
+  const reasonInput = window.prompt('Reason for this restore (10–500 characters):');
+  if (reasonInput === null) return;
+  const operationReason = reasonInput.trim();
+  if (operationReason.length < 10 || operationReason.length > 500) {
+    showFeedback('Enter a restore reason between 10 and 500 characters.', 'err');
+    return;
+  }
+
   const params = new URLSearchParams();
   if (overwriteId) {
     params.set('operation', 'overwrite_same_tenant');
@@ -991,7 +999,10 @@ els.restoreForm?.addEventListener('submit', async (e) => {
     const res = await fetch(url, {
       method: 'POST',
       credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/zip' },
+      headers: {
+        'Content-Type': 'application/zip',
+        'X-Operation-Reason': operationReason,
+      },
       body: buf,
     });
     const data = await res.json().catch(() => ({}));
@@ -1421,6 +1432,13 @@ els.cloneForm?.addEventListener('submit', async (e) => {
     confirmUnmaskedData = await confirmUnmaskedClone({ sourceLabel, targetSummary });
     if (!confirmUnmaskedData) return;
   }
+  const reasonInput = window.prompt('Reason for this clone (10–500 characters):');
+  if (reasonInput === null) return;
+  const operationReason = reasonInput.trim();
+  if (operationReason.length < 10 || operationReason.length > 500) {
+    showFeedback('Enter a clone reason between 10 and 500 characters.', 'err');
+    return;
+  }
   els.cloneSubmit.disabled = true;
   els.cloneSubmit.textContent = 'Cloning…';
   const clonePipeVal = document.getElementById('sys-clone-pipeline-id')?.value || '';
@@ -1431,6 +1449,7 @@ els.cloneForm?.addEventListener('submit', async (e) => {
         name: els.cloneName.value.trim(),
         environment: els.cloneEnv.value,
         cloneMode,
+        reason: operationReason,
         confirmUnmaskedData,
         selectedUserIds,
         userPasswordMode,
