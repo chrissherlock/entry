@@ -7420,7 +7420,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
             optional: true,
           };
         });
-      const makeDatabaseInventory = ({ id, moduleType, targetRole, targetPath, sourceEntryName, bytes, moduleGuid = null }) => {
+      const makeDatabaseInventory = ({ id, moduleType, targetRole, targetPath, sourceEntryName, bytes, moduleGuid = null, transformations = {} }) => {
         const claim = claimForPath(targetPath, targetRole, moduleGuid, moduleType);
         const relativePath = claim?.relativePath || path.relative(canonicalDataDir, targetPath).split(path.sep).join('/');
         return {
@@ -7433,6 +7433,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           sourceEntryName,
           byteLength: bytes.length,
           sha256: crypto.createHash('sha256').update(bytes).digest('hex'),
+          transformations,
           sidecars: makeSidecarInventory(id, targetPath, targetRole, moduleGuid, moduleType),
         };
       };
@@ -7445,6 +7446,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           sourceEntryName: booksArchiveEntryName,
           bytes: dbBytes,
           moduleGuid: booksClaim?.moduleGuid || null,
+          transformations: {
+            identityRebind: operation === 'restore_as_new',
+            invalidateSessions: true,
+            invalidateApiTokens: true,
+            invalidateExternalIntegrations: true,
+          },
         }),
         makeDatabaseInventory({
           id: 'erp',
@@ -7453,6 +7460,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           targetPath: resolvedErpDbPath,
           sourceEntryName: 'erp/erp.db',
           bytes: erpDbBytes,
+          transformations: { identityRebind: operation === 'restore_as_new' },
         }),
         ...appTargets.map((target) => {
           const entry = appDbEntries.find((candidate) => candidate.appDir === target.appDir);
@@ -7465,6 +7473,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
             sourceEntryName: 'apps/' + target.appDir + '.db',
             bytes: entry.data,
             moduleGuid: target.moduleGuid,
+            transformations: { identityRebind: operation === 'restore_as_new' },
           });
         }),
       ];
@@ -7517,6 +7526,13 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       const directoryTargets = claimInventory
         .filter((claim) => ['system-directory', 'attachments-directory', 'erp-directory'].includes(claim.targetRole))
         .map((claim) => ({ targetRole: claim.targetRole, targetPath: claim.absolutePath, relativePath: claim.relativePath, claimId: claim.claimId }));
+      for (const claim of claimInventory.filter((item) => String(item.targetRole).startsWith('module-database'))) {
+        const relativeDirectory = path.posix.dirname(claim.relativePath);
+        const targetPath = catalogStoragePath(relativeDirectory, 'Module storage directory');
+        if (!directoryTargets.some((item) => item.targetPath === targetPath)) {
+          directoryTargets.push({ targetRole: 'module-directory', targetPath, relativePath: relativeDirectory, claimId: null });
+        }
+      }
       for (const target of appTargets) {
         if (!directoryTargets.some((item) => item.targetPath === target.destDir)) {
           directoryTargets.push({ targetRole: 'module-directory', targetPath: target.destDir, relativePath: path.relative(canonicalDataDir, target.destDir).split(path.sep).join('/'), claimId: null });
@@ -7529,6 +7545,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         resolvedAttachmentsDir,
         ...(resolvedErpDbPath ? [path.dirname(resolvedErpDbPath), ...erpSidecars] : []),
         ...appTargets.flatMap((target) => [target.destPath, ...target.sidecars, target.destDir]),
+        ...directoryTargets.filter((target) => target.targetRole === 'module-directory').map((target) => target.targetPath),
         ...claimInventory
           .filter((claim) => !['system-directory', 'books-database', 'erp-database'].includes(claim.targetRole))
           .map((claim) => claim.absolutePath),
@@ -7542,6 +7559,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         resolvedAttachmentsDir,
         ...(resolvedErpDbPath ? [resolvedErpDbPath, ...erpSidecars] : []),
         ...appTargets.flatMap((target) => [target.destPath, ...target.sidecars, target.destDir]),
+        ...directoryTargets.map((target) => target.targetPath),
         ...claimInventory.map((claim) => claim.absolutePath),
         ...(recoveryRootPath ? [recoveryRootPath] : []),
         ...recoveryDestinationsForTrust,
