@@ -99,7 +99,8 @@ import { openAssetsDatabase } from '../../../apps/assets/db.js';
 import { openProjectsDatabase } from '../../../apps/projects/db.js';
 import { openInvestmentsDatabase } from '../../../apps/investments/db.js';
 import { deidentifySystemDatabase } from './deidentify.js';
-import { inspectCatalogErpIdentityIntegrity } from './erp-identity-integrity.js';
+import { inspectCatalogErpIdentityIntegrity, inspectExistingCatalogBeforeWritableOpen } from './erp-identity-integrity.js';
+import { assertCatalogIdentitySchemaV1, ensureCatalogErpModulesCompatibilityV1 } from './erp-identity-migration.js';
 import { assertSafeZipEntry } from '../../security/file-hardening.js';
 import { resolveCatalogStoragePath } from '../../security/catalog-paths.js';
 import {
@@ -510,6 +511,14 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   const factoryCreatedDirectories = [];
   ensureNewCatalogDirectory(systemsDir, factoryVerifiedDirectories, factoryCreatedDirectories);
   ensureNewCatalogDirectory(backupsDir, factoryVerifiedDirectories, factoryCreatedDirectories);
+
+  // Current Catalog schemas pass a SELECT-only identity audit before writable
+  // open. Recognized legacy layouts defer only until schema-only preparation
+  // has added the inspector's columns; a second audit below runs before any
+  // ERP/module GUID backfill or identity insertion. First provisioning is
+  // separately claimed with exclusive file creation.
+  inspectExistingCatalogBeforeWritableOpen(catalogDbPath);
+
   let traceStore = null;
   const traceConfig = resolveTraceConfig(options.traceConfig);
   // Keep durable diagnostics optional for focused fixtures that do not test persistence.
@@ -768,28 +777,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     }
 
     // Lossless upgrade for existing catalog.db files whose erp_modules CHECK constraint predates Layer 2-4 modules
-    const erpModTableSql =
-      catalogDb.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'erp_modules'").get()?.sql || '';
-    if (erpModTableSql && !erpModTableSql.includes("'receivables'")) {
-      catalogDb.exec(`
-        CREATE TABLE erp_modules_new (
-          id INTEGER PRIMARY KEY AUTOINCREMENT,
-          module_guid TEXT NOT NULL UNIQUE,
-          erp_guid TEXT NOT NULL,
-          module_type TEXT NOT NULL CHECK (module_type IN ('books', 'leases', 'loans', 'stock', 'payroll', 'treasury', 'payables', 'receivables', 'tax', 'assets', 'projects', 'investments')),
-          display_name TEXT NOT NULL,
-          status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'disabled')),
-          db_filename TEXT NOT NULL DEFAULT '',
-          created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
-          updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-        );
-        INSERT INTO erp_modules_new (id, module_guid, erp_guid, module_type, display_name, status, db_filename, created_at, updated_at)
-        SELECT id, module_guid, erp_guid, module_type, display_name, status, db_filename, created_at, updated_at FROM erp_modules;
-        DROP TABLE erp_modules;
-        ALTER TABLE erp_modules_new RENAME TO erp_modules;
-        CREATE INDEX IF NOT EXISTS idx_erp_modules_erp_guid ON erp_modules(erp_guid);
-      `);
-    }
+    ensureCatalogErpModulesCompatibilityV1(catalogDb);
 
     // Ensure default Catalog settings exist before the path-claim key migration.
     catalogDb
@@ -804,6 +792,17 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     ensureCatalogPathReservationApiSchema(catalogDb);
     ensureCatalogPathLegacySchema(catalogDb);
     ensureCatalogPathProvisioningSchema(catalogDb);
+
+    // Legacy structural upgrades above may add the columns required by the
+    // identity inspector. Re-run the SELECT-only audit now, after those
+    // schema-only changes but before any ERP/module GUID backfill or insert.
+    const identityPreflight = inspectCatalogErpIdentityIntegrity(catalogDb);
+    if (!identityPreflight.healthy) {
+      throw new Error(
+        `Catalog ERP identity preflight failed; startup identity mutations are blocked. Summary: ${JSON.stringify(identityPreflight.summary)}. Findings: ${JSON.stringify(identityPreflight.findings)}`
+      );
+    }
+    assertCatalogIdentitySchemaV1(catalogDb);
 
     // Legacy rows remain deliberately unbound. This metadata-only backfill
     // does not create tenant files or claim path ownership.

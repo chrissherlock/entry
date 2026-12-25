@@ -84,6 +84,17 @@ jobs:
           test_cmd="$(node -p 'require("./package.json").scripts.test')"
           eval "$test_cmd --test-shard=${{ matrix.shard }}/4"
 
+      # Keep the named release gates explicit in CI, once per matrix run.
+      # They are also included in the complete suite; these isolated commands
+      # provide direct evidence for the accounting and compatibility gates.
+      - name: Run accounting correctness release gate
+        if: ${{ matrix.shard == 1 }}
+        run: npm run test:accounting
+
+      - name: Run compatibility contract release gate
+        if: ${{ matrix.shard == 1 }}
+        run: npm run check:compatibility
+
       # Per-file diagnostics are expensive and repeat the full suite. Run them
       # only after a failed shard, to isolate cross-file or environment issues.
       - name: Diagnose test files independently after shard failure

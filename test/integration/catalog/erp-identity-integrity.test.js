@@ -137,3 +137,159 @@ test('reports missing module filenames and unsafe database paths', () => {
     db.close();
   }
 });
+
+
+test('existing Catalog startup preflight is read-only and accepts a healthy database', async () => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { inspectExistingCatalogBeforeWritableOpen } = await import('../../../src/models/catalog/erp-identity-integrity.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'catalog-identity-preflight-'));
+  const dbPath = path.join(dir, 'catalog.db');
+  const db = new DatabaseSync(dbPath);
+  try {
+    db.exec(`
+      CREATE TABLE systems (
+        id INTEGER PRIMARY KEY, slug TEXT, name TEXT, db_filename TEXT,
+        erp_guid TEXT, erp_db_filename TEXT, is_archived INTEGER DEFAULT 0
+      );
+      CREATE TABLE erp_modules (
+        id INTEGER PRIMARY KEY, module_guid TEXT, erp_guid TEXT,
+        module_type TEXT, status TEXT, db_filename TEXT
+      );
+    `);
+    insertSystem(db, 1, A);
+    insertModule(db, 1, M1, A, 'books');
+    const before = fs.readFileSync(dbPath);
+    const report = inspectExistingCatalogBeforeWritableOpen(dbPath);
+    const after = fs.readFileSync(dbPath);
+    assert.equal(report.healthy, true);
+    assert.deepEqual(after, before);
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('recognized legacy Catalog layouts defer inspection until identity columns are available', async () => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { inspectExistingCatalogBeforeWritableOpen } = await import('../../../src/models/catalog/erp-identity-integrity.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'catalog-identity-legacy-preflight-'));
+  const dbPath = path.join(dir, 'catalog.db');
+  const db = new DatabaseSync(dbPath);
+  try {
+    db.exec(`
+      CREATE TABLE catalog_settings (id INTEGER PRIMARY KEY);
+      CREATE TABLE systems (
+        id INTEGER PRIMARY KEY, slug TEXT, name TEXT, db_filename TEXT,
+        is_archived INTEGER DEFAULT 0
+      );
+      CREATE TABLE erp_modules (
+        id INTEGER PRIMARY KEY, module_guid TEXT, module_type TEXT
+      );
+    `);
+    const before = fs.readFileSync(dbPath);
+    assert.equal(inspectExistingCatalogBeforeWritableOpen(dbPath), null);
+    assert.deepEqual(fs.readFileSync(dbPath), before, 'legacy-layout detection must not mutate the Catalog');
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('existing Catalog with identity conflicts blocks before writable startup', async () => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { inspectExistingCatalogBeforeWritableOpen } = await import('../../../src/models/catalog/erp-identity-integrity.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'catalog-identity-preflight-'));
+  const dbPath = path.join(dir, 'catalog.db');
+  const db = new DatabaseSync(dbPath);
+  try {
+    db.exec(`
+      CREATE TABLE systems (
+        id INTEGER PRIMARY KEY, slug TEXT, name TEXT, db_filename TEXT,
+        erp_guid TEXT, erp_db_filename TEXT, is_archived INTEGER DEFAULT 0
+      );
+      CREATE TABLE erp_modules (
+        id INTEGER PRIMARY KEY, module_guid TEXT, erp_guid TEXT,
+        module_type TEXT, status TEXT, db_filename TEXT
+      );
+    `);
+    insertSystem(db, 1, A);
+    insertSystem(db, 2, A);
+    const before = fs.readFileSync(dbPath);
+    assert.throws(
+      () => inspectExistingCatalogBeforeWritableOpen(dbPath),
+      /Catalog ERP identity preflight failed; startup mutations are blocked/
+    );
+    assert.deepEqual(fs.readFileSync(dbPath), before);
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('an existing but incomplete Catalog fails closed; an absent Catalog is first provisioning', async () => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { inspectExistingCatalogBeforeWritableOpen } = await import('../../../src/models/catalog/erp-identity-integrity.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'catalog-identity-preflight-'));
+  const dbPath = path.join(dir, 'catalog.db');
+  try {
+    assert.equal(inspectExistingCatalogBeforeWritableOpen(dbPath), null);
+    assert.equal(fs.existsSync(dbPath), true, 'first provisioning must atomically claim the Catalog path');
+    assert.equal(fs.statSync(dbPath).size, 0, 'the claimed file remains an empty SQLite target for writable initialization');
+    const db = new DatabaseSync(dbPath);
+    db.exec('CREATE TABLE unrelated (id INTEGER PRIMARY KEY)');
+    db.close();
+    assert.throws(
+      () => inspectExistingCatalogBeforeWritableOpen(dbPath),
+      /missing required identity-inspection table/
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+
+test('rejects non-canonical module types and malformed owning ERP GUIDs', () => {
+  const db = makeDb();
+  try {
+    insertSystem(db, 1, A);
+    insertModule(db, 1, M1, 'not-a-guid', 'books');
+    insertModule(db, 2, M2, A, 'unknown-module');
+    insertModule(db, 3, 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', A, 'BOOKS');
+    const codes = inspectCatalogErpIdentityIntegrity(db).findings.map((finding) => finding.code);
+    assert.ok(codes.includes('MODULE_ERP_GUID_INVALID'));
+    assert.ok(codes.includes('MODULE_TYPE_INVALID'));
+  } finally {
+    db.close();
+  }
+});
+
+
+test('existing Catalog symlink is rejected rather than followed for preflight', async () => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { inspectExistingCatalogBeforeWritableOpen } = await import('../../../src/models/catalog/erp-identity-integrity.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'catalog-identity-preflight-'));
+  const target = path.join(dir, 'target.db');
+  const link = path.join(dir, 'catalog.db');
+  try {
+    const db = new DatabaseSync(target);
+    db.exec('CREATE TABLE systems (id INTEGER PRIMARY KEY); CREATE TABLE erp_modules (id INTEGER PRIMARY KEY);');
+    db.close();
+    fs.symlinkSync(target, link);
+    assert.throws(
+      () => inspectExistingCatalogBeforeWritableOpen(link),
+      /not a regular file/
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

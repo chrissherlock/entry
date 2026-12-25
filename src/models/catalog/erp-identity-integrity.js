@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+
 /**
  * Read-only integrity inspection for the Catalog ERP/module identity registry.
  *
@@ -6,6 +9,10 @@
  * preflight and legacy-conflict review.
  */
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const CANONICAL_MODULE_TYPES = new Set([
+  'books', 'leases', 'loans', 'stock', 'payroll', 'treasury',
+  'payables', 'receivables', 'tax', 'assets', 'projects', 'investments',
+]);
 
 function clean(value) {
   return String(value ?? '').trim();
@@ -105,9 +112,18 @@ export function inspectCatalogErpIdentityIntegrity(catalogDb) {
       addFinding(findings, 'MODULE_GUID_INVALID', 'critical',
         'Module GUID is not a canonical UUID.', [{ moduleRecordId: module.id, moduleType: module.moduleType }]);
     }
+    if (!CANONICAL_MODULE_TYPES.has(clean(module.moduleType))) {
+      addFinding(findings, 'MODULE_TYPE_INVALID', 'critical',
+        'Module record uses a module type outside the canonical module catalogue.',
+        [{ moduleRecordId: module.id, moduleType: module.moduleType }]);
+    }
     if (!clean(module.erpGuid)) {
       addFinding(findings, 'MODULE_ERP_GUID_MISSING', 'critical',
         'Module record has no owning ERP GUID.', [{ moduleRecordId: module.id, moduleType: module.moduleType }]);
+    } else if (!UUID_PATTERN.test(clean(module.erpGuid))) {
+      addFinding(findings, 'MODULE_ERP_GUID_INVALID', 'critical',
+        'Module owning ERP GUID is not a canonical UUID.',
+        [{ moduleRecordId: module.id, moduleType: module.moduleType, erpGuid: clean(module.erpGuid) }]);
     } else if (!systemByGuid.has(clean(module.erpGuid).toLowerCase())) {
       addFinding(findings, 'MODULE_ERP_GUID_ORPHAN', 'critical',
         'Module record references no Catalog system ERP GUID.',
@@ -241,4 +257,77 @@ export function inspectCatalogErpIdentityIntegrity(catalogDb) {
     summary,
     findings,
   };
+}
+
+
+/**
+ * Inspect an existing Catalog before its writable connection is opened.
+ * Current schemas are audited immediately. Recognized legacy Catalog layouts
+ * that predate the identity-inspection columns are deferred to the second
+ * SELECT-only audit after schema-only upgrades and before any identity writes.
+ * Unrecognized, unreadable or conflicted databases fail closed.
+ *
+ * @returns {object|null} null for first provisioning or a recognized legacy
+ * layout requiring schema-only preparation; otherwise the read-only report.
+ */
+export function inspectExistingCatalogBeforeWritableOpen(catalogDbPath) {
+  // Atomically claim first provisioning. A separate existsSync() check leaves
+  // a race in which another process can create a database after the check and
+  // before the caller opens it writable without inspection.
+  try {
+    const fd = fs.openSync(catalogDbPath, 'wx', 0o600);
+    fs.closeSync(fd);
+    return null;
+  } catch (error) {
+    if (error?.code !== 'EEXIST') throw error;
+  }
+
+  // Refuse symlinks and non-regular objects rather than following an
+  // unexpected Catalog path. DATA_DIR is separately required to be trusted.
+  const stat = fs.lstatSync(catalogDbPath);
+  if (stat.isSymbolicLink() || !stat.isFile()) {
+    throw new Error('Existing Catalog path is not a regular file; refusing writable startup.');
+  }
+
+  const db = new DatabaseSync(catalogDbPath, { readOnly: true, timeout: 5000 });
+  try {
+    db.exec('PRAGMA query_only = ON');
+    const tables = new Set(db.prepare(
+      "SELECT name FROM sqlite_master WHERE type = 'table'"
+    ).all().map((row) => row.name));
+    const hasRecognizedCatalogMarker = [
+      'catalog_settings', 'catalog_users', 'catalog_audit_logs', 'catalog_audit_events',
+    ].some((table) => tables.has(table));
+    const requiredColumns = {
+      systems: ['id', 'slug', 'name', 'db_filename', 'erp_guid', 'erp_db_filename', 'is_archived'],
+      erp_modules: ['id', 'module_guid', 'erp_guid', 'module_type', 'status', 'db_filename'],
+    };
+    for (const [table, columns] of Object.entries(requiredColumns)) {
+      if (!tables.has(table)) {
+        if (hasRecognizedCatalogMarker) return null;
+        throw new Error(
+          `Existing Catalog is missing required identity-inspection table "${table}"; refusing writable startup.`
+        );
+      }
+      const available = new Set(db.prepare(`PRAGMA table_info("${table}")`).all().map((row) => row.name));
+      if (columns.some((column) => !available.has(column))) {
+        if (hasRecognizedCatalogMarker) return null;
+        throw new Error(
+          `Existing Catalog table "${table}" has an unsupported identity-inspection schema; refusing writable startup.`
+        );
+      }
+    }
+
+    const report = inspectCatalogErpIdentityIntegrity(db);
+    if (!report.healthy) {
+      const summary = JSON.stringify(report.summary);
+      const findings = JSON.stringify(report.findings);
+      throw new Error(
+        `Catalog ERP identity preflight failed; startup mutations are blocked. Summary: ${summary}. Findings: ${findings}`
+      );
+    }
+    return report;
+  } finally {
+    db.close();
+  }
 }
