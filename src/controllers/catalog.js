@@ -357,7 +357,7 @@ export function createCatalogRouter(deps) {
         cloneMode: result.cloneMode,
         credentialDispositionStatus: 'completed',
         securityDisposition: 'copied accounts are disabled with both password hashes discarded; a new bootstrap administrator was provisioned using operator-supplied credentials',
-        bootstrapAdminUsername: String(req.body?.devAdminUsername || 'bootstrap-admin').trim(),
+        bootstrapAdminUsername: String(req.body?.devAdminUsername || '').trim(),
         requiredCredentialActions: [
           'ensure copied sessions and refresh-token state cannot authenticate',
           'invalidate copied API/service access credentials before activation',
