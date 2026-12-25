@@ -71,7 +71,7 @@ test('Database-Per-System Catalog backup (.zip) and restoreSystemFromZip round-t
 
     // 2. Restore as a brand-new system (auto-appends "(Restored)" when name collides)
     const restoreKey = 'restore-idempotency-key';
-    const restoredNew = cat.restoreSystemFromZip(backup.buffer, { provisioningOperationKey: restoreKey }, 'admin');
+    const restoredNew = cat.restoreSystemFromZip(backup.buffer, { operation: 'restore_as_new', provisioningOperationKey: restoreKey }, 'admin');
     assert.equal(restoredNew.mode, 'new');
     assert.equal(restoredNew.system.name, 'Coffee Cart (Restored)');
     assert.ok(restoredNew.system.pathGenerationId);
@@ -83,7 +83,7 @@ test('Database-Per-System Catalog backup (.zip) and restoreSystemFromZip round-t
 
     const replayedRestore = cat.restoreSystemFromZip(
       backup.buffer,
-      { provisioningOperationKey: restoreKey },
+      { operation: 'restore_as_new', provisioningOperationKey: restoreKey },
       'admin'
     );
     assert.equal(replayedRestore.system.id, restoredNew.system.id);
@@ -94,7 +94,7 @@ test('Database-Per-System Catalog backup (.zip) and restoreSystemFromZip round-t
     assert.throws(
       () => cat.restoreSystemFromZip(
         otherBackup.buffer,
-        { provisioningOperationKey: restoreKey },
+        { operation: 'restore_as_new', provisioningOperationKey: restoreKey },
         'admin'
       ),
       (error) => error.code === 'IDEMPOTENCY_KEY_REUSED',
@@ -134,7 +134,7 @@ test('Database-Per-System Catalog backup (.zip) and restoreSystemFromZip round-t
     const targetSys = srcSys;
     const overwritten = cat.restoreSystemFromZip(
       backup.buffer,
-      { overwriteSystemId: targetSys.id },
+      { operation: 'overwrite_same_tenant', overwriteSystemId: targetSys.id },
       'admin'
     );
     assert.equal(overwritten.mode, 'overwrite');
@@ -185,7 +185,7 @@ test('restore-overwrite rejects a different tenant identity before changing targ
     const beforeErp = fs.readFileSync(targetErpPath);
 
     assert.throws(
-      () => cat.restoreSystemFromZip(backup.buffer, { overwriteSystemId: target.id }, 'admin'),
+      () => cat.restoreSystemFromZip(backup.buffer, { operation: 'overwrite_same_tenant', overwriteSystemId: target.id }, 'admin'),
       (error) => error.code === 'RESTORE_IDENTITY_MISMATCH'
     );
     assert.deepEqual(fs.readFileSync(targetBooksPath), beforeBooks);
@@ -236,7 +236,7 @@ test('Issue #780: restore-as-new root preflight failure preserves the Catalog an
     rejectNextAudit = true;
 
     assert.throws(
-      () => cat.restoreSystemFromZip(backup.buffer, { nameOverride: 'New Restore Target' }, 'admin'),
+      () => cat.restoreSystemFromZip(backup.buffer, { operation: 'restore_as_new', nameOverride: 'New Restore Target' }, 'admin'),
       (error) => error === unsafe
     );
     assert.equal(auditCalls, callsBeforeRestore + 1, 'restore-as-new must run its root preflight before mutation');
@@ -278,7 +278,7 @@ test('Issue #780: restore-as-new refuses a stale destination without deleting it
     const beforeCount = cat.listSystems({ includeArchived: true }).length;
 
     assert.throws(
-      () => cat.restoreSystemFromZip(backup.buffer, { nameOverride: 'Stale Restore' }, 'admin'),
+      () => cat.restoreSystemFromZip(backup.buffer, { operation: 'restore_as_new', nameOverride: 'Stale Restore' }, 'admin'),
       /Restore-as-new destination already exists; refusing to overwrite Catalog storage/
     );
     assert.equal(cat.listSystems({ includeArchived: true }).length, beforeCount);
@@ -314,7 +314,7 @@ test('Issue #780: restore-overwrite preflight failure preserves the target syste
     cat.onSystemDeleted(() => { listenerCalled = true; });
 
     assert.throws(
-      () => cat.restoreSystemFromZip(backup.buffer, { overwriteSystemId: target.id }, 'admin'),
+      () => cat.restoreSystemFromZip(backup.buffer, { operation: 'overwrite_same_tenant', overwriteSystemId: target.id }, 'admin'),
       (error) => error === unsafe
     );
     assert.ok(cat.getSystemById(target.id), 'target Catalog row must remain');
@@ -360,7 +360,7 @@ test('Issue #780: restore-overwrite validates an exact manifest again after clos
     const backup = cat.backupSystemDatabase(target.id, 'admin');
     const restored = cat.restoreSystemFromZip(
       backup.buffer,
-      { overwriteSystemId: target.id },
+      { operation: 'overwrite_same_tenant', overwriteSystemId: target.id },
       'admin'
     );
     assert.equal(restored.mode, 'overwrite');
@@ -407,7 +407,7 @@ test('Issue #780: restore-overwrite refuses an existing pre-restore backup desti
     fs.writeFileSync(backupCollisionPath, 'operator backup must survive');
 
     assert.throws(
-      () => cat.restoreSystemFromZip(backup.buffer, { overwriteSystemId: target.id }, 'admin'),
+      () => cat.restoreSystemFromZip(backup.buffer, { operation: 'overwrite_same_tenant', overwriteSystemId: target.id }, 'admin'),
       /Pre-restore backup destination already exists; refusing to overwrite/
     );
     assert.equal(fs.readFileSync(backupCollisionPath, 'utf8'), 'operator backup must survive');
@@ -462,7 +462,7 @@ test('Issue #780 AC-16.9: restore-overwrite recreates removed attachment and sat
 
     const restored = cat.restoreSystemFromZip(
       backup.buffer,
-      { overwriteSystemId: target.id },
+      { operation: 'overwrite_same_tenant', overwriteSystemId: target.id },
       'admin'
     );
 
@@ -500,7 +500,7 @@ test('Catalog backup restore preserves only the explicit tutorial marker, never 
 
     const tutorialPrefixRestore = cat.restoreSystemFromZip(
       ordinaryBackup.buffer,
-      { nameOverride: 'Tutorial: Name-Only Restore' },
+      { operation: 'restore_as_new', nameOverride: 'Tutorial: Name-Only Restore' },
       'admin'
     );
     assert.equal(tutorialPrefixRestore.system.isTutorial, false,
@@ -508,7 +508,7 @@ test('Catalog backup restore preserves only the explicit tutorial marker, never 
 
     const mazoNameRestore = cat.restoreSystemFromZip(
       ordinaryBackup.buffer,
-      { nameOverride: 'Mazo Resells Name-Only Restore' },
+      { operation: 'restore_as_new', nameOverride: 'Mazo Resells Name-Only Restore' },
       'admin'
     );
     assert.equal(mazoNameRestore.system.isTutorial, false,
@@ -522,7 +522,7 @@ test('Catalog backup restore preserves only the explicit tutorial marker, never 
     const tutorialBackup = cat.backupSystemDatabase(tutorial.id, 'admin');
     const restoredTutorial = cat.restoreSystemFromZip(
       tutorialBackup.buffer,
-      { nameOverride: 'Ordinary-Looking Restored Tutorial' },
+      { operation: 'restore_as_new', nameOverride: 'Ordinary-Looking Restored Tutorial' },
       'admin'
     );
     assert.equal(restoredTutorial.system.isTutorial, true,
