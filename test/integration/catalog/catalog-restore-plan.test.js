@@ -88,6 +88,7 @@ function fixture(operation = 'overwrite_same_tenant') {
     metadata: {
       sourceLedger: { name: 'Source Ledger', currency: 'AUD' },
       sourceManifestSystem: { name: 'Source System' },
+      before: operation === 'overwrite_same_tenant' ? { systemId: 7, name: 'Acme', isArchived: false } : null,
       target: { systemId: 7, name: 'Acme', isArchived: false },
       recoveryPath: recoveryRoot ? recoveryRoot + '/catalog-system-metadata.json' : null,
     },
