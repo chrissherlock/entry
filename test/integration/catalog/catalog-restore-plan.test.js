@@ -280,6 +280,15 @@ test('restore stage materialiser writes payloads exclusively and preserves alias
     fs.writeFileSync(stage.booksDbPath + '-wal', 'unexpected-sidecar', { flag: 'wx' });
     assert.throws(() => verifyRestoreStageInventory(stage, { verifyDatabase: () => true }), /unaccounted SQLite sidecar/);
     fs.unlinkSync(stage.booksDbPath + '-wal');
+    assert.throws(() => verifyRestoreStageInventory(stage, {
+      verifyDatabase: ({ path: databasePath }) => {
+        if (databasePath === stage.booksDbPath) {
+          fs.writeFileSync(databasePath + '-wal', 'late-sidecar', { flag: 'wx' });
+        }
+        return true;
+      },
+    }), /retained a SQLite sidecar after database verification/);
+    fs.unlinkSync(stage.booksDbPath + '-wal');
     assert.throws(() => writeRestoreStagePayloads(stage, payloads), /pre-existing, unowned/);
     assert.equal(fs.readFileSync(stage.booksDbPath, 'utf8'), 'books-db');
   } finally {
