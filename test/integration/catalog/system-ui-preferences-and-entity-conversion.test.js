@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { openErpDatabase, createErpStore } from '../../../src/models/erp/erp-db.js';
+import { openErpDatabase, createErpStore, reserveNewErpDatabase } from '../../../src/models/erp/erp-db.js';
 import { createDatabase } from '../../../src/models/ledger/db.js';
 import { createLedger } from '../../../src/models/ledger/ledger.js';
 
@@ -21,9 +21,16 @@ describe('System UI Preferences & Entity Conversion — erp.db Unit Tests', () =
     booksDbPath = path.join(tmpDir, 'books.db');
     booksDb = createDatabase(booksDbPath);
     ledger = createLedger(booksDb);
-    const erpDb = openErpDatabase(erpDbPath);
+    const erpGuid = '11111111-1111-4111-8111-111111111111';
+    const creationCapability = reserveNewErpDatabase(erpDbPath);
+    const erpDb = openErpDatabase(erpDbPath, {
+      erpGuid,
+      systemSlug: 'unit-test',
+      systemName: 'Unit Test System',
+      creationCapability,
+    });
     erpStore = createErpStore(erpDb, {
-      erpGuid: '11111111-1111-4111-8111-111111111111',
+      erpGuid,
       systemSlug: 'unit-test',
       systemName: 'Unit Test System',
       booksDb,
