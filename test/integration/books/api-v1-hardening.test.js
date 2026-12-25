@@ -131,7 +131,8 @@ test('Phase 7: Scoped service tokens authenticate, enforce scopes, and support r
     if (tokenId) {
       const revokeRes = await fetch(`${baseUrl}${TOKEN_ENDPOINT}/${tokenId}`, {
         method: 'DELETE',
-        headers: authHeaders,
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: 'Revoke the test service token after scope assertions.' }),
       });
       assert.ok(revokeRes.status === 200 || revokeRes.status === 204);
 
