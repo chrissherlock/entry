@@ -213,6 +213,8 @@ test('an existing but incomplete Catalog fails closed; an absent Catalog is firs
   const dbPath = path.join(dir, 'catalog.db');
   try {
     assert.equal(inspectExistingCatalogBeforeWritableOpen(dbPath), null);
+    assert.equal(fs.existsSync(dbPath), true, 'first provisioning must atomically claim the Catalog path');
+    assert.equal(fs.statSync(dbPath).size, 0, 'the claimed file remains an empty SQLite target for writable initialization');
     const db = new DatabaseSync(dbPath);
     db.exec('CREATE TABLE unrelated (id INTEGER PRIMARY KEY)');
     db.close();
@@ -237,5 +239,28 @@ test('rejects non-canonical module types and malformed owning ERP GUIDs', () => 
     assert.ok(codes.includes('MODULE_TYPE_INVALID'));
   } finally {
     db.close();
+  }
+});
+
+
+test('existing Catalog symlink is rejected rather than followed for preflight', async () => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { inspectExistingCatalogBeforeWritableOpen } = await import('../../../src/models/catalog/erp-identity-integrity.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'catalog-identity-preflight-'));
+  const target = path.join(dir, 'target.db');
+  const link = path.join(dir, 'catalog.db');
+  try {
+    const db = new DatabaseSync(target);
+    db.exec('CREATE TABLE systems (id INTEGER PRIMARY KEY); CREATE TABLE erp_modules (id INTEGER PRIMARY KEY);');
+    db.close();
+    fs.symlinkSync(target, link);
+    assert.throws(
+      () => inspectExistingCatalogBeforeWritableOpen(link),
+      /not a regular file/
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
