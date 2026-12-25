@@ -4368,10 +4368,6 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     tgtDb,
     {
       selectedUserIds = [],
-      userPasswordMode = 'preserve_force_change',
-      devPassword = '',
-      disableMigratedUntilConfirmed = false,
-      bootstrapUsername = 'admin',
     }
   ) {
     const idSet = new Set((selectedUserIds || []).map((id) => Number(id)).filter((n) => Number.isInteger(n) && n > 0));
@@ -4390,8 +4386,6 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       .filter((u) => idSet.has(Number(u.id)));
 
     if (!srcUsers.length) return { migratedCount: 0, pendingConfirmationCount: 0 };
-
-    const hasMigratedActiveAdmin = false;
 
     let migratedCount = 0;
     let pendingConfirmationCount = 0;
@@ -4725,10 +4719,6 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         userMigrationSummary = hasSelectedUsers
           ? measureClonePhase('userMigrationMs', () => applyMigratedUsersToStructureClone(srcCtx.db, tgtCtx.db, {
               selectedUserIds,
-              userPasswordMode: cleanPwMode,
-              devPassword: effectiveDevPassword,
-              disableMigratedUntilConfirmed: Boolean(disableMigratedUntilConfirmed),
-              bootstrapUsername: bootstrapUser,
             }))
           : { migratedCount: 0, pendingConfirmationCount: 0 };
         recordCatalogEvent(actorUsername, 'system.clone', created.slug, created.name, {
@@ -6844,7 +6834,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
   function restoreSystemFromZip(
     zipBuffer,
-    { operation = '', nameOverride = '', overwriteSystemId = null, provisioningOperationKey = null, actorId = null } = {},
+    { operation = '', nameOverride = '', overwriteSystemId = null, provisioningOperationKey = null, actorId = null, bootstrapAdminUsername = '', bootstrapAdminPassword = '' } = {},
     actorUsername = 'admin'
   ) {
     const requestedOperation = String(operation || '').trim().toLowerCase();
@@ -6854,6 +6844,17 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         (requestedOperation === 'restore_as_new' && hasOverwriteTarget) ||
         (requestedOperation === 'overwrite_same_tenant' && !hasOverwriteTarget)) {
       throw new LedgerError('Select an explicit restore_as_new or overwrite_same_tenant operation with a compatible target.', 400, 'RESTORE_OPERATION_INVALID');
+    }
+    if (requestedOperation === 'restore_as_new') {
+      const cleanBootstrapUsername = String(bootstrapAdminUsername || '').trim();
+      const cleanBootstrapPassword = String(bootstrapAdminPassword || '');
+      if (cleanBootstrapUsername.length < 3 || cleanBootstrapUsername.length > 80 || /\\s/.test(cleanBootstrapUsername)) {
+        throw new LedgerError('Bootstrap administrator username must be 3–80 characters with no spaces.', 400, 'BOOTSTRAP_ADMIN_USERNAME_INVALID');
+      }
+      const minBootstrapPasswordLength = getEffectiveMinPasswordLength(8);
+      if (cleanBootstrapPassword.length < minBootstrapPasswordLength || cleanBootstrapPassword.length > 128) {
+        throw new LedgerError(`Bootstrap administrator password must be ${minBootstrapPasswordLength}–128 characters long.`, 400, 'BOOTSTRAP_ADMIN_PASSWORD_INVALID');
+      }
     }
     const entries = parseZipBuffer(zipBuffer);
 
@@ -7843,6 +7844,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       nameOverride: String(nameOverride || '').trim(),
       archiveSystemName: String(manifest?.system?.name || '').trim(),
       validatedLedgerName: String(validatedLedgerMeta.name || '').trim(),
+      bootstrapAdminUsername: String(bootstrapAdminUsername || '').trim(),
     };
     const existingOperation = scopedOperationKey
       ? pathReservations.readByOperationKey({ operationKey: scopedOperationKey, requestFingerprint })
@@ -8021,6 +8023,17 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       const db = createDatabase(dbPath, { attachmentsDir });
       try {
         db.prepare('UPDATE ledgers SET name = ? WHERE id = 1').run(finalName);
+        db.exec('BEGIN IMMEDIATE;');
+        try {
+          applyFreshBootstrapCredentialDisposition(db, {
+            username: bootstrapAdminUsername,
+            password: bootstrapAdminPassword,
+          });
+          db.exec('COMMIT;');
+        } catch (error) {
+          db.exec('ROLLBACK;');
+          throw error;
+        }
       } finally {
         db.close();
       }
