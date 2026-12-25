@@ -6222,6 +6222,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       allTutorials = false, includeArchived = false,
       actor: rawActor, idempotencyKey: rawIdempotencyKey,
     } = optionsForReset || {};
+    if (!['catalog-admin', 'tutorial-self-service'].includes(authority)) {
+      throw new LedgerError('An explicit tutorial reset authority is required.', 403);
+    }
     const actor = validateDeletionActor(rawActor, authority);
     if (typeof actorUsername !== 'string' || !actorUsername.trim() ||
         actorUsername.toLowerCase() !== actor.username.toLowerCase()) {
