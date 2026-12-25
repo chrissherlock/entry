@@ -312,7 +312,13 @@ test('identity migration preserves all operational rows, child references, index
 
     assert.equal(db.prepare('SELECT erp_guid FROM catalog_erp_identities').get().erp_guid, ERP);
     assert.deepEqual(
-      db.prepare('SELECT module_guid, erp_guid, module_type, lifecycle_state FROM catalog_module_identities ORDER BY module_type').all(),
+      db.prepare('SELECT module_guid, erp_guid, module_type, lifecycle_state FROM catalog_module_identities ORDER BY module_type').all()
+        .map((row) => ({
+          module_guid: row.module_guid,
+          erp_guid: row.erp_guid,
+          module_type: row.module_type,
+          lifecycle_state: row.lifecycle_state,
+        })),
       [
         { module_guid: BOOKS, erp_guid: ERP, module_type: 'books', lifecycle_state: 'ACTIVE' },
         { module_guid: LEASES, erp_guid: ERP, module_type: 'leases', lifecycle_state: 'ACTIVE' },
