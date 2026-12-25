@@ -1398,31 +1398,11 @@ function getSelectedMigrationUserIds(containerEl) {
 }
 
 function syncClonePasswordFieldVisibility() {
-  const mode = els.cloneMode?.value || 'deidentified';
-  const pwModeSel = document.getElementById('sys-clone-user-pw-mode');
   const pwWrap = document.getElementById('sys-clone-password-wrap');
   const pwLabel = document.getElementById('sys-clone-password-label');
-  const disableCb = document.getElementById('sys-clone-disable-until-confirmed');
-  const listEl = document.getElementById('sys-clone-users-list');
-  const selectedIds = getSelectedMigrationUserIds(listEl);
-
-  if (pwModeSel && mode === 'deidentified') {
-    pwModeSel.value = 'temp_password_force_change';
-  }
-  const pwMode = pwModeSel?.value || 'preserve_force_change';
-  const needsPassword =
-    mode === 'deidentified' ||
-    pwMode === 'temp_password_force_change' ||
-    (mode === 'structure_only' && (selectedIds.length === 0 || Boolean(disableCb?.checked)));
-
-  pwWrap?.classList.toggle('hidden', !needsPassword);
-  if (els.clonePassword) els.clonePassword.required = needsPassword;
-  if (pwLabel) {
-    pwLabel.textContent =
-      selectedIds.length === 0 && mode === 'structure_only'
-        ? 'Initial System Admin (Admin Duty) Password (min 8 chars)'
-        : 'Temporary Onboarding Password (min 8 chars — prompted to change on first sign-in)';
-  }
+  pwWrap?.classList.remove('hidden');
+  if (els.clonePassword) els.clonePassword.required = true;
+  if (pwLabel) pwLabel.textContent = 'New Bootstrap Administrator Password (8–128 characters)';
 }
 
 document.getElementById('sys-clone-users-all')?.addEventListener('click', () => {
@@ -1444,8 +1424,16 @@ els.cloneForm?.addEventListener('submit', async (e) => {
   if (!sourceId) return;
   const cloneMode = els.cloneMode.value;
   const selectedUserIds = getSelectedMigrationUserIds(document.getElementById('sys-clone-users-list'));
-  const userPasswordMode = document.getElementById('sys-clone-user-pw-mode')?.value || 'preserve_force_change';
-  const disableMigratedUntilConfirmed = Boolean(document.getElementById('sys-clone-disable-until-confirmed')?.checked);
+  const devAdminUsername = document.getElementById('sys-clone-bootstrap-username')?.value.trim() || '';
+  const devPassword = els.clonePassword?.value || '';
+  if (devAdminUsername.length < 3 || devAdminUsername.length > 80 || /\\s/.test(devAdminUsername)) {
+    showFeedback('Bootstrap administrator username must be 3–80 characters with no spaces.', 'err');
+    return;
+  }
+  if (devPassword.length < 8 || devPassword.length > 128) {
+    showFeedback('Bootstrap administrator password must be 8–128 characters long.', 'err');
+    return;
+  }
   let confirmUnmaskedData = false;
   if (cloneMode === 'full_unmasked') {
     const src = allSystems.find((s) => Number(s.id) === sourceId);
@@ -1476,10 +1464,9 @@ els.cloneForm?.addEventListener('submit', async (e) => {
         reason: operationReason,
         confirmUnmaskedData,
         selectedUserIds,
-        userPasswordMode,
-        disableMigratedUntilConfirmed,
         pipelineId: clonePipeVal ? Number(clonePipeVal) : undefined,
-        devPassword: els.clonePassword.value,
+        devAdminUsername,
+        devPassword,
       }),
     });
     allSystems = data.systems || allSystems;
