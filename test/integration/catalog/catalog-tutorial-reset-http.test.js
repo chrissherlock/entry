@@ -4,10 +4,17 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createCatalog } from '../../../src/models/catalog/catalog.js';
+import { applyCatalogErpIdentityMigrationV1 } from '../../../src/models/catalog/erp-identity-migration.js';
 import { createApp } from '../../../src/app.js';
 
 function makeTempDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'entry-tutorial-reset-http-'));
+}
+
+function createCatalogWithIdentitySchema(dir, options = {}) {
+  const catalog = createCatalog(dir, options);
+  applyCatalogErpIdentityMigrationV1(catalog.catalogDb);
+  return catalog;
 }
 
 async function startServer(app) {
@@ -30,7 +37,7 @@ async function postJson(baseUrl, route, body, cookie) {
 
 test('#658: tutorial reset HTTP endpoint rejects unauthenticated requests', async () => {
   const dir = makeTempDir();
-  const catalog = createCatalog(dir, { skipEnvInitialAdmin: true });
+  const catalog = createCatalogWithIdentitySchema(dir, { skipEnvInitialAdmin: true });
   const app = createApp(catalog, { disableRateLimit: true, disableAuthLockout: true });
   const { server, baseUrl } = await startServer(app);
   try {
@@ -45,7 +52,7 @@ test('#658: tutorial reset HTTP endpoint rejects unauthenticated requests', asyn
 
 test('#658: authenticated tutorial user can reset only the active tutorial system over HTTP', async () => {
   const dir = makeTempDir();
-  const catalog = createCatalog(dir, {
+  const catalog = createCatalogWithIdentitySchema(dir, {
     skipEnvInitialAdmin: true,
     initialAdmin: {
       username: 'catalog.admin',
@@ -183,7 +190,7 @@ test('#658: authenticated tutorial user can reset only the active tutorial syste
 
 test('#658: authenticated non-tutorial system user cannot reset a tutorial system over HTTP', async () => {
   const dir = makeTempDir();
-  const catalog = createCatalog(dir, {
+  const catalog = createCatalogWithIdentitySchema(dir, {
     skipEnvInitialAdmin: true,
     initialAdmin: {
       username: 'catalog.admin',
@@ -261,7 +268,7 @@ async function loginCatalogAdmin(baseUrl) {
 }
 
 function makeCatalogWithAdmin(dir) {
-  return createCatalog(dir, {
+  return createCatalogWithIdentitySchema(dir, {
     skipEnvInitialAdmin: true,
     initialAdmin: {
       username: 'catalog.admin',
@@ -614,7 +621,7 @@ test('#658: Catalog Administrator must explicitly opt in to archived tutorial ba
 
 test('#658: denied reset audit is actor-bound and does not disclose the requested target', async () => {
   const dir = makeTempDir();
-  const catalog = createCatalog(dir, {
+  const catalog = createCatalogWithIdentitySchema(dir, {
     skipEnvInitialAdmin: true,
     initialAdmin: {
       username: 'catalog.admin',
