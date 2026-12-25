@@ -14,10 +14,12 @@ function makeTempDir(prefix) {
   return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
 }
 
-function createCatalogWithIdentitySchema(dataDir, options = {}) {
-  const catalog = createCatalog(dataDir, options);
-  applyCatalogErpIdentityMigrationV1(catalog.catalogDb);
-  return catalog;
+function createCatalogForDeletionFixture(dataDir, options = {}) {
+  return createCatalog(dataDir, options);
+}
+
+function applyIdentityMigration(catalog) {
+  return applyCatalogErpIdentityMigrationV1(catalog.catalogDb);
 }
 
 function catalogAdminActor(username = 'admin', id = 1) {
@@ -34,7 +36,7 @@ test('#661: deletion commits durable PENDING cleanup intent without performing f
   const dataDir = makeTempDir('entry-delete-cleanup-');
   let catalog = null;
   try {
-    catalog = createCatalogWithIdentitySchema(dataDir, { skipAutoSeed: true });
+    catalog = createCatalogForDeletionFixture(dataDir, { skipAutoSeed: true });
     const sys = catalog.createSystem({ name: 'Disposable Corp' }, 'admin');
     catalog.getSystemContext(sys.slug);
 
@@ -63,6 +65,20 @@ test('#661: deletion commits durable PENDING cleanup intent without performing f
       listenerSlug = slug;
     });
 
+    // Now test resetTutorialSystems cleanup as well
+    const tut = catalog.createSystem(
+      { name: 'Tutorial: Cleanup Test', isTutorial: true },
+      'admin'
+    );
+    catalog.getSystemContext(tut.slug);
+    const tutorialGenerationId = tut.pathGenerationId;
+    const tutErpDir = path.join(dataDir, 'erps', tut.erpGuid);
+    const tutLoanDir = path.join(dataDir, 'apps', 'loans');
+    fs.mkdirSync(tutLoanDir, { recursive: true });
+    const tutLoanDb = path.join(tutLoanDir, `${tut.slug}.db`);
+    fs.writeFileSync(tutLoanDb, 'placeholder');
+
+    applyIdentityMigration(catalog);
     const deleted = catalog.deleteSystem(sys.id, 'admin', {
       actor: catalogAdminActor(),
       idempotencyKey: 'system-cleanup-delete-1',
@@ -97,19 +113,7 @@ test('#661: deletion commits durable PENDING cleanup intent without performing f
     ).get(sys.erpGuid).lifecycle_state, 'TOMBSTONED');
 
 
-    // Now test resetTutorialSystems cleanup as well
-    const tut = catalog.createSystem(
-      { name: 'Tutorial: Cleanup Test', isTutorial: true },
-      'admin'
-    );
-    catalog.getSystemContext(tut.slug);
-    const tutorialGenerationId = tut.pathGenerationId;
-    const tutErpDir = path.join(dataDir, 'erps', tut.erpGuid);
-    const tutLoanDir = path.join(dataDir, 'apps', 'loans');
-    fs.mkdirSync(tutLoanDir, { recursive: true });
-    const tutLoanDb = path.join(tutLoanDir, `${tut.slug}.db`);
-    fs.writeFileSync(tutLoanDb, 'placeholder');
-
+    applyIdentityMigration(catalog);
     const resetRes = catalog.resetTutorialSystems('admin', {
       authority: 'catalog-admin',
       systemId: tut.id,
@@ -138,7 +142,7 @@ test('Issue #780: deleteSystem preflights before Catalog rows, listeners, or fil
   let listenerCalled = false;
   const unsafe = new Error('unsafe late Catalog descendant');
   try {
-    catalog = createCatalogWithIdentitySchema(dataDir, {
+    catalog = createCatalogForDeletionFixture(dataDir, {
       skipAutoSeed: true,
       storageTrustAuditor: {
         dataDir,
@@ -153,6 +157,7 @@ test('Issue #780: deleteSystem preflights before Catalog rows, listeners, or fil
     assert.ok(fs.existsSync(dbPath));
     catalog.onSystemDeleted(() => { listenerCalled = true; });
 
+    applyIdentityMigration(catalog);
     assert.throws(() => catalog.deleteSystem(sys.id, 'admin', { actor: catalogAdminActor() }), (error) => error === unsafe);
     assert.ok(catalog.getSystemById(sys.id), 'Catalog row must remain after failed preflight');
     assert.ok(fs.existsSync(dbPath), 'database must remain after failed preflight');
@@ -171,7 +176,7 @@ test('Issue #780 AC-20: failed cleanup preflight preserves an outside-root senti
   const unsafe = new Error('unsafe late target');
   try {
     fs.writeFileSync(outsideSentinel, sentinelContents, { mode: 0o600 });
-    catalog = createCatalogWithIdentitySchema(dataDir, {
+    catalog = createCatalogForDeletionFixture(dataDir, {
       skipAutoSeed: true,
       storageTrustAuditor: {
         dataDir,
@@ -194,6 +199,7 @@ test('Issue #780 AC-20: failed cleanup preflight preserves an outside-root senti
     );
     const dbPath = path.join(dataDir, 'systems', sys.dbFilename);
 
+    applyIdentityMigration(catalog);
     assert.throws(() => catalog.deleteSystem(sys.id, 'admin', { actor: catalogAdminActor() }), (error) => error === unsafe);
     assert.ok(catalog.getSystemById(sys.id), 'Catalog row must remain after failed preflight');
     assert.ok(fs.existsSync(dbPath), 'Books database must remain after failed preflight');
@@ -211,7 +217,7 @@ test('Issue #780: tutorial reset preflights every system before deleting the fir
   let calls = 0;
   const unsafe = new Error('unsafe second tutorial target');
   try {
-    catalog = createCatalogWithIdentitySchema(dataDir, {
+    catalog = createCatalogForDeletionFixture(dataDir, {
       skipAutoSeed: true,
       storageTrustAuditor: {
         dataDir,
@@ -227,6 +233,7 @@ test('Issue #780: tutorial reset preflights every system before deleting the fir
     const firstDb = path.join(dataDir, 'systems', first.dbFilename);
     const secondDb = path.join(dataDir, 'systems', second.dbFilename);
 
+    applyIdentityMigration(catalog);
     assert.throws(() => catalog.resetTutorialSystems('admin', { authority: 'catalog-admin', allTutorials: true, actor: catalogAdminActor() }), (error) => error === unsafe);
     assert.equal(calls, 2, 'both plans must be preflighted before execution');
     assert.ok(catalog.getSystemById(first.id), 'first Catalog row must remain');
@@ -247,7 +254,7 @@ test('Issue #780: destructive cleanup rejects a trust manifest that omits planne
   let auditCalls = 0;
   let rejectManifest = false;
   try {
-    catalog = createCatalogWithIdentitySchema(dataDir, {
+    catalog = createCatalogForDeletionFixture(dataDir, {
       skipAutoSeed: true,
       requireStorageTrust: true,
       storageTrustAuditor: {
@@ -277,6 +284,7 @@ test('Issue #780: destructive cleanup rejects a trust manifest that omits planne
     const dbPath = path.join(dataDir, 'systems', sys.dbFilename);
     rejectManifest = true;
 
+    applyIdentityMigration(catalog);
     assert.throws(
       () => catalog.deleteSystem(sys.id, 'admin', { actor: catalogAdminActor('admin') }),
       /does not exactly cover the immutable cleanup plan/
@@ -297,7 +305,7 @@ test('#661: deletion intent preflights required and optional cleanup targets bef
   let capturedOptionalTargets = null;
   let capturedTargets = null;
   try {
-    catalog = createCatalogWithIdentitySchema(dataDir, {
+    catalog = createCatalogForDeletionFixture(dataDir, {
       skipAutoSeed: true,
       storageTrustAuditor: {
         dataDir,
@@ -311,6 +319,7 @@ test('#661: deletion intent preflights required and optional cleanup targets bef
     });
     const sys = catalog.createSystem({ name: 'Optional Target Corp', provisionModulesNow: false }, 'admin');
     const dbPath = path.join(dataDir, 'systems', sys.dbFilename);
+    applyIdentityMigration(catalog);
     catalog.deleteSystem(sys.id, 'admin', { actor: catalogAdminActor('admin') });
 
     assert.equal(auditCalls, 2, 'initial preflight and pre-commit refresh must both run before intent commit');
@@ -333,7 +342,7 @@ test('Issue #783: failed pre-delete trust revalidation aborts deletion before Ca
   let calls = 0;
   const unsafe = new Error('trust changed after closing context');
   try {
-    catalog = createCatalogWithIdentitySchema(dataDir, {
+    catalog = createCatalogForDeletionFixture(dataDir, {
       skipAutoSeed: true,
       storageTrustAuditor: {
         dataDir,
@@ -346,6 +355,7 @@ test('Issue #783: failed pre-delete trust revalidation aborts deletion before Ca
     });
     const sys = catalog.createSystem({ name: 'Refresh Guard Corp', provisionModulesNow: false }, 'admin');
     const dbPath = path.join(dataDir, 'systems', sys.dbFilename);
+    applyIdentityMigration(catalog);
     assert.throws(() => catalog.deleteSystem(sys.id, 'admin', { actor: catalogAdminActor('admin') }), (error) => error === unsafe);
     assert.equal(calls, 2);
     assert.ok(catalog.getSystemById(sys.id), 'Catalog row must remain');
@@ -362,7 +372,7 @@ test('Issue #780: tutorial reset refreshes every target before deleting the firs
   let calls = 0;
   const unsafe = new Error('second tutorial became unsafe during refresh');
   try {
-    catalog = createCatalogWithIdentitySchema(dataDir, {
+    catalog = createCatalogForDeletionFixture(dataDir, {
       skipAutoSeed: true,
       storageTrustAuditor: {
         dataDir,
@@ -378,6 +388,7 @@ test('Issue #780: tutorial reset refreshes every target before deleting the firs
     const firstDb = path.join(dataDir, 'systems', first.dbFilename);
     const secondDb = path.join(dataDir, 'systems', second.dbFilename);
 
+    applyIdentityMigration(catalog);
     assert.throws(() => catalog.resetTutorialSystems('admin', { authority: 'catalog-admin', allTutorials: true, actor: catalogAdminActor() }), (error) => error === unsafe);
     assert.equal(calls, 4, 'both initial preflights and both refreshes must complete before deletion');
     assert.ok(catalog.getSystemById(first.id));
@@ -396,7 +407,7 @@ test('Issue #780: successful multi-system tutorial reset completes every preflig
   let catalog = null;
   let auditCalls = 0;
   try {
-    catalog = createCatalogWithIdentitySchema(dataDir, {
+    catalog = createCatalogForDeletionFixture(dataDir, {
       skipAutoSeed: true,
       storageTrustAuditor: {
         dataDir,
@@ -417,6 +428,7 @@ test('Issue #780: successful multi-system tutorial reset completes every preflig
     const firstDb = path.join(dataDir, 'systems', first.dbFilename);
     const secondDb = path.join(dataDir, 'systems', second.dbFilename);
 
+    applyIdentityMigration(catalog);
     const result = catalog.resetTutorialSystems('admin', { authority: 'catalog-admin', allTutorials: true, actor: catalogAdminActor() });
 
     assert.equal(auditCalls, 4, 'both initial preflights and both pre-commit refreshes must finish before the batch intent commits');
@@ -440,7 +452,7 @@ test('Issue #780: production-required cleanup accepts only an exact auditor mani
   let catalog = null;
   const auditTargetSets = new Map();
   try {
-    catalog = createCatalogWithIdentitySchema(dataDir, {
+    catalog = createCatalogForDeletionFixture(dataDir, {
       skipAutoSeed: true,
       requireStorageTrust: true,
       storageTrustAuditor: {
@@ -458,6 +470,7 @@ test('Issue #780: production-required cleanup accepts only an exact auditor mani
       },
     });
     const sys = catalog.createSystem({ name: 'Exact Manifest Corp', provisionModulesNow: false }, 'admin');
+    applyIdentityMigration(catalog);
     const result = catalog.deleteSystem(sys.id, 'admin', { actor: catalogAdminActor('admin') });
     assert.equal(result.deletedId, sys.id);
     assert.ok([...auditTargetSets.entries()].some(([key, count]) => JSON.parse(key).length > 1 && count >= 2), 'the same complete cleanup target set must be audited before commit and during pre-commit refresh');
@@ -474,7 +487,7 @@ test('Issue #780: production-required cleanup rejects a manifest that understate
   fs.mkdirSync(path.join(dataDir, 'apps'), { mode: 0o700 });
   let catalog = null;
   try {
-    catalog = createCatalogWithIdentitySchema(dataDir, {
+    catalog = createCatalogForDeletionFixture(dataDir, {
       skipAutoSeed: true,
       requireStorageTrust: true,
       storageTrustAuditor: {
@@ -495,6 +508,7 @@ test('Issue #780: production-required cleanup rejects a manifest that understate
     });
     const sys = catalog.createSystem({ name: 'Optional Manifest Tamper Corp', provisionModulesNow: false }, 'admin');
     const dbPath = path.join(dataDir, 'systems', sys.dbFilename);
+    applyIdentityMigration(catalog);
     assert.throws(
       () => catalog.deleteSystem(sys.id, 'admin', { actor: catalogAdminActor('admin') }),
       /does not exactly cover the immutable cleanup plan/
@@ -515,7 +529,7 @@ test('Issue #780: production createCatalog refuses unguarded factory calls befor
       const dataDir = path.join(os.tmpdir(), 'entry-production-catalog-trust-' + process.pid + '-' + environment.trim().toLowerCase().replace(/[^a-z]/g, '') + '-' + Date.now());
       process.env.NODE_ENV = environment;
       assert.throws(
-        () => createCatalogWithIdentitySchema(dataDir),
+        () => createCatalogForDeletionFixture(dataDir),
         /Production Catalog creation requires a storage trust auditor and mandatory trust enforcement/
       );
       assert.equal(fs.existsSync(dataDir), false, 'refusal must precede DATA_DIR creation for ' + environment);
@@ -530,7 +544,7 @@ test('Issue #780: production createCatalog refuses unguarded factory calls befor
 test('Issue #780: mandatory-trust createCatalog cannot recursively create an unverified DATA_DIR', () => {
   const dataDir = path.join(os.tmpdir(), 'entry-mandatory-trust-missing-' + process.pid + '-' + Date.now());
   assert.throws(
-    () => createCatalogWithIdentitySchema(dataDir, {
+    () => createCatalogForDeletionFixture(dataDir, {
       requireStorageTrust: true,
       storageTrustAuditor: { auditTargets: () => Object.freeze({}) },
     }),
@@ -549,7 +563,7 @@ test('Issue #780: mandatory-trust createCatalog requires an auditor bound to the
   t.after(() => fs.rmSync(parent, { recursive: true, force: true }));
 
   assert.throws(
-    () => createCatalogWithIdentitySchema(dataDir, {
+    () => createCatalogForDeletionFixture(dataDir, {
       requireStorageTrust: true,
       storageTrustAuditor: { dataDir: otherDataDir, auditTargets: () => Object.freeze({}) },
     }),
@@ -566,7 +580,7 @@ test('Issue #780 AC-32: malformed object-inspector attestation aborts cleanup be
   let rejectedTarget = null;
   let listenerCalled = false;
   try {
-    catalog = createCatalogWithIdentitySchema(dataDir, {
+    catalog = createCatalogForDeletionFixture(dataDir, {
       skipAutoSeed: true,
       requireStorageTrust: true,
       storageTrustAuditor: {
@@ -592,6 +606,7 @@ test('Issue #780 AC-32: malformed object-inspector attestation aborts cleanup be
     catalog.onSystemDeleted(() => { listenerCalled = true; });
 
     rejectedTarget = dbPath;
+    applyIdentityMigration(catalog);
     assert.throws(
       () => catalog.deleteSystem(sys.id, 'admin', { actor: catalogAdminActor('admin') }),
       /did not explicitly verify the object/
@@ -609,7 +624,7 @@ test('Issue #780 AC-17: deleting one system preserves other systems in shared sa
   const dataDir = makeTempDir('entry-delete-shared-satellite-');
   let catalog = null;
   try {
-    catalog = createCatalogWithIdentitySchema(dataDir, { skipAutoSeed: true });
+    catalog = createCatalogForDeletionFixture(dataDir, { skipAutoSeed: true });
     const first = catalog.createSystem({ name: 'Disposable Shared Module Corp' }, 'admin');
     const second = catalog.createSystem({ name: 'Retained Shared Module Corp' }, 'admin');
     const sharedDir = path.join(dataDir, 'apps', 'leasing');
@@ -620,6 +635,7 @@ test('Issue #780 AC-17: deleting one system preserves other systems in shared sa
     fs.writeFileSync(secondDb, 'second-system-module');
     fs.writeFileSync(`${secondDb}-wal`, 'second-system-wal');
 
+    applyIdentityMigration(catalog);
     catalog.deleteSystem(first.id, 'admin', { actor: catalogAdminActor('admin') });
 
     assert.equal(fs.existsSync(firstDb), true, 'selected system module DB remains until the cleanup worker runs');
@@ -640,7 +656,7 @@ test('Issue #783: deleteSystem cannot overtake an active restore-overwrite gener
   const dataDir = makeTempDir('entry-delete-vs-restore-claim-');
   let catalog = null;
   try {
-    catalog = createCatalogWithIdentitySchema(dataDir, { skipAutoSeed: true });
+    catalog = createCatalogForDeletionFixture(dataDir, { skipAutoSeed: true });
     const system = catalog.createSystem({
       name: 'Restore Claim Protected System',
       provisionModulesNow: false,
@@ -658,6 +674,7 @@ test('Issue #783: deleteSystem cannot overtake an active restore-overwrite gener
       mutationKind: 'restore_overwrite',
     });
 
+    applyIdentityMigration(catalog);
     assert.throws(
       () => catalog.deleteSystem(system.id, 'admin', { actor: catalogAdminActor('admin') }),
       (error) => error.code === 'MUTATION_CLAIM_BUSY',
@@ -670,6 +687,7 @@ test('Issue #783: deleteSystem cannot overtake an active restore-overwrite gener
     );
 
     catalog.pathReservations.releaseMutationClaim(restoreClaim);
+    applyIdentityMigration(catalog);
     catalog.deleteSystem(system.id, 'admin', { actor: catalogAdminActor('admin') });
     assert.equal(catalog.getSystemById(system.id), null);
     assert.equal(fs.existsSync(dbPath), true, 'tenant storage remains reserved for the asynchronous cleanup worker');
@@ -688,7 +706,7 @@ test('Issue #783: generation-only cleanup completes after operational system and
   const dataDir = makeTempDir('entry-generation-only-cleanup-');
   let catalog = null;
   try {
-    catalog = createCatalogWithIdentitySchema(dataDir, { skipAutoSeed: true });
+    catalog = createCatalogForDeletionFixture(dataDir, { skipAutoSeed: true });
     const system = catalog.createSystem({
       name: 'Generation Only Cleanup',
       provisionModulesNow: false,
@@ -762,7 +780,7 @@ test('Issue #783: cleanup quarantines an unexpected target object without deleti
   const dataDir = makeTempDir('entry-cleanup-unexpected-object-');
   let catalog = null;
   try {
-    catalog = createCatalogWithIdentitySchema(dataDir, { skipAutoSeed: true });
+    catalog = createCatalogForDeletionFixture(dataDir, { skipAutoSeed: true });
     const system = catalog.createSystem({
       name: 'Tutorial: Unsafe Cleanup Target',
       isTutorial: true,
@@ -773,6 +791,7 @@ test('Issue #783: cleanup quarantines an unexpected target object without deleti
     fs.rmSync(dbPath, { force: true });
     fs.mkdirSync(dbPath, { mode: 0o700 });
 
+    applyIdentityMigration(catalog);
     const reset = catalog.resetTutorialSystems('admin', {
       authority: 'catalog-admin',
       systemId: system.id,
@@ -801,7 +820,7 @@ test('Issue #783: tutorial reset keeps cleanup retryable when registration-row d
   const dataDir = makeTempDir('entry-tutorial-reset-row-delete-retry-');
   let catalog = null;
   try {
-    catalog = createCatalogWithIdentitySchema(dataDir, { skipAutoSeed: true });
+    catalog = createCatalogForDeletionFixture(dataDir, { skipAutoSeed: true });
     const system = catalog.createSystem({
       name: 'Tutorial: Retry After Row Delete Failure',
       isTutorial: true,
@@ -822,6 +841,7 @@ test('Issue #783: tutorial reset keeps cleanup retryable when registration-row d
       END;
     `);
 
+    applyIdentityMigration(catalog);
     assert.throws(
       () => catalog.resetTutorialSystems('admin', { authority: 'catalog-admin', systemId: system.id, actor: catalogAdminActor() }),
       /simulated tutorial reset registration deletion failure/,
@@ -835,6 +855,7 @@ test('Issue #783: tutorial reset keeps cleanup retryable when registration-row d
     assert.equal(Number(catalog.catalogDb.prepare('SELECT COUNT(*) AS count FROM catalog_cleanup_jobs WHERE erp_guid = ?').get(erpGuid).count), 0);
 
     catalog.catalogDb.exec(`DROP TRIGGER ${triggerName}`);
+    applyIdentityMigration(catalog);
     const retried = catalog.resetTutorialSystems('admin', { authority: 'catalog-admin', systemId: system.id, actor: catalogAdminActor() });
     assert.equal(retried.deletedCount, 1);
     const pending = catalog.pathReservations.read({ generationId, erpGuid });
@@ -855,7 +876,7 @@ test('deleteSystem rolls back its path-generation fence when Catalog deletion in
   let listenerCalled = false;
   const triggerName = 'test_abort_system_delete_before_intent_commit';
   try {
-    catalog = createCatalogWithIdentitySchema(dataDir, { skipAutoSeed: true });
+    catalog = createCatalogForDeletionFixture(dataDir, { skipAutoSeed: true });
     const system = catalog.createSystem({ name: 'Atomic Deletion Fence Corp' }, 'admin');
     const generation = catalog.pathReservations.read({
       generationId: system.pathGenerationId,
@@ -874,6 +895,7 @@ test('deleteSystem rolls back its path-generation fence when Catalog deletion in
       END;
     `);
 
+    applyIdentityMigration(catalog);
     assert.throws(
       () => catalog.deleteSystem(system.id, 'admin', { actor: catalogAdminActor('admin') }),
       /simulated Catalog deletion-intent failure/,
@@ -889,6 +911,7 @@ test('deleteSystem rolls back its path-generation fence when Catalog deletion in
     assert.ok(rolledBack.claims.every((claim) => claim.state === 'active'));
 
     catalog.catalogDb.exec(`DROP TRIGGER ${triggerName}`);
+    applyIdentityMigration(catalog);
     const deleted = catalog.deleteSystem(system.id, 'admin', {
       actor: catalogAdminActor('admin'),
       idempotencyKey: 'atomic-delete-retry',
@@ -915,16 +938,18 @@ test('#661: principal-scoped idempotency replays exact deletion intent without d
   const dataDir = makeTempDir('entry-deletion-idempotency-');
   let catalog = null;
   try {
-    catalog = createCatalogWithIdentitySchema(dataDir, { skipAutoSeed: true });
+    catalog = createCatalogForDeletionFixture(dataDir, { skipAutoSeed: true });
     const first = catalog.createSystem({ name: 'Idempotent Delete One' }, 'admin');
     const second = catalog.createSystem({ name: 'Idempotent Delete Two' }, 'admin');
     const key = 'same-key-for-principal-scope';
     const actor = catalogAdminActor('admin', 1);
 
+    applyIdentityMigration(catalog);
     const initial = catalog.deleteSystem(first.id, 'admin', {
       actor,
       idempotencyKey: key,
     });
+    applyIdentityMigration(catalog);
     const replay = catalog.deleteSystem(first.id, 'admin', {
       actor,
       idempotencyKey: key,
@@ -938,11 +963,13 @@ test('#661: principal-scoped idempotency replays exact deletion intent without d
       'SELECT COUNT(*) AS count FROM catalog_cleanup_jobs'
     ).get().count), 1);
 
+    applyIdentityMigration(catalog);
     assert.throws(
       () => catalog.deleteSystem(second.id, 'admin', { actor, idempotencyKey: key }),
       (error) => error.code === 'IDEMPOTENCY_KEY_REUSED'
     );
 
+    applyIdentityMigration(catalog);
     const otherPrincipal = catalog.deleteSystem(second.id, 'other-admin', {
       actor: catalogAdminActor('other-admin', 2),
       idempotencyKey: key,
@@ -966,7 +993,7 @@ test('#661: failure after audit, job and manifest writes rolls back the complete
   let catalog = null;
   let listenerCalled = false;
   try {
-    catalog = createCatalogWithIdentitySchema(dataDir, { skipAutoSeed: true });
+    catalog = createCatalogForDeletionFixture(dataDir, { skipAutoSeed: true });
     const system = catalog.createSystem({ name: 'Manifest Rollback Corp' }, 'admin');
     const booksDbPath = path.join(dataDir, 'systems', system.dbFilename);
     const generationBefore = catalog.pathReservations.read({
@@ -982,6 +1009,7 @@ test('#661: failure after audit, job and manifest writes rolls back the complete
       END;
     `);
 
+    applyIdentityMigration(catalog);
     assert.throws(
       () => catalog.deleteSystem(system.id, 'admin', {
         actor: catalogAdminActor('admin'),
@@ -1014,6 +1042,7 @@ test('#661: failure after audit, job and manifest writes rolls back the complete
     ).get(system.erpGuid).lifecycle_state, 'ACTIVE');
 
     catalog.catalogDb.exec('DROP TRIGGER fail_cleanup_manifest_entry_insert');
+    applyIdentityMigration(catalog);
     const committed = catalog.deleteSystem(system.id, 'admin', {
       actor: catalogAdminActor('admin'),
       idempotencyKey: 'manifest-rollback-key-retry',
