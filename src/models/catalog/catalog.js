@@ -4087,6 +4087,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       cloneMode = 'deidentified',
       confirmUnmaskedData = false,
       selectedUserIds = null,
+      bootstrapAdmins = null,
       sandboxPassword = '',
       currency = DEFAULT_CURRENCY,
       accountingMethod = DEFAULT_ACCOUNTING_METHOD,
@@ -4098,10 +4099,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     } = {},
     actorUsername = 'admin'
   ) {
-    const needsSandboxPassword =
-      mode === 'from_scratch' ||
-      !Array.isArray(targetEnvironments) ||
-      targetEnvironments.length > 0;
+    const needsSandboxPassword = mode === 'from_scratch';
     const minSandboxPwLen = getEffectiveMinPasswordLength(8);
     if (
       needsSandboxPassword &&
@@ -4229,15 +4227,31 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           ? { testSystemId: source.id }
           : { prodSystemId: source.id };
 
-    const pipeline = createPipeline(
-      { name: cleanBase, description, ...initialLink },
-      actorUsername
-    );
-
     const allMissing = ['dev', 'test', 'prod'].filter((e) => e !== sourceEnv);
     const missingEnvs = Array.isArray(targetEnvironments)
       ? allMissing.filter((e) => targetEnvironments.map((x) => String(x).toLowerCase()).includes(e))
       : allMissing;
+    const cleanBootstrapAdmins = {};
+    for (const targetEnv of missingEnvs) {
+      const credentials = bootstrapAdmins && typeof bootstrapAdmins === 'object'
+        ? bootstrapAdmins[targetEnv]
+        : null;
+      const username = String(credentials?.username || '').trim();
+      const password = String(credentials?.password || '');
+      if (username.length < 3 || username.length > 80 || /\\s/.test(username)) {
+        throw new LedgerError(`A named ${targetEnv.toUpperCase()} bootstrap administrator username is required (3–80 characters, no spaces).`, 400, 'BOOTSTRAP_ADMIN_USERNAME_INVALID');
+      }
+      const minPasswordLength = getEffectiveMinPasswordLength(8);
+      if (password.length < minPasswordLength || password.length > 128) {
+        throw new LedgerError(`A fresh ${targetEnv.toUpperCase()} bootstrap administrator password of ${minPasswordLength}–128 characters is required.`, 400, 'BOOTSTRAP_ADMIN_PASSWORD_INVALID');
+      }
+      cleanBootstrapAdmins[targetEnv] = { username, password };
+    }
+
+    const pipeline = createPipeline(
+      { name: cleanBase, description, ...initialLink },
+      actorUsername
+    );
     const createdSystems = [];
     const summaries = {};
     try {
@@ -4258,11 +4272,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
             confirmUnmaskedData,
             selectedUserIds,
             pipelineId: pipeline.id,
-            devPassword:
-              targetEnv === 'prod' && typeof prodAdminPassword === 'string' && prodAdminPassword.length >= 8
-                ? prodAdminPassword
-                : sandboxPassword,
-            devAdminUsername: prodAdminUsername,
+            devPassword: cleanBootstrapAdmins[targetEnv].password,
+            devAdminUsername: cleanBootstrapAdmins[targetEnv].username,
           },
           actorUsername
         );
