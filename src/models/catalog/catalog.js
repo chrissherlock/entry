@@ -7551,6 +7551,13 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           .map((claim) => claim.absolutePath),
         ...(recoveryRootPath ? [recoveryRootPath] : []),
         ...recoveryDestinationsForTrust,
+        ...(operation === 'restore_as_new' ? [
+          resolvedBooksDbPath,
+          ...(resolvedErpDbPath ? [resolvedErpDbPath] : []),
+          ...claimInventory
+            .filter((claim) => ['system-directory', 'books-database', 'erp-database'].includes(claim.targetRole))
+            .map((claim) => claim.absolutePath),
+        ] : []),
       ])];
       // Restore may need to recreate absent apps/, erps/ or recovery subdirectories.
       // Include each absent ancestor as an explicit optional trust target so its
@@ -8278,15 +8285,28 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       ...restorePlan.erpSidecars,
       ...restorePlan.appTargets.flatMap((target) => [target.destPath, ...target.sidecars]),
     ];
-    if (options.requireStorageTrust === true) {
-      const rootManifest = options.storageTrustAuditor.auditTargets([canonicalDataDir]);
-      if (!hasCompleteStorageTrustManifest([canonicalDataDir], [], rootManifest)) {
-        throw new Error('A complete DATA_DIR trust manifest is required before restoring a new Catalog system.');
-      }
-      verifiedDirectories = new Set(rootManifest.manifest
-        .filter((entry) => entry.objectType === 'directory')
-        .map((entry) => entry.path));
+    // Audit the complete immutable restore destination inventory before
+    // creating any target directory or file. A root-only check cannot attest
+    // module databases, sidecars, attachments or the reserved Books/ERP paths.
+    const restoreTrustTargets = buildRestoreTrustTargets(restorePlan);
+    const restoreTrustManifest = options.storageTrustAuditor?.auditTargets
+      ? options.storageTrustAuditor.auditTargets(restoreTrustTargets, {
+        optionalTargets: restorePlan.optionalTrustTargets,
+      })
+      : null;
+    if (options.requireStorageTrust === true
+      && !hasCompleteStorageTrustManifest(
+        restoreTrustTargets,
+        restorePlan.optionalTrustTargets,
+        restoreTrustManifest
+      )) {
+      throw new Error('A complete immutable Catalog storage trust manifest is required before restoring a new Catalog system.');
     }
+    verifiedDirectories = restoreTrustManifest?.manifest
+      ? new Set(restoreTrustManifest.manifest
+        .filter((entry) => entry.objectType === 'directory')
+        .map((entry) => entry.path))
+      : null;
     // A new restore must never remove or overwrite stale filesystem objects
     // left behind by an earlier failed operation or created outside Catalog.
     for (const destination of newRestoreDestinations) {
