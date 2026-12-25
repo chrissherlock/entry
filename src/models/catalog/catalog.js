@@ -6820,6 +6820,15 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       if (manifest.databases && typeof manifest.databases === 'object') {
         for (const [dbKey, meta] of Object.entries(manifest.databases)) {
           const maxSupported = MODULE_MANIFESTS[dbKey]?.dbSchemaVersion;
+          if (ERP_MODULE_TYPES.includes(dbKey) && dbKey !== 'books' &&
+              (!maxSupported || !Number.isInteger(Number(meta?.schemaVersion)) ||
+                Number(meta.schemaVersion) < 1 || Number(meta.schemaVersion) > maxSupported)) {
+            throw new LedgerError(
+              `The backup satellite module ${dbKey} has a missing or incompatible schema version.`,
+              409,
+              'RESTORE_MODULE_SCHEMA_UNSUPPORTED'
+            );
+          }
           if (maxSupported && Number(meta?.schemaVersion || 0) > maxSupported) {
             throw new LedgerError(
               `This backup was created by a newer version of Entry.ERP (${dbKey} schema v${meta.schemaVersion} > supported v${maxSupported}). Upgrade Entry.ERP before restoring.`,
