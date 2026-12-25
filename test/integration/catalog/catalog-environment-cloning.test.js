@@ -1113,7 +1113,7 @@ test('structure-only clone retains manual repair when an owned system directory 
 });
 
 
-test('AC-06.01: every clone mode starts without copied source sessions', async () => {
+test('AC-06.01/06.02: every clone mode starts without copied source sessions', async () => {
   const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-clone-session-boundary-')));
   let catalog = null;
   try {
