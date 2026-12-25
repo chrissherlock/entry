@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createCatalog } from '../../../src/models/catalog/catalog.js';
 import { applyCatalogErpIdentityMigrationV1 } from '../../../src/models/catalog/erp-identity-migration.js';
+import { auditCatalogStorageTargets } from '../../../scripts/catalog-storage-trust.mjs';
 import { createApp } from '../../../src/app.js';
 
 function makeTempDir() {
@@ -271,13 +272,14 @@ async function loginCatalogAdmin(baseUrl) {
   return cookie;
 }
 
-function makeCatalogWithAdmin(dir) {
+function makeCatalogWithAdmin(dir, options = {}) {
   return createCatalogForDeletionFixture(dir, {
     skipEnvInitialAdmin: true,
     initialAdmin: {
       username: 'catalog.admin',
       password: 'CatalogSetupPassword#2026!',
     },
+    ...options,
   });
 }
 
@@ -735,6 +737,100 @@ test('#658: denied reset audit is actor-bound and does not disclose the requeste
     assert.ok(!JSON.stringify(successEvent.details).includes(other.slug));
   } finally {
     await new Promise((resolve) => server.close(resolve));
+    await catalog.closeAll();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('#857: oversized all-tutorials reset returns safe limit details before trust preflight over HTTP', async () => {
+  const dir = makeTempDir();
+  let auditCalls = 0;
+  let rejectPreflight = false;
+  let listenerCalls = 0;
+  let wakeCalls = 0;
+  const catalog = makeCatalogWithAdmin(dir, {
+    requireStorageTrust: true,
+    onCleanupJobsAvailable() { wakeCalls += 1; },
+    storageTrustAuditor: {
+      dataDir: dir,
+      auditTargets(targets) {
+        auditCalls += 1;
+        if (rejectPreflight) throw new Error('oversized tutorial batch must not reach trust preflight');
+        return auditCatalogStorageTargets({
+          dataDir: dir,
+          targets,
+          inspectObject: () => Object.freeze({ verified: true }),
+        });
+      },
+    },
+  });
+  const systems = Array.from({ length: 17 }, (_, index) =>
+    catalog.createSystem({
+      name: 'HTTP Oversize Tutorial ' + (index + 1),
+      isTutorial: true,
+      provisionModulesNow: false,
+    })
+  );
+  let server = null;
+  try {
+    applyIdentityMigration(catalog);
+    catalog.onSystemDeleted(() => { listenerCalls += 1; });
+    const context = catalog.getSystemContext(systems[0].slug);
+    auditCalls = 0;
+    rejectPreflight = true;
+
+    const app = createApp(catalog, { disableRateLimit: true, disableAuthLockout: true });
+    ({ server } = await startServer(app));
+    const baseUrl = 'http://127.0.0.1:' + server.address().port;
+    const cookie = await loginCatalogAdmin(baseUrl);
+    const response = await postJson(
+      baseUrl,
+      '/api/v1/catalog/tutorial/reset',
+      { allTutorials: true, signOut: false },
+      cookie
+    );
+    const payload = await response.json();
+
+    assert.equal(response.status, 400);
+    assert.equal(payload.code, 'TUTORIAL_RESET_BATCH_TOO_LARGE');
+    assert.deepEqual(payload.details, { maximum: 16, selectedCount: 17 });
+    assert.match(payload.error, /17.*16/);
+    assert.doesNotMatch(JSON.stringify(payload), /HTTP Oversize Tutorial/);
+    assert.equal(auditCalls, 0, 'HTTP rejection must precede cleanup-plan trust preflight');
+    assert.equal(listenerCalls, 0);
+    assert.equal(wakeCalls, 0);
+    assert.equal(context.db.prepare('SELECT 1 AS ok').get().ok, 1, 'rejected reset must not close the active context');
+    assert.equal(Number(catalog.catalogDb.prepare(
+      'SELECT COUNT(*) AS count FROM systems'
+    ).get().count), 17);
+    for (const table of [
+      'catalog_deletion_operations',
+      'catalog_cleanup_jobs',
+      'catalog_cleanup_manifests',
+      'catalog_cleanup_progress',
+    ]) {
+      assert.equal(Number(catalog.catalogDb.prepare(
+        'SELECT COUNT(*) AS count FROM ' + table
+      ).get().count), 0, table + ' must remain untouched');
+    }
+    assert.equal(Number(catalog.catalogDb.prepare(
+      "SELECT COUNT(*) AS count FROM catalog_audit_events WHERE action = 'tutorial.factory_reset'"
+    ).get().count), 0);
+    for (const system of systems) {
+      assert.ok(catalog.getSystemById(system.id), 'all tutorial systems must remain registered');
+      assert.equal(catalog.catalogDb.prepare(
+        'SELECT lifecycle_state FROM catalog_erp_identities WHERE erp_guid = ?'
+      ).get(system.erpGuid).lifecycle_state, 'ACTIVE');
+      const generation = catalog.pathReservations.read({
+        generationId: system.pathGenerationId,
+        erpGuid: system.erpGuid,
+      });
+      assert.equal(generation.lifecycleState, 'active');
+      assert.ok(generation.claims.every((claim) => claim.state === 'active'));
+      assert.ok(fs.existsSync(path.join(dir, 'systems', system.dbFilename)));
+    }
+  } finally {
+    if (server) await new Promise((resolve) => server.close(resolve));
     await catalog.closeAll();
     fs.rmSync(dir, { recursive: true, force: true });
   }
