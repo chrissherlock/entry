@@ -60,6 +60,112 @@ The states are conceptual protocol states. The implementation may map them to ex
 
 The implementation MUST define a durable, restart-readable record of the last committed phase and the operation's identity, target inventory, recovery location and outcome. In-memory progress and a directory existing on disk are not sufficient crash-recovery records.
 
+### 3.1 Sequence diagram
+
+The following is the required logical interaction. It shows the two restore modes separately because their recovery authority differs: restore-as-new is rolled back by exact resource ownership, while same-tenant overwrite is rolled back from a verified snapshot. The journal and startup-recovery interactions are normative requirements; their presence in this diagram does not imply they are implemented.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Caller
+    participant Catalog
+    participant Fence as Generation / Mutation Fence
+    participant Journal as Durable Operation Journal
+    participant Stage as Private Staging
+    participant Snapshot as Recovery Snapshot
+    participant Store as Catalog Storage
+    participant Startup as Startup Reconciler
+
+    Caller->>Catalog: Request restore
+    Catalog->>Catalog: Build immutable plan and complete inventory
+    Catalog->>Fence: Acquire exact generation claims or overwrite claim
+    Fence-->>Catalog: Reservation and fencing authority
+    Catalog->>Journal: Persist operation intent, mode, plan digest and claims
+    Catalog->>Stage: Stage and validate archive
+    Stage-->>Catalog: Verified staged payload
+    Catalog->>Catalog: Preflight trust, destinations and identities
+
+    alt Restore-as-new
+        loop Each target mutation
+            Catalog->>Fence: Revalidate generation and complete claims
+            Fence-->>Catalog: Current fencing authority
+            Catalog->>Store: Publish only operation-owned target
+            Store-->>Catalog: Mutation result
+            Catalog->>Journal: Persist completed boundary and inventory evidence
+        end
+        Catalog->>Store: Register system as non-operational
+        Catalog->>Journal: Persist registration boundary
+        Catalog->>Fence: Validate exact generation for activation
+        Fence-->>Catalog: Generation still current
+        Catalog->>Store: Activate generation (final publication boundary)
+        Store-->>Catalog: Activation confirmed
+    else Same-tenant overwrite
+        Catalog->>Store: Close context and checkpoint SQLite
+        Catalog->>Snapshot: Create snapshot of all targets and metadata
+        Snapshot->>Snapshot: Verify manifest, digests and inventories
+        Snapshot-->>Catalog: Verified recovery snapshot
+        Catalog->>Journal: Persist snapshot location and manifest digest
+        loop Each target mutation
+            Catalog->>Fence: Revalidate overwrite mutation claim
+            Fence-->>Catalog: Current fencing authority
+            Catalog->>Store: Replace target under fence
+            Store-->>Catalog: Mutation result
+            Catalog->>Journal: Persist completed boundary and inventory evidence
+        end
+        Catalog->>Store: Commit intended metadata and audit state
+        Store-->>Catalog: Overwrite state committed
+    end
+
+    Catalog->>Store: Verify complete resulting state and identity
+    Catalog->>Journal: Persist terminal success / acknowledgement
+    Catalog-->>Caller: Return acknowledged result
+
+    alt Exception during publication or rollback
+        Catalog->>Fence: Revalidate recovery authority and stop publication
+        alt Restore-as-new
+            Catalog->>Store: Remove only proven operation-owned resources
+            Catalog->>Store: Preserve unowned content; verify all claims
+            alt Cleanup completely verified
+                Catalog->>Journal: Persist rolled-back / retired outcome
+                Catalog->>Fence: Release claims
+            else Cleanup incomplete or unowned content remains
+                Catalog->>Journal: Persist manual-repair disposition
+                Catalog->>Fence: Retain manual-repair fence
+            end
+        else Same-tenant overwrite
+            Catalog->>Snapshot: Re-verify recovery snapshot
+            alt Snapshot valid and rollback succeeds
+                Catalog->>Store: Restore prior targets and metadata under fence
+                Store->>Store: Verify exact prior inventory and state
+                Catalog->>Journal: Persist rolled-back outcome
+                Catalog->>Fence: Release mutation claim
+            else Snapshot invalid or rollback fails
+                Catalog->>Journal: Persist manual-repair disposition
+                Catalog->>Fence: Retain manual-repair fence
+            end
+        end
+        Catalog-->>Caller: Return original error and recovery disposition
+    end
+
+    opt Process termination / machine restart
+        Startup->>Journal: Enumerate incomplete operations
+        Startup->>Fence: Acquire recovery fence for exact operation
+        Startup->>Journal: Verify operation identity and last durable phase
+        Startup->>Snapshot: Verify snapshot when overwrite recovery requires it
+        Startup->>Store: Reconcile actual targets against journal and plan
+        alt Ownership and recovery evidence complete
+            Startup->>Store: Perform idempotent rollback or finish reconciliation
+            Startup->>Journal: Persist durable terminal outcome
+            Startup->>Fence: Release claims only after verification
+        else Evidence incomplete, inconsistent or corrupt
+            Startup->>Journal: Persist / retain manual-repair disposition
+            Startup->>Fence: Keep affected system unavailable
+        end
+    end
+```
+
+**Reading the diagram:** every target mutation is fenced and followed by durable boundary evidence; success is acknowledged only after resulting-state verification; recovery claims are released only after verified rollback/cleanup. The restart path is a required future capability until its journal, reconciler and hard-termination tests are implemented.
+
 ## 4. Immutable plan and preflight
 
 Before the first target mutation, the implementation MUST build and freeze a complete restore plan containing at least:
