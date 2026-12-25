@@ -263,3 +263,51 @@ test('Catalog Administrator must explicitly opt in before resetting archived tut
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('#661: tutorial-all idempotency rejects a changed target set after a new tutorial is created', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-tut-reset-idempotency-'));
+  let catalog = null;
+  try {
+    catalog = createCatalogForDeletionFixture(tmpDir);
+    const original = catalog.createSystem({
+      name: 'Original Idempotent Tutorial',
+      isTutorial: true,
+      provisionModulesNow: false,
+    });
+    applyIdentityMigration(catalog);
+    const initial = catalog.resetTutorialSystems('admin', {
+      authority: 'catalog-admin',
+      allTutorials: true,
+      actor: catalogAdminActor(),
+      idempotencyKey: 'tutorial-all-target-set',
+    });
+    assert.equal(initial.deletedCount, 1);
+    assert.equal(catalog.getSystemById(original.id), null);
+
+    const added = catalog.createSystem({
+      name: 'Tutorial Added After Initial Batch',
+      isTutorial: true,
+      provisionModulesNow: false,
+    });
+    applyIdentityMigration(catalog);
+    assert.throws(
+      () => catalog.resetTutorialSystems('admin', {
+        authority: 'catalog-admin',
+        allTutorials: true,
+        actor: catalogAdminActor(),
+        idempotencyKey: 'tutorial-all-target-set',
+      }),
+      (error) => error.code === 'IDEMPOTENCY_KEY_REUSED'
+    );
+    assert.ok(catalog.getSystemById(added.id), 'a changed all-tutorials target set must not be silently replayed or deleted');
+    assert.equal(Number(catalog.catalogDb.prepare(
+      'SELECT COUNT(*) AS count FROM catalog_deletion_operations'
+    ).get().count), 1);
+    assert.equal(Number(catalog.catalogDb.prepare(
+      'SELECT COUNT(*) AS count FROM catalog_cleanup_jobs'
+    ).get().count), 1);
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
