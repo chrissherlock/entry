@@ -6783,19 +6783,19 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       const m = /^apps\/([^/]+)\.db$/i.exec(entryPath);
       if (!m) continue;
       const archiveAppDir = m[1].toLowerCase();
-      const appDir = archiveAppDir === 'leasing' || archiveAppDir === 'leases' ? 'leases' : archiveAppDir;
-      if (!ERP_MODULE_TYPES.includes(appDir) || appDir === 'books' ||
+      const moduleType = archiveAppDir === 'leasing' || archiveAppDir === 'leases' ? 'leases' : archiveAppDir;
+      if (!ERP_MODULE_TYPES.includes(moduleType) || moduleType === 'books' ||
           !SATELLITE_APP_DIRS.includes(archiveAppDir)) {
         throw new LedgerError(`The backup contains an unknown satellite module payload: ${entryPath}.`, 409, 'RESTORE_MODULE_PAYLOAD_INVALID');
       }
-      if (appModuleTypesSeen.has(appDir)) {
-        throw new LedgerError(`The backup contains duplicate satellite payloads for ${appDir}.`, 409, 'RESTORE_MODULE_PAYLOAD_INVALID');
+      if (appModuleTypesSeen.has(moduleType)) {
+        throw new LedgerError(`The backup contains duplicate satellite payloads for ${moduleType}.`, 409, 'RESTORE_MODULE_PAYLOAD_INVALID');
       }
       if (data.length < 100 || !data.subarray(0, 16).equals(SQLITE_MAGIC)) {
         throw new LedgerError(`The ${entryPath} file inside the backup is not a valid SQLite 3 database.`, 400);
       }
-      appModuleTypesSeen.add(appDir);
-      appDbEntries.push({ appDir, archiveAppDir, data });
+      appModuleTypesSeen.add(moduleType);
+      appDbEntries.push({ appDir: archiveAppDir, data });
     }
 
     // Optional manifest.json + compatibility version guard
