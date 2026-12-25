@@ -262,6 +262,7 @@ test('Catalog clone and restore credential dispositions require an operator reas
     body: JSON.stringify({
       name: 'Credential Audit Clone',
       cloneMode: 'structure_only',
+      devAdminUsername: 'clone-bootstrap',
       devPassword: 'FreshClonePassword123',
       reason: 'Create isolated clone for credential policy verification',
     }),
@@ -273,10 +274,14 @@ test('Catalog clone and restore credential dispositions require an operator reas
   );
   assert.ok(cloneAudit);
   assert.equal(cloneAudit.actor, 'catalog-admin:credential-admin');
+  assert.equal(cloneAudit.actorId, String(catalog.listCatalogAdmins().find((admin) => admin.username === 'credential-admin').id));
+  assert.equal(cloneAudit.authMethod, 'catalog-session');
+  assert.equal(cloneAudit.outcome, 'success');
+  assert.equal(cloneAudit.reasonCode, 'OPERATOR_PROVIDED');
   assert.equal(cloneAudit.targetId, String(clone.system.id));
   assert.equal(cloneAudit.details.reason, 'Create isolated clone for credential policy verification');
   assert.equal(cloneAudit.details.operation, 'clone_as_new');
-  assert.equal(cloneAudit.details.credentialDispositionStatus, 'pending');
+  assert.equal(cloneAudit.details.credentialDispositionStatus, 'completed');
   assert.ok(Array.isArray(cloneAudit.details.requiredCredentialActions));
 
   const backup = catalog.backupSystemDatabase(source.id, 'credential-admin');
@@ -293,6 +298,8 @@ test('Catalog clone and restore credential dispositions require an operator reas
       Cookie: cookie,
       'Content-Type': 'application/zip',
       'X-Operation-Reason': 'Recover isolated tenant after credential review',
+      'X-Bootstrap-Username': 'restore-bootstrap',
+      'X-Bootstrap-Password': 'FreshRestorePassword123',
     },
     body: backup.buffer,
   });
@@ -303,10 +310,15 @@ test('Catalog clone and restore credential dispositions require an operator reas
   );
   assert.ok(restoreAudit);
   assert.equal(restoreAudit.actor, 'catalog-admin:credential-admin');
+  assert.equal(restoreAudit.actorId, String(catalog.listCatalogAdmins().find((admin) => admin.username === 'credential-admin').id));
+  assert.equal(restoreAudit.authMethod, 'catalog-session');
+  assert.equal(restoreAudit.outcome, 'success');
+  assert.equal(restoreAudit.reasonCode, 'OPERATOR_PROVIDED');
   assert.equal(restoreAudit.targetId, String(restored.system.id));
   assert.equal(restoreAudit.details.reason, 'Recover isolated tenant after credential review');
   assert.equal(restoreAudit.details.operation, 'restore_as_new');
-  assert.equal(restoreAudit.details.credentialDispositionStatus, 'pending');
+  assert.equal(restoreAudit.details.credentialDispositionStatus, 'completed');
+  assert.equal(restoreAudit.details.bootstrapAdminUsername, 'restore-bootstrap');
   assert.ok(Array.isArray(restoreAudit.details.requiredCredentialActions));
 
   const overwriteResponse = await request(
@@ -331,6 +343,10 @@ test('Catalog clone and restore credential dispositions require an operator reas
   );
   assert.ok(overwriteAudit);
   assert.equal(overwriteAudit.actor, 'catalog-admin:credential-admin');
+  assert.equal(overwriteAudit.actorId, String(catalog.listCatalogAdmins().find((admin) => admin.username === 'credential-admin').id));
+  assert.equal(overwriteAudit.authMethod, 'catalog-session');
+  assert.equal(overwriteAudit.outcome, 'success');
+  assert.equal(overwriteAudit.reasonCode, 'OPERATOR_PROVIDED');
   assert.equal(overwriteAudit.details.reason, 'Restore same-tenant backup after verified recovery rehearsal');
   assert.equal(overwriteAudit.details.operation, 'overwrite_same_tenant');
   assert.equal(overwriteAudit.details.credentialDispositionStatus, 'pending');
@@ -340,5 +356,8 @@ test('Catalog clone and restore credential dispositions require an operator reas
   assert.ok(overwriteAudit.details.requiredCredentialActions.includes(
     'exclude archived API/service access credentials and retain target-side credential authority'
   ));
+  const credentialAuditJson = JSON.stringify([cloneAudit, restoreAudit, overwriteAudit]);
+  assert.equal(credentialAuditJson.includes('FreshClonePassword123'), false);
+  assert.equal(credentialAuditJson.includes('FreshRestorePassword123'), false);
   assert.equal(catalog.verifyCatalogAuditChain().valid, true);
 });
