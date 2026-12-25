@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createCatalog } from '../../../src/models/catalog/catalog.js';
+import { createCatalog, MAX_TUTORIAL_RESET_BATCH_SIZE } from '../../../src/models/catalog/catalog.js';
+import { auditCatalogStorageTargets } from '../../../scripts/catalog-storage-trust.mjs';
 import { applyCatalogErpIdentityMigrationV1 } from '../../../src/models/catalog/erp-identity-migration.js';
 
 function createCatalogForDeletionFixture(tmpDir, options = {}) {
@@ -308,6 +309,246 @@ test('#661: tutorial-all idempotency rejects a changed target set after a new tu
     assert.equal(Number(catalog.catalogDb.prepare(
       'SELECT COUNT(*) AS count FROM catalog_cleanup_jobs'
     ).get().count), 1);
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('#857: exactly 16 selected Tutorial Systems are accepted as one atomic batch', async () => {
+  const tmpDir = makeTempDir('entry-tutorial-reset-limit-exact-');
+  let catalog = null;
+  let listenerCalls = 0;
+  let wakeCalls = 0;
+  try {
+    catalog = createCatalogForDeletionFixture(tmpDir, {
+      onCleanupJobsAvailable() { wakeCalls += 1; },
+    });
+    const systems = Array.from({ length: MAX_TUTORIAL_RESET_BATCH_SIZE }, (_, index) =>
+      catalog.createSystem({
+        name: 'Tutorial Batch Limit ' + (index + 1),
+        isTutorial: true,
+        provisionModulesNow: false,
+      }, 'admin')
+    );
+    applyIdentityMigration(catalog);
+    catalog.onSystemDeleted(() => { listenerCalls += 1; });
+
+    const result = catalog.resetTutorialSystems('admin', {
+      authority: 'catalog-admin',
+      allTutorials: true,
+      idempotencyKey: 'tutorial-batch-exact-limit-16',
+    });
+
+    assert.equal(MAX_TUTORIAL_RESET_BATCH_SIZE, 16);
+    assert.equal(result.deletedCount, 16);
+    assert.equal(Number(catalog.catalogDb.prepare(
+      'SELECT COUNT(*) AS count FROM catalog_deletion_operations'
+    ).get().count), 1);
+    assert.equal(Number(catalog.catalogDb.prepare(
+      "SELECT COUNT(*) AS count FROM catalog_cleanup_jobs WHERE status = 'PENDING'"
+    ).get().count), 16);
+    assert.equal(Number(catalog.catalogDb.prepare(
+      'SELECT COUNT(*) AS count FROM catalog_cleanup_manifests'
+    ).get().count), 16);
+    assert.ok(Number(catalog.catalogDb.prepare(
+      'SELECT COUNT(*) AS count FROM catalog_cleanup_progress'
+    ).get().count) >= 16);
+    assert.equal(Number(catalog.catalogDb.prepare(
+      "SELECT COUNT(*) AS count FROM catalog_audit_events WHERE action = 'tutorial.factory_reset'"
+    ).get().count), 16);
+    assert.equal(listenerCalls, 16);
+    assert.equal(wakeCalls, 1);
+
+    for (const system of systems) {
+      const generation = catalog.pathReservations.read({
+        generationId: system.pathGenerationId,
+        erpGuid: system.erpGuid,
+      });
+      assert.equal(generation.lifecycleState, 'cleanup_pending');
+      assert.ok(generation.claims.every((claim) => claim.state === 'cleanup_pending'));
+      assert.equal(catalog.catalogDb.prepare(
+        'SELECT lifecycle_state FROM catalog_erp_identities WHERE erp_guid = ?'
+      ).get(system.erpGuid).lifecycle_state, 'TOMBSTONED');
+      assert.ok(fs.existsSync(path.join(tmpDir, 'systems', system.dbFilename)));
+    }
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+
+test('#857: 17 selected Tutorial Systems reject before cleanup-plan trust preflight or writes', async () => {
+  const tmpDir = makeTempDir('entry-tutorial-reset-limit-over-');
+  let catalog = null;
+  let auditCalls = 0;
+  let rejectPreflight = false;
+  let listenerCalls = 0;
+  let wakeCalls = 0;
+  try {
+    catalog = createCatalogForDeletionFixture(tmpDir, {
+      requireStorageTrust: true,
+      onCleanupJobsAvailable() { wakeCalls += 1; },
+      storageTrustAuditor: {
+        dataDir: tmpDir,
+        auditTargets(targets) {
+          auditCalls += 1;
+          if (rejectPreflight) throw new Error('oversized tutorial batch must not reach trust preflight');
+          return auditCatalogStorageTargets({
+            dataDir: tmpDir,
+            targets,
+            inspectObject: () => Object.freeze({ verified: true }),
+          });
+        },
+      },
+    });
+    const systems = Array.from({ length: MAX_TUTORIAL_RESET_BATCH_SIZE + 1 }, (_, index) =>
+      catalog.createSystem({
+        name: 'Tutorial Batch Oversize ' + (index + 1),
+        isTutorial: true,
+        provisionModulesNow: false,
+      }, 'admin')
+    );
+    applyIdentityMigration(catalog);
+    catalog.onSystemDeleted(() => { listenerCalls += 1; });
+    auditCalls = 0;
+    rejectPreflight = true;
+
+    assert.throws(
+      () => catalog.resetTutorialSystems('admin', {
+        authority: 'catalog-admin',
+        allTutorials: true,
+        idempotencyKey: 'tutorial-batch-over-limit-17',
+      }),
+      (error) => {
+        assert.equal(error.code, 'TUTORIAL_RESET_BATCH_TOO_LARGE');
+        assert.equal(error.status, 400);
+        assert.deepEqual(error.details, { maximum: 16, selectedCount: 17 });
+        assert.match(error.message, /17.*16/);
+        assert.doesNotMatch(JSON.stringify(error.details), /Tutorial Batch Oversize/);
+        return true;
+      }
+    );
+
+    assert.equal(auditCalls, 0, 'limit rejection must precede cleanup-plan trust preflight');
+    assert.equal(listenerCalls, 0);
+    assert.equal(wakeCalls, 0);
+    assert.equal(Number(catalog.catalogDb.prepare(
+      'SELECT COUNT(*) AS count FROM systems'
+    ).get().count), 17);
+    for (const table of [
+      'catalog_deletion_operations',
+      'catalog_cleanup_jobs',
+      'catalog_cleanup_manifests',
+      'catalog_cleanup_progress',
+    ]) {
+      assert.equal(Number(catalog.catalogDb.prepare(
+        'SELECT COUNT(*) AS count FROM ' + table
+      ).get().count), 0, table + ' must remain untouched');
+    }
+    assert.equal(Number(catalog.catalogDb.prepare(
+      "SELECT COUNT(*) AS count FROM catalog_audit_events WHERE action = 'tutorial.factory_reset'"
+    ).get().count), 0);
+    for (const system of systems) {
+      assert.equal(catalog.catalogDb.prepare(
+        'SELECT lifecycle_state FROM catalog_erp_identities WHERE erp_guid = ?'
+      ).get(system.erpGuid).lifecycle_state, 'ACTIVE');
+      const generation = catalog.pathReservations.read({
+        generationId: system.pathGenerationId,
+        erpGuid: system.erpGuid,
+      });
+      assert.equal(generation.lifecycleState, 'active');
+      assert.ok(generation.claims.every((claim) => claim.state === 'active'));
+      assert.ok(fs.existsSync(path.join(tmpDir, 'systems', system.dbFilename)));
+    }
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+
+test('#857: transaction-boundary batch recheck rejects a changed all-tutorials target set', async () => {
+  const tmpDir = makeTempDir('entry-tutorial-reset-limit-recheck-');
+  let catalog = null;
+  let injectNewTutorial = false;
+  let lateTutorial = null;
+  let listenerCalls = 0;
+  let wakeCalls = 0;
+  try {
+    catalog = createCatalogForDeletionFixture(tmpDir, {
+      requireStorageTrust: true,
+      onCleanupJobsAvailable() { wakeCalls += 1; },
+      storageTrustAuditor: {
+        dataDir: tmpDir,
+        auditTargets(targets) {
+          if (injectNewTutorial && !lateTutorial) {
+            lateTutorial = catalog.createSystem({
+              name: 'Tutorial Added During Preflight',
+              isTutorial: true,
+              provisionModulesNow: false,
+            }, 'admin');
+          }
+          return auditCatalogStorageTargets({
+            dataDir: tmpDir,
+            targets,
+            inspectObject: () => Object.freeze({ verified: true }),
+          });
+        },
+      },
+    });
+    const initialSystems = Array.from({ length: MAX_TUTORIAL_RESET_BATCH_SIZE }, (_, index) =>
+      catalog.createSystem({
+        name: 'Tutorial Batch Recheck ' + (index + 1),
+        isTutorial: true,
+        provisionModulesNow: false,
+      }, 'admin')
+    );
+    applyIdentityMigration(catalog);
+    catalog.onSystemDeleted(() => { listenerCalls += 1; });
+    injectNewTutorial = true;
+
+    assert.throws(
+      () => catalog.resetTutorialSystems('admin', {
+        authority: 'catalog-admin',
+        allTutorials: true,
+        idempotencyKey: 'tutorial-batch-concurrent-addition',
+      }),
+      (error) => {
+        assert.equal(error.code, 'TUTORIAL_RESET_BATCH_TOO_LARGE');
+        assert.deepEqual(error.details, { maximum: 16, selectedCount: 17 });
+        return true;
+      }
+    );
+
+    assert.ok(lateTutorial, 'the injected concurrent tutorial must be created during preflight');
+    assert.equal(Number(catalog.catalogDb.prepare(
+      'SELECT COUNT(*) AS count FROM systems'
+    ).get().count), 17);
+    assert.equal(Number(catalog.catalogDb.prepare(
+      'SELECT COUNT(*) AS count FROM catalog_deletion_operations'
+    ).get().count), 0);
+    assert.equal(Number(catalog.catalogDb.prepare(
+      'SELECT COUNT(*) AS count FROM catalog_cleanup_jobs'
+    ).get().count), 0);
+    assert.equal(Number(catalog.catalogDb.prepare(
+      "SELECT COUNT(*) AS count FROM catalog_audit_events WHERE action = 'tutorial.factory_reset'"
+    ).get().count), 0);
+    assert.equal(listenerCalls, 0);
+    assert.equal(wakeCalls, 0);
+    for (const system of [...initialSystems, lateTutorial]) {
+      assert.ok(catalog.getSystemById(system.id), 'all selected and concurrently added systems remain registered');
+      assert.equal(catalog.catalogDb.prepare(
+        'SELECT lifecycle_state FROM catalog_erp_identities WHERE erp_guid = ?'
+      ).get(system.erpGuid).lifecycle_state, 'ACTIVE');
+      const generation = catalog.pathReservations.read({
+        generationId: system.pathGenerationId,
+        erpGuid: system.erpGuid,
+      });
+      assert.equal(generation.lifecycleState, 'active');
+      assert.ok(generation.claims.every((claim) => claim.state === 'active'));
+    }
   } finally {
     await catalog?.closeAll();
     fs.rmSync(tmpDir, { recursive: true, force: true });
