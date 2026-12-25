@@ -1021,3 +1021,70 @@ test('restore-as-new preserves unowned attachment content and requires manual re
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+
+test('restore-as-new cleans target-allocation and Books-publication failures before identity publication', async (t) => {
+  for (const failurePoint of ['target-allocation', 'books-publication']) {
+    const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `entry-restore-rollback-early-${failurePoint}-`)));
+    let catalog = null;
+    try {
+      catalog = createTestCatalog(dataDir, { skipAutoSeed: true });
+      const source = catalog.createSystem({ name: `Restore Early Source ${failurePoint}`, provisionModulesNow: false }, 'admin');
+      installTestCatalogIdentityRegistry(catalog);
+      const backup = catalog.backupSystemDatabase(source.id, 'admin');
+      const targetName = `Restore Early Failure ${failurePoint}`;
+      const targetSlug = targetName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+      const beforeSystems = catalog.listSystems({ includeArchived: true }).map((system) => system.id).sort();
+      const beforeSystemFiles = fs.readdirSync(catalog.systemsDir).sort();
+      const beforeErpDirectories = fs.readdirSync(path.join(dataDir, 'erps')).sort();
+      const beforeIdentityCounts = {
+        erp: catalog.catalogDb.prepare('SELECT COUNT(*) AS count FROM catalog_erp_identities').get().count,
+        modules: catalog.catalogDb.prepare('SELECT COUNT(*) AS count FROM catalog_module_identities').get().count,
+      };
+      let injected = false;
+      const originalMkdir = fs.mkdirSync;
+      const originalWrite = fs.writeFileSync;
+      if (failurePoint === 'target-allocation') {
+        fs.mkdirSync = function (targetPath, options) {
+          if (!injected && path.resolve(String(targetPath)) === path.join(dataDir, 'systems', targetSlug)) {
+            injected = true;
+            throw new Error('INJECTED_RESTORE_TARGET_ALLOCATION_FAILURE');
+          }
+          return originalMkdir.call(this, targetPath, options);
+        };
+      } else {
+        fs.writeFileSync = function (targetPath, data, options) {
+          if (!injected && path.resolve(String(targetPath)) === path.join(dataDir, 'systems', `${targetSlug}.db`)) {
+            injected = true;
+            throw new Error('INJECTED_RESTORE_BOOKS_PUBLICATION_FAILURE');
+          }
+          return originalWrite.call(this, targetPath, data, options);
+        };
+      }
+      try {
+        assert.throws(
+          () => catalog.restoreSystemFromZip(
+            backup.buffer,
+            { operation: 'restore_as_new', nameOverride: targetName },
+            'admin'
+          ),
+          new RegExp(`INJECTED_RESTORE_${failurePoint === 'target-allocation' ? 'TARGET_ALLOCATION' : 'BOOKS_PUBLICATION'}_FAILURE`)
+        );
+      } finally {
+        fs.mkdirSync = originalMkdir;
+        fs.writeFileSync = originalWrite;
+      }
+      assert.equal(injected, true);
+      assert.deepEqual(catalog.listSystems({ includeArchived: true }).map((system) => system.id).sort(), beforeSystems);
+      assert.deepEqual(fs.readdirSync(catalog.systemsDir).sort(), beforeSystemFiles);
+      assert.deepEqual(fs.readdirSync(path.join(dataDir, 'erps')).sort(), beforeErpDirectories);
+      assert.deepEqual({
+        erp: catalog.catalogDb.prepare('SELECT COUNT(*) AS count FROM catalog_erp_identities').get().count,
+        modules: catalog.catalogDb.prepare('SELECT COUNT(*) AS count FROM catalog_module_identities').get().count,
+      }, beforeIdentityCounts);
+    } finally {
+      await catalog?.closeAll();
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  }
+});
