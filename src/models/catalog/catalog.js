@@ -8461,28 +8461,21 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
                 return pathReservations.runFencedMutation(mutationClaim, callback);
               },
               restoreMetadata: (metadata) => {
-                catalogDb.exec('BEGIN IMMEDIATE;');
-                try {
-                  catalogDb.prepare(
-                    `UPDATE systems
-                     SET currency = ?, accounting_method = ?, fiscal_year_start = ?, fiscal_year_end = ?,
-                         description = ?, is_archived = ?
-                     WHERE id = ? AND path_generation_id = ?`
-                  ).run(
-                    metadata.currency,
-                    metadata.accountingMethod,
-                    metadata.fiscalYearStart,
-                    metadata.fiscalYearEnd,
-                    metadata.description,
-                    metadata.isArchived === true ? 1 : 0,
-                    target.id,
-                    targetGenerationPlan.generationId
-                  );
-                  catalogDb.exec('COMMIT;');
-                } catch (metadataError) {
-                  catalogDb.exec('ROLLBACK;');
-                  throw metadataError;
-                }
+                catalogDb.prepare(
+                  `UPDATE systems
+                   SET currency = ?, accounting_method = ?, fiscal_year_start = ?, fiscal_year_end = ?,
+                       description = ?, is_archived = ?
+                   WHERE id = ? AND path_generation_id = ?`
+                ).run(
+                  metadata.currency,
+                  metadata.accountingMethod,
+                  metadata.fiscalYearStart,
+                  metadata.fiscalYearEnd,
+                  metadata.description,
+                  metadata.isArchived === true ? 1 : 0,
+                  target.id,
+                  targetGenerationPlan.generationId
+                );
               },
             });
             if (!rollback?.verified) throw new Error('Restore rollback did not produce verified prior target state.');
