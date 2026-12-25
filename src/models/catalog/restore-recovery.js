@@ -253,6 +253,14 @@ export function verifyRestoreRecoverySnapshot(snapshot) {
       }
     }
   }
+  // Include only the parent directories required to reach inventoried objects.
+  for (const expectedPath of [...expectedPaths]) {
+    let parent = path.dirname(expectedPath);
+    while (parent !== snapshot.rootPath && parent.startsWith(snapshot.rootPath + path.sep)) {
+      expectedPaths.add(parent);
+      parent = path.dirname(parent);
+    }
+  }
   const walk = (directoryPath) => {
     for (const name of fs.readdirSync(directoryPath)) {
       const child = path.join(directoryPath, name);
