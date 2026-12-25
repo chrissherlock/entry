@@ -337,6 +337,7 @@ test('Catalog clone and restore credential dispositions require an operator reas
   assert.ok(overwriteAudit.details.requiredCredentialActions.includes(
     'invalidate target sessions and refresh-token state at the restore boundary'
   ));
+  console.log('OVERWRITE AUDIT ACTIONS:', overwriteAudit.details.requiredCredentialActions);
   assert.ok(overwriteAudit.details.requiredCredentialActions.includes(
     'exclude archived API/service bearer credentials and retain target-side credential authority'
   ));
