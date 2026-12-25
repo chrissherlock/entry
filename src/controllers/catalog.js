@@ -483,6 +483,7 @@ export function createCatalogRouter(deps) {
       if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
         throw new LedgerError('Upload a valid .zip backup file.', 400);
       }
+      const operation = typeof req.query.operation === 'string' ? req.query.operation : '';
       const nameOverride = typeof req.query.name === 'string' ? req.query.name : '';
       const overwriteSystemId =
         typeof req.query.overwriteSystemId === 'string' && req.query.overwriteSystemId.trim()
@@ -490,7 +491,7 @@ export function createCatalogRouter(deps) {
           : null;
       const result = catalog.restoreSystemFromZip(
         req.body,
-        { nameOverride, overwriteSystemId, provisioningOperationKey: req.get('Idempotency-Key') || null },
+        { operation, nameOverride, overwriteSystemId, provisioningOperationKey: req.get('Idempotency-Key') || null },
         req.catalogUser.username
       );
       res.status(201).json({
