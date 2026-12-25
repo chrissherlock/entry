@@ -127,7 +127,7 @@ test('operational system and module rows must reference matching active identiti
       /missing or tombstoned/
     );
     assert.throws(
-      () => db.prepare('UPDATE systems SET erp_guid = ? WHERE id = 1').run(secondErp),
+      () => db.prepare('UPDATE systems SET erp_guid = ? WHERE id = 1').run('33333333-3333-4333-8333-333333333333'),
       /missing or tombstoned/
     );
     assert.throws(
