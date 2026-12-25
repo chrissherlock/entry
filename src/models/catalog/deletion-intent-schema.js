@@ -54,8 +54,9 @@ function hasColumn(db, table, column) {
 
 /**
  * Install the forward-only #661 persistence schema.
- * The caller must invoke this only after the #648 identity schema, #660 path
- * schema and Catalog audit-event table are present.
+ * The #660 path schema and Catalog audit-event table must exist at startup.
+ * #648 identity tables are a deliberate runtime prerequisite for committing
+ * jobs, but their explicit migration must not become an application-startup side effect.
  */
 export function ensureCatalogDeletionIntentSchema(db) {
   assertDatabase(db);
@@ -84,6 +85,7 @@ export function ensureCatalogDeletionIntentSchema(db) {
         CHECK (length(request_fingerprint) = 64 AND request_fingerprint NOT GLOB '*[^0-9a-f]*'),
       selector_json TEXT NOT NULL,
       target_set_json TEXT NOT NULL,
+      result_json TEXT NOT NULL,
       created_at TEXT NOT NULL,
       committed_at TEXT NOT NULL,
       UNIQUE (actor_kind, principal_id, idempotency_key_hash)
@@ -256,7 +258,7 @@ export function ensureCatalogDeletionIntentSchema(db) {
   const requiredColumns = {
     catalog_deletion_operations: [
       'operation_id', 'idempotency_key_hash', 'actor_kind', 'principal_id',
-      'operation_kind', 'request_fingerprint', 'selector_json', 'target_set_json', 'created_at', 'committed_at',
+      'operation_kind', 'request_fingerprint', 'selector_json', 'target_set_json', 'result_json', 'created_at', 'committed_at',
     ],
     catalog_cleanup_jobs: [
       'cleanup_job_id', 'operation_id', 'erp_guid', 'source_audit_event_id',
