@@ -4552,6 +4552,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           description: `Structure-only ${cleanEnv.toUpperCase()} clone of ${source.name}`,
           environment: cleanEnv,
           pipelineId: effectivePipelineId,
+          enabledModules: source.enabledModules,
           initialAdmin: {
             username: bootstrapUser,
             givenName: 'System',
