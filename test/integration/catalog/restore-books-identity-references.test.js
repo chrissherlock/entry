@@ -107,8 +107,15 @@ test('restore-as-new verifies and rebinds Books ERP and owner-module identity re
     const backup = catalog.backupSystemDatabase(source.id, 'admin');
     installTestCatalogIdentityRegistry(catalog);
 
-    const archive = rewriteDatabaseEntry(backup.buffer, source.dbFilename, (db) => {
+    const archiveWithBooksProbe = rewriteDatabaseEntry(backup.buffer, source.dbFilename, (db) => {
       createBooksIdentityProbe(db, source.erpGuid, sourceBooksModule.moduleGuid);
+    });
+    const archive = rewriteDatabaseEntry(archiveWithBooksProbe, 'erp/erp.db', (db) => {
+      db.prepare(
+        `INSERT OR REPLACE INTO user_module_grants
+          (user_id, module_type, module_guid, operational_role, is_module_admin)
+         VALUES (1, 'books', ?, 'owner', 1)`
+      ).run(sourceBooksModule.moduleGuid);
     });
     const restored = catalog.restoreSystemFromZip(
       archive,
