@@ -2837,22 +2837,26 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
   function cleanupProvisioningGeneration(reservation, { createdFiles = [], createdDirectories = [] } = {}) {
     if (!reservation?.generationId || !reservation?.erpGuid) return false;
-    let generation;
+    let generation = null;
+    let generationReadFailed = false;
     try {
       generation = pathReservations.read({
         generationId: reservation.generationId,
         erpGuid: reservation.erpGuid,
       });
     } catch {
-      return false;
+      // The generation may still own operational rows and permanent identities.
+      // Continue their ID-scoped cleanup, but do not claim filesystem cleanup
+      // succeeded when its authoritative claim manifest was unavailable.
+      generationReadFailed = true;
     }
-    if (!generation || generation.lifecycleState !== 'provisioning') return false;
+    if (!generationReadFailed && (!generation || generation.lifecycleState !== 'provisioning')) return false;
 
-    let cleanupSafe = true;
+    let cleanupSafe = !generationReadFailed;
     const directoryRoles = new Set(['system-directory', 'attachments-directory', 'erp-directory']);
     const ownedFiles = new Set(createdFiles.map((target) => path.resolve(target)));
     const ownedDirectories = new Set(createdDirectories.map((target) => path.resolve(target)));
-    for (const claim of generation.claims) {
+    for (const claim of generation?.claims ?? []) {
       let absolutePath;
       try {
         absolutePath = resolveCatalogStoragePath(resolvedDataDir, claim.relativePath);
@@ -2916,7 +2920,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const rowsRemain = Number(catalogDb.prepare(
       'SELECT (SELECT COUNT(*) FROM systems WHERE path_generation_id = ?) + (SELECT COUNT(*) FROM erp_modules WHERE path_generation_id = ?) AS count'
     ).get(reservation.generationId, reservation.generationId).count) > 0;
-    const targetsAbsent = generation.claims.every((claim) => {
+    const targetsAbsent = Boolean(generation) && generation.claims.every((claim) => {
       try {
         return !lstatPathIfExists(resolveCatalogStoragePath(resolvedDataDir, claim.relativePath));
       } catch {
@@ -2924,7 +2928,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       }
     });
 
-    if (cleanupSafe && !rowsRemain && targetsAbsent) {
+    if (cleanupSafe && generation && !rowsRemain && targetsAbsent) {
       try {
         pathReservations.releaseProvisioning({
           generationId: reservation.generationId,
