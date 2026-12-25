@@ -149,10 +149,10 @@ export function createRestoreStagePlan(plan, { dataDir, stageRoot } = {}) {
     databases,
     directoryTargets,
     trustTargets,
-    optionalTrustTargets: [
+    optionalTrustTargets: [...new Set([
       ...databases.flatMap((database) => database.sidecars.map((sidecar) => sidecar.targetPath)),
       ...appTargets.flatMap((target) => target.sidecars),
-    ],
+    ])],
     claimInventory: [],
     targetClaims: [],
     rollbackTargets: [],
