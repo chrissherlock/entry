@@ -274,6 +274,13 @@ test('#661: tutorial-all idempotency rejects a changed target set after a new tu
       isTutorial: true,
       provisionModulesNow: false,
     });
+    // Pre-create an ordinary system so this test stays within #661 and does
+    // not depend on the separate #649 post-migration identity-registration work.
+    const added = catalog.createSystem({
+      name: 'Tutorial Added After Initial Batch',
+      isTutorial: false,
+      provisionModulesNow: false,
+    });
     applyIdentityMigration(catalog);
     const initial = catalog.resetTutorialSystems('admin', {
       authority: 'catalog-admin',
@@ -284,12 +291,7 @@ test('#661: tutorial-all idempotency rejects a changed target set after a new tu
     assert.equal(initial.deletedCount, 1);
     assert.equal(catalog.getSystemById(original.id), null);
 
-    const added = catalog.createSystem({
-      name: 'Tutorial Added After Initial Batch',
-      isTutorial: true,
-      provisionModulesNow: false,
-    });
-    applyIdentityMigration(catalog);
+    catalog.setSystemTutorial(added.id, true, 'admin');
     assert.throws(
       () => catalog.resetTutorialSystems('admin', {
         authority: 'catalog-admin',
