@@ -1,0 +1,145 @@
+import path from 'node:path';
+
+function requireAbsolutePath(value, label) {
+  if (typeof value !== 'string' || !path.isAbsolute(value)) {
+    throw new TypeError('Restore staging requires an absolute ' + label + '.');
+  }
+  return path.resolve(value);
+}
+
+function isWithin(root, target) {
+  const relative = path.relative(root, target);
+  return relative !== '' && relative !== '..'
+    && !relative.startsWith('..' + path.sep)
+    && !path.isAbsolute(relative);
+}
+
+function freezeTree(value) {
+  if (!value || typeof value !== 'object' || Object.isFrozen(value)) return value;
+  for (const child of Object.values(value)) freezeTree(child);
+  return Object.freeze(value);
+}
+
+/**
+ * Create a separate path-only view of a validated restore plan for one private
+ * staging workspace. The canonical target plan is never mutated and target
+ * generation claims are deliberately not copied into the staging view.
+ *
+ * Filesystem trust checks and exclusive creation of stageRoot are the caller's
+ * responsibility; this function performs no filesystem operations.
+ */
+export function createRestoreStagePlan(plan, { dataDir, stageRoot } = {}) {
+  if (!plan || typeof plan !== 'object' || !plan.targetIdentity || !Array.isArray(plan.databases)) {
+    throw new TypeError('A validated immutable restore plan is required.');
+  }
+  const canonicalDataDir = requireAbsolutePath(dataDir, 'Catalog DATA_DIR');
+  const root = requireAbsolutePath(stageRoot, 'staging root');
+  if (!isWithin(canonicalDataDir, root)) {
+    throw new TypeError('Restore staging root must be a child of the canonical Catalog DATA_DIR.');
+  }
+
+  const remap = (value, label) => {
+    const finalTargetPath = requireAbsolutePath(value, label);
+    if (!isWithin(canonicalDataDir, finalTargetPath)) {
+      throw new TypeError('Restore target is outside the canonical Catalog DATA_DIR: ' + label + '.');
+    }
+    const relative = path.relative(canonicalDataDir, finalTargetPath);
+    const stagedPath = path.resolve(root, relative);
+    if (!isWithin(root, stagedPath)) {
+      throw new TypeError('Restore staging path escapes its operation root: ' + label + '.');
+    }
+    return { path: stagedPath, finalTargetPath, relativePath: relative.split(path.sep).join('/') };
+  };
+
+  const mapList = (values, label) => values.map((value, index) => remap(value, label + '[' + index + ']'));
+  const databases = plan.databases.map((database, index) => {
+    const mapped = remap(database.targetPath, 'database[' + index + ']');
+    return {
+      ...database,
+      targetPath: mapped.path,
+      finalTargetPath: mapped.finalTargetPath,
+      relativePath: mapped.relativePath,
+      sidecars: database.sidecars.map((sidecar, sidecarIndex) => {
+        const staged = remap(sidecar.targetPath, 'database[' + index + '].sidecars[' + sidecarIndex + ']');
+        return {
+          ...sidecar,
+          targetPath: staged.path,
+          finalTargetPath: staged.finalTargetPath,
+          relativePath: staged.relativePath,
+          claimId: null,
+        };
+      }),
+      claimId: null,
+    };
+  });
+  const attachmentsRoot = remap(plan.attachments.rootPath, 'attachments root');
+  const attachmentFiles = plan.attachments.files.map((file, index) => {
+    const staged = remap(file.targetPath, 'attachment[' + index + ']');
+    return {
+      ...file,
+      targetPath: staged.path,
+      finalTargetPath: staged.finalTargetPath,
+      stagedRelativePath: path.relative(root, staged.path).split(path.sep).join('/'),
+    };
+  });
+  const appTargets = plan.appTargets.map((target, index) => {
+    const directory = remap(target.destDir, 'module directory[' + index + ']');
+    const database = remap(target.destPath, 'module database[' + index + ']');
+    return {
+      ...target,
+      destDir: directory.path,
+      finalDestDir: directory.finalTargetPath,
+      destPath: database.path,
+      finalDestPath: database.finalTargetPath,
+      sidecars: target.sidecars.map((sidecar, sidecarIndex) =>
+        remap(sidecar, 'module sidecar[' + index + '][' + sidecarIndex + ']').path
+      ),
+      finalSidecars: [...target.sidecars],
+    };
+  });
+  const mappedBooks = remap(plan.booksDbPath, 'Books database');
+  const mappedErp = remap(plan.erpDbPath, 'ERP database');
+  const mappedAttachmentFiles = attachmentFiles.map((file) => file.targetPath);
+  const trustTargets = [...new Set([
+    root,
+    ...plan.trustTargets.map((target, index) => remap(target, 'trust target[' + index + ']').path),
+    ...databases.flatMap((database) => [
+      database.targetPath,
+      ...database.sidecars.map((sidecar) => sidecar.targetPath),
+    ]),
+    ...attachmentFiles.map((file) => file.targetPath),
+    ...appTargets.flatMap((target) => [target.destDir, target.destPath, ...target.sidecars]),
+  ])];
+
+  return freezeTree({
+    ...plan,
+    stageRoot: root,
+    booksDbPath: mappedBooks.path,
+    finalBooksDbPath: mappedBooks.finalTargetPath,
+    booksSidecars: mapList(plan.booksSidecars, 'Books sidecar').map((item) => item.path),
+    finalBooksSidecars: [...plan.booksSidecars],
+    attachmentsDir: attachmentsRoot.path,
+    finalAttachmentsDir: attachmentsRoot.finalTargetPath,
+    attachmentPaths: mappedAttachmentFiles,
+    attachmentFiles,
+    erpDbPath: mappedErp.path,
+    finalErpDbPath: mappedErp.finalTargetPath,
+    erpSidecars: mapList(plan.erpSidecars, 'ERP sidecar').map((item) => item.path),
+    finalErpSidecars: [...plan.erpSidecars],
+    appTargets,
+    databases,
+    directoryTargets: plan.directoryTargets.map((target, index) => ({
+      ...target,
+      targetPath: remap(target.targetPath, 'directory target[' + index + ']').path,
+    })),
+    trustTargets,
+    optionalTrustTargets: plan.optionalTrustTargets
+      .map((target, index) => remap(target, 'optional trust target[' + index + ']').path),
+    claimInventory: [],
+    targetClaims: [],
+    rollbackTargets: [],
+    recoveryDestinations: [],
+    recovery: { rootPath: null, destinations: [] },
+    preRestoreBackupPath: null,
+  });
+}
