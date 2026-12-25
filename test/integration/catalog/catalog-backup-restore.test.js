@@ -818,6 +818,137 @@ test('restore-as-new rejects a superseded provisioning generation before the fir
 });
 
 
+test('AC-03.01: restore-as-new failure removes only owned targets or retains manual-repair fencing', async () => {
+  for (const failurePoint of ['after_books_database_switch', 'after_attachments_switch', 'after_database_switches', 'after_system_registration', 'before_restore_activation']) {
+    const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-new-rollback-')));
+    let cat = null;
+    let failureContext = null;
+    const injected = new Error('injected restore-as-new failure: ' + failurePoint);
+    try {
+      cat = createCatalog(dataDir, {
+        requireStorageTrust: true,
+        storageTrustAuditor: {
+          dataDir,
+          auditTargets(targets, { optionalTargets = [] } = {}) {
+            return auditCatalogStorageTargets({
+              dataDir,
+              targets,
+              optionalTargets,
+              inspectObject: () => Object.freeze({ verified: true }),
+            });
+          },
+        },
+        restoreFaultInjector(point, context) {
+          if (point === failurePoint) {
+            failureContext = context;
+            throw injected;
+          }
+        },
+      });
+      const source = cat.createSystem({ name: 'Restore New Rollback Source', provisionModulesNow: false }, 'admin');
+      const backup = cat.backupSystemDatabase(source.id, 'admin');
+      installTestCatalogIdentityRegistry(cat);
+
+      assert.throws(
+        () => cat.restoreSystemFromZip(backup.buffer, {
+          operation: 'restore_as_new',
+          nameOverride: 'Restore New Rollback Target',
+          bootstrapAdminUsername: 'restore-rollback-admin',
+          bootstrapAdminPassword: 'RestoreRollbackPassword123!',
+          provisioningOperationKey: 'restore-new-rollback-' + failurePoint,
+        }, 'admin'),
+        (error) => error === injected,
+        'the requested restore-as-new failure boundary must be reached: ' + failurePoint,
+      );
+      assert.ok(failureContext?.generationId, 'fault context must identify the reserved generation');
+      const generation = cat.pathReservations.read({
+        generationId: failureContext.generationId,
+        erpGuid: failureContext.erpGuid,
+      });
+      assert.equal(generation.lifecycleState, 'retired', 'complete owned cleanup must release the failed provisioning generation');
+      assert.ok(generation.claims.every((claim) => claim.state === 'released'));
+      assert.equal(
+        cat.catalogDb.prepare('SELECT COUNT(*) AS count FROM systems WHERE path_generation_id = ?')
+          .get(failureContext.generationId).count,
+        0,
+        'failed restore must not leave an operational Catalog row',
+      );
+      for (const claim of generation.claims) {
+        assert.equal(
+          fs.existsSync(path.join(dataDir, claim.relativePath)),
+          false,
+          'failed restore must remove every operation-owned reserved target',
+        );
+      }
+    } finally {
+      await cat?.closeAll();
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  }
+
+  // If an external/unowned file appears inside an operation-created directory,
+  // cleanup must preserve it and keep the generation fenced for manual repair.
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-new-unowned-')));
+  let cat = null;
+  let failureContext = null;
+  const injected = new Error('injected failure with an unowned attachment');
+  let sentinelPath = null;
+  try {
+    cat = createCatalog(dataDir, {
+      requireStorageTrust: true,
+      storageTrustAuditor: {
+        dataDir,
+        auditTargets(targets, { optionalTargets = [] } = {}) {
+          return auditCatalogStorageTargets({
+            dataDir,
+            targets,
+            optionalTargets,
+            inspectObject: () => Object.freeze({ verified: true }),
+          });
+        },
+      },
+      restoreFaultInjector(point, context) {
+        if (point === 'after_attachments_switch') {
+          failureContext = context;
+          sentinelPath = path.join(context.attachmentsDir, 'operator-owned-sentinel.txt');
+          fs.writeFileSync(sentinelPath, 'must survive failed restore cleanup');
+          throw injected;
+        }
+      },
+    });
+    const source = cat.createSystem({ name: 'Restore New Unowned Source', provisionModulesNow: false }, 'admin');
+    const backup = cat.backupSystemDatabase(source.id, 'admin');
+    installTestCatalogIdentityRegistry(cat);
+
+    assert.throws(
+      () => cat.restoreSystemFromZip(backup.buffer, {
+        operation: 'restore_as_new',
+        nameOverride: 'Restore New Unowned Target',
+        bootstrapAdminUsername: 'restore-unowned-admin',
+        bootstrapAdminPassword: 'RestoreUnownedPassword123!',
+        provisioningOperationKey: 'restore-new-unowned-cleanup',
+      }, 'admin'),
+      (error) => error === injected,
+    );
+    const generation = cat.pathReservations.read({
+      generationId: failureContext.generationId,
+      erpGuid: failureContext.erpGuid,
+    });
+    assert.equal(fs.readFileSync(sentinelPath, 'utf8'), 'must survive failed restore cleanup');
+    assert.equal(generation.lifecycleState, 'manual_repair', 'unowned content must prevent release of the generation claims');
+    assert.equal(
+      cat.catalogDb.prepare('SELECT COUNT(*) AS count FROM systems WHERE path_generation_id = ?')
+        .get(failureContext.generationId).count,
+      0,
+      'failed restore must remove its operational Catalog row even when filesystem cleanup is incomplete',
+    );
+  } finally {
+    await cat?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+
 test('AC-03.01: restore-overwrite rolls back a partial switch and verifies the exact prior targets', async () => {
   const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-rollback-verified-')));
   let cat = null;
