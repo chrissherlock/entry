@@ -6705,6 +6705,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     }
 
     const sourceModuleGuidByType = new Map();
+    let targetModuleGuidByType = new Map();
     const identityModules = manifest.identity?.modules;
     if (!Array.isArray(identityModules) || identityModules.length !== ERP_MODULE_TYPES.length) {
       throw new LedgerError('The backup module identity map is incomplete.', 409, 'BACKUP_MODULE_IDENTITY_MAP_INVALID');
@@ -6785,6 +6786,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
             for (const column of columns) {
               const columnName = String(column.name || '').toLowerCase();
               if (columnName !== 'erp_guid' && columnName !== 'module_guid') continue;
+              if (label === 'ERP' && columnName === 'module_guid') continue;
               const expectedGuid = columnName === 'erp_guid'
                 ? expectedErpGuid
                 : expectedModuleGuid;
