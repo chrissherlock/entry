@@ -8536,10 +8536,11 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
             pathReservations.releaseMutationClaim(mutationClaim);
           } catch (rollbackError) {
             try {
-              restoreOperationJournal.advance(restorePlan.operationId, 'manual_repair', { disposition: 'rollback_failed_manual_repair_fence_retained' });
               markMutationManualRepairWithRecovery(mutationClaim, 'RESTORE_OVERWRITE_ROLLBACK_FAILED');
+              restoreOperationJournal.advance(restorePlan.operationId, 'manual_repair', { disposition: 'rollback_failed_manual_repair_fence_retained' });
             } catch {
-              // A replacement fencing token wins; the stale owner cannot alter it.
+              // Leave the journal incomplete if the generation could not be fenced;
+              // startup reconciliation must retry the fail-closed disposition.
             }
             error = new AggregateError([error, rollbackError], 'Restore publication failed and rollback could not be verified; the target remains fenced for manual repair.');
           }
