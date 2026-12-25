@@ -824,13 +824,19 @@ els.tbody?.addEventListener('click', async (e) => {
     const name = delBtn.dataset.systemName || `System #${id}`;
     const dbFile = delBtn.dataset.dbFile || '';
     const entryCount = Number(delBtn.dataset.entryCount || 0);
-    const msg = `Permanently delete bookkeeping system "${name}" and remove its SQLite database file (${dbFile}, ${entryCount} journal ${entryCount === 1 ? 'entry' : 'entries'})? This cannot be undone. (Tip: click Backup or Archive first!)`;
+    const target = allSystems.find((system) => Number(system.id) === id);
+    const archived = target?.isArchived === true;
+    const msg = `Permanently delete bookkeeping system "${name}" and schedule cleanup of its tenant storage (${dbFile}, ${entryCount} journal ${entryCount === 1 ? 'entry' : 'entries'})? This cannot be undone.${archived ? ' This system is archived; confirm its archived state.' : ''} (Tip: click Backup first!)`;
     if (!window.confirm(msg)) return;
     try {
-      const data = await api(`/api/v1/catalog/systems/${id}`, { method: 'DELETE' });
+      const data = await api(`/api/v1/catalog/systems/${id}`, {
+        method: 'DELETE',
+        headers: { 'Idempotency-Key': crypto.randomUUID() },
+        body: JSON.stringify({ confirmArchived: archived }),
+      });
       allSystems = data.systems || allSystems.filter((s) => Number(s.id) !== id);
       renderSystemsTable();
-      showFeedback(`Deleted "${name}" and removed ${dbFile}.`, 'ok');
+      showFeedback(`Deletion intent for "${name}" committed. Tenant cleanup is pending (operation ${data.operationId}).`, 'ok');
     } catch (err) {
       showFeedback(err.message, 'err');
     }
