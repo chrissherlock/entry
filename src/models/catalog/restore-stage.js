@@ -400,7 +400,6 @@ export function verifyRestoreStageInventory(stagePlan, { verifyDatabase } = {}) 
     if (stat.isSymbolicLink() || !stat.isFile()) {
       throw new TypeError('Restore stage contains an unsafe planned file.');
     }
-    const bytes = fs.readFileSync(entry.path);
     if (entry.targetRole !== 'attachment-file'
       && verifyDatabase({
         path: entry.path,
@@ -410,6 +409,7 @@ export function verifyRestoreStageInventory(stagePlan, { verifyDatabase } = {}) 
       }) !== true) {
       throw new TypeError('Restore stage database integrity/schema verification failed.');
     }
+    const bytes = fs.readFileSync(entry.path);
     return Object.freeze({
       path: entry.path,
       finalTargetPath: entry.finalTargetPath,
@@ -419,10 +419,31 @@ export function verifyRestoreStageInventory(stagePlan, { verifyDatabase } = {}) 
       sha256: crypto.createHash('sha256').update(bytes).digest('hex'),
     });
   });
+
+  // The database verifier opens and closes every staged database. Re-scan
+  // after those handles close so verifier-created sidecars or other late
+  // filesystem changes cannot escape the final inventory/hash boundary.
+  for (const sidecar of new Set(sidecars)) {
+    try {
+      fs.lstatSync(assertStagePath(stageRoot, sidecar, 'SQLite sidecar'));
+      throw new TypeError('Restore stage retained a SQLite sidecar after database verification.');
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+  }
+  const finalActual = collectStageObjects(stageRoot);
+  for (const directory of finalActual.directories) assertPrivateStageObject(directory, 'directory');
+  for (const filePath of finalActual.files) assertPrivateStageObject(filePath, 'file');
+  if (finalActual.files.length !== expectedFileSet.size
+    || finalActual.files.some((filePath) => !expectedFileSet.has(filePath))
+    || finalActual.directories.length !== expectedDirectories.size
+    || finalActual.directories.some((directory) => !expectedDirectories.has(directory))) {
+    throw new TypeError('Restore stage inventory changed while database verification was running.');
+  }
   return Object.freeze({
     operationId: stagePlan.operationId,
     stageRoot,
     files: Object.freeze(files),
-    directories: Object.freeze([...actual.directories]),
+    directories: Object.freeze([...finalActual.directories]),
   });
 }
