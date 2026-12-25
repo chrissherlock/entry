@@ -4087,12 +4087,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       cloneMode = 'deidentified',
       confirmUnmaskedData = false,
       selectedUserIds = null,
-      userPasswordMode = 'preserve_force_change',
-      disableMigratedUntilConfirmed = false,
       sandboxPassword = '',
       currency = DEFAULT_CURRENCY,
       accountingMethod = DEFAULT_ACCOUNTING_METHOD,
-      prodAdminUsername = 'admin',
+      prodAdminUsername = 'bootstrap-admin',
       prodAdminPassword = '',
       breakGlassAdmin = null,
       targetEnvironments = null,
@@ -4102,10 +4100,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   ) {
     const needsSandboxPassword =
       mode === 'from_scratch' ||
-      userPasswordMode === 'temp_password_force_change' ||
-      cloneMode === 'deidentified' ||
-      !Array.isArray(selectedUserIds) ||
-      selectedUserIds.length === 0;
+      !Array.isArray(targetEnvironments) ||
+      targetEnvironments.length > 0;
     const minSandboxPwLen = getEffectiveMinPasswordLength(8);
     if (
       needsSandboxPassword &&
@@ -4261,14 +4257,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
             cloneMode,
             confirmUnmaskedData,
             selectedUserIds,
-            userPasswordMode,
-            disableMigratedUntilConfirmed,
             pipelineId: pipeline.id,
             devPassword:
               targetEnv === 'prod' && typeof prodAdminPassword === 'string' && prodAdminPassword.length >= 8
                 ? prodAdminPassword
                 : sandboxPassword,
-            devAdminUsername: prodAdminUsername || 'admin',
+            devAdminUsername: prodAdminUsername || 'bootstrap-admin',
           },
           actorUsername
         );
